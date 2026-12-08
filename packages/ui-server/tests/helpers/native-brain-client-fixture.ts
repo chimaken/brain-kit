@@ -13,23 +13,47 @@ export function installNativeBrainClientFixtures() {
   async function close() {
     const errors: unknown[] = [];
     for (const dispose of cleanup.splice(0).reverse()) {
-      try { await dispose(); } catch (error) { errors.push(error); }
+      try {
+        await dispose();
+      } catch (error) {
+        errors.push(error);
+      }
     }
     if (errors.length) throw new AggregateError(errors, "Native fixture cleanup failed");
   }
   afterEach(close);
   afterAll(close);
 
-  function boundary(brainPath: string, exec: import("@schlessera/brain-ui-sdk/server").ExecWrapperConfig) {
-    const native = createNativeAppFixture(brainPath); cleanup.push(native.close);
-    return createHostBoundary({ brainPath, exec, dbPath: join(dirname(native.nativeBrain.leasePath), "ui.db"), nativeManager: createNativeBrainManagerClient(native.nativeBrain) });
+  function boundary(
+    brainPath: string,
+    exec: import("@schlessera/brain-ui-sdk/server").ExecWrapperConfig,
+  ) {
+    const native = createNativeAppFixture(brainPath);
+    cleanup.push(native.close);
+    return createHostBoundary({
+      brainPath,
+      exec,
+      dbPath: join(dirname(native.nativeBrain.leasePath), "ui.db"),
+      nativeManager: createNativeBrainManagerClient(native.nativeBrain),
+    });
   }
   function createFixtureBrainClient(options: Parameters<typeof createBrainClient>[0]) {
     const exec = options.exec ?? ambientExecConfig();
-    return createBrainClient({ ...options, exec, boundary: options.boundary ?? boundary(options.brainPath, exec) });
+    return createBrainClient({
+      ...options,
+      exec,
+      boundary: options.boundary ?? boundary(options.brainPath, exec),
+    });
   }
-  function probeFixtureBrainCliVersion(brainPath: string, log: Parameters<typeof probeBrainCliVersion>[1], options: Parameters<typeof probeBrainCliVersion>[2]) {
-    return probeBrainCliVersion(brainPath, log, { ...options, boundary: options.boundary ?? boundary(brainPath, options.exec) });
+  function probeFixtureBrainCliVersion(
+    brainPath: string,
+    log: Parameters<typeof probeBrainCliVersion>[1],
+    options: Parameters<typeof probeBrainCliVersion>[2],
+  ) {
+    return probeBrainCliVersion(brainPath, log, {
+      ...options,
+      boundary: options.boundary ?? boundary(brainPath, options.exec),
+    });
   }
   return { createFixtureBrainClient, probeFixtureBrainCliVersion, close };
 }

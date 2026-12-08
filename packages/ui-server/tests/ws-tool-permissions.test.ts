@@ -74,13 +74,14 @@ function permissionBackend() {
   return { backend, controls };
 }
 
-
 /** In-memory grants store mirroring the app's db-backed one. */
 function memoryGrants(initial: string[] = []) {
   const set = new Set(initial);
   const tp: ToolPermissions = {
     isAutoAllowed: (name) => set.has(name),
-    add: (name) => { set.add(name); },
+    add: (name) => {
+      set.add(name);
+    },
   };
   return { tp, set };
 }
@@ -116,7 +117,7 @@ describe("always-allow grants over the ws bridge", () => {
 
     const decision = await controls[0]!.request(
       { toolName: "mcp__github__create_issue", input: {}, kind: "tool" },
-      "t1"
+      "t1",
     );
     expect(decision.behavior).toBe("allow");
     expect(host.coordinator.pendingApprovals.size).toBe(0);
@@ -184,7 +185,7 @@ describe("always-allow grants over the ws bridge", () => {
     // Second request for the same tool: answered without a card.
     const second = await controls[0]!.request(
       { toolName: "mcp_proxy_tool", input: {}, kind: "tool" },
-      "t4"
+      "t4",
     );
     expect(second.behavior).toBe("allow");
     expect(host.coordinator.pendingApprovals.size).toBe(0);
@@ -198,18 +199,44 @@ describe("always-allow grants over the ws bridge", () => {
     setToolPermissionsForTests(tp);
     const { host, client } = await startTurn(controls);
     let decision: PermissionDecision | null = null;
-    void controls[0]!.request({ toolName: "Apify Actor run", input: { actor: { id: "SeaCharts01" } }, kind: "actor" }, "actor-once").then(value => { decision = value; });
+    void controls[0]!
+      .request(
+        { toolName: "Apify Actor run", input: { actor: { id: "SeaCharts01" } }, kind: "actor" },
+        "actor-once",
+      )
+      .then((value) => {
+        decision = value;
+      });
     await waitFor(() => host.coordinator.pendingApprovals.size === 1);
     expect(decision, "APIFY_NOT_AUTO_APPROVED_AS_GENERIC_TOOL").toBeNull();
-    const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string };
-    await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "actor-once", turnId: frame.turnId, always: true, channel: "card" });
+    const frame = client.sent.find((frame) => frame.type === "tool_approval_request") as {
+      turnId: string;
+    };
+    await handleClientMessage(client.ws, {
+      type: "tool_approval",
+      toolUseId: "actor-once",
+      turnId: frame.turnId,
+      always: true,
+      channel: "card",
+    });
     await waitFor(() => decision !== null);
-    expect(decision, "APIFY_ALWAYS_CHOICE_REACHES_CONSENT").toMatchObject({ behavior: "allow", always: true });
+    expect(decision, "APIFY_ALWAYS_CHOICE_REACHES_CONSENT").toMatchObject({
+      behavior: "allow",
+      always: true,
+    });
     expect([...set]).toEqual(["Apify Actor run"]);
     set.delete("Apify Actor run");
-    void controls[0]!.request({ toolName: "Apify Actor run", input: { actor: { id: "SirenSong02" } }, kind: "actor" }, "actor-other");
+    void controls[0]!.request(
+      { toolName: "Apify Actor run", input: { actor: { id: "SirenSong02" } }, kind: "actor" },
+      "actor-other",
+    );
     await waitFor(() => host.coordinator.pendingApprovals.size === 1);
-    await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "actor-other", always: true, channel: "card" });
+    await handleClientMessage(client.ws, {
+      type: "tool_approval",
+      toolUseId: "actor-other",
+      always: true,
+      channel: "card",
+    });
     expect(set.size, "APIFY_NEVER_REMEMBERS_EXECUTION_TOOL").toBe(0);
     controls[0]!.finish();
   });
@@ -262,21 +289,37 @@ describe("tool-permission routes + settings persistence", () => {
     const { backend, controls } = permissionBackend();
     setBackendForTests(backend);
     setToolPermissionsForTests({
-      isAutoAllowed: name => getAutoAllowedTools(db).includes(name),
-      add: name => setAutoAllowedTools(db, [...getAutoAllowedTools(db), name]),
+      isAutoAllowed: (name) => getAutoAllowedTools(db).includes(name),
+      add: (name) => setAutoAllowedTools(db, [...getAutoAllowedTools(db), name]),
     });
     const { host, client } = await startTurn(controls);
     try {
-      const first = await controls[0]!.request({ toolName: "web_search", input: {}, kind: "tool" }, "before-revoke");
+      const first = await controls[0]!.request(
+        { toolName: "web_search", input: {}, kind: "tool" },
+        "before-revoke",
+      );
       expect(first.behavior).toBe("allow");
       expect(host.coordinator.pendingApprovals.size).toBe(0);
-      const response = await createToolPermissionRoutes({ db }).request("/tool-permissions/web_search", { method: "DELETE" });
+      const response = await createToolPermissionRoutes({ db }).request(
+        "/tool-permissions/web_search",
+        { method: "DELETE" },
+      );
       expect(response.status).toBe(200);
       let nextDecision: PermissionDecision | null = null;
-      void controls[0]!.request({ toolName: "web_search", input: {}, kind: "tool" }, "after-revoke").then(decision => { nextDecision = decision; });
-      await waitFor(() => nextDecision !== null || client.sent.some(message => message.type === "tool_approval_request"));
+      void controls[0]!
+        .request({ toolName: "web_search", input: {}, kind: "tool" }, "after-revoke")
+        .then((decision) => {
+          nextDecision = decision;
+        });
+      await waitFor(
+        () =>
+          nextDecision !== null ||
+          client.sent.some((message) => message.type === "tool_approval_request"),
+      );
       expect(host.coordinator.pendingApprovals.size, "REVOKED_SETTINGS_GRANT_ASKS_AGAIN").toBe(1);
-    } finally { controls[0]!.finish(); }
+    } finally {
+      controls[0]!.finish();
+    }
   });
 
   test("settings round-trip dedupes and sorts", () => {

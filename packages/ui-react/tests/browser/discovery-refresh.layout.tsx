@@ -22,8 +22,7 @@ afterEach(async () => {
   host?.remove();
   styles?.remove();
   vi.restoreAllMocks();
-  if (previousTheme === null)
-    document.documentElement.removeAttribute("data-theme");
+  if (previousTheme === null) document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", previousTheme);
   await page.viewport(frame.width, frame.height);
   await commands.formViewport(outer.width - 100, outer.height - 120);
@@ -68,21 +67,21 @@ for (const width of [320, 1440])
       react!.render(
         <BrainUiProvider root={ui!}>
           <GraphPage />
-        </BrainUiProvider>
-      )
+        </BrainUiProvider>,
+      ),
     );
     const list = page.getByRole("button", { name: "Node list", exact: true });
     await expect.element(list).toBeVisible();
     await userEvent.click(list);
     const selected = data.nodes.find((n) => n.distance === 1)!;
-    let row = [
-      ...host.querySelectorAll<HTMLButtonElement>("button.bk-row"),
-    ].find((row) => row.textContent?.includes(selected.path))!;
+    let row = [...host.querySelectorAll<HTMLButtonElement>("button.bk-row")].find((row) =>
+      row.textContent?.includes(selected.path),
+    )!;
     row.focus();
     await userEvent.keyboard("{Enter}");
     if (width < 1440) await userEvent.keyboard("{Enter}");
-    row = [...host.querySelectorAll<HTMLButtonElement>("button.bk-row")].find(
-      (row) => row.textContent?.includes(selected.path)
+    row = [...host.querySelectorAll<HTMLButtonElement>("button.bk-row")].find((row) =>
+      row.textContent?.includes(selected.path),
     )!;
     row.focus();
     gate = new Promise<void>((resolve) => {
@@ -107,16 +106,12 @@ for (const width of [320, 1440])
     data = {
       ...data,
       nodes: data.nodes.filter((n) => n.id !== selected.id),
-      edges: data.edges.filter(
-        (e) => e.source !== selected.id && e.target !== selected.id
-      ),
+      edges: data.edges.filter((e) => e.source !== selected.id && e.target !== selected.id),
       truncated: true,
     };
     ui.stores.graph.clearSceneCache();
     await ui.stores.graph.getState().fetchScene();
-    await expect
-      .poll(() => document.activeElement === list.element())
-      .toBe(true);
+    await expect.poll(() => document.activeElement === list.element()).toBe(true);
     expect(ui.stores.graph.getState().selectedId).toBeNull();
     expect(ui.stores.graph.getState().layoutNotice).toBeNull();
   });

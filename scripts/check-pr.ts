@@ -12,6 +12,7 @@ import {
 import { changedFiles, planChecks, workspaces, type CheckPlan } from "./ci-plan";
 import { runCommands, type Command, type Settled } from "./ci-runner";
 import { checkPackages } from "./check-packages";
+import { quotaProblem, quotaSummary, readDisk, type DiskReading } from "./ci-disk";
 import {
   checkCategories,
   PREEMPTED_EXIT,
@@ -278,6 +279,16 @@ export function requireLocalSandbox(
         `fastest of three ${fastest.toFixed(1)} ms (requires less than ${SANDBOX_SETUP_LIMIT_MS} ms)`,
       );
   }
+}
+
+/** Refuse before any check when this user's quota on TMPDIR's filesystem
+ * leaves less than the turn-fixture floor; print the quota whenever one exists (#4017). */
+export function requireTmpdirQuota(read: () => DiskReading = () => readDisk()): void {
+  const reading = read();
+  const summary = quotaSummary(reading);
+  if (summary) console.log(summary);
+  const problem = quotaProblem(reading);
+  if (problem) throw new Error(problem);
 }
 
 export function requireRuntimeTools(plan: CheckPlan): string | undefined {
@@ -629,6 +640,7 @@ if (import.meta.main) {
     const save = (value: CheckReceipt) => writeReceipt(resolve(root, receiptPath), value);
     save(receipt);
     try {
+      requireTmpdirQuota();
       requireLocalSandbox();
       const chrome = full ? requireRuntimeTools(plan) : undefined;
       if (chrome) {

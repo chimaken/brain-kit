@@ -9,11 +9,20 @@ export const DESKTOP = [480, 900, 1279, 1280, 1440] as const;
 
 export const wideAt = (width: number) => width >= 1280;
 
-const COLLAPSED_STARTS: Start[] = ["empty", "occupied", "sessions", "actions", "graph", "files", "settings"];
+const COLLAPSED_STARTS: Start[] = [
+  "empty",
+  "occupied",
+  "sessions",
+  "actions",
+  "graph",
+  "files",
+  "settings",
+];
 /** From 1280 Sessions is a pane in Chat, not a start of its own. */
 const WIDE_STARTS: Start[] = ["empty", "occupied", "actions", "graph", "files", "settings"];
 
-export const startsAt = (width: number): Start[] => (wideAt(width) ? WIDE_STARTS : COLLAPSED_STARTS);
+export const startsAt = (width: number): Start[] =>
+  wideAt(width) ? WIDE_STARTS : COLLAPSED_STARTS;
 
 /** Every desktop reach target and its palette row label (`null` when not a palette row). */
 export const TARGET_PALETTE_LABELS = {
@@ -59,24 +68,50 @@ export function allowed(target: string, start: Start, width: number): number {
   const chatStart = start === "empty" || start === "occupied";
   if (wideAt(width)) {
     switch (target) {
-      case "Chat": return chatStart ? 0 : 1;
-      case "Sessions": case "Actions": case "Files": case "Settings": return current[target] === start ? 0 : 1;
-      case "Graph": return start === "graph" ? 0 : 2;
-      case "New chat": return start === "empty" ? 0 : start === "occupied" ? 1 : 2;
-      case "Search": case "Add a note": case "Daily briefing": return 1;
-      case "Sync": case "Stats": return 2;
-      case "Open a session": return chatStart ? 1 : 2;
+      case "Chat":
+        return chatStart ? 0 : 1;
+      case "Sessions":
+      case "Actions":
+      case "Files":
+      case "Settings":
+        return current[target] === start ? 0 : 1;
+      case "Graph":
+        return start === "graph" ? 0 : 2;
+      case "New chat":
+        return start === "empty" ? 0 : start === "occupied" ? 1 : 2;
+      case "Search":
+      case "Add a note":
+      case "Daily briefing":
+        return 1;
+      case "Sync":
+      case "Stats":
+        return 2;
+      case "Open a session":
+        return chatStart ? 1 : 2;
     }
   }
   switch (target) {
-    case "Chat": return chatStart ? 0 : 1;
-    case "Sessions": case "Actions": case "Files": case "Settings": return current[target] === start ? 0 : 1;
-    case "Graph": return start === "graph" ? 0 : 2;
-    case "New chat": return start === "empty" ? 0 : start === "occupied" || start === "sessions" ? 1 : 2;
-    case "Search": case "Add a note": return 1;
-    case "Daily briefing": return width >= 900 || start === "empty" ? 1 : 2;
-    case "Sync": case "Stats": return 2;
-    case "Open a session": return start === "sessions" ? 1 : 2;
+    case "Chat":
+      return chatStart ? 0 : 1;
+    case "Sessions":
+    case "Actions":
+    case "Files":
+    case "Settings":
+      return current[target] === start ? 0 : 1;
+    case "Graph":
+      return start === "graph" ? 0 : 2;
+    case "New chat":
+      return start === "empty" ? 0 : start === "occupied" || start === "sessions" ? 1 : 2;
+    case "Search":
+    case "Add a note":
+      return 1;
+    case "Daily briefing":
+      return width >= 900 || start === "empty" ? 1 : 2;
+    case "Sync":
+    case "Stats":
+      return 2;
+    case "Open a session":
+      return start === "sessions" ? 1 : 2;
   }
   throw new Error(`no count for ${target}`);
 }

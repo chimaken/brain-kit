@@ -18,7 +18,18 @@ import { basename, join, resolve } from "node:path";
 import { MIN_BRAIN_CLI_VERSION } from "../../src/brain/client.js";
 
 /** The `brain index --json` success envelope a fake answers with: every documented counter (#5088). */
-export const FAKE_INDEX_ENVELOPE = { total: 1, added: 1, updated: 0, deleted: 0, unchanged: 0, chunks: 1, embeddings: 0, assets: 0, graphMs: 0, graphNodes: 0 };
+export const FAKE_INDEX_ENVELOPE = {
+  total: 1,
+  added: 1,
+  updated: 0,
+  deleted: 0,
+  unchanged: 0,
+  chunks: 1,
+  embeddings: 0,
+  assets: 0,
+  graphMs: 0,
+  graphNodes: 0,
+};
 
 /**
  * Script source for a fake's `index` answer: it publishes a readable index
@@ -53,18 +64,29 @@ export interface FakeBrainOptions {
 /** Write the fake at `root/node_modules/.bin/brain` (mode 0755) and return its path. */
 export function installFakeBrain(root: string, options: FakeBrainOptions = {}): string {
   if (options.real && (options.body !== undefined || options.version !== undefined)) {
-    throw new Error("installFakeBrain: the real CLI answers for itself; give it neither a body nor a version");
+    throw new Error(
+      "installFakeBrain: the real CLI answers for itself; give it neither a body nor a version",
+    );
   }
   const dir = join(root, "node_modules", ".bin");
   mkdirSync(dir, { recursive: true });
   const bin = join(dir, "brain");
-  const version = options.real ? null : options.version === undefined ? MIN_BRAIN_CLI_VERSION : options.version;
+  const version = options.real
+    ? null
+    : options.version === undefined
+      ? MIN_BRAIN_CLI_VERSION
+      : options.version;
   const lines = [`#!${process.execPath}`, "const args = process.argv.slice(2);"];
   if (options.argvLog !== undefined) {
     const name = JSON.stringify(`/${basename(options.argvLog)}`);
-    lines.push(`(await import("node:fs")).appendFileSync(process.env.BRAIN_WORKER_DATA_ROOT ? process.env.BRAIN_WORKER_DATA_ROOT + ${name} : ${JSON.stringify(options.argvLog)}, JSON.stringify(args) + "\\n");`);
+    lines.push(
+      `(await import("node:fs")).appendFileSync(process.env.BRAIN_WORKER_DATA_ROOT ? process.env.BRAIN_WORKER_DATA_ROOT + ${name} : ${JSON.stringify(options.argvLog)}, JSON.stringify(args) + "\\n");`,
+    );
   }
-  if (version !== null) lines.push(`if (args[0] === "--version") { console.log(${JSON.stringify(version)}); process.exit(0); }`);
+  if (version !== null)
+    lines.push(
+      `if (args[0] === "--version") { console.log(${JSON.stringify(version)}); process.exit(0); }`,
+    );
   if (options.real) lines.push(`await import(${JSON.stringify(CORE_CLI_ENTRY)});`);
   if (options.body !== undefined) lines.push(options.body);
   writeFileSync(bin, lines.join("\n") + "\n");

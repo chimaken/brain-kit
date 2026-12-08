@@ -18,8 +18,16 @@ const NOW = 1_783_814_400_000;
 
 function principal(kind: PrincipalKind, authMethod: PrincipalAuthMethod): Principal {
   return {
-    id: `${kind}-${authMethod}`, kind, authMethod, label: "Odysseus", credentialId: null, createdBy: null,
-    createdAt: NOW, expiresAt: NOW + 60_000, lastSeenAt: null, revokedAt: null,
+    id: `${kind}-${authMethod}`,
+    kind,
+    authMethod,
+    label: "Odysseus",
+    credentialId: null,
+    createdBy: null,
+    createdAt: NOW,
+    expiresAt: NOW + 60_000,
+    lastSeenAt: null,
+    revokedAt: null,
   };
 }
 
@@ -33,23 +41,72 @@ function stub<T>(): T {
 
 function mount(router: Hono<AppEnv>, as: Principal | undefined) {
   const app = new Hono<AppEnv>();
-  app.use("*", async (c, next) => { if (as) c.set("principal", as); await next(); });
+  app.use("*", async (c, next) => {
+    if (as) c.set("principal", as);
+    await next();
+  });
   app.route("/", router);
   return app;
 }
 
-interface Site { name: string; router: () => Hono<AppEnv>; path: string; forbidden: unknown; unauthenticated?: unknown }
+interface Site {
+  name: string;
+  router: () => Hono<AppEnv>;
+  path: string;
+  forbidden: unknown;
+  unauthenticated?: unknown;
+}
 
 const AUTH_REQUIRED = { error: "Authentication required." };
 const SITES: Site[] = [
-  { name: "routes/storage.ts", router: () => createStorageRoutes(stub()), path: "/storage", forbidden: { error: "Storage requires human-owner access." }, unauthenticated: AUTH_REQUIRED },
-  { name: "routes/storage-maintenance.ts", router: () => createStorageMaintenanceRoutes(stub()), path: "/storage/maintenance", forbidden: { error: "Maintenance requires human-owner access." }, unauthenticated: AUTH_REQUIRED },
-  { name: "routes/storage-removal.ts", router: () => createStorageRemovalRoutes(stub()), path: "/storage/removals", forbidden: { error: "Attachment removal requires human-owner access." }, unauthenticated: AUTH_REQUIRED },
-  { name: "routes/turn-revert.ts", router: () => createTurnRevertRoutes(stub()), path: "/sessions/s1/turns/t1/revert", forbidden: { error: "User history action unavailable." }, unauthenticated: AUTH_REQUIRED },
+  {
+    name: "routes/storage.ts",
+    router: () => createStorageRoutes(stub()),
+    path: "/storage",
+    forbidden: { error: "Storage requires human-owner access." },
+    unauthenticated: AUTH_REQUIRED,
+  },
+  {
+    name: "routes/storage-maintenance.ts",
+    router: () => createStorageMaintenanceRoutes(stub()),
+    path: "/storage/maintenance",
+    forbidden: { error: "Maintenance requires human-owner access." },
+    unauthenticated: AUTH_REQUIRED,
+  },
+  {
+    name: "routes/storage-removal.ts",
+    router: () => createStorageRemovalRoutes(stub()),
+    path: "/storage/removals",
+    forbidden: { error: "Attachment removal requires human-owner access." },
+    unauthenticated: AUTH_REQUIRED,
+  },
+  {
+    name: "routes/turn-revert.ts",
+    router: () => createTurnRevertRoutes(stub()),
+    path: "/sessions/s1/turns/t1/revert",
+    forbidden: { error: "User history action unavailable." },
+    unauthenticated: AUTH_REQUIRED,
+  },
   // `authorized` is permissive so the route's own kind check is the only refusal.
-  { name: "routes/apify.ts", router: () => createApifyRoutes({ authority: stub(), authorized: () => true }), path: "/apify", forbidden: { error: "Apify settings require human-owner access." }, unauthenticated: AUTH_REQUIRED },
-  { name: "routes/journal.ts code preview", router: () => createJournalRoutes({ journal: stub() }), path: "/sessions/s1/turns/t1/journal/code/preview?checkout=c1", forbidden: { error: "Owner authorization required." } },
-  { name: "routes/journal.ts code revert read", router: () => createJournalRoutes({ journal: stub(), codeHistory: stub() }), path: "/sessions/s1/turns/t1/journal/code/revert/r1", forbidden: { error: "Owner authorization required." } },
+  {
+    name: "routes/apify.ts",
+    router: () => createApifyRoutes({ authority: stub(), authorized: () => true }),
+    path: "/apify",
+    forbidden: { error: "Apify settings require human-owner access." },
+    unauthenticated: AUTH_REQUIRED,
+  },
+  {
+    name: "routes/journal.ts code preview",
+    router: () => createJournalRoutes({ journal: stub() }),
+    path: "/sessions/s1/turns/t1/journal/code/preview?checkout=c1",
+    forbidden: { error: "Owner authorization required." },
+  },
+  {
+    name: "routes/journal.ts code revert read",
+    router: () => createJournalRoutes({ journal: stub(), codeHistory: stub() }),
+    path: "/sessions/s1/turns/t1/journal/code/revert/r1",
+    forbidden: { error: "Owner authorization required." },
+  },
 ];
 
 describe("router human-owner checks refuse a delegated agent with their own body", () => {
@@ -74,10 +131,16 @@ describe("router human-owner checks refuse a delegated agent with their own body
 
   test("routes/journal.ts code revert start", async () => {
     const init = { method: "POST", headers: { "content-type": "application/json" }, body: "{}" };
-    const refused = await mount(createJournalRoutes({ journal: stub(), codeHistory: stub() }), AGENT).request("/sessions/s1/turns/t1/journal/code/revert", init);
+    const refused = await mount(
+      createJournalRoutes({ journal: stub(), codeHistory: stub() }),
+      AGENT,
+    ).request("/sessions/s1/turns/t1/journal/code/revert", init);
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual({ error: "Owner authorization required." });
-    const none = await mount(createJournalRoutes({ journal: stub(), codeHistory: stub() }), undefined).request("/sessions/s1/turns/t1/journal/code/revert", init);
+    const none = await mount(
+      createJournalRoutes({ journal: stub(), codeHistory: stub() }),
+      undefined,
+    ).request("/sessions/s1/turns/t1/journal/code/revert", init);
     expect(none.status).toBe(403);
     expect(await none.json()).toEqual({ error: "Owner authorization required." });
   });

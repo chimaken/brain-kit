@@ -22,9 +22,11 @@ import {
   newReceipt,
   requireLocalSandbox,
   requireRuntimeTools,
+  requireTmpdirQuota,
   runPreflight,
   type PreflightStep,
 } from "../check-pr";
+import { readDisk } from "../ci-disk";
 import { DEFAULT_ROOTS, testArgv } from "../test";
 import { planChecks, workspaces } from "../ci-plan";
 import { discoverTests } from "../test-shards";
@@ -54,6 +56,58 @@ function mountTable(count: number): string {
     ).join("\n") + "\n"
   );
 }
+
+// #4017: a 16,410,521,600-byte usrquota tmpfs with this user's 13,128,417,280-byte hard limit.
+const quotaTmpdir =
+  (headroomBytes: number, quota = true) =>
+  () =>
+    readDisk("/tmp", () => ({
+      blocks: 4_006_475,
+      bsize: 4096,
+      bavail: 3_282_104_320 / 4096,
+      ...(quota
+        ? { quota: { limitBytes: 13_128_417_280, usedBytes: 13_128_417_280 - headroomBytes } }
+        : {}),
+    }));
+
+test("check:pr refuses when TMPDIR's per-user quota headroom is below the turn-fixture floor (#4017)", () => {
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    let refusal: unknown;
+    try {
+      requireTmpdirQuota(quotaTmpdir(2 * 1024 ** 3 - 1));
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal, "QUOTA_PREFLIGHT_REFUSES").toBeInstanceOf(Error);
+    const message = (refusal as Error).message;
+    expect(message).toContain("Per-user quota on the filesystem holding TMPDIR (/tmp)");
+    expect(message).toContain("limit 13128417280 bytes (12.23 GiB), used 10980933633 bytes");
+    expect(message).toContain("headroom 2147483647 bytes");
+    expect(message).toContain("need 2147483648 bytes");
+    expect(message).toContain("Point TMPDIR at owned, adequately provisioned storage");
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("check:pr proceeds and prints the quota at the floor, and without a quota (#4017)", () => {
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    expect(() => requireTmpdirQuota(quotaTmpdir(2 * 1024 ** 3))).not.toThrow();
+    expect(log.mock.calls.flat().join("\n")).toContain(
+      "TMPDIR /tmp: per-user quota limit 13128417280 bytes (12.23 GiB), used 10980933632 bytes (10.23 GiB), headroom 2147483648 bytes (2.00 GiB)",
+    );
+    log.mockClear();
+    expect(
+      () => requireTmpdirQuota(quotaTmpdir(0, false)),
+      "statfs alone is not this check's resource",
+    ).not.toThrow();
+    expect(log).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
+});
 
 test("sandbox prerequisite permits 999 ms despite a large mount table", () => {
   expect(
@@ -251,6 +305,19 @@ test("focused and full local CLI refuse setup before downstream proof while plan
     join(dir, "scripts/host-admission.mjs"),
     `export * from ${JSON.stringify(join(owner, "scripts/host-admission.mjs"))};\n`,
   );
+  // TMPDIR's reading is fixed, so the host's own per-user quota (#4017) never changes what the entry does.
+  const realDisk = JSON.stringify(join(owner, "scripts/ci-disk.ts"));
+  const diskReading = (usedBytes?: number) =>
+    writeFileSync(
+      join(dir, "scripts/ci-disk.ts"),
+      `export * from ${realDisk};\nimport { readDisk as read } from ${realDisk};\n` +
+        'export const readDisk = () => read("/tmp", () => ({ blocks: 4006475, bsize: 4096, bavail: 801295' +
+        (usedBytes === undefined
+          ? ""
+          : `, quota: { limitBytes: 13128417280, usedBytes: ${usedBytes} }`) +
+        " }));\n",
+    );
+  diskReading();
   writeFileSync(
     join(dir, "package.json"),
     JSON.stringify({ private: true, workspaces: ["packages/*"] }),
@@ -440,6 +507,39 @@ test("focused and full local CLI refuse setup before downstream proof while plan
   expect(code).toBe(1);
   expect(error).toContain("usage: bun run check:pr");
   expect(error).toContain("[--import-graph]");
+  // #4017: the entry reads TMPDIR's quota before the sandbox probe; an exhausted one refuses every check.
+  diskReading(13128417280);
+  const quotaTrace = join(dir, "tmp", "quota.jsonl");
+  const exhausted = Bun.spawn([process.execPath, "--preload", preload, entry, "--base", base], {
+    cwd: dir,
+    env: { ...process.env, LOCAL_CLI_TRACE: quotaTrace },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [quotaCode, , quotaError] = await Promise.all([
+    exhausted.exited,
+    new Response(exhausted.stdout).text(),
+    new Response(exhausted.stderr).text(),
+  ]);
+  expect(quotaCode, "LOCAL_CLI_REFUSES_EXHAUSTED_TMPDIR_QUOTA").toBe(1);
+  expect(quotaError).toContain("Per-user quota on the filesystem holding TMPDIR (/tmp)");
+  expect(quotaError).not.toContain("DOWNSTREAM_PROOF_REACHED");
+  const quotaCalls: string[][] = existsSync(quotaTrace)
+    ? readFileSync(quotaTrace, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : [];
+  expect(
+    quotaCalls.filter((command) => command[0] === "bwrap"),
+    "QUOTA_REFUSAL_PRECEDES_SANDBOX_PROBE",
+  ).toEqual([]);
+  const refused = JSON.parse(readFileSync(join(dir, "tmp/check-pr-receipt.json"), "utf8"))
+    .checks as { reason: string }[];
+  expect(refused.length).toBeGreaterThan(0);
+  for (const check of refused)
+    expect(check.reason).toStartWith("not run: preflight setup refused (Error: Per-user quota");
 });
 
 test("container-backed hosted categories do not require host sandbox setup", () => {

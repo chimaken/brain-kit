@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCommands, verificationCommands, type Command } from "../ci-runner";
+import { runCommands, stopFallout, verificationCommands, type Command } from "../ci-runner";
 import { planChecks } from "../ci-plan";
 import { positivePid, readPositivePid } from "../../tests/helpers/atomic-file";
 
@@ -299,7 +299,12 @@ test("SIGTERM cleans only owned children and never emits a successful finish rec
     expect(await new Response(child.stderr).text()).toContain("Checks interrupted");
     expect(existsSync(join(dir, "stopped"))).toBe(true);
     expect(unrelated.exitCode).toBeNull();
-    expect(receipts(dir).map((r) => r.event)).toEqual(["start", "interrupted"]);
+    expect(receipts(dir).map((r) => r.event)).toEqual(["start", "stop", "interrupted"]);
+    expect(receipts(dir)[1]).toMatchObject({
+      name: "owned",
+      interrupted: "SIGTERM",
+      signal: "SIGTERM",
+    });
   } finally {
     child.kill("SIGKILL");
     unrelated.kill("SIGKILL");
@@ -431,8 +436,186 @@ test("a sibling stopped by failure cannot emit successful completion after handl
   expect(await child.exited).toBe(1);
   expect(await new Response(child.stderr).text()).toContain("refused failed (3)");
   const running = receipts(dir).filter((r) => r.name === "running");
-  expect(running.map((r) => r.event)).toEqual(["start", "interrupted"]);
-  expect(running[1]!.exitCode).toBe(0);
+  expect(running.map((r) => r.event)).toEqual(["start", "stop", "interrupted"]);
+  expect(running[2]!.exitCode).toBe(0);
+});
+
+test("the runner prints a stop receipt naming the stopped command and the failed sibling before it signals it (#5043)", async () => {
+  const dir = fixture();
+  writeFileSync(
+    join(dir, "running.ts"),
+    `import { writeFileSync } from "node:fs";
+    const timer = setInterval(() => {}, 60000);
+    process.on("SIGTERM", () => clearInterval(timer));
+    writeFileSync("ready", "yes");`,
+  );
+  writeFileSync(
+    join(dir, "refused.ts"),
+    `import { existsSync, watch } from "node:fs";
+    watch(".", () => { if (existsSync("ready")) process.exit(3); });
+    if (existsSync("ready")) process.exit(3);`,
+  );
+  // What the runner prints and every signal it sends, in the order it does them.
+  const events: string[] = [];
+  const kill = process.kill.bind(process);
+  const printed = spyOn(console, "log").mockImplementation((line?: unknown) => {
+    events.push(String(line));
+  });
+  const signalled = spyOn(process, "kill").mockImplementation(((
+    pid: number,
+    signal?: string | number,
+  ) => {
+    events.push(`signal ${String(signal)}`);
+    return kill(pid, signal);
+  }) as typeof process.kill);
+  try {
+    await expect(
+      runCommands(
+        [
+          { name: "running", argv: [process.execPath, join(dir, "running.ts")] },
+          { name: "refused", argv: [process.execPath, join(dir, "refused.ts")] },
+        ],
+        dir,
+      ),
+    ).rejects.toThrow("refused failed (3)");
+  } finally {
+    printed.mockRestore();
+    signalled.mockRestore();
+  }
+  type Printed = {
+    index: number;
+    event: string;
+    id: string;
+    name: string;
+    failed?: string;
+    signal?: string | null;
+  };
+  const receipts: Printed[] = events.flatMap((line, index) =>
+    line.startsWith("BRAIN_CHECK_COMMAND ")
+      ? [
+          {
+            index,
+            ...(JSON.parse(line.slice("BRAIN_CHECK_COMMAND ".length)) as Omit<Printed, "index">),
+          },
+        ]
+      : [],
+  );
+  const stop = receipts.find((receipt) => receipt.event === "stop");
+  expect(stop, "STOP_RECEIPT_NAMES_BOTH").toMatchObject({
+    id: receipts.find((receipt) => receipt.event === "start" && receipt.name === "running")!.id,
+    name: "running",
+    failed: "refused",
+    signal: "SIGTERM",
+  });
+  expect(
+    receipts.filter((receipt) => receipt.event === "stop"),
+    "one stop receipt, for the command still running",
+  ).toHaveLength(1);
+  expect(events[stop!.index - 1]).toBe(
+    "Stopping running: refused failed. What it prints until its interrupted receipt is fallout of this stop.",
+  );
+  expect(
+    receipts.findIndex((receipt) => receipt.event === "finish" && receipt.name === "refused"),
+    "the sibling's failure comes first",
+  ).toBeLessThan(receipts.indexOf(stop!));
+  expect(stop!.index, "STOP_RECEIPT_BEFORE_SIGNAL").toBeLessThan(events.indexOf("signal SIGTERM"));
+});
+
+test("what a stopped command prints after its stop receipt is fallout, and the failure that stopped it is not (#5043)", async () => {
+  const dir = fixture();
+  const child = recordedRunner(dir, [
+    {
+      name: "running",
+      argv: [
+        process.execPath,
+        "-e",
+        `
+      import { writeFileSync } from "node:fs";
+      const timer = setInterval(() => {}, 60000);
+      process.on("SIGTERM", () => { console.log("(fail) running: printed after SIGTERM"); clearInterval(timer); });
+      writeFileSync("ready", "yes");`,
+      ],
+    },
+    {
+      name: "refused",
+      argv: [
+        process.execPath,
+        "-e",
+        `
+      import { existsSync, watch } from "node:fs";
+      const fail = () => { console.log("(fail) refused: the sibling's own failure"); process.exit(3); };
+      watch(".", () => { if (existsSync("ready")) fail(); });
+      if (existsSync("ready")) fail();`,
+      ],
+    },
+  ]);
+  const [code, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+  expect(code).toBe(1);
+  const lines = stdout.trimEnd().split("\n");
+  const receipt = (event: string) =>
+    lines.findIndex(
+      (line) =>
+        line.startsWith("BRAIN_CHECK_COMMAND ") &&
+        line.includes(`"event":"${event}"`) &&
+        line.includes('"name":"running"'),
+    );
+  expect(receipt("stop"), "STOP_RECEIPT_PRINTED").toBeGreaterThan(-1);
+  expect(lines.indexOf("(fail) running: printed after SIGTERM")).toBeGreaterThan(receipt("stop"));
+  expect(receipt("interrupted")).toBeGreaterThan(
+    lines.indexOf("(fail) running: printed after SIGTERM"),
+  );
+  const fallout = stopFallout(lines);
+  expect(
+    lines.filter((line, index) => line.startsWith("(fail)") && fallout[index]),
+    "STOPPED_OUTPUT_IS_FALLOUT",
+  ).toEqual(["(fail) running: printed after SIGTERM"]);
+  expect(
+    lines.filter((line, index) => line.startsWith("(fail)") && !fallout[index]),
+    "THE_CAUSE_IS_NOT_FALLOUT",
+  ).toEqual(["(fail) refused: the sibling's own failure"]);
+});
+
+test("stop fallout spans from a command's stop receipt to its interrupted receipt in a timestamped job log (#5043)", () => {
+  const receipt = (at: string, value: Record<string, unknown>) =>
+    `2026-07-12T09:00:${at}Z BRAIN_CHECK_COMMAND ${JSON.stringify({ at: `2026-07-12T09:00:${at}Z`, ...value })}`;
+  const log = [
+    receipt("01.000", { event: "start", id: "a", name: "complete unit worker 1/2" }),
+    receipt("01.001", { event: "start", id: "b", name: "complete unit worker 2/2" }),
+    "2026-07-12T09:00:40.000Z (fail) the ship > reefs the sail [4.01ms]",
+    receipt("40.100", {
+      event: "finish",
+      id: "b",
+      name: "complete unit worker 2/2",
+      exitCode: 1,
+      signal: null,
+    }),
+    "2026-07-12T09:00:40.101Z Stopping complete unit worker 1/2: complete unit worker 2/2 failed. What it prints until its interrupted receipt is fallout of this stop.",
+    receipt("40.102", {
+      event: "stop",
+      id: "a",
+      name: "complete unit worker 1/2",
+      failed: "complete unit worker 2/2",
+      signal: "SIGTERM",
+    }),
+    "2026-07-12T09:00:40.150Z error: goto: Target page, context or browser has been closed",
+    "2026-07-12T09:00:40.151Z (fail) drafts > 900 desktop [7577.00ms]",
+    "2026-07-12T09:00:40.152Z echo BRAIN_CHECK_COMMAND is only mentioned here",
+    "2026-07-12T09:00:40.155Z (fail) drafts > 1440 desktop [4.00ms]",
+    receipt("41.200", {
+      event: "interrupted",
+      id: "a",
+      name: "complete unit worker 1/2",
+      exitCode: null,
+      signal: "SIGKILL",
+    }),
+    "2026-07-12T09:00:41.201Z complete unit worker 2/2 failed (1)",
+  ];
+  expect(log.filter((_, index) => stopFallout(log)[index])).toEqual([
+    "2026-07-12T09:00:40.150Z error: goto: Target page, context or browser has been closed",
+    "2026-07-12T09:00:40.151Z (fail) drafts > 900 desktop [7577.00ms]",
+    "2026-07-12T09:00:40.152Z echo BRAIN_CHECK_COMMAND is only mentioned here",
+    "2026-07-12T09:00:40.155Z (fail) drafts > 1440 desktop [4.00ms]",
+  ]);
 });
 
 test("typecheck runtime diagnostic uses the compiler Node PATH and heap environment", async () => {

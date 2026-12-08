@@ -15,7 +15,9 @@ const request: ClassificationRequest = {
 const answers = { needed: { type: "noul" as const, noul: 0.99 } };
 const answered = () => Response.json({ answers });
 
-function fixture(options: { apiKey?: string | null; timeoutMs?: number; initialFailures?: number } = {}) {
+function fixture(
+  options: { apiKey?: string | null; timeoutMs?: number; initialFailures?: number } = {},
+) {
   const clock = { t: 1_000_000 };
   const attempts: Array<{ request: ClassificationRequest; signal: AbortSignal }> = [];
   const pending: Array<{
@@ -41,7 +43,8 @@ function fixture(options: { apiKey?: string | null; timeoutMs?: number; initialF
         // Keep the listener across retries: removing the last listener cancels
         // Bun 1.3.14's timeout signal even if a later attempt adds one again.
         pending.push({
-          resolve, reject,
+          resolve,
+          reject,
           dispose: () => signal.removeEventListener("abort", abort),
         });
         for (const arrival of arrivals) if (pending.length >= arrival.count) arrival.resolve();
@@ -54,7 +57,11 @@ function fixture(options: { apiKey?: string | null; timeoutMs?: number; initialF
     return result;
   };
   return {
-    client, clock, attempts, pending, call,
+    client,
+    clock,
+    attempts,
+    pending,
+    call,
     async open() {
       expect(Object.keys(request.questions)).toEqual(["needed"]);
       for (let i = 0; i < BREAKER_FAILURES; i++) {
@@ -62,7 +69,9 @@ function fixture(options: { apiKey?: string | null; timeoutMs?: number; initialF
       }
       expect(attempts).toHaveLength(BREAKER_FAILURES);
       expect(client.breaker()).toEqual({
-        open: true, consecutiveFailures: BREAKER_FAILURES, retryAt: clock.t + BREAKER_BASE_MS,
+        open: true,
+        consecutiveFailures: BREAKER_FAILURES,
+        retryAt: clock.t + BREAKER_BASE_MS,
       });
       clock.t = client.breaker().retryAt!;
     },
@@ -104,8 +113,13 @@ test("one half-open probe owns transport while concurrent callers skip", async (
     const ordinary = [f.call(), f.call()];
     expect(f.attempts).toHaveLength(BREAKER_FAILURES + 3);
     for (const held of f.pending.slice(1)) held.resolve(answered());
-    expect((await Promise.all(ordinary)).map((result) => result.outcome)).toEqual(["answered", "answered"]);
-  } finally { await f.dispose(); }
+    expect((await Promise.all(ordinary)).map((result) => result.outcome)).toEqual([
+      "answered",
+      "answered",
+    ]);
+  } finally {
+    await f.dispose();
+  }
 });
 
 for (const failure of ["http_error", "network_error", "bad_response", "timeout"] as const) {
@@ -116,18 +130,24 @@ for (const failure of ["http_error", "network_error", "bad_response", "timeout"]
       const winner = f.call();
       const skipped = [f.call(), f.call()];
       expect(f.attempts).toHaveLength(BREAKER_FAILURES + 1);
-      expect((await Promise.all(skipped)).map((result) => result.outcome)).toEqual(["circuit_open", "circuit_open"]);
+      expect((await Promise.all(skipped)).map((result) => result.outcome)).toEqual([
+        "circuit_open",
+        "circuit_open",
+      ]);
       expect(f.client.breaker().consecutiveFailures).toBe(BREAKER_FAILURES);
       f.clock.t += 7;
       if (failure === "http_error") f.pending[0]!.resolve(new Response("", { status: 500 }));
-      if (failure === "network_error") f.pending[0]!.reject(new TypeError("fixture connection failed"));
+      if (failure === "network_error")
+        f.pending[0]!.reject(new TypeError("fixture connection failed"));
       if (failure === "bad_response") f.pending[0]!.resolve(new Response("not json"));
       const result = await winner;
       expect(result.outcome).toBe(failure);
       expect(result.answers).toBeNull();
       expect(result.durationMs).toBe(7);
       expect(f.client.breaker()).toEqual({
-        open: true, consecutiveFailures: BREAKER_FAILURES + 1, retryAt: f.clock.t + 2 * BREAKER_BASE_MS,
+        open: true,
+        consecutiveFailures: BREAKER_FAILURES + 1,
+        retryAt: f.clock.t + 2 * BREAKER_BASE_MS,
       });
       const heldBackoff = f.client.breaker();
       expect((await f.call()).outcome).toBe("circuit_open");
@@ -140,7 +160,9 @@ for (const failure of ["http_error", "network_error", "bad_response", "timeout"]
       f.pending[1]!.resolve(answered());
       expect((await nextProbe).answers).toEqual(answers);
       expect(f.client.breaker()).toEqual({ open: false, consecutiveFailures: 0, retryAt: null });
-    } finally { await f.dispose(); }
+    } finally {
+      await f.dispose();
+    }
   });
 }
 
@@ -163,7 +185,9 @@ for (const status of [429, 529]) {
       f.pending[1]!.resolve(answered());
       expect((await winner).answers).toEqual(answers);
       expect(f.client.breaker()).toEqual({ open: false, consecutiveFailures: 0, retryAt: null });
-    } finally { await f.dispose(); }
+    } finally {
+      await f.dispose();
+    }
   });
 
   test(`an exhausted ${status} probe retry counts one failure`, async () => {
@@ -177,16 +201,25 @@ for (const status of [429, 529]) {
       expect((await f.call()).outcome).toBe("circuit_open");
       expect(f.attempts).toHaveLength(BREAKER_FAILURES + 2);
       f.pending[1]!.resolve(new Response("", { status }));
-      expect(await winner).toEqual({ outcome: "rate_limited", answers: null, status, durationMs: 0 });
+      expect(await winner).toEqual({
+        outcome: "rate_limited",
+        answers: null,
+        status,
+        durationMs: 0,
+      });
       expect(f.client.breaker()).toEqual({
-        open: true, consecutiveFailures: BREAKER_FAILURES + 1, retryAt: f.clock.t + 2 * BREAKER_BASE_MS,
+        open: true,
+        consecutiveFailures: BREAKER_FAILURES + 1,
+        retryAt: f.clock.t + 2 * BREAKER_BASE_MS,
       });
       f.clock.t = f.client.breaker().retryAt!;
       const nextProbe = f.call();
       expect(f.attempts).toHaveLength(BREAKER_FAILURES + 3);
       f.pending[2]!.resolve(answered());
       expect((await nextProbe).outcome).toBe("answered");
-    } finally { await f.dispose(); }
+    } finally {
+      await f.dispose();
+    }
   });
 
   test(`a held ${status} retry expires with the probe's original abort signal`, async () => {
@@ -202,9 +235,13 @@ for (const status of [429, 529]) {
       expect((await winner).outcome).toBe("timeout");
       expect(f.attempts[3]!.signal.aborted).toBe(true);
       expect(f.client.breaker()).toEqual({
-        open: true, consecutiveFailures: BREAKER_FAILURES + 1, retryAt: f.clock.t + 2 * BREAKER_BASE_MS,
+        open: true,
+        consecutiveFailures: BREAKER_FAILURES + 1,
+        retryAt: f.clock.t + 2 * BREAKER_BASE_MS,
       });
-    } finally { await f.dispose(); }
+    } finally {
+      await f.dispose();
+    }
   });
 }
 
@@ -217,7 +254,9 @@ test("ordinary closed-breaker requests can run concurrently", async () => {
     for (const held of f.pending) held.resolve(answered());
     expect((await Promise.all(calls)).map((result) => result.answers)).toEqual([answers, answers]);
     expect(f.client.breaker()).toEqual({ open: false, consecutiveFailures: 0, retryAt: null });
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });
 
 test("an earlier ordinary completion cannot release a pending probe", async () => {
@@ -244,15 +283,22 @@ test("an earlier ordinary completion cannot release a pending probe", async () =
     expect(f.attempts).toHaveLength(BREAKER_FAILURES + 3);
     f.pending[5]!.resolve(answered());
     expect((await ordinary).outcome).toBe("answered");
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });
 
 test("missing keys skip without reserving a probe or counting a failure", async () => {
   const f = fixture({ apiKey: null });
   try {
     expect(f.client.enabled).toBe(false);
-    expect((await Promise.all([f.call(), f.call()])).map((result) => result.outcome)).toEqual(["no_key", "no_key"]);
+    expect((await Promise.all([f.call(), f.call()])).map((result) => result.outcome)).toEqual([
+      "no_key",
+      "no_key",
+    ]);
     expect(f.attempts).toHaveLength(0);
     expect(f.client.breaker()).toEqual({ open: false, consecutiveFailures: 0, retryAt: null });
-  } finally { await f.dispose(); }
+  } finally {
+    await f.dispose();
+  }
 });

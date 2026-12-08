@@ -39,36 +39,87 @@ import { until as waitFor } from "../../../tests/helpers/until";
 type Kind = "ask_user" | "ask_user_list" | "ask_user_rank" | "ask_user_form";
 const KINDS: Kind[] = ["ask_user", "ask_user_list", "ask_user_rank", "ask_user_form"];
 
-const QUESTIONS: AskUserQuestion[] = [{
-  question: "Which harbour first?", header: "Harbour", multiSelect: false,
-  options: [{ label: "Ithaca", description: "Home" }, { label: "Pylos", description: "Nestor’s court" }],
-}];
+const QUESTIONS: AskUserQuestion[] = [
+  {
+    question: "Which harbour first?",
+    header: "Harbour",
+    multiSelect: false,
+    options: [
+      { label: "Ithaca", description: "Home" },
+      { label: "Pylos", description: "Nestor’s court" },
+    ],
+  },
+];
 const LIST: AskUserListSpec = {
-  prompt: "Which stores are aboard?", scale: [{ label: "Aboard" }, { label: "Missing" }],
-  items: [{ id: "oars", label: "Spare oars" }, { id: "wine", label: "Wine from Maron" }], allowSkip: true, notes: true,
+  prompt: "Which stores are aboard?",
+  scale: [{ label: "Aboard" }, { label: "Missing" }],
+  items: [
+    { id: "oars", label: "Spare oars" },
+    { id: "wine", label: "Wine from Maron" },
+  ],
+  allowSkip: true,
+  notes: true,
 };
-const RANK: AskUserRankSpec = { prompt: "Rank the landings", items: [{ id: "aeolia", label: "Aeolia" }, { id: "scheria", label: "Scheria" }] };
+const RANK: AskUserRankSpec = {
+  prompt: "Rank the landings",
+  items: [
+    { id: "aeolia", label: "Aeolia" },
+    { id: "scheria", label: "Scheria" },
+  ],
+};
 const FORM: AskUserFormSpec = {
   prompt: "Plan the crossing",
-  nodes: [{ id: "course", kind: "single", prompt: "Which course?", options: [{ label: "Coast" }, { label: "Open sea" }] }],
+  nodes: [
+    {
+      id: "course",
+      kind: "single",
+      prompt: "Which course?",
+      options: [{ label: "Coast" }, { label: "Open sea" }],
+    },
+  ],
 };
 
 function answerFrame(kind: Kind, extra: Record<string, unknown>): ClientMessage {
   const base = { requestId: "req-1", ...extra };
   switch (kind) {
-    case "ask_user": return { type: "ask_user_response", ...base, answers: { "Which harbour first?": "Ithaca" } } as ClientMessage;
-    case "ask_user_list": return { type: "ask_user_list_response", ...base, answers: { oars: "Aboard" } } as ClientMessage;
-    case "ask_user_rank": return { type: "ask_user_rank_response", ...base, order: ["scheria", "aeolia"], unchanged: false } as ClientMessage;
-    case "ask_user_form": return { type: "ask_user_form_response", ...base, answers: { course: { value: "Coast" } } } as ClientMessage;
+    case "ask_user":
+      return {
+        type: "ask_user_response",
+        ...base,
+        answers: { "Which harbour first?": "Ithaca" },
+      } as ClientMessage;
+    case "ask_user_list":
+      return {
+        type: "ask_user_list_response",
+        ...base,
+        answers: { oars: "Aboard" },
+      } as ClientMessage;
+    case "ask_user_rank":
+      return {
+        type: "ask_user_rank_response",
+        ...base,
+        order: ["scheria", "aeolia"],
+        unchanged: false,
+      } as ClientMessage;
+    case "ask_user_form":
+      return {
+        type: "ask_user_form_response",
+        ...base,
+        answers: { course: { value: "Coast" } },
+      } as ClientMessage;
   }
 }
 
 function ask(bridge: BackendBridge, kind: Kind): Promise<unknown> {
   switch (kind) {
-    case "ask_user": return bridge.askUser!("req-1", QUESTIONS);
-    case "ask_user_list": return bridge.askUserList!("req-1", LIST);
-    case "ask_user_rank": return bridge.askUserRank!("req-1", RANK);
-    case "ask_user_form": return bridge.askUserForm!("req-1", FORM);
+    case "ask_user":
+      return bridge.askUser!("req-1", QUESTIONS);
+    case "ask_user_list":
+      return bridge.askUserList!("req-1", LIST);
+    case "ask_user_rank":
+      return bridge.askUserRank!("req-1", RANK);
+    case "ask_user_form":
+      return bridge.askUserForm!("req-1", FORM);
   }
 }
 
@@ -78,31 +129,54 @@ function ask(bridge: BackendBridge, kind: Kind): Promise<unknown> {
  * `advanceTo` runs held callbacks that are due, in registration order.
  */
 function turnLimitClock(limitMs: number) {
-  const descriptors = (["setTimeout", "clearTimeout"] as const).map(name => Object.getOwnPropertyDescriptor(globalThis, name)!);
+  const descriptors = (["setTimeout", "clearTimeout"] as const).map((name) =>
+    Object.getOwnPropertyDescriptor(globalThis, name)!,
+  );
   const nativeSet = globalThis.setTimeout;
   const nativeClear = globalThis.clearTimeout;
   type Held = { delay: number; due: number; fn: () => void; cleared: boolean; fired: boolean };
   const registrations: Held[] = [];
   let now = 0;
   const held = new Set<Held>();
-  Object.defineProperty(globalThis, "setTimeout", { ...descriptors[0], value: ((fn: (...a: unknown[]) => void, delay?: number, ...args: unknown[]) => {
-    if (delay !== limitMs) return nativeSet(fn, delay, ...args);
-    const timer: Held = { delay, due: now + delay, fn: () => fn(...args), cleared: false, fired: false };
-    registrations.push(timer); held.add(timer);
-    return timer as unknown as ReturnType<typeof setTimeout>;
-  }) as typeof setTimeout });
-  Object.defineProperty(globalThis, "clearTimeout", { ...descriptors[1], value: ((handle: unknown) => {
-    if (held.has(handle as Held)) { (handle as Held).cleared = true; held.delete(handle as Held); return; }
-    nativeClear(handle as ReturnType<typeof setTimeout>);
-  }) as typeof clearTimeout });
+  Object.defineProperty(globalThis, "setTimeout", {
+    ...descriptors[0],
+    value: ((fn: (...a: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      if (delay !== limitMs) return nativeSet(fn, delay, ...args);
+      const timer: Held = {
+        delay,
+        due: now + delay,
+        fn: () => fn(...args),
+        cleared: false,
+        fired: false,
+      };
+      registrations.push(timer);
+      held.add(timer);
+      return timer as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout,
+  });
+  Object.defineProperty(globalThis, "clearTimeout", {
+    ...descriptors[1],
+    value: ((handle: unknown) => {
+      if (held.has(handle as Held)) {
+        (handle as Held).cleared = true;
+        held.delete(handle as Held);
+        return;
+      }
+      nativeClear(handle as ReturnType<typeof setTimeout>);
+    }) as typeof clearTimeout,
+  });
   return {
     registrations,
-    get now() { return now; },
+    get now() {
+      return now;
+    },
     advanceTo(ms: number) {
       now = ms;
       for (const timer of registrations) {
         if (!held.has(timer) || timer.due > now) continue;
-        held.delete(timer); timer.fired = true; timer.fn();
+        held.delete(timer);
+        timer.fired = true;
+        timer.fn();
       }
     },
     restore() {
@@ -116,7 +190,9 @@ function turnLimitClock(limitMs: number) {
 /** A gate the test opens: the backend asks once it opens. */
 function gate() {
   let open!: () => void;
-  const opened = new Promise<void>(resolve => { open = resolve; });
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
   return { open, opened };
 }
 
@@ -134,40 +210,80 @@ function askingBackend(kind: Kind, timing: Timing) {
   const backend: AgentBackend = {
     id: "fake",
     capabilities: {
-      resume: true, permissions: true, thinking: true, attachments: true, askUser: true,
-      costReporting: true, concurrentSessions: true, followUp: false,
+      resume: true,
+      permissions: true,
+      thinking: true,
+      attachments: true,
+      askUser: true,
+      costReporting: true,
+      concurrentSessions: true,
+      followUp: false,
     },
     listProfiles: () => [{ id: "default", label: "Default" }],
     async startTurn({ bridge, signal }) {
       clock.startedAt = performance.now();
-      signal.addEventListener("abort", () => { clock.abortedAt = performance.now(); }, { once: true });
+      signal.addEventListener(
+        "abort",
+        () => {
+          clock.abortedAt = performance.now();
+        },
+        { once: true },
+      );
       bridge.emit({ type: "session_info", sessionId: "s1", isNew: true, providerId: "default" });
       await (timing.askWhen ?? Bun.sleep(timing.askAfterMs ?? 0));
       clock.askedAt = performance.now();
       try {
         settlements.push(await ask(bridge, kind));
-        if (timing.answerHoldMs) await new Promise((resolve) => {
-          const timer = setTimeout(resolve, timing.answerHoldMs);
-          signal.addEventListener("abort", () => { clearTimeout(timer); resolve(undefined); }, { once: true });
-        });
+        if (timing.answerHoldMs)
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, timing.answerHoldMs);
+            signal.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                resolve(undefined);
+              },
+              { once: true },
+            );
+          });
       } catch (error) {
         failures.push(error as Error);
       }
       if (signal.aborted) {
         bridge.emit({ type: "status", status: "cancelled" });
-        bridge.emit({ type: "result", sessionId: "s1", outcome: "cancelled", durationMs: 1, numTurns: 1, isError: false });
+        bridge.emit({
+          type: "result",
+          sessionId: "s1",
+          outcome: "cancelled",
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
       } else {
-        bridge.emit({ type: "result", sessionId: "s1", outcome: "success", durationMs: 1, numTurns: 1, isError: false });
+        bridge.emit({
+          type: "result",
+          sessionId: "s1",
+          outcome: "success",
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
       }
     },
-    async listSessions() { return []; },
-    async getHistory() { return []; },
+    async listSessions() {
+      return [];
+    },
+    async getHistory() {
+      return [];
+    },
   };
   return { backend, settlements, failures, clock };
 }
 
-
-const asPrincipal = (id: string) => ({ principal: testPrincipal(id), authorization: testAuthorization(id) });
+const asPrincipal = (id: string) => ({
+  principal: testPrincipal(id),
+  authorization: testAuthorization(id),
+});
 
 async function dispatched(kind: Kind, turnTimeoutMs: number, timing: Timing) {
   const fixture = askingBackend(kind, timing);
@@ -177,40 +293,68 @@ async function dispatched(kind: Kind, turnTimeoutMs: number, timing: Timing) {
   host.turnTimeoutMs = turnTimeoutMs;
   const c = fakeClient();
   await createWsHandlers(host, testPrincipal()).onOpen({} as Event, c.ws);
-  await dispatch(host, c.ws, { type: "chat_message", text: "Ask me" }, asPrincipal("test-principal"));
+  await dispatch(
+    host,
+    c.ws,
+    { type: "chat_message", text: "Ask me" },
+    asPrincipal("test-principal"),
+  );
   const send = async (msg: ClientMessage) => {
     const before = c.sent.length;
     await dispatch(host, c.ws, msg, asPrincipal("test-principal"));
     return c.sent.slice(before);
   };
-  const terminal = () => c.sent.find((f) => f.type === "result") as Extract<ServerMessage, { type: "result" }> | undefined;
+  const terminal = () =>
+    c.sent.find((f) => f.type === "result") as
+      | Extract<ServerMessage, { type: "result" }>
+      | undefined;
   return { ...fixture, host, c, send, terminal };
 }
 
-const requestTypeOf = (kind: Kind) => kind === "ask_user" ? "ask_user_request" : `${kind}_request`;
+const requestTypeOf = (kind: Kind) =>
+  kind === "ask_user" ? "ask_user_request" : `${kind}_request`;
 
 async function started(kind: Kind, turnTimeoutMs: number, timing: Timing) {
   const fixture = await dispatched(kind, turnTimeoutMs, timing);
   await waitFor(() => fixture.c.sent.some((f) => f.type === requestTypeOf(kind)));
-  const request = fixture.c.sent.find((f) => f.type === requestTypeOf(kind)) as { turnId: string; sessionId: string };
+  const request = fixture.c.sent.find((f) => f.type === requestTypeOf(kind)) as {
+    turnId: string;
+    sessionId: string;
+  };
   return { ...fixture, request };
 }
 
 const receipts = (frames: ServerMessage[]) => frames.filter((f) => f.type === "ask_answer_receipt");
 const cancelledStatuses = (frames: ServerMessage[]) =>
-  frames.filter((f): f is Extract<ServerMessage, { type: "status" }> => f.type === "status" && f.status === "cancelled");
+  frames.filter(
+    (f): f is Extract<ServerMessage, { type: "status" }> =>
+      f.type === "status" && f.status === "cancelled",
+  );
 
-const pendingAsks = (host: Awaited<ReturnType<typeof dispatched>>["host"]) => host.coordinator.pendingAskUser.size
-  + host.coordinator.pendingAskUserList.size + host.coordinator.pendingAskUserRank.size + host.coordinator.pendingAskUserForm.size;
+const pendingAsks = (host: Awaited<ReturnType<typeof dispatched>>["host"]) =>
+  host.coordinator.pendingAskUser.size +
+  host.coordinator.pendingAskUserList.size +
+  host.coordinator.pendingAskUserRank.size +
+  host.coordinator.pendingAskUserForm.size;
 
 describe("a pending question when the host's turn limit runs out", () => {
   let clock: ReturnType<typeof turnLimitClock> | undefined;
-  beforeEach(() => { resetForTests(); closeDb(); });
+  beforeEach(() => {
+    resetForTests();
+    closeDb();
+  });
   afterEach(() => {
     clock?.restore();
-    if (clock) expect(["setTimeout", "clearTimeout"].map(name => Object.getOwnPropertyDescriptor(globalThis, name)), "TURN_LIMIT_TIMER_DESCRIPTORS_RESTORED").toEqual(clock.descriptors);
+    if (clock)
+      expect(
+        ["setTimeout", "clearTimeout"].map((name) =>
+          Object.getOwnPropertyDescriptor(globalThis, name),
+        ),
+        "TURN_LIMIT_TIMER_DESCRIPTORS_RESTORED",
+      ).toEqual(clock.descriptors);
     clock = undefined;
-    resetForTests(); closeDb();
+    resetForTests();
+    closeDb();
   });
 
   for (const kind of KINDS) {
@@ -225,14 +369,26 @@ describe("a pending question when the host's turn limit runs out", () => {
         const { host, c, send, failures, settlements, terminal } = f;
         // The limit is armed once, at the configured value, before the backend runs.
         await waitFor(() => f.clock.startedAt !== undefined);
-        expect(clock.registrations.map(timer => timer.delay), "TURN_LIMIT_ARMED_ONCE_AT_CONFIGURED_VALUE").toEqual([TIMEOUT]);
+        expect(
+          clock.registrations.map((timer) => timer.delay),
+          "TURN_LIMIT_ARMED_ONCE_AT_CONFIGURED_VALUE",
+        ).toEqual([TIMEOUT]);
         clock.advanceTo(200);
         asks.open();
         await waitFor(() => c.sent.some((frame) => frame.type === requestTypeOf(kind)));
-        const request = c.sent.find((frame) => frame.type === requestTypeOf(kind)) as { turnId: string };
+        const request = c.sent.find((frame) => frame.type === requestTypeOf(kind)) as {
+          turnId: string;
+        };
         // The question neither pauses nor restarts the limit.
-        expect(clock.registrations.map(({ delay, due, cleared, fired }) => ({ delay, due, cleared, fired })), "TURN_LIMIT_NOT_RESTARTED_BY_QUESTION")
-          .toEqual([{ delay: TIMEOUT, due: TIMEOUT, cleared: false, fired: false }]);
+        expect(
+          clock.registrations.map(({ delay, due, cleared, fired }) => ({
+            delay,
+            due,
+            cleared,
+            fired,
+          })),
+          "TURN_LIMIT_NOT_RESTARTED_BY_QUESTION",
+        ).toEqual([{ delay: TIMEOUT, due: TIMEOUT, cleared: false, fired: false }]);
         clock.advanceTo(TIMEOUT - 1);
         expect(clock.registrations[0]!.fired, "TURN_LIMIT_NOT_EARLY").toBe(false);
         expect(pendingAsks(host)).toBe(1);
@@ -249,12 +405,21 @@ describe("a pending question when the host's turn limit runs out", () => {
         expect(pendingAsks(host)).toBe(0);
 
         // The terminal says so: still cancelled, never a success.
-        expect(cancelledStatuses(c.sent)).toEqual([expect.objectContaining({ detail: "Turn timed out", turnId: request.turnId })]);
-        expect(terminal()).toMatchObject({ outcome: "cancelled", outcomeDetail: HOST_TIMEOUT_OUTCOME_DETAIL, isError: false, turnId: request.turnId });
+        expect(cancelledStatuses(c.sent)).toEqual([
+          expect.objectContaining({ detail: "Turn timed out", turnId: request.turnId }),
+        ]);
+        expect(terminal()).toMatchObject({
+          outcome: "cancelled",
+          outcomeDetail: HOST_TIMEOUT_OUTCOME_DETAIL,
+          isError: false,
+          turnId: request.turnId,
+        });
         await waitFor(() => host.coordinator.running.size === 0);
 
         // A late answer to the ended question is closed, never accepted.
-        const late = await send(answerFrame(kind, { submissionId: "sub-late", turnId: request.turnId, sessionId: "s1" }));
+        const late = await send(
+          answerFrame(kind, { submissionId: "sub-late", turnId: request.turnId, sessionId: "s1" }),
+        );
         expect(receipts(late)[0]).toMatchObject({ state: "closed", reason: "ended" });
         expect(host.coordinator.askOutcome("req-1")?.state).not.toBe("accepted");
         expect(settlements).toEqual([]);
@@ -270,24 +435,39 @@ describe("a pending question when the host's turn limit runs out", () => {
         const { host, c, send, failures, settlements, terminal } = f;
         await waitFor(() => f.clock.startedAt !== undefined);
         clock.advanceTo(TIMEOUT);
-        expect(clock.registrations.map(timer => timer.fired), "TURN_LIMIT_RAN_OUT_BEFORE_QUESTION").toEqual([true]);
+        expect(
+          clock.registrations.map((timer) => timer.fired),
+          "TURN_LIMIT_RAN_OUT_BEFORE_QUESTION",
+        ).toEqual([true]);
         asks.open();
         await waitFor(() => terminal() !== undefined);
         expect(f.clock.abortedAt! <= f.clock.askedAt!).toBe(true);
 
         // Refused with the drain's reason, never shown, never left pending.
-        expect(failures.map(error => error.message)).toEqual(["Turn timed out"]);
+        expect(failures.map((error) => error.message)).toEqual(["Turn timed out"]);
         expect(settlements).toEqual([]);
-        expect(c.sent.some((frame) => frame.type === requestTypeOf(kind)), "LATE_QUESTION_NOT_SHOWN").toBe(false);
+        expect(
+          c.sent.some((frame) => frame.type === requestTypeOf(kind)),
+          "LATE_QUESTION_NOT_SHOWN",
+        ).toBe(false);
         expect(pendingAsks(host)).toBe(0);
-        expect(host.coordinator.askOutcome("req-1")).toMatchObject({ state: "closed", reason: "ended" });
-        expect(terminal()).toMatchObject({ outcome: "cancelled", outcomeDetail: HOST_TIMEOUT_OUTCOME_DETAIL, isError: false });
+        expect(host.coordinator.askOutcome("req-1")).toMatchObject({
+          state: "closed",
+          reason: "ended",
+        });
+        expect(terminal()).toMatchObject({
+          outcome: "cancelled",
+          outcomeDetail: HOST_TIMEOUT_OUTCOME_DETAIL,
+          isError: false,
+        });
         await waitFor(() => host.coordinator.running.size === 0);
 
         // Turn scope stamps the id on every frame; the result type does not declare it.
         const turnId = (terminal() as { turnId?: string }).turnId;
         expect(turnId).toBeString();
-        const late = await send(answerFrame(kind, { submissionId: "sub-late", turnId, sessionId: "s1" }));
+        const late = await send(
+          answerFrame(kind, { submissionId: "sub-late", turnId, sessionId: "s1" }),
+        );
         expect(receipts(late)[0]).toMatchObject({ state: "closed", reason: "ended" });
         expect(settlements).toEqual([]);
       });
@@ -308,8 +488,16 @@ describe("a pending question when the host's turn limit runs out", () => {
 
   test("a timely answer is receipt-confirmed and the turn completes without a timeout", async () => {
     clock = turnLimitClock(5_000);
-    const { request, send, settlements, terminal } = await started("ask_user_list", 5_000, { askAfterMs: 0 });
-    const frames = await send(answerFrame("ask_user_list", { submissionId: "sub-a", turnId: request.turnId, sessionId: "s1" }));
+    const { request, send, settlements, terminal } = await started("ask_user_list", 5_000, {
+      askAfterMs: 0,
+    });
+    const frames = await send(
+      answerFrame("ask_user_list", {
+        submissionId: "sub-a",
+        turnId: request.turnId,
+        sessionId: "s1",
+      }),
+    );
     expect(receipts(frames)[0]).toMatchObject({ state: "accepted", submissionId: "sub-a" });
     await waitFor(() => terminal() !== undefined);
     expect(settlements).toHaveLength(1);
@@ -319,18 +507,43 @@ describe("a pending question when the host's turn limit runs out", () => {
 
   test("an answer that wins the race stays accepted when the limit then ends the turn", async () => {
     clock = turnLimitClock(250);
-    const { host, request, send, settlements, failures, terminal } = await started("ask_user_rank", 250, { askAfterMs: 0, answerHoldMs: 5_000 });
-    const frames = await send(answerFrame("ask_user_rank", { submissionId: "sub-a", turnId: request.turnId, sessionId: "s1" }));
+    const { host, request, send, settlements, failures, terminal } = await started(
+      "ask_user_rank",
+      250,
+      { askAfterMs: 0, answerHoldMs: 5_000 },
+    );
+    const frames = await send(
+      answerFrame("ask_user_rank", {
+        submissionId: "sub-a",
+        turnId: request.turnId,
+        sessionId: "s1",
+      }),
+    );
     expect(receipts(frames)[0]).toMatchObject({ state: "accepted" });
     clock.advanceTo(250);
-    expect(clock.registrations.map(timer => timer.fired), "RACE_LIMIT_FIRES_AFTER_ACCEPTED_ANSWER").toEqual([true]);
+    expect(
+      clock.registrations.map((timer) => timer.fired),
+      "RACE_LIMIT_FIRES_AFTER_ACCEPTED_ANSWER",
+    ).toEqual([true]);
     await waitFor(() => terminal() !== undefined);
-    expect(terminal()).toMatchObject({ outcome: "cancelled", outcomeDetail: HOST_TIMEOUT_OUTCOME_DETAIL });
+    expect(terminal()).toMatchObject({
+      outcome: "cancelled",
+      outcomeDetail: HOST_TIMEOUT_OUTCOME_DETAIL,
+    });
     // Only the winning outcome settled: the answer, once, and no drain of it.
     expect(settlements).toHaveLength(1);
     expect(failures).toEqual([]);
-    expect(host.coordinator.askOutcome("req-1")).toMatchObject({ state: "accepted", submissionId: "sub-a" });
-    const repeat = await send(answerFrame("ask_user_rank", { submissionId: "sub-a", turnId: request.turnId, sessionId: "s1" }));
+    expect(host.coordinator.askOutcome("req-1")).toMatchObject({
+      state: "accepted",
+      submissionId: "sub-a",
+    });
+    const repeat = await send(
+      answerFrame("ask_user_rank", {
+        submissionId: "sub-a",
+        turnId: request.turnId,
+        sessionId: "s1",
+      }),
+    );
     expect(receipts(repeat)[0]).toMatchObject({ state: "accepted", submissionId: "sub-a" });
   });
 });

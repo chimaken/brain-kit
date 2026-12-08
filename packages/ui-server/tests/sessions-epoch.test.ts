@@ -83,7 +83,7 @@ function sessionApp(clients = new ClientSet()): Hono {
       rateLimiter: passkeyContext.rateLimiter,
       passwordDisabled: (c) => passwordLoginDisabled(c, passkeyContext),
       verifyPassword: async (password) => password === PASSWORD,
-    })
+    }),
   );
   app.use("/api/*", authGuard("password", auth, db));
   app.route("/api", passkeyManagementRoutes("password", passkeyContext));
@@ -105,7 +105,10 @@ async function loginCookie(app: Hono): Promise<string> {
   return response.headers.get("set-cookie")!.split(";")[0]!;
 }
 
-function liveSocket(clients: ClientSet, principalId: string): {
+function liveSocket(
+  clients: ClientSet,
+  principalId: string,
+): {
   closed: Array<[number | undefined, string | undefined]>;
 } {
   const closed: Array<[number | undefined, string | undefined]> = [];
@@ -124,7 +127,7 @@ function seedCredential(id: string): void {
     `INSERT INTO passkey_credentials
        (id, public_key, counter, transports, rp_id, aaguid, device_type,
         backed_up, label, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     new Uint8Array([1, 2, 3]),
@@ -135,7 +138,7 @@ function seedCredential(id: string): void {
     "multiDevice",
     1,
     "Test key",
-    1_000
+    1_000,
   );
 }
 
@@ -181,10 +184,18 @@ describe("passkey credential revocation", () => {
     });
 
     expect(response.status).toBe(200);
-    expect((await app.request("/api/secret", { headers: { cookie: firstCookie } })).status).toBe(401);
-    expect((await app.request("/api/secret", { headers: { cookie: secondCookie } })).status).toBe(401);
-    expect((await app.request("/api/secret", { headers: { cookie: passwordCookie } })).status).toBe(200);
-    expect((await app.request("/api/secret", { headers: { cookie: otherCookie } })).status).toBe(200);
+    expect((await app.request("/api/secret", { headers: { cookie: firstCookie } })).status).toBe(
+      401,
+    );
+    expect((await app.request("/api/secret", { headers: { cookie: secondCookie } })).status).toBe(
+      401,
+    );
+    expect((await app.request("/api/secret", { headers: { cookie: passwordCookie } })).status).toBe(
+      200,
+    );
+    expect((await app.request("/api/secret", { headers: { cookie: otherCookie } })).status).toBe(
+      200,
+    );
     expect(firstSocket.closed).toEqual([[1008, "Sessions invalidated"]]);
     expect(secondSocket.closed).toEqual([[1008, "Sessions invalidated"]]);
     expect(passwordSocket.closed).toEqual([]);

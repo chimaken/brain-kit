@@ -21,32 +21,78 @@ class FixtureSocket {
   onclose: ((event: CloseEvent) => void) | null = null;
   onerror = null;
   sent: string[] = [];
-  constructor() { FixtureSocket.last = this; }
-  send(raw: string) { this.sent.push(raw); }
-  close() { this.readyState = 3; }
-  open() { this.readyState = 1; this.onopen?.(); }
-  frames(type: string) { return this.sent.map((raw) => JSON.parse(raw)).filter((f) => f.type === type); }
+  constructor() {
+    FixtureSocket.last = this;
+  }
+  send(raw: string) {
+    this.sent.push(raw);
+  }
+  close() {
+    this.readyState = 3;
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  frames(type: string) {
+    return this.sent.map((raw) => JSON.parse(raw)).filter((f) => f.type === type);
+  }
 }
 
 const T0 = Date.UTC(2026, 6, 12, 9, 41);
-const SESSION = { id: "odysseus-ithaca", title: "The way home to Ithaca", createdAt: T0, lastActiveAt: T0, totalCostUsd: 0, numTurns: 1, backendId: "claude" };
+const SESSION = {
+  id: "odysseus-ithaca",
+  title: "The way home to Ithaca",
+  createdAt: T0,
+  lastActiveAt: T0,
+  totalCostUsd: 0,
+  numTurns: 1,
+  backendId: "claude",
+};
 const PROVIDERS = [{ id: "claude", label: "Claude Opus", backendId: "claude" }];
 const BACKENDS = {
-  claude: { id: "claude", capabilities: { concurrentSessions: true, followUp: false, autonomous: true } },
+  claude: {
+    id: "claude",
+    capabilities: { concurrentSessions: true, followUp: false, autonomous: true },
+  },
   pi: { id: "pi", capabilities: { concurrentSessions: true, followUp: true, autonomous: false } },
-  codex: { id: "codex", capabilities: { concurrentSessions: true, followUp: true, autonomous: false } },
-  gemini: { id: "gemini", capabilities: { concurrentSessions: true, followUp: true, autonomous: false } },
+  codex: {
+    id: "codex",
+    capabilities: { concurrentSessions: true, followUp: true, autonomous: false },
+  },
+  gemini: {
+    id: "gemini",
+    capabilities: { concurrentSessions: true, followUp: true, autonomous: false },
+  },
 };
 // Configured, but missing their credentials (#1044).
-const ONE = [{ id: "ithaca-proxy", label: "Ithaca proxy · gpt-5.5", reason: "needs-credentials", backendId: "pi" }];
+const ONE = [
+  {
+    id: "ithaca-proxy",
+    label: "Ithaca proxy · gpt-5.5",
+    reason: "needs-credentials",
+    backendId: "pi",
+  },
+];
 const THREE = [
   ...ONE,
-  { id: "circe-relay", label: "Circe relay · o4-mini", reason: "needs-credentials", backendId: "codex" },
-  { id: "argo-bridge", label: "Argo bridge · gemini-2.5-pro", reason: "needs-credentials", backendId: "gemini" },
+  {
+    id: "circe-relay",
+    label: "Circe relay · o4-mini",
+    reason: "needs-credentials",
+    backendId: "codex",
+  },
+  {
+    id: "argo-bridge",
+    label: "Argo bridge · gemini-2.5-pro",
+    reason: "needs-credentials",
+    backendId: "gemini",
+  },
 ];
 const COPY = {
   one: "Ithaca proxy · gpt-5.5 needs credentials",
-  three: "Ithaca proxy · gpt-5.5, Circe relay · o4-mini, Argo bridge · gemini-2.5-pro need credentials",
+  three:
+    "Ithaca proxy · gpt-5.5, Circe relay · o4-mini, Argo bridge · gemini-2.5-pro need credentials",
 };
 
 let styles: HTMLStyleElement | undefined;
@@ -80,7 +126,10 @@ afterEach(() => {
 
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 /** A finite animation or transition still running: a drawer entering, a sheet rising (#992). */
-const moving = () => document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
+const moving = () =>
+  document
+    .getAnimations()
+    .some((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
 async function settle() {
   for (let i = 0; i < 4; i++) {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -90,7 +139,12 @@ async function settle() {
   expect(moving(), "entrances have settled").toBe(false);
 }
 
-async function mount(width: number, height: number, theme: "dark" | "light", unavailable: typeof THREE) {
+async function mount(
+  width: number,
+  height: number,
+  theme: "dark" | "light",
+  unavailable: typeof THREE,
+) {
   await page.viewport(width, height);
   const previous = await commands.formViewport(width, height);
   outer ??= previous;
@@ -103,26 +157,54 @@ async function mount(width: number, height: number, theme: "dark" | "light", una
     if (path.endsWith("/providers")) return Response.json(roster);
     return new Response("{}", { status: 404 });
   };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => request(String(url))));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => request(String(url))),
+  );
   host = document.createElement("div");
   host.style.cssText = `position:fixed;inset:0;width:${width}px;height:${height}px`;
   document.body.append(host);
   ui = createBrainUiRoot({ storage: null, request });
   ui.stores.ui.getState().setTheme(theme);
-  ui.stores.provider.setState({ available: PROVIDERS as never, unavailable: unavailable as never, backends: BACKENDS, pinnedId: "claude", loaded: true });
+  ui.stores.provider.setState({
+    available: PROVIDERS as never,
+    unavailable: unavailable as never,
+    backends: BACKENDS,
+    pinnedId: "claude",
+    loaded: true,
+  });
   const chat = ui.stores.chat.getState();
   chat.setActiveSession(SESSION.id);
   chat.setSessionBackend(SESSION.id, "claude");
-  chat.addUserMessage(SESSION.id, "Plan the return to Ithaca; the notes are in plans/ithaca.md.", "typed");
+  chat.addUserMessage(
+    SESSION.id,
+    "Plan the return to Ithaca; the notes are in plans/ithaca.md.",
+    "typed",
+  );
   chat.startAssistantMessage(SESSION.id);
   chat.appendText(SESSION.id, "Sail past the Sirens, then keep clear of Scylla.");
   chat.finishAssistantMessage(SESSION.id);
   renderer = createRoot(host);
-  flushSync(() => renderer!.render(<BrainUiProvider root={ui!}><AppShell><ChatPage /></AppShell></BrainUiProvider>));
+  flushSync(() =>
+    renderer!.render(
+      <BrainUiProvider root={ui!}>
+        <AppShell>
+          <ChatPage />
+        </AppShell>
+      </BrainUiProvider>,
+    ),
+  );
   ui.connection.connect();
   const socket = FixtureSocket.last!;
   flushSync(() => socket.open());
-  flushSync(() => ui!.stores.provider.setState({ available: PROVIDERS as never, unavailable: unavailable as never, backends: BACKENDS, loaded: true }));
+  flushSync(() =>
+    ui!.stores.provider.setState({
+      available: PROVIDERS as never,
+      unavailable: unavailable as never,
+      backends: BACKENDS,
+      loaded: true,
+    }),
+  );
   await document.fonts.ready;
   await settle();
   return { ui, socket };
@@ -142,9 +224,15 @@ function expectWhole(why: HTMLElement, within: Element, width: number, text: str
   expect(rect.left, "the reason starts inside its surface").toBeGreaterThanOrEqual(box.left - 0.5);
   expect(rect.right, "the reason ends inside its surface").toBeLessThanOrEqual(box.right + 0.5);
   expect(rect.right, "the reason ends on screen").toBeLessThanOrEqual(width + 0.5);
-  expect(document.documentElement.scrollWidth, "the page does not scroll sideways").toBeLessThanOrEqual(width);
+  expect(
+    document.documentElement.scrollWidth,
+    "the page does not scroll sideways",
+  ).toBeLessThanOrEqual(width);
   const style = getComputedStyle(why);
-  expect(style.textOverflow === "ellipsis" && style.overflow === "hidden", "no ellipsis on the reason").toBe(false);
+  expect(
+    style.textOverflow === "ellipsis" && style.overflow === "hidden",
+    "no ellipsis on the reason",
+  ).toBe(false);
   return Math.round(rect.height / parseFloat(style.lineHeight || "0"));
 }
 
@@ -165,7 +253,10 @@ const cases = [
 ] as const;
 
 for (const c of cases) {
-  for (const [count, unavailable] of [["one", ONE], ["three", THREE]] as const) {
+  for (const [count, unavailable] of [
+    ["one", ONE],
+    ["three", THREE],
+  ] as const) {
     const name = `${c.width}×${c.height} ${c.theme === "light" ? "paper" : "dark"}, ${count} unavailable`;
     const wraps = c.width === 320 && count === "three";
 
@@ -175,7 +266,9 @@ for (const c of cases) {
       expect(trigger, "the composer offers its model picker").not.toBeNull();
       trigger.click();
       await settle();
-      const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Model and effort"]')!;
+      const panel = document.querySelector<HTMLElement>(
+        '[role="dialog"][aria-label="Model and effort"]',
+      )!;
       const entry = panel.querySelector<HTMLElement>("button[data-locked-action]")!;
       const why = entry.lastElementChild as HTMLElement;
       const lines = expectWhole(why, panel, c.width, COPY[count]);
@@ -190,11 +283,15 @@ for (const c of cases) {
         flushSync(() => root.stores.ui.getState().setSessionPanelOpen(true));
         await settle();
       }
-      const more = [...document.querySelectorAll<HTMLElement>(`button[aria-label="More for ${SESSION.title}"]`)].find(visible)!;
+      const more = [
+        ...document.querySelectorAll<HTMLElement>(`button[aria-label="More for ${SESSION.title}"]`),
+      ].find(visible)!;
       expect(more, "the row offers its overflow").toBeTruthy();
       more.click();
       await settle();
-      const menu = document.querySelector<HTMLElement>(`[role="menu"][aria-label="Actions for ${SESSION.title}"]`)!;
+      const menu = document.querySelector<HTMLElement>(
+        `[role="menu"][aria-label="Actions for ${SESSION.title}"]`,
+      )!;
       const entry = menu.querySelector<HTMLElement>('[role="menuitem"]')!;
       const why = entry.lastElementChild as HTMLElement;
       const lines = expectWhole(why, menu, c.width, COPY[count]);
@@ -207,59 +304,95 @@ for (const c of cases) {
         const { ui: root, socket } = await mount(c.width, c.height, c.theme, unavailable);
         flushSync(() => root.stores.ui.getState().setPaletteOpen(true));
         await settle();
-        const entry = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-          .find((row) => row.textContent?.includes("Continue on another backend"))!;
+        const entry = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+          row.textContent?.includes("Continue on another backend"),
+        )!;
         expect(entry, "the palette offers the entry").toBeTruthy();
-        const why = [...entry.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === COPY[count])!;
+        const why = [...entry.querySelectorAll<HTMLElement>("span")].find(
+          (s) => s.textContent === COPY[count],
+        )!;
         expect(why, "the reason is printed in the row").toBeTruthy();
-        const palette = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]')!;
+        const palette = document.querySelector<HTMLElement>(
+          '[role="dialog"][aria-label="Command palette"]',
+        )!;
         expectWhole(why, entry, c.width, COPY[count]);
-        const label = [...entry.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === "Continue on another backend")!;
+        const label = [...entry.querySelectorAll<HTMLElement>("span")].find(
+          (s) => s.textContent === "Continue on another backend",
+        )!;
         // The label is never shrunk for the reason, however many backends it
         // names (#1106): neither is cut, and both sit inside the palette (the
         // reason inside its row, which is inside the palette).
-        expect(label.scrollWidth, "the entry's own label is not cut off").toBeLessThanOrEqual(label.clientWidth + 0.5);
+        expect(label.scrollWidth, "the entry's own label is not cut off").toBeLessThanOrEqual(
+          label.clientWidth + 0.5,
+        );
         const at = label.getBoundingClientRect();
         const box = palette.getBoundingClientRect();
-        expect(at.left, "the label starts inside the palette").toBeGreaterThanOrEqual(box.left - 0.5);
+        expect(at.left, "the label starts inside the palette").toBeGreaterThanOrEqual(
+          box.left - 0.5,
+        );
         expect(at.right, "the label ends inside the palette").toBeLessThanOrEqual(box.right + 0.5);
-        expect(entry.getBoundingClientRect().right, "the row ends inside the palette").toBeLessThanOrEqual(box.right + 0.5);
+        expect(
+          entry.getBoundingClientRect().right,
+          "the row ends inside the palette",
+        ).toBeLessThanOrEqual(box.right + 0.5);
         const reason = why.getBoundingClientRect();
         if (count === "one") {
           // One name fits beside the label: it stays on the label's line.
           const middle = (reason.top + reason.bottom) / 2;
-          expect(middle > at.top && middle < at.bottom, "the reason is on the label's line").toBe(true);
+          expect(middle > at.top && middle < at.bottom, "the reason is on the label's line").toBe(
+            true,
+          );
         } else {
           // Three do not: the reason drops under the label and wraps there.
-          expect(reason.top, "the reason is under the label").toBeGreaterThanOrEqual(at.bottom - 0.5);
-          expect(Math.abs(reason.left - at.left), "the reason starts at the label's edge").toBeLessThanOrEqual(0.5);
+          expect(reason.top, "the reason is under the label").toBeGreaterThanOrEqual(
+            at.bottom - 0.5,
+          );
+          expect(
+            Math.abs(reason.left - at.left),
+            "the reason starts at the label's edge",
+          ).toBeLessThanOrEqual(0.5);
         }
         expect(label.title).toBe("Continue on another backend");
-        expect(entry.getAttribute("aria-label")).toBe(`Continue on another backend, spends, ${COPY[count]}`);
+        expect(entry.getAttribute("aria-label")).toBe(
+          `Continue on another backend, spends, ${COPY[count]}`,
+        );
         await expectInert(entry, socket);
       });
     }
   }
 }
 
-for (const width of [1280, 320]) test(`created handoff entry at ${width}: destination composer focus follows device`, async () => {
-  // Mutations: discard destination returnFocus, or return the source opener on phone.
-  const { ui: root } = await mount(width, width === 320 ? 640 : 800, "dark", THREE);
-  const opener = host!.querySelector<HTMLElement>('[data-model-trigger]')!;
-  expect(opener, "real handoff source opener exists").not.toBeNull();
-  opener.focus();
-  const handoffId = "h-ithaca-entry-0001";
-  flushSync(() => root.stores.handoff.getState().open(SESSION.id, handoffId));
-  await settle();
-  expect(host!.querySelector('[role="dialog"][aria-modal="true"]'), "real handoff review opens").not.toBeNull();
-  root.stores.chat.getState().setSessionBackend("ogygia", "pi");
-  root.stores.chat.getState().addUserMessage("ogygia", "Review the mast and yard.", "typed");
-  flushSync(() => root.stores.handoff.getState().noteCreated(handoffId, "ogygia", true));
-  await settle();
-  expect(root.stores.chat.getState().activeSessionId, "destination session is active").toBe("ogygia");
-  expect(host!.querySelector('[role="dialog"][aria-modal="true"]'), "created review closes").toBeNull();
-  const composer = host!.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
-  expect(composer, "destination composer exists").not.toBeNull();
-  expect(document.activeElement, width >= 900 ? "created desktop focuses destination composer" : "created phone focus is body and keyboard stays down")
-    .toBe(width >= 900 ? composer : document.body);
-});
+for (const width of [1280, 320])
+  test(`created handoff entry at ${width}: destination composer focus follows device`, async () => {
+    // Mutations: discard destination returnFocus, or return the source opener on phone.
+    const { ui: root } = await mount(width, width === 320 ? 640 : 800, "dark", THREE);
+    const opener = host!.querySelector<HTMLElement>("[data-model-trigger]")!;
+    expect(opener, "real handoff source opener exists").not.toBeNull();
+    opener.focus();
+    const handoffId = "h-ithaca-entry-0001";
+    flushSync(() => root.stores.handoff.getState().open(SESSION.id, handoffId));
+    await settle();
+    expect(
+      host!.querySelector('[role="dialog"][aria-modal="true"]'),
+      "real handoff review opens",
+    ).not.toBeNull();
+    root.stores.chat.getState().setSessionBackend("ogygia", "pi");
+    root.stores.chat.getState().addUserMessage("ogygia", "Review the mast and yard.", "typed");
+    flushSync(() => root.stores.handoff.getState().noteCreated(handoffId, "ogygia", true));
+    await settle();
+    expect(root.stores.chat.getState().activeSessionId, "destination session is active").toBe(
+      "ogygia",
+    );
+    expect(
+      host!.querySelector('[role="dialog"][aria-modal="true"]'),
+      "created review closes",
+    ).toBeNull();
+    const composer = host!.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
+    expect(composer, "destination composer exists").not.toBeNull();
+    expect(
+      document.activeElement,
+      width >= 900
+        ? "created desktop focuses destination composer"
+        : "created phone focus is body and keyboard stays down",
+    ).toBe(width >= 900 ? composer : document.body);
+  });

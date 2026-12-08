@@ -79,7 +79,7 @@ async function issueCookie(principalId: string): Promise<{
 
 async function authenticate(
   cookie: string | undefined,
-  database: Database = db
+  database: Database = db,
 ): Promise<{ response: Response; principal: Principal | null }> {
   let principal: Principal | null = null;
   const app = new Hono();
@@ -151,12 +151,7 @@ describe("principal session cookie", () => {
   });
 
   test("a signed cookie naming an ambient principal is rejected", async () => {
-    const ambient = resolveAmbientPrincipal(
-      db,
-      "none",
-      "No authentication",
-      "No authentication"
-    );
+    const ambient = resolveAmbientPrincipal(db, "none", "No authentication", "No authentication");
     const authenticated = await authenticate(await signedCookie(ambient.id));
 
     expect(authenticated.response.status).toBe(401);
@@ -191,10 +186,7 @@ describe("principal session cookie", () => {
 
     db.prepare("DELETE FROM principals WHERE id = ?").run(unknown.id);
     revokePrincipal(db, revoked.id, Date.now());
-    db.prepare("UPDATE principals SET expires_at = ? WHERE id = ?").run(
-      Date.now() - 1,
-      expired.id
-    );
+    db.prepare("UPDATE principals SET expires_at = ? WHERE id = ?").run(Date.now() - 1, expired.id);
 
     for (const principal of [unknown, revoked, expired]) {
       const authenticated = await authenticate(cookies.get(principal.id));
@@ -212,11 +204,11 @@ describe("principal session cookie", () => {
     const healthy = create();
     db.prepare("UPDATE principals SET expires_at = ? WHERE id = ?").run(
       "not-an-integer",
-      corrupt.id
+      corrupt.id,
     );
 
     await expect(authenticate(await signedCookie(corrupt.id))).rejects.toThrow(
-      /Corrupt principal.*expires_at/
+      /Corrupt principal.*expires_at/,
     );
 
     const authenticated = await authenticate(await signedCookie(healthy.id));
@@ -229,9 +221,7 @@ describe("principal session cookie", () => {
     const original = await signedCookie(principal.id);
     const value = decodeURIComponent(original.slice(`${COOKIE_NAME}=`.length));
     const signature = value.slice(value.lastIndexOf("."));
-    const badSignature = `${COOKIE_NAME}=${encodeURIComponent(
-      "B".repeat(22) + signature
-    )}`;
+    const badSignature = `${COOKIE_NAME}=${encodeURIComponent("B".repeat(22) + signature)}`;
     const v1Cookie = await signedCookie(`${Date.now()}.0`);
     const counted = countingDatabase(db);
 
@@ -256,7 +246,7 @@ describe("principal session cookie", () => {
 
       db.prepare("UPDATE principals SET expires_at = ? WHERE id = ?").run(
         BASE_NOW + 180_000,
-        principal.id
+        principal.id,
       );
       const changed = await issueCookie(principal.id);
 
@@ -310,7 +300,7 @@ describe("principal session cookie", () => {
           },
         },
         verifyPassword: async () => true,
-      })
+      }),
     );
     app.use("/api/*", authGuard("password", auth, db));
     app.get("/api/secret", (c) => c.json({ ok: true }));
@@ -340,11 +330,13 @@ describe("principal session cookie", () => {
             closed.push([code, reason]);
           },
         },
-        agent.id
-      )
+        agent.id,
+      ),
     ).toBe(true);
     expect((await app.request("/api/secret", { headers: { cookie } })).status).toBe(200);
-    expect((await app.request("/api/secret", { headers: { cookie: agentCookie } })).status).toBe(200);
+    expect((await app.request("/api/secret", { headers: { cookie: agentCookie } })).status).toBe(
+      200,
+    );
 
     const logout = await app.request("/api/auth/logout", {
       method: "POST",
@@ -352,9 +344,11 @@ describe("principal session cookie", () => {
     });
     expect(logout.status).toBe(200);
     expect((await app.request("/api/secret", { headers: { cookie } })).status).toBe(401);
-    expect((await app.request("/api/secret", { headers: { cookie: agentCookie } })).status).toBe(401);
+    expect((await app.request("/api/secret", { headers: { cookie: agentCookie } })).status).toBe(
+      401,
+    );
     expect(
-      db.query("SELECT COUNT(*) AS count FROM principals WHERE revoked_at IS NULL").get()
+      db.query("SELECT COUNT(*) AS count FROM principals WHERE revoked_at IS NULL").get(),
     ).toEqual({ count: 0 });
     expect(closed).toEqual([
       [1008, "Sessions invalidated"],
@@ -375,14 +369,8 @@ describe("principal session cookie", () => {
     const clients = new ClientSet();
     const ownerClosed: Array<[number | undefined, string | undefined]> = [];
     const agentClosed: Array<[number | undefined, string | undefined]> = [];
-    clients.add(
-      { send() {}, close: (code, reason) => ownerClosed.push([code, reason]) },
-      owner.id
-    );
-    clients.add(
-      { send() {}, close: (code, reason) => agentClosed.push([code, reason]) },
-      agent.id
-    );
+    clients.add({ send() {}, close: (code, reason) => ownerClosed.push([code, reason]) }, owner.id);
+    clients.add({ send() {}, close: (code, reason) => agentClosed.push([code, reason]) }, agent.id);
     const app = new Hono();
     app.route(
       "/api",
@@ -393,7 +381,7 @@ describe("principal session cookie", () => {
             for (const id of ids) clients.closeFor(id, code, reason);
           },
         },
-      })
+      }),
     );
     app.use("/api/*", authGuard("password", runtime(), db));
     app.get("/api/secret", (c) => c.json({ ok: true }));
@@ -406,8 +394,12 @@ describe("principal session cookie", () => {
     expect(logout.status).toBe(200);
     expect(resolvePrincipal(db, agent.id)?.revokedAt).not.toBeNull();
     expect(resolvePrincipal(db, owner.id)?.revokedAt).toBeNull();
-    expect((await app.request("/api/secret", { headers: { cookie: agentCookie } })).status).toBe(401);
-    expect((await app.request("/api/secret", { headers: { cookie: ownerCookie } })).status).toBe(200);
+    expect((await app.request("/api/secret", { headers: { cookie: agentCookie } })).status).toBe(
+      401,
+    );
+    expect((await app.request("/api/secret", { headers: { cookie: ownerCookie } })).status).toBe(
+      200,
+    );
     expect(agentClosed).toEqual([[1008, "Sessions invalidated"]]);
     expect(ownerClosed).toEqual([]);
   });
@@ -427,7 +419,7 @@ describe("principal session cookie", () => {
           },
         },
         verifyPassword: async () => false,
-      })
+      }),
     );
 
     const response = await app.request("/api/auth/logout", {

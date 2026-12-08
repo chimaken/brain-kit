@@ -16,61 +16,118 @@ import { createHygieneReview } from "../src/inbox/hygiene-review.js";
 import { createInboxStore } from "../src/inbox/store.js";
 
 const CORE_CLI = resolve(import.meta.dir, "../../core/src/cli/brain.ts");
-const LOOM = "photos/penelope-loom.png", SHIELD = "photos/achilles-shield.jpg";
+const LOOM = "photos/penelope-loom.png",
+  SHIELD = "photos/achilles-shield.jpg";
 
 const clean: Array<() => void> = [];
-afterEach(() => { for (const fn of clean.splice(0).reverse()) fn(); });
+afterEach(() => {
+  for (const fn of clean.splice(0).reverse()) fn();
+});
 
 function run(cwd: string, ...args: string[]) {
-  const r = Bun.spawnSync(args, { cwd, env: { PATH: process.env.PATH ?? "", HOME: cwd, BRAIN_ROOT: cwd, GIT_CONFIG_NOSYSTEM: "1" } });
+  const r = Bun.spawnSync(args, {
+    cwd,
+    env: { PATH: process.env.PATH ?? "", HOME: cwd, BRAIN_ROOT: cwd, GIT_CONFIG_NOSYSTEM: "1" },
+  });
   return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 }
-function put(root: string, path: string, text: string) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); }
+function put(root: string, path: string, text: string) {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
 
 function setup() {
   const directory = mkdtempSync(join(tmpdir(), "brain-hygiene-media-review-"));
   clean.push(() => rmSync(directory, { force: true, recursive: true }));
-  const root = join(directory, "brain"); mkdirSync(root);
+  const root = join(directory, "brain");
+  mkdirSync(root);
   run(root, "git", "init", "-q", "-b", "main");
   put(root, ".gitignore", ".brain/\nbrain.db*\n.brain-index/\n");
   put(root, "brain.config.json", "{}");
   run(root, "git", "add", "-A");
-  run(root, "git", "-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.test", "commit", "-qm", "fixture");
-  put(root, LOOM, "loom bytes"); put(root, SHIELD, "shield bytes");
+  run(
+    root,
+    "git",
+    "-c",
+    "user.name=Odysseus",
+    "-c",
+    "user.email=odysseus@example.test",
+    "commit",
+    "-qm",
+    "fixture",
+  );
+  put(root, LOOM, "loom bytes");
+  put(root, SHIELD, "shield bytes");
   const cli = (...args: string[]) => {
     const r = run(root, process.execPath, CORE_CLI, ...args);
-    if (![0, 1].includes(r.code ?? -1)) throw new Error(`brain ${args.join(" ")} exited ${r.code}: ${r.stderr}`);
+    if (![0, 1].includes(r.code ?? -1))
+      throw new Error(`brain ${args.join(" ")} exited ${r.code}: ${r.stderr}`);
     return JSON.parse(r.stdout);
   };
-  const brain = { hygiene: async (args: readonly string[]) => cli("hygiene", "--json", ...args) } as unknown as BrainClient;
-  const db = createUiDb(join(directory, "ui.sqlite")); clean.push(() => db.close());
-  const principal = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 });
-  return { root, db, principal, brain, cli, review: createHygieneReview(db, { brain }), store: createInboxStore(db) };
+  const brain = {
+    hygiene: async (args: readonly string[]) => cli("hygiene", "--json", ...args),
+  } as unknown as BrainClient;
+  const db = createUiDb(join(directory, "ui.sqlite"));
+  clean.push(() => db.close());
+  const principal = createPrincipal(db, {
+    authMethod: "password",
+    label: "Odysseus",
+    ttlSeconds: 86400,
+  });
+  return {
+    root,
+    db,
+    principal,
+    brain,
+    cli,
+    review: createHygieneReview(db, { brain }),
+    store: createInboxStore(db),
+  };
 }
-const path = (item: InboxActionItem | null) => (item?.hygiene?.finding as { path?: string } | undefined)?.path;
-const leave = (item: InboxActionItem) => ({ type: "inbox_resolve" as const, itemId: item.id, optionId: "leave-pending" });
+const path = (item: InboxActionItem | null) =>
+  (item?.hygiene?.finding as { path?: string } | undefined)?.path;
+const leave = (item: InboxActionItem) => ({
+  type: "inbox_resolve" as const,
+  itemId: item.id,
+  optionId: "leave-pending",
+});
 
 test("Leave pending skips a media finding for this pass only, survives refresh and restart, and still counts", async () => {
   const f = setup();
   const first = (await f.review.command(f.principal.id, "start")).action!;
   expect(path(first)).toBe(SHIELD);
-  expect(first.options.map(o => o.id)).toEqual(["leave-pending", "check", "later", "dismiss"]);
+  expect(first.options.map((o) => o.id)).toEqual(["leave-pending", "check", "later", "dismiss"]);
   expect(f.review.read().review.media).toEqual({ awaitingReview: 2, setAside: 0, kept: 0 });
 
   await f.review.resolver.resolveAsync(f.principal.id, leave(first));
   const second = f.review.read();
   expect(path(second.action)).toBe(LOOM);
-  expect(second.review.deferred).toEqual([{ findingId: first.hygiene!.findingId, fingerprint: first.hygiene!.fingerprint }]);
+  expect(second.review.deferred).toEqual([
+    { findingId: first.hygiene!.findingId, fingerprint: first.hygiene!.fingerprint },
+  ]);
   expect(f.store.getItem(first.id)).toMatchObject({ status: "snoozed" });
   expect(f.store.getItem(first.id)?.waitUntil).toBeUndefined();
   // Deferral is not a decision: both files still await review, as sync reports.
   expect(second.review.media).toEqual({ awaitingReview: 2, setAside: 0, kept: 0 });
-  const synced = await (async () => { const { syncMediaCounts } = await import("../../core/src/lib/media-review.js");
-    const { assess } = await import("../../core/src/lib/sync/assess.js"); const { DEFAULT_MEDIA_POLICY } = await import("../../core/src/lib/media.js");
-    return syncMediaCounts(f.root, DEFAULT_MEDIA_POLICY, assess(f.root, DEFAULT_MEDIA_POLICY), new Date()); })();
-  expect(synced).toEqual({ pending: second.review.media!.awaitingReview, setAside: { dismissed: 0, snoozed: 0, kept: 0 } });
+  const synced = await (async () => {
+    const { syncMediaCounts } = await import("../../core/src/lib/media-review.js");
+    const { assess } = await import("../../core/src/lib/sync/assess.js");
+    const { DEFAULT_MEDIA_POLICY } = await import("../../core/src/lib/media.js");
+    return syncMediaCounts(
+      f.root,
+      DEFAULT_MEDIA_POLICY,
+      assess(f.root, DEFAULT_MEDIA_POLICY),
+      new Date(),
+    );
+  })();
+  expect(synced).toEqual({
+    pending: second.review.media!.awaitingReview,
+    setAside: { dismissed: 0, snoozed: 0, kept: 0 },
+  });
   // The log records nothing for a deferral.
-  expect(f.cli("hygiene", "list", "--json").entries.filter((e: { state: string }) => e.state !== "open")).toEqual([]);
+  expect(
+    f.cli("hygiene", "list", "--json").entries.filter((e: { state: string }) => e.state !== "open"),
+  ).toEqual([]);
 
   // Same-pass refresh and a restarted server keep the deferral.
   await f.review.command(f.principal.id, "refresh");

@@ -53,9 +53,18 @@ const activitySpanEventSchema = z.looseObject({
 });
 
 const activityTurnLifecycleSchema = z.looseObject({
-  hostEvents: z.array(z.looseObject({principalId: id, kind: z.enum(["turn_cancelled", "ask_user_cancelled", "principal_revoked", "follow_up"]), observedAt: z.number()})),
+  hostEvents: z.array(
+    z.looseObject({
+      principalId: id,
+      kind: z.enum(["turn_cancelled", "ask_user_cancelled", "principal_revoked", "follow_up"]),
+      observedAt: z.number(),
+    }),
+  ),
   skippedPhases: z.array(z.enum(["governed", "budget", "journal"])),
-  lifecycleId: id, turnId: id, sessionId: id.nullable(), backendRunId: id.nullable(),
+  lifecycleId: id,
+  turnId: id,
+  sessionId: id.nullable(),
+  backendRunId: id.nullable(),
   acceptedAt: z.number(),
   dequeuedAt: z.number().nullable(),
   governedStartedAt: z.number().nullable(),
@@ -75,7 +84,8 @@ const activityTurnLifecycleSchema = z.looseObject({
   budgetAdmissionMs: z.number().nullable(),
   journalBeginMs: z.number().nullable(),
   backendStartupMs: z.number().nullable(),
-  outcome: z.enum(["success", "error", "timeout", "cancelled", "denied", "interrupted"]).nullable(), reason: z.string().nullable(),
+  outcome: z.enum(["success", "error", "timeout", "cancelled", "denied", "interrupted"]).nullable(),
+  reason: z.string().nullable(),
 });
 
 export const serverActivitySnapshotSchema = z.looseObject({
@@ -102,20 +112,61 @@ export const serverActivityDeltaSchema = z.looseObject({
 // Freeze the later pre-stream phase vocabulary too: adding a new phase
 // would be rejected by that stricter consumer of timing records.
 const previousLifecycle = activityTurnLifecycleSchema.extend({
-  subPhases: z.array(z.looseObject({ phase: z.enum(["governed", "journal"]), name: z.string(), startedAt: z.number(),
-    endedAt: z.number().nullable(), elapsedMs: z.number().nullable() })).optional(),
+  subPhases: z
+    .array(
+      z.looseObject({
+        phase: z.enum(["governed", "journal"]),
+        name: z.string(),
+        startedAt: z.number(),
+        endedAt: z.number().nullable(),
+        elapsedMs: z.number().nullable(),
+      }),
+    )
+    .optional(),
 });
-export const previousSnapshotSchema = serverActivitySnapshotSchema.extend({ lifecycles: z.array(previousLifecycle).optional() });
-export const previousDeltaSchema = serverActivityDeltaSchema.extend({ lifecycle: previousLifecycle.optional() });
+export const previousSnapshotSchema = serverActivitySnapshotSchema.extend({
+  lifecycles: z.array(previousLifecycle).optional(),
+});
+export const previousDeltaSchema = serverActivityDeltaSchema.extend({
+  lifecycle: previousLifecycle.optional(),
+});
 
 // The prior scope schema keeps its closed dimension vocabulary unchanged.
 const scopeAmount = z.number().finite().nonnegative();
 export const previousScopeSummarySchema = z.looseObject({
   policySource: z.enum(["policy", "default"]),
-  limits: z.looseObject({ files_changed: scopeAmount, minutes: scopeAmount, tool_calls: scopeAmount, turn_bytes: scopeAmount }),
-  hardTimeoutMs: scopeAmount, calls: scopeAmount, minutes: scopeAmount, changedPaths: scopeAmount.nullable(), observedBytes: scopeAmount.nullable(),
-  coverage: z.enum(["observed_versions", "partial"]), observedAt: scopeAmount,
-  receipts: z.array(z.looseObject({ eventId: id, dimension: z.enum(["files_changed", "minutes", "tool_calls", "turn_bytes", "free_space_floor"]),
-    count: scopeAmount, cap: scopeAmount, overshoot: scopeAmount, newCap: scopeAmount.optional(), observedAt: scopeAmount, frozen: z.boolean(),
-    state: z.enum(["paused", "continued", "stopped", "voice_stopped", "ended_before_answer"]), submissionId: id.optional(), reason: z.string().optional() })),
+  limits: z.looseObject({
+    files_changed: scopeAmount,
+    minutes: scopeAmount,
+    tool_calls: scopeAmount,
+    turn_bytes: scopeAmount,
+  }),
+  hardTimeoutMs: scopeAmount,
+  calls: scopeAmount,
+  minutes: scopeAmount,
+  changedPaths: scopeAmount.nullable(),
+  observedBytes: scopeAmount.nullable(),
+  coverage: z.enum(["observed_versions", "partial"]),
+  observedAt: scopeAmount,
+  receipts: z.array(
+    z.looseObject({
+      eventId: id,
+      dimension: z.enum([
+        "files_changed",
+        "minutes",
+        "tool_calls",
+        "turn_bytes",
+        "free_space_floor",
+      ]),
+      count: scopeAmount,
+      cap: scopeAmount,
+      overshoot: scopeAmount,
+      newCap: scopeAmount.optional(),
+      observedAt: scopeAmount,
+      frozen: z.boolean(),
+      state: z.enum(["paused", "continued", "stopped", "voice_stopped", "ended_before_answer"]),
+      submissionId: id.optional(),
+      reason: z.string().optional(),
+    }),
+  ),
 });

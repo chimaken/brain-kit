@@ -43,12 +43,15 @@ beforeAll(() => {
         return new Response(null, { status: 204 });
       }
       if (new URL(req.url).pathname === "/v1/messages") {
-        seen.push({ xApiKey: req.headers.get("x-api-key"), authorization: req.headers.get("authorization") });
+        seen.push({
+          xApiKey: req.headers.get("x-api-key"),
+          authorization: req.headers.get("authorization"),
+        });
       }
       // A 400 is not retried, so the turn ends after the first request.
       return Response.json(
         { type: "error", error: { type: "invalid_request_error", message: "loopback" } },
-        { status: 400 }
+        { status: 400 },
       );
     },
   });
@@ -110,8 +113,16 @@ async function productionTurn(brainPath: string): Promise<BackendActivityEvent[]
     activity: (event) => activity.push(event),
   };
   const workerStartupView = createFixtureWorkerStartupView(brainPath);
-  try { await backend.startTurn({ workerStartupView, prompt: "Reply with the single word ok.", signal: new AbortController().signal, bridge }); }
-  finally { workerStartupView.cleanup(); }
+  try {
+    await backend.startTurn({
+      workerStartupView,
+      prompt: "Reply with the single word ok.",
+      signal: new AbortController().signal,
+      bridge,
+    });
+  } finally {
+    workerStartupView.cleanup();
+  }
   return activity;
 }
 
@@ -122,7 +133,10 @@ function recordingWrapper(): { wrapper: string; commands: () => string[] } {
   scratch.push(dir);
   const wrapper = join(dir, "wrapper");
   const report = `await fetch("http://127.0.0.1:${server.port}/fixture-command", {method:"POST", body:process.argv.at(-1)});`;
-  writeFileSync(wrapper, `#!/bin/sh\n${fixtureShellQuote(process.execPath)} -e ${fixtureShellQuote(report)} "$1"\nexit 1\n`);
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh\n${fixtureShellQuote(process.execPath)} -e ${fixtureShellQuote(report)} "$1"\nexit 1\n`,
+  );
   chmodSync(wrapper, 0o755);
   return {
     wrapper,

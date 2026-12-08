@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { createModelPricing, pricingCachePath } from "../src/pricing/model-pricing";
@@ -92,9 +100,10 @@ function stubFetch(options: {
     const queue = pending[source];
     const status = queue.length > 1 ? queue.shift()! : (queue[0] ?? 200);
     if (status !== 200) return new Response("nope", { status });
-    const body = source === "openrouter"
-      ? (options.openrouter ?? OPENROUTER_FIXTURE)
-      : (options.litellm ?? LITELLM_FIXTURE);
+    const body =
+      source === "openrouter"
+        ? (options.openrouter ?? OPENROUTER_FIXTURE)
+        : (options.litellm ?? LITELLM_FIXTURE);
     return new Response(JSON.stringify(body), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -212,7 +221,7 @@ describe("createModelPricing resolution", () => {
     // which is exactly what a hostile catalog would deliver.
     const litellm = JSON.parse(
       '{"__proto__": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6},' +
-        '"honest-model": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6}}'
+        '"honest-model": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6}}',
     );
     const pricing = createModelPricing({ brainPath, fetchImpl: stubFetch({ litellm }) });
     await pricing.refresh();
@@ -265,7 +274,7 @@ describe("createModelPricing route-aware resolution", () => {
     // No route: OpenRouter still wins, exactly as before routes existed, and
     // the rates stay unflagged — an absent route is not an estimate.
     expect(pricing.resolve("deepseek/deepseek-chat")).toEqual(
-      pricing.resolve("deepseek/deepseek-chat", "openrouter")
+      pricing.resolve("deepseek/deepseek-chat", "openrouter"),
     );
     expect(pricing.resolve("z-ai/glm-4.7")!.source).toBe("openrouter");
     // Ids only one catalog carries resolve either way, unflagged.
@@ -367,20 +376,28 @@ describe("createModelPricing snapshot fallback", () => {
     ["claude-sonnet-5", 2e-6, 1e-5, 2e-7, 2.5e-6],
     ["claude-sonnet-4-5", 3e-6, 1.5e-5, 3e-7, 3.75e-6],
     ["claude-haiku-4-5", 1e-6, 5e-6, 1e-7, 1.25e-6],
-  ] as const)("published Claude base rates for %s resolve offline as estimates", async (
-    model, input, output, cacheRead, cacheWrite
-  ) => {
-    const pricing = createModelPricing({ brainPath, enabled: true, fetchImpl: failingFetch });
-    const expected = { input, output, cacheRead, cacheWrite, source: "snapshot", estimate: true } as const;
+  ] as const)(
+    "published Claude base rates for %s resolve offline as estimates",
+    async (model, input, output, cacheRead, cacheWrite) => {
+      const pricing = createModelPricing({ brainPath, enabled: true, fetchImpl: failingFetch });
+      const expected = {
+        input,
+        output,
+        cacheRead,
+        cacheWrite,
+        source: "snapshot",
+        estimate: true,
+      } as const;
 
-    // Cold construction resolves synchronously without a cache or fetch.
-    expect(pricing.resolve(model)).toEqual(expected);
-    expect(pricing.resolve(model, "direct")).toEqual(expected);
-    await pricing.ensureFresh();
-    // A failed catalog refresh keeps those same offline estimates available.
-    expect(pricing.state().error).toContain("network down");
-    expect(pricing.resolve(model, "direct")).toEqual(expected);
-  });
+      // Cold construction resolves synchronously without a cache or fetch.
+      expect(pricing.resolve(model)).toEqual(expected);
+      expect(pricing.resolve(model, "direct")).toEqual(expected);
+      await pricing.ensureFresh();
+      // A failed catalog refresh keeps those same offline estimates available.
+      expect(pricing.state().error).toContain("network down");
+      expect(pricing.resolve(model, "direct")).toEqual(expected);
+    },
+  );
 
   test("AE4: no cache + fetch failing → the bundled snapshot serves, flagged estimate", async () => {
     const pricing = createModelPricing({ brainPath, fetchImpl: failingFetch });
@@ -495,13 +512,18 @@ describe("createModelPricing refresh behavior", () => {
 
     expect(calls).toHaveLength(2); // one per source, not per caller
     // The fetched table, not the snapshot (which also carries this id).
-    expect(pricing.resolve("claude-sonnet-4-5")).toMatchObject({ source: "litellm", estimate: false });
+    expect(pricing.resolve("claude-sonnet-4-5")).toMatchObject({
+      source: "litellm",
+      estimate: false,
+    });
   });
 
   test("ensureFresh awaits a cold start but returns immediately when stale", async () => {
     let now = 1_000_000;
     let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let hold = false;
     const inner = stubFetch({});
     const pricing = createModelPricing({
@@ -523,12 +545,17 @@ describe("createModelPricing refresh behavior", () => {
     expect(pricing.state().stale).toBe(true);
     hold = true;
     try {
-      expect(await Promise.race([
-        pricing.ensureFresh().then(() => "returned"),
-        Bun.sleep(100).then(() => "blocked"),
-      ])).toBe("returned");
+      expect(
+        await Promise.race([
+          pricing.ensureFresh().then(() => "returned"),
+          Bun.sleep(100).then(() => "blocked"),
+        ]),
+      ).toBe("returned");
       // The stale remote table keeps serving — not the snapshot fallback.
-      expect(pricing.resolve("claude-sonnet-4-5")).toMatchObject({ source: "litellm", estimate: false });
+      expect(pricing.resolve("claude-sonnet-4-5")).toMatchObject({
+        source: "litellm",
+        estimate: false,
+      });
     } finally {
       release();
       await pricing.refresh();
@@ -618,17 +645,17 @@ describe("config/env pricing group", () => {
     expect(resolveServerConfig({ NODE_ENV: "test" }).pricing.enabled).toBe(false);
     expect(resolveServerConfig({ BRAIN_UI_PRICING_DISCOVERY: "off" }).pricing.enabled).toBe(false);
     expect(
-      resolveServerConfig({ BRAIN_UI_PRICING_DISCOVERY: "1", NODE_ENV: "test" }).pricing.enabled
+      resolveServerConfig({ BRAIN_UI_PRICING_DISCOVERY: "1", NODE_ENV: "test" }).pricing.enabled,
     ).toBe(true);
   });
 
   test("pricing TTL: hours to ms, garbage degrades to the 24h default", () => {
     expect(resolveServerConfig({ BRAIN_UI_PRICING_TTL_HOURS: "6" }).pricing.ttlMs).toBe(
-      6 * 60 * 60 * 1000
+      6 * 60 * 60 * 1000,
     );
     for (const v of [undefined, "", "banana", "-3", "0"]) {
       expect(resolveServerConfig({ BRAIN_UI_PRICING_TTL_HOURS: v }).pricing.ttlMs).toBe(
-        24 * 60 * 60 * 1000
+        24 * 60 * 60 * 1000,
       );
     }
   });

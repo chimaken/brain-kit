@@ -9,11 +9,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 import { bundledClaudeBinary } from "./claude-binary";
-import {
-  createApp,
-  type BrainUiApp,
-  type CreateAppOptions,
-} from "../../src/app";
+import { createApp, type BrainUiApp, type CreateAppOptions } from "../../src/app";
 
 const BASE_ENV = [
   "AUTH_MODE",
@@ -94,7 +90,9 @@ export function withHeaders(base: HeadersInit, init: RequestInit = {}): RequestI
 }
 
 /** Run every step in order even when one throws; return the first error. */
-async function settleAll(steps: ReadonlyArray<() => unknown>): Promise<{ error: unknown } | undefined> {
+async function settleAll(
+  steps: ReadonlyArray<() => unknown>,
+): Promise<{ error: unknown } | undefined> {
   let failure: { error: unknown } | undefined;
   for (const step of steps) {
     try {
@@ -192,14 +190,18 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     dbPath,
     brainPath,
     piAgentDir,
-    fetch: async (path, init) =>
-      app.fetch(new Request(new URL(path, "http://localhost"), init)),
+    fetch: async (path, init) => app.fetch(new Request(new URL(path, "http://localhost"), init)),
     teardown: async () => {
       if (tornDown) return;
       tornDown = true;
       // Every step runs even when an earlier one throws, so the env is
       // restored after a failed close; the first error is rethrown (#5015).
-      const failure = await settleAll([() => app.close(), () => fixture.close(), removeTemporaryState, restoreEnv]);
+      const failure = await settleAll([
+        () => app.close(),
+        () => fixture.close(),
+        removeTemporaryState,
+        restoreEnv,
+      ]);
       if (failure) throw failure.error;
     },
   };

@@ -1,12 +1,5 @@
-import type {
-  ChatSession,
-  ProviderInfo,
-  SessionHistoryMessage,
-} from "@schlessera/brain-ui-sdk";
-import type {
-  AgentBackend,
-  BackendCapabilities,
-} from "@schlessera/brain-ui-sdk/server";
+import type { ChatSession, ProviderInfo, SessionHistoryMessage } from "@schlessera/brain-ui-sdk";
+import type { AgentBackend, BackendCapabilities } from "@schlessera/brain-ui-sdk/server";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 
 type ResultFrame = Extract<ServerMessage, { type: "result" }>;
@@ -18,8 +11,18 @@ type ResultFrame = Extract<ServerMessage, { type: "result" }>;
  * through its own branch.
  */
 export function resultFrame(sessionId: string, overrides: Partial<ResultFrame> = {}): ResultFrame {
-  const frame: ResultFrame = { type: "result", sessionId, outcome: "success", costUsd: 0, durationMs: 1, numTurns: 1, isError: false, ...overrides };
-  for (const [key, value] of Object.entries(overrides)) if (value === undefined) delete (frame as Partial<ResultFrame>)[key as keyof ResultFrame];
+  const frame: ResultFrame = {
+    type: "result",
+    sessionId,
+    outcome: "success",
+    costUsd: 0,
+    durationMs: 1,
+    numTurns: 1,
+    isError: false,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(overrides))
+    if (value === undefined) delete (frame as Partial<ResultFrame>)[key as keyof ResultFrame];
   return frame;
 }
 
@@ -52,10 +55,7 @@ export function makeFakeBackend(options: {
       ...DEFAULT_CAPABILITIES,
       ...options.capabilities,
     },
-    listProfiles: () =>
-      options.profiles ?? [
-        { id: options.id, label: options.id.toUpperCase() },
-      ],
+    listProfiles: () => options.profiles ?? [{ id: options.id, label: options.id.toUpperCase() }],
     startTurn: options.startTurn ?? (async () => {}),
     ...(options.followUp ? { followUp: options.followUp } : {}),
     async listSessions() {

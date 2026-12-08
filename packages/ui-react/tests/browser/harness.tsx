@@ -31,7 +31,11 @@ import { openScene, type SceneHandle } from "./offline/scene.ts";
 /** Installs the consumer styles for the calling spec file and removes them after it. */
 export function installConsumerStyles() {
   let styles: HTMLStyleElement;
-  beforeAll(async () => { styles = document.createElement("style"); styles.textContent = await commands.formConsumerStyles(); document.head.append(styles); });
+  beforeAll(async () => {
+    styles = document.createElement("style");
+    styles.textContent = await commands.formConsumerStyles();
+    document.head.append(styles);
+  });
   afterAll(() => styles.remove());
 }
 
@@ -41,7 +45,11 @@ export function installConsumerStyles() {
  * than scaled down to fit the runner. Both return to their earlier sizes when
  * the test finishes.
  */
-export async function sizeViewport(width: number, height: number, options: { outer?: boolean } = {}) {
+export async function sizeViewport(
+  width: number,
+  height: number,
+  options: { outer?: boolean } = {},
+) {
   const previous = { width: innerWidth, height: innerHeight };
   const outer = options.outer === false ? undefined : await commands.formViewport(width, height);
   onTestFinished(async () => {
@@ -71,7 +79,11 @@ export function createTestRoot(options: BrainUiRootOptions = {}): BrainUiRoot {
   const root = createBrainUiRoot({ storage: null, ...options });
   const dispose = root.dispose;
   let disposed = false;
-  root.dispose = () => { if (disposed) return; disposed = true; dispose(); };
+  root.dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    dispose();
+  };
   onTestFinished(() => root.dispose());
   return root;
 }
@@ -91,20 +103,33 @@ export interface Mounted {
  * Attaches a host to the page and a React root to it. When the test finishes
  * the root unmounts (unless the spec already did) and the host leaves the page.
  */
-export function mount(options: { root?: BrainUiRoot; style?: string; className?: string } = {}): Mounted {
+export function mount(
+  options: { root?: BrainUiRoot; style?: string; className?: string } = {},
+): Mounted {
   const host = document.createElement("div");
   if (options.style) host.style.cssText = options.style;
   if (options.className) host.className = options.className;
   document.body.append(host);
   const react: Root = createRoot(host);
   let mounted = true;
-  const unmount = () => { if (!mounted) return; mounted = false; flushSync(() => react.unmount()); };
-  onTestFinished(() => { unmount(); host.remove(); });
+  const unmount = () => {
+    if (!mounted) return;
+    mounted = false;
+    flushSync(() => react.unmount());
+  };
+  onTestFinished(() => {
+    unmount();
+    host.remove();
+  });
   return {
     host,
     react,
     render(node, { strict = false } = {}) {
-      const provided = options.root ? <BrainUiProvider root={options.root}>{node}</BrainUiProvider> : node;
+      const provided = options.root ? (
+        <BrainUiProvider root={options.root}>{node}</BrainUiProvider>
+      ) : (
+        node
+      );
       flushSync(() => react.render(strict ? <StrictMode>{provided}</StrictMode> : provided));
     },
     unmount,
@@ -115,12 +140,19 @@ export function mount(options: { root?: BrainUiRoot; style?: string; className?:
  * Runs axe on `element` and expects no violation. A failure lists each rule
  * with the nodes it found and axe's summary of what to fix.
  */
-export async function expectNoAxeViolations(element: Element, options: axe.RunOptions = {}, message = "axe violations") {
+export async function expectNoAxeViolations(
+  element: Element,
+  options: axe.RunOptions = {},
+  message = "axe violations",
+) {
   const { violations } = await axe.run(element, options);
-  expect(violations.map((violation) => ({
-    id: violation.id,
-    nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary })),
-  })), message).toEqual([]);
+  expect(
+    violations.map((violation) => ({
+      id: violation.id,
+      nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary })),
+    })),
+    message,
+  ).toEqual([]);
 }
 
 /**
@@ -134,7 +166,17 @@ export async function openOwnedScene(module: URL): Promise<SceneHandle> {
 
 function owned(scene: SceneHandle): SceneHandle {
   let closed = false;
-  const close = async () => { if (closed) return; closed = true; await scene.close(); };
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    await scene.close();
+  };
   onTestFinished(close);
-  return { ...scene, close, async sibling(copySession) { return owned(await scene.sibling(copySession)); } };
+  return {
+    ...scene,
+    close,
+    async sibling(copySession) {
+      return owned(await scene.sibling(copySession));
+    },
+  };
 }

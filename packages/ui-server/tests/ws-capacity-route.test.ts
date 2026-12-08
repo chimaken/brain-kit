@@ -17,10 +17,17 @@ import { testPrincipal } from "./helpers/principal";
 
 let app: BrainUiApp | undefined;
 let brainPath: string;
-beforeEach(() => { brainPath = mkdtempSync(join(tmpdir(), "odysseus-ws-capacity-")); });
+beforeEach(() => {
+  brainPath = mkdtempSync(join(tmpdir(), "odysseus-ws-capacity-"));
+});
 
 afterEach(async () => {
-  try { await app?.close(); } finally { app = undefined; rmSync(brainPath, { recursive: true, force: true }); }
+  try {
+    await app?.close();
+  } finally {
+    app = undefined;
+    rmSync(brainPath, { recursive: true, force: true });
+  }
 });
 
 describe("the /ws route at connection capacity", () => {
@@ -61,7 +68,7 @@ describe("the /ws route at connection capacity", () => {
             return true;
           },
         },
-      }
+      },
     );
 
     expect(response.status).toBe(503);
@@ -71,14 +78,14 @@ describe("the /ws route at connection capacity", () => {
     expect(
       observability.metrics.value("ws.connections.refused", {
         reason: "connection_limit",
-      })
+      }),
     ).toBe(1);
     expect(
       observability.logs.count({
         scope: "ws",
         severity: "WARN",
         body: "websocket connection refused",
-      })
+      }),
     ).toBe(1);
   });
 
@@ -104,17 +111,14 @@ describe("the /ws route at connection capacity", () => {
     });
     upgradeApp.get("/ws", createWsUpgrade(app.wsHost));
     let upgradeCalled = false;
-    const response = await upgradeApp.fetch(
-      new Request("http://localhost/ws"),
-      {
-        server: {
-          upgrade() {
-            upgradeCalled = true;
-            return false;
-          },
+    const response = await upgradeApp.fetch(new Request("http://localhost/ws"), {
+      server: {
+        upgrade() {
+          upgradeCalled = true;
+          return false;
         },
-      }
-    );
+      },
+    });
 
     expect(response.status).toBe(404);
     expect(upgradeCalled).toBe(true);

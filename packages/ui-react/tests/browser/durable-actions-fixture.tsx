@@ -14,7 +14,10 @@ import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { ActivityPage } from "../../src/components/activity/activity-page.js";
 import { SideRail } from "../../src/components/layout/side-rail.js";
 import { MobileTabBar } from "../../src/components/layout/mobile-tab-bar.js";
-import { createInboxFixtureServer, type InboxFixtureServer } from "../fixtures/inbox-fixture-server.js";
+import {
+  createInboxFixtureServer,
+  type InboxFixtureServer,
+} from "../fixtures/inbox-fixture-server.js";
 import { OWNED, describeHit, probeScope, touchFloor } from "./hit-reach.js";
 
 export const DAY = 86_400_000;
@@ -46,7 +49,11 @@ export function thread(id: string, extra: Partial<InboxThread> = {}): InboxThrea
   };
 }
 
-export function decision(id: string, threadId: string, extra: Partial<InboxActionItem> = {}): InboxActionItem {
+export function decision(
+  id: string,
+  threadId: string,
+  extra: Partial<InboxActionItem> = {},
+): InboxActionItem {
   return {
     id,
     dedupKey: id,
@@ -73,7 +80,10 @@ export function decision(id: string, threadId: string, extra: Partial<InboxActio
             operation: {
               toolName: "Edit",
               targetPath: "finances/ithaca-port.md",
-              input: { path: "finances/ithaca-port.md", append: "| 2026-07-12 | harbour fee | 12 dr |" },
+              input: {
+                path: "finances/ithaca-port.md",
+                append: "| 2026-07-12 | harbour fee | 12 dr |",
+              },
             },
           },
         },
@@ -147,7 +157,11 @@ export function registerDurableActionsHooks() {
   });
   afterEach(() => {
     disposeDevices();
-    window.history.replaceState(null, "", window.location.pathname + window.location.search + initialHash);
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search + initialHash,
+    );
     document.documentElement.dataset.theme = "dark";
     vi.unstubAllGlobals();
   });
@@ -184,7 +198,8 @@ export function api(notices: unknown[] = [], runs: Record<string, unknown> = {},
     if (path.endsWith("/activity/runs")) return Response.json({ live: [], history: [] });
     if (path.endsWith("/activity/inbox")) return Response.json({ intents: notices });
     const run = /\/activity\/runs?\/([^/]+)$/.exec(path);
-    if (run && runs[decodeURIComponent(run[1]!)]) return Response.json(runs[decodeURIComponent(run[1]!)]);
+    if (run && runs[decodeURIComponent(run[1]!)])
+      return Response.json(runs[decodeURIComponent(run[1]!)]);
     return new Response("{}", { status: 404 });
   };
 }
@@ -205,9 +220,14 @@ export async function mountDevice(
   // The app's own ground: translucent tints are measured against it.
   host.className = "bg-background text-foreground";
   document.body.append(host);
-  const ui = createBrainUiRoot({ storage: null, request: api(opts.notices, opts.runs, opts.stale) });
+  const ui = createBrainUiRoot({
+    storage: null,
+    request: api(opts.notices, opts.runs, opts.stale),
+  });
   ui.stores.connection.setState({ wsStatus: "connected" } as never);
-  const client = deviceServer.connect(id, (msg: ServerMessage) => ui.connection.handleServerMessage(msg));
+  const client = deviceServer.connect(id, (msg: ServerMessage) =>
+    ui.connection.handleServerMessage(msg),
+  );
   // Retained senders act only on this original fixture, even after UI disposal.
   ui.connection.send = (msg: ClientMessage) => deviceServer.receive(id, msg);
   if (opts.approval) {
@@ -243,8 +263,12 @@ export async function mountDevice(
   flushSync(() =>
     renderer.render(
       <BrainUiProvider root={ui}>
-        <div data-rail=""><SideRail /></div>
-        <div data-bar=""><MobileTabBar /></div>
+        <div data-rail="">
+          <SideRail />
+        </div>
+        <div data-bar="">
+          <MobileTabBar />
+        </div>
         <ActivityPage />
       </BrainUiProvider>,
     ),
@@ -255,7 +279,11 @@ export async function mountDevice(
     host,
     frames: () => client.sent,
     hello: async () => {
-      ui.connection.handleServerMessage({ type: "server_hello", protocolRev: 2, capabilities: { inbox: true } });
+      ui.connection.handleServerMessage({
+        type: "server_hello",
+        protocolRev: 2,
+        capabilities: { inbox: true },
+      });
       await settle();
     },
     reconnect: () => {
@@ -317,9 +345,10 @@ export function noOverflow(el: HTMLElement) {
       out.push(node.tagName + "." + node.className);
     }
   }
-  expect(document.documentElement.scrollWidth, "no page-level horizontal overflow").toBeLessThanOrEqual(
-    document.documentElement.clientWidth + 1,
-  );
+  expect(
+    document.documentElement.scrollWidth,
+    "no page-level horizontal overflow",
+  ).toBeLessThanOrEqual(document.documentElement.clientWidth + 1);
   return out;
 }
 
@@ -332,8 +361,16 @@ export async function migrationScene(row: ButtonRow, theme: "dark" | "light", wi
   server.seed(thread("t-harbour"), [
     decision("a-one", "t-harbour"),
     decision("a-two", "t-harbour"),
-    blockedWork("q-ready", "t-harbour", "none", { status: "ready", blockedByItemId: undefined, attempts: 0 }),
-    blockedWork("q-run", "t-harbour", "none", { status: "failed", blockedByItemId: undefined, runId: "run-raft" }),
+    blockedWork("q-ready", "t-harbour", "none", {
+      status: "ready",
+      blockedByItemId: undefined,
+      attempts: 0,
+    }),
+    blockedWork("q-run", "t-harbour", "none", {
+      status: "failed",
+      blockedByItemId: undefined,
+      runId: "run-raft",
+    }),
   ]);
   const notice = {
     id: 7,
@@ -367,7 +404,13 @@ export async function migrationScene(row: ButtonRow, theme: "dark" | "light", wi
       events: [],
     },
   };
-  const d = await mountDevice(server, "button-scene", { theme, width, stale: true, notices: [notice], runs });
+  const d = await mountDevice(server, "button-scene", {
+    theme,
+    width,
+    stale: true,
+    notices: [notice],
+    runs,
+  });
   const name =
     row === 1
       ? PRICING_NAME
@@ -411,7 +454,8 @@ export async function migrationScene(row: ButtonRow, theme: "dark" | "light", wi
   } else if ([8, 9, 16, 17].includes(row)) {
     await click(button(d.host, "Open the queue, 2 items"));
     if (row === 17) await page.getByRole("button", { name: /triage · share-q-ready/ }).click();
-    if (row === 8 || row === 9) await page.getByRole("button", { name: /triage · share-q-run/ }).click();
+    if (row === 8 || row === 9)
+      await page.getByRole("button", { name: /triage · share-q-run/ }).click();
   }
   await settle();
   return { d, name, locator: page.getByRole("button", { name, exact: true }) };
@@ -427,7 +471,10 @@ export function pillsReach(scope: HTMLElement, selector: string, label: string, 
   for (const pill of pills) {
     const name = describeHit(pill);
     expect(pill.classList.contains("bk-hit"), `${name}: carries the hit-area utility`).toBe(true);
-    expect(pill.getBoundingClientRect().height, `${name}: keeps its kit paint`).toBeCloseTo(paint, 0);
+    expect(pill.getBoundingClientRect().height, `${name}: keeps its kit paint`).toBeCloseTo(
+      paint,
+      0,
+    );
     expect(touchFloor(pill), `${name}: meets the touch floor`).toBe("met");
   }
   return pills;

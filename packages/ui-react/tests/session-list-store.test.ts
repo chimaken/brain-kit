@@ -10,16 +10,32 @@ type Answer = Awaited<ReturnType<BrainApi["sessions"]>>;
 
 /** A fake `GET /api/sessions`: every request waits until the test settles it. */
 function fakeApi() {
-  const requests: { cursor: string | undefined; resolve: (answer: Answer) => void; reject: (error: Error) => void }[] = [];
+  const requests: {
+    cursor: string | undefined;
+    resolve: (answer: Answer) => void;
+    reject: (error: Error) => void;
+  }[] = [];
   const api = {
-    sessions: (cursor?: string) => new Promise<Answer>((resolve, reject) => { requests.push({ cursor, resolve, reject }); }),
+    sessions: (cursor?: string) =>
+      new Promise<Answer>((resolve, reject) => {
+        requests.push({ cursor, resolve, reject });
+      }),
   } as unknown as BrainApi;
   return { api, requests };
 }
 
-const session = (id: string, title: string) => ({ id, title, createdAt: 0, lastActiveAt: 0, totalCostUsd: 0, numTurns: 1 }) as ListedSession;
-const answer = (sessions: ListedSession[], retained: { id: string; created_at: number }[] = [], retainedAfter?: string) =>
-  ({ sessions, retainedConversations: retained, ...(retainedAfter ? { retainedAfter } : {}) }) as unknown as Answer;
+const session = (id: string, title: string) =>
+  ({ id, title, createdAt: 0, lastActiveAt: 0, totalCostUsd: 0, numTurns: 1 }) as ListedSession;
+const answer = (
+  sessions: ListedSession[],
+  retained: { id: string; created_at: number }[] = [],
+  retainedAfter?: string,
+) =>
+  ({
+    sessions,
+    retainedConversations: retained,
+    ...(retainedAfter ? { retainedAfter } : {}),
+  }) as unknown as Answer;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const RETRY = "Could not refresh sessions. Please retry.";
 
@@ -27,7 +43,9 @@ describe("session-list refresh", () => {
   test("three calls during one request send one follow-up, after the first answer", async () => {
     const { api, requests } = fakeApi();
     const lists: (string | null)[][] = [];
-    const store = createSessionListStore({ api }, (sessions) => lists.push(sessions.map((s) => s.title)));
+    const store = createSessionListStore({ api }, (sessions) =>
+      lists.push(sessions.map((s) => s.title)),
+    );
     const first = store.getState().refresh();
     const second = store.getState().refresh();
     const third = store.getState().refresh();
@@ -54,7 +72,10 @@ describe("session-list refresh", () => {
     const store = createSessionListStore({ api });
     // The first caller's continuation runs before the follow-up's own, so it
     // asks again between the first chain settling and the follow-up starting.
-    const again = store.getState().refresh().then(() => store.getState().refresh());
+    const again = store
+      .getState()
+      .refresh()
+      .then(() => store.getState().refresh());
     const marked = store.getState().refresh();
     await settle();
     requests[0]!.resolve(answer([session("s1", "Aeolia")]));
@@ -84,7 +105,11 @@ describe("session-list refresh", () => {
     requests[2]!.resolve(answer([], [{ id: "v2", created_at: 2 }]));
     await two;
     expect(requests).toHaveLength(3);
-    expect(store.getState().sessions.map((s) => s.id)).toEqual(["s1", "dialogue:v1", "dialogue:v2"]);
+    expect(store.getState().sessions.map((s) => s.id)).toEqual([
+      "s1",
+      "dialogue:v1",
+      "dialogue:v2",
+    ]);
   });
 
   test("every chain walks all three retained pages: none is carried over from an earlier load", async () => {
@@ -101,7 +126,11 @@ describe("session-list refresh", () => {
       requests[from + 2]!.resolve(answer([], [{ id: "v3", created_at: 3 }]));
       await done;
       expect(requests.slice(from).map((r) => r.cursor)).toEqual([undefined, "c1", "c2"]);
-      expect(store.getState().sessions.map((s) => s.id)).toEqual(["dialogue:v1", "dialogue:v2", "dialogue:v3"]);
+      expect(store.getState().sessions.map((s) => s.id)).toEqual([
+        "dialogue:v1",
+        "dialogue:v2",
+        "dialogue:v3",
+      ]);
     }
   });
 
@@ -149,10 +178,31 @@ describe("session-list refresh", () => {
     const store = createSessionListStore({ api });
     const done = store.getState().refresh();
     await settle();
-    requests[0]!.resolve(answer([], [{ id: "v1", created_at: 1 }, { id: "v2", created_at: 2 }], "c1"));
+    requests[0]!.resolve(
+      answer(
+        [],
+        [
+          { id: "v1", created_at: 1 },
+          { id: "v2", created_at: 2 },
+        ],
+        "c1",
+      ),
+    );
     await settle();
-    requests[1]!.resolve(answer([], [{ id: "v2", created_at: 2 }, { id: "v3", created_at: 3 }]));
+    requests[1]!.resolve(
+      answer(
+        [],
+        [
+          { id: "v2", created_at: 2 },
+          { id: "v3", created_at: 3 },
+        ],
+      ),
+    );
     await done;
-    expect(store.getState().sessions.map((s) => s.id)).toEqual(["dialogue:v1", "dialogue:v2", "dialogue:v3"]);
+    expect(store.getState().sessions.map((s) => s.id)).toEqual([
+      "dialogue:v1",
+      "dialogue:v2",
+      "dialogue:v3",
+    ]);
   });
 });

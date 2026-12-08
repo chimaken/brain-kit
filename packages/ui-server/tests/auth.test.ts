@@ -1,12 +1,4 @@
-import {
-  describe,
-  test,
-  expect,
-  beforeAll,
-  beforeEach,
-  afterAll,
-  spyOn,
-} from "bun:test";
+import { describe, test, expect, beforeAll, beforeEach, afterAll, spyOn } from "bun:test";
 import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env";
 import {
@@ -28,10 +20,7 @@ import {
 } from "../src/observability/index";
 import { createUiDb } from "../src/db/client";
 import { clientIp } from "../src/middleware/tailscale";
-import {
-  createPrincipal,
-  resolvePrincipal,
-} from "../src/db/principals";
+import { createPrincipal, resolvePrincipal } from "../src/db/principals";
 
 const PASSWORD = "correct horse battery staple";
 let HASH = "";
@@ -90,32 +79,27 @@ describe("resolveAuthMode", () => {
   test("an unknown AUTH_MODE falls back to auto-detection", () => {
     expect(resolveAuthMode(auth({ AUTH_MODE: "carrier-pigeon" }))).toBe("tailscale");
     expect(
-      resolveAuthMode(auth({ AUTH_MODE: "carrier-pigeon", BRAIN_UI_PASSWORD_HASH: HASH }))
+      resolveAuthMode(auth({ AUTH_MODE: "carrier-pigeon", BRAIN_UI_PASSWORD_HASH: HASH })),
     ).toBe("password");
   });
 });
 
 describe("assertAuthConfig", () => {
   test("password mode requires hash + cookie secret", () => {
-    expect(() => assertAuthConfig("password", auth())).toThrow(
-      /BRAIN_UI_PASSWORD_HASH/
+    expect(() => assertAuthConfig("password", auth())).toThrow(/BRAIN_UI_PASSWORD_HASH/);
+    expect(() => assertAuthConfig("password", auth({ BRAIN_UI_PASSWORD_HASH: HASH }))).toThrow(
+      /COOKIE_SECRET/,
     );
     expect(() =>
-      assertAuthConfig("password", auth({ BRAIN_UI_PASSWORD_HASH: HASH }))
-    ).toThrow(/COOKIE_SECRET/);
-    expect(() =>
-      assertAuthConfig(
-        "password",
-        auth({ BRAIN_UI_PASSWORD_HASH: HASH, COOKIE_SECRET: SECRET })
-      )
+      assertAuthConfig("password", auth({ BRAIN_UI_PASSWORD_HASH: HASH, COOKIE_SECRET: SECRET })),
     ).not.toThrow();
   });
 
   test("none refuses a non-loopback host regardless of NODE_ENV", () => {
     for (const nodeEnv of ["production", "development", undefined]) {
-      expect(() =>
-        assertAuthConfig("none", auth({ NODE_ENV: nodeEnv, HOST: "0.0.0.0" }))
-      ).toThrow(/refuses to start/);
+      expect(() => assertAuthConfig("none", auth({ NODE_ENV: nodeEnv, HOST: "0.0.0.0" }))).toThrow(
+        /refuses to start/,
+      );
     }
   });
 
@@ -125,16 +109,13 @@ describe("assertAuthConfig", () => {
 
   test("none is allowed on a loopback host", () => {
     expect(() =>
-      assertAuthConfig("none", auth({ NODE_ENV: "production", HOST: "127.0.0.1" }))
+      assertAuthConfig("none", auth({ NODE_ENV: "production", HOST: "127.0.0.1" })),
     ).not.toThrow();
   });
 
   test("none on a non-loopback host requires the explicit escape hatch", () => {
     expect(() =>
-      assertAuthConfig(
-        "none",
-        auth({ HOST: "0.0.0.0", BRAIN_UI_DANGEROUSLY_DISABLE_AUTH: "1" })
-      )
+      assertAuthConfig("none", auth({ HOST: "0.0.0.0", BRAIN_UI_DANGEROUSLY_DISABLE_AUTH: "1" })),
     ).not.toThrow();
   });
 
@@ -158,15 +139,13 @@ function passwordApp() {
   const app = new Hono<AppEnv>();
   app.route(
     "/api",
-    authRoutes("password", runtime, { db: DB, revoker: { revokePrincipals() {} } })
+    authRoutes("password", runtime, { db: DB, revoker: { revokePrincipals() {} } }),
   );
   app.use("/api/*", authGuard("password", runtime, DB));
-  app.get("/api/secret", (c) =>
-    c.json({ ok: true, principal: c.get("principal") })
-  );
+  app.get("/api/secret", (c) => c.json({ ok: true, principal: c.get("principal") }));
   // Un-guarded probe so isWsAuthorized can be tested with a real Hono context.
   app.get("/wscheck", async (c) =>
-    c.json({ principal: await isWsAuthorized(c, "password", runtime, DB) })
+    c.json({ principal: await isWsAuthorized(c, "password", runtime, DB) }),
   );
   return app;
 }
@@ -214,11 +193,7 @@ describe("password login + guard", () => {
     expect(guarded.principal.authMethod).toBe("password");
     expect(guarded.principal.credentialId).toBeNull();
     expect(guarded.principal.label).toBe("Test Browser/1.0");
-    expect(
-      DB.query(
-        "SELECT kind, auth_method, credential_id FROM principals"
-      ).all()
-    ).toEqual([
+    expect(DB.query("SELECT kind, auth_method, credential_id FROM principals").all()).toEqual([
       { kind: "owner", auth_method: "password", credential_id: null },
     ]);
 
@@ -260,7 +235,7 @@ describe("password login + guard", () => {
       });
       expect(response.status).toBe(200);
       expect(
-        DB.prepare("SELECT label FROM principals ORDER BY created_at DESC LIMIT 1").get()
+        DB.prepare("SELECT label FROM principals ORDER BY created_at DESC LIMIT 1").get(),
       ).toEqual({ label: expected });
       DB.exec("DELETE FROM principals");
     }
@@ -281,9 +256,9 @@ describe("password login + guard", () => {
       });
       expect(response.status).toBe(200);
       if (index < 4) {
-        DB.prepare(
-          "UPDATE principals SET revoked_at = ? WHERE revoked_at IS NULL"
-        ).run(retainedPast);
+        DB.prepare("UPDATE principals SET revoked_at = ? WHERE revoked_at IS NULL").run(
+          retainedPast,
+        );
       }
     }
 
@@ -355,12 +330,10 @@ describe("password login + guard", () => {
           active--;
           return false;
         },
-      })
+      }),
     );
 
-    const requests = Array.from({ length: 6 }, () =>
-      login(app, "wrong", "10.9.9.10")
-    );
+    const requests = Array.from({ length: 6 }, () => login(app, "wrong", "10.9.9.10"));
     await Promise.race([
       enteredTwo,
       Bun.sleep(250).then(() => {
@@ -412,7 +385,7 @@ describe("login limiter storage", () => {
           }
           return password === PASSWORD;
         },
-      })
+      }),
     );
 
     // `global` used to produce the same `pw:global` key as the process-wide
@@ -464,12 +437,7 @@ describe("isWsAuthorized", () => {
   test("password mode rejects without a cookie", async () => {
     const ctx = { req: { header: () => undefined } };
     expect(
-      await isWsAuthorized(
-        ctx as never,
-        "password",
-        auth({ COOKIE_SECRET: SECRET }),
-        DB
-      )
+      await isWsAuthorized(ctx as never, "password", auth({ COOKIE_SECRET: SECRET }), DB),
     ).toBeNull();
   });
 
@@ -482,8 +450,8 @@ describe("isWsAuthorized", () => {
         ctx as never,
         "proxy",
         auth({ PROXY_AUTH_HEADER: "x-forwarded-user", TRUST_PROXY: "1" }),
-        DB
-      )
+        DB,
+      ),
     ).toMatchObject({ kind: "ambient", label: "odysseus" });
   });
 
@@ -496,8 +464,8 @@ describe("isWsAuthorized", () => {
         ctx as never,
         "proxy",
         auth({ PROXY_AUTH_HEADER: "x-forwarded-user" }),
-        DB
-      )
+        DB,
+      ),
     ).toBeNull();
   });
 });
@@ -545,7 +513,7 @@ describe("ambient principals", () => {
     }
 
     const rows = DB.prepare(
-      "SELECT id, kind, label FROM principals ORDER BY label"
+      "SELECT id, kind, label FROM principals ORDER BY label",
     ).all() as Array<{ id: string; kind: string; label: string }>;
     expect(rows).toHaveLength(cases.length);
     expect(new Set(rows.map(({ id }) => id)).size).toBe(cases.length);
@@ -576,9 +544,7 @@ describe("ambient principals", () => {
     expect(firstPrincipal.label).toBe(prefix);
     expect(secondPrincipal.label).toBe(prefix);
     expect(secondPrincipal.id).not.toBe(firstPrincipal.id);
-    expect(
-      DB.prepare("SELECT COUNT(*) AS count FROM principals").get()
-    ).toEqual({ count: 2 });
+    expect(DB.prepare("SELECT COUNT(*) AS count FROM principals").get()).toEqual({ count: 2 });
   });
 
   test("a changed derived ambient label is adopted without rejecting the request", async () => {
@@ -596,7 +562,7 @@ describe("ambient principals", () => {
     const principal = await first.json();
     DB.prepare("UPDATE principals SET label = ? WHERE id = ?").run(
       "Label from an older sanitizer",
-      principal.id
+      principal.id,
     );
 
     const response = await app.request("/api/principal", {
@@ -647,7 +613,7 @@ describe("ambient principals", () => {
       const inactive = await first.json();
       DB.prepare("UPDATE principals SET last_seen_at = ? WHERE id = ?").run(
         now - 30 * 24 * 60 * 60 * 1_000 - 1,
-        inactive.id
+        inactive.id,
       );
 
       clock.mockReturnValue(now + 60 * 60 * 1_000 + 1);
@@ -690,16 +656,10 @@ describe("ambient principals", () => {
 
       const ctx = {
         req: {
-          header: (name: string) =>
-            name === "x-forwarded-for" ? identity : undefined,
+          header: (name: string) => (name === "x-forwarded-for" ? identity : undefined),
         },
       };
-      const wsPrincipal = await isWsAuthorized(
-        ctx as never,
-        "tailscale",
-        runtime,
-        DB
-      );
+      const wsPrincipal = await isWsAuthorized(ctx as never, "tailscale", runtime, DB);
       expect(wsPrincipal).toMatchObject({
         id: httpPrincipal.id,
         kind: "ambient",
@@ -712,7 +672,7 @@ describe("ambient principals", () => {
     });
     const cleanPrincipal = await clean.json();
     const controlled = DB.prepare(
-      "SELECT id FROM principals WHERE label = ? ORDER BY created_at, id"
+      "SELECT id FROM principals WHERE label = ? ORDER BY created_at, id",
     ).all("100.64.0.42") as Array<{ id: string }>;
     expect(controlled).toHaveLength(2);
     expect(new Set(controlled.map(({ id }) => id)).size).toBe(2);
@@ -737,7 +697,7 @@ function observedPasswordApp(runtime: AuthRuntime = passwordAuth()): {
       revoker: { revokePrincipals() {} },
       log: observability.logger("auth"),
       failures: observability.meter("auth").createCounter("auth.failures"),
-    })
+    }),
   );
   return { app, observability };
 }
@@ -763,7 +723,7 @@ describe("login outcomes are observable", () => {
       observability.metrics.value("auth.failures", {
         reason: "invalid_password",
         method: "password",
-      })
+      }),
     ).toBe(1);
     const [record] = observability.logs.find({ scope: "auth", severity: "WARN" });
     expect(record.body).toBe("login failed");
@@ -782,7 +742,7 @@ describe("login outcomes are observable", () => {
       observability.metrics.value("auth.failures", {
         reason: "rate_limited",
         method: "password",
-      })
+      }),
     ).toBeGreaterThan(0);
     expect(observability.logs.count({ body: "login rate limited" })).toBeGreaterThan(0);
   });
@@ -816,7 +776,7 @@ describe("login outcomes are observable", () => {
       observability.metrics.value("auth.failures", {
         reason: "verify_error",
         method: "password",
-      })
+      }),
     ).toBe(1);
     const [record] = observability.logs.find({ scope: "auth", severity: "ERROR" });
     expect(record.body).toContain("BRAIN_UI_PASSWORD_HASH");
@@ -833,9 +793,7 @@ describe("login outcomes are observable", () => {
     await login(app, "wrong", "10.1.0.5");
     await login(app, "wrong", "10.1.0.6");
 
-    expect(
-      observability.logs.count({ body: "X-Forwarded-For ignored in password mode" })
-    ).toBe(1);
+    expect(observability.logs.count({ body: "X-Forwarded-For ignored in password mode" })).toBe(1);
   });
 });
 
@@ -863,7 +821,7 @@ describe("password login over a real socket", () => {
         db: DB,
         revoker: { revokePrincipals() {} },
         verifyPassword: async () => false,
-      })
+      }),
     );
     const server = Bun.serve({
       port: 0,
@@ -872,9 +830,7 @@ describe("password login over a real socket", () => {
     });
 
     const attempt = () => {
-      const bytes = new TextEncoder().encode(
-        JSON.stringify({ password: "x".repeat(257 * 1024) })
-      );
+      const bytes = new TextEncoder().encode(JSON.stringify({ password: "x".repeat(257 * 1024) }));
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           for (let offset = 0; offset < bytes.byteLength; offset += 64 * 1024) {
@@ -917,7 +873,7 @@ describe("password login admission", () => {
         db: DB,
         revoker: { revokePrincipals() {} },
         verifyPassword: async () => false,
-      })
+      }),
     );
     let bodyController: ReadableStreamDefaultController<Uint8Array> | undefined;
     const body = new ReadableStream<Uint8Array>({
@@ -951,8 +907,8 @@ describe("password login admission", () => {
             body,
             // @ts-expect-error -- streamed request bodies require duplex at runtime
             duplex: "half",
-          })
-        )
+          }),
+        ),
       );
       const status = await Promise.race([
         responsePromise.then((response) => response.status),

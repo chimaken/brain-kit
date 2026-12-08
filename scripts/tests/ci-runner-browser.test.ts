@@ -10,6 +10,8 @@
  * left running after it. With the libraries' default signal handlers, the
  * worker lived on with its browser closed, and both cases failed with
  * "Target page, context or browser has been closed" or "Target closed".
+ * The job output carries the runner's stop receipt, naming the worker and
+ * the sibling whose failure stopped it, before the worker's end.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -158,6 +160,30 @@ describe.skipIf(!executablePath || process.platform !== "linux")(
           output.split("\n").filter((line) => /\(fail\)|has been closed|Target closed/.test(line)),
           "STOPPED_WORKER_FALLOUT",
         ).toEqual([]);
+        type Printed = { event: string; name: string; failed?: string; signal?: string | null };
+        const printed: Printed[] = stdout
+          .split("\n")
+          .filter((line) => line.startsWith("BRAIN_CHECK_COMMAND "))
+          .map((line) => JSON.parse(line.slice("BRAIN_CHECK_COMMAND ".length)));
+        expect(
+          printed.map(({ event, name, failed, signal }): Printed => ({
+            event,
+            name,
+            failed,
+            signal,
+          })),
+          "STOP_RECEIPT_IN_JOB_OUTPUT",
+        ).toEqual([
+          { event: "start", name: "browser worker" },
+          { event: "start", name: "failing sibling" },
+          { event: "finish", name: "failing sibling", signal: null },
+          { event: "stop", name: "browser worker", failed: "failing sibling", signal: "SIGTERM" },
+          {
+            event: "interrupted",
+            name: "browser worker",
+            signal: library === "playwright" ? "SIGTERM" : null,
+          },
+        ]);
         const worker = readFileSync(join(dir, "receipts.jsonl"), "utf8")
           .trim()
           .split("\n")
@@ -166,7 +192,7 @@ describe.skipIf(!executablePath || process.platform !== "linux")(
         expect(
           worker.map((receipt) => receipt.event),
           "the runner stopped the worker before it finished",
-        ).toEqual(["start", "interrupted"]);
+        ).toEqual(["start", "stop", "interrupted"]);
         await until(
           () => chromeWith(marker).length === 0,
           () => `Chrome outlived its stopped worker: ${chromeWith(marker).join(", ")}`,

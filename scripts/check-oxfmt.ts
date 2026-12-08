@@ -1,5 +1,5 @@
 // Runs oxfmt (check-only by default, or --write via `bun run format`) with the
-// curated config in .oxfmtrc.json over the staged rollout scope (#5137).
+// curated config in .oxfmtrc.json over the listed JavaScript and TypeScript files.
 //
 // The file list comes from listTree (#5064) rather than oxfmt's own directory
 // walk so local runs and CI check the exact same set. Use the root package's
@@ -28,27 +28,11 @@ import { dirname, join, relative, resolve, sep } from "path";
 import { gitResult } from "./lib/git";
 import { listTree } from "./lib/source";
 
-/** The extensions oxfmt formats under the staged TypeScript/JavaScript rollout. */
+/** The JavaScript and TypeScript extensions the formatter checks. */
 export const FORMATTED = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
-/**
- * Directories currently enrolled in the oxfmt gate (Option B staged rollout,
- * docs/decisions/code-formatting.md). New stages append globs here and
- * record each bulk-format squash commit in .git-blame-ignore-revs.
- */
-export const OXFMT_SCOPE = [
-  "packages/*/src/**",
-  "packages/{apify,common,compute-boat,core,geo,host-runtime,module-*}/**",
-  "packages/{render-template,scrape,ui-backend-*,ui-kit,ui-render-puppeteer,ui-sdk}/**",
-  "packages/ui-react/tests/render/**",
-  "packages/ui-react/tests/[a-l]*.*",
-  "scripts/**",
-  "tests/**",
-  "experiments/**",
-  "website/**",
-  "evals/**",
-  "template/**",
-] as const;
+/** Every listed JavaScript and TypeScript file, subject to OXFMT_EXCLUSIONS. */
+export const OXFMT_SCOPE = ["**"] as const;
 
 /**
  * Listed files of a formatted extension excluded from the gate, each with its

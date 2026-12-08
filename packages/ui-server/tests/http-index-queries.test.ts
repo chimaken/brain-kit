@@ -11,7 +11,15 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { generateSignedCookie } from "hono/cookie";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,8 +32,19 @@ import { seedServingDb } from "./helpers/serving-seed.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SECRET = "index-query-fixture-secret-0123456789";
-const AUTH_ENV = { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: SECRET, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1" };
-const GRAPH_ROUTES = ["/api/graph/meta", "/api/graph/clusters", "/api/graph/neighborhood?center=notes/odysseus.md", "/api/graph/discovery", "/api/graph/maintenance"];
+const AUTH_ENV = {
+  AUTH_MODE: "password",
+  BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash",
+  COOKIE_SECRET: SECRET,
+  BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1",
+};
+const GRAPH_ROUTES = [
+  "/api/graph/meta",
+  "/api/graph/clusters",
+  "/api/graph/neighborhood?center=notes/odysseus.md",
+  "/api/graph/discovery",
+  "/api/graph/maintenance",
+];
 const OVERRIDES = "- Odysseus → oh-DISS-ee-us\n- Ithaca -> ITH-uh-kuh\n";
 
 const temporary: string[] = [];
@@ -42,9 +61,23 @@ async function cliIndex(notes: Record<string, string>): Promise<string> {
     writeFileSync(join(dir, path), body);
   }
   const env: Record<string, string | undefined> = { ...process.env, BRAIN_ROOT: dir };
-  for (const name of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "TYPESAFE_API_KEY", "BRAIN_RERANK_MODE"]) delete env[name];
-  const child = Bun.spawn([process.execPath, join(ROOT, "packages/core/src/cli/brain.ts"), "index", "--force", "--json"], { cwd: dir, env, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  for (const name of [
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "TYPESAFE_API_KEY",
+    "BRAIN_RERANK_MODE",
+  ])
+    delete env[name];
+  const child = Bun.spawn(
+    [process.execPath, join(ROOT, "packages/core/src/cli/brain.ts"), "index", "--force", "--json"],
+    { cwd: dir, env, stdout: "pipe", stderr: "pipe", stdin: "ignore" },
+  );
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
   expect(code, err).toBe(0);
   expect(JSON.parse(out).total).toBeGreaterThan(0);
   const db = new Database(join(dir, ".brain-index", "brain.db"));
@@ -59,9 +92,18 @@ const note = (title: string, tags: string, body: string, updated = "2026-07-12")
 beforeAll(async () => {
   indexA = await cliIndex({
     "AGENTS.md": "# Voyage entry\n\nStart with [[odysseus]].\n",
-    "notes/odysseus.md": note("Odysseus", "Ithaca, Voyage", "Sails for [[ithaca]] past [[Scylla Strait]] and [[penelope]].\n**Odysseus Laertiades** keeps the MCP log. MCP keeps the bearings."),
+    "notes/odysseus.md": note(
+      "Odysseus",
+      "Ithaca, Voyage",
+      "Sails for [[ithaca]] past [[Scylla Strait]] and [[penelope]].\n**Odysseus Laertiades** keeps the MCP log. MCP keeps the bearings.",
+    ),
     "notes/ithaca.md": note("Ithaca", "Ithaca", "Home of [[penelope]]. [[odysseus]] returns."),
-    "notes/penelope.md": note("Penelope", "Ithaca", "Weaves and unweaves; waits for [[odysseus]].", "2025-01-01"),
+    "notes/penelope.md": note(
+      "Penelope",
+      "Ithaca",
+      "Weaves and unweaves; waits for [[odysseus]].",
+      "2025-01-01",
+    ),
     "notes/calypso.md": note("Calypso", "Ogygia", "An island with no links out."),
   });
   indexB = await cliIndex({
@@ -70,7 +112,9 @@ beforeAll(async () => {
   });
 });
 
-afterAll(() => { for (const dir of temporary) rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => {
+  for (const dir of temporary) rmSync(dir, { recursive: true, force: true });
+});
 afterEach(() => setCoreModuleLoaderForTesting(null));
 
 interface Booted extends HttpContractApp {
@@ -79,13 +123,32 @@ interface Booted extends HttpContractApp {
   cacheFile: string;
 }
 
-async function boot(options: { index?: string | null; speechProvider?: SpeechProvider; env?: Record<string, string> } = {}): Promise<Booted> {
-  const t = await httpContractApp({ env: { ...AUTH_ENV, ...options.env }, ...(options.speechProvider ? { speechProvider: options.speechProvider } : {}) });
-  if (options.index !== null) { mkdirSync(join(t.brainPath, ".brain-index"), { recursive: true }); copyFileSync(options.index ?? indexA, join(t.brainPath, ".brain-index", "brain.db")); }
+async function boot(
+  options: {
+    index?: string | null;
+    speechProvider?: SpeechProvider;
+    env?: Record<string, string>;
+  } = {},
+): Promise<Booted> {
+  const t = await httpContractApp({
+    env: { ...AUTH_ENV, ...options.env },
+    ...(options.speechProvider ? { speechProvider: options.speechProvider } : {}),
+  });
+  if (options.index !== null) {
+    mkdirSync(join(t.brainPath, ".brain-index"), { recursive: true });
+    copyFileSync(options.index ?? indexA, join(t.brainPath, ".brain-index", "brain.db"));
+  }
   writeFileSync(join(t.brainPath, ".voice-overrides.md"), OVERRIDES);
-  const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
+  const owner = seedServingDb(t.app.db, (seeding) =>
+    createPrincipal(seeding, {
+      authMethod: "password",
+      label: "Odysseus device",
+      ttlSeconds: 3600,
+    }),
+  );
   const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
-  const send = (path: string, method: string) => t.fetch(path, { method, headers: { cookie, origin: "http://localhost", host: "localhost" } });
+  const send = (path: string, method: string) =>
+    t.fetch(path, { method, headers: { cookie, origin: "http://localhost", host: "localhost" } });
   return Object.assign(t, {
     get: (path: string) => send(path, "GET"),
     post: (path: string) => send(path, "POST"),
@@ -95,8 +158,14 @@ async function boot(options: { index?: string | null; speechProvider?: SpeechPro
 
 /** A loader standing in for an installation that has no core at all. */
 const absentCore = (): CoreModuleLoader => ({
-  resolve: () => { throw Object.assign(new Error("Cannot find package '@schlessera/brain'"), { code: "MODULE_NOT_FOUND" }); },
-  load: () => { throw new Error("unreachable"); },
+  resolve: () => {
+    throw Object.assign(new Error("Cannot find package '@schlessera/brain'"), {
+      code: "MODULE_NOT_FOUND",
+    });
+  },
+  load: () => {
+    throw new Error("unreachable");
+  },
 });
 
 /** The real installation, except that it reports an older release. */
@@ -104,11 +173,15 @@ function skewedCore(version: string): () => CoreModuleLoader {
   const require = createRequire(import.meta.url);
   return () => ({
     resolve: (specifier) => require.resolve(specifier),
-    load: (specifier) => specifier.endsWith("/package.json") ? { ...require(specifier), version } : require(specifier),
+    load: (specifier) =>
+      specifier.endsWith("/package.json") ? { ...require(specifier), version } : require(specifier),
   });
 }
 
-const OVERRIDE_PAIRS = [{ match: "Odysseus", replacement: "oh-DISS-ee-us" }, { match: "Ithaca", replacement: "ITH-uh-kuh" }];
+const OVERRIDE_PAIRS = [
+  { match: "Odysseus", replacement: "oh-DISS-ee-us" },
+  { match: "Ithaca", replacement: "ITH-uh-kuh" },
+];
 
 describe("usable core and a CLI-produced index", () => {
   test("the auth guard answers before any graph or vocabulary handler", async () => {
@@ -117,7 +190,9 @@ describe("usable core and a CLI-produced index", () => {
       for (const path of [...GRAPH_ROUTES, "/api/voice/keyterms"]) {
         expect((await t.fetch(path)).status, path).toBe(401);
       }
-    } finally { await t.close(); }
+    } finally {
+      await t.close();
+    }
   });
 
   test("all five mounted graph routes serve core's populated results unchanged", async () => {
@@ -127,8 +202,17 @@ describe("usable core and a CLI-produced index", () => {
       const expected: Record<string, unknown> = {
         "/api/graph/meta": queries.readGraphMeta({ brainPath }),
         "/api/graph/clusters": queries.readGraphClusters({ brainPath, includeIsolates: false }),
-        "/api/graph/neighborhood?center=notes/odysseus.md": queries.readGraphNeighborhood({ brainPath, center: "notes/odysseus.md", depth: 1, direction: "both" }),
-        "/api/graph/discovery": queries.readGraphDiscovery({ brainPath, direction: "out", maxDepth: 8 }),
+        "/api/graph/neighborhood?center=notes/odysseus.md": queries.readGraphNeighborhood({
+          brainPath,
+          center: "notes/odysseus.md",
+          depth: 1,
+          direction: "both",
+        }),
+        "/api/graph/discovery": queries.readGraphDiscovery({
+          brainPath,
+          direction: "out",
+          maxDepth: 8,
+        }),
         "/api/graph/maintenance": queries.readGraphMaintenance({ brainPath, staleDays: 180 }),
       };
       for (const path of GRAPH_ROUTES) {
@@ -147,15 +231,26 @@ describe("usable core and a CLI-produced index", () => {
       expect(meta.defaultRoot).toEqual({ path: "AGENTS.md", virtual: true });
       const clusters = await (await t.get("/api/graph/clusters")).json();
       expect(clusters.nodes.map((n: { path: string }) => n.path)).not.toContain("notes/calypso.md");
-      expect((await (await t.get("/api/graph/clusters?isolates=1")).json()).nodes.map((n: { path: string }) => n.path)).toContain("notes/calypso.md");
+      expect(
+        (await (await t.get("/api/graph/clusters?isolates=1")).json()).nodes.map(
+          (n: { path: string }) => n.path,
+        ),
+      ).toContain("notes/calypso.md");
       const discovery = await (await t.get("/api/graph/discovery")).json();
       expect(discovery.nodes[0]).toMatchObject({ id: 0, virtual: true, path: "AGENTS.md" });
       expect(discovery.reachableCount).toBeGreaterThan(0);
       const maintenance = await (await t.get("/api/graph/maintenance")).json();
-      expect(maintenance.brokenLinks).toContainEqual({ sourcePath: "notes/odysseus.md", target: "Scylla Strait" });
-      expect(maintenance.orphans.map((n: { path: string }) => n.path)).toEqual(["notes/calypso.md"]);
+      expect(maintenance.brokenLinks).toContainEqual({
+        sourcePath: "notes/odysseus.md",
+        target: "Scylla Strait",
+      });
+      expect(maintenance.orphans.map((n: { path: string }) => n.path)).toEqual([
+        "notes/calypso.md",
+      ]);
       expect(maintenance.stale.map((n: { path: string }) => n.path)).toContain("notes/penelope.md");
-    } finally { await t.close(); }
+    } finally {
+      await t.close();
+    }
   });
 
   test("parameter validation, absent paths and caps keep their responses", async () => {
@@ -163,10 +258,22 @@ describe("usable core and a CLI-produced index", () => {
     try {
       const cases: [string, number, unknown][] = [
         ["/api/graph/neighborhood", 400, { error: "missing_center" }],
-        ["/api/graph/neighborhood?center=notes/odysseus.md&depth=4", 400, { error: "invalid_param", param: "depth" }],
-        ["/api/graph/neighborhood?center=notes/odysseus.md&direction=sideways", 400, { error: "invalid_param", param: "direction" }],
+        [
+          "/api/graph/neighborhood?center=notes/odysseus.md&depth=4",
+          400,
+          { error: "invalid_param", param: "depth" },
+        ],
+        [
+          "/api/graph/neighborhood?center=notes/odysseus.md&direction=sideways",
+          400,
+          { error: "invalid_param", param: "direction" },
+        ],
         ["/api/graph/clusters?community=-1", 400, { error: "invalid_param", param: "community" }],
-        ["/api/graph/clusters?community=9007199254740992", 400, { error: "invalid_param", param: "community" }],
+        [
+          "/api/graph/clusters?community=9007199254740992",
+          400,
+          { error: "invalid_param", param: "community" },
+        ],
         ["/api/graph/discovery?maxDepth=9", 400, { error: "invalid_param", param: "maxDepth" }],
         ["/api/graph/discovery?direction=in", 400, { error: "invalid_param", param: "direction" }],
         ["/api/graph/maintenance?staleDays=0", 400, { error: "invalid_param", param: "staleDays" }],
@@ -179,10 +286,25 @@ describe("usable core and a CLI-produced index", () => {
         expect(response.status, path).toBe(status);
         expect(await response.json(), path).toEqual(body);
       }
-      const deep = await (await t.get("/api/graph/neighborhood?center=notes/ithaca.md&depth=3&direction=in")).json();
-      expect(deep).toEqual((queries.readGraphNeighborhood({ brainPath: t.brainPath, center: "notes/ithaca.md", depth: 3, direction: "in" }) as { value: unknown }).value);
-      expect((await (await t.get("/api/graph/maintenance?staleDays=3650")).json()).staleDays).toBe(3650);
-    } finally { await t.close(); }
+      const deep = await (
+        await t.get("/api/graph/neighborhood?center=notes/ithaca.md&depth=3&direction=in")
+      ).json();
+      expect(deep).toEqual(
+        (
+          queries.readGraphNeighborhood({
+            brainPath: t.brainPath,
+            center: "notes/ithaca.md",
+            depth: 3,
+            direction: "in",
+          }) as { value: unknown }
+        ).value,
+      );
+      expect((await (await t.get("/api/graph/maintenance?staleDays=3650")).json()).staleDays).toBe(
+        3650,
+      );
+    } finally {
+      await t.close();
+    }
   });
 
   test("voice vocabulary comes from core, keeps markdown overrides and is cached", async () => {
@@ -191,7 +313,10 @@ describe("usable core and a CLI-produced index", () => {
       const response = await t.get("/api/voice/keyterms?rebuild=1");
       expect(response.status).toBe(200);
       const body = await response.json();
-      const expected = queries.readVoiceVocabulary({ brainPath: t.brainPath, limit: t.app.config.voice.keytermLimit });
+      const expected = queries.readVoiceVocabulary({
+        brainPath: t.brainPath,
+        limit: t.app.config.voice.keytermLimit,
+      });
       expect(expected.ok).toBe(true);
       if (!expected.ok) return;
       expect(expected.value.terms.length).toBeGreaterThan(0);
@@ -199,8 +324,12 @@ describe("usable core and a CLI-produced index", () => {
       expect(body.keyterms).toContain("Odysseus");
       expect(body.count).toBe(body.keyterms.length);
       expect(existsSync(t.cacheFile)).toBe(true);
-      expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(OVERRIDE_PAIRS);
-    } finally { await t.close(); }
+      expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(
+        OVERRIDE_PAIRS,
+      );
+    } finally {
+      await t.close();
+    }
   });
 
   test("each request reads the index that is there now, not a held handle", async () => {
@@ -219,12 +348,13 @@ describe("usable core and a CLI-produced index", () => {
       expect((await t.get("/api/graph/neighborhood?center=notes/telemachus.md")).status).toBe(200);
       const terms = (await (await t.get("/api/voice/keyterms?rebuild=1")).json()).keyterms;
       expect(terms).toContain("Telemachus");
-    } finally { await t.close(); }
+    } finally {
+      await t.close();
+    }
   });
 });
 
 describe("index states reported by a usable core", () => {
-
   test("an incompatible index degrades the vocabulary to overrides without caching it", async () => {
     const t = await boot();
     try {
@@ -233,14 +363,23 @@ describe("index states reported by a usable core", () => {
       db.close(true);
       const meta = await (await t.get("/api/graph/meta")).json();
       expect(meta).toMatchObject({ available: false, reason: "schema", schemaVersion: 0 });
-      expect(await (await t.get("/api/graph/clusters")).json()).toEqual({ error: "graph_unavailable", reason: "schema" });
+      expect(await (await t.get("/api/graph/clusters")).json()).toEqual({
+        error: "graph_unavailable",
+        reason: "schema",
+      });
       const keyterms = await t.get("/api/voice/keyterms");
       expect(keyterms.status).toBe(200);
       expect(await keyterms.json()).toMatchObject({ keyterms: [], count: 0 });
-      expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(OVERRIDE_PAIRS);
+      expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(
+        OVERRIDE_PAIRS,
+      );
       expect(existsSync(t.cacheFile)).toBe(false);
-      expect(t.observability.logs.find({ severity: "WARN", scope: "voice" }).map((r) => r.attributes)).toContainEqual({ "index.error": "incompatible_index" });
-    } finally { await t.close(); }
+      expect(
+        t.observability.logs.find({ severity: "WARN", scope: "voice" }).map((r) => r.attributes),
+      ).toContainEqual({ "index.error": "incompatible_index" });
+    } finally {
+      await t.close();
+    }
   });
 });
 
@@ -260,19 +399,26 @@ describe("without a usable core package", () => {
         for (const path of GRAPH_ROUTES) {
           const response = await t.get(path);
           expect(response.status, path).toBe(503);
-          expect(await response.json(), path).toEqual({ error: "graph_unavailable", reason: "core_unavailable" });
+          expect(await response.json(), path).toEqual({
+            error: "graph_unavailable",
+            reason: "core_unavailable",
+          });
         }
         // Parameter validation still answers first.
         expect((await t.get("/api/graph/discovery?maxDepth=9")).status).toBe(400);
         const keyterms = await t.get("/api/voice/keyterms");
         expect(keyterms.status).toBe(200);
         expect(await keyterms.json()).toMatchObject({ keyterms: [], count: 0 });
-        expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(OVERRIDE_PAIRS);
+        expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(
+          OVERRIDE_PAIRS,
+        );
         expect(existsSync(t.cacheFile)).toBe(false);
         const warnings = t.observability.logs.find({ severity: "WARN", scope: "core-queries" });
         expect(warnings.map((r) => r.attributes["core.reason"])).toEqual([reason, reason]);
         expect(JSON.stringify(warnings)).not.toContain(t.root);
-      } finally { await t.close(); }
+      } finally {
+        await t.close();
+      }
     });
   }
 
@@ -281,10 +427,26 @@ describe("without a usable core package", () => {
     const t = await boot();
     try {
       mkdirSync(t.app.config.voice.cacheDir, { recursive: true });
-      writeFileSync(t.cacheFile, JSON.stringify({ version: 2, generatedAt: 1, keyterms: ["Stale Ogygia"], count: 1, overrides: [] }));
-      expect(await (await t.get("/api/voice/keyterms")).json()).toMatchObject({ keyterms: [], count: 0 });
-      expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(OVERRIDE_PAIRS);
-    } finally { await t.close(); }
+      writeFileSync(
+        t.cacheFile,
+        JSON.stringify({
+          version: 2,
+          generatedAt: 1,
+          keyterms: ["Stale Ogygia"],
+          count: 1,
+          overrides: [],
+        }),
+      );
+      expect(await (await t.get("/api/voice/keyterms")).json()).toMatchObject({
+        keyterms: [],
+        count: 0,
+      });
+      expect((await (await t.get("/api/voice/overrides")).json()).overrides).toEqual(
+        OVERRIDE_PAIRS,
+      );
+    } finally {
+      await t.close();
+    }
   });
 });
 
@@ -293,7 +455,10 @@ describe("speech providers and keyterm capability", () => {
     let resolutions = 0;
     const require = createRequire(import.meta.url);
     setCoreModuleLoaderForTesting(() => ({
-      resolve: (specifier) => { resolutions++; return require.resolve(specifier); },
+      resolve: (specifier) => {
+        resolutions++;
+        return require.resolve(specifier);
+      },
       load: (specifier) => require(specifier),
     }));
     for (const keyterms of [false, true]) {
@@ -301,7 +466,10 @@ describe("speech providers and keyterm capability", () => {
       const provider = defineSpeechProvider({
         id: "fixture-speech",
         capabilities: { streaming: true, interimResults: false, keyterms, endpointing: false },
-        async createSession(opts) { received.push(opts.keyterms); return { url: "wss://speech.example.test/dictation", expiresAt: 1 }; },
+        async createSession(opts) {
+          received.push(opts.keyterms);
+          return { url: "wss://speech.example.test/dictation", expiresAt: 1 };
+        },
       });
       resolutions = 0;
       const t = await boot({ speechProvider: provider, env: { VOICE_PROVIDER: "fixture-speech" } });
@@ -314,7 +482,9 @@ describe("speech providers and keyterm capability", () => {
           expect(resolutions).toBe(0);
           expect(received).toEqual([[]]);
         }
-      } finally { await t.close(); }
+      } finally {
+        await t.close();
+      }
     }
   });
 });

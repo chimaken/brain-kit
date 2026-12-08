@@ -172,31 +172,25 @@ describe("API origin policy", () => {
   });
 
   test("accepts WEBAUTHN_ORIGINS on a passkey ceremony through a Host-rewriting proxy", async () => {
-    const response = await webauthnOverrideApp.fetch(
-      "/api/auth/passkey/login-options",
-      {
-        method: "POST",
-        headers: {
-          host: "example.test",
-          origin: "https://alias.test",
-        },
-      }
-    );
+    const response = await webauthnOverrideApp.fetch("/api/auth/passkey/login-options", {
+      method: "POST",
+      headers: {
+        host: "example.test",
+        origin: "https://alias.test",
+      },
+    });
 
     expect(response.status).toBe(200);
   });
 
   test("rejects an unconfigured origin on a passkey ceremony", async () => {
-    const response = await webauthnOverrideApp.fetch(
-      "/api/auth/passkey/login-options",
-      {
-        method: "POST",
-        headers: {
-          host: "example.test",
-          origin: "https://attacker.test",
-        },
-      }
-    );
+    const response = await webauthnOverrideApp.fetch("/api/auth/passkey/login-options", {
+      method: "POST",
+      headers: {
+        host: "example.test",
+        origin: "https://attacker.test",
+      },
+    });
 
     expect(response.status).toBe(403);
   });
@@ -328,8 +322,11 @@ describe("WebSocket origin policy", () => {
 describe("isSameOriginRequest Origin comparison", () => {
   const accepts = async (trustProxy: boolean, headers: Record<string, string>) => {
     const app = new Hono();
-    app.all("*", c => c.json({ accepted: isSameOriginRequest(c, [], trustProxy) }));
-    const response = await app.request("http://ithaca.example/api/probe", { method: "POST", headers });
+    app.all("*", (c) => c.json({ accepted: isSameOriginRequest(c, [], trustProxy) }));
+    const response = await app.request("http://ithaca.example/api/probe", {
+      method: "POST",
+      headers,
+    });
     return ((await response.json()) as { accepted: boolean }).accepted;
   };
 
@@ -339,6 +336,8 @@ describe("isSameOriginRequest Origin comparison", () => {
   });
 
   test("without a trusted proxy only host and port are compared, not the scheme", async () => {
-    expect(await accepts(false, { host: "ithaca.example", origin: "https://ithaca.example" })).toBe(true);
+    expect(await accepts(false, { host: "ithaca.example", origin: "https://ithaca.example" })).toBe(
+      true,
+    );
   });
 });

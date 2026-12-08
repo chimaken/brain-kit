@@ -2,10 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-for(const volume of ["objects","brain"] as const)test(`a genuinely full ${volume} volume preserves the source or retained Undo original`,async()=>{
-  const root=mkdtempSync(join(tmpdir(),"odysseus-removal-space-"));mkdirSync(join(root,volume));
-  const entry=join(import.meta.dir,"helpers/storage-removal-fixture.ts");
-  const source=`
+for (const volume of ["objects", "brain"] as const)
+  test(`a genuinely full ${volume} volume preserves the source or retained Undo original`, async () => {
+    const root = mkdtempSync(join(tmpdir(), "odysseus-removal-space-"));
+    mkdirSync(join(root, volume));
+    const entry = join(import.meta.dir, "helpers/storage-removal-fixture.ts");
+    const source = `
 import {chmodSync,mkdirSync,writeFileSync,readFileSync,openSync,closeSync,writeSync,statfsSync,existsSync} from "node:fs";
 import {storageRemovalFixture} from ${JSON.stringify(entry)};
 const root=${JSON.stringify(root)},volume=${JSON.stringify(volume)},target=root+"/brain/attachments/chart.pdf";
@@ -27,9 +29,39 @@ if(!f.removal.receipt("odysseus",review.review.id).items[0].undoAvailable)throw 
 console.log("STORAGE_REAL_ENOSPC_PRESERVED");
 }finally{await f.close();}
 `;
-  try{
-    const child=Bun.spawn(["bwrap","--unshare-user","--unshare-net","--bind","/","/","--size","1048576","--tmpfs",join(root,volume),"--proc","/proc","--dev","/dev",process.execPath,"--config=/dev/null","--no-env-file","-e",source],{stdout:"pipe",stderr:"pipe"});
-    const [stdout,stderr,code]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
-    expect(code,stderr).toBe(0);expect(stdout,"STORAGE_REAL_ENOSPC_PROOF").toContain("STORAGE_REAL_ENOSPC_PRESERVED");
-  }finally{rmSync(root,{recursive:true,force:true});}
-});
+    try {
+      const child = Bun.spawn(
+        [
+          "bwrap",
+          "--unshare-user",
+          "--unshare-net",
+          "--bind",
+          "/",
+          "/",
+          "--size",
+          "1048576",
+          "--tmpfs",
+          join(root, volume),
+          "--proc",
+          "/proc",
+          "--dev",
+          "/dev",
+          process.execPath,
+          "--config=/dev/null",
+          "--no-env-file",
+          "-e",
+          source,
+        ],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect(code, stderr).toBe(0);
+      expect(stdout, "STORAGE_REAL_ENOSPC_PROOF").toContain("STORAGE_REAL_ENOSPC_PRESERVED");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });

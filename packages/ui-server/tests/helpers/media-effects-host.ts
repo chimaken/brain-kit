@@ -29,7 +29,9 @@ import type { BrainClient } from "../../src/brain/client.js";
 import { createNativeJournalFixture } from "./native-journal-fixture.js";
 
 export const CORE_CLI = resolve(import.meta.dir, "../../../core/src/cli/brain.ts");
-export const LOOM = "photos/penelope-loom.png", NOTE = "journeys/return.md", SCRATCH = ".brain/scratch/2026-07-12/harbour-dawn.jpg";
+export const LOOM = "photos/penelope-loom.png",
+  NOTE = "journeys/return.md",
+  SCRATCH = ".brain/scratch/2026-07-12/harbour-dawn.jpg";
 export const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 
 /** The environment every core call gets, spawned or in process. */
@@ -39,67 +41,152 @@ export function run(cwd: string, ...args: string[]) {
   const r = Bun.spawnSync(args, { cwd, env: { PATH: process.env.PATH ?? "", ...cliEnv(cwd) } });
   return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 }
-export function put(root: string, path: string, text: string) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); }
+export function put(root: string, path: string, text: string) {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
 export const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
 
 /** `brain hygiene --json <args>` in `root`: its exit code, stdout and stderr. */
-export type HygieneCli = (root: string, args: string[]) => Promise<{ code: number | null; stdout: string; stderr: string }>;
+export type HygieneCli = (
+  root: string,
+  args: string[],
+) => Promise<{ code: number | null; stdout: string; stderr: string }>;
 
 /** Each call starts the bin: the process boundary. */
-export const spawnedHygiene: HygieneCli = async (root, args) => run(root, process.execPath, CORE_CLI, "hygiene", "--json", ...args);
+export const spawnedHygiene: HygieneCli = async (root, args) =>
+  run(root, process.execPath, CORE_CLI, "hygiene", "--json", ...args);
 
 /** Each call runs the command inside this process; calls must not overlap. */
-export const inProcessHygiene: HygieneCli = (root, args) => runCliInProcess(root, ["hygiene", "--json", ...args], cliEnv(root));
+export const inProcessHygiene: HygieneCli = (root, args) =>
+  runCliInProcess(root, ["hygiene", "--json", ...args], cliEnv(root));
 
 export type Real = (args: string[]) => Promise<unknown>;
-export interface SetupOptions { capBytes?: number; wrap?: (args: string[], real: Real, signal?: AbortSignal) => unknown }
+export interface SetupOptions {
+  capBytes?: number;
+  wrap?: (args: string[], real: Real, signal?: AbortSignal) => unknown;
+}
 
 /** Register the teardown for this file and return its `setup`. Call once, at the top level of a test file. */
 export function mediaEffectsHost(hygiene: HygieneCli) {
   const clean: Array<() => Promise<void> | void> = [];
-  afterEach(async () => { for (const fn of clean.splice(0).reverse()) await fn(); });
+  afterEach(async () => {
+    for (const fn of clean.splice(0).reverse()) await fn();
+  });
 
   return async function setup(options: SetupOptions = {}) {
     const directory = mkdtempSync(join(tmpdir(), "brain-media-effects-host-"));
-    const root = join(directory, "brain"); mkdirSync(root);
+    const root = join(directory, "brain");
+    mkdirSync(root);
     run(root, "git", "init", "-q", "-b", "main");
     put(root, ".gitignore", ".brain/\nbrain.db*\n.brain-index/\n.bun/\n");
     put(root, "brain.config.json", "{}\n");
     put(root, "places/ithaca.md", "# Ithaca\n");
     run(root, "git", "add", "-A");
-    run(root, "git", "-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.test", "commit", "-qm", "fixture");
+    run(
+      root,
+      "git",
+      "-c",
+      "user.name=Odysseus",
+      "-c",
+      "user.email=odysseus@example.test",
+      "commit",
+      "-qm",
+      "fixture",
+    );
     put(root, LOOM, "loom bytes");
     put(root, NOTE, "# Return\n\n![loom](../photos/penelope-loom.png)\n");
     const real: Real = async (args) => {
       const r = await hygiene(root, args);
-      if (![0, 1].includes(r.code ?? -1)) throw new Error(`brain hygiene ${args.join(" ")} exited ${r.code}: ${r.stderr}`);
+      if (![0, 1].includes(r.code ?? -1))
+        throw new Error(`brain hygiene ${args.join(" ")} exited ${r.code}: ${r.stderr}`);
       return JSON.parse(r.stdout);
     };
-    const cli = async (args: string[], signal?: AbortSignal) => options.wrap ? options.wrap(args, real, signal) : real(args);
-    const dbPath = join(directory, "ui.sqlite"), db = createUiDb(dbPath), native = createNativeJournalFixture(root, directory);
-    const journal = createTurnJournal(db, { nativeManager: native.manager, brainPath: root, dbPath, objectsRoot: join(directory, "objects"), ...(options.capBytes ? { capBytes: options.capBytes } : {}) });
+    const cli = async (args: string[], signal?: AbortSignal) =>
+      options.wrap ? options.wrap(args, real, signal) : real(args);
+    const dbPath = join(directory, "ui.sqlite"),
+      db = createUiDb(dbPath),
+      native = createNativeJournalFixture(root, directory);
+    const journal = createTurnJournal(db, {
+      nativeManager: native.manager,
+      brainPath: root,
+      dbPath,
+      objectsRoot: join(directory, "objects"),
+      ...(options.capBytes ? { capBytes: options.capBytes } : {}),
+    });
     await journal.ready;
     const gate = createWriterGate(db, root, { pollMs: 1 });
     let authorized = true;
-    const reviewer = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 });
-    const effects = createMediaEffects(db, { brainPath: root, journal, gate, lock: createKeyedLock(), cli, authorized: id => authorized && (id === "odysseus" || id === reviewer.id) });
-    const brain = { hygiene: async (args: readonly string[], opts?: { signal?: AbortSignal }) => cli([...args], opts?.signal) } as unknown as BrainClient;
+    const reviewer = createPrincipal(db, {
+      authMethod: "password",
+      label: "Odysseus",
+      ttlSeconds: 86400,
+    });
+    const effects = createMediaEffects(db, {
+      brainPath: root,
+      journal,
+      gate,
+      lock: createKeyedLock(),
+      cli,
+      authorized: (id) => authorized && (id === "odysseus" || id === reviewer.id),
+    });
+    const brain = {
+      hygiene: async (args: readonly string[], opts?: { signal?: AbortSignal }) =>
+        cli([...args], opts?.signal),
+    } as unknown as BrainClient;
     const review = createHygieneReview(db, { brain, media: effects });
-    clean.push(async () => { await journal.close(); await native.close(); db.close(); rmSync(directory, { recursive: true, force: true }); });
+    clean.push(async () => {
+      await journal.close();
+      await native.close();
+      db.close();
+      rmSync(directory, { recursive: true, force: true });
+    });
     let n = 0;
     type Entries = { entries: Array<{ id: string; path: string; fingerprint: string }> };
     async function plan(path: string, action: HygieneMediaPlan["action"], to?: string) {
-      const finding = ((await real(["list"])) as Entries).entries.find(e => e.path === path)
-        ?? (await real(["reconcile"]), ((await real(["list"])) as Entries).entries.find(e => e.path === path))!;
-      const raw = await real(["media", action, finding.id, "--expect-fingerprint", finding.fingerprint, ...(to ? ["--to", to] : []), "--dry-run"]);
+      const finding =
+        ((await real(["list"])) as Entries).entries.find((e) => e.path === path) ??
+        (await real(["reconcile"]),
+        ((await real(["list"])) as Entries).entries.find((e) => e.path === path))!;
+      const raw = await real([
+        "media",
+        action,
+        finding.id,
+        "--expect-fingerprint",
+        finding.fingerprint,
+        ...(to ? ["--to", to] : []),
+        "--dry-run",
+      ]);
       return { finding, plan: hygieneMediaPlanSchema.parse(raw) };
     }
     async function apply(path: string, action: HygieneMediaPlan["action"], to?: string) {
       const { finding, plan: p } = await plan(path, action, to);
       expect(p.refusals).toEqual([]);
-      return effects.apply({ id: `odysseus-media-${String(++n).padStart(4, "0")}`, principalId: "odysseus", findingId: finding.id, fingerprint: finding.fingerprint, plan: p });
+      return effects.apply({
+        id: `odysseus-media-${String(++n).padStart(4, "0")}`,
+        principalId: "odysseus",
+        findingId: finding.id,
+        fingerprint: finding.fingerprint,
+        plan: p,
+      });
     }
-    return { root, directory, db, journal, effects, plan, apply, review, reviewer, brain, revoke() { authorized = false; }, undo: (sourceId: string) => effects.undo({ id: `${sourceId}-undo`, principalId: "odysseus", sourceId }) };
+    return {
+      root,
+      directory,
+      db,
+      journal,
+      effects,
+      plan,
+      apply,
+      review,
+      reviewer,
+      brain,
+      revoke() {
+        authorized = false;
+      },
+      undo: (sourceId: string) =>
+        effects.undo({ id: `${sourceId}-undo`, principalId: "odysseus", sourceId }),
+    };
   };
 }
 

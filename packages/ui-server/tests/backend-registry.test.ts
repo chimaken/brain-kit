@@ -20,7 +20,9 @@ import { makeFakeBackend } from "./helpers/fake-backend";
 
 // Pi's external state requires an actual canonical brain, even for catalogs.
 let fixtureBrain: ReturnType<typeof registryBrainFixture>;
-beforeEach(() => { fixtureBrain = registryBrainFixture(); });
+beforeEach(() => {
+  fixtureBrain = registryBrainFixture();
+});
 afterEach(() => fixtureBrain.cleanup());
 
 /**
@@ -37,7 +39,7 @@ function registryFor(
     getCustomOpenRouterModels?: () => string[];
     getThinkingOverrides?: () => Record<string, ThinkingLevel>;
     getHiddenModelIds?: () => string[];
-  } = {}
+  } = {},
 ): BackendRegistry {
   // NODE_ENV=test keeps model discovery off by default: a suite that silently
   // depends on network access is flaky by construction.
@@ -56,8 +58,10 @@ describe("backend registry", () => {
     const initialized = await registry.getBackends();
     expect(registry.peekBackends?.()).toBe(initialized);
     const roots = initialized[0]!.storageRoots!();
-    expect(roots.map(root => root.kind)).toEqual(["transcripts", "archive"]);
-    expect(roots.every(root => root.path.endsWith(fixtureBrain.root.replace(/[^a-zA-Z0-9]/g, "-")))).toBe(true);
+    expect(roots.map((root) => root.kind)).toEqual(["transcripts", "archive"]);
+    expect(
+      roots.every((root) => root.path.endsWith(fixtureBrain.root.replace(/[^a-zA-Z0-9]/g, "-"))),
+    ).toBe(true);
     const pi = registryFor({ AGENT_BACKEND: "pi" });
     expect(pi.peekBackends?.()).toBeNull();
     const backend = (await pi.getBackends())[0]!;
@@ -65,7 +69,6 @@ describe("backend registry", () => {
     expect(backend.storageRoots!()[0]?.kind).toBe("transcripts");
     expect(backend.storageRoots!()[0]?.path.startsWith(fixtureBrain.root)).toBe(false);
   });
-
 
   test("Claude-only deployment has one backend and one tagged provider", async () => {
     const registry = registryFor({});
@@ -107,9 +110,7 @@ describe("backend registry", () => {
       GOOGLE_API_KEY: "test-google-key",
     });
 
-    expect((await registry.getBackends()).map((backend) => backend.id)).toEqual([
-      "claude",
-    ]);
+    expect((await registry.getBackends()).map((backend) => backend.id)).toEqual(["claude"]);
     expect(await registry.getDefaultBackendId()).toBe("claude");
   });
 
@@ -117,7 +118,7 @@ describe("backend registry", () => {
     const registry = registryFor({ AGENT_BACKEND: "gemini" });
 
     await expect(registry.getBackends()).rejects.toThrow(
-      'AGENT_BACKEND="gemini" does not match any configured backend'
+      'AGENT_BACKEND="gemini" does not match any configured backend',
     );
   });
 
@@ -171,7 +172,7 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
       ]),
     });
     const byId = new Map(
-      (await registry.listAllProviders()).map((provider) => [provider.id, provider])
+      (await registry.listAllProviders()).map((provider) => [provider.id, provider]),
     );
     // A pi vendor IS the provider endpoint, so it names the route — but only
     // for providers we can actually place.
@@ -183,15 +184,25 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
     const registry = registryFor({
       BRAIN_UI_PI_PROFILES: JSON.stringify([
         // Aggregators: they resell, and neither catalog carries their rates.
-        { id: "via-vercel", label: "V", vendor: "vercel-ai-gateway", model: "anthropic/claude-sonnet-4.5" },
-        { id: "via-opencode", label: "O", vendor: "opencode", model: "anthropic/claude-sonnet-4.5" },
+        {
+          id: "via-vercel",
+          label: "V",
+          vendor: "vercel-ai-gateway",
+          model: "anthropic/claude-sonnet-4.5",
+        },
+        {
+          id: "via-opencode",
+          label: "O",
+          vendor: "opencode",
+          model: "anthropic/claude-sonnet-4.5",
+        },
         // An inference host serving someone else's open weights at its own
         // price — not the model vendor, so not the vendor's rate either.
         { id: "via-groq", label: "G", vendor: "groq", model: "openai/gpt-oss-120b" },
       ]),
     });
     const byId = new Map(
-      (await registry.listAllProviders()).map((provider) => [provider.id, provider])
+      (await registry.listAllProviders()).map((provider) => [provider.id, provider]),
     );
 
     // Present in the roster, but deliberately unrouted: calling any of these
@@ -205,16 +216,16 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
   });
 
   test("malformed BRAIN_UI_PI_PROFILES fails at registry build, loudly", async () => {
-    await expect(
-      registryFor({ BRAIN_UI_PI_PROFILES: "not json" }).getBackends()
-    ).rejects.toThrow("BRAIN_UI_PI_PROFILES is not valid JSON");
-    await expect(
-      registryFor({ BRAIN_UI_PI_PROFILES: '{"id":"x"}' }).getBackends()
-    ).rejects.toThrow("must be a JSON array");
+    await expect(registryFor({ BRAIN_UI_PI_PROFILES: "not json" }).getBackends()).rejects.toThrow(
+      "BRAIN_UI_PI_PROFILES is not valid JSON",
+    );
+    await expect(registryFor({ BRAIN_UI_PI_PROFILES: '{"id":"x"}' }).getBackends()).rejects.toThrow(
+      "must be a JSON array",
+    );
     await expect(
       registryFor({
         BRAIN_UI_PI_PROFILES: JSON.stringify([{ id: "x", label: "X", vendor: "openai-codex" }]),
-      }).getBackends()
+      }).getBackends(),
     ).rejects.toThrow("non-empty string model");
   });
 
@@ -225,7 +236,7 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
           BRAIN_UI_PI_PROFILES: JSON.stringify([
             { id, label: "X", vendor: "openai-codex", model: "gpt-5.6-sol" },
           ]),
-        }).getBackends()
+        }).getBackends(),
       ).rejects.toThrow("reserved for the Claude roster");
     }
   });
@@ -233,23 +244,19 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
   test("a collision with a declared Claude profile id is rejected at boot", async () => {
     await expect(
       registryFor({
-        BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([
-          { id: "fast", label: "Fast (Anthropic)" },
-        ]),
+        BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([{ id: "fast", label: "Fast (Anthropic)" }]),
         BRAIN_UI_PI_PROFILES: JSON.stringify([
           { id: "fast", label: "Fast (OpenAI)", vendor: "openai-codex", model: "gpt-6.1-sol" },
         ]),
-      }).getBackends()
-    ).rejects.toThrow('collides with a BRAIN_UI_CLAUDE_PROFILES entry');
+      }).getBackends(),
+    ).rejects.toThrow("collides with a BRAIN_UI_CLAUDE_PROFILES entry");
   });
 
   test("pi-primary validates collisions against the inactive Claude roster", async () => {
     await expect(
       registryFor({
         AGENT_BACKEND: "pi",
-        BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([
-          { id: "shared", label: "Shared (Anthropic)" },
-        ]),
+        BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([{ id: "shared", label: "Shared (Anthropic)" }]),
         BRAIN_UI_PI_PROFILES: JSON.stringify([
           {
             id: "shared",
@@ -258,8 +265,8 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
             model: "gpt-6.1-sol",
           },
         ]),
-      }).getBackends()
-    ).rejects.toThrow('collides with a BRAIN_UI_CLAUDE_PROFILES entry');
+      }).getBackends(),
+    ).rejects.toThrow("collides with a BRAIN_UI_CLAUDE_PROFILES entry");
   });
 
   test("pi-primary registry ignores malformed inactive Claude roster entries", async () => {
@@ -293,7 +300,7 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
             thinkingLevel: "ultra",
           },
         ]),
-      }).getBackends()
+      }).getBackends(),
     ).rejects.toThrow('invalid thinkingLevel "ultra"');
   });
 });
@@ -301,7 +308,13 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
 describe("configured GPT-6 profiles", () => {
   test("the real pi descriptor feeds the catalog and picker without changing a stored default", async () => {
     const profiles = [
-      { id: "existing-sol", label: "Existing Sol", vendor: "openai-codex", model: "gpt-5.6-sol", thinkingLevel: "high" },
+      {
+        id: "existing-sol",
+        label: "Existing Sol",
+        vendor: "openai-codex",
+        model: "gpt-5.6-sol",
+        thinkingLevel: "high",
+      },
       ...["openai", "openai-codex"].flatMap((vendor) =>
         ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol"].map((model) => ({
           id: `configured-${vendor}-${model}`,
@@ -309,28 +322,40 @@ describe("configured GPT-6 profiles", () => {
           vendor,
           model,
           thinkingLevel: "xhigh",
-        }))
+        })),
       ),
     ];
     expect(profiles).toHaveLength(9);
     const db = createUiDb(":memory:");
     try {
       setDefaultModelId(db, "existing-sol");
-      const registry = registryFor({
-        AGENT_BACKEND: "pi",
-        BRAIN_UI_PI_PROFILES: JSON.stringify(profiles),
-      }, {
-        getDefaultModelId: () => getDefaultModelId(db),
-        getThinkingOverrides: () => getThinkingOverrides(db),
-      });
+      const registry = registryFor(
+        {
+          AGENT_BACKEND: "pi",
+          BRAIN_UI_PI_PROFILES: JSON.stringify(profiles),
+        },
+        {
+          getDefaultModelId: () => getDefaultModelId(db),
+          getThinkingOverrides: () => getThinkingOverrides(db),
+        },
+      );
       const providers = createProviderRoutes({ registry });
       const models = createModelRoutes({ registry, db });
       const expected = profiles.map(({ id, label, vendor, model, thinkingLevel }) => ({
-        id, label, vendor, model, thinkingLevel, backendId: "pi",
+        id,
+        label,
+        vendor,
+        model,
+        thinkingLevel,
+        backendId: "pi",
         supportedThinkingLevels: [
           ...(["gpt-5.6-sol", "gpt-6-sol", "gpt-6-luna"].includes(model) ? ["off"] : []),
           ...(vendor === "openai-codex" ? ["minimal"] : []),
-          "low", "medium", "high", "xhigh", "max",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
         ],
         billingMode: vendor === "openai-codex" ? "subscription" : "api",
         pricingRoute: "direct",
@@ -355,9 +380,11 @@ describe("configured GPT-6 profiles", () => {
       expect(changed.status).toBe(200);
       expect(getThinkingOverrides(db)).toEqual({ "configured-openai-gpt-6.1-sol": "low" });
       const updatedPicker = (await (await providers.request("/providers")).json()).providers;
-      expect(updatedPicker).toEqual(expected.map((row) =>
-        row.id === "configured-openai-gpt-6.1-sol" ? { ...row, thinkingLevel: "low" } : row
-      ));
+      expect(updatedPicker).toEqual(
+        expected.map((row) =>
+          row.id === "configured-openai-gpt-6.1-sol" ? { ...row, thinkingLevel: "low" } : row,
+        ),
+      );
       expect(getDefaultModelId(db)).toBe("existing-sol");
     } finally {
       db.close();
@@ -447,7 +474,7 @@ describe("billing classification", () => {
         ]),
       });
       const byId = new Map(
-        (await registry.listAllProviders()).map((provider) => [provider.id, provider])
+        (await registry.listAllProviders()).map((provider) => [provider.id, provider]),
       );
 
       // Routed through OpenRouter, so OpenRouter's resale rates apply.
@@ -483,7 +510,7 @@ describe("billing classification", () => {
     try {
       const registry = registryFor(
         { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test" },
-        { getCustomOpenRouterModels: () => ["z-ai/glm-4.7"] }
+        { getCustomOpenRouterModels: () => ["z-ai/glm-4.7"] },
       );
 
       const routeOnListing = async () => {
@@ -513,18 +540,18 @@ describe("billing classification", () => {
     try {
       process.env.ANTHROPIC_BASE_URL = "https://openrouter.ai/api";
       const viaEnv = new Map(
-        (await registryFor({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test" })
-          .listAllProviders())
-          .map((provider) => [provider.id, provider])
+        (
+          await registryFor({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test" }).listAllProviders()
+        ).map((provider) => [provider.id, provider]),
       );
       expect(viaEnv.get("claude")?.pricingRoute).toBe("openrouter");
 
       // An inherited endpoint nobody can place is no route at all.
       process.env.ANTHROPIC_BASE_URL = "https://gateway.example/api";
       const viaProxy = new Map(
-        (await registryFor({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test" })
-          .listAllProviders())
-          .map((provider) => [provider.id, provider])
+        (
+          await registryFor({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test" }).listAllProviders()
+        ).map((provider) => [provider.id, provider]),
       );
       expect(viaProxy.get("claude")).toBeDefined();
       expect(viaProxy.get("claude")?.pricingRoute).toBeUndefined();
@@ -537,7 +564,7 @@ describe("billing classification", () => {
   test("a settings override is consulted last and wins", async () => {
     const registry = registryFor(
       { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test" },
-      { getBillingOverrides: () => ({ claude: "api" }) }
+      { getBillingOverrides: () => ({ claude: "api" }) },
     );
     const providers = await registry.listAllProviders();
     expect(providers[0]?.billingMode).toBe("api");
@@ -553,8 +580,9 @@ describe("GET /providers", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.providers.map((provider: { backendId: string }) => provider.backendId))
-      .toEqual(["claude"]);
+    expect(body.providers.map((provider: { backendId: string }) => provider.backendId)).toEqual([
+      "claude",
+    ]);
     expect(Object.keys(body.backends)).toEqual(["claude"]);
     expect(body.backends.claude.id).toBe("claude");
     expect(typeof body.backends.claude.capabilities.followUp).toBe("boolean");
@@ -566,17 +594,14 @@ describe("static registry (test/embedder seam)", () => {
   test("orders the default backend first and rejects unknown stored backend ids", async () => {
     const registry = createStaticBackendRegistry(
       [makeFakeBackend({ id: "a" }), makeFakeBackend({ id: "b" })],
-      "b"
+      "b",
     );
 
-    expect((await registry.getBackends()).map((backend) => backend.id)).toEqual([
-      "b",
-      "a",
-    ]);
+    expect((await registry.getBackends()).map((backend) => backend.id)).toEqual(["b", "a"]);
     expect((await registry.getBackendForSession(null)).id).toBe("b");
     expect((await registry.getBackendForSession("a")).id).toBe("a");
     await expect(registry.getBackendForSession("missing")).rejects.toThrow(
-      'Stored backend id "missing" is not configured.'
+      'Stored backend id "missing" is not configured.',
     );
   });
 
@@ -641,11 +666,9 @@ describe("static registry (test/embedder seam)", () => {
     });
     if (!resolution.ok) throw resolution.error;
 
-    const registry = createStaticBackendRegistry(
-      [resolution.value],
-      resolution.value.backend.id,
-      { modelSource: source }
-    );
+    const registry = createStaticBackendRegistry([resolution.value], resolution.value.backend.id, {
+      modelSource: source,
+    });
     expect((await registry.listAllProviders())[0]?.billingMode).toBe("subscription");
     expect(await registry.getPreferredProfileId()).toBe("custom-pro");
     expect(await registry.getModelSource()).toBe(modelSource);
@@ -658,17 +681,16 @@ describe("preferred default profile", () => {
   ]);
 
   /** Point pi's auth store at a temp dir, with or without a codex credential. */
-  async function withPiAuthDir(
-    credential: boolean,
-    fn: () => Promise<void>
-  ): Promise<void> {
+  async function withPiAuthDir(credential: boolean, fn: () => Promise<void>): Promise<void> {
     const dir = `${process.env.TMPDIR ?? "/tmp"}/pi-auth-test-${Math.random().toString(36).slice(2)}`;
     const { mkdirSync, writeFileSync, rmSync } = await import("fs");
     mkdirSync(`${dir}/agent`, { recursive: true });
     if (credential) {
       writeFileSync(
         `${dir}/agent/auth.json`,
-        JSON.stringify({ "openai-codex": { type: "oauth", access: "x", refresh: "y", expires: 1 } })
+        JSON.stringify({
+          "openai-codex": { type: "oauth", access: "x", refresh: "y", expires: 1 },
+        }),
       );
     }
     const saved = process.env.PI_CODING_AGENT_DIR;
@@ -685,7 +707,7 @@ describe("preferred default profile", () => {
   test("a stored default wins and leads the provider list", async () => {
     const registry = registryFor(
       { BRAIN_UI_PI_PROFILES: GPT },
-      { getDefaultModelId: () => "gpt-sol" }
+      { getDefaultModelId: () => "gpt-sol" },
     );
     expect(await registry.getPreferredProfileId()).toBe("gpt-sol");
     expect((await registry.listAllProviders())[0]?.id).toBe("gpt-sol");
@@ -695,7 +717,7 @@ describe("preferred default profile", () => {
     await withPiAuthDir(false, async () => {
       const registry = registryFor(
         { BRAIN_UI_PI_PROFILES: GPT },
-        { getDefaultModelId: () => "gone" }
+        { getDefaultModelId: () => "gone" },
       );
       expect(await registry.getPreferredProfileId()).toBeNull();
     });
@@ -718,7 +740,7 @@ describe("preferred default profile", () => {
     await withPiAuthDir(true, async () => {
       const registry = registryFor(
         { BRAIN_UI_PI_PROFILES: GPT },
-        { getHiddenModelIds: () => ["gpt-sol"] }
+        { getHiddenModelIds: () => ["gpt-sol"] },
       );
       expect(await registry.getPreferredProfileId()).toBeNull();
     });
@@ -733,7 +755,7 @@ describe("custom OpenRouter models", () => {
     try {
       const registry = registryFor(
         { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test" },
-        { getCustomOpenRouterModels: () => ["z.ai/glm-5.3-flash"] }
+        { getCustomOpenRouterModels: () => ["z.ai/glm-5.3-flash"] },
       );
       const providers = await registry.listAllProviders();
       const custom = providers.find((p) => p.id === "openrouter:z.ai/glm-5.3-flash");
@@ -755,15 +777,13 @@ describe("custom OpenRouter models", () => {
     try {
       let models: string[] = [];
       const registry = registryFor({}, { getCustomOpenRouterModels: () => models });
-      expect(
-        (await registry.listAllProviders()).some((p) => p.id.startsWith("openrouter:"))
-      ).toBe(false);
+      expect((await registry.listAllProviders()).some((p) => p.id.startsWith("openrouter:"))).toBe(
+        false,
+      );
       models = ["z.ai/glm-5.3-flash"];
       registry.invalidateProfiles();
       expect(
-        (await registry.listAllProviders()).some(
-          (p) => p.id === "openrouter:z.ai/glm-5.3-flash"
-        )
+        (await registry.listAllProviders()).some((p) => p.id === "openrouter:z.ai/glm-5.3-flash"),
       ).toBe(true);
     } finally {
       if (saved === undefined) delete process.env[key];
@@ -787,7 +807,7 @@ describe("per-profile thinking overrides", () => {
     let overrides: Record<string, "low" | "max"> = {};
     const registry = registryFor(
       { BRAIN_UI_PI_PROFILES: GPT },
-      { getThinkingOverrides: () => overrides }
+      { getThinkingOverrides: () => overrides },
     );
     const before = await registry.listAllProviders();
     expect(before.find((p) => p.id === "gpt-sol")?.thinkingLevel).toBe("xhigh");
@@ -801,6 +821,9 @@ describe("per-profile thinking overrides", () => {
   test("claude rows expose the built-in effort default and native supported levels", async () => {
     const registry = registryFor({ BRAIN_UI_PI_PROFILES: GPT });
     const providers = await registry.listAllProviders();
-    expect(providers.find((p) => p.id === "claude")).toMatchObject({ thinkingLevel: "medium", supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"] });
+    expect(providers.find((p) => p.id === "claude")).toMatchObject({
+      thinkingLevel: "medium",
+      supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+    });
   });
 });

@@ -10,7 +10,11 @@ import { createUiDb } from "../src/db/client";
 function textSink() {
   let text = "";
   return {
-    sink: { write(chunk: string) { text += chunk; } },
+    sink: {
+      write(chunk: string) {
+        text += chunk;
+      },
+    },
     read: () => text,
   };
 }
@@ -28,12 +32,16 @@ describe("cron digest", () => {
         { dbPath, stdout: stdout.sink, stderr: stderr.sink },
         {
           generateDigest: (opened) => generateActivityDigest(opened, now),
-        }
+        },
       );
 
       expect(exitCode).toBe(0);
       const db = createUiDb(dbPath);
-      try { expect(digestRetentionFloor(db)).toBe(now); } finally { db.close(); }
+      try {
+        expect(digestRetentionFloor(db)).toBe(now);
+      } finally {
+        db.close();
+      }
       expect(stdout.read()).toBe("[brain-digest] generated: 0 runs, 0 failures, $0.00\n");
       expect(stderr.read()).toBe("");
     } finally {
@@ -49,7 +57,7 @@ describe("cron digest", () => {
         generateDigest() {
           throw new Error("digest support unavailable");
         },
-      }
+      },
     );
 
     expect(exitCode).toBe(1);
@@ -64,7 +72,7 @@ describe("cron digest", () => {
         createDb() {
           throw new Error("cannot open database");
         },
-      }
+      },
     );
 
     expect(exitCode).toBe(1);

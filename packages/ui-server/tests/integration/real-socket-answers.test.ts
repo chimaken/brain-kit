@@ -13,7 +13,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BrainUiClient, type LivenessEvent, type ServerMessage } from "@schlessera/brain-ui-sdk/client";
+import {
+  BrainUiClient,
+  type LivenessEvent,
+  type ServerMessage,
+} from "@schlessera/brain-ui-sdk/client";
 
 import { createFixtureApp as createApp } from "../helpers/native-app-fixture.js";
 import { createRecordingObservability } from "../../src/observability/index";
@@ -46,7 +50,7 @@ async function start() {
               { label: "Pylos", description: "Nestor’s court" },
             ],
           },
-        ])
+        ]),
       );
     },
   });
@@ -56,7 +60,12 @@ async function start() {
     observability: createRecordingObservability(),
     registry: createStaticBackendRegistry([backend], backend.id),
   });
-  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch, websocket: app.websocket });
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: app.fetch,
+    websocket: app.websocket,
+  });
   cleanups.push(async () => {
     server.stop(true);
     await app.close();
@@ -138,7 +147,10 @@ async function relay(targetPort: number) {
   };
 }
 
-function client(url: string, liveness?: { idleMs: number; responseMs: number; connectMs?: number }) {
+function client(
+  url: string,
+  liveness?: { idleMs: number; responseMs: number; connectMs?: number },
+) {
   const frames: ServerMessage[] = [];
   const events: Array<LivenessEvent & { at: number }> = [];
   const statuses: string[] = [];
@@ -169,7 +181,10 @@ describe("receipts over a real socket", () => {
     expect(await a.waitFor(() => a.c.supportsAskReceipts)).toBe(true);
     a.c.send({ type: "chat_message", text: "Plan the voyage" });
     expect(await a.waitFor(() => a.frames.some((f) => f.type === "ask_user_request"))).toBe(true);
-    const request = a.frames.find((f) => f.type === "ask_user_request") as Extract<ServerMessage, { type: "ask_user_request" }>;
+    const request = a.frames.find((f) => f.type === "ask_user_request") as Extract<
+      ServerMessage,
+      { type: "ask_user_request" }
+    >;
     expect(request.requestId).toBe("toolu_ithaca");
 
     const answer = {
@@ -182,17 +197,30 @@ describe("receipts over a real socket", () => {
     };
     expect(a.c.send(answer)).toBe(true);
     expect(await a.waitFor(() => a.frames.some((f) => f.type === "ask_answer_receipt"))).toBe(true);
-    expect(a.frames.find((f) => f.type === "ask_answer_receipt")).toMatchObject({ state: "accepted", submissionId: "sub-penelope" });
+    expect(a.frames.find((f) => f.type === "ask_answer_receipt")).toMatchObject({
+      state: "accepted",
+      submissionId: "sub-penelope",
+    });
     expect(await a.waitFor(() => settled.length === 1)).toBe(true);
     a.c.close();
 
     // A second connection (the same page after a reload) asks, then repeats.
     const b = client(`ws://127.0.0.1:${port}/ws`);
     expect(await b.waitFor(() => b.c.supportsAskReceipts)).toBe(true);
-    b.c.send({ type: "ask_answer_status", requestId: request.requestId, submissionId: "sub-penelope" });
+    b.c.send({
+      type: "ask_answer_status",
+      requestId: request.requestId,
+      submissionId: "sub-penelope",
+    });
     b.c.send(answer);
-    expect(await b.waitFor(() => b.frames.filter((f) => f.type === "ask_answer_receipt").length === 2)).toBe(true);
-    expect(b.frames.filter((f) => f.type === "ask_answer_receipt").map((f) => (f as { state: string }).state)).toEqual(["accepted", "accepted"]);
+    expect(
+      await b.waitFor(() => b.frames.filter((f) => f.type === "ask_answer_receipt").length === 2),
+    ).toBe(true);
+    expect(
+      b.frames
+        .filter((f) => f.type === "ask_answer_receipt")
+        .map((f) => (f as { state: string }).state),
+    ).toEqual(["accepted", "accepted"]);
     await Bun.sleep(50);
     expect(settled).toHaveLength(1);
   });
@@ -245,6 +273,8 @@ describe("liveness over a real socket", () => {
     r.heal();
     a.c.setForeground(true);
     expect(a.events.at(-1)).toMatchObject({ type: "probe", reason: "check" });
-    expect(await a.waitFor(() => a.frames.filter((f) => f.type === "server_hello").length === 2, 3000)).toBe(true);
+    expect(
+      await a.waitFor(() => a.frames.filter((f) => f.type === "server_hello").length === 2, 3000),
+    ).toBe(true);
   });
 });

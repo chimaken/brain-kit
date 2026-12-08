@@ -7,25 +7,37 @@ import {
   storageListing,
 } from "../src/components/settings/storage/storage-consumers.js";
 import { bytes, mapItems } from "../src/components/settings/storage/storage-model.js";
-import { GB, appRoots, brainRoots, inventory, node, page, root } from "./fixtures/storage-volumes.js";
+import {
+  GB,
+  appRoots,
+  brainRoots,
+  inventory,
+  node,
+  page,
+  root,
+} from "./fixtures/storage-volumes.js";
 
 describe("sidecar folding", () => {
   test("names a sidecar's database", () => {
-    expect(["brain.db-wal", "brain.db-shm", "brain.db-journal", "brain.db", "Ithaca-wall"].map(sidecarBase)).toEqual([
-      "brain.db",
-      "brain.db",
-      "brain.db",
-      null,
-      null,
-    ]);
-    expect(foldSidecarLabels(["Operational database", "Operational database-wal", "Operational database-shm", "Orphan-wal"])).toEqual([
-      "Operational database",
-      "Orphan-wal",
-    ]);
+    expect(
+      ["brain.db-wal", "brain.db-shm", "brain.db-journal", "brain.db", "Ithaca-wall"].map(
+        sidecarBase,
+      ),
+    ).toEqual(["brain.db", "brain.db", "brain.db", null, null]);
+    expect(
+      foldSidecarLabels([
+        "Operational database",
+        "Operational database-wal",
+        "Operational database-shm",
+        "Orphan-wal",
+      ]),
+    ).toEqual(["Operational database", "Orphan-wal"]);
   });
 
   test("a store's sidecars fold into it and keep the known sum as a lower bound with the unknown member", () => {
-    const { rows } = storageConsumerRows(page(appRoots.map(node)), "allocated", { inventory: inventory([], appRoots) });
+    const { rows } = storageConsumerRows(page(appRoots.map(node)), "allocated", {
+      inventory: inventory([], appRoots),
+    });
     const database = rows.find((row) => row.name === "Operational database")!;
     expect(rows.map((row) => row.name)).toEqual(["Operational database", "App journal"]);
     // 5 GB + 0.4 GB known; the -shm store was not measured.
@@ -44,8 +56,25 @@ describe("sidecar folding", () => {
 
   test("a folded member's reason survives, and the database's own reason comes first", () => {
     const nodes = [
-      node({ id: 24, rootId: 6, name: "ledger.db", kind: "file", owner: "app", bytes: 2 * GB, coverage: "partial", reason: "cancelled" }),
-      node({ id: 25, rootId: 6, name: "ledger.db-wal", kind: "file", owner: "app", bytes: null, reason: "metadata-unavailable" }),
+      node({
+        id: 24,
+        rootId: 6,
+        name: "ledger.db",
+        kind: "file",
+        owner: "app",
+        bytes: 2 * GB,
+        coverage: "partial",
+        reason: "cancelled",
+      }),
+      node({
+        id: 25,
+        rootId: 6,
+        name: "ledger.db-wal",
+        kind: "file",
+        owner: "app",
+        bytes: null,
+        reason: "metadata-unavailable",
+      }),
       node({ id: 26, rootId: 6, name: "ledger.db-shm", kind: "file", owner: "app", bytes: null }),
     ];
     const [ledger] = storageConsumerRows(page(nodes, appRoots[1]!.id), "allocated").rows;
@@ -59,13 +88,38 @@ describe("sidecar folding", () => {
 
   test("a file's sidecars fold beside it; a folded database with nothing known stays unknown", () => {
     const nodes = [
-      node({ id: 20, rootId: 6, name: "brain.db", kind: "file", owner: "app", bytes: null, reason: "metadata-unavailable" }),
-      node({ id: 21, rootId: 6, name: "brain.db-wal", kind: "file", owner: "app", bytes: null, reason: "metadata-unavailable" }),
+      node({
+        id: 20,
+        rootId: 6,
+        name: "brain.db",
+        kind: "file",
+        owner: "app",
+        bytes: null,
+        reason: "metadata-unavailable",
+      }),
+      node({
+        id: 21,
+        rootId: 6,
+        name: "brain.db-wal",
+        kind: "file",
+        owner: "app",
+        bytes: null,
+        reason: "metadata-unavailable",
+      }),
       node({ id: 22, rootId: 6, name: "ledger.db", kind: "file", owner: "app", bytes: 2 * GB }),
-      node({ id: 23, rootId: 6, name: "ledger.db-wal", kind: "file", owner: "app", bytes: 1_000_000 }),
+      node({
+        id: 23,
+        rootId: 6,
+        name: "ledger.db-wal",
+        kind: "file",
+        owner: "app",
+        bytes: 1_000_000,
+      }),
     ];
     const { rows } = storageConsumerRows(page(nodes, appRoots[1]!.id), "allocated");
-    expect(rows.map((row) => [row.name, row.bytes, row.atLeast ?? false, row.members.length])).toEqual([
+    expect(
+      rows.map((row) => [row.name, row.bytes, row.atLeast ?? false, row.members.length]),
+    ).toEqual([
       ["ledger.db", 2_001_000_000, false, 2],
       ["brain.db", null, false, 2],
     ]);
@@ -85,11 +139,23 @@ describe("sidecar folding", () => {
   test("only a file folds beside a file: a sidecar-named folder keeps its own row and drill", () => {
     const nodes = [
       node({ id: 32, rootId: 6, name: "ledger", kind: "file", owner: "app", bytes: GB }),
-      node({ id: 33, rootId: 6, name: "ledger-journal", kind: "directory", owner: "app", bytes: 3 * GB }),
+      node({
+        id: 33,
+        rootId: 6,
+        name: "ledger-journal",
+        kind: "directory",
+        owner: "app",
+        bytes: 3 * GB,
+      }),
       node({ id: 34, rootId: 6, name: "ledger-wal", kind: "symlink", owner: "app", bytes: 100 }),
     ];
     expect(
-      storageConsumerRows(page(nodes, appRoots[1]!.id), "allocated").rows.map((row) => [row.name, row.bytes, row.action, row.members.length])
+      storageConsumerRows(page(nodes, appRoots[1]!.id), "allocated").rows.map((row) => [
+        row.name,
+        row.bytes,
+        row.action,
+        row.members.length,
+      ]),
     ).toEqual([
       ["ledger-journal", 3 * GB, "drill", 1],
       ["ledger", GB, "inspect", 1],
@@ -104,10 +170,17 @@ describe("sidecar folding", () => {
 describe("the map folds sidecars as the list does", () => {
   function scene(nodes: ReturnType<typeof node>[]) {
     const sum = nodes.reduce((total, value) => total + (value.area.allocated ?? 0), 0);
-    const tree = { ...page(nodes, appRoots[1]!.id), totals: { logical: sum, allocated: sum, coverage: "complete" as const } };
+    const tree = {
+      ...page(nodes, appRoots[1]!.id),
+      totals: { logical: sum, allocated: sum, coverage: "complete" as const },
+    };
     const tiles = mapItems(tree, "allocated", false);
     const shown = new Set(tiles.filter((tile) => !tile.smaller).map((tile) => tile.id));
-    return { tiles, smaller: tiles.find((tile) => tile.smaller), listed: storageListing(storageConsumerRows(tree, "allocated"), { shown }) };
+    return {
+      tiles,
+      smaller: tiles.find((tile) => tile.smaller),
+      listed: storageListing(storageConsumerRows(tree, "allocated"), { shown }),
+    };
   }
   const ledger = (database: number, wal: number) => [
     node({ id: 22, rootId: 6, name: "ledger.db", kind: "file", owner: "app", bytes: database }),
@@ -116,7 +189,10 @@ describe("the map folds sidecars as the list does", () => {
 
   test("a 2 GB database and its 1 MB -wal are one tile, and no smaller item is offered for the sidecar", () => {
     const { tiles, smaller, listed } = scene(ledger(2 * GB, 1_000_000));
-    expect(tiles.map((tile) => [tile.name, tile.bytes]), "STORAGE_SIDECAR_ONE_TILE").toEqual([["ledger.db", 2 * GB + 1_000_000]]);
+    expect(
+      tiles.map((tile) => [tile.name, tile.bytes]),
+      "STORAGE_SIDECAR_ONE_TILE",
+    ).toEqual([["ledger.db", 2 * GB + 1_000_000]]);
     expect(smaller, "STORAGE_SIDECAR_NO_SMALLER_ITEM").toBeUndefined();
     expect(listed).toEqual([]);
   });
@@ -124,20 +200,38 @@ describe("the map folds sidecars as the list does", () => {
   test("a sidecar larger than its database still draws as the database's tile", () => {
     const nodes = ledger(10_000_000, 2 * GB);
     const { tiles, smaller } = scene(nodes);
-    expect(tiles.map((tile) => [tile.id, tile.name, tile.bytes])).toEqual([[nodes[0]!.id, "ledger.db", 2 * GB + 10_000_000]]);
+    expect(tiles.map((tile) => [tile.id, tile.name, tile.bytes])).toEqual([
+      [nodes[0]!.id, "ledger.db", 2 * GB + 10_000_000],
+    ]);
     expect(smaller).toBeUndefined();
   });
 
   test("a genuinely small unfolded entry is the one smaller item, and the list shows it", () => {
-    const notes = node({ id: 24, rootId: 6, name: "notes.txt", kind: "file", owner: "app", bytes: 1_000_000 });
+    const notes = node({
+      id: 24,
+      rootId: 6,
+      name: "notes.txt",
+      kind: "file",
+      owner: "app",
+      bytes: 1_000_000,
+    });
     const { smaller, listed } = scene([...ledger(2 * GB, 1_000_000), notes]);
-    expect(smaller, "STORAGE_SMALLER_COUNTS_ITEMS").toMatchObject({ name: "1 smaller items", bytes: 1_000_000 });
-    expect(listed.map((row) => [row.name, row.size]), "STORAGE_SMALLER_LISTS_ENTRY").toEqual([["notes.txt", bytes(1_000_000)]]);
+    expect(smaller, "STORAGE_SMALLER_COUNTS_ITEMS").toMatchObject({
+      name: "1 smaller items",
+      bytes: 1_000_000,
+    });
+    expect(
+      listed.map((row) => [row.name, row.size]),
+      "STORAGE_SMALLER_LISTS_ENTRY",
+    ).toEqual([["notes.txt", bytes(1_000_000)]]);
   });
 
   test("a store's sidecar stores draw no tile of their own", () => {
     const stores = appRoots.map(node);
-    const tree = { ...page(stores), totals: { logical: 8.4 * GB, allocated: 8.4 * GB, coverage: "partial" as const } };
+    const tree = {
+      ...page(stores),
+      totals: { logical: 8.4 * GB, allocated: 8.4 * GB, coverage: "partial" as const },
+    };
     expect(mapItems(tree, "allocated", false).map((tile) => [tile.name, tile.bytes])).toEqual([
       ["Operational database", 5_400_000_000],
       ["App journal", 3 * GB],
@@ -153,18 +247,52 @@ describe("rows", () => {
   ];
 
   test("rank by size, unknown last; known complete zero rows are hidden but returned", () => {
-    const { rows, empty } = storageConsumerRows(page(roots.map(node)), "allocated", { inventory: inventory([], roots) });
-    expect(rows.map((row) => row.name)).toEqual(["Voyage transcripts", "Brain files", "Git store", "Content index", "Native retained store"]);
-    expect(empty.map((row) => [row.name, row.bytes, row.size])).toEqual([["Ithaca harbour log", 0, bytes(0)]]);
-    expect(rows.at(-1)).toMatchObject({ size: null, bytes: null, reason: "not measured on this system" });
-    expect(rows[0]).toMatchObject({ action: "drill", kind: "store", owner: "app", share: 1, shareLabel: "100% of largest" });
+    const { rows, empty } = storageConsumerRows(page(roots.map(node)), "allocated", {
+      inventory: inventory([], roots),
+    });
+    expect(rows.map((row) => row.name)).toEqual([
+      "Voyage transcripts",
+      "Brain files",
+      "Git store",
+      "Content index",
+      "Native retained store",
+    ]);
+    expect(empty.map((row) => [row.name, row.bytes, row.size])).toEqual([
+      ["Ithaca harbour log", 0, bytes(0)],
+    ]);
+    expect(rows.at(-1)).toMatchObject({
+      size: null,
+      bytes: null,
+      reason: "not measured on this system",
+    });
+    expect(rows[0]).toMatchObject({
+      action: "drill",
+      kind: "store",
+      owner: "app",
+      share: 1,
+      shareLabel: "100% of largest",
+    });
   });
 
   test("name sorting keeps unknown last, either direction", () => {
     const names = (direction: "ascending" | "descending") =>
-      storageConsumerRows(page(roots.map(node)), "allocated", { sort: { key: "name", direction } }).rows.map((row) => row.name);
-    expect(names("ascending")).toEqual(["Brain files", "Content index", "Git store", "Voyage transcripts", "Native retained store"]);
-    expect(names("descending")).toEqual(["Voyage transcripts", "Git store", "Content index", "Brain files", "Native retained store"]);
+      storageConsumerRows(page(roots.map(node)), "allocated", {
+        sort: { key: "name", direction },
+      }).rows.map((row) => row.name);
+    expect(names("ascending")).toEqual([
+      "Brain files",
+      "Content index",
+      "Git store",
+      "Voyage transcripts",
+      "Native retained store",
+    ]);
+    expect(names("descending")).toEqual([
+      "Voyage transcripts",
+      "Git store",
+      "Content index",
+      "Brain files",
+      "Native retained store",
+    ]);
   });
 
   test("an unknown root takes its reason from the scan's errors", () => {
@@ -177,10 +305,30 @@ describe("rows", () => {
 
   test("files inspect, folders drill", () => {
     const nodes = [
-      node({ id: 40, rootId: 1, name: "voyage.pdf", kind: "file", owner: "brain", bytes: 48_200_000 }),
-      node({ id: 41, rootId: 1, name: "charts", kind: "directory", owner: "brain", bytes: 5_000_000 }),
+      node({
+        id: 40,
+        rootId: 1,
+        name: "voyage.pdf",
+        kind: "file",
+        owner: "brain",
+        bytes: 48_200_000,
+      }),
+      node({
+        id: 41,
+        rootId: 1,
+        name: "charts",
+        kind: "directory",
+        owner: "brain",
+        bytes: 5_000_000,
+      }),
     ];
-    expect(storageConsumerRows(page(nodes, brainRoots[0]!.id), "allocated").rows.map((row) => [row.name, row.action, row.kind])).toEqual([
+    expect(
+      storageConsumerRows(page(nodes, brainRoots[0]!.id), "allocated").rows.map((row) => [
+        row.name,
+        row.action,
+        row.kind,
+      ]),
+    ).toEqual([
       ["voyage.pdf", "inspect", "file"],
       ["charts", "drill", "folder"],
     ]);
@@ -188,10 +336,30 @@ describe("rows", () => {
 
   test("folder metadata has no action: there is nothing to open or inspect", () => {
     const nodes = [
-      node({ id: 42, rootId: 1, name: "charts", kind: "directory", owner: "brain", bytes: 5_000_000 }),
-      node({ id: 43, rootId: 1, name: "Folder metadata", kind: "metadata", owner: "brain", bytes: 12_000 }),
+      node({
+        id: 42,
+        rootId: 1,
+        name: "charts",
+        kind: "directory",
+        owner: "brain",
+        bytes: 5_000_000,
+      }),
+      node({
+        id: 43,
+        rootId: 1,
+        name: "Folder metadata",
+        kind: "metadata",
+        owner: "brain",
+        bytes: 12_000,
+      }),
     ];
-    expect(storageConsumerRows(page(nodes, brainRoots[0]!.id), "allocated").rows.map((row) => [row.name, row.action, row.kind])).toEqual([
+    expect(
+      storageConsumerRows(page(nodes, brainRoots[0]!.id), "allocated").rows.map((row) => [
+        row.name,
+        row.action,
+        row.kind,
+      ]),
+    ).toEqual([
       ["charts", "drill", "folder"],
       ["Folder metadata", "none", "folder metadata"],
     ]);
@@ -226,7 +394,9 @@ describe("the ownership legend counts only complete evidence", () => {
     // The map draws charts and cache as tiles; the list shows only log.md.
     const shown = new Set([nodes[0]!.id, nodes[2]!.id]);
     expect(storageListing(rows, { shown }).map((row) => row.name)).toEqual(["log.md"]);
-    expect(storageLegend(rows, { nextCursor: null, shown }).owners).toEqual(storageLegend(rows, { nextCursor: null }).owners);
+    expect(storageLegend(rows, { nextCursor: null, shown }).owners).toEqual(
+      storageLegend(rows, { nextCursor: null }).owners,
+    );
   });
 
   test("a complete page keeps its totals", () => {

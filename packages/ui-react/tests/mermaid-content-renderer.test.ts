@@ -15,10 +15,15 @@ test("built-in Mermaid owns both fence and file aliases through the content regi
   expect(defaultContentRendererRegistry.forExtension(".mmd")).toBe(renderer);
   expect(defaultContentRendererRegistry.forExtension(".mermaid")).toBe(renderer);
   expect(renderer!.needsBrowser).toBe(true);
-  expect(rendererForPath("notes/Voyage.MMD"), "EXISTING_MERMAID_PATH_CASE_INSENSITIVITY").toBe(renderer);
+  expect(rendererForPath("notes/Voyage.MMD"), "EXISTING_MERMAID_PATH_CASE_INSENSITIVITY").toBe(
+    renderer,
+  );
   expect(rendererForPath("notes/Voyage.MERMAID")).toBe(renderer);
 });
 
 test("Mermaid print palette uses the document's white paper", () => {
-  expect(mermaidThemeVariables("print" as MermaidTheme).background, "MERMAID_PRINT_GROUND_IS_DOCUMENT_PAPER").toBe("#ffffff");
+  expect(
+    mermaidThemeVariables("print" as MermaidTheme).background,
+    "MERMAID_PRINT_GROUND_IS_DOCUMENT_PAPER",
+  ).toBe("#ffffff");
 });

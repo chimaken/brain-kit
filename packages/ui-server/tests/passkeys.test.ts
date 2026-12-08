@@ -4,7 +4,12 @@ import { Hono } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { join } from "path";
 import type { Database } from "bun:sqlite";
-import { authRoutes, authGuard, createLoginRateLimiter, resetVerificationReservations } from "../src/middleware/auth";
+import {
+  authRoutes,
+  authGuard,
+  createLoginRateLimiter,
+  resetVerificationReservations,
+} from "../src/middleware/auth";
 import {
   createPasskeyChallenges,
   passkeyPublicRoutes,
@@ -63,7 +68,7 @@ const getDb = () => db;
 function fullApp(
   deps: PasskeyDeps = {},
   env: Record<string, string | undefined> = {},
-  observability?: RecordingObservability
+  observability?: RecordingObservability,
 ) {
   const config = resolveServerConfig({
     BRAIN_UI_PASSWORD_HASH: HASH,
@@ -91,7 +96,7 @@ function fullApp(
       revoker: revokerFor(clients),
       rateLimiter: ctx.rateLimiter,
       passwordDisabled: (c) => passwordLoginDisabled(c, ctx),
-    })
+    }),
   );
   app.route("/api", passkeyPublicRoutes("password", ctx, deps));
   app.use("/api/*", authGuard("password", auth, db));
@@ -172,7 +177,7 @@ function seedCredential(overrides: Partial<Record<string, unknown>> = {}) {
       `INSERT INTO passkey_credentials
          (id, public_key, counter, transports, rp_id, aaguid, device_type,
           backed_up, label, created_at, last_used_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       row.id as string,
@@ -185,7 +190,7 @@ function seedCredential(overrides: Partial<Record<string, unknown>> = {}) {
       row.backed_up as number,
       row.label as string,
       row.created_at as number,
-      row.last_used_at as number | null
+      row.last_used_at as number | null,
     );
   return row;
 }
@@ -347,7 +352,7 @@ describe("origin / RP resolution", () => {
         method: "POST",
         headers: headers({ origin: "https://evil.test" }, "10.2.0.3"),
         body: "{}",
-      }
+      },
     );
     expect(res.status).toBe(200);
     expect((await res.json()).rpId).toBe("evil.test");
@@ -356,7 +361,7 @@ describe("origin / RP resolution", () => {
   test("WEBAUTHN_ORIGINS + WEBAUTHN_RP_ID overrides apply", async () => {
     const res = await fullApp(
       {},
-      { WEBAUTHN_ORIGINS: "https://alias.test", WEBAUTHN_RP_ID: "canonical.test" }
+      { WEBAUTHN_ORIGINS: "https://alias.test", WEBAUTHN_RP_ID: "canonical.test" },
     ).request("/api/auth/passkey/login-options", {
       method: "POST",
       headers: headers({ origin: "https://alias.test" }, "10.2.0.4"),
@@ -386,7 +391,7 @@ describe("origin / RP resolution", () => {
         method: "POST",
         headers: devHeaders("10.2.0.6"),
         body: "{}",
-      }
+      },
     );
     expect(res.status).toBe(200);
   });
@@ -396,7 +401,7 @@ describe("login-verify", () => {
   test("20 junk POSTs lock neither password nor passkey login", async () => {
     const app = fullApp(
       { verifyAuthenticationResponse: verifiedAuth() },
-      { BRAIN_UI_ALLOW_PASSWORD: "1" }
+      { BRAIN_UI_ALLOW_PASSWORD: "1" },
     );
 
     for (let index = 0; index < 20; index++) {
@@ -414,7 +419,7 @@ describe("login-verify", () => {
           headers: headers({}, "10.3.0.10"),
           body: JSON.stringify({ password: PASSWORD }),
         })
-      ).status
+      ).status,
     ).toBe(200);
 
     seedCredential();
@@ -434,7 +439,7 @@ describe("login-verify", () => {
           headers: headers({}, "10.3.0.11"),
           body: JSON.stringify(assertionResponse(challenge)),
         })
-      ).status
+      ).status,
     ).toBe(200);
   });
 
@@ -468,9 +473,9 @@ describe("login-verify", () => {
       getDb()
         .query(
           `SELECT kind, auth_method, credential_id, label
-           FROM principals`
+           FROM principals`,
         )
-        .all()
+        .all(),
     ).toEqual([
       {
         kind: "owner",
@@ -494,7 +499,7 @@ describe("login-verify", () => {
        WHEN NEW.id = 'cred-1'
        BEGIN
          DELETE FROM passkey_credentials WHERE id = NEW.id;
-       END`
+       END`,
     );
 
     try {
@@ -506,9 +511,7 @@ describe("login-verify", () => {
 
       expect(response.status).toBe(401);
       expect(response.headers.get("set-cookie")).toBeNull();
-      expect(
-        getDb().query("SELECT COUNT(*) AS count FROM principals").get()
-      ).toEqual({ count: 0 });
+      expect(getDb().query("SELECT COUNT(*) AS count FROM principals").get()).toEqual({ count: 0 });
     } finally {
       getDb().exec("DROP TRIGGER delete_verified_credential");
     }
@@ -677,9 +680,7 @@ describe("login-verify", () => {
     const app = fullApp({ verifyAuthenticationResponse: delayedFailure }, {}, observability);
     seedCredential();
     const challenges = await Promise.all(
-      Array.from({ length: 6 }, (_, index) =>
-        freshLoginChallenge(app, `10.3.5.${index + 10}`)
-      )
+      Array.from({ length: 6 }, (_, index) => freshLoginChallenge(app, `10.3.5.${index + 10}`)),
     );
 
     const requests = challenges.map((challenge) =>
@@ -687,7 +688,7 @@ describe("login-verify", () => {
         method: "POST",
         headers: headers({}, "10.3.5.20"),
         body: JSON.stringify(assertionResponse(challenge)),
-      })
+      }),
     );
     try {
       await Promise.race([
@@ -712,17 +713,15 @@ describe("login-verify", () => {
       observability.metrics.value("auth.failures", {
         reason: "in_flight_limited",
         ceremony: "authentication",
-      })
+      }),
     ).toBe(4);
-    expect(
-      observability.logs.count({ body: "passkey verification capacity reached" })
-    ).toBe(4);
+    expect(observability.logs.count({ body: "passkey verification capacity reached" })).toBe(4);
   });
 
   test("passkey and password failure budgets are independent", async () => {
     let app = fullApp(
       { verifyAuthenticationResponse: verifiedAuth() },
-      { BRAIN_UI_ALLOW_PASSWORD: "1" }
+      { BRAIN_UI_ALLOW_PASSWORD: "1" },
     );
     seedCredential();
     for (let index = 0; index < 5; index++) {
@@ -736,7 +735,7 @@ describe("login-verify", () => {
           headers: headers({}, "10.3.6.1"),
           body: JSON.stringify(assertionResponse(challenge)),
         })
-      ).status
+      ).status,
     ).toBe(200);
 
     resetVerificationReservations();
@@ -744,10 +743,7 @@ describe("login-verify", () => {
     const notVerified = (async () => ({
       verified: false,
     })) as unknown as NonNullable<PasskeyDeps["verifyAuthenticationResponse"]>;
-    app = fullApp(
-      { verifyAuthenticationResponse: notVerified },
-      { BRAIN_UI_ALLOW_PASSWORD: "1" }
-    );
+    app = fullApp({ verifyAuthenticationResponse: notVerified }, { BRAIN_UI_ALLOW_PASSWORD: "1" });
     seedCredential();
     for (let index = 0; index < 5; index++) {
       const failedChallenge = await freshLoginChallenge(app, `10.3.6.${index + 10}`);
@@ -758,7 +754,7 @@ describe("login-verify", () => {
             headers: headers({}, "10.3.6.3"),
             body: JSON.stringify(assertionResponse(failedChallenge)),
           })
-        ).status
+        ).status,
       ).toBe(401);
     }
     const blockedChallenge = await freshLoginChallenge(app, "10.3.6.20");
@@ -769,7 +765,7 @@ describe("login-verify", () => {
           headers: headers({}, "10.3.6.3"),
           body: JSON.stringify(assertionResponse(blockedChallenge)),
         })
-      ).status
+      ).status,
     ).toBe(429);
     expect((await passwordLogin(app, PASSWORD, "10.3.6.3")).status).toBe(200);
   });
@@ -895,11 +891,13 @@ describe("registration + management", () => {
     });
 
     expect(response.status).toBe(403);
+    expect(getDb().query("SELECT COUNT(*) AS count FROM passkey_credentials").get()).toEqual({
+      count: 0,
+    });
     expect(
-      getDb().query("SELECT COUNT(*) AS count FROM passkey_credentials").get()
-    ).toEqual({ count: 0 });
-    expect(
-      getDb().query("SELECT kind, COUNT(*) AS count FROM principals GROUP BY kind ORDER BY kind").all()
+      getDb()
+        .query("SELECT kind, COUNT(*) AS count FROM principals GROUP BY kind ORDER BY kind")
+        .all(),
     ).toEqual([
       { kind: "agent", count: 1 },
       { kind: "owner", count: 1 },
@@ -919,7 +917,7 @@ describe("registration + management", () => {
 
     expect(response.status).toBe(403);
     expect(
-      getDb().query("SELECT label FROM passkey_credentials WHERE id = 'cred-1'").get()
+      getDb().query("SELECT label FROM passkey_credentials WHERE id = 'cred-1'").get(),
     ).toEqual({ label: "Test key" });
   });
 
@@ -934,9 +932,9 @@ describe("registration + management", () => {
     });
 
     expect(response.status).toBe(403);
-    expect(
-      getDb().query("SELECT COUNT(*) AS count FROM passkey_credentials").get()
-    ).toEqual({ count: 1 });
+    expect(getDb().query("SELECT COUNT(*) AS count FROM passkey_credentials").get()).toEqual({
+      count: 1,
+    });
   });
 
   test("register-options excludes existing credentials for this RP only", async () => {
@@ -1020,7 +1018,7 @@ describe("registration + management", () => {
     // recovery password to mint a fresh session for the 404 assertion.
     const freshCookie = await loginCookie(
       fullApp({}, { BRAIN_UI_ALLOW_PASSWORD: "1" }),
-      "10.4.3.5"
+      "10.4.3.5",
     );
     const missing = await app.request("/api/auth/passkey/cred-2", {
       method: "DELETE",
@@ -1036,10 +1034,12 @@ describe("per-app challenge isolation (#1364)", () => {
     const appA = fullApp({ verifyAuthenticationResponse: verifiedAuth() });
     const appB = fullApp({ verifyAuthenticationResponse: verifiedAuth() });
     const challenge = await freshLoginChallenge(appA, "10.136.4.1");
-    const verify = (app: Hono) => app.request("/api/auth/passkey/login-verify", {
-      method: "POST", headers: headers({}, "10.136.4.1"),
-      body: JSON.stringify(assertionResponse(challenge)),
-    });
+    const verify = (app: Hono) =>
+      app.request("/api/auth/passkey/login-verify", {
+        method: "POST",
+        headers: headers({}, "10.136.4.1"),
+        body: JSON.stringify(assertionResponse(challenge)),
+      });
     expect((await verify(appB)).status).toBe(401);
     expect((await verify(appA)).status).toBe(200);
     expect((await verify(appA)).status).toBe(401);

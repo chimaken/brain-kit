@@ -45,7 +45,12 @@ function makeHangingBackend() {
     listProfiles: () => [{ id: "default", label: "Default" }],
     async startTurn(req) {
       const sessionId = req.sessionId ?? `s${++counter}`;
-      req.bridge.emit({ type: "session_info", sessionId, isNew: !req.sessionId, providerId: "default" });
+      req.bridge.emit({
+        type: "session_info",
+        sessionId,
+        isNew: !req.sessionId,
+        providerId: "default",
+      });
       let resolveDone!: () => void;
       const done = new Promise<void>((r) => {
         resolveDone = r;
@@ -66,7 +71,6 @@ function makeHangingBackend() {
   };
   return { backend, controls };
 }
-
 
 /** An attachment of a given base64 payload size — what the queue actually holds. */
 function attachmentOf(bytes: number) {
@@ -145,13 +149,17 @@ describe("queue budget (ws handler)", () => {
   }
 
   const queuedFrames = (sent: ServerMessage[]) =>
-    sent.filter((f) => f.type === "status" && (f as { status: string }).status === "queued") as Array<{
+    sent.filter(
+      (f) => f.type === "status" && (f as { status: string }).status === "queued",
+    ) as Array<{
       status: string;
       detail?: string;
     }>;
 
   const queueErrors = (sent: ServerMessage[]) =>
-    sent.filter((f) => f.type === "error" && (f as { code: string }).code === "SESSION_QUEUE_FULL") as Array<{
+    sent.filter(
+      (f) => f.type === "error" && (f as { code: string }).code === "SESSION_QUEUE_FULL",
+    ) as Array<{
       message: string;
     }>;
 

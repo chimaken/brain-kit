@@ -16,7 +16,8 @@ export function usePrivateTmpdir(prefix: string): { path: string; restore(): voi
   return {
     path,
     restore() {
-      if (shared === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = shared;
+      if (shared === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = shared;
       rmSync(path, { recursive: true, force: true });
     },
   };

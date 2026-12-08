@@ -36,7 +36,8 @@ async function get<T>(path: string): Promise<{ status: number; body: T }> {
   return { status: response.status, body: (await response.json()) as T };
 }
 
-const ids = (subgraph: GraphSubgraphResponse) => subgraph.nodes.map((n) => n.id).sort((a, b) => a - b);
+const ids = (subgraph: GraphSubgraphResponse) =>
+  subgraph.nodes.map((n) => n.id).sort((a, b) => a - b);
 const paths = (nodes: { path: string }[]) => nodes.map((n) => n.path);
 
 /**
@@ -185,7 +186,13 @@ describe("GET /graph/clusters", () => {
     expect(body.truncated).toBe(false);
     expect(body.edges).toHaveLength(3);
     const index = body.nodes.find((n) => n.id === 1)!;
-    expect(index).toMatchObject({ path: "index.md", title: "Index", inDegree: 1, outDegree: 1, community: 0 });
+    expect(index).toMatchObject({
+      path: "index.md",
+      title: "Index",
+      inDegree: 1,
+      outDegree: 1,
+      community: 0,
+    });
     expect(index.pagerank).toBeCloseTo(0.3);
     expect([index.x, index.y]).toEqual([1, 2]);
   });
@@ -242,7 +249,9 @@ describe("GET /graph/clusters", () => {
   test("rejects a non-numeric community", async () => {
     useComputedFixture();
 
-    const { status, body } = await get<{ error: string; param: string }>("/graph/clusters?community=abc");
+    const { status, body } = await get<{ error: string; param: string }>(
+      "/graph/clusters?community=abc",
+    );
 
     expect(status).toBe(400);
     expect(body).toEqual({ error: "invalid_param", param: "community" });
@@ -253,7 +262,9 @@ describe("GET /graph/neighborhood", () => {
   test("works against a schema-7 repo, since it only needs the links table", async () => {
     useFixture({ schemaVersion: 7, ...linkedCorpus() });
 
-    const { status, body } = await get<GraphSubgraphResponse>("/graph/neighborhood?center=alpha.md");
+    const { status, body } = await get<GraphSubgraphResponse>(
+      "/graph/neighborhood?center=alpha.md",
+    );
 
     expect(status).toBe(200);
     expect(ids(body)).toEqual([1, 2, 3]);
@@ -267,7 +278,9 @@ describe("GET /graph/neighborhood", () => {
   test("enriches nodes with metrics and layout when they exist", async () => {
     useComputedFixture();
 
-    const { body } = await get<GraphSubgraphResponse>("/graph/neighborhood?center=alpha.md&depth=1");
+    const { body } = await get<GraphSubgraphResponse>(
+      "/graph/neighborhood?center=alpha.md&depth=1",
+    );
 
     const alpha = body.nodes.find((n) => n.id === 2)!;
     expect(alpha).toMatchObject({ inDegree: 1, outDegree: 1, community: 0, distance: 0 });
@@ -277,7 +290,9 @@ describe("GET /graph/neighborhood", () => {
   test("direction=out follows outgoing links only", async () => {
     useComputedFixture();
 
-    const { body } = await get<GraphSubgraphResponse>("/graph/neighborhood?center=alpha.md&direction=out");
+    const { body } = await get<GraphSubgraphResponse>(
+      "/graph/neighborhood?center=alpha.md&direction=out",
+    );
 
     expect(ids(body)).toEqual([2, 3]);
     expect(body.edges).toEqual([{ source: 2, target: 3 }]);
@@ -286,7 +301,9 @@ describe("GET /graph/neighborhood", () => {
   test("direction=in follows backlinks only", async () => {
     useComputedFixture();
 
-    const { body } = await get<GraphSubgraphResponse>("/graph/neighborhood?center=alpha.md&direction=in");
+    const { body } = await get<GraphSubgraphResponse>(
+      "/graph/neighborhood?center=alpha.md&direction=in",
+    );
 
     expect(ids(body)).toEqual([1, 2]);
   });
@@ -294,8 +311,12 @@ describe("GET /graph/neighborhood", () => {
   test("depth widens the ring", async () => {
     useComputedFixture();
 
-    const shallow = await get<GraphSubgraphResponse>("/graph/neighborhood?center=index.md&depth=1&direction=out");
-    const deeper = await get<GraphSubgraphResponse>("/graph/neighborhood?center=index.md&depth=2&direction=out");
+    const shallow = await get<GraphSubgraphResponse>(
+      "/graph/neighborhood?center=index.md&depth=1&direction=out",
+    );
+    const deeper = await get<GraphSubgraphResponse>(
+      "/graph/neighborhood?center=index.md&depth=2&direction=out",
+    );
 
     expect(ids(shallow.body)).toEqual([1, 2]);
     expect(ids(deeper.body)).toEqual([1, 2, 3]);
@@ -314,7 +335,9 @@ describe("GET /graph/neighborhood", () => {
     const links = docs.slice(1).map((doc) => ({ sourceId: 1, target: doc.path, targetId: doc.id }));
     useFixture({ schemaVersion: 7, docs, links });
 
-    const { body } = await get<GraphSubgraphResponse>("/graph/neighborhood?center=hub.md&direction=out");
+    const { body } = await get<GraphSubgraphResponse>(
+      "/graph/neighborhood?center=hub.md&direction=out",
+    );
 
     expect(body.truncated).toBe(true);
     expect(body.nodes).toHaveLength(1500);
@@ -350,7 +373,13 @@ describe("GET /graph/discovery", () => {
     // The unreachable orphan has no precomputed distance, so it stays out.
     expect(ids(body)).toEqual([0, 1, 2, 3]);
     const root = body.nodes.find((n) => n.id === 0)!;
-    expect(root).toMatchObject({ path: "AGENTS.md", title: "AGENTS.md", virtual: true, distance: 0, outDegree: 1 });
+    expect(root).toMatchObject({
+      path: "AGENTS.md",
+      title: "AGENTS.md",
+      virtual: true,
+      distance: 0,
+      outDegree: 1,
+    });
     expect(body.edges).toContainEqual({ source: 0, target: 1 });
     expect(body.nodes.find((n) => n.id === 3)!.distance).toBe(3);
   });
@@ -412,12 +441,16 @@ describe("GET /graph/discovery", () => {
   });
 
   test("direction narrows what an ad-hoc root can reach", async () => {
-    useComputedFixture({ links: [
-      { sourceId: 1, target: "alpha", targetId: 2 },
-      { sourceId: 2, target: "beta", targetId: 3 },
-    ] });
+    useComputedFixture({
+      links: [
+        { sourceId: 1, target: "alpha", targetId: 2 },
+        { sourceId: 2, target: "beta", targetId: 3 },
+      ],
+    });
 
-    const outgoing = await get<GraphSubgraphResponse>("/graph/discovery?root=alpha.md&direction=out");
+    const outgoing = await get<GraphSubgraphResponse>(
+      "/graph/discovery?root=alpha.md&direction=out",
+    );
     expect(ids(outgoing.body)).toEqual([2, 3]);
     expect(outgoing.body.reachableCount).toBe(2);
     expect(outgoing.body.unreachableCount).toBe(2);
@@ -527,7 +560,9 @@ describe("optional precompute state", () => {
     // than trusting the number, so the links-only neighborhood degrades the
     // same way. A genuinely pre-graph index still serves it — see the
     // schema-7 neighborhood test.
-    const hood = await get<{ error: string; reason: string }>("/graph/neighborhood?center=alpha.md");
+    const hood = await get<{ error: string; reason: string }>(
+      "/graph/neighborhood?center=alpha.md",
+    );
     expect(hood.status).toBe(503);
     expect(hood.body).toEqual({ error: "graph_unavailable", reason: "schema" });
   });
@@ -551,7 +586,9 @@ describe("GET /graph/maintenance", () => {
   test("a shorter staleDays catches notes the default cutoff lets through", async () => {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
     const corpus = linkedCorpus();
-    corpus.docs = corpus.docs.map((doc) => (doc.id === 3 ? { ...doc, updated: thirtyDaysAgo } : doc));
+    corpus.docs = corpus.docs.map((doc) =>
+      doc.id === 3 ? { ...doc, updated: thirtyDaysAgo } : doc,
+    );
     useFixture({ ...corpus, ...computedGraph() });
 
     const wide = await get<GraphMaintenanceResponse>("/graph/maintenance");

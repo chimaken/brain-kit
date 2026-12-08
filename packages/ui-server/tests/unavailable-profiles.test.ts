@@ -35,7 +35,12 @@ function realRegistry(hidden: string[] = []) {
     NODE_ENV: "test",
     BRAIN_PATH: brain.root,
     BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([
-      { id: "ithaca-proxy", label: "Ithaca proxy", baseUrl: "https://proxy.example/api", authTokenEnv: KEY },
+      {
+        id: "ithaca-proxy",
+        label: "Ithaca proxy",
+        baseUrl: "https://proxy.example/api",
+        authTokenEnv: KEY,
+      },
     ]),
     BRAIN_UI_PI_PROFILES: JSON.stringify([
       { id: "gpt-api", label: "GPT (API)", vendor: "openai", model: "gpt-5.5" },
@@ -65,7 +70,12 @@ describe("unavailable profiles through the real Claude and pi adapters", () => {
     const { text, body } = await providersBody(registry);
     expect(body.providers.map((p: { id: string }) => p.id)).toEqual(runnable);
     expect(body.unavailable).toEqual([
-      { id: "ithaca-proxy", label: "Ithaca proxy", reason: "needs-credentials", backendId: "claude" },
+      {
+        id: "ithaca-proxy",
+        label: "Ithaca proxy",
+        reason: "needs-credentials",
+        backendId: "claude",
+      },
     ]);
     // No configuration detail leaves the host.
     expect(text).not.toContain(KEY);
@@ -75,7 +85,11 @@ describe("unavailable profiles through the real Claude and pi adapters", () => {
     process.env[KEY] = "test-token";
     const registry = realRegistry();
     const { body } = await providersBody(registry);
-    expect(body.providers.map((p: { id: string }) => p.id)).toEqual(["claude", "ithaca-proxy", "gpt-api"]);
+    expect(body.providers.map((p: { id: string }) => p.id)).toEqual([
+      "claude",
+      "ithaca-proxy",
+      "gpt-api",
+    ]);
     expect("unavailable" in body).toBe(false);
   });
 
@@ -114,7 +128,9 @@ describe("the registry admits only the closed enum", () => {
       reporting("penelope", () => {
         throw new Error("boom");
       }),
-      reporting("telemachus", async () => [{ id: "t-off", label: "T off", reason: "needs-credentials" }]),
+      reporting("telemachus", async () => [
+        { id: "t-off", label: "T off", reason: "needs-credentials" },
+      ]),
     ]);
     const response = await createProviderRoutes({ registry }).request("/providers");
     const body = await response.json();
@@ -147,8 +163,11 @@ describe("pi extension configuration is reported before admission (#3658)", () =
   });
   function piRegistry(piExtensions?: string) {
     const config = resolveServerConfig({
-      NODE_ENV: "test", BRAIN_PATH: brain.root,
-      BRAIN_UI_PI_PROFILES: JSON.stringify([{ id: "gpt-api", label: "GPT (API)", vendor: "openai", model: "gpt-5.5" }]),
+      NODE_ENV: "test",
+      BRAIN_PATH: brain.root,
+      BRAIN_UI_PI_PROFILES: JSON.stringify([
+        { id: "gpt-api", label: "GPT (API)", vendor: "openai", model: "gpt-5.5" },
+      ]),
       ...(piExtensions === undefined ? {} : { BRAIN_UI_PI_EXTENSIONS: piExtensions }),
     });
     return createBackendRegistry({ brainPath: config.brainPath, agent: config.agent });
@@ -156,15 +175,26 @@ describe("pi extension configuration is reported before admission (#3658)", () =
 
   test("the curated default keeps pi runnable beside an installed extension", async () => {
     const registry = piRegistry();
-    expect((await registry.listAllProviders()).map((p) => p.id), "PI_CURATED_RUNNABLE").toEqual(["claude", "gpt-api"]);
+    expect(
+      (await registry.listAllProviders()).map((p) => p.id),
+      "PI_CURATED_RUNNABLE",
+    ).toEqual(["claude", "gpt-api"]);
     expect(await registry.listUnavailableProviders(), "PI_CURATED_NOT_UNAVAILABLE").toEqual([]);
   });
 
   test("discover with an installed extension lists pi apart and leaves Claude routable", async () => {
     const registry = piRegistry("discover");
-    expect((await registry.listAllProviders()).map((p) => p.id), "PI_DISCOVER_ONLY_CLAUDE_RUNNABLE").toEqual(["claude"]);
-    expect((await registry.getBackendForProfile("claude"))?.id, "CLAUDE_STILL_ROUTES").toBe("claude");
-    expect(await registry.getBackendForProfile("gpt-api"), "PI_PROFILE_NOT_ROUTABLE").toBeUndefined();
+    expect(
+      (await registry.listAllProviders()).map((p) => p.id),
+      "PI_DISCOVER_ONLY_CLAUDE_RUNNABLE",
+    ).toEqual(["claude"]);
+    expect((await registry.getBackendForProfile("claude"))?.id, "CLAUDE_STILL_ROUTES").toBe(
+      "claude",
+    );
+    expect(
+      await registry.getBackendForProfile("gpt-api"),
+      "PI_PROFILE_NOT_ROUTABLE",
+    ).toBeUndefined();
     const { text, body } = await providersBody(registry);
     expect(body.unavailable, "PI_REASON_CROSSES_THE_HOST_FILTER").toEqual([
       { id: "gpt-api", label: "GPT (API)", reason: "unsupported-configuration", backendId: "pi" },
@@ -173,6 +203,8 @@ describe("pi extension configuration is reported before admission (#3658)", () =
   });
 
   test("an unknown BRAIN_UI_PI_EXTENSIONS value refuses configuration", () => {
-    expect(() => piRegistry("everything"), "PI_EXTENSIONS_VALUE_VALIDATED").toThrow("BRAIN_UI_PI_EXTENSIONS");
+    expect(() => piRegistry("everything"), "PI_EXTENSIONS_VALUE_VALIDATED").toThrow(
+      "BRAIN_UI_PI_EXTENSIONS",
+    );
   });
 });

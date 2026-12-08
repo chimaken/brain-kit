@@ -52,7 +52,10 @@ for (const judge of JUDGES) {
   for (let rep = 0; rep < REPS; rep++) {
     for (const batch of batches) {
       const user = JSON.stringify(
-        batch.map((i) => ({ id: i.id, source: i.source, title: i.title, body: i.body })), null, 1);
+        batch.map((i) => ({ id: i.id, source: i.source, title: i.title, body: i.body })),
+        null,
+        1,
+      );
       let text: string;
       try {
         text = (await callWithRetry(judge, "high", SYSTEM, user)).text;
@@ -72,14 +75,23 @@ let unanimous = 0;
 const flagged: string[] = [];
 
 console.log("\n=== label validation ===\n");
-console.log(pad("item", 6), pad("pair", 6), pad("stored", 13), ...JUDGES.map((j) => pad(j.label, 13)), "verdict");
+console.log(
+  pad("item", 6),
+  pad("pair", 6),
+  pad("stored", 13),
+  ...JUDGES.map((j) => pad(j.label, 13)),
+  "verdict",
+);
 for (const item of ITEMS) {
   const v = judgeItem(item, votes, judgeLabels);
   if (v.endorsed) unanimous++;
   else flagged.push(`${item.id} (${v.text})`);
   console.log(
-    pad(item.id, 6), pad(item.pair ?? "-", 6), pad(item.gold.route, 13),
-    ...v.modals.map((m) => pad(m, 13)), v.text
+    pad(item.id, 6),
+    pad(item.pair ?? "-", 6),
+    pad(item.gold.route, 13),
+    ...v.modals.map((m) => pad(m, 13)),
+    v.text,
   );
 }
 

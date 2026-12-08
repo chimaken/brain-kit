@@ -7,10 +7,7 @@ import { tracksFor, trackKey } from "../../../../src/lib/draft-tracks.js";
 import { createLocalPartitions } from "../../../../src/lib/local-partitions.js";
 import { defineScene } from "../define-scene.ts";
 import { installFaultNetwork } from "../fault-network.ts";
-import {
-  failIndexedDbWrites,
-  holdIndexedDbWrite,
-} from "../indexeddb-faults.ts";
+import { failIndexedDbWrites, holdIndexedDbWrite } from "../indexeddb-faults.ts";
 import kitCss from "../../../../../ui-kit/dist/styles.css?raw";
 import appCss from "../../../../dist/styles.css?raw";
 
@@ -54,9 +51,7 @@ root.stores.connection.setState({ wsStatus: "connected" });
 root.stores.drafts.getState().setSupport(false);
 root.stores.chat
   .getState()
-  .setActiveSession(
-    JSON.parse(localStorage.getItem("odysseus-branch-navigation") ?? '"ithaca"')
-  );
+  .setActiveSession(JSON.parse(localStorage.getItem("odysseus-branch-navigation") ?? '"ithaca"'));
 const partitions = createLocalPartitions({
   name: "odysseus-branches",
   heldAccountKey: () => root.stores.connection.getState().accountKey,
@@ -74,13 +69,17 @@ let releaseSnapshot = () => {};
 let snapshotGate = Promise.resolve();
 const nativeLockDescriptor = Object.getOwnPropertyDescriptor(navigator.locks, "request");
 const nativeLockRequest = navigator.locks.request.bind(navigator.locks);
-Object.defineProperty(navigator.locks, "request", { configurable: true, writable: true, value: async (...args: unknown[]) => {
-  if (pauseSnapshot && String(args[0]).startsWith("brain-ui:work:")) {
-    snapshotWaiting = true;
-    await snapshotGate;
-  }
-  return (nativeLockRequest as Function)(...args);
-} });
+Object.defineProperty(navigator.locks, "request", {
+  configurable: true,
+  writable: true,
+  value: async (...args: unknown[]) => {
+    if (pauseSnapshot && String(args[0]).startsWith("brain-ui:work:")) {
+      snapshotWaiting = true;
+      await snapshotGate;
+    }
+    return (nativeLockRequest as Function)(...args);
+  },
+});
 const nativeOpen = partitions.open.bind(partitions);
 partitions.open = (id) => {
   const handle = nativeOpen(id);
@@ -118,9 +117,7 @@ root.localWork = createLocalWork({
 });
 let versionDone = true;
 const nativeOpenVersion = root.localWork.openDeviceVersion.bind(root.localWork);
-root.localWork.openDeviceVersion = async (
-  ...args: Parameters<typeof nativeOpenVersion>
-) => {
+root.localWork.openDeviceVersion = async (...args: Parameters<typeof nativeOpenVersion>) => {
   versionDone = false;
   try {
     await nativeOpenVersion(...args);
@@ -136,10 +133,9 @@ const react = createRoot(document.getElementById("scene")!);
 react.render(
   <BrainUiProvider root={root}>
     <ChatPage />
-  </BrainUiProvider>
+  </BrainUiProvider>,
 );
-const field = () =>
-  document.querySelector<HTMLTextAreaElement>("textarea[data-composer]")!;
+const field = () => document.querySelector<HTMLTextAreaElement>("textarea[data-composer]")!;
 const draft = () => {
   const s = root.stores.drafts.getState();
   return s.drafts[s.idFor(root.stores.chat.getState().activeSessionId)];
@@ -152,9 +148,7 @@ async function settled() {
       !document
         .getAnimations()
         .some(
-          (a) =>
-            a.playState === "running" &&
-            a.effect?.getComputedTiming().endTime !== Infinity
+          (a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity,
         )
     )
       return;
@@ -229,14 +223,11 @@ defineScene({
     };
     return {
       snapshot: await Promise.all(
-        (
-          root.stores.drafts.getState().sends["odysseus-send"]?.attachments ??
-          []
-        ).map((a) => usable(a.previewUrl))
+        (root.stores.drafts.getState().sends["odysseus-send"]?.attachments ?? []).map((a) =>
+          usable(a.previewUrl),
+        ),
       ),
-      editable: await Promise.all(
-        (draft()?.attachments ?? []).map((a) => usable(a.previewUrl))
-      ),
+      editable: await Promise.all((draft()?.attachments ?? []).map((a) => usable(a.previewUrl))),
     };
   },
   pauseSnapshot() {
@@ -260,7 +251,7 @@ defineScene({
         .filter(
           (x) =>
             s.sendDraftId(x.requestId) === draft()!.draftId &&
-            (x.state === "pending" || x.state === "unconfirmed")
+            (x.state === "pending" || x.state === "unconfirmed"),
         )
         .map((x) => x.state),
       snapshotImages: send?.attachments.map((a) => ({
@@ -295,26 +286,17 @@ defineScene({
       releaseRead = resolve;
     });
     snapshot = { done: false };
-    void root
-      .localWork!.addTranscript(
-        "odysseus-recording",
-        "Bring the oars.",
-        source,
-        null
-      )
-      .then(
-        () => {
-          snapshot = { done: true };
-        },
-        (e) => {
-          snapshot = { done: true, error: e.message };
-        }
-      );
+    void root.localWork!.addTranscript("odysseus-recording", "Bring the oars.", source, null).then(
+      () => {
+        snapshot = { done: true };
+      },
+      (e) => {
+        snapshot = { done: true, error: e.message };
+      },
+    );
   },
   receipt() {
-    return partitions
-      .openAccount()
-      .get("recording:accepted:odysseus-recording");
+    return partitions.openAccount().get("recording:accepted:odysseus-recording");
   },
   async ready(width: number, theme: string) {
     document.documentElement.dataset.theme = theme;
@@ -353,10 +335,9 @@ defineScene({
       attachments: d.attachments.map((a) => ({
         ...a,
         previewUrl: URL.createObjectURL(
-          new Blob(
-            [Uint8Array.from(atob(a.attachment.data), (c) => c.charCodeAt(0))],
-            { type: a.attachment.mediaType }
-          )
+          new Blob([Uint8Array.from(atob(a.attachment.data), (c) => c.charCodeAt(0))], {
+            type: a.attachment.mediaType,
+          }),
         ),
       })),
     });
@@ -368,9 +349,7 @@ defineScene({
     const gate = new Promise<void>((resolve) => {
       releaseImage = resolve;
     });
-    window.createImageBitmap = (async (
-      ...args: Parameters<typeof createImageBitmap>
-    ) => {
+    window.createImageBitmap = (async (...args: Parameters<typeof createImageBitmap>) => {
       window.createImageBitmap = native;
       const bitmap = await (native as Function)(...args);
       imageHeld = true;
@@ -381,12 +360,12 @@ defineScene({
     canvas.width = canvas.height = 64;
     canvas.getContext("2d")!.fillRect(0, 0, 64, 64);
     const blob = await new Promise<Blob>((resolve) =>
-      canvas.toBlob((b) => resolve(b!), "image/png")
+      canvas.toBlob((b) => resolve(b!), "image/png"),
     );
     const files = new DataTransfer();
     files.items.add(new File([blob], "sail.png", { type: "image/png" }));
     const input = document.querySelector<HTMLInputElement>(
-      'input[type="file"][accept="image/*"][multiple]'
+      'input[type="file"][accept="image/*"][multiple]',
     )!;
     input.files = files.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -401,29 +380,23 @@ defineScene({
     const s = root.stores.drafts.getState();
     const queue = tracksFor(
       root,
-      trackKey(
-        root.stores.chat.getState().activeSessionId,
-        s.originOf(draft()!.draftId)
-      )
+      trackKey(root.stores.chat.getState().activeSessionId, s.originOf(draft()!.draftId)),
     ).uploads;
     queue.setOnline(false);
     return queue.add([
       new File(
-        [
-          '<gpx version="1.1"><trk><trkseg><trkpt lat="38" lon="20"/></trkseg></trk></gpx>',
-        ],
+        ['<gpx version="1.1"><trk><trkseg><trkpt lat="38" lon="20"/></trkseg></trk></gpx>'],
         "ithaca.gpx",
-        { type: "application/gpx+xml" }
+        { type: "application/gpx+xml" },
       ),
     ]);
   },
   tracks(id: string) {
     const s = root.stores.drafts.getState();
     const d = s.drafts[id]!;
-    return tracksFor(
-      root,
-      trackKey(d.sessionId, s.originOf(id))
-    ).uploads.files.map((t) => t.file.name);
+    return tracksFor(root, trackKey(d.sessionId, s.originOf(id))).uploads.files.map(
+      (t) => t.file.name,
+    );
   },
   async save() {
     try {
@@ -466,9 +439,7 @@ defineScene({
       width: innerWidth,
       overflow: document.documentElement.scrollWidth > innerWidth,
       sendDisabled:
-        document
-          .querySelector('[aria-label^="Send"]')
-          ?.getAttribute("aria-disabled") === "true",
+        document.querySelector('[aria-label^="Send"]')?.getAttribute("aria-disabled") === "true",
       sendCount: document.querySelectorAll('[aria-label^="Send"]').length,
       images: draft()?.attachments.map((a) => ({
         data: a.attachment.data,
@@ -477,9 +448,7 @@ defineScene({
         bytes: a.bytes,
       })),
       action: (() => {
-        const r = document
-          .querySelector("[data-device-conflict] button")
-          ?.getBoundingClientRect();
+        const r = document.querySelector("[data-device-conflict] button")?.getBoundingClientRect();
         return r ? { width: r.width, height: r.height } : null;
       })(),
       id: draft()?.draftId,
@@ -501,14 +470,12 @@ defineScene({
   async openOther() {
     await settled();
     // Open other version is the draft indicator's detail action (#3155).
-    const trigger = document.querySelector<HTMLButtonElement>(
-      "[data-device-conflict] button"
-    );
+    const trigger = document.querySelector<HTMLButtonElement>("[data-device-conflict] button");
     if (!trigger) throw new Error("no draft indicator for the other version");
     trigger.click();
     await wait(0);
     const action = document.querySelector<HTMLElement>(
-      '[data-draft-action="other_version"] [data-bk-button]'
+      '[data-draft-action="other_version"] [data-bk-button]',
     );
     if (!action) throw new Error("no other-version action");
     action.click();
@@ -518,9 +485,7 @@ defineScene({
     await root.localWork!.openDeviceVersion(id);
     root.stores.chat
       .getState()
-      .setActiveSession(
-        root.stores.drafts.getState().drafts[id]?.sessionId ?? null
-      );
+      .setActiveSession(root.stores.drafts.getState().drafts[id]?.sessionId ?? null);
     await wait(0);
   },
   async openDraft(id: string) {
@@ -530,8 +495,7 @@ defineScene({
   },
   async hold() {
     hold = holdIndexedDbWrite(
-      (key) =>
-        Array.isArray(key) && String(key[1]).startsWith("root:ithaca/draft/")
+      (key) => Array.isArray(key) && String(key[1]).startsWith("root:ithaca/draft/"),
     );
   },
   async startSave() {
@@ -542,7 +506,7 @@ defineScene({
       },
       (e) => {
         snapshot = { done: true, error: e.name };
-      }
+      },
     );
   },
   held: () => !!hold,
@@ -568,9 +532,7 @@ defineScene({
   },
   async ordinarySend() {
     await settled();
-    const button = document.querySelector<HTMLElement>(
-      '[role="button"][aria-label^="Send"]'
-    );
+    const button = document.querySelector<HTMLElement>('[role="button"][aria-label^="Send"]');
     if (!button) throw new Error("the real composer has no Send control");
     button.click();
     await wait(0);
@@ -580,9 +542,7 @@ defineScene({
     root.stores.drafts.getState().openDeviceVersion(id);
     root.stores.chat
       .getState()
-      .setActiveSession(
-        root.stores.drafts.getState().drafts[id]?.sessionId ?? null
-      );
+      .setActiveSession(root.stores.drafts.getState().drafts[id]?.sessionId ?? null);
   },
   delayedOpen() {
     const id = draft()!.deviceConflict!.otherId;
@@ -595,9 +555,7 @@ defineScene({
     void root.localWork!.openDeviceVersion(id).then(() => {
       root.stores.chat
         .getState()
-        .setActiveSession(
-          root.stores.drafts.getState().drafts[id]?.sessionId ?? null
-        );
+        .setActiveSession(root.stores.drafts.getState().drafts[id]?.sessionId ?? null);
       snapshot = { done: true };
     });
   },
@@ -612,9 +570,7 @@ defineScene({
       await root.localWork!.openDeviceVersion(id);
       root.stores.chat
         .getState()
-        .setActiveSession(
-          root.stores.drafts.getState().drafts[id]?.sessionId ?? null
-        );
+        .setActiveSession(root.stores.drafts.getState().drafts[id]?.sessionId ?? null);
     };
     const first = open();
     void open();
@@ -647,7 +603,7 @@ defineScene({
         attachmentIds: [],
         updatedAt: 3,
       },
-      new Map()
+      new Map(),
     );
   },
   removeOriginal(kind: string) {
@@ -673,20 +629,20 @@ defineScene({
         attachments: [],
         updatedAt: 2,
       },
-      true
+      true,
     );
   },
   async compare() {
     await settled();
     // Compare drafts is the draft indicator's detail action (#3155).
     const trigger = document.querySelector<HTMLButtonElement>(
-      '[data-draft-save="conflict"] button'
+      '[data-draft-save="conflict"] button',
     );
     if (!trigger) return false;
     trigger.click();
     await wait(0);
     const button = document.querySelector<HTMLElement>(
-      '[data-draft-action="compare"] [data-bk-button]'
+      '[data-draft-action="compare"] [data-bk-button]',
     );
     if (!button) return false;
     button.click();
@@ -694,8 +650,7 @@ defineScene({
     return document.querySelector("[data-compare-drafts]")?.textContent;
   },
   settleSend(outcome: string) {
-    if (outcome === "accept")
-      root.stores.drafts.getState().accepted("odysseus-send", "ithaca");
+    if (outcome === "accept") root.stores.drafts.getState().accepted("odysseus-send", "ithaca");
     else root.stores.drafts.getState().refused("odysseus-send");
   },
   async send(pending = false) {
@@ -715,7 +670,7 @@ defineScene({
           text: d.text,
         },
       },
-      d.text
+      d.text,
     );
     if (!pending) s.accepted("odysseus-send", "ithaca");
   },
@@ -735,8 +690,13 @@ defineScene({
     root.stores.connection.getState().setVpnStatus("connected", account);
   },
 });
-window.addEventListener("pagehide", () => {
-  root.dispose();
-  if (nativeLockDescriptor) Object.defineProperty(navigator.locks, "request", nativeLockDescriptor);
-  else delete (navigator.locks as unknown as Record<string, unknown>).request;
-}, { once: true });
+window.addEventListener(
+  "pagehide",
+  () => {
+    root.dispose();
+    if (nativeLockDescriptor)
+      Object.defineProperty(navigator.locks, "request", nativeLockDescriptor);
+    else delete (navigator.locks as unknown as Record<string, unknown>).request;
+  },
+  { once: true },
+);

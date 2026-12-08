@@ -13,9 +13,12 @@ export function seedServingDb<T>(db: Database, seed: (db: Database) => T): T {
   if (readOnly) db.exec("PRAGMA query_only = OFF");
   try {
     const result = seed(db);
-    if (result instanceof Promise) throw new Error("seedServingDb takes a synchronous seed; await anything else outside it.");
+    if (result instanceof Promise)
+      throw new Error("seedServingDb takes a synchronous seed; await anything else outside it.");
     return result;
-  } finally { if (readOnly) db.exec("PRAGMA query_only = ON"); }
+  } finally {
+    if (readOnly) db.exec("PRAGMA query_only = ON");
+  }
 }
 
 /**
@@ -25,6 +28,7 @@ export function seedServingDb<T>(db: Database, seed: (db: Database) => T): T {
  * drives it asynchronously without a write worker. Close it in the test.
  */
 export function writableTestConnection(db: Database): Database {
-  if (!db.filename || db.filename === ":memory:") throw new Error("writableTestConnection needs a file-backed app database.");
+  if (!db.filename || db.filename === ":memory:")
+    throw new Error("writableTestConnection needs a file-backed app database.");
   return openSharedUiDb(db.filename);
 }

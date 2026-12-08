@@ -1,7 +1,7 @@
 /**
- * The staged gate checks listed files in enrolled workspace packages and
- * repository tooling outside its named exclusions (#5233). Use the pinned
- * formatter to test selection, diagnostics and writes.
+ * The gate checks every listed JavaScript and TypeScript file outside its
+ * named exclusions (#5233). Use the pinned formatter to test selection,
+ * diagnostics and writes.
  */
 import { afterAll, expect, test } from "bun:test";
 import {
@@ -44,21 +44,12 @@ function fixtureRepo({ gitTree = true } = {}): string {
   return dir;
 }
 
-test("oxfmtFiles enrolls listed JS/TS from the enabled workspace packages and tooling", () => {
+test("oxfmtFiles enrolls every listed JS/TS file outside its named exclusions", () => {
   const excluded = OXFMT_EXCLUSIONS.map((entry) => new Bun.Glob(entry.pattern));
-  const inScope = (file: string): boolean => {
-    const workspace = /^packages\/([^/]+)\//.exec(file)?.[1];
-    const enrolled = workspace
-      ? /^packages\/[^/]+\/src\//.test(file) ||
-        /^packages\/ui-react\/tests\/(?:render\/|[a-l][^/]*$)/.test(file) ||
-        (workspace !== "ui-react" && workspace !== "ui-server")
-      : /^(?:scripts|tests|experiments|website|evals|template)\//.test(file);
-    return (
-      enrolled && EXTENSIONS.includes(extname(file)) && !excluded.some((glob) => glob.match(file))
-    );
-  };
+  const inScope = (file: string): boolean =>
+    EXTENSIONS.includes(extname(file)) && !excluded.some((glob) => glob.match(file));
   const expected = listTree(ROOT, { includeLinks: inScope }).filter(inScope);
-  expect(oxfmtFiles(ROOT), "ALL_ENABLED_WORKSPACE_JS_TS_FILES_ENROLLED").toEqual(expected);
+  expect(oxfmtFiles(ROOT), "ALL_LISTED_JS_TS_FILES_ENROLLED").toEqual(expected);
 });
 
 test("each named exclusion explains why the gate leaves it alone", () => {
@@ -69,21 +60,20 @@ test("each named exclusion explains why the gate leaves it alone", () => {
 
 test("oxfmt checks and formats listed JS/TS sources even when a local formatter ignore file matches", () => {
   const dir = fixtureRepo();
-  const sources = EXTENSIONS.map((extension) => `packages/core/src/odysseus${extension}`);
+  const sources = ["odysseus.ts", ...EXTENSIONS.map((ext) => `packages/core/src/odysseus${ext}`)];
   const clean = "packages/core/src/ithaca.ts";
   const excludedFiles = ["dist", "fixtures", "node_modules"].map((directory) => {
     const subdir = `packages/core/src/${directory}`;
     mkdirSync(join(dir, subdir));
     return `${subdir}/odysseus.ts`;
   });
-  const outside = ["odysseus.ts", ...excludedFiles];
   const markdown = "packages/core/src/odysseus.md";
   const markdownContent = "# Ithaca   \n";
   const input = "const   voyage=(a,b)=>{const sum=a+b;return {sum,island:'Ithaca'};}\n";
-  for (const file of [...sources, ...outside]) writeFileSync(join(dir, file), input);
+  for (const file of [...sources, ...excludedFiles]) writeFileSync(join(dir, file), input);
   writeFileSync(join(dir, clean), 'export const island = "Ithaca";\n');
   writeFileSync(join(dir, markdown), markdownContent);
-  git(dir, ["add", "--force", "--", ...sources, ...outside, clean, markdown]);
+  git(dir, ["add", "--force", "--", ...sources, ...excludedFiles, clean, markdown]);
   writeFileSync(join(dir, ".prettierignore"), "packages/core/src/odysseus.*\n");
 
   expect(oxfmtFiles(dir), "ONLY_ENROLLED_JS_TS_SOURCES").toEqual([clean, ...sources].sort());
@@ -93,7 +83,7 @@ test("oxfmt checks and formats listed JS/TS sources even when a local formatter 
   for (const file of sources) {
     expect(readFileSync(join(dir, file), "utf8"), `SOURCE_REFORMATTED ${file}`).not.toBe(input);
   }
-  for (const file of outside) {
+  for (const file of excludedFiles) {
     expect(listTree(dir)).toContain(file);
     expect(readFileSync(join(dir, file), "utf8"), `OUTSIDE_FILE_UNTOUCHED ${file}`).toBe(input);
   }

@@ -3,18 +3,30 @@
 // stood in for here; pdf-real-library.test.ts runs the real library.
 import { describe, expect, test } from "bun:test";
 
-import { createPdfLoader, type PdfDocument, type PdfjsModule, type PdfjsWorker } from "../src/lib/pdf.js";
+import {
+  createPdfLoader,
+  type PdfDocument,
+  type PdfjsModule,
+  type PdfjsWorker,
+} from "../src/lib/pdf.js";
 
 type Behaviour = "ready" | "error" | "silent" | "other-message";
 
 /** A Worker that reports ready, fails to load, or says something else, the way a browser dispatches it. */
 class FakeWorker extends EventTarget {
   terminated = false;
-  constructor(readonly url: string, behaviour: Behaviour) {
+  constructor(
+    readonly url: string,
+    behaviour: Behaviour,
+  ) {
     super();
     queueMicrotask(() => {
       if (behaviour === "ready") {
-        this.dispatchEvent(new MessageEvent("message", { data: { sourceName: "worker", targetName: "main", action: "ready", data: null } }));
+        this.dispatchEvent(
+          new MessageEvent("message", {
+            data: { sourceName: "worker", targetName: "main", action: "ready", data: null },
+          }),
+        );
       } else if (behaviour === "error") {
         this.dispatchEvent(new Event("error"));
       } else if (behaviour === "other-message") {
@@ -42,13 +54,15 @@ interface Open {
   destroyed: boolean;
 }
 
-function harness(opts: {
-  behaviour?: Behaviour;
-  createThrows?: boolean;
-  readyTimeoutMs?: number;
-  /** Per getDocument call: an Error rejects that open, if its worker is still up; "hang" never settles. */
-  fail?: (open: Open, call: number) => Error | "hang" | null;
-} = {}) {
+function harness(
+  opts: {
+    behaviour?: Behaviour;
+    createThrows?: boolean;
+    readyTimeoutMs?: number;
+    /** Per getDocument call: an Error rejects that open, if its worker is still up; "hang" never settles. */
+    fail?: (open: Open, call: number) => Error | "hang" | null;
+  } = {},
+) {
   const workers: FakeWorker[] = [];
   const wrappers: FakePdfWorker[] = [];
   const opens: Open[] = [];
@@ -58,7 +72,8 @@ function harness(opts: {
       create({ port }) {
         // In a browser, pdf.js picks the main thread only if its worker code is
         // already registered when the wrapper is made.
-        if (!port && mainThreadLoads === 0) throw new Error("main-thread wrapper made before the worker code was registered");
+        if (!port && mainThreadLoads === 0)
+          throw new Error("main-thread wrapper made before the worker code was registered");
         const wrapper = new FakePdfWorker((port as unknown as FakeWorker | undefined) ?? null);
         wrappers.push(wrapper);
         return wrapper;
@@ -68,7 +83,10 @@ function harness(opts: {
       const open: Open = { url, worker: worker as FakePdfWorker | undefined, destroyed: false };
       opens.push(open);
       const error = opts.fail?.(open, opens.length) ?? null;
-      const doc = { numPages: 1, loadingTask: { destroy: async () => {} } } as unknown as PdfDocument;
+      const doc = {
+        numPages: 1,
+        loadingTask: { destroy: async () => {} },
+      } as unknown as PdfDocument;
       const destroy = async () => {
         open.destroyed = true;
       };
@@ -79,7 +97,7 @@ function harness(opts: {
         promise: new Promise<PdfDocument>((_resolve, reject) =>
           setTimeout(() => {
             if (!open.worker?.port?.terminated) reject(error);
-          }, 5)
+          }, 5),
         ),
         destroy,
       };
@@ -183,7 +201,10 @@ describe("with a pdfWorkerUrl", () => {
   });
 
   test("a worker from another pdf.js version moves that URL to the main thread", async () => {
-    const h = harness({ behaviour: "ready", fail: (open) => (open.worker?.port ? MISMATCH : null) });
+    const h = harness({
+      behaviour: "ready",
+      fail: (open) => (open.worker?.port ? MISMATCH : null),
+    });
 
     await h.loader.open("/a.pdf", "/old-worker.js");
     await h.loader.open("/b.pdf", "/old-worker.js");
@@ -198,10 +219,16 @@ describe("with a pdfWorkerUrl", () => {
   });
 
   test("documents opening together on a mismatched worker all reach the main thread", async () => {
-    const h = harness({ behaviour: "ready", fail: (open) => (open.worker?.port ? MISMATCH : null) });
+    const h = harness({
+      behaviour: "ready",
+      fail: (open) => (open.worker?.port ? MISMATCH : null),
+    });
     // The worker must outlive the first rejection: a terminated worker never
     // delivers the second one, and that document would wait forever.
-    const [a, b] = await Promise.all([h.loader.open("/a.pdf", "/old-worker.js"), h.loader.open("/b.pdf", "/old-worker.js")]);
+    const [a, b] = await Promise.all([
+      h.loader.open("/a.pdf", "/old-worker.js"),
+      h.loader.open("/b.pdf", "/old-worker.js"),
+    ]);
 
     expect(a.numPages).toBe(1);
     expect(b.numPages).toBe(1);
@@ -213,7 +240,9 @@ describe("with a pdfWorkerUrl", () => {
     const broken = new Error("Invalid PDF structure.");
     const h = harness({ behaviour: "ready", fail: (_open, call) => (call === 1 ? broken : null) });
 
-    await expect(h.loader.open("/broken.pdf", "/pdf.worker.js")).rejects.toThrow("Invalid PDF structure.");
+    await expect(h.loader.open("/broken.pdf", "/pdf.worker.js")).rejects.toThrow(
+      "Invalid PDF structure.",
+    );
     await h.loader.open("/good.pdf", "/pdf.worker.js");
 
     expect(h.ports()).toEqual([h.workers[0]!, h.workers[0]!]);
@@ -294,7 +323,10 @@ test("a pdf.js that failed to load is loaded again on the next open", async () =
   let attempts = 0;
   const pdfjs: PdfjsModule = {
     PDFWorker: { create: () => new FakePdfWorker(null) },
-    getDocument: () => ({ promise: Promise.resolve({ numPages: 1 } as unknown as PdfDocument), destroy: async () => {} }),
+    getDocument: () => ({
+      promise: Promise.resolve({ numPages: 1 } as unknown as PdfDocument),
+      destroy: async () => {},
+    }),
   };
   const loader = createPdfLoader({
     importPdfjs: async () => {
@@ -319,9 +351,10 @@ test("closing a document destroys its loading task and leaves the worker up", as
   const h = harness({ behaviour: "ready" });
   const doc = await h.loader.open("/a.pdf", "/pdf.worker.js");
   let destroyed = 0;
-  (doc as unknown as { loadingTask: { destroy: () => Promise<void> } }).loadingTask.destroy = async () => {
-    destroyed++;
-  };
+  (doc as unknown as { loadingTask: { destroy: () => Promise<void> } }).loadingTask.destroy =
+    async () => {
+      destroyed++;
+    };
 
   h.loader.close(doc);
 

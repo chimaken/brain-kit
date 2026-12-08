@@ -11,7 +11,15 @@ import type { DraftStore } from "../../src/drafts/store";
  * the attachment root, then reserve and commit its record. For store-level
  * tests that need real files without an HTTP round trip.
  */
-export function storeOriginal(brainPath: string, store: DraftStore, principalId: string, draftId: string, name: string, body: Uint8Array | string, key = `${draftId}:${name}`): AttachmentFile {
+export function storeOriginal(
+  brainPath: string,
+  store: DraftStore,
+  principalId: string,
+  draftId: string,
+  name: string,
+  body: Uint8Array | string,
+  key = `${draftId}:${name}`,
+): AttachmentFile {
   const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
   const fileId = crypto.randomUUID();
   const path = attachmentPath(fileId, name);
@@ -21,13 +29,34 @@ export function storeOriginal(brainPath: string, store: DraftStore, principalId:
   writeFileSync(join(dir, name), bytes);
   chmodSync(join(dir, name), 0o444);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const { reservationId } = store.reserveAttachment(principalId, draftId, { bytes: bytes.byteLength, instanceId: "test" });
+  const { reservationId } = store.reserveAttachment(principalId, draftId, {
+    bytes: bytes.byteLength,
+    instanceId: "test",
+  });
   return store.commitAttachment(principalId, draftId, {
-    reservationId, idempotencyKey: key.replace(/[^A-Za-z0-9._:-]/g, "-"), fingerprint: sha256,
+    reservationId,
+    idempotencyKey: key.replace(/[^A-Za-z0-9._:-]/g, "-"),
+    fingerprint: sha256,
     file: {
-      fileId, sha256, bytes: bytes.byteLength, storedName: name, incomingName: null, mediaType: detected.mediaType ?? "application/octet-stream",
-      kind: detected.kind, reader: detected.reader, trackRejected: detected.trackRejected === true,
-      track: detected.track ? { name, path, mediaType: detected.mediaType!, bytes: bytes.byteLength, sha256, ...detected.track.meta } : null,
+      fileId,
+      sha256,
+      bytes: bytes.byteLength,
+      storedName: name,
+      incomingName: null,
+      mediaType: detected.mediaType ?? "application/octet-stream",
+      kind: detected.kind,
+      reader: detected.reader,
+      trackRejected: detected.trackRejected === true,
+      track: detected.track
+        ? {
+            name,
+            path,
+            mediaType: detected.mediaType!,
+            bytes: bytes.byteLength,
+            sha256,
+            ...detected.track.meta,
+          }
+        : null,
     },
   }).file;
 }

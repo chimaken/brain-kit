@@ -37,11 +37,14 @@ interface Scenario {
 }
 
 /** A sync result, as `brain sync --json` prints it. */
-function result(agent: BrainSyncOutput["agent"], status: BrainSyncOutput["run"]["status"] = "needs-judgment"): string {
+function result(
+  agent: BrainSyncOutput["agent"],
+  status: BrainSyncOutput["run"]["status"] = "needs-judgment",
+): string {
   return JSON.stringify(
     { run: { status, report: `brain sync: ${status} — the report`, steps: [] }, agent },
     null,
-    2
+    2,
   );
 }
 
@@ -53,7 +56,13 @@ const INVOKED_KNOWN = result({
   text: "the agent merged it",
 });
 const NOT_INVOKED = result({ invoked: false, reason: "not-needed" }, "complete");
-const INVOKED_UNKNOWN = result({ invoked: true, runner: "codex", outcome: "success", runtime: null, text: "done" });
+const INVOKED_UNKNOWN = result({
+  invoked: true,
+  runner: "codex",
+  outcome: "success",
+  runtime: null,
+  text: "done",
+});
 const FAILED_AFTER_INIT = result({
   invoked: true,
   runner: "claude",
@@ -67,18 +76,26 @@ const FAILED_AFTER_INIT = result({
  * A brain root whose CLI (`node_modules/.bin/brain`, also on `bin` for a
  * shell) records its argv and answers `sync` from the scenario file.
  */
-function scenarioBrain(): { root: string; bin: string; set(s: Scenario): void; argv(): string[][] } {
+function scenarioBrain(): {
+  root: string;
+  bin: string;
+  set(s: Scenario): void;
+  argv(): string[][];
+} {
   const root = mkdtempSync(join(tmpdir(), "sync-runtime-"));
   roots.push(root);
   const bin = join(root, "node_modules", ".bin");
   const scenario = join(root, "scenario.json");
   const argvLog = join(root, "argv.log");
-  installFakeBrain(root, { argvLog, body: `import { readFileSync } from "node:fs";
+  installFakeBrain(root, {
+    argvLog,
+    body: `import { readFileSync } from "node:fs";
 if (args[0] === "index") { console.log("indexed"); process.exit(0); }
 const s = JSON.parse(readFileSync(${JSON.stringify(scenario)}, "utf8"));
 if (s.stdout) process.stdout.write(s.stdout + "\\n");
 if (s.stderr) process.stderr.write(s.stderr + "\\n");
-process.exit(s.exit);` });
+process.exit(s.exit);`,
+  });
   return {
     root,
     bin,
@@ -95,7 +112,9 @@ process.exit(s.exit);` });
 /** Every root span of the `sync` job, oldest first. */
 function syncRoots(db: ReturnType<typeof createUiDb>, store: ActivityStore): SpanRow[] {
   const ids = db
-    .query("SELECT span_id FROM activity_spans WHERE job_name = 'sync' AND parent_span_id IS NULL ORDER BY started_at")
+    .query(
+      "SELECT span_id FROM activity_spans WHERE job_name = 'sync' AND parent_span_id IS NULL ORDER BY started_at",
+    )
     .all() as Array<{ span_id: string }>;
   return ids.map((r) => store.getSpan(r.span_id)!);
 }
@@ -108,13 +127,18 @@ describe("BrainClient.sync reads the result", () => {
 
     expect(brain.argv()).toEqual([["sync", "--json"]]);
     expect(synced.message).toBe("brain sync: needs-judgment — the report\nthe agent merged it");
-    expect(synced.result?.agent).toMatchObject({ invoked: true, runtime: { version: "9.8.7-sync" } });
+    expect(synced.result?.agent).toMatchObject({
+      invoked: true,
+      runtime: { version: "9.8.7-sync" },
+    });
   });
 
   test("a failure after init rejects, carrying the runtime it observed", async () => {
     const brain = scenarioBrain();
     brain.set({ stdout: FAILED_AFTER_INIT, stderr: "claude CLI failed (exit 1): boom", exit: 2 });
-    const error = await createBrainClient({ brainPath: brain.root }).sync().catch((e) => e);
+    const error = await createBrainClient({ brainPath: brain.root })
+      .sync()
+      .catch((e) => e);
 
     expect(error).toBeInstanceOf(BrainSyncError);
     expect(error.message).toBe("brain sync failed (exit 2): claude CLI failed (exit 1): boom");
@@ -124,12 +148,16 @@ describe("BrainClient.sync reads the result", () => {
   test("a malformed result never turns a failed sync into success, and claims no runtime", async () => {
     const brain = scenarioBrain();
     brain.set({ stdout: '{"run": {"status": "complete"', exit: 1 });
-    const error = await createBrainClient({ brainPath: brain.root }).sync().catch((e) => e);
+    const error = await createBrainClient({ brainPath: brain.root })
+      .sync()
+      .catch((e) => e);
     expect(error).toBeInstanceOf(BrainSyncError);
     expect(error.result).toBeUndefined();
 
     brain.set({ stdout: "Already in sync", exit: 0 });
-    expect(await createBrainClient({ brainPath: brain.root }).sync()).toEqual({ message: "Already in sync" });
+    expect(await createBrainClient({ brainPath: brain.root }).sync()).toEqual({
+      message: "Already in sync",
+    });
   });
 
   test("parseSyncResult refuses shapes that would misstate the agent", () => {
@@ -158,7 +186,7 @@ describe("the container cron wrapper reads the sync job's result", () => {
     brain: ReturnType<typeof scenarioBrain>,
     dbPath: string,
     jobName: string,
-    command: readonly string[]
+    command: readonly string[],
   ) {
     const stdout = sink();
     const stderr = sink();
@@ -166,7 +194,8 @@ describe("the container cron wrapper reads the sync job's result", () => {
       jobName,
       command: [...command],
       dbPath,
-      childEnv: { PATH: `${brain.bin}:${process.env.PATH}` }, exec: {},
+      childEnv: { PATH: `${brain.bin}:${process.env.PATH}` },
+      exec: {},
       stdout: stdout.sink,
       stderr: stderr.sink,
     });
@@ -193,7 +222,10 @@ describe("the container cron wrapper reads the sync job's result", () => {
     const db = createUiDb(dbPath);
     const store = createActivityStore(db, { writer: "reader" });
     const [root] = syncRoots(db, store);
-    expect(root!.attrs).toMatchObject({ "brain.sync.agent": "invoked", "brain.runtime.version": "9.8.7-sync" });
+    expect(root!.attrs).toMatchObject({
+      "brain.sync.agent": "invoked",
+      "brain.runtime.version": "9.8.7-sync",
+    });
     const output = db
       .query("SELECT payload FROM activity_events WHERE span_id = ? AND event_type = 'job_output'")
       .get(root!.spanId) as { payload: string };
@@ -214,7 +246,10 @@ describe("the container cron wrapper reads the sync job's result", () => {
     const db = createUiDb(dbPath);
     const [root] = syncRoots(db, createActivityStore(db, { writer: "reader" }));
     expect(root!.outcome).toBe("error");
-    expect(root!.attrs).toMatchObject({ "brain.sync.agent_outcome": "failed", "brain.runtime.version": "9.8.7-sync" });
+    expect(root!.attrs).toMatchObject({
+      "brain.sync.agent_outcome": "failed",
+      "brain.runtime.version": "9.8.7-sync",
+    });
     db.close();
   });
 
@@ -229,9 +264,11 @@ describe("the container cron wrapper reads the sync job's result", () => {
     expect(handWritten.stdout).toBe(`${INVOKED_KNOWN}\n`);
     expect(other.stdout).toBe(`${INVOKED_KNOWN}\n`);
     const db = createUiDb(dbPath);
-    const attrs = (db.query("SELECT attrs FROM activity_spans WHERE parent_span_id IS NULL").all() as Array<{
-      attrs: string;
-    }>).map((r) => JSON.parse(r.attrs));
+    const attrs = (
+      db.query("SELECT attrs FROM activity_spans WHERE parent_span_id IS NULL").all() as Array<{
+        attrs: string;
+      }>
+    ).map((r) => JSON.parse(r.attrs));
     expect(attrs).toHaveLength(2);
     for (const a of attrs) {
       expect(a["brain.sync.agent"]).toBeUndefined();
@@ -261,7 +298,11 @@ describe("the container cron wrapper reads the sync job's result", () => {
     expect(second!.attrs["brain.runtime.version"]).toBeUndefined();
 
     const status = readSyncRuntime(db);
-    expect(status.latest).toMatchObject({ runId: second!.runId, agent: "not-invoked", runtime: null });
+    expect(status.latest).toMatchObject({
+      runId: second!.runId,
+      agent: "not-invoked",
+      runtime: null,
+    });
     expect(status.lastObserved).toMatchObject({
       runId: first!.runId,
       runtime: { name: "claude-code", version: "9.8.7-sync" },
@@ -277,7 +318,11 @@ describe("the container cron wrapper reads the sync job's result", () => {
     expect((await wrap(brain, dbPath, "sync", SYNC_JOB_COMMAND)).code).toBe(2);
 
     const db = createUiDb(dbPath);
-    expect(createCronScheduler({ db }).getCronStatus().find((j) => j.name === "sync")!.lastStatus).toBe("error");
+    expect(
+      createCronScheduler({ db })
+        .getCronStatus()
+        .find((j) => j.name === "sync")!.lastStatus,
+    ).toBe("error");
     const [run] = syncRoots(db, createActivityStore(db, { writer: "reader" }));
     expect(run!.outcome).toBe("error");
     expect(readSyncRuntime(db).lastObserved).toMatchObject({ runId: run!.runId, latestRun: true });
@@ -297,7 +342,10 @@ describe("the container cron wrapper reads the sync job's result", () => {
     const [unreadable, unknown] = syncRoots(db, createActivityStore(db, { writer: "reader" }));
     expect(unreadable!.outcome).toBe("success");
     expect(unreadable!.attrs["brain.sync.agent"]).toBe("unknown");
-    expect(unknown!.attrs).toMatchObject({ "brain.sync.agent": "invoked", "brain.sync.agent_runner": "codex" });
+    expect(unknown!.attrs).toMatchObject({
+      "brain.sync.agent": "invoked",
+      "brain.sync.agent_runner": "codex",
+    });
     expect(unknown!.attrs["brain.runtime.name"]).toBeUndefined();
     const status = readSyncRuntime(db);
     expect(status.latest).toMatchObject({ agent: "invoked", runtime: null });
@@ -316,7 +364,8 @@ describe("/api/status shows the sync runtime beside chat's", () => {
         jobName: "sync",
         command: [...SYNC_JOB_COMMAND],
         dbPath: t.dbPath,
-        childEnv: { PATH: `${brain.bin}:${process.env.PATH}` }, exec: {},
+        childEnv: { PATH: `${brain.bin}:${process.env.PATH}` },
+        exec: {},
         stdout: { write() {} },
         stderr: { write() {} },
       });

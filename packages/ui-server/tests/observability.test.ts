@@ -60,8 +60,12 @@ describe("recording consumer", () => {
     reportDroppedFrame(obs, "parse_error", "tool_approval");
     reportDroppedFrame(obs, "too_large", "chat_message");
 
-    expect(obs.metrics.value("ws.frames.dropped", { reason: "parse_error", direction: "inbound" })).toBe(2);
-    expect(obs.metrics.value("ws.frames.dropped", { reason: "too_large", direction: "inbound" })).toBe(1);
+    expect(
+      obs.metrics.value("ws.frames.dropped", { reason: "parse_error", direction: "inbound" }),
+    ).toBe(2);
+    expect(
+      obs.metrics.value("ws.frames.dropped", { reason: "too_large", direction: "inbound" }),
+    ).toBe(1);
     expect(obs.metrics.total("ws.frames.dropped")).toBe(3);
     expect(obs.metrics.value("ws.frames.dropped", { reason: "never" })).toBeUndefined();
   });
@@ -108,9 +112,7 @@ describe("console consumer", () => {
 
     reportDroppedFrame(obs, "parse_error", "chat_message");
 
-    expect(lines).toEqual([
-      '[ws] frame dropped reason="parse_error" frame.type="chat_message"',
-    ]);
+    expect(lines).toEqual(['[ws] frame dropped reason="parse_error" frame.type="chat_message"']);
   });
 
   test("severity routes to the matching console channel", () => {

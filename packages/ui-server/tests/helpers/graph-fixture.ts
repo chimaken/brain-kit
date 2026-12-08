@@ -144,9 +144,11 @@ export function createBrainFixture(brainPath: string, opts: FixtureOptions): str
 
   const insertDoc = db.prepare(
     `INSERT INTO documents (id, path, title, type, created, updated, content, indexed_at, asset_type)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const insertLink = db.prepare("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)");
+  const insertLink = db.prepare(
+    "INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)",
+  );
   const insertMeta = db.prepare("INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)");
 
   db.transaction(() => {
@@ -164,7 +166,7 @@ export function createBrainFixture(brainPath: string, opts: FixtureOptions): str
         updated,
         `# ${doc.title}`,
         doc.indexedAt ?? DEFAULT_INDEXED_AT,
-        doc.assetType ?? "markdown"
+        doc.assetType ?? "markdown",
       );
     }
     for (const link of opts.links ?? []) {
@@ -175,25 +177,35 @@ export function createBrainFixture(brainPath: string, opts: FixtureOptions): str
 
     if (graphTables) {
       const insertMetric = db.prepare(
-        "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, ?, ?, ?)",
       );
       for (const m of opts.metrics ?? []) {
-        insertMetric.run(m.documentId, m.inDegree, m.outDegree, m.component ?? 0, m.pagerank ?? 0, m.community ?? null);
+        insertMetric.run(
+          m.documentId,
+          m.inDegree,
+          m.outDegree,
+          m.component ?? 0,
+          m.pagerank ?? 0,
+          m.community ?? null,
+        );
       }
       const insertCommunity = db.prepare(
-        "INSERT INTO graph_communities (community, size, label, top_terms) VALUES (?, ?, ?, ?)"
+        "INSERT INTO graph_communities (community, size, label, top_terms) VALUES (?, ?, ?, ?)",
       );
       for (const c of opts.communities ?? []) {
         insertCommunity.run(c.community, c.size, c.label ?? null, JSON.stringify(c.topTerms ?? []));
       }
       const insertDistance = db.prepare(
-        "INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (?, ?, ?)"
+        "INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (?, ?, ?)",
       );
       for (const d of opts.rootDistances ?? []) {
         insertDistance.run(d.documentId, d.distance, d.parentId ?? null);
       }
-      const insertLayout = db.prepare("INSERT INTO graph_layouts (mode, document_id, x, y) VALUES (?, ?, ?, ?)");
-      for (const l of opts.layouts ?? []) insertLayout.run(l.mode ?? "clusters", l.documentId, l.x, l.y);
+      const insertLayout = db.prepare(
+        "INSERT INTO graph_layouts (mode, document_id, x, y) VALUES (?, ?, ?, ?)",
+      );
+      for (const l of opts.layouts ?? [])
+        insertLayout.run(l.mode ?? "clusters", l.documentId, l.x, l.y);
     }
   })();
 

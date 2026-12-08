@@ -70,12 +70,10 @@ describe("skill manager", () => {
     expect(() => manager.create("Bad Name", SKILL("Bad Name"))).toThrow("kebab-case");
     expect(() => manager.create("../escape", SKILL("../escape"))).toThrow("kebab-case");
     expect(() => manager.create("ok-name", SKILL("other-name"))).toThrow("must equal");
-    expect(() => manager.create("ok-name", "---\nname: ok-name\n---\nbody")).toThrow(
-      "description"
-    );
+    expect(() => manager.create("ok-name", "---\nname: ok-name\n---\nbody")).toThrow("description");
     manager.create("ok-name", SKILL("ok-name"));
     expect(readFileSync(join(root, ".agents", "skills", "ok-name", "SKILL.md"), "utf-8")).toContain(
-      "# ok-name"
+      "# ok-name",
     );
     expect(() => manager.create("ok-name", SKILL("ok-name"))).toThrow("already exists");
   });
@@ -187,7 +185,7 @@ describe("skill routes", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ name: "../etc", content: "x" }),
         })
-      ).status
+      ).status,
     ).toBe(400);
     expect(
       (
@@ -196,7 +194,7 @@ describe("skill routes", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ content: SKILL("add") }),
         })
-      ).status
+      ).status,
     ).toBe(409);
     expect((await app.request("/skills/nope", { method: "DELETE" })).status).toBe(404);
   });

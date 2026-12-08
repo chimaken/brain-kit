@@ -29,12 +29,18 @@ for (const theme of ["dark", "light"] as const) {
         // its 44px target, probed 1px inside each edge, is its own.
         expect(el.style.minHeight, `row ${row} does not draw a 44px box`).not.toBe("44px");
         el.scrollIntoView({ block: "center" });
-        expect(edgeOwners(el, isCoarse ? 44 : 0), `row ${row} owns each edge of its target`).toEqual(OWNED);
+        expect(
+          edgeOwners(el, isCoarse ? 44 : 0),
+          `row ${row} owns each edge of its target`,
+        ).toEqual(OWNED);
         return;
       }
       const small = [3, 8].includes(row) && !isCoarse;
       const floor = small ? 28 : 44;
-      expect({ width: box.width >= floor, height: box.height >= floor }, `row ${row} target at least ${floor}px`).toEqual({
+      expect(
+        { width: box.width >= floor, height: box.height >= floor },
+        `row ${row} target at least ${floor}px`,
+      ).toEqual({
         width: true,
         height: true,
       });
@@ -45,7 +51,9 @@ for (const theme of ["dark", "light"] as const) {
 for (const width of [320, 1280]) {
   test(`dismissal reasons reach 44px past the kit pill at ${width}px`, async () => {
     const { d } = await migrationScene(14, "dark", width);
-    const group = d.host.querySelector<HTMLElement>('[role="group"][aria-label^="Dismissal reason"]');
+    const group = d.host.querySelector<HTMLElement>(
+      '[role="group"][aria-label^="Dismissal reason"]',
+    );
     expect(group, "the dismiss confirm is open").not.toBeNull();
     const chips = pillsReach(group!, "button[aria-pressed]", "dismissal reasons", 29.5);
     // At 320px the four reasons wrap, so the coarse row gap is exercised.
@@ -78,12 +86,12 @@ for (const width of [320, 1280]) {
     // its own edges. (Controls further down can sit under the phone's fixed
     // tab bar, which is not this row's reach.)
     const band = list.getBoundingClientRect();
-    const near = [...list.parentElement!.querySelectorAll<HTMLElement>('button, a[href], [role="button"]')].filter(
-      (el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.bottom > band.top - 44 && r.top < band.bottom + 44;
-      },
-    );
+    const near = [
+      ...list.parentElement!.querySelectorAll<HTMLElement>('button, a[href], [role="button"]'),
+    ].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.bottom > band.top - 44 && r.top < band.bottom + 44;
+    });
     for (const el of near) {
       expect(
         edgeOwners(el, coarse() && el.classList.contains("bk-hit") ? 44 : 0),
