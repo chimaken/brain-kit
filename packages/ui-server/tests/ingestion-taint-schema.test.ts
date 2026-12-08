@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { safetyResultInput } from "../../ui-backend-pi/src/worker-protocol";
-import { outputTaintSignals, searchOutputContext } from "../src/activity/ingestion-taint";
+import {
+  outputTaintSignals,
+  searchOutputContext,
+  type IngestionSignal,
+} from "../src/activity/ingestion-taint";
 const glob = (filenames: string[], extra = {}) =>
   JSON.stringify({
     durationMs: 1,
@@ -648,12 +652,42 @@ for (const filename of [
     ]);
   });
 
-test("exactly empty display fallback has no ambiguous filename bytes", () => {
+test("empty display fallback retains unknown coverage across search tools and modes (#4619)", () => {
+  const expectedUnknown: IngestionSignal[] = [
+    { source: "legacy_unknown", detector: "tool_search_output", key: "unknown_remainder" },
+  ];
   expect(
     outputTaintSignals("Glob", "", undefined, () => false, {
       displayOnly: true,
       backendId: "claude",
     }),
+    "EMPTY_DISPLAY_GLOB_RETAINS_UNKNOWN",
+  ).toEqual(expectedUnknown);
+  for (const outputMode of ["files_with_matches", "content", "count", "legacy", undefined]) {
+    expect(
+      outputTaintSignals("Grep", "", undefined, () => false, {
+        displayOnly: true,
+        backendId: "claude",
+        outputMode,
+      }),
+      `EMPTY_DISPLAY_GREP_RETAINS_UNKNOWN_${String(outputMode)}`,
+    ).toEqual(expectedUnknown);
+  }
+  for (const output of ["", "No matches.", "notes/troy.md:\x001:Ithaca\n"]) {
+    expect(
+      outputTaintSignals("grep", output, undefined, () => false, {
+        displayOnly: true,
+        backendId: "pi",
+      }),
+      `DISPLAY_PI_GREP_RETAINS_UNKNOWN_${JSON.stringify(output)}`,
+    ).toEqual(expectedUnknown);
+  }
+  expect(
+    outputTaintSignals("Read", "", undefined, () => false, {
+      displayOnly: true,
+      backendId: "claude",
+    }),
+    "NON_SEARCH_DISPLAY_REMAINS_CLEAN",
   ).toEqual([]);
 });
 

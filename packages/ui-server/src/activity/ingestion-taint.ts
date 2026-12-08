@@ -528,7 +528,11 @@ export function outputTaintSignals(
     const oversized = Buffer.byteLength(output) > 1048576;
     if (oversized)
       output = Buffer.from(output.slice(0, 1048576)).subarray(0, 1048576).toString("utf8");
-    unknown = oversized || context?.outputComplete === false || context?.unverifiedNote === true;
+    unknown =
+      oversized ||
+      context?.outputComplete === false ||
+      context?.unverifiedNote === true ||
+      context?.displayOnly === true;
     const add = (path: string) => {
       if (!path || path.includes("\0")) {
         unknown = true;
@@ -721,10 +725,11 @@ export function outputTaintSignals(
         unknown = true;
       }
     if (display) {
-      // SDK display text has no filename framing. Never reinterpret a literal
-      // filename as JSON; preserve known paths and retain boundary uncertainty.
+      // SDK display text has no filename framing and cannot establish a supported
+      // complete empty result (`displayOnly` already sets `unknown = true`).
+      // Never reinterpret a literal filename as JSON; preserve known paths and
+      // retain boundary uncertainty.
       if (output.length) {
-        unknown = true;
         const lines = output.split("\n");
         // Literal filenames are candidates only in filename mode. Match text
         // is not a filename and must not consume the path budget.
