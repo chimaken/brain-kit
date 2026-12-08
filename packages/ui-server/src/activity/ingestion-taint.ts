@@ -973,7 +973,10 @@ export function searchOutputContext(
     explicitPath =
       rawPath !== undefined &&
       rawPath !== "" &&
-      (typeof rawPath !== "string" || rawPath.includes("\0") || posix.normalize(rawPath) !== ".");
+      (typeof rawPath !== "string" ||
+        rawPath.includes("\0") ||
+        rawPath.startsWith("/") ||
+        rawPath.split("/").some((segment) => segment !== "" && segment !== "."));
   return {
     backendId,
     outputMode:

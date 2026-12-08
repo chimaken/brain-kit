@@ -433,44 +433,53 @@ export function createSafetyCollector(
             op.inputHashes.add(inputHash);
             op.inputs.push(input);
           }
+          const hadCwd = op.cwd;
+          const hadCwdConflict = op.cwdConflict;
+          const prevCwdCount = op.cwds.length;
           observeCwd(op, context?.cwd);
+          const cwdChanged =
+            op.cwd !== hadCwd ||
+            op.cwdConflict !== hadCwdConflict ||
+            op.cwds.length !== prevCwdCount;
           op.admitted = false;
           operations.set(toolUseId, op);
           op.searchContext = searchOutputContext(tool, input, options.backendId);
           if (tool === "Grep" && options.backendId === "claude") op.grepInput = input;
 
           const effectiveCwd = op.cwdConflict ? undefined : op.cwd;
-          for (const signal of inputTaintSignals(
-            tool,
-            input,
-            options.brainPath,
-            marked,
-            options.shellProxied(),
-            effectiveCwd,
-            {
-              brainAliases,
-              cwdConflict: op.cwdConflict,
-              conflictCwds: op.cwdConflict ? op.cwds : undefined,
-            },
-          )) {
-            if (
-              op.signals.some(
-                (prior) => ingestionSignalIdentity(prior) === ingestionSignalIdentity(signal),
-              )
-            )
-              continue;
-            const item = observed(toolUseId, signal.detector, op.id);
-            op.inputOccurrences.push(item.id);
-            await writes.firstTaint(
+          for (const savedInput of cwdChanged ? op.inputs : [input]) {
+            for (const signal of inputTaintSignals(
+              tool,
+              savedInput,
+              options.brainPath,
+              marked,
+              options.shellProxied(),
+              effectiveCwd,
               {
-                ...base(),
-                kind: "taint",
-                payload: { source: signal.source, tool, detail: null, occurrence: item },
+                brainAliases,
+                cwdConflict: op.cwdConflict,
+                conflictCwds: op.cwdConflict ? op.cwds : undefined,
               },
-              { beforeDelivery: true },
-            );
-            op.occurrences.push(item.id);
-            op.signals.push(signal);
+            )) {
+              if (
+                op.signals.some(
+                  (prior) => ingestionSignalIdentity(prior) === ingestionSignalIdentity(signal),
+                )
+              )
+                continue;
+              const item = observed(toolUseId, signal.detector, op.id);
+              op.inputOccurrences.push(item.id);
+              await writes.firstTaint(
+                {
+                  ...base(),
+                  kind: "taint",
+                  payload: { source: signal.source, tool, detail: null, occurrence: item },
+                },
+                { beforeDelivery: true },
+              );
+              op.occurrences.push(item.id);
+              op.signals.push(signal);
+            }
           }
           if (!op.owed) {
             await writes.safetyOblige(options.turnId, op.id, toolUseId, tool);

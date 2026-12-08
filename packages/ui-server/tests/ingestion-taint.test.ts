@@ -1477,8 +1477,40 @@ test("symlink brainPath, mask/readPath precedence, reused toolUseId, and conflic
       "user_marked",
     ]);
 
-    // 6. Duplicate result() with identical output bytes but a conflicting cwd is NOT skipped.
-    // Unmarked file so first result has 0 occurrences; second conflicting-cwd result records legacy_unknown.
+    // 6. searchOutputContext never folds "symlink/.." to "." (explicitPath stays true).
+    expect(
+      searchOutputContext("Grep", { path: "symlink/..", output_mode: "content" }, "claude")
+        .explicitPath,
+      "SYMLINK_DOTDOT_PATH_STAYS_EXPLICIT",
+    ).toBe(true);
+    expect(
+      searchOutputContext("Grep", { path: ".", output_mode: "content" }, "claude").explicitPath,
+    ).toBe(false);
+
+    // 7. Second begin() with an absolute input and new cwd re-evaluates prior relative op.inputs[0].
+    collector.admitting?.("begin_twice_cwd_conflict", "Read");
+    await collector.begin("begin_twice_cwd_conflict", "Read", { file_path: "marked.md" });
+    await collector.begin(
+      "begin_twice_cwd_conflict",
+      "Read",
+      { file_path: join(realpathSync(realBrain), "notes/plain.md") },
+      { cwd: canonicalNotes },
+    );
+    const beginTwiceSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "begin_twice_cwd_conflict")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(beginTwiceSources, "SECOND_BEGIN_NEW_CWD_REEVALUATES_PRIOR_RELATIVE_INPUT").toEqual([
+      "user_marked",
+    ]);
+
+    // 8. Duplicate result() with identical output bytes but a conflicting cwd is NOT skipped.
+    // Unmarked file so first result has 0 occurrences; second conflicting-cwd result records legacy_unknown
+    // and fails closed on the turn.
     writeFileSync(join(checkpoint, "notes/plain.md"), "harbor\n");
     collector.admitting?.("dup_result_cwd_conflict", "Grep");
     await collector.begin(
