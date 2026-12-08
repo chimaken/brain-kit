@@ -9,6 +9,7 @@ import {
   WORKER_WORKTREE_ROOT,
 } from "@schlessera/brain-host-runtime/internal";
 import { commandTaintSource } from "./command-taint.js";
+import type { WorkerPathResolution } from "./worker-view.js";
 
 type IngestionSource =
   | "web_fetch"
@@ -90,13 +91,18 @@ function anyArea(path: string): IngestionSource | null {
  * lead; any other absolute path is a view the host cannot name, so an area
  * segment anywhere in it counts.
  */
-function pathSource(path: string, brainPath: string | undefined): IngestionSource | null {
+function pathSource(
+  path: string,
+  brainPath: string | undefined,
+  cwd?: string,
+): IngestionSource | null {
   if (!path) return null;
-  if (!path.startsWith("/") && !brainPath) {
+  const base = cwd?.startsWith("/") ? cwd : brainPath;
+  if (!path.startsWith("/") && !base) {
     const relative = posix.normalize(path);
     return relative.startsWith("../") ? anyArea(relative) : leadingArea(relative);
   }
-  const absolute = path.startsWith("/") ? posix.normalize(path) : posix.resolve(brainPath!, path);
+  const absolute = path.startsWith("/") ? posix.normalize(path) : posix.resolve(base!, path);
   // A sealed acquisition or writable snapshot alone proves no actual read
   // provenance. Ordinary file tools retain the workspace restriction.
   if (
@@ -117,17 +123,19 @@ function pathSource(path: string, brainPath: string | undefined): IngestionSourc
 
 /**
  * The brain-relative record key a file-tool path names, or null when it names
- * nothing inside the brain. A relative path resolves against the brain (the
- * worker's cwd); an absolute one only counts below the brain's host path, so
- * a view the host cannot name is not matched against marks.
+ * nothing inside the brain. A relative path resolves against the call's
+ * reported `cwd` when known (else the brain); an absolute one only counts
+ * below the brain's host path, so a view the host cannot name is not matched
+ * against marks.
  */
-function brainRelative(path: string, brainPath: string | undefined): string | null {
+function brainRelative(path: string, brainPath: string | undefined, cwd?: string): string | null {
   if (!path) return null;
   let relative: string;
-  if (!path.startsWith("/")) relative = posix.normalize(path);
+  if (!path.startsWith("/") && !(cwd?.startsWith("/") && brainPath))
+    relative = posix.normalize(path);
   else {
     const root = brainPath && posix.normalize(brainPath).replace(/\/$/, "");
-    const absolute = posix.normalize(path);
+    const absolute = path.startsWith("/") ? posix.normalize(path) : posix.resolve(cwd!, path);
     if (!root || !isWithin(root, absolute, { includeRoot: false })) return null;
     relative = absolute.slice(root.length + 1);
   }
@@ -142,10 +150,11 @@ function fileSource(
   path: string,
   brainPath: string | undefined,
   marked: MarkedLookup | undefined,
+  cwd?: string,
 ): IngestionSource | null {
-  const area = pathSource(path, brainPath);
+  const area = pathSource(path, brainPath, cwd);
   if (area || !marked) return area;
-  const relative = brainRelative(path, brainPath);
+  const relative = brainRelative(path, brainPath, cwd);
   return relative !== null && marked(relative) ? "user_marked" : null;
 }
 
@@ -162,6 +171,7 @@ export function inputTaintSource(
   brainPath?: string,
   marked?: MarkedLookup,
   shellProxied = false,
+  cwd?: string,
 ): IngestionSource | null {
   const command = shellProxied ? null : commandTaintSource(tool, input);
   if (command) return command;
@@ -177,7 +187,7 @@ export function inputTaintSource(
   const key = FILE_TOOLS[tool.replace(/^mcp__brain(?:-ui)?__/, "")];
   const path =
     key && input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
-  return typeof path === "string" ? fileSource(path, brainPath, marked) : null;
+  return typeof path === "string" ? fileSource(path, brainPath, marked, cwd) : null;
 }
 
 /** Independent detector signals; `key` is local correlation, never persisted raw. */
@@ -211,14 +221,18 @@ function fileSignals(
   brainPath: string | undefined,
   marked: MarkedLookup | undefined,
   detector: "tool_file_input" | "tool_search_output",
+  cwd?: string,
 ): IngestionSignal[] {
   if (Buffer.byteLength(path) > 1024)
     return [{ source: "legacy_unknown", detector, key: "unknown_path" }];
-  const normalized = posix.normalize(path),
-    result: IngestionSignal[] = [];
-  const area = pathSource(normalized, brainPath);
+  const normalized =
+    !path.startsWith("/") && cwd?.startsWith("/")
+      ? posix.resolve(cwd, path)
+      : posix.normalize(path);
+  const result: IngestionSignal[] = [];
+  const area = pathSource(path, brainPath, cwd);
   if (area) result.push({ source: area, detector, key: normalized });
-  const relative = brainRelative(normalized, brainPath);
+  const relative = brainRelative(path, brainPath, cwd);
   // A workspace/staged/attachment signal must never hide the explicit mark.
   try {
     if (relative !== null && marked?.(relative))
@@ -235,14 +249,15 @@ export function inputTaintSignals(
   brainPath?: string,
   marked?: MarkedLookup,
   shellProxied = false,
+  cwd?: string,
 ): IngestionSignal[] {
-  const source = inputTaintSource(tool, input, brainPath, undefined, shellProxied);
+  const source = inputTaintSource(tool, input, brainPath, undefined, shellProxied, cwd);
   if (tool === "reference_read" || tool === "mcp__brain-ui__reference_read")
     return [{ source: "workspace_read", detector: "tool_file_input", key: "managed_reference" }];
   const key = FILE_TOOLS[tool.replace(/^mcp__brain(?:-ui)?__/, "")];
   const path =
     key && input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
-  if (typeof path === "string") return fileSignals(path, brainPath, marked, "tool_file_input");
+  if (typeof path === "string") return fileSignals(path, brainPath, marked, "tool_file_input", cwd);
   if (!source) return [];
   if (source === "web_fetch" || source === "web_search") {
     const object = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
@@ -292,6 +307,14 @@ interface SearchOutputContext {
   offset?: number;
   limit?: number;
   outputComplete?: boolean;
+  /** True when `Grep` supplied an explicit path other than `.`, so rows may omit filenames (#4943). */
+  explicitPath?: boolean;
+  /** True when the host's single view resolver proved the explicit searched path is a directory (G1-G3). */
+  directoryVerified?: boolean;
+  /** Runtime-reported working directory for this call (G1). */
+  cwd?: string;
+  /** Single host view resolver bound to the worker's stable checkpoint and `cwd` (G1-G3). */
+  resolvePath?: (path: string) => WorkerPathResolution;
 }
 // Installed SDK: GlobInput/GrepInput and GlobOutput/GrepOutput in
 // @anthropic-ai/claude-agent-sdk/sdk-tools.d.ts:905-983,3506-3545. Pi's shipped grep and text
@@ -451,7 +474,13 @@ export function outputTaintSignals(
         unknown = true;
         return;
       }
-      for (const signal of fileSignals(path, brainPath, marked, "tool_search_output")) {
+      for (const signal of fileSignals(
+        path,
+        brainPath,
+        marked,
+        "tool_search_output",
+        context?.cwd,
+      )) {
         if (signal.source === "legacy_unknown") {
           unknown = true;
           continue;
@@ -466,14 +495,61 @@ export function outputTaintSignals(
         result.push(signal);
       }
     };
-    const content = (text: string, numbers: boolean) => {
-      for (const line of text.split("\n")) {
-        if (line === "--" && context?.contextRows) continue;
-        if (!line) {
-          unknown = true;
+    const inspectJoined = (
+      rawLines: readonly string[],
+      linePrefixes: readonly (readonly string[])[],
+      canCheckView: boolean,
+    ) => {
+      let joinChecks = 0;
+      joins: for (let start = 0; start < rawLines.length - 1; start++) {
+        let prefix = rawLines[start]!;
+        for (let end = start + 1; end < rawLines.length; end++) {
+          const prefixWithNl = `${prefix}\n`;
+          if (Buffer.byteLength(prefixWithNl) > 1024) break;
+          for (const tail of linePrefixes[end]!) {
+            if (!tail) continue;
+            const joined = prefixWithNl + tail;
+            if (Buffer.byteLength(joined) > 1024) continue;
+            if (++joinChecks > 4096) break joins;
+            const relative = brainRelative(joined, brainPath, context?.cwd);
+            try {
+              if (relative !== null && marked?.(relative)) {
+                add(joined);
+                unknown = true;
+              }
+            } catch {
+              unknown = true;
+            }
+            if (canCheckView && context?.resolvePath) {
+              try {
+                if (context.resolvePath(joined).kind === "file") {
+                  add(joined);
+                  unknown = true;
+                }
+              } catch {
+                unknown = true;
+              }
+            }
+          }
+          prefix = prefixWithNl + rawLines[end]!;
+        }
+      }
+    };
+    const content = (text: string, numbers: boolean, canCertify = false) => {
+      const rawLines = text.split("\n");
+      const lineCandidates: string[][] = [];
+      for (const line of rawLines) {
+        if (line === "--" && context?.contextRows) {
+          lineCandidates.push([]);
           continue;
         }
-        let count = 0;
+        if (!line) {
+          unknown = true;
+          lineCandidates.push([]);
+          continue;
+        }
+        const candidates: string[] = [];
+        let overflow = false;
         // No line numbers: every colon could separate the filename and content.
         // With numbers: lookahead preserves overlapping `:2:7:` candidates.
         for (const split of line.matchAll(
@@ -485,16 +561,62 @@ export function outputTaintSignals(
               ? /(?=[:\-])/g
               : /(?=:)/g,
         )) {
-          if (count++ >= 256) {
+          if (candidates.length >= 256) {
+            overflow = true;
             unknown = true;
             break;
           }
-          const path = line.slice(0, split.index);
-          contentPaths.add(path);
-          add(path);
+          candidates.push(line.slice(0, split.index));
         }
-        if (count !== 1) unknown = true;
+        lineCandidates.push(candidates);
+        if (overflow || candidates.length === 0) {
+          unknown = true;
+          for (const candidate of candidates) {
+            contentPaths.add(candidate);
+            add(candidate);
+          }
+          continue;
+        }
+        if (candidates.length === 1) {
+          const only = candidates[0]!;
+          contentPaths.add(only);
+          add(only);
+          continue;
+        }
+        // Multiple separator candidates: certify only when the single host view
+        // resolver proves exactly one regular file and rules out every other boundary (G1-G3).
+        let certified: string | undefined;
+        if (canCertify && context?.resolvePath) {
+          const present: string[] = [];
+          let uncertain = false;
+          for (const candidate of candidates) {
+            if (!candidate || candidate.includes("\0")) {
+              uncertain = true;
+              continue;
+            }
+            let resolution: WorkerPathResolution;
+            try {
+              resolution = context.resolvePath(candidate);
+            } catch {
+              resolution = { kind: "unknown" };
+            }
+            if (resolution.kind === "file") present.push(candidate);
+            else if (resolution.kind === "unknown") uncertain = true;
+          }
+          if (!uncertain && present.length === 1) certified = present[0];
+        }
+        if (certified !== undefined) {
+          contentPaths.add(certified);
+          add(certified);
+        } else {
+          unknown = true;
+          for (const candidate of candidates) {
+            contentPaths.add(candidate);
+            add(candidate);
+          }
+        }
       }
+      if (rawLines.length >= 2) inspectJoined(rawLines, lineCandidates, canCertify);
     };
     // Validation decides completeness, never whether an independently typed
     // filename survives a malformed sibling or unrelated metadata field.
@@ -688,7 +810,11 @@ export function outputTaintSignals(
           )
             unknown = true;
           if (value.content) {
-            content(value.content, context?.lineNumbers !== false);
+            const unverifiedSearchPath = Boolean(
+              context?.explicitPath && !context?.directoryVerified,
+            );
+            if (unverifiedSearchPath) unknown = true;
+            content(value.content, context?.lineNumbers !== false, !unverifiedSearchPath);
             if (contentPaths.size === 0) unknown = true;
           }
         } else {
@@ -700,17 +826,24 @@ export function outputTaintSignals(
             value.totalLines !== undefined
           )
             unknown = true;
-          for (const line of value.content ? value.content.split("\n") : []) {
+          const countLines = value.content ? value.content.split("\n") : [];
+          const countPrefixes: string[][] = [];
+          for (const line of countLines) {
             const split = /:([1-9][0-9]*)$/.exec(line);
             if (split) {
               const path = line.slice(0, split.index);
+              countPrefixes.push([path]);
               if (contentPaths.has(path)) unknown = true;
               contentPaths.add(path);
               add(path);
               matches += Number(split[1]);
               if (!Number.isSafeInteger(matches)) unknown = true;
-            } else unknown = true;
+            } else {
+              countPrefixes.push([]);
+              unknown = true;
+            }
           }
+          if (countLines.length >= 2) inspectJoined(countLines, countPrefixes, false);
           if (
             value.numFiles !== contentPaths.size ||
             value.numMatches !== matches ||
@@ -755,7 +888,12 @@ export function searchOutputContext(
   const mode = value.output_mode === undefined ? "files_with_matches" : value.output_mode,
     numbers = value["-n"] === undefined ? true : value["-n"],
     offset = value.offset === undefined ? 0 : value.offset,
-    limit = value.head_limit === undefined ? 250 : value.head_limit;
+    limit = value.head_limit === undefined ? 250 : value.head_limit,
+    rawPath = value.path,
+    explicitPath =
+      rawPath !== undefined &&
+      rawPath !== "" &&
+      (typeof rawPath !== "string" || rawPath.includes("\0") || posix.normalize(rawPath) !== ".");
   return {
     backendId,
     outputMode:
@@ -773,5 +911,6 @@ export function searchOutputContext(
     contextRows,
     offset: typeof offset === "number" ? offset : 0,
     limit: typeof limit === "number" ? limit : 250,
+    explicitPath,
   };
 }

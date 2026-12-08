@@ -11,10 +11,12 @@ import {
 } from "../activity/ingestion-taint.js";
 import {
   checkpointGrepMatches,
-  grepCheckpointDirectory,
-  grepNotePath,
+  resolveGrepDirectory,
+  resolveGrepNote,
+  viewFromCheckpoint,
   type GrepCheckpoint,
 } from "../activity/checkpoint-grep.js";
+import { createWorkerViewResolver, type WorkerStableView } from "../activity/worker-view.js";
 
 import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { createCausalAdmissionSafety } from "./causal-admission.js";
@@ -68,6 +70,8 @@ export function createSafetyCollector(
     stop?: (error: Error) => void;
     policyHash?: string | null;
     grepCheckpoint?: GrepCheckpoint;
+    /** Immutable worker view for strict/restricted turns; absent for governed (live) turns (G2, G3). */
+    workerView?: WorkerStableView;
     referenceReads?: Pick<ReferenceTools, "observeResult">;
   },
 ): NonNullable<BackendBridge["inputSafety"]> {
@@ -88,13 +92,20 @@ export function createSafetyCollector(
     admitted: boolean;
     signals: IngestionSignal[];
     outputHash?: string;
-    grepNote?: string;
-    unqualifiedGrepContent?: boolean;
+    cwd?: string;
+    cwdConflict: boolean;
+    grepInput?: Readonly<Record<string, unknown>>;
     owed: boolean;
     refused: boolean;
     uncertain: boolean;
     searchContext?: ReturnType<typeof searchOutputContext>;
   };
+
+  const viewResolver = options.workerView
+    ? createWorkerViewResolver(options.workerView)
+    : options.grepCheckpoint && options.brainPath
+      ? createWorkerViewResolver(viewFromCheckpoint(options.brainPath, options.grepCheckpoint))
+      : undefined;
 
   const operations = new Map<string, Operation>();
   // What the backend reported about each id: how many times the runtime asked
@@ -168,10 +179,16 @@ export function createSafetyCollector(
     done: false,
     admitted: false,
     signals: [],
+    cwdConflict: false,
     owed: false,
     refused: false,
     uncertain: false,
   });
+  const observeCwd = (op: Operation, reported: string | undefined) => {
+    if (!reported) return;
+    if (op.cwd === undefined) op.cwd = reported;
+    else if (op.cwd !== reported) op.cwdConflict = true;
+  };
   const base = () => ({
     turnId: options.turnId,
     sessionId: options.sessionId(),
@@ -371,7 +388,7 @@ export function createSafetyCollector(
     // nothing on rejection. The obligation is the host's own record, so it
     // holds whatever the runtime delivers: cancellation, abort, a result hook
     // the runtime skips, or process death all leave the gap.
-    begin(toolUseId, tool, input) {
+    begin(toolUseId, tool, input, context) {
       observeName(toolUseId, tool);
       const current = operations.get(toolUseId);
       if (current) current.generation = Symbol();
@@ -394,31 +411,20 @@ export function createSafetyCollector(
           if (!op.inputHashes.has(inputHash) && op.inputHashes.size >= 16)
             throw new Error("Safety input revision capacity exceeded");
           op.inputHashes.add(inputHash);
+          observeCwd(op, context?.cwd);
           op.admitted = false;
           operations.set(toolUseId, op);
           op.searchContext = searchOutputContext(tool, input, options.backendId);
-          if (tool === "Grep" && options.backendId === "claude") {
-            if (options.brainPath && options.grepCheckpoint)
-              op.grepNote = grepNotePath(input, options.brainPath, options.grepCheckpoint);
-            if (
-              input.output_mode === "content" &&
-              input["-n"] === false &&
-              typeof input.path === "string" &&
-              input.path
-            )
-              op.unqualifiedGrepContent ||= !(
-                options.brainPath &&
-                options.grepCheckpoint &&
-                grepCheckpointDirectory(input.path, options.brainPath, options.grepCheckpoint)
-              );
-          }
+          if (tool === "Grep" && options.backendId === "claude") op.grepInput = input;
 
+          const effectiveCwd = op.cwdConflict ? undefined : op.cwd;
           for (const signal of inputTaintSignals(
             tool,
             input,
             options.brainPath,
             marked,
             options.shellProxied(),
+            effectiveCwd,
           )) {
             if (
               op.signals.some(
@@ -455,7 +461,7 @@ export function createSafetyCollector(
     // may skip both: a stopped turn still records it (stopping refuses new
     // tools, never a record; the turn's end waits for a record under way),
     // and any failure leaves its chat a permanent gap.
-    result(toolUseId, tool, output, finalized, segments, outputStatus) {
+    result(toolUseId, tool, output, finalized, segments, outputStatus, context) {
       observeName(toolUseId, tool);
       const started = operations.get(toolUseId);
       if (started) started.resultStarted = true;
@@ -519,19 +525,36 @@ export function createSafetyCollector(
                 tool === "grep" && options.backendId === "pi",
               );
               const call = calls.get(toolUseId);
+              observeCwd(op, context?.cwd);
+              const effectiveCwd = op.cwdConflict ? undefined : op.cwd;
+              const singleCall =
+                !op.uncertain && !op.refused && !op.cwdConflict && op.inputHashes.size === 1;
+              const resolvedNote =
+                tool === "Grep" &&
+                options.backendId === "claude" &&
+                singleCall &&
+                viewResolver &&
+                op.grepInput
+                  ? resolveGrepNote(op.grepInput, viewResolver, effectiveCwd)
+                  : undefined;
+              const directoryVerified = Boolean(
+                tool === "Grep" &&
+                options.backendId === "claude" &&
+                singleCall &&
+                viewResolver &&
+                op.searchContext?.explicitPath &&
+                typeof op.grepInput?.path === "string" &&
+                resolveGrepDirectory(op.grepInput.path, viewResolver, effectiveCwd),
+              );
               const verified =
-                op.grepNote &&
-                options.grepCheckpoint &&
+                resolvedNote !== undefined &&
                 outputComplete !== false &&
                 finalized &&
                 !segments &&
-                !op.uncertain &&
-                !op.refused &&
-                op.inputHashes.size === 1 &&
                 call?.tools.size === 1 &&
                 call.tools.get(tool) === 1 &&
-                !marked(op.grepNote) &&
-                checkpointGrepMatches(options.grepCheckpoint, op.grepNote, output);
+                !marked(resolvedNote.note) &&
+                checkpointGrepMatches(resolvedNote.hostPath, resolvedNote.note, output);
               // The checkpoint proves these are lines of note content, including any
               // path-like text in a numbered context line.
               const signals = verified
@@ -539,7 +562,15 @@ export function createSafetyCollector(
                 : outputTaintSignals(tool, output, options.brainPath, marked, {
                     ...op.searchContext,
                     outputComplete,
-                    unverifiedNote: Boolean(op.grepNote || op.unqualifiedGrepContent),
+                    cwd: effectiveCwd,
+                    directoryVerified,
+                    ...(singleCall && viewResolver
+                      ? {
+                          resolvePath: (candidate: string) =>
+                            viewResolver.resolve(candidate, effectiveCwd),
+                        }
+                      : {}),
+                    unverifiedNote: Boolean(resolvedNote),
                   });
               for (const signal of signals) {
                 const item = observed(toolUseId, signal.detector, op.id);

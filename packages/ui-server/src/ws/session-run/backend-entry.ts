@@ -7,6 +7,7 @@ import {
   PROVIDER_RELAY_SOCKET_NAME,
   heldCustomProviderKeys,
   startProviderRelay,
+  workerProfile,
   type ProviderRelayReceipt,
 } from "@schlessera/brain-host-runtime/internal";
 import { protectedPaths } from "@schlessera/brain-common/internal/protected-paths";
@@ -239,15 +240,25 @@ export async function openTurnBridge(
         stopTurnForHost(host, turn, run.turnId, run.abortController, "safety_recording", error),
       onReady: () => recorder?.setSafetyHooked(),
       policyHash: governedHold?.policy.hash ?? null,
-      ...(governedHold?.sandbox.profile === "strict" && governedHold.startupView
+      ...(governedHold?.startupView && workerProfile(governedHold.sandbox) !== "governed"
         ? {
-            grepCheckpoint: {
-              root: governedHold.startupView.root,
-              masked: [
-                ...(governedHold.sandbox.providerMasks?.folders ?? []),
-                ...governedHold.sandbox.areas.map((area) => area.rel),
-                ...(governedHold.sandbox.maskPaths ?? []),
-              ],
+            workerView: {
+              profile:
+                workerProfile(governedHold.sandbox) === "restricted"
+                  ? ("restricted" as const)
+                  : ("strict" as const),
+              brainPath: host.brainPath ?? governedHold.sandbox.brain,
+              checkpointRoot: governedHold.startupView.root,
+              ...(governedHold.sandbox.providerMasks
+                ? { providerMasks: governedHold.sandbox.providerMasks }
+                : {}),
+              ...(governedHold.dataTree ? { indexMutable: true } : {}),
+              ...(governedHold.sandbox.maskPaths
+                ? { maskPaths: governedHold.sandbox.maskPaths }
+                : {}),
+              ...(governedHold.sandbox.readPaths
+                ? { readPaths: governedHold.sandbox.readPaths }
+                : {}),
             },
           }
         : {}),

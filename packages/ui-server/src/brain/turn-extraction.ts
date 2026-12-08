@@ -279,8 +279,8 @@ export function createTurnExtraction(options: {
   const inputs = new Map<string, unknown>();
   const wrap = (safety: InputSafety): InputSafety => ({
     ...safety,
-    async begin(toolUseId, tool, input) {
-      await safety.begin(toolUseId, tool, input);
+    async begin(toolUseId, tool, input, context) {
+      await safety.begin(toolUseId, tool, input, context);
       inputs.set(toolUseId, input);
       const key = JSON.stringify(input) ?? "";
       // A call admitted through two gates is judged, and asked about, once.

@@ -562,6 +562,7 @@ export function enforcementHookFor(ctx: PermissionContext): HookCallback {
           hookInput.tool_use_id,
           hookInput.tool_name,
           hookInput.tool_input as Record<string, unknown>,
+          hookInput.cwd ? { cwd: hookInput.cwd } : undefined,
         );
       } catch (error) {
         return {
@@ -1000,6 +1001,7 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
         hookInput.tool_use_id,
         hookInput.tool_name,
         (edited ?? hookInput.tool_input) as Record<string, unknown>,
+        hookInput.cwd ? { cwd: hookInput.cwd } : undefined,
       );
     } catch (error) {
       turnLock.releaseForTool(hookInput.tool_use_id);
@@ -1181,6 +1183,7 @@ function createRewriteHooks(ctx: PermissionContext, options: PermissionWiringOpt
             args[0].tool_use_id,
             toolName,
             output.hookSpecificOutput.updatedInput as Record<string, unknown>,
+            args[0].cwd ? { cwd: args[0].cwd } : undefined,
           );
         } catch (error) {
           return {
@@ -1477,6 +1480,8 @@ export function createPermissionWiring(
           typeof response === "string" ? response : (JSON.stringify(response) ?? ""),
           finalized,
           parts,
+          undefined,
+          input.cwd ? { cwd: input.cwd } : undefined,
         );
       } catch {
         return {
