@@ -723,6 +723,24 @@ const unresolvedOccurrence = `r.kind='occurrence'
  AND coalesce((SELECT x.state FROM safety_records x WHERE x.occurrence_id=r.id AND x.kind='exposure'
    ORDER BY length(x.sequence) DESC,x.sequence DESC LIMIT 1),r.state,'') != 'not_delivered'`;
 
+/**
+ * Whether any occurrence in `turns` (outside `excludedOccurrenceIds`) is
+ * unresolved under the same classification as `readSafetyProjection` (#4610).
+ */
+export function hasUnresolvedSafetyOccurrence(
+  db: Database,
+  turns: readonly string[],
+  excludedOccurrenceIds: readonly string[] = [],
+): boolean {
+  if (!turns.length) return false;
+  return !!db
+    .query(`SELECT 1 FROM safety_records r JOIN safety_collections c ON c.id=r.collection_id
+   WHERE c.turn_id IN (SELECT value FROM json_each(?))
+   AND r.id NOT IN (SELECT value FROM json_each(?))
+   AND ${unresolvedOccurrence} LIMIT 1`)
+    .get(JSON.stringify(turns), JSON.stringify(excludedOccurrenceIds));
+}
+
 /** Must commit before any first-turn bytes or tool execution. Callbacks cannot create a session. */
 export function beginSafetyCollection(db: Database, input: SafetyCollectionInput): string {
   return db

@@ -6,7 +6,7 @@ import { readSnapshot } from "../db/write-worker.js";
 import type { GovernanceWrites } from "./event-writes.js";
 import { readCausalRoot } from "./effective-safety.js";
 import { safetyQueue } from "./safety-queue.js";
-import { safetyScopeTurns } from "./safety-store.js";
+import { hasUnresolvedSafetyOccurrence, safetyScopeTurns } from "./safety-store.js";
 
 export function createCausalAdmissionSafety(
   db: Database,
@@ -83,12 +83,11 @@ export function createCausalAdmissionSafety(
         return id;
       })
       .sort();
-    const independentUnresolved = !!db
-      .query(`SELECT 1 FROM safety_records r JOIN safety_collections c ON c.id=r.collection_id
-    WHERE r.kind='occurrence' AND c.turn_id IN (SELECT value FROM json_each(?))
-    AND r.id NOT IN (SELECT value FROM json_each(?))
-    AND NOT EXISTS(SELECT 1 FROM safety_decisions d WHERE d.occurrence_id=r.id) LIMIT 1`)
-      .get(JSON.stringify(turns), JSON.stringify(own.valid ? own.ids : []));
+    const independentUnresolved = hasUnresolvedSafetyOccurrence(
+      db,
+      turns,
+      own.valid ? own.ids : [],
+    );
     const reasons = projection.reasons.filter((reason) =>
       reason === "unresolved"
         ? independentUnresolved
