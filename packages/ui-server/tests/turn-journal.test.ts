@@ -36,9 +36,12 @@ import { journalStatement, type JournalStatement } from "../src/brain/journal-st
 import { JournalCapacityError } from "../src/brain/journal-objects.js";
 import { configurationSet } from "../src/brain/journal-configuration-sets.js";
 import { recordGovernanceEvent, queryGovernanceEvents } from "../src/governance/events.js";
+import { Hono } from "hono";
+import type { AppEnv } from "../src/app-env.js";
 import { createStatusRoutes } from "../src/routes/health.js";
 import { createJournalRoutes } from "../src/routes/journal.js";
 import { exportInboxSnapshot } from "../src/inbox/snapshot.js";
+import { testPrincipal } from "./helpers/principal.js";
 
 function fixture(capBytes?: number, decorateWriter?: (writer: SqliteWriter) => SqliteWriter) {
   const root = mkdtempSync(join(tmpdir(), "turn-journal-odysseus-")),
@@ -385,7 +388,12 @@ test("inline preview enforces the approved raw byte and line boundaries and neve
     );
     writeFileSync(join(f.brain, "binary.bin"), Buffer.from([0, 1, 2, 255]));
     await f.journal.finish("odysseus");
-    const routes = createJournalRoutes({ journal: f.journal });
+    const routes = new Hono<AppEnv>();
+    routes.use("*", async (c, next) => {
+      c.set("principal", testPrincipal());
+      await next();
+    });
+    routes.route("/", createJournalRoutes({ journal: f.journal }));
     const details = f.journal.details("ithaca", "odysseus")!;
     for (const [path, expected] of [
       ["large.txt", { inline: false, reason: "size" }],

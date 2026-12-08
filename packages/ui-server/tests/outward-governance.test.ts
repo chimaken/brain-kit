@@ -11,7 +11,10 @@ import { createTurnRecorder } from "../src/activity/recorder";
 import { createTurnJournal } from "../src/brain/turn-journal";
 import { createGovernancePolicyReader } from "../src/brain/governance-policy";
 import { recordGovernanceEvent, queryGovernanceEvents } from "../src/governance/events";
+import { Hono } from "hono";
+import type { AppEnv } from "../src/app-env";
 import { createJournalRoutes } from "../src/routes/journal";
+import { testPrincipal } from "./helpers/principal";
 
 test("mixed invalid outward rules retain file positions and all-invalid edits retain the last valid policy", () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-outward-policy-"));
@@ -117,7 +120,12 @@ test("retained outward attribution survives Activity pruning and appears in the 
     expect(queryGovernanceEvents(db, { sessionId: "ithaca", turnId: "voyage", limit: 10 })).toEqual(
       records,
     );
-    const routes = createJournalRoutes({ journal });
+    const routes = new Hono<AppEnv>();
+    routes.use("*", async (c, next) => {
+      c.set("principal", testPrincipal());
+      await next();
+    });
+    routes.route("/", createJournalRoutes({ journal }));
     const response = await routes.request("/sessions/ithaca/turns/voyage/journal");
     expect(response.status).toBe(200);
     expect(await response.json(), "OUTWARD_JOURNAL_IRREVERSIBLE_RECEIPT").toMatchObject({

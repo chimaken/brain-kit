@@ -34,6 +34,12 @@ The three authenticated session/turn journal GET routes are specified in
 [the HTTP inventory](../http-api.md#retained-turn-journal). They resolve retained
 observations owned by that exact session and turn; callers cannot name a CAS
 hash directly. Missing/expired raw details never grant a download bypass.
+Per-turn journal reads (`GET .../journal`, `GET .../journal/:sequence/preview`,
+and `GET .../journal/:sequence/:side`) are authorized on the host per turn
+(#4392): the owner, ambient, and the delegated principal that ran the turn may
+read its details and retained versions, while every other principal (including
+a delegated principal on an unattributed or unknown turn) is refused with HTTP
+403 and `Cache-Control: private, no-store`.
 `createBrainApi` adds `turnJournal(sessionId, turnId, signal?)`,
 `turnJournalPreview(sessionId, turnId, sequence, signal?)`. Reader download
 links use the embedding root's configured API base.
