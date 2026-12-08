@@ -6881,6 +6881,17 @@ host without it uses `allowed()` plus a final backend check. If that old host
 records allowance before a late refusal, it may conservatively retain a gap;
 no compatibility fallback permits a stale dispatch or clears possible exposure.
 
+`inputSafety.trackHook(toolUseId)` is an additive optional `@internal` callback
+on `BackendBridge` (`packages/ui-sdk/src/server/backend.ts`) that returns a
+synchronous release callback. Backends invoke it on admission-hook entry and
+release it in `finally`, so turn teardown (`safetyEnd`) synchronizes explicitly
+with in-flight admission hooks rather than guessing with an elapsed wall-clock
+interval (#4514, #4940). If the teardown synchronization watchdog trips or
+tracking capacity overflows, partial-write non-delivery settlement fails closed
+and leaves the occurrence unresolved. Omitting `trackHook` preserves existing
+conservative behavior. Provider tool definitions, prompts and earlier
+conversation bytes are unchanged.
+
 <a id="final-tool-dispatch-admission-helper-additive-0450-4767"></a>
 
 ## Final tool-dispatch admission helper (additive, 0.45.0, #4767)

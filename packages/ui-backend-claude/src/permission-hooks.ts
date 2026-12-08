@@ -1315,6 +1315,7 @@ export function createPermissionWiring(
   // instead.
   const callbackAdmissions = new Map<string, number>();
   const canUseTool: typeof decideToolUse = async (toolName, input, opts) => {
+    const done = req.bridge.inputSafety?.trackHook?.(opts.toolUseID);
     try {
       admit(opts.toolUseID, toolName, callbackAdmissions);
       const cached = ctx.shownOutward.get(opts.toolUseID);
@@ -1382,6 +1383,8 @@ export function createPermissionWiring(
         behavior: "deny",
         message: error instanceof Error ? error.message : "Host tool admission is unavailable.",
       };
+    } finally {
+      done?.();
     }
   };
   const mutatingHook = mutatingHookFor(ctx);
@@ -1392,17 +1395,25 @@ export function createPermissionWiring(
   const fence: (hook: HookCallback) => HookCallback = (hook) => {
     const seen = new Map<string, number>();
     return async (...args) => {
-      if (args[0].hook_event_name === "PreToolUse")
-        admit(args[0].tool_use_id, args[0].tool_name, seen);
-      const output = await fenced(hook, args);
-      if (
-        args[0].hook_event_name === "PreToolUse" &&
-        "hookSpecificOutput" in output &&
-        output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
-        output.hookSpecificOutput.permissionDecision === "deny"
-      )
-        await refuse(args[0].tool_use_id);
-      return output;
+      const done =
+        args[0].hook_event_name === "PreToolUse"
+          ? req.bridge.inputSafety?.trackHook?.(args[0].tool_use_id)
+          : undefined;
+      try {
+        if (args[0].hook_event_name === "PreToolUse")
+          admit(args[0].tool_use_id, args[0].tool_name, seen);
+        const output = await fenced(hook, args);
+        if (
+          args[0].hook_event_name === "PreToolUse" &&
+          "hookSpecificOutput" in output &&
+          output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
+          output.hookSpecificOutput.permissionDecision === "deny"
+        )
+          await refuse(args[0].tool_use_id);
+        return output;
+      } finally {
+        done?.();
+      }
     };
   };
   async function fenced(

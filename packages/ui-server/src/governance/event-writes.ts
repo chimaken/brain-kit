@@ -10,6 +10,7 @@ import {
   retainSafetyLoss,
   safetyQueue,
   notifySafetyChanged,
+  type NonDeliveryCandidate,
   type SafetyLocalRecoveryState,
   type SafetyRecoveryRunner,
 } from "./safety-queue.js";
@@ -147,7 +148,12 @@ export function setup(db: Database) {
       openSafetyObligation(db, turnId, id, toolUseId, tool),
     safetyDischarge: (turnId: string, id: string, neverDelivered?: readonly string[]) =>
       dischargeSafetyObligation(db, turnId, id, neverDelivered),
-    safetyEnd: (turnId: string, loss = false, toolReuse: string | null = null) => {
+    safetyEnd: (
+      turnId: string,
+      loss = false,
+      toolReuse: string | null = null,
+      neverDelivered?: readonly NonDeliveryCandidate[],
+    ) => {
       // Never seal an apparently complete epoch if its loss notice rolled
       // back. A failed retry leaves it open for restart classification.
       if (loss && !retired(turnId))
@@ -157,7 +163,12 @@ export function setup(db: Database) {
           new SafetyUnavailable("Safety evidence was lost before its collection ended"),
           "safetyEnd",
         );
-      endSafetyCollection(db, turnId, toolReuse);
+      endSafetyCollection(
+        db,
+        turnId,
+        toolReuse,
+        loss || retired(turnId) ? undefined : neverDelivered,
+      );
     },
     safetyFail: (
       turnId: string | null,
@@ -737,41 +748,58 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     safetyDischarge: (turnId, obligationId, neverDelivered) =>
       call("safetyDischarge", turnId, obligationId, neverDelivered),
     async safetyEnd(turnId) {
-      // A tool result's record already under way finishes first: stopping a
-      // turn refuses new tools, never the record of one that ran (#3812).
-      // Bounded: a record still unsettled then is refused by the end, and its
-      // chat keeps the gap.
-      const under = shared.recording.get(turnId);
-      if (under?.size) {
+      // Tool results, refusals, losses, and active admission hooks already
+      // under way settle first (#3812, #4514, #4940). Bounded by one watchdog
+      // so a stuck hook or write cannot hang turn teardown; if the watchdog
+      // fires, partial-write non-delivery fails closed and stays unresolved.
+      let timedOut = false;
+      if (shared.recording.get(turnId)?.size || shared.nonDelivery.get(turnId)?.pendingHooks.size) {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([
-          Promise.allSettled([...under]),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, SAFETY_END_RECORD_WAIT_MS);
-            (timer as { unref?: () => void }).unref?.();
-          }),
-        ]);
-        clearTimeout(timer);
+        const timeout = new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve();
+          }, SAFETY_END_RECORD_WAIT_MS);
+          (timer as { unref?: () => void }).unref?.();
+        });
+        try {
+          while (!timedOut) {
+            const batch = [
+              ...(shared.recording.get(turnId) ?? []),
+              ...(shared.nonDelivery.get(turnId)?.pendingHooks ?? []),
+            ];
+            if (!batch.length) break;
+            await Promise.race([Promise.allSettled(batch), timeout]);
+          }
+        } finally {
+          clearTimeout(timer);
+        }
       }
       // The turn's tool-name tracker is written once, by this end's own
       // UPDATE (#4513). It stays served from memory until that commits; a
       // failed end leaves it, and the collection open, for the restart.
       const tracker = shared.attribution.get(turnId);
+      const nonDelivery = shared.nonDelivery.get(turnId);
+      const finalized = nonDelivery?.finalize(timedOut);
       if (tracker) {
         tracker.closed = true;
         tracker.ending = true;
       }
+      if (nonDelivery) nonDelivery.ending = true;
       try {
         await call(
           "safetyEnd",
           turnId,
-          shared.unscopedLoss || shared.lostTurns.has(turnId),
+          shared.unscopedLoss || shared.lostTurns.has(turnId) || Boolean(finalized?.lost),
           tracker ? (tracker.all ? '["*"]' : JSON.stringify([...tracker.reused])) : null,
+          finalized?.candidates.length ? finalized.candidates : undefined,
         );
       } finally {
         if (tracker) tracker.ending = false;
+        if (nonDelivery) nonDelivery.ending = false;
       }
       shared.attribution.delete(turnId);
+      shared.nonDelivery.delete(turnId);
     },
     safetyFail,
     safety: (turnId, sessionId, excludedPending = []) =>

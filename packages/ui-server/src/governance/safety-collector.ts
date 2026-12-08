@@ -92,6 +92,7 @@ export function createSafetyCollector(
     resultStarted: boolean;
     done: boolean;
     admitted: boolean;
+    inputsRecorded: boolean;
     signals: IngestionSignal[];
     outputHash?: string;
     cwd?: string;
@@ -144,6 +145,80 @@ export function createSafetyCollector(
     string,
     { tools: Map<string, number>; allowed: boolean; refused?: boolean }
   >();
+  // In-process synchronous per-ID latch (#4514): updated synchronously on
+  // entry of EVERY event under `toolUseId` (admitting, forAdmission, begin,
+  // result, lost, refused, allowed, prepareDispatch, trackHook) so a loss,
+  // queued result, or pending reference-read observation can never race behind
+  // a non-delivery decision.
+  type IdLatch = {
+    names: Set<string>;
+    begun: boolean;
+    allowed: boolean;
+    refused: boolean;
+    denied: boolean;
+    nonDenialRefused: boolean;
+    resultSeen: boolean;
+    lostSeen: boolean;
+    contradicted: boolean;
+    activeHooks: number;
+    activeBegins: number;
+  };
+  const latches = new Map<string, IdLatch>();
+  const pendingHooks = new Set<Promise<void>>();
+  let turnLost = false;
+  let pendingLosses = 0;
+  let hookOverflow = false;
+  const latchFor = (toolUseId: string, tool?: string) => {
+    let latch = latches.get(toolUseId);
+    if (!latch) {
+      if (latches.size >= 2000) return undefined;
+      latches.set(
+        toolUseId,
+        (latch = {
+          names: new Set(),
+          begun: false,
+          allowed: false,
+          refused: false,
+          denied: false,
+          nonDenialRefused: false,
+          resultSeen: false,
+          lostSeen: false,
+          contradicted: false,
+          activeHooks: 0,
+          activeBegins: 0,
+        }),
+      );
+    }
+    if (tool && tool !== "unknown") {
+      if (latch.names.size < 2) latch.names.add(tool);
+      if (!latch.names.has(tool) || latch.names.size > 1) latch.contradicted = true;
+    }
+    return latch;
+  };
+  const trackPending = (toolUseId: string, kind: "hook" | "begin"): (() => void) => {
+    const latch = latchFor(toolUseId);
+    if (!latch || pendingHooks.size >= 2048) {
+      hookOverflow = true;
+      if (latch) latch.contradicted = true;
+      return () => {};
+    }
+    if (kind === "hook") latch.activeHooks++;
+    else latch.activeBegins++;
+    let released = false;
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    pendingHooks.add(wait);
+    return () => {
+      if (released) return;
+      released = true;
+      if (kind === "hook") latch.activeHooks = Math.max(0, latch.activeHooks - 1);
+      else latch.activeBegins = Math.max(0, latch.activeBegins - 1);
+      pendingHooks.delete(wait);
+      release();
+    };
+  };
   // A refusal can prove the call never ran only for an id admitted once,
   // under one tool name, and never allowed.
   const ambiguous = (call: { tools: Map<string, number> } | undefined) =>
@@ -195,6 +270,7 @@ export function createSafetyCollector(
     resultStarted: false,
     done: false,
     admitted: false,
+    inputsRecorded: false,
     signals: [],
     cwds: [],
     cwdConflict: false,
@@ -250,6 +326,7 @@ export function createSafetyCollector(
       error.beforeDelivery
     )
       throw error;
+    turnLost = true;
     try {
       await writes.safetyFail(options.turnId, error);
     } catch (notice) {
@@ -314,6 +391,16 @@ export function createSafetyCollector(
     return result;
   };
   const rejectReadResult = async (toolUseId: string, tool: string, error: unknown) => {
+    // Synchronously latch the ID and turn BEFORE awaiting observeResult so a
+    // lost reference read waiting for its observation commit can never let a
+    // denial settle non-delivery (#4514).
+    turnLost = true;
+    pendingLosses++;
+    const latch = latchFor(toolUseId, tool);
+    if (latch) {
+      latch.lostSeen = true;
+      latch.contradicted = true;
+    }
     // Invalidating first also covers reports lost before result() and ensures
     // failure containment cannot stop the record's owner before this commits.
     const op = operations.get(toolUseId);
@@ -323,6 +410,7 @@ export function createSafetyCollector(
         if (name)
           await options.referenceReads?.observeResult(options.turnId, toolUseId, name, "", false);
     } catch (observation) {
+      pendingLosses--;
       // The stored cause keeps the refusal first, then the observation's failure
       // (#5083), and a lost obligation keeps its class, so its cause stays pinned (#5085).
       const text = (value: unknown) => (value instanceof Error ? value.message : String(value));
@@ -333,6 +421,7 @@ export function createSafetyCollector(
           : new AggregateError([error, observation], message),
       );
     }
+    pendingLosses--;
     return fail(error);
   };
   /** A refused report's error by its allowlisted class, its schema paths and,
@@ -361,9 +450,62 @@ export function createSafetyCollector(
     };
     return `${name} at ${[...new Set(issues.map(path))].slice(0, 16).join(", ")}`;
   };
+  safetyQueue(db).nonDelivery.set(options.turnId, {
+    pendingHooks,
+    finalize(timedOut) {
+      const liveRecording = safetyQueue(db).recording.get(options.turnId);
+      if (
+        timedOut ||
+        turnLost ||
+        hookOverflow ||
+        pendingHooks.size > 0 ||
+        (liveRecording?.size ?? 0) > 0
+      )
+        return { candidates: [], lost: pendingLosses > 0 };
+      const candidates: { operationId: string; occurrences: string[] }[] = [];
+      for (const [toolUseId, op] of operations) {
+        if (
+          op.owed ||
+          op.admitted ||
+          !op.inputsRecorded ||
+          !op.refused ||
+          op.done ||
+          op.resultStarted ||
+          op.uncertain ||
+          op.inputHashes.size !== 1 ||
+          op.occurrences.length === 0 ||
+          op.signals.length !== op.occurrences.length ||
+          !op.signals.every((s) => s.source === "web_fetch" && s.detector === "tool_web_input") ||
+          tails.has(toolUseId)
+        )
+          continue;
+        const call = calls.get(toolUseId);
+        const latch = latches.get(toolUseId);
+        if (
+          !once(call) ||
+          !call?.tools.has(op.tool) ||
+          !latch ||
+          !latch.denied ||
+          latch.nonDenialRefused ||
+          latch.allowed ||
+          latch.resultSeen ||
+          latch.lostSeen ||
+          latch.contradicted ||
+          latch.activeHooks > 0 ||
+          latch.activeBegins > 0 ||
+          latch.names.size !== 1 ||
+          !latch.names.has(op.tool)
+        )
+          continue;
+        candidates.push({ operationId: op.id, occurrences: [...op.occurrences] });
+      }
+      return { candidates, lost: pendingLosses > 0 };
+    },
+  });
   const collector: NonNullable<BackendBridge["inputSafety"]> = {
     forAdmission(toolUseId, tool, root) {
       observeName(toolUseId, tool);
+      latchFor(toolUseId, tool);
       const cached = views.get(toolUseId);
       if (cached) {
         if (cached.tool !== tool || cached.root !== root)
@@ -377,11 +519,16 @@ export function createSafetyCollector(
         writes,
         own: () => {
           const op = operations.get(toolUseId),
-            call = calls.get(toolUseId);
+            call = calls.get(toolUseId),
+            latch = latches.get(toolUseId);
           const unique = !call || (call.tools.size === 1 && call.tools.get(tool) === 1);
           const valid =
             unique &&
             call?.refused !== true &&
+            latch?.refused !== true &&
+            latch?.resultSeen !== true &&
+            latch?.lostSeen !== true &&
+            latch?.contradicted !== true &&
             (!op ||
               (op.tool === tool && !op.done && !op.resultStarted && !op.refused && !op.uncertain));
           return { valid, ids: valid && op ? op.inputOccurrences : [] };
@@ -396,6 +543,7 @@ export function createSafetyCollector(
       options.onReady?.();
     },
     async unavailable() {
+      turnLost = true;
       return fail(new Error("Input collection is not qualified for this runtime configuration"));
     },
     // Every call begin() admits owes its result's record from the moment its
@@ -409,12 +557,19 @@ export function createSafetyCollector(
     // the runtime skips, or process death all leave the gap.
     begin(toolUseId, tool, input, context) {
       observeName(toolUseId, tool);
+      const latch = latchFor(toolUseId, tool);
+      if (latch) {
+        if (latch.refused || latch.resultSeen || latch.lostSeen || latch.allowed)
+          latch.contradicted = true;
+        latch.begun = true;
+      }
       const current = operations.get(toolUseId);
       if (current) current.generation = Symbol();
+      const finishBegin = trackPending(toolUseId, "begin");
       return serial(toolUseId, async () => {
         assertLive();
         // Refused: the runtime never runs it, and refusing again is no failure.
-        if (operations.get(toolUseId)?.refused)
+        if (operations.get(toolUseId)?.refused || latches.get(toolUseId)?.refused)
           throw new Error("Safety operation was refused; the call does not run");
         try {
           const inputHash = hash(JSON.stringify(input)),
@@ -426,7 +581,14 @@ export function createSafetyCollector(
           const op = previous ?? operation(tool);
           // One result cannot identify which of several logical admissions ended.
           // Repeated hooks of one admission do not increase the runtime's count.
-          if (ambiguous(calls.get(toolUseId))) op.uncertain = true;
+          const currentLatch = latches.get(toolUseId);
+          if (
+            ambiguous(calls.get(toolUseId)) ||
+            currentLatch?.lostSeen ||
+            currentLatch?.resultSeen ||
+            currentLatch?.contradicted
+          )
+            op.uncertain = true;
           if (!op.inputHashes.has(inputHash)) {
             if (op.inputHashes.size >= 16)
               throw new Error("Safety input revision capacity exceeded");
@@ -442,6 +604,7 @@ export function createSafetyCollector(
             op.cwdConflict !== hadCwdConflict ||
             op.cwds.length !== prevCwdCount;
           op.admitted = false;
+          op.inputsRecorded = false;
           operations.set(toolUseId, op);
           op.searchContext = searchOutputContext(tool, input, options.backendId);
           if (tool === "Grep" && options.backendId === "claude") op.grepInput = input;
@@ -481,6 +644,7 @@ export function createSafetyCollector(
               op.signals.push(signal);
             }
           }
+          op.inputsRecorded = true;
           if (!op.owed) {
             await writes.safetyOblige(options.turnId, op.id, toolUseId, tool);
             op.owed = true;
@@ -490,7 +654,7 @@ export function createSafetyCollector(
         } catch (error) {
           return fail(error, true);
         }
-      });
+      }).finally(finishBegin);
     },
     // A result already exists when it reaches the host, and the runtime may keep
     // it in its session. So nothing between the tool running and its record
@@ -499,6 +663,11 @@ export function createSafetyCollector(
     // and any failure leaves its chat a permanent gap.
     result(toolUseId, tool, output, finalized, segments, outputStatus, context) {
       observeName(toolUseId, tool);
+      const latch = latchFor(toolUseId, tool);
+      if (latch) {
+        latch.resultSeen = true;
+        latch.contradicted = true;
+      }
       const started = operations.get(toolUseId);
       if (started) started.resultStarted = true;
       const reject = (error: unknown) => rejectReadResult(toolUseId, tool, error);
@@ -740,12 +909,16 @@ export function createSafetyCollector(
         ),
       );
     },
+    trackHook(toolUseId) {
+      return trackPending(toolUseId, "hook");
+    },
     // The runtime asks to admit one call under this id, for this tool. Counted
     // at once, not queued: a refusal already queued for the id then sees the
     // new admission and proves nothing. An id the collector cannot track keeps
     // no count, so no refusal discharges it.
     admitting(toolUseId, toolName = "") {
       observeName(toolUseId, toolName);
+      const latch = latchFor(toolUseId, toolName || undefined);
       let call = calls.get(toolUseId);
       if (!call) {
         if (calls.size >= 2000) return;
@@ -753,6 +926,7 @@ export function createSafetyCollector(
       }
       if (call.tools.has(toolName) || call.tools.size < 2)
         call.tools.set(toolName, (call.tools.get(toolName) ?? 0) + 1);
+      if (latch && ambiguous(call)) latch.contradicted = true;
       const existing = operations.get(toolUseId);
       if (existing && ambiguous(call)) existing.uncertain = true;
     },
@@ -768,6 +942,15 @@ export function createSafetyCollector(
     // calls under one id), an allow followed by a refusal, a rejected request
     // (a stopped turn, a replay). Never rejects.
     refused(toolUseId, denied = false) {
+      const l = latchFor(toolUseId);
+      if (l) {
+        l.refused = true;
+        if (denied) l.denied = true;
+        else {
+          l.nonDenialRefused = true;
+          l.contradicted = true;
+        }
+      }
       const current = operations.get(toolUseId);
       if (current) {
         current.refused = true;
@@ -780,20 +963,32 @@ export function createSafetyCollector(
           toolUseId,
           async () => {
             const op = operations.get(toolUseId);
-            const proves = denied && once(calls.get(toolUseId));
+            const latch = latches.get(toolUseId);
+            const proves =
+              denied &&
+              once(calls.get(toolUseId)) &&
+              !!latch &&
+              !latch.allowed &&
+              !latch.resultSeen &&
+              !latch.lostSeen &&
+              !latch.nonDenialRefused &&
+              !latch.contradicted;
             if (!op) {
               if (operations.size < 2000)
                 operations.set(toolUseId, { ...operation(""), refused: true });
               return;
             }
             op.refused = true;
-            if (proves && !op.done) {
+            if (proves && !op.done && !op.resultStarted && !op.uncertain) {
               const sameFetch =
+                !turnLost &&
                 calls.get(toolUseId)?.tools.has(op.tool) &&
-                !op.uncertain &&
+                latch.names.size === 1 &&
+                latch.names.has(op.tool) &&
                 op.inputHashes.size === 1 &&
                 op.admitted &&
                 op.signals.length > 0 &&
+                op.signals.length === op.occurrences.length &&
                 op.signals.every(
                   (s) => s.source === "web_fetch" && s.detector === "tool_web_input",
                 );
@@ -814,7 +1009,11 @@ export function createSafetyCollector(
         toolUseId,
         async () => {
           const op = operations.get(toolUseId);
-          if (calls.get(toolUseId)?.refused || (op && (op.refused || !op.admitted)))
+          if (
+            latches.get(toolUseId)?.refused ||
+            calls.get(toolUseId)?.refused ||
+            (op && (op.refused || !op.admitted))
+          )
             throw new Error("Safety operation was refused or not admitted; the call does not run");
           const refusal = validate?.();
           if (refusal) throw new Error(refusal);
@@ -822,6 +1021,10 @@ export function createSafetyCollector(
           if (call) call.allowed = true;
           else if (calls.size < 2000) calls.set(toolUseId, { tools: new Map(), allowed: true });
           else throw new Error("Safety allowance capacity exceeded; the call does not run");
+          const latch = latchFor(toolUseId);
+          if (latch) {
+            latch.allowed = true;
+          }
         },
         true,
       );
@@ -839,7 +1042,11 @@ export function createSafetyCollector(
       return serial(
         toolUseId,
         async () => {
-          if (permit.refused || (prepared && (prepared.refused || !prepared.admitted)))
+          if (
+            latches.get(toolUseId)?.refused ||
+            permit.refused ||
+            (prepared && (prepared.refused || !prepared.admitted))
+          )
             throw new Error("Safety operation was refused or not admitted");
           let consumed = false,
             dispatched = false;
@@ -848,9 +1055,13 @@ export function createSafetyCollector(
               if (consumed) throw new Error("Dispatch ticket already consumed");
               consumed = true;
               const op = operations.get(toolUseId);
+              const latch = latches.get(toolUseId);
               if (
                 options.signal.aborted ||
                 permit.refused ||
+                latch?.refused ||
+                latch?.resultSeen ||
+                latch?.lostSeen ||
                 calls.get(toolUseId) !== permit ||
                 op !== prepared ||
                 op?.generation !== generation ||
@@ -863,6 +1074,10 @@ export function createSafetyCollector(
               if (call) call.allowed = true;
               else if (calls.size < 2000) calls.set(toolUseId, { tools: new Map(), allowed: true });
               else throw new Error("Safety allowance capacity exceeded");
+              const committedLatch = latchFor(toolUseId);
+              if (committedLatch) {
+                committedLatch.allowed = true;
+              }
               dispatched = true;
             },
             async cancel() {
@@ -879,6 +1094,14 @@ export function createSafetyCollector(
     // its chat keeps a permanent gap. Resolves once that gap is durable.
     lost(toolUseId, tool, cause) {
       observeName(toolUseId, tool);
+      turnLost = true;
+      const latch = latchFor(toolUseId, tool);
+      if (latch) {
+        latch.lostSeen = true;
+        latch.contradicted = true;
+      }
+      const op = operations.get(toolUseId);
+      if (op) op.uncertain = true;
       return recording(
         (async () => {
           // The report's own fields are unchecked: the stored cause names fields
