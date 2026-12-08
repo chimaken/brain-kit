@@ -66,6 +66,10 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
 <script>window.__vitest_browser_runner__ = { wrapDynamicImport: load => load() };</script>
 <script type="module">
   window.mountKeyboardHintsFixture = async () => {
+    const boundary = window.keyboardHintsWorkerBoundary;
+    if (!boundary || typeof window.recordKeyboardHintsWorkerAttempt !== "function")
+      throw new Error("Keyboard hints live Worker boundary was not installed");
+    boundary.assert("before keyboard hints product imports");
     const { mountKeyboardHints, renderStandaloneHintRail, captureKeyboardHintsIsolation } = await import(${JSON.stringify(`/@fs${scene}`)});
     const checkIsolation = captureKeyboardHintsIsolation();
     const { ui, renderer } = mountKeyboardHints(document.querySelector("#scene"));
@@ -167,8 +171,9 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       await probes.evaluate((element) => element.remove());
     }
 
+    assertNoPageErrors();
+    await page.evaluate(() => window.mountKeyboardHintsFixture());
     try {
-      await page.evaluate(() => window.mountKeyboardHintsFixture());
       assert.equal(
         await page.evaluate(() => matchMedia("(any-pointer: fine)").matches),
         true,
