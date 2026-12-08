@@ -85,6 +85,7 @@ export function createSafetyCollector(
     generation: symbol;
     tool: string;
     inputHashes: Set<string>;
+    inputs: unknown[];
     id: string;
     occurrences: string[];
     inputOccurrences: string[];
@@ -187,6 +188,7 @@ export function createSafetyCollector(
     generation: Symbol(),
     tool,
     inputHashes: new Set<string>(),
+    inputs: [],
     id: crypto.randomUUID(),
     occurrences: [],
     inputOccurrences: [],
@@ -425,9 +427,12 @@ export function createSafetyCollector(
           // One result cannot identify which of several logical admissions ended.
           // Repeated hooks of one admission do not increase the runtime's count.
           if (ambiguous(calls.get(toolUseId))) op.uncertain = true;
-          if (!op.inputHashes.has(inputHash) && op.inputHashes.size >= 16)
-            throw new Error("Safety input revision capacity exceeded");
-          op.inputHashes.add(inputHash);
+          if (!op.inputHashes.has(inputHash)) {
+            if (op.inputHashes.size >= 16)
+              throw new Error("Safety input revision capacity exceeded");
+            op.inputHashes.add(inputHash);
+            op.inputs.push(input);
+          }
           observeCwd(op, context?.cwd);
           op.admitted = false;
           operations.set(toolUseId, op);
@@ -510,6 +515,7 @@ export function createSafetyCollector(
                           a < b ? -1 : a > b ? 1 : 0,
                         ),
                       ),
+                  context?.cwd ?? null,
                 ]),
               );
               const conflicting = op.done && op.outputHash !== outputHash;
@@ -547,8 +553,48 @@ export function createSafetyCollector(
                 tool === "grep" && options.backendId === "pi",
               );
               const call = calls.get(toolUseId);
+              const hadCwd = op.cwd;
+              const hadCwdConflict = op.cwdConflict;
+              const prevCwdCount = op.cwds.length;
               observeCwd(op, context?.cwd);
               const effectiveCwd = op.cwdConflict ? undefined : op.cwd;
+              if (
+                op.cwd !== hadCwd ||
+                op.cwdConflict !== hadCwdConflict ||
+                op.cwds.length !== prevCwdCount
+              ) {
+                for (const savedInput of op.inputs) {
+                  for (const signal of inputTaintSignals(
+                    tool,
+                    savedInput,
+                    options.brainPath,
+                    marked,
+                    options.shellProxied(),
+                    effectiveCwd,
+                    {
+                      brainAliases,
+                      cwdConflict: op.cwdConflict,
+                      conflictCwds: op.cwdConflict ? op.cwds : undefined,
+                    },
+                  )) {
+                    if (
+                      op.signals.some(
+                        (prior) =>
+                          ingestionSignalIdentity(prior) === ingestionSignalIdentity(signal),
+                      )
+                    )
+                      continue;
+                    const item = observed(toolUseId, signal.detector, op.id);
+                    await writes.firstTaint({
+                      ...base(),
+                      kind: "taint",
+                      payload: { source: signal.source, tool, detail: null, occurrence: item },
+                    });
+                    op.occurrences.push(item.id);
+                    op.signals.push(signal);
+                  }
+                }
+              }
               const singleCall =
                 !op.uncertain &&
                 !op.refused &&

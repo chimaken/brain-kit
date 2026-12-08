@@ -1446,6 +1446,80 @@ test("symlink brainPath, mask/readPath precedence, reused toolUseId, and conflic
         "user_marked",
       ]);
     }
+
+    // 5. Result-time cwd arrival / conflict re-evaluates relative Read inputTaintSignals.
+    collector.admitting?.("read_result_cwd_conflict", "Read");
+    await collector.begin(
+      "read_result_cwd_conflict",
+      "Read",
+      { file_path: "marked.md" },
+      { cwd: canonicalNotes },
+    );
+    await collector.result(
+      "read_result_cwd_conflict",
+      "Read",
+      "sirens",
+      true,
+      undefined,
+      undefined,
+      { cwd: realpathSync(realBrain) },
+    );
+    const readConflictSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "read_result_cwd_conflict")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(readConflictSources, "READ_RESULT_CWD_CONFLICT_RECORDS_UNKNOWN_AND_MARK").toEqual([
+      "legacy_unknown",
+      "user_marked",
+    ]);
+
+    // 6. Duplicate result() with identical output bytes but a conflicting cwd is NOT skipped.
+    // Unmarked file so first result has 0 occurrences; second conflicting-cwd result records legacy_unknown.
+    writeFileSync(join(checkpoint, "notes/plain.md"), "harbor\n");
+    collector.admitting?.("dup_result_cwd_conflict", "Grep");
+    await collector.begin(
+      "dup_result_cwd_conflict",
+      "Grep",
+      { pattern: "harbor", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    const dupOutput = JSON.stringify({
+      mode: "content",
+      numFiles: 0,
+      filenames: [],
+      content: "plain.md:1:harbor",
+      numLines: 1,
+      totalLines: 1,
+    });
+    await collector.result(
+      "dup_result_cwd_conflict",
+      "Grep",
+      dupOutput,
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    await expect(
+      collector.result("dup_result_cwd_conflict", "Grep", dupOutput, true, undefined, undefined, {
+        cwd: realpathSync(realBrain),
+      }),
+    ).rejects.toThrow("Conflicting safety result delivery");
+    const dupConflictSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "dup_result_cwd_conflict")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(dupConflictSources, "DUPLICATE_RESULT_CONFLICTING_CWD_RECORDS_UNKNOWN").toEqual([
+      "legacy_unknown",
+    ]);
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

@@ -282,6 +282,18 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
       /* Missing readPaths stay normalized so callers cannot falsely mark them absent. */
     }
   }
+  // `maintenanceMounts` (with `network: true` for strict workers) binds back a
+  // symlinked `/etc/resolv.conf` regular file (e.g. under `/run/systemd/resolve`).
+  if (view.profile === "strict") {
+    try {
+      if (lstatSync("/etc/resolv.conf").isSymbolicLink() && statSync("/etc/resolv.conf").isFile()) {
+        const resolvReal = realpathSync("/etc/resolv.conf").replace(/\/+$/, "") || "/";
+        if (!knownReadPaths.includes(resolvReal)) knownReadPaths.push(resolvReal);
+      }
+    } catch {
+      /* No symlinked resolver configuration: nothing extra bound back. */
+    }
+  }
 
   function inspectBrainOrAncestor(absPath: string): WorkerPathResolution | null {
     // Region 1: Inside or equal to the mounted brain checkpoint.
