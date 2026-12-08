@@ -64,6 +64,8 @@ export interface PiHostInference {
   /** pi's host credential files, masked in the worker wherever the host masks do not already hide them. */
   maskPaths: readonly string[];
   stop(): void;
+  /** Wait for any in-flight OAuth credential writeback to finish (bounded, never throws). */
+  settle(): Promise<void>;
 }
 
 type Shape = "api_key" | "anthropic_oauth" | "codex_oauth";
@@ -471,6 +473,7 @@ export async function preparePiHostInference(options: {
   const scratch = mkdtempSync(join(tmpdir(), "brain-pi-host-"));
   chmodSync(scratch, 0o700);
   let relay: InferenceRelay | undefined;
+  let hostRuntime: ModelRuntime | undefined;
   const link = join(options.egress.dir, "inference.sock");
   try {
     const { runtime, model } = await relayModel(
@@ -481,6 +484,7 @@ export async function preparePiHostInference(options: {
       await guardedCredentials(authPath, provider),
       options.signal,
     );
+    hostRuntime = runtime;
     if (!model) refuse(`${provider}/${options.modelId} is not a configured pi model`);
     const routes = routesFor(model);
     if (!routes)
@@ -610,9 +614,14 @@ export async function preparePiHostInference(options: {
         .filter((path) => !inside(brain, path)),
       stop() {
         cleanup(link, stoppable, scratch);
+        void settleCredentialWrites(runtime);
+      },
+      settle() {
+        return settleCredentialWrites(runtime);
       },
     };
   } catch (error) {
+    await settleCredentialWrites(hostRuntime);
     cleanup(link, relay, scratch);
     throw error;
   }
@@ -658,6 +667,31 @@ export function piWebModelAccess(options: {
       };
     },
   };
+}
+
+const CREDENTIAL_SETTLE_TIMEOUT_MS = 5_000;
+
+/**
+ * Drain any in-flight OAuth credential writeback (pi-coding-agent 1.8.0's
+ * `ModelRuntime.settleCredentialWrites`) without ever hanging or throwing past
+ * the remaining relay cleanup steps.
+ */
+async function settleCredentialWrites(runtime: ModelRuntime | undefined): Promise<void> {
+  if (!runtime || typeof runtime.settleCredentialWrites !== "function") return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      runtime.settleCredentialWrites(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CREDENTIAL_SETTLE_TIMEOUT_MS);
+        timer.unref?.();
+      }),
+    ]);
+  } catch {
+    // Best-effort settlement: never mask the primary turn error or block cleanup.
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /** Every step runs even when an earlier one fails; the first failure is rethrown. */

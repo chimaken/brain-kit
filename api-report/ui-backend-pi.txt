@@ -129,6 +129,7 @@ signatures (every public export and the types it is made of)
                 };
             };
         } | undefined;
+        settleCredentialWrites?(): Promise<void>;
     }
   PiBackendEnv (packages/ui-backend-pi/src/config/env.ts)
     export interface PiBackendEnv {

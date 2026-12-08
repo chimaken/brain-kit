@@ -45,7 +45,7 @@ export function createSessionRuntime(options: {
     } catch {
       return refusePiInput(options.toolSafety);
     }
-    // Pi 0.99.2 CacheWarmer calls this public method dynamically, including
+    // Pi 1.8.0 CacheWarmer calls this public method dynamically, including
     // during refresh validation. applyOverrides is insufficient: the installed
     // getter reads globalSettings, not effective settings. Pin the worker-local
     // method so reload()/setCacheWarmingMode() cannot enable direct dispatch.

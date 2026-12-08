@@ -288,6 +288,7 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
   } catch (error) {
     envelope?.relay.stop();
     hostInference?.stop();
+    await hostInference?.settle();
     throw error;
   }
   // The same model, credential store and admitted recipient the turn's own relay uses.
@@ -664,6 +665,7 @@ export async function launchPiWorker(request: PiWorkerLaunchRequest): Promise<La
     }
     await attempt(() => envelope?.relay.stop());
     await attempt(() => hostInference?.stop());
+    await attempt(() => hostInference?.settle());
     if (cleanupErrors.length) {
       try {
         backend.log?.(
@@ -795,7 +797,13 @@ export function superviseWorker(worker: {
   }
   // The relay lives exactly as long as the worker it serves.
   if (envelope) void child.exited.finally(() => envelope.relay.stop()).catch(() => {});
-  if (hostInference) void child.exited.finally(() => hostInference.stop()).catch(() => {});
+  if (hostInference)
+    void child.exited
+      .finally(async () => {
+        hostInference.stop();
+        await hostInference.settle();
+      })
+      .catch(() => {});
   const releases = new Map<string, () => void>();
   void child.exited
     .finally(() => {

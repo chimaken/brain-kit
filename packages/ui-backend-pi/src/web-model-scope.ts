@@ -79,14 +79,17 @@ const MODEL_RUNS = [
   "completeSimple",
   "streamDeferred",
   "fetchDeferred",
+  "cancelDeferred",
   "generateImages",
   "classify",
+  "resolveModel",
 ] as const;
 const AUTH_WRITES = [
   "login",
   "logout",
   "setRuntimeApiKey",
   "removeRuntimeApiKey",
+  "settleCredentialWrites",
   "registerProvider",
   "registerNativeProvider",
   "unregisterProvider",
@@ -117,6 +120,10 @@ export function createWebModelScope(
   setCurrent: (model: ScopedModel | undefined) => void,
 ): WebModelScope {
   const catalog = runtime.getModel.bind(runtime);
+  const providerLookup =
+    typeof runtime.getProvider === "function"
+      ? (runtime.getProvider as (providerId: string) => unknown).bind(runtime)
+      : undefined;
   let current: { grant: WebModelGrant; model: ScopedModel; key: string } | undefined;
   let holders = 0;
   const own = (provider: unknown) => current !== undefined && provider === current.grant.provider;
@@ -134,15 +141,34 @@ export function createWebModelScope(
       ? CODEX_PLACEHOLDER
       : INFERENCE_PLACEHOLDER;
   const narrowed: Record<string, unknown> = {
+    getProviders: () => {
+      const provider = current ? providerLookup?.(current.grant.provider) : undefined;
+      return provider ? [provider] : [];
+    },
+    getProvider: (providerId: string) =>
+      own(providerId) ? providerLookup?.(providerId) : undefined,
     getModels: models,
+    getModelsOfType: (type: string, providerId?: string) =>
+      type === "chat" ? models(providerId) : [],
     getAllModels: models,
     getAvailableSnapshot: () => models(),
     getAvailable: async (provider?: string) => models(provider),
+    getAvailableOfType: async (type: string, providerId?: string) =>
+      type === "chat" ? models(providerId) : [],
     getAllAvailable: async (provider?: string) => models(provider),
     getModel: (provider: string, id: string) =>
       own(provider) && id === current!.model.id ? current!.model : undefined,
+    getModelOfType: (type: string, providerId: string, modelId: string) =>
+      type === "chat" && own(providerId) && modelId === current!.model.id
+        ? current!.model
+        : undefined,
     getPhysicalModel: (provider: string, id: string) =>
       own(provider) && id === current!.model.id ? current!.model : undefined,
+    getError: () => undefined,
+    getRegisteredProviderConfig: () => undefined,
+    getRegisteredProviderIds: () => [],
+    getRegisteredNativeProvider: () => undefined,
+    getCompatibilityRequestConfig: () => ({ authHeader: true }),
     hasConfiguredAuth: own,
     checkAuth: async (provider: string) =>
       own(provider) ? { type: current!.grant.credential } : undefined,

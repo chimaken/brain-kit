@@ -212,7 +212,7 @@ async function readPiHistory(
 /**
  * The failed answers pi retried. pi keeps a failed attempt in the transcript
  * and omits it from the model's context with a `context_edit` whose
- * replacement is null (`_omitRecoveryAttempt`, pi-coding-agent 0.87.1). The
+ * replacement is null (`_omitRecoveryAttempt`, pi-coding-agent 1.8.0). The
  * user saw the turn go on, so the replay does not show a failure for it.
  * Only a failed answer is skipped: nothing else this edit reaches is hidden.
  */
@@ -339,7 +339,7 @@ const TRAILING_IMAGE_NOTES = new RegExp(String.raw`\n\n${IMAGE_NOTE}(?:\n${IMAGE
  *
  * When `AgentSession.prompt` normalises attached images it appends a note per
  * image it resized, converted or dropped, after a blank line, to the text it
- * stores (pi-coding-agent 0.87.1, `dist/core/agent-session.js`). Those notes
+ * stores (pi-coding-agent 1.8.0, `dist/core/agent-session.js`). Those notes
  * are pi telling the model about the image, not anything the user wrote, and
  * the host joins what it kept about a message (its source) by the message's
  * text as sent. Only a trailing run of notes after a blank line is removed.

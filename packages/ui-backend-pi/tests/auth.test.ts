@@ -215,4 +215,39 @@ describe("createPiAuth", () => {
     expect(service.getFlow(flow.id)?.status).toBe("cancelled");
     expect(rt.calls).toContain("logout:openai-codex");
   });
+
+  test("login and logout settle pending credential writes and tolerate settle failure", async () => {
+    const rt = makeRuntime();
+    let settles = 0;
+    let releaseSettle!: () => void;
+    rt.runtime.settleCredentialWrites = () => {
+      settles++;
+      return new Promise<void>((resolve) => {
+        releaseSettle = resolve;
+      });
+    };
+    const service = auth(rt);
+    const started = service.startLogin("openai-codex");
+    await Bun.sleep(0);
+    rt.announceCode();
+    const flow = await started;
+
+    rt.approve();
+    await Bun.sleep(0);
+    // Flow stays pending until settleCredentialWrites completes.
+    expect(settles).toBe(1);
+    expect(service.getFlow(flow.id)?.status).toBe("pending");
+    releaseSettle();
+    await Bun.sleep(0);
+    expect(service.getFlow(flow.id)?.status).toBe("success");
+
+    // A rejecting settleCredentialWrites never breaks logout completion.
+    rt.runtime.settleCredentialWrites = async () => {
+      settles++;
+      throw new Error("simulated settle failure");
+    };
+    await service.logout("openai-codex");
+    expect(settles).toBe(2);
+    expect(rt.calls).toContain("logout:openai-codex");
+  });
 });
