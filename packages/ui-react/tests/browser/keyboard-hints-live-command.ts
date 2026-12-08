@@ -14,6 +14,7 @@ import {
 } from "../../../ui-kit/tests/visual/design-font-probes.ts";
 import { formConsumerStyles } from "../../../ui-kit/tests/visual/form-browser.ts";
 import { installWorkerBoundary } from "../../../../scripts/browser-worker-boundary.ts";
+import { watchdogMs } from "../../../../scripts/test-deadlines.ts";
 import type { captureKeyboardHintsIsolation } from "./keyboard-hints-scene.tsx";
 
 declare global {
@@ -99,14 +100,6 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
   const timeoutReason = "Keyboard hints live fixture timed out";
   let page: Page | undefined;
   let timedClose: Promise<void> | undefined;
-  // Playwright's locator deadline does not cover evaluate, including the scene
-  // import. Close the owned context to interrupt any operation that hangs.
-  const watchdog = timeout
-    ? setTimeout(() => {
-        timedClose = context.close({ reason: timeoutReason });
-        void timedClose.catch(() => {});
-      }, timeout).unref()
-    : undefined;
   const pageErrors: Error[] = [];
   const workerAttempts: string[] = [];
   const assertNoPageErrors = () =>
@@ -115,18 +108,36 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       [],
       "uncaught errors in the live page",
     );
-  let failureCaptured = false;
+  let failureCapture: Promise<void> | undefined;
   const failurePath = "../../.vitest-attachments/keyboard-hints/1280-live-failure.png";
   let lastLiveCapture: Buffer | undefined;
-  const captureFailure = async () => {
-    if (failureCaptured || timedClose || !page || page.isClosed()) return;
-    try {
-      await page.screenshot({ path: failurePath });
-      failureCaptured = true;
-    } catch (error) {
-      console.error("Could not capture the live keyboard hints failure", error);
-    }
+  const captureFailure = () => {
+    failureCapture ??= (async () => {
+      if (page && !page.isClosed()) {
+        try {
+          await page.screenshot({ path: failurePath, timeout: watchdogMs(1_000) });
+          return;
+        } catch (error) {
+          console.error("Could not capture the live keyboard hints failure", error);
+        }
+      }
+      // An error reported during close can still use the last visible frame.
+      if (lastLiveCapture) {
+        await writeFile(failurePath, lastLiveCapture).catch((error) =>
+          console.error("Could not save the last live keyboard hints capture", error),
+        );
+      }
+    })();
+    return failureCapture;
   };
+  // Playwright's locator deadline does not cover evaluate, including the scene
+  // import. Make a bounded capture before closing the context to interrupt it.
+  const watchdog = timeout
+    ? setTimeout(() => {
+        timedClose = captureFailure().then(() => context.close({ reason: timeoutReason }));
+        void timedClose.catch(() => {});
+      }, timeout).unref()
+    : undefined;
   try {
     await context.exposeFunction("recordKeyboardHintsWorkerAttempt", (resource: string) => {
       workerAttempts.push(resource);
@@ -201,7 +212,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
         await palette.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
         "picker fits",
       );
-      await page.screenshot({
+      lastLiveCapture = await page.screenshot({
         path: "../../.vitest-attachments/keyboard-hints/1280-live-fine-palette.png",
       });
       await page.keyboard.press("Escape");
@@ -318,13 +329,8 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     clearTimeout(watchdog);
     await (timedClose ?? context.close());
   }
+  if (timedClose || workerAttempts.length || pageErrors.length) await captureFailure();
   assert.ok(!timedClose, timeoutReason);
-  if (workerAttempts.length && lastLiveCapture && !failureCaptured) {
-    // The host can receive an attempt after the page's final assertion.
-    await writeFile(failurePath, lastLiveCapture).catch((error) =>
-      console.error("Could not save the last live keyboard hints capture", error),
-    );
-  }
   assert.deepEqual(workerAttempts, [], "Worker attempts in the live keyboard hints context");
   assertNoPageErrors();
 };
