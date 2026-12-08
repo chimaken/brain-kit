@@ -107,10 +107,51 @@ describe("sanitizeWebExecutorConfig", () => {
     );
   });
 
+  test("strips pi-web-access 0.48.0 curl, helper-model, deferral, proxy, authFetch and plaintext-HTTP knobs while keeping benign fetchContent", () => {
+    const { config, removed } = sanitizeWebExecutorConfig({
+      fetchContent: {
+        curl: ["/usr/bin/curl", "--silent"],
+        redirects: "same-origin",
+        userAgent: "OdysseusBot/1.0",
+        domainPolicy: { allow: ["ithaca.example"], deny: [] },
+      },
+      queryRewriteModel: "openai/gpt-6.1-sol",
+      toolExposure: "deferred",
+      allowHttpBaseUrls: true,
+      proxy: "http://proxy.ithaca.example:8080",
+      lockProxy: true,
+      authFetch: { work: { hosts: ["ithaca.example"], chromeProfile: "Default" } },
+    });
+    expect(config.fetchContent, "WEB_CONFIG_CURL_STRIPPED_BENIGN_KEPT").toEqual({
+      redirects: "same-origin",
+      userAgent: "OdysseusBot/1.0",
+      domainPolicy: { allow: ["ithaca.example"], deny: [] },
+    });
+    expect(config.allowHttpBaseUrls, "WEB_CONFIG_NO_HTTP_BASE_URLS").toBe(false);
+    for (const key of ["queryRewriteModel", "toolExposure", "proxy", "lockProxy", "authFetch"])
+      expect(config).not.toHaveProperty(key);
+    expect(removed).toEqual(
+      expect.arrayContaining([
+        "fetchContent.curl",
+        "queryRewriteModel",
+        "toolExposure",
+        "allowHttpBaseUrls",
+        "proxy",
+        "lockProxy",
+        "authFetch",
+      ]),
+    );
+    // Also strip scalar string curl command.
+    const scalar = sanitizeWebExecutorConfig({ fetchContent: { curl: "curl" } });
+    expect(scalar.config.fetchContent).toEqual({});
+    expect(scalar.removed).toContain("fetchContent.curl");
+  });
+
   test("a non-object configuration becomes the forced defaults alone", () => {
     for (const host of [null, [], "provider", 3])
       expect(Object.keys(sanitizeWebExecutorConfig(host).config).sort()).toEqual([
         "allowBrowserCookies",
+        "allowHttpBaseUrls",
         "commands",
         "githubClone",
         "image",
@@ -146,6 +187,9 @@ describe("prepareWebExecutorState", () => {
         EXA_API_KEY: "odysseus-env-key",
         BRAVE_API_KEY: "  ",
         KAGI_API_KEY: undefined,
+        PI_WEB_ACCESS_ALLOW_HTTP_BASE_URLS: "true",
+        PI_ALLOW_BROWSER_COOKIES: "1",
+        HTTP_PROXY: "http://untrusted.example:8080",
       },
       path: "/usr/bin:/bin",
     });

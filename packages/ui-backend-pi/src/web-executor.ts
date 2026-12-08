@@ -44,18 +44,18 @@ export function pinnedWebExtensionEntry(): string {
   );
 }
 
-/** The pinned upstream identity, checked by `tests/web-executor-pin.test.ts`. */
+/** The pinned upstream identity, checked by `tests/web-executor.test.ts`. */
 export const PINNED_WEB_EXTENSION = Object.freeze({
   name: "pi-web-access",
-  version: "0.41.0",
+  version: "0.48.0",
   /** Registry SHA-512 integrity of the published tarball. */
   integrity:
-    "sha512-8+UoNENGHKlYBxrtwh7Hwoh2twVfs+tcdR1Ciq7sRUtTur0mOXP8N/o7/y72JbdYij3NuSyCNjShbWBPPJ8JPA==",
+    "sha512-9+B5e2kLtN0qYs2LZ6D8yOI9TbjQTnf4AKON/Qy2nseE//fH71u60Icul6Ua7Pp7R5Ro1oPJpiDqdUut730UOg==",
   /** SHA-256 of the same tarball, as `docs/plans/host-owned-web-search.md` records it. */
-  tarballSha256: "68c4eb20216fe77fe69b0fcdb24e03c0cc6e0c7cc7bad8e88b47373da1c91aec",
+  tarballSha256: "0ded14b90ec4e850c0e9f8d195dfe2574e3f631bdd0b8dccf393a0b1b98d6e8a",
 });
 
-/** Top-level keys that select a deferred workflow or an excluded mode; removed outright. */
+/** Top-level keys that select a deferred workflow, excluded mode or conflicting proxy; removed outright. */
 const DROPPED_KEYS = [
   "curatorTimeoutSeconds",
   "autoOpenBrowser",
@@ -63,18 +63,24 @@ const DROPPED_KEYS = [
   "summaryModel",
   "summaryGenerationDeadlineMs",
   "summaryInstructions",
+  "queryRewriteModel",
   "commands",
   "shortcuts",
   "toolNames",
   "toolActivation",
+  "toolExposure",
   "browserCookies",
   "chromeProfile",
+  "authFetch",
+  "proxy",
+  "lockProxy",
 ] as const;
 
 /** Forced values: the four tools under their default names, and every deferred or excluded path off. */
 const FORCED: Readonly<Record<string, unknown>> = Object.freeze({
   workflow: "none",
   allowBrowserCookies: false,
+  allowHttpBaseUrls: false,
   tools: {
     webSearch: { enabled: true },
     fetchContent: { enabled: true },
@@ -95,6 +101,17 @@ const FORCED: Readonly<Record<string, unknown>> = Object.freeze({
   // checks every destination itself (#3687); a local lookup would find no DNS.
   ssrf: { trustEnvProxy: true },
 });
+
+/** Environment variables never forwarded to the executor even if passed by a caller. */
+const EXCLUDED_ENV_KEYS = new Set([
+  "PI_WEB_ACCESS_ALLOW_HTTP_BASE_URLS",
+  "PI_ALLOW_BROWSER_COOKIES",
+  "FEYNMAN_ALLOW_BROWSER_COOKIES",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+]);
 
 export interface SanitizedWebConfig {
   config: Record<string, unknown>;
@@ -141,6 +158,11 @@ export function sanitizeWebExecutorConfig(host: unknown): SanitizedWebConfig {
       delete config[key];
       removed.push(key);
     }
+  // External curl bypasses globalThis.fetch, guardCredentialRedirects and keepalive: false.
+  if (isRecord(config.fetchContent) && Object.hasOwn(config.fetchContent, "curl")) {
+    delete config.fetchContent.curl;
+    if (!removed.includes("fetchContent.curl")) removed.push("fetchContent.curl");
+  }
   for (const [key, value] of Object.entries(FORCED)) {
     if (
       Object.hasOwn(source, key) &&
@@ -202,8 +224,10 @@ export function prepareWebExecutorState(options: PrepareWebExecutorStateOptions)
       TMPDIR: join(dir, "tmp"),
       PI_OFFLINE: "1",
     };
-    for (const [name, value] of Object.entries(options.credentialEnv))
+    for (const [name, value] of Object.entries(options.credentialEnv)) {
+      if (EXCLUDED_ENV_KEYS.has(name.toUpperCase())) continue;
       if (value && value.trim()) env[name] = value;
+    }
     return { dir, env, removed, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
