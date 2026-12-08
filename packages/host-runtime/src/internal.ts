@@ -35,6 +35,7 @@ export type {
 export { parseMountinfo } from "./server/namespace-qualification.js";
 export type { MountRow } from "./server/namespace-qualification.js";
 export {
+  egressWorkerReadPaths,
   launchAgentWorker,
   launchAgentWorkerAsync,
   launchLimits,
