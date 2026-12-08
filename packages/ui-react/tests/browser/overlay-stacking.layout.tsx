@@ -14,6 +14,7 @@ import { OneTimeAgentCredentialDialog } from "../../src/components/settings/one-
 import { ZoomViewer } from "../../src/components/viewer/zoom-viewer.js";
 import { CONTROL_RING, ROW_RING, ring } from "../../../ui-kit/stories/_stage.js";
 import { batch3Controls, mountBatch3Control } from "./overlay-stacking-controls.js";
+import { heldRootTabLocks } from "./root-tab-locks.js";
 
 // Actual migrated components and shell; only transports and host data are fixtures.
 class FixtureSocket {
@@ -454,6 +455,12 @@ test("credential focus fallback finds Settings outside its own parent", async ct
   expect(document.activeElement, "credential fallback finds Settings through ownerDocument").toBe(selected);
 });
 
+
+// #5300: the spec loads ui-react from source only. A second copy would add a
+// second `defaultRoot`, whose tab-key rewrite races the isolation baseline.
+test("one ui-react copy holds the root tab lock", async () => {
+  expect(await heldRootTabLocks(), "root tab locks held by this document").toHaveLength(1);
+});
 
 // #1379 batch 3: accessible name and keyboard focus ring run once in `ui-react-layout`;
 // pointer-dependent target sizing and coarse reveal live in `overlay-stacking.pointer.tsx` (#5189).
