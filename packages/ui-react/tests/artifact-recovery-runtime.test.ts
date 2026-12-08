@@ -947,10 +947,16 @@ test("SVG Raw authentication loss removes protected source and closes the viewer
     // lets one of them meet a 401 first, and the page correctly locks and drops
     // the viewer before the Raw click lands (#5503). So the preview settles
     // first, and the session ends only when the click's own Raw read goes out.
-    await page.locator(`img[alt="${svgPath}"]`).evaluate((image: HTMLImageElement) => image.decode());
+    await page
+      .locator(`img[alt="${svgPath}"]`)
+      .evaluate((image: HTMLImageElement) => image.decode());
     let ended: Promise<void> | undefined;
-    await page.route("**/api/files/content?*", async route => {
-      if (route.request().method() === "GET" && new URL(route.request().url()).searchParams.has("raw")) await (ended ??= context.clearCookies());
+    await page.route("**/api/files/content?*", async (route) => {
+      if (
+        route.request().method() === "GET" &&
+        new URL(route.request().url()).searchParams.has("raw")
+      )
+        await (ended ??= context.clearCookies());
       return route.fallback();
     });
     await page.getByRole("tab", { name: "Raw", exact: true }).click();
