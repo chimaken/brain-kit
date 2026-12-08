@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { commands, page, server, userEvent } from "vitest/browser";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { DiagramContent } from "../../../module-diagrams/src/ui.js";
@@ -100,7 +100,14 @@ test("sequence uses readable derived phone layout and unsafe content opens the f
   expect(svg.viewBox.baseVal.width).toBe(320);
   inspect(svg);
   expect(host.scrollWidth).toBeLessThanOrEqual(320);
+  // The Chromium reference includes the viewer button's hover state.
+  const viewerButton =
+    server.browser === "chromium"
+      ? page.getByRole("button", { name: "Open diagram" }).element()
+      : undefined;
+  if (viewerButton) await userEvent.hover(viewerButton);
   await expect(page.elementLocator(host)).toMatchScreenshot("axis-sequence-320-dark");
+  if (viewerButton) await userEvent.unhover(viewerButton);
   await commands.diagramCapture('[data-content-renderer="diagram"]', "axis-sequence-320-dark");
   const unsafe = structuredClone(axisExamples.sequence);
   unsafe.nodes.push({ id: "penelope", label: "Penelope" }, { id: "athena", label: "Athena" });
