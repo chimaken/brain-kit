@@ -159,16 +159,52 @@ function writeContents(fd: number, contents: Buffer): void {
   ftruncateSync(fd, contents.length);
 }
 
-function writeSource(path: string, before: BigIntStats, original: Buffer, formatted: Buffer): void {
+/** Test hooks at the two publication boundaries of `writeSource`. */
+export interface PublicationHooks {
+  /** After the checked descriptor opens, before the pre-write checks. */
+  opened?(path: string): void;
+  /** After the pre-write checks pass, immediately before the write. */
+  checked?(path: string): void;
+}
+
+/**
+ * Publish formatted bytes over a source that an editor may still be saving.
+ *
+ * `bun run format` assumes exclusive write access to the files it publishes.
+ * Without that, POSIX offers no lock that editors honour, so the guarantee is
+ * best effort:
+ *
+ * 1. A change detected before the write (the descriptor's `fstat` and the
+ *    path's `lstat` against the identity read at the start) fails the run
+ *    and leaves the file as the editor saved it.
+ * 2. A file-replacing save (a temporary file renamed over the path) survives
+ *    on disk. The write lands on the old, now unlinked inode, and the
+ *    post-write inode check fails the run.
+ * 3. An in-place save that lands between the pre-write checks and the write
+ *    is not detected and is overwritten. Pinned oxfmt, prettier and gofmt
+ *    share this limit.
+ *
+ * Publishing through a sibling temporary file and `renameSync` would close
+ * case 3 only by giving up case 2 and every file's inode (#5583).
+ */
+function writeSource(
+  path: string,
+  before: BigIntStats,
+  original: Buffer,
+  formatted: Buffer,
+  hooks: PublicationHooks = {},
+): void {
   if (before.nlink !== 1n) throw new Error("source shares an inode with another path");
   // Write through the checked descriptor. This preserves file metadata and
   // cannot overwrite a later save that replaced the path with another inode.
   const writable = openSync(path, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
+    hooks.opened?.(path);
     if (!sameSource(before, fstatSync(writable, { bigint: true }))) {
       throw new Error("source changed during formatting");
     }
     requireUnchangedSource(path, before);
+    hooks.checked?.(path);
     try {
       writeContents(writable, formatted);
     } catch (writeError) {
@@ -260,6 +296,7 @@ export function runOxfmt(
     binary?: string[];
     scope?: readonly string[];
     exclusions?: ReadonlyArray<{ pattern: string; reason: string }>;
+    publication?: PublicationHooks;
   } = {},
 ): number {
   const files = oxfmtFiles(
@@ -506,7 +543,7 @@ export function runOxfmt(
       try {
         requireUnchangedSource(path, before);
         if (mode === "write" && !contents.equals(formatted)) {
-          writeSource(path, before, contents, formatted);
+          writeSource(path, before, contents, formatted, options.publication);
         }
       } catch (error) {
         report(file, error);

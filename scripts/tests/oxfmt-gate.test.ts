@@ -13,6 +13,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -21,7 +22,13 @@ import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
-import { batches, OXFMT_EXCLUSIONS, oxfmtFiles, runOxfmt } from "../check-oxfmt";
+import {
+  batches,
+  OXFMT_EXCLUSIONS,
+  oxfmtFiles,
+  type PublicationHooks,
+  runOxfmt,
+} from "../check-oxfmt";
 import { git } from "../lib/git";
 import { listTree, withSourceCache } from "../lib/source";
 
@@ -451,6 +458,113 @@ test("writing respects the original file's write permissions", () => {
     "ORIGINAL_WRITE_PERMISSION_RESPECTED",
   ).toEqual(expected);
   expect(lstatSync(path).mode & 0o777).toBe(0o444);
+});
+
+/** Run the write gate over one source with publication hooks, capturing its diagnostics. */
+function publishWithHooks(
+  dir: string,
+  publication: PublicationHooks,
+): { status: number; errors: string[] } {
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (...parts: unknown[]) => errors.push(parts.map(String).join(" "));
+  try {
+    return { status: runOxfmt(dir, "write", { binary: [OXFMT_BIN], publication }), errors };
+  } finally {
+    console.error = original;
+  }
+}
+
+test("formatting preserves the source's inode, permissions and formatted output", () => {
+  const dir = fixtureRepo();
+  const file = "packages/core/src/ithaca.ts";
+  const path = join(dir, file);
+  writeFileSync(path, "export const   port='Ithaca';\n");
+  chmodSync(path, 0o640);
+  git(dir, ["add", "--", file]);
+  const before = lstatSync(path, { bigint: true });
+  const published: string[] = [];
+
+  const { status } = publishWithHooks(dir, { checked: (target) => published.push(target) });
+  const after = lstatSync(path, { bigint: true });
+  expect(
+    {
+      status,
+      published,
+      contents: readFileSync(path, "utf8"),
+      ino: after.ino,
+      mode: after.mode & 0o777n,
+    },
+    "PUBLICATION_PRESERVES_METADATA",
+  ).toEqual({
+    status: 0,
+    published: [realpathSync(path)],
+    contents: 'export const port = "Ithaca";\n',
+    ino: before.ino,
+    mode: 0o640n,
+  });
+});
+
+test("an in-place save before the pre-write checks is refused and kept", () => {
+  const dir = fixtureRepo();
+  const file = "packages/core/src/ithaca.ts";
+  const path = join(dir, file);
+  const saved = "export const   port='Ithaca, after the suitors';\n";
+  writeFileSync(path, "export const   port='Ithaca';\n");
+  git(dir, ["add", "--", file]);
+  const before = lstatSync(path, { bigint: true });
+
+  const { status, errors } = publishWithHooks(dir, {
+    opened: (target) => writeFileSync(target, saved),
+  });
+  expect(
+    {
+      status,
+      errors,
+      contents: readFileSync(path, "utf8"),
+      ino: lstatSync(path, { bigint: true }).ino,
+    },
+    "PRE_WRITE_EDIT_REFUSED",
+  ).toEqual({
+    status: 1,
+    errors: [`check-oxfmt: ${file}: source changed during formatting`],
+    contents: saved,
+    ino: before.ino,
+  });
+});
+
+test("a file-replacing save at the write keeps the replacement and fails", () => {
+  const dir = fixtureRepo();
+  const file = "packages/core/src/ithaca.ts";
+  const path = join(dir, file);
+  const saved = "export const   port='Ithaca, after the suitors';\n";
+  writeFileSync(path, "export const   port='Ithaca';\n");
+  git(dir, ["add", "--", file]);
+  let replacement: bigint | undefined;
+
+  const { status, errors } = publishWithHooks(dir, {
+    checked: (target) => {
+      // An editor's atomic save: write a temporary file, then rename it over the path.
+      const temporary = `${target}.odysseus-save`;
+      writeFileSync(temporary, saved);
+      replacement = lstatSync(temporary, { bigint: true }).ino;
+      renameSync(temporary, target);
+    },
+  });
+  expect(
+    {
+      status,
+      errors,
+      contents: readFileSync(path, "utf8"),
+      ino: lstatSync(path, { bigint: true }).ino,
+    },
+    "REPLACING_SAVE_PRESERVED",
+  ).toEqual({
+    status: 1,
+    errors: [`check-oxfmt: ${file}: source changed during formatting`],
+    contents: saved,
+    ino: replacement!,
+  });
 });
 
 test("aliases are checked using their own source extension", () => {
