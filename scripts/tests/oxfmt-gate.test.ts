@@ -58,6 +58,27 @@ test("each named exclusion explains why the gate leaves it alone", () => {
   }
 });
 
+test("extensionless dotfiles are left alone and dot-prefixed sources are checked", () => {
+  const dir = fixtureRepo();
+  const base = "packages/core/src";
+  const clean = `${base}/odysseus.ts`;
+  const dotfiles = [`${base}/.js`, `${base}/.ts`];
+  const unformatted = "const   port='Ithaca';\n";
+  writeFileSync(join(dir, clean), 'const port = "Ithaca";\n');
+  for (const file of dotfiles) writeFileSync(join(dir, file), unformatted);
+  git(dir, ["add", "--", clean, ...dotfiles]);
+
+  expect(oxfmtFiles(dir), "EXTENSIONLESS_DOTFILES_EXCLUDED").toEqual([clean]);
+  expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] })).toBe(0);
+
+  const hidden = `${base}/.odysseus.ts`;
+  writeFileSync(join(dir, hidden), unformatted);
+  git(dir, ["add", "--", hidden]);
+
+  expect(oxfmtFiles(dir), "HIDDEN_TYPESCRIPT_INCLUDED").toEqual([hidden, clean]);
+  expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "HIDDEN_TYPESCRIPT_CHECKED").toBe(1);
+});
+
 test("oxfmt checks and formats listed JS/TS sources even when a local formatter ignore file matches", () => {
   const dir = fixtureRepo();
   const sources = ["odysseus.ts", ...EXTENSIONS.map((ext) => `packages/core/src/odysseus${ext}`)];

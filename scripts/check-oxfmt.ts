@@ -24,7 +24,7 @@ import {
   writeSync,
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "path";
+import { dirname, extname, join, relative, resolve, sep } from "path";
 import { gitResult } from "./lib/git";
 import { listTree } from "./lib/source";
 
@@ -66,7 +66,7 @@ export function oxfmtFiles(
   const excluded = exclusions.map((entry) => new Bun.Glob(entry.pattern));
   const included = scope.map((pattern) => new Bun.Glob(pattern));
   const inScope = (file: string): boolean =>
-    FORMATTED.test(file) &&
+    FORMATTED.test(extname(file)) &&
     included.some((glob) => glob.match(file)) &&
     !excluded.some((glob) => glob.match(file));
   return listTree(root, { includeLinks: inScope }).filter(inScope);
