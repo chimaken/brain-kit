@@ -1,5 +1,6 @@
 /// <reference types="@vitest/browser-playwright" />
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
 import type { BrowserCommand } from "vitest/node";
@@ -13,6 +14,7 @@ import {
 } from "../../../ui-kit/tests/visual/design-font-probes.ts";
 import { formConsumerStyles } from "../../../ui-kit/tests/visual/form-browser.ts";
 import { installWorkerBoundary } from "../../../../scripts/browser-worker-boundary.ts";
+import type { captureKeyboardHintsIsolation } from "./keyboard-hints-scene.tsx";
 
 declare global {
   interface Window {
@@ -25,6 +27,7 @@ declare global {
       currentPath(): string | null;
       renderStandalone(): void;
       dispose(): void;
+      checkIsolation: ReturnType<typeof captureKeyboardHintsIsolation>;
     };
   }
 }
@@ -63,7 +66,8 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
 <script>window.__vitest_browser_runner__ = { wrapDynamicImport: load => load() };</script>
 <script type="module">
   window.mountKeyboardHintsFixture = async () => {
-    const { mountKeyboardHints, renderStandaloneHintRail } = await import(${JSON.stringify(`/@fs${scene}`)});
+    const { mountKeyboardHints, renderStandaloneHintRail, captureKeyboardHintsIsolation } = await import(${JSON.stringify(`/@fs${scene}`)});
+    const checkIsolation = captureKeyboardHintsIsolation();
     const { ui, renderer } = mountKeyboardHints(document.querySelector("#scene"));
     window.keyboardHintsFixture = {
       filesOpen: () => ui.stores.ui.getState().filePanelOpen,
@@ -71,6 +75,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       setSingleKeyShortcuts: enabled => ui.stores.ui.getState().setSingleKeyShortcuts(enabled),
       currentPath: () => ui.stores.file.getState().currentPath,
       renderStandalone: () => renderStandaloneHintRail(renderer),
+      checkIsolation,
       dispose() {
         try { renderer.unmount(); }
         finally { ui.dispose(); }
@@ -78,21 +83,28 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     };
   };
 </script></body></html>`;
+  const viewport = { width: 1280, height: 800 };
   const context = await ctx.context.browser()!.newContext({
-    viewport: { width: 1280, height: 800 },
+    viewport,
     reducedMotion: "reduce",
   });
-  const timeout = ctx.project.config.testTimeout;
+  const configuredTimeout = ctx.project.config.testTimeout;
+  // Vitest and Playwright use zero for an unbounded case.
+  const timeout =
+    Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : 0;
   const timeoutReason = "Keyboard hints live fixture timed out";
   let page: Page | undefined;
   let timedClose: Promise<void> | undefined;
   // Playwright's locator deadline does not cover evaluate, including the scene
   // import. Close the owned context to interrupt any operation that hangs.
-  const watchdog = setTimeout(() => {
-    timedClose = context.close({ reason: timeoutReason });
-    void timedClose.catch(() => {});
-  }, timeout).unref();
+  const watchdog = timeout
+    ? setTimeout(() => {
+        timedClose = context.close({ reason: timeoutReason });
+        void timedClose.catch(() => {});
+      }, timeout).unref()
+    : undefined;
   const pageErrors: Error[] = [];
+  const workerAttempts: string[] = [];
   const assertNoPageErrors = () =>
     assert.deepEqual(
       pageErrors.map((error) => error.message),
@@ -100,20 +112,25 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       "uncaught errors in the live page",
     );
   let failureCaptured = false;
+  const failurePath = "../../.vitest-attachments/keyboard-hints/1280-live-failure.png";
+  let lastLiveCapture: Buffer | undefined;
   const captureFailure = async () => {
     if (failureCaptured || timedClose || !page || page.isClosed()) return;
     try {
-      await page.screenshot({
-        path: "../../.vitest-attachments/keyboard-hints/1280-live-failure.png",
-      });
+      await page.screenshot({ path: failurePath });
       failureCaptured = true;
     } catch (error) {
       console.error("Could not capture the live keyboard hints failure", error);
     }
   };
   try {
+    await context.exposeFunction("recordKeyboardHintsWorkerAttempt", (resource: string) => {
+      workerAttempts.push(resource);
+    });
     await context.addInitScript({
-      content: `window.keyboardHintsWorkerBoundary = (${installWorkerBoundary.toString()})(window);`,
+      content: `window.keyboardHintsWorkerBoundary = (${installWorkerBoundary.toString()})(
+        window, resource => window.recordKeyboardHintsWorkerAttempt(resource)
+      );`,
     });
     page = await context.newPage();
     page.on("pageerror", (error) => pageErrors.push(error));
@@ -244,7 +261,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       await palette.waitFor({ state: "detached" });
       await page.evaluate(() => window.keyboardHintsFixture.setFilesOpen(true));
       await tree.waitFor();
-      await page.screenshot({
+      lastLiveCapture = await page.screenshot({
         path: "../../.vitest-attachments/keyboard-hints/1280-live-coarse-files.png",
       });
       await tree.press("Enter");
@@ -271,6 +288,15 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
             fontInputs,
             "design font inputs remain stable through fixture cleanup",
           );
+          const isolation = await page.evaluate(() =>
+            window.keyboardHintsFixture?.checkIsolation(),
+          );
+          if (isolation)
+            assert.deepEqual(
+              isolation,
+              { localStorage: [], sessionStorage: [], reducedMotion: true, viewport },
+              "browser isolation remains stable through keyboard hints fixture cleanup",
+            );
         } finally {
           // Check deferred teardown work and keep the boundary installed until the page closes.
           await page.evaluate(() =>
@@ -288,6 +314,13 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     await (timedClose ?? context.close());
   }
   assert.ok(!timedClose, timeoutReason);
+  if (workerAttempts.length && lastLiveCapture && !failureCaptured) {
+    // The host can receive an attempt after the page's final assertion.
+    await writeFile(failurePath, lastLiveCapture).catch((error) =>
+      console.error("Could not save the last live keyboard hints capture", error),
+    );
+  }
+  assert.deepEqual(workerAttempts, [], "Worker attempts in the live keyboard hints context");
   assertNoPageErrors();
 };
 

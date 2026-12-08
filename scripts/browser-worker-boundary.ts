@@ -1,5 +1,5 @@
 /** Internal test boundary; product Worker behavior is never changed. */
-export function installWorkerBoundary(target: object) {
+export function installWorkerBoundary(target: object, reportAttempt?: (resource: string) => void) {
   const original = Object.getOwnPropertyDescriptor(target, "Worker");
   if (!original || typeof original.value !== "function")
     throw new Error("Unsupported browser Worker descriptor");
@@ -12,6 +12,7 @@ export function installWorkerBoundary(target: object) {
       } catch {
         /* Even a throwing URL conversion remains an attempt. */
       }
+      reportAttempt?.(attempts.at(-1)!);
       throw new Error("Selected browser proof forbids Worker resource loads");
     },
   });
