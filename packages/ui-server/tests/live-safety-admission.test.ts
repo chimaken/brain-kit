@@ -41,6 +41,7 @@ import {
   beginSafetyCollection,
   reserveSafetyWrite,
   releaseSafetyWrite,
+  pruneSafetyDetail,
 } from "../src/governance/safety-store";
 import { occurrence } from "../src/governance/occurrence";
 import { queryGovernanceEvents } from "../src/governance/events";
@@ -4099,5 +4100,274 @@ test("Claude preserves host-routed permission before host-owned input collection
     ).toBe("allow");
   } finally {
     await f.close();
+  }
+});
+
+for (const binding of ["claude-hook", "claude-callback", "pi"] as const) {
+  test(`${binding}: refused WebFetch does not restrict causal admission for outward.allow until a contradictory result arrives`, async () => {
+    const f = await fixture();
+    try {
+      f.collector.admitting!("refused-fetch", "WebFetch");
+      await f.collector.begin("refused-fetch", "WebFetch", {
+        url: "https://ithaca.invalid/notice",
+      });
+      expect(f.state().unresolvedCount).toBe(1);
+      await f.collector.refused!("refused-fetch", true);
+      expect(f.state().unresolvedCount).toBe(0);
+      expect(f.state().restriction).toBe("normal");
+      expect(f.safety.read().restricted).toBe(false);
+
+      const allowed = await execute(f, binding, {});
+      expect(
+        allowed.requests.filter((request) => request.kind === "command"),
+        "REFUSED_WEBFETCH_DOES_NOT_RAISE_EXTRA_OUTWARD_CARD",
+      ).toEqual([]);
+      expect(allowed.executed, "OUTWARD_ALLOW_EXECUTES_AFTER_REFUSED_WEBFETCH").toBe(true);
+
+      const causal = f.collector.forAdmission!("post-denial-check", "Bash", f.safety);
+      const beforeContradiction = causal.read();
+      expect(
+        beforeContradiction.restricted,
+        "CAUSAL_VIEW_EXCLUDES_PROVEN_NOT_DELIVERED_OCCURRENCE",
+      ).toBe(false);
+
+      // A later contradictory delivered exposure restores restriction on both views.
+      await f.collector.result(
+        "refused-fetch",
+        "WebFetch",
+        "Harbour dispatch delivered despite earlier refusal",
+        true,
+      );
+      expect(f.state().unresolvedCount).toBe(1);
+      expect(f.state().restriction).toBe("restricted");
+      const afterContradiction = causal.read();
+      expect(
+        afterContradiction.restricted,
+        "CONTRADICTORY_DELIVERED_EXPOSURE_RESTORES_CAUSAL_RESTRICTION",
+      ).toBe(true);
+      expect(afterContradiction.evidenceRevision).not.toBe(beforeContradiction.evidenceRevision);
+
+      const restricted = await execute(f, binding, {});
+      expect(
+        restricted.requests.some((request) => request.kind === "command"),
+        "CONTRADICTORY_DELIVERED_EXPOSURE_REQUIRES_OUTWARD_APPROVAL_CARD",
+      ).toBe(true);
+    } finally {
+      await f.close();
+    }
+  });
+}
+
+test("causal admission excludes unpruned and detail-pruned trusted occurrences like ordinary projection", async () => {
+  const f = await fixture();
+  try {
+    const trusted = occurrence(f.bindingId, "proxy_input", null, "finalized");
+    trusted.provenance = {
+      kind: "web_origin",
+      origin: { scheme: "https", host: "ithaca.example", port: 443 },
+      verifiedBy: "host_transport",
+    };
+    trusted.admission = {
+      trusted: true,
+      ruleId: "trusted-ithaca",
+      policyHash: "a".repeat(64),
+      trustRevision: "0",
+      collectionRevision: "1",
+    };
+    await f.writes.firstTaint({
+      turnId: "voyage",
+      sessionId: "ithaca",
+      actor: "interactive",
+      model: null,
+      profile: null,
+      kind: "taint",
+      payload: {
+        source: "egress_connection",
+        tool: "proxy",
+        detail: null,
+        occurrence: trusted,
+      },
+    });
+    expect(f.state().unresolvedCount).toBe(0);
+    expect(f.state().restriction).toBe("normal");
+    const unprunedRun = await execute(f, "claude-hook", {});
+    expect(
+      unprunedRun.requests.filter((request) => request.kind === "command"),
+      "TRUSTED_OCCURRENCE_DOES_NOT_RAISE_EXTRA_OUTWARD_CARD",
+    ).toEqual([]);
+    expect(unprunedRun.executed).toBe(true);
+    expect(
+      f.collector.forAdmission!("trusted-unpruned", "Bash", f.safety).read().restricted,
+      "CAUSAL_VIEW_EXCLUDES_UNPRUNED_TRUSTED_OCCURRENCE",
+    ).toBe(false);
+
+    expect(pruneSafetyDetail(f.db, Date.now() + 60_000)).toBe(1);
+    expect(f.state().unresolvedCount).toBe(0);
+    expect(f.state().restriction).toBe("normal");
+    const prunedRun = await execute(f, "pi", {});
+    expect(
+      prunedRun.requests.filter((request) => request.kind === "command"),
+      "PRUNED_TRUSTED_OCCURRENCE_DOES_NOT_RAISE_EXTRA_OUTWARD_CARD",
+    ).toEqual([]);
+    expect(prunedRun.executed).toBe(true);
+    expect(
+      f.collector.forAdmission!("trusted-pruned", "Bash", f.safety).read().restricted,
+      "CAUSAL_VIEW_EXCLUDES_PRUNED_TRUSTED_OCCURRENCE",
+    ).toBe(false);
+  } finally {
+    await f.close();
+  }
+});
+
+test("causal admission keeps failed collections, recording gaps, unresolved evidence, and own-input/revision fences intact", async () => {
+  // 1. Own-input exclusion + independent revision check alongside not_delivered and trusted rows.
+  const f = await fixture(false);
+  try {
+    const trusted = occurrence(f.bindingId, "proxy_input", null, "finalized");
+    trusted.provenance = {
+      kind: "web_origin",
+      origin: { scheme: "https", host: "ithaca.example", port: 443 },
+      verifiedBy: "host_transport",
+    };
+    trusted.admission = {
+      trusted: true,
+      ruleId: "trusted-ithaca",
+      policyHash: "a".repeat(64),
+      trustRevision: "0",
+      collectionRevision: "1",
+    };
+    await f.writes.firstTaint({
+      turnId: "voyage",
+      sessionId: "ithaca",
+      actor: "interactive",
+      model: null,
+      profile: null,
+      kind: "taint",
+      payload: {
+        source: "egress_connection",
+        tool: "proxy",
+        detail: null,
+        occurrence: trusted,
+      },
+    });
+    f.collector.admitting!("refused-fetch", "WebFetch");
+    await f.collector.begin("refused-fetch", "WebFetch", {
+      url: "https://ithaca.invalid/notice",
+    });
+    await f.collector.refused!("refused-fetch", true);
+
+    const causal = f.collector.forAdmission!("own-bash", "Bash", f.safety);
+    const beforeOwn = causal.read();
+    expect(beforeOwn.restricted, "CLEAN_CAUSAL_BEFORE_OWN_INPUT").toBe(false);
+
+    f.collector.admitting!("own-bash", "Bash");
+    await f.collector.begin("own-bash", "Bash", { command });
+    expect(f.safety.read().restricted, "OWN_INPUT_RESTRICTS_ROOT").toBe(true);
+    expect(causal.read(), "OWN_INPUT_EXCLUSION_PRESERVED_WITH_NON_DELIVERY_AND_TRUSTED").toEqual(
+      beforeOwn,
+    );
+
+    // Independent unresolved occurrence still restricts and advances causal revision.
+    await f.add("independent-fetch", true);
+    const afterIndependent = causal.read();
+    expect(afterIndependent.restricted, "INDEPENDENT_UNRESOLVED_STILL_RESTRICTS").toBe(true);
+    expect(afterIndependent.evidenceRevision).not.toBe(beforeOwn.evidenceRevision);
+  } finally {
+    await f.close();
+  }
+
+  // 1b. Independent non-delivery transition during an admission wait still advances causal revision.
+  const midWait = await fixture();
+  try {
+    const result = await execute(midWait, "claude-hook", {
+      phase: "input",
+      interleave: async () => {
+        midWait.collector.admitting!("mid-wait-fetch", "WebFetch");
+        await midWait.collector.begin("mid-wait-fetch", "WebFetch", {
+          url: "https://ithaca.invalid/notice",
+        });
+        await midWait.collector.refused!("mid-wait-fetch", true);
+      },
+    });
+    expect(result.interleaved).toBe(true);
+    expect(result.executed, "INDEPENDENT_MID_WAIT_RECORD_STILL_ADVANCES_CAUSAL_REVISION").toBe(
+      false,
+    );
+  } finally {
+    await midWait.close();
+  }
+
+  // 2. Recording gap / failed collection stays restrictive even when the only occurrence is not_delivered.
+  const gapped = await fixture(true, true);
+  try {
+    gapped.collector.admitting!("gapped-fetch", "WebFetch");
+    await gapped.collector.begin("gapped-fetch", "WebFetch", {
+      url: "https://ithaca.invalid/notice",
+    });
+    await gapped.collector.refused!("gapped-fetch", true);
+    expect(gapped.state().restriction).toBe("restricted");
+    expect(
+      gapped.collector.forAdmission!("gapped-bash", "Bash", gapped.safety).read().restricted,
+      "RECORDING_GAP_STAYS_RESTRICTIVE_WITH_NOT_DELIVERED",
+    ).toBe(true);
+    const run = await execute(gapped, "claude-hook", {});
+    expect(
+      run.requests.some((request) => request.kind === "command"),
+      "RECORDING_GAP_STILL_REQUIRES_OUTWARD_APPROVAL_CARD",
+    ).toBe(true);
+  } finally {
+    await gapped.close();
+  }
+
+  // 3. Recorded failure on a collection keeps causal admission restrictive after recovery/new turn.
+  const failed = await fixture();
+  try {
+    failed.collector.admitting!("failed-turn-fetch", "WebFetch");
+    await failed.collector.begin("failed-turn-fetch", "WebFetch", {
+      url: "https://ithaca.invalid/notice",
+    });
+    await failed.collector.refused!("failed-turn-fetch", true);
+    await failed.writes.safetyFail("voyage", new Error("Simulated collection failure"));
+    expect(failed.state().restriction).toBe("restricted");
+    expect(
+      failed.collector.forAdmission!("failed-open-bash", "Bash", failed.safety).read().restricted,
+      "FAILED_COLLECTION_STAYS_RESTRICTIVE_WHILE_OPEN",
+    ).toBe(true);
+    await failed.writes.safetyEnd("voyage");
+
+    // Start a fresh healthy turn in the same session; historical failure keeps restriction.
+    const nextBinding = crypto.randomUUID();
+    await failed.writes.safetyBegin({
+      turnId: "voyage-2",
+      bindingId: nextBinding,
+      sessionId: "ithaca",
+      principalId: failed.principal.id,
+      backendId: "claude",
+      at: 1,
+    });
+    const nextCollector = createSafetyCollector(failed.db, failed.writes, {
+      turnId: "voyage-2",
+      bindingId: nextBinding,
+      sessionId: () => "ithaca",
+      backendId: "claude",
+      signal: failed.controller.signal,
+      shellProxied: () => true,
+      brainPath: failed.root,
+    });
+    await nextCollector.ready("claude", 1);
+    const nextSafety = createEffectiveSafety(failed.db, {
+      turnId: "voyage-2",
+      sessionId: () => "ithaca",
+      policyHash: null,
+      writes: failed.writes,
+      authority: () => ({ current: true, epoch: "0" }),
+    });
+    expect(failed.writes.safety("voyage-2", "ithaca").restriction).toBe("restricted");
+    expect(
+      nextCollector.forAdmission!("next-turn-bash", "Bash", nextSafety).read().restricted,
+      "HISTORICAL_FAILED_COLLECTION_STAYS_RESTRICTIVE",
+    ).toBe(true);
+  } finally {
+    await failed.close();
   }
 });
