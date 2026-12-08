@@ -1,4 +1,5 @@
 ---
+"@schlessera/brain-host-runtime": patch
 "@schlessera/brain-ui-sdk": patch
 "@schlessera/brain-backend-claude": patch
 "@schlessera/brain-ui-server": patch

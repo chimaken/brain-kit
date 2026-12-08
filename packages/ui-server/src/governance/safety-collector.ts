@@ -1,4 +1,5 @@
 /** Concrete turn-bound pre-delivery collector. All decisions remain restrictive. */
+import { realpathSync } from "node:fs";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import type { Database } from "bun:sqlite";
 import {
@@ -93,6 +94,7 @@ export function createSafetyCollector(
     signals: IngestionSignal[];
     outputHash?: string;
     cwd?: string;
+    cwds: string[];
     cwdConflict: boolean;
     grepInput?: Readonly<Record<string, unknown>>;
     owed: boolean;
@@ -106,6 +108,19 @@ export function createSafetyCollector(
     : options.grepCheckpoint && options.brainPath
       ? createWorkerViewResolver(viewFromCheckpoint(options.brainPath, options.grepCheckpoint))
       : undefined;
+  const brainAliases = (() => {
+    const roots = new Set<string>();
+    if (options.brainPath) {
+      roots.add(options.brainPath);
+      try {
+        roots.add(realpathSync(options.brainPath));
+      } catch {
+        /* Logical brain path in fixture without an on-disk directory. */
+      }
+    }
+    if (viewResolver?.brain) roots.add(viewResolver.brain);
+    return [...roots];
+  })();
 
   const operations = new Map<string, Operation>();
   // What the backend reported about each id: how many times the runtime asked
@@ -179,6 +194,7 @@ export function createSafetyCollector(
     done: false,
     admitted: false,
     signals: [],
+    cwds: [],
     cwdConflict: false,
     owed: false,
     refused: false,
@@ -186,6 +202,7 @@ export function createSafetyCollector(
   });
   const observeCwd = (op: Operation, reported: string | undefined) => {
     if (!reported) return;
+    if (!op.cwds.includes(reported) && op.cwds.length < 4) op.cwds.push(reported);
     if (op.cwd === undefined) op.cwd = reported;
     else if (op.cwd !== reported) op.cwdConflict = true;
   };
@@ -425,6 +442,11 @@ export function createSafetyCollector(
             marked,
             options.shellProxied(),
             effectiveCwd,
+            {
+              brainAliases,
+              cwdConflict: op.cwdConflict,
+              conflictCwds: op.cwdConflict ? op.cwds : undefined,
+            },
           )) {
             if (
               op.signals.some(
@@ -528,7 +550,11 @@ export function createSafetyCollector(
               observeCwd(op, context?.cwd);
               const effectiveCwd = op.cwdConflict ? undefined : op.cwd;
               const singleCall =
-                !op.uncertain && !op.refused && !op.cwdConflict && op.inputHashes.size === 1;
+                !op.uncertain &&
+                !op.refused &&
+                !op.cwdConflict &&
+                !ambiguous(call) &&
+                op.inputHashes.size === 1;
               const resolvedNote =
                 tool === "Grep" &&
                 options.backendId === "claude" &&
@@ -563,6 +589,9 @@ export function createSafetyCollector(
                     ...op.searchContext,
                     outputComplete,
                     cwd: effectiveCwd,
+                    cwdConflict: op.cwdConflict,
+                    conflictCwds: op.cwdConflict ? op.cwds : undefined,
+                    brainAliases,
                     directoryVerified,
                     ...(singleCall && viewResolver
                       ? {
@@ -668,6 +697,8 @@ export function createSafetyCollector(
       }
       if (call.tools.has(toolName) || call.tools.size < 2)
         call.tools.set(toolName, (call.tools.get(toolName) ?? 0) + 1);
+      const existing = operations.get(toolUseId);
+      if (existing && ambiguous(call)) existing.uncertain = true;
     },
     // The backend refused a call with this id; a later begin() or allow for the
     // id is refused too, so a parallel hook or request cannot reopen it. The

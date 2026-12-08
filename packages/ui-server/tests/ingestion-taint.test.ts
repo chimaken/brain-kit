@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { egressWorkerReadPaths } from "@schlessera/brain-host-runtime/internal";
 import { createPermissionWiring } from "../../ui-backend-claude/src/permission-hooks";
 import { StreamAdapter } from "../../ui-backend-claude/src/stream-adapter";
 import {
@@ -1160,6 +1161,250 @@ test("ambiguity and independent marked-candidate collection are both enforced ac
       writes.safety(null, "ithaca-governed").unresolvedCount,
       "G2_GOVERNED_LIVE_VIEW_RETAINS_UNKNOWN",
     ).toBe(1);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("symlink brainPath, mask/readPath precedence, reused toolUseId, and conflicting cwd fail closed (#4347)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "brain-grep-r1-"));
+  const realBrain = join(root, "real-brain");
+  const symlinkBrain = join(root, "brain-link");
+  const checkpoint = join(root, "checkpoint");
+  // Use real non-/tmp host directories so Region 3 mask/readPath precedence is exercised (not /tmp tmpfs).
+  const restoredReadPath = dirname(import.meta.dir);
+  const maskedParent = dirname(restoredReadPath);
+  const nestedPrivateMask = join(restoredReadPath, "tests");
+  const db = createUiDb(join(root, "ui.sqlite"));
+  try {
+    mkdirSync(join(realBrain, "notes"), { recursive: true });
+    symlinkSync(realBrain, symlinkBrain);
+    mkdirSync(join(checkpoint, "notes"), { recursive: true });
+    writeFileSync(join(checkpoint, "notes/clock.md"), "Departure at 09:30:00\n");
+    writeFileSync(join(checkpoint, "notes/marked.md"), "sirens\n");
+
+    // 1. maskPaths vs readPaths precedence (strict & restricted) + egressWorkerReadPaths().
+    const strictPrecedence = createWorkerViewResolver({
+      profile: "strict",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent, nestedPrivateMask],
+      readPaths: [restoredReadPath, ...egressWorkerReadPaths()],
+    })!;
+    expect(
+      strictPrecedence.resolve(join(restoredReadPath, "package.json")).kind,
+      "READ_PATH_UNDER_MASK_PARENT_IS_UNKNOWN",
+    ).toBe("unknown");
+    expect(
+      strictPrecedence.resolve(join(maskedParent, "unmounted-sibling/secret.md")).kind,
+      "SIBLING_UNDER_MASK_PARENT_IS_ABSENT",
+    ).toBe("absent");
+    expect(
+      strictPrecedence.resolve(join(nestedPrivateMask, "ingestion-taint.test.ts")).kind,
+      "STRICTLY_NESTED_MASK_INSIDE_READ_PATH_IS_ABSENT",
+    ).toBe("absent");
+    expect(
+      strictPrecedence.resolve(egressWorkerReadPaths()[0]!).kind,
+      "EGRESS_READ_PATH_IS_UNKNOWN",
+    ).toBe("unknown");
+    // Without explicit readPaths, strict fails closed to unknown under maskPaths too.
+    const strictNoReadPaths = createWorkerViewResolver({
+      profile: "strict",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent],
+    })!;
+    expect(
+      strictNoReadPaths.resolve(join(maskedParent, "unmounted-sibling/secret.md")).kind,
+      "STRICT_WITHOUT_READ_PATHS_FAILS_CLOSED",
+    ).toBe("unknown");
+    // Restricted never mounts host maskPaths (neither mask nor ancestor becomes directory).
+    const restrictedWithMasks = createWorkerViewResolver({
+      profile: "restricted",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent],
+      readPaths: [restoredReadPath],
+    })!;
+    expect(
+      restrictedWithMasks.resolve(join(maskedParent, "unmounted-sibling/secret.md")).kind,
+      "RESTRICTED_IGNORES_HOST_MASK_PATHS",
+    ).toBe("absent");
+    const restrictedNoReadPaths = createWorkerViewResolver({
+      profile: "restricted",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent],
+    })!;
+    expect(
+      restrictedNoReadPaths.resolve(maskedParent).kind,
+      "RESTRICTED_WITHOUT_READ_PATHS_IS_UNKNOWN_NOT_DIRECTORY",
+    ).toBe("unknown");
+
+    // Real collector checks for symlink brainPath, reused toolUseId, and conflicting cwd.
+    const writes = createGovernanceWrites(db);
+    await writes.safetyBegin({
+      bindingId: "bind-r1",
+      turnId: "turn-r1",
+      principalId: "odysseus",
+      sessionId: null,
+      backendId: "claude",
+      at: Date.UTC(2026, 6, 12),
+    });
+    db.exec(
+      "INSERT INTO sessions(id,created_at,last_active_at) VALUES('ithaca-r1',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('ithaca-r1','odysseus',0)",
+    );
+    safetyCatalogCreated(db, "ithaca-r1", "odysseus", "turn-r1");
+    await writes.bind("turn-r1", "ithaca-r1");
+    untrustedMarkOperations(db).mark("notes/clock.md", null, Date.UTC(2026, 6, 12));
+    untrustedMarkOperations(db).mark("notes/marked.md", null, Date.UTC(2026, 6, 12));
+
+    const collector = createSafetyCollector(db, writes, {
+      bindingId: "bind-r1",
+      turnId: "turn-r1",
+      backendId: "claude",
+      sessionId: () => "ithaca-r1",
+      actor: "interactive",
+      brainPath: symlinkBrain,
+      shellProxied: () => false,
+      signal: new AbortController().signal,
+      workerView: {
+        profile: "strict",
+        brainPath: symlinkBrain,
+        checkpointRoot: checkpoint,
+        readPaths: [],
+      },
+    });
+
+    const canonicalNotes = join(realpathSync(realBrain), "notes");
+    // 2. Symlink brainPath + canonical cwd still emits user_marked when certifying clock-time row.
+    collector.admitting?.("symlink_clock", "Grep");
+    await collector.begin(
+      "symlink_clock",
+      "Grep",
+      { pattern: "09:30", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    await collector.result(
+      "symlink_clock",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    const eventToolUseId = (event: { payload: Record<string, unknown> }) =>
+      (event.payload.occurrence as { entry?: { toolUseId?: string } } | undefined)?.entry
+        ?.toolUseId;
+    const symlinkEvents = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 50,
+    }).filter((event) => eventToolUseId(event) === "symlink_clock");
+    expect(
+      symlinkEvents.map((e) => e.payload.source),
+      "SYMLINK_BRAIN_PRESERVES_USER_MARKED_ON_CERTIFIED_ROW",
+    ).toEqual(["user_marked"]);
+
+    // 3. Second admitting() reusing toolUseId after begin() prevents certification and retains unknown.
+    collector.admitting?.("reused_after_begin", "Grep");
+    await collector.begin(
+      "reused_after_begin",
+      "Grep",
+      { pattern: "09:30", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    collector.admitting?.("reused_after_begin", "Grep");
+    await collector.result(
+      "reused_after_begin",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    const reusedSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 50,
+    })
+      .filter((event) => eventToolUseId(event) === "reused_after_begin")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(reusedSources, "REUSED_TOOL_USE_ID_AFTER_BEGIN_RETAINS_UNKNOWN").toContain(
+      "legacy_unknown",
+    );
+
+    // 4. Conflicting cwd on 1-candidate relative content, files_with_matches, and count retains unknown + subdir mark.
+    for (const [id, input, output] of [
+      [
+        "conflict_content",
+        { pattern: "sirens", output_mode: "content" },
+        {
+          mode: "content",
+          numFiles: 1,
+          filenames: [],
+          content: "marked.md:1:sirens",
+          numLines: 1,
+          totalLines: 1,
+        },
+      ],
+      [
+        "conflict_files",
+        { pattern: "sirens", output_mode: "files_with_matches" },
+        {
+          mode: "files_with_matches",
+          numFiles: 1,
+          filenames: ["marked.md"],
+        },
+      ],
+      [
+        "conflict_count",
+        { pattern: "sirens", output_mode: "count" },
+        {
+          mode: "count",
+          numFiles: 1,
+          filenames: [],
+          content: "marked.md:1",
+          numMatches: 1,
+        },
+      ],
+    ] as const) {
+      collector.admitting?.(id, "Grep");
+      await collector.begin(id, "Grep", input, { cwd: canonicalNotes });
+      await collector.result(id, "Grep", JSON.stringify(output), true, undefined, undefined, {
+        cwd: realpathSync(realBrain),
+      });
+      const sources = queryGovernanceEvents(db, {
+        sessionId: "ithaca-r1",
+        kinds: ["taint"],
+        limit: 100,
+      })
+        .filter((event) => eventToolUseId(event) === id)
+        .map((e) => e.payload.source)
+        .sort();
+      expect(sources, `CWD_CONFLICT_RETAINS_UNKNOWN_AND_SUBDIR_MARK_${id}`).toEqual([
+        "legacy_unknown",
+        "user_marked",
+      ]);
+    }
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

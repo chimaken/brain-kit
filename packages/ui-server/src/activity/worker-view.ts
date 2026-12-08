@@ -373,42 +373,81 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
     if (isWithin("/tmp", absPath) || isWithin("/proc", absPath) || isWithin("/dev", absPath))
       return { kind: "unknown" };
 
-    // Explicit maskPaths and HOST_FILE_MASKS win even when nested under readPaths (`runtimeMaskOverlays`).
+    // Restricted profile (`restrictedMounts`, `worker-launcher.ts`) starts from an
+    // empty root with only `RESTRICTED_SYSTEM_ROOTS`, `brain`, and `restricted.readPaths`.
+    // It does not mount host `maskPaths` or `HOST_FILE_MASKS`.
+    if (view.profile === "restricted") {
+      if (RESTRICTED_SYSTEM_ROOTS.some((root) => isWithin(root, absPath)))
+        return { kind: "unknown" };
+      if (!hasExplicitReadPaths) return { kind: "unknown" };
+      if (knownReadPaths.some((rp) => isWithin(rp, absPath))) return { kind: "unknown" };
+      if (knownReadPaths.some((rp) => isWithin(absPath, rp, { includeRoot: false })))
+        return { kind: "directory", workerPath: absPath };
+      return { kind: "absent" };
+    }
+
+    // Strict profile (`maintenanceMounts` + `runtimeMaskOverlays`, `worker-launcher.ts`):
+    // 1. Individual file masks (`HOST_FILE_MASKS` and file `maskPaths`) always overlay,
+    //    including inside `readPaths`.
+    for (const maskedFile of maskFilePaths) {
+      if (absPath === maskedFile) return { kind: "other" };
+      if (isWithin(maskedFile, absPath, { includeRoot: false })) return { kind: "absent" };
+    }
+    // 2. Without the complete `readPaths` set, any masked directory could still contain
+    //    a bound-back runtime readPath, so fail closed to "unknown".
+    if (!hasExplicitReadPaths) return { kind: "unknown" };
+    // 3. `bindBack` restores `readPaths` over parent or equal directory masks; only
+    //    strictly nested directory masks (`within(rp, md)` with `rp !== md`) are
+    //    re-overlaid by `runtimeMaskOverlays`.
+    const coveringReadPaths = knownReadPaths.filter((rp) => isWithin(rp, absPath));
+    if (coveringReadPaths.length > 0) {
+      const overlaidByNestedDirMask = coveringReadPaths.every((rp) =>
+        maskDirPaths.some(
+          (md) => isWithin(rp, md, { includeRoot: false }) && isWithin(md, absPath),
+        ),
+      );
+      if (overlaidByNestedDirMask) {
+        if (maskDirPaths.includes(absPath)) return { kind: "directory", workerPath: absPath };
+        return { kind: "absent" };
+      }
+      // Allow walking through a verified non-symlink directory toward a nested
+      // runtime mask overlay inside `rp` without pre-normalizing past symlinks.
+      const hasNestedMaskOverlay = coveringReadPaths.some(
+        (rp) =>
+          maskDirPaths.some(
+            (md) =>
+              isWithin(rp, md, { includeRoot: false }) &&
+              isWithin(absPath, md, { includeRoot: false }),
+          ) ||
+          maskFilePaths.some(
+            (mf) => isWithin(rp, mf) && isWithin(absPath, mf, { includeRoot: false }),
+          ),
+      );
+      if (hasNestedMaskOverlay) {
+        const probed = safeLstat(absPath);
+        if (probed.ok && probed.info && !probed.info.isSymbolicLink() && probed.info.isDirectory())
+          return { kind: "directory", workerPath: absPath };
+      }
+      return { kind: "unknown" };
+    }
+    if (knownReadPaths.some((rp) => isWithin(absPath, rp, { includeRoot: false })))
+      return { kind: "directory", workerPath: absPath };
+    // 4. Outside every `readPath`, directory `maskPaths` and `HOST_MASKS` hide descendants.
     for (const maskedDir of maskDirPaths) {
       if (absPath === maskedDir) return { kind: "directory", workerPath: absPath };
       if (isWithin(maskedDir, absPath, { includeRoot: false })) return { kind: "absent" };
     }
-    for (const maskedFile of maskFilePaths) {
-      if (absPath === maskedFile) return { kind: "other" };
-      if (isWithin(maskedFile, absPath, { includeRoot: false })) return { kind: "absent" };
+    if (HOST_MASKS.some((mask) => isWithin(mask, absPath))) {
+      if (absPath === "/run" || absPath.startsWith("/run/brain-")) return { kind: "unknown" };
+      if ((HOST_MASKS as readonly string[]).includes(absPath))
+        return { kind: "directory", workerPath: absPath };
+      return { kind: "absent" };
     }
     if (
       maskDirPaths.some((m) => isWithin(absPath, m, { includeRoot: false })) ||
       maskFilePaths.some((m) => isWithin(absPath, m, { includeRoot: false }))
     )
       return { kind: "directory", workerPath: absPath };
-
-    if (view.profile === "restricted") {
-      if (RESTRICTED_SYSTEM_ROOTS.some((root) => isWithin(root, absPath)))
-        return { kind: "unknown" };
-      if (!hasExplicitReadPaths) return { kind: "unknown" };
-      if (knownReadPaths.some((rp) => isWithin(rp, absPath))) return { kind: "unknown" };
-      if (knownReadPaths.some((rp) => isWithin(absPath, rp)))
-        return { kind: "directory", workerPath: absPath };
-      return { kind: "absent" };
-    }
-
-    // Strict profile: live host root with HOST_MASKS and restored readPaths.
-    if (HOST_MASKS.some((mask) => isWithin(mask, absPath))) {
-      if (absPath === "/run" || absPath.startsWith("/run/brain-")) return { kind: "unknown" };
-      if (!hasExplicitReadPaths) return { kind: "unknown" };
-      if (knownReadPaths.some((rp) => isWithin(rp, absPath))) return { kind: "unknown" };
-      if (knownReadPaths.some((rp) => isWithin(absPath, rp)))
-        return { kind: "directory", workerPath: absPath };
-      if ((HOST_MASKS as readonly string[]).includes(absPath))
-        return { kind: "directory", workerPath: absPath };
-      return { kind: "absent" };
-    }
     return { kind: "unknown" };
   }
 

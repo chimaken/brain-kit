@@ -84,6 +84,19 @@ function anyArea(path: string): IngestionSource | null {
     ? "chat_attachment"
     : null;
 }
+function normalizedBrainRoots(
+  brainPath: string | undefined,
+  brainAliases?: readonly string[],
+): string[] {
+  const roots: string[] = [];
+  for (const candidate of [brainPath, ...(brainAliases ?? [])]) {
+    if (!candidate) continue;
+    const normalized = posix.normalize(candidate).replace(/\/$/, "");
+    if (normalized && !roots.includes(normalized)) roots.push(normalized);
+  }
+  return roots;
+}
+
 /**
  * The untrusted area a path names. Relative paths resolve against the brain
  * (the worker's cwd) and absolute ones are normalized first, so `.` and `..`
@@ -95,9 +108,11 @@ function pathSource(
   path: string,
   brainPath: string | undefined,
   cwd?: string,
+  brainAliases?: readonly string[],
 ): IngestionSource | null {
   if (!path) return null;
-  const base = cwd?.startsWith("/") ? cwd : brainPath;
+  const roots = normalizedBrainRoots(brainPath, brainAliases);
+  const base = cwd?.startsWith("/") ? cwd : roots[0];
   if (!path.startsWith("/") && !base) {
     const relative = posix.normalize(path);
     return relative.startsWith("../") ? anyArea(relative) : leadingArea(relative);
@@ -111,10 +126,7 @@ function pathSource(
     )
   )
     return "workspace_read";
-  for (const root of [
-    brainPath && posix.normalize(brainPath).replace(/\/$/, ""),
-    WORKER_AREA_ROOT,
-  ]) {
+  for (const root of [...roots, WORKER_AREA_ROOT]) {
     if (root && isWithin(root, absolute, { includeRoot: false }))
       return leadingArea(absolute.slice(root.length + 1));
   }
@@ -125,19 +137,25 @@ function pathSource(
  * The brain-relative record key a file-tool path names, or null when it names
  * nothing inside the brain. A relative path resolves against the call's
  * reported `cwd` when known (else the brain); an absolute one only counts
- * below the brain's host path, so a view the host cannot name is not matched
- * against marks.
+ * below the brain's host path (or canonical alias when the host brain path is
+ * a symlink), so a view the host cannot name is not matched against marks.
  */
-function brainRelative(path: string, brainPath: string | undefined, cwd?: string): string | null {
+function brainRelative(
+  path: string,
+  brainPath: string | undefined,
+  cwd?: string,
+  brainAliases?: readonly string[],
+): string | null {
   if (!path) return null;
+  const roots = normalizedBrainRoots(brainPath, brainAliases);
   let relative: string;
-  if (!path.startsWith("/") && !(cwd?.startsWith("/") && brainPath))
+  if (!path.startsWith("/") && !(cwd?.startsWith("/") && roots.length > 0))
     relative = posix.normalize(path);
   else {
-    const root = brainPath && posix.normalize(brainPath).replace(/\/$/, "");
     const absolute = path.startsWith("/") ? posix.normalize(path) : posix.resolve(cwd!, path);
-    if (!root || !isWithin(root, absolute, { includeRoot: false })) return null;
-    relative = absolute.slice(root.length + 1);
+    const matched = roots.find((root) => isWithin(root, absolute, { includeRoot: false }));
+    if (!matched) return null;
+    relative = absolute.slice(matched.length + 1);
   }
   relative = relative.replace(/\/$/, "");
   return relative && relative !== "." && relative !== ".." && !relative.startsWith("../")
@@ -151,10 +169,11 @@ function fileSource(
   brainPath: string | undefined,
   marked: MarkedLookup | undefined,
   cwd?: string,
+  brainAliases?: readonly string[],
 ): IngestionSource | null {
-  const area = pathSource(path, brainPath, cwd);
+  const area = pathSource(path, brainPath, cwd, brainAliases);
   if (area || !marked) return area;
-  const relative = brainRelative(path, brainPath, cwd);
+  const relative = brainRelative(path, brainPath, cwd, brainAliases);
   return relative !== null && marked(relative) ? "user_marked" : null;
 }
 
@@ -222,6 +241,7 @@ function fileSignals(
   marked: MarkedLookup | undefined,
   detector: "tool_file_input" | "tool_search_output",
   cwd?: string,
+  brainAliases?: readonly string[],
 ): IngestionSignal[] {
   if (Buffer.byteLength(path) > 1024)
     return [{ source: "legacy_unknown", detector, key: "unknown_path" }];
@@ -230,9 +250,9 @@ function fileSignals(
       ? posix.resolve(cwd, path)
       : posix.normalize(path);
   const result: IngestionSignal[] = [];
-  const area = pathSource(path, brainPath, cwd);
+  const area = pathSource(path, brainPath, cwd, brainAliases);
   if (area) result.push({ source: area, detector, key: normalized });
-  const relative = brainRelative(path, brainPath, cwd);
+  const relative = brainRelative(path, brainPath, cwd, brainAliases);
   // A workspace/staged/attachment signal must never hide the explicit mark.
   try {
     if (relative !== null && marked?.(relative))
@@ -250,6 +270,11 @@ export function inputTaintSignals(
   marked?: MarkedLookup,
   shellProxied = false,
   cwd?: string,
+  options?: {
+    brainAliases?: readonly string[];
+    cwdConflict?: boolean;
+    conflictCwds?: readonly string[];
+  },
 ): IngestionSignal[] {
   const source = inputTaintSource(tool, input, brainPath, undefined, shellProxied, cwd);
   if (tool === "reference_read" || tool === "mcp__brain-ui__reference_read")
@@ -257,7 +282,36 @@ export function inputTaintSignals(
   const key = FILE_TOOLS[tool.replace(/^mcp__brain(?:-ui)?__/, "")];
   const path =
     key && input && typeof input === "object" ? (input as Record<string, unknown>)[key] : undefined;
-  if (typeof path === "string") return fileSignals(path, brainPath, marked, "tool_file_input", cwd);
+  if (typeof path === "string") {
+    if (options?.cwdConflict && !path.startsWith("/")) {
+      const seen = new Set<string>();
+      const collected: IngestionSignal[] = [];
+      for (const candidateCwd of [undefined, ...(options.conflictCwds ?? [])]) {
+        for (const signal of fileSignals(
+          path,
+          brainPath,
+          marked,
+          "tool_file_input",
+          candidateCwd,
+          options.brainAliases,
+        )) {
+          const id = ingestionSignalIdentity(signal);
+          if (!seen.has(id)) {
+            seen.add(id);
+            collected.push(signal);
+          }
+        }
+      }
+      const unknown: IngestionSignal = {
+        source: "legacy_unknown",
+        detector: "tool_file_input",
+        key: "unknown_cwd",
+      };
+      if (!seen.has(ingestionSignalIdentity(unknown))) collected.push(unknown);
+      return collected;
+    }
+    return fileSignals(path, brainPath, marked, "tool_file_input", cwd, options?.brainAliases);
+  }
   if (!source) return [];
   if (source === "web_fetch" || source === "web_search") {
     const object = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
@@ -313,6 +367,12 @@ interface SearchOutputContext {
   directoryVerified?: boolean;
   /** Runtime-reported working directory for this call (G1). */
   cwd?: string;
+  /** True when hooks for this call reported conflicting working directories (G1). */
+  cwdConflict?: boolean;
+  /** Distinct observed working directories when `cwdConflict` is true, so marks under any observed cwd survive. */
+  conflictCwds?: readonly string[];
+  /** Canonical/alias brain roots when the host brainPath is a symlink. */
+  brainAliases?: readonly string[];
   /** Single host view resolver bound to the worker's stable checkpoint and `cwd` (G1-G3). */
   resolvePath?: (path: string) => WorkerPathResolution;
 }
@@ -474,25 +534,33 @@ export function outputTaintSignals(
         unknown = true;
         return;
       }
-      for (const signal of fileSignals(
-        path,
-        brainPath,
-        marked,
-        "tool_search_output",
-        context?.cwd,
-      )) {
-        if (signal.source === "legacy_unknown") {
-          unknown = true;
-          continue;
+      const relativeConflict = Boolean(context?.cwdConflict && !path.startsWith("/"));
+      if (relativeConflict) unknown = true;
+      const cwdsToCheck: readonly (string | undefined)[] = relativeConflict
+        ? [undefined, ...(context?.conflictCwds ?? [])]
+        : [context?.cwd];
+      for (const candidateCwd of cwdsToCheck) {
+        for (const signal of fileSignals(
+          path,
+          brainPath,
+          marked,
+          "tool_search_output",
+          candidateCwd,
+          context?.brainAliases,
+        )) {
+          if (signal.source === "legacy_unknown") {
+            unknown = true;
+            continue;
+          }
+          const key = ingestionSignalIdentity(signal);
+          if (seen.has(key)) continue;
+          if (result.length >= 256) {
+            unknown = true;
+            continue;
+          }
+          seen.add(key);
+          result.push(signal);
         }
-        const key = ingestionSignalIdentity(signal);
-        if (seen.has(key)) continue;
-        if (result.length >= 256) {
-          unknown = true;
-          continue;
-        }
-        seen.add(key);
-        result.push(signal);
       }
     };
     const inspectJoined = (
@@ -501,6 +569,9 @@ export function outputTaintSignals(
       canCheckView: boolean,
     ) => {
       let joinChecks = 0;
+      const joinedCwds: readonly (string | undefined)[] = context?.cwdConflict
+        ? [undefined, ...(context.conflictCwds ?? [])]
+        : [context?.cwd];
       joins: for (let start = 0; start < rawLines.length - 1; start++) {
         let prefix = rawLines[start]!;
         for (let end = start + 1; end < rawLines.length; end++) {
@@ -511,14 +582,21 @@ export function outputTaintSignals(
             const joined = prefixWithNl + tail;
             if (Buffer.byteLength(joined) > 1024) continue;
             if (++joinChecks > 4096) break joins;
-            const relative = brainRelative(joined, brainPath, context?.cwd);
-            try {
-              if (relative !== null && marked?.(relative)) {
-                add(joined);
+            for (const candidateCwd of joinedCwds) {
+              const relative = brainRelative(
+                joined,
+                brainPath,
+                candidateCwd,
+                context?.brainAliases,
+              );
+              try {
+                if (relative !== null && marked?.(relative)) {
+                  add(joined);
+                  unknown = true;
+                }
+              } catch {
                 unknown = true;
               }
-            } catch {
-              unknown = true;
             }
             if (canCheckView && context?.resolvePath) {
               try {
@@ -661,7 +739,9 @@ export function outputTaintSignals(
               if (legacy && /:[1-9][0-9]*:/.test(line)) {
                 content(line, true);
                 const relative =
-                  Buffer.byteLength(line) <= 1024 ? brainRelative(line, brainPath) : null;
+                  Buffer.byteLength(line) <= 1024
+                    ? brainRelative(line, brainPath, undefined, context?.brainAliases)
+                    : null;
                 try {
                   if (relative !== null && marked?.(relative)) add(line);
                 } catch {
@@ -675,7 +755,7 @@ export function outputTaintSignals(
             if (++candidates > 4096) break joins;
             const joined = lines.slice(start, start + span).join("\n");
             if (Buffer.byteLength(joined) > 1024) continue;
-            const relative = brainRelative(joined, brainPath);
+            const relative = brainRelative(joined, brainPath, undefined, context?.brainAliases);
             try {
               if (relative !== null && marked?.(relative)) add(joined);
             } catch {
