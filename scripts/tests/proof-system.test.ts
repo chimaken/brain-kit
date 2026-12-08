@@ -728,6 +728,83 @@ describe("timeout-change check", () => {
     ]);
   });
 
+  // #5664: a constant's value ends where its expression ends, and an outer assignment hides nothing.
+  const HELPERS = "packages/core/tests/helpers/ithaca.ts";
+  const ONE_LINE = [
+    "export async function until(check: () => boolean, timeout = 15_000) {",
+    "  const end = Date.now() + timeout;",
+    "  while (!check() && Date.now() < end) await Bun.sleep(5);",
+    "}",
+    "export const ready = async (path: string) => { const deadline = Date.now() + 5000; await until(() => path.length > 0 && Date.now() < deadline); };",
+    "export async function moored(path: string) { const deadline = Date.now() + 5000; return path.length > 0 && Date.now() < deadline; }",
+    "export const cron = 'const SCRATCH_DEADLINE_MS = 5 * 60 * 1000';",
+    "",
+  ].join("\n");
+  // The same helpers as oxfmt writes them.
+  const FORMATTED = [
+    "export async function until(",
+    "  check: () => boolean,",
+    "  timeout = 15_000,",
+    ") {",
+    "  const end = Date.now() + timeout;",
+    "  while (!check() && Date.now() < end) await Bun.sleep(5);",
+    "}",
+    "export const ready = async (path: string) => {",
+    "  const deadline = Date.now() + 5000;",
+    "  await until(() => path.length > 0 && Date.now() < deadline);",
+    "};",
+    "export async function moored(path: string) {",
+    "  const deadline = Date.now() + 5000;",
+    "  return path.length > 0 && Date.now() < deadline;",
+    "}",
+    'export const cron = "const SCRATCH_DEADLINE_MS = 5 * 60 * 1000";',
+    "",
+  ].join("\n");
+
+  test("rewrapping timeout constants without changing them is not flagged", () => {
+    const repo = fixture({ ...BASE_FILES, [HELPERS]: ONE_LINE });
+    const head = repo.commit({ [HELPERS]: FORMATTED }, "format");
+    expect(classify(repo.base, head, { cwd: repo.dir }).reasons, "REWRAPPED_CONSTANTS").toEqual([]);
+  });
+
+  test("lowering a rewrapped parameter default or inner deadline is flagged", () => {
+    const repo = fixture({ ...BASE_FILES, [HELPERS]: ONE_LINE });
+    const head = repo.commit(
+      {
+        [HELPERS]: FORMATTED.replace("timeout = 15_000,", "timeout = 10_000,").replace(
+          "  const deadline = Date.now() + 5000;\n  await",
+          "  const deadline = Date.now() + 2000;\n  await",
+        ),
+      },
+      "format and tighten",
+    );
+    expect(
+      classify(repo.base, head, { cwd: repo.dir }).reasons,
+      "REWRAPPED_CONSTANTS_LOWERED",
+    ).toEqual([
+      {
+        kind: "timeout-change",
+        path: HELPERS,
+        line: 3,
+        side: "head",
+        signal: "constant",
+        name: "timeout",
+        from: "15000",
+        to: "10000",
+      },
+      {
+        kind: "timeout-change",
+        path: HELPERS,
+        line: 9,
+        side: "head",
+        signal: "constant",
+        name: "deadline",
+        from: "Date.now()+5000",
+        to: "Date.now()+2000",
+      },
+    ]);
+  });
+
   test("product source outside the test scope is not checked for timeouts", () => {
     const repo = fixture({
       ...BASE_FILES,
@@ -751,6 +828,16 @@ describe("timeout-change check", () => {
       { kind: "constant", name: "deadlineMs", value: "2.5" },
     ]);
     expect(timeoutSignals("setTimeout(resolve, 100);")).toEqual([]);
+    // A value ends with its expression (#5664).
+    expect(
+      timeoutSignals("async function f(page: Page, timeout = 15_000): Promise<void> {"),
+    ).toEqual([{ kind: "constant", name: "timeout", value: "15000" }]);
+    expect(
+      timeoutSignals("async function ready(path: string) { const deadline = Date.now() + 5000; }"),
+    ).toEqual([{ kind: "constant", name: "deadline", value: "Date.now()+5000" }]);
+    expect(timeoutSignals("  'const SCRATCH_DEADLINE_MS = 5 * 60 * 1000',")).toEqual([
+      { kind: "constant", name: "SCRATCH_DEADLINE_MS", value: "5*60*1000" },
+    ]);
     // Test and hook deadlines are read from the syntax tree, never from one line (#5634).
     expect(timeoutSignals("}, watchdogMs(27_000));")).toEqual([]);
     expect(timeoutSignals('test("x", fn, { timeout: watchdogMs(5 * 1000) });')).toEqual([

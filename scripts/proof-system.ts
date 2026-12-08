@@ -150,14 +150,37 @@ export function raisedOrEqual(from: string, to: string): boolean {
   );
 }
 
+/** `text` up to its first unbalanced closing bracket or unclosed quote: the
+ * end of a parameter default (`timeout = 15_000) {`), a destructured default
+ * (`timeout = 5 }`) or an assignment written inside a string (`"t = 5"`). */
+function balanced(text: string): string {
+  let depth = 0;
+  let quote: { char: string; at: number } | undefined;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]!;
+    if (quote) {
+      if (char === "\\") index++;
+      else if (char === quote.char) quote = undefined;
+    } else if ("'\"`".includes(char)) quote = { char, at: index };
+    else if ("([{".includes(char)) depth++;
+    else if (")]}".includes(char) && --depth < 0) return text.slice(0, index);
+  }
+  return quote ? text.slice(0, quote.at) : text;
+}
+
 /** The timeout and deadline values one source line declares, read syntactically. */
 export function timeoutSignals(line: string): Signal[] {
   const signals: Signal[] = [];
   // `const RESTART_DEADLINE_MS = 30_000`, `let fooTimeout: number = A ? 1 : 2`.
+  // A type annotation never spans a bracket, and the value is read ahead
+  // without consuming it, so an assignment after a parameter or inside a value
+  // (`ready = () => { const deadline = Date.now() + 5000; }`) is read too (#5664).
   for (const m of line.matchAll(
-    new RegExp(String.raw`\b(${IDENT})\s*(?::\s*[^=;,]+?)?\s*=(?![=>])\s*([^;,]*\d[^;,]*)`, "g"),
+    new RegExp(String.raw`\b(${IDENT})\s*(?::\s*[^=;,(){}]+?)?\s*=(?![=>])(?=\s*([^;,]*))`, "g"),
   )) {
-    if (TIMING.test(m[1]!)) signals.push({ kind: "constant", name: m[1]!, value: norm(m[2]!) });
+    const value = balanced(m[2]!);
+    if (TIMING.test(m[1]!) && /\d/.test(value))
+      signals.push({ kind: "constant", name: m[1]!, value: norm(value) });
   }
   // `{ timeout: 5000 }`, `deadlineMs: 2_000`.
   for (const m of line.matchAll(
