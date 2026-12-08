@@ -399,6 +399,9 @@ test("T07 browser clock ahead of host keeps a dispatched save uncertain until ho
   await expect.element(button("Review change")).toBeEnabled();
   await expect.element(button("Cancel")).toBeEnabled();
   expect(s.host.textContent).toContain("Nothing was published");
+  expect(s.host.textContent).not.toContain("Save is not confirmed");
+  await button("Cancel").click();
+  expect(s.host.textContent).not.toContain("Save is not confirmed");
   expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
 });
 

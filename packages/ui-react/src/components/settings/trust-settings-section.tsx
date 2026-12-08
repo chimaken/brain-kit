@@ -456,6 +456,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   function expiredReview(value: Draft) {
     session.setState({ edit: draftEdit(value) });
     setChecking(false);
+    setNotice("");
     setError(
       "Review expired. Nothing was published. Refresh base and review again; your draft is kept.",
     );
@@ -496,6 +497,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       await load();
     } else if (receipt.stage === "refused") {
       session.setState({ edit: draftEdit(pending.draft) });
+      setNotice("");
       setError(
         `Nothing saved: ${receipt.reason ?? "refused"}. Refresh the base and review again; your draft is kept.`,
       );
@@ -508,6 +510,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
           requestId: next.receipt.requestId,
         },
       });
+      setNotice("");
       setError(`Change not confirmed: ${receipt.reason ?? receipt.stage}. Your draft is kept.`);
     }
   }
@@ -560,6 +563,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
             requestId: pending.requestId,
           },
         });
+        setNotice("");
         setError(
           "Receipt unavailable. Save outcome remains unknown. You can leave without replaying or confirming it.",
         );
