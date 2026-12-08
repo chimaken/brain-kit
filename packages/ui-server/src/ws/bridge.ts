@@ -353,11 +353,11 @@ export function applyIndexReads(
 export function applyLiveAuthority(
   ctx: Pick<
     BridgeContext,
-    "work" | "afterHolds" | "assertAuthority" | "principalIsAuthorized" | "signal"
+    "work" | "afterHolds" | "assertAuthority" | "principalIsAuthorized" | "signal" | "pauseHold"
   >,
   bridge: BackendBridge,
 ): void {
-  const { work, afterHolds, assertAuthority, principalIsAuthorized, signal } = ctx;
+  const { work, afterHolds, assertAuthority, principalIsAuthorized, signal, pauseHold } = ctx;
   for (const name of [
     "requestPermission",
     "askUser",
@@ -392,29 +392,33 @@ export function applyLiveAuthority(
           : undefined;
       const isNetworkTaintCard = first?.toolName === "Network" && first?.networkCard !== undefined;
       try {
-        return await afterHolds(() => {
-          if (isNetworkTaintCard) {
-            // Network taint cards allow sibling `recordingPending` writes and check
-            // non-pending recording health + authority inside `createPermissions` (#4966).
-            if (signal.aborted || !principalIsAuthorized())
-              throw new Error("This turn no longer has current principal authority.");
-          } else {
-            assertAuthority();
-          }
-          if (
-            work?.posture === "voice" &&
-            [
-              "askUserList",
-              "askUserRank",
-              "askUserForm",
-              "requestMask",
-              "requestImageMarkup",
-              "pruneScratch",
-            ].includes(name)
-          )
-            throw new Error("This capability is outside the voice membership.");
-          return (original as (...input: unknown[]) => unknown)(...args);
-        });
+        // Other effects wait out a sibling's pending evidence write as a hold (#4578).
+        return await afterHolds(
+          () => {
+            if (isNetworkTaintCard) {
+              // Network taint cards allow sibling `recordingPending` writes and check
+              // non-pending recording health + authority inside `createPermissions` (#4966).
+              if (signal.aborted || !principalIsAuthorized())
+                throw new Error("This turn no longer has current principal authority.");
+            } else {
+              assertAuthority();
+            }
+            if (
+              work?.posture === "voice" &&
+              [
+                "askUserList",
+                "askUserRank",
+                "askUserForm",
+                "requestMask",
+                "requestImageMarkup",
+                "pruneScratch",
+              ].includes(name)
+            )
+              throw new Error("This capability is outside the voice membership.");
+            return (original as (...input: unknown[]) => unknown)(...args);
+          },
+          isNetworkTaintCard ? pauseHold : true,
+        );
       } catch (error) {
         return Promise.reject(error);
       }
