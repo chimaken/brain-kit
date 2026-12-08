@@ -13,6 +13,7 @@ import {
 } from "../../brain/provider-mask-refusal.js";
 import {
   AUTHORITY_HOLD_WAIT_MS,
+  EVIDENCE_HOLD_MS,
   waitForAuthority,
   waitWhile,
   type AuthorityHold,
@@ -115,10 +116,13 @@ export interface BridgeContext {
   recordingAvailable(): boolean;
   scopePaused(): boolean;
   isAuthorized(): boolean;
-  holdOf(held: () => boolean): AuthorityHold;
+  /** `held`, or a healthy sibling's pending evidence write unless `evidence` is false (#4578). */
+  holdOf(held: () => boolean, evidence?: boolean): AuthorityHold;
   readonly hold: AuthorityHold;
+  /** `hold` without pending evidence: a Network taint card admits a sibling's pending write itself (#4966). */
+  readonly pauseHold: AuthorityHold;
   assertAuthority(): void;
-  afterHolds<T>(effect: () => T, holds?: boolean): Promise<Awaited<T>>;
+  afterHolds<T>(effect: () => T, holds?: boolean | AuthorityHold): Promise<Awaited<T>>;
   /** Share state is a server record, not Markdown: a hold that begins mid-call does not void it. */
   current(): boolean;
   /** The name a backend registers a brain-ui bridge tool under. */
@@ -166,31 +170,66 @@ export function createBridgeContext(
       return false;
     }
   };
+  // A healthy sibling's evidence write pending in this turn's scope stops its
+  // host effects for a while and revokes nothing (#4578), as at tool
+  // admission (#4569). One unchanged pending state holds them for at most
+  // EVIDENCE_HOLD_MS from the first check that meets it; still pending after
+  // that, it reads as unavailable recording and refuses as before. Recorder
+  // loss, a failed write and revocation are never pending.
+  let evidenceHeld: { revision: string; since: number } | undefined;
+  const evidencePending = () => {
+    let now;
+    try {
+      now = safety?.read();
+    } catch {
+      now = undefined;
+    }
+    if (
+      !now?.recordingPending ||
+      now.recordingAvailable ||
+      now.operationRecordingAvailable !== true ||
+      !now.authorityCurrent
+    ) {
+      evidenceHeld = undefined;
+      return false;
+    }
+    if (evidenceHeld?.revision !== now.evidenceRevision)
+      evidenceHeld = { revision: now.evidenceRevision, since: performance.now() };
+    return performance.now() - evidenceHeld.since < EVIDENCE_HOLD_MS;
+  };
   // A journal observation or a scope pause stops host effects for a while but
   // revokes nothing (#2853). An effect waits for one, bounded, and checks again;
   // `isAuthorized` stays false while one is active, so nothing commits under it.
   const scopePaused = () => !!host.scope?.isPaused(turnId);
   const isAuthorized = () =>
     principalIsAuthorized() && recordingAvailable() && !host.journal?.isHeld() && !scopePaused();
-  // A pause ends with the user's answer, which has no event here; the wait rechecks it.
-  const holdOf = (held: () => boolean): AuthorityHold => ({
+  // A pause ends with the user's answer, and a pending write with its commit,
+  // neither of which has an event here; the wait rechecks them.
+  const holdOf = (held: () => boolean, evidence = true): AuthorityHold => ({
     waitMs: AUTHORITY_HOLD_WAIT_MS,
-    active: () => !signal.aborted && principalIsAuthorized() && held(),
+    active: () =>
+      !signal.aborted && principalIsAuthorized() && (held() || (evidence && evidencePending())),
     settled: () => (host.journal?.isHeld() ? host.journal.idle() : new Promise(() => {})),
   });
-  const hold = holdOf(() => !!host.journal?.isHeld() || scopePaused());
+  const paused = () => !!host.journal?.isHeld() || scopePaused();
+  const hold = holdOf(paused),
+    pauseHold = holdOf(paused, false);
   const assertAuthority = () => {
     if (signal.aborted || !isAuthorized())
       throw new Error("This turn no longer has current principal authority.");
   };
   /**
-   * Starts `effect` after earlier journal work and, with `holds`, once no hold
-   * remains, checked in the same tick it starts. A hold that begins after
+   * Starts `effect` after earlier journal work and, with `holds` (`hold`, or
+   * the one given), once no hold remains, checked in the same tick it
+   * starts. A hold that begins after
    * `idle()` resolves is waited out, bounded, rather than read as revoked
    * authority. Revocation or cancellation ends either wait at once; `effect`
    * still makes its own final check.
    */
-  const afterHolds = async <T>(effect: () => T, holds = true): Promise<Awaited<T>> => {
+  const afterHolds = async <T>(
+    effect: () => T,
+    holds: boolean | AuthorityHold = true,
+  ): Promise<Awaited<T>> => {
     const deadline = Date.now() + hold.waitMs;
     let idle = !host.journal;
     const idled = host.journal?.idle().then(() => {
@@ -203,10 +242,11 @@ export function createBridgeContext(
       deadline,
     );
     if (holds) {
-      while (hold.active() && (await waitForAuthority(hold, signal, deadline))) {
+      const waited = holds === true ? hold : holds;
+      while (waited.active() && (await waitForAuthority(waited, signal, deadline))) {
         /* Recheck in this tick. */
       }
-      if (hold.active())
+      if (waited.active())
         throw new Error(
           "This turn's host effect stayed held by a journal observation or a scope pause past the wait bound; nothing was applied.",
         );
@@ -252,6 +292,7 @@ export function createBridgeContext(
     isAuthorized,
     holdOf,
     hold,
+    pauseHold,
     assertAuthority,
     afterHolds,
     current: () => !signal.aborted && principalIsAuthorized(),
