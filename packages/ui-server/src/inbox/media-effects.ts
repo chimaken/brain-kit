@@ -308,13 +308,14 @@ export function createMediaEffects(
   }
 
   /** Begin a user journal turn covering the plan's files; a refused admission is a capture refusal. */
-  async function begin(turnId: string, files: PlanFile[]) {
+  async function begin(turnId: string, files: PlanFile[], principalId: string) {
     let failure: Error | undefined;
     await journal.begin(
       turnId,
       {
         sessionId: null,
         actor: "user",
+        principalId,
         model: null,
         profile: "strict",
         policyHash: null,
@@ -426,7 +427,7 @@ export function createMediaEffects(
           return refused("refused", "authorization-changed");
         let failed: () => Error | undefined;
         try {
-          failed = await begin(row.journal_turn_id, plan.files);
+          failed = await begin(row.journal_turn_id, plan.files, request.principalId);
           observed = true;
         } catch (error) {
           return refused(
@@ -636,7 +637,7 @@ export function createMediaEffects(
             files: [],
             undo: again,
           };
-        await begin(row.journal_turn_id, plan.files);
+        await begin(row.journal_turn_id, plan.files, request.principalId);
         observed = true;
         const files = await restore(
           plan.files,

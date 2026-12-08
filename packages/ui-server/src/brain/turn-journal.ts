@@ -113,6 +113,7 @@ type TurnRow = {
   turn_id: string;
   session_id: string | null;
   actor: "interactive" | "voice" | "user";
+  principal_id: string | null;
   kind: "turn" | "revert";
   source_turn_id: string | null;
   model: string | null;
@@ -2030,6 +2031,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       metadata: {
         sessionId: string | null;
         actor: "interactive" | "voice" | "user";
+        principalId?: string | null;
         model: string | null;
         profile: "strict" | "governed";
         policyHash: string | null;
@@ -2066,13 +2068,18 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
           await expireBacklog();
           end?.();
           end = steps?.("turn_insert");
+          const recordedPrincipalId =
+            typeof metadata.principalId === "string" && metadata.principalId.length > 0
+              ? metadata.principalId
+              : null;
           await retain(() =>
             write([
               statement(
-                "INSERT INTO turn_journal_turns (turn_id,session_id,actor,model,profile,policy_hash,pid,pid_start,started_at,state) VALUES (?,?,?,?,?,?,?,?,?,'recording') ON CONFLICT(turn_id) DO UPDATE SET started_at=excluded.started_at WHERE turn_journal_turns.kind='revert' AND turn_journal_turns.ended_at IS NULL",
+                "INSERT INTO turn_journal_turns (turn_id,session_id,actor,principal_id,model,profile,policy_hash,pid,pid_start,started_at,state) VALUES (?,?,?,?,?,?,?,?,?,?,'recording') ON CONFLICT(turn_id) DO UPDATE SET started_at=excluded.started_at,principal_id=COALESCE(turn_journal_turns.principal_id,excluded.principal_id) WHERE turn_journal_turns.kind='revert' AND turn_journal_turns.ended_at IS NULL",
                 turnId,
                 metadata.sessionId,
                 metadata.actor,
+                recordedPrincipalId,
                 metadata.model,
                 metadata.profile,
                 metadata.policyHash,
@@ -2770,6 +2777,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       turnId: string,
       sourceTurnId: string,
       versions: readonly (JournalVersion | null)[],
+      principalId?: string | null,
     ): Promise<void> {
       const source = db
         .query(
@@ -2777,11 +2785,14 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
         )
         .get(sourceTurnId) as TurnRow | null;
       if (!source) throw new JournalStorageUnavailable("source journal is unavailable");
+      const recordedPrincipalId =
+        typeof principalId === "string" && principalId.length > 0 ? principalId : null;
       await write([
         statement(
-          "INSERT INTO turn_journal_turns (turn_id,session_id,actor,model,profile,policy_hash,pid,pid_start,started_at,state,kind,source_turn_id) VALUES (?,?,'user',NULL,?,?,?,?,?,'recording','revert',?)",
+          "INSERT INTO turn_journal_turns (turn_id,session_id,actor,principal_id,model,profile,policy_hash,pid,pid_start,started_at,state,kind,source_turn_id) VALUES (?,?,'user',?,NULL,?,?,?,?,?,'recording','revert',?)",
           turnId,
           source.session_id,
+          recordedPrincipalId,
           source.profile,
           source.policy_hash,
           SELF.pid,
@@ -2905,6 +2916,15 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
               .all(turnId) as { checkout: string }[]
           ).map((row) => row.checkout)
         : [];
+    },
+    /** The principal recorded for this session turn, or null when absent or unattributed. */
+    turnPrincipal(sessionId: string, turnId: string): string | null {
+      const row = db
+        .query("SELECT principal_id FROM turn_journal_turns WHERE turn_id=? AND session_id=?")
+        .get(turnId, sessionId) as { principal_id: unknown } | null;
+      return typeof row?.principal_id === "string" && row.principal_id.length > 0
+        ? row.principal_id
+        : null;
     },
     details(sessionId: string, turnId: string): TurnJournalDetails | null {
       const row = db
