@@ -50,12 +50,44 @@ export function verificationCommands(plan: CheckPlan, root: string): Command[] {
   return commands;
 }
 
+const RECEIPT = "BRAIN_CHECK_COMMAND ";
+
+/**
+ * Which lines of a log are fallout of a runner stop (#5043). When a command
+ * fails, `runCommands` stops the commands still running. Before it signals
+ * one, it prints that command's `stop` receipt, which names the command and
+ * the sibling that failed (`failed`), or the signal the runner received
+ * (`interrupted`). Everything printed from there until the command's
+ * `interrupted` receipt is fallout of the stop: the failure that caused it is
+ * the sibling's, printed before. The receipts themselves are not fallout. A
+ * line may carry a timestamp prefix, as a hosted job log's does.
+ */
+export function stopFallout(lines: readonly string[]): boolean[] {
+  const stopped = new Set<string>();
+  return lines.map((line) => {
+    const at = line.indexOf(RECEIPT);
+    if (at < 0) return stopped.size > 0;
+    let value: { event?: unknown; id?: unknown };
+    try {
+      value = JSON.parse(line.slice(at + RECEIPT.length));
+    } catch {
+      // Output that mentions the prefix is not a receipt.
+      return stopped.size > 0;
+    }
+    if (typeof value.id === "string") {
+      if (value.event === "stop") stopped.add(value.id);
+      else if (value.event === "interrupted" || value.event === "finish") stopped.delete(value.id);
+    }
+    return false;
+  });
+}
+
 let receiptWriteFailed = false;
 
 /** Receipts contain names/status only, never command environments or credentials. */
 function receipt(value: Record<string, unknown>): void {
   const line = JSON.stringify({ at: new Date().toISOString(), ...value });
-  console.log(`BRAIN_CHECK_COMMAND ${line}`);
+  console.log(`${RECEIPT}${line}`);
   if (process.env.CI_COMMAND_RECEIPTS) {
     try {
       appendFileSync(process.env.CI_COMMAND_RECEIPTS, `${line}\n`);
@@ -77,14 +109,30 @@ export async function runCommands(
   if (!Number.isSafeInteger(cleanupGraceMs) || cleanupGraceMs < 1 || cleanupGraceMs > 60_000)
     throw new Error("Invalid coordinator cleanup grace");
   const children: ReturnType<typeof Bun.spawn>[] = [];
+  const commandOf = new Map<ReturnType<typeof Bun.spawn>, { id: string; name: string }>();
   const stopped = new Set<ReturnType<typeof Bun.spawn>>();
   let interrupted = false;
   let failed = false;
+  // What stops the batch: the first command that failed, or the signal the runner received.
+  let cause: { failed: string } | { interrupted: string } | undefined;
   let next = 0;
   const stop = (signal: "SIGINT" | "SIGTERM" | "SIGHUP" = "SIGTERM") => {
     for (const child of children) {
       try {
-        if (child.exitCode === null) stopped.add(child);
+        if (child.exitCode === null && !stopped.has(child)) {
+          stopped.add(child);
+          // Before the signal, so whatever the command prints after it reads as fallout (stopFallout).
+          const { id, name } = commandOf.get(child)!;
+          const why = !cause
+            ? "the batch failed"
+            : "failed" in cause
+              ? `${cause.failed} failed`
+              : `the runner received ${cause.interrupted}`;
+          console.log(
+            `Stopping ${name}: ${why}. What it prints until its interrupted receipt is fallout of this stop.`,
+          );
+          receipt({ event: "stop", id, name, ...cause, signal });
+        }
         // Include compilers/CLI grandchildren, not just their Bun wrapper.
         if (process.platform === "win32") {
           if (child.exitCode === null) child.kill(signal);
@@ -94,7 +142,8 @@ export async function runCommands(
       }
     }
   };
-  const interrupt = () => {
+  const interrupt = (signal: NodeJS.Signals) => {
+    cause ??= { interrupted: signal };
     interrupted = true;
     stop();
   };
@@ -144,6 +193,7 @@ export async function runCommands(
             env,
           });
           children.push(child);
+          commandOf.set(child, { id, name: command.name });
           command.started?.();
           let timedOut = false,
             force: ReturnType<typeof setTimeout> | undefined;
@@ -190,6 +240,7 @@ export async function runCommands(
             throw new Error(`${command.name} failed (${child.signalCode ?? code})`);
         } catch (error) {
           failed = true;
+          cause ??= { failed: command.name };
           throw error;
         }
       }

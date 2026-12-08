@@ -99,6 +99,26 @@ describe("reading a job log", () => {
     ]);
   });
 
+  test("what a command printed after the runner stopped it is left out, and counted (#5043)", () => {
+    const receipt = (value: Record<string, unknown>) =>
+      `BRAIN_CHECK_COMMAND ${JSON.stringify({ at: "2026-07-12T09:00:40.000Z", ...value })}`;
+    const stopped = [
+      `2026-07-12T09:00:40.0000000Z \u001b[31m(fail)\u001b[0m the ship > reefs the sail [4.01ms]`,
+      `2026-07-12T09:00:40.1000000Z ${receipt({ event: "finish", id: "b", name: "complete unit worker 2/2", exitCode: 1, signal: null })}`,
+      `2026-07-12T09:00:40.1010000Z ${receipt({ event: "stop", id: "a", name: "complete unit worker 1/2", failed: "complete unit worker 2/2", signal: "SIGTERM" })}`,
+      "2026-07-12T09:00:40.1500000Z error: goto: Target page, context or browser has been closed",
+      "2026-07-12T09:00:40.1510000Z \u001b[31m(fail)\u001b[0m drafts > 900 desktop [7577.00ms]",
+      "2026-07-12T09:00:40.1550000Z \u001b[31m(fail)\u001b[0m drafts > 1440 desktop [4.00ms]",
+      `2026-07-12T09:00:41.2000000Z ${receipt({ event: "interrupted", id: "a", name: "complete unit worker 1/2", exitCode: null, signal: "SIGKILL" })}`,
+      "2026-07-12T09:00:41.3000000Z ##[error]Process completed with exit code 1.",
+    ].join("\n");
+    expect(failingLines(stopped)).toEqual([
+      "(fail) the ship > reefs the sail [4.01ms]",
+      "##[error]Process completed with exit code 1.",
+      "(3 failing lines printed by a command the runner had stopped left out: fallout of the stop)",
+    ]);
+  });
+
   test("a long failure is cut, and says by how much", () => {
     const many = Array.from({ length: 12 }, (_, index) => `(fail) case ${index}`).join("\n");
     expect(failingLines(many, 10)).toEqual([
