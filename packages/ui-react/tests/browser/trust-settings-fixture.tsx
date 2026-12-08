@@ -1,5 +1,6 @@
 import { expect, type TestContext } from "vitest";
 import { page } from "vitest/browser";
+import type { AgentPolicyRead } from "@schlessera/brain-ui-sdk/protocol";
 import { TrustSettingsSection } from "../../src/components/settings/trust-settings-section.js";
 import type {
   TrustChange,
@@ -25,7 +26,7 @@ export async function trustScene(
   width: number,
   theme: string,
   rules: TrustRule[] = [],
-  options: { checkPointerPremise?: boolean } = {},
+  options: { checkPointerPremise?: boolean; policy?: Partial<AgentPolicyRead> } = {},
 ) {
   let read: TrustSettingsRead = {
     revision: "0",
@@ -65,6 +66,7 @@ export async function trustScene(
   let prepareReplies = 0,
     commitEnforced = true;
   let releasePrepare: (() => void) | undefined;
+  let policyOverride: Partial<AgentPolicyRead> | null = options.policy ?? null;
   const s = await mount(
     ctx,
     width,
@@ -74,6 +76,7 @@ export async function trustScene(
       calls.push({ path, body });
       if (path.endsWith("/agent-policy")) {
         const hash = read.policyHash;
+        const override = policyOverride;
         if (policyWait) await policyWait;
         return policyFailure
           ? Response.json({ reason: "unavailable" }, { status: policyFailure })
@@ -86,6 +89,7 @@ export async function trustScene(
               profiles: { interactive: "governed", voice: "strict" },
               protectedPaths: [],
               workerLimits: null,
+              ...override,
             });
       }
       if (path.endsWith("/trust-settings/prepare")) {
@@ -205,6 +209,9 @@ export async function trustScene(
     },
     failPolicy(status: number) {
       policyFailure = status;
+    },
+    setPolicy(next: Partial<AgentPolicyRead> | null) {
+      policyOverride = next;
     },
     unavailableCommit() {
       commitEnforced = false;

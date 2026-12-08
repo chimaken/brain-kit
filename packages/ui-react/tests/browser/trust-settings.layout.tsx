@@ -40,11 +40,17 @@ import { page, userEvent } from "vitest/browser";
 import { flushSync } from "react-dom";
 import { PasskeyList } from "../../src/components/settings/passkey-list.js";
 import { TrustSettingsSection } from "../../src/components/settings/trust-settings-section.js";
+import type { AgentPolicyRead } from "@schlessera/brain-ui-sdk/protocol";
 import type { TrustChange, TrustRule, TrustSettingsRead } from "../../src/lib/trust-settings.js";
 import { button, rule, trustScene } from "./trust-settings-fixture.js";
 
-const scene = (ctx: TestContext, width: number, theme: string, rules: TrustRule[] = []) =>
-  trustScene(ctx, width, theme, rules, { checkPointerPremise: false });
+const scene = (
+  ctx: TestContext,
+  width: number,
+  theme: string,
+  rules: TrustRule[] = [],
+  policy?: Partial<AgentPolicyRead>,
+) => trustScene(ctx, width, theme, rules, { checkPointerPremise: false, policy });
 
 for (const width of [320, 1280])
   for (const theme of ["dark", "light"]) {
@@ -683,11 +689,16 @@ test("T18 mixed-version observation gaps never rebase a selected rule across rev
 test("T22 pending and failed policy facts never label an old hash as enforcing", async (ctx) => {
   const s = await scene(ctx, 320, "dark");
   await expect.poll(() => s.host.textContent).toContain("Enforcing version: built-in defaults");
+  expect(s.host.textContent).toContain("No policy file. Built-in defaults apply.");
   s.holdPolicy();
   s.setRead({ policyHash: "b".repeat(64) });
   window.dispatchEvent(new Event("focus"));
   await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(2);
   expect(s.host.textContent).not.toContain("Enforcing version: built-in defaults");
+  expect(s.host.textContent).not.toContain("Built-in defaults apply.");
+  expect(s.host.textContent).toContain(
+    "No policy file on the last read; current enforcement is refreshing.",
+  );
   s.failPolicy(503);
   s.releasePolicy();
   await expect
@@ -696,6 +707,103 @@ test("T22 pending and failed policy facts never label an old hash as enforcing",
   s.failPolicy(0);
   window.dispatchEvent(new Event("focus"));
   await expect.poll(() => s.host.textContent).toContain(`Enforcing version: ${"b".repeat(64)}`);
+});
+
+test("T22 last_valid warning never claims current enforcement while refreshing or unavailable", async (ctx) => {
+  const oldHash = "a".repeat(64),
+    newHash = "b".repeat(64);
+  const s = await scene(ctx, 320, "dark", [], {
+    source: "last_valid",
+    hash: oldHash,
+    errors: ["invalid rule"],
+  });
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain(
+      `The policy file does not validate: invalid rule. Enforcing the last valid version ${oldHash}.`,
+    );
+  expect(s.host.textContent).toContain(`Enforcing version: ${oldHash}`);
+
+  s.holdPolicy();
+  s.setPolicy({ source: "last_valid", hash: newHash, errors: ["still invalid"] });
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(2);
+  expect(s.host.textContent).toContain(`Last read version: ${oldHash}`);
+  expect(s.host.textContent).toContain("Refreshing enforcing policy…");
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).not.toContain("The policy file does not validate:");
+  expect(s.host.textContent).toContain(
+    `Last read policy file did not validate: invalid rule. Last read valid version ${oldHash}; current enforcement is refreshing.`,
+  );
+
+  s.failPolicy(503);
+  s.releasePolicy();
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain("Could not read this brain's enforcing policy");
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).not.toContain(oldHash);
+
+  s.failPolicy(0);
+  s.holdPolicy();
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(3);
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).toContain(
+    `Last read policy file did not validate: invalid rule. Last read valid version ${oldHash}; current enforcement is refreshing.`,
+  );
+
+  s.releasePolicy();
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain(
+      `The policy file does not validate: still invalid. Enforcing the last valid version ${newHash}.`,
+    );
+  expect(s.host.textContent).toContain(`Enforcing version: ${newHash}`);
+
+  s.holdPolicy();
+  s.setRead({ policyHash: newHash });
+  s.setPolicy(null);
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(4);
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).toContain(
+    `Last read policy file did not validate: still invalid. Last read valid version ${newHash}; current enforcement is refreshing.`,
+  );
+
+  s.releasePolicy();
+  await expect.poll(() => s.host.textContent).toContain(`Enforcing version: ${newHash}`);
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).not.toContain("Last read policy file did not validate");
+  expect(s.host.textContent).not.toContain("The policy file does not validate");
+});
+
+test("T22 invalid policy with default fallback never claims defaults apply while refreshing", async (ctx) => {
+  const s = await scene(ctx, 320, "dark", [], {
+    source: "default",
+    hash: null,
+    errors: ["bad schema"],
+  });
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain(
+      "The policy file does not validate: bad schema. No valid policy has been loaded; built-in defaults apply.",
+    );
+
+  s.holdPolicy();
+  s.setRead({ policyHash: "b".repeat(64) });
+  s.setPolicy(null);
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(2);
+  expect(s.host.textContent).not.toContain("built-in defaults apply");
+  expect(s.host.textContent).not.toContain("The policy file does not validate:");
+  expect(s.host.textContent).toContain(
+    "Last read policy file did not validate: bad schema. No valid policy was loaded on the last read; current enforcement is refreshing.",
+  );
+
+  s.releasePolicy();
+  await expect.poll(() => s.host.textContent).toContain(`Enforcing version: ${"b".repeat(64)}`);
+  expect(s.host.textContent).not.toContain("Last read policy file did not validate");
 });
 
 for (const phase of ["preparing", "committing"] as const)
