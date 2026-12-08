@@ -26,6 +26,7 @@ import { DEFAULT_REPO, type Gh } from "./issue-queue";
 import { RECEIPT_START } from "./check-receipt";
 import { commentBodies, newestReview, undisposed } from "./review-receipt";
 import { EXPECTED_FAILURE_PREFIX } from "./expected-failure-log";
+import { stopFallout } from "./ci-runner";
 import { realGh } from "./lib/gh";
 
 function must(gh: Gh, args: string[]): string {
@@ -90,6 +91,9 @@ const FAILING =
  * The lines of a job log worth reading: failures, without timestamps or colour.
  * A deliberate negative control's lines are counted, not shown: it fails by
  * design, and its parent reports in plain text whether it failed as designed.
+ * So are the lines a command printed after the CI runner stopped it
+ * (`stopFallout`, scripts/ci-runner.ts): the failure that caused the stop is
+ * the sibling's, shown above them (#5043).
  */
 export function failingLines(log: string, limit = 30): string[] {
   const lines = log.split("\n").map((line) =>
@@ -98,19 +102,28 @@ export function failingLines(log: string, limit = 30): string[] {
       .replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z /, "")
       .trimEnd(),
   );
-  const failing = lines.filter((line) => FAILING.test(line));
+  const fallout = stopFallout(lines);
+  const failing = lines.filter((line, index) => FAILING.test(line) && !fallout[index]);
+  const stopped = lines.filter((line, index) => FAILING.test(line) && fallout[index]).length;
   const found = failing.filter((line) => !line.startsWith(EXPECTED_FAILURE_PREFIX)),
     control = failing.length - found.length;
   const cut =
     found.length > limit
       ? [...found.slice(0, limit), `(+${found.length - limit} more failing lines)`]
       : found;
-  return control
-    ? [
-        ...cut,
-        `(${control} line${control === 1 ? "" : "s"} of a deliberate expected-failure control left out)`,
-      ]
-    : cut;
+  return [
+    ...cut,
+    ...(control
+      ? [
+          `(${control} line${control === 1 ? "" : "s"} of a deliberate expected-failure control left out)`,
+        ]
+      : []),
+    ...(stopped
+      ? [
+          `(${stopped} failing line${stopped === 1 ? "" : "s"} printed by a command the runner had stopped left out: fallout of the stop)`,
+        ]
+      : []),
+  ];
 }
 
 /** GitHub's comparison of two commits lists at most this many changed files, and does not page them. */
