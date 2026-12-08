@@ -140,6 +140,41 @@ const isLiteral = (node: ts.Node): boolean =>
 const isFunction = (node: ts.Node): node is ts.ArrowFunction | ts.FunctionExpression =>
   ts.isArrowFunction(node) || ts.isFunctionExpression(node);
 
+const titlePrinter = ts.createPrinter({ removeComments: true });
+
+/** Print the template from its syntax so formatting inside an interpolation is immaterial. */
+function templateTitle(title: ts.TemplateExpression, source: ts.SourceFile): string {
+  // Reparse the title so stripping source ranges cannot affect the audit's locations.
+  const text = title.getText(source);
+  const parsed = ts.createSourceFile(source.fileName, text, ts.ScriptTarget.Latest, true);
+  const [statement] = parsed.statements;
+  if (
+    !statement ||
+    !ts.isExpressionStatement(statement) ||
+    !ts.isTemplateExpression(statement.expression)
+  )
+    return text;
+
+  const { factory } = ts;
+  function normalize(node: ts.Node): ts.Node {
+    const updated = ts.visitEachChild(node, normalize, undefined);
+    if (ts.isArrayLiteralExpression(updated)) {
+      const { elements } = updated;
+      const last = elements.at(-1);
+      // Keep the comma that represents an array hole.
+      return factory.createArrayLiteralExpression(
+        last && ts.isOmittedExpression(last) ? elements : [...elements],
+      );
+    }
+    if (ts.isObjectLiteralExpression(updated))
+      return factory.createObjectLiteralExpression([...updated.properties]);
+    if (ts.isBlock(updated)) return factory.createBlock(updated.statements);
+    return ts.setTextRange(updated, { pos: -1, end: -1 });
+  }
+
+  return titlePrinter.printNode(ts.EmitHint.Expression, normalize(statement.expression), parsed);
+}
+
 export function scanSource(file: string, source: string): FileSignals {
   const sf = ts.createSourceFile(
     file,
@@ -160,13 +195,12 @@ export function scanSource(file: string, source: string): FileSignals {
   };
   const titles = new Map<string, number>();
   const declared: string[] = [];
-  /** A literal title as written; any other title as its source text, which survives a line shift. */
-  const labelOf = (node: ts.Node | undefined, fallback: string): string =>
-    !node || isFunction(node)
-      ? fallback
-      : ts.isStringLiteralLike(node)
-        ? node.text
-        : node.getText(sf).replace(/\s+/g, " ").slice(0, 120);
+  const labelOf = (node: ts.Node | undefined, fallback: string): string => {
+    if (!node || isFunction(node)) return fallback;
+    if (ts.isStringLiteralLike(node)) return node.text;
+    if (ts.isTemplateExpression(node)) return templateTitle(node, sf);
+    return node.getText(sf).replace(/\s+/g, " ").slice(0, 120);
+  };
   const qualify = (path: string, label: string): string => (path ? `${path} > ${label}` : label);
   let tests = 0,
     matchers = 0,
