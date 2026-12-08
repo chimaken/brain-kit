@@ -14,11 +14,12 @@ import { createTurnRecorder } from "../src/activity/recorder";
 import { createActivityStore } from "../src/activity/store";
 import { createWorkerViewResolver } from "../src/activity/worker-view";
 import { createUiDb } from "../src/db/client";
+import { openSqliteWriter } from "../src/db/write-worker";
 import { markKey, untrustedMarkOperations } from "../src/files/untrusted-marks";
 import { createGovernanceWrites } from "../src/governance/event-writes";
 import { queryGovernanceEvents, recordGovernanceEvent } from "../src/governance/events";
 import { createSafetyCollector } from "../src/governance/safety-collector";
-import { safetyCatalogCreated } from "../src/governance/safety-store";
+import { safetyCatalogCreated, safetyRecords } from "../src/governance/safety-store";
 
 const brain = "/srv/odysseus/brain";
 /** The sources a search's output reports, as the turn extractor reads them. */
@@ -1553,6 +1554,448 @@ test("symlink brainPath, mask/readPath precedence, reused toolUseId, and conflic
       "legacy_unknown",
     ]);
   } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("unhooked empty Grep and Glob display results retain unknown coverage in the real recorder and ledger (#4619)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-empty-display-"));
+  const db = createUiDb(join(root, "ui.db"));
+  const writer = openSqliteWriter(db);
+  const writes = createGovernanceWrites(db, writer);
+  const at = Date.UTC(2026, 6, 12);
+  const initSession = async (sessionId: string, turnId: string, backendId = "claude") => {
+    const bindingId = crypto.randomUUID();
+    await writes.safetyBegin({
+      turnId,
+      bindingId,
+      sessionId: null,
+      principalId: "odysseus",
+      backendId,
+      at,
+    });
+    db.query("INSERT INTO sessions(id,created_at,last_active_at,backend_id) VALUES(?,?,?,?)").run(
+      sessionId,
+      at,
+      at,
+      backendId,
+    );
+    db.query(
+      "INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES(?,'odysseus',?)",
+    ).run(sessionId, at);
+    safetyCatalogCreated(db, sessionId, "odysseus", turnId);
+    await writes.bind(turnId, sessionId);
+  };
+  const occurrences = (sessionId: string) =>
+    safetyRecords(db, sessionId)
+      .filter((record) => record.kind === "occurrence")
+      .map((record) => ({
+        source: (record.payload as { source: string }).source,
+        tool: (record.payload as { tool: string }).tool,
+        detector: (record.payload as { occurrence?: { detector: string } }).occurrence?.detector,
+      }));
+  try {
+    // Clean sibling chat stays normal while unhooked chats record unknown coverage.
+    await initSession("ithaca-clean", "turn-clean");
+    await writes.safetyReady("turn-clean", "claude", 1);
+    await writes.safetyEnd("turn-clean");
+
+    // 1. Empty display-only Glob and Grep (every mode + empty content block shapes + whitespace).
+    const cases: Array<{
+      id: string;
+      toolName: "Glob" | "Grep" | "grep";
+      input: Record<string, unknown>;
+      content: unknown;
+      backendId?: string;
+    }> = [
+      { id: "empty_glob_text", toolName: "Glob", input: { pattern: "**/*.md" }, content: "" },
+      { id: "empty_glob_parts", toolName: "Glob", input: { pattern: "notes/*.md" }, content: [] },
+      {
+        id: "whitespace_glob",
+        toolName: "Glob",
+        input: { pattern: "notes/*.md" },
+        content: [{ type: "text", text: " \n " }],
+      },
+      { id: "empty_grep_legacy", toolName: "Grep", input: { pattern: "sirens" }, content: "" },
+      {
+        id: "empty_grep_files",
+        toolName: "Grep",
+        input: { pattern: "sirens", output_mode: "files_with_matches" },
+        content: [{ type: "text", text: "" }],
+      },
+      {
+        id: "empty_grep_content",
+        toolName: "Grep",
+        input: { pattern: "sirens", output_mode: "content" },
+        content: [],
+      },
+      {
+        id: "empty_grep_count",
+        toolName: "Grep",
+        input: { pattern: "sirens", output_mode: "count" },
+        content: "",
+      },
+      {
+        id: "empty_pi_grep",
+        toolName: "grep",
+        input: { pattern: "sirens" },
+        content: "",
+        backendId: "pi",
+      },
+      {
+        id: "nul_pi_grep_display",
+        toolName: "grep",
+        input: { pattern: "sirens" },
+        content: "notes/troy.md:\x001:Ithaca\n",
+        backendId: "pi",
+      },
+    ];
+
+    for (const c of cases) {
+      const sessionId = `ithaca-${c.id}`;
+      const turnId = `turn-${c.id}`;
+      await initSession(sessionId, turnId, c.backendId ?? "claude");
+      const aborted: Error[] = [];
+      const recorder = createTurnRecorder(
+        {
+          store: createActivityStore(db, { writer: "test" }),
+          governanceDb: db,
+          governanceWrites: writes,
+          governance: (event) => writes.record(event),
+          brainPath: brain,
+          abort: (error) => aborted.push(error),
+        },
+        { turnId, sessionId, profile: "governed" },
+      );
+      recorder.observeFrame({
+        type: "tool_use_start",
+        sessionId,
+        toolUseId: c.id,
+        toolName: c.toolName,
+      });
+      recorder.observeFrame({
+        type: "tool_use_complete",
+        sessionId,
+        toolUseId: c.id,
+        toolName: c.toolName,
+        input: c.input,
+      });
+      const adapted = new StreamAdapter().adapt({
+        type: "user",
+        message: {
+          content: [{ type: "tool_result", tool_use_id: c.id, content: c.content }],
+        },
+      } as never);
+      const resultFrame = adapted.find((frame) => frame.type === "tool_result")!;
+      recorder.observeFrame({ ...resultFrame, sessionId });
+      await recorder.settled();
+      expect(aborted, `NO_ABORT_${c.id}`).toEqual([]);
+      expect(occurrences(sessionId), `EMPTY_DISPLAY_RETAINS_UNKNOWN_${c.id}`).toEqual([
+        { source: "legacy_unknown", tool: c.toolName, detector: "tool_search_output" },
+      ]);
+      expect(
+        writes.safety(null, sessionId).restriction,
+        `EMPTY_DISPLAY_RESTRICTS_CHAT_${c.id}`,
+      ).toBe("restricted");
+      recorder.finish("success");
+      await recorder.settled();
+    }
+
+    // Sibling chat remains unaffected (proportionate containment).
+    expect(writes.safety(null, "ithaca-clean").restriction).toBe("normal");
+    expect(writes.safety(null, "ithaca-clean").coverage.state).toBe("complete");
+
+    // 2. Independent input signals, marks, duplicate-result handling, denied call, and finite bounds.
+    await initSession("ithaca-signals", "turn-signals");
+    untrustedMarkOperations(db).mark("workspaces/voyage/sirens.md", null, at);
+    const aborted: Error[] = [];
+    const recorder = createTurnRecorder(
+      {
+        store: createActivityStore(db, { writer: "test" }),
+        governanceDb: db,
+        governanceWrites: writes,
+        governance: (event) => writes.record(event),
+        brainPath: brain,
+        abort: (error) => aborted.push(error),
+      },
+      { turnId: "turn-signals", sessionId: "ithaca-signals", profile: "governed" },
+    );
+
+    // Denied empty Grep records nothing.
+    recorder.observeFrame({
+      type: "tool_use_start",
+      sessionId: "ithaca-signals",
+      toolUseId: "denied_grep",
+      toolName: "Grep",
+    });
+    recorder.observeFrame({
+      type: "tool_use_complete",
+      sessionId: "ithaca-signals",
+      toolUseId: "denied_grep",
+      toolName: "Grep",
+      input: { pattern: "sirens" },
+    });
+    recorder.onApprovalDecision("denied_grep", "deny", "tool");
+    recorder.observeFrame({
+      type: "tool_result",
+      sessionId: "ithaca-signals",
+      toolUseId: "denied_grep",
+      output: "",
+      isError: true,
+    });
+    await recorder.settled();
+    expect(occurrences("ithaca-signals"), "DENIED_EMPTY_GREP_RECORDS_NOTHING").toEqual([]);
+
+    // Empty display Grep on a marked workspace path retains input signals + output unknown independently.
+    recorder.observeFrame({
+      type: "tool_use_start",
+      sessionId: "ithaca-signals",
+      toolUseId: "marked_empty_grep",
+      toolName: "Grep",
+    });
+    recorder.observeFrame({
+      type: "tool_use_complete",
+      sessionId: "ithaca-signals",
+      toolUseId: "marked_empty_grep",
+      toolName: "Grep",
+      input: { path: "workspaces/voyage/sirens.md", pattern: "sirens" },
+    });
+    recorder.observeFrame({
+      type: "tool_result",
+      sessionId: "ithaca-signals",
+      toolUseId: "marked_empty_grep",
+      output: "",
+      isError: false,
+    });
+    // Duplicate tool_result and repeated tool_use_complete after empty result must not duplicate occurrences.
+    recorder.observeFrame({
+      type: "tool_result",
+      sessionId: "ithaca-signals",
+      toolUseId: "marked_empty_grep",
+      output: "",
+      isError: false,
+    });
+    recorder.observeFrame({
+      type: "tool_use_complete",
+      sessionId: "ithaca-signals",
+      toolUseId: "marked_empty_grep",
+      toolName: "Grep",
+      input: { path: "workspaces/voyage/sirens.md", pattern: "sirens" },
+    });
+    recorder.observeFrame({
+      type: "tool_result",
+      sessionId: "ithaca-signals",
+      toolUseId: "marked_empty_grep",
+      output: "",
+      isError: false,
+    });
+    await recorder.settled();
+    expect(aborted).toEqual([]);
+    expect(
+      occurrences("ithaca-signals").sort((a, b) => a.source.localeCompare(b.source)),
+      "EMPTY_DISPLAY_PRESERVES_INDEPENDENT_INPUT_MARK_AND_DEDUPES",
+    ).toEqual([
+      { source: "legacy_unknown", tool: "Grep", detector: "tool_search_output" },
+      { source: "user_marked", tool: "Grep", detector: "explicit_untrusted_input" },
+      { source: "workspace_read", tool: "Grep", detector: "tool_file_input" },
+    ]);
+
+    // Finite bounds: 256 marked display rows cap at 256 total signals with legacy_unknown retained.
+    const cappedPaths = Array.from({ length: 256 }, (_, i) => `notes/bound-${i}.md`);
+    const cappedSignals = outputTaintSignals("Glob", cappedPaths.join("\n"), brain, () => true, {
+      displayOnly: true,
+      backendId: "claude",
+    });
+    expect(cappedSignals, "DISPLAY_FINITE_BOUND_CAP_256").toHaveLength(256);
+    expect(
+      cappedSignals.filter((signal) => signal.source === "legacy_unknown"),
+      "DISPLAY_FINITE_BOUND_RETAINS_UNKNOWN",
+    ).toHaveLength(1);
+
+    recorder.finish("success");
+    await recorder.settled();
+  } finally {
+    await writer.close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("ready structured collection disables empty display fallback and keeps complete structured empty searches clean (#4619)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-hooked-empty-"));
+  const db = createUiDb(join(root, "ui.db"));
+  const writer = openSqliteWriter(db);
+  const writes = createGovernanceWrites(db, writer);
+  const at = Date.UTC(2026, 6, 12);
+  const sessionId = "ithaca-hooked";
+  const turnId = "turn-hooked";
+  const bindingId = crypto.randomUUID();
+  const controller = new AbortController();
+  try {
+    await writes.safetyBegin({
+      turnId,
+      bindingId,
+      sessionId: null,
+      principalId: "odysseus",
+      backendId: "claude",
+      at,
+    });
+    db.query(
+      "INSERT INTO sessions(id,created_at,last_active_at,backend_id) VALUES(?,?,?,'claude')",
+    ).run(sessionId, at, at);
+    db.query(
+      "INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES(?,'odysseus',?)",
+    ).run(sessionId, at);
+    safetyCatalogCreated(db, sessionId, "odysseus", turnId);
+    await writes.bind(turnId, sessionId);
+
+    let ready = false;
+    const recorder = createTurnRecorder(
+      {
+        store: createActivityStore(db, { writer: "test" }),
+        governanceDb: db,
+        governanceWrites: writes,
+        governance: (event) => writes.record(event),
+        brainPath: brain,
+      },
+      { turnId, sessionId, profile: "governed" },
+    );
+    const collector = createSafetyCollector(db, writes, {
+      turnId,
+      bindingId,
+      backendId: "claude",
+      sessionId: () => sessionId,
+      brainPath: brain,
+      shellProxied: () => true,
+      signal: controller.signal,
+      onReady() {
+        ready = true;
+        recorder.setSafetyHooked();
+      },
+    });
+    await collector.ready("claude", 1);
+    expect(ready).toBe(true);
+
+    const wiring = createPermissionWiring({
+      req: {
+        prompt: "Search Ithaca notes",
+        signal: controller.signal,
+        bridge: {
+          emit() {},
+          requestPermission: async () => ({ behavior: "allow" }),
+          inputSafety: collector,
+        },
+      },
+      allowedTools: ["Glob", "Grep"],
+      confirmPatterns: [],
+      brainPath: brain,
+      turnLock: {
+        async acquireForTool() {
+          return { ok: true };
+        },
+        releaseForTool() {},
+      } as never,
+      childEnv: {},
+      log() {},
+    });
+    const post = wiring.hooks!.PostToolUse!.find((group) => !group.matcher)!.hooks[0]!;
+
+    const structuredEmptyCases: Array<{
+      id: string;
+      toolName: "Glob" | "Grep";
+      input: Record<string, unknown>;
+      response: Record<string, unknown>;
+    }> = [
+      {
+        id: "structured_empty_glob",
+        toolName: "Glob",
+        input: { pattern: "notes/missing-*.md" },
+        response: { durationMs: 1, numFiles: 0, filenames: [], truncated: false },
+      },
+      {
+        id: "structured_empty_grep_files",
+        toolName: "Grep",
+        input: { pattern: "polyphemus", output_mode: "files_with_matches" },
+        response: { mode: "files_with_matches", numFiles: 0, filenames: [] },
+      },
+      {
+        id: "structured_empty_grep_content",
+        toolName: "Grep",
+        input: { pattern: "polyphemus", output_mode: "content" },
+        response: {
+          mode: "content",
+          numFiles: 0,
+          filenames: [],
+          content: "",
+          numLines: 0,
+          totalLines: 0,
+        },
+      },
+      {
+        id: "structured_empty_grep_count",
+        toolName: "Grep",
+        input: { pattern: "polyphemus", output_mode: "count" },
+        response: {
+          mode: "count",
+          numFiles: 0,
+          filenames: [],
+          content: "",
+          numMatches: 0,
+        },
+      },
+    ];
+
+    for (const c of structuredEmptyCases) {
+      collector.admitting?.(c.id, c.toolName);
+      await collector.begin(c.id, c.toolName, c.input);
+      recorder.observeFrame({
+        type: "tool_use_start",
+        sessionId,
+        toolUseId: c.id,
+        toolName: c.toolName,
+      });
+      recorder.observeFrame({
+        type: "tool_use_complete",
+        sessionId,
+        toolUseId: c.id,
+        toolName: c.toolName,
+        input: c.input,
+      });
+      await post(
+        {
+          hook_event_name: "PostToolUse",
+          tool_name: c.toolName,
+          tool_use_id: c.id,
+          tool_input: c.input,
+          tool_response: c.response,
+        } as never,
+        c.id,
+        { signal: controller.signal },
+      );
+      for (const frame of new StreamAdapter().adapt({
+        type: "user",
+        tool_use_result: c.response,
+        message: {
+          content: [{ type: "tool_result", tool_use_id: c.id, content: "" }],
+        },
+      } as never)) {
+        if (frame.type === "tool_result") recorder.observeFrame({ ...frame, sessionId });
+      }
+    }
+
+    await writes.safetyEnd(turnId);
+    await recorder.settled();
+    expect(
+      safetyRecords(db, sessionId).filter((record) => record.kind === "occurrence"),
+      "HOOKED_STRUCTURED_EMPTY_SEARCHES_REMAIN_CLEAN",
+    ).toEqual([]);
+    expect(writes.safety(null, sessionId).restriction).toBe("normal");
+    expect(writes.safety(null, sessionId).coverage.state).toBe("complete");
+    recorder.finish("success");
+    await recorder.settled();
+  } finally {
+    await writer.close();
     db.close();
     rmSync(root, { recursive: true, force: true });
   }

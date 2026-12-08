@@ -497,15 +497,14 @@ export function createTurnRecorder(
             ingestions.delete(msg.toolUseId);
             let signals: IngestionSignal[] = [];
             if (!safetyHooked && ingestion) {
-              // Display bytes cannot verify a backend's original result parts.
-              // Only structured collection can establish an empty Pi search.
+              // Display bytes cannot verify a backend's original result parts or
+              // establish a supported complete empty search result.
               try {
                 signals = [
                   ...ingestion.signals,
                   ...outputTaintSignals(ingestion.tool, msg.output, deps.brainPath, marked, {
                     ...ingestion.searchContext,
                     displayOnly: true,
-                    outputComplete: msg.output === "No matches." ? false : undefined,
                   }),
                 ];
               } catch {
