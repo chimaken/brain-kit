@@ -25,8 +25,11 @@ import { createTurnJournal } from "../src/brain/turn-journal.js";
 import { createWriterGate } from "../src/brain/writer-gate.js";
 import { journalStatement } from "../src/brain/journal-store.js";
 import type { JournalVersion } from "@schlessera/brain-ui-sdk/protocol";
+import { Hono } from "hono";
+import type { AppEnv } from "../src/app-env.js";
 import { createTurnReverts } from "../src/brain/turn-revert.js";
 import { createJournalRoutes } from "../src/routes/journal.js";
+import { testPrincipal } from "./helpers/principal.js";
 
 /** The embeddings lock database beside the index and its sidecars joined the family in #2903. */
 const LOCK = [
@@ -168,8 +171,13 @@ test("new index refreshes keep no rows while similarly named controls retain exa
     await f.journal.finish("refresh");
     await f.journal.finish("peer");
 
-    const details = f.journal.details("ithaca", "refresh")!,
-      routes = createJournalRoutes({ journal: f.journal });
+    const details = f.journal.details("ithaca", "refresh")!;
+    const routes = new Hono<AppEnv>();
+    routes.use("*", async (c, next) => {
+      c.set("principal", testPrincipal());
+      await next();
+    });
+    routes.route("/", createJournalRoutes({ journal: f.journal }));
     expect(details.summary.state, "INDEX_METADATA_ONLY_OBSERVATION_IS_COMPLETE").toBe("complete");
     expect(details.missing, "INDEX_METADATA_ONLY_IS_NOT_A_MISSING_VERSION").toEqual([]);
     const index = details.changes.filter((change) => [...INDEX, COPY].includes(change.path));

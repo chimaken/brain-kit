@@ -1,14 +1,33 @@
 import { Hono } from "hono";
 import { readJsonBody } from "../middleware/body-limit.js";
 import type { AppEnv } from "../app-env.js";
-import { isHumanOwner } from "../db/principals.js";
+import { isHumanOwner, type Principal } from "../db/principals.js";
 import type { CodeChangeHistory } from "../brain/code-change-history.js";
 import type { TurnJournal } from "../brain/turn-journal.js";
 
 const INLINE_BYTES = 256 * 1024;
 const INLINE_LINES = 5_000;
 
-/** Mounted behind the same authenticated owner boundary as session history. */
+/**
+ * Option B (#4392): owner, ambient, and the delegated principal that ran the
+ * turn may read its journal details and retained versions. Every other caller
+ * — including a delegated principal on an unattributed/missing turn — is refused.
+ */
+function canReadTurnJournal(
+  journal: TurnJournal,
+  principal: Principal | undefined,
+  sessionId: string,
+  turnId: string,
+): boolean {
+  if (!principal) return false;
+  if (isHumanOwner(principal)) return true;
+  if (principal.kind !== "agent" || principal.authMethod !== "delegated") return false;
+  if (typeof journal.turnPrincipal !== "function") return false;
+  const owner = journal.turnPrincipal(sessionId, turnId);
+  return typeof owner === "string" && owner.length > 0 && owner === principal.id;
+}
+
+/** Mounted behind the authenticated API boundary; per-turn reads enforce Option B (#4392). */
 export function createJournalRoutes({
   journal,
   codeHistory,
@@ -24,7 +43,12 @@ export function createJournalRoutes({
         return c.json(journal.configurationCoverage());
       })
       .get("/sessions/:sessionId/turns/:turnId/journal", (c) => {
-        const details = journal.details(c.req.param("sessionId"), c.req.param("turnId"));
+        c.header("Cache-Control", "private, no-store");
+        const session = c.req.param("sessionId"),
+          turn = c.req.param("turnId");
+        if (!canReadTurnJournal(journal, c.get("principal"), session, turn))
+          return c.json({ error: "Journal read authorization required." }, 403);
+        const details = journal.details(session, turn);
         return details
           ? c.json(details)
           : c.json({ error: "No retained journal is available for this turn." }, 404);
@@ -99,9 +123,12 @@ export function createJournalRoutes({
         }
       })
       .get("/sessions/:sessionId/turns/:turnId/journal/:sequence/preview", (c) => {
+        c.header("Cache-Control", "private, no-store");
         const session = c.req.param("sessionId"),
-          turn = c.req.param("turnId"),
-          sequence = Number(c.req.param("sequence"));
+          turn = c.req.param("turnId");
+        if (!canReadTurnJournal(journal, c.get("principal"), session, turn))
+          return c.json({ error: "Journal read authorization required." }, 403);
+        const sequence = Number(c.req.param("sequence"));
         if (!Number.isSafeInteger(sequence) || sequence < 1)
           return c.json({ error: "Invalid observation." }, 400);
         const details = journal.details(session, turn),
@@ -143,16 +170,16 @@ export function createJournalRoutes({
         }
       })
       .get("/sessions/:sessionId/turns/:turnId/journal/:sequence/:side", async (c) => {
+        c.header("Cache-Control", "private, no-store");
+        const session = c.req.param("sessionId"),
+          turn = c.req.param("turnId");
+        if (!canReadTurnJournal(journal, c.get("principal"), session, turn))
+          return c.json({ error: "Journal read authorization required." }, 403);
         const sequence = Number(c.req.param("sequence")),
           side = c.req.param("side");
         if (!Number.isSafeInteger(sequence) || sequence < 1 || !["before", "after"].includes(side))
           return c.json({ error: "Invalid retained version." }, 400);
-        const version = journal.version(
-          c.req.param("sessionId"),
-          c.req.param("turnId"),
-          sequence,
-          side as "before" | "after",
-        );
+        const version = journal.version(session, turn, sequence, side as "before" | "after");
         if (!version) return c.json({ error: "Journal detail expired or unavailable." }, 404);
         try {
           const stream = await version.stream();

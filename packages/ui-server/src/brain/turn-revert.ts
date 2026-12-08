@@ -298,6 +298,7 @@ export function createTurnReverts(
             {
               sessionId: row.session_id,
               actor: "user",
+              principalId: row.principal_id,
               model: null,
               profile: source.profile ?? "strict",
               policyHash: source.policyHash,
@@ -604,6 +605,7 @@ export function createTurnReverts(
       journalTurnId,
       sourceTurnId,
       selected.flatMap((item) => [item.before, item.after, ...(item.other ? [item.other] : [])]),
+      principalId,
     );
     try {
       await journal.writeOperation([

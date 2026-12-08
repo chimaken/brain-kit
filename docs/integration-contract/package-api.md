@@ -5686,6 +5686,11 @@ asynchronous. On the `TurnJournal` reachable through `WsHost.journal`:
   `bindModel` still answers synchronously, from the active turn's binding.
 - `ready` settles once startup recovery has committed. It rejects with the
   refusal that `createTurnJournal` used to throw.
+- `begin` (via its options object) and `reserveRevert` accept optional
+  `principalId?: string | null` to record the executing principal on the turn
+  row, and `turnPrincipal(sessionId, turnId)` returns the recorded principal ID
+  or `null` when absent or unattributed (`createTurnJournal`,
+  `packages/ui-server/src/brain/turn-journal.ts`).
 
 `AwaitableActivityStore` is the Activity store as the hosted server holds it.
 Its reads are the `ActivityStore` reads. Its writes may return promises that
