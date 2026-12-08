@@ -58,6 +58,7 @@ export interface TrustOperation {
     proposed: string;
     diff: string;
     expiresAt: number;
+    expired?: boolean;
     includesFutureRepositories: boolean;
   };
   policy: TrustPolicy;

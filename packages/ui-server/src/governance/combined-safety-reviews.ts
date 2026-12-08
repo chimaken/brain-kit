@@ -85,12 +85,13 @@ export class CombinedSafetyReviews {
       },
     );
     const currentProjection = this.reviews.delivery(principal, body);
+    const { expired: _expired, ...review } = prepared.review;
     return {
       version: 1 as const,
       requestId: prepared.receipt.requestId,
       session: body.session,
       occurrenceId: body.occurrenceId,
-      review: prepared.review,
+      review,
       rule: prepared.receipt,
       currentProjection,
     };

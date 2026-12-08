@@ -17,13 +17,13 @@ import { BrainUiProvider } from "../../src/root-context.js";
  * | T04 | draft/review | Cancel | idle, focus returns |
  * | T05 | committing | reply lost | uncertain, no replay |
  * | T06 | uncertain | proved receipt | idle, truthful current rule |
- * | T07 | review/uncertain | expired unsent or prepared/not_published | draft |
+ * | T07 | review/uncertain | host-proved expired prepared/not_published (not browser clock) | draft |
  * | T08 | uncertain | unknown receipt, including expired | uncertain |
  * | T09 | uncertain | receipt permanently 404 | receipt-lost |
  * | T10 | uncertain/receipt-lost | Leave as outcome unknown | idle + unknown notice |
  * | T11 | draft/review/uncertain/receipt-lost | read denied (401/403) | idle, no protected draft/bytes; dispatched saves stay unknown |
  * | T12 | any | auth epoch/root replaced | idle, no protected state; same-root unknown count retained |
- * | T13 | preparing/review | readable but owner unavailable | draft, no private/late review |
+ * | T13 | preparing/review or committing/uncertain/receipt-lost | readable but owner unavailable | preparing/review -> draft; dispatched saves drop private review and keep Check save receipt for owner return |
  * | T14 | any edit | read unavailable then recovers | suspended writes -> same edit; preparing -> draft, committing -> uncertain |
  * | T15 | draft/review | required enforcement withdrawn | same edit, writes disabled |
  * | T16 | capability-blocked | required enforcement restored | same intent, writes enabled |
@@ -226,6 +226,52 @@ test("T13 F2 owner downgrade removes the private review, including a late prepar
   await expect.poll(() => s.host.querySelector("pre")).toBeNull();
 });
 
+for (const phase of ["committing", "uncertain", "receipt-lost"] as const)
+  test(`T13 readable owner downgrade during ${phase} retains Check save receipt when owner authority returns without replay`, async (ctx) => {
+    const s = await prepared(ctx);
+    if (phase === "committing") {
+      s.holdCommit();
+      await button("Save rule").click();
+      await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/commit")).length).toBe(1);
+    } else {
+      s.loseReply();
+      await button("Save rule").click();
+      await expect.element(button("Check save receipt")).toBeVisible();
+      if (phase === "receipt-lost") {
+        s.failReceipt(404);
+        await button("Check save receipt").click();
+      }
+    }
+
+    s.setRead({ mutationAllowed: false });
+    window.dispatchEvent(new Event("focus"));
+    await expect.poll(() => s.host.textContent).toContain("Read-only.");
+    expect(s.host.querySelector("pre")).toBeNull();
+    await expect.element(button("Review change")).not.toBeInTheDocument();
+    await expect.element(button("Save rule")).not.toBeInTheDocument();
+    await expect.element(button("Cancel")).toBeDisabled();
+    await expect.element(button("Check save receipt")).toBeDisabled();
+    await expect.element(button("Leave as outcome unknown")).toBeEnabled();
+
+    if (phase === "committing") {
+      s.releaseCommit();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      expect(s.host.textContent).not.toContain("Publication proved");
+    }
+    if (phase === "receipt-lost") s.failReceipt(0);
+
+    s.setRead({ mutationAllowed: true });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Check save receipt")).toBeEnabled();
+    await expect.element(button("Review change")).not.toBeInTheDocument();
+    await button("Check save receipt").click();
+    await expect.element(button("Edit https://example.org:443")).toBeVisible();
+    expect(s.host.textContent).toContain("Publication proved");
+    expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+  });
+
 test("F3 expired prepared reviews recover without replaying a commit", async (ctx) => {
   const s = await prepared(ctx);
   s.expireHostReview();
@@ -308,12 +354,70 @@ for (const status of [403, 503])
         .toHaveValue("https://example.org");
   });
 
-test("T07 F3 locally expired unsent review returns to the draft without dispatch", async (ctx) => {
+test("T07 browser clock ahead of host does not reject an unsent review locally while host-marked expiry avoids dispatch", async (ctx) => {
   const s = await prepared(ctx);
   vi.setSystemTime(Date.now() + 900_001);
   await button("Save rule").click();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+
+  s.prepareHostExpired();
+  await button("Add origin").click();
+  await page.getByLabelText("Origin", { exact: true }).fill("https://troy.example.org");
+  await button("Review change").click();
+  await expect.element(button("Save rule")).toBeVisible();
+  await button("Save rule").click();
   await expect.element(button("Review change")).toBeEnabled();
-  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(0);
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+});
+
+test("T07 browser clock ahead of host keeps a dispatched save uncertain until host evidence proves expiry", async (ctx) => {
+  const s = await prepared(ctx);
+  s.loseBeforeCommit();
+  await button("Save rule").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+
+  // Browser clock jumps ahead of review.expiresAt while the host has not expired the review.
+  vi.setSystemTime(Date.now() + 900_001);
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  await expect.element(button("Cancel")).toBeDisabled();
+  await expect.element(button("Review change")).not.toBeInTheDocument();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+  expect(s.host.textContent).not.toContain("Review expired");
+
+  // Older hosts omitting review.expired also stay uncertain rather than trusting browser time.
+  s.omitReviewExpired();
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  await expect.element(button("Cancel")).toBeDisabled();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+
+  // Once host evidence proves the prepared review expired, return safely to draft without replay.
+  s.expireHostReview();
+  await button("Check save receipt").click();
+  await expect.element(button("Review change")).toBeEnabled();
+  await expect.element(button("Cancel")).toBeEnabled();
+  expect(s.host.textContent).toContain("Nothing was published");
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+});
+
+test("T07 browser clock ahead of host stays uncertain until host proves a delayed commit", async (ctx) => {
+  const s = await prepared(ctx);
+  s.loseBeforeCommit();
+  await button("Save rule").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+
+  vi.setSystemTime(Date.now() + 900_001);
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+
+  s.proveCommitOnHost();
+  await button("Check save receipt").click();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(s.host.textContent).toContain("Publication proved");
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
 });
 
 test("T07 F3 expired prepared receipt proves an interrupted commit can leave review", async (ctx) => {
