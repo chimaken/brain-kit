@@ -43,17 +43,29 @@ type Draft = {
   hash: string | null;
 };
 type Edit =
-  | { phase: "draft" | "preparing"; draft: Draft; operation: null }
+  | { phase: "draft" | "preparing"; draft: Draft; operation: null; requestId: null }
   | {
-      phase: "review" | "committing" | "uncertain" | "receipt-lost";
+      phase: "review" | "committing";
       draft: Draft;
       operation: TrustOperation;
+      requestId: string;
+    }
+  | {
+      phase: "uncertain" | "receipt-lost";
+      draft: Draft;
+      operation: TrustOperation | null;
+      requestId: string;
     };
 type Session = { edit: Edit | null; unknownOutcomes: number };
 const sessions = new WeakMap<object, { epoch: number; store: StoreApi<Session> }>();
 const unresolvedSave = (edit: Edit | null) =>
   edit && ["committing", "uncertain", "receipt-lost"].includes(edit.phase) ? 1 : 0;
-const draftEdit = (draft: Draft): Edit => ({ phase: "draft", draft, operation: null });
+const draftEdit = (draft: Draft): Edit => ({
+  phase: "draft",
+  draft,
+  operation: null,
+  requestId: null,
+});
 function sessionFor(root: object, epoch: number) {
   let session = sessions.get(root);
   if (!session || session.epoch !== epoch) {
@@ -148,10 +160,29 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   const invalidatePrivate = useCallback(
     (readDenied: boolean) => {
       generation.current++;
-      session.setState((state) => ({
-        edit: readDenied || !state.edit ? null : draftEdit(state.edit.draft),
-        unknownOutcomes: state.unknownOutcomes + unresolvedSave(state.edit),
-      }));
+      session.setState((state) => {
+        if (readDenied || !state.edit) {
+          return {
+            edit: null,
+            unknownOutcomes: state.unknownOutcomes + unresolvedSave(state.edit),
+          };
+        }
+        if (
+          state.edit.phase === "committing" ||
+          state.edit.phase === "uncertain" ||
+          state.edit.phase === "receipt-lost"
+        ) {
+          return {
+            edit: {
+              phase: state.edit.phase === "committing" ? "uncertain" : state.edit.phase,
+              draft: state.edit.draft,
+              operation: null,
+              requestId: state.edit.requestId,
+            },
+          };
+        }
+        return { edit: draftEdit(state.edit.draft) };
+      });
       setChecking(false);
       setError("");
       setNotice("");
@@ -304,8 +335,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   }
   function leaveUnknown() {
     const pending = session.getState().edit;
-    if (!pending?.operation || !["uncertain", "receipt-lost", "committing"].includes(pending.phase))
-      return;
+    if (!pending || !["uncertain", "receipt-lost", "committing"].includes(pending.phase)) return;
     generation.current++;
     setChecking(false);
     setRead(null);
@@ -392,7 +422,9 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       return;
     }
     const token = generation.current;
-    session.setState({ edit: { phase: "preparing", draft: value, operation: null } });
+    session.setState({
+      edit: { phase: "preparing", draft: value, operation: null, requestId: null },
+    });
     setError("");
     try {
       const next = await api.trustPrepare(
@@ -403,7 +435,14 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       );
       if (current(token)) {
         focusReview.current = true;
-        session.setState({ edit: { phase: "review", draft: value, operation: next } });
+        session.setState({
+          edit: {
+            phase: "review",
+            draft: value,
+            operation: next,
+            requestId: next.receipt.requestId,
+          },
+        });
       }
     } catch (err) {
       if (current(token) && !ownerRefused(err)) {
@@ -417,6 +456,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   function expiredReview(value: Draft) {
     session.setState({ edit: draftEdit(value) });
     setChecking(false);
+    setNotice("");
     setError(
       "Review expired. Nothing was published. Refresh base and review again; your draft is kept.",
     );
@@ -428,13 +468,21 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     if (
       receipt.stage === "prepared" &&
       receipt.publication === "not_published" &&
-      next.review.expiresAt < Date.now()
+      next.review.expired === true
     ) {
       expiredReview(pending.draft);
       return;
     }
     if (["prepared", "unknown", "file_published"].includes(receipt.stage)) {
-      session.setState({ edit: { phase: "uncertain", draft: pending.draft, operation: next } });
+      session.setState({
+        edit: {
+          phase: "uncertain",
+          draft: pending.draft,
+          operation: next,
+          requestId: next.receipt.requestId,
+        },
+      });
+      setError("");
       setNotice(
         "Save is not confirmed. Check its receipt or leave its outcome unknown; no automatic retry will publish again.",
       );
@@ -449,11 +497,20 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       await load();
     } else if (receipt.stage === "refused") {
       session.setState({ edit: draftEdit(pending.draft) });
+      setNotice("");
       setError(
         `Nothing saved: ${receipt.reason ?? "refused"}. Refresh the base and review again; your draft is kept.`,
       );
     } else {
-      session.setState({ edit: { phase: "uncertain", draft: pending.draft, operation: next } });
+      session.setState({
+        edit: {
+          phase: "uncertain",
+          draft: pending.draft,
+          operation: next,
+          requestId: next.receipt.requestId,
+        },
+      });
+      setNotice("");
       setError(`Change not confirmed: ${receipt.reason ?? receipt.stage}. Your draft is kept.`);
     }
   }
@@ -463,7 +520,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     if (
       pending.operation.receipt.stage === "prepared" &&
       pending.operation.receipt.publication === "not_published" &&
-      pending.operation.review.expiresAt < Date.now()
+      pending.operation.review.expired === true
     ) {
       expiredReview(pending.draft);
       return;
@@ -489,25 +546,24 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   }
   async function check() {
     const pending = session.getState().edit;
-    if (!pending?.operation || busy) return;
+    if (!pending?.requestId || busy || !canCheckReceipt) return;
     const token = generation.current;
     setChecking(true);
     try {
-      const next = await api.trustReceipt(
-        pending.operation.receipt.requestId,
-        controller.current.signal,
-      );
+      const next = await api.trustReceipt(pending.requestId, controller.current.signal);
       if (current(token)) await settle(next);
     } catch (err) {
       if (current(token) && !ownerRefused(err)) {
         session.setState({
           edit: {
-            ...pending,
-            operation: pending.operation,
             phase:
               err instanceof ApiRequestError && err.status === 404 ? "receipt-lost" : "uncertain",
+            draft: pending.draft,
+            operation: pending.operation,
+            requestId: pending.requestId,
           },
         });
+        setNotice("");
         setError(
           "Receipt unavailable. Save outcome remains unknown. You can leave without replaying or confirming it.",
         );
@@ -517,12 +573,15 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     }
   }
   const canMutate = !!read && read.mutationAllowed === true && !read.error;
+  const canCheckReceipt = !!read && read.mutationAllowed === true;
+  const dispatched = uncertain || edit?.phase === "committing";
+  const lockedInputs = busy || edit?.phase !== "draft";
   const canWrite = canMutate && !!draft && !!read && capabilitiesAllow(draft, read);
   const conflict =
     "Selected rule changed or cannot be verified. Your draft is kept; cancel and select the current rule before reviewing again.";
-  const selectedChanged = !!draft && !!read && !selectionMatches(draft, read);
+  const selectedChanged = !!draft && !!read && !dispatched && !selectionMatches(draft, read);
   const capabilityError =
-    canMutate && draft && !canWrite
+    canMutate && draft && !dispatched && !canWrite
       ? "Required enforcement capability is unavailable. Your draft is kept; review and Save are disabled."
       : "";
   const message = currentFrame
@@ -723,7 +782,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                   data-trust-focus="label"
                   value={draft.label}
-                  disabled={busy || !!operation}
+                  disabled={lockedInputs}
                   onChange={(e) => setDraft({ ...draft, label: e.target.value })}
                 />
               </label>
@@ -740,7 +799,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                       className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                       data-trust-focus="type"
                       value={draft.kind}
-                      disabled={busy || !!operation}
+                      disabled={lockedInputs}
                       onChange={(e) =>
                         setDraft({ ...draft, kind: e.target.value as Draft["kind"] })
                       }
@@ -770,7 +829,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                       className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                       data-trust-focus="target"
                       value={draft.target}
-                      disabled={busy || !!operation}
+                      disabled={lockedInputs}
                       onChange={(e) => setDraft({ ...draft, target: e.target.value })}
                     />
                   </label>
@@ -781,7 +840,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                         className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                         data-trust-focus="provider"
                         value={draft.providerId}
-                        disabled={busy || !!operation}
+                        disabled={lockedInputs}
                         onChange={(e) => setDraft({ ...draft, providerId: e.target.value })}
                       />
                     </label>
@@ -804,7 +863,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   multiple
                   title="Trust future incoming content"
                   selected={draft.incoming}
-                  disabled={busy || !!operation || draft.kind.startsWith("github_")}
+                  disabled={lockedInputs || draft.kind.startsWith("github_")}
                   onClick={() => setDraft({ ...draft, incoming: !draft.incoming })}
                 />
                 <ChoiceOption
@@ -813,8 +872,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   subtitle="Allows data to be sent to this destination even when another input restricts the chat. Independent deny rules, byte limits and credential checks still apply."
                   selected={draft.recipient}
                   disabled={
-                    busy ||
-                    !!operation ||
+                    lockedInputs ||
                     draft.kind.startsWith("github_") ||
                     !read?.capabilities.recipientRules
                   }
@@ -848,7 +906,15 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
               disabled={busy || uncertain}
               onClick={close}
             />
-            {!operation ? (
+            {uncertain ? (
+              <Button
+                label="Check save receipt"
+                reach
+                block={false}
+                disabled={busy || !canCheckReceipt}
+                onClick={() => void check()}
+              />
+            ) : !operation ? (
               <>
                 <Button
                   label="Review change"
@@ -863,16 +929,6 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   block={false}
                   disabled={busy}
                   onClick={() => void refreshBase()}
-                />
-              </>
-            ) : uncertain ? (
-              <>
-                <Button
-                  label="Check save receipt"
-                  reach
-                  block={false}
-                  disabled={busy}
-                  onClick={() => void check()}
                 />
               </>
             ) : (

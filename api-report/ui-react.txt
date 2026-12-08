@@ -992,6 +992,7 @@ signatures (every public export and the types it is made of)
             proposed: string;
             diff: string;
             expiresAt: number;
+            expired?: boolean;
             includesFutureRepositories: boolean;
         };
         policy: TrustPolicy;

@@ -2530,3 +2530,36 @@ test("a closed reader's reads and subscriptions start no reconciliation and no p
     for (const handle of watches) clearInterval(handle as ReturnType<typeof setInterval>);
   }
 });
+
+test("receipt read reports host-clock review.expired verdict across expiry boundary and terminal stages", async () => {
+  let now = 10_000;
+  const f = await fixture({ now: () => now }),
+    draft = await f.prepare();
+  expect(draft.review.expired, "PREPARED_REVIEW_NOT_EXPIRED_AT_CREATION").toBe(false);
+
+  // Exact expiry boundary matches commit()'s `r.expires_at < now()` check (not expired yet).
+  now += 900_000;
+  const atBoundary = await f.settings.read("odysseus", draft.receipt.requestId);
+  expect(atBoundary.receipt.stage).toBe("prepared");
+  expect(atBoundary.receipt.publication).toBe("not_published");
+  expect(atBoundary.review.expired, "REVIEW_NOT_EXPIRED_AT_EXACT_BOUNDARY").toBe(false);
+
+  // One millisecond past the host's expiry window proves the prepared review expired on host time.
+  now += 1;
+  const afterExpiry = await f.settings.read("odysseus", draft.receipt.requestId);
+  expect(afterExpiry.receipt.stage).toBe("prepared");
+  expect(afterExpiry.receipt.publication).toBe("not_published");
+  expect(afterExpiry.review.expired, "REVIEW_EXPIRED_ON_HOST_CLOCK").toBe(true);
+  await expect(f.commit(draft)).rejects.toThrow("request_expired");
+  expect(readFileSync(f.path, "utf8")).toBe(initial);
+
+  // Proved publication retains its proved receipt after the review window elapses.
+  const second = await f.prepare();
+  const committed = await f.commit(second);
+  expect(committed.receipt.publication).toBe("proved");
+  expect(committed.review.expired).toBe(false);
+  now += 900_001;
+  const afterCommitExpiry = await f.settings.read("odysseus", second.receipt.requestId);
+  expect(afterCommitExpiry.receipt.publication).toBe("proved");
+  expect(afterCommitExpiry.review.expired).toBe(true);
+});

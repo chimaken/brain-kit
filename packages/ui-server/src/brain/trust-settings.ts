@@ -619,6 +619,7 @@ export function createTrustSettings(options: {
         diff: exactDiff(payload.base, payload.proposed),
         reviewedBytesHash: payload.proposedHash,
         expiresAt: r.expires_at,
+        expired: r.expires_at < now(),
         repositoryIdentity: payload.githubIdentity ?? null,
         includesFutureRepositories: payload.rule?.selector.kind === "github_owner",
       },
