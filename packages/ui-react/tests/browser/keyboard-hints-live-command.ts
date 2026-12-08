@@ -1,6 +1,6 @@
 /// <reference types="@vitest/browser-playwright" />
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
 import type { BrowserCommand } from "vitest/node";
@@ -134,23 +134,40 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][], number | null],
       "uncaught errors in the live page",
     );
   let failureCapture: Promise<void> | undefined;
-  const failurePath = "../../.vitest-attachments/keyboard-hints/1280-live-failure.png";
+  const attachments = "../../.vitest-attachments/keyboard-hints";
   let lastLiveCapture: Buffer | undefined;
   const captureFailure = () => {
     failureCapture ??= (async () => {
+      let liveCapture: Buffer | undefined;
       if (page && !page.isClosed()) {
+        let captureTimer: ReturnType<typeof setTimeout> | undefined;
         try {
-          await page.screenshot({ path: failurePath, timeout: captureTimeout });
-          return;
+          // Read the compositor frame even when the page is waiting for fonts.
+          const frame = context
+            .newCDPSession(page)
+            .then((session) => session.send("Page.captureScreenshot", { format: "png" }));
+          const limit = new Promise<never>((_, reject) => {
+            captureTimer = setTimeout(
+              () => reject(new Error("Keyboard hints live failure capture timed out")),
+              captureTimeout,
+            ).unref();
+          });
+          const { data } = await Promise.race([frame, limit]);
+          liveCapture = Buffer.from(data, "base64");
         } catch (error) {
           console.error("Could not capture the live keyboard hints failure", error);
+        } finally {
+          clearTimeout(captureTimer);
         }
       }
       // An error reported during close can still use the last visible frame.
-      if (lastLiveCapture) {
-        await writeFile(failurePath, lastLiveCapture).catch((error) =>
-          console.error("Could not save the last live keyboard hints capture", error),
-        );
+      const capture = liveCapture ?? lastLiveCapture;
+      if (!capture) return;
+      try {
+        await mkdir(attachments, { recursive: true });
+        await writeFile(`${attachments}/1280-live-failure.png`, capture);
+      } catch (error) {
+        console.error("Could not save the live keyboard hints failure capture", error);
       }
     })();
     return failureCapture;
@@ -242,7 +259,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][], number | null],
         "picker fits",
       );
       lastLiveCapture = await page.screenshot({
-        path: "../../.vitest-attachments/keyboard-hints/1280-live-fine-palette.png",
+        path: `${attachments}/1280-live-fine-palette.png`,
       });
       await page.keyboard.press("Escape");
       await palette.waitFor({ state: "detached" });
@@ -307,7 +324,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][], number | null],
       await page.evaluate(() => window.keyboardHintsFixture.setFilesOpen(true));
       await tree.waitFor();
       lastLiveCapture = await page.screenshot({
-        path: "../../.vitest-attachments/keyboard-hints/1280-live-coarse-files.png",
+        path: `${attachments}/1280-live-coarse-files.png`,
       });
       await tree.press("Enter");
       await page.waitForFunction(
