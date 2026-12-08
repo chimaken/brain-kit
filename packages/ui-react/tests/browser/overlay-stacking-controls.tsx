@@ -9,8 +9,6 @@ import { FileViewerRaw } from "../../src/components/files/file-viewer-raw.js";
 import { CopyButton } from "../../src/components/chat/copy-button.js";
 import { MarkdownPre } from "../../src/components/chat/brain-markdown-code.js";
 import { MermaidBlock } from "../../src/components/chat/mermaid-block.js";
-import { DiagramContent } from "../../../module-diagrams/src/ui.js";
-import { rendererSpec } from "../../../module-diagrams/tests/fixtures/renderer-fixture.js";
 import { ZoomableImage } from "../../src/components/images/zoomable-image.js";
 import { SubagentView } from "../../src/components/chat/subagent-view.js";
 import { TrackChip } from "../../src/components/chat/track-chip.js";
@@ -99,13 +97,8 @@ export const batch3Controls: Batch3Control[] = [
     sm: true,
     reveal: true,
   })),
-  // #3397: the framed diagram renderer's header actions.
-  ...["Open diagram", "Share diagram"].map((name) => ({
-    site: `framed diagram ${name}`,
-    name,
-    view: <DiagramContent source={JSON.stringify(rendererSpec)} theme="light" mode="chat" />,
-    sm: true,
-  })),
+  // The framed diagram renderer's header actions (#3397) load ui-react through
+  // the package, a second copy here: they run in `framed-diagram-controls.pointer.tsx` (#5300).
   {
     site: "subagent back",
     name: "Back",
