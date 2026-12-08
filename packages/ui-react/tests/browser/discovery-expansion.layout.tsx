@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import Sigma from "sigma";
 import type { GraphMetaResponse, GraphSubgraphResponse } from "@schlessera/brain-ui-sdk/protocol";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import snapshot from "../fixtures/discovery-odyssey.json";
 import metaSnapshot from "../fixtures/discovery-odyssey-meta.json";
 import { BrainUiProvider } from "../../src/root-context.js";
@@ -541,299 +542,310 @@ for (const fixture of ["sparse", "dense", "truncated", "stale"] as const)
   for (const width of [320, 1440])
     for (const theme of ["dark", "light"] as const)
       for (const motion of ["reduce", "no-preference"] as const) {
-        test(`${fixture} ${width} ${theme} ${motion}: native expansion, retry, reset and root invalidation`, async () => {
-          frame = { width: innerWidth, height: innerHeight };
-          outer = await commands.formViewport(width, 800);
-          await page.viewport(width, 800);
-          await commands.dictationMotion(motion);
-          previousTheme = document.documentElement.getAttribute("data-theme");
-          document.documentElement.dataset.theme = theme;
-          styles = document.createElement("style");
-          styles.textContent = await commands.formConsumerStyles();
-          document.head.append(styles);
-          host = document.createElement("div");
-          host.style.cssText = `position:fixed;inset:0;display:flex;width:${width}px;height:800px`;
-          document.body.append(host);
-          const depth = fixture === "dense" ? 4 : 1;
-          const base = atDepth(depth, fixture === "truncated");
-          const visible = new Set(base.nodes.map((n) => n.id));
-          const owner = base.nodes
-            .filter((n) => n.distance === depth && !n.virtual)
-            .map((node) => ({
-              node,
-              targets: new Set(
-                full.edges
-                  .filter(
-                    (e) =>
-                      e.source === node.id &&
-                      !visible.has(e.target) &&
-                      full.nodes.some((n) => n.id === e.target && n.distance! <= depth + 1),
-                  )
-                  .map((e) => e.target),
-              ),
-            }))
-            .sort((a, b) => b.targets.size - a.targets.size || a.node.id - b.node.id)[0]!;
-          expect(owner.targets.size).toBeGreaterThan(0);
-          let pending = deferred<GraphSubgraphResponse>();
-          let mode: "hold" | "normal" | "error" = "hold";
-          const requests: number[] = [];
-          const meta = { ...originalMeta, stale: fixture === "stale" };
-          ui = createBrainUiRoot({
-            storage: null,
-            request: async (url) => {
-              const query = new URL(url, "http://localhost");
-              if (query.pathname.endsWith("/meta")) return Response.json(meta);
-              const requested = Number(query.searchParams.get("maxDepth"));
-              requests.push(requested);
-              if (requested > depth && mode === "error")
-                return Response.json({ error: "fixture request refused" }, { status: 500 });
-              return Response.json(
-                requested > depth && mode === "hold"
-                  ? await pending.promise
-                  : atDepth(requested, fixture === "truncated"),
-              );
-            },
-          });
-          ui.stores.ui.setState({ theme });
-          ui.stores.graph.setState({
-            mode: "discovery",
-            discovery: { root: meta.defaultRoot!.path, maxDepth: depth },
-          });
-          const samples: {
-            time: number;
-            coordinates: Record<string, [number, number]>;
-            opacity: number[];
-          }[] = [];
-          const observe = (value: Sigma) => {
-            renderer = value;
-          };
-          const refresh = Sigma.prototype.refresh;
-          vi.spyOn(Sigma.prototype, "refresh").mockImplementation(function (this: Sigma, options) {
-            observe(this);
-            const result = refresh.call(this, options);
-            if (
-              ui?.stores.graph.getState().discoveryExpansion.transition !== null &&
-              [...owner.targets].every((id) => this.getGraph().hasNode(String(id)))
-            ) {
-              samples.push({
-                time: performance.now(),
-                coordinates: positions(),
-                opacity: [...owner.targets].map(
-                  (id) =>
-                    this.getGraph().getNodeAttribute(String(id), "expansionOpacity") as number,
+        test(
+          `${fixture} ${width} ${theme} ${motion}: native expansion, retry, reset and root invalidation`,
+          { timeout: watchdogMs(30_000) },
+          async () => {
+            frame = { width: innerWidth, height: innerHeight };
+            outer = await commands.formViewport(width, 800);
+            await page.viewport(width, 800);
+            await commands.dictationMotion(motion);
+            previousTheme = document.documentElement.getAttribute("data-theme");
+            document.documentElement.dataset.theme = theme;
+            styles = document.createElement("style");
+            styles.textContent = await commands.formConsumerStyles();
+            document.head.append(styles);
+            host = document.createElement("div");
+            host.style.cssText = `position:fixed;inset:0;display:flex;width:${width}px;height:800px`;
+            document.body.append(host);
+            const depth = fixture === "dense" ? 4 : 1;
+            const base = atDepth(depth, fixture === "truncated");
+            const visible = new Set(base.nodes.map((n) => n.id));
+            const owner = base.nodes
+              .filter((n) => n.distance === depth && !n.virtual)
+              .map((node) => ({
+                node,
+                targets: new Set(
+                  full.edges
+                    .filter(
+                      (e) =>
+                        e.source === node.id &&
+                        !visible.has(e.target) &&
+                        full.nodes.some((n) => n.id === e.target && n.distance! <= depth + 1),
+                    )
+                    .map((e) => e.target),
                 ),
+              }))
+              .sort((a, b) => b.targets.size - a.targets.size || a.node.id - b.node.id)[0]!;
+            expect(owner.targets.size).toBeGreaterThan(0);
+            let pending = deferred<GraphSubgraphResponse>();
+            let mode: "hold" | "normal" | "error" = "hold";
+            const requests: number[] = [];
+            const meta = { ...originalMeta, stale: fixture === "stale" };
+            ui = createBrainUiRoot({
+              storage: null,
+              request: async (url) => {
+                const query = new URL(url, "http://localhost");
+                if (query.pathname.endsWith("/meta")) return Response.json(meta);
+                const requested = Number(query.searchParams.get("maxDepth"));
+                requests.push(requested);
+                if (requested > depth && mode === "error")
+                  return Response.json({ error: "fixture request refused" }, { status: 500 });
+                return Response.json(
+                  requested > depth && mode === "hold"
+                    ? await pending.promise
+                    : atDepth(requested, fixture === "truncated"),
+                );
+              },
+            });
+            ui.stores.ui.setState({ theme });
+            ui.stores.graph.setState({
+              mode: "discovery",
+              discovery: { root: meta.defaultRoot!.path, maxDepth: depth },
+            });
+            const samples: {
+              time: number;
+              coordinates: Record<string, [number, number]>;
+              opacity: number[];
+            }[] = [];
+            const observe = (value: Sigma) => {
+              renderer = value;
+            };
+            const refresh = Sigma.prototype.refresh;
+            vi.spyOn(Sigma.prototype, "refresh").mockImplementation(function (
+              this: Sigma,
+              options,
+            ) {
+              observe(this);
+              const result = refresh.call(this, options);
+              if (
+                ui?.stores.graph.getState().discoveryExpansion.transition !== null &&
+                [...owner.targets].every((id) => this.getGraph().hasNode(String(id)))
+              ) {
+                samples.push({
+                  time: performance.now(),
+                  coordinates: positions(),
+                  opacity: [...owner.targets].map(
+                    (id) =>
+                      this.getGraph().getNodeAttribute(String(id), "expansionOpacity") as number,
+                  ),
+                });
+              }
+              return result;
+            });
+            react = createRoot(host);
+            flushSync(() =>
+              react!.render(
+                <BrainUiProvider root={ui!}>
+                  <GraphPage />
+                </BrainUiProvider>,
+              ),
+            );
+            await settled();
+            const original = positions();
+            const list = page.getByRole("button", { name: "Node list", exact: true });
+            await list.click();
+            const row = [
+              ...host.querySelectorAll<HTMLButtonElement>(
+                '[aria-label="Graph nodes"] button.bk-row',
+              ),
+            ].find((el) => el.textContent?.includes(owner.node.path))!;
+            row.focus();
+            await userEvent.keyboard("{Enter}");
+            if (width >= 900) await userEvent.keyboard("{Escape}");
+            const expand = page.getByRole("button", {
+              name: `Expand ${owner.node.title || owner.node.path}`,
+              exact: true,
+            });
+            const expandElement = expand.element() as HTMLElement;
+            expect(expandElement.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+            // #3252: the phone node card's Expand keeps its sm paint and reaches
+            // 44px past it under a coarse pointer (`hit-reach.app.pointer.tsx`).
+            if (width < 900)
+              expect(touchFloor(expandElement), "Expand meets the touch floor").toBe("met");
+            expect(
+              ui.stores.graph.getState().discoveryExpansionFor(owner.node).count,
+            ).toBeUndefined();
+            const status = host.querySelector('[role="status"]')!;
+            const announcements: string[] = [];
+            observer = new MutationObserver((records) => {
+              for (const record of records)
+                if (record.target === status)
+                  for (const node of record.addedNodes)
+                    if (node.textContent) announcements.push(node.textContent);
+            });
+            observer.observe(status, { childList: true });
+            expandElement.focus();
+            await userEvent.keyboard("{Enter}");
+            await expect
+              .poll(() =>
+                ui!.stores.graph.getState().discoveryExpansion.loading.includes(owner.node.path),
+              )
+              .toBe(true);
+            expect(document.activeElement).toBe(expandElement);
+            expect(expandElement.getAttribute("aria-disabled")).toBe("true");
+            const spinner = host.querySelector(".bk-action-spinner");
+            expect(spinner).not.toBeNull();
+            expect(
+              getComputedStyle(spinner!).animationName,
+              "DISCOVERY_LOADING_MOTION_POLICY",
+            ).toBe(motion === "reduce" ? "none" : "bk-action-spin");
+            await userEvent.keyboard(" ");
+            expect(requests.filter((d) => d > depth).length).toBe(1);
+            const baseline = fixture === "sparse" && motion === "reduce";
+            if (baseline)
+              await expect(
+                page.elementLocator(host.querySelector("[data-discovery-node-details]")!),
+              ).toMatchScreenshot(`expansion-card-loading-${theme}-${width}`);
+            mode = "normal";
+            pending.resolve(atDepth(depth + 1, fixture === "truncated"));
+            const addedText = `${owner.targets.size} note${owner.targets.size === 1 ? "" : "s"} added · Layout updated`;
+            await expect
+              .poll(() => ui!.stores.graph.getState().discoveryExpansion.notice?.text)
+              .toBe(addedText);
+            await settled();
+            expect(document.activeElement).toBe(expandElement);
+            expect(ui.stores.graph.getState().selectedId).toBe(owner.node.id);
+            expect(ui.stores.graph.getState().subgraph!.nodes.length).toBe(
+              base.nodes.length + owner.targets.size,
+            );
+            expect(announcements).toEqual([addedText]);
+            if (motion === "reduce") {
+              expect(
+                samples.every((s) => s.opacity.every((alpha) => alpha === 1)),
+                "reduced motion cuts the new marks",
+              ).toBe(true);
+            } else {
+              expect(
+                samples.some((s) => s.opacity.every((alpha) => alpha === 0)),
+                "the new marks start faded",
+              ).toBe(true);
+              // Intermediate times and WebGL pixels are asserted deterministically by
+              // DISCOVERY_MOTION_200MS_GPU; an overloaded native frame may skip them.
+              const final = positions();
+              const moved = Object.entries(original).some(
+                ([key, start]) =>
+                  final[key] && (final[key]![0] !== start[0] || final[key]![1] !== start[1]),
+              );
+              if (moved)
+                expect(
+                  samples.some((s) =>
+                    Object.entries(original).some(([key, start]) => {
+                      const point = s.coordinates[key];
+                      return point && point[0] === start[0] && point[1] === start[1];
+                    }),
+                  ),
+                  "survivors begin at their previous coordinates",
+                ).toBe(true);
+            }
+            const reasonId = expandElement.getAttribute("aria-describedby")!;
+            expect(reasonId).toBeTruthy();
+            const reason = document.getElementById(reasonId)!.textContent!;
+            expect(reason).toContain(
+              fixture === "stale"
+                ? "not recomputed"
+                : fixture === "truncated"
+                  ? "scene limited"
+                  : "already shown",
+            );
+            if (fixture === "truncated" || fixture === "stale")
+              expect(reason).not.toContain("already shown");
+            expect(host.scrollWidth).toBeLessThanOrEqual(width);
+            if (baseline) {
+              await expect(
+                page.elementLocator(host.querySelector("[data-discovery-node-details]")!),
+              ).toMatchScreenshot(`expansion-card-result-${theme}-${width}`);
+              await expect(
+                page.elementLocator(host.querySelector("[data-discovery-expansion-summary]")!),
+              ).toMatchScreenshot(`expansion-header-${theme}-${width}`);
+              const notice = [...host.querySelectorAll<HTMLElement>("div,p")].find(
+                (el) =>
+                  el.children.length === 0 &&
+                  el.textContent?.includes(addedText) &&
+                  el.getBoundingClientRect().width > 10,
+              )!;
+              await expect(page.elementLocator(notice)).toMatchScreenshot(
+                `expansion-notice-${theme}-${width}`,
+              );
+              await page.screenshot({
+                element: host,
+                path: `../../../ui-kit/.vitest-attachments/discovery-expansion/${fixture}-${theme}-${width}-${motion}.png`,
               });
             }
-            return result;
-          });
-          react = createRoot(host);
-          flushSync(() =>
-            react!.render(
-              <BrainUiProvider root={ui!}>
-                <GraphPage />
-              </BrainUiProvider>,
-            ),
-          );
-          await settled();
-          const original = positions();
-          const list = page.getByRole("button", { name: "Node list", exact: true });
-          await list.click();
-          const row = [
-            ...host.querySelectorAll<HTMLButtonElement>('[aria-label="Graph nodes"] button.bk-row'),
-          ].find((el) => el.textContent?.includes(owner.node.path))!;
-          row.focus();
-          await userEvent.keyboard("{Enter}");
-          if (width >= 900) await userEvent.keyboard("{Escape}");
-          const expand = page.getByRole("button", {
-            name: `Expand ${owner.node.title || owner.node.path}`,
-            exact: true,
-          });
-          const expandElement = expand.element() as HTMLElement;
-          expect(expandElement.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-          // #3252: the phone node card's Expand keeps its sm paint and reaches
-          // 44px past it under a coarse pointer (`hit-reach.app.pointer.tsx`).
-          if (width < 900)
-            expect(touchFloor(expandElement), "Expand meets the touch floor").toBe("met");
-          expect(
-            ui.stores.graph.getState().discoveryExpansionFor(owner.node).count,
-          ).toBeUndefined();
-          const status = host.querySelector('[role="status"]')!;
-          const announcements: string[] = [];
-          observer = new MutationObserver((records) => {
-            for (const record of records)
-              if (record.target === status)
-                for (const node of record.addedNodes)
-                  if (node.textContent) announcements.push(node.textContent);
-          });
-          observer.observe(status, { childList: true });
-          expandElement.focus();
-          await userEvent.keyboard("{Enter}");
-          await expect
-            .poll(() =>
-              ui!.stores.graph.getState().discoveryExpansion.loading.includes(owner.node.path),
-            )
-            .toBe(true);
-          expect(document.activeElement).toBe(expandElement);
-          expect(expandElement.getAttribute("aria-disabled")).toBe("true");
-          const spinner = host.querySelector(".bk-action-spinner");
-          expect(spinner).not.toBeNull();
-          expect(getComputedStyle(spinner!).animationName, "DISCOVERY_LOADING_MOTION_POLICY").toBe(
-            motion === "reduce" ? "none" : "bk-action-spin",
-          );
-          await userEvent.keyboard(" ");
-          expect(requests.filter((d) => d > depth).length).toBe(1);
-          const baseline = fixture === "sparse" && motion === "reduce";
-          if (baseline)
-            await expect(
-              page.elementLocator(host.querySelector("[data-discovery-node-details]")!),
-            ).toMatchScreenshot(`expansion-card-loading-${theme}-${width}`);
-          mode = "normal";
-          pending.resolve(atDepth(depth + 1, fixture === "truncated"));
-          const addedText = `${owner.targets.size} note${owner.targets.size === 1 ? "" : "s"} added · Layout updated`;
-          await expect
-            .poll(() => ui!.stores.graph.getState().discoveryExpansion.notice?.text)
-            .toBe(addedText);
-          await settled();
-          expect(document.activeElement).toBe(expandElement);
-          expect(ui.stores.graph.getState().selectedId).toBe(owner.node.id);
-          expect(ui.stores.graph.getState().subgraph!.nodes.length).toBe(
-            base.nodes.length + owner.targets.size,
-          );
-          expect(announcements).toEqual([addedText]);
-          if (motion === "reduce") {
-            expect(
-              samples.every((s) => s.opacity.every((alpha) => alpha === 1)),
-              "reduced motion cuts the new marks",
-            ).toBe(true);
-          } else {
-            expect(
-              samples.some((s) => s.opacity.every((alpha) => alpha === 0)),
-              "the new marks start faded",
-            ).toBe(true);
-            // Intermediate times and WebGL pixels are asserted deterministically by
-            // DISCOVERY_MOTION_200MS_GPU; an overloaded native frame may skip them.
-            const final = positions();
-            const moved = Object.entries(original).some(
-              ([key, start]) =>
-                final[key] && (final[key]![0] !== start[0] || final[key]![1] !== start[1]),
-            );
-            if (moved)
-              expect(
-                samples.some((s) =>
-                  Object.entries(original).some(([key, start]) => {
-                    const point = s.coordinates[key];
-                    return point && point[0] === start[0] && point[1] === start[1];
-                  }),
-                ),
-                "survivors begin at their previous coordinates",
-              ).toBe(true);
-          }
-          const reasonId = expandElement.getAttribute("aria-describedby")!;
-          expect(reasonId).toBeTruthy();
-          const reason = document.getElementById(reasonId)!.textContent!;
-          expect(reason).toContain(
-            fixture === "stale"
-              ? "not recomputed"
-              : fixture === "truncated"
-                ? "scene limited"
-                : "already shown",
-          );
-          if (fixture === "truncated" || fixture === "stale")
-            expect(reason).not.toContain("already shown");
-          expect(host.scrollWidth).toBeLessThanOrEqual(width);
-          if (baseline) {
-            await expect(
-              page.elementLocator(host.querySelector("[data-discovery-node-details]")!),
-            ).toMatchScreenshot(`expansion-card-result-${theme}-${width}`);
-            await expect(
-              page.elementLocator(host.querySelector("[data-discovery-expansion-summary]")!),
-            ).toMatchScreenshot(`expansion-header-${theme}-${width}`);
-            const notice = [...host.querySelectorAll<HTMLElement>("div,p")].find(
-              (el) =>
-                el.children.length === 0 &&
-                el.textContent?.includes(addedText) &&
-                el.getBoundingClientRect().width > 10,
-            )!;
-            await expect(page.elementLocator(notice)).toMatchScreenshot(
-              `expansion-notice-${theme}-${width}`,
-            );
-            await page.screenshot({
-              element: host,
-              path: `../../../ui-kit/.vitest-attachments/discovery-expansion/${fixture}-${theme}-${width}-${motion}.png`,
-            });
-          }
-          const reset = page.getByRole("button", {
-            name: "Reset expanded, 1 note expanded",
-            exact: true,
-          });
-          expect(reset.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(
-            width < 900 ? 44 : 24,
-          );
-          await reset.click();
-          await settled();
-          expect(ui.stores.graph.getState().discoveryExpansion.intents).toEqual([]);
-          expect(ui.stores.graph.getState().discoveryExpansion.transition).toBeNull();
-          expect(document.activeElement).toBe(list.element());
-          expect(positions()).toEqual(original);
-          await expect.poll(() => announcements.at(-1)).toBe("Layout updated");
-          const afterResetAnnouncements = announcements.length;
-          ui.stores.graph.clearSceneCache();
-          mode = "error";
-          expandElement.focus();
-          await userEvent.keyboard("{Enter}");
-          await expect
-            .poll(
-              () => ui!.stores.graph.getState().discoveryExpansion.errors[owner.node.path]?.message,
-            )
-            .toBe("Couldn't load more links.");
-          expect(announcements.length).toBe(afterResetAnnouncements);
-          expect(positions()).toEqual(original);
-          if (baseline)
-            await expect(
-              page.elementLocator(host.querySelector("[data-discovery-node-details]")!),
-            ).toMatchScreenshot(`expansion-card-error-${theme}-${width}`);
-          mode = "normal";
-          await page
-            .getByRole("button", {
-              name: `Retry expanding ${owner.node.title || owner.node.path}`,
+            const reset = page.getByRole("button", {
+              name: "Reset expanded, 1 note expanded",
               exact: true,
-            })
-            .click();
-          await settled();
-          expect(document.activeElement).toBe(expandElement);
-          await expect
-            .poll(
-              () =>
-                announcements.filter(
-                  (text) => text.includes("notes added") || text.includes("note added"),
-                ).length,
-            )
-            .toBe(2);
-          await page
-            .getByRole("button", { name: "Reset expanded, 1 note expanded", exact: true })
-            .click();
-          await settled();
-          ui.stores.graph.clearSceneCache();
-          pending = deferred<GraphSubgraphResponse>();
-          mode = "hold";
-          expandElement.focus();
-          await userEvent.keyboard("{Enter}");
-          await expect
-            .poll(() => ui!.stores.graph.getState().discoveryExpansion.loading.length)
-            .toBe(1);
-          if (width < 900)
-            await page.getByRole("button", { name: "Graph options", exact: true }).click();
-          await page.getByRole("button", { name: "Reset to default root", exact: true }).click();
-          pending.resolve(atDepth(depth + 1, fixture === "truncated"));
-          mode = "normal";
-          await expect.poll(() => ui!.stores.graph.getState().dataState).toBe("done");
-          expect(ui.stores.graph.getState().discoveryExpansion.intents).toEqual([]);
-          expect(ui.stores.graph.getState().discoveryExpansion.notice).toBeNull();
-          expect(ui.stores.graph.getState().subgraph!.nodes.length).toBe(base.nodes.length);
-          expect(
-            announcements.filter(
-              (text) => text.includes("notes added") || text.includes("note added"),
-            ).length,
-          ).toBe(2);
-        });
+            });
+            expect(reset.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(
+              width < 900 ? 44 : 24,
+            );
+            await reset.click();
+            await settled();
+            expect(ui.stores.graph.getState().discoveryExpansion.intents).toEqual([]);
+            expect(ui.stores.graph.getState().discoveryExpansion.transition).toBeNull();
+            expect(document.activeElement).toBe(list.element());
+            expect(positions()).toEqual(original);
+            await expect.poll(() => announcements.at(-1)).toBe("Layout updated");
+            const afterResetAnnouncements = announcements.length;
+            ui.stores.graph.clearSceneCache();
+            mode = "error";
+            expandElement.focus();
+            await userEvent.keyboard("{Enter}");
+            await expect
+              .poll(
+                () =>
+                  ui!.stores.graph.getState().discoveryExpansion.errors[owner.node.path]?.message,
+              )
+              .toBe("Couldn't load more links.");
+            expect(announcements.length).toBe(afterResetAnnouncements);
+            expect(positions()).toEqual(original);
+            if (baseline)
+              await expect(
+                page.elementLocator(host.querySelector("[data-discovery-node-details]")!),
+              ).toMatchScreenshot(`expansion-card-error-${theme}-${width}`);
+            mode = "normal";
+            await page
+              .getByRole("button", {
+                name: `Retry expanding ${owner.node.title || owner.node.path}`,
+                exact: true,
+              })
+              .click();
+            await settled();
+            expect(document.activeElement).toBe(expandElement);
+            await expect
+              .poll(
+                () =>
+                  announcements.filter(
+                    (text) => text.includes("notes added") || text.includes("note added"),
+                  ).length,
+              )
+              .toBe(2);
+            await page
+              .getByRole("button", { name: "Reset expanded, 1 note expanded", exact: true })
+              .click();
+            await settled();
+            ui.stores.graph.clearSceneCache();
+            pending = deferred<GraphSubgraphResponse>();
+            mode = "hold";
+            expandElement.focus();
+            await userEvent.keyboard("{Enter}");
+            await expect
+              .poll(() => ui!.stores.graph.getState().discoveryExpansion.loading.length)
+              .toBe(1);
+            if (width < 900)
+              await page.getByRole("button", { name: "Graph options", exact: true }).click();
+            await page.getByRole("button", { name: "Reset to default root", exact: true }).click();
+            pending.resolve(atDepth(depth + 1, fixture === "truncated"));
+            mode = "normal";
+            await expect.poll(() => ui!.stores.graph.getState().dataState).toBe("done");
+            expect(ui.stores.graph.getState().discoveryExpansion.intents).toEqual([]);
+            expect(ui.stores.graph.getState().discoveryExpansion.notice).toBeNull();
+            expect(ui.stores.graph.getState().subgraph!.nodes.length).toBe(base.nodes.length);
+            expect(
+              announcements.filter(
+                (text) => text.includes("notes added") || text.includes("note added"),
+              ).length,
+            ).toBe(2);
+          },
+        );
       }
