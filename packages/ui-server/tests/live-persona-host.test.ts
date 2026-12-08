@@ -4,7 +4,7 @@
  * every later epoch reuses, the refusal of an outdated persona and the
  * `live_persona` push. Keyless provider double; temporary brain directory.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -165,11 +165,17 @@ test("the disclosed persona is read once at Start and frozen for every later epo
 test("an outdated persona is refused before anything opens, after the client gets the current one", async () => {
   const t = setup();
   t.write(STEWARD);
+  const helloRefresh = spyOn(t.personas, "status");
+  cleanups.push(() => helloRefresh.mockRestore());
   const client = await t.connect();
+  // Settle the hello refresh before changing the selection and exercising Start.
+  expect(helloRefresh).toHaveBeenCalledTimes(1);
+  await helloRefresh.mock.results[0]!.value;
   const disclosed = client.frames("server_hello")[0].livePersona;
-  t.write(STEWARD.replace("Calm", "Stormy"));
+  const current = STEWARD.replace("Calm", "Stormy");
+  t.write(current);
   await t.personas.select(0, "ithaca-steward");
-  const pushed = client.frames("live_persona").length;
+  const startFrame = client.frames().length;
   client.start({
     personaRef: {
       id: "ithaca-steward",
@@ -177,15 +183,18 @@ test("an outdated persona is refused before anything opens, after the client get
     },
   });
   await until(() => client.frames("error").length === 1);
-  expect(client.frames("error")[0]).toMatchObject({ code: "CONVERSATION_PERSONA_CHANGED" });
-  expect(client.frames("live_persona").length).toBeGreaterThan(pushed);
-  const order = client.frames().map((f) => f.type);
-  expect(order.lastIndexOf("live_persona"), "CURRENT_PERSONA_BEFORE_REFUSAL").toBeLessThan(
-    order.indexOf("error"),
-  );
-  expect(client.frames("live_persona").at(-1).livePersona.personaRef.revision).toBe(
-    parsePersona("x", Buffer.from(STEWARD.replace("Calm", "Stormy"))).revision,
-  );
+  const response = client.frames().slice(startFrame);
+  const refusal = response.findIndex((frame) => frame.type === "error");
+  expect(response[refusal]).toMatchObject({ code: "CONVERSATION_PERSONA_CHANGED" });
+  const disclosure = response.slice(0, refusal).findLast((frame) => frame.type === "live_persona");
+  expect(disclosure, "CURRENT_PERSONA_BEFORE_REFUSAL").toMatchObject({
+    livePersona: {
+      personaRef: {
+        id: "ithaca-steward",
+        revision: parsePersona("x", Buffer.from(current)).revision,
+      },
+    },
+  });
   expect(disclosed.personaRef.id).toBe("standard");
   expect(t.live.sessions, "NO_PROVIDER_OPENED").toHaveLength(0);
 });
