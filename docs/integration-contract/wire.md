@@ -3980,10 +3980,15 @@ For compatibility with the previously shipped strict SDK parser, every
 `server_hello.safetyCapabilities` retains `originRules: false`,
 `repositoryRules: false`, and `recipientRules: false`. Future-rule support is
 instead offered as the additive boolean
-`server_hello.capabilities.sessionSafetyFutureRules`. A new UI enables its local
-future source/recipient controls only when that offer and `safetyCapabilities.review`
-are both true. Old UIs ignore the boolean offer and retain safety history and
-individual review. No protocol revision or breaking schema migration is required.
+`server_hello.capabilities.sessionSafetyFutureRules`, which is true only when
+live owner review, host runtime origin/recipient enforcement, and protected
+Settings preparation are all available on the host (false, for example, on
+hosts where protected Settings preparation is unavailable). A refused combined
+preparation leaves no prepared row in `safety_review_requests`. A new UI enables
+its local future source/recipient controls only when that offer and
+`safetyCapabilities.review` are both true. Old UIs ignore the boolean offer and
+retain safety history and individual review. No protocol revision or breaking
+schema migration is required.
 
 Operation completion text never asserts current rule presence or current trigger
 resolution. Refreshed status owns current rule presence; the live safety ledger
