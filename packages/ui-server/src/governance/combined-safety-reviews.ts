@@ -55,6 +55,7 @@ export class CombinedSafetyReviews {
       provenance.kind === "web_origin"
         ? { kind: "web_origin", ...provenance.origin }
         : { kind: "tunnel_authority", ...provenance.authority };
+    if (!this.settings.preparationAvailable()) throw new TrustSettingsError("unavailable", 503);
     const policy = await this.settings.list(principal.id);
     this.check(principal, body);
     if (
@@ -62,9 +63,7 @@ export class CombinedSafetyReviews {
       (future.recipientWhileRestricted && !policy.capabilities.recipientRules)
     )
       throw new TrustSettingsError("enforcement_unavailable");
-    const verdict = await this.reviews.review(principal, body, null);
-    if (verdict.receipt.stage !== "prepared" || !verdict.receipt.requestId)
-      throw new TrustSettingsError(verdict.receipt.reason ?? "unavailable");
+    if (policy.error) throw new TrustSettingsError("unavailable", 503);
     const prepared = await this.settings.prepare(
       principal.id,
       {
@@ -77,7 +76,13 @@ export class CombinedSafetyReviews {
         },
       },
       signal,
-      { body, requestId: verdict.receipt.requestId },
+      async () => {
+        this.check(principal, body);
+        const verdict = await this.reviews.review(principal, body, null);
+        if (verdict.receipt.stage !== "prepared" || !verdict.receipt.requestId)
+          throw new TrustSettingsError(verdict.receipt.reason ?? "unavailable");
+        return { body, requestId: verdict.receipt.requestId };
+      },
     );
     const currentProjection = this.reviews.delivery(principal, body);
     return {
