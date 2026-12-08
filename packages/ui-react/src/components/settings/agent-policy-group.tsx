@@ -67,9 +67,13 @@ export function AgentPolicyGroup({
     return invalidate;
   }, [api, active, root, refreshKey]);
   const warning = facts?.errors.length
-    ? `The policy file does not validate: ${facts.errors.join("; ")}. ${facts.source === "last_valid" ? `Enforcing the last valid version ${facts.hash}.` : "No valid policy has been loaded; built-in defaults apply."}`
+    ? currentFacts
+      ? `The policy file does not validate: ${facts.errors.join("; ")}. ${facts.source === "last_valid" ? `Enforcing the last valid version ${facts.hash}.` : "No valid policy has been loaded; built-in defaults apply."}`
+      : `Last read policy file did not validate: ${facts.errors.join("; ")}. ${facts.source === "last_valid" ? `Last read valid version ${facts.hash}; current enforcement is refreshing.` : "No valid policy was loaded on the last read; current enforcement is refreshing."}`
     : facts?.source === "default"
-      ? "No policy file. Built-in defaults apply."
+      ? currentFacts
+        ? "No policy file. Built-in defaults apply."
+        : "No policy file on the last read; current enforcement is refreshing."
       : "";
   if (!active) return null;
   return (

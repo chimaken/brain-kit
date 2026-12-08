@@ -56,6 +56,20 @@ type Edit =
       operation: TrustOperation | null;
       requestId: string;
     };
+type RestoreTarget =
+  | { kind: "opener" }
+  | { kind: "add"; list: "origins" | "repositories" }
+  | { kind: "edit"; ruleId: string }
+  | { kind: "heading" };
+function isFocusableControl(node: HTMLElement | null): node is HTMLElement {
+  return (
+    node !== null &&
+    node.isConnected &&
+    node.getAttribute("aria-disabled") !== "true" &&
+    !node.matches(":disabled") &&
+    node.tabIndex >= 0
+  );
+}
 type Session = { edit: Edit | null; unknownOutcomes: number };
 const sessions = new WeakMap<object, { epoch: number; store: StoreApi<Session> }>();
 const unresolvedSave = (edit: Edit | null) =>
@@ -137,16 +151,22 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     });
   const [error, setError] = useState(""),
     [readError, setReadError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [restoreTick, setRestoreTick] = useState(0);
   const readRequest = useRef(0),
     generation = useRef(0),
     epoch = useRef(root.authLock.epoch()),
     controller = useRef(new AbortController());
   const opener = useRef<HTMLElement | null>(null),
     heading = useRef<HTMLHeadingElement>(null),
-    editor = useRef<HTMLDivElement>(null);
+    editor = useRef<HTMLDivElement>(null),
+    addButtons = useRef<Record<"origins" | "repositories", HTMLElement | null>>({
+      origins: null,
+      repositories: null,
+    }),
+    editButtons = useRef<Map<string, HTMLElement>>(new Map());
   const focusEditor = useRef(draft?.focused ?? false),
-    restoreFocus = useRef(false),
+    restoreFocus = useRef<{ target: RestoreTarget; waitForReload: boolean } | null>(null),
     focusReview = useRef(false);
   const current = useCallback(
     (token: number) =>
@@ -218,6 +238,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
         setRead(next);
         setReadError("");
         setPolicyRefresh(request);
+        if (restoreFocus.current?.waitForReload) {
+          restoreFocus.current = { target: restoreFocus.current.target, waitForReload: false };
+          setRestoreTick((n) => n + 1);
+        }
         return next;
       }
     } catch (err) {
@@ -240,6 +264,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
           }));
           setReadError("Trust settings unavailable. No configured rule is confirmed active.");
         }
+        if (restoreFocus.current?.waitForReload) {
+          restoreFocus.current = { target: restoreFocus.current.target, waitForReload: false };
+          setRestoreTick((n) => n + 1);
+        }
       }
     }
     return null;
@@ -255,6 +283,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     setReadError("");
     setNotice("");
     setChecking(false);
+    restoreFocus.current = null;
     if (!active) return () => lifetime.abort();
     void load();
     const refresh = () => {
@@ -269,12 +298,14 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
         setRead(null);
         setReadError("");
         opener.current = null;
+        restoreFocus.current = null;
       }
     });
     return () => {
       // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
       generation.current++;
       lifetime.abort();
+      restoreFocus.current = null;
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
       stop();
@@ -301,11 +332,28 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       ].find((node) => node.dataset.trustFocus === draft.focusField && !node.matches(":disabled"));
       (field ?? editor.current?.querySelector<HTMLElement>("[data-trust-review], h4"))?.focus();
     }
-    if (restoreFocus.current && !draft) {
-      restoreFocus.current = false;
-      (opener.current?.isConnected ? opener.current : heading.current)?.focus();
+    if (restoreFocus.current && !restoreFocus.current.waitForReload && !draft) {
+      const { target } = restoreFocus.current;
+      restoreFocus.current = null;
+      const activeEl = document.activeElement;
+      const focusElsewhere =
+        activeEl instanceof HTMLElement &&
+        activeEl !== document.body &&
+        activeEl !== document.documentElement &&
+        activeEl !== heading.current;
+      if (!focusElsewhere) {
+        const candidate =
+          target.kind === "opener"
+            ? opener.current
+            : target.kind === "add"
+              ? addButtons.current[target.list]
+              : target.kind === "edit"
+                ? (editButtons.current.get(target.ruleId) ?? null)
+                : null;
+        (isFocusableControl(candidate) ? candidate : heading.current)?.focus();
+      }
     }
-  }, [draft, operation, read]);
+  }, [draft, operation, read, restoreTick]);
   function rememberFocus(target: EventTarget | null, focused: boolean) {
     const field =
       target instanceof HTMLElement
@@ -327,11 +375,14 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
           },
     );
   }
-  function close() {
+  function finishEdit(restore: RestoreTarget | null, waitForReload = false) {
     session.setState({ edit: null });
     setError("");
     setChecking(false);
-    restoreFocus.current = true;
+    restoreFocus.current = restore ? { target: restore, waitForReload } : null;
+  }
+  function close() {
+    finishEdit({ kind: "opener" });
   }
   function leaveUnknown() {
     const pending = session.getState().edit;
@@ -342,12 +393,13 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     session.setState((state) => ({ edit: null, unknownOutcomes: state.unknownOutcomes + 1 }));
     setError("");
     setNotice("");
-    restoreFocus.current = true;
+    restoreFocus.current = { target: { kind: "heading" }, waitForReload: false };
     void load();
   }
   function start(action: Draft["action"], rule: TrustRule | null = null, repository = false) {
     if (!read || !canMutate || busy || edit) return;
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    restoreFocus.current = null;
     setError("");
     setNotice("");
     focusEditor.current = true;
@@ -489,10 +541,27 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       return;
     }
     if (receipt.publication === "proved") {
+      const activeEl = document.activeElement;
+      const focusMovedAway =
+        activeEl instanceof HTMLElement &&
+        activeEl !== document.body &&
+        activeEl !== document.documentElement &&
+        activeEl !== heading.current &&
+        !editor.current?.contains(activeEl);
+      const target: RestoreTarget | null = focusMovedAway
+        ? null
+        : pending.draft.action === "create"
+          ? {
+              kind: "add",
+              list: pending.draft.kind.startsWith("github_") ? "repositories" : "origins",
+            }
+          : pending.draft.action === "edit" && pending.draft.rule
+            ? { kind: "edit", ruleId: pending.draft.rule.id }
+            : { kind: "heading" };
       setNotice(
         `Publication proved. ${receipt.enforcement === "enforced" ? "Future admissions updated." : "Runtime enforcement unavailable."} Current rule: ${receipt.currentRule}. Historical events are unchanged.`,
       );
-      close();
+      finishEdit(target, target !== null);
       setRead(null);
       await load();
     } else if (receipt.stage === "refused") {
@@ -707,6 +776,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                       <Button
                         label="Edit"
                         ariaLabel={`Edit ${trustTarget(rule.selector)}`}
+                        buttonRef={(node) => {
+                          if (node) editButtons.current.set(rule.id, node);
+                          else editButtons.current.delete(rule.id);
+                        }}
                         reach
                         block={false}
                         disabled={
@@ -735,6 +808,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                 label={
                   title === "Trusted origins" ? "Add origin" : "Add repository or organization"
                 }
+                buttonRef={(node) => {
+                  addButtons.current[title === "Trusted origins" ? "origins" : "repositories"] =
+                    node;
+                }}
                 reach
                 block={false}
                 disabled={
