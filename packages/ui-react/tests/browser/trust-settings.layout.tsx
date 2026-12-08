@@ -141,6 +141,155 @@ test("T04 keyboard review and cancel retain focus without changing the policy", 
   expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(0);
 });
 
+test("T03 T04 keyboard proved save restores focus to the returning Add or Edit control and falls back to the trust heading on removal or failed reload", async (ctx) => {
+  const s = await scene(ctx, 320, "dark");
+  const heading = () =>
+    page.getByRole("heading", { name: "Source trust and data sending", exact: true }).element();
+
+  // 1. Proved origin create returns focus to Add origin after reload.
+  (button("Add origin").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Ithaca");
+  await page.getByLabelText("Origin", { exact: true }).fill("https://example.org");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(document.activeElement).toBe(button("Add origin").element());
+
+  // 2. Proved origin edit does not focus the heading prematurely while reloading and returns focus to the returning Edit control.
+  (button("Edit https://example.org:443").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Home harbor");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.holdList();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(document.activeElement).not.toBe(heading());
+  s.releaseList();
+  await expect.poll(() => s.host.textContent).toContain("Home harbor");
+  expect(document.activeElement).toBe(button("Edit https://example.org:443").element());
+
+  // 3. Proved repository create returns focus to Add repository or organization.
+  s.setRead({
+    capabilities: {
+      originRules: true,
+      recipientRules: true,
+      repositoryRules: true,
+      repositoryIdentity: true,
+      readOnlyReason: null,
+    },
+  });
+  window.dispatchEvent(new Event("focus"));
+  await expect.element(button("Add repository or organization")).toBeEnabled();
+  (button("Add repository or organization").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Navigation");
+  await page.getByLabelText("GitHub owner/repository", { exact: true }).fill("Odysseus/Navigation");
+  await page
+    .getByLabelText("Stable provider ID (verified independently by the host)", { exact: true })
+    .fill("12");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const repoTarget = "github.com/odysseus/navigation · repository ID 12";
+  await expect.element(button(`Edit ${repoTarget}`)).toBeVisible();
+  expect(document.activeElement).toBe(button("Add repository or organization").element());
+
+  // 4. Proved repository edit returns focus to the returning repository Edit control.
+  (button(`Edit ${repoTarget}`).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Argo");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => s.host.textContent).toContain("Argo");
+  expect(document.activeElement).toBe(button(`Edit ${repoTarget}`).element());
+
+  // 5. Proved removal moves focus to the trust heading after reload.
+  (button("Remove https://example.org:443").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Remove rule")).toBeVisible();
+  (button("Remove rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Add origin")).toBeEnabled();
+  expect(s.host.textContent).toContain("Current rule: removed");
+  expect(document.activeElement).toBe(heading());
+
+  // 6. Failed reload after proved save moves focus to the trust heading.
+  (button(`Edit ${repoTarget}`).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Odyssey");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.failList(503);
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Trust settings unavailable. No configured rule is confirmed active.");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(document.activeElement).toBe(heading());
+});
+
+test("T03 T21 proved save reload does not steal focus moved deliberately away while pending", async (ctx) => {
+  const s = await scene(ctx, 320, "dark");
+  const destination = document.createElement("button");
+  destination.textContent = "Another destination";
+  document.body.append(destination);
+  ctx.onTestFinished(() => destination.remove());
+  const heading = () =>
+    page.getByRole("heading", { name: "Source trust and data sending", exact: true }).element();
+
+  // Focus moved away while post-save reload is pending must not be stolen.
+  (button("Add origin").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Origin", { exact: true }).fill("https://example.org");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.holdList();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(document.activeElement).not.toBe(heading());
+  destination.focus();
+  expect(document.activeElement).toBe(destination);
+  s.releaseList();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  await expect.element(button("Add origin")).toBeEnabled();
+  expect(document.activeElement).toBe(destination);
+
+  // Focus moved away while commit itself is pending must not be stolen either.
+  (button("Edit https://example.org:443").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Moved focus harbor");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.holdCommit();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/commit")).length).toBe(2);
+  destination.focus();
+  expect(document.activeElement).toBe(destination);
+  s.releaseCommit();
+  await expect.poll(() => s.host.textContent).toContain("Moved focus harbor");
+  expect(document.activeElement).toBe(destination);
+});
+
 for (const kind of ["github_repository", "github_owner"] as const)
   test(`qualified host exposes bounded ${kind} CRUD without recipient permission`, async (ctx) => {
     const s = await scene(ctx, 320, "light");
