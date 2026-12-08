@@ -86,9 +86,7 @@ function approvalBackend() {
   return { backend, controls };
 }
 
-
-const turnIdOf = (f: ServerMessage): string | undefined =>
-  (f as { turnId?: string }).turnId;
+const turnIdOf = (f: ServerMessage): string | undefined => (f as { turnId?: string }).turnId;
 
 describe("turnId stamping and correlation", () => {
   beforeEach(() => {
@@ -174,7 +172,11 @@ describe("turnId stamping and correlation", () => {
     });
     await waitFor(() => sent.some((f) => f.type === "tool_approval_request"));
 
-    await handleClientMessage(ws, { type: "tool_denial", toolUseId: controls[0]!.toolUseId, message: "no" });
+    await handleClientMessage(ws, {
+      type: "tool_denial",
+      toolUseId: controls[0]!.toolUseId,
+      message: "no",
+    });
     await waitFor(() => decided.value !== null);
     expect(decided.value).toBe("deny");
 
@@ -205,8 +207,6 @@ describe("the rev-3 deprecation window", () => {
     expect(turnIdMatches({ turnId: "t1" }, "t-other", false)).toBe(false);
     expect(turnIdMatches({ turnId: "t1" }, "t-other", true)).toBe(false);
   });
-
-
 });
 
 describe("per-connection state through the socket handlers", () => {
@@ -219,35 +219,38 @@ describe("per-connection state through the socket handlers", () => {
     closeDb();
   });
 
-  test.each([undefined, 2, 3, 99])("the socket echo gate is keyed on declared revision %s", async (revision) => {
-    const { backend, controls } = approvalBackend();
-    setBackendForTests(backend);
-    const { ws, sent } = fakeClient();
-    addClient(ws);
-    const handlers = createWsHandlers(testHost(), testPrincipal());
-    const send = (msg: unknown) =>
-      handlers.onMessage({ data: JSON.stringify(msg) } as MessageEvent, ws);
-    if (revision !== undefined) {
-      send({ type: "client_hello", protocolRev: revision, capabilities: {} });
-    }
-    send({ type: "chat_message", text: "A" });
-    await waitFor(() => controls.length === 1);
-    const decision = { value: null as string | null };
-    void controls[0]!.approve().then((result) => {
-      decision.value = result.behavior;
-    });
-    await waitFor(() => sent.some((frame) => frame.type === "tool_approval_request"));
-    const turnId = turnIdOf(sent.find((frame) => frame.type === "tool_approval_request")!);
-    send({ type: "tool_approval", toolUseId: controls[0]!.toolUseId });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(decision.value).toBe(revision === 3 || revision === 99 ? null : "allow");
-    if (decision.value === null) {
-      send({ type: "tool_approval", toolUseId: controls[0]!.toolUseId, turnId });
-      await waitFor(() => decision.value !== null);
-    }
-    expect(decision.value).toBe("allow");
-    controls[0]!.finish();
-  });
+  test.each([undefined, 2, 3, 99])(
+    "the socket echo gate is keyed on declared revision %s",
+    async (revision) => {
+      const { backend, controls } = approvalBackend();
+      setBackendForTests(backend);
+      const { ws, sent } = fakeClient();
+      addClient(ws);
+      const handlers = createWsHandlers(testHost(), testPrincipal());
+      const send = (msg: unknown) =>
+        handlers.onMessage({ data: JSON.stringify(msg) } as MessageEvent, ws);
+      if (revision !== undefined) {
+        send({ type: "client_hello", protocolRev: revision, capabilities: {} });
+      }
+      send({ type: "chat_message", text: "A" });
+      await waitFor(() => controls.length === 1);
+      const decision = { value: null as string | null };
+      void controls[0]!.approve().then((result) => {
+        decision.value = result.behavior;
+      });
+      await waitFor(() => sent.some((frame) => frame.type === "tool_approval_request"));
+      const turnId = turnIdOf(sent.find((frame) => frame.type === "tool_approval_request")!);
+      send({ type: "tool_approval", toolUseId: controls[0]!.toolUseId });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(decision.value).toBe(revision === 3 || revision === 99 ? null : "allow");
+      if (decision.value === null) {
+        send({ type: "tool_approval", toolUseId: controls[0]!.toolUseId, turnId });
+        await waitFor(() => decision.value !== null);
+      }
+      expect(decision.value).toBe("allow");
+      controls[0]!.finish();
+    },
+  );
 
   // Regression: createWsHandlers used to build its ConnectionState and then
   // NOT pass it to handleClientMessage, so client_hello wrote the declared
@@ -289,39 +292,87 @@ describe("per-connection state through the socket handlers", () => {
   });
   test("a stale terminal keeps its old identity and cannot relabel a queued successor", async () => {
     let firstBridge!: BackendBridge, releaseFirst!: () => void, releaseSecond!: () => void;
-    const first = new Promise<void>(done => { releaseFirst = done; });
-    const second = new Promise<void>(done => { releaseSecond = done; });
-    const enteredFirst = new Promise<void>(done => {
-      setBackendForTests(makeFakeBackend({ id: "fake", startTurn: async req => {
-        if (!firstBridge) {
-          firstBridge = req.bridge;
-          req.bridge.emit({ type: "session_info", sessionId: "ithaca", isNew: true });
-          done(); await first;
-          req.bridge.emit({ type: "result", sessionId: "ithaca", outcome: "success", isError: false, numTurns: 1, durationMs: 1 });
-        } else {
-          const turn = testHost().coordinator.bySession.get("ithaca")!;
-          firstBridge.emit({ type: "result", sessionId: "ithaca", outcome: "cancelled", isError: false, numTurns: 0, durationMs: 1 });
-          expect(turn.lastResult, "STALE_CANCELLATION_CANNOT_RELABEL_SUCCESSOR").toBeNull();
-          await second;
-          req.bridge.emit({ type: "result", sessionId: "ithaca", outcome: "success", isError: false, numTurns: 1, durationMs: 1 });
-        }
-      } }));
+    const first = new Promise<void>((done) => {
+      releaseFirst = done;
     });
-    const { ws, sent } = fakeClient(); addClient(ws);
+    const second = new Promise<void>((done) => {
+      releaseSecond = done;
+    });
+    const enteredFirst = new Promise<void>((done) => {
+      setBackendForTests(
+        makeFakeBackend({
+          id: "fake",
+          startTurn: async (req) => {
+            if (!firstBridge) {
+              firstBridge = req.bridge;
+              req.bridge.emit({ type: "session_info", sessionId: "ithaca", isNew: true });
+              done();
+              await first;
+              req.bridge.emit({
+                type: "result",
+                sessionId: "ithaca",
+                outcome: "success",
+                isError: false,
+                numTurns: 1,
+                durationMs: 1,
+              });
+            } else {
+              const turn = testHost().coordinator.bySession.get("ithaca")!;
+              firstBridge.emit({
+                type: "result",
+                sessionId: "ithaca",
+                outcome: "cancelled",
+                isError: false,
+                numTurns: 0,
+                durationMs: 1,
+              });
+              expect(turn.lastResult, "STALE_CANCELLATION_CANNOT_RELABEL_SUCCESSOR").toBeNull();
+              await second;
+              req.bridge.emit({
+                type: "result",
+                sessionId: "ithaca",
+                outcome: "success",
+                isError: false,
+                numTurns: 1,
+                durationMs: 1,
+              });
+            }
+          },
+        }),
+      );
+    });
+    const { ws, sent } = fakeClient();
+    addClient(ws);
     try {
       void handleClientMessage(ws, { type: "chat_message", text: "Plan the voyage" });
       await enteredFirst;
       const firstTurnId = testHost().coordinator.bySession.get("ithaca")!.turnId;
-      await handleClientMessage(ws, { type: "chat_message", sessionId: "ithaca", text: "Return to Ithaca", requestId: "successor" });
+      await handleClientMessage(ws, {
+        type: "chat_message",
+        sessionId: "ithaca",
+        text: "Return to Ithaca",
+        requestId: "successor",
+      });
       releaseFirst();
-      await waitFor(() => sent.some(frame => frame.type === "result" && frame.outcome === "cancelled"));
+      await waitFor(() =>
+        sent.some((frame) => frame.type === "result" && frame.outcome === "cancelled"),
+      );
       const successor = testHost().coordinator.bySession.get("ithaca")!;
       expect(successor.turnId).not.toBe(firstTurnId);
       expect(successor.lastResult).toBeNull();
-      expect(sent.find(frame => frame.type === "result" && frame.outcome === "cancelled")).toMatchObject({ turnId: firstTurnId });
-      releaseSecond(); await Promise.all([...testHost().turnTasks]);
-      expect(sent.findLast(frame => frame.type === "result")).toMatchObject({ turnId: successor.turnId, outcome: "success" });
-    } finally { releaseFirst(); releaseSecond(); await Promise.all([...testHost().turnTasks]); }
+      expect(
+        sent.find((frame) => frame.type === "result" && frame.outcome === "cancelled"),
+      ).toMatchObject({ turnId: firstTurnId });
+      releaseSecond();
+      await Promise.all([...testHost().turnTasks]);
+      expect(sent.findLast((frame) => frame.type === "result")).toMatchObject({
+        turnId: successor.turnId,
+        outcome: "success",
+      });
+    } finally {
+      releaseFirst();
+      releaseSecond();
+      await Promise.all([...testHost().turnTasks]);
+    }
   });
-
 });

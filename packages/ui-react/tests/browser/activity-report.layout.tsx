@@ -19,20 +19,46 @@ class FixtureSocket {
   onclose: ((event: CloseEvent) => void) | null = null;
   onerror = null;
   send() {}
-  close() { this.readyState = 3; }
+  close() {
+    this.readyState = 3;
+  }
 }
 
 const T0 = Date.parse("2026-07-12T06:00:00Z");
-const LONG = "Penelope's loom ledger for the harbour at Ithaca, reconciled against every suitor's unpaid wine bill since the tenth year";
+const LONG =
+  "Penelope's loom ledger for the harbour at Ithaca, reconciled against every suitor's unpaid wine bill since the tenth year";
 const run = (over: Record<string, unknown>) => ({
-  origin: "cron", name: "cron", sessionId: null, jobName: null, startedAt: T0, endedAt: T0 + 9000, outcome: "success",
-  running: false, durationMs: 9000, costUsd: 0, effectiveCostUsd: 0, billingMode: "subscription", failureReason: null,
-  detailPruned: false, ...over,
+  origin: "cron",
+  name: "cron",
+  sessionId: null,
+  jobName: null,
+  startedAt: T0,
+  endedAt: T0 + 9000,
+  outcome: "success",
+  running: false,
+  durationMs: 9000,
+  costUsd: 0,
+  effectiveCostUsd: 0,
+  billingMode: "subscription",
+  failureReason: null,
+  detailPruned: false,
+  ...over,
 });
 const HISTORY = [
-  run({ runId: "run-harbour", jobName: "Harbour-ledger sync", outcome: "timeout", durationMs: 242_000,
-    failureReason: "/home/penelope/loom/ledger.md ".repeat(20) }),
-  run({ runId: "run-loom", origin: "session", name: "Ask about the loom order", sessionId: "session-telemachus", outcome: "error" }),
+  run({
+    runId: "run-harbour",
+    jobName: "Harbour-ledger sync",
+    outcome: "timeout",
+    durationMs: 242_000,
+    failureReason: "/home/penelope/loom/ledger.md ".repeat(20),
+  }),
+  run({
+    runId: "run-loom",
+    origin: "session",
+    name: "Ask about the loom order",
+    sessionId: "session-telemachus",
+    outcome: "error",
+  }),
   run({ runId: "run-long", jobName: LONG, outcome: "interrupted", detailPruned: true }),
   run({ runId: "run-digest", jobName: "Weekly digest" }),
 ];
@@ -49,16 +75,31 @@ const themeBefore = document.documentElement.dataset.theme;
 beforeEach(() => {
   opened = [];
   vi.stubGlobal("WebSocket", FixtureSocket);
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("/activity/runs?")) return Response.json({ live: [], history: HISTORY });
-    if (/\/activity\/runs\/run-harbour/.test(url)) return Response.json({ runId: "run-harbour", detailPruned: false, spans: [], events: [] });
-    if (url.includes("/activity/rollups")) return Response.json({ timeZone: "UTC", days: [] });
-    if (url.includes("/activity/inbox")) return Response.json({ intents: [] });
-    if (url.endsWith("/status")) return Response.json({ healthy: true, uptime: 1, version: "a1b2c3d", software: { release: "0.41.2", sourceCommit: "a1b2c3d" }, cronJobs: [], activeSession: false });
-    return Response.json({ entries: [], providers: [], stale: false, error: null });
-  }));
-  vi.stubGlobal("open", (url: string) => { opened.push(url); return null; });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/activity/runs?")) return Response.json({ live: [], history: HISTORY });
+      if (/\/activity\/runs\/run-harbour/.test(url))
+        return Response.json({ runId: "run-harbour", detailPruned: false, spans: [], events: [] });
+      if (url.includes("/activity/rollups")) return Response.json({ timeZone: "UTC", days: [] });
+      if (url.includes("/activity/inbox")) return Response.json({ intents: [] });
+      if (url.endsWith("/status"))
+        return Response.json({
+          healthy: true,
+          uptime: 1,
+          version: "a1b2c3d",
+          software: { release: "0.41.2", sourceCommit: "a1b2c3d" },
+          cronJobs: [],
+          activeSession: false,
+        });
+      return Response.json({ entries: [], providers: [], stale: false, error: null });
+    }),
+  );
+  vi.stubGlobal("open", (url: string) => {
+    opened.push(url);
+    return null;
+  });
 });
 
 afterEach(async () => {
@@ -67,7 +108,10 @@ afterEach(async () => {
   host?.remove();
   style?.remove();
   document.querySelectorAll("dialog").forEach((d) => d.remove());
-  renderer = undefined; ui = undefined; host = undefined; style = undefined;
+  renderer = undefined;
+  ui = undefined;
+  host = undefined;
+  style = undefined;
   vi.unstubAllGlobals();
   if (themeBefore === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = themeBefore;
@@ -98,19 +142,39 @@ async function mount(width: number, height: number, theme: "dark" | "light") {
   document.body.append(host);
   ui = createBrainUiRoot({ storage: null });
   renderer = createRoot(host);
-  flushSync(() => renderer!.render(<BrainUiProvider root={ui}><ActivityPage /></BrainUiProvider>));
-  await until(() => host!.querySelectorAll("button[data-report-run]").length === 3, "three report buttons");
+  flushSync(() =>
+    renderer!.render(
+      <BrainUiProvider root={ui}>
+        <ActivityPage />
+      </BrainUiProvider>,
+    ),
+  );
+  await until(
+    () => host!.querySelectorAll("button[data-report-run]").length === 3,
+    "three report buttons",
+  );
   await nextFrame();
   return host;
 }
 
-const sibling = (root: HTMLElement, runId: string) => root.querySelector<HTMLButtonElement>(`button[data-report-run="${runId}"]`)!;
-const rowOf = (button: HTMLElement) => button.closest("[data-failed-run]")!.querySelector<HTMLElement>("[role=button]")!;
-const visible = (el: HTMLElement) => [...el.querySelectorAll("span")].filter((s) => s.getClientRects().length > 0).map((s) => s.textContent);
-const intersects = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const sibling = (root: HTMLElement, runId: string) =>
+  root.querySelector<HTMLButtonElement>(`button[data-report-run="${runId}"]`)!;
+const rowOf = (button: HTMLElement) =>
+  button.closest("[data-failed-run]")!.querySelector<HTMLElement>("[role=button]")!;
+const visible = (el: HTMLElement) =>
+  [...el.querySelectorAll("span")]
+    .filter((s) => s.getClientRects().length > 0)
+    .map((s) => s.textContent);
+const intersects = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 for (const theme of ["dark", "light"] as const) {
-  for (const [width, height] of [[320, 640], [479, 800], [480, 800], [1280, 800]] as const) {
+  for (const [width, height] of [
+    [320, 640],
+    [479, 800],
+    [480, 800],
+    [1280, 800],
+  ] as const) {
     test(`${theme} ${width}px: the row sibling is a separate ≥44px target with the right visible label`, async () => {
       const root = await mount(width, height, theme);
       const rows: DOMRect[] = [];
@@ -123,9 +187,15 @@ for (const theme of ["dark", "light"] as const) {
         expect(row.height, `${id} row height`).toBeGreaterThanOrEqual(44);
         expect(intersects(rect, row), `${id} targets do not overlap`).toBe(false);
         expect(rect.left - row.right, `${id} gap`).toBeGreaterThanOrEqual(8);
-        expect(document.elementFromPoint(rect.left + 2, rect.top + 2) && button.contains(document.elementFromPoint(rect.left + 2, rect.top + 2)), `${id} corner hits the button`).toBe(true);
+        expect(
+          document.elementFromPoint(rect.left + 2, rect.top + 2) &&
+            button.contains(document.elementFromPoint(rect.left + 2, rect.top + 2)),
+          `${id} corner hits the button`,
+        ).toBe(true);
         expect(visible(button)).toEqual([width < 480 ? "Report" : "Send bug report"]);
-        expect(button.getAttribute("aria-label")).toMatch(/^Send bug report: .+, (timeout|error|interrupted), .+/);
+        expect(button.getAttribute("aria-label")).toMatch(
+          /^Send bug report: .+, (timeout|error|interrupted), .+/,
+        );
         rows.push(row);
       }
       expect(root.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(width);
@@ -138,9 +208,18 @@ for (const theme of ["dark", "light"] as const) {
       const button = sibling(root, "run-harbour");
       button.focus();
       await userEvent.keyboard("{Enter}");
-      const dialog = await until(() => document.querySelector<HTMLDialogElement>("dialog[open]"), "the review dialog");
+      const dialog = await until(
+        () => document.querySelector<HTMLDialogElement>("dialog[open]"),
+        "the review dialog",
+      );
       expect(document.activeElement?.tagName).toBe("H2");
-      const add = await until(() => [...dialog.querySelectorAll<HTMLElement>("[role=button]")].find((b) => b.textContent?.startsWith("+ Add failure reason")), "the inclusion");
+      const add = await until(
+        () =>
+          [...dialog.querySelectorAll<HTMLElement>("[role=button]")].find((b) =>
+            b.textContent?.startsWith("+ Add failure reason"),
+          ),
+        "the inclusion",
+      );
       await userEvent.click(add);
       await nextFrame();
       const rect = dialog.getBoundingClientRect();
@@ -148,13 +227,21 @@ for (const theme of ["dark", "light"] as const) {
       expect(rect.right).toBeLessThanOrEqual(width);
       const textarea = dialog.querySelector("textarea")!;
       expect(textarea.value).toContain("Failure reason (review before sharing)");
-      expect(textarea.scrollWidth, "long text wraps inside the field").toBeLessThanOrEqual(textarea.clientWidth + 1);
-      for (const control of dialog.querySelectorAll<HTMLElement>("[role=button]:not([aria-disabled=true])")) {
+      expect(textarea.scrollWidth, "long text wraps inside the field").toBeLessThanOrEqual(
+        textarea.clientWidth + 1,
+      );
+      for (const control of dialog.querySelectorAll<HTMLElement>(
+        "[role=button]:not([aria-disabled=true])",
+      )) {
         const box = control.getBoundingClientRect();
         if (box.width === 0) continue;
-        expect(touchFloor(control), `${control.textContent} meets the touch floor (#3252)`).toBe("met");
+        expect(touchFloor(control), `${control.textContent} meets the touch floor (#3252)`).toBe(
+          "met",
+        );
       }
-      const openGitHub = [...dialog.querySelectorAll<HTMLElement>("[role=button]")].find((b) => b.textContent?.startsWith("Open issue on GitHub"))!;
+      const openGitHub = [...dialog.querySelectorAll<HTMLElement>("[role=button]")].find((b) =>
+        b.textContent?.startsWith("Open issue on GitHub"),
+      )!;
       await userEvent.click(openGitHub);
       await userEvent.click(openGitHub);
       expect(opened, "a double tap opens one draft").toHaveLength(1);

@@ -9,5 +9,9 @@ import { existsSync, readFileSync } from "node:fs";
 
 export function completeJsonLines<T = unknown>(path: string): T[] {
   if (!existsSync(path)) return [];
-  return readFileSync(path, "utf8").split("\n").slice(0, -1).filter(line => line.trim() !== "").map(line => JSON.parse(line) as T);
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .slice(0, -1)
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as T);
 }

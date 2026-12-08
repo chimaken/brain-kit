@@ -49,7 +49,12 @@ function rankBackend() {
     },
     listProfiles: () => [{ id: "default", label: "Default" }],
     async startTurn(req) {
-      req.bridge.emit({ type: "session_info", sessionId: "s1", isNew: true, providerId: "default" });
+      req.bridge.emit({
+        type: "session_info",
+        sessionId: "s1",
+        isNew: true,
+        providerId: "default",
+      });
       try {
         settled = { result: await req.bridge.askUserRank!("rank-1", SPEC) };
       } catch (err) {
@@ -66,7 +71,6 @@ function rankBackend() {
   };
   return { backend, settled: () => settled };
 }
-
 
 const openEvt = {} as Event;
 const closeEvt = { code: 1001 } as CloseEvent;
@@ -88,7 +92,9 @@ describe("ask_user_rank over the socket", () => {
     const handlers = createWsHandlers(host);
     const c = fakeClient();
     await handlers.onOpen(openEvt, c.ws);
-    expect(c.sent.find((frame) => frame.type === "server_hello")).toMatchObject({ capabilities: { askUserRank: true } });
+    expect(c.sent.find((frame) => frame.type === "server_hello")).toMatchObject({
+      capabilities: { askUserRank: true },
+    });
     await handleClientMessage(c.ws, { type: "chat_message", text: "rank" });
     await waitFor(() => c.sent.some((f) => f.type === "ask_user_rank_request"));
 
@@ -123,11 +129,30 @@ describe("ask_user_rank over the socket", () => {
     await handleClientMessage(c.ws, { type: "chat_message", text: "rank" });
     await waitFor(() => host.coordinator.pendingAskUserRank.size === 1);
     const frame = c.sent.find((f) => f.type === "ask_user_rank_request")!;
-    await handleClientMessage(c.ws, { type: "ask_user_rank_response", requestId: "rank-1", submissionId: "sub-inline-3", order: ["b", "a"], unchanged: false, turnId: "different-turn" });
-    await handleClientMessage(c.ws, { type: "ask_user_cancel", requestId: "rank-1", reason: "stale", turnId: "different-turn" });
+    await handleClientMessage(c.ws, {
+      type: "ask_user_rank_response",
+      requestId: "rank-1",
+      submissionId: "sub-inline-3",
+      order: ["b", "a"],
+      unchanged: false,
+      turnId: "different-turn",
+    });
+    await handleClientMessage(c.ws, {
+      type: "ask_user_cancel",
+      requestId: "rank-1",
+      reason: "stale",
+      turnId: "different-turn",
+    });
     expect(host.coordinator.pendingAskUserRank.size).toBe(1);
     expect(settled()).toBeNull();
-    await handleClientMessage(c.ws, { type: "ask_user_rank_response", requestId: "rank-1", submissionId: "sub-inline-4", order: ["b", "a"], unchanged: false, turnId: frame.turnId });
+    await handleClientMessage(c.ws, {
+      type: "ask_user_rank_response",
+      requestId: "rank-1",
+      submissionId: "sub-inline-4",
+      order: ["b", "a"],
+      unchanged: false,
+      turnId: frame.turnId,
+    });
     await waitFor(() => settled() !== null);
     expect(settled()!.result?.order).toEqual(["b", "a"]);
     handlers.onClose(closeEvt, c.ws);

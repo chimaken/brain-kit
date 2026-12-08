@@ -33,7 +33,9 @@ const helperEnv = (): Record<string, string | undefined> =>
  * Read the given keys from process.env, then put back their expected values,
  * so a helper that leaks one fails this test instead of every later file.
  */
-const settleEnv = (expected: Record<string, string | undefined>): Record<string, string | undefined> => {
+const settleEnv = (
+  expected: Record<string, string | undefined>,
+): Record<string, string | undefined> => {
   const actual = Object.fromEntries(Object.keys(expected).map((key) => [key, process.env[key]]));
   for (const [key, value] of Object.entries(expected)) {
     if (value === undefined) delete process.env[key];
@@ -79,7 +81,7 @@ describe("test-app helper", () => {
       {
         method: "POST",
         headers: new Headers({ "x-shared": "override", "x-call": "call" }),
-      }
+      },
     );
     const headers = new Headers(init.headers);
 
@@ -117,7 +119,9 @@ describe("test-app helper teardown", () => {
     let second: TestApp | undefined;
     try {
       second = await createTestApp();
-      expect(process.env.BRAIN_UI_NATIVE_BRAIN_SOCKET).toBe(second.app.config.nativeBrain?.socketPath);
+      expect(process.env.BRAIN_UI_NATIVE_BRAIN_SOCKET).toBe(
+        second.app.config.nativeBrain?.socketPath,
+      );
     } finally {
       await first.teardown();
       await second?.teardown();
@@ -133,7 +137,9 @@ describe("test-app helper teardown", () => {
     const envBefore = { ...helperEnv(), TMPDIR: process.env.TMPDIR };
     const older = await createTestApp();
     try {
-      await expect(createTestApp({ env: { TMPDIR: "/odysseus-missing-tmpdir" } })).rejects.toThrow("odysseus-missing-tmpdir");
+      await expect(createTestApp({ env: { TMPDIR: "/odysseus-missing-tmpdir" } })).rejects.toThrow(
+        "odysseus-missing-tmpdir",
+      );
     } finally {
       await older.teardown();
     }
@@ -146,10 +152,18 @@ describe("test-app helper teardown", () => {
     const older = await createTestApp();
     try {
       const realFixture = nativeAppFixture.createNativeAppFixture;
-      const failingClose = spyOn(nativeAppFixture, "createNativeAppFixture").mockImplementation((brainPath) => {
-        const fixture = realFixture(brainPath);
-        return { ...fixture, close: async () => { await fixture.close(); throw new Error("odysseus native close failed"); } };
-      });
+      const failingClose = spyOn(nativeAppFixture, "createNativeAppFixture").mockImplementation(
+        (brainPath) => {
+          const fixture = realFixture(brainPath);
+          return {
+            ...fixture,
+            close: async () => {
+              await fixture.close();
+              throw new Error("odysseus native close failed");
+            },
+          };
+        },
+      );
       let newer: TestApp;
       try {
         newer = await createTestApp({ env: { SOURCE_COMMIT: "test-app-newer" } });
@@ -160,7 +174,10 @@ describe("test-app helper teardown", () => {
       // Worker reply while it waits, so the storage writer's shutdown misses
       // its settlement and teardown fails on that instead (#5047, which holds
       // the standalone repro).
-      const closeError = await newer.teardown().then(() => undefined, (error: unknown) => error);
+      const closeError = await newer.teardown().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
       expect(closeError).toBeInstanceOf(Error);
       expect((closeError as Error).message).toBe("odysseus native close failed");
     } finally {

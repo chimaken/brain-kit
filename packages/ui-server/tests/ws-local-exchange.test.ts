@@ -205,7 +205,11 @@ describe("a /stats exchange in an existing session", () => {
     const release = fake.holdNextTurn();
     await send(ws, "Hello");
     await waitFor(() => fake.transcript.length === 1);
-    await handleClientMessage(ws, { type: "local_exchange", sessionId: "s1", exchange: statsExchange("x1") });
+    await handleClientMessage(ws, {
+      type: "local_exchange",
+      sessionId: "s1",
+      exchange: statsExchange("x1"),
+    });
     await send(ws, "Which is worst?", { sessionId: "s1" });
     await waitFor(() => fake.prompts.length === 2);
     release();
@@ -217,7 +221,10 @@ describe("a /stats exchange in an existing session", () => {
     const fake = transcriptBackend({ sessionId: "s1" });
     setBackendsForTests([fake.backend], "claude");
     const { ws } = await sessionWithStats(fake);
-    await send(ws, "Which of those numbers is worst?", { sessionId: "s1", source: "voice-dictate" });
+    await send(ws, "Which of those numbers is worst?", {
+      sessionId: "s1",
+      source: "voice-dictate",
+    });
     await waitFor(() => fake.transcript.length === 4);
 
     expect(await replay("s1")).toEqual([
@@ -252,7 +259,11 @@ describe("a /stats exchange in an existing session", () => {
     const fake = transcriptBackend({ sessionId: "s1" });
     setBackendsForTests([fake.backend], "claude");
     const { ws } = await sessionWithStats(fake);
-    await handleClientMessage(ws, { type: "local_exchange", sessionId: "s1", exchange: statsExchange("x1") });
+    await handleClientMessage(ws, {
+      type: "local_exchange",
+      sessionId: "s1",
+      exchange: statsExchange("x1"),
+    });
     await send(ws, "Why?", { sessionId: "s1" });
     await waitFor(() => fake.transcript.length === 4);
 
@@ -274,7 +285,7 @@ describe("a /stats exchange in an existing session", () => {
         host,
         ws,
         { type: "local_exchange", sessionId: "s1", exchange: statsExchange("x1") },
-        { principal: testPrincipal(), authorization: testAuthorization() }
+        { principal: testPrincipal(), authorization: testAuthorization() },
       );
     } finally {
       host.close();
@@ -299,7 +310,10 @@ describe("a /stats exchange in a draft conversation", () => {
     const { ws, frames } = socket();
     addClient(ws);
 
-    await send(ws, "Why so many orphans?", { draftId: "d1", localExchanges: [statsExchange("x1")] });
+    await send(ws, "Why so many orphans?", {
+      draftId: "d1",
+      localExchanges: [statsExchange("x1")],
+    });
     await waitFor(() => fake.transcript.length === 2);
 
     expect(fake.prompts[0]).toStartWith("Why so many orphans?\n\n<local-answer");
@@ -324,7 +338,9 @@ describe("replay without exchanges", () => {
     await waitFor(() => fake.transcript.length === 2);
 
     const history = await fake.backend.getHistory("s1");
-    const prepared = testHost().prepareHistory("s1", history).map(({ turnId: _turnId, ...message }) => message);
+    const prepared = testHost()
+      .prepareHistory("s1", history)
+      .map(({ turnId: _turnId, ...message }) => message);
     expect(JSON.stringify(prepared)).toBe(JSON.stringify(history));
   });
 

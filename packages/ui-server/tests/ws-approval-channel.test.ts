@@ -76,7 +76,12 @@ function setup() {
     catalog: createSessionCatalog(() => db),
     observability,
     activity: { store, stream },
-    toolPermissions: { isAutoAllowed: (n) => granted.has(n), add: (n) => { granted.add(n); } },
+    toolPermissions: {
+      isAutoAllowed: (n) => granted.has(n),
+      add: (n) => {
+        granted.add(n);
+      },
+    },
   });
   const handlers = createWsHandlers(host, testPrincipal());
   const ws = fakeSocket();
@@ -89,7 +94,10 @@ function setup() {
 
   async function open(): Promise<string> {
     await handlers.onOpen(undefined as never, ws);
-    handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent, ws);
+    handlers.onMessage(
+      { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
+      ws,
+    );
     await until(() => ws.frames().some((f) => f.type === "tool_approval_request"));
     return ws.frames().find((f) => f.type === "tool_approval_request").turnId;
   }
@@ -112,7 +120,13 @@ describe("an approval decision records its channel", () => {
   test("a denial made by voice is accepted and stored with its channel", async () => {
     const s = setup();
     const turnId = await s.open();
-    s.send({ type: "tool_denial", toolUseId: "t1", message: "Refused by voice", channel: "voice", turnId });
+    s.send({
+      type: "tool_denial",
+      toolUseId: "t1",
+      message: "Refused by voice",
+      channel: "voice",
+      turnId,
+    });
     await until(() => s.state.decided !== null);
 
     expect(s.state.decided!.behavior).toBe("deny");
@@ -129,7 +143,12 @@ describe("an approval decision records its channel", () => {
 
     expect(s.state.decided!.behavior).toBe("allow");
     expect(s.decisions()).toEqual([
-      { principalId: "test-principal", decision: "always_allow", requestKind: "tool", channel: "card" },
+      {
+        principalId: "test-principal",
+        decision: "always_allow",
+        requestKind: "tool",
+        channel: "card",
+      },
     ]);
     expect([...s.granted]).toEqual(["Write"]);
   });
@@ -193,7 +212,9 @@ describe("an approval decision records its channel", () => {
     let server: WSContext | null = null;
     const client = new BrainUiClient({
       url: "ws://test/ws",
-      handlers: { tool_approval_request: (m: { toolUseId: string }) => seen.push(m.toolUseId) } as never,
+      handlers: {
+        tool_approval_request: (m: { toolUseId: string }) => seen.push(m.toolUseId),
+      } as never,
       socketFactory: () => {
         const sock = {
           readyState: 0,
@@ -204,7 +225,9 @@ describe("an approval decision records its channel", () => {
           send: (data: string) => s.handlers.onMessage({ data } as MessageEvent, server!),
           close: () => {},
         };
-        server = { send: (data: string) => sock.onmessage?.({ data } as MessageEvent) } as WSContext;
+        server = {
+          send: (data: string) => sock.onmessage?.({ data } as MessageEvent),
+        } as WSContext;
         queueMicrotask(async () => {
           await s.handlers.onOpen(undefined as never, server!);
           sock.readyState = 1;
@@ -214,7 +237,11 @@ describe("an approval decision records its channel", () => {
       },
     });
     client.connect();
-    await until(() => (server !== null && (client as unknown as { ws: { readyState: number } }).ws?.readyState === 1));
+    await until(
+      () =>
+        server !== null &&
+        (client as unknown as { ws: { readyState: number } }).ws?.readyState === 1,
+    );
     client.send({ type: "chat_message", text: "go" });
     await until(() => seen.length === 1);
 

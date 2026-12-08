@@ -62,7 +62,8 @@ for (const width of [320, 1280]) {
         storage: null,
         request: async (url, init) => {
           const path = new URL(url, location.origin).searchParams.get("path") ?? "";
-          if (init?.method === "HEAD" && path.startsWith(".brain/scratch/")) return new Response(null, { status: 404 });
+          if (init?.method === "HEAD" && path.startsWith(".brain/scratch/"))
+            return new Response(null, { status: 404 });
           return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
         },
       });
@@ -70,12 +71,34 @@ for (const width of [320, 1280]) {
       host.style.cssText = `width:${Math.min(width, 720)}px;padding:16px;box-sizing:border-box;background:var(--bk-color-canvas);color:var(--bk-color-ink)`;
       document.body.append(host);
       renderer = createRoot(host);
-      flushSync(() => renderer!.render(<BrainUiProvider root={root}><BrainMarkdown content={answer} fileLinks /></BrainUiProvider>));
+      flushSync(() =>
+        renderer!.render(
+          <BrainUiProvider root={root}>
+            <BrainMarkdown content={answer} fileLinks />
+          </BrainUiProvider>,
+        ),
+      );
 
       const chat = page.elementLocator(host);
-      await expect.element(chat.getByRole("img", { name: "Hull of the raft, seen from the stern, expired", exact: true })).toBeVisible();
-      await expect.element(chat.getByRole("link", { name: "The raft overview expired", exact: true })).toBeVisible();
-      await expect.element(chat.getByRole("link", { name: ".brain/scratch/raft/crew-2026-07-12.csv expired", exact: true })).toBeVisible();
+      await expect
+        .element(
+          chat.getByRole("img", {
+            name: "Hull of the raft, seen from the stern, expired",
+            exact: true,
+          }),
+        )
+        .toBeVisible();
+      await expect
+        .element(chat.getByRole("link", { name: "The raft overview expired", exact: true }))
+        .toBeVisible();
+      await expect
+        .element(
+          chat.getByRole("link", {
+            name: ".brain/scratch/raft/crew-2026-07-12.csv expired",
+            exact: true,
+          }),
+        )
+        .toBeVisible();
       // The link outside scratch is untouched: still a link, never checked.
       const kept = [...host.querySelectorAll("a")];
       expect(kept.map((a) => a.getAttribute("href"))).toEqual(["#/files/notes/raft-reference.md"]);
@@ -84,12 +107,19 @@ for (const width of [320, 1280]) {
       const labels = [...host.querySelectorAll<HTMLElement>(".brain-expired-label")];
       expect(labels, "EXPIRED_LABELS_RENDERED").toHaveLength(3);
       for (const label of labels) {
-        const fg = parse(getComputedStyle(label).color), bg = parse(getComputedStyle(host).backgroundColor);
-        expect(contrast(fg.rgb, bg.rgb), `${theme} expired label contrast`).toBeGreaterThanOrEqual(4.5);
+        const fg = parse(getComputedStyle(label).color),
+          bg = parse(getComputedStyle(host).backgroundColor);
+        expect(contrast(fg.rgb, bg.rgb), `${theme} expired label contrast`).toBeGreaterThanOrEqual(
+          4.5,
+        );
       }
-      expect(host.scrollWidth, "nothing overflows the answer").toBeLessThanOrEqual(host.clientWidth);
+      expect(host.scrollWidth, "nothing overflows the answer").toBeLessThanOrEqual(
+        host.clientWidth,
+      );
       const placeholder = host.querySelector<HTMLElement>(".brain-expired-image")!;
-      expect(placeholder.getBoundingClientRect().right).toBeLessThanOrEqual(host.getBoundingClientRect().right);
+      expect(placeholder.getBoundingClientRect().right).toBeLessThanOrEqual(
+        host.getBoundingClientRect().right,
+      );
 
       await document.fonts.ready;
       await expect(chat).toMatchScreenshot(`expired-scratch-${theme}-${width}`);

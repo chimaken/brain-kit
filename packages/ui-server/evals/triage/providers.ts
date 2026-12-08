@@ -61,7 +61,12 @@ function classify(message: string): never {
   throw new Error(message);
 }
 
-async function callAnthropic(m: ModelSpec, effort: string | null, system: string, user: string): Promise<CallResult> {
+async function callAnthropic(
+  m: ModelSpec,
+  effort: string | null,
+  system: string,
+  user: string,
+): Promise<CallResult> {
   const body: Record<string, unknown> = {
     model: m.id,
     // Generous: on models where thinking is always on, thinking tokens count
@@ -92,19 +97,29 @@ async function callAnthropic(m: ModelSpec, effort: string | null, system: string
   return {
     text,
     ms: Date.now() - t0,
-    inTokens: (j.usage?.input_tokens ?? 0) + (j.usage?.cache_read_input_tokens ?? 0) +
+    inTokens:
+      (j.usage?.input_tokens ?? 0) +
+      (j.usage?.cache_read_input_tokens ?? 0) +
       (j.usage?.cache_creation_input_tokens ?? 0),
     outTokens: j.usage?.output_tokens ?? 0,
   };
 }
 
 async function callChatCompletions(
-  m: ModelSpec, effort: string | null, system: string, user: string,
-  url: string, key: string, effortShape: "openai" | "openrouter"
+  m: ModelSpec,
+  effort: string | null,
+  system: string,
+  user: string,
+  url: string,
+  key: string,
+  effortShape: "openai" | "openrouter",
 ): Promise<CallResult> {
   const body: Record<string, unknown> = {
     model: m.id,
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
   };
   if (effortShape === "openrouter" && m.providerOrder?.length) {
     body.provider = { order: m.providerOrder, allow_fallbacks: false };
@@ -134,7 +149,12 @@ async function callChatCompletions(
   };
 }
 
-async function callGemini(m: ModelSpec, effort: string | null, system: string, user: string): Promise<CallResult> {
+async function callGemini(
+  m: ModelSpec,
+  effort: string | null,
+  system: string,
+  user: string,
+): Promise<CallResult> {
   const t0 = Date.now();
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${m.id}:generateContent?key=${env("GEMINI_API_KEY")}`,
@@ -149,7 +169,7 @@ async function callGemini(m: ModelSpec, effort: string | null, system: string, u
           ...(effort ? { thinkingConfig: { thinkingLevel: effort } } : {}),
         },
       }),
-    }
+    },
   );
   const j = (await res.json()) as Record<string, any>;
   if (j.error) classify(String(j.error.message ?? j.error));
@@ -165,17 +185,34 @@ async function callGemini(m: ModelSpec, effort: string | null, system: string, u
 }
 
 export async function callModel(
-  m: ModelSpec, effort: string | null, system: string, user: string
+  m: ModelSpec,
+  effort: string | null,
+  system: string,
+  user: string,
 ): Promise<CallResult> {
   switch (m.provider) {
     case "anthropic":
       return callAnthropic(m, effort, system, user);
     case "openai":
-      return callChatCompletions(m, effort, system, user,
-        "https://api.openai.com/v1/chat/completions", env("OPENAI_API_KEY"), "openai");
+      return callChatCompletions(
+        m,
+        effort,
+        system,
+        user,
+        "https://api.openai.com/v1/chat/completions",
+        env("OPENAI_API_KEY"),
+        "openai",
+      );
     case "openrouter":
-      return callChatCompletions(m, effort, system, user,
-        "https://openrouter.ai/api/v1/chat/completions", env("OPENROUTER_API_KEY"), "openrouter");
+      return callChatCompletions(
+        m,
+        effort,
+        system,
+        user,
+        "https://openrouter.ai/api/v1/chat/completions",
+        env("OPENROUTER_API_KEY"),
+        "openrouter",
+      );
     case "gemini":
       return callGemini(m, effort, system, user);
   }
@@ -191,7 +228,11 @@ export async function callModel(
  * transient error visibly moves a result.
  */
 export async function callWithRetry(
-  m: ModelSpec, effort: string | null, system: string, user: string, tries = 4
+  m: ModelSpec,
+  effort: string | null,
+  system: string,
+  user: string,
+  tries = 4,
 ): Promise<CallResult> {
   let last: Error | undefined;
   for (let attempt = 0; attempt < tries; attempt++) {
@@ -211,13 +252,77 @@ export async function callWithRetry(
  * a level absent here was rejected by that provider (see README).
  */
 export const MODELS: ModelSpec[] = [
-  { id: "claude-haiku-4-5", label: "haiku-4.5", provider: "anthropic", inPerMTok: 1, outPerMTok: 5, efforts: [null] },
-  { id: "claude-sonnet-4-6", label: "sonnet-4.6", provider: "anthropic", inPerMTok: 3, outPerMTok: 15, efforts: ["low", "medium", "high"] },
-  { id: "claude-sonnet-5", label: "sonnet-5", provider: "anthropic", inPerMTok: 3, outPerMTok: 15, efforts: ["low", "medium", "high"] },
-  { id: "claude-opus-5", label: "opus-5", provider: "anthropic", inPerMTok: 5, outPerMTok: 25, efforts: ["low", "medium", "high"] },
-  { id: "gpt-5.6-luna", label: "gpt-5.6-luna", provider: "openai", inPerMTok: 0.2, outPerMTok: 1.2, efforts: ["none", "low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.6-terra", label: "gpt-5.6-terra", provider: "openai", inPerMTok: 2, outPerMTok: 12, efforts: ["none", "low", "medium", "high", "xhigh"] },
-  { id: "gpt-5.6-sol", label: "gpt-5.6-sol", provider: "openai", inPerMTok: 4, outPerMTok: 20, efforts: ["low", "medium", "high"] },
-  { id: "gemini-3.7-flash", label: "gemini-3.7-flash", provider: "gemini", inPerMTok: 0.75, outPerMTok: 3.75, efforts: ["low", "medium", "high"] },
-  { id: "z-ai/glm-5.3-flash", label: "glm-5.3-flash", provider: "openrouter", inPerMTok: 0.075, outPerMTok: 0.25, efforts: ["minimal", "low", "medium", "high", "xhigh"], providerOrder: ["Z.AI"] },
+  {
+    id: "claude-haiku-4-5",
+    label: "haiku-4.5",
+    provider: "anthropic",
+    inPerMTok: 1,
+    outPerMTok: 5,
+    efforts: [null],
+  },
+  {
+    id: "claude-sonnet-4-6",
+    label: "sonnet-4.6",
+    provider: "anthropic",
+    inPerMTok: 3,
+    outPerMTok: 15,
+    efforts: ["low", "medium", "high"],
+  },
+  {
+    id: "claude-sonnet-5",
+    label: "sonnet-5",
+    provider: "anthropic",
+    inPerMTok: 3,
+    outPerMTok: 15,
+    efforts: ["low", "medium", "high"],
+  },
+  {
+    id: "claude-opus-5",
+    label: "opus-5",
+    provider: "anthropic",
+    inPerMTok: 5,
+    outPerMTok: 25,
+    efforts: ["low", "medium", "high"],
+  },
+  {
+    id: "gpt-5.6-luna",
+    label: "gpt-5.6-luna",
+    provider: "openai",
+    inPerMTok: 0.2,
+    outPerMTok: 1.2,
+    efforts: ["none", "low", "medium", "high", "xhigh"],
+  },
+  {
+    id: "gpt-5.6-terra",
+    label: "gpt-5.6-terra",
+    provider: "openai",
+    inPerMTok: 2,
+    outPerMTok: 12,
+    efforts: ["none", "low", "medium", "high", "xhigh"],
+  },
+  {
+    id: "gpt-5.6-sol",
+    label: "gpt-5.6-sol",
+    provider: "openai",
+    inPerMTok: 4,
+    outPerMTok: 20,
+    efforts: ["low", "medium", "high"],
+  },
+  {
+    id: "gemini-3.7-flash",
+    label: "gemini-3.7-flash",
+    provider: "gemini",
+    inPerMTok: 0.75,
+    outPerMTok: 3.75,
+    efforts: ["low", "medium", "high"],
+  },
+  {
+    id: "z-ai/glm-5.3-flash",
+    label: "glm-5.3-flash",
+    provider: "openrouter",
+    inPerMTok: 0.075,
+    outPerMTok: 0.25,
+    efforts: ["minimal", "low", "medium", "high", "xhigh"],
+    providerOrder: ["Z.AI"],
+  },
 ];

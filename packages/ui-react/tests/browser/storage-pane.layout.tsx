@@ -4,7 +4,22 @@ import { type StorageScene } from "../fixtures/storage-view.js";
 import { paneTime, storagePaneFixture } from "../fixtures/storage-pane.js";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { installConsumerStyles } from "./harness.js";
-import { type Fixture, scene, button, row, inspect, accessible, named, targets, primaries, disabled, files, select, about, host } from "./storage-pane-scene.js";
+import {
+  type Fixture,
+  scene,
+  button,
+  row,
+  inspect,
+  accessible,
+  named,
+  targets,
+  primaries,
+  disabled,
+  files,
+  select,
+  about,
+  host,
+} from "./storage-pane-scene.js";
 
 // The storage pane (#4549): the overview at every width, theme and zoom, each
 // explicit state, and the proof matrix whose baselines live under
@@ -21,16 +36,11 @@ for (const width of [320, 1280])
         await expect
           .poll(() => host.querySelectorAll("[data-storage-map-index]").length)
           .toBeGreaterThan(0);
+        expect(host.scrollWidth, "STORAGE_NO_HORIZONTAL_OVERFLOW").toBeLessThanOrEqual(
+          host.clientWidth + 1,
+        );
         expect(
-          host.scrollWidth,
-          "STORAGE_NO_HORIZONTAL_OVERFLOW"
-        ).toBeLessThanOrEqual(host.clientWidth + 1);
-        expect(
-          (
-            page
-              .getByRole("combobox", { name: "Size basis" })
-              .element() as HTMLSelectElement
-          ).value
+          (page.getByRole("combobox", { name: "Size basis" }).element() as HTMLSelectElement).value,
         ).toBe("allocated");
         // An unknown size is a mark, never 0 and never an empty bar.
         const unknown = row("Native retained store").element();
@@ -38,16 +48,11 @@ for (const width of [320, 1280])
         expect(unknown.textContent).not.toMatch(/\b0 (bytes|B)\b/);
         expect(unknown.querySelector(".bk-storage-bar"), "STORAGE_UNKNOWN_HAS_NO_BAR").toBeNull();
         const map = page.getByRole("group", { name: /Storage map/ }).element();
-        expect(
-          map.textContent,
-          "STORAGE_UNKNOWN_ALLOCATION_HAS_NO_TILE"
-        ).not.toContain("Native retained store");
-        const tiles = Array.from(
-          map.querySelectorAll<HTMLButtonElement>("button")
-        ).sort(
-          (a, b) =>
-            Number(a.dataset.storageMapIndex) -
-            Number(b.dataset.storageMapIndex)
+        expect(map.textContent, "STORAGE_UNKNOWN_ALLOCATION_HAS_NO_TILE").not.toContain(
+          "Native retained store",
+        );
+        const tiles = Array.from(map.querySelectorAll<HTMLButtonElement>("button")).sort(
+          (a, b) => Number(a.dataset.storageMapIndex) - Number(b.dataset.storageMapIndex),
         );
         expect(tiles.filter((tile) => tile.tabIndex === 0)).toHaveLength(1);
         for (const tile of tiles) {
@@ -55,8 +60,7 @@ for (const width of [320, 1280])
           expect(rect.width / zoom).toBeGreaterThanOrEqual(44);
           expect(rect.height / zoom).toBeGreaterThanOrEqual(44);
         }
-        if (width === 320)
-          expect(map.querySelectorAll("button").length).toBeLessThanOrEqual(7);
+        if (width === 320) expect(map.querySelectorAll("button").length).toBeLessThanOrEqual(7);
         const first = tiles.find((tile) => tile.tabIndex === 0)!;
         first.focus();
         await userEvent.keyboard("{End}");
@@ -66,9 +70,7 @@ for (const width of [320, 1280])
         await accessible(host);
         named(host);
         targets(host, zoom);
-        await commands.buttonCapture(
-          `storage-${width}-${theme}-${zoom}-overview`
-        );
+        await commands.buttonCapture(`storage-${width}-${theme}-${zoom}-overview`);
         if (width === 1280 && zoom === 1) {
           host.style.filter = "grayscale(1)";
           await commands.buttonCapture(`storage-${theme}-greyscale`);
@@ -76,30 +78,23 @@ for (const width of [320, 1280])
         }
         expect(
           fixture.requests.filter((row) => row.method === "POST"),
-          "STORAGE_OPEN_DOES_NOT_SCAN"
+          "STORAGE_OPEN_DOES_NOT_SCAN",
         ).toHaveLength(0);
       });
-for (const kind of [
-  "empty",
-  "partial",
-  "separate",
-  "unsupported",
-  "never",
-] as const)
+for (const kind of ["empty", "partial", "separate", "unsupported", "never"] as const)
   test(`Storage explicit ${kind} state`, async () => {
     const fixture = await scene(kind);
     if (kind === "never") {
       await expect.poll(() => host.textContent).toContain("Not measured yet");
-      expect(primaries().map((el) => el.textContent), "STORAGE_ONE_PRIMARY").toEqual(["Measure"]);
+      expect(
+        primaries().map((el) => el.textContent),
+        "STORAGE_ONE_PRIMARY",
+      ).toEqual(["Measure"]);
       await button("Measure").click();
       await expect.poll(() => host.textContent).toContain("Measuring…");
       await button("Cancel measurement").click();
-      await expect
-        .poll(() => host.textContent)
-        .toContain("cancelled or revoked");
-      expect(
-        fixture.requests.filter((row) => row.method === "POST")
-      ).toHaveLength(1);
+      await expect.poll(() => host.textContent).toContain("cancelled or revoked");
+      expect(fixture.requests.filter((row) => row.method === "POST")).toHaveLength(1);
     }
     if (kind === "empty") {
       expect(host.textContent).toContain("Nothing measurable to draw");
@@ -113,24 +108,25 @@ for (const kind of [
     if (kind === "separate")
       expect(
         host.querySelectorAll("[data-volume-id]"),
-        "STORAGE_CAPACITY_ID_COUNTED_ONCE"
+        "STORAGE_CAPACITY_ID_COUNTED_ONCE",
       ).toHaveLength(2);
     if (kind === "unsupported") {
       await files();
-      expect(host.textContent).toContain(
-        "Removal isn't available on this host"
-      );
-      expect(host.querySelectorAll('[data-storage-large-files] input[type="checkbox"]'), "STORAGE_UNSUPPORTED_HIDES_CHECKBOXES").toHaveLength(0);
+      expect(host.textContent).toContain("Removal isn't available on this host");
+      expect(
+        host.querySelectorAll('[data-storage-large-files] input[type="checkbox"]'),
+        "STORAGE_UNSUPPORTED_HIDES_CHECKBOXES",
+      ).toHaveLength(0);
       await inspect("Ithaca-harbor.pdf").click();
       await expect.poll(() => button("Preview").elements().length).toBe(1);
-      await expect.poll(()=>page.getByRole("dialog").element().textContent).toContain("Eligibility: Not verified");
+      await expect
+        .poll(() => page.getByRole("dialog").element().textContent)
+        .toContain("Eligibility: Not verified");
       expect(
         disabled(button("Select file").element()),
-        "STORAGE_INELIGIBLE_SELECTION_DISABLED"
+        "STORAGE_INELIGIBLE_SELECTION_DISABLED",
       ).toBe(true);
-      expect(
-        fixture.requests.some((row) => row.path.endsWith("/reviews"))
-      ).toBe(false);
+      expect(fixture.requests.some((row) => row.path.endsWith("/reviews"))).toBe(false);
     }
     await commands.buttonCapture(`storage-${kind}`);
   });
@@ -156,7 +152,10 @@ const MATRIX: MatrixScenario[] = [
     pane: { state: "healthy" },
     act: async () => {
       await expect.poll(() => host.querySelectorAll("[data-tool-row]").length).toBe(3);
-      expect(host.querySelector("[data-storage-banner]"), "STORAGE_HEALTHY_HAS_NO_BANNER").toBeNull();
+      expect(
+        host.querySelector("[data-storage-banner]"),
+        "STORAGE_HEALTHY_HAS_NO_BANNER",
+      ).toBeNull();
     },
   },
   { name: "dense-overview", cells: ALL, kind: "dense", pane: { state: "low" } },
@@ -166,8 +165,16 @@ const MATRIX: MatrixScenario[] = [
     kind: "dense",
     pane: { state: "very-low" },
     act: async () => {
-      await expect.poll(() => host.querySelector("[data-storage-banner]")?.getAttribute("data-storage-banner")).toBe("critical");
-      await expect.poll(() => host.querySelector("[data-storage-free-up]")?.textContent ?? "", { message: "STORAGE_VERY_LOW_SHOWS_REFUSED_TOOL" }).toContain("not enough free space to pack");
+      await expect
+        .poll(() =>
+          host.querySelector("[data-storage-banner]")?.getAttribute("data-storage-banner"),
+        )
+        .toBe("critical");
+      await expect
+        .poll(() => host.querySelector("[data-storage-free-up]")?.textContent ?? "", {
+          message: "STORAGE_VERY_LOW_SHOWS_REFUSED_TOOL",
+        })
+        .toContain("not enough free space to pack");
     },
   },
   { name: "separate-tmpfs", cells: ["320-dark", "1280-dark"], kind: "separate" },
@@ -193,7 +200,9 @@ const MATRIX: MatrixScenario[] = [
     act: async () => {
       await files();
       await inspect("Troy-charts.PDF").click();
-      await expect.poll(() => page.getByRole("dialog").element().textContent).toContain("Eligibility: shared object");
+      await expect
+        .poll(() => page.getByRole("dialog").element().textContent)
+        .toContain("Eligibility: shared object");
     },
   },
   {
@@ -224,14 +233,24 @@ const MATRIX: MatrixScenario[] = [
       await button("Remove 2 files").click();
       // #4549 review F4: the matrix row is the mixed removal result itself.
       await expect
-        .poll(() => page.getByRole("dialog").element().textContent, { message: "STORAGE_MIXED_RESULT_SHOWN" })
+        .poll(() => page.getByRole("dialog").element().textContent, {
+          message: "STORAGE_MIXED_RESULT_SHOWN",
+        })
         .toContain("1 removed · 0 restored · 1 other outcomes");
       expect(page.getByRole("dialog").element().textContent).toContain("changed since review");
-      expect(button("Undo removal of attachments/Ithaca-harbor.pdf").elements(), "STORAGE_MIXED_RESULT_OFFERS_UNDO").toHaveLength(1);
+      expect(
+        button("Undo removal of attachments/Ithaca-harbor.pdf").elements(),
+        "STORAGE_MIXED_RESULT_OFFERS_UNDO",
+      ).toHaveLength(1);
     },
   },
   { name: "unsupported", cells: ["320-dark", "1280-dark"], kind: "unsupported", act: files },
-  { name: "stale-low", cells: ["320-dark", "320-light", "1280-dark"], kind: "dense", pane: { state: "very-low", now: paneTime + 2 * 3_600_000 } },
+  {
+    name: "stale-low",
+    cells: ["320-dark", "320-light", "1280-dark"],
+    kind: "dense",
+    pane: { state: "very-low", now: paneTime + 2 * 3_600_000 },
+  },
   {
     name: "measuring",
     cells: ["320-dark", "320-light", "1280-dark"],
@@ -244,8 +263,17 @@ const MATRIX: MatrixScenario[] = [
 ];
 async function matrixScene(s: MatrixScenario, width: number, theme: string, zoom = 1) {
   const pane = s.pane ? storagePaneFixture({ ...s.pane, scene: s.kind }) : null;
-  const fixture = await scene(s.kind, width, theme, zoom, pane ? { request: pane.request, now: s.pane?.now ?? paneTime } : {});
-  if (pane) await expect.poll(() => host.querySelector("[data-storage-history-section] svg")).not.toBeNull();
+  const fixture = await scene(
+    s.kind,
+    width,
+    theme,
+    zoom,
+    pane ? { request: pane.request, now: s.pane?.now ?? paneTime } : {},
+  );
+  if (pane)
+    await expect
+      .poll(() => host.querySelector("[data-storage-history-section] svg"))
+      .not.toBeNull();
   await s.act?.(pane?.inventory ?? fixture);
   return fixture;
 }
@@ -281,29 +309,38 @@ for (const s of MATRIX) {
   // off under load, and its still-running body then pressed Tab into the
   // next case (#4969). This timeout only catches a hang, so it is sized well
   // above the loaded walk.
-  test(`Proof matrix ${s.name}: list-only keyboard, 200% zoom at 320, greyscale`, { timeout: watchdogMs(120_000) }, async () => {
-    await matrixScene(s, 320, "dark", 2);
-    expect(host.scrollWidth, "STORAGE_NO_HORIZONTAL_OVERFLOW_200").toBeLessThanOrEqual(host.clientWidth + 1);
-    const root = s.dialog ? (page.getByRole("dialog").element() as HTMLElement) : host;
-    targets(root, 2);
-    named(root);
-    if (!s.dialog) {
-      // Every list row is a Tab stop, reached without touching the map. The
-      // table is drawn busy before its first page arrives, so wait for the
-      // rows wherever there is a breakdown, or the walk checks nothing.
-      if (s.kind !== "empty" && s.kind !== "never")
-        await expect.poll(() => host.querySelectorAll(".bk-storage-row-main").length).toBeGreaterThan(0);
-      const rows = Array.from(host.querySelectorAll<HTMLElement>(".bk-storage-row-main"));
-      const reached = new Set<Element>();
-      (host.querySelector("h2") as HTMLElement).focus();
-      for (let i = 0; i < 400 && reached.size < rows.length; i++) {
-        await userEvent.keyboard("{Tab}");
-        if (document.activeElement && rows.includes(document.activeElement as HTMLElement)) reached.add(document.activeElement);
+  test(
+    `Proof matrix ${s.name}: list-only keyboard, 200% zoom at 320, greyscale`,
+    { timeout: watchdogMs(120_000) },
+    async () => {
+      await matrixScene(s, 320, "dark", 2);
+      expect(host.scrollWidth, "STORAGE_NO_HORIZONTAL_OVERFLOW_200").toBeLessThanOrEqual(
+        host.clientWidth + 1,
+      );
+      const root = s.dialog ? (page.getByRole("dialog").element() as HTMLElement) : host;
+      targets(root, 2);
+      named(root);
+      if (!s.dialog) {
+        // Every list row is a Tab stop, reached without touching the map. The
+        // table is drawn busy before its first page arrives, so wait for the
+        // rows wherever there is a breakdown, or the walk checks nothing.
+        if (s.kind !== "empty" && s.kind !== "never")
+          await expect
+            .poll(() => host.querySelectorAll(".bk-storage-row-main").length)
+            .toBeGreaterThan(0);
+        const rows = Array.from(host.querySelectorAll<HTMLElement>(".bk-storage-row-main"));
+        const reached = new Set<Element>();
+        (host.querySelector("h2") as HTMLElement).focus();
+        for (let i = 0; i < 400 && reached.size < rows.length; i++) {
+          await userEvent.keyboard("{Tab}");
+          if (document.activeElement && rows.includes(document.activeElement as HTMLElement))
+            reached.add(document.activeElement);
+        }
+        expect(reached.size, "STORAGE_LIST_ONLY_REACHES_EVERY_ROW").toBe(rows.length);
       }
-      expect(reached.size, "STORAGE_LIST_ONLY_REACHES_EVERY_ROW").toBe(rows.length);
-    }
-    host.style.filter = "grayscale(1)";
-    await commands.buttonCapture(`storage-${s.name}-greyscale`);
-    host.style.filter = "";
-  });
+      host.style.filter = "grayscale(1)";
+      await commands.buttonCapture(`storage-${s.name}-greyscale`);
+      host.style.filter = "";
+    },
+  );
 }

@@ -9,9 +9,17 @@ import { join } from "node:path";
 
 import { createUiDb } from "../../src/db/client.js";
 import { createPrincipal, type Principal } from "../../src/db/principals.js";
-import { createScheduleService, type ExecutionPolicy, type ScheduleServiceOptions } from "../../src/schedules/service.js";
+import {
+  createScheduleService,
+  type ExecutionPolicy,
+  type ScheduleServiceOptions,
+} from "../../src/schedules/service.js";
 
-export const POLICY: ExecutionPolicy = { backendId: "fixture", profileId: null, inferenceOrigins: ["https://inference.example"] };
+export const POLICY: ExecutionPolicy = {
+  backendId: "fixture",
+  profileId: null,
+  inferenceOrigins: ["https://inference.example"],
+};
 
 export const SCOPE = {
   operation: "Report outstanding Ithaca checks",
@@ -20,7 +28,8 @@ export const SCOPE = {
   egress: [],
   variableInputs: [],
 };
-export const PROMPT = "Read notes/ithaca.md and report outstanding checks. Do not change files or use network tools.";
+export const PROMPT =
+  "Read notes/ithaca.md and report outstanding checks. Do not change files or use network tools.";
 
 export interface ScheduleFixture {
   db: Database;
@@ -40,21 +49,51 @@ export function scheduleFixture(start = Date.parse("2026-07-12T06:00:00Z")): Sch
   const dbPath = join(dir, "ui.db");
   const db = createUiDb(dbPath);
   const clock = { now: start };
-  const owner = createPrincipal(db, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 * 24 * 365 });
-  const agent = createPrincipal(db, { authMethod: "delegated", label: "Telemachus agent", createdBy: owner.id, ttlSeconds: 3600 * 24 * 365 });
+  const owner = createPrincipal(db, {
+    authMethod: "password",
+    label: "Penelope",
+    ttlSeconds: 3600 * 24 * 365,
+  });
+  const agent = createPrincipal(db, {
+    authMethod: "delegated",
+    label: "Telemachus agent",
+    createdBy: owner.id,
+    ttlSeconds: 3600 * 24 * 365,
+  });
   return {
-    db, dbPath, root, clock, owner, agent,
-    service: (overrides = {}) => createScheduleService(db, {
-      brainRoot: root, now: () => clock.now, executionPolicy: () => POLICY, gitIgnored: () => false, ...overrides,
-    }),
-    close: () => { db.close(); rmSync(dir, { recursive: true, force: true }); },
+    db,
+    dbPath,
+    root,
+    clock,
+    owner,
+    agent,
+    service: (overrides = {}) =>
+      createScheduleService(db, {
+        brainRoot: root,
+        now: () => clock.now,
+        executionPolicy: () => POLICY,
+        gitIgnored: () => false,
+        ...overrides,
+      }),
+    close: () => {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
   };
 }
 
 export function cronDefinition(cron = "0 7 * * 1-5", extra: Record<string, unknown> = {}) {
-  return { prompt: PROMPT, when: { kind: "cron", cron, timeZone: "Europe/Athens", ...extra }, scope: SCOPE };
+  return {
+    prompt: PROMPT,
+    when: { kind: "cron", cron, timeZone: "Europe/Athens", ...extra },
+    scope: SCOPE,
+  };
 }
 
 export function atDefinition(when: string, extra: Record<string, unknown> = {}) {
-  return { prompt: PROMPT, when: { kind: "at", at: when, timeZone: "Europe/Athens", ...extra }, scope: SCOPE };
+  return {
+    prompt: PROMPT,
+    when: { kind: "at", at: when, timeZone: "Europe/Athens", ...extra },
+    scope: SCOPE,
+  };
 }

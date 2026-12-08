@@ -18,7 +18,10 @@ import { testPrincipal } from "./helpers/principal";
  */
 function settlement(request: Promise<unknown>): Promise<string> {
   return Promise.race([
-    request.then(() => "resolved", (error: unknown) => (error instanceof Error ? error.message : String(error))),
+    request.then(
+      () => "resolved",
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    ),
     Bun.sleep(1_000).then(() => "unsettled"),
   ]);
 }
@@ -32,29 +35,52 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 describe("closing a host settles pending mask requests", () => {
-  beforeEach(() => { resetForTests(); closeDb(); });
-  afterEach(() => { resetForTests(); closeDb(); });
+  beforeEach(() => {
+    resetForTests();
+    closeDb();
+  });
+  afterEach(() => {
+    resetForTests();
+    closeDb();
+  });
 
   test("a running turn's pending mask request rejects when the host closes", async () => {
     const bridges: BackendBridge[] = [];
     const backend: AgentBackend = {
       id: "fake",
-      capabilities: { resume: true, permissions: true, thinking: true, attachments: true, askUser: true,
-        costReporting: true, concurrentSessions: true, followUp: false },
+      capabilities: {
+        resume: true,
+        permissions: true,
+        thinking: true,
+        attachments: true,
+        askUser: true,
+        costReporting: true,
+        concurrentSessions: true,
+        followUp: false,
+      },
       listProfiles: () => [{ id: "default", label: "Default" }],
       async startTurn({ bridge, signal }) {
         bridge.emit({ type: "session_info", sessionId: "aeaea", isNew: true });
         bridges.push(bridge);
-        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
       },
-      async listSessions() { return []; },
-      async getHistory() { return []; },
+      async listSessions() {
+        return [];
+      },
+      async getHistory() {
+        return [];
+      },
     };
     setBackendForTests(backend);
     const host = testHost();
     const handlers = createWsHandlers(host, testPrincipal());
     await handlers.onOpen({} as Event, { send() {} });
-    handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Mark the sail" }) } as MessageEvent, { send() {} });
+    handlers.onMessage(
+      { data: JSON.stringify({ type: "chat_message", text: "Mark the sail" }) } as MessageEvent,
+      { send() {} },
+    );
     await until(() => bridges.length === 1);
 
     const mask = bridges[0]!.requestMask!("assets/sail.png", "The torn corner");
@@ -72,7 +98,9 @@ describe("closing a host settles pending mask requests", () => {
     // entry without settling it, and cancelAll() never reached it.
     const turn = { turnId: "circe-turn", sessionId: null } as RunningTurn;
     const mask = new Promise<Uint8Array>((resolve, reject) => {
-      expect(host.coordinator.openMask("mask-circe", { turn, turnId: turn.turnId, resolve, reject })).toBe(true);
+      expect(
+        host.coordinator.openMask("mask-circe", { turn, turnId: turn.turnId, resolve, reject }),
+      ).toBe(true);
     });
     await host.close();
 
@@ -117,6 +145,8 @@ describe("ws module graph", () => {
       }
     };
     walk(host, [host]);
-    expect(cycles.map((cycle) => cycle.map((file) => file.slice(packageSrc.length + 1)).join(" → "))).toEqual([]);
+    expect(
+      cycles.map((cycle) => cycle.map((file) => file.slice(packageSrc.length + 1)).join(" → ")),
+    ).toEqual([]);
   });
 });

@@ -9,7 +9,10 @@ async function reapedPid() {
   return child.pid;
 }
 let spy: ReturnType<typeof spyOn> | undefined;
-afterEach(() => { spy?.mockRestore(); spy = undefined; });
+afterEach(() => {
+  spy?.mockRestore();
+  spy = undefined;
+});
 
 test("a worker reaped between the liveness probe and the stat read is dead", async () => {
   const pid = await reapedPid();

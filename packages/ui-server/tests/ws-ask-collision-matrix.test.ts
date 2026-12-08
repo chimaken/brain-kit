@@ -22,22 +22,43 @@ function ask(bridge: BackendBridge, kind: Kind): Promise<unknown> {
   switch (kind) {
     case "ask_user":
       return bridge.askUser!("ithaca", [
-        { question: "Which road?", header: "Road", multiSelect: false,
-          options: [{ label: "Sea", description: "By ship" }, { label: "Land", description: "On foot" }] },
+        {
+          question: "Which road?",
+          header: "Road",
+          multiSelect: false,
+          options: [
+            { label: "Sea", description: "By ship" },
+            { label: "Land", description: "On foot" },
+          ],
+        },
       ]);
     case "ask_user_list":
       return bridge.askUserList!("ithaca", {
-        prompt: "Rate the crew", allowSkip: true, notes: false,
-        scale: [{ label: "Loyal" }, { label: "Wavering" }], items: [{ id: "eurylochus", label: "Eurylochus" }],
+        prompt: "Rate the crew",
+        allowSkip: true,
+        notes: false,
+        scale: [{ label: "Loyal" }, { label: "Wavering" }],
+        items: [{ id: "eurylochus", label: "Eurylochus" }],
       });
     case "ask_user_rank":
       return bridge.askUserRank!("ithaca", {
-        prompt: "Rank the perils", items: [{ id: "scylla", label: "Scylla" }, { id: "charybdis", label: "Charybdis" }],
+        prompt: "Rank the perils",
+        items: [
+          { id: "scylla", label: "Scylla" },
+          { id: "charybdis", label: "Charybdis" },
+        ],
       });
     case "ask_user_form":
       return bridge.askUserForm!("ithaca", {
         prompt: "Choose a course",
-        nodes: [{ id: "course", kind: "single", prompt: "Which?", options: [{ label: "Sea" }, { label: "Land" }] }],
+        nodes: [
+          {
+            id: "course",
+            kind: "single",
+            prompt: "Which?",
+            options: [{ label: "Sea" }, { label: "Land" }],
+          },
+        ],
       });
   }
 }
@@ -47,7 +68,11 @@ function ask(bridge: BackendBridge, kind: Kind): Promise<unknown> {
  * their own id from the same turn and refuse (with an ERROR log) one from
  * another turn; any other combination is refused without a log.
  */
-function expected(original: Kind, duplicate: Kind, sameTurn: boolean): { accepted: boolean; logged: boolean } {
+function expected(
+  original: Kind,
+  duplicate: Kind,
+  sameTurn: boolean,
+): { accepted: boolean; logged: boolean } {
   const lenient = duplicate === "ask_user" || duplicate === "ask_user_list";
   if (original !== duplicate || !lenient) return { accepted: false, logged: false };
   return sameTurn ? { accepted: true, logged: false } : { accepted: false, logged: true };
@@ -58,21 +83,39 @@ async function setup() {
   const bridges: BackendBridge[] = [];
   const backend: AgentBackend = {
     id: "fake",
-    capabilities: { resume: true, permissions: true, thinking: true, attachments: true, askUser: true,
-      costReporting: true, concurrentSessions: true, followUp: false },
+    capabilities: {
+      resume: true,
+      permissions: true,
+      thinking: true,
+      attachments: true,
+      askUser: true,
+      costReporting: true,
+      concurrentSessions: true,
+      followUp: false,
+    },
     listProfiles: () => [{ id: "default", label: "Default" }],
     async startTurn({ bridge, signal }) {
       bridge.emit({ type: "session_info", sessionId: `aeaea-${bridges.length + 1}`, isNew: true });
       bridges.push(bridge);
-      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
     },
-    async listSessions() { return []; },
-    async getHistory() { return []; },
+    async listSessions() {
+      return [];
+    },
+    async getHistory() {
+      return [];
+    },
   };
   setBackendForTests(backend);
   const host = testHost();
   const sent: ServerMessage[] = [];
-  const ws: WSContext = { send(data) { sent.push(JSON.parse(data) as ServerMessage); } };
+  const ws: WSContext = {
+    send(data) {
+      sent.push(JSON.parse(data) as ServerMessage);
+    },
+  };
   const handlers = createWsHandlers(host, testPrincipal());
   await handlers.onOpen({} as Event, ws);
   for (const text of ["Sail for Ithaca", "Consult Tiresias"]) {
@@ -86,8 +129,14 @@ async function setup() {
 }
 
 describe("ask-user id collisions (today's per-kind rules)", () => {
-  beforeEach(() => { resetForTests(); closeDb(); });
-  afterEach(() => { resetForTests(); closeDb(); });
+  beforeEach(() => {
+    resetForTests();
+    closeDb();
+  });
+  afterEach(() => {
+    resetForTests();
+    closeDb();
+  });
 
   for (const original of KINDS) {
     for (const duplicate of KINDS) {
@@ -104,14 +153,25 @@ describe("ask-user id collisions (today's per-kind rules)", () => {
           try {
             let refused: unknown;
             const second = ask(bridges[sameTurn ? 0 : 1]!, duplicate);
-            second.catch((error: unknown) => { refused = error; });
+            second.catch((error: unknown) => {
+              refused = error;
+            });
             await Bun.sleep(0);
-            const collisions = emit.mock.calls.filter(([record]) => record.body === "interactive id collision: already pending for another turn");
+            const collisions = emit.mock.calls.filter(
+              ([record]) =>
+                record.body === "interactive id collision: already pending for another turn",
+            );
             expect(collisions.length, "ERROR collision log").toBe(want.logged ? 1 : 0);
-            if (want.logged) expect(collisions[0]![0]).toMatchObject({ severityText: "ERROR", attributes: { "request.id": "ithaca" } });
+            if (want.logged)
+              expect(collisions[0]![0]).toMatchObject({
+                severityText: "ERROR",
+                attributes: { "request.id": "ithaca" },
+              });
             if (want.accepted) {
               expect(refused).toBeUndefined();
-              expect(sent.slice(frames).map(frame => frame.type)).toContain(`${duplicate}_request` as never);
+              expect(sent.slice(frames).map((frame) => frame.type)).toContain(
+                `${duplicate}_request` as never,
+              );
             } else {
               expect(refused).toBeInstanceOf(Error);
               expect((refused as Error).message).toBe("Duplicate ask-user request id");

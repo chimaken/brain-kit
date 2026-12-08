@@ -91,7 +91,6 @@ function interactiveBackend() {
   return { backend, controls };
 }
 
-
 const openEvt = {} as Event;
 const closeEvt = { code: 1001 } as CloseEvent;
 

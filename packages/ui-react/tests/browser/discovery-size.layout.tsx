@@ -12,8 +12,7 @@ let react: Root | undefined,
   host: HTMLDivElement | undefined,
   style: HTMLStyleElement | undefined,
   renderer: Sigma | undefined;
-let viewport: { width: number; height: number },
-  outer: { width: number; height: number };
+let viewport: { width: number; height: number }, outer: { width: number; height: number };
 afterEach(async () => {
   if (react) flushSync(() => react!.unmount());
   ui?.dispose();
@@ -44,10 +43,7 @@ for (const width of [320, 1280])
       renderer = value;
     };
     const refresh = Sigma.prototype.refresh;
-    vi.spyOn(Sigma.prototype, "refresh").mockImplementation(function (
-      this: Sigma,
-      options
-    ) {
+    vi.spyOn(Sigma.prototype, "refresh").mockImplementation(function (this: Sigma, options) {
       observe(this);
       return refresh.call(this, options);
     });
@@ -69,15 +65,13 @@ for (const width of [320, 1280])
               onSelect={() => {}}
               onHover={() => {}}
             />
-          </BrainUiProvider>
-        )
+          </BrainUiProvider>,
+        ),
       );
     render("degree");
     await expect.poll(() => renderer?.getGraph().order).toBe(data.nodes.length);
     const points = () =>
-      Object.fromEntries(
-        renderer!.getGraph().mapNodes((id, a) => [id, [a.x, a.y]])
-      );
+      Object.fromEntries(renderer!.getGraph().mapNodes((id, a) => [id, [a.x, a.y]]));
     const sizes = () => renderer!.getGraph().mapNodes((_id, a) => a.size);
     const before = points(),
       degree = sizes();

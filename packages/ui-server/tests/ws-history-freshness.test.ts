@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ClientMessage, ServerMessage, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ClientMessage,
+  ServerMessage,
+  SessionHistoryMessage,
+} from "@schlessera/brain-ui-sdk/protocol";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import { createStaticBackendRegistry } from "../src/agent/backend";
 import type { WSContext } from "../src/ws/clients";
@@ -15,7 +19,9 @@ const original: SessionHistoryMessage[] = [
   { role: "assistant", content: "Landed past the Sirens.", toolCalls: [] },
 ];
 const cleanups: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
 
 interface Turn {
   turnId: string;
@@ -26,8 +32,13 @@ interface Turn {
 
 /** Real dispatch and turn execution; intentionally no accepted-work persistence. */
 function world() {
-  const transcripts = new Map<string, SessionHistoryMessage[]>([[SESSION, structuredClone(original)]]);
-  const holds: Array<{ entered: ReturnType<typeof Promise.withResolvers<void>>; release: ReturnType<typeof Promise.withResolvers<void>> }> = [];
+  const transcripts = new Map<string, SessionHistoryMessage[]>([
+    [SESSION, structuredClone(original)],
+  ]);
+  const holds: Array<{
+    entered: ReturnType<typeof Promise.withResolvers<void>>;
+    release: ReturnType<typeof Promise.withResolvers<void>>;
+  }> = [];
   const allHolds: typeof holds = [];
   const turns: Turn[] = [];
   const starts: Array<(turn: Turn) => void> = [];
@@ -38,7 +49,10 @@ function world() {
       reads++;
       const snapshot = structuredClone(transcripts.get(sessionId) ?? []);
       const hold = holds.shift();
-      if (hold) { hold.entered.resolve(); await hold.release.promise; }
+      if (hold) {
+        hold.entered.resolve();
+        await hold.release.promise;
+      }
       return snapshot;
     },
     async startTurn(req) {
@@ -58,11 +72,19 @@ function world() {
           const content = `Noted: ${req.prompt}.`;
           transcript.push({ role: "assistant", content, toolCalls: [] });
           req.bridge.emit({ type: "text_delta", sessionId, text: content });
-          req.bridge.emit({ type: "result", sessionId, outcome, isError: false, durationMs: 0, numTurns: 1 });
+          req.bridge.emit({
+            type: "result",
+            sessionId,
+            outcome,
+            isError: false,
+            durationMs: 0,
+            numTurns: 1,
+          });
           if (!holdBackend) done.resolve();
         },
         end(answer) {
-          if (!finished && answer !== undefined) transcript.push({ role: "assistant", content: answer, toolCalls: [] });
+          if (!finished && answer !== undefined)
+            transcript.push({ role: "assistant", content: answer, toolCalls: [] });
           finished = true;
           done.resolve();
         },
@@ -90,16 +112,28 @@ function world() {
   const send = (msg: ClientMessage) => handleClientMessage(host, ws, msg, connection);
   cleanups.push(async () => {
     for (const hold of allHolds) hold.release.resolve();
-    for (const turn of turns) { turn.finish(); turn.end(); }
+    for (const turn of turns) {
+      turn.finish();
+      turn.end();
+    }
     host.close();
     await Promise.all([...host.turnTasks]);
   });
   return {
-    host, backend, transcripts, frames, authorization, principal,
+    host,
+    backend,
+    transcripts,
+    frames,
+    authorization,
+    principal,
     reads: () => reads,
     hold() {
-      const hold = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
-      holds.push(hold); allHolds.push(hold);
+      const hold = {
+        entered: Promise.withResolvers<void>(),
+        release: Promise.withResolvers<void>(),
+      };
+      holds.push(hold);
+      allHolds.push(hold);
       return hold;
     },
     resume: () => send({ type: "session_resume", sessionId: SESSION }),
@@ -113,12 +147,16 @@ function world() {
     snapshot() {
       const sent: ServerMessage[] = [];
       const socket: WSContext = { send: (data) => sent.push(JSON.parse(data)), close() {} };
-      return { frames: sent, done: createWsHandlers(host, principal).onOpen(undefined as never, socket) };
+      return {
+        frames: sent,
+        done: createWsHandlers(host, principal).onOpen(undefined as never, socket),
+      };
     },
   };
 }
 
-const histories = (frames: ServerMessage[]) => frames.filter((frame) => frame.type === "session_history");
+const histories = (frames: ServerMessage[]) =>
+  frames.filter((frame) => frame.type === "session_history");
 
 describe("history publication across concurrent turns", () => {
   test("an idle-to-idle completed turn invalidates an outstanding read without catalog revisions", async () => {
@@ -133,14 +171,17 @@ describe("history publication across concurrent turns", () => {
     expect(w.host.coordinator.bySession.has(SESSION)).toBe(false);
     hold.release.resolve();
     await resumed;
-    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(w.transcripts.get(SESSION)!);
+    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(
+      w.transcripts.get(SESSION)!,
+    );
     expect(w.reads()).toBe(2);
     expect(w.frames.at(-1)).toMatchObject({ type: "status", sessionId: SESSION, status: "idle" });
   });
 
   test("a second changing read fails without publishing either stale snapshot, then a later resume succeeds", async () => {
     const w = world();
-    const first = w.hold(), second = w.hold();
+    const first = w.hold(),
+      second = w.hold();
     const resumed = w.resume();
     await first.entered.promise;
     (await w.start("Bind me to the mast")).finish();
@@ -154,25 +195,36 @@ describe("history publication across concurrent turns", () => {
     expect(w.reads()).toBe(2);
     expect(histories(w.frames)).toHaveLength(0);
     expect(w.frames.filter((frame) => frame.type === "error")).toEqual([
-      { type: "error", code: "SESSION_LOAD_ERROR", sessionId: SESSION, message: "The host could not load this conversation. No work was started; your draft is kept." },
+      {
+        type: "error",
+        code: "SESSION_LOAD_ERROR",
+        sessionId: SESSION,
+        message:
+          "The host could not load this conversation. No work was started; your draft is kept.",
+      },
     ]);
     await w.resume();
     expect(w.reads()).toBe(3);
-    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(w.transcripts.get(SESSION)!);
+    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(
+      w.transcripts.get(SESSION)!,
+    );
   });
 
   test("a stable empty replacement remains authoritative", async () => {
     const w = world();
     w.transcripts.set(SESSION, []);
     await w.resume();
-    expect(histories(w.frames)).toEqual([{ type: "session_history", sessionId: SESSION, messages: [] }]);
+    expect(histories(w.frames)).toEqual([
+      { type: "session_history", sessionId: SESSION, messages: [] },
+    ]);
     expect(w.reads()).toBe(1);
   });
 
   test("cleanup idle for a result already observed does not invalidate the reread", async () => {
     const w = world();
     const turn = await w.start("Bind me to the mast");
-    const first = w.hold(), second = w.hold();
+    const first = w.hold(),
+      second = w.hold();
     const resumed = w.resume();
     await first.entered.promise;
     turn.finish(true);
@@ -185,13 +237,16 @@ describe("history publication across concurrent turns", () => {
     await resumed;
     expect(w.reads()).toBe(2);
     expect(w.frames.filter((frame) => frame.type === "error")).toHaveLength(0);
-    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(w.transcripts.get(SESSION)!);
+    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(
+      w.transcripts.get(SESSION)!,
+    );
   });
 
   test("a cancelled status cannot make the later terminal result invisible to the reread", async () => {
     const w = world();
     const turn = await w.start("Bind me to the mast");
-    const first = w.hold(), second = w.hold();
+    const first = w.hold(),
+      second = w.hold();
     const resumed = w.resume();
     await first.entered.promise;
     turn.bridge.emit({ type: "status", sessionId: SESSION, status: "cancelled" });
@@ -203,7 +258,11 @@ describe("history publication across concurrent turns", () => {
     await resumed;
     expect(w.reads()).toBe(2);
     expect(histories(w.frames), "the result changed the second snapshot too").toHaveLength(0);
-    expect(w.frames.at(-1)).toMatchObject({ type: "error", code: "SESSION_LOAD_ERROR", sessionId: SESSION });
+    expect(w.frames.at(-1)).toMatchObject({
+      type: "error",
+      code: "SESSION_LOAD_ERROR",
+      sessionId: SESSION,
+    });
   });
 
   test("host cleanup without a backend result still invalidates the read", async () => {
@@ -218,7 +277,9 @@ describe("history publication across concurrent turns", () => {
     await resumed;
     expect(w.frames.filter((frame) => frame.type === "result")).toHaveLength(0);
     expect(w.reads()).toBe(2);
-    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(w.transcripts.get(SESSION)!);
+    expect(histories(w.frames).flatMap((frame) => frame.messages)).toEqual(
+      w.transcripts.get(SESSION)!,
+    );
   });
 
   test("another session completing does not invalidate this history", async () => {
@@ -244,14 +305,19 @@ describe("history publication across concurrent turns", () => {
     hold.release.resolve();
     await resumed;
     expect(w.reads()).toBe(1);
-    expect(w.frames.at(-1)).toMatchObject({ type: "status", status: "thinking", turnId: turn.turnId });
+    expect(w.frames.at(-1)).toMatchObject({
+      type: "status",
+      status: "thinking",
+      turnId: turn.turnId,
+    });
     turn.finish();
     await w.idle();
   });
 
   test("revocation during the second read prevents history and error publication", async () => {
     const w = world();
-    const first = w.hold(), second = w.hold();
+    const first = w.hold(),
+      second = w.hold();
     const resumed = w.resume();
     await first.entered.promise;
     (await w.start("Bind me to the mast")).finish();
@@ -266,46 +332,66 @@ describe("history publication across concurrent turns", () => {
     expect(w.frames.filter((frame) => frame.type === "error")).toHaveLength(0);
   });
 
-  for (const successor of [false, true]) test(`connect snapshot settles with the current ${successor ? "queued turn" : "idle session"}`, async () => {
-    const w = world();
-    const originalTurn = await w.start("Check the sail");
-    const hold = w.hold();
-    const snapshot = w.snapshot();
-    await hold.entered.promise;
-    const queued = successor ? w.start("Bind me to the mast") : undefined;
-    originalTurn.finish();
-    const next = queued ? await queued : undefined;
-    if (!next) await w.idle();
-    hold.release.resolve();
-    await snapshot.done;
-    expect(histories(snapshot.frames).flatMap((frame) => frame.messages)).toEqual(w.transcripts.get(SESSION)!);
-    expect(w.reads()).toBe(2);
-    const status = snapshot.frames.at(-1);
-    expect(status).toMatchObject({ type: "status", sessionId: SESSION, status: next ? "thinking" : "idle" });
-    if (next) expect(status).toHaveProperty("turnId", next.turnId);
-    else expect(status).not.toHaveProperty("turnId");
-    next?.finish();
-    await w.idle();
-  });
+  for (const successor of [false, true])
+    test(`connect snapshot settles with the current ${successor ? "queued turn" : "idle session"}`, async () => {
+      const w = world();
+      const originalTurn = await w.start("Check the sail");
+      const hold = w.hold();
+      const snapshot = w.snapshot();
+      await hold.entered.promise;
+      const queued = successor ? w.start("Bind me to the mast") : undefined;
+      originalTurn.finish();
+      const next = queued ? await queued : undefined;
+      if (!next) await w.idle();
+      hold.release.resolve();
+      await snapshot.done;
+      expect(histories(snapshot.frames).flatMap((frame) => frame.messages)).toEqual(
+        w.transcripts.get(SESSION)!,
+      );
+      expect(w.reads()).toBe(2);
+      const status = snapshot.frames.at(-1);
+      expect(status).toMatchObject({
+        type: "status",
+        sessionId: SESSION,
+        status: next ? "thinking" : "idle",
+      });
+      if (next) expect(status).toHaveProperty("turnId", next.turnId);
+      else expect(status).not.toHaveProperty("turnId");
+      next?.finish();
+      await w.idle();
+    });
 
   test("a throwing connect snapshot keeps its diagnostic off every public frame", async () => {
     const w = world();
     await w.start("Check the sail");
-    w.backend.getHistory = async () => { throw new Error("Odysseus private history diagnostic"); };
+    w.backend.getHistory = async () => {
+      throw new Error("Odysseus private history diagnostic");
+    };
     const snapshot = w.snapshot();
     await snapshot.done;
-    expect(JSON.stringify(snapshot.frames), "SNAPSHOT_WIRE_REDACTS_RAW_CAUSE").not.toContain("Odysseus private history diagnostic");
-    expect(snapshot.frames.filter(frame => frame.type === "error")).toEqual([{
-      type: "error", code: "SESSION_LOAD_ERROR", sessionId: SESSION,
-      message: "Unable to load conversation history. Try again; your draft is kept.",
-    }]);
-    expect(snapshot.frames.at(-1)).toMatchObject({type: "status", status: "thinking", sessionId: SESSION});
+    expect(JSON.stringify(snapshot.frames), "SNAPSHOT_WIRE_REDACTS_RAW_CAUSE").not.toContain(
+      "Odysseus private history diagnostic",
+    );
+    expect(snapshot.frames.filter((frame) => frame.type === "error")).toEqual([
+      {
+        type: "error",
+        code: "SESSION_LOAD_ERROR",
+        sessionId: SESSION,
+        message: "Unable to load conversation history. Try again; your draft is kept.",
+      },
+    ]);
+    expect(snapshot.frames.at(-1)).toMatchObject({
+      type: "status",
+      status: "thinking",
+      sessionId: SESSION,
+    });
   });
 
   test("a connect snapshot that changes twice reports the load error and current idle state", async () => {
     const w = world();
     const originalTurn = await w.start("Check the sail");
-    const first = w.hold(), second = w.hold();
+    const first = w.hold(),
+      second = w.hold();
     const snapshot = w.snapshot();
     await first.entered.promise;
     originalTurn.finish();
@@ -319,7 +405,15 @@ describe("history publication across concurrent turns", () => {
     expect(w.reads()).toBe(2);
     expect(histories(snapshot.frames)).toHaveLength(0);
     expect(snapshot.frames.filter((frame) => frame.type === "error")).toHaveLength(1);
-    expect(snapshot.frames.at(-2)).toMatchObject({ type: "error", code: "SESSION_LOAD_ERROR", sessionId: SESSION });
-    expect(snapshot.frames.at(-1)).toMatchObject({ type: "status", status: "idle", sessionId: SESSION });
+    expect(snapshot.frames.at(-2)).toMatchObject({
+      type: "error",
+      code: "SESSION_LOAD_ERROR",
+      sessionId: SESSION,
+    });
+    expect(snapshot.frames.at(-1)).toMatchObject({
+      type: "status",
+      status: "idle",
+      sessionId: SESSION,
+    });
   });
 });

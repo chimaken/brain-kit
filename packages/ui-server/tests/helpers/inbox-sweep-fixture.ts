@@ -6,29 +6,72 @@
  * cleanup already exists and expired work under an open interactive share.
  */
 import type { Database } from "bun:sqlite";
-import type { InboxActionItem, InboxActionStatus, InboxQueueStatus } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  InboxActionItem,
+  InboxActionStatus,
+  InboxQueueStatus,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { createInboxAction, enqueueInboxCleanup } from "../../src/inbox/actions.js";
 import { createInboxStore } from "../../src/inbox/store.js";
 
-const HOUR = 3_600_000, DAY = 24 * HOUR;
+const HOUR = 3_600_000,
+  DAY = 24 * HOUR;
 /** When the fixture is seeded, and when the sweep runs. */
-export const SEEDED_AT = Date.UTC(2026, 6, 12, 8), SWEEP_AT = SEEDED_AT + 2 * HOUR;
+export const SEEDED_AT = Date.UTC(2026, 6, 12, 8),
+  SWEEP_AT = SEEDED_AT + 2 * HOUR;
 
 export function inboxFixture(db: Database) {
   const store = createInboxStore(db, { now: () => SEEDED_AT });
   const version = (id: string) => store.getItem(id)!.version;
-  const move = (id: string, to: InboxQueueStatus | InboxActionStatus, extra: { leaseUntil?: number; runId?: string; waitUntil?: number; blockedByItemId?: string } = {}) =>
+  const move = (
+    id: string,
+    to: InboxQueueStatus | InboxActionStatus,
+    extra: {
+      leaseUntil?: number;
+      runId?: string;
+      waitUntil?: number;
+      blockedByItemId?: string;
+    } = {},
+  ) =>
     store.commit([{ kind: "transition", itemId: id, expectedVersion: version(id), to, ...extra }]);
   const lease = { leaseUntil: SEEDED_AT + HOUR, runId: "run-fixture" };
   /** A thread with one triage item; `expiresAt` defaults to thirty days out. */
   const thread = (id: string, expiresAt = SEEDED_AT + 30 * DAY, stakes = 1) => {
-    store.ingest({ threadId: id, itemId: `work-${id}`, dedupKey: `work-${id}`, source: "share", stagingId: `staging-${id}`, stakes, expiresAt });
+    store.ingest({
+      threadId: id,
+      itemId: `work-${id}`,
+      dedupKey: `work-${id}`,
+      source: "share",
+      stagingId: `staging-${id}`,
+      stakes,
+      expiresAt,
+    });
     return `work-${id}`;
   };
-  const finish = (work: string) => { move(work, "claimed", lease); move(work, "done"); };
-  const action = (threadId: string, id: string, expiresAt = SEEDED_AT + 30 * DAY, createdAt = SEEDED_AT): InboxActionItem => {
-    const item: InboxActionItem = { id, dedupKey: id, threadId, queue: "actions", type: "choose", status: "pending", version: 1, createdAt, updatedAt: createdAt, expiresAt,
-      payload: { title: `Decide for ${threadId}`, detail: "Odysseus weighs the course." }, options: [{ id: "dismiss", label: "Dismiss", effect: { kind: "dismiss" } }] };
+  const finish = (work: string) => {
+    move(work, "claimed", lease);
+    move(work, "done");
+  };
+  const action = (
+    threadId: string,
+    id: string,
+    expiresAt = SEEDED_AT + 30 * DAY,
+    createdAt = SEEDED_AT,
+  ): InboxActionItem => {
+    const item: InboxActionItem = {
+      id,
+      dedupKey: id,
+      threadId,
+      queue: "actions",
+      type: "choose",
+      status: "pending",
+      version: 1,
+      createdAt,
+      updatedAt: createdAt,
+      expiresAt,
+      payload: { title: `Decide for ${threadId}`, detail: "Odysseus weighs the course." },
+      options: [{ id: "dismiss", label: "Dismiss", effect: { kind: "dismiss" } }],
+    };
     createInboxAction(db, item, [], { now: SEEDED_AT });
     return item;
   };
@@ -54,9 +97,27 @@ export function seedEverySweepBranch(db: Database) {
   f.move(blocked, "blocked", { blockedByItemId: "action-charybdis" });
   // A scheduled item whose wait has passed becomes ready.
   f.thread("helios");
-  f.store.commit([{ kind: "item", item: { id: "schedule-helios", dedupKey: "schedule-helios", threadId: "helios", queue: "queue", type: "execute", status: "scheduled",
-    attempts: 0, maxAttempts: 3, version: 1, createdAt: SEEDED_AT, updatedAt: SEEDED_AT, expiresAt: SEEDED_AT + 30 * DAY, waitUntil: SEEDED_AT + HOUR,
-    payload: { instruction: "Herd the cattle of the sun" } } }]);
+  f.store.commit([
+    {
+      kind: "item",
+      item: {
+        id: "schedule-helios",
+        dedupKey: "schedule-helios",
+        threadId: "helios",
+        queue: "queue",
+        type: "execute",
+        status: "scheduled",
+        attempts: 0,
+        maxAttempts: 3,
+        version: 1,
+        createdAt: SEEDED_AT,
+        updatedAt: SEEDED_AT,
+        expiresAt: SEEDED_AT + 30 * DAY,
+        waitUntil: SEEDED_AT + HOUR,
+        payload: { instruction: "Herd the cattle of the sun" },
+      },
+    },
+  ]);
   // Failed work out of attempts is dead-lettered.
   const failed = f.thread("polyphemus");
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -71,5 +132,7 @@ export function seedEverySweepBranch(db: Database) {
   enqueueInboxCleanup(db, "laertes", SEEDED_AT);
   // Expired work under an open interactive share is left alone.
   f.thread("calypso", SEEDED_AT + HOUR);
-  db.query("INSERT INTO inbox_interactive_shares (item_id, staging_id, principal_id, session_id, run_id) VALUES ('work-calypso', 'staging-calypso', 'odysseus', NULL, 'run-calypso')").run();
+  db.query(
+    "INSERT INTO inbox_interactive_shares (item_id, staging_id, principal_id, session_id, run_id) VALUES ('work-calypso', 'staging-calypso', 'odysseus', NULL, 'run-calypso')",
+  ).run();
 }

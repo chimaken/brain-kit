@@ -12,19 +12,49 @@ const user: SessionHistoryMessage = { role: "user", content: "Plan the voyage", 
 
 describe("prefix digests across the runtime notice change", () => {
   test("a notice after a partial answer hashes as the text it replaced", () => {
-    const before: SessionHistoryMessage[] = [user, { role: "assistant", content: "Before we sail: \n\nNo response requested.", toolCalls: [] }];
-    const after: SessionHistoryMessage[] = [user, { role: "assistant", content: "Before we sail: ", toolCalls: [], runtimeNotice: { cause: "unspecified", message: "No response requested." } }];
+    const before: SessionHistoryMessage[] = [
+      user,
+      { role: "assistant", content: "Before we sail: \n\nNo response requested.", toolCalls: [] },
+    ];
+    const after: SessionHistoryMessage[] = [
+      user,
+      {
+        role: "assistant",
+        content: "Before we sail: ",
+        toolCalls: [],
+        runtimeNotice: { cause: "unspecified", message: "No response requested." },
+      },
+    ];
     expect(prefixDigest(after, 1)).toBe(prefixDigest(before, 1));
   });
 
   test("a notice-only message hashes as the text it replaced", () => {
-    const before: SessionHistoryMessage[] = [user, { role: "assistant", content: "API Error: Request was aborted.", toolCalls: [] }];
-    const after: SessionHistoryMessage[] = [user, { role: "assistant", content: "", toolCalls: [], runtimeNotice: { cause: "aborted", message: "API Error: Request was aborted." } }];
+    const before: SessionHistoryMessage[] = [
+      user,
+      { role: "assistant", content: "API Error: Request was aborted.", toolCalls: [] },
+    ];
+    const after: SessionHistoryMessage[] = [
+      user,
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [],
+        runtimeNotice: { cause: "aborted", message: "API Error: Request was aborted." },
+      },
+    ];
     expect(prefixDigest(after, 1)).toBe(prefixDigest(before, 1));
   });
 
   test("a message without a notice hashes as before", () => {
-    const messages: SessionHistoryMessage[] = [user, { role: "assistant", content: "Ithaca first.", toolCalls: [] }];
-    expect(prefixDigest(messages, 1)).not.toBe(prefixDigest([user, { ...messages[1]!, content: "Ithaca first.\n\nNo response requested." }], 1));
+    const messages: SessionHistoryMessage[] = [
+      user,
+      { role: "assistant", content: "Ithaca first.", toolCalls: [] },
+    ];
+    expect(prefixDigest(messages, 1)).not.toBe(
+      prefixDigest(
+        [user, { ...messages[1]!, content: "Ithaca first.\n\nNo response requested." }],
+        1,
+      ),
+    );
   });
 });

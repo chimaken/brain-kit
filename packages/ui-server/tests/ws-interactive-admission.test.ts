@@ -1,21 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type {
-  ClientMessage,
-  ServerMessage,
-} from "@schlessera/brain-ui-sdk/protocol";
-import type {
-  AgentBackend,
-  BackendBridge,
-} from "@schlessera/brain-ui-sdk/server";
+import type { ClientMessage, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
+import type { AgentBackend, BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import { parseClientMessage } from "@schlessera/brain-ui-sdk/schemas";
 import { createWsHandlers } from "../src/ws/connection";
 import type { WSContext } from "../src/ws/clients";
-import {
-  closeDb,
-  resetForTests,
-  setBackendForTests,
-  testHost,
-} from "./helpers/test-host";
+import { closeDb, resetForTests, setBackendForTests, testHost } from "./helpers/test-host";
 import { testPrincipal } from "./helpers/principal";
 import { until } from "../../../tests/helpers/until";
 
@@ -141,7 +130,7 @@ async function setup(twoTurns = false) {
       });
       bridges.push(bridge);
       await new Promise<void>((resolve) =>
-        signal.addEventListener("abort", () => resolve(), { once: true })
+        signal.addEventListener("abort", () => resolve(), { once: true }),
       );
     },
     async listSessions() {
@@ -227,29 +216,25 @@ describe("interactive admission before emission", () => {
             },
             () => {
               settled = true;
-            }
+            },
           );
           const pending = askMap(host, originalKind).get("same")!;
           expect(pending).toBeDefined();
           const visible = sent.filter(
             (frame) =>
               frame.type ===
-              `ask_user${
-                originalKind === "ordinary" ? "" : `_${originalKind}`
-              }_request`
+              `ask_user${originalKind === "ordinary" ? "" : `_${originalKind}`}_request`,
           );
           expect(visible).toHaveLength(1);
           const before = sent.length;
 
-          await expect(
-            ask(bridges[twoTurns ? 1 : 0], duplicateKind)
-          ).rejects.toThrow("Duplicate ask-user request id");
+          await expect(ask(bridges[twoTurns ? 1 : 0], duplicateKind)).rejects.toThrow(
+            "Duplicate ask-user request id",
+          );
           expect(sent.slice(before)).toEqual([]);
           expect(askMap(host, originalKind).get("same")).toBe(pending);
           expect(settled).toBe(false);
-          expect(
-            ASK_KINDS.reduce((n, kind) => n + askMap(host, kind).size, 0)
-          ).toBe(1);
+          expect(ASK_KINDS.reduce((n, kind) => n + askMap(host, kind).size, 0)).toBe(1);
 
           if (settlement === "answer") {
             await send({
@@ -266,9 +251,7 @@ describe("interactive admission before emission", () => {
             });
             await expect(original).rejects.toThrow("Dismissed original");
           }
-          expect(
-            ASK_KINDS.reduce((n, kind) => n + askMap(host, kind).size, 0)
-          ).toBe(0);
+          expect(ASK_KINDS.reduce((n, kind) => n + askMap(host, kind).size, 0)).toBe(0);
         });
       }
     }
@@ -285,8 +268,8 @@ describe("interactive admission before emission", () => {
           kind === "location"
             ? spyOn(c, "nextLocationRequestId").mockReturnValue("same")
             : kind === "mask"
-            ? spyOn(c, "nextMaskRequestId").mockReturnValue("same")
-            : null;
+              ? spyOn(c, "nextMaskRequestId").mockReturnValue("same")
+              : null;
         try {
           const request = (bridge: BackendBridge) =>
             kind === "permission"
@@ -296,8 +279,8 @@ describe("interactive admission before emission", () => {
                   input: { file_path: "note.md" },
                 })
               : kind === "location"
-              ? bridge.getLocation!({})
-              : bridge.requestMask!("image.png", "Mark the area");
+                ? bridge.getLocation!({})
+                : bridge.requestMask!("image.png", "Mark the area");
           let settled = false;
           const original = request(bridges[0]);
           void original.then(
@@ -306,14 +289,14 @@ describe("interactive admission before emission", () => {
             },
             () => {
               settled = true;
-            }
+            },
           );
           const map =
             kind === "permission"
               ? c.pendingApprovals
               : kind === "location"
-              ? c.pendingLocation
-              : c.pendingMask;
+                ? c.pendingLocation
+                : c.pendingMask;
           const pending = map.get("same")!;
           expect(pending).toBeDefined();
           expect(map.size).toBe(1);
@@ -324,10 +307,7 @@ describe("interactive admission before emission", () => {
               behavior: "deny",
               message: "Duplicate tool-approval id",
             });
-          else
-            await expect(duplicate).rejects.toThrow(
-              `Duplicate ${kind} request id`
-            );
+          else await expect(duplicate).rejects.toThrow(`Duplicate ${kind} request id`);
           expect(sent.slice(before)).toEqual([]);
           expect(map.get("same")).toBe(pending);
           expect(settled).toBe(false);
@@ -360,7 +340,7 @@ describe("interactive admission before emission", () => {
                       code: "cancelled",
                       message: "Dismissed original",
                       turnId: pending.turnId,
-                    }
+                    },
               );
               await expect(original).rejects.toThrow("Dismissed original");
             }
@@ -405,25 +385,17 @@ describe("interactive admission before emission", () => {
       const c = host.coordinator;
       if (frame.type === "tool_approval_request")
         admitted.push(c.pendingApprovals.has(frame.toolUseId));
-      if (frame.type === "location_request")
-        admitted.push(c.pendingLocation.has(frame.requestId));
-      if (frame.type === "mask_request")
-        admitted.push(c.pendingMask.has(frame.requestId));
+      if (frame.type === "location_request") admitted.push(c.pendingLocation.has(frame.requestId));
+      if (frame.type === "mask_request") admitted.push(c.pendingMask.has(frame.requestId));
       for (const kind of ASK_KINDS) {
-        if (
-          frame.type ===
-          `ask_user${kind === "ordinary" ? "" : `_${kind}`}_request`
-        )
+        if (frame.type === `ask_user${kind === "ordinary" ? "" : `_${kind}`}_request`)
           admitted.push(askMap(host, kind).has("same"));
       }
     });
     for (const kind of ASK_KINDS) {
       const original = ask(bridges[0], kind);
       void original.catch(() => {});
-      host.coordinator.drainPendingForTurn(
-        [...host.coordinator.running][0],
-        "Test cleanup"
-      );
+      host.coordinator.drainPendingForTurn([...host.coordinator.running][0], "Test cleanup");
     }
     void bridges[0].requestPermission({
       toolUseId: "approval",
@@ -443,19 +415,53 @@ describe("interactive admission before emission", () => {
     turn.abortController.abort();
     host.coordinator.drainPendingForTurn(turn, "Turn timed out");
     const before = sent.length;
-    const asks = ASK_KINDS.map((kind) => ask(bridges[0]!, kind).then(() => "settled", (error: Error) => error.message));
-    const approval = bridges[0]!.requestPermission({ toolUseId: "approval", toolName: "Write", input: {} });
-    const location = bridges[0]!.getLocation!({}).then(() => "settled", (error: Error) => error.message);
-    const mask = bridges[0]!.requestMask!("image.png", "Mark").then(() => "settled", (error: Error) => error.message);
-    expect(await Promise.all(asks), "DRAINED_ASKS_REFUSED").toEqual(Array(4).fill("Turn timed out"));
-    expect(await approval, "DRAINED_APPROVAL_DENIED").toEqual({ behavior: "deny", message: "Turn timed out" });
+    const asks = ASK_KINDS.map((kind) =>
+      ask(bridges[0]!, kind).then(
+        () => "settled",
+        (error: Error) => error.message,
+      ),
+    );
+    const approval = bridges[0]!.requestPermission({
+      toolUseId: "approval",
+      toolName: "Write",
+      input: {},
+    });
+    const location = bridges[0]!.getLocation!({}).then(
+      () => "settled",
+      (error: Error) => error.message,
+    );
+    const mask = bridges[0]!.requestMask!("image.png", "Mark").then(
+      () => "settled",
+      (error: Error) => error.message,
+    );
+    expect(await Promise.all(asks), "DRAINED_ASKS_REFUSED").toEqual(
+      Array(4).fill("Turn timed out"),
+    );
+    expect(await approval, "DRAINED_APPROVAL_DENIED").toEqual({
+      behavior: "deny",
+      message: "Turn timed out",
+    });
     expect(await location, "DRAINED_LOCATION_REFUSED").toBe("Turn timed out");
     expect(await mask, "DRAINED_MASK_REFUSED").toBe("Turn timed out");
     const c = host.coordinator;
-    expect(c.pendingApprovals.size + c.pendingLocation.size + c.pendingMask.size
-      + ASK_KINDS.reduce((n, kind) => n + askMap(host, kind).size, 0), "DRAINED_NOTHING_PENDING").toBe(0);
-    expect(c.resolvedApprovals.get("approval"), "DRAINED_APPROVAL_EXPIRED").toMatchObject({ outcome: "expired", reason: "Turn timed out" });
-    expect(c.askOutcome("same"), "DRAINED_ASK_CLOSED").toMatchObject({ state: "closed", reason: "ended" });
-    expect(sent.slice(before).filter((frame) => frame.type.endsWith("_request")), "DRAINED_NO_REQUEST_FRAME").toEqual([]);
+    expect(
+      c.pendingApprovals.size +
+        c.pendingLocation.size +
+        c.pendingMask.size +
+        ASK_KINDS.reduce((n, kind) => n + askMap(host, kind).size, 0),
+      "DRAINED_NOTHING_PENDING",
+    ).toBe(0);
+    expect(c.resolvedApprovals.get("approval"), "DRAINED_APPROVAL_EXPIRED").toMatchObject({
+      outcome: "expired",
+      reason: "Turn timed out",
+    });
+    expect(c.askOutcome("same"), "DRAINED_ASK_CLOSED").toMatchObject({
+      state: "closed",
+      reason: "ended",
+    });
+    expect(
+      sent.slice(before).filter((frame) => frame.type.endsWith("_request")),
+      "DRAINED_NO_REQUEST_FRAME",
+    ).toEqual([]);
   });
 });

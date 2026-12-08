@@ -12,11 +12,7 @@ import { createActivityStore } from "../src/activity/store";
 import { createActivityStream, type ActivityStream } from "../src/activity/stream";
 import { resolveServerConfig } from "../src/config/env";
 import { createUiDb } from "../src/db/client";
-import {
-  createPrincipal,
-  resolvePrincipal,
-  revokePrincipal,
-} from "../src/db/principals";
+import { createPrincipal, resolvePrincipal, revokePrincipal } from "../src/db/principals";
 import { createRecordingObservability } from "../src/observability/index";
 import type { WSContext } from "../src/ws/clients";
 import { createWsHandlers } from "../src/ws/connection";
@@ -107,7 +103,7 @@ describe("principal revocation boundary", () => {
         startTurn: async () => {
           starts += 1;
         },
-      })
+      }),
     );
     const handlers = createWsHandlers(host, testPrincipal("revoked"));
     const socket = fakeSocket();
@@ -116,7 +112,7 @@ describe("principal revocation boundary", () => {
     host.revokePrincipals(["revoked"], 1008, "Sessions invalidated");
     handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "too late" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -126,7 +122,7 @@ describe("principal revocation boundary", () => {
       observability.metrics.value("ws.frames.dropped", {
         reason: "revoked_principal",
         direction: "inbound",
-      })
+      }),
     ).toBe(1);
   });
 
@@ -138,7 +134,7 @@ describe("principal revocation boundary", () => {
         startTurn: async () => {
           starts += 1;
         },
-      })
+      }),
     );
     const handlers = createWsHandlers(host, testPrincipal("revoked"));
     const socket = fakeSocket();
@@ -148,7 +144,7 @@ describe("principal revocation boundary", () => {
     await handlers.onOpen({} as Event, socket.ws);
     handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "too late" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     await Promise.resolve();
 
@@ -192,7 +188,7 @@ describe("principal revocation boundary", () => {
       let revokedDuringTouch = false;
       // The touch is taken from db.query, which caches it, and db.prepare is
       // hooked as well, so the test does not depend on which one compiles it (#4808).
-      const touching = (compile: (sql: string) => Statement) => ((sql: string) => {
+      const touching = (compile: (sql: string) => Statement) => (sql: string) => {
         const statement = compile(sql);
         if (!sql.includes("UPDATE principals SET last_seen_at")) return statement;
         return new Proxy(statement, {
@@ -212,7 +208,7 @@ describe("principal revocation boundary", () => {
             return typeof value === "function" ? value.bind(target) : value;
           },
         });
-      });
+      };
       app.db.query = touching(app.db.query.bind(app.db)) as typeof app.db.query;
       app.db.prepare = touching(app.db.prepare.bind(app.db)) as typeof app.db.prepare;
 
@@ -236,7 +232,7 @@ describe("principal revocation boundary", () => {
               return true;
             },
           },
-        }
+        },
       );
       expect(response.status).toBe(200);
       expect(revokedDuringTouch).toBe(true);
@@ -258,7 +254,7 @@ describe("principal revocation boundary", () => {
       app.websocket.open(socket as never);
       app.websocket.message(
         socket as never,
-        JSON.stringify({ type: "chat_message", text: "too late" })
+        JSON.stringify({ type: "chat_message", text: "too late" }),
       );
       await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -280,7 +276,7 @@ describe("principal revocation boundary", () => {
         startTurn: async () => {
           starts += 1;
         },
-      })
+      }),
     );
     const handlers = createWsHandlers(host, testPrincipal("revoked"));
     const socket = fakeSocket();
@@ -288,7 +284,7 @@ describe("principal revocation boundary", () => {
 
     handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "already parsed" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     expect(host.coordinator.authorizationRegistry.size).toBe(1);
     handlers.onClose({ code: 1000, reason: "" } as CloseEvent, socket.ws);
@@ -308,7 +304,7 @@ describe("principal revocation boundary", () => {
         startTurn: async () => {
           starts += 1;
         },
-      })
+      }),
     );
     const handlers = createWsHandlers(host, testPrincipal("forced-closed"));
     const socket = fakeSocket();
@@ -316,7 +312,7 @@ describe("principal revocation boundary", () => {
 
     handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "already parsed" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     host.clients.closeAll(1008, "Sessions invalidated");
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -337,7 +333,7 @@ describe("principal revocation boundary", () => {
         startTurn: async () => {
           starts += 1;
         },
-      })
+      }),
     );
     const target = testPrincipal("forced-for");
     const handlers = createWsHandlers(host, target);
@@ -350,7 +346,7 @@ describe("principal revocation boundary", () => {
 
     handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "already parsed" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     host.clients.closeFor(target.id, 1008, "Sessions invalidated");
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -425,11 +421,11 @@ describe("principal revocation boundary", () => {
 
     handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "first" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "second" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     await until(() => host.coordinator.startingSessions === 2, undefined, 10_000);
 
@@ -517,7 +513,9 @@ describe("principal revocation boundary", () => {
     await running;
 
     const lifecycle = store.lifecycles()[0]!;
-    expect(lifecycle.hostEvents).toContainEqual(expect.objectContaining({kind:"turn_cancelled",principalId:"owner-b"}));
+    expect(lifecycle.hostEvents).toContainEqual(
+      expect.objectContaining({ kind: "turn_cancelled", principalId: "owner-b" }),
+    );
     expect(lifecycle.backendRunId).toBeNull();
     expect(store.snapshotRun(lifecycle.turnId)).toBeNull();
     host.coordinator.cancelAll("Test teardown");
@@ -603,7 +601,8 @@ describe("principal revocation boundary", () => {
         settleFollowUp = resolve;
         rejectFollowUp = reject;
       });
-      let followUpCalls = 0, originalStarted = false;
+      let followUpCalls = 0,
+        originalStarted = false;
       const backend = makeFakeBackend({
         id: "fake",
         capabilities: { followUp: true },
@@ -632,9 +631,13 @@ describe("principal revocation boundary", () => {
             sessionId: "session-native-follow-up",
           }),
         } as MessageEvent,
-        originalSocket.ws
+        originalSocket.ws,
       );
-      await until(() => host.coordinator.bySession.has("session-native-follow-up"), undefined, 10_000);
+      await until(
+        () => host.coordinator.bySession.has("session-native-follow-up"),
+        undefined,
+        10_000,
+      );
       // A native follow-up joins only a turn the backend is running; the host
       // probe before it is awaited (#2416), so wait for the backend itself.
       await until(() => originalStarted, undefined, 10_000);
@@ -646,12 +649,12 @@ describe("principal revocation boundary", () => {
             sessionId: "session-native-follow-up",
           }),
         } as MessageEvent,
-        followUpSocket.ws
+        followUpSocket.ws,
       );
       await until(() => followUpCalls === 1, undefined, 10_000);
 
       const followUpAuthorization = [...host.coordinator.authorizationRegistry.keys()].find(
-        (authorization) => authorization.principalId === "follow-up-sender"
+        (authorization) => authorization.principalId === "follow-up-sender",
       )!;
       followUpHandlers.onClose({ code: 1000, reason: "" } as CloseEvent, followUpSocket.ws);
       releaseOriginal.resolve();
@@ -662,11 +665,15 @@ describe("principal revocation boundary", () => {
 
       if (rejects) rejectFollowUp(new Error("native follow-up failed"));
       else settleFollowUp();
-      await until(() => !host.coordinator.authorizationRegistry.has(followUpAuthorization), undefined, 10_000);
+      await until(
+        () => !host.coordinator.authorizationRegistry.has(followUpAuthorization),
+        undefined,
+        10_000,
+      );
 
       originalHandlers.onClose({ code: 1000, reason: "" } as CloseEvent, originalSocket.ws);
       expect(host.coordinator.authorizationRegistry.size).toBe(0);
-    }
+    },
   );
 
   // Twenty fresh hosts exercise the regression in ordinary local and CI discovery.
@@ -702,7 +709,7 @@ describe("principal revocation boundary", () => {
               sessionId: "session-expiry",
             }),
           } as MessageEvent,
-          socket.ws
+          socket.ws,
         );
         await until(() => prompts.length === 1, undefined, 10_000);
         handlers.onMessage(
@@ -713,10 +720,12 @@ describe("principal revocation boundary", () => {
               sessionId: "session-expiry",
             }),
           } as MessageEvent,
-          socket.ws
+          socket.ws,
         );
         await until(
-          () => host.coordinator.bySession.get("session-expiry")?.queue.length === 1, undefined, 10_000
+          () => host.coordinator.bySession.get("session-expiry")?.queue.length === 1,
+          undefined,
+          10_000,
         );
 
         // Keep authorization time fixed through the real per-turn host probe and
@@ -746,7 +755,7 @@ describe("principal revocation boundary", () => {
               sessionId: "session-expiry",
             }),
           } as MessageEvent,
-          socket.ws
+          socket.ws,
         );
         releaseRunning.resolve();
         await until(() => host.coordinator.running.size === 0, undefined, 10_000);
@@ -755,92 +764,120 @@ describe("principal revocation boundary", () => {
       } finally {
         clock.mockRestore();
       }
-    }
+    },
   );
 
-  test.each(["revoked", "failure recording"] as const)("a disconnected queued sender becomes the current authority when dequeued (%s)", async (mode) => {
-    const releaseFirst = deferred();
-    const releaseSecondBilling = deferred();
-    const prompts: string[] = [];
-    const backend = makeFakeBackend({
-      id: "fake",
-      startTurn: async (request) => {
-        prompts.push(request.prompt);
-        if (request.prompt === "first") await releaseFirst.promise;
-      },
-    });
-    const { host, registry, store } = activityHostFor(backend);
-    const listProviders = registry.listAllProviders.bind(registry);
-    let billingCalls = 0;
-    registry.listAllProviders = async (options) => {
-      billingCalls += 1;
-      if (billingCalls === 2) await releaseSecondBilling.promise;
-      return listProviders(options);
-    };
-    const beginFailureRecording = host.failureReplay.begin.bind(host.failureReplay);
-    host.failureReplay.begin = async (...args) => {
-      if (mode === "failure recording" && billingCalls === 2) throw new Error("Queued failure recording unavailable");
-      return beginFailureRecording(...args);
-    };
-    const firstHandlers = createWsHandlers(host, testPrincipal("first-principal"));
-    const queuedHandlers = createWsHandlers(host, testPrincipal("queued-principal"));
-    const firstSocket = fakeSocket();
-    const queuedSocket = fakeSocket();
-    await firstHandlers.onOpen({} as Event, firstSocket.ws);
-    await queuedHandlers.onOpen({} as Event, queuedSocket.ws);
-
-    const firstAuthorization = host.coordinator.openAuthorization({
-      principalId: "first-principal", expiresAt: Number.MAX_SAFE_INTEGER, valid: true,
-    });
-    const completed = runSession(host, {
-      authorization: firstAuthorization, text: "first", sessionId: "session-queue", attachments: [],
-    }).then(() => null, error => error);
-    firstAuthorization.release();
-    await until(() => prompts.length === 1, undefined, 10_000);
-    queuedHandlers.onMessage(
-      {
-        data: JSON.stringify({
-          type: "chat_message",
-          text: "queued",
-          sessionId: "session-queue",
-        }),
-      } as MessageEvent,
-      queuedSocket.ws
-    );
-    await until(() => host.coordinator.bySession.get("session-queue")?.queue.length === 1, undefined, 10_000);
-    const queuedEntry = host.coordinator.bySession.get("session-queue")!.queue[0]!;
-    expect(store.lifecycle(queuedEntry.lifecycleTurnId!)).toMatchObject({ queuedAt: queuedEntry.queuedAt, dequeuedAt: null });
-    queuedHandlers.onClose({ code: 1000, reason: "" } as CloseEvent, queuedSocket.ws);
-
-    releaseFirst.resolve();
-    await until(() => billingCalls === 2, undefined, 10_000);
-    const dequeued = host.coordinator.bySession.get("session-queue")!;
-    expect(dequeued.principalId).toBe("queued-principal");
-    expect(dequeued.authorization.principalId).toBe("queued-principal");
-
-    const queuedTurnId = dequeued.turnId;
-    if (mode === "revoked") {
-      dequeued.pendingCancellationPrincipalIds.push("first-principal");
-      host.revokePrincipals(["queued-principal"], 1008, "Sessions invalidated");
-    }
-    releaseSecondBilling.resolve();
-    await until(() => host.coordinator.running.size === 0, undefined, 10_000);
-    const failure = await completed;
-
-    expect(prompts).toEqual(["first"]);
-    firstHandlers.onClose({ code: 1000, reason: "" } as CloseEvent, firstSocket.ws);
-    if (mode === "revoked") {
-      expect(store.lifecycle(queuedTurnId)?.hostEvents, "QUEUED_CANCEL_ACTOR_SURVIVES_LEASE_RELEASE").toContainEqual(
-        expect.objectContaining({ kind: "turn_cancelled", principalId: "first-principal" })
-      );
-      expect(store.lifecycle(queuedTurnId)?.reason).toBe("Its sender was signed out.");
-    } else {
-      expect(failure?.message).toBe("Queued failure recording unavailable");
-      expect(store.lifecycle(queuedTurnId), "QUEUED_STARTUP_EXCEPTION_HAS_ERROR_OUTCOME").toMatchObject({
-        outcome: "error", reason: "Queued failure recording unavailable", backendRunId: null, firstFrameAt: null,
+  test.each(["revoked", "failure recording"] as const)(
+    "a disconnected queued sender becomes the current authority when dequeued (%s)",
+    async (mode) => {
+      const releaseFirst = deferred();
+      const releaseSecondBilling = deferred();
+      const prompts: string[] = [];
+      const backend = makeFakeBackend({
+        id: "fake",
+        startTurn: async (request) => {
+          prompts.push(request.prompt);
+          if (request.prompt === "first") await releaseFirst.promise;
+        },
       });
-    }
-  });
+      const { host, registry, store } = activityHostFor(backend);
+      const listProviders = registry.listAllProviders.bind(registry);
+      let billingCalls = 0;
+      registry.listAllProviders = async (options) => {
+        billingCalls += 1;
+        if (billingCalls === 2) await releaseSecondBilling.promise;
+        return listProviders(options);
+      };
+      const beginFailureRecording = host.failureReplay.begin.bind(host.failureReplay);
+      host.failureReplay.begin = async (...args) => {
+        if (mode === "failure recording" && billingCalls === 2)
+          throw new Error("Queued failure recording unavailable");
+        return beginFailureRecording(...args);
+      };
+      const firstHandlers = createWsHandlers(host, testPrincipal("first-principal"));
+      const queuedHandlers = createWsHandlers(host, testPrincipal("queued-principal"));
+      const firstSocket = fakeSocket();
+      const queuedSocket = fakeSocket();
+      await firstHandlers.onOpen({} as Event, firstSocket.ws);
+      await queuedHandlers.onOpen({} as Event, queuedSocket.ws);
+
+      const firstAuthorization = host.coordinator.openAuthorization({
+        principalId: "first-principal",
+        expiresAt: Number.MAX_SAFE_INTEGER,
+        valid: true,
+      });
+      const completed = runSession(host, {
+        authorization: firstAuthorization,
+        text: "first",
+        sessionId: "session-queue",
+        attachments: [],
+      }).then(
+        () => null,
+        (error) => error,
+      );
+      firstAuthorization.release();
+      await until(() => prompts.length === 1, undefined, 10_000);
+      queuedHandlers.onMessage(
+        {
+          data: JSON.stringify({
+            type: "chat_message",
+            text: "queued",
+            sessionId: "session-queue",
+          }),
+        } as MessageEvent,
+        queuedSocket.ws,
+      );
+      await until(
+        () => host.coordinator.bySession.get("session-queue")?.queue.length === 1,
+        undefined,
+        10_000,
+      );
+      const queuedEntry = host.coordinator.bySession.get("session-queue")!.queue[0]!;
+      expect(store.lifecycle(queuedEntry.lifecycleTurnId!)).toMatchObject({
+        queuedAt: queuedEntry.queuedAt,
+        dequeuedAt: null,
+      });
+      queuedHandlers.onClose({ code: 1000, reason: "" } as CloseEvent, queuedSocket.ws);
+
+      releaseFirst.resolve();
+      await until(() => billingCalls === 2, undefined, 10_000);
+      const dequeued = host.coordinator.bySession.get("session-queue")!;
+      expect(dequeued.principalId).toBe("queued-principal");
+      expect(dequeued.authorization.principalId).toBe("queued-principal");
+
+      const queuedTurnId = dequeued.turnId;
+      if (mode === "revoked") {
+        dequeued.pendingCancellationPrincipalIds.push("first-principal");
+        host.revokePrincipals(["queued-principal"], 1008, "Sessions invalidated");
+      }
+      releaseSecondBilling.resolve();
+      await until(() => host.coordinator.running.size === 0, undefined, 10_000);
+      const failure = await completed;
+
+      expect(prompts).toEqual(["first"]);
+      firstHandlers.onClose({ code: 1000, reason: "" } as CloseEvent, firstSocket.ws);
+      if (mode === "revoked") {
+        expect(
+          store.lifecycle(queuedTurnId)?.hostEvents,
+          "QUEUED_CANCEL_ACTOR_SURVIVES_LEASE_RELEASE",
+        ).toContainEqual(
+          expect.objectContaining({ kind: "turn_cancelled", principalId: "first-principal" }),
+        );
+        expect(store.lifecycle(queuedTurnId)?.reason).toBe("Its sender was signed out.");
+      } else {
+        expect(failure?.message).toBe("Queued failure recording unavailable");
+        expect(
+          store.lifecycle(queuedTurnId),
+          "QUEUED_STARTUP_EXCEPTION_HAS_ERROR_OUTCOME",
+        ).toMatchObject({
+          outcome: "error",
+          reason: "Queued failure recording unavailable",
+          backendRunId: null,
+          firstFrameAt: null,
+        });
+      }
+    },
+  );
 
   test("revocation is recorded on a running turn without changing its outcome", async () => {
     const release = deferred();
@@ -874,7 +911,9 @@ describe("principal revocation boundary", () => {
     await running;
 
     const lifecycle = store.lifecycle(turnId)!;
-    expect(lifecycle.hostEvents).toContainEqual(expect.objectContaining({kind:"principal_revoked",principalId:"revoked"}));
+    expect(lifecycle.hostEvents).toContainEqual(
+      expect.objectContaining({ kind: "principal_revoked", principalId: "revoked" }),
+    );
     expect(lifecycle.outcome).toBe("success");
     expect(lifecycle.backendRunId).toBeNull();
     expect(store.snapshotRun(turnId)).toBeNull();
@@ -929,7 +968,7 @@ describe("principal revocation boundary", () => {
           turnId: "turn-1",
         }),
       } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     await Promise.resolve();
 
@@ -954,7 +993,7 @@ describe("disconnect is not revocation, but it does end registration", () => {
     // Parsed while open; dispatch runs on a microtask, which the close beats.
     handlers.onMessage(
       { data: JSON.stringify({ type: "activity_subscribe", view: "index" }) } as MessageEvent,
-      socket.ws
+      socket.ws,
     );
     handlers.onClose({ code: 1000 } as CloseEvent, socket.ws);
     const atClose = host.activity!.stream.subscriptionCount();
@@ -969,53 +1008,54 @@ describe("disconnect is not revocation, but it does end registration", () => {
     host.coordinator.cancelAll("Test teardown");
   });
 
-  for (const fails of [false, true]) test(`snapshot-on-connect stays revocable while history settles, fails=${fails}`, async () => {
-    let releaseHistory: (() => void) | undefined;
-    const pending = new Promise<void>((resolve) => {
-      releaseHistory = resolve;
+  for (const fails of [false, true])
+    test(`snapshot-on-connect stays revocable while history settles, fails=${fails}`, async () => {
+      let releaseHistory: (() => void) | undefined;
+      const pending = new Promise<void>((resolve) => {
+        releaseHistory = resolve;
+      });
+      const backend = makeFakeBackend({
+        id: "fake",
+        getHistory: async () => {
+          await pending;
+          if (fails) throw new Error("Odysseus private history diagnostic");
+          return [{ role: "user" as const, content: "old turn", toolCalls: [] }];
+        },
+      });
+      const { host } = hostFor(backend);
+      const principal = testPrincipal("opener");
+      const handlers = createWsHandlers(host, principal);
+      const socket = fakeSocket();
+
+      // One running turn puts onOpen on the snapshot-on-connect path.
+      const parked = {
+        sessionId: "session-1",
+        turnId: "turn-1",
+        backend,
+        providerId: null,
+        draftId: null,
+        cancelled: false,
+        queue: [],
+        lastResult: null,
+      } as never;
+      host.coordinator.registerTurn(parked);
+
+      const opening = handlers.onOpen({} as Event, socket.ws);
+      await Promise.resolve();
+
+      // The admission registration is already released; this async work must
+      // still be discoverable, or a revocation now finds nothing to invalidate.
+      expect([...host.coordinator.authorizationRegistry.values()]).toEqual([2]);
+
+      host.revokePrincipals([principal.id], 1008, "Sessions invalidated");
+      releaseHistory!();
+      await opening;
+
+      const framesAfterRevocation = socket.sent
+        .map((raw) => JSON.parse(raw).type as string)
+        .filter((type) => type === "session_history" || type === "error" || type === "status");
+      expect(framesAfterRevocation).toEqual([]);
+      host.coordinator.unregisterTurn(parked);
+      host.coordinator.cancelAll("Test teardown");
     });
-    const backend = makeFakeBackend({
-      id: "fake",
-      getHistory: async () => {
-        await pending;
-        if (fails) throw new Error("Odysseus private history diagnostic");
-        return [{ role: "user" as const, content: "old turn", toolCalls: [] }];
-      },
-    });
-    const { host } = hostFor(backend);
-    const principal = testPrincipal("opener");
-    const handlers = createWsHandlers(host, principal);
-    const socket = fakeSocket();
-
-    // One running turn puts onOpen on the snapshot-on-connect path.
-    const parked = {
-      sessionId: "session-1",
-      turnId: "turn-1",
-      backend,
-      providerId: null,
-      draftId: null,
-      cancelled: false,
-      queue: [],
-      lastResult: null,
-    } as never;
-    host.coordinator.registerTurn(parked);
-
-    const opening = handlers.onOpen({} as Event, socket.ws);
-    await Promise.resolve();
-
-    // The admission registration is already released; this async work must
-    // still be discoverable, or a revocation now finds nothing to invalidate.
-    expect([...host.coordinator.authorizationRegistry.values()]).toEqual([2]);
-
-    host.revokePrincipals([principal.id], 1008, "Sessions invalidated");
-    releaseHistory!();
-    await opening;
-
-    const framesAfterRevocation = socket.sent
-      .map((raw) => JSON.parse(raw).type as string)
-      .filter((type) => type === "session_history" || type === "error" || type === "status");
-    expect(framesAfterRevocation).toEqual([]);
-    host.coordinator.unregisterTurn(parked);
-    host.coordinator.cancelAll("Test teardown");
-  });
 });

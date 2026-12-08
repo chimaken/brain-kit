@@ -10,12 +10,13 @@ import { StorageIndicator } from "../../src/components/layout/storage-indicator.
 import { useHashRoutes } from "../../src/hooks/use-hash-routes.js";
 import { storageVolumes } from "../../src/components/settings/storage/storage-volumes.js";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
-import {
-  storageGuidanceFixture,
-  guidanceTime,
-} from "../fixtures/storage-guidance.js";
+import { storageGuidanceFixture, guidanceTime } from "../fixtures/storage-guidance.js";
 import { paneTime, storagePaneFixture, type ChartState } from "../fixtures/storage-pane.js";
-let ui: BrainUiRoot, renderer: Root, host: HTMLElement, style: HTMLElement, outer: { width: number; height: number } | undefined;
+let ui: BrainUiRoot,
+  renderer: Root,
+  host: HTMLElement,
+  style: HTMLElement,
+  outer: { width: number; height: number } | undefined;
 const original = {
   width: innerWidth,
   height: innerHeight,
@@ -32,14 +33,9 @@ afterEach(async () => {
   vi.useRealTimers();
   delete document.body.dataset.buttonGallery;
   document.documentElement.style.zoom = original.zoom;
-  if (original.theme === undefined)
-    delete document.documentElement.dataset.theme;
+  if (original.theme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = original.theme;
-  history.replaceState(
-    null,
-    "",
-    `${location.pathname}${location.search}${original.hash}`
-  );
+  history.replaceState(null, "", `${location.pathname}${location.search}${original.hash}`);
   await page.viewport(original.width, original.height);
   if (outer) await commands.formViewport(outer.width - 100, outer.height - 120);
   outer = undefined;
@@ -81,8 +77,8 @@ async function scene({
             <StorageTab active />
           </>
         )}
-      </BrainUiProvider>
-    )
+      </BrainUiProvider>,
+    ),
   );
   await expect.poll(() => fixture.reads.length).toBeGreaterThan(0);
   return fixture;
@@ -117,9 +113,7 @@ for (const width of [320, 1280])
       test(`History evidence ${width} ${theme} ${zoom * 100}%`, async () => {
         const f = await scene({ width, theme, zoom });
         await settled();
-        await commands.buttonCapture(
-          `guidance-${width}-${theme}-${zoom}-overview`
-        );
+        await commands.buttonCapture(`guidance-${width}-${theme}-${zoom}-overview`);
         await historyOpen();
         const table = page.getByRole("table", {
           name: "Storage observation history",
@@ -127,50 +121,54 @@ for (const width of [320, 1280])
         await expect
           .poll(() => table.element().textContent)
           .toContain("1 day since previous endpoint");
-        expect(table.element().textContent).toContain(
-          "Current bucket · provisional"
-        );
+        expect(table.element().textContent).toContain("Current bucket · provisional");
         expect(table.element().textContent).toContain("Gap in this bucket");
         expect(table.element().textContent).toContain("on disk Unknown");
-        expect(table.element().textContent).toContain(
-          "Collection partial; capacity partial"
-        );
+        expect(table.element().textContent).toContain("Collection partial; capacity partial");
         // D9: one dashed line per qualified window, each labelled; no range, no cone.
         const section = host.querySelector("[data-storage-history-section]")!;
         // The current six-hour bucket is a gap: no projection starts from an unmeasured now.
-        expect(section.querySelectorAll('[data-part="scenario"]'), "STORAGE_NO_PROJECTION_FROM_A_GAP").toHaveLength(0);
-        expect(host.querySelector("[data-storage-scenario-range]"), "STORAGE_NO_UNQUALIFIED_RANGE").toBeNull();
+        expect(
+          section.querySelectorAll('[data-part="scenario"]'),
+          "STORAGE_NO_PROJECTION_FROM_A_GAP",
+        ).toHaveLength(0);
+        expect(
+          host.querySelector("[data-storage-scenario-range]"),
+          "STORAGE_NO_UNQUALIFIED_RANGE",
+        ).toBeNull();
         // The trend and App usage read from the same evidence the old growth prose did.
         expect(host.querySelector("[data-volume-id]")?.textContent).toContain("−10 MB/day");
         expect(host.querySelector("[data-storage-summary]")?.textContent).toContain("0 bytes");
         await tier("Daily").click();
-        await expect.poll(() => table.element().textContent).toContain(
-          "3 days since previous endpoint"
-        );
+        await expect
+          .poll(() => table.element().textContent)
+          .toContain("3 days since previous endpoint");
         // Measured now: one line per qualified window, each labelled.
-        await expect.poll(() => section.querySelectorAll('[data-part="scenario"]').length, { message: "STORAGE_ONE_LINE_PER_WINDOW" }).toBe(2);
+        await expect
+          .poll(() => section.querySelectorAll('[data-part="scenario"]').length, {
+            message: "STORAGE_ONE_LINE_PER_WINDOW",
+          })
+          .toBe(2);
         expect(section.textContent, "STORAGE_DIVERGENT_SCENARIOS").toContain("empty ~16 Jul");
         expect(section.textContent).toContain("empty ~30 Sep");
         await tier("Weekly").click();
-        await expect.poll(() => table.element().textContent).toContain(
-          "14 days since previous endpoint"
-        );
+        await expect
+          .poll(() => table.element().textContent)
+          .toContain("14 days since previous endpoint");
         if (width === 320)
           expect(
-            getComputedStyle(table.element().querySelector("tbody tr")!)
-              .display,
-            "STORAGE_HISTORY_NARROW_STACKED_ROWS"
+            getComputedStyle(table.element().querySelector("tbody tr")!).display,
+            "STORAGE_HISTORY_NARROW_STACKED_ROWS",
           ).toBe("block");
-        expect(
-          host.scrollWidth,
-          "STORAGE_HISTORY_NO_OVERFLOW"
-        ).toBeLessThanOrEqual(host.clientWidth + 1);
+        expect(host.scrollWidth, "STORAGE_HISTORY_NO_OVERFLOW").toBeLessThanOrEqual(
+          host.clientWidth + 1,
+        );
         for (const target of host.querySelectorAll<HTMLElement>(
-          'select,[data-storage-indicator] [role="button"]'
+          'select,[data-storage-indicator] [role="button"]',
         ))
           expect(
             target.getBoundingClientRect().height / zoom,
-            "STORAGE_GUIDANCE_TARGET_HEIGHT"
+            "STORAGE_GUIDANCE_TARGET_HEIGHT",
           ).toBeGreaterThanOrEqual(44);
         const result = await axe.run(host, {
           runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
@@ -180,7 +178,7 @@ for (const width of [320, 1280])
             id: row.id,
             nodes: row.nodes.map((node) => node.target),
           })),
-          "STORAGE_GUIDANCE_ACCESSIBLE"
+          "STORAGE_GUIDANCE_ACCESSIBLE",
         ).toEqual([]);
         // The tier switch is one tab stop; arrows move it.
         (tier("Weekly").element() as HTMLElement).focus();
@@ -195,7 +193,7 @@ for (const width of [320, 1280])
         }
         expect(
           f.inventory.requests.filter((row) => row.method === "POST"),
-          "STORAGE_GUIDANCE_NO_SCAN_OR_PERMISSION"
+          "STORAGE_GUIDANCE_NO_SCAN_OR_PERMISSION",
         ).toEqual([]);
       });
 test("Missing scenarios never hide refusal pressure or invent a range", async () => {
@@ -223,14 +221,14 @@ test("Missing scenarios never hide refusal pressure or invent a range", async ()
   const section = () => host.querySelector("[data-storage-history-section]")!;
   await expect.poll(() => section().querySelector("svg")).not.toBeNull();
   await tier("Daily").click();
-  await expect.poll(() => section().textContent, { message: "STORAGE_UNQUALIFIED_WINDOW_SAYS_WHY" }).toContain(
-    "No projection · latest measurement is incomplete"
-  );
+  await expect
+    .poll(() => section().textContent, { message: "STORAGE_UNQUALIFIED_WINDOW_SAYS_WHY" })
+    .toContain("No projection · latest measurement is incomplete");
   // A window with no start or end cannot be drawn: no line, never a stand-in.
   expect(section().querySelectorAll('[data-part="scenario"]')).toHaveLength(0);
   expect(
     host.querySelector("[data-storage-scenario-range]"),
-    "STORAGE_NO_UNQUALIFIED_RANGE"
+    "STORAGE_NO_UNQUALIFIED_RANGE",
   ).toBeNull();
   expect(section().textContent).toContain("Owner refused a write: quota reached");
   expect(host.querySelector("[data-volume-id]")?.textContent).toContain("not running out");
@@ -239,8 +237,13 @@ test("Missing scenarios never hide refusal pressure or invent a range", async ()
   capacity.scopeChanged = true;
   capacity.state = "unknown";
   refresh();
-  await expect.poll(() => host.querySelector("[data-volume-id]")?.textContent, reread).toContain("scope changed");
-  expect(section().querySelectorAll('[data-part="scenario"]'), "STORAGE_CHANGED_SCOPE_NO_PROJECTION").toHaveLength(0);
+  await expect
+    .poll(() => host.querySelector("[data-volume-id]")?.textContent, reread)
+    .toContain("scope changed");
+  expect(
+    section().querySelectorAll('[data-part="scenario"]'),
+    "STORAGE_CHANGED_SCOPE_NO_PROJECTION",
+  ).toHaveLength(0);
   expect(warning()?.textContent).toContain("Disk very low");
 });
 test("History clocks, changed scopes and nullable quantities stay explicit", async () => {
@@ -263,21 +266,16 @@ test("Permission is never requested on opening; receipts distinguish acceptance 
   await scene();
   await settled();
   // One device has an unknown timezone, the other is in quiet hours: alerts stay on.
-  await expect.poll(() => host.querySelector("[data-storage-alerts]")?.textContent).toContain("Alerts");
-  expect(
-    permission,
-    "STORAGE_NO_AUTO_PERMISSION_PROMPT"
-  ).not.toHaveBeenCalled();
+  await expect
+    .poll(() => host.querySelector("[data-storage-alerts]")?.textContent)
+    .toContain("Alerts");
+  expect(permission, "STORAGE_NO_AUTO_PERMISSION_PROMPT").not.toHaveBeenCalled();
   await alerts();
   expect(host.textContent).toContain("timezone unknown · delivery pending");
   expect(host.textContent).toContain("quiet hours · delivery deferred");
   await page.getByRole("button", { name: /Delivery receipts/ }).click();
-  expect(host.textContent).toContain(
-    "Accepted by push service; device display unconfirmed"
-  );
-  expect(host.textContent).toContain(
-    "Unknown delivery outcome; no automatic retry"
-  );
+  expect(host.textContent).toContain("Accepted by push service; device display unconfirmed");
+  expect(host.textContent).toContain("Unknown delivery outcome; no automatic retry");
   expect(permission).not.toHaveBeenCalled();
   expect(host.querySelectorAll('[aria-live="assertive"]')).toHaveLength(0);
 });
@@ -306,7 +304,7 @@ test("A refresh asked for during a read gets a read of its own", async () => {
   f.hold(
     new Promise<void>((resolve) => {
       release = resolve;
-    })
+    }),
   );
   const before = f.reads.length;
   refresh();
@@ -332,13 +330,9 @@ for (const refused of [401, 403])
     const fixture = {
       ...f,
       request: (url: string, init?: RequestInit) =>
-        refuse &&
-        new URL(url, "http://fixture.invalid").pathname === "/api/storage"
+        refuse && new URL(url, "http://fixture.invalid").pathname === "/api/storage"
           ? Promise.resolve(
-              Response.json(
-                { error: "Synthetic authority response" },
-                { status: refused }
-              )
+              Response.json({ error: "Synthetic authority response" }, { status: refused }),
             )
           : f.request(url, init),
     };
@@ -363,13 +357,9 @@ for (const refused of [401, 403])
     const fixture = {
       ...f,
       request: (url: string, init?: RequestInit) =>
-        refuse &&
-        new URL(url, "http://fixture.invalid").pathname === "/api/storage/events"
+        refuse && new URL(url, "http://fixture.invalid").pathname === "/api/storage/events"
           ? Promise.resolve(
-              Response.json(
-                { error: "Synthetic authority response" },
-                { status: refused }
-              )
+              Response.json({ error: "Synthetic authority response" }, { status: refused }),
             )
           : f.request(url, init),
     };
@@ -391,7 +381,7 @@ test("A late response from the prior account cannot replace current evidence", a
   f.hold(
     new Promise<void>((resolve) => {
       release = resolve;
-    })
+    }),
   );
   const before = f.reads.length;
   refresh();
@@ -405,14 +395,9 @@ test("A late response from the prior account cannot replace current evidence", a
   release();
   // The late response has been read; its ownership check has run.
   await expect.poll(f.delivered).toBeGreaterThan(delivered);
-  expect(
-    warning()?.textContent,
-    "STORAGE_ACCOUNT_RESPONSE_OWNERSHIP"
-  ).not.toContain("very low");
+  expect(warning()?.textContent, "STORAGE_ACCOUNT_RESPONSE_OWNERSHIP").not.toContain("very low");
   await ui.authLock.expire("signed out", true);
-  await expect
-    .poll(warning, { message: "STORAGE_LOCK_HIDES_GUIDANCE" })
-    .toBeNull();
+  await expect.poll(warning, { message: "STORAGE_LOCK_HIDES_GUIDANCE" }).toBeNull();
 });
 test("Indicator and authenticated tap-through honor Settings leave guards and clean up the route", async () => {
   const f = await scene({ route: true });
@@ -423,10 +408,7 @@ test("Indicator and authenticated tap-through honor Settings leave guards and cl
     leave = next;
   });
   await button("Open Storage: Disk very low").click();
-  expect(
-    ui.stores.ui.getState().settingsTab,
-    "STORAGE_INDICATOR_LEAVE_GUARD"
-  ).toBe("modules");
+  expect(ui.stores.ui.getState().settingsTab, "STORAGE_INDICATOR_LEAVE_GUARD").toBe("modules");
   leave!();
   expect(ui.stores.ui.getState().settingsTab).toBe("storage");
   ui.stores.ui.getState().setSettingsNavigationGuard(null);
@@ -441,20 +423,13 @@ test("Indicator and authenticated tap-through honor Settings leave guards and cl
   // to be answered (refused) and handled, so the next refresh is a new read.
   flushSync(() => window.dispatchEvent(new HashChangeEvent("hashchange")));
   await expect.poll(f.answered).toBeGreaterThan(answered);
-  expect(
-    ui.stores.ui.getState().settingsPanelOpen,
-    "STORAGE_TAP_REQUIRES_AUTHORITY"
-  ).toBe(false);
+  expect(ui.stores.ui.getState().settingsPanelOpen, "STORAGE_TAP_REQUIRES_AUTHORITY").toBe(false);
   f.setStatus(200);
   refresh();
-  await expect
-    .poll(() => ui.stores.ui.getState().settingsPanelOpen, reread)
-    .toBe(true);
+  await expect.poll(() => ui.stores.ui.getState().settingsPanelOpen, reread).toBe(true);
   expect(ui.stores.ui.getState().settingsTab).toBe("storage");
   ui.stores.ui.getState().closeAllPanels();
-  await expect
-    .poll(() => location.hash, { message: "STORAGE_CLOSED_ROUTE_CLEARED" })
-    .toBe("");
+  await expect.poll(() => location.hash, { message: "STORAGE_CLOSED_ROUTE_CLEARED" }).toBe("");
 });
 test("Refreshing guidance and measurement preserves selection, review and focus with one polite completion", async () => {
   const f = await scene({ width: 1280 });
@@ -470,8 +445,7 @@ test("Refreshing guidance and measurement preserves selection, review and focus 
   const changes: string[] = [];
   const live = host.querySelector('[aria-live="polite"]')!;
   const observer = new MutationObserver(() => {
-    if (live.textContent?.includes("Storage measurement updated"))
-      changes.push(live.textContent);
+    if (live.textContent?.includes("Storage measurement updated")) changes.push(live.textContent);
   });
   observer.observe(live, {
     childList: true,
@@ -499,9 +473,7 @@ test("Refreshing guidance and measurement preserves selection, review and focus 
 });
 
 test("Browser-blocked push is labelled and the existing opt-in switch keeps its touch target", async () => {
-  const permission = vi
-    .spyOn(Notification, "permission", "get")
-    .mockReturnValue("default");
+  const permission = vi.spyOn(Notification, "permission", "get").mockReturnValue("default");
   await scene();
   await settled();
   await alerts();
@@ -509,20 +481,15 @@ test("Browser-blocked push is labelled and the existing opt-in switch keeps its 
   await expect.poll(() => toggle.elements().length).toBe(1);
   const r = toggle.element().getBoundingClientRect(),
     pseudo = getComputedStyle(toggle.element(), "::before");
-  expect(
-    r.height - parseFloat(pseudo.top) - parseFloat(pseudo.bottom)
-  ).toBeGreaterThanOrEqual(44);
-  expect(
-    r.width - parseFloat(pseudo.left) - parseFloat(pseudo.right)
-  ).toBeGreaterThanOrEqual(44);
+  expect(r.height - parseFloat(pseudo.top) - parseFloat(pseudo.bottom)).toBeGreaterThanOrEqual(44);
+  expect(r.width - parseFloat(pseudo.left) - parseFloat(pseudo.right)).toBeGreaterThanOrEqual(44);
   expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
   for (const node of host.querySelectorAll(
-    "[data-storage-history-section] *, [data-volume-id], [data-storage-map-index]"
+    "[data-storage-history-section] *, [data-volume-id], [data-storage-map-index]",
   )) {
-    expect(
-      getComputedStyle(node).animationName,
-      "STORAGE_STATIC_HISTORY_REDUCED_MOTION"
-    ).toBe("none");
+    expect(getComputedStyle(node).animationName, "STORAGE_STATIC_HISTORY_REDUCED_MOTION").toBe(
+      "none",
+    );
   }
   permission.mockReturnValue("denied");
   const old = ui;
@@ -534,15 +501,13 @@ test("Browser-blocked push is labelled and the existing opt-in switch keeps its 
     renderer.render(
       <BrainUiProvider root={ui}>
         <StorageTab active />
-      </BrainUiProvider>
-    )
+      </BrainUiProvider>,
+    ),
   );
   old.dispose();
   await expect.poll(() => host.querySelector("[data-storage-alerts]")).not.toBeNull();
   await alerts();
-  await expect
-    .poll(() => host.textContent)
-    .toContain("Blocked in browser settings");
+  await expect.poll(() => host.textContent).toContain("Blocked in browser settings");
   expect(toggle.elements()).toHaveLength(0);
 });
 test("A replaced root cannot publish its late operational response", async () => {
@@ -551,7 +516,7 @@ test("A replaced root cannot publish its late operational response", async () =>
   oldFixture.hold(
     new Promise<void>((resolve) => {
       release = resolve;
-    })
+    }),
   );
   await scene({ route: true, fixture: oldFixture });
   const old = ui,
@@ -562,8 +527,8 @@ test("A replaced root cannot publish its late operational response", async () =>
     renderer.render(
       <BrainUiProvider root={ui}>
         <Routes />
-      </BrainUiProvider>
-    )
+      </BrainUiProvider>,
+    ),
   );
   await expect.poll(() => next.reads.length).toBeGreaterThan(0);
   const delivered = oldFixture.delivered();
@@ -581,7 +546,15 @@ for (const variant of ["named", "stale", "unidentified"] as const)
     const f = storageGuidanceFixture(),
       capacity = f.guidance.capacities[0]!;
     if (variant === "stale") {
-      const stale = { ...capacity.evidence!.short, state: "unavailable" as const, reason: "stale" as const, start: null, end: null, days: null, depletionPerDay: null };
+      const stale = {
+        ...capacity.evidence!.short,
+        state: "unavailable" as const,
+        reason: "stale" as const,
+        start: null,
+        end: null,
+        days: null,
+        depletionPerDay: null,
+      };
       capacity.evidence = { ...capacity.evidence!, fresh: false, short: stale, long: stale };
     }
     if (variant === "unidentified") capacity.identity = "c".repeat(32);
@@ -591,16 +564,20 @@ for (const variant of ["named", "stale", "unidentified"] as const)
       variant === "named"
         ? `Open Storage: ${card.name} very low`
         : variant === "stale"
-        ? `Open Storage: ${card.name} very low, out of date`
-        : "Open Storage: Storage warning · very low";
+          ? `Open Storage: ${card.name} very low, out of date`
+          : "Open Storage: Storage warning · very low";
     expect(card.name).toBe(variant === "unidentified" ? "Unidentified volume" : "Disk");
     const control = button(expected);
-    await expect.poll(() => control.elements().length, { message: "STORAGE_INDICATOR_ACCESSIBLE_NAME" }).toBe(1);
+    await expect
+      .poll(() => control.elements().length, { message: "STORAGE_INDICATOR_ACCESSIBLE_NAME" })
+      .toBe(1);
     const element = control.element() as HTMLElement,
       box = element.getBoundingClientRect();
     expect(box.width, "STORAGE_INDICATOR_FITS_320").toBeLessThanOrEqual(320);
     expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
-    expect(warning()?.textContent).toContain(expected.replace("Open Storage: ", "").replace(", out of date", " · out of date"));
+    expect(warning()?.textContent).toContain(
+      expected.replace("Open Storage: ", "").replace(", out of date", " · out of date"),
+    );
   });
 
 /** The name a rendered volume card's radio carries, read from the DOM. */
@@ -621,9 +598,13 @@ for (const state of ["low", "very-low"] as const)
     expect(name, "STORAGE_CARD_NAMED_BY_CONTENTS").toBe("Brain disk");
     const level = state === "low" ? "low" : "very low";
     await expect
-      .poll(() => warning()?.querySelector('[role="button"]')?.getAttribute("aria-label"), { message: "STORAGE_INDICATOR_MATCHES_CARD" })
+      .poll(() => warning()?.querySelector('[role="button"]')?.getAttribute("aria-label"), {
+        message: "STORAGE_INDICATOR_MATCHES_CARD",
+      })
       .toBe(`Open Storage: ${name} ${level}`);
-    expect(host.querySelector("[data-storage-banner]")?.textContent).toContain(`${name} is ${state === "low" ? "Low" : "Very low"}`);
+    expect(host.querySelector("[data-storage-banner]")?.textContent).toContain(
+      `${name} is ${state === "low" ? "Low" : "Very low"}`,
+    );
   });
 
 // #4549 review F2: the chart's now moves with the evidence. A measurement
@@ -636,7 +617,9 @@ test("History recorded after opening moves now with it, so its projections still
   const lines = () => section()?.querySelectorAll('[data-part="scenario"]').length;
   await expect.poll(lines).toBe(2);
   const drawn = () =>
-    Array.from(section().querySelectorAll('[data-part="line"],[data-part="tail"]'), (path) => path.getAttribute("d")).join(" ");
+    Array.from(section().querySelectorAll('[data-part="line"],[data-part="tail"]'), (path) =>
+      path.getAttribute("d"),
+    ).join(" ");
   const before = drawn();
   const later = paneTime + 6 * 3_600_000;
   const latest = f.history.observations.filter((row) => row.tier === "six-hour").at(-1)!;
@@ -658,13 +641,23 @@ test("A failed history read beside current guidance says history is unavailable,
     return f.request(url, init);
   };
   await scene({ width: 320, fixture: { ...f, request } as never, now: paneTime });
-  const section = () => host.querySelector<HTMLElement>("[data-storage-history-section]")?.textContent ?? "";
+  const section = () =>
+    host.querySelector<HTMLElement>("[data-storage-history-section]")?.textContent ?? "";
   await expect.poll(() => host.querySelector("[data-storage-volumes]")).not.toBeNull();
-  await expect.poll(section, { ...reread, message: "STORAGE_HISTORY_FAILURE_SETTLES" }).toContain("Observation history is unavailable");
+  await expect
+    .poll(section, { ...reread, message: "STORAGE_HISTORY_FAILURE_SETTLES" })
+    .toContain("Observation history is unavailable");
   expect(section()).not.toContain("Loading history");
 });
 // The chart states (#4549): real-browser baselines of the history section.
-const CHART_STATES: ChartState[] = ["full", "gap", "no-projection", "one-window", "two-windows", "scope-change"];
+const CHART_STATES: ChartState[] = [
+  "full",
+  "gap",
+  "no-projection",
+  "one-window",
+  "two-windows",
+  "scope-change",
+];
 for (const chart of CHART_STATES)
   for (const width of [320, 1280])
     for (const theme of ["dark", "light"])
@@ -675,12 +668,21 @@ for (const chart of CHART_STATES)
         await expect.poll(() => section()?.querySelector("svg")).not.toBeNull();
         const lines = section().querySelectorAll('[data-part="scenario"]').length;
         expect(lines, "STORAGE_ONE_LINE_PER_QUALIFIED_WINDOW").toBe(
-          chart === "two-windows" || chart === "full" || chart === "gap" ? 2 : chart === "one-window" ? 1 : 0
+          chart === "two-windows" || chart === "full" || chart === "gap"
+            ? 2
+            : chart === "one-window"
+              ? 1
+              : 0,
         );
-        expect(section().querySelectorAll('[data-part="gap"]').length > 0, "STORAGE_GAP_IS_DRAWN_AS_GAP").toBe(chart !== "full");
+        expect(
+          section().querySelectorAll('[data-part="gap"]').length > 0,
+          "STORAGE_GAP_IS_DRAWN_AS_GAP",
+        ).toBe(chart !== "full");
         if (chart === "scope-change") expect(section().textContent).toContain("scope changed");
-        if (chart === "no-projection") expect(section().textContent).toContain("gap inside the 7-day window");
-        if (chart === "one-window") expect(section().textContent).toContain("under 30 days of history");
+        if (chart === "no-projection")
+          expect(section().textContent).toContain("gap inside the 7-day window");
+        if (chart === "one-window")
+          expect(section().textContent).toContain("under 30 days of history");
         host.style.height = "auto";
         const pane = host.querySelector<HTMLElement>("[data-storage-pane]");
         if (pane) pane.style.overflow = "visible";
@@ -689,5 +691,7 @@ for (const chart of CHART_STATES)
         outer = await commands.formViewport(width, tall);
         await page.viewport(width, tall);
         await document.fonts.ready;
-        await expect(page.elementLocator(section())).toMatchScreenshot(`storage-chart-${chart}-${width}-${theme}`);
+        await expect(page.elementLocator(section())).toMatchScreenshot(
+          `storage-chart-${chart}-${width}-${theme}`,
+        );
       });

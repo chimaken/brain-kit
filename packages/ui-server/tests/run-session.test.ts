@@ -14,12 +14,7 @@ import {
 import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createRecordingObservability } from "../src/observability/index";
 import type { WSContext } from "../src/ws/clients";
-import {
-  MAX_SESSION_QUEUE,
-  QUEUE_MAX_BYTES,
-  QUEUE_WARN_BYTES,
-  WsHost,
-} from "../src/ws/host";
+import { MAX_SESSION_QUEUE, QUEUE_MAX_BYTES, QUEUE_WARN_BYTES, WsHost } from "../src/ws/host";
 import {
   handleChatMessage as handleAuthorizedChatMessage,
   runSession as runAuthorizedSession,
@@ -33,7 +28,7 @@ const AUTHORIZATION = testAuthorization();
 
 function runSession(
   host: WsHost,
-  initial: Omit<Parameters<typeof runAuthorizedSession>[1], "authorization">
+  initial: Omit<Parameters<typeof runAuthorizedSession>[1], "authorization">,
 ) {
   return runAuthorizedSession(host, { authorization: AUTHORIZATION, ...initial });
 }
@@ -41,7 +36,7 @@ function runSession(
 function handleChatMessage(
   host: WsHost,
   ws: WSContext,
-  msg: Omit<Parameters<typeof handleAuthorizedChatMessage>[2], "authorization">
+  msg: Omit<Parameters<typeof handleAuthorizedChatMessage>[2], "authorization">,
 ) {
   return handleAuthorizedChatMessage(host, ws, { authorization: AUTHORIZATION, ...msg });
 }
@@ -51,10 +46,12 @@ interface FakeCatalog extends SessionCatalog {
   storedBackendId: string | null;
 }
 
-function fakeCatalog(options: {
-  providerId?: string | null;
-  backendId?: string | null;
-} = {}): FakeCatalog {
+function fakeCatalog(
+  options: {
+    providerId?: string | null;
+    backendId?: string | null;
+  } = {},
+): FakeCatalog {
   return {
     storedProviderId: options.providerId ?? null,
     storedBackendId: options.backendId ?? null,
@@ -91,7 +88,7 @@ function setupHost(
     catalog?: SessionCatalog;
     maxConcurrentSessions?: number;
     turnTimeoutMs?: number;
-  } = {}
+  } = {},
 ) {
   const sent: ServerMessage[] = [];
   const ws: WSContext = {
@@ -127,7 +124,7 @@ function queuedStatuses(messages: ServerMessage[]): StatusMessage[] {
 function queueErrors(messages: ServerMessage[]): ErrorMessage[] {
   return messages.filter(
     (message): message is ErrorMessage =>
-      message.type === "error" && message.code === "SESSION_QUEUE_FULL"
+      message.type === "error" && message.code === "SESSION_QUEUE_FULL",
   );
 }
 
@@ -152,7 +149,7 @@ function parkedTurn(backend: AgentBackend, queue: QueuedFollowUp[] = []): Runnin
 }
 
 function queuedFollowUp(
-  entry: Pick<QueuedFollowUp, "text" | "attachments" | "client">
+  entry: Pick<QueuedFollowUp, "text" | "attachments" | "client">,
 ): QueuedFollowUp {
   return {
     principalId: AUTHORIZATION.principalId,
@@ -287,7 +284,7 @@ describe("runSession", () => {
         attachments,
         client,
         turnBudgetMs,
-      }))
+      })),
     ).toEqual([
       {
         prompt: "first",
@@ -333,7 +330,7 @@ describe("runSession", () => {
               request.bridge.emit({ type: "status", status: "cancelled" });
               resolve();
             },
-            { once: true }
+            { once: true },
           );
         });
         await releaseUnwind.promise;
@@ -364,7 +361,7 @@ describe("runSession", () => {
 
     expect(signals[0]!.aborted).toBe(true);
     expect(
-      sent.some((message) => message.type === "status" && message.status === "cancelled")
+      sent.some((message) => message.type === "status" && message.status === "cancelled"),
     ).toBe(true);
     expect(host.coordinator.running.size).toBe(0);
     expect(host.coordinator.bySession.has("session-1")).toBe(false);
@@ -496,8 +493,8 @@ describe("runSession", () => {
           message.type === "status" &&
           message.status === "thinking" &&
           message.detail ===
-            'Pinned model "retired-profile" is unavailable — running on the default.'
-      )
+            'Pinned model "retired-profile" is unavailable — running on the default.',
+      ),
     ).toBe(true);
     const warnings = observability.logs.find({
       severity: "WARN",
@@ -525,12 +522,14 @@ describe("runSession", () => {
 
     expect(host.coordinator.startingSessions).toBe(0);
     expect(host.coordinator.running.size).toBe(0);
-    expect(sent.filter((message) => message.type === "error")).toEqual([{
-      type: "error",
-      code: "BACKEND_ERROR",
-      message: "profile roster unavailable",
-      sessionId: "session-1",
-    }]);
+    expect(sent.filter((message) => message.type === "error")).toEqual([
+      {
+        type: "error",
+        code: "BACKEND_ERROR",
+        message: "profile roster unavailable",
+        sessionId: "session-1",
+      },
+    ]);
     expect(observability.metrics.value("turns.failed", { code: "BACKEND_ERROR" })).toBe(1);
   });
 
@@ -629,8 +628,7 @@ describe("handleChatMessage concurrency", () => {
     releaseRouting.resolve();
     if (routingCalls > 0) await backendStarted.promise;
     await until(
-      () =>
-        host.coordinator.startingSessions === 0 && host.coordinator.running.size === 0
+      () => host.coordinator.startingSessions === 0 && host.coordinator.running.size === 0,
     );
 
     // Target selection reads profiles first; billing resolves the admitted provider later.
@@ -687,8 +685,8 @@ describe("runSession follow-up queue boundaries", () => {
     const turn = parkedTurn(
       backend,
       Array.from({ length: MAX_SESSION_QUEUE - 1 }, () =>
-        queuedFollowUp({ text: "x", attachments: [] })
-      )
+        queuedFollowUp({ text: "x", attachments: [] }),
+      ),
     );
     installParkedTurn(host, turn);
 
@@ -730,11 +728,11 @@ describe("runSession follow-up queue boundaries", () => {
     expect(turn.queue).toHaveLength(2);
     expect(queuedStatuses(sent)).toHaveLength(1);
     expect(queuedStatuses(sent)[0]!.detail).toBe(
-      "Queue is holding 20.0 MB across 2 messages (limit 50.0 MB)."
+      "Queue is holding 20.0 MB across 2 messages (limit 50.0 MB).",
     );
     expect(queueErrors(sent)).toHaveLength(0);
     expect(
-      observability.logs.count({ severity: "WARN", body: "session follow-up queue is heavy" })
+      observability.logs.count({ severity: "WARN", body: "session follow-up queue is heavy" }),
     ).toBe(1);
     host.coordinator.cancelAll("Test teardown");
   });
@@ -762,7 +760,7 @@ describe("runSession follow-up queue boundaries", () => {
       { type: "status", status: "queued", sessionId: "session-1" },
     ]);
     expect(
-      observability.logs.count({ severity: "WARN", body: "session follow-up queue is heavy" })
+      observability.logs.count({ severity: "WARN", body: "session follow-up queue is heavy" }),
     ).toBe(0);
     host.coordinator.cancelAll("Test teardown");
   });
@@ -799,15 +797,24 @@ describe("runSession follow-up queue boundaries", () => {
   });
 });
 
-
 test("finalization does not invent an idle session for an unnamed backend turn", async () => {
   let starts = 0;
-  const backend = makeFakeBackend({ id: "unnamed-fixture", startTurn: async () => { starts++; } });
+  const backend = makeFakeBackend({
+    id: "unnamed-fixture",
+    startTurn: async () => {
+      starts++;
+    },
+  });
   const { host, sent } = setupHost(backend);
   try {
     await runSession(host, { text: "Unnamed watch", attachments: [] });
     expect(starts).toBe(1);
-    expect(sent.filter(frame => frame.type === "status" && frame.status === "idle"), "UNNAMED_TURN_HAS_NO_FINAL_IDLE").toHaveLength(0);
-    expect(sent.some(frame => "sessionId" in frame && frame.sessionId !== undefined)).toBe(false);
-  } finally { host.close(); }
+    expect(
+      sent.filter((frame) => frame.type === "status" && frame.status === "idle"),
+      "UNNAMED_TURN_HAS_NO_FINAL_IDLE",
+    ).toHaveLength(0);
+    expect(sent.some((frame) => "sessionId" in frame && frame.sessionId !== undefined)).toBe(false);
+  } finally {
+    host.close();
+  }
 });
