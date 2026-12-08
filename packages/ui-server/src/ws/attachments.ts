@@ -8,16 +8,12 @@ import {
 
 export function estimateDecodedBase64Bytes(data: string): number {
   const normalized = data.replace(/\s/g, "");
-  const padding = normalized.endsWith("==")
-    ? 2
-    : normalized.endsWith("=")
-      ? 1
-      : 0;
+  const padding = normalized.endsWith("==") ? 2 : normalized.endsWith("=") ? 1 : 0;
   return Math.floor((normalized.length * 3) / 4) - padding;
 }
 
 export function validateAttachments(
-  attachments: unknown
+  attachments: unknown,
 ): { ok: true; attachments: ChatImageAttachment[] } | { ok: false; reason: string } {
   if (attachments === undefined) {
     return { ok: true, attachments: [] };
@@ -47,11 +43,7 @@ export function validateAttachments(
     }
 
     const data = (attachment as ChatImageAttachment).data;
-    if (
-      data.length === 0 ||
-      data.length % 4 !== 0 ||
-      !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
-    ) {
+    if (data.length === 0 || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
       return { ok: false, reason: "Attachment data is not valid base64" };
     }
 

@@ -1,5 +1,14 @@
 import { ACCENTS, DOCUMENT_CLASSES, OPENER_CLASSES } from "./components.js";
-import { attribute, classList, cssFetches, documentParts, elements, isElement, parseDocument, textOf } from "./html.js";
+import {
+  attribute,
+  classList,
+  cssFetches,
+  documentParts,
+  elements,
+  isElement,
+  parseDocument,
+  textOf,
+} from "./html.js";
 
 /**
  * Something in a built document that will not render the way its author
@@ -81,11 +90,23 @@ export function lintDocument(html: string): DocumentWarning[] {
     if (classes.some((c) => (OPENER_CLASSES as readonly string[]).includes(c))) openers.push(el);
     if (name === "img" && attribute(el, "data-placeholder") !== undefined) placeholders++;
     if (name === "a" && /^#?$/.test((attribute(el, "href") ?? "").trim())) emptyLinks++;
-    if (name === "span" && classes.includes("remote-image")) remote.push(textOf(el).replace(/^\[|\s*— not embedded\]$/g, ""));
+    if (name === "span" && classes.includes("remote-image"))
+      remote.push(textOf(el).replace(/^\[|\s*— not embedded\]$/g, ""));
     if (name === "script") scripts++;
     if (name === "iframe" || name === "object" || name === "embed" || name === "frame") network++;
-    if (name === "link" && /\b(?:stylesheet|preload|modulepreload|prefetch|icon)\b/i.test(attribute(el, "rel") ?? "") && fetchesRemote(attribute(el, "href"))) network++;
-    if (FETCHING.has(name) && (fetchesRemote(attribute(el, "src")) || fetchesRemote(attribute(el, "href")) || fetchesRemote(attribute(el, "xlink:href")))) network++;
+    if (
+      name === "link" &&
+      /\b(?:stylesheet|preload|modulepreload|prefetch|icon)\b/i.test(attribute(el, "rel") ?? "") &&
+      fetchesRemote(attribute(el, "href"))
+    )
+      network++;
+    if (
+      FETCHING.has(name) &&
+      (fetchesRemote(attribute(el, "src")) ||
+        fetchesRemote(attribute(el, "href")) ||
+        fetchesRemote(attribute(el, "xlink:href")))
+    )
+      network++;
     const style = attribute(el, "style");
     if (style !== undefined) network += cssFetches(style);
     if (name === "style") network += cssFetches(textOf(el));
@@ -106,7 +127,8 @@ export function lintDocument(html: string): DocumentWarning[] {
   } else if (openers.length === 1 && openers[0] !== first) {
     warnings.push({
       code: "opener-not-first",
-      message: "The opener (doc-hero or doc-letterhead) is not the first element in <body>, so it does not reach the page edge. Move it to the top.",
+      message:
+        "The opener (doc-hero or doc-letterhead) is not the first element in <body>, so it does not reach the page edge. Move it to the top.",
     });
   }
   if (placeholders > 0) {
@@ -130,7 +152,8 @@ export function lintDocument(html: string): DocumentWarning[] {
   if (scripts > 0) {
     warnings.push({
       code: "script",
-      message: "The page runs no JavaScript, so anything a <script> would draw is missing. Inline its output as HTML or SVG.",
+      message:
+        "The page runs no JavaScript, so anything a <script> would draw is missing. Inline its output as HTML or SVG.",
     });
   }
   if (network > 0) {

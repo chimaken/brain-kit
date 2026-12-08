@@ -48,7 +48,10 @@ export function createHealthRoutes(deps: { db: Database; degradedReasons?(): str
 interface StatusDeps {
   /** Retained checkpoint cleanup and its durable historical cause. */
   getJournalCleanup?(): unknown;
-  getBackendAvailability?(): { unavailable: BackendBootFailure[]; lastFailures: BackendBootFailure[] };
+  getBackendAvailability?(): {
+    unavailable: BackendBootFailure[];
+    lastFailures: BackendBootFailure[];
+  };
   getJournalRecovery?(): SystemStatus["journalRecovery"];
   getNativeRecovery?(): SystemStatus["nativeRecovery"];
   /** Trusted metadata from configured modules; absent with an older CLI. */
@@ -75,60 +78,80 @@ interface StatusDeps {
 // cron job errors (raw stderr with filesystem paths), and whether a turn is
 // active — none of which should be readable unauthenticated.
 export function createStatusRoutes(deps: StatusDeps): Hono<AppEnv> {
-  return new Hono<AppEnv>().get("/status", async (c) => {
-    const backendAvailability = deps.getBackendAvailability?.();
-    const journalRecovery = deps.getJournalRecovery?.();
-    const nativeRecovery = deps.getNativeRecovery?.();
-    const subscription = deps.getSubscription ? await deps.getSubscription() : undefined;
-    // The cause names a turn and an error's text: the owner's, not every principal's.
-    let safetyRecording: SafetyRecordingStatus | undefined;
-    if (deps.getSafetyRecording && c.get("principal")?.kind === "owner") {
-      try { safetyRecording = deps.getSafetyRecording(); } catch { safetyRecording = undefined; }
-    }
-    const contentRenderers = await deps.getContentRenderers?.(c.req.raw.signal).catch(() => undefined);
-    return c.json({
-      ...(journalRecovery ? { journalRecovery } : {}),
-      ...(nativeRecovery ? { nativeRecovery } : {}),
-      ...(contentRenderers !== undefined ? { contentRenderers } : {}),
-      healthy: !backendAvailability?.unavailable.length && nativeRecovery?.stagingChargedBytes !== null && !nativeRecovery?.stagingRefusal && !journalRecovery?.unresolvedRecords,
-      ...(backendAvailability ? { backendAvailability } : {}),
-      ...(deps.getJournalCleanup ? { journalCleanup: deps.getJournalCleanup() } : {}),
-      uptime: Date.now() - startTime,
-      version: deps.sourceCommit,
-      software: { release: packageInfo.version, sourceCommit: deps.sourceCommit },
-      cronJobs: deps.getCronStatus(),
-      activeSession: deps.isTurnActive(),
-      // Counters the server recorded this process lifetime — dropped frames,
-      // handler failures. Behind the auth guard with everything else here.
-      metrics: deps.getMetrics?.() ?? [],
-      // The runtime version, whether it is the measured one, the billing mode
-      // the last turn actually ran on, and the last auth failure. Here and not
-      // on /health: the version is operational detail, and /health is public.
-      ...(deps.getRuntime ? { runtime: deps.getRuntime() } : {}),
-      // Whether the subscription token is set, when it expires, when it last
-      // worked, and what to do about the last auth failure. Never the token.
-      ...(subscription ? { subscription } : {}),
-      ...(safetyRecording ? { safetyRecording } : {}),
+  return new Hono<AppEnv>()
+    .get("/status", async (c) => {
+      const backendAvailability = deps.getBackendAvailability?.();
+      const journalRecovery = deps.getJournalRecovery?.();
+      const nativeRecovery = deps.getNativeRecovery?.();
+      const subscription = deps.getSubscription ? await deps.getSubscription() : undefined;
+      // The cause names a turn and an error's text: the owner's, not every principal's.
+      let safetyRecording: SafetyRecordingStatus | undefined;
+      if (deps.getSafetyRecording && c.get("principal")?.kind === "owner") {
+        try {
+          safetyRecording = deps.getSafetyRecording();
+        } catch {
+          safetyRecording = undefined;
+        }
+      }
+      const contentRenderers = await deps
+        .getContentRenderers?.(c.req.raw.signal)
+        .catch(() => undefined);
+      return c.json({
+        ...(journalRecovery ? { journalRecovery } : {}),
+        ...(nativeRecovery ? { nativeRecovery } : {}),
+        ...(contentRenderers !== undefined ? { contentRenderers } : {}),
+        healthy:
+          !backendAvailability?.unavailable.length &&
+          nativeRecovery?.stagingChargedBytes !== null &&
+          !nativeRecovery?.stagingRefusal &&
+          !journalRecovery?.unresolvedRecords,
+        ...(backendAvailability ? { backendAvailability } : {}),
+        ...(deps.getJournalCleanup ? { journalCleanup: deps.getJournalCleanup() } : {}),
+        uptime: Date.now() - startTime,
+        version: deps.sourceCommit,
+        software: { release: packageInfo.version, sourceCommit: deps.sourceCommit },
+        cronJobs: deps.getCronStatus(),
+        activeSession: deps.isTurnActive(),
+        // Counters the server recorded this process lifetime — dropped frames,
+        // handler failures. Behind the auth guard with everything else here.
+        metrics: deps.getMetrics?.() ?? [],
+        // The runtime version, whether it is the measured one, the billing mode
+        // the last turn actually ran on, and the last auth failure. Here and not
+        // on /health: the version is operational detail, and /health is public.
+        ...(deps.getRuntime ? { runtime: deps.getRuntime() } : {}),
+        // Whether the subscription token is set, when it expires, when it last
+        // worked, and what to do about the last auth failure. Never the token.
+        ...(subscription ? { subscription } : {}),
+        ...(safetyRecording ? { safetyRecording } : {}),
+      });
+    })
+    .post("/status/worker-host", async (c) => {
+      // "Check again" (#1632): re-runs the real probes the boot ran and answers
+      // with what they recorded, the same object /status carries as
+      // `runtime.workerHost`. Behind the guard like /status. It admits nothing:
+      // every turn still runs its own probe.
+      if (!deps.checkWorkerHost) return c.json({ error: "Not found" }, 404);
+      return c.json(await deps.checkWorkerHost());
+    })
+    .post("/status/safety-recording/recover", requireOwner(), requireJson(), async (c) => {
+      // Runs the same recovery the host runs by itself, with its preconditions:
+      // it refuses, changing nothing, while any safety producer is open.
+      if (!deps.recoverSafetyRecording) return c.json({ error: "Not found" }, 404);
+      c.header("Cache-Control", "no-store");
+      try {
+        const recovery = await deps.recoverSafetyRecording(c.get("principal")!.id);
+        return c.json({ recovery, safetyRecording: deps.getSafetyRecording?.() });
+      } catch (error) {
+        // The refusal passes the same sink as every stored cause (#5103).
+        const raw = failureText(error);
+        return c.json(
+          {
+            code: /producers/.test(raw) ? "producers_open" : "unavailable",
+            message: boundedCauseText(raw),
+            retryable: true,
+          },
+          409,
+        );
+      }
     });
-  }).post("/status/worker-host", async (c) => {
-    // "Check again" (#1632): re-runs the real probes the boot ran and answers
-    // with what they recorded, the same object /status carries as
-    // `runtime.workerHost`. Behind the guard like /status. It admits nothing:
-    // every turn still runs its own probe.
-    if (!deps.checkWorkerHost) return c.json({ error: "Not found" }, 404);
-    return c.json(await deps.checkWorkerHost());
-  }).post("/status/safety-recording/recover", requireOwner(), requireJson(), async (c) => {
-    // Runs the same recovery the host runs by itself, with its preconditions:
-    // it refuses, changing nothing, while any safety producer is open.
-    if (!deps.recoverSafetyRecording) return c.json({ error: "Not found" }, 404);
-    c.header("Cache-Control", "no-store");
-    try {
-      const recovery = await deps.recoverSafetyRecording(c.get("principal")!.id);
-      return c.json({ recovery, safetyRecording: deps.getSafetyRecording?.() });
-    } catch (error) {
-      // The refusal passes the same sink as every stored cause (#5103).
-      const raw = failureText(error);
-      return c.json({ code: /producers/.test(raw) ? "producers_open" : "unavailable", message: boundedCauseText(raw), retryable: true }, 409);
-    }
-  });
 }

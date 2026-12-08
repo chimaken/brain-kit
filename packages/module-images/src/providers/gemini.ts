@@ -23,7 +23,8 @@ const MODELS: ModelCapabilities[] = [
   {
     id: "gemini-3-pro-image",
     provider: "gemini",
-    summary: "Nano Banana Pro — fallback; 4K and up to 5 characters, but below Flash at twice the price",
+    summary:
+      "Nano Banana Pro — fallback; 4K and up to 5 characters, but below Flash at twice the price",
     transparentBackground: false,
     maskInpainting: false,
     markupGuidance: false,
@@ -89,7 +90,10 @@ const PRICE: Record<string, Partial<Record<string, number>>> = {
   "gemini-3.1-flash-lite-image": { "1K": 0.0336 },
 };
 
-export function estimateGeminiCost(model: string, resolution: string | undefined): number | undefined {
+export function estimateGeminiCost(
+  model: string,
+  resolution: string | undefined,
+): number | undefined {
   return PRICE[model]?.[resolution ?? "1K"] ?? PRICE[model]?.["1K"];
 }
 
@@ -149,9 +153,12 @@ export const geminiProvider: Provider = {
     // No annotation layer here (#3785): routing refuses it, and a direct
     // caller must not get an edit that silently ignored its markup.
     if (req.markup) {
-      throw new ImageProviderError("Gemini takes no markup layer; use an OpenAI GPT Image 2.6 or 2.5 model.", {
-        retryable: false,
-      });
+      throw new ImageProviderError(
+        "Gemini takes no markup layer; use an OpenAI GPT Image 2.6 or 2.5 model.",
+        {
+          retryable: false,
+        },
+      );
     }
     const input: Record<string, unknown>[] = [{ type: "text", text: req.prompt }];
     // Editing is the same call with image parts alongside the text. There is no
@@ -170,11 +177,16 @@ export const geminiProvider: Provider = {
     if (req.resolution) responseFormat.image_size = req.resolution;
 
     // Without the key, the host's metered relay adds it (#1673).
-    const res = await providerCall("Gemini", providerRelayFetch("gemini", "GEMINI_API_KEY") ?? fetch, `${resolveEnv().geminiBaseUrl}/interactions`, {
-      method: "POST",
-      headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ model, input, response_format: responseFormat }),
-    });
+    const res = await providerCall(
+      "Gemini",
+      providerRelayFetch("gemini", "GEMINI_API_KEY") ?? fetch,
+      `${resolveEnv().geminiBaseUrl}/interactions`,
+      {
+        method: "POST",
+        headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, input, response_format: responseFormat }),
+      },
+    );
 
     if (!res.ok) {
       let message = `${res.status} ${res.statusText}`;
@@ -186,7 +198,7 @@ export const geminiProvider: Provider = {
       }
       throw new ImageProviderError(
         `Gemini: ${message}${res.status === 429 ? " (rate limit or quota — RESOURCE_EXHAUSTED)" : ""}`,
-        { retryable: res.status === 429 || res.status >= 500, status: res.status }
+        { retryable: res.status === 429 || res.status >= 500, status: res.status },
       );
     }
 
@@ -196,11 +208,14 @@ export const geminiProvider: Provider = {
     // A refusal comes back as HTTP 200 with no image part, so a status-code
     // check alone silently yields nothing.
     if (!image?.data) {
-      const why = body.errors?.map((e) => e.message ?? e.code).filter(Boolean).join("; ");
+      const why = body.errors
+        ?.map((e) => e.message ?? e.code)
+        .filter(Boolean)
+        .join("; ");
       throw new ImageProviderError(
         `Gemini returned no image${body.status ? ` (status: ${body.status})` : ""}` +
           `${why ? ` — ${why}` : ""}${text ? ` — model said: ${text}` : ""}`,
-        { retryable: false }
+        { retryable: false },
       );
     }
 

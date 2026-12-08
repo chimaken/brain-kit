@@ -24,12 +24,17 @@ describe("audio fixtures", () => {
 
   test("the bytes are pinned, so a generator change is a reviewed diff", () => {
     // The same hash comes out of Node, which writes the fake microphone's file.
-    expect(sha256(generateWav(AUDIO_FIXTURES.note10s))).toBe("9e089825e89876e5a4b849275aa0ba4e54972f3979924f7b3e20c07d48e0ef40");
+    expect(sha256(generateWav(AUDIO_FIXTURES.note10s))).toBe(
+      "9e089825e89876e5a4b849275aa0ba4e54972f3979924f7b3e20c07d48e0ef40",
+    );
   });
 
   test("the seed decides the noise", () => {
     const base = generateWav(AUDIO_FIXTURES.note10s);
-    const reseeded = generateWav({ ...AUDIO_FIXTURES.note10s, seed: AUDIO_FIXTURES.note10s.seed + 1 });
+    const reseeded = generateWav({
+      ...AUDIO_FIXTURES.note10s,
+      seed: AUDIO_FIXTURES.note10s.seed + 1,
+    });
     expect(reseeded.byteLength).toBe(base.byteLength);
     expect(sha256(reseeded)).not.toBe(sha256(base));
   });

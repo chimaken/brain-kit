@@ -15,7 +15,7 @@ function client(frame: unknown) {
 
 function history(message: Record<string, unknown>) {
   return parseServerMessage(
-    JSON.stringify({ type: "session_history", sessionId: "s1", messages: [message] })
+    JSON.stringify({ type: "session_history", sessionId: "s1", messages: [message] }),
   );
 }
 
@@ -28,7 +28,7 @@ describe("chat_message source", () => {
   test("a known source is carried", () => {
     const result = client({ type: "chat_message", text: "hi", source: "voice-dictate" });
     expect(result.ok && result.message.type === "chat_message" && result.message.source).toBe(
-      "voice-dictate"
+      "voice-dictate",
     );
   });
 
@@ -48,13 +48,18 @@ describe("chat_message source", () => {
 describe("session_history source", () => {
   test("a replayed user message carries its source", () => {
     const result = history({ role: "user", content: "hi", toolCalls: [], source: "voice-dictate" });
-    expect(result.ok && result.message.type === "session_history" && result.message.messages[0]!.source).toBe(
-      "voice-dictate"
-    );
+    expect(
+      result.ok && result.message.type === "session_history" && result.message.messages[0]!.source,
+    ).toBe("voice-dictate");
   });
 
   test("a source this build does not know drops the field, never the history", () => {
-    const result = history({ role: "user", content: "hi", toolCalls: [], source: "voice-telepathy" });
+    const result = history({
+      role: "user",
+      content: "hi",
+      toolCalls: [],
+      source: "voice-telepathy",
+    });
     expect(result.ok).toBe(true);
     expect(result.ok && result.message.type).toBe("session_history");
     if (result.ok && result.message.type === "session_history") {

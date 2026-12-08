@@ -22,7 +22,9 @@ describe("E2 dataset: files.jsonl", () => {
   });
 
   test("every row is asked: text heads within the byte bound", () => {
-    const plan = planFileBatches(files.map((f) => ({ id: f.id, path: f.path, head: f.head, bytes: f.head.length })));
+    const plan = planFileBatches(
+      files.map((f) => ({ id: f.id, path: f.path, head: f.head, bytes: f.head.length })),
+    );
     expect(plan.skipped.size).toBe(0);
     expect(plan.batches.flatMap((b) => b.indexes)).toHaveLength(files.length);
   });
@@ -41,7 +43,8 @@ describe("E2 dataset: pairs.jsonl", () => {
   });
 
   test("every row is a real conflict and is asked", () => {
-    for (const p of pairs) expect({ id: p.id, differ: p.ours !== p.theirs }).toEqual({ id: p.id, differ: true });
+    for (const p of pairs)
+      expect({ id: p.id, differ: p.ours !== p.theirs }).toEqual({ id: p.id, differ: true });
     const plan = planPairBatches(pairs.map(({ label: _label, ...pair }) => pair));
     expect(plan.skipped.size).toBe(0);
     expect(plan.batches.flatMap((b) => b.indexes)).toHaveLength(pairs.length);

@@ -37,7 +37,7 @@ export {
  */
 export function registerShareTarget(
   options: ShareTargetOptions = {},
-  scope: ShareTargetScope = globalThis as unknown as ShareTargetScope
+  scope: ShareTargetScope = globalThis as unknown as ShareTargetScope,
 ): void {
   const path = options.path ?? DEFAULT_SHARE_TARGET_PATH;
   scope.addEventListener("fetch", (event) => {
@@ -73,8 +73,4 @@ export function readShareLaunchParams(url: string): {
 // stay unexported and are imported straight from the module by tests. The
 // TTL prune is first-party (`./internal/client`, #1053): the worker and the
 // app's intake run it themselves.
-export {
-  getShareStore,
-  type ShareStore,
-  type StoredShare,
-} from "./share-store.js";
+export { getShareStore, type ShareStore, type StoredShare } from "./share-store.js";

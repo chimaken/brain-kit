@@ -41,10 +41,14 @@ export const SelectedFilter = Default.extend({
 });
 
 /** Frontmatter, rendered as it is stored. */
-export const KeyValue = Default.extend({ args: { label: "place: aeaea", variant: "kv", tone: "teal" } });
+export const KeyValue = Default.extend({
+  args: { label: "place: aeaea", variant: "kv", tone: "teal" },
+});
 
 /** An effect chip: the mono name of what a tap will actually do. */
-export const Effect = Default.extend({ args: { label: "write_policy", variant: "effect", tone: "amber" } });
+export const Effect = Default.extend({
+  args: { label: "write_policy", variant: "effect", tone: "amber" },
+});
 
 /** A count badge: a solid fill taking `on-fill`, like every other solid. It
  * USED to paint white — 2.77:1 on red at 9px, the widest miss in the kit and a
@@ -54,7 +58,9 @@ export const Count = Default.extend({
   args: { label: "12", variant: "count", tone: "red" },
 });
 
-export const Caps = Default.extend({ args: { label: "hostile", variant: "soft", tone: "red", caps: true } });
+export const Caps = Default.extend({
+  args: { label: "hostile", variant: "soft", tone: "red", caps: true },
+});
 
 /**
  * Every variant against every tone. Shape comes from `variant`, meaning from
@@ -67,7 +73,12 @@ export const VariantsByTone = meta.story({
       {VARIANTS.map((variant) => (
         <Row key={variant} caption={variant}>
           {TONES.map((tone) => (
-            <Chip key={tone} variant={variant} tone={tone} label={variant === "count" ? "7" : tone} />
+            <Chip
+              key={tone}
+              variant={variant}
+              tone={tone}
+              label={variant === "count" ? "7" : tone}
+            />
           ))}
         </Row>
       ))}

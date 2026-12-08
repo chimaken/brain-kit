@@ -25,21 +25,47 @@ async function setup(options: Record<string, unknown> = {}) {
   roots.push(root);
   const responses = join(root, "responses");
   await mkdir(responses, { recursive: true });
-  const config = geoConfigSchema.parse({ userAgent, cacheDir: root, minimumIntervalMs: 0, ...options });
+  const config = geoConfigSchema.parse({
+    userAgent,
+    cacheDir: root,
+    minimumIntervalMs: 0,
+    ...options,
+  });
   let requests = 0;
   const io = new GeoTransport(config, {
-    fetchImpl: async () => { requests++; return Response.json({ places: ["Ithaca"] }); },
+    fetchImpl: async () => {
+      requests++;
+      return Response.json({ places: ["Ithaca"] });
+    },
     admissionDir: join(root, "admission"),
   });
   return { responses, io, requests: () => requests };
 }
 
-const ask = (io: GeoTransport, q: string) => io.request("nominatim", endpoint, `${endpoint}/search?q=${q}`, {}, decode);
-const keyOf = (q: string) => createHash("sha256")
-  .update(JSON.stringify(["nominatim", endpoint, `${endpoint}/search?q=${q}`, "GET", "", userAgent, ""])).digest("hex");
+const ask = (io: GeoTransport, q: string) =>
+  io.request("nominatim", endpoint, `${endpoint}/search?q=${q}`, {}, decode);
+const keyOf = (q: string) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "nominatim",
+        endpoint,
+        `${endpoint}/search?q=${q}`,
+        "GET",
+        "",
+        userAgent,
+        "",
+      ]),
+    )
+    .digest("hex");
 const name = (seed: string) => createHash("sha256").update(seed).digest("hex") + ".json";
 
-async function seed(directory: string, file: string, ageMs: number, fetchedAt = Date.now() - ageMs): Promise<void> {
+async function seed(
+  directory: string,
+  file: string,
+  ageMs: number,
+  fetchedAt = Date.now() - ageMs,
+): Promise<void> {
   const path = join(directory, file);
   await writeFile(path, JSON.stringify({ version: 1, fetchedAt, payload: { places: ["Aeaea"] } }));
   const when = new Date(Date.now() - ageMs);
@@ -49,7 +75,10 @@ async function seed(directory: string, file: string, ageMs: number, fetchedAt = 
 function countListings(directory: string): () => number {
   let listings = 0;
   const original = fsPromises.readdir;
-  const spy = spyOn(fsPromises, "readdir").mockImplementation(((path: string, ...rest: unknown[]) => {
+  const spy = spyOn(fsPromises, "readdir").mockImplementation(((
+    path: string,
+    ...rest: unknown[]
+  ) => {
     if (path === directory) listings++;
     return (original as (...args: unknown[]) => unknown)(path, ...rest);
   }) as typeof fsPromises.readdir);
@@ -64,12 +93,18 @@ test("the prune age is the largest cacheTtlMs the configuration accepts", () => 
 
 test("a cache write removes entries older than 30 days and keeps younger ones", async () => {
   const { responses, io } = await setup({ cacheTtlMs: DAY });
-  const old = name("old"), middle = name("middle"), fresh = name("fresh");
+  const old = name("old"),
+    middle = name("middle"),
+    fresh = name("fresh");
   await seed(responses, old, 31 * DAY);
   await seed(responses, middle, 2 * DAY);
   await seed(responses, fresh, 0);
   const result = await ask(io, "new");
-  expect(result).toMatchObject({ value: { places: ["Ithaca"] }, error: null, source: { fromCache: false } });
+  expect(result).toMatchObject({
+    value: { places: ["Ithaca"] },
+    error: null,
+    source: { fromCache: false },
+  });
   expect((await readdir(responses)).sort()).toEqual([middle, fresh, keyOf("new") + ".json"].sort());
 });
 
@@ -97,10 +132,13 @@ test("two cache writes within the hour list the directory once", async () => {
 test("a failing prune never changes the request's result", async () => {
   const { responses, io } = await setup();
   const original = fsPromises.readdir;
-  spies.push(spyOn(fsPromises, "readdir").mockImplementation(((path: string, ...rest: unknown[]) => {
-    if (path === responses) return Promise.reject(Object.assign(new Error("listing refused"), { code: "EACCES" }));
-    return (original as (...args: unknown[]) => unknown)(path, ...rest);
-  }) as typeof fsPromises.readdir));
+  spies.push(
+    spyOn(fsPromises, "readdir").mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (path === responses)
+        return Promise.reject(Object.assign(new Error("listing refused"), { code: "EACCES" }));
+      return (original as (...args: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fsPromises.readdir),
+  );
   const result = await ask(io, "new");
   expect(result.error).toBeNull();
   expect(result.value).toEqual({ places: ["Ithaca"] });

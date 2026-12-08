@@ -32,7 +32,14 @@ function gitSubcommand(args: readonly string[]): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--") return undefined;
-    if (arg === "-c" || arg === "-C" || arg === "--git-dir" || arg === "--work-tree" || arg === "--namespace" || arg === "--config-env") {
+    if (
+      arg === "-c" ||
+      arg === "-C" ||
+      arg === "--git-dir" ||
+      arg === "--work-tree" ||
+      arg === "--namespace" ||
+      arg === "--config-env"
+    ) {
       i++;
       continue;
     }
@@ -64,11 +71,16 @@ export function gitConfig(root: string, key: string): string {
 }
 
 /** Run `git -C root …`. stdout is trimmed unless `raw`, which keeps NUL-separated output intact. */
-export function git(root: string, args: string[], rawOrOpts: boolean | GitOptions = false): GitResult {
+export function git(
+  root: string,
+  args: string[],
+  rawOrOpts: boolean | GitOptions = false,
+): GitResult {
   const opts = typeof rawOrOpts === "boolean" ? { raw: rawOrOpts } : rawOrOpts;
   const raw = opts.raw ?? false;
   const sub = gitSubcommand(args);
-  const timeout = opts.timeoutMs ?? (sub && REMOTE_SUBCOMMANDS.has(sub) ? SYNC_REMOTE_TIMEOUT_MS : undefined);
+  const timeout =
+    opts.timeoutMs ?? (sub && REMOTE_SUBCOMMANDS.has(sub) ? SYNC_REMOTE_TIMEOUT_MS : undefined);
   const proc = Bun.spawnSync(["git", "-C", root, ...args], {
     env: inheritedEnv({ GIT_TERMINAL_PROMPT: "0" }),
     ...(timeout !== undefined ? { timeout } : {}),
@@ -76,9 +88,7 @@ export function git(root: string, args: string[], rawOrOpts: boolean | GitOption
   const stdoutText = proc.stdout ? new TextDecoder().decode(proc.stdout) : "";
   const stderrText = proc.stderr ? new TextDecoder().decode(proc.stderr).trim() : "";
   const signal = proc.signalCode ?? undefined;
-  const signalNumber = signal
-    ? (osConstants.signals as Record<string, number>)[signal]
-    : undefined;
+  const signalNumber = signal ? (osConstants.signals as Record<string, number>)[signal] : undefined;
   const code =
     proc.exitCode !== null && !signal
       ? proc.exitCode
@@ -106,7 +116,9 @@ export function git(root: string, args: string[], rawOrOpts: boolean | GitOption
  * quoted form names no file `git show` can find.
  */
 export function unmergedPaths(root: string): string[] {
-  return git(root, ["diff", "--name-only", "-z", "--diff-filter=U"], true).stdout.split("\0").filter(Boolean);
+  return git(root, ["diff", "--name-only", "-z", "--diff-filter=U"], true)
+    .stdout.split("\0")
+    .filter(Boolean);
 }
 
 export function currentBranch(root: string): string {

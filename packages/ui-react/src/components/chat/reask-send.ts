@@ -22,5 +22,11 @@ export function sendReask(
   if (!(sessionId === null ? chat.draft : chat.buffers[sessionId])?.isStreaming) {
     chat.startAssistantMessage(sessionId, undefined, requestId);
   }
-  send({ type: "chat_message", text, sessionId: sessionId ?? undefined, source: "typed", ...(requestId ? { requestId } : {}) });
+  send({
+    type: "chat_message",
+    text,
+    sessionId: sessionId ?? undefined,
+    source: "typed",
+    ...(requestId ? { requestId } : {}),
+  });
 }

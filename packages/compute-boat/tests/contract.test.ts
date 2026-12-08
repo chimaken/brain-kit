@@ -32,7 +32,9 @@ const harness = {
   loseNextResponse: () => fake.failNext("create", "lose-response", MAX_ATTEMPTS),
   // A poll is sent once and never retried: a deeper queue would outlive the call and fail a later test's poll.
   failNextTransport: (method: "allocate" | "poll") =>
-    method === "allocate" ? fake.failNext("create", "network", MAX_ATTEMPTS) : fake.failNext("command-status", "network", 1),
+    method === "allocate"
+      ? fake.failNext("create", "network", MAX_ATTEMPTS)
+      : fake.failNext("command-status", "network", 1),
   stateDir: () => realpathSync(mkdtempSync(join(scratch, `state-${states++}-`))),
 };
 

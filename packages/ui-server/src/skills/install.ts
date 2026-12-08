@@ -94,7 +94,7 @@ interface UnzipCaps {
  */
 export function unzipWithCaps(
   archive: Uint8Array,
-  caps: UnzipCaps = { maxFileBytes: MAX_FILE_BYTES, maxInflatedBytes: MAX_INFLATED_BYTES }
+  caps: UnzipCaps = { maxFileBytes: MAX_FILE_BYTES, maxInflatedBytes: MAX_INFLATED_BYTES },
 ): Record<string, Uint8Array> {
   const entries: Record<string, Uint8Array> = {};
   let inflated = 0;
@@ -107,7 +107,7 @@ export function unzipWithCaps(
     file.ondata = (err, data, final) => {
       if (err) {
         throw new InstallError(
-          `Archive entry ${JSON.stringify(file.name)} does not decompress: ${err.message}`
+          `Archive entry ${JSON.stringify(file.name)} does not decompress: ${err.message}`,
         );
       }
       size += data.length;
@@ -117,7 +117,7 @@ export function unzipWithCaps(
       }
       if (inflated > caps.maxInflatedBytes) {
         throw new InstallError(
-          `Archive inflates past the ${caps.maxInflatedBytes / 1024 / 1024}MB cap.`
+          `Archive inflates past the ${caps.maxInflatedBytes / 1024 / 1024}MB cap.`,
         );
       }
       chunks.push(data);
@@ -131,7 +131,7 @@ export function unzipWithCaps(
   } catch (e) {
     if (e instanceof InstallError) throw e;
     throw new InstallError(
-      `Not a readable ZIP archive: ${e instanceof Error ? e.message : String(e)}`
+      `Not a readable ZIP archive: ${e instanceof Error ? e.message : String(e)}`,
     );
   }
   // The streaming parser scans for entry signatures and finds none in
@@ -148,7 +148,7 @@ export function unzipWithCaps(
 export function installSkillsFromEntries(
   deps: InstallDeps,
   entries: Record<string, Uint8Array>,
-  opts: InstallOptions = {}
+  opts: InstallOptions = {},
 ): InstallOutcome[] {
   // Normalize + guard every entry, enforcing the inflated cap.
   const files = new Map<string, Uint8Array>();
@@ -181,7 +181,7 @@ export function installSkillsFromEntries(
     throw new InstallError(
       "No skill found: no directory containing a SKILL.md" +
         (opts.subpath ? ` under "${opts.subpath}"` : "") +
-        "."
+        ".",
     );
   }
 
@@ -213,14 +213,15 @@ function installOne(
   skillFiles: Map<string, Uint8Array>,
   enabledDir: string,
   disabledDir: string,
-  opts: InstallOptions
+  opts: InstallOptions,
 ): InstallOutcome {
   const skillMd = skillFiles.get("SKILL.md");
   if (!skillMd) return { name: label, status: "skipped", reason: "SKILL.md unreadable" };
 
   let data: Record<string, unknown>;
   try {
-    data = parseFrontmatter(Buffer.from(skillMd).toString("utf-8"), { dataOnly: true }).data as Record<string, unknown>;
+    data = parseFrontmatter(Buffer.from(skillMd).toString("utf-8"), { dataOnly: true })
+      .data as Record<string, unknown>;
   } catch (e) {
     return {
       name: label,
@@ -285,7 +286,7 @@ function installOne(
 export function installSkillsFromZip(
   deps: InstallDeps,
   archive: Uint8Array,
-  opts: InstallOptions = {}
+  opts: InstallOptions = {},
 ): InstallOutcome[] {
   if (archive.length > MAX_ARCHIVE_BYTES) {
     throw new InstallError(`Archive exceeds ${MAX_ARCHIVE_BYTES / 1024 / 1024}MB.`);
@@ -371,7 +372,7 @@ async function readBodyCapped(res: Response, cap: number): Promise<Uint8Array> {
 export async function installSkillsFromGitHub(
   deps: InstallDeps,
   source: GitHubSource,
-  opts: { overwrite?: boolean; token?: string; fetcher?: Fetcher } = {}
+  opts: { overwrite?: boolean; token?: string; fetcher?: Fetcher } = {},
 ): Promise<InstallOutcome[]> {
   const fetcher = opts.fetcher ?? fetch;
   const ref = source.ref ? `/${encodeURIComponent(source.ref)}` : "";
@@ -387,9 +388,7 @@ export async function installSkillsFromGitHub(
   if (res.status === 404) {
     throw new InstallError(
       `GitHub says 404 for ${source.owner}/${source.repo}` +
-        (opts.token
-          ? "."
-          : " — if the repository is private, set GITHUB_TOKEN on the server.")
+        (opts.token ? "." : " — if the repository is private, set GITHUB_TOKEN on the server."),
     );
   }
   if (!res.ok) {

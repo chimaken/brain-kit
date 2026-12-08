@@ -1,6 +1,9 @@
 import { turnIdMatches, type ClientMessageHandler } from "./context.js";
 
-export const handleMaskResponse: ClientMessageHandler<"mask_response"> = ({ host, requireEcho }, msg) => {
+export const handleMaskResponse: ClientMessageHandler<"mask_response"> = (
+  { host, requireEcho },
+  msg,
+) => {
   // Decoded here rather than in the tool: the boundary already validated
   // the base64 and its size, so the backend gets bytes it can trust.
   host.coordinator
@@ -15,7 +18,7 @@ export const handleMaskError: ClientMessageHandler<"mask_error"> = ({ host, requ
       new Error(
         msg.code === "cancelled"
           ? `The user did not mark an area${msg.message ? `: ${msg.message}` : ""}`
-          : msg.message || "The mask editor failed"
-      )
+          : msg.message || "The mask editor failed",
+      ),
     );
 };

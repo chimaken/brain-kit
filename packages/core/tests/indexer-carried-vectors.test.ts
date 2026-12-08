@@ -29,8 +29,22 @@ afterAll(() => {
 
 /** Three sections, each big enough to be a chunk of its own. */
 function airships(last = "dirigible"): string {
-  const sections = ["zeppelin", "blimp", last].flatMap((word) => [`## About ${word}`, "", `${word} `.repeat(120).trim(), ""]);
-  return ["---", "type: note", "title: Airships", 'created: "2026-01-01"', 'updated: "2026-01-02"', "---", "", ...sections].join("\n");
+  const sections = ["zeppelin", "blimp", last].flatMap((word) => [
+    `## About ${word}`,
+    "",
+    `${word} `.repeat(120).trim(),
+    "",
+  ]);
+  return [
+    "---",
+    "type: note",
+    "title: Airships",
+    'created: "2026-01-01"',
+    'updated: "2026-01-02"',
+    "---",
+    "",
+    ...sections,
+  ].join("\n");
 }
 
 function corpus(): string {
@@ -42,7 +56,9 @@ function corpus(): string {
   return root;
 }
 
-function provider(opts: { fail?: boolean; width?: number; embedded?: string[] } = {}): EmbeddingProvider {
+function provider(
+  opts: { fail?: boolean; width?: number; embedded?: string[] } = {},
+): EmbeddingProvider {
   return {
     id: "fake:v1",
     dimensions: DIM,
@@ -73,20 +89,37 @@ async function open(root: string): Promise<Database> {
   return db;
 }
 
-async function embed(db: Database, root: string, opts: { force?: boolean; provider?: EmbeddingProvider } = {}) {
-  return indexAll(db, { root, taxonomy, quiet: true, embeddings: true, force: opts.force, provider: opts.provider ?? provider(), enrichment });
+async function embed(
+  db: Database,
+  root: string,
+  opts: { force?: boolean; provider?: EmbeddingProvider } = {},
+) {
+  return indexAll(db, {
+    root,
+    taxonomy,
+    quiet: true,
+    embeddings: true,
+    force: opts.force,
+    provider: opts.provider ?? provider(),
+    enrichment,
+  });
 }
 
 /** The temp tables on `db`'s connection. */
 function tempTables(db: Database): string[] {
-  return (db.query("SELECT name FROM temp.sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
+  return (
+    db.query("SELECT name FROM temp.sqlite_master WHERE type = 'table'").all() as { name: string }[]
+  ).map((r) => r.name);
 }
 
 /**
  * Run `fn` with every statement `db` compiles wrapped, recording the text of
  * each one whose rows are read all at once with `.all()`.
  */
-async function allReads<T>(db: Database, fn: () => Promise<T>): Promise<{ result: T; texts: string[] }> {
+async function allReads<T>(
+  db: Database,
+  fn: () => Promise<T>,
+): Promise<{ result: T; texts: string[] }> {
   const texts: string[] = [];
   const wrap = <S extends object>(statement: S, sql: string): S =>
     new Proxy(statement, {
@@ -105,7 +138,10 @@ async function allReads<T>(db: Database, fn: () => Promise<T>): Promise<{ result
   const prepare = db.prepare;
   const query = db.query;
   db.prepare = ((sql: string, ...rest: unknown[]) =>
-    wrap((prepare as (...a: unknown[]) => object).call(db, sql, ...rest), sql)) as typeof db.prepare;
+    wrap(
+      (prepare as (...a: unknown[]) => object).call(db, sql, ...rest),
+      sql,
+    )) as typeof db.prepare;
   db.query = ((sql: string) => wrap(query.call(db, sql), sql)) as typeof db.query;
   try {
     return { result: await fn(), texts };
@@ -116,21 +152,28 @@ async function allReads<T>(db: Database, fn: () => Promise<T>): Promise<{ result
 }
 
 describe("a --force rebuild carries its vectors through a temp table", () => {
-  test.if(vecAvailable)("no statement reads the embedding of every markdown chunk in one result set", async () => {
-    const root = corpus();
-    const db = await open(root);
-    try {
-      await embed(db, root);
-      const embedded: string[] = [];
-      const { result: stats, texts } = await allReads(db, () => embed(db, root, { force: true, provider: provider({ embedded }) }));
-      // Every vector came back from the carry, so the carry really ran.
-      expect(embedded).toEqual([]);
-      expect(stats.embeddings).toBe(3);
-      expect(texts.filter((sql) => /\bembedding\b/.test(sql) && /\bvec_chunks\b/.test(sql))).toEqual([]);
-    } finally {
-      db.close();
-    }
-  });
+  test.if(vecAvailable)(
+    "no statement reads the embedding of every markdown chunk in one result set",
+    async () => {
+      const root = corpus();
+      const db = await open(root);
+      try {
+        await embed(db, root);
+        const embedded: string[] = [];
+        const { result: stats, texts } = await allReads(db, () =>
+          embed(db, root, { force: true, provider: provider({ embedded }) }),
+        );
+        // Every vector came back from the carry, so the carry really ran.
+        expect(embedded).toEqual([]);
+        expect(stats.embeddings).toBe(3);
+        expect(
+          texts.filter((sql) => /\bembedding\b/.test(sql) && /\bvec_chunks\b/.test(sql)),
+        ).toEqual([]);
+      } finally {
+        db.close();
+      }
+    },
+  );
 
   test.if(vecAvailable)("the carry table is gone after a run that completes", async () => {
     const root = corpus();
@@ -153,7 +196,10 @@ describe("a --force rebuild carries its vectors through a temp table", () => {
       // One section changed, so the provider is asked for it and fails.
       writeFileSync(join(root, "notes/airships.md"), airships("balloon"));
       const embedded: string[] = [];
-      const stats = await embed(db, root, { force: true, provider: provider({ fail: true, embedded }) });
+      const stats = await embed(db, root, {
+        force: true,
+        provider: provider({ fail: true, embedded }),
+      });
       expect(embedded.length).toBe(1);
       expect(stats.embeddings).toBe(2); // the two unchanged sections, from the carry
       expect(tempTables(db)).toEqual([]);
@@ -169,9 +215,9 @@ describe("a --force rebuild carries its vectors through a temp table", () => {
       await embed(db, root);
       writeFileSync(join(root, "notes/airships.md"), airships("balloon"));
       // A vector of the wrong width is refused by the vector writer, and the refusal ends the run.
-      await expect(embed(db, root, { force: true, provider: provider({ width: DIM + 1 }) })).rejects.toThrow(
-        "Embedding provider returned incorrect vector dimensions"
-      );
+      await expect(
+        embed(db, root, { force: true, provider: provider({ width: DIM + 1 }) }),
+      ).rejects.toThrow("Embedding provider returned incorrect vector dimensions");
       expect(tempTables(db)).toEqual([]);
     } finally {
       db.close();

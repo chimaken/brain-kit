@@ -14,7 +14,9 @@ import { cleanup, makeTempBrain } from "./cli-harness";
 // tree. Each edit runs on its own temp copy; the fixture itself is never
 // written.
 const cleanups: Array<() => void> = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
 
 function open(root: string, name: string): Database {
   const db = openDatabase(join(root, ".brain-index", `${name}.db`));
@@ -25,7 +27,8 @@ function open(root: string, name: string): Database {
 /** The columns of `table` other than `omit`, in schema order. */
 function columns(db: Database, table: string, omit: string[]): string[] {
   return (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[])
-    .map((column) => column.name).filter((name) => !omit.includes(name));
+    .map((column) => column.name)
+    .filter((name) => !omit.includes(name));
 }
 
 /**
@@ -46,11 +49,18 @@ function columns(db: Database, table: string, omit: string[]): string[] {
  */
 function tables(db: Database, exact = false) {
   const rows = <T = Record<string, unknown>>(sql: string) => db.prepare(sql).all() as T[];
-  const documentColumns = columns(db, "documents", ["id", "indexed_at"]).map((c) => `d.${c}`).join(", ");
-  const chunkColumns = columns(db, "chunks", ["id", "document_id"]).map((c) => `c.${c}`).join(", ");
+  const documentColumns = columns(db, "documents", ["id", "indexed_at"])
+    .map((c) => `d.${c}`)
+    .join(", ");
+  const chunkColumns = columns(db, "chunks", ["id", "document_id"])
+    .map((c) => `c.${c}`)
+    .join(", ");
   const members = (column: "component" | "community") => {
     const groups = new Map<number | null, string[]>();
-    for (const row of rows<{ path: string; label: number | null }>(`SELECT d.path, m.${column} AS label FROM graph_metrics m
+    for (const row of rows<{
+      path: string;
+      label: number | null;
+    }>(`SELECT d.path, m.${column} AS label FROM graph_metrics m
       JOIN documents d ON d.id = m.document_id ORDER BY d.path`)) {
       const group = groups.get(row.label) ?? [];
       group.push(row.path);
@@ -60,37 +70,62 @@ function tables(db: Database, exact = false) {
   };
   const named = (groups: Map<number | null, string[]>, label: number | null) =>
     label === null ? null : (groups.get(label) ?? []).join(",");
-  const components = members("component"), communities = members("community");
+  const components = members("component"),
+    communities = members("community");
   return {
     documents: rows(`SELECT ${documentColumns} FROM documents d ORDER BY d.path`),
     tags: rows(`SELECT d.path, t.name FROM document_tags dt JOIN documents d ON d.id = dt.document_id
       JOIN tags t ON t.id = dt.tag_id ORDER BY d.path, t.name`),
     fts: rows(`SELECT d.path, f.title, f.summary, f.content, f.tags, f.aliases FROM documents_fts f
       JOIN documents d ON d.id = f.rowid ORDER BY d.path`),
-    chunks: rows(`SELECT d.path, ${chunkColumns} FROM chunks c JOIN documents d ON d.id = c.document_id ORDER BY d.path, c.chunk_index`),
-    links: rows(`SELECT s.path AS source, l.target, t.path AS resolved FROM links l JOIN documents s ON s.id = l.source_id
+    chunks: rows(
+      `SELECT d.path, ${chunkColumns} FROM chunks c JOIN documents d ON d.id = c.document_id ORDER BY d.path, c.chunk_index`,
+    ),
+    links:
+      rows(`SELECT s.path AS source, l.target, t.path AS resolved FROM links l JOIN documents s ON s.id = l.source_id
       LEFT JOIN documents t ON t.id = l.target_id ORDER BY source, l.target`),
-    supersedes: rows(`SELECT s.path AS source, x.target, t.path AS resolved FROM supersedes x JOIN documents s ON s.id = x.source_id
+    supersedes:
+      rows(`SELECT s.path AS source, x.target, t.path AS resolved FROM supersedes x JOIN documents s ON s.id = x.source_id
       LEFT JOIN documents t ON t.id = x.target_id ORDER BY source, x.target`),
-    nameKeys: rows(`SELECT k.key, d.path FROM name_keys k JOIN documents d ON d.id = k.document_id ORDER BY k.key, d.path`),
-    graphMetrics: rows<{ path: string; component: number; community: number | null }>(`SELECT d.path, m.in_degree, m.out_degree,
-      m.component, m.pagerank, m.community FROM graph_metrics m JOIN documents d ON d.id = m.document_id ORDER BY d.path`)
-      .map((row) => ({ ...row, component: named(components, row.component), community: named(communities, row.community),
-        pagerank: exact ? (row as unknown as { pagerank: number }).pagerank
-          : Number((row as unknown as { pagerank: number }).pagerank.toPrecision(12)) })),
-    graphCommunities: rows<{ community: number }>(`SELECT community, size, label, top_terms FROM graph_communities`)
+    nameKeys: rows(
+      `SELECT k.key, d.path FROM name_keys k JOIN documents d ON d.id = k.document_id ORDER BY k.key, d.path`,
+    ),
+    graphMetrics: rows<{
+      path: string;
+      component: number;
+      community: number | null;
+    }>(`SELECT d.path, m.in_degree, m.out_degree,
+      m.component, m.pagerank, m.community FROM graph_metrics m JOIN documents d ON d.id = m.document_id ORDER BY d.path`).map(
+      (row) => ({
+        ...row,
+        component: named(components, row.component),
+        community: named(communities, row.community),
+        pagerank: exact
+          ? (row as unknown as { pagerank: number }).pagerank
+          : Number((row as unknown as { pagerank: number }).pagerank.toPrecision(12)),
+      }),
+    ),
+    graphCommunities: rows<{ community: number }>(
+      `SELECT community, size, label, top_terms FROM graph_communities`,
+    )
       .map((row) => ({ ...row, community: named(communities, row.community) }))
       .sort((a, b) => String(a.community).localeCompare(String(b.community))),
-    graphRootDistances: rows(`SELECT d.path, r.distance, p.path AS parent FROM graph_root_distances r
+    graphRootDistances:
+      rows(`SELECT d.path, r.distance, p.path AS parent FROM graph_root_distances r
       JOIN documents d ON d.id = r.document_id LEFT JOIN documents p ON p.id = r.parent_id ORDER BY d.path`),
     graphLayouts: layout(db).map(({ mode, path, x, y }) =>
-      exact ? { mode, path, x, y } : { mode, path, placed: Number.isFinite(x) && Number.isFinite(y) }),
+      exact
+        ? { mode, path, x, y }
+        : { mode, path, placed: Number.isFinite(x) && Number.isFinite(y) },
+    ),
   };
 }
 
 function layout(db: Database) {
-  return db.prepare(`SELECT l.mode, d.path, l.x, l.y FROM graph_layouts l
-    JOIN documents d ON d.id = l.document_id ORDER BY l.mode, d.path`).all() as { mode: string; path: string; x: number; y: number }[];
+  return db
+    .prepare(`SELECT l.mode, d.path, l.x, l.y FROM graph_layouts l
+    JOIN documents d ON d.id = l.document_id ORDER BY l.mode, d.path`)
+    .all() as { mode: string; path: string; x: number; y: number }[];
 }
 
 /** How many documents placed both before and after an edit sit at new coordinates. */
@@ -103,7 +138,11 @@ function moved(before: ReturnType<typeof layout>, after: ReturnType<typeof layou
 }
 
 const inputHash = (db: Database) =>
-  (db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_input_hash'").get() as { value: string } | null)?.value;
+  (
+    db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_input_hash'").get() as {
+      value: string;
+    } | null
+  )?.value;
 
 const edit = (root: string, path: string, change: (text: string) => string) => {
   const before = readFileSync(join(root, path), "utf-8");
@@ -118,15 +157,56 @@ const edit = (root: string, path: string, change: (text: string) => string) => {
  * themselves) as they were.
  */
 const EDITS: Array<[string, (root: string) => void]> = [
-  ["body", (root) => edit(root, "studies/star-bearings.md", (text) => `${text}\nChecked the bearings again at the second watch.\n`)],
-  ["title", (root) => edit(root, "notes/quick-note-eagle.md", (text) => text.replace(/^title: .*$/m, 'title: "Eagle over the strait"'))],
-  ["tag", (root) => edit(root, "studies/star-bearings.md", (text) => text.replace("tags: [study, navigation, star guide, orientation]",
-    "tags: [study, navigation, orientation, night watch]"))],
-  ["link", (root) => edit(root, "notes/loose-idea.md", (text) => `${text}\nIt would sit beside [[star-bearings]] on the raft.\n`)],
-  ["add", (root) => writeFileSync(join(root, "notes/spare-oar.md"), "---\ntype: note\ntitle: Spare oar\ncreated: 2026-07-12\n"
-    + "updated: 2026-07-12\ntags: [voyage]\n---\n\nCarve a spare oar for the [[plan]] before the passage.\n")],
+  [
+    "body",
+    (root) =>
+      edit(
+        root,
+        "studies/star-bearings.md",
+        (text) => `${text}\nChecked the bearings again at the second watch.\n`,
+      ),
+  ],
+  [
+    "title",
+    (root) =>
+      edit(root, "notes/quick-note-eagle.md", (text) =>
+        text.replace(/^title: .*$/m, 'title: "Eagle over the strait"'),
+      ),
+  ],
+  [
+    "tag",
+    (root) =>
+      edit(root, "studies/star-bearings.md", (text) =>
+        text.replace(
+          "tags: [study, navigation, star guide, orientation]",
+          "tags: [study, navigation, orientation, night watch]",
+        ),
+      ),
+  ],
+  [
+    "link",
+    (root) =>
+      edit(
+        root,
+        "notes/loose-idea.md",
+        (text) => `${text}\nIt would sit beside [[star-bearings]] on the raft.\n`,
+      ),
+  ],
+  [
+    "add",
+    (root) =>
+      writeFileSync(
+        join(root, "notes/spare-oar.md"),
+        "---\ntype: note\ntitle: Spare oar\ncreated: 2026-07-12\n" +
+          "updated: 2026-07-12\ntags: [voyage]\n---\n\nCarve a spare oar for the [[plan]] before the passage.\n",
+      ),
+  ],
   ["delete", (root) => unlinkSync(join(root, "projects/active/raft/plan.md"))],
-  ["rename", (root) => renameSync(join(root, "studies/star-bearings.md"), join(root, "studies/night-bearings.md"))],
+  [
+    "rename",
+    (root) =>
+      renameSync(join(root, "studies/star-bearings.md"), join(root, "studies/night-bearings.md")),
+  ],
 ];
 
 async function corpus(): Promise<{ root: string; taxonomy: Taxonomy }> {
@@ -150,11 +230,17 @@ describe("an incremental run on the fixture corpus leaves what --force builds (#
       expect(before.length, "the corpus has a graph layout to compare").toBeGreaterThan(0);
       change(root);
       const stats = await indexAll(db, { root, taxonomy, quiet: true });
-      expect(stats.added + stats.updated + stats.deleted, `${kind}: the incremental run saw the edit`).toBeGreaterThan(0);
-      expect(inputHash(db) === hashBefore, `${kind}: the graph's inputs are unchanged`).toBe(graphUnchanged);
+      expect(
+        stats.added + stats.updated + stats.deleted,
+        `${kind}: the incremental run saw the edit`,
+      ).toBeGreaterThan(0);
+      expect(inputHash(db) === hashBefore, `${kind}: the graph's inputs are unchanged`).toBe(
+        graphUnchanged,
+      );
       // A graph left as it was before the edit would place every document
       // and still pass the comparison below, so the warm path must have run.
-      if (!graphUnchanged) expect(moved(before, layout(db)), `${kind}: the layout was recomputed`).toBeGreaterThan(0);
+      if (!graphUnchanged)
+        expect(moved(before, layout(db)), `${kind}: the layout was recomputed`).toBeGreaterThan(0);
       const forced = open(root, "forced");
       await indexAll(forced, { root, taxonomy, quiet: true, force: true });
       actual.push({ kind, ...tables(db, graphUnchanged) });

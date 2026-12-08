@@ -92,7 +92,8 @@ export interface PlaceMapProps {
 }
 
 /** The statement the card makes about every position it draws. */
-export const PLACE_MAP_POSITIONS_LINE = "Positions as given by the brain · the map does not check them";
+export const PLACE_MAP_POSITIONS_LINE =
+  "Positions as given by the brain · the map does not check them";
 
 /** What a frame says instead of drawing, when there is no geometry to draw. */
 export const PLACE_MAP_NO_GEOMETRY = "No map for this area · places listed below";
@@ -105,10 +106,16 @@ const mono = (size: number, weight = 500): string => `${weight} ${size}px/1.45 $
 function spoken(ns: number[]): string {
   const sorted = [...ns].sort((a, b) => a - b);
   const runs: string[] = [];
-  for (let i = 0; i < sorted.length; ) {
+  for (let i = 0; i < sorted.length;) {
     let j = i;
     while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
-    runs.push(i === j ? `${sorted[i]}` : j === i + 1 ? `${sorted[i]} and ${sorted[j]}` : `${sorted[i]} to ${sorted[j]}`);
+    runs.push(
+      i === j
+        ? `${sorted[i]}`
+        : j === i + 1
+          ? `${sorted[i]} and ${sorted[j]}`
+          : `${sorted[i]} to ${sorted[j]}`,
+    );
     i = j + 1;
   }
   return runs.join(", ");
@@ -120,7 +127,9 @@ function about(km: number): string {
   return `${Math.round(km).toLocaleString("en-US")} km`;
 }
 
-function hasGeometry(frame: PlaceMapFrame): frame is PlaceMapFrame & { geometry: { paths: MapPath[]; land?: MapLand; attribution?: string } } {
+function hasGeometry(frame: PlaceMapFrame): frame is PlaceMapFrame & {
+  geometry: { paths: MapPath[]; land?: MapLand; attribution?: string };
+} {
   const g = frame.geometry;
   return typeof g === "object" && (g.paths.length > 0 || (g.land?.rings.length ?? 0) > 0);
 }
@@ -177,7 +186,15 @@ function Row({ row, drawn }: { row: PlaceListRow; drawn?: string }) {
     >
       <Badge n={row.n} pinned={row.pinned} />
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-        <span style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 10, rowGap: 1 }}>
+        <span
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            columnGap: 10,
+            rowGap: 1,
+          }}
+        >
           <span
             style={{
               flex: "1 1 12em",
@@ -191,7 +208,14 @@ function Row({ row, drawn }: { row: PlaceListRow; drawn?: string }) {
             {row.label}
           </span>
           {row.meta ? (
-            <span style={{ flex: "none", font: mono(10), color: accent.teal.ink, overflowWrap: "anywhere" }}>
+            <span
+              style={{
+                flex: "none",
+                font: mono(10),
+                color: accent.teal.ink,
+                overflowWrap: "anywhere",
+              }}
+            >
               {row.meta}
             </span>
           ) : null}
@@ -253,7 +277,10 @@ export function PlaceList(p: PlaceListProps) {
 /** The reason line, and the collapsed frame: machine fact, so mono. */
 function Line({ children }: { children: string }) {
   return (
-    <div data-place-line style={{ font: mono(10), color: accent.neutral.ink, overflowWrap: "anywhere" }}>
+    <div
+      data-place-line
+      style={{ font: mono(10), color: accent.neutral.ink, overflowWrap: "anywhere" }}
+    >
       {children}
     </div>
   );
@@ -289,7 +316,12 @@ export function PlaceMap(p: PlaceMapProps) {
     const label =
       `Map${f.acrossKm ? `, about ${about(f.acrossKm)} across,` : ""} with ` +
       `${f.pins.length === 1 ? "place" : "places"} ${spoken(f.pins.map((pin) => pin.n))}` +
-      own.map((c) => `; ${c.members.length === 1 ? "place" : "places"} ${spoken(c.members)} drawn together${numbered ? ` as ${c.letter}` : ""}`).join("");
+      own
+        .map(
+          (c) =>
+            `; ${c.members.length === 1 ? "place" : "places"} ${spoken(c.members)} drawn together${numbered ? ` as ${c.letter}` : ""}`,
+        )
+        .join("");
     return (
       <MapView
         framed={framed}
@@ -360,13 +392,33 @@ export function PlaceMap(p: PlaceMapProps) {
         )
       ) : null}
       {p.mode === "pair" ? (
-        <div style={{ padding: pad, borderBottom: divider, display: "flex", flexWrap: "wrap", gap: 12 }}>
+        <div
+          style={{
+            padding: pad,
+            borderBottom: divider,
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 12,
+          }}
+        >
           {p.frames.map((f, i) => (
             // 274px each and a 12px gap: side by side from a 560px card up,
             // stacked below it.
-            <div key={i} data-place-frame={i} style={{ flex: "1 1 274px", minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div
+              key={i}
+              data-place-frame={i}
+              style={{
+                flex: "1 1 274px",
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
               {f.geometry === "none" ? (
-                <div style={{ border: divider, borderRadius: 10, padding: pad }}>{frame(f, i, false)}</div>
+                <div style={{ border: divider, borderRadius: 10, padding: pad }}>
+                  {frame(f, i, false)}
+                </div>
               ) : (
                 frame(f, i, true)
               )}
@@ -376,11 +428,22 @@ export function PlaceMap(p: PlaceMapProps) {
         </div>
       ) : null}
       {p.title || totalPinned > 0 ? (
-        <div style={{ padding: pad, borderBottom: divider, display: "flex", gap: 9, alignItems: "flex-start" }}>
+        <div
+          style={{
+            padding: pad,
+            borderBottom: divider,
+            display: "flex",
+            gap: 9,
+            alignItems: "flex-start",
+          }}
+        >
           {p.title ? <Icon icon="graph" size={14} color={accent.teal.ink} /> : null}
           <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
             {p.title ? (
-              <b aria-hidden="true" style={{ font: `600 12.5px/1.35 ${font.body}`, color: color.ink }}>
+              <b
+                aria-hidden="true"
+                style={{ font: `600 12.5px/1.35 ${font.body}`, color: color.ink }}
+              >
                 {p.title}
               </b>
             ) : null}
@@ -392,7 +455,10 @@ export function PlaceMap(p: PlaceMapProps) {
             {attribution ? (
               // The licence's credit, exactly when OpenStreetMap geometry is on
               // the card, and once however many frames carry it (map-geometry §5).
-              <span data-place-credit style={{ font: `400 9px/1.3 ${font.mono}`, color: color.inkMute }}>
+              <span
+                data-place-credit
+                style={{ font: `400 9px/1.3 ${font.mono}`, color: color.inkMute }}
+              >
                 {attribution}
               </span>
             ) : null}

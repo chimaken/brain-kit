@@ -14,7 +14,7 @@ test("template/.gitignore has a line for every tool-leftover pattern", () => {
   const lines = new Set(
     readFileSync(resolve(import.meta.dir, "..", "template", ".gitignore"), "utf8")
       .split("\n")
-      .map((line) => line.trim())
+      .map((line) => line.trim()),
   );
   expect(TOOL_LEFTOVER_PATTERNS.length).toBeGreaterThan(10);
   expect(TOOL_LEFTOVER_PATTERNS.filter((pattern) => !lines.has(pattern))).toEqual([]);

@@ -52,14 +52,22 @@ function replay(sequence: SDKMessage[], thenThrow?: string): typeof query {
     })()) as unknown as typeof query;
 }
 
-async function runTurn(sequence: SDKMessage[], billing?: "api", thenThrow?: string): Promise<ServerMessage[]> {
+async function runTurn(
+  sequence: SDKMessage[],
+  billing?: "api",
+  thenThrow?: string,
+): Promise<ServerMessage[]> {
   const brainPath = mkdtempSync(join(tmpdir(), "api-failure-"));
   temps.push(brainPath);
   const backend = createClaudeBackend({
     brainPath,
     queryFn: replay(sequence, thenThrow),
     ...(billing
-      ? { profiles: defineProfiles([{ id: "keyed", label: "Keyed", model: "claude-opus-5-5", apiKeyEnv: KEY_ENV }]) }
+      ? {
+          profiles: defineProfiles([
+            { id: "keyed", label: "Keyed", model: "claude-opus-5-5", apiKeyEnv: KEY_ENV },
+          ]),
+        }
       : {}),
   });
   if (billing) process.env[KEY_ENV] = "placeholder";
@@ -67,7 +75,10 @@ async function runTurn(sequence: SDKMessage[], billing?: "api", thenThrow?: stri
   await backend.startTurn({
     prompt: "Test",
     signal: new AbortController().signal,
-    bridge: { emit: (frame) => frames.push(frame), requestPermission: async () => ({ behavior: "allow" }) },
+    bridge: {
+      emit: (frame) => frames.push(frame),
+      requestPermission: async () => ({ behavior: "allow" }),
+    },
   });
   return frames;
 }
@@ -91,7 +102,11 @@ describe("a failed model call ends the turn as a failure", () => {
     expect(result.outcome).toBe("error");
     expect(result.isError).toBe(true);
     expect(result.outcomeDetail).toBe("api_error");
-    expect(result.failure).toEqual({ errorClass: "invalid_request", status: 400, message: UNSUPPORTED_MODEL_TEXT });
+    expect(result.failure).toEqual({
+      errorClass: "invalid_request",
+      status: 400,
+      message: UNSUPPORTED_MODEL_TEXT,
+    });
     expect(failureFrames(frames)).toHaveLength(1);
     // The runtime's error text is the failure, not something the model said.
     expect(frames.filter((frame) => frame.type === "text_delta")).toHaveLength(0);
@@ -100,7 +115,11 @@ describe("a failed model call ends the turn as a failure", () => {
   test("the SDK throwing after its error result, as recorded, adds no frame", async () => {
     const frames = await runTurn(unsupportedModel, undefined, ERROR_RESULT_THROW);
     const result = terminal(frames);
-    expect(result.failure).toEqual({ errorClass: "invalid_request", status: 400, message: UNSUPPORTED_MODEL_TEXT });
+    expect(result.failure).toEqual({
+      errorClass: "invalid_request",
+      status: 400,
+      message: UNSUPPORTED_MODEL_TEXT,
+    });
     expect(frames.filter((frame) => frame.type === "error")).toHaveLength(0);
     expect(failureFrames(frames)).toHaveLength(1);
   });
@@ -109,11 +128,23 @@ describe("a failed model call ends the turn as a failure", () => {
     const frames = await runTurn(invalidOAuthToken);
     const retries = frames.filter((frame) => frame.type === "status" && frame.retry);
     expect(retries.map((frame) => frame.type === "status" && frame.retry)).toEqual([
-      { attempt: 1, maxAttempts: 10, delayMs: 500, errorClass: "authentication_failed", status: 401 },
-      { attempt: 2, maxAttempts: 10, delayMs: 1000, errorClass: "authentication_failed", status: 401 },
+      {
+        attempt: 1,
+        maxAttempts: 10,
+        delayMs: 500,
+        errorClass: "authentication_failed",
+        status: 401,
+      },
+      {
+        attempt: 2,
+        maxAttempts: 10,
+        delayMs: 1000,
+        errorClass: "authentication_failed",
+        status: 401,
+      },
     ]);
     expect(retries[0]?.type === "status" && retries[0].detail).toBe(
-      "Retrying (attempt 1 of 10) in 500ms after authentication_failed, HTTP 401"
+      "Retrying (attempt 1 of 10) in 500ms after authentication_failed, HTTP 401",
     );
     const result = terminal(frames);
     // The retries come before the terminal frame, never after it.
@@ -131,23 +162,43 @@ describe("a failed model call ends the turn as a failure", () => {
   test("a synthetic usage-limit stop overrides success with or without the error field", async () => {
     const text = "You've hit your weekly limit · resets July 12";
     for (const error of [undefined, "rate_limit"]) {
-      const assistant = { type: "assistant", session_id: SESSION, parent_tool_use_id: null, error,
-        message: { model: "<synthetic>", content: [{ type: "text", text }] } } as SDKMessage;
-      const event = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1_790_848_800 } } as SDKMessage;
+      const assistant = {
+        type: "assistant",
+        session_id: SESSION,
+        parent_tool_use_id: null,
+        error,
+        message: { model: "<synthetic>", content: [{ type: "text", text }] },
+      } as SDKMessage;
+      const event = {
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected", resetsAt: 1_790_848_800 },
+      } as SDKMessage;
       const frames = await runTurn([event, assistant, answered.at(-1)!]);
       const result = terminal(frames);
       expect(result.outcome).toBe("error");
       expect(result.isError).toBe(true);
-      expect(result.failure).toEqual({ errorClass: "rate_limit", message: text, resetsAt: 1_790_848_800_000 });
-      expect(frames.filter(frame => frame.type === "text_delta")).toEqual([]);
+      expect(result.failure).toEqual({
+        errorClass: "rate_limit",
+        message: text,
+        resetsAt: 1_790_848_800_000,
+      });
+      expect(frames.filter((frame) => frame.type === "text_delta")).toEqual([]);
       expect(failureFrames(frames)).toHaveLength(1);
     }
   });
 
   test("every usage prefix fails live, including truncated streams and is_error results", async () => {
     for (const text of USAGE_LIMIT_PREFIXES) {
-      const assistant = { type: "assistant", session_id: SESSION, message: { model: "<synthetic>", content: [{ type: "text", text }] } } as SDKMessage;
-      for (const ending of [[], [answered.at(-1)!], [{ ...answered.at(-1)!, is_error: true } as SDKMessage]]) {
+      const assistant = {
+        type: "assistant",
+        session_id: SESSION,
+        message: { model: "<synthetic>", content: [{ type: "text", text }] },
+      } as SDKMessage;
+      for (const ending of [
+        [],
+        [answered.at(-1)!],
+        [{ ...answered.at(-1)!, is_error: true } as SDKMessage],
+      ]) {
         const result = terminal(await runTurn([assistant, ...ending]));
         expect(result.outcome).toBe("error");
         expect(result.failure).toEqual({ errorClass: "rate_limit", message: text });
@@ -165,8 +216,12 @@ describe("a failed model call ends the turn as a failure", () => {
       ["claude-opus-5-5", "You've hit your weekly limit", null],
       ["<synthetic>", "You've hit your weekly limit", "child-tool"],
     ]) {
-      const assistant = { type: "assistant", session_id: SESSION, parent_tool_use_id: parent,
-        message: { model, content: [{ type: "text", text }] } } as SDKMessage;
+      const assistant = {
+        type: "assistant",
+        session_id: SESSION,
+        parent_tool_use_id: parent,
+        message: { model, content: [{ type: "text", text }] },
+      } as SDKMessage;
       const result = terminal(await runTurn([assistant, answered.at(-1)!]));
       expect(result.outcome).toBe("success");
       expect(result.failure).toBeUndefined();
@@ -174,11 +229,19 @@ describe("a failed model call ends the turn as a failure", () => {
   });
 
   test("a usage-limit failure invents no reset from warnings or invalid observations", async () => {
-    for (const info of [{ status: "allowed", resetsAt: 1_790_848_800 },
-      { status: "allowed_warning", resetsAt: 1_790_848_800 }, { status: "rejected" },
-      { status: "rejected", resetsAt: -1 }, { status: "rejected", resetsAt: "1790848800" }]) {
+    for (const info of [
+      { status: "allowed", resetsAt: 1_790_848_800 },
+      { status: "allowed_warning", resetsAt: 1_790_848_800 },
+      { status: "rejected" },
+      { status: "rejected", resetsAt: -1 },
+      { status: "rejected", resetsAt: "1790848800" },
+    ]) {
       const text = "You've hit your weekly limit";
-      const assistant = { type: "assistant", session_id: SESSION, message: { model: "<synthetic>", content: [{ type: "text", text }] } } as SDKMessage;
+      const assistant = {
+        type: "assistant",
+        session_id: SESSION,
+        message: { model: "<synthetic>", content: [{ type: "text", text }] },
+      } as SDKMessage;
       const event = { type: "rate_limit_event", rate_limit_info: info } as SDKMessage;
       const result = terminal(await runTurn([assistant, event, answered.at(-1)!]));
       expect(result.failure).toEqual({ errorClass: "rate_limit", message: text });
@@ -187,8 +250,11 @@ describe("a failed model call ends the turn as a failure", () => {
 
   test("a rejected subscription limit keeps its reported reset as epoch milliseconds", async () => {
     const seconds = 1_790_848_800;
-    const event = { type: "rate_limit_event", session_id: SESSION,
-      rate_limit_info: { status: "rejected", resetsAt: seconds } } as unknown as SDKMessage;
+    const event = {
+      type: "rate_limit_event",
+      session_id: SESSION,
+      rate_limit_info: { status: "rejected", resetsAt: seconds },
+    } as unknown as SDKMessage;
     const result = terminal(await runTurn([event, ...assistantErrorOnly]));
     expect(result.failure?.resetsAt).toBe(seconds * 1000);
     expect(result.failure?.attempts).toBeUndefined();
@@ -199,23 +265,46 @@ describe("a failed model call ends the turn as a failure", () => {
     adapter.adapt(invalidOAuthToken[3]!);
     adapter.adapt(invalidOAuthToken[1]!);
     adapter.adapt(invalidOAuthToken[1]!); // Count reported retries, even when numbering restarts.
-    adapter.adapt({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1_790_848_800 } } as SDKMessage);
+    adapter.adapt({
+      type: "rate_limit_event",
+      rate_limit_info: { status: "rejected", resetsAt: 1_790_848_800 },
+    } as SDKMessage);
     const result = terminal(adapter.adapt(invalidOAuthToken.at(-1)!));
     expect(result.failure?.attempts).toBe(2);
     expect(result.failure?.resetsAt).toBe(1_790_848_800_000);
   });
 
   test("a resumed backend does not carry observations into its next turn", async () => {
-    const brainPath = mkdtempSync(join(tmpdir(), "retry-observations-")); temps.push(brainPath);
-    const sequences = [[{ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1_790_848_800 } },
-      ...invalidOAuthToken], notLoggedIn, answered];
-    const queryFn = (() => (async function* () { yield* sequences.shift()!; })()) as unknown as typeof query;
+    const brainPath = mkdtempSync(join(tmpdir(), "retry-observations-"));
+    temps.push(brainPath);
+    const sequences = [
+      [
+        {
+          type: "rate_limit_event",
+          rate_limit_info: { status: "rejected", resetsAt: 1_790_848_800 },
+        },
+        ...invalidOAuthToken,
+      ],
+      notLoggedIn,
+      answered,
+    ];
+    const queryFn = (() =>
+      (async function* () {
+        yield* sequences.shift()!;
+      })()) as unknown as typeof query;
     const backend = createClaudeBackend({ brainPath, queryFn });
     const failures = [];
     for (let i = 0; i < 3; i++) {
       const frames: ServerMessage[] = [];
-      await backend.startTurn({ prompt: "Test", ...(i ? { sessionId: SESSION } : {}), signal: new AbortController().signal,
-        bridge: { emit: frame => frames.push(frame), requestPermission: async () => ({ behavior: "allow" }) } });
+      await backend.startTurn({
+        prompt: "Test",
+        ...(i ? { sessionId: SESSION } : {}),
+        signal: new AbortController().signal,
+        bridge: {
+          emit: (frame) => frames.push(frame),
+          requestPermission: async () => ({ behavior: "allow" }),
+        },
+      });
       failures.push(terminal(frames).failure);
     }
     expect(failures[0]?.attempts).toBe(2);
@@ -227,11 +316,19 @@ describe("a failed model call ends the turn as a failure", () => {
   });
 
   test("allowed or unreadable reset observations never invent a cooldown", async () => {
-    for (const info of [{ status: "allowed", resetsAt: 1_790_848_800 },
-      { status: "allowed_warning", resetsAt: 1_790_848_800 }, { status: "rejected" },
-      { status: "rejected", resetsAt: "1790848800" }, { status: "rejected", resetsAt: -1 },
-      { status: "rejected", resetsAt: Number.MAX_SAFE_INTEGER }]) {
-      const event = { type: "rate_limit_event", session_id: SESSION, rate_limit_info: info } as unknown as SDKMessage;
+    for (const info of [
+      { status: "allowed", resetsAt: 1_790_848_800 },
+      { status: "allowed_warning", resetsAt: 1_790_848_800 },
+      { status: "rejected" },
+      { status: "rejected", resetsAt: "1790848800" },
+      { status: "rejected", resetsAt: -1 },
+      { status: "rejected", resetsAt: Number.MAX_SAFE_INTEGER },
+    ]) {
+      const event = {
+        type: "rate_limit_event",
+        session_id: SESSION,
+        rate_limit_info: info,
+      } as unknown as SDKMessage;
       const result = terminal(await runTurn([event, ...assistantErrorOnly]));
       expect(result.failure?.message).toBe("API Error: 429 Rate limited.");
       expect(result.failure?.resetsAt).toBeUndefined();
@@ -262,13 +359,22 @@ describe("a failed model call ends the turn as a failure", () => {
   });
 
   test("a partial answer survives; the status comes from the result; usage comes from its completed responses once", async () => {
-    const frames = await runTurn([...overloadedMidAnswer.slice(0, -1),
-      ...usageEvents(SESSION, "claude-sonnet-4-6", 12, 4), overloadedMidAnswer.at(-1)!]);
-    expect(frames.filter((frame) => frame.type === "text_delta").map((frame) => frame.type === "text_delta" && frame.text)).toEqual([
-      PARTIAL_ANSWER,
+    const frames = await runTurn([
+      ...overloadedMidAnswer.slice(0, -1),
+      ...usageEvents(SESSION, "claude-sonnet-4-6", 12, 4),
+      overloadedMidAnswer.at(-1)!,
     ]);
+    expect(
+      frames
+        .filter((frame) => frame.type === "text_delta")
+        .map((frame) => frame.type === "text_delta" && frame.text),
+    ).toEqual([PARTIAL_ANSWER]);
     const result = terminal(frames);
-    expect(result.failure).toEqual({ errorClass: "server_error", status: 529, message: OVERLOADED_TEXT });
+    expect(result.failure).toEqual({
+      errorClass: "server_error",
+      status: 529,
+      message: OVERLOADED_TEXT,
+    });
     expect(result.costUsd).toBeUndefined();
     expect(result.usage?.inputTokens).toBe(12);
     expect(result.usage?.outputTokens).toBe(4);
@@ -279,7 +385,11 @@ describe("a failed model call ends the turn as a failure", () => {
     const frames = await runTurn(assistantErrorOnly);
     const result = terminal(frames);
     expect(result.outcome).toBe("error");
-    expect(result.failure).toEqual({ errorClass: "rate_limit", status: 429, message: "API Error: 429 Rate limited." });
+    expect(result.failure).toEqual({
+      errorClass: "rate_limit",
+      status: 429,
+      message: "API Error: 429 Rate limited.",
+    });
     expect(failureFrames(frames)).toHaveLength(1);
   });
 
@@ -292,36 +402,81 @@ describe("a failed model call ends the turn as a failure", () => {
 
 describe("host inference refusals", () => {
   test("a known host cause is included, and an unknown cause is not invented", () => {
-    for (const [reason, detail] of [["safety_changed", " (safety changed during admission)"], ["unrecognized", ""]]) {
-      const adapter = new StreamAdapter(undefined, { subscriptionAuth: true, hostRefusalReason: () => reason });
-      adapter.adapt({ ...(unsupportedModelError as object), error: "authentication_failed", message: {
-        content: [{ type: "text", text: 'API Error: 403 {"type":"error","error":{"type":"brain_inference_refused","message":"Inference request refused"}}' }],
-      } } as SDKMessage);
-      expect(adapter.pendingFailure()).toEqual({ errorClass: "host_refused", status: 403,
-        message: `The host refused this model request${detail}.` });
+    for (const [reason, detail] of [
+      ["safety_changed", " (safety changed during admission)"],
+      ["unrecognized", ""],
+    ]) {
+      const adapter = new StreamAdapter(undefined, {
+        subscriptionAuth: true,
+        hostRefusalReason: () => reason,
+      });
+      adapter.adapt({
+        ...(unsupportedModelError as object),
+        error: "authentication_failed",
+        message: {
+          content: [
+            {
+              type: "text",
+              text: 'API Error: 403 {"type":"error","error":{"type":"brain_inference_refused","message":"Inference request refused"}}',
+            },
+          ],
+        },
+      } as SDKMessage);
+      expect(adapter.pendingFailure()).toEqual({
+        errorClass: "host_refused",
+        status: 403,
+        message: `The host refused this model request${detail}.`,
+      });
     }
   });
 
-  test.each([403, 499])("relay %i overrides the runtime auth class without auth activity", status => {
-    const activity: unknown[] = [];
-    const adapter = new StreamAdapter(event => activity.push(event), { subscriptionAuth: true });
-    adapter.adapt({ ...(unsupportedModelError as object), error: "authentication_failed",
-      message: { model: "<synthetic>", content: [{ type: "text", text: `Failed to authenticate. API Error: ${status} Inference network admission refused` }] },
-    } as SDKMessage);
-    expect(adapter.pendingFailure()).toEqual({ errorClass: "host_refused", status,
-      message: "The host refused this model request." });
-    expect(activity).toEqual([]);
-    const result = terminal(adapter.adapt({ ...answered.at(-1)!, is_error: true } as SDKMessage));
-    expect(result.failure).toEqual(adapter.pendingFailure()!);
-  });
+  test.each([403, 499])(
+    "relay %i overrides the runtime auth class without auth activity",
+    (status) => {
+      const activity: unknown[] = [];
+      const adapter = new StreamAdapter((event) => activity.push(event), {
+        subscriptionAuth: true,
+      });
+      adapter.adapt({
+        ...(unsupportedModelError as object),
+        error: "authentication_failed",
+        message: {
+          model: "<synthetic>",
+          content: [
+            {
+              type: "text",
+              text: `Failed to authenticate. API Error: ${status} Inference network admission refused`,
+            },
+          ],
+        },
+      } as SDKMessage);
+      expect(adapter.pendingFailure()).toEqual({
+        errorClass: "host_refused",
+        status,
+        message: "The host refused this model request.",
+      });
+      expect(activity).toEqual([]);
+      const result = terminal(adapter.adapt({ ...answered.at(-1)!, is_error: true } as SDKMessage));
+      expect(result.failure).toEqual(adapter.pendingFailure()!);
+    },
+  );
 });
 
 describe("StreamAdapter failure detection", () => {
   const result = (fields: Record<string, unknown>) =>
-    ({ type: "result", session_id: SESSION, duration_ms: 1, num_turns: 1, modelUsage: {}, ...fields }) as unknown as SDKMessage;
+    ({
+      type: "result",
+      session_id: SESSION,
+      duration_ms: 1,
+      num_turns: 1,
+      modelUsage: {},
+      ...fields,
+    }) as unknown as SDKMessage;
 
   test("an error subtype with no API error before it carries no failure", () => {
-    const out = new StreamAdapter().adapt(result({ subtype: "error_max_turns", is_error: true, total_cost_usd: 0 }));
+    const out = new StreamAdapter().adapt(
+      result({ subtype: "error_max_turns", is_error: true, total_cost_usd: 0 }),
+    );
     const frame = out.find((f) => f.type === "result");
     expect(frame?.type === "result" && frame.outcomeDetail).toBe("max_turns");
     expect(frame?.type === "result" && frame.failure).toBeUndefined();
@@ -330,7 +485,9 @@ describe("StreamAdapter failure detection", () => {
   test("an error subtype after an API error carries that failure", () => {
     const adapter = new StreamAdapter();
     adapter.adapt(unsupportedModelError);
-    const out = adapter.adapt(result({ subtype: "error_during_execution", is_error: true, errors: [] }));
+    const out = adapter.adapt(
+      result({ subtype: "error_during_execution", is_error: true, errors: [] }),
+    );
     const frame = out.find((f) => f.type === "result");
     expect(frame?.type === "result" && frame.failure).toEqual({
       errorClass: "invalid_request",
@@ -341,10 +498,20 @@ describe("StreamAdapter failure detection", () => {
 
   test("a result with is_error and no API-error message before it: class unknown, text from the result", () => {
     const out = new StreamAdapter().adapt(
-      result({ subtype: "success", is_error: true, result: "API Error: 500 boom", api_error_status: 500, total_cost_usd: 0 })
+      result({
+        subtype: "success",
+        is_error: true,
+        result: "API Error: 500 boom",
+        api_error_status: 500,
+        total_cost_usd: 0,
+      }),
     );
     const frame = out.find((f) => f.type === "result");
-    expect(frame?.type === "result" && frame.failure).toEqual({ errorClass: "unknown", status: 500, message: "API Error: 500 boom" });
+    expect(frame?.type === "result" && frame.failure).toEqual({
+      errorClass: "unknown",
+      status: 500,
+      message: "API Error: 500 boom",
+    });
   });
 
   test("an account failure gets check_account, never a new token", () => {
@@ -353,7 +520,15 @@ describe("StreamAdapter failure detection", () => {
       ...(unsupportedModelError as object),
       error: "billing_error",
     } as unknown as SDKMessage);
-    const out = adapter.adapt(result({ subtype: "success", is_error: true, result: "x", api_error_status: 402, total_cost_usd: 0 }));
+    const out = adapter.adapt(
+      result({
+        subtype: "success",
+        is_error: true,
+        result: "x",
+        api_error_status: 402,
+        total_cost_usd: 0,
+      }),
+    );
     const frame = out.find((f) => f.type === "result");
     expect(frame?.type === "result" && frame.failure?.authAction).toBe("check_account");
     expect(SUBSCRIPTION_AUTH_INSTRUCTIONS.check_account).not.toContain("setup-token");
@@ -361,7 +536,10 @@ describe("StreamAdapter failure detection", () => {
 
   test("a subagent's API error is the parent's to handle", () => {
     const adapter = new StreamAdapter();
-    adapter.adapt({ ...(unsupportedModelError as object), parent_tool_use_id: "agent-1" } as unknown as SDKMessage);
+    adapter.adapt({
+      ...(unsupportedModelError as object),
+      parent_tool_use_id: "agent-1",
+    } as unknown as SDKMessage);
     expect(adapter.pendingFailure()).toBeNull();
   });
 

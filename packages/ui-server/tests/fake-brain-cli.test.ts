@@ -15,7 +15,11 @@ const tempDir = tempDirs();
 
 /** Run the fake with a PATH that holds no `bun` at all. */
 function runWithoutBunOnPath(bin: string, ...args: string[]) {
-  const child = Bun.spawnSync([bin, ...args], { env: { PATH: tempDir("odysseus-empty-path-") }, stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawnSync([bin, ...args], {
+    env: { PATH: tempDir("odysseus-empty-path-") },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   return { code: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
 }
 
@@ -39,10 +43,18 @@ test("a version override answers --version with that version instead", () => {
 test("the argv log records each call's arguments, and the body answers the rest", () => {
   const root = tempDir("odysseus-fake-brain-");
   const log = join(root, "argv.jsonl");
-  const bin = installFakeBrain(root, { argvLog: log, body: 'console.log(JSON.stringify({ command: args[0] }));' });
+  const bin = installFakeBrain(root, {
+    argvLog: log,
+    body: "console.log(JSON.stringify({ command: args[0] }));",
+  });
   const search = runWithoutBunOnPath(bin, "search", "Ithaca", "--json");
   expect(search.code, search.stderr).toBe(0);
   expect(JSON.parse(search.stdout)).toEqual({ command: "search" });
   expect(runWithoutBunOnPath(bin, "--version").stdout.trim()).toBe(MIN_BRAIN_CLI_VERSION);
-  expect(readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))).toEqual([["search", "Ithaca", "--json"], ["--version"]]);
+  expect(
+    readFileSync(log, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line)),
+  ).toEqual([["search", "Ithaca", "--json"], ["--version"]]);
 });

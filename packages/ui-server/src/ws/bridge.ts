@@ -5,12 +5,23 @@ import { readsIndex, type IndexBatch } from "../brain/index-batch.js";
 import { staleReadRefusal } from "../brain/turn-data-tree.js";
 import type { RunningTurn } from "./turns.js";
 import type { WsHost } from "./host.js";
-import { createBridgeContext, type BridgeContext, type MakeBridgeOptions } from "./bridge-capabilities/context.js";
-import { createEmission, createTurnTranscript, type TurnTranscript } from "./bridge-capabilities/emission.js";
+import {
+  createBridgeContext,
+  type BridgeContext,
+  type MakeBridgeOptions,
+} from "./bridge-capabilities/context.js";
+import {
+  createEmission,
+  createTurnTranscript,
+  type TurnTranscript,
+} from "./bridge-capabilities/emission.js";
 import { createActivity, guardMaskedRecords, openInbox } from "./bridge-capabilities/activity.js";
 import { createPermissions } from "./bridge-capabilities/permissions.js";
 import { createAsks } from "./bridge-capabilities/asks.js";
-import { createLocationAndMask, createMaskApplicationSlice } from "./bridge-capabilities/location-mask.js";
+import {
+  createLocationAndMask,
+  createMaskApplicationSlice,
+} from "./bridge-capabilities/location-mask.js";
 import { createMarkupSlice } from "./bridge-capabilities/markup.js";
 import { createPolicyProposal } from "./bridge-capabilities/policy-proposal.js";
 import { createApplication } from "./bridge-capabilities/application.js";
@@ -27,16 +38,24 @@ import { retainTurnSessionBinding } from "./bridge-session-binding.js";
 export { emitTurnError } from "./bridge-capabilities/turn-error.js";
 
 type IndexObservation = Parameters<IndexBatch["barrier"]>[1];
-const turnIndexSettlers = new WeakMap<BackendBridge, (observation?: IndexObservation) => Promise<void>>();
+const turnIndexSettlers = new WeakMap<
+  BackendBridge,
+  (observation?: IndexObservation) => Promise<void>
+>();
 const turnIndexPending = new WeakMap<BackendBridge, () => boolean>();
-export function hasPendingTurnIndex(bridge: BackendBridge): boolean { return turnIndexPending.get(bridge)?.() ?? false; }
+export function hasPendingTurnIndex(bridge: BackendBridge): boolean {
+  return turnIndexPending.get(bridge)?.() ?? false;
+}
 
 /**
  * At turn end: flush the index updates this turn's applications queued.
  * Rejects when that update fails; each application's Activity record has
  * already received the outcome, and its paths stay queued for the next reader.
  */
-export function settleTurnIndex(bridge: BackendBridge, observation?: IndexObservation): Promise<void> {
+export function settleTurnIndex(
+  bridge: BackendBridge,
+  observation?: IndexObservation,
+): Promise<void> {
   return turnIndexSettlers.get(bridge)?.(observation) ?? Promise.resolve();
 }
 
@@ -44,17 +63,36 @@ export function settleTurnIndex(bridge: BackendBridge, observation?: IndexObserv
  * Build the per-turn bridge the backend drives (#2516): one slice per
  * capability, composed in a fixed order, with the live-authority wrapper last.
  */
-export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeBridgeOptions): Promise<BackendBridge> {
+export async function makeBridge(
+  host: WsHost,
+  turn: RunningTurn,
+  options: MakeBridgeOptions,
+): Promise<BackendBridge> {
   // Hosts without governed admission still expose privileged applications.
   // Freeze their ordinary default here, before any bridge capability opens.
-  if (options.workspaceReadOnly === undefined && host.brainPath) options = { ...options, workspaceReadOnly: Boolean(lstatSync(join(host.brainPath, "workspaces"), { throwIfNoEntry: false })) };
-  const applicationPolicy = options.applicationPolicy ? { ...options.applicationPolicy, lock: host.workerLock } : undefined;
+  if (options.workspaceReadOnly === undefined && host.brainPath)
+    options = {
+      ...options,
+      workspaceReadOnly: Boolean(
+        lstatSync(join(host.brainPath, "workspaces"), { throwIfNoEntry: false }),
+      ),
+    };
+  const applicationPolicy = options.applicationPolicy
+    ? { ...options.applicationPolicy, lock: host.workerLock }
+    : undefined;
   const ctx = createBridgeContext(host, turn, options);
   const transcript = createTurnTranscript(ctx);
   // Captures the turn's draft and retry fields now, with its identity.
   const emission = createEmission(ctx, transcript, options);
   const inbox = openInbox(ctx, options.protectedPaths, options.workspaceReadOnly);
-  if (ctx.work?.posture !== "voice") await host.inboxTools?.shares?.start(ctx.principalId, ctx.turnId, turn.sessionId ?? undefined, turn.shareId, ctx.current);
+  if (ctx.work?.posture !== "voice")
+    await host.inboxTools?.shares?.start(
+      ctx.principalId,
+      ctx.turnId,
+      turn.sessionId ?? undefined,
+      turn.shareId,
+      ctx.current,
+    );
   // Capabilities that ask for a permission read the composed bridge when they
   // ask, so they reach the wrapped `requestPermission` installed below.
   let bridge: BackendBridge | undefined;
@@ -75,7 +113,16 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
     turnIndex = application.indexBatch;
     Object.assign(bridge, application.slice);
     if (ctx.backendId === "claude" || ctx.backendId === "pi") {
-      Object.assign(bridge, createMaskApplicationSlice(ctx, host.brainPath, applicationPolicy, bridge.requestMask!, options));
+      Object.assign(
+        bridge,
+        createMaskApplicationSlice(
+          ctx,
+          host.brainPath,
+          applicationPolicy,
+          bridge.requestMask!,
+          options,
+        ),
+      );
       // Markup (#3975) exists only here: the server applies it end to end, so
       // a host without the application route has no markup to offer.
       Object.assign(bridge, createMarkupSlice(ctx, host.brainPath, applicationPolicy, options));
@@ -87,22 +134,36 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
   applyIndexReads(ctx, bridge, turnIndex, options.turnData);
   // Reference source and managed worktrees (#2432): the host's record of this
   // turn supplies principal, views and generation; the call carries its input only.
-  if (host.referenceTools) bridge.referenceAccess = call => host.referenceTools!.call(ctx.turnId, ctx.principalId, call, ctx.signal);
+  if (host.referenceTools)
+    bridge.referenceAccess = (call) =>
+      host.referenceTools!.call(ctx.turnId, ctx.principalId, call, ctx.signal);
   applyExternalServices(ctx, bridge, transcript, options.governance);
   Object.assign(bridge, createAttachmentRead(ctx, transcript));
-  Object.assign(bridge, createWebAccess(ctx, transcript, options.governance, options.providerMasks));
+  Object.assign(
+    bridge,
+    createWebAccess(ctx, transcript, options.governance, options.providerMasks),
+  );
   guardMaskedRecords(ctx, bridge);
   if (ctx.backendId === "claude" || ctx.backendId === "pi") applyLiveAuthority(ctx, bridge);
   if (host.activity?.governanceDb) {
-    let epoch = 0n, previous = ctx.current();
+    let epoch = 0n,
+      previous = ctx.current();
     bridge.admissionSafety = createEffectiveSafety(host.activity.governanceDb, {
-      brain: host.brainPath, turnId: ctx.turnId, sessionId: () => turn.sessionId ?? null, policyHash: options.governance?.policy.hash ?? null,
-      writes: host.activity.governanceWrites, trust: host.safetyTrust, signal: ctx.signal,
+      brain: host.brainPath,
+      turnId: ctx.turnId,
+      sessionId: () => turn.sessionId ?? null,
+      policyHash: options.governance?.policy.hash ?? null,
+      writes: host.activity.governanceWrites,
+      trust: host.safetyTrust,
+      signal: ctx.signal,
       authority: () => {
         // Journal/scope holds retain their existing wait semantics; they are
         // not principal revocation and do not mint a new authority epoch.
         const current = ctx.current();
-        if (current !== previous) { epoch++; previous = current; }
+        if (current !== previous) {
+          epoch++;
+          previous = current;
+        }
         return { current, epoch: String(epoch) };
       },
     });
@@ -116,28 +177,72 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
  * frozen policy, the approval surface, the mask guard and the credentials;
  * the call carries its own input only.
  */
-function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transcript: TurnTranscript, governance: MakeBridgeOptions["governance"]): void {
-  const { host, turn, turnId, principalId, backendId, work, signal, maskGuard, mainModel, workerProfile, toolName, isAuthorized } = ctx;
+function applyExternalServices(
+  ctx: BridgeContext,
+  bridge: BackendBridge,
+  transcript: TurnTranscript,
+  governance: MakeBridgeOptions["governance"],
+): void {
+  const {
+    host,
+    turn,
+    turnId,
+    principalId,
+    backendId,
+    work,
+    signal,
+    maskGuard,
+    mainModel,
+    workerProfile,
+    toolName,
+    isAuthorized,
+  } = ctx;
   if (backendId !== "claude" && backendId !== "pi") return;
   // Governed turns only: the budget ledger and the frozen policy are theirs.
   if (host.computeTools && governance) {
     const posture = work?.posture === "voice" ? "voice" : "interactive";
-    bridge.compute = host.computeTools.forTurn({ turnId, principalId, sessionId: () => turn.sessionId ?? undefined,
-      policy: governance.policy.policy, policyHash: governance.policy.hash, posture, noGrantSurface: posture === "voice", autonomous: false,
-      hasClient: () => host.clients.hasClients(), ...(maskGuard ? { maskGuard } : {}), toolName,
-      requestPermission: request => bridge.requestPermission(request),
+    bridge.compute = host.computeTools.forTurn({
+      turnId,
+      principalId,
+      sessionId: () => turn.sessionId ?? undefined,
+      policy: governance.policy.policy,
+      policyHash: governance.policy.hash,
+      posture,
+      noGrantSurface: posture === "voice",
+      autonomous: false,
+      hasClient: () => host.clients.hasClients(),
+      ...(maskGuard ? { maskGuard } : {}),
+      toolName,
+      requestPermission: (request) => bridge.requestPermission(request),
       isCurrent: () => !signal.aborted && isAuthorized(),
-      govern: event => host.catalog.recordGovernanceEvent?.({ ...event, turnId, sessionId: turn.sessionId, actor: posture,
-        model: mainModel?.current() ?? null, profile: workerProfile?.actualProfile ?? null } as never) });
+      govern: (event) =>
+        host.catalog.recordGovernanceEvent?.({
+          ...event,
+          turnId,
+          sessionId: turn.sessionId,
+          actor: posture,
+          model: mainModel?.current() ?? null,
+          profile: workerProfile?.actualProfile ?? null,
+        } as never),
+    });
   }
   // The context comes from this turn, never from the call. The approval
   // surface is this bridge's own, so voice and revoked turns refuse as they
   // do for every other card; the host also refuses a non-interactive turn.
   if (host.apify) {
     const apify = host.apify;
-    bridge.apify = call => apify.call({ turnId, principalId, sessionId: () => transcript.collectedSessionId ?? null,
-      posture: work?.posture === "voice" ? "voice" : "interactive",
-      approvals: { requestPermission: request => bridge.requestPermission(request) }, signal }, call);
+    bridge.apify = (call) =>
+      apify.call(
+        {
+          turnId,
+          principalId,
+          sessionId: () => transcript.collectedSessionId ?? null,
+          posture: work?.posture === "voice" ? "voice" : "interactive",
+          approvals: { requestPermission: (request) => bridge.requestPermission(request) },
+          signal,
+        },
+        call,
+      );
   }
   // GitHub (#3797): the host holds the credential and records the session's
   // taint; the turn, never the call, names principal and session. Writes
@@ -155,29 +260,51 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       // Before the conversation is named, nothing recorded says what it showed.
       const named = sessionId();
       let shown: ProviderExposure[] | undefined;
-      if (named && host.governedTurns) try { shown = await host.governedTurns.exposures([named]); } catch { shown = undefined; }
+      if (named && host.governedTurns)
+        try {
+          shown = await host.governedTurns.exposures([named]);
+        } catch {
+          shown = undefined;
+        }
       return recipientRouting(governance.policy.policy, governance.typeFolders, shown, recipient);
     };
-    const posture = work?.posture === "voice" ? "voice" as const : "interactive" as const;
+    const posture = work?.posture === "voice" ? ("voice" as const) : ("interactive" as const);
     const write = {
       repositories: () => governance?.policy.policy.outward?.github?.repositories ?? null,
       posture,
-      requestPermission: (request: Parameters<BackendBridge["requestPermission"]>[0]) => bridge.requestPermission(request),
+      requestPermission: (request: Parameters<BackendBridge["requestPermission"]>[0]) =>
+        bridge.requestPermission(request),
       toolName,
       tainted: () => {
-        const writes = host.activity?.governanceWrites, db = host.activity?.governanceDb;
-        return writes ? writes.taint(turnId, sessionId()) !== null : db ? sessionTaint(db, turnId, sessionId()) !== null : false;
+        const writes = host.activity?.governanceWrites,
+          db = host.activity?.governanceDb;
+        return writes
+          ? writes.taint(turnId, sessionId()) !== null
+          : db
+            ? sessionTaint(db, turnId, sessionId()) !== null
+            : false;
       },
       isCurrent: () => !signal.aborted && isAuthorized(),
       // Awaited where the store can say whether it committed, so an approval that is not recorded sends nothing.
       govern: async (event: GithubOutwardAction) => {
-        const input = { ...event, turnId, sessionId: sessionId(), actor: posture, model: mainModel?.current() ?? null, profile: workerProfile?.actualProfile ?? null } as never;
+        const input = {
+          ...event,
+          turnId,
+          sessionId: sessionId(),
+          actor: posture,
+          model: mainModel?.current() ?? null,
+          profile: workerProfile?.actualProfile ?? null,
+        } as never;
         const writes = host.activity?.governanceWrites;
-        if (writes) { await writes.record(input); return; }
+        if (writes) {
+          await writes.record(input);
+          return;
+        }
         host.catalog.recordGovernanceEvent?.(input);
       },
     };
-    bridge.github = call => github.call({ turnId, principalId, sessionId, signal, routing, write }, call);
+    bridge.github = (call) =>
+      github.call({ turnId, principalId, sessionId, signal, routing, write }, call);
   }
 }
 
@@ -185,8 +312,12 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
  * Index-dependent reads wait for every application committed before them,
  * in any turn; the end of this turn flushes what is still queued (#2835).
  */
-export function applyIndexReads(ctx: Pick<BridgeContext, "host" | "signal">, bridge: BackendBridge, turnIndex: IndexBatch | undefined,
-  turnData: MakeBridgeOptions["turnData"]): void {
+export function applyIndexReads(
+  ctx: Pick<BridgeContext, "host" | "signal">,
+  bridge: BackendBridge,
+  turnIndex: IndexBatch | undefined,
+  turnData: MakeBridgeOptions["turnData"],
+): void {
   const { host, signal } = ctx;
   const indexBatch = turnIndex ?? host.indexBatch;
   if (turnData) {
@@ -196,13 +327,22 @@ export function applyIndexReads(ctx: Pick<BridgeContext, "host" | "signal">, bri
     bridge.awaitIndex = async (toolName, input) => {
       // A Claude file tool sees the startup view at the brain path: what this
       // turn applied is current only through the brain tools (2026-10-25 ruling).
-      const refusal = tree.mount && host.brainPath ? staleReadRefusal(tree, host.brainPath, view, toolName, input) : undefined;
+      const refusal =
+        tree.mount && host.brainPath
+          ? staleReadRefusal(tree, host.brainPath, view, toolName, input)
+          : undefined;
       if (refusal) throw new Error(refusal);
       if (readsIndex(toolName)) await tree.barrier(signal);
     };
-  } else if (indexBatch) bridge.awaitIndex = async toolName => { if (readsIndex(toolName)) await indexBatch.barrier(signal); };
+  } else if (indexBatch)
+    bridge.awaitIndex = async (toolName) => {
+      if (readsIndex(toolName)) await indexBatch.barrier(signal);
+    };
   if (indexBatch && turnIndex) turnIndexPending.set(bridge, () => turnIndex!.pending());
-  if (indexBatch && turnIndex) turnIndexSettlers.set(bridge, observation => turnIndex!.pending() ? turnIndex!.barrier(undefined, observation) : Promise.resolve());
+  if (indexBatch && turnIndex)
+    turnIndexSettlers.set(bridge, (observation) =>
+      turnIndex!.pending() ? turnIndex!.barrier(undefined, observation) : Promise.resolve(),
+    );
 }
 
 /**
@@ -210,29 +350,74 @@ export function applyIndexReads(ctx: Pick<BridgeContext, "host" | "signal">, bri
  * hook. Check live server authority on every parent effect, not only at
  * tool admission. Voice retains the same narrower named capabilities.
  */
-export function applyLiveAuthority(ctx: Pick<BridgeContext, "work" | "afterHolds" | "assertAuthority" | "principalIsAuthorized" | "signal">, bridge: BackendBridge): void {
+export function applyLiveAuthority(
+  ctx: Pick<
+    BridgeContext,
+    "work" | "afterHolds" | "assertAuthority" | "principalIsAuthorized" | "signal"
+  >,
+  bridge: BackendBridge,
+): void {
   const { work, afterHolds, assertAuthority, principalIsAuthorized, signal } = ctx;
-  for (const name of ["requestPermission", "askUser", "askUserList", "askUserRank", "askUserForm", "getLocation", "queryActivity", "requestMask", "requestImageMarkup", "pruneScratch", "inboxList", "inboxGet", "inboxAdd", "resolveAction", "completeShare", "referenceAccess", "compute", "apify", "github", "readAttachment", "webAccess"] as const) {
+  for (const name of [
+    "requestPermission",
+    "askUser",
+    "askUserList",
+    "askUserRank",
+    "askUserForm",
+    "getLocation",
+    "queryActivity",
+    "requestMask",
+    "requestImageMarkup",
+    "pruneScratch",
+    "inboxList",
+    "inboxGet",
+    "inboxAdd",
+    "resolveAction",
+    "completeShare",
+    "referenceAccess",
+    "compute",
+    "apify",
+    "github",
+    "readAttachment",
+    "webAccess",
+  ] as const) {
     const original = bridge[name];
     if (!original) continue;
     (bridge as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => {
-      if (name === "requestPermission" && work?.posture === "voice") return Promise.resolve({ behavior: "deny", message: "Voice cannot grant tools." });
-      const first = name === "requestPermission" ? (args[0] as { toolName?: string; networkCard?: unknown } | undefined) : undefined;
+      if (name === "requestPermission" && work?.posture === "voice")
+        return Promise.resolve({ behavior: "deny", message: "Voice cannot grant tools." });
+      const first =
+        name === "requestPermission"
+          ? (args[0] as { toolName?: string; networkCard?: unknown } | undefined)
+          : undefined;
       const isNetworkTaintCard = first?.toolName === "Network" && first?.networkCard !== undefined;
       try {
         return await afterHolds(() => {
           if (isNetworkTaintCard) {
             // Network taint cards allow sibling `recordingPending` writes and check
             // non-pending recording health + authority inside `createPermissions` (#4966).
-            if (signal.aborted || !principalIsAuthorized()) throw new Error("This turn no longer has current principal authority.");
+            if (signal.aborted || !principalIsAuthorized())
+              throw new Error("This turn no longer has current principal authority.");
           } else {
             assertAuthority();
           }
-          if (work?.posture === "voice" && ["askUserList", "askUserRank", "askUserForm", "requestMask", "requestImageMarkup", "pruneScratch"].includes(name))
+          if (
+            work?.posture === "voice" &&
+            [
+              "askUserList",
+              "askUserRank",
+              "askUserForm",
+              "requestMask",
+              "requestImageMarkup",
+              "pruneScratch",
+            ].includes(name)
+          )
             throw new Error("This capability is outside the voice membership.");
           return (original as (...input: unknown[]) => unknown)(...args);
         });
-      } catch (error) { return Promise.reject(error); }
+      } catch (error) {
+        return Promise.reject(error);
+      }
     };
   }
 }

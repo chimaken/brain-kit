@@ -12,10 +12,19 @@ import type { PricingRoute } from "@schlessera/brain-ui-sdk/protocol";
 import type { PricingRates } from "./model-pricing.js";
 
 const PER_MILLION = 1_000_000;
-const rates = (input: number, output: number, cacheWrite: number, cacheRead: number): PricingRates => ({
-  input: input / PER_MILLION, output: output / PER_MILLION, cacheWrite: cacheWrite / PER_MILLION, cacheRead: cacheRead / PER_MILLION,
+const rates = (
+  input: number,
+  output: number,
+  cacheWrite: number,
+  cacheRead: number,
+): PricingRates => ({
+  input: input / PER_MILLION,
+  output: output / PER_MILLION,
+  cacheWrite: cacheWrite / PER_MILLION,
+  cacheRead: cacheRead / PER_MILLION,
   // Copied from the runtime's table, not read from a live catalog.
-  estimate: true, source: "snapshot",
+  estimate: true,
+  source: "snapshot",
 });
 
 export const FAST_OUTPUT_RATES: Readonly<Record<string, PricingRates>> = Object.freeze({
@@ -26,7 +35,9 @@ export const FAST_OUTPUT_RATES: Readonly<Record<string, PricingRates>> = Object.
   "claude-opus-4-6": rates(30, 150, 37.5, 3),
 });
 
-interface Resolver { resolve(modelId: string, route?: PricingRoute): PricingRates | null }
+interface Resolver {
+  resolve(modelId: string, route?: PricingRoute): PricingRates | null;
+}
 
 /**
  * The resolver for a fast session's usage: a Claude model at its fast rate,
@@ -45,6 +56,9 @@ export function fastOutputPricing<T extends Resolver>(base: T): Resolver {
 }
 
 /** The resolver for a run at `speed`. */
-export function pricingForSpeed<T extends Resolver>(base: T, speed: "fast" | "standard" | null | undefined): Resolver {
+export function pricingForSpeed<T extends Resolver>(
+  base: T,
+  speed: "fast" | "standard" | null | undefined,
+): Resolver {
   return speed === "fast" ? fastOutputPricing(base) : base;
 }

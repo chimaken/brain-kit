@@ -50,7 +50,7 @@ const SHRINK_PASSES = 2;
 export function optimizationLadder(
   width: number,
   height: number,
-  target: OptimizeTarget = SHARE_OPTIMIZED
+  target: OptimizeTarget = SHARE_OPTIMIZED,
 ): OptimizeStep[] {
   const longEdge = Math.max(width, height);
   const fit = longEdge > target.maxEdge ? target.maxEdge / longEdge : 1;
@@ -76,7 +76,7 @@ export function alreadyWithinTarget(
   bytes: number,
   width: number,
   height: number,
-  target: OptimizeTarget = SHARE_OPTIMIZED
+  target: OptimizeTarget = SHARE_OPTIMIZED,
 ): boolean {
   return bytes <= target.maxBytes && Math.max(width, height) <= target.maxEdge;
 }
@@ -142,7 +142,7 @@ interface OptimizeResult {
  */
 export async function optimizeImage(
   source: Blob,
-  target: OptimizeTarget = SHARE_OPTIMIZED
+  target: OptimizeTarget = SHARE_OPTIMIZED,
 ): Promise<OptimizeResult | null> {
   const decoded = await decode(source);
   if (!decoded || !decoded.width || !decoded.height) return null;

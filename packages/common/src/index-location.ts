@@ -25,7 +25,12 @@ export const INDEX_DIR = ".brain-index";
 export const INDEX_DB = "brain.db";
 
 /** The database and every sidecar SQLite may create beside it, database first. */
-export const INDEX_FAMILY = ["brain.db", "brain.db-wal", "brain.db-shm", "brain.db-journal"] as const;
+export const INDEX_FAMILY = [
+  "brain.db",
+  "brain.db-wal",
+  "brain.db-shm",
+  "brain.db-journal",
+] as const;
 
 /**
  * `index --embeddings`' cross-process lock database and the sidecars SQLite
@@ -33,7 +38,10 @@ export const INDEX_FAMILY = ["brain.db", "brain.db-wal", "brain.db-shm", "brain.
  * the index database's path plus `.embedding-lock.db`).
  */
 export const EMBEDDING_LOCK_FAMILY = [
-  "brain.db.embedding-lock.db", "brain.db.embedding-lock.db-journal", "brain.db.embedding-lock.db-wal", "brain.db.embedding-lock.db-shm",
+  "brain.db.embedding-lock.db",
+  "brain.db.embedding-lock.db-journal",
+  "brain.db.embedding-lock.db-wal",
+  "brain.db.embedding-lock.db-shm",
 ] as const;
 
 /** Repo-relative path of the index database. */

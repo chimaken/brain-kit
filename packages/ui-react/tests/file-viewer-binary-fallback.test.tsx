@@ -19,7 +19,8 @@ if (!process.env[CHILD_MARKER]) {
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (exitCode !== 0) throw new Error(`Isolated media fallback tests failed (${exitCode})\n${stdout}${stderr}`);
+    if (exitCode !== 0)
+      throw new Error(`Isolated media fallback tests failed (${exitCode})\n${stdout}${stderr}`);
     // A child that registered no tests also exits 0.
     expect(`${stdout}${stderr}`).toMatch(/\b2 pass\b/);
   });
@@ -34,7 +35,13 @@ if (!process.env[CHILD_MARKER]) {
   const { FileViewerBinary } = await import("../src/components/files/file-viewer-binary.js");
 
   const root = createBrainUiRoot({ storage: null });
-  const binary = (path: string, mime: string) => ({ path, kind: "binary" as const, size: 4096, mtime: 0, mime });
+  const binary = (path: string, mime: string) => ({
+    path,
+    kind: "binary" as const,
+    size: 4096,
+    mtime: 0,
+    mime,
+  });
   const view = (path: string, mime: string) => (
     <BrainUiProvider root={root}>
       <FileViewerBinary content={binary(path, mime)} />

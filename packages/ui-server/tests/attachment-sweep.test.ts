@@ -19,7 +19,9 @@ import { seedServingDb } from "./helpers/serving-seed.js";
 // mark and unlink. Odysseus fixtures only.
 
 const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => { for (const c of cleanups.splice(0).reverse()) await c(); });
+afterEach(async () => {
+  for (const c of cleanups.splice(0).reverse()) await c();
+});
 
 function setup(dbPath = ":memory:") {
   const brain = mkdtempSync(join(tmpdir(), "brain-sweep-"));
@@ -30,12 +32,31 @@ function setup(dbPath = ":memory:") {
     return { db, store: createDraftStore(db, { now: () => clock.now }) };
   };
   const first = open();
-  const owner = seedServingDb(first.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 365 * 24 * 3600 })).id;
+  const owner = seedServingDb(first.db, (seeding) =>
+    createPrincipal(seeding, {
+      authMethod: "password",
+      label: "Odysseus phone",
+      ttlSeconds: 365 * 24 * 3600,
+    }),
+  ).id;
   return { brain, clock, owner, open, ...first };
 }
 const exists = (brain: string, path: string) => existsSync(join(brain, path));
-const save = (store: ReturnType<typeof createDraftStore>, owner: string, ifMatch: number, fileIds: string[], text = "Sail") =>
-  store.save(owner, "draft-ithaca", { ifMatch, idempotencyKey: `s${ifMatch}`, sessionId: null, text, attachmentIds: [], fileIds });
+const save = (
+  store: ReturnType<typeof createDraftStore>,
+  owner: string,
+  ifMatch: number,
+  fileIds: string[],
+  text = "Sail",
+) =>
+  store.save(owner, "draft-ithaca", {
+    ifMatch,
+    idempotencyKey: `s${ifMatch}`,
+    sessionId: null,
+    text,
+    attachmentIds: [],
+    fileIds,
+  });
 
 test("a never-bound upload is removed after one hour; a bound one is not", async () => {
   const { brain, clock, owner, store, db } = setup();
@@ -89,9 +110,16 @@ test("a rebind that loses the race against the mark is refused, never bound to a
   // Step 1 runs; before the unlink, a save tries to bind the file.
   expect(store.sweepMark()).toEqual([{ fileId: file.fileId, state: "deleting" }]);
   let refused: unknown;
-  try { save(store, owner, 1, [file.fileId]); } catch (error) { refused = error; }
+  try {
+    save(store, owner, 1, [file.fileId]);
+  } catch (error) {
+    refused = error;
+  }
   expect(refused).toBeInstanceOf(DraftError);
-  expect((refused as DraftError).body).toMatchObject({ error: "ATTACHMENT_INVALID", message: expect.stringContaining("no longer available") });
+  expect((refused as DraftError).body).toMatchObject({
+    error: "ATTACHMENT_INVALID",
+    message: expect.stringContaining("no longer available"),
+  });
   expect(store.attachmentReferenced(file.fileId)).toBe(false);
   // The next run finishes the deletion.
   expect(await sweepAttachments(brain, store)).toEqual([file.fileId]);
@@ -120,11 +148,30 @@ test("a restart between mark and unlink finishes the deletion; boot reconciles d
   mkdirSync(join(brain, ".brain-ui/attachments", orphanId));
   writeFileSync(join(brain, ".brain-ui/attachments", orphanId, "found.txt"), "left behind");
   rmSync(join(brain, ".brain-ui/attachments", gone.fileId), { recursive: true });
-  expect(await reconcileAttachments(brain, second.store, "new-instance")).toEqual({ adopted: [orphanId], missing: [gone.fileId] });
-  expect((second.db.query("SELECT COUNT(*) AS n FROM attachment_reservations").get() as { n: number }).n).toBe(0);
-  const states = Object.fromEntries((second.db.query("SELECT file_id, state, ever_referenced, unreferenced_since FROM attachment_files").all() as Array<{ file_id: string; state: string; ever_referenced: number; unreferenced_since: number | null }>)
-    .map((r) => [r.file_id, [r.state, r.ever_referenced, r.unreferenced_since]]));
-  expect(states).toEqual({ [doomed.fileId]: ["deleting", 0, null], [gone.fileId]: ["missing", 1, null], [orphanId]: ["stored", 1, clock.now] });
+  expect(await reconcileAttachments(brain, second.store, "new-instance")).toEqual({
+    adopted: [orphanId],
+    missing: [gone.fileId],
+  });
+  expect(
+    (second.db.query("SELECT COUNT(*) AS n FROM attachment_reservations").get() as { n: number }).n,
+  ).toBe(0);
+  const states = Object.fromEntries(
+    (
+      second.db
+        .query("SELECT file_id, state, ever_referenced, unreferenced_since FROM attachment_files")
+        .all() as Array<{
+        file_id: string;
+        state: string;
+        ever_referenced: number;
+        unreferenced_since: number | null;
+      }>
+    ).map((r) => [r.file_id, [r.state, r.ever_referenced, r.unreferenced_since]]),
+  );
+  expect(states).toEqual({
+    [doomed.fileId]: ["deleting", 0, null],
+    [gone.fileId]: ["missing", 1, null],
+    [orphanId]: ["stored", 1, clock.now],
+  });
   // The interrupted deletion completes; the adopted orphan waits its seven days.
   expect(await sweepAttachments(brain, second.store)).toEqual([doomed.fileId]);
   expect(exists(brain, doomed.path)).toBe(false);
@@ -135,30 +182,86 @@ test("a restart between mark and unlink finishes the deletion; boot reconciles d
 
 test("concurrent uploads at the pool edge cannot multiply the cap: reservations are charged while streaming", async () => {
   const SECRET = "attachment-sweep-fixture-secret-0123456789";
-  const t = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused", COOKIE_SECRET: SECRET, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1", BRAIN_UI_ATTACHMENT_POOL_BYTES: "100" } });
-  cleanups.push(() => t.close());
-  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 }));
-  const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
-  const streams: Array<ReadableStreamDefaultController<Uint8Array>> = [];
-  const start = (i: number) => t.fetch(`/api/drafts/draft-${i}/files`, {
-    method: "POST",
-    headers: { cookie, origin: "http://localhost", host: "localhost", "idempotency-key": `k${i}`, "content-type": "text/plain", "content-length": "40", "x-file-name": `log-${i}.txt` },
-    body: new ReadableStream<Uint8Array>({ start(controller) { streams[i] = controller; } }),
-    // @ts-expect-error Bun accepts a streamed request body with half duplex.
-    duplex: "half",
+  const t = await httpContractApp({
+    env: {
+      AUTH_MODE: "password",
+      BRAIN_UI_PASSWORD_HASH: "unused",
+      COOKIE_SECRET: SECRET,
+      BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1",
+      BRAIN_UI_ATTACHMENT_POOL_BYTES: "100",
+    },
   });
-  const first = start(0), second = start(1);
+  cleanups.push(() => t.close());
+  const principal = seedServingDb(t.app.db, (seeding) =>
+    createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 }),
+  );
+  const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(
+    ";",
+  )[0]!;
+  const streams: Array<ReadableStreamDefaultController<Uint8Array>> = [];
+  const start = (i: number) =>
+    t.fetch(`/api/drafts/draft-${i}/files`, {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: "http://localhost",
+        host: "localhost",
+        "idempotency-key": `k${i}`,
+        "content-type": "text/plain",
+        "content-length": "40",
+        "x-file-name": `log-${i}.txt`,
+      },
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          streams[i] = controller;
+        },
+      }),
+      // @ts-expect-error Bun accepts a streamed request body with half duplex.
+      duplex: "half",
+    });
+  const first = start(0),
+    second = start(1);
   // Both uploads have reserved their declared 40 bytes and are still streaming.
-  const reserved = () => t.app.db.query("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS b FROM attachment_reservations").get() as { n: number; b: number };
-  for (const deadline = Date.now() + 5_000; reserved().n < 2 && Date.now() < deadline;) await Bun.sleep(5);
+  const reserved = () =>
+    t.app.db
+      .query("SELECT COUNT(*) AS n, COALESCE(SUM(bytes), 0) AS b FROM attachment_reservations")
+      .get() as { n: number; b: number };
+  for (const deadline = Date.now() + 5_000; reserved().n < 2 && Date.now() < deadline;)
+    await Bun.sleep(5);
   expect(reserved(), "ATTACHMENT_STREAMING_UPLOADS_RESERVED").toEqual({ n: 2, b: 80 });
   // A third cannot fit.
-  const third = await t.fetch("/api/drafts/draft-2/files", { method: "POST", body: "y".repeat(40),
-    headers: { cookie, origin: "http://localhost", host: "localhost", "idempotency-key": "k2", "content-type": "text/plain", "content-length": "40", "x-file-name": "log-2.txt" } });
-  expect([third.status, await third.json()]).toEqual([507, expect.objectContaining({ error: "ATTACHMENT_CAPACITY", bound: "pool" })]);
-  for (const i of [0, 1]) { streams[i]!.enqueue(new TextEncoder().encode("x".repeat(40))); streams[i]!.close(); }
+  const third = await t.fetch("/api/drafts/draft-2/files", {
+    method: "POST",
+    body: "y".repeat(40),
+    headers: {
+      cookie,
+      origin: "http://localhost",
+      host: "localhost",
+      "idempotency-key": "k2",
+      "content-type": "text/plain",
+      "content-length": "40",
+      "x-file-name": "log-2.txt",
+    },
+  });
+  expect([third.status, await third.json()]).toEqual([
+    507,
+    expect.objectContaining({ error: "ATTACHMENT_CAPACITY", bound: "pool" }),
+  ]);
+  for (const i of [0, 1]) {
+    streams[i]!.enqueue(new TextEncoder().encode("x".repeat(40)));
+    streams[i]!.close();
+  }
   expect([(await first).status, (await second).status]).toEqual([201, 201]);
-  const charged = (t.app.db.query("SELECT COALESCE(SUM(bytes), 0) AS b FROM attachment_files").get() as { b: number }).b
-    + (t.app.db.query("SELECT COALESCE(SUM(bytes), 0) AS b FROM attachment_reservations").get() as { b: number }).b;
+  const charged =
+    (
+      t.app.db.query("SELECT COALESCE(SUM(bytes), 0) AS b FROM attachment_files").get() as {
+        b: number;
+      }
+    ).b +
+    (
+      t.app.db.query("SELECT COALESCE(SUM(bytes), 0) AS b FROM attachment_reservations").get() as {
+        b: number;
+      }
+    ).b;
   expect(charged).toBe(80);
 });

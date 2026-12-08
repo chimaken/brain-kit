@@ -34,7 +34,10 @@ export const Trusted = Default.extend({ args: { trust: "" } });
 
 /** A long title over two lines, for a headline the single line would eat. */
 export const Unclamped = Default.extend({
-  args: { clamp: false, title: "What the hall is saying about the succession, and who is saying it" },
+  args: {
+    clamp: false,
+    title: "What the hall is saying about the succession, and who is saying it",
+  },
 });
 
 export const Wide = Default.extend({ parameters: wide });
@@ -81,9 +84,9 @@ export const Operable = meta.story({
     await expect(args.onClick).toHaveBeenCalledTimes(2);
 
     // Hover has somewhere to go, and it is a colour rather than a reset.
-    await expect(canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg")).toBe(
-      "var(--bk-color-raised)",
-    );
+    await expect(
+      canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg"),
+    ).toBe("var(--bk-color-raised)");
   },
 });
 
@@ -115,7 +118,9 @@ export const Destination = meta.story({
     // The host is the first text in the card, and the card is not itself a target.
     await expect(card.textContent).toMatch(/^ithaca-harbour\.example/);
     await expect(canvasElement.querySelector('[role="button"], [tabindex="0"]')).toBeNull();
-    await expect(canvas.getByText("Title and summary by the brain · page not opened or checked")).toBeVisible();
+    await expect(
+      canvas.getByText("Title and summary by the brain · page not opened or checked"),
+    ).toBeVisible();
     const open = canvas.getByRole("link", { name: "Open ithaca-harbour.example in a new tab" });
     await expect(open).toHaveAttribute("href", linkDestination.url);
     await expect(open).toHaveAttribute("target", "_blank");
@@ -132,14 +137,23 @@ export const DestinationWide = Destination.extend({ parameters: wide });
  * anywhere, with the host in it drawn heavier.
  */
 export const LongAddress = meta.story({
-  args: { ...linkLong, meta: undefined, trust: undefined, onClick: undefined, onCopy: fn(), expanded: true },
+  args: {
+    ...linkLong,
+    meta: undefined,
+    trust: undefined,
+    onClick: undefined,
+    onCopy: fn(),
+    expanded: true,
+  },
   parameters: { stageWidth: 320 },
   play: async ({ canvasElement }) => {
     const card = canvasElement.querySelector<HTMLElement>("[data-link-card]")!;
     await expect(overflowing(card)).toEqual([]);
     const notes = [...card.querySelectorAll("[data-link-note]")].map((n) => n.textContent);
     await expect(notes).toEqual(["not encrypted (http)"]);
-    await expect(card.querySelector("[data-link-full]")!.textContent).toBe(new URL(linkLong.url).href);
+    await expect(card.querySelector("[data-link-full]")!.textContent).toBe(
+      new URL(linkLong.url).href,
+    );
   },
 });
 
@@ -190,8 +204,12 @@ export const LongestLabel = meta.story({
 export const Internationalised = meta.story({
   args: { ...linkInternational, meta: undefined, trust: undefined, onClick: undefined },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector("[data-link-host]")!.textContent).toBe("xn--bcher-kva.example");
-    await expect(canvasElement.querySelector("[data-link-note]")!.textContent).toBe("reads as bücher.example");
+    await expect(canvasElement.querySelector("[data-link-host]")!.textContent).toBe(
+      "xn--bcher-kva.example",
+    );
+    await expect(canvasElement.querySelector("[data-link-note]")!.textContent).toBe(
+      "reads as bücher.example",
+    );
   },
 });
 
@@ -215,7 +233,10 @@ export const DestinationOperable = meta.story({
       await userEvent.click(canvas.getByText(linkDestination.title));
       await userEvent.click(canvas.getByText(linkDestination.description));
       const box = card.getBoundingClientRect();
-      await userEvent.pointer({ keys: "[MouseLeft]", coords: { clientX: box.left + 3, clientY: box.top + 3 } });
+      await userEvent.pointer({
+        keys: "[MouseLeft]",
+        coords: { clientX: box.left + 3, clientY: box.top + 3 },
+      });
       await expect(reached.length).toBeGreaterThan(0);
       await expect(reached.filter(Boolean)).toEqual([]);
     } finally {
@@ -243,7 +264,14 @@ export const DestinationOperable = meta.story({
  * a probe one pixel inside each edge lands on that control.
  */
 export const DestinationTargets = meta.story({
-  args: { ...linkDestination, meta: undefined, trust: undefined, onClick: undefined, onCopy: fn(), expanded: true },
+  args: {
+    ...linkDestination,
+    meta: undefined,
+    trust: undefined,
+    onClick: undefined,
+    onCopy: fn(),
+    expanded: true,
+  },
   parameters: { stageWidth: 320 },
   render: (args) => (
     <div style={{ padding: 20, width: "100%", boxSizing: "border-box" }}>
@@ -286,12 +314,22 @@ export const DestinationTargetsWide = DestinationTargets.extend({ parameters: wi
  * because withholding is Brain's own act, not second-hand content.
  */
 export const Withheld = meta.story({
-  args: { ...linkWithheldCredentials, meta: undefined, trust: undefined, onClick: undefined, onCopy: fn() },
+  args: {
+    ...linkWithheldCredentials,
+    meta: undefined,
+    trust: undefined,
+    onClick: undefined,
+    onCopy: fn(),
+  },
   play: async ({ canvas, canvasElement, userEvent }) => {
     const card = await canvas.findByRole("region", { name: "Link withheld" });
-    await expect(card).toHaveAccessibleDescription("the address carries a sign-in name or password");
+    await expect(card).toHaveAccessibleDescription(
+      "the address carries a sign-in name or password",
+    );
     await userEvent.click(canvas.getByRole("button", { name: "Show what was sent" }));
-    await expect(canvasElement.querySelector("[data-link-sent]")!.textContent).toBe("https://•••@drive.example/roster");
+    await expect(canvasElement.querySelector("[data-link-sent]")!.textContent).toBe(
+      "https://•••@drive.example/roster",
+    );
     await expect(canvasElement.querySelector("a, [href], [role='link']")).toBeNull();
     await expect(canvas.queryByText(/Copy|Open/)).toBeNull();
   },
@@ -301,7 +339,9 @@ export const WithheldScheme = meta.story({
   args: { ...linkWithheldScheme, meta: undefined, trust: undefined, onClick: undefined },
   parameters: { stageWidth: 320 },
   play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByText("only web addresses open from here · this one is javascript:")).toBeVisible();
+    await expect(
+      canvas.getByText("only web addresses open from here · this one is javascript:"),
+    ).toBeVisible();
     await expect(canvasElement.querySelector("a, [href]")).toBeNull();
   },
 });

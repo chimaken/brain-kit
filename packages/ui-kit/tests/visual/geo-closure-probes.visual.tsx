@@ -25,11 +25,22 @@ function painted(id: GeoId, rings: Rings, points: Point[]): boolean[] {
     document.body.append(host);
     root = createRoot(host);
   }
-  const { center: [lon, lat], spanKm } = geo[id];
-  flushSync(() => root!.render(<MapView
-    width={330} height={220} spanKm={spanKm} pins={[{ lon, lat }]}
-    land={{ rings }} paths={points.map((p) => ({ coords: [p, p] }))}
-  />));
+  const {
+    center: [lon, lat],
+    spanKm,
+  } = geo[id];
+  flushSync(() =>
+    root!.render(
+      <MapView
+        width={330}
+        height={220}
+        spanKm={spanKm}
+        pins={[{ lon, lat }]}
+        land={{ rings }}
+        paths={points.map((p) => ({ coords: [p, p] }))}
+      />,
+    ),
+  );
   const paths = host.querySelectorAll<SVGPathElement>('path[fill-rule="evenodd"]');
   expect(paths).toHaveLength(rings.length ? 1 : 0);
   const probes = [...host.querySelectorAll<SVGPolylineElement>("polyline")];
@@ -53,27 +64,46 @@ describe("every independently sourced closure in Chromium", () => {
     const name = `${id}/${c.id}`;
 
     test(`${name}: expected land is painted and sea is clear`, () => {
-      expect(painted(id, geo[id].land, points), `${name}: expected [land, sea]`).toEqual([true, false]);
+      expect(painted(id, geo[id].land, points), `${name}: expected [land, sea]`).toEqual([
+        true,
+        false,
+      ]);
     });
 
     test(`${name}: deleting the closure loses its land witness`, () => {
       const target = geo[id].land.find((r) => contains(r, points[0]!));
       expect(target, `${name}: mutation has an observed target`).toBeDefined();
-      expect(painted(id, geo[id].land.filter((r) => r !== target), points), `${name}: deletion loses land`).toEqual([false, false]);
+      expect(
+        painted(
+          id,
+          geo[id].land.filter((r) => r !== target),
+          points,
+        ),
+        `${name}: deletion loses land`,
+      ).toEqual([false, false]);
     });
 
     test(`${name}: wrong-side replacement clears land and paints sea`, () => {
       const target = geo[id].land.find((r) => contains(r, points[0]!));
       expect(target, `${name}: mutation has an observed target`).toBeDefined();
-      const { center: [lon, lat], spanKm } = geo[id];
-      const dx = spanKm * 0.75 / 111 / Math.cos(lat * Math.PI / 180);
+      const {
+        center: [lon, lat],
+        spanKm,
+      } = geo[id];
+      const dx = (spanKm * 0.75) / 111 / Math.cos((lat * Math.PI) / 180);
       const dy = spanKm / 222;
       const viewport: Point[] = [
-        [lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy],
-        [lon - dx, lat + dy], [lon - dx, lat - dy],
+        [lon - dx, lat - dy],
+        [lon + dx, lat - dy],
+        [lon + dx, lat + dy],
+        [lon - dx, lat + dy],
+        [lon - dx, lat - dy],
       ];
       const changed = [...geo[id].land.filter((r) => r !== target), viewport, target!];
-      expect(painted(id, changed, points), `${name}: wrong side flips [land, sea]`).toEqual([false, true]);
+      expect(painted(id, changed, points), `${name}: wrong side flips [land, sea]`).toEqual([
+        false,
+        true,
+      ]);
     });
   }
 });

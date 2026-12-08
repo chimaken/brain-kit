@@ -1,9 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import {
-  findMermaidFences,
-  inlineRenderedFences,
-  replaceMermaidFences,
-} from "../src/lib/mermaid";
+import { findMermaidFences, inlineRenderedFences, replaceMermaidFences } from "../src/lib/mermaid";
 
 const DIAGRAM = "graph TD\n  A --> B";
 

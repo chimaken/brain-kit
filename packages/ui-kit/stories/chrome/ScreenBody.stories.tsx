@@ -26,11 +26,24 @@ const meta = preview.meta({
  */
 export const Default = meta.story({
   render: (args) => (
-    <div style={{ height: 320, width: "100%", display: "flex", flexDirection: "column", border: "1px dashed #2a2d35" }}>
+    <div
+      style={{
+        height: 320,
+        width: "100%",
+        display: "flex",
+        flexDirection: "column",
+        border: "1px dashed #2a2d35",
+      }}
+    >
       <ScreenHeader title="Actions" meta="6 waiting" metaTone="teal" />
       <ScreenBody {...args}>
         {queueItems.slice(0, 3).map((item, i) => (
-          <QueueItemRow key={`${item.subject}-${i}`} state={item.state} subject={item.subject} meta={item.meta} />
+          <QueueItemRow
+            key={`${item.subject}-${i}`}
+            state={item.state}
+            subject={item.subject}
+            meta={item.meta}
+          />
         ))}
       </ScreenBody>
       <TabBar />
@@ -62,7 +75,9 @@ export const FitsBetweenTheChrome = meta.story({
     const f = frame.getBoundingClientRect();
     const b = body.getBoundingClientRect();
     await expect(Math.round(b.height)).toBe(
-      Math.round(f.height - header.getBoundingClientRect().height - tabs.getBoundingClientRect().height - 2),
+      Math.round(
+        f.height - header.getBoundingClientRect().height - tabs.getBoundingClientRect().height - 2,
+      ),
     );
     // And the frame itself is still 320 tall: nothing pushed it open.
     await expect(Math.round(f.height)).toBe(320);
@@ -108,7 +123,13 @@ export const ChildrenKeepTheirHeightWhenTheBodyOverflows = meta.story({
               is a known contrast gap (design-feedback §4) and would fail the
               a11y gate for a reason that has nothing to do with this story. */}
           {queueItems.slice(0, 5).map((item, i) => (
-            <QueueItemRow key={`${id}-${i}`} state={item.state} subject={item.subject} meta={item.meta} note={item.note} />
+            <QueueItemRow
+              key={`${id}-${i}`}
+              state={item.state}
+              subject={item.subject}
+              meta={item.meta}
+              note={item.note}
+            />
           ))}
         </ScreenBody>
       </div>

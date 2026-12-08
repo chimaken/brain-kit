@@ -4,11 +4,7 @@ import { useRoving } from "../internal/roving.js";
 import { Button } from "../primitives/Button.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { InlineToast } from "../conversation/InlineToast.js";
-import {
-  ScaleList,
-  type AskUserListItem,
-  type AskUserListOption,
-} from "./AskUserListCard.js";
+import { ScaleList, type AskUserListItem, type AskUserListOption } from "./AskUserListCard.js";
 import { RankList } from "./AskUserRankCard.js";
 import { accent, color, font, token } from "../tokens.js";
 
@@ -102,14 +98,11 @@ function visibleIds(nodes: FormNode[], answers: FormAnswers): Set<string> {
 }
 function complete(node: FormNode, answer: FormAnswer | undefined): boolean {
   if (node.kind === "rank") return true;
-  if (node.kind === "text")
-    return typeof answer === "string" && !!answer.trim();
+  if (node.kind === "text") return typeof answer === "string" && !!answer.trim();
   if (!answer || typeof answer === "string") return false;
   if (node.kind === "single") return "value" in answer && !!answer.value.trim();
   if (node.kind === "multi")
-    return (
-      "values" in answer && (!!answer.values.length || !!answer.other?.trim())
-    );
+    return "values" in answer && (!!answer.values.length || !!answer.other?.trim());
   return (
     "answers" in answer &&
     node.kind === "scale" &&
@@ -131,12 +124,10 @@ function countAnswer(answer: FormAnswer | undefined): number {
 }
 function pathTo(node: FormNode, nodes: FormNode[]): FormNode[] {
   const path = [node];
-  let parent =
-    node.showIf && nodes.find((entry) => entry.id === node.showIf!.node);
+  let parent = node.showIf && nodes.find((entry) => entry.id === node.showIf!.node);
   while (parent) {
     path.unshift(parent);
-    parent =
-      parent.showIf && nodes.find((entry) => entry.id === parent!.showIf!.node);
+    parent = parent.showIf && nodes.find((entry) => entry.id === parent!.showIf!.node);
   }
   return path;
 }
@@ -146,19 +137,14 @@ interface SummaryRecord {
   lines: string[];
   more?: { label: string; lines: string[] };
 }
-function summaryRecords(
-  nodes: FormNode[],
-  answers: FormAnswers,
-): SummaryRecord[] {
+function summaryRecords(nodes: FormNode[], answers: FormAnswers): SummaryRecord[] {
   const visible = visibleIds(nodes, answers);
   const records: SummaryRecord[] = [];
   for (const node of nodes) {
     if (!visible.has(node.id)) continue;
     if (
       (node.kind === "single" || node.kind === "multi") &&
-      nodes.some(
-        (child) => visible.has(child.id) && child.showIf?.node === node.id,
-      )
+      nodes.some((child) => visible.has(child.id) && child.showIf?.node === node.id)
     )
       continue;
     const path = pathTo(node, nodes)
@@ -174,21 +160,14 @@ function summaryRecords(
           : node.items.map((item) => item.id);
       const labels = new Map(node.items.map((item) => [item.id, item.label]));
       const count = node.cutoff ?? Math.min(5, order.length);
-      record.heading = path.length
-        ? path.join(" → ")
-        : (node.header ?? node.prompt);
-      record.lines = order
-        .slice(0, count)
-        .map((id, i) => `${i + 1}. ${labels.get(id) ?? id}`);
+      record.heading = path.length ? path.join(" → ") : (node.header ?? node.prompt);
+      record.lines = order.slice(0, count).map((id, i) => `${i + 1}. ${labels.get(id) ?? id}`);
       if (count < order.length)
         record.more = {
           label: `+${order.length - count} ${node.cutoff ? "not ranked" : "more, in order"}`,
           lines: order
             .slice(count)
-            .map(
-              (id, i) =>
-                `${node.cutoff ? "–" : `${i + count + 1}.`} ${labels.get(id) ?? id}`,
-            ),
+            .map((id, i) => `${node.cutoff ? "–" : `${i + count + 1}.`} ${labels.get(id) ?? id}`),
         };
     } else if (
       node.kind === "scale" &&
@@ -196,21 +175,16 @@ function summaryRecords(
       typeof answer !== "string" &&
       "answers" in answer
     ) {
-      record.heading = path.length
-        ? path.join(" → ")
-        : (node.header ?? node.prompt);
+      record.heading = path.length ? path.join(" → ") : (node.header ?? node.prompt);
       for (const option of node.scale) {
         const group = node.items
           .filter((item) => answer.answers[item.id] === option.label)
           .map((item) => item.label);
-        if (group.length)
-          record.lines.push(`${option.label}: ${group.join(" · ")}`);
+        if (group.length) record.lines.push(`${option.label}: ${group.join(" · ")}`);
       }
-      if (answer.skipped.length)
-        record.lines.push(`${answer.skipped.length} skipped`);
+      if (answer.skipped.length) record.lines.push(`${answer.skipped.length} skipped`);
       for (const item of node.items)
-        if (answer.notes?.[item.id])
-          record.lines.push(`${item.label}: “${answer.notes[item.id]}”`);
+        if (answer.notes?.[item.id]) record.lines.push(`${item.label}: “${answer.notes[item.id]}”`);
     } else {
       const value =
         typeof answer === "string"
@@ -218,15 +192,10 @@ function summaryRecords(
           : answer && "value" in answer
             ? answer.value
             : answer && "values" in answer
-              ? [
-                  ...answer.values,
-                  ...(answer.other ? [answer.other] : []),
-                ].join(" · ")
+              ? [...answer.values, ...(answer.other ? [answer.other] : [])].join(" · ")
               : "";
       record.lines = [
-        value
-          ? [...path, value].join(" → ")
-          : `${node.header ?? node.prompt} — skipped`,
+        value ? [...path, value].join(" → ") : `${node.header ?? node.prompt} — skipped`,
       ];
     }
     records.push(record);
@@ -238,11 +207,9 @@ function FormRecord({ record }: { record: SummaryRecord }) {
   return (
     <div className="bk-form-summary-answer" data-form-answer={record.id}>
       {record.heading ? <p>{record.heading}</p> : null}
-      {[...record.lines, ...(expanded ? (record.more?.lines ?? []) : [])].map(
-        (line, index) => (
-          <p key={index}>{line}</p>
-        ),
-      )}
+      {[...record.lines, ...(expanded ? (record.more?.lines ?? []) : [])].map((line, index) => (
+        <p key={index}>{line}</p>
+      ))}
       {record.more ? (
         <Button
           label={expanded ? "Show less" : record.more.label}
@@ -277,9 +244,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
   const visible = visibleIds(p.nodes, answers);
   const missing = p.nodes.filter(
     (node) =>
-      visible.has(node.id) &&
-      node.required !== false &&
-      !complete(node, own(answers, node.id)),
+      visible.has(node.id) && node.required !== false && !complete(node, own(answers, node.id)),
   );
   const moved = Object.entries(moving).find(([node]) => visible.has(node))?.[1];
   function focusNode(node: string) {
@@ -292,22 +257,11 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
   function change(node: FormNode, value: FormAnswer) {
     const next = { ...answers, [node.id]: value };
     const after = visibleIds(p.nodes, next);
-    const removed = p.nodes.filter(
-      (entry) => visible.has(entry.id) && !after.has(entry.id),
-    );
-    const added = p.nodes.filter(
-      (entry) => !visible.has(entry.id) && after.has(entry.id),
-    );
-    const count = removed.reduce(
-      (total, entry) => total + countAnswer(own(answers, entry.id)),
-      0,
-    );
+    const removed = p.nodes.filter((entry) => visible.has(entry.id) && !after.has(entry.id));
+    const added = p.nodes.filter((entry) => !visible.has(entry.id) && after.has(entry.id));
+    const count = removed.reduce((total, entry) => total + countAnswer(own(answers, entry.id)), 0);
     if (removed.length || added.length) {
-      setReceipt(
-        count
-          ? { parent: node.id, before: own(answers, node.id), count }
-          : null,
-      );
+      setReceipt(count ? { parent: node.id, before: own(answers, node.id), count } : null);
       setLive(
         [
           added.length
@@ -322,18 +276,10 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
           .filter(Boolean)
           .join(" "),
       );
-      setMoving(
-        Object.fromEntries(
-          Object.entries(moving).filter(([entry]) => after.has(entry)),
-        ),
-      );
+      setMoving(Object.fromEntries(Object.entries(moving).filter(([entry]) => after.has(entry))));
     }
     setAnswers(next);
-    setFlagged(
-      new Set(
-        [...flagged].filter((entry) => entry !== node.id && after.has(entry)),
-      ),
-    );
+    setFlagged(new Set([...flagged].filter((entry) => entry !== node.id && after.has(entry))));
   }
   function submit() {
     if (moved) {
@@ -342,9 +288,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
     }
     if (missing.length) {
       setFlagged(new Set(missing.map((node) => node.id)));
-      setLive(
-        `${missing.length} questions still need an answer. Moved to ${missing[0]!.prompt}`,
-      );
+      setLive(`${missing.length} questions still need an answer. Moved to ${missing[0]!.prompt}`);
       focusNode(missing[0]!.id);
       return;
     }
@@ -352,19 +296,10 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
     for (const node of p.nodes) {
       if (!visible.has(node.id)) continue;
       const answer = own(answers, node.id);
-      if (
-        answer !== undefined &&
-        (node.kind === "scale" || complete(node, answer))
-      )
-        pairs.push([
-          node.id,
-          typeof answer === "string" ? answer.trim() : answer,
-        ]);
+      if (answer !== undefined && (node.kind === "scale" || complete(node, answer)))
+        pairs.push([node.id, typeof answer === "string" ? answer.trim() : answer]);
       else if (node.kind === "rank")
-        pairs.push([
-          node.id,
-          { order: node.items.map((item) => item.id), unchanged: true },
-        ]);
+        pairs.push([node.id, { order: node.items.map((item) => item.id), unchanged: true }]);
     }
     p.onSubmit?.({
       answers: Object.fromEntries(pairs),
@@ -398,9 +333,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
       >
         <p id={`${id}-${node.id}-q`} className="bk-form-question">
           {node.prompt}
-          {node.required === false ? (
-            <span className="bk-form-hint"> · optional</span>
-          ) : null}
+          {node.required === false ? <span className="bk-form-hint"> · optional</span> : null}
         </p>
         {flagged.has(node.id) ? (
           <p className="bk-form-error">Answer this question to submit.</p>
@@ -447,9 +380,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
                 : undefined
             }
             itemNotes={
-              answer && typeof answer !== "string" && "notes" in answer
-                ? answer.notes
-                : undefined
+              answer && typeof answer !== "string" && "notes" in answer ? answer.notes : undefined
             }
             onChange={(value) =>
               change(node, {
@@ -461,15 +392,12 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
             }
             onComplete={() => {
               const next = p.nodes.find(
-                (entry, index) =>
-                  index > p.nodes.indexOf(node) && visible.has(entry.id),
+                (entry, index) => index > p.nodes.indexOf(node) && visible.has(entry.id),
               );
               if (next) focusNode(next.id);
               else
                 root.current
-                  ?.querySelector<HTMLElement>(
-                    "[data-form-submit] [role=button]",
-                  )
+                  ?.querySelector<HTMLElement>("[data-form-submit] [role=button]")
                   ?.focus({ preventScroll: true });
             }}
           />
@@ -482,9 +410,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
             cutoff={node.cutoff}
             singleKeys={p.singleKeys}
             order={
-              answer && typeof answer !== "string" && "order" in answer
-                ? answer.order
-                : undefined
+              answer && typeof answer !== "string" && "order" in answer ? answer.order : undefined
             }
             onChange={(value) => change(node, value)}
             onMoveChange={(label) =>
@@ -498,9 +424,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
           />
         ) : null}
         <div className="bk-form-branch">
-          {p.nodes
-            .filter((child) => child.showIf?.node === node.id)
-            .map(renderNode)}
+          {p.nodes.filter((child) => child.showIf?.node === node.id).map(renderNode)}
           {receipt?.parent === node.id ? (
             <div className="bk-form-receipt">
               <InlineToast
@@ -555,19 +479,16 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
   const recorded = p.answers ?? answers;
   const records = state === "answered" ? summaryRecords(p.nodes, recorded) : [];
   const longRecord =
-    records.length > 4 &&
-    records.reduce((total, record) => total + record.lines.length, 0) > 6;
+    records.length > 4 && records.reduce((total, record) => total + record.lines.length, 0) > 6;
   return (
     <div
       ref={root}
       className="bk-askform"
       data-state={state}
       onFocusCapture={(event) => {
-        const nodeId = (event.target as HTMLElement).closest<HTMLElement>(
-          "[data-form-node]",
-        )?.dataset.formNode;
-        if (nodeId)
-          setFocusedKind(p.nodes.find((node) => node.id === nodeId)?.kind);
+        const nodeId = (event.target as HTMLElement).closest<HTMLElement>("[data-form-node]")
+          ?.dataset.formNode;
+        if (nodeId) setFocusedKind(p.nodes.find((node) => node.id === nodeId)?.kind);
       }}
       role="group"
       aria-labelledby={`${id}-q`}
@@ -594,7 +515,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
           <Icon
             icon={
               state === "answered"
-                ? p.recordIcon ?? "resolved"
+                ? (p.recordIcon ?? "resolved")
                 : state === "dismissed"
                   ? "later"
                   : "ask"
@@ -604,7 +525,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
           {state === "pending"
             ? (p.prompt ?? "Brain needs your input")
             : state === "answered"
-              ? p.recordHead ?? "Answered"
+              ? (p.recordHead ?? "Answered")
               : "Unanswered — the turn ended"}
         </div>
         <div className="bk-form-title">
@@ -631,13 +552,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
             <span className="bk-form-hint" aria-live="off">
               {missing.length ? `${missing.length} left` : "Ready"}
             </span>
-            <Button
-              label="Dismiss"
-              tone="quiet"
-              size="sm"
-              block={false}
-              onClick={p.onDismiss}
-            />
+            <Button label="Dismiss" tone="quiet" size="sm" block={false} onClick={p.onDismiss} />
             <span data-form-submit="" tabIndex={-1}>
               <Button
                 label={
@@ -659,17 +574,13 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
       ) : state === "answered" ? (
         <>
           <div className="bk-form-record">
-            {(longRecord && !expanded ? records.slice(0, 4) : records).map(
-              (record) => (
-                <FormRecord key={record.id} record={record} />
-              ),
-            )}
+            {(longRecord && !expanded ? records.slice(0, 4) : records).map((record) => (
+              <FormRecord key={record.id} record={record} />
+            ))}
           </div>
           {longRecord ? (
             <Button
-              label={
-                expanded ? "Show less" : `${records.length - 4} more answers`
-              }
+              label={expanded ? "Show less" : `${records.length - 4} more answers`}
               tone="quiet"
               size="sm"
               block={false}
@@ -682,13 +593,7 @@ export function AskUserFormCard(p: AskUserFormCardProps) {
         <div className="bk-form-actions">
           <span>{p.lapsedNote ?? "Dismissed"}</span>
           {p.onAskAgain ? (
-            <Button
-              label="Ask again"
-              tone="quiet"
-              size="sm"
-              block={false}
-              onClick={p.onAskAgain}
-            />
+            <Button label="Ask again" tone="quiet" size="sm" block={false} onClick={p.onAskAgain} />
           ) : null}
         </div>
       )}
@@ -705,8 +610,7 @@ function FormChoice(p: {
   labelId: string;
   onChange: (answer: FormAnswer) => void;
 }) {
-  const answer =
-    p.answer && typeof p.answer !== "string" ? p.answer : undefined;
+  const answer = p.answer && typeof p.answer !== "string" ? p.answer : undefined;
   const multi = p.node.kind === "multi";
   const values = selections(p.answer);
   const other =
@@ -722,8 +626,7 @@ function FormChoice(p: {
   );
   const [preview, setPreview] = useState<string | undefined>();
   function pick(label: string, isOther = false) {
-    if (!multi)
-      p.onChange(isOther ? { value: "", other: true } : { value: label });
+    if (!multi) p.onChange(isOther ? { value: "", other: true } : { value: label });
     else {
       const selected = values.includes(label)
         ? values.filter((value) => value !== label)

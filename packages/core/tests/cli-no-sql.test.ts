@@ -32,7 +32,12 @@ function sourceFiles(dir: string): string[] {
 /** Whether `declaration` is inside bun:sqlite's `declare module "bun:sqlite"`. */
 function fromBunSqlite(declaration: ts.Declaration): boolean {
   for (let node: ts.Node | undefined = declaration; node; node = node.parent) {
-    if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name) && node.name.text === "bun:sqlite") return true;
+    if (
+      ts.isModuleDeclaration(node) &&
+      ts.isStringLiteral(node.name) &&
+      node.name.text === "bun:sqlite"
+    )
+      return true;
   }
   return false;
 }
@@ -40,7 +45,13 @@ function fromBunSqlite(declaration: ts.Declaration): boolean {
 /** Every `file:line: receiver.method(` call on a bun:sqlite handle in `files`. */
 export function findDatabaseCalls(files: string[]): string[] {
   const config = ts.readConfigFile(join(ROOT, "tsconfig.json"), ts.sys.readFile);
-  const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, ROOT, undefined, join(ROOT, "tsconfig.json"));
+  const { options } = ts.parseJsonConfigFileContent(
+    config.config,
+    ts.sys,
+    ROOT,
+    undefined,
+    join(ROOT, "tsconfig.json"),
+  );
   const program = ts.createProgram(files, { ...options, noEmit: true });
   const checker = program.getTypeChecker();
   const found: string[] = [];
@@ -51,11 +62,17 @@ export function findDatabaseCalls(files: string[]): string[] {
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
         const method = node.expression.name.text;
         if (SQL_METHODS.has(method)) {
-          const declarations = checker.getSymbolAtLocation(node.expression.name)?.declarations ?? [];
-          const sql = declarations.length === 0 ? UNTYPED_SQL_METHODS.has(method) : declarations.some(fromBunSqlite);
+          const declarations =
+            checker.getSymbolAtLocation(node.expression.name)?.declarations ?? [];
+          const sql =
+            declarations.length === 0
+              ? UNTYPED_SQL_METHODS.has(method)
+              : declarations.some(fromBunSqlite);
           if (sql) {
             const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-            found.push(`${relative(ROOT, file).split(sep).join("/")}:${line + 1}: ${node.expression.getText(source).replace(/\s+/g, " ")}(`);
+            found.push(
+              `${relative(ROOT, file).split(sep).join("/")}:${line + 1}: ${node.expression.getText(source).replace(/\s+/g, " ")}(`,
+            );
           }
         }
       }
@@ -85,7 +102,7 @@ describe("CLI commands hold no SQL", () => {
           'db.prepare("SELECT 1").get();',
           'db.query("SELECT 2").all();',
           'db.run("SELECT 3");',
-          'const alias = db;',
+          "const alias = db;",
           'const statement = alias.prepare("SELECT 4");',
           "statement.run();",
           "const command = { run(args: string[]) { return args; } };",
@@ -94,15 +111,15 @@ describe("CLI commands hold no SQL", () => {
           'loose.query("SELECT 5");',
           "loose.run();",
           "",
-        ].join("\n")
+        ].join("\n"),
       );
       expect(findDatabaseCalls([probe]).map((hit) => hit.slice(hit.indexOf(":") + 1))).toEqual([
-        '3: db.prepare(',
-        '4: db.query(',
-        '5: db.run(',
-        '7: alias.prepare(',
-        '8: statement.run(',
-        '12: loose.query(',
+        "3: db.prepare(",
+        "4: db.query(",
+        "5: db.run(",
+        "7: alias.prepare(",
+        "8: statement.run(",
+        "12: loose.query(",
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

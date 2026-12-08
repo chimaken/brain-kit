@@ -23,7 +23,9 @@ async function mount(theme: string, props: ButtonProps = {}) {
   host.style.cssText = "padding:24px;width:320px";
   document.body.append(host);
   root = createRoot(host);
-  flushSync(() => root!.render(createElement(Button, { label: "Sail for Ithaca", size: "sm", ...props })));
+  flushSync(() =>
+    root!.render(createElement(Button, { label: "Sail for Ithaca", size: "sm", ...props })),
+  );
   const button = host.firstElementChild as HTMLElement;
   expect(button.textContent).toBe("Sail for Ithaca");
   expect(button.getBoundingClientRect().width).toBeGreaterThan(0);
@@ -33,7 +35,10 @@ async function mount(theme: string, props: ButtonProps = {}) {
 afterEach(async () => {
   await commands.buttonPointer("up");
   if (host) await userEvent.unhover(host);
-  root?.unmount(); host?.remove(); root = undefined; host = undefined;
+  root?.unmount();
+  host?.remove();
+  root = undefined;
+  host = undefined;
   if (previousTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = previousTheme;
   if (previousViewport) await page.viewport(previousViewport.width, previousViewport.height);
@@ -56,12 +61,18 @@ function expectedPaint(tone: ButtonTone, hover: boolean) {
     danger: ["transparent", token("button-border-danger"), accent.red.ink],
     suggest: [token("button-tint-suggest"), token("button-border-suggest"), accent.amber.ink],
   }[tone];
-  const values = hover ? ["bg", "border", "fg"].map(part => `var(--bk-button-hover-${part}-${tone})`) : rest;
+  const values = hover
+    ? ["bg", "border", "fg"].map((part) => `var(--bk-button-hover-${part}-${tone})`)
+    : rest;
   swatch.style.background = values[0]!;
   swatch.style.border = `1px solid ${values[1]}`;
   swatch.style.color = values[2]!;
   host!.append(swatch);
-  try { return paint(swatch); } finally { swatch.remove(); }
+  try {
+    return paint(swatch);
+  } finally {
+    swatch.remove();
+  }
 }
 
 for (const theme of ["dark", "light"]) {
@@ -69,7 +80,8 @@ for (const theme of ["dark", "light"]) {
     test(`shared Button native hover paint: ${theme} ${tone}`, async () => {
       const click = vi.fn();
       const button = await mount(theme, { tone, onClick: click });
-      const rest = expectedPaint(tone, false), hover = expectedPaint(tone, true);
+      const rest = expectedPaint(tone, false),
+        hover = expectedPaint(tone, true);
       // Some paper tints stay transparent; at least one paint channel must differ.
       expect(hover, "fixture has distinct rest and hover paint").not.toEqual(rest);
       expect(paint(button), "shared Button rest paint").toEqual(rest);
@@ -93,7 +105,11 @@ for (const theme of ["dark", "light"]) {
     for (const state of ["decorative", "disabled"] as const) {
       test(`shared Button inert paint: ${theme} ${tone} ${state}`, async () => {
         const click = vi.fn();
-        const button = await mount(theme, { tone, onClick: state === "disabled" ? click : undefined, disabled: state === "disabled" });
+        const button = await mount(theme, {
+          tone,
+          onClick: state === "disabled" ? click : undefined,
+          disabled: state === "disabled",
+        });
         const rest = expectedPaint(tone, false);
         expect(paint(button)).toEqual(rest);
         // Disabled hit testing targets its host; hovering it still sends a real mouse.
@@ -148,15 +164,34 @@ for (const theme of ["dark", "light"]) {
 
   for (const property of ["background", "border", "color", "border-free"] as const) {
     test(`shared Button caller-owned style wins: ${theme} ${property}`, async () => {
-      const style = property === "background" ? { background: color.canvas } : property === "border" ? { border: `3px dashed ${color.ink}` } : property === "color" ? { color: color.ink } : { border: "none", padding: "6px 12px", width: "auto", flex: "1 1 0" };
+      const style =
+        property === "background"
+          ? { background: color.canvas }
+          : property === "border"
+            ? { border: `3px dashed ${color.ink}` }
+            : property === "color"
+              ? { color: color.ink }
+              : { border: "none", padding: "6px 12px", width: "auto", flex: "1 1 0" };
       const button = await mount(theme, { tone: "affirm", onClick: vi.fn(), style });
-      const rest = paint(button), hover = expectedPaint("affirm", true);
+      const rest = paint(button),
+        hover = expectedPaint("affirm", true);
       await userEvent.hover(button);
       const painted = paint(button);
-      if (property === "background") { expect(painted.background).toBe(rest.background); expect(painted.foreground).toBe(hover.foreground); }
-      else if (property === "color") { expect(painted.foreground).toBe(rest.foreground); expect(painted.background).toBe(hover.background); }
-      else if (property === "border") { expect(painted.border).toBe(rest.border); expect(getComputedStyle(button).borderTopStyle).toBe("dashed"); expect(getComputedStyle(button).borderTopWidth).toBe("3px"); }
-      else { expect(getComputedStyle(button).borderTopWidth).toBe("0px"); expect(getComputedStyle(button).padding).toBe("6px 12px"); expect(button.style.width).toBe("auto"); }
+      if (property === "background") {
+        expect(painted.background).toBe(rest.background);
+        expect(painted.foreground).toBe(hover.foreground);
+      } else if (property === "color") {
+        expect(painted.foreground).toBe(rest.foreground);
+        expect(painted.background).toBe(hover.background);
+      } else if (property === "border") {
+        expect(painted.border).toBe(rest.border);
+        expect(getComputedStyle(button).borderTopStyle).toBe("dashed");
+        expect(getComputedStyle(button).borderTopWidth).toBe("3px");
+      } else {
+        expect(getComputedStyle(button).borderTopWidth).toBe("0px");
+        expect(getComputedStyle(button).padding).toBe("6px 12px");
+        expect(button.style.width).toBe("auto");
+      }
       await userEvent.unhover(button);
       expect(paint(button)).toEqual(rest);
     });
@@ -168,7 +203,23 @@ for (const theme of ["dark", "light"]) {
       await page.viewport(width, 900);
       host!.style.cssText = `padding:24px;width:${width}px;background:${color.canvas};display:grid;gap:12px`;
       host!.dataset.buttonGallery = "";
-      flushSync(() => root!.render(createElement("div", { style: { display: "grid", gap: 12 } }, tones.map(tone => createElement(Button, { key: tone, tone, label: `Sail for Ithaca · ${tone}`, onClick: vi.fn(), block: false })))));
+      flushSync(() =>
+        root!.render(
+          createElement(
+            "div",
+            { style: { display: "grid", gap: 12 } },
+            tones.map((tone) =>
+              createElement(Button, {
+                key: tone,
+                tone,
+                label: `Sail for Ithaca · ${tone}`,
+                onClick: vi.fn(),
+                block: false,
+              }),
+            ),
+          ),
+        ),
+      );
       expect(host!.querySelectorAll('[role="button"]')).toHaveLength(6);
       await commands.buttonCapture(`${theme}-${width}`);
     });

@@ -77,7 +77,11 @@ export const TRUSTED_JOB_NAMES: ReadonlySet<string> = new Set(["digest"]);
  * exactly this argv ({@link isSyncJob}); the crontab line below is its shell
  * spelling.
  */
-export const SYNC_JOB_COMMAND: readonly string[] = ["sh", "-c", "brain sync --json && brain index >&2"];
+export const SYNC_JOB_COMMAND: readonly string[] = [
+  "sh",
+  "-c",
+  "brain sync --json && brain index >&2",
+];
 
 /** Whether a job is the base sync job this module emits, and no other. */
 export function isSyncJob(jobName: string, command: readonly string[]): boolean {
@@ -142,9 +146,7 @@ export function emitCrontab(options: EmitCrontabOptions): string {
   assertSingleLine("pathLine", pathLine);
   assertSingleLine("user", user);
 
-  const validatedExtraNames = parseSubprocessEnvExtra(
-    subprocessEnvExtraNames.join(",")
-  );
+  const validatedExtraNames = parseSubprocessEnvExtra(subprocessEnvExtraNames.join(","));
   const wrapper =
     validatedExtraNames.length === 0
       ? wrapperCommand
@@ -169,10 +171,14 @@ export function emitCrontab(options: EmitCrontabOptions): string {
     // backlog and last-run date move, and no content is edited. It runs
     // repository code, so it goes through the wrapper and is never trusted.
     ...(hygiene
-      ? [`0 6 * * 1 ${user} cd / && ${wrapper} hygiene -- brain hygiene reconcile 2>&1 | logger -t brain-hygiene`]
+      ? [
+          `0 6 * * 1 ${user} cd / && ${wrapper} hygiene -- brain hygiene reconcile 2>&1 | logger -t brain-hygiene`,
+        ]
       : []),
     ...(propagation
-      ? [`45 5 * * * ${user} cd / && ${wrapper} hygiene-propagation -- brain hygiene propagation --json 2>&1 | logger -t brain-hygiene-propagation`]
+      ? [
+          `45 5 * * * ${user} cd / && ${wrapper} hygiene-propagation -- brain hygiene propagation --json 2>&1 | logger -t brain-hygiene-propagation`,
+        ]
       : []),
     "",
     "# Module jobs (from enabled modules' cron manifests, when exposed)",
@@ -193,7 +199,7 @@ export function emitCrontab(options: EmitCrontabOptions): string {
         // keeps it off them if that ever changes, from this same set.
         if (TRUSTED_JOB_NAMES.has(jobName)) continue;
         lines.push(
-          `${entry.schedule} ${user} cd / && ${wrapper} ${jobName} -- brain ${entry.command} 2>&1 | logger -t brain-${jobName}`
+          `${entry.schedule} ${user} cd / && ${wrapper} ${jobName} -- brain ${entry.command} 2>&1 | logger -t brain-${jobName}`,
         );
       }
     }
@@ -204,13 +210,13 @@ export function emitCrontab(options: EmitCrontabOptions): string {
       module &&
       typeof module === "object" &&
       Array.isArray(module.commands) &&
-      module.commands.includes("jobs")
+      module.commands.includes("jobs"),
   );
   // Keep the historical standalone scraper fallback for brain repositories
   // that have not moved their jobs workflow to an enabled module.
   if (!jobsModuleEnabled && legacyScraperPresent) {
     lines.push(
-      `0 4 * * * ${user} cd / && ${wrapper} jobs -- bun scripts/jobs/scrape-all.ts --api-only 2>&1 | logger -t brain-jobs`
+      `0 4 * * * ${user} cd / && ${wrapper} jobs -- bun scripts/jobs/scrape-all.ts --api-only 2>&1 | logger -t brain-jobs`,
     );
   }
 
@@ -276,9 +282,7 @@ const CRON_ENV_ORDER: readonly string[] = [
 export const CRON_ENV_NAMES = Object.freeze(
   (() => {
     const audience = Object.entries(SUBPROCESS_ENV)
-      .filter(([, audiences]) =>
-        (audiences as readonly SubprocessEnvAudience[]).includes("cron")
-      )
+      .filter(([, audiences]) => (audiences as readonly SubprocessEnvAudience[]).includes("cron"))
       .map(([name]) => name)
       .filter((name) => !CRON_ENV_EXCLUSIONS.has(name));
     const ordered = new Set(CRON_ENV_ORDER);
@@ -287,11 +291,11 @@ export const CRON_ENV_NAMES = Object.freeze(
     if (missing.length > 0 || extra.length > 0) {
       throw new Error(
         "cron environment list drifted from SUBPROCESS_ENV's cron audience: " +
-          `unordered=[${missing.join(", ")}] unknown=[${extra.join(", ")}]`
+          `unordered=[${missing.join(", ")}] unknown=[${extra.join(", ")}]`,
       );
     }
     return CRON_ENV_ORDER.slice();
-  })()
+  })(),
 );
 
 /** Emit the pam_env input consumed by scheduled jobs. */
@@ -311,8 +315,10 @@ export const CRON_ENV_NAMES = Object.freeze(
  * file byte-identical.
  */
 export const CRON_CONTROL_ENV_NAMES: readonly string[] = [
-  "BRAIN_UI_NATIVE_BRAIN_SOCKET", "BRAIN_UI_NATIVE_BRAIN_LEASE_PATH",
-  "BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS", "BRAIN_UI_NATIVE_BRAIN_DELTA_BYTES",
+  "BRAIN_UI_NATIVE_BRAIN_SOCKET",
+  "BRAIN_UI_NATIVE_BRAIN_LEASE_PATH",
+  "BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS",
+  "BRAIN_UI_NATIVE_BRAIN_DELTA_BYTES",
   "BRAIN_UI_EXEC_WRAPPER",
   "BRAIN_UI_EXEC_KILLER",
   "BRAIN_UI_MAINTENANCE_TEMP_BYTES",
@@ -323,18 +329,20 @@ export const CRON_CONTROL_ENV_NAMES: readonly string[] = [
   "BRAIN_UI_MODULE_GITHUB_TOKEN",
   "BRAIN_UI_MODULE_GITHUB_WRITES",
   // The settings the server's private-state layout derives from (#4498): the runner checks the same paths, no job receives them.
-  "BRAIN_UI_INBOX_POKE_TOKEN_FILE", "BRAIN_UI_COMPUTE_KEYS", "BRAIN_UI_COMPUTE_STATE_DIR",
+  "BRAIN_UI_INBOX_POKE_TOKEN_FILE",
+  "BRAIN_UI_COMPUTE_KEYS",
+  "BRAIN_UI_COMPUTE_STATE_DIR",
 ];
 
 export function emitEnvironment(
   env: Record<string, string | undefined>,
-  extraNames: readonly string[] = []
+  extraNames: readonly string[] = [],
 ): string {
   const lines: string[] = [];
   const names = [
     ...CRON_ENV_NAMES,
     ...parseSubprocessEnvExtra(extraNames.join(",")).filter(
-      (name) => !CRON_ENV_NAMES.includes(name)
+      (name) => !CRON_ENV_NAMES.includes(name),
     ),
     ...CRON_CONTROL_ENV_NAMES.filter((name) => !CRON_ENV_NAMES.includes(name)),
   ];

@@ -62,7 +62,8 @@ const FALLBACK: Step[] = [
 
 export function StepList(p: StepListProps) {
   const v = p.variant || "numbered";
-  if (p.steps && !Array.isArray(p.steps)) warnOnce("StepList: `steps` is not an array; no steps will render.");
+  if (p.steps && !Array.isArray(p.steps))
+    warnOnce("StepList: `steps` is not an array; no steps will render.");
   // `p.steps || FALLBACK`, exactly as the source spells it: an EMPTY array is
   // truthy, so a caller who passes `[]` gets an empty list rather than the
   // fallback. That distinction is the whole point of a fallback — it stands in
@@ -133,7 +134,11 @@ export function StepList(p: StepListProps) {
               : "transparent",
           // The ring: 2px for the current step, 1px for a todo one. The
           // difference is the one cue that survives a grayscale print.
-          border: done ? "none" : current ? `2px solid ${accent.amber.ink}` : `1px solid ${color.edge}`,
+          border: done
+            ? "none"
+            : current
+              ? `2px solid ${accent.amber.ink}`
+              : `1px solid ${color.edge}`,
           color: done ? color.onInkSolid : ink,
           animation: current && p.pulse !== false ? "breathe 2s ease-in-out infinite" : undefined,
         };

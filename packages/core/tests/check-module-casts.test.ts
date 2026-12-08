@@ -43,7 +43,7 @@ describe("check-module-casts", () => {
     expect(lines(fixture)).toEqual([1, 3]);
     // The report collapses the break so each finding stays one line.
     expect(scanText("fixture.ts", fixture)[0]!.text).toBe(
-      "ctx.config as SomeExtremelyLongModuleConfigurationTypeName"
+      "ctx.config as SomeExtremelyLongModuleConfigurationTypeName",
     );
   });
 

@@ -10,7 +10,9 @@ const probeDir = mkdtempSync(join(consumer, ".query-package-probe-"));
 const missingRoot = mkdtempSync(join(tmpdir(), "brain-query-package-"));
 const probe = join(probeDir, "probe.ts");
 try {
-  await Bun.write(probe, `
+  await Bun.write(
+    probe,
+    `
 import * as queries from "@schlessera/brain/queries";
 const brainPath = ${JSON.stringify(missingRoot)};
 const calls = [
@@ -31,25 +33,42 @@ for (const call of calls) {
   }
 }
 console.log("nine packed query operations: safe runtime results");
-`);
-  const source = Bun.spawn([process.execPath, probe], { cwd: consumer, stdout: "inherit", stderr: "inherit", stdin: "ignore" });
-  if (await source.exited !== 0)
-    throw new Error("Query package source imports failed");
+`,
+  );
+  const source = Bun.spawn([process.execPath, probe], {
+    cwd: consumer,
+    stdout: "inherit",
+    stderr: "inherit",
+    stdin: "ignore",
+  });
+  if ((await source.exited) !== 0) throw new Error("Query package source imports failed");
   // Node is an ordinary bundler target: it selects default JS, without a
   // custom/forced condition. Bun executes the bundle's native bun:sqlite import.
-  const built = await Bun.build({ entrypoints: [probe], target: "node", format: "esm", outdir: join(probeDir, "built"), external: ["bun:sqlite"], metafile: true });
-  if (!built.success)
-    throw new Error(`Query consumer build failed: ${built.logs.join("\n")}`);
+  const built = await Bun.build({
+    entrypoints: [probe],
+    target: "node",
+    format: "esm",
+    outdir: join(probeDir, "built"),
+    external: ["bun:sqlite"],
+    metafile: true,
+  });
+  if (!built.success) throw new Error(`Query consumer build failed: ${built.logs.join("\n")}`);
   const inputs = Object.keys(built.metafile?.inputs ?? {});
-  if (!inputs.some(path => path.endsWith("/dist/queries/index.js")) || inputs.some(path => path.includes("/brain/src/"))) {
+  if (
+    !inputs.some((path) => path.endsWith("/dist/queries/index.js")) ||
+    inputs.some((path) => path.includes("/brain/src/"))
+  ) {
     throw new Error("Ordinary default consumer did not select compiled query JavaScript");
   }
-  const runtime = Bun.spawn([process.execPath, built.outputs[0].path], { cwd: consumer, stdout: "inherit", stderr: "inherit", stdin: "ignore" });
-  if (await runtime.exited !== 0)
-    throw new Error("Query package compiled imports failed");
+  const runtime = Bun.spawn([process.execPath, built.outputs[0].path], {
+    cwd: consumer,
+    stdout: "inherit",
+    stderr: "inherit",
+    stdin: "ignore",
+  });
+  if ((await runtime.exited) !== 0) throw new Error("Query package compiled imports failed");
   console.log("query package: source and default JavaScript consumer checks pass");
-}
-finally {
+} finally {
   rmSync(probeDir, { recursive: true, force: true });
   rmSync(missingRoot, { recursive: true, force: true });
 }

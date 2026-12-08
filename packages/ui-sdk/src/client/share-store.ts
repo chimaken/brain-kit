@@ -52,7 +52,11 @@ type ReviewBinding = { account: string; generation: string };
  * A crash between the two databases must not let another account adopt it.
  * Callers hold the origin-wide share lock until transfer has committed.
  */
-export async function bindStoredShare(id: string, binding: ReviewBinding, isCurrent: () => boolean): Promise<StoredShare | undefined> {
+export async function bindStoredShare(
+  id: string,
+  binding: ReviewBinding,
+  isCurrent: () => boolean,
+): Promise<StoredShare | undefined> {
   const db = await openDatabase();
   try {
     return await new Promise((resolve, reject) => {
@@ -61,30 +65,56 @@ export async function bindStoredShare(id: string, binding: ReviewBinding, isCurr
       let result: StoredShare | undefined;
       let failure: unknown;
       tx.oncomplete = () => resolve(result);
-      tx.onabort = tx.onerror = () => reject(failure ?? tx.error ?? new Error("indexeddb_transaction_failed"));
+      tx.onabort = tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error("indexeddb_transaction_failed"));
       const read = shares.get(id);
       read.onsuccess = () => {
         try {
-          if (!isCurrent()) { tx.abort(); return; }
+          if (!isCurrent()) {
+            tx.abort();
+            return;
+          }
           const row = read.result as (StoredShare & { reviewBinding?: ReviewBinding }) | undefined;
-          if (!row || (row.reviewBinding && (row.reviewBinding.account !== binding.account || row.reviewBinding.generation !== binding.generation))) return;
+          if (
+            !row ||
+            (row.reviewBinding &&
+              (row.reviewBinding.account !== binding.account ||
+                row.reviewBinding.generation !== binding.generation))
+          )
+            return;
           const { reviewBinding: _binding, ...record } = row;
           result = record;
           shares.put({ ...record, reviewBinding: binding });
-        } catch (error) { failure = error; tx.abort(); }
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
       };
     });
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 }
 
 /** Transfer remnants are included in intentional account sign-out. */
-export async function boundStoredShares(account: string): Promise<Array<{ id: string; generation: string }>> {
-  const rows = await withStore("readonly", store => store.getAll()) as Array<StoredShare & { reviewBinding?: ReviewBinding }>;
-  return rows.flatMap(row => row.reviewBinding?.account === account ? [{ id: row.id, generation: row.reviewBinding.generation }] : []);
+export async function boundStoredShares(
+  account: string,
+): Promise<Array<{ id: string; generation: string }>> {
+  const rows = (await withStore("readonly", (store) => store.getAll())) as Array<
+    StoredShare & { reviewBinding?: ReviewBinding }
+  >;
+  return rows.flatMap((row) =>
+    row.reviewBinding?.account === account
+      ? [{ id: row.id, generation: row.reviewBinding.generation }]
+      : [],
+  );
 }
 
 /** Old writers are fenced before this atomic cleanup; fresh sign-ins stay intact. */
-export async function clearBoundStoredShares(account: string, generations: readonly string[]): Promise<void> {
+export async function clearBoundStoredShares(
+  account: string,
+  generations: readonly string[],
+): Promise<void> {
   const db = await openDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -95,11 +125,17 @@ export async function clearBoundStoredShares(account: string, generations: reado
       const read = shares.getAll();
       read.onsuccess = () => {
         for (const row of read.result as Array<StoredShare & { reviewBinding?: ReviewBinding }>) {
-          if (row.reviewBinding?.account === account && generations.includes(row.reviewBinding.generation)) shares.delete(row.id);
+          if (
+            row.reviewBinding?.account === account &&
+            generations.includes(row.reviewBinding.generation)
+          )
+            shares.delete(row.id);
         }
       };
     });
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 }
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
@@ -128,7 +164,7 @@ function openDatabase(): Promise<IDBDatabase> {
 
 async function withStore<T>(
   mode: IDBTransactionMode,
-  run: (store: IDBObjectStore) => IDBRequest<T>
+  run: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   const db = await openDatabase();
   try {
@@ -136,8 +172,7 @@ async function withStore<T>(
     const result = await request(run(tx.objectStore(STORE_NAME)));
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onabort = tx.onerror = () =>
-        reject(tx.error ?? new Error("indexeddb_transaction_failed"));
+      tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("indexeddb_transaction_failed"));
     });
     return result;
   } finally {
@@ -155,8 +190,7 @@ async function takeFromDatabase(id: string): Promise<StoredShare | undefined> {
     if (record) await request(objectStore.delete(id));
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
-      tx.onabort = tx.onerror = () =>
-        reject(tx.error ?? new Error("indexeddb_transaction_failed"));
+      tx.onabort = tx.onerror = () => reject(tx.error ?? new Error("indexeddb_transaction_failed"));
     });
     return record;
   } finally {
@@ -209,11 +243,9 @@ export function setShareStoreForTests(next: ShareStore | null): void {
 export async function pruneStoredShares(
   store: ShareStore,
   ttlMs: number,
-  now: number = Date.now()
+  now: number = Date.now(),
 ): Promise<number> {
-  const stale = (await store.list()).filter(
-    (record) => now - record.receivedAt > ttlMs
-  );
+  const stale = (await store.list()).filter((record) => now - record.receivedAt > ttlMs);
   for (const record of stale) await store.delete(record.id);
   return stale.length;
 }

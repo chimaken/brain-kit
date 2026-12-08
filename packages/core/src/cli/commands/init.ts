@@ -7,7 +7,11 @@ import { openDatabase } from "../../lib/db.js";
 import { indexAll } from "../../lib/indexer.js";
 import { validate } from "../../lib/validate.js";
 import { CORE_TYPES, isPersonalized } from "../../lib/config.js";
-import { COMPLETION_PROVIDERS, DEFAULT_EMBEDDING_PROVIDER, EMBEDDING_PROVIDERS } from "../../lib/registry.js";
+import {
+  COMPLETION_PROVIDERS,
+  DEFAULT_EMBEDDING_PROVIDER,
+  EMBEDDING_PROVIDERS,
+} from "../../lib/registry.js";
 import type { CoreCommand, CliContext } from "../types.js";
 import { emit, parseArgs, today, UsageError } from "../io.js";
 import { gitConfig, isGitRepo } from "../../lib/sync/git.js";
@@ -175,7 +179,9 @@ export const initCommand: CoreCommand = {
       const result = await initDefault(cli);
       emit(cli.json, result, () => {
         console.log("brain init --default complete:");
-        console.log(`  created: ${(result.created as string[]).join(", ") || "(nothing — everything was already in place)"}`);
+        console.log(
+          `  created: ${(result.created as string[]).join(", ") || "(nothing — everything was already in place)"}`,
+        );
         const idx = result.indexed as { total: number };
         console.log(`  indexed: ${idx.total} document(s)`);
         const v = result.validation as { errors: number; warnings: number };

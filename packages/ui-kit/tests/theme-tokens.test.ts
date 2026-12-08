@@ -79,12 +79,16 @@ describe("design tokens", () => {
     for (const surface of ["chip", "surface", "callout"]) {
       for (const accent of ["amber", "gold", "teal", "purple", "blue", "red"]) {
         expect(dark(`${surface}-tint-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(0[4-9]|1[0-4]?)\)$/);
-        expect(dark(`${surface}-border-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(3[0-9]?|4[0-9]?|5)\)$/);
+        expect(dark(`${surface}-border-${accent}`)).toMatch(
+          /^rgba\([\d,]+,0\.(3[0-9]?|4[0-9]?|5)\)$/,
+        );
         // On paper the band moves up — tints at 8-16%, borders at 35-60% —
         // because the same alpha that lifts a panel off black vanishes on
         // cream. The design's own words: "tints go up, not down".
         expect(light(`${surface}-tint-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(0[8-9]|1[0-6])\)$/);
-        expect(light(`${surface}-border-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(3[5-9]|4[0-9]?|5[0-9]?|6)\)$/);
+        expect(light(`${surface}-border-${accent}`)).toMatch(
+          /^rgba\([\d,]+,0\.(3[5-9]|4[0-9]?|5[0-9]?|6)\)$/,
+        );
       }
     }
   });
@@ -126,7 +130,9 @@ describe("design tokens", () => {
   });
 
   test("the spacing set is the design's irregular one, not a 4px grid", () => {
-    const values = [...tailwindTheme.matchAll(/--spacing-(\d+): (\d+)px;/g)].map((m) => Number(m[2]));
+    const values = [...tailwindTheme.matchAll(/--spacing-(\d+): (\d+)px;/g)].map((m) =>
+      Number(m[2]),
+    );
     expect(values).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 26]);
     // The giveaway for a "tidied" scale: every step a multiple of four.
     expect(values.every((v) => v % 4 === 0)).toBe(false);
@@ -163,7 +169,10 @@ describe("design tokens", () => {
     //
     // Comments are stripped first, or the note above explaining the rule would
     // count as a declaration of it.
-    const css = `${theme}\n${components}\n${tailwindTheme}\n${styles}`.replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = `${theme}\n${components}\n${tailwindTheme}\n${styles}`.replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
     const declarations = [...css.matchAll(/@keyframes\s+breathe\b/g)];
     expect(declarations.length).toBe(2);
 
@@ -175,7 +184,10 @@ describe("design tokens", () => {
     // Exactly one reduce override block, for the same reason there is one
     // keyframe: a second one is where the two answers start disagreeing.
     expect([...css.matchAll(/@media \(prefers-reduced-motion: reduce\)/g)]).toHaveLength(1);
-    expect(css.match(/@media \(prefers-reduced-motion: no-preference\)/g), "one no-preference block").toHaveLength(1);
+    expect(
+      css.match(/@media \(prefers-reduced-motion: no-preference\)/g),
+      "one no-preference block",
+    ).toHaveLength(1);
   });
 
   test("the reduced-motion keyframe settles at the REST state, not the trough", () => {

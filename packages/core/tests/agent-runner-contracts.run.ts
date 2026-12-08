@@ -30,6 +30,6 @@ for (const [name, factory] of Object.entries(AGENT_RUNNERS)) {
         return factory();
       },
     },
-    { describe, expect, test }
+    { describe, expect, test },
   );
 }

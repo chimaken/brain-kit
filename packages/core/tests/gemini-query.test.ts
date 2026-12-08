@@ -37,10 +37,14 @@ test("Gemini query requests honor cancellation and do not retry rate limits", as
   `;
   const child = Bun.spawn([process.execPath, "-e", script], {
     timeout: 5_000,
-    stdout: "pipe", stderr: "pipe", env: { ...process.env, GEMINI_API_KEY: "test-key", GOOGLE_API_KEY: "" },
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, GEMINI_API_KEY: "test-key", GOOGLE_API_KEY: "" },
   });
   const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
   ]);
   expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
   expect(stdout.trim()).toBe("ok");

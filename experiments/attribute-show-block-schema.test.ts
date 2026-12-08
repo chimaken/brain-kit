@@ -31,7 +31,10 @@ import {
 } from "../scripts/attribute-show-block-schema.ts";
 
 /** An enum long enough that sharing it would pay at enough sites. */
-const SHARED = { type: "string", enum: ["amber", "gold", "teal", "purple", "blue", "red", "neutral"] };
+const SHARED = {
+  type: "string",
+  enum: ["amber", "gold", "teal", "purple", "blue", "red", "neutral"],
+};
 
 function variant(kind: string, properties: JsonObject): JsonObject {
   return {
@@ -80,7 +83,9 @@ describe("prose", () => {
       }),
     ]).rows;
     expect(row!.prose).toBe(
-      ',"description":"one"'.length + ',"description":"two"'.length + ',"description":"three"'.length
+      ',"description":"one"'.length +
+        ',"description":"two"'.length +
+        ',"description":"three"'.length,
     );
   });
 
@@ -101,7 +106,11 @@ describe("repeated structure", () => {
     // `a` and `b` each carry the whole `rows` property twice over the union:
     // the array schema around the row is itself the outermost repeat.
     const rowsProperty = { type: "array", items: row };
-    expect(rows.map((r) => r.repeated)).toEqual([len(rowsProperty), len(rowsProperty), len(SHARED)]);
+    expect(rows.map((r) => r.repeated)).toEqual([
+      len(rowsProperty),
+      len(rowsProperty),
+      len(SHARED),
+    ]);
     expect(rows.map((r) => r.irreducible)).toEqual([
       len(a) - len(rowsProperty),
       len(b) - len(rowsProperty),
@@ -125,22 +134,33 @@ describe("repeated structure", () => {
 
   test("never offers an enum array or a properties map as a subschema", () => {
     const schema = { type: "object", properties: { t: SHARED }, required: ["t"] };
-    expect(childSchemas(schema).map((child) => JSON.stringify(child))).toEqual([JSON.stringify(SHARED)]);
+    expect(childSchemas(schema).map((child) => JSON.stringify(child))).toEqual([
+      JSON.stringify(SHARED),
+    ]);
     expect(childSchemas(SHARED)).toEqual([]);
     // Four copies of the same enum array under four different descriptions:
     // the array repeats, but no `$ref` can stand where it stands.
     const shapes = repeatedShapes(
-      ["a", "b", "c", "d"].map((kind) => variant(kind, { tone: { ...SHARED, description: `Only ${kind}.` } }))
+      ["a", "b", "c", "d"].map((kind) =>
+        variant(kind, { tone: { ...SHARED, description: `Only ${kind}.` } }),
+      ),
     );
     expect(shapes.has(JSON.stringify(SHARED.enum))).toBe(false);
   });
 });
 
 describe("sharing through definitions", () => {
-  const LONG = { ...SHARED, description: "One of the kit's accents; omit for the default, and never for severity." };
+  const LONG = {
+    ...SHARED,
+    description: "One of the kit's accents; omit for the default, and never for severity.",
+  };
 
   test("takes out every copy but one, less the references and the table", () => {
-    const schema = union(variant("a", { tone: LONG }), variant("b", { tone: LONG }), variant("c", { tone: LONG }));
+    const schema = union(
+      variant("a", { tone: LONG }),
+      variant("b", { tone: LONG }),
+      variant("c", { tone: LONG }),
+    );
     const ref = JSON.stringify({ allOf: [{ $ref: "#/definitions/s0" }] });
     const table = ',"definitions":{"s0":}'.length + len(LONG);
     const expected = 3 * len(LONG) - 3 * ref.length - table;
@@ -149,7 +169,11 @@ describe("sharing through definitions", () => {
   });
 
   test("gives back the original schema when dereferenced", () => {
-    const schema = union(variant("a", { tone: LONG }), variant("b", { tone: LONG }), variant("c", { tone: LONG }));
+    const schema = union(
+      variant("a", { tone: LONG }),
+      variant("b", { tone: LONG }),
+      variant("c", { tone: LONG }),
+    );
     const shared = shareDefinitions(schema);
     expect(JSON.stringify(shared)).toContain("#/definitions/s0");
     expect(dereference(shared)).toEqual(schema);
@@ -173,7 +197,11 @@ describe("sharing through definitions", () => {
   test("drops a nested definition that an outer one has left with too few sites", () => {
     const child = { type: "string", description: "y".repeat(46) };
     const parent = { type: "object", properties: { c: child, x: { type: "number" } } };
-    const schema = union(variant("a", { p: parent }), variant("b", { p: parent }), variant("c", { c: child }));
+    const schema = union(
+      variant("a", { p: parent }),
+      variant("b", { p: parent }),
+      variant("c", { c: child }),
+    );
     const shared = shareDefinitions(schema);
     expect(sharingSaving(schema)).toBeGreaterThan(0);
     expect(dereference(shared)).toEqual(schema);
@@ -187,8 +215,10 @@ describe("sharing through definitions", () => {
   test("does not share an enum array that repeats under different descriptions", () => {
     const schema = union(
       ...["a", "b", "c", "d"].map((kind) =>
-        variant(kind, { tone: { ...SHARED, description: `The ${kind} colour, which only this variant has.` } })
-      )
+        variant(kind, {
+          tone: { ...SHARED, description: `The ${kind} colour, which only this variant has.` },
+        }),
+      ),
     );
     expect(sharingSaving(schema)).toBe(0);
     expect(JSON.stringify(shareDefinitions(schema))).not.toContain("$ref");
@@ -247,7 +277,7 @@ describe("the shipped schema", () => {
     const { rows } = attribute(variants);
     expect(rows.map((row) => row.kind)).not.toContain("?");
     // Redundant prose can be entirely omitted from a variant in the trimmed form.
-    expect(rows.some(row=>row.prose>0)).toBe(true);
+    expect(rows.some((row) => row.prose > 0)).toBe(true);
     expect(rows.some((row) => row.repeated > 0)).toBe(true);
     const shared = shareDefinitions(schema);
     expect(JSON.stringify(shared)).toContain("#/definitions/");

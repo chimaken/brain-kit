@@ -56,16 +56,20 @@ permissions:
   pull-requests: read
   issues: read
 
-# One merge at a time; a queued merge waits and is never cancelled.
+# Real merges serialize FIFO in `merge-main` (GitHub queues up to 100 pending
+# runs with `queue: max`). Dry runs are read-only and use a per-run group so
+# they run immediately without waiting behind or displacing a real merge (#5620).
 concurrency:
-  group: merge-main
+  group: ${{ inputs.dry_run && format('merge-dry-{0}', github.run_id) || 'merge-main' }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
   merge:
     runs-on: ubuntu-24.04
-    # A confirming run waits up to 75 minutes for the candidate proof it requested.
-    timeout-minutes: 90
+    # A confirming run waits up to 75 minutes for the candidate proof it requested,
+    # plus bounded time for branch refresh and contract checks when queued behind another merge.
+    timeout-minutes: 105
     steps:
       - name: Refuse a real merge from any ref but main
         if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}

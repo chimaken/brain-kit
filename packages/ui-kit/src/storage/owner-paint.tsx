@@ -16,10 +16,18 @@ import { ownerEdgeAt, type StorageOwner } from "./storage-geometry.js";
 const OWNER_PAINT: Record<StorageOwner, { fill: string; edge: string; bar: string }> = {
   brain: { fill: token("avatar-tint-teal"), edge: accent.teal.ink, bar: token("trend-bar-teal") },
   app: { fill: token("chip-tint-blue"), edge: accent.blue.ink, bar: token("trend-bar-blue") },
-  operator: { fill: token("surface-tint-purple"), edge: accent.purple.ink, bar: token("trend-bar-purple") },
+  operator: {
+    fill: token("surface-tint-purple"),
+    edge: accent.purple.ink,
+    bar: token("trend-bar-purple"),
+  },
 };
 
-const AGGREGATE_PAINT = { fill: color.surface, edge: accent.neutral.ink, bar: token("trend-bar-neutral") } as const;
+const AGGREGATE_PAINT = {
+  fill: color.surface,
+  edge: accent.neutral.ink,
+  bar: token("trend-bar-neutral"),
+} as const;
 
 export function ownerPaint(owner: StorageOwner | null) {
   return owner === null ? AGGREGATE_PAINT : OWNER_PAINT[owner];
@@ -32,11 +40,26 @@ export function ownerPaint(owner: StorageOwner | null) {
  * the long axis, when the box is too small for the full edge. `data-edge`
  * names the pattern for tests and greyscale review.
  */
-export function EdgeStroke({ owner, width, height, radius = 2 }: { owner: StorageOwner | null; width: number; height: number; radius?: number }) {
+export function EdgeStroke({
+  owner,
+  width,
+  height,
+  radius = 2,
+}: {
+  owner: StorageOwner | null;
+  width: number;
+  height: number;
+  radius?: number;
+}) {
   const spec = ownerEdgeAt(owner, width, height);
   const inset = spec.width / 2;
   if (!(width > 0 && height > 0)) return null;
-  const paint = { fill: "none", stroke: ownerPaint(owner).edge, strokeWidth: spec.width, strokeDasharray: spec.dash ?? undefined };
+  const paint = {
+    fill: "none",
+    stroke: ownerPaint(owner).edge,
+    strokeWidth: spec.width,
+    strokeDasharray: spec.dash ?? undefined,
+  };
   const tall = height >= width;
   return (
     <svg
@@ -49,7 +72,14 @@ export function EdgeStroke({ owner, width, height, radius = 2 }: { owner: Storag
       style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}
     >
       {spec.shape === "frame" ? (
-        <rect x={inset} y={inset} width={width - spec.width} height={height - spec.width} rx={spec.width < 2 ? 0 : radius} {...paint} />
+        <rect
+          x={inset}
+          y={inset}
+          width={width - spec.width}
+          height={height - spec.width}
+          rx={spec.width < 2 ? 0 : radius}
+          {...paint}
+        />
       ) : tall ? (
         <line x1={width / 2} y1={0} x2={width / 2} y2={height} {...paint} />
       ) : (

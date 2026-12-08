@@ -20,7 +20,11 @@
 import type { Database } from "bun:sqlite";
 import type { Logger } from "@opentelemetry/api-logs";
 import type { Meter } from "@opentelemetry/api";
-import type { MessageBlock, ServerMessage, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  MessageBlock,
+  ServerMessage,
+  SessionHistoryMessage,
+} from "@schlessera/brain-ui-sdk/protocol";
 import {
   applyClassification,
   observeClassification,
@@ -31,7 +35,12 @@ import {
 
 import { attachMessageBlocks } from "./blocks-store.js";
 import * as classificationWrites from "./classification-writes.js";
-import { procedureCaller, trackedCaller, type ProcedureCall, type SqliteWriter } from "../db/write-worker.js";
+import {
+  procedureCaller,
+  trackedCaller,
+  type ProcedureCall,
+  type SqliteWriter,
+} from "../db/write-worker.js";
 import type { JevClient, JevOutcome } from "./jev-client.js";
 
 type PartKind = "text" | "thinking" | "tool";
@@ -95,7 +104,11 @@ export interface TurnClassifier {
    */
   run(sessionId: string, textParts: readonly string[]): Promise<MessageBlock[]>;
   /** Persist blocks under the promoted text, retaining the original live offsets. */
-  rewriteLinks(sessionId: string, textParts: readonly string[], links: ReadonlyMap<string, string>): void;
+  rewriteLinks(
+    sessionId: string,
+    textParts: readonly string[],
+    links: ReadonlyMap<string, string>,
+  ): void;
   /**
    * Join persisted blocks onto a replayed history. Works without a key:
    * blocks classified while one was configured still replay after it is
@@ -110,7 +123,12 @@ export function createTurnClassifier(deps: ClassificationPassDeps): TurnClassifi
   type ClassificationProcedures = ReturnType<typeof classificationWrites.setup>;
   let caller: ProcedureCall<ClassificationProcedures> | undefined;
   // Built on the first write; a throw while building it rejects that write.
-  const writes = trackedCaller<ProcedureCall<ClassificationProcedures>>((name, ...args) => (caller ??= procedureCaller(deps.db(), classificationWrites, undefined, deps.writer))(name, ...args));
+  const writes = trackedCaller<ProcedureCall<ClassificationProcedures>>((name, ...args) =>
+    (caller ??= procedureCaller(deps.db(), classificationWrites, undefined, deps.writer))(
+      name,
+      ...args,
+    ),
+  );
   const submit = writes.call;
   const passes = deps.meter?.createCounter("classification.passes", {
     description: "Classification passes by outcome",
@@ -128,23 +146,28 @@ export function createTurnClassifier(deps: ClassificationPassDeps): TurnClassifi
     sessionId: string,
     plan: ClassificationPlan,
     answers: ClassificationAnswers,
-    blocks: MessageBlock[]
+    blocks: MessageBlock[],
   ): void {
     try {
-      submit("confidence", sessionId, observeClassification(plan, answers, blocks), Date.now()).catch(confidenceFailed(sessionId));
+      submit(
+        "confidence",
+        sessionId,
+        observeClassification(plan, answers, blocks),
+        Date.now(),
+      ).catch(confidenceFailed(sessionId));
     } catch (err) {
       confidenceFailed(sessionId)(err);
     }
   }
   const confidenceFailed = (sessionId: string) => (err: unknown) => {
-      deps.log.emit({
-        severityText: "WARN",
-        body: "classifier confidence could not be recorded",
-        attributes: {
-          "session.id": sessionId,
-          "error.message": err instanceof Error ? err.message : String(err),
-        },
-      });
+    deps.log.emit({
+      severityText: "WARN",
+      body: "classifier confidence could not be recorded",
+      attributes: {
+        "session.id": sessionId,
+        "error.message": err instanceof Error ? err.message : String(err),
+      },
+    });
   };
 
   function record(sessionId: string, entry: ClassificationPassRecord): void {
@@ -177,7 +200,10 @@ export function createTurnClassifier(deps: ClassificationPassDeps): TurnClassifi
         deps.log.emit({
           severityText: "WARN",
           body: "classified blocks could not follow promoted links",
-          attributes: { "session.id": sessionId, "error.message": err instanceof Error ? err.message : String(err) },
+          attributes: {
+            "session.id": sessionId,
+            "error.message": err instanceof Error ? err.message : String(err),
+          },
         });
       });
     },
@@ -202,7 +228,12 @@ export function createTurnClassifier(deps: ClassificationPassDeps): TurnClassifi
       try {
         const plan = planClassification(textParts);
         if (!plan) {
-          record(sessionId, { outcome: "skipped_no_candidates", candidates: 0, blocks: 0, durationMs: 0 });
+          record(sessionId, {
+            outcome: "skipped_no_candidates",
+            candidates: 0,
+            blocks: 0,
+            durationMs: 0,
+          });
           return [];
         }
         const result = await deps.jev.classify(plan.request);

@@ -21,11 +21,15 @@ export const addCommand: CoreCommand = {
     // The global vocabulary accepts --dry-run on every command, but add has no
     // preview: refuse it before anything is written (#5249).
     if (flags["dry-run"] === true) {
-      throw new UsageError("brain add has no --dry-run: it always writes the document. Run it without --dry-run to capture.");
+      throw new UsageError(
+        "brain add has no --dry-run: it always writes the document. Run it without --dry-run to capture.",
+      );
     }
     const content = pos.join(" ");
     if (!content) {
-      throw new UsageError('Usage: brain add "<content>" [--type X] [--title X] [--tags a,b] [--smart]');
+      throw new UsageError(
+        'Usage: brain add "<content>" [--type X] [--title X] [--tags a,b] [--smart]',
+      );
     }
 
     if (flags.smart === true) {
@@ -50,14 +54,19 @@ export const addCommand: CoreCommand = {
     try {
       // The operation behind brain_add: classify, write, and reindex
       // (incremental, no embeddings).
-      const result = await addDocument({ db, root: cli.brain.root, taxonomy: cli.brain.taxonomy }, { content, type, title, tags });
+      const result = await addDocument(
+        { db, root: cli.brain.root, taxonomy: cli.brain.taxonomy },
+        { content, type, title, tags },
+      );
 
       emit(cli.json, result, () => {
         console.log(`${result.action}: ${result.path}`);
         console.log(`  Title: ${result.title}`);
         console.log(`  Type: ${result.type}`);
         if (!result.indexed) {
-          console.log(`  Warning: file written but indexing failed (${result.indexError}) — run \`brain index\``);
+          console.log(
+            `  Warning: file written but indexing failed (${result.indexError}) — run \`brain index\``,
+          );
         }
       });
     } finally {

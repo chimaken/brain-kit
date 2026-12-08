@@ -24,9 +24,7 @@ const OPEN_MARK = "\u0001";
 const CLOSE_MARK = "\u0002";
 
 export function parseSnippet(snippet: string): SnippetSegment[] {
-  const cleaned = stripMarkdown(
-    snippet.split(OPEN).join(OPEN_MARK).split(CLOSE).join(CLOSE_MARK)
-  )
+  const cleaned = stripMarkdown(snippet.split(OPEN).join(OPEN_MARK).split(CLOSE).join(CLOSE_MARK))
     .replace(/\s+/g, " ")
     .trim();
 
@@ -54,11 +52,6 @@ export function parseSnippet(snippet: string): SnippetSegment[] {
 function push(segments: SnippetSegment[], text: string, hit: boolean): void {
   // Any stray marker left by a clipped snippet is noise, not content —
   // squeeze the gap it leaves behind so the row reads as one sentence.
-  const clean = text
-    .split(OPEN_MARK)
-    .join("")
-    .split(CLOSE_MARK)
-    .join("")
-    .replace(/ {2,}/g, " ");
+  const clean = text.split(OPEN_MARK).join("").split(CLOSE_MARK).join("").replace(/ {2,}/g, " ");
   if (clean) segments.push({ text: clean, hit });
 }

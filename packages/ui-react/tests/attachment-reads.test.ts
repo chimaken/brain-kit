@@ -11,18 +11,59 @@ import { createAttachmentReadClient } from "../src/lib/attachment-reads.js";
 import { createBrainUiRoot } from "../src/root.js";
 
 const PERMIT: AttachmentFile = {
-  fileId: "00000000-0000-4000-8000-000000000001", name: "ithaca-permit.pdf", path: ".brain-ui/attachments/00000000-0000-4000-8000-000000000001/ithaca-permit.pdf",
-  mediaType: "application/pdf", bytes: 2_516_582, sha256: "a".repeat(64), kind: "pdf", reader: "pdf",
+  fileId: "00000000-0000-4000-8000-000000000001",
+  name: "ithaca-permit.pdf",
+  path: ".brain-ui/attachments/00000000-0000-4000-8000-000000000001/ithaca-permit.pdf",
+  mediaType: "application/pdf",
+  bytes: 2_516_582,
+  sha256: "a".repeat(64),
+  kind: "pdf",
+  reader: "pdf",
 };
-const CREW: AttachmentFile = { ...PERMIT, fileId: "00000000-0000-4000-8000-000000000002", name: "crew-list.txt", mediaType: "text/plain", bytes: 1_843, kind: "text", reader: "text" };
-const SIRENS: AttachmentFile = { ...PERMIT, fileId: "00000000-0000-4000-8000-000000000003", name: "sirens.m4a", mediaType: "audio/mp4", bytes: 3_250_000, kind: "binary", reader: "none" };
+const CREW: AttachmentFile = {
+  ...PERMIT,
+  fileId: "00000000-0000-4000-8000-000000000002",
+  name: "crew-list.txt",
+  mediaType: "text/plain",
+  bytes: 1_843,
+  kind: "text",
+  reader: "text",
+};
+const SIRENS: AttachmentFile = {
+  ...PERMIT,
+  fileId: "00000000-0000-4000-8000-000000000003",
+  name: "sirens.m4a",
+  mediaType: "audio/mp4",
+  bytes: 3_250_000,
+  kind: "binary",
+  reader: "none",
+};
 
 let at = 1_783_836_720_000;
-const pdf = (outcome: AttachmentReadEntry["outcome"], pages?: [number, number], pageCount = 12): AttachmentReadEntry =>
-  ({ fileId: PERMIT.fileId, turnId: `turn-${at}`, outcome, scope: pages ? { pages, pageCount } : null, at: at++ });
-const text = (outcome: AttachmentReadEntry["outcome"], bytes?: [number, number], totalBytes = 1_843): AttachmentReadEntry =>
-  ({ fileId: CREW.fileId, turnId: `turn-${at}`, outcome, scope: bytes ? { bytes, totalBytes } : null, at: at++ });
-const meta = (file: AttachmentFile, reads?: AttachmentReadEntry[]) => (attachmentRowProps(file, reads).meta as string[])[0];
+const pdf = (
+  outcome: AttachmentReadEntry["outcome"],
+  pages?: [number, number],
+  pageCount = 12,
+): AttachmentReadEntry => ({
+  fileId: PERMIT.fileId,
+  turnId: `turn-${at}`,
+  outcome,
+  scope: pages ? { pages, pageCount } : null,
+  at: at++,
+});
+const text = (
+  outcome: AttachmentReadEntry["outcome"],
+  bytes?: [number, number],
+  totalBytes = 1_843,
+): AttachmentReadEntry => ({
+  fileId: CREW.fileId,
+  turnId: `turn-${at}`,
+  outcome,
+  scope: bytes ? { bytes, totalBytes } : null,
+  at: at++,
+});
+const meta = (file: AttachmentFile, reads?: AttachmentReadEntry[]) =>
+  (attachmentRowProps(file, reads).meta as string[])[0];
 
 describe("readCopy", () => {
   test("no record is no claim", () => expect(readCopy([])).toBeNull());
@@ -36,23 +77,42 @@ describe("readCopy", () => {
     expect(readCopy([pdf("read", [1, 6]), pdf("read", [7, 12])])!.text).toBe("read");
   });
   test("a partial PDF read never reads as read", () => {
-    expect(readCopy([pdf("partial", [1, 3])])).toEqual({ text: "partly read p. 1–3", tone: "amber" });
+    expect(readCopy([pdf("partial", [1, 3])])).toEqual({
+      text: "partly read p. 1–3",
+      tone: "amber",
+    });
   });
   test("text reads by byte range: whole, cut short, and continued to the end", () => {
     expect(readCopy([text("read", [0, 1_843])])).toEqual({ text: "read", tone: "teal" });
-    expect(readCopy([text("partial", [0, 1_024])])).toEqual({ text: "read stopped at 1 KB", tone: "amber" });
-    expect(readCopy([text("partial", [0, 1_024]), text("read", [1_024, 1_843])])!.text).toBe("read");
+    expect(readCopy([text("partial", [0, 1_024])])).toEqual({
+      text: "read stopped at 1 KB",
+      tone: "amber",
+    });
+    expect(readCopy([text("partial", [0, 1_024]), text("read", [1_024, 1_843])])!.text).toBe(
+      "read",
+    );
   });
   test("failures show only when nothing was read, and say what the record knows", () => {
     expect(readCopy([pdf("no_text", [1, 3])])!.text).toBe("no text found · may be scanned");
     expect(readCopy([pdf("encrypted")])!.text).toBe("couldn't read: password-protected");
     expect(readCopy([pdf("malformed")])!.text).toBe("couldn't read: damaged file");
-    expect(readCopy([pdf("failed")])!.text, "the record has no reason, so none is named").toBe("couldn't read");
-    expect(readCopy([pdf("unavailable")])).toEqual({ text: "no reader for this kind of file", tone: "neutral" });
-    expect(readCopy([pdf("read", [1, 3]), pdf("failed")])!.text, "an earlier read still stands").toBe("read p. 1–3");
+    expect(readCopy([pdf("failed")])!.text, "the record has no reason, so none is named").toBe(
+      "couldn't read",
+    );
+    expect(readCopy([pdf("unavailable")])).toEqual({
+      text: "no reader for this kind of file",
+      tone: "neutral",
+    });
+    expect(
+      readCopy([pdf("read", [1, 3]), pdf("failed")])!.text,
+      "an earlier read still stands",
+    ).toBe("read p. 1–3");
   });
   test("a changed original always shows, even after reads", () => {
-    expect(readCopy([pdf("read", [1, 12]), pdf("changed")])).toEqual({ text: "original changed since sending", tone: "amber" });
+    expect(readCopy([pdf("read", [1, 12]), pdf("changed")])).toEqual({
+      text: "original changed since sending",
+      tone: "amber",
+    });
   });
 });
 
@@ -72,14 +132,18 @@ describe("attachmentRowProps", () => {
     expect(row.tone).toBe("teal");
   });
   test("an image never reads as not read yet", () => {
-    expect(meta({ ...PERMIT, kind: "image", reader: "image", mediaType: "image/jpeg" }, [])).toMatch(/ · sent$/);
+    expect(
+      meta({ ...PERMIT, kind: "image", reader: "image", mediaType: "image/jpeg" }, []),
+    ).toMatch(/ · sent$/);
   });
 });
 
 describe("reads client", () => {
   const SESSION = "odysseus-ithaca";
   const roots: { dispose(): void }[] = [];
-  afterEach(() => { for (const r of roots.splice(0)) r.dispose(); });
+  afterEach(() => {
+    for (const r of roots.splice(0)) r.dispose();
+  });
   function rig(answer: (url: string) => Promise<Response>) {
     const root = createBrainUiRoot({ storage: null });
     roots.push(root);
@@ -89,10 +153,18 @@ describe("reads client", () => {
     const client = createAttachmentReadClient({
       stores: { chat, attachmentReads } as never,
       apiBase: () => "/api",
-      request: async (url) => { asked.push(url); return answer(url); },
+      request: async (url) => {
+        asked.push(url);
+        return answer(url);
+      },
     });
     roots.push(client);
-    const hello = (attachmentReads_: boolean) => client.hello({ type: "server_hello", protocolRev: 5, capabilities: attachmentReads_ ? { attachmentReads: true } : {} } as never);
+    const hello = (attachmentReads_: boolean) =>
+      client.hello({
+        type: "server_hello",
+        protocolRev: 5,
+        capabilities: attachmentReads_ ? { attachmentReads: true } : {},
+      } as never);
     return { chat, store: attachmentReads, client, asked, hello };
   }
   test("a host without the capability is never asked, and rows stay without a claim", async () => {
@@ -107,7 +179,8 @@ describe("reads client", () => {
     const r = rig(async () => Response.json({ sessionId: SESSION, reads: [pdf("read", [1, 3])] }));
     r.chat.getState().setActiveSession(SESSION);
     r.hello(true);
-    await Bun.sleep(0); await Bun.sleep(0);
+    await Bun.sleep(0);
+    await Bun.sleep(0);
     expect(r.asked).toEqual([`/api/sessions/${SESSION}/attachment-reads`]);
     expect(r.store.getState().loaded[SESSION]).toBe(true);
     const later = pdf("read", [4, 6]);
@@ -117,7 +190,9 @@ describe("reads client", () => {
   });
   test("an answer from before a new hello is dropped; the new connection asks again", async () => {
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const stale = pdf("read", [1, 1]);
     const fresh = pdf("read", [2, 2]);
     let n = 0;
@@ -129,7 +204,9 @@ describe("reads client", () => {
       try {
         if (call === 0) await gate;
         return Response.json({ sessionId: SESSION, reads: call === 0 ? [stale] : [fresh] });
-      } finally { open--; }
+      } finally {
+        open--;
+      }
     });
     r.chat.getState().setActiveSession(SESSION);
     r.hello(true);
@@ -147,21 +224,33 @@ describe("reads client", () => {
   });
   test("after a stale answer only the session in view is asked again", async () => {
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let n = 0;
-    const r = rig(async (url) => { if (n++ === 0) await gate; return Response.json({ sessionId: decodeURIComponent(url.split("/")[3]!), reads: [] }); });
+    const r = rig(async (url) => {
+      if (n++ === 0) await gate;
+      return Response.json({ sessionId: decodeURIComponent(url.split("/")[3]!), reads: [] });
+    });
     r.chat.getState().setActiveSession(SESSION);
     r.hello(true);
     r.chat.getState().setActiveSession("odysseus-aeolus");
     r.hello(true);
     release();
     for (let i = 0; i < 5; i++) await Bun.sleep(0);
-    expect(r.asked).toEqual([`/api/sessions/${SESSION}/attachment-reads`, "/api/sessions/odysseus-aeolus/attachment-reads", "/api/sessions/odysseus-aeolus/attachment-reads"]);
+    expect(r.asked).toEqual([
+      `/api/sessions/${SESSION}/attachment-reads`,
+      "/api/sessions/odysseus-aeolus/attachment-reads",
+      "/api/sessions/odysseus-aeolus/attachment-reads",
+    ]);
     expect(r.store.getState().loaded[SESSION]).toBeUndefined();
   });
   test("a failed answer on the current connection is not asked again", async () => {
     // Each answer takes a macrotask, so a retry loop shows as extra requests rather than a hang.
-    const r = rig(async () => { await Bun.sleep(0); return new Response("down", { status: 503 }); });
+    const r = rig(async () => {
+      await Bun.sleep(0);
+      return new Response("down", { status: 503 });
+    });
     r.chat.getState().setActiveSession(SESSION);
     r.hello(true);
     for (let i = 0; i < 5; i++) await Bun.sleep(0);
@@ -172,7 +261,9 @@ describe("reads client", () => {
     // `loaded` is a plain object: `loaded.constructor` is inherited and truthy,
     // which must not count as "already read".
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let n = 0;
     const r = rig(async (url) => {
       if (n++ === 0) await gate;
@@ -184,21 +275,30 @@ describe("reads client", () => {
     await Bun.sleep(0);
     release();
     for (let i = 0; i < 5; i++) await Bun.sleep(0);
-    expect(r.asked).toEqual(["/api/sessions/constructor/attachment-reads", "/api/sessions/constructor/attachment-reads"]);
+    expect(r.asked).toEqual([
+      "/api/sessions/constructor/attachment-reads",
+      "/api/sessions/constructor/attachment-reads",
+    ]);
     expect(Object.hasOwn(r.store.getState().loaded, "constructor")).toBe(true);
   });
   test("opening a session whose id names an Object.prototype member reads it", async () => {
-    const r = rig(async (url) => Response.json({ sessionId: decodeURIComponent(url.split("/")[3]!), reads: [] }));
+    const r = rig(async (url) =>
+      Response.json({ sessionId: decodeURIComponent(url.split("/")[3]!), reads: [] }),
+    );
     r.hello(true);
     r.chat.getState().setActiveSession("toString");
-    await Bun.sleep(0); await Bun.sleep(0);
+    await Bun.sleep(0);
+    await Bun.sleep(0);
     expect(r.asked).toEqual(["/api/sessions/toString/attachment-reads"]);
   });
   test("opening another session reads that one", async () => {
-    const r = rig(async (url) => Response.json({ sessionId: decodeURIComponent(url.split("/")[3]!), reads: [] }));
+    const r = rig(async (url) =>
+      Response.json({ sessionId: decodeURIComponent(url.split("/")[3]!), reads: [] }),
+    );
     r.hello(true);
     r.chat.getState().setActiveSession("odysseus-aeolus");
-    await Bun.sleep(0); await Bun.sleep(0);
+    await Bun.sleep(0);
+    await Bun.sleep(0);
     expect(r.asked).toEqual(["/api/sessions/odysseus-aeolus/attachment-reads"]);
     expect(r.store.getState().loaded["odysseus-aeolus"]).toBe(true);
   });

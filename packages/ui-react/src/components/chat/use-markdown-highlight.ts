@@ -47,7 +47,7 @@ export function useRehypePlugins(enabled: boolean) {
   const plugins = useSyncExternalStore(
     subscribeHighlight,
     readHighlightPlugins,
-    readHighlightPlugins
+    readHighlightPlugins,
   );
   useEffect(() => {
     if (!enabled || highlightRequested) return;

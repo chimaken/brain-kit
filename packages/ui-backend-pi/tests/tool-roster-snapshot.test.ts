@@ -23,8 +23,19 @@ const VARIANTS: Record<string, Partial<BrainToolDeps>> = {
   default: {},
   // reference_read (#3613) joins this variant's reference tools; every
   // pre-existing definition and the other variants stay byte-identical.
-  directWorkerData: { directWrites: true, shellCwd: WORKER_DATA_ROOT,
-    capabilities: { location: true, activity: true, inbox: true, mask: true, policyChange: true, turnTemp: true, reference: true } },
+  directWorkerData: {
+    directWrites: true,
+    shellCwd: WORKER_DATA_ROOT,
+    capabilities: {
+      location: true,
+      activity: true,
+      inbox: true,
+      mask: true,
+      policyChange: true,
+      turnTemp: true,
+      reference: true,
+    },
+  },
   scratchShell: { shellCwd: "/worker/scratch", capabilities: { mask: true } },
   // The host-owned web tools (#3685) join the bridge tools; nothing else moves.
   web: { capabilities: { web: true } },
@@ -37,18 +48,29 @@ function roster(): string {
   try {
     const out: Record<string, unknown> = {};
     for (const [name, variant] of Object.entries(VARIANTS)) {
-      const tools = createBrainTools({ brain: createBrainAccess(brain.root), turn: createTurnContext(),
-        lock: toolLockFromKeyed(createKeyedLock()), ...variant });
+      const tools = createBrainTools({
+        brain: createBrainAccess(brain.root),
+        turn: createTurnContext(),
+        lock: toolLockFromKeyed(createKeyedLock()),
+        ...variant,
+      });
       // One SHA-256 per tool over its full serialized definition keeps the
       // fixture small while a diff still names the tool that changed.
-      out[name] = tools.map(tool => {
-        const definition = JSON.stringify({ name: tool.name, label: tool.label, description: tool.description,
-          parameters: tool.parameters, keys: Object.keys(tool) }).replaceAll(brain.root, "<brain>");
+      out[name] = tools.map((tool) => {
+        const definition = JSON.stringify({
+          name: tool.name,
+          label: tool.label,
+          description: tool.description,
+          parameters: tool.parameters,
+          keys: Object.keys(tool),
+        }).replaceAll(brain.root, "<brain>");
         return `${tool.name} ${createHash("sha256").update(definition).digest("hex")}`;
       });
     }
     return JSON.stringify(out, null, 2) + "\n";
-  } finally { brain.cleanup(); }
+  } finally {
+    brain.cleanup();
+  }
 }
 
 test("createBrainTools returns the recorded roster, byte for byte", () => {

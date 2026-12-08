@@ -54,7 +54,9 @@ export const EveryState = meta.story({
     </div>
   ),
   play: async ({ canvasElement }) => {
-    for (const absent of canvasElement.querySelectorAll("[data-github-state='none-reported'], [data-github-state='not-reported']")) {
+    for (const absent of canvasElement.querySelectorAll(
+      "[data-github-state='none-reported'], [data-github-state='not-reported']",
+    )) {
       await expect(absent.querySelector("svg")).toBeNull();
       await expect(absent.textContent).not.toMatch(/passed|✓/);
     }

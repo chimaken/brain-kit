@@ -85,7 +85,7 @@ describe("createKeyedLock", () => {
     await expect(
       lock.withLock("k", () => {
         throw new Error("boom");
-      })
+      }),
     ).rejects.toThrow("boom");
     expect(lock.locked).toBe(false);
   });

@@ -41,8 +41,14 @@ function brain(supersedes: string | null = `"[[${OLD.replace(/\.md$/, "")}]]"`):
   const old = readFileSync(join(root, OLD), "utf8");
   const revised = old
     .replace('title: "Raft — Build Plan"', 'title: "Raft — Build Plan, revised"')
-    .replace("## Cut list", "## Finish\n\nTwo spare ropes beside the mast; inspect every knot before leaving Ogygia.\n\n## Cut list")
-    .replace("relevance: primary", supersedes ? `relevance: primary\nsupersedes: ${supersedes}` : "relevance: primary");
+    .replace(
+      "## Cut list",
+      "## Finish\n\nTwo spare ropes beside the mast; inspect every knot before leaving Ogygia.\n\n## Cut list",
+    )
+    .replace(
+      "relevance: primary",
+      supersedes ? `relevance: primary\nsupersedes: ${supersedes}` : "relevance: primary",
+    );
   writeFileSync(join(root, NEW), revised);
   return root;
 }
@@ -69,12 +75,17 @@ async function withVectors(root: string): Promise<{ db: Database; provider: Embe
   expect(await migrateVecSchema(db, 2)).toBe(true);
   setMeta(db, "embedding_model", "test:supersedes");
   const chunks = db
-    .prepare("SELECT c.id, d.path FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path IN (?, ?)")
+    .prepare(
+      "SELECT c.id, d.path FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path IN (?, ?)",
+    )
     .all(OLD, NEW) as { id: number; path: string }[];
   expect(chunks.length).toBeGreaterThan(1);
   for (const { id, path } of chunks) {
     const vector = new Float32Array([1, path === OLD ? 0 : 0.05]);
-    db.run("INSERT INTO vec_chunks(chunk_id,embedding,is_archived,doc_type) VALUES (?,?,0,'project')", [id, new Uint8Array(vector.buffer)]);
+    db.run(
+      "INSERT INTO vec_chunks(chunk_id,embedding,is_archived,doc_type) VALUES (?,?,0,'project')",
+      [id, new Uint8Array(vector.buffer)],
+    );
   }
   const provider: EmbeddingProvider = {
     id: "test:supersedes",
@@ -92,7 +103,11 @@ describe("supersedes", () => {
     expect(order(await fts(root))).toEqual([OLD, NEW]);
     const { db, provider } = await withVectors(root);
     for (const mode of ["vector", "hybrid"] as const) {
-      const { results } = await hybridSearch(db, { query: QUERY, mode, rerank: "none" }, { embeddings: provider });
+      const { results } = await hybridSearch(
+        db,
+        { query: QUERY, mode, rerank: "none" },
+        { embeddings: provider },
+      );
       expect({ mode, order: order(results) }).toEqual({ mode, order: [OLD, NEW] });
     }
     db.close();
@@ -111,7 +126,11 @@ describe("supersedes", () => {
     const root = brain();
     await runCli(root, ["index", "--json"]);
     const { db, provider } = await withVectors(root);
-    const { results } = await hybridSearch(db, { query: QUERY, mode: "vector", rerank: "none" }, { embeddings: provider });
+    const { results } = await hybridSearch(
+      db,
+      { query: QUERY, mode: "vector", rerank: "none" },
+      { embeddings: provider },
+    );
     db.close();
     expect(order(results)).toEqual([NEW, OLD]);
   }, 120_000);
@@ -121,7 +140,11 @@ describe("supersedes", () => {
     await runCli(root, ["index", "--json"]);
     const { db, provider } = await withVectors(root);
     for (const rerank of ["none", "heuristic"] as const) {
-      const { results } = await hybridSearch(db, { query: QUERY, mode: "hybrid", rerank }, { embeddings: provider });
+      const { results } = await hybridSearch(
+        db,
+        { query: QUERY, mode: "hybrid", rerank },
+        { embeddings: provider },
+      );
       expect({ rerank, order: order(results) }).toEqual({ rerank, order: [NEW, OLD] });
     }
     db.close();
@@ -131,9 +154,14 @@ describe("supersedes", () => {
     const root = brain();
     await runCli(root, ["index", "--json"]);
     const client = new Client({ name: "supersedes-test", version: "1.0.0" });
-    await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+    await client.connect(
+      new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }),
+    );
     try {
-      const res = await client.callTool({ name: "brain_search", arguments: { query: QUERY, mode: "fts", rerank: "none" } });
+      const res = await client.callTool({
+        name: "brain_search",
+        arguments: { query: QUERY, mode: "fts", rerank: "none" },
+      });
       const results = (res.structuredContent as { results: Hit[] }).results;
       expect(order(results)).toEqual([NEW, OLD]);
       expect(results.find((h) => h.path === OLD)?.supersededBy).toBe(NEW);
@@ -167,9 +195,14 @@ describe("supersedes", () => {
     expect(listed.find((h) => h.path === NEW)).not.toHaveProperty("supersededBy");
 
     const client = new Client({ name: "supersedes-filter-test", version: "1.0.0" });
-    await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+    await client.connect(
+      new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }),
+    );
     try {
-      const res = await client.callTool({ name: "brain_search", arguments: { query: "", type: "project", limit: 50 } });
+      const res = await client.callTool({
+        name: "brain_search",
+        arguments: { query: "", type: "project", limit: 50 },
+      });
       const results = (res.structuredContent as { results: Hit[] }).results;
       expect(results.find((h) => h.path === OLD)?.supersededBy).toBe(NEW);
     } finally {
@@ -192,10 +225,16 @@ describe("supersedes", () => {
 describe("brain validate on supersedes", () => {
   async function validateRun(root: string): Promise<{ code: number; errors: string[] }> {
     const r = await runCli(root, ["validate", "--json"]);
-    const issues = JSON.parse(r.stdout).issues as Array<{ file: string; level: string; message: string }>;
+    const issues = JSON.parse(r.stdout).issues as Array<{
+      file: string;
+      level: string;
+      message: string;
+    }>;
     return {
       code: r.code,
-      errors: issues.filter((i) => i.level === "error" && /supersedes/i.test(i.message)).map((i) => `${i.file}: ${i.message}`),
+      errors: issues
+        .filter((i) => i.level === "error" && /supersedes/i.test(i.message))
+        .map((i) => `${i.file}: ${i.message}`),
     };
   }
 
@@ -208,7 +247,13 @@ describe("brain validate on supersedes", () => {
   test("a two-document cycle is an error on each document, and validate fails", async () => {
     const root = brain();
     const old = join(root, OLD);
-    writeFileSync(old, readFileSync(old, "utf8").replace("relevance: primary", `relevance: primary\nsupersedes: "[[${NEW.replace(/\.md$/, "")}]]"`));
+    writeFileSync(
+      old,
+      readFileSync(old, "utf8").replace(
+        "relevance: primary",
+        `relevance: primary\nsupersedes: "[[${NEW.replace(/\.md$/, "")}]]"`,
+      ),
+    );
     const { code, errors } = await validateRun(root);
     expect(errors.sort()).toEqual([
       `${NEW}: supersedes cycle among ${NEW}, ${OLD}`,
@@ -225,7 +270,16 @@ describe("brain validate on supersedes", () => {
 describe("supersedes values validate reads", () => {
   const taxonomy = buildTaxonomy({ user: brainConfigSchema.parse({}) });
   const note = (title: string, supersedes?: string) =>
-    ["---", "type: note", `title: ${title}`, ...(supersedes === undefined ? [] : [`supersedes: ${supersedes}`]), "---", "", "Body.", ""].join("\n");
+    [
+      "---",
+      "type: note",
+      `title: ${title}`,
+      ...(supersedes === undefined ? [] : [`supersedes: ${supersedes}`]),
+      "---",
+      "",
+      "Body.",
+      "",
+    ].join("\n");
   function tree(files: Record<string, string>): string {
     const root = mkdtempSync(join(tmpdir(), "brain-supersedes-"));
     roots.push(root);
@@ -242,29 +296,55 @@ describe("supersedes values validate reads", () => {
 
   test("a malformed, empty, null or blank value is an error, as a scalar or in a list", () => {
     const bad = [
-      '"[[missing"', '"[[]]"', '""', '"   "', "", "null", '"[[a]] [[b]]"', "[]",
-      '["[[missing"]', '["[[]]"]', '[""]', "[null]", '["[[a]]", "  "]', "[3]",
+      '"[[missing"',
+      '"[[]]"',
+      '""',
+      '"   "',
+      "",
+      "null",
+      '"[[a]] [[b]]"',
+      "[]",
+      '["[[missing"]',
+      '["[[]]"]',
+      '[""]',
+      "[null]",
+      '["[[a]]", "  "]',
+      "[3]",
     ];
     for (const value of bad) {
       const root = tree({ "notes/a.md": note("A"), "notes/new.md": note("New", value) });
       const errors = errorsIn(root);
-      expect({ value, errors }).toEqual({ value, errors: [expect.stringContaining("notes/new.md: Invalid supersedes")] });
+      expect({ value, errors }).toEqual({
+        value,
+        errors: [expect.stringContaining("notes/new.md: Invalid supersedes")],
+      });
     }
   });
 
   test("well-formed values are accepted: bare, linked, labelled, and in a list", () => {
     for (const value of ['"[[a]]"', "a", '"[[a|the old one]]"', '["[[a]]", "b"]']) {
-      const root = tree({ "notes/a.md": note("A"), "notes/b.md": note("B"), "notes/new.md": note("New", value) });
+      const root = tree({
+        "notes/a.md": note("A"),
+        "notes/b.md": note("B"),
+        "notes/new.md": note("New", value),
+      });
       expect({ value, errors: errorsIn(root) }).toEqual({ value, errors: [] });
     }
   });
 
   test("every document on overlapping cycles is reported, whatever the order of its targets", () => {
     for (const targets of ['["[[b]]", "[[c]]"]', '["[[c]]", "[[b]]"]']) {
-      const root = tree({ "notes/a.md": note("A", targets), "notes/b.md": note("B", '"[[a]]"'), "notes/c.md": note("C", '"[[a]]"') });
+      const root = tree({
+        "notes/a.md": note("A", targets),
+        "notes/b.md": note("B", '"[[a]]"'),
+        "notes/c.md": note("C", '"[[a]]"'),
+      });
       const errors = errorsIn(root).sort();
       const among = "supersedes cycle among notes/a.md, notes/b.md, notes/c.md";
-      expect({ targets, errors }).toEqual({ targets, errors: [`notes/a.md: ${among}`, `notes/b.md: ${among}`, `notes/c.md: ${among}`] });
+      expect({ targets, errors }).toEqual({
+        targets,
+        errors: [`notes/a.md: ${among}`, `notes/b.md: ${among}`, `notes/c.md: ${among}`],
+      });
     }
   });
 

@@ -36,7 +36,13 @@ const HELLO = [
 const capabilities = { streaming: true, interimResults: true, keyterms: false, endpointing: false };
 
 function session(providerId: "deepgram" | "webspeech"): VoiceSessionResponse {
-  return { providerId, url: SPEECH, token: "odysseus-grant", expiresAt: Date.now() + 60 * 60_000, capabilities };
+  return {
+    providerId,
+    url: SPEECH,
+    token: "odysseus-grant",
+    expiresAt: Date.now() + 60 * 60_000,
+    capabilities,
+  };
 }
 
 // The consumer's stylesheet, so the composer lays out as the app's does.
@@ -62,7 +68,9 @@ async function mount(ctx: TestContext, providerId: "deepgram" | "webspeech"): Pr
       return undefined;
     },
     // The host says hello on its own socket; the speech socket hears nothing until the test speaks.
-    onOpen: (socket) => { if (!socket.url.startsWith(SPEECH)) for (const frame of HELLO) socket.deliver(frame); },
+    onOpen: (socket) => {
+      if (!socket.url.startsWith(SPEECH)) for (const frame of HELLO) socket.deliver(frame);
+    },
   });
   ctx.onTestFinished(() => net.restore());
   const host = document.createElement("div");
@@ -77,54 +85,108 @@ async function mount(ctx: TestContext, providerId: "deepgram" | "webspeech"): Pr
     host.remove();
   });
   ui.stores.chat.getState().setActiveSession(ITHACA);
-  flushSync(() => renderer.render(<BrainUiProvider root={ui}><ChatPage /></BrainUiProvider>));
+  flushSync(() =>
+    renderer.render(
+      <BrainUiProvider root={ui}>
+        <ChatPage />
+      </BrainUiProvider>,
+    ),
+  );
   ui.connection.connect();
-  await expect.poll(() => ui.stores.connection.getState().wsStatus, { message: "the app reached the host" }).toBe("connected");
+  await expect
+    .poll(() => ui.stores.connection.getState().wsStatus, { message: "the app reached the host" })
+    .toBe("connected");
   return { ui, host, net };
 }
 
-const dictate = (s: Scene) => s.host.querySelector<HTMLElement>('[data-composer] :is(button,[role="button"])[aria-label^="Dictate"]');
+const dictate = (s: Scene) =>
+  s.host.querySelector<HTMLElement>(
+    '[data-composer] :is(button,[role="button"])[aria-label^="Dictate"]',
+  );
 
 /** Taps Dictate and waits for the provider's client to be listening. */
 async function startDictating(s: Scene) {
   await expect.poll(() => dictate(s), { message: "the composer has a mic" }).not.toBe(null);
   await userEvent.click(dictate(s)!);
-  await expect.poll(() => s.ui.stores.voice.getState().mode, { message: "the voice field is open" }).toBe("dictate");
-  await expect.poll(() => s.ui.stores.voice.getState().connecting, { message: "the microphone is live", timeout: 5_000 }).toBe(false);
+  await expect
+    .poll(() => s.ui.stores.voice.getState().mode, { message: "the voice field is open" })
+    .toBe("dictate");
+  await expect
+    .poll(() => s.ui.stores.voice.getState().connecting, {
+      message: "the microphone is live",
+      timeout: 5_000,
+    })
+    .toBe(false);
 }
 
 /** The draft, where what a take heard waits as editable text (D6, #3694). */
-const draft = (s: Scene) => s.host.querySelector<HTMLTextAreaElement>("textarea[data-composer]")?.value ?? null;
+const draft = (s: Scene) =>
+  s.host.querySelector<HTMLTextAreaElement>("textarea[data-composer]")?.value ?? null;
 
 async function expectReviewed(s: Scene) {
-  await expect.poll(() => s.ui.stores.voice.getState().mode, { message: "the provider ended the dictation" }).toBe("idle");
+  await expect
+    .poll(() => s.ui.stores.voice.getState().mode, { message: "the provider ended the dictation" })
+    .toBe("idle");
   expect(s.ui.stores.voice.getState().finalText, "nothing is stranded in the capture").toBe("");
-  await expect.poll(() => draft(s), { message: "the words heard are in the draft" }).toBe("Ask Nestor about the ships");
+  await expect
+    .poll(() => draft(s), { message: "the words heard are in the draft" })
+    .toBe("Ask Nestor about the ships");
   expect(s.ui.stores.voice.getState().reviewText, "and nowhere else").toBe("");
 }
 
 const deepgramEndings: { name: string; end: (net: FaultNetwork) => void }[] = [
   { name: "Deepgram closes the stream", end: (net) => net.socket(SPEECH)!.finish(1000, "", true) },
-  { name: "Deepgram times the stream out", end: (net) => net.socket(SPEECH)!.finish(1011, "NET-0001", true) },
+  {
+    name: "Deepgram times the stream out",
+    end: (net) => net.socket(SPEECH)!.finish(1011, "NET-0001", true),
+  },
   { name: "the network drops", end: (net) => net.drop() },
-  { name: "the speech grant expires", end: (net) => net.socket(SPEECH)!.finish(1008, "Grant expired", true) },
+  {
+    name: "the speech grant expires",
+    end: (net) => net.socket(SPEECH)!.finish(1008, "Grant expired", true),
+  },
 ];
 
 for (const ending of deepgramEndings) {
-  test(`${ending.name} mid-dictation, and the words heard wait in the draft`, { timeout: 20_000 }, async (ctx) => {
-    const s = await mount(ctx, "deepgram");
-    await startDictating(s);
-    await expect.poll(() => s.net.socket(SPEECH)?.readyState, { message: "the speech socket is open", timeout: 5_000 }).toBe(1);
-    // The fake microphone's audio is on its way: the capture is real.
-    await expect.poll(() => s.net.frames.filter((f) => f.url.startsWith(SPEECH) && f.data instanceof Blob).length, { timeout: 5_000 }).toBeGreaterThanOrEqual(1);
-    const speech = s.net.socket(SPEECH)!;
-    speech.deliver({ type: "Results", is_final: true, speech_final: false, channel: { alternatives: [{ transcript: "Ask Nestor" }] } });
-    speech.deliver({ type: "Results", is_final: false, speech_final: false, channel: { alternatives: [{ transcript: "about the ships" }] } });
-    await expect.poll(() => s.ui.stores.voice.getState().finalText).toBe("Ask Nestor");
+  test(
+    `${ending.name} mid-dictation, and the words heard wait in the draft`,
+    { timeout: 20_000 },
+    async (ctx) => {
+      const s = await mount(ctx, "deepgram");
+      await startDictating(s);
+      await expect
+        .poll(() => s.net.socket(SPEECH)?.readyState, {
+          message: "the speech socket is open",
+          timeout: 5_000,
+        })
+        .toBe(1);
+      // The fake microphone's audio is on its way: the capture is real.
+      await expect
+        .poll(
+          () =>
+            s.net.frames.filter((f) => f.url.startsWith(SPEECH) && f.data instanceof Blob).length,
+          { timeout: 5_000 },
+        )
+        .toBeGreaterThanOrEqual(1);
+      const speech = s.net.socket(SPEECH)!;
+      speech.deliver({
+        type: "Results",
+        is_final: true,
+        speech_final: false,
+        channel: { alternatives: [{ transcript: "Ask Nestor" }] },
+      });
+      speech.deliver({
+        type: "Results",
+        is_final: false,
+        speech_final: false,
+        channel: { alternatives: [{ transcript: "about the ships" }] },
+      });
+      await expect.poll(() => s.ui.stores.voice.getState().finalText).toBe("Ask Nestor");
 
-    ending.end(s.net);
-    await expectReviewed(s);
-  });
+      ending.end(s.net);
+      await expectReviewed(s);
+    },
+  );
 }
 
 /** A recognizer the test scripts, in place of the browser's. */
@@ -137,32 +199,48 @@ class ScriptedRecognition {
   onerror: ((event: { error?: string }) => void) | null = null;
   onend: (() => void) | null = null;
   started = false;
-  constructor() { ScriptedRecognition.last = this; }
-  start() { this.started = true; }
+  constructor() {
+    ScriptedRecognition.last = this;
+  }
+  start() {
+    this.started = true;
+  }
   stop() {}
   abort() {}
-  hear(text: string, isFinal: boolean) { this.onresult?.({ resultIndex: 0, results: [{ isFinal, 0: { transcript: text } }] }); }
+  hear(text: string, isFinal: boolean) {
+    this.onresult?.({ resultIndex: 0, results: [{ isFinal, 0: { transcript: text } }] });
+  }
 }
 
 const webSpeechEndings: { name: string; end: (r: ScriptedRecognition) => void }[] = [
   { name: "the browser ends recognition", end: (r) => r.onend?.() },
-  { name: "recognition fails", end: (r) => { r.onerror?.({ error: "network" }); r.onend?.(); } },
+  {
+    name: "recognition fails",
+    end: (r) => {
+      r.onerror?.({ error: "network" });
+      r.onend?.();
+    },
+  },
 ];
 
 for (const ending of webSpeechEndings) {
-  test(`${ending.name} mid-dictation, and the words heard wait in the draft`, { timeout: 20_000 }, async (ctx) => {
-    ScriptedRecognition.last = null;
-    vi.stubGlobal("SpeechRecognition", ScriptedRecognition);
-    vi.stubGlobal("webkitSpeechRecognition", ScriptedRecognition);
-    const s = await mount(ctx, "webspeech");
-    await startDictating(s);
-    const recognition = ScriptedRecognition.last!;
-    expect(recognition.started, "the shipped client started the recognizer").toBe(true);
-    recognition.hear("Ask Nestor", true);
-    recognition.hear("about the ships", false);
-    await expect.poll(() => s.ui.stores.voice.getState().finalText).toBe("Ask Nestor");
+  test(
+    `${ending.name} mid-dictation, and the words heard wait in the draft`,
+    { timeout: 20_000 },
+    async (ctx) => {
+      ScriptedRecognition.last = null;
+      vi.stubGlobal("SpeechRecognition", ScriptedRecognition);
+      vi.stubGlobal("webkitSpeechRecognition", ScriptedRecognition);
+      const s = await mount(ctx, "webspeech");
+      await startDictating(s);
+      const recognition = ScriptedRecognition.last!;
+      expect(recognition.started, "the shipped client started the recognizer").toBe(true);
+      recognition.hear("Ask Nestor", true);
+      recognition.hear("about the ships", false);
+      await expect.poll(() => s.ui.stores.voice.getState().finalText).toBe("Ask Nestor");
 
-    ending.end(recognition);
-    await expectReviewed(s);
-  });
+      ending.end(recognition);
+      await expectReviewed(s);
+    },
+  );
 }

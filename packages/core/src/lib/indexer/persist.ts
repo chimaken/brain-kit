@@ -74,7 +74,7 @@ function prepareStatements(db: Database) {
     insertTag: db.prepare("INSERT OR IGNORE INTO tags (name) VALUES (?)"),
     getTagId: db.prepare("SELECT id FROM tags WHERE name = ?"),
     insertDocTag: db.prepare(
-      "INSERT OR IGNORE INTO document_tags (document_id, tag_id) VALUES (?, ?)"
+      "INSERT OR IGNORE INTO document_tags (document_id, tag_id) VALUES (?, ?)",
     ),
     getDocId: db.prepare("SELECT id FROM documents WHERE path = ?"),
     getTitle: db.prepare("SELECT title FROM documents WHERE id = ?"),
@@ -85,20 +85,26 @@ function prepareStatements(db: Database) {
     deleteNameKeys: db.prepare("DELETE FROM name_keys WHERE document_id = ?"),
     insertNameKey: db.prepare("INSERT OR IGNORE INTO name_keys (key, document_id) VALUES (?, ?)"),
     deleteSupersedes: db.prepare("DELETE FROM supersedes WHERE source_id = ?"),
-    insertSupersedes: db.prepare("INSERT OR IGNORE INTO supersedes (source_id, target, target_id) VALUES (?, ?, NULL)"),
+    insertSupersedes: db.prepare(
+      "INSERT OR IGNORE INTO supersedes (source_id, target, target_id) VALUES (?, ?, NULL)",
+    ),
     deleteDoc: db.prepare("DELETE FROM documents WHERE id = ?"),
     insertFts: db.prepare(
-      "INSERT INTO documents_fts(rowid, title, summary, content, tags, aliases) VALUES (?, ?, ?, ?, ?, ?)"
+      "INSERT INTO documents_fts(rowid, title, summary, content, tags, aliases) VALUES (?, ?, ?, ?, ?, ?)",
     ),
     insertChunk: db.prepare(
       `INSERT INTO chunks (document_id, chunk_index, heading, content, token_estimate, start_line, end_line)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ),
-    oldChunks: db.prepare("SELECT id, heading, content FROM chunks WHERE document_id = ? ORDER BY chunk_index"),
-    moveChunk: db.prepare("UPDATE chunks SET chunk_index = ?, token_estimate = ?, start_line = ?, end_line = ? WHERE id = ?"),
+    oldChunks: db.prepare(
+      "SELECT id, heading, content FROM chunks WHERE document_id = ? ORDER BY chunk_index",
+    ),
+    moveChunk: db.prepare(
+      "UPDATE chunks SET chunk_index = ?, token_estimate = ?, start_line = ?, end_line = ? WHERE id = ?",
+    ),
     deleteChunk: db.prepare("DELETE FROM chunks WHERE id = ?"),
     insertLink: db.prepare(
-      "INSERT OR IGNORE INTO links (source_id, target, target_id) VALUES (?, ?, ?)"
+      "INSERT OR IGNORE INTO links (source_id, target, target_id) VALUES (?, ?, ?)",
     ),
   };
 }
@@ -119,10 +125,10 @@ function wipeMarkdownState(db: Database): void {
   // they remove, and the rows written after keep it whole.
   db.run("INSERT INTO chunks_fts(chunks_fts) VALUES ('rebuild')");
   db.run(
-    "DELETE FROM documents_fts WHERE rowid IN (SELECT id FROM documents WHERE asset_type = 'markdown')"
+    "DELETE FROM documents_fts WHERE rowid IN (SELECT id FROM documents WHERE asset_type = 'markdown')",
   );
   db.run(
-    "DELETE FROM chunks WHERE document_id IN (SELECT id FROM documents WHERE asset_type = 'markdown')"
+    "DELETE FROM chunks WHERE document_id IN (SELECT id FROM documents WHERE asset_type = 'markdown')",
   );
   db.run("DELETE FROM links");
   db.run("DELETE FROM supersedes");
@@ -135,7 +141,7 @@ function writeDocument(
   run: IndexRun,
   st: Statements,
   file: ParseResult["files"][number],
-  existing: ExistingDoc | undefined
+  existing: ExistingDoc | undefined,
 ): number | null {
   const { path, data, content, hash, mtime, isChanged } = file;
   // The title the old chunks were embedded under, read before the upsert
@@ -176,7 +182,7 @@ function writeDocument(
     generatedFrom(data.generated_from),
     verification(data.verification),
     run.now,
-    CHUNKER_VERSION
+    CHUNKER_VERSION,
   );
 
   const docRow = st.getDocId.get(path) as { id: number } | null;
@@ -185,7 +191,8 @@ function writeDocument(
   const tagNames = writeTags(st, docRow.id, data.tags);
   // Resolved with the links, once every document is written (rebuildLinks).
   // A value of the wrong shape stores nothing; `brain validate` reports it.
-  for (const target of supersedesTargets(data.supersedes) ?? []) st.insertSupersedes.run(docRow.id, target);
+  for (const target of supersedesTargets(data.supersedes) ?? [])
+    st.insertSupersedes.run(docRow.id, target);
 
   // Aliases have their own column, weighted like the title; one per line, so
   // an exact alias can be read back whole.
@@ -199,9 +206,8 @@ function writeDocument(
     data.summary ? String(data.summary) : "",
     content,
     tagNames.join(" "),
-    aliases.join("\n")
+    aliases.join("\n"),
   );
-
 
   const title = String(data.title);
   const chunks = chunkDocument({ title, content, documentId: docRow.id });
@@ -214,7 +220,11 @@ function writeDocument(
   // keyed by the title it was embedded under, so a renamed document matches
   // nothing and is embedded afresh. The key is the one the context cache uses.
   const reusable = new Map<string, number[]>();
-  for (const old of st.oldChunks.all(docRow.id) as { id: number; heading: string; content: string }[]) {
+  for (const old of st.oldChunks.all(docRow.id) as {
+    id: number;
+    heading: string;
+    content: string;
+  }[]) {
     const key = chunkContextKey(previousTitle ?? title, old.heading, old.content);
     const ids = reusable.get(key);
     if (ids) ids.push(old.id);
@@ -224,9 +234,23 @@ function writeDocument(
     const id = reusable.get(chunkContextKey(title, chunk.heading, chunk.content))?.shift();
     if (id !== undefined) {
       // A kept chunk can sit on other lines now: its lines move with it.
-      st.moveChunk.run(chunk.chunk_index, chunk.token_estimate, chunk.start_line ?? null, chunk.end_line ?? null, id);
+      st.moveChunk.run(
+        chunk.chunk_index,
+        chunk.token_estimate,
+        chunk.start_line ?? null,
+        chunk.end_line ?? null,
+        id,
+      );
     } else {
-      st.insertChunk.run(chunk.document_id, chunk.chunk_index, chunk.heading, chunk.content, chunk.token_estimate, chunk.start_line ?? null, chunk.end_line ?? null);
+      st.insertChunk.run(
+        chunk.document_id,
+        chunk.chunk_index,
+        chunk.heading,
+        chunk.content,
+        chunk.token_estimate,
+        chunk.start_line ?? null,
+        chunk.end_line ?? null,
+      );
     }
     run.stats.chunks++;
   }
@@ -264,7 +288,7 @@ function sweepDeletions(
   existingDocs: Map<string, ExistingDoc>,
   markdownOnDisk: Set<string>,
   assetsOnDisk: Set<string>,
-  sweepOnly?: ReadonlySet<string>
+  sweepOnly?: ReadonlySet<string>,
 ): void {
   // The candidates are the rows the scan loaded; every row this run wrote is
   // on disk, and a row another run committed after the scan is no evidence
@@ -275,7 +299,8 @@ function sweepDeletions(
   // swept or counted.
   for (const [path, existing] of existingDocs) {
     if (sweepOnly && !sweepOnly.has(path)) continue;
-    const onDisk = existing.asset_type === "markdown" ? markdownOnDisk.has(path) : assetsOnDisk.has(path);
+    const onDisk =
+      existing.asset_type === "markdown" ? markdownOnDisk.has(path) : assetsOnDisk.has(path);
     if (onDisk) continue;
     const row = st.getDocId.get(path) as { id: number } | null;
     if (!row) continue;
@@ -305,7 +330,7 @@ function sweepDeletions(
  */
 function rebuildLinks(run: IndexRun, st: Statements, parsed: ParseResult): void {
   const docs = run.db.prepare<{ id: number; path: string; content: string }, []>(
-    "SELECT id, path, content FROM documents WHERE asset_type = 'markdown'"
+    "SELECT id, path, content FROM documents WHERE asset_type = 'markdown'",
   );
   const resolveLink = createWikiLinkResolver(parsed.fileMap, run.taxonomy.dirAnchors);
   const idByPath = new Map<string, number>();
@@ -313,11 +338,12 @@ function rebuildLinks(run: IndexRun, st: Statements, parsed: ParseResult): void 
   for (const doc of docs.iterate()) {
     idByPath.set(doc.path, doc.id);
     for (const link of extractWikiLinks(doc.content)) {
-      const targetPath = resolveLink(link, doc.path) ?? resolveAlias(link, parsed.aliasMap, doc.path);
+      const targetPath =
+        resolveLink(link, doc.path) ?? resolveAlias(link, parsed.aliasMap, doc.path);
       extracted.push({ sourceId: doc.id, target: link, targetPath });
     }
   }
-  const idOf = (path: string | null) => (path === null ? null : idByPath.get(path) ?? null);
+  const idOf = (path: string | null) => (path === null ? null : (idByPath.get(path) ?? null));
 
   // source_id -> target -> target_id, as resolved now. The table's key is
   // (source_id, target), so a target text is one row per source.
@@ -328,11 +354,15 @@ function rebuildLinks(run: IndexRun, st: Statements, parsed: ParseResult): void 
     resolved.set(link.sourceId, targets);
   }
 
-  const stored = run.db.prepare<{ source_id: number; target: string; target_id: number | null }, []>(
-    "SELECT source_id, target, target_id FROM links"
-  ).all();
+  const stored = run.db
+    .prepare<{ source_id: number; target: string; target_id: number | null }, []>(
+      "SELECT source_id, target, target_id FROM links",
+    )
+    .all();
   const deleteLink = run.db.prepare("DELETE FROM links WHERE source_id = ? AND target = ?");
-  const updateLink = run.db.prepare("UPDATE links SET target_id = ? WHERE source_id = ? AND target = ?");
+  const updateLink = run.db.prepare(
+    "UPDATE links SET target_id = ? WHERE source_id = ? AND target = ?",
+  );
   for (const row of stored) {
     const targets = resolved.get(row.source_id);
     if (!targets?.has(row.target)) {
@@ -351,12 +381,17 @@ function rebuildLinks(run: IndexRun, st: Statements, parsed: ParseResult): void 
   // `supersedes` targets resolve the same way, re-resolved on every run so a
   // renamed or newly added target is picked up without touching the source.
   // Only a row whose resolved target changed is written.
-  const update = run.db.prepare("UPDATE supersedes SET target_id = ? WHERE source_id = ? AND target = ?");
+  const update = run.db.prepare(
+    "UPDATE supersedes SET target_id = ? WHERE source_id = ? AND target = ?",
+  );
   const rows = run.db
-    .prepare("SELECT s.source_id, s.target, s.target_id, d.path FROM supersedes s JOIN documents d ON d.id = s.source_id")
+    .prepare(
+      "SELECT s.source_id, s.target, s.target_id, d.path FROM supersedes s JOIN documents d ON d.id = s.source_id",
+    )
     .all() as { source_id: number; target: string; target_id: number | null; path: string }[];
   for (const row of rows) {
-    const targetPath = resolveLink(row.target, row.path) ?? resolveAlias(row.target, parsed.aliasMap, row.path);
+    const targetPath =
+      resolveLink(row.target, row.path) ?? resolveAlias(row.target, parsed.aliasMap, row.path);
     const targetId = idOf(targetPath);
     const next = targetId === row.source_id ? null : targetId;
     if (next !== row.target_id) update.run(next, row.source_id, row.target);
@@ -368,9 +403,16 @@ function sameRows(planned: Map<string, ExistingDoc>, current: Map<string, Existi
   if (planned.size !== current.size) return false;
   for (const [path, row] of current) {
     const was = planned.get(path);
-    if (!was || was.id !== row.id || was.asset_type !== row.asset_type || was.content_hash !== row.content_hash ||
-        was.chunker_version !== row.chunker_version || was.accepted_mtime !== row.accepted_mtime ||
-        was.stat_fingerprint !== row.stat_fingerprint) return false;
+    if (
+      !was ||
+      was.id !== row.id ||
+      was.asset_type !== row.asset_type ||
+      was.content_hash !== row.content_hash ||
+      was.chunker_version !== row.chunker_version ||
+      was.accepted_mtime !== row.accepted_mtime ||
+      was.stat_fingerprint !== row.stat_fingerprint
+    )
+      return false;
   }
   return true;
 }
@@ -395,7 +437,7 @@ export function persistMarkdown(
   markdownOnDisk: Set<string>,
   assetsOnDisk: Set<string>,
   /** A targeted run's named paths: only these rows may be swept. */
-  sweepOnly?: ReadonlySet<string>
+  sweepOnly?: ReadonlySet<string>,
 ): boolean {
   const st = prepareStatements(run.db);
   const write = run.db.transaction(() => {

@@ -80,13 +80,16 @@ export function createSkillRoutes(deps: SkillRoutesDeps): Hono {
   return new Hono()
     .get("/skills", (c) => c.json({ skills: manager.list() }))
     .post("/skills/install/zip", async (c) => {
-      const tooLarge = () => c.json({ error: `Archive exceeds ${MAX_ARCHIVE_BYTES / 1024 / 1024}MB.` }, 400);
+      const tooLarge = () =>
+        c.json({ error: `Archive exceeds ${MAX_ARCHIVE_BYTES / 1024 / 1024}MB.` }, 400);
       let file: File | null = null;
       let overwrite = false;
       try {
         // Count the body before the multipart parser sees it: formData() first
         // would buffer whatever the server-wide request cap allows.
-        const raw = await readBodyBytes(c.req.raw, MAX_ARCHIVE_BYTES + MULTIPART_HEADROOM_BYTES, { copyChunks: true });
+        const raw = await readBodyBytes(c.req.raw, MAX_ARCHIVE_BYTES + MULTIPART_HEADROOM_BYTES, {
+          copyChunks: true,
+        });
         if (!raw) return tooLarge();
         const contentType = c.req.header("content-type");
         const form = await new Response(new Blob(raw.chunks as BlobPart[]), {
@@ -104,7 +107,7 @@ export function createSkillRoutes(deps: SkillRoutesDeps): Hono {
         const outcomes = installSkillsFromZip(
           { brainPath: deps.brainPath },
           new Uint8Array(await file.arrayBuffer()),
-          { overwrite }
+          { overwrite },
         );
         const warning = outcomes.some((o) => o.status !== "skipped")
           ? await syncAfterMutation()
@@ -125,16 +128,13 @@ export function createSkillRoutes(deps: SkillRoutesDeps): Hono {
         overwrite?: unknown;
       } | null;
       if (typeof body?.source !== "string" || !body.source.trim()) {
-        return c.json(
-          { error: "Body needs `source`: owner/repo or a github.com URL." },
-          400
-        );
+        return c.json({ error: "Body needs `source`: owner/repo or a github.com URL." }, 400);
       }
       const parsed = parseGitHubSource(body.source);
       if (!parsed) {
         return c.json(
           { error: "Could not parse the source — use owner/repo or a github.com URL." },
-          400
+          400,
         );
       }
       if (typeof body.ref === "string" && body.ref.trim()) parsed.ref = body.ref.trim();

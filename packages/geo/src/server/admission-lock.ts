@@ -28,17 +28,31 @@ interface LockConnection {
 let driver: Promise<(path: string) => LockConnection> | undefined;
 
 function connect(): Promise<(path: string) => LockConnection> {
-  driver ??= typeof (globalThis as { Bun?: unknown }).Bun !== "undefined"
-    ? import("bun:sqlite").then(({ Database }) => (path: string) => new Database(path, { create: true }))
-    : import("node:sqlite").then(({ DatabaseSync }) => (path: string) => new DatabaseSync(path));
+  driver ??=
+    typeof (globalThis as { Bun?: unknown }).Bun !== "undefined"
+      ? import("bun:sqlite").then(
+          ({ Database }) =>
+            (path: string) =>
+              new Database(path, { create: true }),
+        )
+      : import("node:sqlite").then(
+          ({ DatabaseSync }) =>
+            (path: string) =>
+              new DatabaseSync(path),
+        );
   return driver;
 }
 
 /** `SQLITE_BUSY` (5) or `SQLITE_LOCKED` (6), as either driver reports it. */
 function isBusy(error: unknown): boolean {
   const { code, errcode } = (error ?? {}) as { code?: unknown; errcode?: unknown };
-  return code === "SQLITE_BUSY" || code === "SQLITE_LOCKED" || errcode === 5 || errcode === 6
-    || /database is locked/i.test(String((error as Error)?.message));
+  return (
+    code === "SQLITE_BUSY" ||
+    code === "SQLITE_LOCKED" ||
+    errcode === 5 ||
+    errcode === 6 ||
+    /database is locked/i.test(String((error as Error)?.message))
+  );
 }
 
 /** Take the lock at `path` if no other connection holds it; `undefined` when one does. */
@@ -57,7 +71,13 @@ export async function tryAdmissionLock(path: string): Promise<AdmissionLock | un
     release() {
       if (!held) return;
       held = false;
-      try { db.exec("ROLLBACK"); } catch { /* Closing releases the lock either way. */ } finally { db.close(); }
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        /* Closing releases the lock either way. */
+      } finally {
+        db.close();
+      }
     },
   };
 }

@@ -43,13 +43,13 @@ export function saveLocalExchange(
   sessionId: string,
   exchange: LocalExchange,
   delivered: boolean,
-  now = Date.now()
+  now = Date.now(),
 ): void {
   db.query(
     `INSERT INTO local_exchanges
        (session_id, exchange_id, command, prompt, answer, context, created_at, delivered_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(session_id, exchange_id) DO NOTHING`
+     ON CONFLICT(session_id, exchange_id) DO NOTHING`,
   ).run(
     sessionId,
     exchange.id,
@@ -58,7 +58,7 @@ export function saveLocalExchange(
     JSON.stringify(exchange.answer),
     exchange.context,
     now,
-    delivered ? now : null
+    delivered ? now : null,
   );
 }
 
@@ -67,11 +67,16 @@ export function saveLocalExchange(
  * exchanges where the prompt is handed over and records the hand-over here,
  * on the write worker, after the records it names.
  */
-export function markLocalExchangesDelivered(db: Database, sessionId: string, exchangeIds: readonly string[], at: number): void {
+export function markLocalExchangesDelivered(
+  db: Database,
+  sessionId: string,
+  exchangeIds: readonly string[],
+  at: number,
+): void {
   if (!exchangeIds.length) return;
   db.prepare(
     `UPDATE local_exchanges SET delivered_at = ? WHERE session_id = ? AND delivered_at IS NULL
-       AND exchange_id IN (${exchangeIds.map(() => "?").join(", ")})`
+       AND exchange_id IN (${exchangeIds.map(() => "?").join(", ")})`,
   ).run(at, sessionId, ...exchangeIds);
 }
 
@@ -80,7 +85,7 @@ export function loadLocalExchanges(db: Database, sessionId: string): LocalExchan
   const rows = db
     .query(
       `SELECT seq, exchange_id, command, prompt, answer, context, delivered_at
-       FROM local_exchanges WHERE session_id = ? ORDER BY seq`
+       FROM local_exchanges WHERE session_id = ? ORDER BY seq`,
     )
     .all(sessionId) as ExchangeRow[];
   return rows.flatMap((row) => {
@@ -151,9 +156,11 @@ const TRAILING_BLOCK =
  */
 export function stripLocalContext(
   messages: SessionHistoryMessage[],
-  exchanges: readonly LocalExchangeRecord[]
+  exchanges: readonly LocalExchangeRecord[],
 ): { messages: SessionHistoryMessage[]; carriers: Map<string, number> } {
-  const known = new Set(exchanges.filter((exchange) => exchange.delivered).map((exchange) => exchange.id));
+  const known = new Set(
+    exchanges.filter((exchange) => exchange.delivered).map((exchange) => exchange.id),
+  );
   const carriers = new Map<string, number>();
   if (known.size === 0) return { messages, carriers };
   const stripped = messages.map((message, index) => {
@@ -178,7 +185,7 @@ export function stripLocalContext(
 export function spliceLocalExchanges(
   messages: SessionHistoryMessage[],
   exchanges: readonly LocalExchangeRecord[],
-  carriers: ReadonlyMap<string, number>
+  carriers: ReadonlyMap<string, number>,
 ): SessionHistoryMessage[] {
   if (exchanges.length === 0) return messages;
   const before = new Map<number, LocalExchangeRecord[]>();

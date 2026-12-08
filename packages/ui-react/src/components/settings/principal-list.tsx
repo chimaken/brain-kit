@@ -66,13 +66,23 @@ export function PrincipalList(p: PrincipalListProps) {
         </p>
       ) : p.state === "error" ? (
         <div role="alert" className="mt-4">
-          <Callout tone="red" variant="banner" icon="failed" mono text={p.error ?? "Could not load devices and agents"} />
+          <Callout
+            tone="red"
+            variant="banner"
+            icon="failed"
+            mono
+            text={p.error ?? "Could not load devices and agents"}
+          />
         </div>
       ) : (
         <>
           <ul className="mt-4 flex flex-col gap-2">
             {p.principals.map((principal) => (
-              <PrincipalCard key={principal.id} principal={principal} onRevoke={() => p.onRevoke(principal.id)} />
+              <PrincipalCard
+                key={principal.id}
+                principal={principal}
+                onRevoke={() => p.onRevoke(principal.id)}
+              />
             ))}
             {p.principals.length === 0 ? (
               <li>
@@ -136,17 +146,32 @@ export function PrincipalList(p: PrincipalListProps) {
   );
 }
 
-function PrincipalCard({ principal, onRevoke }: { principal: PrincipalRowData; onRevoke: () => void }) {
+function PrincipalCard({
+  principal,
+  onRevoke,
+}: {
+  principal: PrincipalRowData;
+  onRevoke: () => void;
+}) {
   const agent = principal.kind === "agent";
   const kind = principal.isOwn ? "This device" : agent ? "Agent" : "Device";
   return (
     <li data-principal-row>
-      <Surface emphasis={principal.isOwn ? "strong" : "hairline"} tone={principal.isOwn ? "amber" : undefined} pad={12}>
+      <Surface
+        emphasis={principal.isOwn ? "strong" : "hairline"}
+        tone={principal.isOwn ? "amber" : undefined}
+        pad={12}
+      >
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="break-words text-sm text-foreground">{principal.label}</span>
-              <Chip label={kind} variant="kv" tone={principal.isOwn ? "amber" : agent ? "purple" : "neutral"} caps />
+              <Chip
+                label={kind}
+                variant="kv"
+                tone={principal.isOwn ? "amber" : agent ? "purple" : "neutral"}
+                caps
+              />
             </div>
             <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-[family-name:var(--font-mono)] text-[11px] text-muted-foreground">
               <dt>Created</dt>
@@ -157,7 +182,15 @@ function PrincipalCard({ principal, onRevoke }: { principal: PrincipalRowData; o
               <dd>{principal.expires}</dd>
             </dl>
           </div>
-          <Button label="Revoke" ariaLabel={`Revoke ${principal.label}`} tone="danger" size="sm" block={false} reach onClick={onRevoke} />
+          <Button
+            label="Revoke"
+            ariaLabel={`Revoke ${principal.label}`}
+            tone="danger"
+            size="sm"
+            block={false}
+            reach
+            onClick={onRevoke}
+          />
         </div>
       </Surface>
     </li>

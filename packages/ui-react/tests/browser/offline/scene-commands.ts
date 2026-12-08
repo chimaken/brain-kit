@@ -61,7 +61,10 @@ async function registered(page: Page) {
 
 export const offlineScene: BrowserCommand<[SceneOp], unknown> = async (ctx, request) => {
   if (request.op === "open") {
-    if (!request.module.startsWith("/")) throw new Error("scene module must be a path on the Vite server: new URL(file, import.meta.url).pathname");
+    if (!request.module.startsWith("/"))
+      throw new Error(
+        "scene module must be a path on the Vite server: new URL(file, import.meta.url).pathname",
+      );
     const browser = ctx.context.browser();
     if (!browser) throw new Error("scene needs a launched browser");
     const vite = ctx.project.browser?.vite;
@@ -77,7 +80,9 @@ export const offlineScene: BrowserCommand<[SceneOp], unknown> = async (ctx, requ
     );
     const context = await browser.newContext({ reducedMotion: "reduce" });
     try {
-      await context.route(`${origin}${path}`, (route) => route.fulfill({ contentType: "text/html", body: html }));
+      await context.route(`${origin}${path}`, (route) =>
+        route.fulfill({ contentType: "text/html", body: html }),
+      );
       const s = { context, url: `${origin}${path}` } as Scene;
       await attach(s, await context.newPage());
       await s.page.goto(s.url);
@@ -97,7 +102,9 @@ export const offlineScene: BrowserCommand<[SceneOp], unknown> = async (ctx, requ
       const sibling = { context: s.context, url: s.url } as Scene;
       if (request.copySession) {
         const popup = s.page.waitForEvent("popup");
-        await s.page.evaluate(() => { window.open("about:blank", "_blank"); });
+        await s.page.evaluate(() => {
+          window.open("about:blank", "_blank");
+        });
         await attach(sibling, await popup);
       } else await attach(sibling, await s.context.newPage());
       await sibling.page.goto(sibling.url);
@@ -108,8 +115,13 @@ export const offlineScene: BrowserCommand<[SceneOp], unknown> = async (ctx, requ
     case "call":
       return s.page.evaluate(
         ([action, args]) => {
-          const actions = (globalThis as unknown as { __offlineScene: Record<string, (...a: unknown[]) => unknown> }).__offlineScene;
-          if (typeof actions[action] !== "function") throw new Error(`scene has no action ${action}`);
+          const actions = (
+            globalThis as unknown as {
+              __offlineScene: Record<string, (...a: unknown[]) => unknown>;
+            }
+          ).__offlineScene;
+          if (typeof actions[action] !== "function")
+            throw new Error(`scene has no action ${action}`);
           return actions[action](...args);
         },
         [request.action, request.args] as const,
@@ -136,7 +148,8 @@ export const offlineScene: BrowserCommand<[SceneOp], unknown> = async (ctx, requ
     case "close":
       scenes.delete(request.id);
       await s.page.close().catch(() => {});
-      if (![...scenes.values()].some((other) => other.context === s.context)) await s.context.close();
+      if (![...scenes.values()].some((other) => other.context === s.context))
+        await s.context.close();
       return null;
   }
 };

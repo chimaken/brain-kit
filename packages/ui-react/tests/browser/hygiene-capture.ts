@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 /** Keep the local review path and retain the same bytes outside container scratch. */
-export async function hygieneCapture(name: string, capture: (path: string) => Promise<Uint8Array>): Promise<string> {
+export async function hygieneCapture(
+  name: string,
+  capture: (path: string) => Promise<Uint8Array>,
+): Promise<string> {
   if (!/^[a-z0-9-]+\.png$/.test(name)) throw new Error("Invalid hygiene capture name");
   const path = resolve(tmpdir(), name);
   const bytes = await capture(path);

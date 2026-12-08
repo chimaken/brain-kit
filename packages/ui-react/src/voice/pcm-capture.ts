@@ -20,7 +20,9 @@ export function createPcmResampler(from: number, to: number): (block: Float32Arr
     const out: number[] = [];
     for (; cursor < block.length; cursor += step) {
       const at = Math.floor(cursor);
-      const value = block[at]! + ((block[Math.min(at + 1, block.length - 1)] ?? 0) - block[at]!) * (cursor - at);
+      const value =
+        block[at]! +
+        ((block[Math.min(at + 1, block.length - 1)] ?? 0) - block[at]!) * (cursor - at);
       out.push(Math.round(Math.max(-1, Math.min(1, value)) * (value < 0 ? 32768 : 32767)));
     }
     cursor -= block.length;
@@ -88,26 +90,59 @@ export function openPcmMicrophone(
   let node: AudioWorkletNode | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
   const flushes: Array<() => void> = [];
-  const settleFlushes = () => { for (const settle of flushes.splice(0)) settle(); };
+  const settleFlushes = () => {
+    for (const settle of flushes.splice(0)) settle();
+  };
   const stop = () => {
     stopped = true;
     settleFlushes();
-    if (node) { node.port.onmessage = null; node.disconnect(); node = undefined; }
-    source?.disconnect(); source = undefined;
+    if (node) {
+      node.port.onmessage = null;
+      node.disconnect();
+      node = undefined;
+    }
+    source?.disconnect();
+    source = undefined;
     stream?.getTracks().forEach((track) => track.stop());
     if (context && context.state !== "closed") void context.close().catch(() => {});
   };
   const ready = (async () => {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
-      if (stopped) { stop(); return; }
-      for (const track of stream.getAudioTracks()) track.addEventListener("ended", () => { if (!stopped) { stop(); interrupted(); } }, { once: true });
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        video: false,
+      });
+      if (stopped) {
+        stop();
+        return;
+      }
+      for (const track of stream.getAudioTracks())
+        track.addEventListener(
+          "ended",
+          () => {
+            if (!stopped) {
+              stop();
+              interrupted();
+            }
+          },
+          { once: true },
+        );
       context = new AudioContext();
       const url = URL.createObjectURL(new Blob([PCM_CAPTURE_WORKLET], { type: "text/javascript" }));
-      try { await context.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
-      if (stopped) { stop(); return; }
+      try {
+        await context.audioWorklet.addModule(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      if (stopped) {
+        stop();
+        return;
+      }
       source = context.createMediaStreamSource(stream);
-      node = new AudioWorkletNode(context, "brain-pcm-capture", { numberOfInputs: 1, numberOfOutputs: 0 });
+      node = new AudioWorkletNode(context, "brain-pcm-capture", {
+        numberOfInputs: 1,
+        numberOfOutputs: 0,
+      });
       const resample = createPcmResampler(context.sampleRate, rate);
       const deliver = (block: Float32Array) => {
         let energy = 0;
@@ -116,16 +151,25 @@ export function openPcmMicrophone(
       };
       node.port.onmessage = ({ data }: MessageEvent<Float32Array | { flushed: Float32Array }>) => {
         if (stopped) return;
-        if (data instanceof Float32Array) { deliver(data); return; }
+        if (data instanceof Float32Array) {
+          deliver(data);
+          return;
+        }
         if (!(data?.flushed instanceof Float32Array)) return;
         if (data.flushed.length) deliver(data.flushed);
         settleFlushes();
       };
       source.connect(node);
       await context.resume();
-      if (stopped) { stop(); return; }
+      if (stopped) {
+        stop();
+        return;
+      }
       opened();
-    } catch (error) { stop(); throw error; }
+    } catch (error) {
+      stop();
+      throw error;
+    }
   })();
   const flush = () => {
     if (stopped || !node) return Promise.resolve();

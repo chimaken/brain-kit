@@ -49,24 +49,33 @@ interface ContractVerdict {
 }
 
 export function judge(title: string, labels: string[], changed: string[]): ContractVerdict {
-  const changedContract = changed.find((file) => file === CONTRACT_DOC
-    || /^docs\/integration-contract\/.+\.md$/.test(file));
+  const changedContract = changed.find(
+    (file) => file === CONTRACT_DOC || /^docs\/integration-contract\/.+\.md$/.test(file),
+  );
   const touchesDoc = changedContract !== undefined;
   const titled = title.trimStart().startsWith(CONTRACT_PREFIX);
   const labelled = labels.includes(CONTRACT_LABEL);
 
   const problems: string[] = [];
   if (touchesDoc && !titled) {
-    problems.push(`${changedContract} changed, but the title does not start with \`${CONTRACT_PREFIX}\`.`);
+    problems.push(
+      `${changedContract} changed, but the title does not start with \`${CONTRACT_PREFIX}\`.`,
+    );
   }
   if (touchesDoc && !labelled) {
-    problems.push(`${changedContract} changed, but the PR does not carry the \`${CONTRACT_LABEL}\` label.`);
+    problems.push(
+      `${changedContract} changed, but the PR does not carry the \`${CONTRACT_LABEL}\` label.`,
+    );
   }
   if (!touchesDoc && titled) {
-    problems.push(`The title starts with \`${CONTRACT_PREFIX}\`, but ${CONTRACT_DOC} and its authoritative components did not change.`);
+    problems.push(
+      `The title starts with \`${CONTRACT_PREFIX}\`, but ${CONTRACT_DOC} and its authoritative components did not change.`,
+    );
   }
   if (!touchesDoc && labelled) {
-    problems.push(`The PR carries the \`${CONTRACT_LABEL}\` label, but ${CONTRACT_DOC} and its authoritative components did not change.`);
+    problems.push(
+      `The PR carries the \`${CONTRACT_LABEL}\` label, but ${CONTRACT_DOC} and its authoritative components did not change.`,
+    );
   }
   return { touchesDoc, titled, labelled, problems, ok: problems.length === 0 };
 }
@@ -91,12 +100,18 @@ const LOOKUP_ATTEMPTS = 3;
 /** The remote-tracking ref of the base the PR declares right now, read from
  * the PR object rather than the event. Throws, with the reason, when the PR
  * cannot be identified, the lookup fails, or the base is not fetched. */
-export async function declaredBase(cwd: string, env: NodeJS.ProcessEnv,
-  fetchImpl: typeof fetch = fetch, retryDelayMs = 2000): Promise<string> {
+export async function declaredBase(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  fetchImpl: typeof fetch = fetch,
+  retryDelayMs = 2000,
+): Promise<string> {
   const number = env.PR_NUMBER ?? "";
-  if (!/^[1-9][0-9]*$/.test(number)) throw new Error(`PR_NUMBER is not a pull request number: ${JSON.stringify(number)}`);
+  if (!/^[1-9][0-9]*$/.test(number))
+    throw new Error(`PR_NUMBER is not a pull request number: ${JSON.stringify(number)}`);
   const repository = env.GITHUB_REPOSITORY ?? "";
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error(`GITHUB_REPOSITORY is not owner/name: ${JSON.stringify(repository)}`);
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository))
+    throw new Error(`GITHUB_REPOSITORY is not owner/name: ${JSON.stringify(repository)}`);
   if (!env.GH_TOKEN) throw new Error("GH_TOKEN is required to read the PR's declared base");
   const api = new URL(env.GITHUB_API_URL || "https://api.github.com");
   if (api.protocol !== "https:" && !(api.protocol === "http:" && api.hostname === "127.0.0.1")) {
@@ -111,34 +126,57 @@ export async function declaredBase(cwd: string, env: NodeJS.ProcessEnv,
     try {
       response = await fetchImpl(url, {
         signal: AbortSignal.timeout(15000),
-        headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${env.GH_TOKEN}`, "X-GitHub-Api-Version": "2022-11-28" },
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${env.GH_TOKEN}`,
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
       });
       failure = `HTTP ${response.status}`;
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
     }
-    if (response?.ok) { pr = await response.json().catch(() => undefined); break; }
+    if (response?.ok) {
+      pr = await response.json().catch(() => undefined);
+      break;
+    }
     // A refusal is an answer; only a server or network failure is worth repeating.
-    if (response && response.status < 500) throw new Error(`Reading PR #${number} failed: ${failure}`);
-    if (attempt >= LOOKUP_ATTEMPTS) throw new Error(`Reading PR #${number} failed after ${attempt} attempts: ${failure}`);
+    if (response && response.status < 500)
+      throw new Error(`Reading PR #${number} failed: ${failure}`);
+    if (attempt >= LOOKUP_ATTEMPTS)
+      throw new Error(`Reading PR #${number} failed after ${attempt} attempts: ${failure}`);
     await Bun.sleep(retryDelayMs * attempt);
   }
 
-  if (pr?.number !== Number(number)) throw new Error(`The lookup for PR #${number} did not return that pull request`);
+  if (pr?.number !== Number(number))
+    throw new Error(`The lookup for PR #${number} did not return that pull request`);
   if (pr.base?.repo?.full_name !== repository) {
-    throw new Error(`PR #${number} declares a base outside ${repository}: ${JSON.stringify(pr.base?.repo?.full_name ?? null)}`);
+    throw new Error(
+      `PR #${number} declares a base outside ${repository}: ${JSON.stringify(pr.base?.repo?.full_name ?? null)}`,
+    );
   }
   const ref = pr.base?.ref;
-  const valid = typeof ref === "string" && !ref.startsWith("-") &&
+  const valid =
+    typeof ref === "string" &&
+    !ref.startsWith("-") &&
     gitResult(cwd, ["check-ref-format", "--branch", ref]).code === 0;
-  if (!valid) throw new Error(`PR #${number} declares no valid base branch: ${JSON.stringify(ref ?? null)}`);
+  if (!valid)
+    throw new Error(`PR #${number} declares no valid base branch: ${JSON.stringify(ref ?? null)}`);
   const tracking = `refs/remotes/origin/${ref}`;
   if (gitResult(cwd, ["rev-parse", "--verify", "--quiet", `${tracking}^{commit}`]).code !== 0) {
-    throw new Error(`PR #${number} declares base ${ref}, but the checkout has not fetched origin/${ref}`);
+    throw new Error(
+      `PR #${number} declares base ${ref}, but the checkout has not fetched origin/${ref}`,
+    );
   }
   const reported = env.EVENT_BASE_REF;
-  console.log(`Contract base: origin/${ref}, declared by PR #${number}` +
-    (reported === undefined ? "." : reported === ref ? "; the event agrees." : `; the event reported ${JSON.stringify(reported)}.`));
+  console.log(
+    `Contract base: origin/${ref}, declared by PR #${number}` +
+      (reported === undefined
+        ? "."
+        : reported === ref
+          ? "; the event agrees."
+          : `; the event reported ${JSON.stringify(reported)}.`),
+  );
   return tracking;
 }
 
@@ -160,7 +198,7 @@ if (import.meta.main) {
   if ((!resolveBase && !base) || !head || title === undefined) {
     console.error(
       "usage: PR_TITLE=… PR_LABELS='[…]' bun scripts/check-contract-pr.ts <base-ref> <head-sha>\n" +
-      "       PR_NUMBER=… GH_TOKEN=… PR_TITLE=… bun scripts/check-contract-pr.ts --declared-base <head-sha>"
+        "       PR_NUMBER=… GH_TOKEN=… PR_TITLE=… bun scripts/check-contract-pr.ts --declared-base <head-sha>",
     );
     process.exit(2);
   }
@@ -183,7 +221,7 @@ if (import.meta.main) {
     console.log(
       verdict.touchesDoc
         ? `Contract change, titled \`${CONTRACT_PREFIX}\` and labelled \`${CONTRACT_LABEL}\`.`
-        : `${CONTRACT_DOC} and its authoritative components unchanged; not a contract change.`
+        : `${CONTRACT_DOC} and its authoritative components unchanged; not a contract change.`,
     );
     process.exit(0);
   }
@@ -192,7 +230,7 @@ if (import.meta.main) {
   console.error(
     `\nA change to the integration contract updates ${CONTRACT_DOC} or an authoritative component, is titled` +
       `\n\`${CONTRACT_PREFIX} <type>(<scope>): …\` and carries the \`${CONTRACT_LABEL}\` label.` +
-      `\nA change that is not one does none of the three. See CONTRIBUTING.md.`
+      `\nA change that is not one does none of the three. See CONTRIBUTING.md.`,
   );
   process.exit(1);
 }

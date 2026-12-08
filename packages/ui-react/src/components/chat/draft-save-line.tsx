@@ -11,7 +11,14 @@ function Thumbs({ urls, names }: { urls: string[]; names: string[] }) {
   if (urls.length === 0) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-2" data-compare-images="">
-      {urls.map((url, i) => <img key={i} src={url} alt={names[i]} className="h-12 w-12 rounded-lg border border-border object-cover" />)}
+      {urls.map((url, i) => (
+        <img
+          key={i}
+          src={url}
+          alt={names[i]}
+          className="h-12 w-12 rounded-lg border border-border object-cover"
+        />
+      ))}
     </div>
   );
 }
@@ -21,7 +28,15 @@ function Thumbs({ urls, names }: { urls: string[]; names: string[] }) {
  * each with its edit time. Keep both turns the other version into an
  * unbound Draft entry. There is no automatic or model merge.
  */
-export function CompareDrafts({ draftId, onClose, returnFocus }: { draftId: string; onClose: () => void; returnFocus?: () => HTMLElement | null }) {
+export function CompareDrafts({
+  draftId,
+  onClose,
+  returnFocus,
+}: {
+  draftId: string;
+  onClose: () => void;
+  returnFocus?: () => HTMLElement | null;
+}) {
   const root = useBrainUiRoot();
   const draft = useRootStore("drafts", (s) => s.drafts[draftId]);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -33,23 +48,67 @@ export function CompareDrafts({ draftId, onClose, returnFocus }: { draftId: stri
   };
   const images = (n: number) => (n > 0 ? ` · ${n} image${n === 1 ? "" : "s"}` : "");
   return createPortal(
-    <Overlay open variant="dialog" size="lg" title="Compare drafts" data-compare-drafts=""
-      initialFocus={heading} onClose={onClose} returnFocus={returnFocus}>
-      <h2 ref={heading} tabIndex={-1} className="bk-sr-only">Compare drafts</h2>
+    <Overlay
+      open
+      variant="dialog"
+      size="lg"
+      title="Compare drafts"
+      data-compare-drafts=""
+      initialFocus={heading}
+      onClose={onClose}
+      returnFocus={returnFocus}
+    >
+      <h2 ref={heading} tabIndex={-1} className="bk-sr-only">
+        Compare drafts
+      </h2>
       <section className="mb-3" data-compare-side="this">
-        <div className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">This device · edited {clockTime(draft.editedAt)}{images(draft.attachments.length)}</div>
-        <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-sm text-foreground">{draft.text || "(images only)"}</p>
-        <Thumbs urls={draft.attachments.map((a) => a.previewUrl)} names={draft.attachments.map((a) => a.name)} />
+        <div className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">
+          This device · edited {clockTime(draft.editedAt)}
+          {images(draft.attachments.length)}
+        </div>
+        <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-sm text-foreground">
+          {draft.text || "(images only)"}
+        </p>
+        <Thumbs
+          urls={draft.attachments.map((a) => a.previewUrl)}
+          names={draft.attachments.map((a) => a.name)}
+        />
       </section>
       <section className="mb-4" data-compare-side="other">
-        <div className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">Other device · edited {clockTime(other.updatedAt)}{images(other.attachments.length)}</div>
-        <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-sm text-foreground">{other.text || "(images only)"}</p>
-        <Thumbs urls={other.attachments.map((a) => `data:${a.mime};base64,${a.bytes}`)} names={other.attachments.map((a) => a.name ?? "image")} />
+        <div className="font-mono text-[10.5px] uppercase tracking-wide text-muted-foreground">
+          Other device · edited {clockTime(other.updatedAt)}
+          {images(other.attachments.length)}
+        </div>
+        <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-sm text-foreground">
+          {other.text || "(images only)"}
+        </p>
+        <Thumbs
+          urls={other.attachments.map((a) => `data:${a.mime};base64,${a.bytes}`)}
+          names={other.attachments.map((a) => a.name ?? "image")}
+        />
       </section>
       <div className="flex flex-wrap gap-2 pb-2">
-        <Button label="Keep this device's" tone="primary" size="md" block={false} onClick={() => choose("mine")} />
-        <Button label="Keep other's" tone="ghost" size="md" block={false} onClick={() => choose("other")} />
-        <Button label="Keep both" tone="ghost" size="md" block={false} onClick={() => choose("both")} />
+        <Button
+          label="Keep this device's"
+          tone="primary"
+          size="md"
+          block={false}
+          onClick={() => choose("mine")}
+        />
+        <Button
+          label="Keep other's"
+          tone="ghost"
+          size="md"
+          block={false}
+          onClick={() => choose("other")}
+        />
+        <Button
+          label="Keep both"
+          tone="ghost"
+          size="md"
+          block={false}
+          onClick={() => choose("both")}
+        />
       </div>
     </Overlay>,
     document.body,
@@ -71,10 +130,13 @@ export function openOtherVersion(root: BrainUiRoot, otherId: string, fromId: str
   const drafts = root.stores.drafts;
   drafts.getState().noteVersionSwitch(null);
   // Said on the branch as it is then: a fork during the read may have moved it to a new id.
-  const note = (outcome: "cancelled" | "failed" | "missing") => drafts.getState().noteVersionSwitch({ draftId: drafts.getState().resolveId(fromId), outcome });
+  const note = (outcome: "cancelled" | "failed" | "missing") =>
+    drafts.getState().noteVersionSwitch({ draftId: drafts.getState().resolveId(fromId), outcome });
   const controller = new AbortController();
   const unwatch = [
-    root.stores.chat.subscribe((s, prev) => { if (s.activeSessionId !== prev.activeSessionId) controller.abort(); }),
+    root.stores.chat.subscribe((s, prev) => {
+      if (s.activeSessionId !== prev.activeSessionId) controller.abort();
+    }),
     drafts.subscribe((s, prev) => {
       if (s.fresh === prev.fresh || s.fresh === otherId) return;
       const continued = s.drafts[s.fresh]?.deviceConflict && s.resolveId(prev.fresh) === s.fresh;
@@ -87,14 +149,27 @@ export function openOtherVersion(root: BrainUiRoot, otherId: string, fromId: str
     const before = drafts.getState().versionHome(otherId);
     if (root.localWork) await root.localWork.openDeviceVersion(otherId, controller.signal);
     else drafts.getState().openDeviceVersion(otherId);
-    if (controller.signal.aborted) { note("cancelled"); return; }
-    unwatch.forEach(stop => stop());
+    if (controller.signal.aborted) {
+      note("cancelled");
+      return;
+    }
+    unwatch.forEach((stop) => stop());
     // Where its content is: an emptied record the device kept under the old id is not it.
-    const found = (id: string | undefined) => { const d = id ? drafts.getState().drafts[id] : undefined; return d && (hasContent(d) || holdsSnapshots(d)) ? id : undefined; };
+    const found = (id: string | undefined) => {
+      const d = id ? drafts.getState().drafts[id] : undefined;
+      return d && (hasContent(d) || holdsSnapshots(d)) ? id : undefined;
+    };
     // A version a rotation had moved before the read is where it was moved to,
     // whatever record the device kept under the old id.
-    const target = found(drafts.getState().versionHome(otherId)) ?? (before !== otherId ? found(before) : undefined) ?? found(otherId);
-    if (!target) { backToBranch(root, fromId); note("missing"); return; }
+    const target =
+      found(drafts.getState().versionHome(otherId)) ??
+      (before !== otherId ? found(before) : undefined) ??
+      found(otherId);
+    if (!target) {
+      backToBranch(root, fromId);
+      note("missing");
+      return;
+    }
     if (target !== otherId) drafts.getState().openDeviceVersion(target);
     const sessionId = drafts.getState().drafts[target]!.sessionId;
     if (sessionId === null) openUnattached(root, target);
@@ -109,17 +184,40 @@ export function openOtherVersion(root: BrainUiRoot, otherId: string, fromId: str
     }
     root.stores.ui.getState().setActiveView("chat");
   };
-  void open().catch(() => { note("failed"); }).finally(() => { unwatch.forEach(stop => stop()); });
+  void open()
+    .catch(() => {
+      note("failed");
+    })
+    .finally(() => {
+      unwatch.forEach((stop) => stop());
+    });
 }
 
 /** Any change of view, panel or account the reader makes. Returns the unsubscribe. */
 function watchNavigation(root: BrainUiRoot, moved: () => void): () => void {
-  const navigation = ["activeView", "sessionPanelOpen", "syncPanelOpen", "whatsupPanelOpen", "searchPanelOpen", "addPanelOpen", "filePanelOpen", "settingsPanelOpen", "subagentStack", "destinationPress", "panelPress", "sessionsPaneFocus"] as const;
+  const navigation = [
+    "activeView",
+    "sessionPanelOpen",
+    "syncPanelOpen",
+    "whatsupPanelOpen",
+    "searchPanelOpen",
+    "addPanelOpen",
+    "filePanelOpen",
+    "settingsPanelOpen",
+    "subagentStack",
+    "destinationPress",
+    "panelPress",
+    "sessionsPaneFocus",
+  ] as const;
   const stops = [
-    root.stores.ui.subscribe((s, prev) => { if (navigation.some(key => s[key] !== prev[key])) moved(); }),
-    root.stores.connection.subscribe((s, prev) => { if (s.accountKey !== prev.accountKey) moved(); }),
+    root.stores.ui.subscribe((s, prev) => {
+      if (navigation.some((key) => s[key] !== prev[key])) moved();
+    }),
+    root.stores.connection.subscribe((s, prev) => {
+      if (s.accountKey !== prev.accountKey) moved();
+    }),
   ];
-  return () => stops.forEach(stop => stop());
+  return () => stops.forEach((stop) => stop());
 }
 
 /** The reader's own branch back in view, where Open other version left it. */
@@ -140,7 +238,10 @@ function backToBranch(root: BrainUiRoot, branchId: string, gone?: string): strin
     root.connection.send({ type: "session_resume", sessionId });
   };
   // A branch that gained its own chat since: that chat.
-  if (from.sessionId !== null && from.sessionId !== gone) { show(from.sessionId); return fromId; }
+  if (from.sessionId !== null && from.sessionId !== gone) {
+    show(from.sessionId);
+    return fromId;
+  }
   const sessionId = from.deviceConflict?.sessionId ?? null;
   if (sessionId !== null && sessionId !== gone) {
     drafts.showDeviceBranch(sessionId, fromId);
@@ -180,23 +281,40 @@ function detachIfGone(root: BrainUiRoot, draftId: string, sessionId: string, fro
   const chat = root.stores.chat;
   let stopped = false;
   const stops: Array<() => void> = [];
-  const stop = () => { stopped = true; stops.forEach(s => s()); };
+  const stop = () => {
+    stopped = true;
+    stops.forEach((s) => s());
+  };
   const check = () => {
     if (stopped) return;
     const c = chat.getState();
-    if (c.activeSessionId !== sessionId) { stop(); return; }
+    if (c.activeSessionId !== sessionId) {
+      stop();
+      return;
+    }
     if (c.restoreFailures[sessionId]?.reason !== "missing") return;
     stop();
     // A refresh may have moved the version since the switch: follow it.
     const home = root.stores.drafts.getState().versionHome(draftId) ?? draftId;
     const d = root.stores.drafts.getState().drafts[home];
     // Gone with its chat (deleted elsewhere, nothing newer here): back where the reader was, saying so.
-    if (!d) { const at = backToBranch(root, fromId, sessionId); root.stores.drafts.getState().noteVersionSwitch({ draftId: at, outcome: "missing" }); return; }
-    if (d.sessionId === null) { openUnattached(root, home); return; }
+    if (!d) {
+      const at = backToBranch(root, fromId, sessionId);
+      root.stores.drafts.getState().noteVersionSwitch({ draftId: at, outcome: "missing" });
+      return;
+    }
+    if (d.sessionId === null) {
+      openUnattached(root, home);
+      return;
+    }
     if (d.sessionId !== sessionId) return;
     const detached = root.stores.drafts.getState().detachVersion(home);
     // Only outgoing messages, and they stay with the gone chat: back to the branch, saying so.
-    if (!detached) { const at = backToBranch(root, fromId, sessionId); root.stores.drafts.getState().noteVersionSwitch({ draftId: at, outcome: "chat_gone" }); return; }
+    if (!detached) {
+      const at = backToBranch(root, fromId, sessionId);
+      root.stores.drafts.getState().noteVersionSwitch({ draftId: at, outcome: "chat_gone" });
+      return;
+    }
     if (detached) openUnattached(root, detached);
   };
   stops.push(chat.subscribe(check), watchNavigation(root, stop));

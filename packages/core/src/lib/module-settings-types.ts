@@ -1,4 +1,7 @@
-import type { ModuleSettingsField, ModuleSettingsOption } from "@schlessera/brain-common/internal/module-settings-fields";
+import type {
+  ModuleSettingsField,
+  ModuleSettingsOption,
+} from "@schlessera/brain-common/internal/module-settings-fields";
 
 export type { ModuleSettingsField, ModuleSettingsOption };
 

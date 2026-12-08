@@ -10,7 +10,15 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conclude, pendingState } from "../src/lib/sync/merge-state.js";
@@ -28,10 +36,12 @@ const dirs: string[] = [];
 let restoreGitConfig = () => {};
 beforeEach(() => {
   const before: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) if (value !== undefined && key.startsWith("GIT_CONFIG_")) before[key] = value;
+  for (const [key, value] of Object.entries(process.env))
+    if (value !== undefined && key.startsWith("GIT_CONFIG_")) before[key] = value;
   Object.assign(process.env, withoutSigning(before));
   restoreGitConfig = () => {
-    for (const key of Object.keys(process.env)) if (key.startsWith("GIT_CONFIG_") && !(key in before)) delete process.env[key];
+    for (const key of Object.keys(process.env))
+      if (key.startsWith("GIT_CONFIG_") && !(key in before)) delete process.env[key];
     Object.assign(process.env, before);
   };
 });
@@ -40,7 +50,6 @@ afterEach(() => {
   restoreGitConfig();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
 
 /** Run git where failing is the point (a conflicting merge, pop or rebase). */
 function gitMayFail(cwd: string, ...args: string[]): number {
@@ -317,8 +326,16 @@ describe("pendingState and conclude", () => {
   });
 
   const blockers: [label: string, blocker: string, start: (root: string) => void][] = [
-    ["rebase (merge backend)", "rebase", (root) => expect(gitMayFail(root, "rebase", "side")).not.toBe(0)],
-    ["rebase --apply", "rebase", (root) => expect(gitMayFail(root, "rebase", "--apply", "side")).not.toBe(0)],
+    [
+      "rebase (merge backend)",
+      "rebase",
+      (root) => expect(gitMayFail(root, "rebase", "side")).not.toBe(0),
+    ],
+    [
+      "rebase --apply",
+      "rebase",
+      (root) => expect(gitMayFail(root, "rebase", "--apply", "side")).not.toBe(0),
+    ],
     [
       "am",
       "am",
@@ -328,7 +345,11 @@ describe("pendingState and conclude", () => {
         expect(gitMayFail(root, "am", "-q", join(patches, "0001-side-edit.patch"))).not.toBe(0);
       },
     ],
-    ["cherry-pick", "cherry-pick", (root) => expect(gitMayFail(root, "cherry-pick", "side")).not.toBe(0)],
+    [
+      "cherry-pick",
+      "cherry-pick",
+      (root) => expect(gitMayFail(root, "cherry-pick", "side")).not.toBe(0),
+    ],
     [
       "revert",
       "revert",
@@ -424,7 +445,9 @@ describe("sync pull over state that was already pending", () => {
     git(root, "fetch", "-q", "origin", "main");
     expect(gitMayFail(root, "merge", "origin/main", "--no-edit")).not.toBe(0);
     expect(unmerged(root)).toBe(CACHE);
-    pushFromOtherClone(remote, { "notes/route-report.md": "# Route report\n\nNorth loop clear.\n" });
+    pushFromOtherClone(remote, {
+      "notes/route-report.md": "# Route report\n\nNorth loop clear.\n",
+    });
 
     const { code, body } = await pull(root);
     expect(originInHead(root)).toBe(true);
@@ -435,7 +458,9 @@ describe("sync pull over state that was already pending", () => {
     expect(body.localAhead).toBe(1);
     expect(body.remoteAhead).toBe(2);
     expect(code).toBe(0);
-    expect(await Bun.file(join(root, CACHE)).text()).toBe('{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n');
+    expect(await Bun.file(join(root, CACHE)).text()).toBe(
+      '{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n',
+    );
   });
 
   test("S2a: an unmerged cache from a stash pop, with nothing to fetch, is resolved into mergedCaches, not synced with []", async () => {
@@ -454,13 +479,17 @@ describe("sync pull over state that was already pending", () => {
     expect(git(root, "diff", "--cached", "--name-only")).toBe("");
     expect(git(root, "diff", "--name-only")).toBe(CACHE);
     // Each key keeps its first line in sorted order, as in every cache union.
-    expect(await Bun.file(join(root, CACHE)).text()).toBe('{"k":"a","v":"base"}\n{"k":"b","v":"base"}\n');
+    expect(await Bun.file(join(root, CACHE)).text()).toBe(
+      '{"k":"a","v":"base"}\n{"k":"b","v":"base"}\n',
+    );
     expect(git(root, "stash", "list")).toContain("stash@{0}");
   });
 
   test("S2b: the same state plus one remote commit and nothing local fast-forwards, not merge-failed with []", async () => {
     const { root, remote } = stashPopCacheConflict();
-    pushFromOtherClone(remote, { "notes/route-report.md": "# Route report\n\nNorth loop clear.\n" });
+    pushFromOtherClone(remote, {
+      "notes/route-report.md": "# Route report\n\nNorth loop clear.\n",
+    });
 
     const { code, body } = await pull(root);
     expect(body.status).toBe("fast-forwarded");
@@ -557,7 +586,9 @@ describe("sync pull over state that was already pending", () => {
     git(root, "fetch", "-q", "origin", "main");
     expect(gitMayFail(root, "merge", "origin/main", "--no-edit")).not.toBe(0);
     expect(unmerged(root)).toBe(CACHE);
-    pushFromOtherClone(remote, { "notes/route-report.md": "# Route report\n\nNorth loop clear.\n" });
+    pushFromOtherClone(remote, {
+      "notes/route-report.md": "# Route report\n\nNorth loop clear.\n",
+    });
 
     for (let run = 0; run < 2; run++) {
       const { code, body } = await pull(root);
@@ -623,7 +654,9 @@ describe("sync pull over state that was already pending", () => {
 
   test("a squash git stopped before committing is not merged over: merge-failed with a reason, and it stays a squash", async () => {
     const { root, remote } = brainWithRemote();
-    pushFromOtherClone(remote, { "notes/route-report.md": "# Route report\n\nNorth loop clear.\n" });
+    pushFromOtherClone(remote, {
+      "notes/route-report.md": "# Route report\n\nNorth loop clear.\n",
+    });
     write(root, "notes/local.md", "# Local\n");
     commitAll(root, "local content");
     git(root, "config", "branch.main.mergeOptions", "--squash");
@@ -634,7 +667,9 @@ describe("sync pull over state that was already pending", () => {
 
     const { code, body } = await pull(root);
     expect(body.status).toBe("merge-failed");
-    expect(body.reason).toBe("a squash is pending with nothing unmerged; finish it with `brain sync conclude`");
+    expect(body.reason).toBe(
+      "a squash is pending with nothing unmerged; finish it with `brain sync conclude`",
+    );
     expect(code).toBe(1);
     // A merge over it would delete SQUASH_MSG and leave the squash as anonymous staged work.
     expect(existsSync(join(root, ".git", "SQUASH_MSG"))).toBe(true);

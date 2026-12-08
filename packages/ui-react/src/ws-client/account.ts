@@ -10,11 +10,18 @@ import { createAttachmentReadClient } from "../lib/attachment-reads.js";
 
 const authLifecycles = new WeakMap<object, { drop(): void; restore(): void }>();
 /** @internal Called only after the gate removes protected views. */
-export function dropConnectionContext(root: BrainUiServices): void { authLifecycles.get(root.stores)?.drop(); }
+export function dropConnectionContext(root: BrainUiServices): void {
+  authLifecycles.get(root.stores)?.drop();
+}
 /** @internal Called after confirmed same-account work restore. */
-export function restoreConnectionContext(root: BrainUiServices): void { authLifecycles.get(root.stores)?.restore(); }
+export function restoreConnectionContext(root: BrainUiServices): void {
+  authLifecycles.get(root.stores)?.restore();
+}
 /** Bind a root's drop/restore pair, for the auth gate to call. */
-export function registerAuthLifecycle(root: Pick<BrainUiServices, "stores">, lifecycle: { drop(): void; restore(): void }): void {
+export function registerAuthLifecycle(
+  root: Pick<BrainUiServices, "stores">,
+  lifecycle: { drop(): void; restore(): void },
+): void {
   authLifecycles.set(root.stores, lifecycle);
 }
 
@@ -26,36 +33,48 @@ export function registerAuthLifecycle(root: Pick<BrainUiServices, "stores">, lif
  */
 export function createAccountServices(
   root: BrainUiServices,
-  deps: { send: (message: ClientMessage) => boolean; socket: () => BrainUiClient | null; noteTurnSend?: (requestId: string) => void },
+  deps: {
+    send: (message: ClientMessage) => boolean;
+    socket: () => BrainUiClient | null;
+    noteTurnSend?: (requestId: string) => void;
+  },
 ) {
   /**
    * The current connection's hello is known (received, or absent because the
    * host predates it), so the answer queue can tell what this host supports.
    */
   let answersReady = false;
-  const makeAnswers = () => createAnswerDelivery({
-    chat: root.stores.chat,
-    storage: root.answerStorage,
-    tabs: root.answerTabs,
-    transport: {
+  const makeAnswers = () =>
+    createAnswerDelivery({
+      chat: root.stores.chat,
+      storage: root.answerStorage,
+      tabs: root.answerTabs,
+      transport: {
+        send: (message) => deps.send(message),
+        ready: () => answersReady && root.stores.connection.getState().wsStatus === "connected",
+        supportsReceipts: () => deps.socket()?.supportsAskReceipts ?? false,
+        principalKey: () => deps.socket()?.principalKey ?? null,
+        checkLiveness: () => deps.socket()?.checkLiveness(),
+      },
+      onCorruptRecord: () =>
+        root.stores.connection
+          .getState()
+          .reportError(
+            "ANSWER_QUEUE_CORRUPT",
+            "A saved answer on this device could not be read and was discarded.",
+          ),
+    });
+  const makeDrafts = () =>
+    createDraftClient(root, {
       send: (message) => deps.send(message),
-      ready: () => answersReady && root.stores.connection.getState().wsStatus === "connected",
-      supportsReceipts: () => deps.socket()?.supportsAskReceipts ?? false,
-      principalKey: () => deps.socket()?.principalKey ?? null,
-      checkLiveness: () => deps.socket()?.checkLiveness(),
-    },
-    onCorruptRecord: () =>
-      root.stores.connection
-        .getState()
-        .reportError("ANSWER_QUEUE_CORRUPT", "A saved answer on this device could not be read and was discarded."),
-  });
-  const makeDrafts = () => createDraftClient(root, { send: (message) => deps.send(message), noteTurnSend: deps.noteTurnSend });
+      noteTurnSend: deps.noteTurnSend,
+    });
 
   const answers = makeAnswers();
   void answers.start();
   const services = {
     answers,
-    safety: createSafetyClient(root,message=>deps.send(message)),
+    safety: createSafetyClient(root, (message) => deps.send(message)),
     /** Work left running, tracked until seen (D52 §4, #948). Reads only. */
     trackers: createTrackerClient(root),
     /** Every session's own composer draft, kept on the host when it can (D52 §5, #951). */
@@ -87,11 +106,16 @@ export function createAccountServices(
       services.answers.disconnected();
     },
     dispose(): void {
-      services.answers.dispose(); services.trackers.dispose(); services.drafts.dispose(); services.safety.dispose(); services.attachmentReads.dispose();
+      services.answers.dispose();
+      services.trackers.dispose();
+      services.drafts.dispose();
+      services.safety.dispose();
+      services.attachmentReads.dispose();
     },
     restore(): void {
-      services.answers = makeAnswers(); void services.answers.start();
-      services.safety = createSafetyClient(root,message=>deps.send(message));
+      services.answers = makeAnswers();
+      void services.answers.start();
+      services.safety = createSafetyClient(root, (message) => deps.send(message));
       services.trackers = createTrackerClient(root);
       services.drafts = makeDrafts();
       services.attachmentReads = createAttachmentReadClient(root);
@@ -118,10 +142,7 @@ export function handleSocketClose(
     trackers.revoked();
     void root.authLock.expire(close.reason);
   }
-  if (
-    !close.opened &&
-    root.stores.connection.getState().handshakeFailures >= REFUSAL_ATTEMPTS
-  ) {
+  if (!close.opened && root.stores.connection.getState().handshakeFailures >= REFUSAL_ATTEMPTS) {
     root.recheckVpn?.();
   }
 }

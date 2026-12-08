@@ -109,7 +109,7 @@ describe("anthropic-haiku completions inside a subscription chat turn", () => {
       inEnv(env, async () => {
         const config = brainConfigSchema.parse({ completions: { provider: "anthropic-haiku" } });
         return resolveCompletionProvider(config.completions).complete({ prompt: "say ok" });
-      })
+      }),
     ).rejects.toThrow("ANTHROPIC_API_KEY environment variable is required");
   });
 });

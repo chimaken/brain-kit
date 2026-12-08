@@ -23,9 +23,7 @@ export function createToolPermissionRoutes(deps: {
   const { db, log } = deps;
   const writes = deps.settingsWrites ?? createSettingsWrites(db, undefined, log);
   return new Hono()
-    .get("/tool-permissions", (c) =>
-      c.json({ tools: getAutoAllowedTools(db, log) })
-    )
+    .get("/tool-permissions", (c) => c.json({ tools: getAutoAllowedTools(db, log) }))
     .delete("/tool-permissions/:tool", async (c) => {
       const tool = decodeURIComponent(c.req.param("tool"));
       const tools = await writes.removeAutoAllowedTool(tool);

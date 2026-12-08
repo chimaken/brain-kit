@@ -46,7 +46,8 @@ For heavy iteration on a draft, run `bun scripts/request-heavy-feedback.ts
 <pr>` (`--json` prints the run identity). It dispatches the PR's affected heavy
 categories at its live head, and refuses a ready, closed, foreign or moved
 head. A newer request or push cancels the earlier run, and admission waits
-while a merge workflow run is queued or in progress. Its
+while a real merge workflow run is queued or in progress (dry runs do not block
+admission). Its
 aggregate, `draft heavy feedback`, is feedback only: the merge gate never reads
 it, and exact-head ready confirmation remains the only `proof`. Use long local
 suites only to debug a specific failure.
@@ -276,28 +277,39 @@ slice. Queued PRs require actual merge-group and eventual landing evidence.
 ## Merging through the merge workflow
 
 Every merge goes through `.github/workflows/merge.yml`
-([decision](../../../../docs/decisions/server-side-merge.md)). Runs queue one at
-a time in its `merge-main` group, run main's gate code, and squash with the
-merge app's token, so the squash gets its main-push run. The client-side lease
-(`integrate.ts confirm`, `acquire`, `merge`) retired (#5259). Dispatch it with
-the exact head and every delivered or advanced issue, dry run first:
+([decision](../../../../docs/decisions/server-side-merge.md),
+[queue amendment](../../../../docs/decisions/merge-queue.md)). Real merges queue
+FIFO in its `merge-main` group (`queue: max` keeps up to 100 pending runs
+without cancelling waiting merges; excess dispatches above 100 are cancelled by
+GitHub), run main's gate code, and squash with the merge app's token, so the
+squash gets its main-push run. Read-only dry runs use a per-run concurrency
+group so they run immediately in parallel without waiting behind or displacing
+a real merge. The client-side lease (`integrate.ts confirm`, `acquire`, `merge`)
+retired (#5259). Dispatch it with the exact head and every delivered or advanced
+issue, dry run first:
 
 ```sh
 gh workflow run merge.yml --repo schlessera/brain-kit -f pr=<pr> -f head_sha=<verified-head> \
   -f issues=schlessera/brain-kit#<n>,...                 # dry run: the decision, no merge
 gh workflow run merge.yml --repo schlessera/brain-kit -f pr=<pr> -f head_sha=<verified-head> \
   -f issues=schlessera/brain-kit#<n>,... -f dry_run=false
-gh run list --repo schlessera/brain-kit --workflow merge.yml --limit 3
+gh run list --repo schlessera/brain-kit --workflow merge.yml --limit 5
 ```
 
 The issue list accepts at most 100 references and must name every closing
 issue; each one must carry the PR's release milestone (#3850). Before it
 squashes, the workflow checks, from the same code `integrate.ts` used:
 
-- **The exact candidate.** The PR is open, from this repository, at the
-  requested head, and its recorded base is main's current tip ("An open
-  ordinary exact-main candidate is required" means main moved: merge
-  `origin/main`, push, and dispatch again for the new head).
+- **The exact candidate (and server-side clean refresh).** The PR is open, from
+  this repository, and at the requested head. When `main` moved while a real
+  merge waited in the FIFO queue, the workflow checks all non-base gates and
+  `git merge-tree` before writing anything, refreshes the PR branch with a clean
+  two-parent merge of `main`'s live tip (`update-branch` pinned to
+  `expected_head_sha`), verifies the new commit's parents and tree, waits for
+  fresh `contract.yml` and `ci.yml` runs (and requests ready confirmation
+  automatically for core-package PRs), and lands the verified refreshed head. A
+  merge conflict, a moved head or a non-ordinary candidate refuses without
+  writing — resolve locally, push and dispatch again for the new head.
 - **Red main.** While main is red in a fast category (or with an unknown
   failure set), every PR that is not a declared fix is refused. Red confined
   to post-merge categories (runtime, runtime_host, browser, layout, captures,
@@ -364,7 +376,8 @@ failures; use ordinary confirmation for those, and the fix's own main run
 proves a post-merge category. Never merge a red-main fix any other way
 ([expedited red-main fixes](../../../../docs/decisions/ci-utility.md#expedited-red-main-fixes)).
 
-After a merge, the log's `{"merged":true,...}` line names the squash, and its
+After a merge, the log's `{"merged":true,...}` line names the squash (plus
+`updatedFrom` when the workflow auto-refreshed a stale base onto main), and its
 `issues` field lists the closing issues GitHub closed and any it left `open`.
 Close an open one by hand once delivery is verified, and report the gap: the
 merge app needs Issues write for GitHub to close them. Native stack candidates

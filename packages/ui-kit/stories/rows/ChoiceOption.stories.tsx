@@ -53,7 +53,12 @@ export const WithoutMark = Default.extend({ args: { mark: false } });
  * find out has been told nothing. The role travels with the shape.
  */
 export const Multiple = Default.extend({
-  args: { multiple: true, mono: false, title: "Keep following the eagle omen", subtitle: "Two open questions, one overdue." },
+  args: {
+    multiple: true,
+    mono: false,
+    title: "Keep following the eagle omen",
+    subtitle: "Two open questions, one overdue.",
+  },
   play: async ({ canvas, canvasElement }) => {
     const box = await canvas.findByRole("checkbox");
     await expect(box).toHaveAttribute("aria-checked", "true");
@@ -99,7 +104,8 @@ export const MultipleGroup = meta.story({
     const boxes = await canvas.findAllByRole("checkbox");
     await expect(boxes).toHaveLength(3);
     await expect(canvas.queryByRole("radio")).toBeNull();
-    for (const box of boxes) await expect(getComputedStyle(box.firstElementChild!).borderRadius).toBe("5px");
+    for (const box of boxes)
+      await expect(getComputedStyle(box.firstElementChild!).borderRadius).toBe("5px");
 
     boxes[0].focus();
     await userEvent.keyboard("{ArrowDown}");
@@ -213,7 +219,12 @@ export const RovingGroup = meta.story({
       style={{ display: "flex", flexDirection: "column", gap: 7, width: "100%" }}
     >
       {askOptions.map((o, i) => (
-        <ChoiceOption {...args} key={o.title} {...o} tabStop={o.selected === true || (i === 0 && !askOptions.some((x) => x.selected))} />
+        <ChoiceOption
+          {...args}
+          key={o.title}
+          {...o}
+          tabStop={o.selected === true || (i === 0 && !askOptions.some((x) => x.selected))}
+        />
       ))}
     </div>
   ),

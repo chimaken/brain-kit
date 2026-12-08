@@ -18,7 +18,9 @@ import { unified } from "unified";
  */
 interface MdNode {
   type: string;
-  lang?: string | null; meta?: string | null; value?: string;
+  lang?: string | null;
+  meta?: string | null;
+  value?: string;
   position?: { start: { offset?: number; line?: number }; end: { offset?: number } };
   children?: MdNode[];
 }
@@ -47,9 +49,30 @@ export function inRanges(ranges: [number, number][], offset: number): boolean {
 }
 
 /** A real GFM fenced code block, including nested list/quote containers. */
-export interface MarkdownFence { language:string;meta:string;value:string;line:number;start:number;end:number }
-export function markdownFences(text:string):MarkdownFence[] {
- const fences:MarkdownFence[]=[];
- const walk=(node:MdNode)=>{if(node.type==="code"&&node.lang){fences.push({language:node.lang,meta:node.meta??"",value:node.value??"",line:node.position?.start.line??1,start:node.position?.start.offset??0,end:node.position?.end.offset??text.length});return;}for(const child of node.children??[])walk(child);};
- walk(markdown.parse(text) as MdNode);return fences;
+export interface MarkdownFence {
+  language: string;
+  meta: string;
+  value: string;
+  line: number;
+  start: number;
+  end: number;
+}
+export function markdownFences(text: string): MarkdownFence[] {
+  const fences: MarkdownFence[] = [];
+  const walk = (node: MdNode) => {
+    if (node.type === "code" && node.lang) {
+      fences.push({
+        language: node.lang,
+        meta: node.meta ?? "",
+        value: node.value ?? "",
+        line: node.position?.start.line ?? 1,
+        start: node.position?.start.offset ?? 0,
+        end: node.position?.end.offset ?? text.length,
+      });
+      return;
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(markdown.parse(text) as MdNode);
+  return fences;
 }

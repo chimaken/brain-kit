@@ -12,7 +12,18 @@
 import { afterEach, beforeEach, expect } from "bun:test";
 
 /** Command-scoped, so they outrank repository and environment-scoped configuration too (#3485). */
-const FIXTURE_FLAGS = ["-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.invalid", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "tag.forceSignAnnotated=false"];
+const FIXTURE_FLAGS = [
+  "-c",
+  "user.name=Odysseus",
+  "-c",
+  "user.email=odysseus@example.invalid",
+  "-c",
+  "commit.gpgSign=false",
+  "-c",
+  "tag.gpgSign=false",
+  "-c",
+  "tag.forceSignAnnotated=false",
+];
 
 /**
  * The child environment: the test process's own, which keeps the
@@ -24,10 +35,21 @@ function fixtureEnv(): Record<string, string | undefined> {
 }
 
 /** Run Git in `root` without asserting success, for callers where failing is the point. */
-export function gitResult(root: string, ...args: string[]): { code: number; stdout: string; stderr: string } {
-  const proc = Bun.spawnSync(["git", ...FIXTURE_FLAGS, "-C", root, ...args], { env: fixtureEnv(), stdout: "pipe", stderr: "pipe" });
+export function gitResult(
+  root: string,
+  ...args: string[]
+): { code: number; stdout: string; stderr: string } {
+  const proc = Bun.spawnSync(["git", ...FIXTURE_FLAGS, "-C", root, ...args], {
+    env: fixtureEnv(),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const decoder = new TextDecoder();
-  return { code: proc.exitCode ?? 1, stdout: decoder.decode(proc.stdout), stderr: decoder.decode(proc.stderr) };
+  return {
+    code: proc.exitCode ?? 1,
+    stdout: decoder.decode(proc.stdout),
+    stderr: decoder.decode(proc.stderr),
+  };
 }
 
 /** Run Git in `root`, fail the test unless it exits 0, and return its trimmed output. */
@@ -51,7 +73,10 @@ export function looseCount(root: string): number {
 
 /** Every ref with the object it points at, sorted. */
 export function refs(root: string): string[] {
-  return git(root, "for-each-ref", "--format=%(refname) %(objectname)").split("\n").filter(Boolean).sort();
+  return git(root, "for-each-ref", "--format=%(refname) %(objectname)")
+    .split("\n")
+    .filter(Boolean)
+    .sort();
 }
 
 /**
@@ -89,7 +114,10 @@ export function writeLooseBlobs(root: string, n: number): { oid: string; content
 export function expectBlobsIntact(root: string, blobs: { oid: string; content: string }[]): void {
   expect(blobs.length).toBeGreaterThan(0);
   for (const { oid, content } of blobs) {
-    const proc = Bun.spawnSync(["git", "-C", root, "cat-file", "blob", oid], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawnSync(["git", "-C", root, "cat-file", "blob", oid], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     expect(proc.exitCode, `blob ${oid} is gone: ${new TextDecoder().decode(proc.stderr)}`).toBe(0);
     expect(new TextDecoder().decode(proc.stdout)).toBe(content);
   }
@@ -97,7 +125,10 @@ export function expectBlobsIntact(root: string, blobs: { oid: string; content: s
 
 /** Every reflog entry of every ref, so a test can show none was expired. */
 export function reflogs(root: string): string[] {
-  return git(root, "reflog", "show", "--all", "--format=%gd %H %gs").split("\n").filter(Boolean).sort();
+  return git(root, "reflog", "show", "--all", "--format=%gd %H %gs")
+    .split("\n")
+    .filter(Boolean)
+    .sort();
 }
 
 /**
@@ -111,8 +142,10 @@ export function withoutSigning(env: Record<string, string>): Record<string, stri
   return {
     ...env,
     GIT_CONFIG_COUNT: String(count + 2),
-    [`GIT_CONFIG_KEY_${count}`]: "commit.gpgSign", [`GIT_CONFIG_VALUE_${count}`]: "false",
-    [`GIT_CONFIG_KEY_${count + 1}`]: "tag.gpgSign", [`GIT_CONFIG_VALUE_${count + 1}`]: "false",
+    [`GIT_CONFIG_KEY_${count}`]: "commit.gpgSign",
+    [`GIT_CONFIG_VALUE_${count}`]: "false",
+    [`GIT_CONFIG_KEY_${count + 1}`]: "tag.gpgSign",
+    [`GIT_CONFIG_VALUE_${count + 1}`]: "false",
   };
 }
 
@@ -124,9 +157,12 @@ export function withoutSigning(env: Record<string, string>): Record<string, stri
 export function withoutSigningForEach(): void {
   let before: Record<string, string> = {};
   beforeEach(() => {
-    before = Object.fromEntries(Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[0].startsWith("GIT_CONFIG_") && entry[1] !== undefined,
-    ));
+    before = Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] =>
+          entry[0].startsWith("GIT_CONFIG_") && entry[1] !== undefined,
+      ),
+    );
     Object.assign(process.env, withoutSigning(before));
   });
   afterEach(() => {

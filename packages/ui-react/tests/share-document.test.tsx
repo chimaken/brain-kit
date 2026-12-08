@@ -7,14 +7,22 @@ import { SHOW_BLOCK_CONTRACT, visibleToolName, type Block } from "@schlessera/br
 
 import type { BrainUiRoot } from "../src/root.js";
 import { buildMessageShareOptions } from "../src/components/chat/message-share.js";
-import { renderBlockHtml, shareMarkdown, shareSegments } from "../src/components/chat/share-document.js";
+import {
+  renderBlockHtml,
+  shareMarkdown,
+  shareSegments,
+} from "../src/components/chat/share-document.js";
 import { inlineMermaidDiagrams } from "../src/lib/mermaid.js";
 import { useChatStore } from "../src/stores/chat-store.js";
 import type { ChatMessage } from "../src/stores/chat-state.js";
 import { BLOCKS, SUGGESTIONS, type AnswerBlockKind } from "./block-fixtures.js";
 
 const SHOW_BLOCK = visibleToolName(SHOW_BLOCK_CONTRACT.name, "claude");
-const identity = { renderBlock: (block: Block) => renderBlockHtml(block, block.kind === "track" ? trackDisplayFixture() : undefined), inlineMermaid: async (md: string) => md };
+const identity = {
+  renderBlock: (block: Block) =>
+    renderBlockHtml(block, block.kind === "track" ? trackDisplayFixture() : undefined),
+  inlineMermaid: async (md: string) => md,
+};
 
 beforeEach(() => {
   useChatStore.setState({ buffers: {}, draft: null, activeSessionId: null, runStates: {} });
@@ -51,7 +59,9 @@ async function sentBody(message: ChatMessage, format: "png" | "pdf"): Promise<un
       throw new Error("captured");
     },
   } as unknown as BrainUiRoot;
-  const option = buildMessageShareOptions(root, { message }).find((o) => o.id === (format === "png" ? "image" : "pdf"))!;
+  const option = buildMessageShareOptions(root, { message }).find(
+    (o) => o.id === (format === "png" ? "image" : "pdf"),
+  )!;
   await expect(option.run()).rejects.toThrow("captured");
   return JSON.parse(body!);
 }
@@ -98,14 +108,19 @@ describe("a message with no usable block, in shapes the live stream does not mak
       isStreaming: false,
       timestamp: 0,
     } as ChatMessage;
-    expect((await sentBody(message, "png")) as { content: string }).toMatchObject({ content: "The history's own text." });
+    expect((await sentBody(message, "png")) as { content: string }).toMatchObject({
+      content: "The history's own text.",
+    });
   });
 
   test("a payload that is valid JSON but fails the schema is left out", async () => {
     store().startAssistantMessage(null);
     store().appendText(null, "Only prose.");
     // Two columns are the minimum; one is JSON the schema rejects.
-    showBlock("s1", JSON.stringify({ block: { kind: "comparison", columns: [{ label: "Only" }], rows: [] } }))();
+    showBlock(
+      "s1",
+      JSON.stringify({ block: { kind: "comparison", columns: [{ label: "Only" }], rows: [] } }),
+    )();
     const message = lastMessage();
     const tool = message.toolCalls[0]!;
     expect(tool.isError).toBe(false);
@@ -174,7 +189,11 @@ describe("a message with blocks", () => {
     store().finishAssistantMessage(null);
     const text = lastMessage().content;
     const start = text.indexOf("The prose");
-    store().setMessageBlocks(null, [{ partIndex: 0, start, end: start + 23, block: SUGGESTIONS, confidence: 0.9 }], "turn-s");
+    store().setMessageBlocks(
+      null,
+      [{ partIndex: 0, start, end: start + 23, block: SUGGESTIONS, confidence: 0.9 }],
+      "turn-s",
+    );
     expect(lastMessage().blocks).toHaveLength(1);
     expect(shareSegments(lastMessage())).toEqual([{ kind: "markdown", text }]);
   });
@@ -186,14 +205,16 @@ describe("a message with blocks", () => {
     const text = lastMessage().content;
     const start = text.indexOf("| a");
     const end = text.indexOf("\n\nOutro");
-    store().setMessageBlocks(null, [{ partIndex: 0, start, end, block: BLOCKS.table, confidence: 0.9 }], "turn-1");
+    store().setMessageBlocks(
+      null,
+      [{ partIndex: 0, start, end, block: BLOCKS.table, confidence: 0.9 }],
+      "turn-1",
+    );
 
     const segments = shareSegments(lastMessage());
-    expect(segments.map((s) => (s.kind === "block" ? `block:${s.block.kind}` : s.text.trim()))).toEqual([
-      "Intro.",
-      "block:table",
-      "Outro.",
-    ]);
+    expect(
+      segments.map((s) => (s.kind === "block" ? `block:${s.block.kind}` : s.text.trim())),
+    ).toEqual(["Intro.", "block:table", "Outro."]);
   });
 
   test("counts a whitespace-only text part, as the transcript does, to find a classified block", async () => {
@@ -206,16 +227,32 @@ describe("a message with blocks", () => {
     expect(message.parts.map((p) => p.kind)).toEqual(["text", "thinking", "text"]);
     const text = (message.parts[2] as { text: string }).text;
     // Ordinal 1: the second TEXT part, the whitespace-only one being the first.
-    store().setMessageBlocks(null, [{ partIndex: 1, start: text.indexOf("| a"), end: text.length, block: BLOCKS.table, confidence: 0.9 }], "turn-w");
-    expect(shareSegments(lastMessage()).map((s) => (s.kind === "block" ? `block:${s.block.kind}` : s.text.trim()))).toEqual([
-      "Intro.",
-      "block:table",
-    ]);
+    store().setMessageBlocks(
+      null,
+      [
+        {
+          partIndex: 1,
+          start: text.indexOf("| a"),
+          end: text.length,
+          block: BLOCKS.table,
+          confidence: 0.9,
+        },
+      ],
+      "turn-w",
+    );
+    expect(
+      shareSegments(lastMessage()).map((s) =>
+        s.kind === "block" ? `block:${s.block.kind}` : s.text.trim(),
+      ),
+    ).toEqual(["Intro.", "block:table"]);
   });
 
   test("a block's HTML is one line, so markdown cannot split it", async () => {
     // Every line break marked reads: LF, CRLF, and a bare CR.
-    const block = { ...BLOCKS.comparison, footnote: "First line.\n\nSecond.\r\n\r\nThird.\r\rFourth." } as Block;
+    const block = {
+      ...BLOCKS.comparison,
+      footnote: "First line.\n\nSecond.\r\n\r\nThird.\r\rFourth.",
+    } as Block;
     const html = await renderBlockHtml(block);
     expect(html).toContain("First line.");
     expect(html).toContain("Fourth.");
@@ -230,7 +267,9 @@ describe("a message with blocks", () => {
     const { Window } = await import("happy-dom");
     const { document } = new Window();
     document.body.innerHTML = html;
-    expect(document.querySelectorAll("[data-tracker-pill], [data-tracker-withheld]")).toHaveLength(block.events.length);
+    expect(document.querySelectorAll("[data-tracker-pill], [data-tracker-withheld]")).toHaveLength(
+      block.events.length,
+    );
     expect(document.querySelector("[data-tracker-more]")).toBeNull();
     // The screen-reader line hides itself: the share document carries the
     // print tokens, not the kit stylesheet that defines `.bk-sr-only`.
@@ -241,10 +280,25 @@ describe("a message with blocks", () => {
   });
 });
 
-
 test("shared ordinary code fences preserve complete raw commands and markup in PNG and PDF requests", async () => {
-  const source = 'brain search "Scylla" --path ' + 'knowledge/'.repeat(24) + '--final-argument\n<b>Odysseus</b>\n[[circe|guide]]';
-  const message = { id: "code-share", role: "assistant", content: '```bash\n' + source + '\n```', parts: [], toolCalls: [], isStreaming: false, timestamp: 0 } as ChatMessage;
+  const source =
+    'brain search "Scylla" --path ' +
+    "knowledge/".repeat(24) +
+    "--final-argument\n<b>Odysseus</b>\n[[circe|guide]]";
+  const message = {
+    id: "code-share",
+    role: "assistant",
+    content: "```bash\n" + source + "\n```",
+    parts: [],
+    toolCalls: [],
+    isStreaming: false,
+    timestamp: 0,
+  } as ChatMessage;
   expect(source.length).toBeGreaterThan(200);
-  for (const format of ["png", "pdf"] as const) expect(await sentBody(message, format)).toMatchObject({ content: message.content, contentType: "markdown", format });
+  for (const format of ["png", "pdf"] as const)
+    expect(await sentBody(message, format)).toMatchObject({
+      content: message.content,
+      contentType: "markdown",
+      format,
+    });
 });

@@ -8,7 +8,8 @@
  * once. Every search is bounded and deterministic.
  */
 
-const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$/;
+const ISO_INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$/;
 const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
@@ -27,8 +28,14 @@ function formatter(zone: string): Intl.DateTimeFormat {
   let format = formatters.get(zone);
   if (!format) {
     format = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
-      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
     });
     formatters.set(zone, format);
   }
@@ -37,7 +44,13 @@ function formatter(zone: string): Intl.DateTimeFormat {
 
 /** The validated canonical IANA name, or null. Numeric offsets are not zones. */
 export function canonicalTimeZone(value: unknown): string | null {
-  if (typeof value !== "string" || value.length === 0 || value.length > 64 || !ZONE_NAME.test(value)) return null;
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > 64 ||
+    !ZONE_NAME.test(value)
+  )
+    return null;
   try {
     const zone = new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions().timeZone;
     return ZONE_NAME.test(zone) ? zone : null;
@@ -52,10 +65,25 @@ export function parseInstant(value: unknown): number | null {
   const match = ISO_INSTANT.exec(value);
   if (!match) return null;
   const [, y, mo, d, h, mi, s = "0", , zone] = match;
-  const year = Number(y), month = Number(mo), day = Number(d), hour = Number(h), minute = Number(mi), second = Number(s);
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month) || hour > 23 || minute > 59 || second > 59) return null;
+  const year = Number(y),
+    month = Number(mo),
+    day = Number(d),
+    hour = Number(h),
+    minute = Number(mi),
+    second = Number(s);
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth(year, month) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  )
+    return null;
   if (zone !== "Z") {
-    const offsetHours = Number(zone!.slice(1, 3)), offsetMinutes = Number(zone!.slice(4, 6));
+    const offsetHours = Number(zone!.slice(1, 3)),
+      offsetMinutes = Number(zone!.slice(4, 6));
     if (offsetHours > 23 || offsetMinutes > 59) return null;
   }
   const ms = Date.parse(value);
@@ -70,14 +98,28 @@ function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-interface Wall { year: number; month: number; day: number; hour: number; minute: number; second: number }
+interface Wall {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
 
 function wallOf(zone: string, ms: number): Wall {
   const parts: Record<string, number> = {};
   for (const part of formatter(zone).formatToParts(new Date(ms))) {
     if (part.type !== "literal") parts[part.type] = Number(part.value);
   }
-  return { year: parts.year!, month: parts.month!, day: parts.day!, hour: parts.hour!, minute: parts.minute!, second: parts.second! };
+  return {
+    year: parts.year!,
+    month: parts.month!,
+    day: parts.day!,
+    hour: parts.hour!,
+    minute: parts.minute!,
+    second: parts.second!,
+  };
 }
 
 function wallMs(wall: Wall): number {
@@ -88,7 +130,14 @@ function wallMs(wall: Wall): number {
  * The earliest UTC instant showing this local wall time in the zone, or null
  * when the wall time falls in a gap. A fold has two instants; the earlier wins.
  */
-export function wallTimeInstant(zone: string, year: number, month: number, day: number, hour: number, minute: number): number | null {
+export function wallTimeInstant(
+  zone: string,
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+): number | null {
   const target = Date.UTC(year, month - 1, day, hour, minute);
   const candidates = new Set<number>();
   for (const probe of [target - DAY_MS, target, target + DAY_MS]) {
@@ -127,15 +176,23 @@ function parseField(text: string, { min, max }: { min: number; max: number }): S
   if (text.length === 0) throw new ScheduleTimeError("Empty cron field");
   for (const element of text.split(",")) {
     const [range, step, extra] = element.split("/");
-    if (extra !== undefined || range === undefined) throw new ScheduleTimeError("Invalid cron step");
+    if (extra !== undefined || range === undefined)
+      throw new ScheduleTimeError("Invalid cron step");
     let from: number, to: number;
     if (range === "*") {
-      from = min; to = max;
+      from = min;
+      to = max;
     } else {
       const [a, b, more] = range.split("-");
-      if (more !== undefined || a === undefined || !NUMBER.test(a) || (b !== undefined && !NUMBER.test(b)))
+      if (
+        more !== undefined ||
+        a === undefined ||
+        !NUMBER.test(a) ||
+        (b !== undefined && !NUMBER.test(b))
+      )
         throw new ScheduleTimeError("Invalid cron value");
-      from = Number(a); to = b === undefined ? from : Number(b);
+      from = Number(a);
+      to = b === undefined ? from : Number(b);
       // A stepped single value (`5/10`) is a cronie extension; reject it.
       if (step !== undefined && b === undefined) throw new ScheduleTimeError("Invalid cron step");
     }
@@ -152,17 +209,27 @@ function parseField(text: string, { min, max }: { min: number; max: number }): S
 
 /** Parse the record's numeric five-field grammar; throws ScheduleTimeError. */
 export function parseCron(expression: unknown): CronSpec {
-  if (typeof expression !== "string" || expression.length === 0 || Buffer.byteLength(expression) > 128)
+  if (
+    typeof expression !== "string" ||
+    expression.length === 0 ||
+    Buffer.byteLength(expression) > 128
+  )
     throw new ScheduleTimeError("Cron expression must be 1–128 bytes");
-  if (!/^[0-9*,/ -]+$/.test(expression)) throw new ScheduleTimeError("Cron expression uses unsupported characters");
+  if (!/^[0-9*,/ -]+$/.test(expression))
+    throw new ScheduleTimeError("Cron expression uses unsupported characters");
   const fields = expression.split(" ");
-  if (fields.length !== 5) throw new ScheduleTimeError("Cron expression needs exactly five single-space-separated fields");
-  const [minute, hour, day, month, weekday] = fields.map((field, index) => parseField(field, FIELDS[index]!));
+  if (fields.length !== 5)
+    throw new ScheduleTimeError("Cron expression needs exactly five single-space-separated fields");
+  const [minute, hour, day, month, weekday] = fields.map((field, index) =>
+    parseField(field, FIELDS[index]!),
+  );
   const weekdays = new Set([...weekday!].map((value) => value % 7));
   const spec: CronSpec = {
     minutes: [...minute!].sort((a, b) => a - b),
     hours: [...hour!].sort((a, b) => a - b),
-    days: day!, months: month!, weekdays,
+    days: day!,
+    months: month!,
+    weekdays,
     dayStar: fields[2]!.startsWith("*") || fields[4]!.startsWith("*"),
   };
   if (!possible(spec)) throw new ScheduleTimeError("Cron expression can never match");
@@ -172,18 +239,25 @@ export function parseCron(expression: unknown): CronSpec {
 function possible(spec: CronSpec): boolean {
   // Without the day-of-month restriction every month has every weekday.
   if (!spec.dayStar) return true;
-  return [...spec.months].some((month) => [...spec.days].some((day) => day <= (month === 2 ? 29 : daysInMonth(2001, month))));
+  return [...spec.months].some((month) =>
+    [...spec.days].some((day) => day <= (month === 2 ? 29 : daysInMonth(2001, month))),
+  );
 }
 
 function dayMatches(spec: CronSpec, year: number, month: number, day: number): boolean {
   if (!spec.months.has(month)) return false;
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  const dom = spec.days.has(day), dow = spec.weekdays.has(weekday);
+  const dom = spec.days.has(day),
+    dow = spec.weekdays.has(weekday);
   return spec.dayStar ? dom && dow : dom || dow;
 }
 
 /** Local calendar days, walking forward or backward from the zone's date at `ms`. */
-function* localDays(zone: string, ms: number, direction: 1 | -1): Generator<{ year: number; month: number; day: number }> {
+function* localDays(
+  zone: string,
+  ms: number,
+  direction: 1 | -1,
+): Generator<{ year: number; month: number; day: number }> {
   const start = wallOf(zone, ms);
   let cursor = Date.UTC(start.year, start.month - 1, start.day) - direction * DAY_MS;
   for (let i = 0; i < SEARCH_DAYS; i++, cursor += direction * DAY_MS) {
@@ -201,7 +275,10 @@ function offsetAt(zone: string, ms: number): number {
  * The zone's single offset for a whole local day, or null when the offset
  * changes at or during that day (then every wall time is resolved exactly).
  */
-function steadyOffset(zone: string, date: { year: number; month: number; day: number }): number | null {
+function steadyOffset(
+  zone: string,
+  date: { year: number; month: number; day: number },
+): number | null {
   const midnight = Date.UTC(date.year, date.month - 1, date.day);
   const offset = offsetAt(zone, midnight);
   const start = midnight - offset;
@@ -211,15 +288,20 @@ function steadyOffset(zone: string, date: { year: number; month: number; day: nu
   return offset;
 }
 
-function dayInstants(spec: CronSpec, zone: string, date: { year: number; month: number; day: number }): number[] {
+function dayInstants(
+  spec: CronSpec,
+  zone: string,
+  date: { year: number; month: number; day: number },
+): number[] {
   if (!dayMatches(spec, date.year, date.month, date.day)) return [];
   const instants: number[] = [];
   const steady = steadyOffset(zone, date);
   for (const hour of spec.hours) {
     for (const minute of spec.minutes) {
-      const instant = steady !== null
-        ? Date.UTC(date.year, date.month - 1, date.day, hour, minute) - steady
-        : wallTimeInstant(zone, date.year, date.month, date.day, hour, minute);
+      const instant =
+        steady !== null
+          ? Date.UTC(date.year, date.month - 1, date.day, hour, minute) - steady
+          : wallTimeInstant(zone, date.year, date.month, date.day, hour, minute);
       if (instant !== null) instants.push(instant);
     }
   }
@@ -236,7 +318,12 @@ export function nextCronInstant(spec: CronSpec, zone: string, afterMs: number): 
 }
 
 /** Latest due instant in `[notBeforeMs, atMs]`, or null. */
-export function latestCronInstant(spec: CronSpec, zone: string, notBeforeMs: number, atMs: number): number | null {
+export function latestCronInstant(
+  spec: CronSpec,
+  zone: string,
+  notBeforeMs: number,
+  atMs: number,
+): number | null {
   for (const date of localDays(zone, atMs, -1)) {
     const instants = dayInstants(spec, zone, date).filter((instant) => instant <= atMs);
     const found = instants.at(-1);
@@ -248,11 +335,17 @@ export function latestCronInstant(spec: CronSpec, zone: string, notBeforeMs: num
 }
 
 /** All due instants in `[fromMs, toMs]`, ascending (bounded by the search horizon). */
-export function cronInstantsBetween(spec: CronSpec, zone: string, fromMs: number, toMs: number): number[] {
+export function cronInstantsBetween(
+  spec: CronSpec,
+  zone: string,
+  fromMs: number,
+  toMs: number,
+): number[] {
   const out: number[] = [];
   for (const date of localDays(zone, fromMs, 1)) {
     if (Date.UTC(date.year, date.month - 1, date.day) - 2 * DAY_MS > toMs) break;
-    for (const instant of dayInstants(spec, zone, date)) if (instant >= fromMs && instant <= toMs) out.push(instant);
+    for (const instant of dayInstants(spec, zone, date))
+      if (instant >= fromMs && instant <= toMs) out.push(instant);
   }
   return out;
 }

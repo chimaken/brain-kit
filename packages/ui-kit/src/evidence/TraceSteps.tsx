@@ -91,7 +91,13 @@ export function TraceSteps(p: TraceStepsProps) {
         const c = STATES[st] || STATES.done;
         const live = st === "active";
         const rowStyle: CSSProperties = rail
-          ? { display: "flex", gap: 6, alignItems: "baseline", font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute }
+          ? {
+              display: "flex",
+              gap: 6,
+              alignItems: "baseline",
+              font: `400 11.5px/1.5 ${font.body}`,
+              color: color.inkMute,
+            }
           : {
               display: "flex",
               alignItems: "center",
@@ -100,7 +106,11 @@ export function TraceSteps(p: TraceStepsProps) {
               font: `400 11px/1.4 ${font.mono}`,
               color: color.inkMute,
             };
-        const markerStyle: CSSProperties = { color: c, font: `500 11px/1.4 ${font.mono}`, flex: "none" };
+        const markerStyle: CSSProperties = {
+          color: c,
+          font: `500 11px/1.4 ${font.mono}`,
+          flex: "none",
+        };
         const toolStyle: CSSProperties = {
           color: rail ? c : live ? color.ink : color.inkDim,
           fontWeight: 500,
@@ -131,7 +141,9 @@ export function TraceSteps(p: TraceStepsProps) {
               {rail ? <span style={markerStyle}>{MARKS[st] || MARKS.done}</span> : null}
               {rail ? null : <StatusDot tone={DOTS[st] || "teal"} pulse={live} size={6} />}
               <b style={toolStyle}>{s.tool}</b>
-              <span style={textStyle} title={s.text}>{s.text ? ` ${s.text}` : ""}</span>
+              <span style={textStyle} title={s.text}>
+                {s.text ? ` ${s.text}` : ""}
+              </span>
               {s.time ? <span style={{ flex: "none", color: color.inkMute }}>{s.time}</span> : null}
             </div>
             {s.output ? <div style={outputStyle}>{s.output}</div> : null}

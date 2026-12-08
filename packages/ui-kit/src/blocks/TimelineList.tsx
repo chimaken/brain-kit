@@ -60,7 +60,8 @@ const FALLBACK: TimelineItem[] = [
 ];
 
 export function TimelineList(p: TimelineListProps) {
-  if (p.items && !Array.isArray(p.items)) warnOnce("TimelineList: `items` is not an array; no events will render.");
+  if (p.items && !Array.isArray(p.items))
+    warnOnce("TimelineList: `items` is not an array; no events will render.");
   const tw = Number(p.timeWidth) || 58;
   const src = p.items || FALLBACK;
   const last = src.length - 1;
@@ -92,7 +93,12 @@ export function TimelineList(p: TimelineListProps) {
     alignItems: "center",
     justifyContent: "center",
   };
-  const connectorStyle: CSSProperties = { flex: 1, width: 1, minHeight: 12, background: color.edge };
+  const connectorStyle: CSSProperties = {
+    flex: 1,
+    width: 1,
+    minHeight: 12,
+    background: color.edge,
+  };
   const titleRow: CSSProperties = { display: "flex", alignItems: "baseline", gap: 8 };
   const titleStyle: CSSProperties = {
     flex: 1,
@@ -112,7 +118,9 @@ export function TimelineList(p: TimelineListProps) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", boxSizing: "border-box", width: "100%" }}>
+    <div
+      style={{ display: "flex", flexDirection: "column", boxSizing: "border-box", width: "100%" }}
+    >
       {src.map((it, i) => {
         const tone = it.tone || "neutral";
         const cue = TIMELINE_CUE[tone];
@@ -125,7 +133,12 @@ export function TimelineList(p: TimelineListProps) {
             <div style={gutter}>
               <span data-tone={tone} style={markBox}>
                 {cue ? (
-                  <Cue icon={cue} size={MARK} color={(accent[tone] ?? accent.neutral).ink} pulse={pulse} />
+                  <Cue
+                    icon={cue}
+                    size={MARK}
+                    color={(accent[tone] ?? accent.neutral).ink}
+                    pulse={pulse}
+                  />
                 ) : (
                   <StatusDot tone={tone} pulse={pulse} size={7} />
                 )}

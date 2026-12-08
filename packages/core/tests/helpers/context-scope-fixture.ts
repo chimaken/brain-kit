@@ -8,7 +8,15 @@
  * whether its content came back.
  */
 
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  appendFileSync,
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 
@@ -48,7 +56,10 @@ export function makeScopeBrain(): { root: string; cleanup: () => void } {
   // The fixture's brain.config.ts imports @schlessera/brain.
   symlinkSync(resolve(CORE_ROOT, "../../node_modules"), join(root, "node_modules"));
   writeFileSync(join(root, REGISTRY), REGISTRY_DOC);
-  appendFileSync(join(root, FOCUS), `\nFocus marker: ${FOCUS_MARKER}. Sail repairs come first this week.\n`);
+  appendFileSync(
+    join(root, FOCUS),
+    `\nFocus marker: ${FOCUS_MARKER}. Sail repairs come first this week.\n`,
+  );
   return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -58,7 +69,10 @@ export function makeScopeBrain(): { root: string; cleanup: () => void } {
  * opened it, by whatever call. A writer loop feeds the pipe, so an open never
  * blocks. Index before calling it: the indexer would read the pipe too.
  */
-export function openCounter(root: string, rel: string): { opens: () => Promise<number>; stop: () => void } {
+export function openCounter(
+  root: string,
+  rel: string,
+): { opens: () => Promise<number>; stop: () => void } {
   const file = join(root, rel);
   const counter = join(mkdtempSync(join(tmpdir(), "brain-open-count-")), "opens");
   const text = readFileSync(file, "utf8");
@@ -70,8 +84,16 @@ export function openCounter(root: string, rel: string): { opens: () => Promise<n
   // whole and closes it. The pause before the next pass lets the reader see
   // end of file: a writer that reopened at once would keep its read going.
   const writer = Bun.spawn(
-    ["sh", "-c", 'n=0; while :; do printf "%s" "$1" > "$2" || exit 1; n=$((n+1)); echo "$n" > "$3"; sleep 0.2; done', "sh", text, file, counter],
-    { stdout: "ignore", stderr: "ignore", stdin: "ignore" }
+    [
+      "sh",
+      "-c",
+      'n=0; while :; do printf "%s" "$1" > "$2" || exit 1; n=$((n+1)); echo "$n" > "$3"; sleep 0.2; done',
+      "sh",
+      text,
+      file,
+      counter,
+    ],
+    { stdout: "ignore", stderr: "ignore", stdin: "ignore" },
   );
   return {
     // A reader that has finished has had its text, so the count has moved on;

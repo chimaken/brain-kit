@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { color, font } from "../tokens.js";
 
@@ -85,7 +93,8 @@ function random(seed: string | number): () => number {
 /** Letters at roughly English frequency, so a ghost line is as wide as a line
  * of real text of the same length and wraps where it would: uniform letters
  * over-sample the wide ones (m, w) and the ghost runs long. */
-const LETTERS = "eeeeeeeeeeeettttttttaaaaaaaaoooooooiiiiiiinnnnnnnsssssshhhhhhrrrrrrddddllllcccuuummwwffggyyppbbvk";
+const LETTERS =
+  "eeeeeeeeeeeettttttttaaaaaaaaoooooooiiiiiiinnnnnnnsssssshhhhhhrrrrrrddddllllcccuuummwwffggyyppbbvk";
 
 /**
  * Exactly `length` characters of seeded words, each 2-9 characters long, the
@@ -112,7 +121,10 @@ export function ghostString(length: number, seed: string | number, path = false)
   }
   if (!path) return words.join(" ");
   // Same lengths, path separators: `/` between segments, `.` before the last.
-  return words.reduce((out, word, i) => (i === 0 ? word : `${out}${i === words.length - 1 ? "." : "/"}${word}`), "");
+  return words.reduce(
+    (out, word, i) => (i === 0 ? word : `${out}${i === words.length - 1 ? "." : "/"}${word}`),
+    "",
+  );
 }
 
 /* ── One ghost ─────────────────────────────────────────────────────────── */
@@ -149,7 +161,13 @@ export function GhostText(p: GhostTextProps) {
     fontSize: size,
     filter: `blur(${p.blur ?? ghostBlur(p.role, size)}px)`,
     ...(p.width || p.line
-      ? { display: "inline-block", width: p.width, maxWidth: "100%", whiteSpace: "nowrap", verticalAlign: "top" }
+      ? {
+          display: "inline-block",
+          width: p.width,
+          maxWidth: "100%",
+          whiteSpace: "nowrap",
+          verticalAlign: "top",
+        }
       : null),
   };
   return (
@@ -161,8 +179,12 @@ export function GhostText(p: GhostTextProps) {
       style={style}
     >
       {p.width || p.line ? (
-        <span aria-hidden="true" className="bk-ghost-clip">{ghostString(p.length, p.seed, p.path === true && p.role === "mono")}</span>
-      ) : ghostString(p.length, p.seed, p.path === true && p.role === "mono")}
+        <span aria-hidden="true" className="bk-ghost-clip">
+          {ghostString(p.length, p.seed, p.path === true && p.role === "mono")}
+        </span>
+      ) : (
+        ghostString(p.length, p.seed, p.path === true && p.role === "mono")
+      )}
     </span>
   );
 }
@@ -268,7 +290,12 @@ export const INCOMING: CSSProperties = { position: "relative" };
  * behind when it goes. The real text keeps one wrapper from arrival on, so
  * ending the handoff changes a class, not the tree: nothing under it remounts.
  */
-export function Ghosted(p: { loading: boolean; arriving: boolean; ghost: GhostTextProps; children?: ReactNode }) {
+export function Ghosted(p: {
+  loading: boolean;
+  arriving: boolean;
+  ghost: GhostTextProps;
+  children?: ReactNode;
+}) {
   if (p.loading) return <GhostText {...p.ghost} />;
   return (
     <>
@@ -277,7 +304,10 @@ export function Ghosted(p: { loading: boolean; arriving: boolean; ghost: GhostTe
           <GhostText {...p.ghost} />
         </span>
       ) : null}
-      <span className={p.arriving ? "bk-ghost-in" : undefined} style={p.arriving ? INCOMING : undefined}>
+      <span
+        className={p.arriving ? "bk-ghost-in" : undefined}
+        style={p.arriving ? INCOMING : undefined}
+      >
         {p.children}
       </span>
     </>
@@ -293,7 +323,14 @@ export function GhostDot({ size = 7 }: { size?: number }) {
     <span
       aria-hidden="true"
       data-ghost-slot="dot"
-      style={{ width: size, height: size, borderRadius: "50%", flex: "none", display: "inline-block", background: color.edge }}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        flex: "none",
+        display: "inline-block",
+        background: color.edge,
+      }}
     />
   );
 }
@@ -323,7 +360,11 @@ export function GhostIconSlot({ size = 14 }: { size?: number }) {
  * showed last time (a re-fetch), else a hint the caller has (a listing's file
  * name, a snippet length), else the component's typical length.
  */
-export function ghostLength(previous: number | undefined, hint: number | undefined, typical: number): number {
+export function ghostLength(
+  previous: number | undefined,
+  hint: number | undefined,
+  typical: number,
+): number {
   return previous ?? hint ?? typical;
 }
 

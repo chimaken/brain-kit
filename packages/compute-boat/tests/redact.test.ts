@@ -13,7 +13,13 @@ import { contextFor, instantProvider, KEY } from "./helpers/context";
 describe("redaction", () => {
   test("Boat's error codes survive", () => {
     const red = createRedactor(KEY);
-    for (const code of ["boat_direct_failed", "boat_starting", "sandbox_direct_failed", "idempotency_key_reused", "boat_live"]) {
+    for (const code of [
+      "boat_direct_failed",
+      "boat_starting",
+      "sandbox_direct_failed",
+      "idempotency_key_reused",
+      "boat_live",
+    ]) {
       expect(red.text(`HTTP 502 ${code}`)).toBe(`HTTP 502 ${code}`);
     }
   });
@@ -26,16 +32,25 @@ describe("redaction", () => {
   });
 
   test("the configured key is removed verbatim whatever its shape", () => {
-    expect(createRedactor("boat_scoped_ci").text("key boat_scoped_ci refused")).toBe("key [redacted] refused");
+    expect(createRedactor("boat_scoped_ci").text("key boat_scoped_ci refused")).toBe(
+      "key [redacted] refused",
+    );
   });
 
   test("an outcome reason keeps the vendor code", async () => {
     const fake = fakeBoat({ apiKey: KEY, readyAfterGets: 0 });
     const { provider, now } = instantProvider();
-    const allocated = await provider.allocate({ key: "job-aeaea", leaseSeconds: 300, retain: false }, contextFor(fake, { now }));
+    const allocated = await provider.allocate(
+      { key: "job-aeaea", leaseSeconds: 300, retain: false },
+      contextFor(fake, { now }),
+    );
     if (allocated.kind !== "ok") throw new Error(allocated.kind);
     fake.failNext("exec", { status: 502, code: "boat_direct_failed" });
-    const outcome = await provider.exec(allocated.sandbox, { argv: ["exit", "0"], env: {} }, contextFor(fake, { now }));
+    const outcome = await provider.exec(
+      allocated.sandbox,
+      { argv: ["exit", "0"], env: {} },
+      contextFor(fake, { now }),
+    );
     expect(outcome.kind === "uncertain" && outcome.reason).toContain("boat_direct_failed");
   });
 });

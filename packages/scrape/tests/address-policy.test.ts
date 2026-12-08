@@ -7,7 +7,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 
 import { ScrapeClient } from "../src/fetch/http.js";
-import { NonPublicAddressError, isPublicAddress, type ResolvedAddress } from "../src/politeness/address.js";
+import {
+  NonPublicAddressError,
+  isPublicAddress,
+  type ResolvedAddress,
+} from "../src/politeness/address.js";
 import { RobotsCache } from "../src/politeness/robots.js";
 
 const realFetch = globalThis.fetch;
@@ -30,7 +34,11 @@ beforeAll(() => {
     port: 0,
     fetch(request) {
       const url = new URL(request.url);
-      seen.push({ path: url.pathname, userAgent: request.headers.get("user-agent"), host: request.headers.get("host") });
+      seen.push({
+        path: url.pathname,
+        userAgent: request.headers.get("user-agent"),
+        host: request.headers.get("host"),
+      });
       return routes[url.pathname]?.() ?? new Response("not found", { status: 404 });
     },
   });
@@ -93,13 +101,18 @@ describe('addressPolicy "public-only"', () => {
   for (const respectRobots of [true, false]) {
     for (const [literal, address] of refused) {
       test(`refuses ${literal}, as a literal and as a resolved name (respectRobots: ${respectRobots})`, async () => {
-        routes = { "/": () => new Response("Ithaca's harbour ledger"), "/robots.txt": () => new Response("") };
+        routes = {
+          "/": () => new Response("Ithaca's harbour ledger"),
+          "/robots.txt": () => new Response(""),
+        };
         const lookup = lookupFrom({ "harbour.example": address });
         const attempts = recordFetch(() => new Response("unexpected"));
         const client = new ScrapeClient({ addressPolicy: "public-only", lookup, respectRobots });
         const port = server.port;
         for (const url of [`http://${literal}:${port}/`, `http://harbour.example:${port}/`]) {
-          await expect(client.get(url, { retries: 0 })).rejects.toBeInstanceOf(NonPublicAddressError);
+          await expect(client.get(url, { retries: 0 })).rejects.toBeInstanceOf(
+            NonPublicAddressError,
+          );
         }
         expect(attempts).toEqual([]);
         expect(seen).toEqual([]);
@@ -109,23 +122,29 @@ describe('addressPolicy "public-only"', () => {
     test(`refuses a public host whose redirect points at a private address (respectRobots: ${respectRobots})`, async () => {
       routes = { "/ledger": () => new Response("Ithaca's harbour ledger") };
       const port = server.port;
-      for (const target of [`http://127.0.0.1:${port}/ledger`, `http://harbour.example:${port}/ledger`]) {
-        const lookup = lookupFrom({ "ithaca.example": PUBLIC_ADDRESS, "harbour.example": "127.0.0.1" });
+      for (const target of [
+        `http://127.0.0.1:${port}/ledger`,
+        `http://harbour.example:${port}/ledger`,
+      ]) {
+        const lookup = lookupFrom({
+          "ithaca.example": PUBLIC_ADDRESS,
+          "harbour.example": "127.0.0.1",
+        });
         const attempts = recordFetch((path) =>
           path === "/robots.txt"
             ? new Response("", { status: 404 })
-            : new Response(null, { status: 302, headers: { location: target } })
+            : new Response(null, { status: 302, headers: { location: target } }),
         );
         const client = new ScrapeClient({ addressPolicy: "public-only", lookup, respectRobots });
-        await expect(client.get("http://ithaca.example/voyage", { retries: 0 })).rejects.toBeInstanceOf(
-          NonPublicAddressError
-        );
+        await expect(
+          client.get("http://ithaca.example/voyage", { retries: 0 }),
+        ).rejects.toBeInstanceOf(NonPublicAddressError);
         // Only the public host was contacted; the redirect target never was.
         expect(attempts.map((attempt) => new URL(attempt.url).hostname)).toEqual(
-          respectRobots ? [PUBLIC_ADDRESS, PUBLIC_ADDRESS] : [PUBLIC_ADDRESS]
+          respectRobots ? [PUBLIC_ADDRESS, PUBLIC_ADDRESS] : [PUBLIC_ADDRESS],
         );
         expect(attempts.map((attempt) => new URL(attempt.url).pathname)).toEqual(
-          respectRobots ? ["/robots.txt", "/voyage"] : ["/voyage"]
+          respectRobots ? ["/robots.txt", "/voyage"] : ["/voyage"],
         );
         expect(seen).toEqual([]);
       }
@@ -142,7 +161,9 @@ describe('addressPolicy "public-only"', () => {
         { address: "192.168.1.1", family: 4 },
       ],
     });
-    await expect(client.get("http://ithaca.example/", { retries: 0 })).rejects.toBeInstanceOf(NonPublicAddressError);
+    await expect(client.get("http://ithaca.example/", { retries: 0 })).rejects.toBeInstanceOf(
+      NonPublicAddressError,
+    );
     expect(attempts).toEqual([]);
   });
 
@@ -150,7 +171,9 @@ describe('addressPolicy "public-only"', () => {
     let answers = 0;
     // A rebinding resolver: public the first time it is asked, loopback after.
     const lookup = async (): Promise<ResolvedAddress[]> => [
-      answers++ === 0 ? { address: PUBLIC_ADDRESS, family: 4 } : { address: "127.0.0.1", family: 4 },
+      answers++ === 0
+        ? { address: PUBLIC_ADDRESS, family: 4 }
+        : { address: "127.0.0.1", family: 4 },
     ];
     const attempts = recordFetch(() => new Response("Penelope's loom count"));
     const client = new ScrapeClient({ addressPolicy: "public-only", respectRobots: false, lookup });
@@ -158,7 +181,13 @@ describe('addressPolicy "public-only"', () => {
     expect(await response.text()).toBe("Penelope's loom count");
     expect(response.url).toBe("https://ithaca.example/loom");
     expect(answers).toBe(1);
-    expect(attempts).toEqual([{ url: `https://${PUBLIC_ADDRESS}/loom`, host: "ithaca.example", serverName: "ithaca.example" }]);
+    expect(attempts).toEqual([
+      {
+        url: `https://${PUBLIC_ADDRESS}/loom`,
+        host: "ithaca.example",
+        serverName: "ithaca.example",
+      },
+    ]);
   });
 
   test("the robots.txt fetch is held to the policy too, including its redirect hops", async () => {
@@ -167,7 +196,7 @@ describe('addressPolicy "public-only"', () => {
     const attempts = recordFetch((path) =>
       path === "/robots.txt"
         ? new Response(null, { status: 301, headers: { location: `${origin}/robots.txt` } })
-        : new Response("Ithaca's harbour ledger")
+        : new Response("Ithaca's harbour ledger"),
     );
     const client = new ScrapeClient({ addressPolicy: "public-only", lookup });
     // The private robots.txt is never read, so its Disallow never applies:
@@ -175,40 +204,75 @@ describe('addressPolicy "public-only"', () => {
     const response = await client.get("http://ithaca.example/ledger", { retries: 0 });
     expect(await response.text()).toBe("Ithaca's harbour ledger");
     expect(seen).toEqual([]);
-    expect(attempts.map((attempt) => new URL(attempt.url).pathname)).toEqual(["/robots.txt", "/ledger"]);
+    expect(attempts.map((attempt) => new URL(attempt.url).pathname)).toEqual([
+      "/robots.txt",
+      "/ledger",
+    ]);
   });
 
   test("a supplied robots cache must carry the same policy", () => {
-    expect(() => new ScrapeClient({ addressPolicy: "public-only", robots: new RobotsCache() })).toThrow(
-      /needs a robots cache built with the same policy/
-    );
+    expect(
+      () => new ScrapeClient({ addressPolicy: "public-only", robots: new RobotsCache() }),
+    ).toThrow(/needs a robots cache built with the same policy/);
     const robots = new RobotsCache({ addressPolicy: "public-only" });
     expect(new ScrapeClient({ addressPolicy: "public-only", robots }).robots).toBe(robots);
   });
 
   test('"any" is the default and reaches the loopback fixture', async () => {
     routes = { "/": () => new Response("Ithaca's harbour ledger") };
-    const response = await new ScrapeClient({ respectRobots: false }).get(`${origin}/`, { retries: 0 });
+    const response = await new ScrapeClient({ respectRobots: false }).get(`${origin}/`, {
+      retries: 0,
+    });
     expect(await response.text()).toBe("Ithaca's harbour ledger");
     expect(seen.map((s) => s.path)).toEqual(["/"]);
   });
 
   test("classifies the reserved ranges", () => {
-    for (const address of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "172.16.0.1", "192.168.0.1",
-      "198.51.100.1", "224.0.0.1", "0.0.0.0", "::1", "fc00::1", "fe80::1", "::ffff:7f00:1", "2001:db8::1", "not-an-address"]) {
+    for (const address of [
+      "127.0.0.1",
+      "10.0.0.1",
+      "169.254.169.254",
+      "100.64.0.1",
+      "172.16.0.1",
+      "192.168.0.1",
+      "198.51.100.1",
+      "224.0.0.1",
+      "0.0.0.0",
+      "::1",
+      "fc00::1",
+      "fe80::1",
+      "::ffff:7f00:1",
+      "2001:db8::1",
+      "not-an-address",
+    ]) {
       expect(isPublicAddress(address)).toBe(false);
     }
-    for (const address of [PUBLIC_ADDRESS, "2606:4700::1"]) expect(isPublicAddress(address)).toBe(true);
+    for (const address of [PUBLIC_ADDRESS, "2606:4700::1"])
+      expect(isPublicAddress(address)).toBe(true);
   });
 });
 
 describe("the robots.txt fetch", () => {
   test("carries the client's User-Agent", async () => {
-    routes = { "/robots.txt": () => new Response("User-agent: *\nAllow: /\n"), "/": () => new Response("ok") };
-    await new ScrapeClient({ userAgent: "ithaca-ledger/1.0 (+https://ithaca.example/bot)" }).get(`${origin}/`, { retries: 0 });
+    routes = {
+      "/robots.txt": () => new Response("User-agent: *\nAllow: /\n"),
+      "/": () => new Response("ok"),
+    };
+    await new ScrapeClient({ userAgent: "ithaca-ledger/1.0 (+https://ithaca.example/bot)" }).get(
+      `${origin}/`,
+      { retries: 0 },
+    );
     expect(seen).toEqual([
-      { path: "/robots.txt", userAgent: "ithaca-ledger/1.0 (+https://ithaca.example/bot)", host: `127.0.0.1:${server.port}` },
-      { path: "/", userAgent: "ithaca-ledger/1.0 (+https://ithaca.example/bot)", host: `127.0.0.1:${server.port}` },
+      {
+        path: "/robots.txt",
+        userAgent: "ithaca-ledger/1.0 (+https://ithaca.example/bot)",
+        host: `127.0.0.1:${server.port}`,
+      },
+      {
+        path: "/",
+        userAgent: "ithaca-ledger/1.0 (+https://ithaca.example/bot)",
+        host: `127.0.0.1:${server.port}`,
+      },
     ]);
   });
 
@@ -242,8 +306,15 @@ describe("the robots.txt fetch", () => {
     expect(read.isAllowed(`${origin}/cellar`, "ithaca-ledger")).toBe(false);
   });
 
-  test.each([NaN, Infinity, -1, 1.5])("refuses maxBytes %p when the cache is built (#4963)", (bound) => {
-    expect(() => new RobotsCache({ maxBytes: bound }), "ROBOTS_INVALID_MAX_BYTES_REFUSED")
-      .toThrow(`RobotsCacheOptions.maxBytes must be a whole number of bytes, 0 or more; got ${bound}`);
-  });
+  test.each([NaN, Infinity, -1, 1.5])(
+    "refuses maxBytes %p when the cache is built (#4963)",
+    (bound) => {
+      expect(
+        () => new RobotsCache({ maxBytes: bound }),
+        "ROBOTS_INVALID_MAX_BYTES_REFUSED",
+      ).toThrow(
+        `RobotsCacheOptions.maxBytes must be a whole number of bytes, 0 or more; got ${bound}`,
+      );
+    },
+  );
 });

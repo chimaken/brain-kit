@@ -25,7 +25,11 @@ export function scrollToStart(root: Element | null | undefined): void {
  * out from under the dialog.
  */
 export function openModal(): HTMLElement | null {
-  return [...document.querySelectorAll<HTMLElement>('[aria-modal="true"], dialog:modal')].find(laidOut) ?? null;
+  return (
+    [...document.querySelectorAll<HTMLElement>('[aria-modal="true"], dialog:modal')].find(
+      laidOut,
+    ) ?? null
+  );
 }
 
 /** Whether `el` is laid out: in the document and not `display: none` itself or under it. */
@@ -43,7 +47,10 @@ function laidOut(el: HTMLElement): boolean {
  * browser's heuristic would not draw it: a modifier chord is not keyboard
  * input to it, but it is a keyboard press.
  */
-export function focusFirst(candidates: ReadonlyArray<HTMLElement | null | undefined>, visible = false): HTMLElement | null {
+export function focusFirst(
+  candidates: ReadonlyArray<HTMLElement | null | undefined>,
+  visible = false,
+): HTMLElement | null {
   const modal = openModal();
   for (const el of candidates) {
     if (!el || !laidOut(el) || (modal && !modal.contains(el))) continue;
@@ -58,4 +65,5 @@ export function focusFirst(candidates: ReadonlyArray<HTMLElement | null | undefi
 }
 
 /** The first control a waiting card offers: a button, a field, or a roving stop. */
-export const FIRST_CONTROL = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]';
+export const FIRST_CONTROL =
+  'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]';

@@ -74,7 +74,11 @@ export interface HandoffState {
   /** Source by destination session: the destination's handoff card link. */
   from: Record<string, HandoffLink>;
 
-  open(sourceSessionId: string, handoffId: string, options?: { awaitHistory?: boolean; preferSourceProfile?: boolean }): void;
+  open(
+    sourceSessionId: string,
+    handoffId: string,
+    options?: { awaitHistory?: boolean; preferSourceProfile?: boolean },
+  ): void;
   close(): void;
   /** Begin waiting on a summary run under its own id. */
   startPrepare(prepareId: string): void;
@@ -103,8 +107,23 @@ export function createHandoffStore(_env?: StoreEnvironment) {
     from: {},
 
     open: (sourceSessionId, handoffId, options) =>
-      set({ sheet: { sourceSessionId, handoffId, ...options }, prepareId: null, draft: { state: "idle" }, phase: { kind: "review" }, pendingSend: null, created: null }),
-    close: () => set({ sheet: null, prepareId: null, draft: { state: "idle" }, phase: { kind: "review" }, pendingSend: null, created: null }),
+      set({
+        sheet: { sourceSessionId, handoffId, ...options },
+        prepareId: null,
+        draft: { state: "idle" },
+        phase: { kind: "review" },
+        pendingSend: null,
+        created: null,
+      }),
+    close: () =>
+      set({
+        sheet: null,
+        prepareId: null,
+        draft: { state: "idle" },
+        phase: { kind: "review" },
+        pendingSend: null,
+        created: null,
+      }),
     startPrepare: (prepareId) => set({ prepareId, draft: { state: "running" } }),
     setDraft: (prepareId, draft) => {
       if (get().prepareId === prepareId) set({ draft });
@@ -119,7 +138,8 @@ export function createHandoffStore(_env?: StoreEnvironment) {
       if (get().sheet?.handoffId !== handoffId) return;
       if (state === "created" && sessionId) set({ created: { handoffId, sessionId, live: false } });
       // Nothing exists for this key: the send is refused, the text kept.
-      else if (state === "none") set({ phase: { kind: "refused", message: "The new chat wasn't created." } });
+      else if (state === "none")
+        set({ phase: { kind: "refused", message: "The new chat wasn't created." } });
       else set({ phase: { kind: "uncertain" } });
     },
     noteCreated: (handoffId, sessionId, live) => {
@@ -132,7 +152,11 @@ export function createHandoffStore(_env?: StoreEnvironment) {
       for (const session of sessions) {
         const link = session.handoffFrom;
         if (!link) continue;
-        from[session.id] = { sessionId: link.sessionId, title: link.title, ...(link.backendId ? { backendId: link.backendId } : {}) };
+        from[session.id] = {
+          sessionId: link.sessionId,
+          title: link.title,
+          ...(link.backendId ? { backendId: link.backendId } : {}),
+        };
         (forward[link.sessionId] ??= []).push({
           sessionId: session.id,
           title: session.title,
@@ -147,7 +171,9 @@ export function createHandoffStore(_env?: StoreEnvironment) {
         forward: {
           ...state.forward,
           [sourceSessionId]: [
-            ...(state.forward[sourceSessionId] ?? []).filter((link) => link.sessionId !== destination.sessionId),
+            ...(state.forward[sourceSessionId] ?? []).filter(
+              (link) => link.sessionId !== destination.sessionId,
+            ),
             destination,
           ],
         },

@@ -1,10 +1,28 @@
 import { randomBytes } from "crypto";
-import { resolveContainedSync, type ContainmentPolicy } from "@schlessera/brain-common/internal/safe-path";
-import { closeSync, fchmodSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, writeSync } from "fs";
+import {
+  resolveContainedSync,
+  type ContainmentPolicy,
+} from "@schlessera/brain-common/internal/safe-path";
+import {
+  closeSync,
+  fchmodSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from "fs";
 import type { Stats } from "fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "path";
 
-const CORE_CONTAINMENT: ContainmentPolicy = { missingRoot: "refuse", danglingLinks: "refuse", components: "every" };
+const CORE_CONTAINMENT: ContainmentPolicy = {
+  missingRoot: "refuse",
+  danglingLinks: "refuse",
+  components: "every",
+};
 
 /**
  * Whether a request is refused before it is resolved: anything but a string,
@@ -14,7 +32,9 @@ const CORE_CONTAINMENT: ContainmentPolicy = { missingRoot: "refuse", danglingLin
 function refusedRequest(relPath: string): boolean {
   if (typeof relPath !== "string") return true;
   if (relPath.startsWith("/") || relPath.startsWith("\\")) return true;
-  return relPath.split("/").some((segment) => segment === ".." || segment.includes(":") || segment.includes("\\"));
+  return relPath
+    .split("/")
+    .some((segment) => segment === ".." || segment.includes(":") || segment.includes("\\"));
 }
 
 /**
@@ -53,7 +73,8 @@ export function safeResolveHeld(root: string, path: string): string | null {
   if (!canonicalRoot) return null;
   for (const base of [canonicalRoot, resolve(root)]) {
     const rel = relative(base, path);
-    if (rel === "" || (!isAbsolute(rel) && rel.split(sep)[0] !== "..")) return safeResolve(root, rel || ".");
+    if (rel === "" || (!isAbsolute(rel) && rel.split(sep)[0] !== ".."))
+      return safeResolve(root, rel || ".");
   }
   return null;
 }
@@ -135,13 +156,18 @@ export function modeOf(existing: Stats | undefined): number | undefined {
 }
 
 /** Create and fill `tmp`, exactly `mode` (past the umask); a failed write removes it. */
-export function writeExclusive(tmp: string, data: string | Uint8Array, mode: number | undefined): void {
+export function writeExclusive(
+  tmp: string,
+  data: string | Uint8Array,
+  mode: number | undefined,
+): void {
   const fd = openSync(tmp, "wx", mode);
   try {
     if (mode !== undefined) fchmodSync(fd, mode);
     const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
     let offset = 0;
-    while (offset < bytes.byteLength) offset += writeSync(fd, bytes, offset, bytes.byteLength - offset);
+    while (offset < bytes.byteLength)
+      offset += writeSync(fd, bytes, offset, bytes.byteLength - offset);
   } catch (error) {
     closeSync(fd);
     rmSync(tmp, { force: true });
@@ -188,10 +214,13 @@ export function writeFileSafely(
     }
   };
   const swapped = () =>
-    new WriteRefusedError(`${parent} is not a directory of its own; refusing to write ${basename(abs)} there`);
+    new WriteRefusedError(
+      `${parent} is not a directory of its own; refusing to write ${basename(abs)} there`,
+    );
   if (!genuine()) throw swapped();
   const entry = lstatSync(abs, { throwIfNoEntry: false });
-  if (entry?.isSymbolicLink()) throw new WriteRefusedError(`${abs} is a symlink; refusing to write through it`);
+  if (entry?.isSymbolicLink())
+    throw new WriteRefusedError(`${abs} is a symlink; refusing to write through it`);
   if (entry?.isDirectory()) throw new WriteRefusedError(`EISDIR: ${abs} is a directory`);
   const taken = () => new WriteRefusedError(`EEXIST: ${abs} already exists`, "EEXIST");
   if (entry && !replace) throw taken();
@@ -201,13 +230,15 @@ export function writeFileSafely(
     beforePublish?.();
     if (!genuine()) throw swapped();
     const now = lstatSync(abs, { throwIfNoEntry: false });
-    if (now?.isSymbolicLink()) throw new WriteRefusedError(`${abs} is a symlink; refusing to write through it`);
+    if (now?.isSymbolicLink())
+      throw new WriteRefusedError(`${abs} is a symlink; refusing to write through it`);
     if (now?.isDirectory()) throw new WriteRefusedError(`EISDIR: ${abs} is a directory`);
     if (now && !replace) throw taken();
     if (replace) renameSync(tmp, abs);
     else {
-      try { linkSync(tmp, abs); }
-      catch (error) {
+      try {
+        linkSync(tmp, abs);
+      } catch (error) {
         throw (error as NodeJS.ErrnoException).code === "EEXIST" ? taken() : error;
       }
       rmSync(tmp, { force: true });

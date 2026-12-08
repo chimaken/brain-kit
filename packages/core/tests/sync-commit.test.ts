@@ -31,7 +31,6 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-
 /** A repository with one commit, a local empty hooks directory, and Odysseus as its author. */
 function repo(files: Record<string, string>): string {
   const base = mkdtempSync(join(tmpdir(), "brain-sync-commit-"));
@@ -55,21 +54,32 @@ function write(root: string, path: string, text: string): void {
 }
 
 const read = (root: string, path: string) => readFileSync(join(root, path), "utf-8");
-const note = (title: string, body = "Body.\n") => `---\ntitle: ${title}\nupdated: 2026-01-01\n---\n${body}`;
-const filesOf = (root: string, rev: string) => git(root, "show", "--no-renames", "--name-only", "--format=", rev).split("\n");
+const note = (title: string, body = "Body.\n") =>
+  `---\ntitle: ${title}\nupdated: 2026-01-01\n---\n${body}`;
+const filesOf = (root: string, rev: string) =>
+  git(root, "show", "--no-renames", "--name-only", "--format=", rev).split("\n");
 
 describe("composeSubject", () => {
   test("names the domains and titles when they fit", () => {
-    expect(composeSubject("Update", ["routes"], ["Ogygia Shore", "Cave Path"])).toBe("Update routes: Ogygia Shore, Cave Path");
+    expect(composeSubject("Update", ["routes"], ["Ogygia Shore", "Cave Path"])).toBe(
+      "Update routes: Ogygia Shore, Cave Path",
+    );
   });
 
   test("drops titles into the `+N more` count until it fits in 72 characters", () => {
-    const titles = ["Ogygia Shore route survey", "Cave Path erosion", "Visitor centre rota", "Bear box inventory"];
+    const titles = [
+      "Ogygia Shore route survey",
+      "Cave Path erosion",
+      "Visitor centre rota",
+      "Bear box inventory",
+    ];
     const subject = composeSubject("Update", ["routes"], titles);
     expect(subject).toBe("Update routes: Ogygia Shore route survey, Cave Path erosion (+2 more)");
     expect([...subject].length).toBeLessThanOrEqual(72);
     // 73 characters with both titles: one drops.
-    expect(composeSubject("Update", ["routes"], ["A".repeat(28), "B".repeat(28)])).toBe(`Update routes: ${"A".repeat(28)} (+1 more)`);
+    expect(composeSubject("Update", ["routes"], ["A".repeat(28), "B".repeat(28)])).toBe(
+      `Update routes: ${"A".repeat(28)} (+1 more)`,
+    );
   });
 
   test("a first title too long alone is shortened, still within 72 characters", () => {
@@ -82,10 +92,15 @@ describe("composeSubject", () => {
 describe("planCommits", () => {
   test("one domain is one commit, split into chunks of at most ten files", () => {
     const files: Record<string, string> = {};
-    for (let i = 1; i <= 12; i++) files[`routes/t${String(i).padStart(2, "0")}.md`] = note(`Route ${i}`);
+    for (let i = 1; i <= 12; i++)
+      files[`routes/t${String(i).padStart(2, "0")}.md`] = note(`Route ${i}`);
     const root = repo({ "README.md": "# Brain\n" });
     for (const [path, text] of Object.entries(files)) write(root, path, text);
-    const groups: GroupedFile[] = Object.keys(files).map((path) => ({ domain: "routes", status: "?", path }));
+    const groups: GroupedFile[] = Object.keys(files).map((path) => ({
+      domain: "routes",
+      status: "?",
+      path,
+    }));
 
     const plan = planCommits(root, groups);
     expect(plan.commits.map((c) => c.files.length)).toEqual([10, 2]);
@@ -118,7 +133,11 @@ describe("planCommits", () => {
   });
 
   test("the verb is Add, Remove or Update from the statuses; titles fall back to the file name", () => {
-    const root = repo({ "routes/old.md": note("Old Route"), "routes/gone.md": note("Gone Route"), "routes/kept.md": note("Kept") });
+    const root = repo({
+      "routes/old.md": note("Old Route"),
+      "routes/gone.md": note("Gone Route"),
+      "routes/kept.md": note("Kept"),
+    });
     git(root, "rm", "-q", "routes/old.md", "routes/gone.md");
     write(root, "routes/kept.md", note("Kept", "Changed.\n"));
     write(root, "gear/list.txt", "rope\n");
@@ -163,29 +182,44 @@ describe("bumpUpdated", () => {
   // Comments, quoting, a list and CRLF line endings: everything editFrontmatter must leave as it was.
   const crlf = (text: string) => text.replace(/\n/g, "\r\n");
   const original = crlf(
-    "---\n# kept comment\ntitle: 'Ogygia Shore'   # trailing comment\nupdated: 2026-01-01\ntags: [route, survey]\naliases:\n  - ridge\n---\n# Ogygia Shore\n\nRockfall beside the cave.\n"
+    "---\n# kept comment\ntitle: 'Ogygia Shore'   # trailing comment\nupdated: 2026-01-01\ntags: [route, survey]\naliases:\n  - ridge\n---\n# Ogygia Shore\n\nRockfall beside the cave.\n",
   );
 
   test("sets `updated` on a body change and leaves every other byte as it was", () => {
     const root = repo({ "routes/ridge.md": original });
-    const edited = original.replace("Rockfall beside the cave.", "Rockfall beside the cave, cleared.");
+    const edited = original.replace(
+      "Rockfall beside the cave.",
+      "Rockfall beside the cave, cleared.",
+    );
     write(root, "routes/ridge.md", edited);
 
-    expect(bumpUpdated(root, [{ path: "routes/ridge.md", status: "M" }], TODAY)).toEqual({ bumped: ["routes/ridge.md"], refused: [] });
-    expect(read(root, "routes/ridge.md")).toBe(edited.replace("updated: 2026-01-01", `updated: ${TODAY}`));
+    expect(bumpUpdated(root, [{ path: "routes/ridge.md", status: "M" }], TODAY)).toEqual({
+      bumped: ["routes/ridge.md"],
+      refused: [],
+    });
+    expect(read(root, "routes/ridge.md")).toBe(
+      edited.replace("updated: 2026-01-01", `updated: ${TODAY}`),
+    );
   });
 
   test("adds `updated` when the frontmatter has none, touching nothing else", () => {
     const text = "---\ntitle: Cave Path\n---\nOld.\n";
     const root = repo({ "routes/lake.md": text });
     write(root, "routes/lake.md", "---\ntitle: Cave Path\n---\nNew.\n");
-    expect(bumpUpdated(root, [{ path: "routes/lake.md", status: "M" }], TODAY).bumped).toEqual(["routes/lake.md"]);
-    expect(read(root, "routes/lake.md")).toBe(`---\ntitle: Cave Path\nupdated: ${TODAY}\n---\nNew.\n`);
+    expect(bumpUpdated(root, [{ path: "routes/lake.md", status: "M" }], TODAY).bumped).toEqual([
+      "routes/lake.md",
+    ]);
+    expect(read(root, "routes/lake.md")).toBe(
+      `---\ntitle: Cave Path\nupdated: ${TODAY}\n---\nNew.\n`,
+    );
   });
 
   test("a whitespace-only body change is not a change", () => {
     const root = repo({ "routes/ridge.md": original });
-    const reflowed = original.replace("Rockfall beside the cave.", "Rockfall  beside\r\nthe cave.  ");
+    const reflowed = original.replace(
+      "Rockfall beside the cave.",
+      "Rockfall  beside\r\nthe cave.  ",
+    );
     write(root, "routes/ridge.md", reflowed);
     expect(bumpUpdated(root, [{ path: "routes/ridge.md", status: "M" }], TODAY).bumped).toEqual([]);
     expect(read(root, "routes/ridge.md")).toBe(reflowed);
@@ -211,7 +245,14 @@ describe("bumpUpdated", () => {
     const root = repo({ "routes/ridge.md": original, "gear/list.txt": "rope\n" });
     write(root, "routes/new.md", note("New", "Fresh.\n"));
     write(root, "gear/list.txt", "rope\nmap\n");
-    const result = bumpUpdated(root, [{ path: "routes/new.md", status: "?" }, { path: "gear/list.txt", status: "M" }], TODAY);
+    const result = bumpUpdated(
+      root,
+      [
+        { path: "routes/new.md", status: "?" },
+        { path: "gear/list.txt", status: "M" },
+      ],
+      TODAY,
+    );
     expect(result.bumped).toEqual([]);
     expect(read(root, "routes/new.md")).toBe(note("New", "Fresh.\n"));
   });
@@ -219,7 +260,11 @@ describe("bumpUpdated", () => {
 
 describe("applyCommitPlan", () => {
   function fixture(): string {
-    const root = repo({ "routes/ridge.md": note("Ogygia Shore"), "routes/old.md": note("Old"), "gear/radio.md": note("Radio") });
+    const root = repo({
+      "routes/ridge.md": note("Ogygia Shore"),
+      "routes/old.md": note("Old"),
+      "gear/radio.md": note("Radio"),
+    });
     write(root, "routes/ridge.md", note("Ogygia Shore", "Washout.\n"));
     write(root, "routes/lake.md", note("Cave Path"));
     rmSync(join(root, "routes/old.md"));
@@ -242,9 +287,15 @@ describe("applyCommitPlan", () => {
     const root = fixture();
     const plan = planCommits(root, groups);
     const results = applyCommitPlan(root, plan, allowed);
-    expect(results.map((r) => ("sha" in r ? r.subject : r.error))).toEqual(plan.commits.map((c) => c.subject));
+    expect(results.map((r) => ("sha" in r ? r.subject : r.error))).toEqual(
+      plan.commits.map((c) => c.subject),
+    );
 
-    expect(filesOf(root, "HEAD~1").sort()).toEqual(["routes/lake.md", "routes/old.md", "routes/ridge.md"]);
+    expect(filesOf(root, "HEAD~1").sort()).toEqual([
+      "routes/lake.md",
+      "routes/old.md",
+      "routes/ridge.md",
+    ]);
     expect(filesOf(root, "HEAD")).toEqual(["gear/radio.md"]);
     const message = git(root, "log", "-1", "--format=%B", "HEAD~1");
     expect(message).toBe(`${plan.commits[0]!.subject}\n\n${plan.commits[0]!.body}`);
@@ -268,7 +319,9 @@ describe("applyCommitPlan", () => {
     const plan = planCommits(root, [...groups, { domain: "misc", status: "A", path: "staged.md" }]);
     const results = applyCommitPlan(root, plan, allowed);
     expect(results.filter((r) => !("error" in r))).toEqual([]);
-    expect(results.map((r) => ("error" in r ? r.error : null))).toContain("refused: not in the assessed set: staged.md");
+    expect(results.map((r) => ("error" in r ? r.error : null))).toContain(
+      "refused: not in the assessed set: staged.md",
+    );
     expect(git(root, "rev-parse", "HEAD")).toBe(head);
   });
 
@@ -278,10 +331,18 @@ describe("applyCommitPlan", () => {
     const file = { path: "routes/lake.md", status: "?" };
     const results = applyCommitPlan(
       root,
-      { commits: [{ domains: ["routes"], files: [file], subject: "One", body: "" }, { domains: ["routes"], files: [file], subject: "Two", body: "" }] },
-      allowed
+      {
+        commits: [
+          { domains: ["routes"], files: [file], subject: "One", body: "" },
+          { domains: ["routes"], files: [file], subject: "Two", body: "" },
+        ],
+      },
+      allowed,
     );
-    expect(results[1]).toEqual({ subject: "Two", error: "refused: already in an earlier commit: routes/lake.md" });
+    expect(results[1]).toEqual({
+      subject: "Two",
+      error: "refused: already in an earlier commit: routes/lake.md",
+    });
     expect(git(root, "rev-parse", "HEAD")).toBe(head);
   });
 
@@ -289,7 +350,20 @@ describe("applyCommitPlan", () => {
     const root = repo({ "README.md": "# Brain\n" });
     write(root, "a*.md", "star\n");
     write(root, "ab.md", "not allowed\n");
-    const results = applyCommitPlan(root, { commits: [{ domains: ["x"], files: [{ path: "a*.md", status: "?" }], subject: "Add x: a*", body: "" }] }, new Set(["a*.md"]));
+    const results = applyCommitPlan(
+      root,
+      {
+        commits: [
+          {
+            domains: ["x"],
+            files: [{ path: "a*.md", status: "?" }],
+            subject: "Add x: a*",
+            body: "",
+          },
+        ],
+      },
+      new Set(["a*.md"]),
+    );
     expect(results[0]).toHaveProperty("sha");
     expect(filesOf(root, "HEAD")).toEqual(["a*.md"]);
     expect(git(root, "status", "--porcelain")).toBe("?? ab.md");
@@ -300,7 +374,11 @@ describe("applyCommitPlan", () => {
     const hooks = git(root, "config", "core.hooksPath");
     writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     write(root, "routes/lake.md", note("Cave Path"));
-    const results = applyCommitPlan(root, planCommits(root, [{ domain: "routes", status: "?", path: "routes/lake.md" }]), new Set(["routes/lake.md"]));
+    const results = applyCommitPlan(
+      root,
+      planCommits(root, [{ domain: "routes", status: "?", path: "routes/lake.md" }]),
+      new Set(["routes/lake.md"]),
+    );
     expect(results[0]).toHaveProperty("error");
     expect(git(root, "status", "--porcelain", "-uall")).toBe("?? routes/lake.md");
   });
@@ -321,21 +399,35 @@ describe("serializePlan / parsePlan / planFromFile", () => {
     const loaded = planFromFile(file);
     if (!("plan" in loaded)) throw new Error(loaded.error);
     applyCommitPlan(root, loaded.plan, new Set(["routes/lake.md"]));
-    expect(git(root, "log", "-1", "--format=%B")).toBe("Record the Cave Path survey\n\nWritten by hand.");
+    expect(git(root, "log", "-1", "--format=%B")).toBe(
+      "Record the Cave Path survey\n\nWritten by hand.",
+    );
   });
 
   test("an edited plan's files are still checked against the allowed set", () => {
     const root = repo({ "README.md": "# Brain\n" });
     write(root, "secret.md", "not assessed\n");
-    const parsed = parsePlan(JSON.stringify({ commits: [{ domains: [], files: [{ path: "secret.md", status: "?" }], subject: "Sneak", body: "" }] }));
+    const parsed = parsePlan(
+      JSON.stringify({
+        commits: [
+          { domains: [], files: [{ path: "secret.md", status: "?" }], subject: "Sneak", body: "" },
+        ],
+      }),
+    );
     if (!("plan" in parsed)) throw new Error(parsed.error);
-    expect(applyCommitPlan(root, parsed.plan, new Set())).toEqual([{ subject: "Sneak", error: "refused: not in the assessed set: secret.md" }]);
+    expect(applyCommitPlan(root, parsed.plan, new Set())).toEqual([
+      { subject: "Sneak", error: "refused: not in the assessed set: secret.md" },
+    ]);
     expect(git(root, "status", "--porcelain")).toBe("?? secret.md");
   });
 
   test("malformed input is an error, not a plan", () => {
     expect(parsePlan("{")).toMatchObject({ error: expect.stringContaining("not valid JSON") });
-    expect(parsePlan('{"commits":[{"files":[]}]}')).toMatchObject({ error: expect.stringContaining("not a commit plan") });
-    expect(planFromFile("/nonexistent/plan.json")).toMatchObject({ error: expect.stringContaining("cannot read") });
+    expect(parsePlan('{"commits":[{"files":[]}]}')).toMatchObject({
+      error: expect.stringContaining("not a commit plan"),
+    });
+    expect(planFromFile("/nonexistent/plan.json")).toMatchObject({
+      error: expect.stringContaining("cannot read"),
+    });
   });
 });

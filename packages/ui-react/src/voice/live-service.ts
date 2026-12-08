@@ -3,7 +3,11 @@
 // Service row, Change and the S3d pick from this; Settings › Voice draws the
 // Live service group from the same roster. Nothing here opens a provider.
 
-import type { ConversationProfile, LiveDefault, LiveProviderSource } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ConversationProfile,
+  LiveDefault,
+  LiveProviderSource,
+} from "@schlessera/brain-ui-sdk/protocol";
 import type { ConversationClientState } from "./conversation-client.js";
 
 interface LiveServiceView {
@@ -26,17 +30,31 @@ interface LiveServiceView {
   liveDefault: LiveDefault | null;
 }
 
-type Source = Pick<ConversationClientState, "conversationProfile" | "conversationProfiles" | "liveDefault" | "serviceChoice">;
+type Source = Pick<
+  ConversationClientState,
+  "conversationProfile" | "conversationProfiles" | "liveDefault" | "serviceChoice"
+>;
 
 export function liveServiceView(s: Source): LiveServiceView {
   if (!s.liveDefault || s.conversationProfiles.length === 0) {
-    return { services: s.conversationProfile ? [s.conversationProfile] : [], selected: s.conversationProfile, source: "legacy",
-      savedUnavailable: null, pickRequired: false, canChange: false, liveDefault: null };
+    return {
+      services: s.conversationProfile ? [s.conversationProfile] : [],
+      selected: s.conversationProfile,
+      source: "legacy",
+      savedUnavailable: null,
+      pickRequired: false,
+      canChange: false,
+      liveDefault: null,
+    };
   }
   const services = s.conversationProfiles;
-  const choice = s.serviceChoice !== null ? services.find((p) => p.providerId === s.serviceChoice) ?? null : null;
+  const choice =
+    s.serviceChoice !== null
+      ? (services.find((p) => p.providerId === s.serviceChoice) ?? null)
+      : null;
   const selected = s.conversationProfile;
-  const savedUnavailable = s.liveDefault.saved !== null && !s.liveDefault.savedUsable ? s.liveDefault.saved : null;
+  const savedUnavailable =
+    s.liveDefault.saved !== null && !s.liveDefault.savedUsable ? s.liveDefault.saved : null;
   return {
     services,
     selected,

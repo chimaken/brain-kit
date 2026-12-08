@@ -15,8 +15,11 @@ export type ContentPart =
   | { kind: "text"; text: string }
   | { kind: "image"; data: Uint8Array; mimeType: string }
   | { kind: "pdf"; data: Uint8Array }
-  | ({ kind: "video"; mimeType: string; clip?: { start?: number; end?: number } } &
-      ({ uri: string } | { path: string } | { data: Uint8Array }));
+  | ({ kind: "video"; mimeType: string; clip?: { start?: number; end?: number } } & (
+      | { uri: string }
+      | { path: string }
+      | { data: Uint8Array }
+    ));
 
 /**
  * Plain (non-agentic) LLM completion. Used for enrichment (chunk contexts,
@@ -48,7 +51,7 @@ export interface AgentRunner {
   capabilities: { streaming: boolean; skills: boolean };
   run(
     prompt: string,
-    opts: { cwd: string; timeoutMs?: number; onRuntime?: (runtime: AgentRuntime) => void }
+    opts: { cwd: string; timeoutMs?: number; onRuntime?: (runtime: AgentRuntime) => void },
   ): Promise<string>;
   runStreaming?(
     prompt: string,
@@ -56,7 +59,7 @@ export interface AgentRunner {
       cwd: string;
       onEvent: (e: { kind: "tool" | "text"; label: string }) => void;
       onRuntime?: (runtime: AgentRuntime) => void;
-    }
+    },
   ): Promise<string>;
 }
 
@@ -216,7 +219,7 @@ export interface SkillEmitter {
   agent: string;
   emit(
     skills: SkillManifest[],
-    repoRoot: string
+    repoRoot: string,
   ): {
     written: string[];
     removed: string[];
@@ -418,7 +421,9 @@ export interface CostObservation {
 }
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
-export type ComputeHealth = { kind: "ok"; detail?: string } | { kind: "unavailable"; reason: string };
+export type ComputeHealth =
+  | { kind: "ok"; detail?: string }
+  | { kind: "unavailable"; reason: string };
 
 /**
  * A vendor refusal that provably left nothing behind.
@@ -453,16 +458,28 @@ export interface ComputeUncertain {
 }
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
-export type AllocateOutcome = { kind: "ok"; sandbox: SandboxRef } | ComputeRefused | ComputeFailed | ComputeUncertain;
+export type AllocateOutcome =
+  | { kind: "ok"; sandbox: SandboxRef }
+  | ComputeRefused
+  | ComputeFailed
+  | ComputeUncertain;
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
-export type FindOutcome = { kind: "ok"; sandbox: SandboxRef } | { kind: "not_found" } | ComputeFailed | ComputeUncertain;
+export type FindOutcome =
+  | { kind: "ok"; sandbox: SandboxRef }
+  | { kind: "not_found" }
+  | ComputeFailed
+  | ComputeUncertain;
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
 export type StageOutcome = { kind: "ok" } | ComputeRefused | ComputeFailed | ComputeUncertain;
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
-export type ExecOutcome = { kind: "ok"; handle: CommandHandle } | ComputeRefused | ComputeFailed | ComputeUncertain;
+export type ExecOutcome =
+  | { kind: "ok"; handle: CommandHandle }
+  | ComputeRefused
+  | ComputeFailed
+  | ComputeUncertain;
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
 export type ComputeExitReason = "exited" | "signal" | "oom" | "provider_error" | "killed";
@@ -494,7 +511,11 @@ export type CollectedArtifact =
   | { path: string; status: "too_large"; bytes?: number };
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
-export type CollectOutcome = { kind: "ok"; artifacts: CollectedArtifact[] } | ComputeRefused | ComputeFailed | ComputeUncertain;
+export type CollectOutcome =
+  | { kind: "ok"; artifacts: CollectedArtifact[] }
+  | ComputeRefused
+  | ComputeFailed
+  | ComputeUncertain;
 
 /** @experimental Part of the `ComputeProvider` seam; may change before 1.0. */
 export type ReleaseOutcome =
@@ -511,7 +532,11 @@ export type ReleaseOutcome =
  */
 export interface JobCost {
   estimate: { usd: number | null; basis: "ceiling" | "none" };
-  actual: { usd: number | null; coverage: "complete" | "partial" | "unknown"; source: "provider" | "none" };
+  actual: {
+    usd: number | null;
+    coverage: "complete" | "partial" | "unknown";
+    source: "provider" | "none";
+  };
 }
 
 /**
@@ -521,7 +546,9 @@ export interface JobCost {
  * @experimental Part of the `ComputeProvider` seam; may change before 1.0.
  */
 export interface ComputeOptionsSchema {
-  safeParse(input: unknown): { success: true; data?: unknown } | { success: false; error?: { message: string } };
+  safeParse(
+    input: unknown,
+  ): { success: true; data?: unknown } | { success: false; error?: { message: string } };
 }
 
 /**
@@ -552,9 +579,17 @@ export interface ComputeProvider {
   poll(handle: CommandHandle, ctx: ComputeContext): Promise<CommandStatus>;
   kill(handle: CommandHandle, ctx: ComputeContext): Promise<KillOutcome>;
   /** Present iff `capabilities.collect`. */
-  collect?(sandbox: SandboxRef, request: ArtifactRequest, ctx: ComputeContext): Promise<CollectOutcome>;
+  collect?(
+    sandbox: SandboxRef,
+    request: ArtifactRequest,
+    ctx: ComputeContext,
+  ): Promise<CollectOutcome>;
   /** Releasing an already released sandbox is not an error. */
-  release(sandbox: SandboxRef, mode: "discard" | "retain", ctx: ComputeContext): Promise<ReleaseOutcome>;
+  release(
+    sandbox: SandboxRef,
+    mode: "discard" | "retain",
+    ctx: ComputeContext,
+  ): Promise<ReleaseOutcome>;
   /** Present iff `capabilities.usage` is `actual`. */
   usage?(sandbox: SandboxRef, ctx: ComputeContext): Promise<CostObservation>;
 }

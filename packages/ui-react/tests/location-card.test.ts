@@ -48,9 +48,28 @@ describe("viewBox", () => {
 describe("geometryPaths", () => {
   test("keeps the tiers apart by weight, coastline heaviest, streets lightest", () => {
     const paths = geometryPaths({
-      coastline: [[[0, 0], [1, 1]]],
-      roads: [[[0, 0], [1, 0]]],
-      streets: [[[0, 0], [0, 1]], [[1, 1], [2, 2]]],
+      coastline: [
+        [
+          [0, 0],
+          [1, 1],
+        ],
+      ],
+      roads: [
+        [
+          [0, 0],
+          [1, 0],
+        ],
+      ],
+      streets: [
+        [
+          [0, 0],
+          [0, 1],
+        ],
+        [
+          [1, 1],
+          [2, 2],
+        ],
+      ],
       land: [],
       detail: "streets",
       partial: false,

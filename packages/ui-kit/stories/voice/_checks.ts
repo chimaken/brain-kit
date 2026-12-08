@@ -17,7 +17,10 @@ function targetOf(button: HTMLElement): { width: number; height: number } {
   if (!button.matches(".bk-text-btn[data-inline=true]")) return box;
   const before = getComputedStyle(button, "::before");
   const out = (side: string) => Math.max(0, -parseFloat(before.getPropertyValue(side)) || 0);
-  return { width: box.width + out("left") + out("right"), height: box.height + out("top") + out("bottom") };
+  return {
+    width: box.width + out("left") + out("right"),
+    height: box.height + out("top") + out("bottom"),
+  };
 }
 
 /**
@@ -39,27 +42,53 @@ function targetOf(button: HTMLElement): { width: number; height: number } {
 export async function voiceA11y(root: HTMLElement) {
   for (const button of root.querySelectorAll<HTMLElement>("button")) {
     await expect(nameOf(button), `named control ${button.outerHTML.slice(0, 80)}`).not.toBe("");
-    if (button.classList.contains("bk-uncertain-btn") || button.classList.contains("bk-voice-talk-live")) continue;
+    if (
+      button.classList.contains("bk-uncertain-btn") ||
+      button.classList.contains("bk-voice-talk-live")
+    )
+      continue;
     const box = targetOf(button);
-    await expect(Math.round(box.width), `${nameOf(button)} target width`).toBeGreaterThanOrEqual(44);
-    await expect(Math.round(box.height), `${nameOf(button)} target height`).toBeGreaterThanOrEqual(44);
+    await expect(Math.round(box.width), `${nameOf(button)} target width`).toBeGreaterThanOrEqual(
+      44,
+    );
+    await expect(Math.round(box.height), `${nameOf(button)} target height`).toBeGreaterThanOrEqual(
+      44,
+    );
   }
   for (const label of root.querySelectorAll("[data-voice-label]")) {
     await expect(label.querySelector("svg"), "state label has an icon").not.toBeNull();
-    await expect(label.querySelector("[data-voice-word]")?.textContent?.trim(), "state label has a word").toBeTruthy();
+    await expect(
+      label.querySelector("[data-voice-word]")?.textContent?.trim(),
+      "state label has a word",
+    ).toBeTruthy();
   }
-  for (const text of root.querySelectorAll<HTMLElement>("[data-voice-word], .bk-voice-label-meta, .bk-voice-text")) {
+  for (const text of root.querySelectorAll<HTMLElement>(
+    "[data-voice-word], .bk-voice-label-meta, .bk-voice-text",
+  )) {
     const field = text.closest<HTMLElement>(".bk-voice-field");
     if (!field) continue;
     const name = text.textContent?.trim().slice(0, 24);
-    await expect(getComputedStyle(text).backgroundColor, `${name}: no text background`).toBe("rgba(0, 0, 0, 0)");
-    for (const inner of text.querySelectorAll("span")) await expect(getComputedStyle(inner).backgroundColor, `${name}: no text background`).toBe("rgba(0, 0, 0, 0)");
-    await expect(getComputedStyle(text).textShadow, `${name}: halo in the field's ground`).not.toBe("none");
+    await expect(getComputedStyle(text).backgroundColor, `${name}: no text background`).toBe(
+      "rgba(0, 0, 0, 0)",
+    );
+    for (const inner of text.querySelectorAll("span"))
+      await expect(getComputedStyle(inner).backgroundColor, `${name}: no text background`).toBe(
+        "rgba(0, 0, 0, 0)",
+      );
+    await expect(getComputedStyle(text).textShadow, `${name}: halo in the field's ground`).not.toBe(
+      "none",
+    );
     const meter = field.querySelector(":scope > .bk-voice-meter");
     if (field.dataset.shape === "tall" && meter && !text.matches(".bk-voice-text")) {
       // The tall label row sits in the meter's solid top fade.
-      await expect(getComputedStyle(meter, "::after").backgroundImage, `${name}: in the top fade`).toContain("linear-gradient");
-      await expect(text.getBoundingClientRect().bottom, `${name}: within the fade's solid band`).toBeLessThanOrEqual(meter.getBoundingClientRect().top + 28);
+      await expect(
+        getComputedStyle(meter, "::after").backgroundImage,
+        `${name}: in the top fade`,
+      ).toContain("linear-gradient");
+      await expect(
+        text.getBoundingClientRect().bottom,
+        `${name}: within the fade's solid band`,
+      ).toBeLessThanOrEqual(meter.getBoundingClientRect().top + 28);
     }
   }
   await expect(overflowing(root, "*:not(.bk-voice-sweep):not(.bk-voice-talk-live *)")).toEqual([]);
@@ -67,7 +96,9 @@ export async function voiceA11y(root: HTMLElement) {
 
 /** Heights of every voice field in `root`, in document order. */
 export function fieldHeights(root: HTMLElement): number[] {
-  return [...root.querySelectorAll<HTMLElement>(".bk-voice-field")].map((f) => f.getBoundingClientRect().height);
+  return [...root.querySelectorAll<HTMLElement>(".bk-voice-field")].map(
+    (f) => f.getBoundingClientRect().height,
+  );
 }
 
 /**
@@ -76,13 +107,20 @@ export function fieldHeights(root: HTMLElement): number[] {
  * blinking, a ring without easing and instant shape changes.
  */
 export async function reducedMotion(root: HTMLElement) {
-  for (const bars of root.querySelectorAll(".bk-voice-bars")) await expect(getComputedStyle(bars).display, "bars hidden").toBe("none");
-  for (const line of root.querySelectorAll(".bk-voice-level")) await expect(getComputedStyle(line).display, "static level line shown").toBe("block");
-  for (const sweep of root.querySelectorAll(".bk-voice-sweep")) await expect(getComputedStyle(sweep).display, "sweep hidden").toBe("none");
-  for (const meter of root.querySelectorAll(".bk-voice-meter[data-mode=sweep]")) await expect(getComputedStyle(meter).backgroundColor, "flat tint").not.toBe("rgba(0, 0, 0, 0)");
-  for (const el of root.querySelectorAll(".bk-voice-spin, .bk-voice-ctl-spin, .bk-voice-cursor")) await expect(getComputedStyle(el).animationName, "nothing turns or blinks").toBe("none");
-  for (const el of root.querySelectorAll(".bk-voice-ring-fill")) await expect(getComputedStyle(el).transitionDuration, "ring without easing").toBe("0s");
-  for (const el of root.querySelectorAll(".bk-voice-field")) await expect(getComputedStyle(el).transitionDuration, "instant shape changes").toBe("0s");
+  for (const bars of root.querySelectorAll(".bk-voice-bars"))
+    await expect(getComputedStyle(bars).display, "bars hidden").toBe("none");
+  for (const line of root.querySelectorAll(".bk-voice-level"))
+    await expect(getComputedStyle(line).display, "static level line shown").toBe("block");
+  for (const sweep of root.querySelectorAll(".bk-voice-sweep"))
+    await expect(getComputedStyle(sweep).display, "sweep hidden").toBe("none");
+  for (const meter of root.querySelectorAll(".bk-voice-meter[data-mode=sweep]"))
+    await expect(getComputedStyle(meter).backgroundColor, "flat tint").not.toBe("rgba(0, 0, 0, 0)");
+  for (const el of root.querySelectorAll(".bk-voice-spin, .bk-voice-ctl-spin, .bk-voice-cursor"))
+    await expect(getComputedStyle(el).animationName, "nothing turns or blinks").toBe("none");
+  for (const el of root.querySelectorAll(".bk-voice-ring-fill"))
+    await expect(getComputedStyle(el).transitionDuration, "ring without easing").toBe("0s");
+  for (const el of root.querySelectorAll(".bk-voice-field"))
+    await expect(getComputedStyle(el).transitionDuration, "instant shape changes").toBe("0s");
 }
 
 /**
@@ -91,14 +129,25 @@ export async function reducedMotion(root: HTMLElement) {
  * line and bars reach every edge.
  */
 export async function meterFillsTheCard(root: HTMLElement) {
-  const fields = [...root.querySelectorAll<HTMLElement>(".bk-voice-field")].filter((f) => f.querySelector(":scope > .bk-voice-meter"));
+  const fields = [...root.querySelectorAll<HTMLElement>(".bk-voice-field")].filter((f) =>
+    f.querySelector(":scope > .bk-voice-meter"),
+  );
   for (const field of fields) {
-    const meter = field.querySelector<HTMLElement>(":scope > .bk-voice-meter")!.getBoundingClientRect();
+    const meter = field
+      .querySelector<HTMLElement>(":scope > .bk-voice-meter")!
+      .getBoundingClientRect();
     const box = field.getBoundingClientRect();
     const inset = { x: field.clientLeft, y: field.clientTop };
     const label = field.querySelector("[data-voice-word]")?.textContent ?? field.dataset.shape;
-    await expect([meter.top - box.top, box.bottom - meter.bottom, meter.left - box.left, box.right - meter.right].map((n) => Math.round(n * 10) / 10), `${label} meter fills the card`)
-      .toEqual([inset.y, inset.y, inset.x, inset.x]);
+    await expect(
+      [
+        meter.top - box.top,
+        box.bottom - meter.bottom,
+        meter.left - box.left,
+        box.right - meter.right,
+      ].map((n) => Math.round(n * 10) / 10),
+      `${label} meter fills the card`,
+    ).toEqual([inset.y, inset.y, inset.x, inset.x]);
   }
   return fields.length;
 }
@@ -125,8 +174,12 @@ export async function enlargedTallFieldHolds(root: HTMLElement) {
     const label = field.querySelector<HTMLElement>("[data-voice-label]")!;
     const name = label.querySelector("[data-voice-word]")?.textContent ?? "field";
     const box = field.getBoundingClientRect();
-    await expect(getComputedStyle(label).fontSize, `${name}: the label is at 200% text`).toBe("24px");
-    await expect(field.scrollHeight, `${name}: nothing paints below the field`).toBeLessThanOrEqual(field.clientHeight);
+    await expect(getComputedStyle(label).fontSize, `${name}: the label is at 200% text`).toBe(
+      "24px",
+    );
+    await expect(field.scrollHeight, `${name}: nothing paints below the field`).toBeLessThanOrEqual(
+      field.clientHeight,
+    );
     for (const button of field.querySelectorAll<HTMLElement>(".bk-voice-controls button")) {
       const r = button.getBoundingClientRect();
       const what = `${name}: ${button.getAttribute("aria-label")}`;
@@ -134,10 +187,15 @@ export async function enlargedTallFieldHolds(root: HTMLElement) {
       await expect(r.bottom, `${what} inside the field`).toBeLessThanOrEqual(box.bottom);
       await expect(r.left, `${what} inside the field`).toBeGreaterThanOrEqual(box.left);
       await expect(r.right, `${what} inside the field`).toBeLessThanOrEqual(box.right);
-      await expect(Math.round(r.height), `${what} keeps its 44px target`).toBeGreaterThanOrEqual(44);
+      await expect(Math.round(r.height), `${what} keeps its 44px target`).toBeGreaterThanOrEqual(
+        44,
+      );
     }
     for (const part of label.children) {
-      await expect(part.scrollWidth, `${name}: "${part.textContent}" is not ellipsised`).toBeLessThanOrEqual(part.clientWidth);
+      await expect(
+        part.scrollWidth,
+        `${name}: "${part.textContent}" is not ellipsised`,
+      ).toBeLessThanOrEqual(part.clientWidth);
     }
     const text = field.querySelector<HTMLElement>(".bk-voice-body [data-voice-text]");
     if (!text) {
@@ -147,14 +205,22 @@ export async function enlargedTallFieldHolds(root: HTMLElement) {
     bodies++;
     const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
     const lines = text.getBoundingClientRect().height / lineHeight;
-    await expect(Math.abs(lines - Math.round(lines)), `${name}: the body shows whole lines (${lines.toFixed(2)})`).toBeLessThan(0.05);
+    await expect(
+      Math.abs(lines - Math.round(lines)),
+      `${name}: the body shows whole lines (${lines.toFixed(2)})`,
+    ).toBeLessThan(0.05);
     if (text.dataset.voiceText === "message") {
       // The box is bottom-aligned, so a clamped message overflows at the top,
       // which scrollHeight does not count: compare the content's own height.
       const content = text.firstElementChild!.getBoundingClientRect().height;
-      await expect(content, `${name}: a message shows whole`).toBeLessThanOrEqual(text.getBoundingClientRect().height + 0.5);
+      await expect(content, `${name}: a message shows whole`).toBeLessThanOrEqual(
+        text.getBoundingClientRect().height + 0.5,
+      );
     } else {
-      await expect(Math.round(lines), `${name}: words keep the newest two lines`).toBeLessThanOrEqual(2);
+      await expect(
+        Math.round(lines),
+        `${name}: words keep the newest two lines`,
+      ).toBeLessThanOrEqual(2);
     }
     await expect(box.height, `${name}: the field grows for its body`).toBeGreaterThan(136);
   }

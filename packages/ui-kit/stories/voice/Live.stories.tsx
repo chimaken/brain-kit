@@ -2,7 +2,13 @@ import preview from "#.storybook/preview";
 import { expect, type within } from "storybook/test";
 
 import { overflowing, stage } from "../_stage.js";
-import { enlargedTallFieldHolds, fieldHeights, meterFillsTheCard, reducedMotion, voiceA11y } from "./_checks.js";
+import {
+  enlargedTallFieldHolds,
+  fieldHeights,
+  meterFillsTheCard,
+  reducedMotion,
+  voiceA11y,
+} from "./_checks.js";
 import { ENLARGED_IDS, EnlargedText, LIVE_TITLES, Sheet, live, type LiveId } from "./_voice.js";
 
 /**
@@ -22,8 +28,40 @@ const meta = preview.meta({
   decorators: [stage],
 });
 
-const IDS: LiveId[] = ["Lc", "L1", "L1d", "L1u", "L1o", "L2", "L3", "L4", "L4d", "L5", "L6", "L7", "L8", "L8r", "L9", "L9m", "L10"];
-const TALL: LiveId[] = ["L1", "L1d", "L1u", "L1o", "L2", "L3", "L4", "L4d", "L5", "L6", "L7", "L8", "L8r"];
+const IDS: LiveId[] = [
+  "Lc",
+  "L1",
+  "L1d",
+  "L1u",
+  "L1o",
+  "L2",
+  "L3",
+  "L4",
+  "L4d",
+  "L5",
+  "L6",
+  "L7",
+  "L8",
+  "L8r",
+  "L9",
+  "L9m",
+  "L10",
+];
+const TALL: LiveId[] = [
+  "L1",
+  "L1d",
+  "L1u",
+  "L1o",
+  "L2",
+  "L3",
+  "L4",
+  "L4d",
+  "L5",
+  "L6",
+  "L7",
+  "L8",
+  "L8r",
+];
 
 /** Interrupt is live only while brain is speaking (L4, with or without a draft). */
 async function interruptOnlyWhileSpeaking(canvas: ReturnType<typeof within>, id: LiveId) {
@@ -36,10 +74,12 @@ async function interruptOnlyWhileSpeaking(canvas: ReturnType<typeof within>, id:
 }
 
 /** The controls row's accessible names, left to right. */
-const controlNames = (root: HTMLElement) => [...root.querySelectorAll(".bk-voice-controls button")].map((b) => b.getAttribute("aria-label"));
+const controlNames = (root: HTMLElement) =>
+  [...root.querySelectorAll(".bk-voice-controls button")].map((b) => b.getAttribute("aria-label"));
 
 /** The field's body line: the one message it shows. */
-const bodyText = (root: HTMLElement) => root.querySelector(".bk-voice-body [data-voice-text]")?.textContent?.trim();
+const bodyText = (root: HTMLElement) =>
+  root.querySelector(".bk-voice-body [data-voice-text]")?.textContent?.trim();
 
 /** Your words build in the chat; the field meter is amber. */
 export const L1Listening = meta.story({
@@ -56,10 +96,23 @@ export const L1Draft = meta.story({
   render: () => <>{live("L1d")}</>,
   play: async ({ canvas, canvasElement }) => {
     await voiceA11y(canvasElement);
-    await expect(canvasElement.querySelector(".bk-voice-label-meta")).toHaveTextContent("Draft · not sent yet");
-    await expect(bodyText(canvasElement), "the draft words, with the unsure word named for a screen reader").toBe("Ask Calypso when the axe is back and add it to the tally (uncertain).");
-    await expect(canvas.getByRole("button", { name: /tally \(uncertain\)/ }), "an unsure word is marked").toBeVisible();
-    await expect(controlNames(canvasElement), "R1: no Interrupt while a draft is held").toEqual(["Mute", "Discard draft", "Send now", "End"]);
+    await expect(canvasElement.querySelector(".bk-voice-label-meta")).toHaveTextContent(
+      "Draft · not sent yet",
+    );
+    await expect(
+      bodyText(canvasElement),
+      "the draft words, with the unsure word named for a screen reader",
+    ).toBe("Ask Calypso when the axe is back and add it to the tally (uncertain).");
+    await expect(
+      canvas.getByRole("button", { name: /tally \(uncertain\)/ }),
+      "an unsure word is marked",
+    ).toBeVisible();
+    await expect(controlNames(canvasElement), "R1: no Interrupt while a draft is held").toEqual([
+      "Mute",
+      "Discard draft",
+      "Send now",
+      "End",
+    ]);
   },
 });
 /** A draft with no confidence to show: the body asks for a review instead. */
@@ -68,7 +121,9 @@ export const L1UnclearDraft = meta.story({
   render: () => <>{live("L1u")}</>,
   play: async ({ canvasElement }) => {
     await voiceA11y(canvasElement);
-    await expect(bodyText(canvasElement)).toBe("I couldn’t hear that clearly. Review before sending.");
+    await expect(bodyText(canvasElement)).toBe(
+      "I couldn’t hear that clearly. Review before sending.",
+    );
     await expect(controlNames(canvasElement)).toEqual(["Mute", "Discard draft", "Send now", "End"]);
   },
 });
@@ -78,8 +133,12 @@ export const L1OutputMuted = meta.story({
   render: () => <>{live("L1o")}</>,
   play: async ({ canvasElement }) => {
     await voiceA11y(canvasElement);
-    await expect(canvasElement.querySelector(".bk-voice-label-meta")).toHaveTextContent("Reply audio off");
-    await expect(bodyText(canvasElement)).toBe("Brain’s voice was paused after a dropout. Replies still arrive as text.");
+    await expect(canvasElement.querySelector(".bk-voice-label-meta")).toHaveTextContent(
+      "Reply audio off",
+    );
+    await expect(bodyText(canvasElement)).toBe(
+      "Brain’s voice was paused after a dropout. Replies still arrive as text.",
+    );
     await expect(controlNames(canvasElement)).toEqual(["Mute", "Recover reply audio", "End"]);
   },
 });
@@ -117,7 +176,13 @@ export const L4Draft = meta.story({
   play: async ({ canvas, canvasElement }) => {
     await voiceA11y(canvasElement);
     await interruptOnlyWhileSpeaking(canvas, "L4d");
-    await expect(controlNames(canvasElement), "R1 order").toEqual(["Mute", "Interrupt", "Discard draft", "Send now", "End"]);
+    await expect(controlNames(canvasElement), "R1 order").toEqual([
+      "Mute",
+      "Interrupt",
+      "Discard draft",
+      "Send now",
+      "End",
+    ]);
   },
 });
 /** Speaking over brain stops it, and the field goes amber. */
@@ -139,7 +204,9 @@ export const L6NeedsYourTap = meta.story({
   play: async ({ canvas, canvasElement }) => {
     await voiceA11y(canvasElement);
     await interruptOnlyWhileSpeaking(canvas, "L6");
-    await expect(bodyText(canvasElement)).toBe("Tap Allow or Deny on the card. Voice can’t approve or refuse with this service.");
+    await expect(bodyText(canvasElement)).toBe(
+      "Tap Allow or Deny on the card. Voice can’t approve or refuse with this service.",
+    );
     await expect(controlNames(canvasElement)).toEqual(["Mute", "Interrupt", "End"]);
   },
 });
@@ -169,8 +236,13 @@ export const L8Readiness = meta.story({
     await voiceA11y(canvasElement);
     await interruptOnlyWhileSpeaking(canvas, "L8r");
     await expect(canvasElement.querySelector(".bk-voice-label-meta")).toHaveTextContent("mic off");
-    await expect(bodyText(canvasElement)).toBe("Waiting for voice to be ready. Nothing is heard until then.");
-    await expect(canvas.getByRole("button", { name: "Mute" }), "Mute waits for readiness").toBeDisabled();
+    await expect(bodyText(canvasElement)).toBe(
+      "Waiting for voice to be ready. Nothing is heard until then.",
+    );
+    await expect(
+      canvas.getByRole("button", { name: "Mute" }),
+      "Mute waits for readiness",
+    ).toBeDisabled();
     await expect(controlNames(canvasElement)).toEqual(["Mute", "Interrupt", "End"]);
   },
 });
@@ -189,8 +261,13 @@ export const L9MicBlocked = meta.story({
   render: () => <>{live("L9m")}</>,
   play: async ({ canvas, canvasElement }) => {
     await voiceA11y(canvasElement);
-    await expect(canvasElement).toHaveTextContent("Microphone is blocked. Allow it in this site’s browser settings, then Start again.");
-    await expect(canvas.getAllByRole("button").map((b) => b.textContent)).toEqual(["Close", "Start again"]);
+    await expect(canvasElement).toHaveTextContent(
+      "Microphone is blocked. Allow it in this site’s browser settings, then Start again.",
+    );
+    await expect(canvas.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Close",
+      "Start again",
+    ]);
   },
 });
 /** End returns the plain composer; a divider marks the conversation in the chat. */
@@ -211,7 +288,10 @@ export const LcCoverage = meta.story({
     await voiceA11y(canvasElement);
     await expect(canvasElement).toHaveTextContent("Started with the last 12 messages · Details");
     await expect(canvas.getByRole("button", { name: "Prior context details" })).toBeVisible();
-    await expect(canvasElement.querySelector(".bk-voice-field"), "not a line on the Start card or the field").toBeNull();
+    await expect(
+      canvasElement.querySelector(".bk-voice-field"),
+      "not a line on the Start card or the field",
+    ).toBeNull();
   },
 });
 
@@ -229,15 +309,29 @@ export const FiveControlsAt320 = meta.story({
     await expect(box.width, "a 320px column").toBeLessThanOrEqual(320);
     await expect(box.height, "the tall field's height").toBe(136);
     const buttons = [...field.querySelectorAll<HTMLElement>(".bk-voice-controls button")];
-    await expect(controlNames(canvasElement)).toEqual(["Mute", "Interrupt", "Discard draft", "Send now", "End"]);
+    await expect(controlNames(canvasElement)).toEqual([
+      "Mute",
+      "Interrupt",
+      "Discard draft",
+      "Send now",
+      "End",
+    ]);
     const row = field.querySelector<HTMLElement>(".bk-voice-controls")!;
     await expect(row.scrollWidth, "the row does not overflow").toBeLessThanOrEqual(row.clientWidth);
     let previousRight = -Infinity;
     for (const b of buttons) {
       const r = b.getBoundingClientRect();
-      await expect(r.left, `${b.getAttribute("aria-label")} inside the field`).toBeGreaterThanOrEqual(box.left);
-      await expect(r.right, `${b.getAttribute("aria-label")} inside the field`).toBeLessThanOrEqual(box.right);
-      await expect(r.left, `${b.getAttribute("aria-label")} on one row, after its neighbour`).toBeGreaterThanOrEqual(previousRight);
+      await expect(
+        r.left,
+        `${b.getAttribute("aria-label")} inside the field`,
+      ).toBeGreaterThanOrEqual(box.left);
+      await expect(r.right, `${b.getAttribute("aria-label")} inside the field`).toBeLessThanOrEqual(
+        box.right,
+      );
+      await expect(
+        r.left,
+        `${b.getAttribute("aria-label")} on one row, after its neighbour`,
+      ).toBeGreaterThanOrEqual(previousRight);
       previousRight = r.right;
     }
     const tops = new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top)));
@@ -262,18 +356,30 @@ export const AllStates = meta.story({
  * controls: who has the floor never moves the chat.
  */
 export const HeightIsStable = meta.story({
-  render: () => <>{TALL.map((id) => <div key={id} style={{ width: "100%" }}>{live(id)}</div>)}</>,
+  render: () => (
+    <>
+      {TALL.map((id) => (
+        <div key={id} style={{ width: "100%" }}>
+          {live(id)}
+        </div>
+      ))}
+    </>
+  ),
   play: async ({ canvasElement }) => {
     const heights = fieldHeights(canvasElement);
     await expect(heights).toHaveLength(13);
     await expect(heights[0], "L1 height").toBe(136);
-    for (const [i, h] of heights.entries()) await expect(h, `${TALL[i]} is L1's height`).toBe(heights[0]);
+    for (const [i, h] of heights.entries())
+      await expect(h, `${TALL[i]} is L1's height`).toBe(heights[0]);
   },
 });
 
 async function enlargedPlay({ canvasElement }: { canvasElement: HTMLElement }) {
   await expect(canvasElement.querySelectorAll("[data-state]")).toHaveLength(5);
-  await expect(await enlargedTallFieldHolds(canvasElement), "L1d, L4d, L6 and L1o carry a body").toBe(4);
+  await expect(
+    await enlargedTallFieldHolds(canvasElement),
+    "L1d, L4d, L6 and L1o carry a body",
+  ).toBe(4);
   await expect(overflowing(canvasElement, "*:not(.bk-voice-sweep)")).toEqual([]);
 }
 

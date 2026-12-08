@@ -1,12 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { storageAll, storagePackFolder, storageAppDominant, type StorageEntry } from "../fixtures/storage.js";
+import {
+  storageAll,
+  storagePackFolder,
+  storageAppDominant,
+  type StorageEntry,
+} from "../fixtures/storage.js";
 import { storageRectangles, storageTiles, TILE_GUTTER } from "../src/storage/storage-geometry.js";
 
 /** The map's inputs as a caller builds them: known positive sizes, children under 1% folded into one aggregate. */
 function inputs(entries: readonly StorageEntry[]) {
-  const known = entries.filter((e) => e.bytes !== null && e.bytes > 0).sort((a, b) => b.bytes! - a.bytes!);
+  const known = entries
+    .filter((e) => e.bytes !== null && e.bytes > 0)
+    .sort((a, b) => b.bytes! - a.bytes!);
   const total = known.reduce((sum, e) => sum + e.bytes!, 0);
-  const shown = known.filter((e) => e.bytes! / total >= 0.01).map((e) => ({ id: e.id, bytes: e.bytes! }));
+  const shown = known
+    .filter((e) => e.bytes! / total >= 0.01)
+    .map((e) => ({ id: e.id, bytes: e.bytes! }));
   const rest = total - shown.reduce((sum, e) => sum + e.bytes, 0);
   return rest > 0 ? [...shown, { id: "smaller", bytes: rest }] : shown;
 }
@@ -14,7 +23,12 @@ function inputs(entries: readonly StorageEntry[]) {
 const EPS = 1e-6;
 /** Separation of two boxes: the larger of the horizontal and vertical gaps. Negative or 0 means they overlap or touch. */
 const separation = (a: Box, b: Box) =>
-  Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width), b.y - (a.y + a.height), a.y - (b.y + b.height));
+  Math.max(
+    b.x - (a.x + a.width),
+    a.x - (b.x + b.width),
+    b.y - (a.y + a.height),
+    a.y - (b.y + b.height),
+  );
 interface Box {
   x: number;
   y: number;
@@ -41,7 +55,10 @@ describe("storage map gutter (#4544 design feedback)", () => {
         for (let i = 0; i < tiles.length; i++)
           for (let j = i + 1; j < tiles.length; j++) {
             const gap = separation(tiles[i]!, tiles[j]!);
-            expect(gap, `STORAGE_TILE_GUTTER: ${tiles[i]!.item.id} / ${tiles[j]!.item.id}`).toBeGreaterThanOrEqual(TILE_GUTTER - EPS);
+            expect(
+              gap,
+              `STORAGE_TILE_GUTTER: ${tiles[i]!.item.id} / ${tiles[j]!.item.id}`,
+            ).toBeGreaterThanOrEqual(TILE_GUTTER - EPS);
           }
         for (const tile of tiles) {
           expect(tile.width, `${tile.item.id} keeps fill`).toBeGreaterThanOrEqual(1);
@@ -65,7 +82,10 @@ describe("storage map gutter (#4544 design feedback)", () => {
     }
     // Some tile touches each outer edge: the map is flush, not framed.
     expect(drawn.some((t) => t.x === 0) && drawn.some((t) => t.y === 0)).toBe(true);
-    expect(drawn.some((t) => Math.abs(t.x + t.width - 616) < EPS) && drawn.some((t) => Math.abs(t.y + t.height - 462) < EPS)).toBe(true);
+    expect(
+      drawn.some((t) => Math.abs(t.x + t.width - 616) < EPS) &&
+        drawn.some((t) => Math.abs(t.y + t.height - 462) < EPS),
+    ).toBe(true);
   });
 
   test("a sliver keeps 1px of fill inside the map and still never touches its neighbour", () => {
@@ -96,6 +116,7 @@ describe("storage map gutter (#4544 design feedback)", () => {
     );
     const thin = drawn.find((t) => t.item.id === "thin")!;
     expect(thin.width, "STORAGE_TILE_MIN_FILL").toBeGreaterThanOrEqual(1);
-    for (const other of drawn.filter((t) => t !== thin)) expect(separation(thin, other), "never touches").toBeGreaterThan(0);
+    for (const other of drawn.filter((t) => t !== thin))
+      expect(separation(thin, other), "never touches").toBeGreaterThan(0);
   });
 });

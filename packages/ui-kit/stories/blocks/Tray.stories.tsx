@@ -65,7 +65,9 @@ export const Collapsed = meta.story({
     await expect([css.fontSize, css.fontWeight, css.paddingLeft]).toEqual(["11px", "500", "12px"]);
     await expect(css.color).toBe(resolved(canvasElement, "var(--bk-color-ink)"));
     const tray = canvasElement.querySelector<HTMLElement>("[data-tray]")!;
-    await expect(getComputedStyle(tray).borderTopColor).toBe(resolved(canvasElement, "var(--bk-color-line)"));
+    await expect(getComputedStyle(tray).borderTopColor).toBe(
+      resolved(canvasElement, "var(--bk-color-line)"),
+    );
   },
 });
 
@@ -75,7 +77,12 @@ export const ExpandedWide = Expanded.extend({ parameters: wide });
 
 /** The panel caps its own height; the header stays put and the body scrolls. */
 export const ScrollingBody = meta.story({
-  args: { open: true, maxHeight: 240, label: "On this device · 9 recordings · 3.4 MB", children: <Recordings count={9} /> },
+  args: {
+    open: true,
+    maxHeight: 240,
+    label: "On this device · 9 recordings · 3.4 MB",
+    children: <Recordings count={9} />,
+  },
   play: async ({ canvasElement }) => {
     const body = canvasElement.querySelector<HTMLElement>("[data-tray-body]")!;
     const header = canvasElement.querySelector<HTMLElement>("[data-tray-header]")!;
@@ -107,7 +114,10 @@ export const Grouped = meta.story({
 
 /** A long label wraps rather than truncating, so the count stays visible. */
 export const LongLabel = meta.story({
-  args: { label: "Not linked to an account · recordings from the crossing to Aeolia · 14 recordings · 6.8 MB" },
+  args: {
+    label:
+      "Not linked to an account · recordings from the crossing to Aeolia · 14 recordings · 6.8 MB",
+  },
   play: async ({ canvas }) => {
     const header = await canvas.findByRole("button");
     await expect(header).toHaveTextContent(/14 recordings · 6\.8 MB$/);
@@ -145,7 +155,15 @@ export const RetainsContentWhenClosed = meta.story({
   args: {
     open: true,
     children: (
-      <label style={{ display: "grid", gap: 4, margin: "0 4px", font: `400 12px/1.45 ${font.body}`, color: color.ink }}>
+      <label
+        style={{
+          display: "grid",
+          gap: 4,
+          margin: "0 4px",
+          font: `400 12px/1.45 ${font.body}`,
+          color: color.ink,
+        }}
+      >
         Transcript note
         <input defaultValue="" style={{ minHeight: 44, font: `400 13px ${font.body}` }} />
       </label>

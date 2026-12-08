@@ -45,13 +45,13 @@ describe("assertBackendResolvable", () => {
 
   test("a missing Claude package refuses with the install hint", () => {
     expect(() => assertBackendResolvable(agent(null), absent)).toThrow(
-      'AGENT_BACKEND=claude but "@schlessera/brain-backend-claude" is not installed'
+      'AGENT_BACKEND=claude but "@schlessera/brain-backend-claude" is not installed',
     );
   });
 
   test("a missing pi package refuses with the install hint", () => {
     expect(() => assertBackendResolvable(agent("pi"), absent)).toThrow(
-      'AGENT_BACKEND=pi but "@schlessera/brain-backend-pi" is not installed'
+      'AGENT_BACKEND=pi but "@schlessera/brain-backend-pi" is not installed',
     );
   });
 
@@ -65,10 +65,16 @@ describe("assertBackendResolvable", () => {
     const claudeOnly = (specifier: string) => {
       if (specifier.includes("backend-pi")) absent(specifier);
     };
-    expect(assertBackendResolvable(withPiProfiles, claudeOnly)).toEqual([expect.objectContaining({
-      backendId: "pi", phase: "resolution", errorClass: "Error",
-      message: expect.stringContaining('BRAIN_UI_PI_PROFILES is set but "@schlessera/brain-backend-pi" is not installed'),
-    })]);
+    expect(assertBackendResolvable(withPiProfiles, claudeOnly)).toEqual([
+      expect.objectContaining({
+        backendId: "pi",
+        phase: "resolution",
+        errorClass: "Error",
+        message: expect.stringContaining(
+          'BRAIN_UI_PI_PROFILES is set but "@schlessera/brain-backend-pi" is not installed',
+        ),
+      }),
+    ]);
     // With everything resolvable, the opt-in passes and marks nothing unavailable.
     expect(assertBackendResolvable(withPiProfiles)).toEqual([]);
   });
@@ -78,7 +84,7 @@ describe("assertBackendResolvable", () => {
       BRAIN_UI_PI_PROFILES: "not json",
     }).agent;
     expect(() => assertBackendResolvable(malformed)).toThrow(
-      "BRAIN_UI_PI_PROFILES is not valid JSON"
+      "BRAIN_UI_PI_PROFILES is not valid JSON",
     );
   });
 
@@ -138,7 +144,7 @@ describe("assertBackendResolvable", () => {
     expect(() =>
       assertBackendResolvable(agent("gemini"), (specifier) => {
         touched.push(specifier);
-      })
+      }),
     ).toThrow('AGENT_BACKEND="gemini" does not match any configured backend');
     expect(touched).toEqual([]);
   });
@@ -151,7 +157,7 @@ describe("assertBackendResolvable", () => {
       "gemini",
     ]) {
       expect(() => assertBackendResolvable(agent(value))).toThrow(
-        `AGENT_BACKEND="${value.toLowerCase()}" does not match any configured backend`
+        `AGENT_BACKEND="${value.toLowerCase()}" does not match any configured backend`,
       );
     }
     expect(() => assertBackendResolvable(agent("claude"))).not.toThrow();
@@ -175,10 +181,8 @@ describe("loadBackendModule", () => {
       specifier: "@schlessera/brain-backend-pi",
       message: "Cannot find module '@schlessera/brain-backend-pi' from '/srv/app/index.js'",
     };
-    await expect(
-      loadBackendModule("pi", () => Promise.reject(bunResolveError))
-    ).rejects.toThrow(
-      'AGENT_BACKEND=pi but "@schlessera/brain-backend-pi" is not installed'
+    await expect(loadBackendModule("pi", () => Promise.reject(bunResolveError))).rejects.toThrow(
+      'AGENT_BACKEND=pi but "@schlessera/brain-backend-pi" is not installed',
     );
   });
 
@@ -187,14 +191,14 @@ describe("loadBackendModule", () => {
     const nodeResolveError = Object.assign(
       new Error(
         "Cannot find package '@schlessera/brain-backend-claude' imported from " +
-          "/srv/app/node_modules/@schlessera/brain-ui-server/dist/agent/backend.js"
+          "/srv/app/node_modules/@schlessera/brain-ui-server/dist/agent/backend.js",
       ),
-      { code: "ERR_MODULE_NOT_FOUND" }
+      { code: "ERR_MODULE_NOT_FOUND" },
     );
     await expect(
-      loadBackendModule("claude", () => Promise.reject(nodeResolveError))
+      loadBackendModule("claude", () => Promise.reject(nodeResolveError)),
     ).rejects.toThrow(
-      'AGENT_BACKEND=claude but "@schlessera/brain-backend-claude" is not installed'
+      'AGENT_BACKEND=claude but "@schlessera/brain-backend-claude" is not installed',
     );
   });
 
@@ -205,13 +209,13 @@ describe("loadBackendModule", () => {
     const transitiveMiss = Object.assign(
       new Error(
         "Cannot find package '@anthropic-ai/claude-agent-sdk' imported from " +
-          "/srv/app/node_modules/@schlessera/brain-backend-claude/dist/index.js"
+          "/srv/app/node_modules/@schlessera/brain-backend-claude/dist/index.js",
       ),
-      { code: "ERR_MODULE_NOT_FOUND" }
+      { code: "ERR_MODULE_NOT_FOUND" },
     );
-    await expect(
-      loadBackendModule("claude", () => Promise.reject(transitiveMiss))
-    ).rejects.toThrow("Cannot find package '@anthropic-ai/claude-agent-sdk'");
+    await expect(loadBackendModule("claude", () => Promise.reject(transitiveMiss))).rejects.toThrow(
+      "Cannot find package '@anthropic-ai/claude-agent-sdk'",
+    );
   });
 
   test("an installed-but-throwing module surfaces its real error", async () => {
@@ -234,9 +238,9 @@ describe("loadBackendModule", () => {
     const requireEsm = Object.assign(new Error("require() of ES Module not supported"), {
       code: "ERR_REQUIRE_ESM",
     });
-    await expect(
-      loadBackendModule("pi", () => Promise.reject(requireEsm))
-    ).rejects.toThrow("require() of ES Module not supported");
+    await expect(loadBackendModule("pi", () => Promise.reject(requireEsm))).rejects.toThrow(
+      "require() of ES Module not supported",
+    );
   });
 });
 
@@ -252,20 +256,25 @@ describe("createApp boot validation", () => {
   } as const;
 
   test("an unrecognized AGENT_BACKEND refuses to boot", async () => {
-    await expect(createApp({ config: resolveServerConfig({ ...baseEnv, AGENT_BACKEND: "gemini" }) })).rejects.toThrow('AGENT_BACKEND="gemini" does not match any configured backend');
+    await expect(
+      createApp({ config: resolveServerConfig({ ...baseEnv, AGENT_BACKEND: "gemini" }) }),
+    ).rejects.toThrow('AGENT_BACKEND="gemini" does not match any configured backend');
   });
 
   test("a pi profile missing required fields refuses to boot", async () => {
-    await expect(createApp({
+    await expect(
+      createApp({
         config: resolveServerConfig({
           ...baseEnv,
           BRAIN_UI_PI_PROFILES: JSON.stringify([{}]),
         }),
-      })).rejects.toThrow("Each BRAIN_UI_PI_PROFILES entry needs a non-empty string id.");
+      }),
+    ).rejects.toThrow("Each BRAIN_UI_PI_PROFILES entry needs a non-empty string id.");
   });
 
   test("a reserved pi profile id refuses to boot", async () => {
-    await expect(createApp({
+    await expect(
+      createApp({
         config: resolveServerConfig({
           ...baseEnv,
           BRAIN_UI_PI_PROFILES: JSON.stringify([
@@ -277,11 +286,13 @@ describe("createApp boot validation", () => {
             },
           ]),
         }),
-      })).rejects.toThrow('BRAIN_UI_PI_PROFILES id "claude-shadow" is reserved for the Claude roster');
+      }),
+    ).rejects.toThrow('BRAIN_UI_PI_PROFILES id "claude-shadow" is reserved for the Claude roster');
   });
 
   test("an invalid pi thinking level refuses to boot", async () => {
-    await expect(createApp({
+    await expect(
+      createApp({
         config: resolveServerConfig({
           ...baseEnv,
           BRAIN_UI_PI_PROFILES: JSON.stringify([
@@ -294,17 +305,17 @@ describe("createApp boot validation", () => {
             },
           ]),
         }),
-      })).rejects.toThrow('BRAIN_UI_PI_PROFILES entry "gpt-test" has invalid thinkingLevel "ultra"');
+      }),
+    ).rejects.toThrow('BRAIN_UI_PI_PROFILES entry "gpt-test" has invalid thinkingLevel "ultra"');
   });
 
   test("pi-primary still rejects ids declared in the inactive Claude roster", async () => {
-    await expect(createApp({
+    await expect(
+      createApp({
         config: resolveServerConfig({
           ...baseEnv,
           AGENT_BACKEND: "pi",
-          BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([
-            { id: "shared", label: "Shared (Anthropic)" },
-          ]),
+          BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([{ id: "shared", label: "Shared (Anthropic)" }]),
           BRAIN_UI_PI_PROFILES: JSON.stringify([
             {
               id: "shared",
@@ -314,7 +325,10 @@ describe("createApp boot validation", () => {
             },
           ]),
         }),
-      })).rejects.toThrow('BRAIN_UI_PI_PROFILES id "shared" collides with a BRAIN_UI_CLAUDE_PROFILES entry.');
+      }),
+    ).rejects.toThrow(
+      'BRAIN_UI_PI_PROFILES id "shared" collides with a BRAIN_UI_CLAUDE_PROFILES entry.',
+    );
   });
 
   test("an injected registry skips the resolvability check", async () => {

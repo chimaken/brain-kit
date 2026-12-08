@@ -49,7 +49,10 @@ afterEach(() => {
   console.log = saved.log;
   console.error = saved.error;
   globalThis.fetch = saved.fetch;
-  for (const [name, value] of [["OPENAI_API_KEY", saved.openai], ["GEMINI_API_KEY", saved.gemini]] as const) {
+  for (const [name, value] of [
+    ["OPENAI_API_KEY", saved.openai],
+    ["GEMINI_API_KEY", saved.gemini],
+  ] as const) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
@@ -78,17 +81,39 @@ describe("brain image — default and explicit model", () => {
 
   test("--model Flare with transparency, webp and max quality reaches the payload unchanged", async () => {
     const code = await run([
-      "a logo", "--model", FLARE, "--transparent", "--format", "webp", "--quality", "max", "--out", "logo.webp",
+      "a logo",
+      "--model",
+      FLARE,
+      "--transparent",
+      "--format",
+      "webp",
+      "--quality",
+      "max",
+      "--out",
+      "logo.webp",
     ]);
     expect(code).toBe(0);
-    expect(sentJson()).toMatchObject({ model: FLARE, background: "transparent", output_format: "webp", quality: "max" });
+    expect(sentJson()).toMatchObject({
+      model: FLARE,
+      background: "transparent",
+      output_format: "webp",
+      quality: "max",
+    });
     expect(report().model).toBe(FLARE);
   });
 
   test("a masked, transparent edit goes to Sunburst over multipart with background and xhigh", async () => {
     const code = await run([
-      "replace the sky", "--ref", "photos/house.png", "--mask", "photos/mask.png",
-      "--transparent", "--quality", "xhigh", "--out", "edit.png",
+      "replace the sky",
+      "--ref",
+      "photos/house.png",
+      "--mask",
+      "photos/mask.png",
+      "--transparent",
+      "--quality",
+      "xhigh",
+      "--out",
+      "edit.png",
     ]);
     expect(code).toBe(0);
     expect(calls[0].url).toEndWith("/images/edits");
@@ -100,7 +125,9 @@ describe("brain image — default and explicit model", () => {
   });
 
   test("a configured Flare preference holds for a transparent request", async () => {
-    expect(await run(["a logo", "--transparent", "--out", "l.png"], { preferredModels: [FLARE] })).toBe(0);
+    expect(
+      await run(["a logo", "--transparent", "--out", "l.png"], { preferredModels: [FLARE] }),
+    ).toBe(0);
     expect(sentJson()).toMatchObject({ model: FLARE, background: "transparent" });
   });
 });
@@ -156,7 +183,12 @@ describe("brain image — refused before the provider is called", () => {
   }
 
   test("OpenAI disabled entirely leaves transparency impossible, not rerouted", async () => {
-    const openai = ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"];
+    const openai = [
+      "gpt-image-2.6-sunburst",
+      "gpt-image-2.6-flare",
+      "gpt-image-2.5-sunburst",
+      "gpt-image-2.5-flare",
+    ];
     expect(await run(["x", "--transparent"], { disabledModels: openai })).toBe(1);
     expect(calls).toHaveLength(0);
   });
@@ -167,7 +199,14 @@ describe("brain image — what it reports without spending", () => {
     expect(await run(["x", "--dry-run", "--transparent"])).toBe(0);
     expect(calls).toHaveLength(0);
     const r = report();
-    expect(Object.keys(r).sort()).toEqual(["estimatedCostUsd", "model", "output", "provider", "reason", "status"]);
+    expect(Object.keys(r).sort()).toEqual([
+      "estimatedCostUsd",
+      "model",
+      "output",
+      "provider",
+      "reason",
+      "status",
+    ]);
     expect(r).toMatchObject({ status: "dry-run", model: SUNBURST, estimatedCostUsd: null });
   });
 
@@ -178,7 +217,9 @@ describe("brain image — what it reports without spending", () => {
     expect(report().estimatedCostUsd).toBeCloseTo(0.00588, 10);
 
     out.length = 0;
-    expect(await run(["x", "--dry-run", "--model", FLARE, "--quality", "max", "--aspect", "3:2"])).toBe(0);
+    expect(
+      await run(["x", "--dry-run", "--model", FLARE, "--quality", "max", "--aspect", "3:2"]),
+    ).toBe(0);
     // 3:2 at 1K becomes 1248x832: 96 on the long edge, 64 on the short, 4667 tokens.
     expect(report()).toMatchObject({ model: FLARE });
     expect(report().estimatedCostUsd).toBeCloseTo(0.14001, 10);
@@ -196,7 +237,12 @@ describe("brain image — what it reports without spending", () => {
   test("`models` lists the 2.6 and 2.5 models with no borrowed price, and no retired model", async () => {
     expect(await run(["models"])).toBe(0);
     const rows = report().models as { model: string; approxCostUsd1K: number | null }[];
-    expect(rows.map((r) => r.model)).toEqual([SUNBURST, FLARE, "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]);
+    expect(rows.map((r) => r.model)).toEqual([
+      SUNBURST,
+      FLARE,
+      "gpt-image-2.5-sunburst",
+      "gpt-image-2.5-flare",
+    ]);
     for (const r of rows) expect(r.approxCostUsd1K).toBeNull();
   });
 });
@@ -209,12 +255,15 @@ describe("brain image — keys withheld from an agent worker (#1666)", () => {
     try {
       expect(await run(["a harbour at dawn", "--out", "h.png"])).toBe(1);
       expect(calls).toHaveLength(0);
-      expect(out.join("\n"), "IMAGE_NAMES_WITHHELD_PROVIDERS").toBe([
-        "openai image unavailable: the host withholds OPENAI_API_KEY from agent workers [provider_unavailable provider=openai capability=image key=OPENAI_API_KEY degraded_to=none]",
-        "gemini image unavailable: the host withholds GEMINI_API_KEY from agent workers [provider_unavailable provider=gemini capability=image key=GEMINI_API_KEY degraded_to=none]",
-      ].join("\n"));
+      expect(out.join("\n"), "IMAGE_NAMES_WITHHELD_PROVIDERS").toBe(
+        [
+          "openai image unavailable: the host withholds OPENAI_API_KEY from agent workers [provider_unavailable provider=openai capability=image key=OPENAI_API_KEY degraded_to=none]",
+          "gemini image unavailable: the host withholds GEMINI_API_KEY from agent workers [provider_unavailable provider=gemini capability=image key=GEMINI_API_KEY degraded_to=none]",
+        ].join("\n"),
+      );
     } finally {
-      if (previous === undefined) delete process.env.BRAIN_WITHHELD_KEYS; else process.env.BRAIN_WITHHELD_KEYS = previous;
+      if (previous === undefined) delete process.env.BRAIN_WITHHELD_KEYS;
+      else process.env.BRAIN_WITHHELD_KEYS = previous;
     }
   });
 
@@ -225,9 +274,11 @@ describe("brain image — keys withheld from an agent worker (#1666)", () => {
       expect(await run(["a harbour at dawn", "--provider", "gemini", "--out", "h.png"])).toBe(1);
       expect(calls).toHaveLength(0);
       expect(out.join("\n"), "IMAGE_NAMES_PINNED_WITHHELD_PROVIDER").toContain(
-        "[provider_unavailable provider=gemini capability=image key=GEMINI_API_KEY degraded_to=none]");
+        "[provider_unavailable provider=gemini capability=image key=GEMINI_API_KEY degraded_to=none]",
+      );
     } finally {
-      if (previous === undefined) delete process.env.BRAIN_WITHHELD_KEYS; else process.env.BRAIN_WITHHELD_KEYS = previous;
+      if (previous === undefined) delete process.env.BRAIN_WITHHELD_KEYS;
+      else process.env.BRAIN_WITHHELD_KEYS = previous;
     }
   });
 
@@ -250,7 +301,9 @@ describe("brain image — GPT Image 2.6 defaults (#3782)", () => {
     expect(await run(["a heat pump", "--out", "a.png"])).toBe(0);
     expect(calls).toHaveLength(1);
     expect(sentJson(), "IMAGE_26_DEFAULTS_GENERATION").toMatchObject({
-      model: SUNBURST_26, quality: "max", complexity: "high",
+      model: SUNBURST_26,
+      quality: "max",
+      complexity: "high",
     });
     expect(report()).toMatchObject({ model: SUNBURST_26 });
   });
@@ -265,7 +318,19 @@ describe("brain image — GPT Image 2.6 defaults (#3782)", () => {
   });
 
   test("an explicit quality and complexity are sent as given, auto included", async () => {
-    expect(await run(["x", "--model", FLARE_26, "--quality", "low", "--complexity", "medium", "--out", "x.png"])).toBe(0);
+    expect(
+      await run([
+        "x",
+        "--model",
+        FLARE_26,
+        "--quality",
+        "low",
+        "--complexity",
+        "medium",
+        "--out",
+        "x.png",
+      ]),
+    ).toBe(0);
     expect(sentJson()).toMatchObject({ model: FLARE_26, quality: "low", complexity: "medium" });
     calls.length = 0;
     expect(await run(["x", "--quality", "auto", "--out", "y.png"])).toBe(0);
@@ -311,7 +376,10 @@ describe("brain image — GPT Image 2.6 defaults (#3782)", () => {
   test("`models` lists the 2.6 pair first, then the 2.5 pair", async () => {
     expect(await run(["models"])).toBe(0);
     expect((report().models as { model: string }[]).map((r) => r.model)).toEqual([
-      SUNBURST_26, FLARE_26, SUNBURST_25, FLARE_25,
+      SUNBURST_26,
+      FLARE_26,
+      SUNBURST_25,
+      FLARE_25,
     ]);
   });
 
@@ -326,11 +394,28 @@ describe("brain image — animated GIF on GPT Image 2.6 (#3783)", () => {
   const SUNBURST_25 = "gpt-image-2.5-sunburst";
 
   test("--format gif sends the GIF fields and the 2.6 defaults, and writes a .gif", async () => {
-    expect(await run(["a waving flag", "--format", "gif", "--frames", "12", "--frame-duration", "150", "--out", "flag.gif"])).toBe(0);
+    expect(
+      await run([
+        "a waving flag",
+        "--format",
+        "gif",
+        "--frames",
+        "12",
+        "--frame-duration",
+        "150",
+        "--out",
+        "flag.gif",
+      ]),
+    ).toBe(0);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toEndWith("/images/generations");
     expect(sentJson(), "IMAGE_GIF_GENERATION").toMatchObject({
-      model: SUNBURST, output_format: "gif", frame_count: 12, frame_duration_ms: 150, quality: "max", complexity: "high",
+      model: SUNBURST,
+      output_format: "gif",
+      frame_count: 12,
+      frame_duration_ms: 150,
+      quality: "max",
+      complexity: "high",
     });
     expect(report().output).toBe("flag.gif");
     expect(report().renamed).toBeNull();
@@ -350,7 +435,21 @@ describe("brain image — animated GIF on GPT Image 2.6 (#3783)", () => {
   });
 
   test("a GIF edit with --ref carries the same fields over multipart", async () => {
-    expect(await run(["make the door swing", "--ref", "photos/house.png", "--format", "gif", "--frames", "12", "--frame-duration", "150", "--out", "door.gif"])).toBe(0);
+    expect(
+      await run([
+        "make the door swing",
+        "--ref",
+        "photos/house.png",
+        "--format",
+        "gif",
+        "--frames",
+        "12",
+        "--frame-duration",
+        "150",
+        "--out",
+        "door.gif",
+      ]),
+    ).toBe(0);
     expect(calls[0].url).toEndWith("/images/edits");
     const form = calls[0].init.body as FormData;
     expect(form.get("model")).toBe(SUNBURST);
@@ -376,7 +475,10 @@ describe("brain image — animated GIF on GPT Image 2.6 (#3783)", () => {
     });
   }
 
-  for (const flags of [["--frames", "9"], ["--frame-duration", "200"]]) {
+  for (const flags of [
+    ["--frames", "9"],
+    ["--frame-duration", "200"],
+  ]) {
     test(`${flags[0]} without --format gif refuses with zero requests`, async () => {
       expect(await run(["x", ...flags])).toBe(1);
       expect(calls).toHaveLength(0);
@@ -385,7 +487,9 @@ describe("brain image — animated GIF on GPT Image 2.6 (#3783)", () => {
   }
 
   test("GIF with --mask refuses before any request", async () => {
-    expect(await run(["x", "--format", "gif", "--ref", "photos/house.png", "--mask", "photos/mask.png"])).toBe(1);
+    expect(
+      await run(["x", "--format", "gif", "--ref", "photos/house.png", "--mask", "photos/mask.png"]),
+    ).toBe(1);
     expect(calls, "IMAGE_GIF_MASK").toHaveLength(0);
     expect(out.join("\n")).toMatch(/GIF.*mask/i);
   });
@@ -421,7 +525,12 @@ describe("brain image — animated GIF on GPT Image 2.6 (#3783)", () => {
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} });
       return new Response(
-        JSON.stringify({ error: { message: "This organization does not have access to output_format gif for this model.", type: "invalid_request_error" } }),
+        JSON.stringify({
+          error: {
+            message: "This organization does not have access to output_format gif for this model.",
+            type: "invalid_request_error",
+          },
+        }),
         { status: 403, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
@@ -442,9 +551,12 @@ describe("brain image — static SVG on GPT Image 2.6 (#3784)", () => {
   const serve = (svg: string, extra: Record<string, unknown> = {}) => {
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} });
-      return new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(svg).toString("base64") }], ...extra }), {
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ data: [{ b64_json: Buffer.from(svg).toString("base64") }], ...extra }),
+        {
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     }) as typeof fetch;
   };
 
@@ -454,7 +566,12 @@ describe("brain image — static SVG on GPT Image 2.6 (#3784)", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toEndWith("/images/generations");
     const body = sentJson();
-    expect(body, "IMAGE_SVG_GENERATION").toMatchObject({ model: SUNBURST, output_format: "svg", quality: "max", complexity: "high" });
+    expect(body, "IMAGE_SVG_GENERATION").toMatchObject({
+      model: SUNBURST,
+      output_format: "svg",
+      quality: "max",
+      complexity: "high",
+    });
     expect(body).not.toHaveProperty("n");
     expect(body).not.toHaveProperty("svg");
     expect(report().output).toBe("ship.svg");
@@ -492,15 +609,42 @@ describe("brain image — static SVG on GPT Image 2.6 (#3784)", () => {
   const active: [string, string][] = [
     ["a script element", '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],
     ["an event handler", '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect/></svg>'],
-    ["an event handler on a child", '<svg xmlns="http://www.w3.org/2000/svg"><rect\nonclick =\'x()\'/></svg>'],
-    ["a foreignObject", '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div/></foreignObject></svg>'],
-    ["an external href", '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com/"><rect/></a></svg>'],
-    ["an external xlink:href", '<svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="https://example.com/x.png"/></svg>'],
-    ["an embedded raster", '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,AAAA"/></svg>'],
-    ["a javascript: link", '<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect/></a></svg>'],
-    ["an external url()", '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://example.com/p.svg#g)"/></svg>'],
-    ["a stylesheet import", '<svg xmlns="http://www.w3.org/2000/svg"><style>@import "https://example.com/a.css";</style></svg>'],
-    ["an entity declaration", '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'],
+    [
+      "an event handler on a child",
+      "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect\nonclick ='x()'/></svg>",
+    ],
+    [
+      "a foreignObject",
+      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div/></foreignObject></svg>',
+    ],
+    [
+      "an external href",
+      '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com/"><rect/></a></svg>',
+    ],
+    [
+      "an external xlink:href",
+      '<svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="https://example.com/x.png"/></svg>',
+    ],
+    [
+      "an embedded raster",
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,AAAA"/></svg>',
+    ],
+    [
+      "a javascript: link",
+      '<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect/></a></svg>',
+    ],
+    [
+      "an external url()",
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(https://example.com/p.svg#g)"/></svg>',
+    ],
+    [
+      "a stylesheet import",
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>@import "https://example.com/a.css";</style></svg>',
+    ],
+    [
+      "an entity declaration",
+      '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>',
+    ],
     ["something that is not SVG", "<html><body>hi</body></html>"],
   ];
   for (const [label, svg] of active) {
@@ -554,7 +698,16 @@ describe("brain image — markup-guided edits (#3785)", () => {
   test("a GPT Image 2.5 model takes markup too", async () => {
     put("ithaca.png", png(64, 64));
     put("notes.png", png(64, 64));
-    expect(await edit("--ref", "photos/ithaca.png", "--markup", "photos/notes.png", "--model", "gpt-image-2.5-flare")).toBe(0);
+    expect(
+      await edit(
+        "--ref",
+        "photos/ithaca.png",
+        "--markup",
+        "photos/notes.png",
+        "--model",
+        "gpt-image-2.5-flare",
+      ),
+    ).toBe(0);
     expect((calls[0].init.body as FormData).get("model")).toBe("gpt-image-2.5-flare");
   });
 
@@ -636,7 +789,16 @@ describe("brain image — markup-guided edits (#3785)", () => {
     process.env.GEMINI_API_KEY = "placeholder-never-sent";
     put("ithaca.png", png(64, 64));
     put("notes.png", png(64, 64));
-    expect(await edit("--ref", "photos/ithaca.png", "--markup", "photos/notes.png", "--provider", "gemini")).toBe(1);
+    expect(
+      await edit(
+        "--ref",
+        "photos/ithaca.png",
+        "--markup",
+        "photos/notes.png",
+        "--provider",
+        "gemini",
+      ),
+    ).toBe(1);
     expect(calls, "IMAGE_MARKUP_GEMINI").toHaveLength(0);
     expect(out.join("\n")).toMatch(/markup/i);
   });
@@ -644,7 +806,9 @@ describe("brain image — markup-guided edits (#3785)", () => {
   test("a dry run checks the markup layer too", async () => {
     put("ithaca.png", png(64, 64));
     put("notes.png", png(32, 32));
-    expect(await edit("--ref", "photos/ithaca.png", "--markup", "photos/notes.png", "--dry-run")).toBe(1);
+    expect(
+      await edit("--ref", "photos/ithaca.png", "--markup", "photos/notes.png", "--dry-run"),
+    ).toBe(1);
     expect(out.join("\n")).toMatch(/must match/);
   });
 });

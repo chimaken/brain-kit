@@ -6,8 +6,18 @@ import { turnIdMatches, type ClientMessageHandler } from "./context.js";
  * turn's own principal may decline its request; the layer itself never
  * travels on the socket, it is uploaded to the markup route.
  */
-export const handleMarkupError: ClientMessageHandler<"markup_error"> = ({ host, connection, requireEcho }, msg) => {
+export const handleMarkupError: ClientMessageHandler<"markup_error"> = (
+  { host, connection, requireEcho },
+  msg,
+) => {
   host.coordinator
-    .claimMarkup(msg.requestId, (p) => p.principalId === connection.principal.id && turnIdMatches(p, msg.turnId, requireEcho))
-    ?.reject(new Error(msg.code === "cancelled" ? BRAIN_MARKUP_CLOSED : msg.message || "The markup editor failed"));
+    .claimMarkup(
+      msg.requestId,
+      (p) => p.principalId === connection.principal.id && turnIdMatches(p, msg.turnId, requireEcho),
+    )
+    ?.reject(
+      new Error(
+        msg.code === "cancelled" ? BRAIN_MARKUP_CLOSED : msg.message || "The markup editor failed",
+      ),
+    );
 };

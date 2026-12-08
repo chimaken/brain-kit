@@ -77,7 +77,6 @@ function assessTree(cli: CliContext) {
   }
 }
 
-
 /**
  * Commit and push the derived caches post-sync rewrote, and nothing else.
  * Returns the outcome reported as `cacheCommit`.
@@ -89,13 +88,24 @@ export function commitDerivedCaches(root: string, caches: string[], branch: stri
   // plus these paths, so anything already staged stays staged and out of it.
   // A deletion already staged has nothing left to add, and `add` would fail.
   const stageable = caches.filter(
-    (file) => existsSync(resolve(root, file)) || git(root, ["ls-files", "--error-unmatch", "--", file]).code === 0
+    (file) =>
+      existsSync(resolve(root, file)) ||
+      git(root, ["ls-files", "--error-unmatch", "--", file]).code === 0,
   );
-  const staged = stageable.length > 0 ? git(root, ["add", "--", ...stageable]) : { code: 0, stderr: "" };
+  const staged =
+    stageable.length > 0 ? git(root, ["add", "--", ...stageable]) : { code: 0, stderr: "" };
   if (staged.code !== 0) return `FAILED to stage — ${staged.stderr}`;
   // Staging can leave nothing to commit: a staged change the reindex undid.
-  if (git(root, ["diff", "--cached", "--quiet", "HEAD", "--", ...caches]).code === 0) return "clean";
-  const committed = git(root, ["commit", "--only", "-m", "Refresh derived index caches", "--", ...caches]);
+  if (git(root, ["diff", "--cached", "--quiet", "HEAD", "--", ...caches]).code === 0)
+    return "clean";
+  const committed = git(root, [
+    "commit",
+    "--only",
+    "-m",
+    "Refresh derived index caches",
+    "--",
+    ...caches,
+  ]);
   if (committed.code !== 0) return `FAILED to commit — ${committed.stderr || committed.stdout}`;
   const pushed = git(root, ["push", "origin", "main"]);
   return pushed.code === 0
@@ -154,10 +164,12 @@ async function postSync(cli: CliContext): Promise<PostSyncResult> {
   };
 }
 
-
 /** The judge one sync holds: Jev with TYPESAFE_API_KEY unless `sync.judge` is "off". */
 function syncJudge(cli: CliContext): SyncJudge {
-  return createSyncJudge({ apiKey: resolveEnv().typesafeApiKey ?? null, mode: cli.brain.config?.sync?.judge });
+  return createSyncJudge({
+    apiKey: resolveEnv().typesafeApiKey ?? null,
+    mode: cli.brain.config?.sync?.judge,
+  });
 }
 
 function syncEnv(cli: CliContext, judge: SyncJudge = syncJudge(cli)): SyncEnv {
@@ -175,12 +187,20 @@ function syncEnv(cli: CliContext, judge: SyncJudge = syncJudge(cli)): SyncEnv {
 /** `KEY=value` lines for an object: arrays joined, nested objects as JSON. */
 function printFields(result: object): void {
   for (const [k, v] of Object.entries(result)) {
-    const text = Array.isArray(v) ? v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(",") : typeof v === "object" && v !== null ? JSON.stringify(v) : String(v);
+    const text = Array.isArray(v)
+      ? v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(",")
+      : typeof v === "object" && v !== null
+        ? JSON.stringify(v)
+        : String(v);
     console.log(`${k}=${text}`);
   }
 }
 
-const RUN_EXIT: Record<RunEnvelope["status"], number> = { complete: 0, "needs-judgment": 3, failed: 1 };
+const RUN_EXIT: Record<RunEnvelope["status"], number> = {
+  complete: 0,
+  "needs-judgment": 3,
+  failed: 1,
+};
 
 /**
  * Whether bare `brain sync` invoked an agent (#290). Not invoked says why:
@@ -214,13 +234,17 @@ export function needsAgent(run: RunEnvelope): boolean {
  * judgment is unavailable there rather than launching one that must fail. The
  * next step is named: a conflict is resolved by hand with the sync verbs.
  */
-export function noRunnerNotice(run: RunEnvelope, hosted = resolveEnv().agentRunnerUnavailable): string {
+export function noRunnerNotice(
+  run: RunEnvelope,
+  hosted = resolveEnv().agentRunnerUnavailable,
+): string {
   const why = hosted
     ? "agent judgment is unavailable in hosted maintenance (no agent can log in there)"
     : "no agent runner is available";
-  const next = run.status === "needs-judgment"
-    ? "the merge is left in progress and nothing was pushed; resolve it manually: `brain sync conflicts`, write and `git add` each file, then `brain sync conclude` and `brain sync`"
-    : "the files listed above were left for someone to decide";
+  const next =
+    run.status === "needs-judgment"
+      ? "the merge is left in progress and nothing was pushed; resolve it manually: `brain sync conflicts`, write and `git add` each file, then `brain sync conclude` and `brain sync`"
+      : "the files listed above were left for someone to decide";
   return `brain sync: ${why}; ${next}`;
 }
 
@@ -239,7 +263,7 @@ export const syncCommand: CoreCommand = {
       const branch = currentBranch(root);
       if (branch !== "main") {
         emit(cli.json, { error: `not on main branch (current: ${branch})`, branch }, () =>
-          console.log(`ERROR: Not on main branch (current: ${branch})`)
+          console.log(`ERROR: Not on main branch (current: ${branch})`),
         );
         return 1;
       }
@@ -293,17 +317,23 @@ export const syncCommand: CoreCommand = {
           emit(cli.json, result, () => {
             console.log("# sync assess --fix — file classification");
             for (const f of result.files) {
-              console.log(`${f.status}\t${f.class}\t${f.path}${f.bytes === undefined ? "" : `\t${f.bytes}`}`);
+              console.log(
+                `${f.status}\t${f.class}\t${f.path}${f.bytes === undefined ? "" : `\t${f.bytes}`}`,
+              );
             }
             printFields(result.fixed);
           });
-          return result.fixed.committed?.status === "failed" || result.fixed.failed !== undefined ? 1 : 0;
+          return result.fixed.committed?.status === "failed" || result.fixed.failed !== undefined
+            ? 1
+            : 0;
         }
         const files = assessTree(cli);
         emit(cli.json, { branch: "main", files }, () => {
           console.log("# sync assess — file classification");
           for (const f of files) {
-            console.log(`${f.status}\t${f.class}\t${f.path}${f.bytes === undefined ? "" : `\t${f.bytes}`}`);
+            console.log(
+              `${f.status}\t${f.class}\t${f.path}${f.bytes === undefined ? "" : `\t${f.bytes}`}`,
+            );
           }
           if (files.length === 0) console.log("# No local changes");
         });
@@ -315,7 +345,11 @@ export const syncCommand: CoreCommand = {
         if (guard !== null) return guard;
         const groups = assessTree(cli)
           .filter((f) => f.class === "TRACK")
-          .map((f) => ({ domain: domainFor(f.path, cli.brain.taxonomy), status: f.status, path: f.path }))
+          .map((f) => ({
+            domain: domainFor(f.path, cli.brain.taxonomy),
+            status: f.status,
+            path: f.path,
+          }))
           .sort((a, b) => a.domain.localeCompare(b.domain) || a.path.localeCompare(b.path));
         emit(cli.json, { groups }, () => {
           console.log("# sync group — semantic domain grouping");
@@ -345,7 +379,10 @@ export const syncCommand: CoreCommand = {
         }
         const result = commitTracked(env, files, plan);
         emit(cli.json, result, () => {
-          for (const c of result.commits) console.log("sha" in c ? `COMMIT=${c.sha} ${c.subject}` : `FAILED=${c.subject}: ${c.error}`);
+          for (const c of result.commits)
+            console.log(
+              "sha" in c ? `COMMIT=${c.sha} ${c.subject}` : `FAILED=${c.subject}: ${c.error}`,
+            );
           for (const b of result.bumped) console.log(`BUMPED=${b}`);
           for (const r of result.refused) console.log(`NOT_BUMPED=${r}`);
           for (const c of result.conflicted) console.log(`CONFLICT_MARKERS=${c}`);
@@ -366,20 +403,25 @@ export const syncCommand: CoreCommand = {
 
       case "pull": {
         const result = pull(root, cli.brain.config?.sync?.pull);
-        const { status, localAhead, remoteAhead, conflicts, mergedCaches, concluded, reason } = result;
-        emit(cli.json, status === "fetch-failed" ? { status, ...(reason ? { reason } : {}) } : result, () => {
-          if (status === "fetch-failed") {
-            console.log("STATUS=fetch-failed");
-            return;
-          }
-          console.log(`LOCAL_AHEAD=${localAhead}`);
-          console.log(`REMOTE_AHEAD=${remoteAhead}`);
-          console.log(`STATUS=${status}`);
-          if (concluded) console.log(`CONCLUDED=${concluded}`);
-          if (reason !== undefined) console.log(`REASON=${reason}`);
-          for (const c of conflicts) console.log(`CONFLICT=${c}`);
-          for (const c of mergedCaches) console.log(`MERGED_CACHE=${c}`);
-        });
+        const { status, localAhead, remoteAhead, conflicts, mergedCaches, concluded, reason } =
+          result;
+        emit(
+          cli.json,
+          status === "fetch-failed" ? { status, ...(reason ? { reason } : {}) } : result,
+          () => {
+            if (status === "fetch-failed") {
+              console.log("STATUS=fetch-failed");
+              return;
+            }
+            console.log(`LOCAL_AHEAD=${localAhead}`);
+            console.log(`REMOTE_AHEAD=${remoteAhead}`);
+            console.log(`STATUS=${status}`);
+            if (concluded) console.log(`CONCLUDED=${concluded}`);
+            if (reason !== undefined) console.log(`REASON=${reason}`);
+            for (const c of conflicts) console.log(`CONFLICT=${c}`);
+            for (const c of mergedCaches) console.log(`MERGED_CACHE=${c}`);
+          },
+        );
         return status === "merge-failed" || status === "fetch-failed" ? 1 : 0;
       }
 
@@ -391,7 +433,8 @@ export const syncCommand: CoreCommand = {
             console.log(`RESOLVED=${r.path}\t${r.strategy}`);
             for (const note of r.notes) console.log(`NOTE=${r.path}: ${note}`);
           }
-          for (const u of result.unresolved) console.log(`UNRESOLVED=${u.path}\t${u.strategy}\t${u.reason}`);
+          for (const u of result.unresolved)
+            console.log(`UNRESOLVED=${u.path}\t${u.strategy}\t${u.reason}`);
           for (const s of result.skipped) console.log(`SKIPPED=${s.path}\t${s.reason}`);
         });
         return 0;
@@ -426,13 +469,19 @@ export const syncCommand: CoreCommand = {
           console.log(`KIND=${done.kind}`);
           if (done.detail !== undefined) console.log(`DETAIL=${done.detail}`);
         });
-        return done.outcome === "committed" || done.outcome === "unstaged" || done.outcome === "nothing" ? 0 : 1;
+        return done.outcome === "committed" ||
+          done.outcome === "unstaged" ||
+          done.outcome === "nothing"
+          ? 0
+          : 1;
       }
 
       case "push": {
         const res = git(root, ["push", "origin", "main"]);
         const status = res.code === 0 ? "pushed" : "rejected";
-        emit(cli.json, { status, detail: res.stderr || res.stdout }, () => console.log(`STATUS=${status}`));
+        emit(cli.json, { status, detail: res.stderr || res.stdout }, () =>
+          console.log(`STATUS=${status}`),
+        );
         return status === "pushed" ? 0 : 1;
       }
 

@@ -6,7 +6,12 @@ import { useShallow } from "zustand/react/shallow";
 import { isFailureOutcome } from "@schlessera/brain-ui-sdk/protocol";
 import type { ActivitySpan, ActivitySpanEvent } from "@schlessera/brain-ui-sdk/protocol";
 
-import { useActivityStore, childSpans, eventsFor, spanForTool } from "../../stores/activity-store.js";
+import {
+  useActivityStore,
+  childSpans,
+  eventsFor,
+  spanForTool,
+} from "../../stores/activity-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useChatStore, activeChat, awaitsDecision } from "../../stores/chat-store.js";
 import { cn } from "../../lib/utils.js";
@@ -48,13 +53,10 @@ export function SubagentView({
       const chat = activeChat(s);
       const last = chat.messages.at(-1);
       return (last?.toolCalls ?? []).filter(awaitsDecision);
-    })
+    }),
   );
 
-  const timelineItems = useMemo(
-    () => interleave(children, events),
-    [children, events]
-  );
+  const timelineItems = useMemo(() => interleave(children, events), [children, events]);
 
   if (!span) {
     return (
@@ -74,9 +76,7 @@ export function SubagentView({
   const duration =
     span.endedAt !== undefined ? formatDuration(span.endedAt - span.startedAt) : null;
   const hasTranscript = events.some((e) => e.eventType.startsWith("transcript_"));
-  const approvalsHere = pendingApprovals.filter((t) =>
-    children.some((c) => c.spanId === t.id)
-  );
+  const approvalsHere = pendingApprovals.filter((t) => children.some((c) => c.spanId === t.id));
 
   return (
     <div className="flex h-full flex-col">
@@ -84,9 +84,7 @@ export function SubagentView({
         <BackButton backRef={backRef} onClick={popSubagentView} />
         <Bot className="h-4 w-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">
-            {description ?? "Subagent"}
-          </div>
+          <div className="truncate text-sm font-medium">{description ?? "Subagent"}</div>
           <div className="truncate text-[11px] text-muted-foreground">
             {subagentType ?? "agent"}
             {running ? " · running" : span.outcome ? ` · ${span.outcome}` : ""}
@@ -99,9 +97,15 @@ export function SubagentView({
       </div>
 
       <div className="flex-1 space-y-1.5 overflow-y-auto p-4">
-        {approvalsHere.map(tool => (
+        {approvalsHere.map((tool) => (
           <ToolRendererBoundary key={tool.id} toolCall={tool}>
-            {failed => <ToolPermissionCard toolCall={tool} onApproval={onApproval} renderer={failed ? GENERIC_RENDERER : undefined} />}
+            {(failed) => (
+              <ToolPermissionCard
+                toolCall={tool}
+                onApproval={onApproval}
+                renderer={failed ? GENERIC_RENDERER : undefined}
+              />
+            )}
           </ToolRendererBoundary>
         ))}
 
@@ -117,14 +121,15 @@ export function SubagentView({
               key={item.span.spanId}
               span={item.span}
               onOpen={
-                item.span.kind === "subagent"
-                  ? () => pushSubagentView(item.span.spanId)
-                  : undefined
+                item.span.kind === "subagent" ? () => pushSubagentView(item.span.spanId) : undefined
               }
             />
           ) : (
-            <TranscriptRow key={`${item.event.spanId}:${item.event.eventIndex}`} event={item.event} />
-          )
+            <TranscriptRow
+              key={`${item.event.spanId}:${item.event.eventIndex}`}
+              event={item.event}
+            />
+          ),
         )}
 
         {!hasTranscript && children.length > 0 && (
@@ -142,10 +147,14 @@ export function SubagentView({
   );
 }
 
-function BackButton({ onClick, backRef }: { onClick: () => void; backRef?: Ref<HTMLButtonElement> }) {
-  return (
-    <IconButton size="sm" name="Back" glyph={<ArrowLeft />} onClick={onClick} ref={backRef} />
-  );
+function BackButton({
+  onClick,
+  backRef,
+}: {
+  onClick: () => void;
+  backRef?: Ref<HTMLButtonElement>;
+}) {
+  return <IconButton size="sm" name="Back" glyph={<ArrowLeft />} onClick={onClick} ref={backRef} />;
 }
 
 function SpanRow({ span, onOpen }: { span: ActivitySpan; onOpen?: () => void }) {
@@ -165,7 +174,7 @@ function SpanRow({ span, onOpen }: { span: ActivitySpan; onOpen?: () => void }) 
         className={cn(
           "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs",
           failed ? "text-destructive/80" : "text-muted-foreground",
-          (onOpen || expandable) && "cursor-pointer hover:text-foreground"
+          (onOpen || expandable) && "cursor-pointer hover:text-foreground",
         )}
         onClick={onOpen ?? (expandable ? () => setExpanded((v) => !v) : undefined)}
       >

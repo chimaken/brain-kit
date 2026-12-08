@@ -4,7 +4,11 @@ import { AttachmentRow } from "@schlessera/brain-ui-kit";
 import { attachmentRowProps, trackRowProps } from "../../lib/track-attachment.js";
 import { HandoffCard } from "./handoff-links.js";
 import { AskUserFormExchangeCard } from "./ask-user-form-card.js";
-import type { AskUserFormAnswers, AttachmentFile, AttachmentReadEntry } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  AskUserFormAnswers,
+  AttachmentFile,
+  AttachmentReadEntry,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
 import { memo, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
@@ -34,12 +38,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { buildMessageShareOptions } from "./message-share.js";
 import { ShareMenu } from "../share/share-menu.js";
 import { ZoomableImage } from "../images/zoomable-image.js";
-import {
-  AttachmentCount,
-  ThinkingBlock,
-  TurnHeader,
-  UserTurn,
-} from "./transcript-turn.js";
+import { AttachmentCount, ThinkingBlock, TurnHeader, UserTurn } from "./transcript-turn.js";
 import { TurnError } from "./turn-error.js";
 import { TurnNotice } from "./turn-notice.js";
 import { AnswerDeliveryStatus } from "./answer-delivery-status.js";
@@ -78,10 +77,16 @@ function SentFiles({ files }: { files: AttachmentFile[] }) {
   const root = useBrainUiRoot();
   const sessionId = useStore(root.stores.chat, (s) => s.activeSessionId);
   const reads = useStore(root.stores.attachmentReads, (s) =>
-    s.supported && sessionId && s.loaded[sessionId] ? s.reads[sessionId] ?? NO_READS : null);
+    s.supported && sessionId && s.loaded[sessionId] ? (s.reads[sessionId] ?? NO_READS) : null,
+  );
   return (
     <div className="grid gap-2" data-sent-files="">
-      {files.map((file) => <AttachmentRow key={file.fileId} {...attachmentRowProps(file, reads ? reads[file.fileId] ?? NO_FILE_READS : undefined)} />)}
+      {files.map((file) => (
+        <AttachmentRow
+          key={file.fileId}
+          {...attachmentRowProps(file, reads ? (reads[file.fileId] ?? NO_FILE_READS) : undefined)}
+        />
+      ))}
     </div>
   );
 }
@@ -119,19 +124,23 @@ export const MessageBubble = memo(function MessageBubble({
   onAskUserSubmit: (
     requestId: string,
     answers: Record<string, string>,
-    annotations?: Record<string, AskUserAnnotation>
+    annotations?: Record<string, AskUserAnnotation>,
   ) => void;
   onAskUserCancel: (requestId: string) => void;
   /** A dismissed question asked again answers by composer message. */
   onAskUserReask?: (text: string) => void;
   /** An `ask_user_rank` answered: every item id in order. */
-  onAskUserFormSubmit?: (requestId: string, answers: AskUserFormAnswers, visibleNodes: string[]) => void;
+  onAskUserFormSubmit?: (
+    requestId: string,
+    answers: AskUserFormAnswers,
+    visibleNodes: string[],
+  ) => void;
   onAskUserRankSubmit?: (requestId: string, order: string[], unchanged: boolean) => void;
   /** An `ask_user_list` answered: answers and notes keyed by item id. */
   onAskUserListSubmit: (
     requestId: string,
     answers: Record<string, string>,
-    notes?: Record<string, string>
+    notes?: Record<string, string>,
   ) => void;
   /**
    * This is the session's last message, so it may carry the answer's
@@ -144,7 +153,8 @@ export const MessageBubble = memo(function MessageBubble({
   const root = useBrainUiRoot();
   const isUser = message.role === "user";
   // Dictated or reviewed voice text came in by voice; its source survives replay.
-  const spoken = isUser && (message.source === "voice-dictate" || message.source === "voice-conversation");
+  const spoken =
+    isUser && (message.source === "voice-dictate" || message.source === "voice-conversation");
   const reducedMotion = useReducedMotion();
   const shellStartedAt = useShellStartedAt(message);
 
@@ -157,26 +167,56 @@ export const MessageBubble = memo(function MessageBubble({
       data-transcript-anchor={anchor}
     >
       <TurnHeader
-        who={isUser ? message.source === "voice-context" ? "Conversation task" : "You" : root.config.assistantName}
-        when={message.turnShell ? (shellStartedAt !== null ? clockTime(shellStartedAt) : undefined) : clockTime(message.timestamp)}
-        effort={isUser && message.thinkingLevel !== undefined ? (
-          message.effectiveThinkingLevel === undefined ? `effort ${message.thinkingLevel} requested` :
-          message.effectiveThinkingLevel === message.thinkingLevel ? `effort ${message.thinkingLevel}` :
-          `effort ${message.thinkingLevel} → ${message.effectiveThinkingLevel} (backend)`
-        ) : undefined}
-        tone={isUser ? message.source === "voice-context" ? "neutral" : "user" : "brain"}
+        who={
+          isUser
+            ? message.source === "voice-context"
+              ? "Conversation task"
+              : "You"
+            : root.config.assistantName
+        }
+        when={
+          message.turnShell
+            ? shellStartedAt !== null
+              ? clockTime(shellStartedAt)
+              : undefined
+            : clockTime(message.timestamp)
+        }
+        effort={
+          isUser && message.thinkingLevel !== undefined
+            ? message.effectiveThinkingLevel === undefined
+              ? `effort ${message.thinkingLevel} requested`
+              : message.effectiveThinkingLevel === message.thinkingLevel
+                ? `effort ${message.thinkingLevel}`
+                : `effort ${message.thinkingLevel} → ${message.effectiveThinkingLevel} (backend)`
+            : undefined
+        }
+        tone={isUser ? (message.source === "voice-context" ? "neutral" : "user") : "brain"}
       />
 
       {/* Content */}
       {isUser && message.source === "handoff" ? (
         <HandoffCard content={message.content} />
       ) : isUser && message.source === "voice-context" ? (
-        <ConversationTaskContext message={message} sessionId={taskSessionId} onReveal={onRevealTask} />
+        <ConversationTaskContext
+          message={message}
+          sessionId={taskSessionId}
+          onReveal={onRevealTask}
+        />
       ) : isUser ? (
         <UserTurn spoken={spoken}>
-          {spoken && message.content && <span className="chat-message-body whitespace-pre-wrap">{linkifyPaths(message.content)}</span>}
+          {spoken && message.content && (
+            <span className="chat-message-body whitespace-pre-wrap">
+              {linkifyPaths(message.content)}
+            </span>
+          )}
           <UserAttachments message={message} />
-          {!!message.files?.length && <div className="grid gap-2">{message.files.map(file => <AttachmentRow key={file.path} {...trackRowProps(file)} />)}</div>}
+          {!!message.files?.length && (
+            <div className="grid gap-2">
+              {message.files.map((file) => (
+                <AttachmentRow key={file.path} {...trackRowProps(file)} />
+              ))}
+            </div>
+          )}
           {!!message.attachmentFiles?.length && <SentFiles files={message.attachmentFiles} />}
           {!spoken && message.content && (
             <div className="chat-message-body text-sm leading-relaxed text-foreground whitespace-pre-wrap">
@@ -199,7 +239,13 @@ export const MessageBubble = memo(function MessageBubble({
           latestTurn={latestTurn}
         />
       )}
-      {journalVisible && !isUser && !message.localExchange && <TurnJournal turnId={message.turnId ?? message.streamTurnId} summary={message.journal} live={message.journalLive} />}
+      {journalVisible && !isUser && !message.localExchange && (
+        <TurnJournal
+          turnId={message.turnId ?? message.streamTurnId}
+          summary={message.journal}
+          live={message.journalLive}
+        />
+      )}
     </motion.div>
   );
 });
@@ -258,7 +304,7 @@ type PartGroup =
 export function matchAskExchanges(
   parts: MessagePart[],
   toolCalls: ToolCall[],
-  askUserExchanges: AskUserExchange[] | undefined
+  askUserExchanges: AskUserExchange[] | undefined,
 ): { byPart: Map<number, AskUserExchange>; unmatched: AskUserExchange[] } {
   const exchanges = askUserExchanges ?? [];
   const byPart = new Map<number, AskUserExchange>();
@@ -290,7 +336,7 @@ export function matchAskExchanges(
 function groupParts(
   parts: MessagePart[],
   toolCalls: ToolCall[],
-  askUserExchanges: AskUserExchange[] | undefined
+  askUserExchanges: AskUserExchange[] | undefined,
 ): PartGroup[] {
   const groups: PartGroup[] = [];
   // ask_user tool parts don't join the tool timeline — each maps to its
@@ -338,7 +384,13 @@ function groupParts(
       }
     } else if (part.text.trim()) {
       if (part.kind === "text") {
-        groups.push({ kind: "text", text: part.text, isLast: false, isLastText: false, textIndex: textSeen++ });
+        groups.push({
+          kind: "text",
+          text: part.text,
+          isLast: false,
+          isLastText: false,
+          textIndex: textSeen++,
+        });
       } else {
         groups.push({ kind: "thinking", text: part.text, isLast: false });
       }
@@ -385,19 +437,23 @@ function AssistantContent({
   onAskUserSubmit: (
     requestId: string,
     answers: Record<string, string>,
-    annotations?: Record<string, AskUserAnnotation>
+    annotations?: Record<string, AskUserAnnotation>,
   ) => void;
   onAskUserCancel: (requestId: string) => void;
   /** A dismissed question asked again answers by composer message. */
   onAskUserReask?: (text: string) => void;
   /** An `ask_user_rank` answered: every item id in order. */
-  onAskUserFormSubmit?: (requestId: string, answers: AskUserFormAnswers, visibleNodes: string[]) => void;
+  onAskUserFormSubmit?: (
+    requestId: string,
+    answers: AskUserFormAnswers,
+    visibleNodes: string[],
+  ) => void;
   onAskUserRankSubmit?: (requestId: string, order: string[], unchanged: boolean) => void;
   /** An `ask_user_list` answered: answers and notes keyed by item id. */
   onAskUserListSubmit: (
     requestId: string,
     answers: Record<string, string>,
-    notes?: Record<string, string>
+    notes?: Record<string, string>,
   ) => void;
   closing: boolean;
   latestTurn: boolean;
@@ -411,21 +467,21 @@ function AssistantContent({
     previousLive.current = message.isStreaming;
   }, [message.isStreaming]);
   const showShare =
-    !message.isStreaming && !!message.content && message.content.trim().length > 0 && (!arrival || arrival.end >= message.content.length);
+    !message.isStreaming &&
+    !!message.content &&
+    message.content.trim().length > 0 &&
+    (!arrival || arrival.end >= message.content.length);
   const shareOptions = showShare
     ? buildMessageShareOptions(root, {
         message: semanticMessage,
       })
     : [];
 
-  const groups = groupParts(
-    message.parts,
-    message.toolCalls,
-    message.askUserExchanges
-  );
+  const groups = groupParts(message.parts, message.toolCalls, message.askUserExchanges);
 
   const lastGroup = groups.at(-1);
-  const approval = lastGroup?.kind === "tools" ? lastGroup.toolCalls.find(awaitsDecision) : undefined;
+  const approval =
+    lastGroup?.kind === "tools" ? lastGroup.toolCalls.find(awaitsDecision) : undefined;
 
   // Safety net: an exchange without a matching tool part — e.g. a stream that
   // missed the tool_use_start — would otherwise vanish, stranding an
@@ -433,7 +489,7 @@ function AssistantContent({
   const unmatchedExchanges = matchAskExchanges(
     message.parts,
     message.toolCalls,
-    message.askUserExchanges
+    message.askUserExchanges,
   ).unmatched;
 
   // One exchange, one card, selected by its requested answer shape, with the
@@ -455,7 +511,11 @@ function AssistantContent({
   // call under it gets its own key, so neither card replaces the other.
   const toolKeys = new Map<string, number>();
   // Its own prefix keeps a repeat apart from a real ID such as `x:1`.
-  const toolKey = (id: string) => { const n = toolKeys.get(id) ?? 0; toolKeys.set(id, n + 1); return n ? `tool-repeat:${n}:${id}` : `tool:${id}`; };
+  const toolKey = (id: string) => {
+    const n = toolKeys.get(id) ?? 0;
+    toolKeys.set(id, n + 1);
+    return n ? `tool-repeat:${n}:${id}` : `tool:${id}`;
+  };
 
   return (
     <div className="space-y-3">
@@ -472,13 +532,15 @@ function AssistantContent({
               />
             );
           case "tools": {
-            const setExpanded = (expanded: boolean) => setExpandedTools((previous) => {
-              const next = new Set(previous);
-              for (const tool of group.toolCalls) {
-                if (expanded) next.add(tool.id); else next.delete(tool.id);
-              }
-              return next;
-            });
+            const setExpanded = (expanded: boolean) =>
+              setExpandedTools((previous) => {
+                const next = new Set(previous);
+                for (const tool of group.toolCalls) {
+                  if (expanded) next.add(tool.id);
+                  else next.delete(tool.id);
+                }
+                return next;
+              });
             return group.toolCalls.map((tool, toolIndex) => (
               <ToolCallTimelineCell
                 key={toolKey(tool.id)}
@@ -498,8 +560,13 @@ function AssistantContent({
           case "askUser":
             return renderExchange(group.exchange, i);
           case "text": {
-            const offset = message.parts.filter(p => p.kind === "text").slice(0, group.textIndex).reduce((n, p) => n + p.text.length, 0);
-            const range = arrival ? { start: arrival.start - offset, end: arrival.end - offset } : undefined;
+            const offset = message.parts
+              .filter((p) => p.kind === "text")
+              .slice(0, group.textIndex)
+              .reduce((n, p) => n + p.text.length, 0);
+            const range = arrival
+              ? { start: arrival.start - offset, end: arrival.end - offset }
+              : undefined;
             if (range && (range.end <= 0 || range.start >= group.text.length)) return [];
             // Only the final arrival carries actions. Every format receives the
             // complete source answer, independently of these display groups.
@@ -540,19 +607,32 @@ function AssistantContent({
 
       {/* The failure that ended the turn (#575), after whatever it answered
           first, live and on replay alike. */}
-      {message.failure && !message.isStreaming ? <TurnError message={message} latest={latestTurn} /> : null}
+      {message.failure && !message.isStreaming ? (
+        <TurnError message={message} latest={latestTurn} />
+      ) : null}
 
       {/* How the turn stopped, when no failure says so (#3356): a status
           after its content, never the agent's words. */}
-      {message.runtimeNotice && (!message.failure || message.runtimeNotice.cause === "host_stop") && !message.isStreaming ? <TurnNotice message={message} /> : null}
+      {message.runtimeNotice &&
+      (!message.failure || message.runtimeNotice.cause === "host_stop") &&
+      !message.isStreaming ? (
+        <TurnNotice message={message} />
+      ) : null}
 
-      {(message.isStreaming || approval?.restored) && (message.retry ? (
-        <TurnStatus message={message} mode="retry" />
-      ) : approval ? (
-        <TurnStatus message={message} mode="approval" target={approval.name} restored={approval.restored} turnId={approval.approvalTurnId} />
-      ) : groups.length === 0 && unmatchedExchanges.length === 0 ? (
-        <TurnStatus message={message} mode="thinking" />
-      ) : null)}
+      {(message.isStreaming || approval?.restored) &&
+        (message.retry ? (
+          <TurnStatus message={message} mode="retry" />
+        ) : approval ? (
+          <TurnStatus
+            message={message}
+            mode="approval"
+            target={approval.name}
+            restored={approval.restored}
+            turnId={approval.approvalTurnId}
+          />
+        ) : groups.length === 0 && unmatchedExchanges.length === 0 ? (
+          <TurnStatus message={message} mode="thinking" />
+        ) : null)}
 
       {/* One closing row per answer (D37 §8, D50): the follow-ups the model
           offered, after everything else, until the next user message. */}
@@ -561,13 +641,7 @@ function AssistantContent({
   );
 }
 
-function ThinkingSection({
-  content,
-  isStreaming,
-}: {
-  content: string;
-  isStreaming: boolean;
-}) {
+function ThinkingSection({ content, isStreaming }: { content: string; isStreaming: boolean }) {
   const [expanded, setExpanded] = useState(isStreaming);
   // Auto-collapse when the thinking finishes: the blurb is process, not
   // product — the answer below it is what the reader is waiting for. It stays
@@ -598,7 +672,8 @@ function useShellStartedAt(message: ChatMessage): number | null {
   const root = useBrainUiRoot();
   const sessionId = useChatStore((s) => s.activeSessionId);
   return useStore(root.stores.trackers, (s) => {
-    if (!message.turnShell || !message.turnId || sessionId === null || s.recoverySupported !== true) return null;
+    if (!message.turnShell || !message.turnId || sessionId === null || s.recoverySupported !== true)
+      return null;
     const latest = s.evidence[sessionId]?.latest;
     return latest && latest.turnId === message.turnId ? latest.startedAt : null;
   });
@@ -623,12 +698,24 @@ function DeliveredExchange({
   onAskUserFormSubmit,
 }: {
   exchange: AskUserExchange;
-  onAskUserSubmit: (requestId: string, answers: Record<string, string>, annotations?: Record<string, AskUserAnnotation>) => void;
+  onAskUserSubmit: (
+    requestId: string,
+    answers: Record<string, string>,
+    annotations?: Record<string, AskUserAnnotation>,
+  ) => void;
   onAskUserCancel: (requestId: string) => void;
   onAskUserReask?: (text: string) => void;
-  onAskUserFormSubmit?: (requestId: string, answers: AskUserFormAnswers, visibleNodes: string[]) => void;
+  onAskUserFormSubmit?: (
+    requestId: string,
+    answers: AskUserFormAnswers,
+    visibleNodes: string[],
+  ) => void;
   onAskUserRankSubmit?: (requestId: string, order: string[], unchanged: boolean) => void;
-  onAskUserListSubmit: (requestId: string, answers: Record<string, string>, notes?: Record<string, string>) => void;
+  onAskUserListSubmit: (
+    requestId: string,
+    answers: Record<string, string>,
+    notes?: Record<string, string>,
+  ) => void;
 }) {
   const root = useBrainUiRoot();
   const sessionId = useChatStore((s) => s.activeSessionId);
@@ -640,25 +727,53 @@ function DeliveredExchange({
   // sends it, as a new chat message. Dismiss closes it here; the host has
   // nothing left to cancel.
   const [endedDismissed, setEndedDismissed] = useState(false);
-  const ended = exchange.terminal === true && !endedDismissed && (!delivery || isRefusedAdmission(delivery.state));
-  const endedBy = exchange.endedBy === "timeout" ? "timed out" : exchange.endedBy === "host_stop" ? "was stopped by the host" : "ended";
+  const ended =
+    exchange.terminal === true &&
+    !endedDismissed &&
+    (!delivery || isRefusedAdmission(delivery.state));
+  const endedBy =
+    exchange.endedBy === "timeout"
+      ? "timed out"
+      : exchange.endedBy === "host_stop"
+        ? "was stopped by the host"
+        : "ended";
   const keep = (payload: AnswerPayload) => {
     const at = Date.now();
     root.stores.chat.getState().setDelivery(exchange.requestId, {
-      requestId: exchange.requestId, submissionId: "", sessionId, state: "closed", reason: "ended",
-      payload, submittedAt: at, settledAt: at, focus: true,
+      requestId: exchange.requestId,
+      submissionId: "",
+      sessionId,
+      state: "closed",
+      reason: "ended",
+      payload,
+      submittedAt: at,
+      settledAt: at,
+      focus: true,
     });
   };
-  const submitAsk = ended ? (_: string, answers: Record<string, string>, annotations?: Record<string, AskUserAnnotation>) =>
-    keep({ kind: "ask_user", answers, ...(annotations ? { annotations } : {}) }) : onAskUserSubmit;
-  const submitList = ended ? (_: string, answers: Record<string, string>, notes?: Record<string, string>) =>
-    keep({ kind: "ask_user_list", answers, ...(notes ? { notes } : {}) }) : onAskUserListSubmit;
-  const submitRank = ended ? (_: string, order: string[], unchanged: boolean) =>
-    keep({ kind: "ask_user_rank", order, unchanged }) : onAskUserRankSubmit;
-  const submitForm = ended ? (_: string, answers: AskUserFormAnswers, visibleNodes: string[]) =>
-    keep({ kind: "ask_user_form", answers, visibleNodes }) : onAskUserFormSubmit;
+  const submitAsk = ended
+    ? (
+        _: string,
+        answers: Record<string, string>,
+        annotations?: Record<string, AskUserAnnotation>,
+      ) => keep({ kind: "ask_user", answers, ...(annotations ? { annotations } : {}) })
+    : onAskUserSubmit;
+  const submitList = ended
+    ? (_: string, answers: Record<string, string>, notes?: Record<string, string>) =>
+        keep({ kind: "ask_user_list", answers, ...(notes ? { notes } : {}) })
+    : onAskUserListSubmit;
+  const submitRank = ended
+    ? (_: string, order: string[], unchanged: boolean) =>
+        keep({ kind: "ask_user_rank", order, unchanged })
+    : onAskUserRankSubmit;
+  const submitForm = ended
+    ? (_: string, answers: AskUserFormAnswers, visibleNodes: string[]) =>
+        keep({ kind: "ask_user_form", answers, visibleNodes })
+    : onAskUserFormSubmit;
   const cancel = ended ? () => setEndedDismissed(true) : onAskUserCancel;
-  const endedPrompt = ended ? `The turn ${endedBy} before you answered · Submit keeps your answer here to send as a new message` : undefined;
+  const endedPrompt = ended
+    ? `The turn ${endedBy} before you answered · Submit keeps your answer here to send as a new message`
+    : undefined;
   const lapsedNote = exchange.terminal ? `no longer waiting · the turn ${endedBy}` : undefined;
   // While saving, or when nothing was admitted, the editable card stays
   // mounted with its draft; otherwise it shows the submitted answer.
@@ -667,45 +782,75 @@ function DeliveredExchange({
   const ex = shown ? withSubmittedAnswer(base, delivery) : base;
   // A recorded answer the host has not confirmed must not read "Answered".
   const record = shown && delivery.state !== "answered" ? UNCONFIRMED_RECORD : undefined;
-  const card = (
-      ex.form ? (
-        <AskUserFormExchangeCard record={record} requestId={ex.requestId} form={ex.form} answers={ex.formAnswers} cancelled={ex.cancelled} lapsedNote={lapsedNote} endedPrompt={endedPrompt} answeredAt={ex.answeredAt} onSubmit={submitForm} onCancel={cancel} onReask={onAskUserReask} />
-      ) : ex.rank ? (
-        <AskUserRankExchangeCard record={record} requestId={ex.requestId} rank={ex.rank} order={ex.order} unchanged={ex.unchanged}
-          cancelled={ex.cancelled} lapsedNote={lapsedNote} endedPrompt={endedPrompt} answeredAt={ex.answeredAt} onSubmit={submitRank} onCancel={cancel} onReask={onAskUserReask} />
-      ) : ex.list ? (
-        <AskUserListExchangeCard
-          record={record}
-          requestId={ex.requestId}
-          list={ex.list}
-          answered={ex.answers}
-          notes={ex.notes}
-          cancelled={ex.cancelled} lapsedNote={lapsedNote} endedPrompt={endedPrompt}
-          answeredAt={ex.answeredAt}
-          onSubmit={submitList}
-          onCancel={cancel}
-          onReask={onAskUserReask}
-        />
-      ) : (
-        <AskUserCard
-          record={record}
-          requestId={ex.requestId}
-          questions={ex.questions}
-          answered={ex.answers}
-          cancelled={ex.cancelled} lapsedNote={lapsedNote} endedPrompt={endedPrompt}
-          typed={ex.typed}
-          answeredAt={ex.answeredAt}
-          onSubmit={submitAsk}
-          onCancel={cancel}
-          onReask={onAskUserReask}
-        />
-      )
+  const card = ex.form ? (
+    <AskUserFormExchangeCard
+      record={record}
+      requestId={ex.requestId}
+      form={ex.form}
+      answers={ex.formAnswers}
+      cancelled={ex.cancelled}
+      lapsedNote={lapsedNote}
+      endedPrompt={endedPrompt}
+      answeredAt={ex.answeredAt}
+      onSubmit={submitForm}
+      onCancel={cancel}
+      onReask={onAskUserReask}
+    />
+  ) : ex.rank ? (
+    <AskUserRankExchangeCard
+      record={record}
+      requestId={ex.requestId}
+      rank={ex.rank}
+      order={ex.order}
+      unchanged={ex.unchanged}
+      cancelled={ex.cancelled}
+      lapsedNote={lapsedNote}
+      endedPrompt={endedPrompt}
+      answeredAt={ex.answeredAt}
+      onSubmit={submitRank}
+      onCancel={cancel}
+      onReask={onAskUserReask}
+    />
+  ) : ex.list ? (
+    <AskUserListExchangeCard
+      record={record}
+      requestId={ex.requestId}
+      list={ex.list}
+      answered={ex.answers}
+      notes={ex.notes}
+      cancelled={ex.cancelled}
+      lapsedNote={lapsedNote}
+      endedPrompt={endedPrompt}
+      answeredAt={ex.answeredAt}
+      onSubmit={submitList}
+      onCancel={cancel}
+      onReask={onAskUserReask}
+    />
+  ) : (
+    <AskUserCard
+      record={record}
+      requestId={ex.requestId}
+      questions={ex.questions}
+      answered={ex.answers}
+      cancelled={ex.cancelled}
+      lapsedNote={lapsedNote}
+      endedPrompt={endedPrompt}
+      typed={ex.typed}
+      answeredAt={ex.answeredAt}
+      onSubmit={submitAsk}
+      onCancel={cancel}
+      onReask={onAskUserReask}
+    />
   );
   // A question still waiting for its answer: nothing submitted, or nothing
   // admitted, and not dismissed. A press of Chat focuses its first control
   // (D52 N3).
-  const waiting = (!delivery || isRefusedAdmission(delivery.state)) && !exchange.cancelled
-    && exchange.answers === undefined && exchange.order === undefined && exchange.formAnswers === undefined;
+  const waiting =
+    (!delivery || isRefusedAdmission(delivery.state)) &&
+    !exchange.cancelled &&
+    exchange.answers === undefined &&
+    exchange.order === undefined &&
+    exchange.formAnswers === undefined;
   // One wrapper whether or not a delivery exists: a card that moved into a
   // new parent when its footer appeared would remount, and a refused
   // answer's draft would be lost with it.

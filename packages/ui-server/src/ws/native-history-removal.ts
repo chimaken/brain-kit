@@ -14,9 +14,16 @@ import type { SessionCatalog } from "./session-catalog.js";
  * and implements removal. A chat on any other backend refuses as
  * `unsupported` before anything is retired.
  */
-export function removableBackendIds(backends: Iterable<Pick<AgentBackend, "id" | "capabilities" | "removeSessionHistory">>): string[] {
-  return [...backends].filter(backend => backend.capabilities.historyRemoval === true && typeof backend.removeSessionHistory === "function")
-    .map(backend => backend.id);
+export function removableBackendIds(
+  backends: Iterable<Pick<AgentBackend, "id" | "capabilities" | "removeSessionHistory">>,
+): string[] {
+  return [...backends]
+    .filter(
+      (backend) =>
+        backend.capabilities.historyRemoval === true &&
+        typeof backend.removeSessionHistory === "function",
+    )
+    .map((backend) => backend.id);
 }
 
 /**
@@ -38,11 +45,28 @@ export async function removeRetiredNativeHistory(
   const outcomes: SessionHistoryRemovalOutcome[] = [];
   const supported = backend && removableBackendIds([backend]).length === 1;
   for (const sessionId of retirement.identities.sessions) {
-    if (!supported) { outcomes.push("partial"); continue; }
+    if (!supported) {
+      outcomes.push("partial");
+      continue;
+    }
     try {
-      outcomes.push((await backend!.removeSessionHistory!({ operationId: retirement.operationId, sessionId, ...(signal ? { signal } : {}) })).outcome);
-    } catch { outcomes.push("unknown"); }
+      outcomes.push(
+        (
+          await backend!.removeSessionHistory!({
+            operationId: retirement.operationId,
+            sessionId,
+            ...(signal ? { signal } : {}),
+          })
+        ).outcome,
+      );
+    } catch {
+      outcomes.push("unknown");
+    }
   }
-  const outcome = outcomes.includes("unknown") ? "unknown" : outcomes.every(value => value === "removed") ? "removed" : "partial";
+  const outcome = outcomes.includes("unknown")
+    ? "unknown"
+    : outcomes.every((value) => value === "removed")
+      ? "removed"
+      : "partial";
   return catalog.recordChatCleanup(retirement.lifecycleId, "native", outcome);
 }

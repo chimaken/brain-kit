@@ -7,8 +7,14 @@ import { openPiWorkerSession } from "./worker-session.js";
 import { resolveModelSpec } from "./profiles.js";
 
 export interface SessionRuntime {
-  newSession(profileId: string | undefined, env: SessionEnv): Promise<{ session: PiSessionLike; turnContext: TurnContext }>;
-  openSession(sessionId: string, env: SessionEnv): Promise<{ session: PiSessionLike; turnContext: TurnContext }>;
+  newSession(
+    profileId: string | undefined,
+    env: SessionEnv,
+  ): Promise<{ session: PiSessionLike; turnContext: TurnContext }>;
+  openSession(
+    sessionId: string,
+    env: SessionEnv,
+  ): Promise<{ session: PiSessionLike; turnContext: TurnContext }>;
   /** Drop a retired session's in-memory observation cache once its turns drained (#3229). */
   forget?(sessionId: string): void;
 }
@@ -24,18 +30,30 @@ export function createSessionRuntime(options: {
     // Internal contract doubles carry no installed SDK/extension writer. The
     // production path always enters the shared worker boundary.
     if (options.backend.sessionFactory) {
-      if (env.autonomous) throw new BackendRequestError("Injected session factories do not support nonpersistent turns.");
+      if (env.autonomous)
+        throw new BackendRequestError(
+          "Injected session factories do not support nonpersistent turns.",
+        );
       const toolkit = options.resources.buildToolkit(env.caps);
       const session = sessionId
         ? await options.backend.sessionFactory.openSession(sessionId, toolkit)
         : await options.backend.sessionFactory.newSession(profileId, toolkit);
       return { session, turnContext: toolkit.turnContext };
     }
-    return openPiWorkerSession(options.backend, options.sessionDir, env, profileId, sessionId, nativeFileVersions);
+    return openPiWorkerSession(
+      options.backend,
+      options.sessionDir,
+      env,
+      profileId,
+      sessionId,
+      nativeFileVersions,
+    );
   }
   return {
     newSession: (profileId, env) => acquire(env, profileId),
     openSession: (sessionId, env) => acquire(env, undefined, sessionId),
-    forget: (sessionId) => { nativeFileVersions.delete(sessionId); },
+    forget: (sessionId) => {
+      nativeFileVersions.delete(sessionId);
+    },
   };
 }

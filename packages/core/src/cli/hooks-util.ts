@@ -31,7 +31,7 @@ export interface HookInstallResult {
  */
 export function installGitHooks(
   root: string,
-  hooksSourceDir = packagedHooksDir()
+  hooksSourceDir = packagedHooksDir(),
 ): HookInstallResult {
   if (!gitInstalled()) {
     return { installed: false, hooks: [], hooksPath: null, skipped: GIT_MISSING };

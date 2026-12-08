@@ -11,7 +11,9 @@ import { Database } from "bun:sqlite";
 
 const taxonomy = buildTaxonomy({ user: null });
 const cleanups: Array<() => void> = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
 
 function markdown(body: string): string {
   return `---\ntitle: Odysseus\ntype: note\ncreated: "2026-01-01"\nupdated: "2026-01-02"\n---\n${body}\n`;
@@ -24,15 +26,20 @@ async function corpus(body = "Original content.", vectors = true) {
   writeFileSync(path, markdown(body));
   const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: 16 });
   cleanups.push(() => db.close());
-  if (vectors && !await migrateVecSchema(db, 16)) throw new Error("sqlite-vec required for indexer runtime regressions");
+  if (vectors && !(await migrateVecSchema(db, 16)))
+    throw new Error("sqlite-vec required for indexer runtime regressions");
   return { root, path, db, options: { root, taxonomy, quiet: true, graph: false } };
 }
 
 function barrier() {
   let enter!: () => void;
   let release!: () => void;
-  const entered = new Promise<void>((resolve) => { enter = resolve; });
-  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   return { enter, release, entered, pending };
 }
 
@@ -40,18 +47,30 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
   test("force changes dimensions in a markdown-only store, then incremental backfill is a no-op", async () => {
     const { db, options } = await corpus();
     await indexAll(db, { ...options, embeddings: true, provider: provider() });
-    const changed = await indexAll(db, { ...options, embeddings: true, force: true, provider: provider(8) });
+    const changed = await indexAll(db, {
+      ...options,
+      embeddings: true,
+      force: true,
+      provider: provider(8),
+    });
     expect(changed.embeddings).toBe(1);
     expect(getMeta(db, "embedding_dimensions")).toBe("8");
-    expect((db.query("SELECT length(embedding) AS bytes FROM vec_chunks").get() as { bytes: number }).bytes).toBe(32);
-    expect((await indexAll(db, { ...options, embeddings: true, provider: provider(8) })).embeddings).toBe(0);
+    expect(
+      (db.query("SELECT length(embedding) AS bytes FROM vec_chunks").get() as { bytes: number })
+        .bytes,
+    ).toBe(32);
+    expect(
+      (await indexAll(db, { ...options, embeddings: true, provider: provider(8) })).embeddings,
+    ).toBe(0);
   });
 
   test("an empty old-width table is recreated even if metadata already names the new provider", async () => {
     const { db, options } = await corpus();
     setMeta(db, "embedding_dimensions", "8");
     setMeta(db, "embedding_model", "fake:8");
-    expect((await indexAll(db, { ...options, embeddings: true, provider: provider(8) })).embeddings).toBe(1);
+    expect(
+      (await indexAll(db, { ...options, embeddings: true, provider: provider(8) })).embeddings,
+    ).toBe(1);
   });
 
   test("a dimension switch re-embeds preserved assets without paying for descriptions again", async () => {
@@ -59,14 +78,27 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
     writeFileSync(join(root, "example.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     let descriptions = 0;
     const enrichment = {
-      async describeAsset() { descriptions++; return "A sample image"; },
-      async generateChunkContext() { return "Context"; },
+      async describeAsset() {
+        descriptions++;
+        return "A sample image";
+      },
+      async generateChunkContext() {
+        return "Context";
+      },
     };
     await indexAll(db, { ...options, embeddings: true, provider: provider(), enrichment });
-    const switched = await indexAll(db, { ...options, embeddings: true, force: true, provider: provider(8), enrichment });
+    const switched = await indexAll(db, {
+      ...options,
+      embeddings: true,
+      force: true,
+      provider: provider(8),
+      enrichment,
+    });
     expect(descriptions).toBe(1);
     expect(switched.embeddings).toBe(2);
-    expect(db.query("SELECT DISTINCT length(embedding) AS bytes FROM vec_chunks").all()).toEqual([{ bytes: 32 }]);
+    expect(db.query("SELECT DISTINCT length(embedding) AS bytes FROM vec_chunks").all()).toEqual([
+      { bytes: 32 },
+    ]);
   });
 
   test("editing during embed does not insert orphan vectors and the next run backfills", async () => {
@@ -74,7 +106,11 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
     const gate = barrier();
     const p = provider();
     const embed = p.embed;
-    p.embed = async (texts) => { gate.enter(); await gate.pending; return embed(texts); };
+    p.embed = async (texts) => {
+      gate.enter();
+      await gate.pending;
+      return embed(texts);
+    };
     const running = indexAll(db, { ...options, embeddings: true, provider: p });
     await gate.entered;
     const writer = openDatabase(join(root, ".brain-index", "brain.db"));
@@ -82,10 +118,15 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
       await migrateVecSchema(writer, 16);
       writeFileSync(path, markdown("Changed while provider was running."));
       await indexAll(writer, options);
-    } finally { writer.close(); gate.release(); }
+    } finally {
+      writer.close();
+      gate.release();
+    }
     expect((await running).embeddings).toBe(0);
     expect(db.query("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 0 });
-    expect((await indexAll(db, { ...options, embeddings: true, provider: provider() })).embeddings).toBe(1);
+    expect(
+      (await indexAll(db, { ...options, embeddings: true, provider: provider() })).embeddings,
+    ).toBe(1);
   });
 
   test("a second embedding run cannot wipe or duplicate the first one's work", async () => {
@@ -93,16 +134,27 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
     const gate = barrier();
     const p = provider();
     const embed = p.embed;
-    p.embed = async (texts) => { gate.enter(); await gate.pending; return embed(texts); };
+    p.embed = async (texts) => {
+      gate.enter();
+      await gate.pending;
+      return embed(texts);
+    };
     const running = indexAll(db, { ...options, embeddings: true, provider: p });
     await gate.entered;
     const second = openDatabase(join(root, ".brain-index", "brain.db"));
     try {
       await migrateVecSchema(second, 16);
-      await expect(indexAll(second, { ...options, embeddings: true, force: true, provider: provider(8) })).rejects.toThrow("already active");
-    } finally { second.close(); gate.release(); }
+      await expect(
+        indexAll(second, { ...options, embeddings: true, force: true, provider: provider(8) }),
+      ).rejects.toThrow("already active");
+    } finally {
+      second.close();
+      gate.release();
+    }
     expect((await running).embeddings).toBe(1);
-    expect((await indexAll(db, { ...options, embeddings: true, provider: provider() })).embeddings).toBe(0);
+    expect(
+      (await indexAll(db, { ...options, embeddings: true, provider: provider() })).embeddings,
+    ).toBe(0);
   });
 
   test("results from an old provider are discarded if the store identity changes during the call", async () => {
@@ -121,8 +173,12 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
     const { db, options } = await corpus();
     const p = provider();
     p.embed = async (texts) => texts.map(() => new Float32Array(8));
-    await expect(indexAll(db, { ...options, embeddings: true, provider: p })).rejects.toThrow("dimensions");
-    expect((await indexAll(db, { ...options, embeddings: true, provider: provider() })).embeddings).toBe(1);
+    await expect(indexAll(db, { ...options, embeddings: true, provider: p })).rejects.toThrow(
+      "dimensions",
+    );
+    expect(
+      (await indexAll(db, { ...options, embeddings: true, provider: provider() })).embeddings,
+    ).toBe(1);
   });
 
   test("deleting an asset during describe leaves no ghost FTS row", async () => {
@@ -131,21 +187,47 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
     writeFileSync(asset, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const gate = barrier();
     const running = indexAll(db, {
-      ...options, embeddings: true, provider: provider(),
+      ...options,
+      embeddings: true,
+      provider: provider(),
       enrichment: {
-        async describeAsset() { gate.enter(); await gate.pending; return "A sample image"; },
-        async generateChunkContext() { return "Context"; },
+        async describeAsset() {
+          gate.enter();
+          await gate.pending;
+          return "A sample image";
+        },
+        async generateChunkContext() {
+          return "Context";
+        },
       },
     });
     await gate.entered;
-    try { unlinkSync(asset); await indexAll(db, options); } finally { gate.release(); }
+    try {
+      unlinkSync(asset);
+      await indexAll(db, options);
+    } finally {
+      gate.release();
+    }
     await running;
-    expect(db.query("SELECT COUNT(*) AS n FROM documents_fts WHERE rowid NOT IN (SELECT id FROM documents)").get()).toEqual({ n: 0 });
-    expect(db.query("SELECT COUNT(*) AS n FROM vec_chunks WHERE chunk_id NOT IN (SELECT id FROM chunks)").get()).toEqual({ n: 0 });
+    expect(
+      db
+        .query(
+          "SELECT COUNT(*) AS n FROM documents_fts WHERE rowid NOT IN (SELECT id FROM documents)",
+        )
+        .get(),
+    ).toEqual({ n: 0 });
+    expect(
+      db
+        .query("SELECT COUNT(*) AS n FROM vec_chunks WHERE chunk_id NOT IN (SELECT id FROM chunks)")
+        .get(),
+    ).toEqual({ n: 0 });
   });
 
   test("multi-page backfill embeds early, advances past failures, and retries only missing chunks", async () => {
-    const sections = Array.from({ length: 620 }, (_, i) => `## Section ${i}\n\n${"Example content. ".repeat(40)}`).join("\n\n");
+    const sections = Array.from(
+      { length: 620 },
+      (_, i) => `## Section ${i}\n\n${"Example content. ".repeat(40)}`,
+    ).join("\n\n");
     const { db, options } = await corpus(sections);
     let generated = 0;
     let generatedAtFirstEmbed = 0;
@@ -161,9 +243,13 @@ describe.skipIf(!vecAvailable)("embedding index reliability", () => {
       return embed(texts);
     };
     const stats = await indexAll(db, {
-      ...options, embeddings: true, provider: p,
+      ...options,
+      embeddings: true,
+      provider: p,
       enrichment: {
-        async describeAsset() { return "unused"; },
+        async describeAsset() {
+          return "unused";
+        },
         async generateChunkContext(_title, body, heading) {
           expect(body).toContain("Section 619");
           generated++;
@@ -187,7 +273,11 @@ test("embedding lock excludes another process and recovers after its owner dies"
   const { db, root } = await corpus("Original content.", false);
   // The child takes the real database claim, then stays alive without holding
   // a SQLite write transaction. Killing it simulates an interrupted cron run.
-  const child = Bun.spawn([process.execPath, "--eval", `
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--eval",
+      `
     import { openDatabase } from ${JSON.stringify(import.meta.resolve("../src/lib/db.ts"))};
     import { acquireEmbeddingLock } from ${JSON.stringify(import.meta.resolve("../src/lib/indexer/embedding-lock.ts"))};
     const db = openDatabase(process.argv[1]);
@@ -198,7 +288,11 @@ test("embedding lock excludes another process and recovers after its owner dies"
     Bun.gc(true);
     console.log("ready");
     setInterval(() => {}, 1000);
-  `, join(root, ".brain-index", "brain.db")], { stdout: "pipe", stderr: "pipe" });
+  `,
+      join(root, ".brain-index", "brain.db"),
+    ],
+    { stdout: "pipe", stderr: "pipe" },
+  );
   try {
     const reader = child.stdout.getReader();
     const ready = await reader.read();
@@ -229,5 +323,8 @@ test("in-memory databases coordinate per handle without creating sidecars", () =
     releaseFirst();
     releaseSecond();
     acquireEmbeddingLock(first)();
-  } finally { first.close(); second.close(); }
+  } finally {
+    first.close();
+    second.close();
+  }
 });

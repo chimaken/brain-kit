@@ -50,7 +50,7 @@ import { askRequestId } from "./tool-use-id.js";
 /** Bridges the tool to the host's ask-user provider (`BackendBridge.askUser`). */
 export type AskUserHandler = (
   requestId: string,
-  questions: AskUserQuestion[]
+  questions: AskUserQuestion[],
 ) => Promise<AskUserResult>;
 
 /** MCP server name; its tools surface to Claude as `mcp__brain-ui__*`. */
@@ -70,7 +70,7 @@ export function createAskUserTool(handler: AskUserHandler) {
         const payload = await handleAskUser(
           parsed,
           { askUser: handler } as BackendBridge,
-          requestId
+          requestId,
         );
         return {
           content: [{ type: "text" as const, text: JSON.stringify(payload) }],
@@ -86,7 +86,7 @@ export function createAskUserTool(handler: AskUserHandler) {
           isError: true,
         };
       }
-    }
+    },
   );
 }
 
@@ -103,7 +103,10 @@ export function createBrainUiMcpServer(handlers: {
   /** Interactive sessions expose the full fixed roster, including unavailable handlers. */
   stableRoster?: boolean;
   proposePolicyChange?: BackendBridge["proposePolicyChange"];
-  inbox?: Pick<BackendBridge, "inboxList" | "inboxGet" | "inboxAdd" | "resolveAction" | "completeShare">;
+  inbox?: Pick<
+    BackendBridge,
+    "inboxList" | "inboxGet" | "inboxAdd" | "resolveAction" | "completeShare"
+  >;
   /** Shared reference source and managed worktrees (#2432). */
   reference?: Pick<BackendBridge, "referenceAccess">;
   /** External compute on the host (#3108). */
@@ -133,15 +136,23 @@ export function createBrainUiMcpServer(handlers: {
   // Missing handlers are executable refusals, never schema removals. The
   // permission hook additionally refuses before SDK/settings auto-allow paths.
   if (handlers.stableRoster) {
-    const unavailable = async () => { throw new Error("This tool has no available host handler in this turn."); };
-    handlers = { ...handlers,
+    const unavailable = async () => {
+      throw new Error("This tool has no available host handler in this turn.");
+    };
+    handlers = {
+      ...handlers,
       proposePolicyChange: handlers.proposePolicyChange ?? unavailable,
       getLocation: handlers.getLocation ?? unavailable,
-      askUser: handlers.askUser ?? unavailable, askUserList: handlers.askUserList ?? unavailable,
-      askUserRank: handlers.askUserRank ?? unavailable, askUserForm: handlers.askUserForm ?? unavailable,
-      requestMask: handlers.requestMask ?? unavailable, queryActivity: handlers.queryActivity ?? unavailable,
+      askUser: handlers.askUser ?? unavailable,
+      askUserList: handlers.askUserList ?? unavailable,
+      askUserRank: handlers.askUserRank ?? unavailable,
+      askUserForm: handlers.askUserForm ?? unavailable,
+      requestMask: handlers.requestMask ?? unavailable,
+      queryActivity: handlers.queryActivity ?? unavailable,
       requestImageMarkup: handlers.requestImageMarkup ?? unavailable,
-      inbox: handlers.inbox ?? {}, application: handlers.application ?? {}, reference: handlers.reference ?? {},
+      inbox: handlers.inbox ?? {},
+      application: handlers.application ?? {},
+      reference: handlers.reference ?? {},
       compute: handlers.compute ?? {},
       apify: handlers.apify ?? {},
       github: handlers.github ?? {},
@@ -149,12 +160,14 @@ export function createBrainUiMcpServer(handlers: {
     };
   }
   const tools: SdkMcpToolDefinition<any>[] = [createShowBlockTool()];
-  if (handlers.proposePolicyChange) tools.push(createPolicyProposalTool(handlers.proposePolicyChange));
+  if (handlers.proposePolicyChange)
+    tools.push(createPolicyProposalTool(handlers.proposePolicyChange));
   if (handlers.getLocation) tools.push(createLocationTool(handlers.getLocation));
   if (handlers.askUser) tools.push(createAskUserTool(handlers.askUser));
   if (handlers.askUserList) tools.push(createAskUserListTool(handlers.askUserList));
   if (handlers.askUserRank) tools.push(createAskUserRankTool(handlers.askUserRank));
-  if (handlers.askUserForm) tools.push(createAskUserFormTool(handlers.askUserForm, handlers.askUserFormLimits));
+  if (handlers.askUserForm)
+    tools.push(createAskUserFormTool(handlers.askUserForm, handlers.askUserFormLimits));
   if (handlers.requestMask && handlers.brainPath) {
     tools.push(createMaskTool(handlers.requestMask, handlers.brainPath, handlers.application));
   }
@@ -167,12 +180,20 @@ export function createBrainUiMcpServer(handlers: {
   let rosterComplete = true;
   const observe = (name: string, description: string, schema: z.ZodObject) => {
     if (!handlers.observeTools) return;
-    try { roster.push({ name, description, schema: z.toJSONSchema(schema, { target: "draft-7", io: "input" }) }); }
-    catch { rosterComplete = false; }
+    try {
+      roster.push({
+        name,
+        description,
+        schema: z.toJSONSchema(schema, { target: "draft-7", io: "input" }),
+      });
+    } catch {
+      rosterComplete = false;
+    }
   };
   // Use the same schemas/order handed to MCP; its installed converter uses
   // draft-7 input semantics. Conversion failure leaves coverage unknown.
-  for (const definition of tools) observe(definition.name, definition.description, z.object(definition.inputSchema));
+  for (const definition of tools)
+    observe(definition.name, definition.description, z.object(definition.inputSchema));
   const server = createSdkMcpServer({
     name: MCP_SERVER_NAME,
     version: "0.1.0",
@@ -201,16 +222,24 @@ export function createBrainUiMcpServer(handlers: {
   if (handlers.compute) registerComputeTools(server.instance, handlers.compute, observe);
   if (handlers.apify) registerApifyTools(server.instance, handlers.apify, observe);
   if (handlers.github) registerGithubTools(server.instance, handlers.github, observe);
-  if (handlers.attachments) registerReadAttachmentTool(server.instance, handlers.attachments, observe);
-  if (handlers.application && (handlers.stableRoster || handlers.application.applyBrain)) registerBrainApplicationTools(server.instance, handlers.application, handlers.stableRoster, observe);
+  if (handlers.attachments)
+    registerReadAttachmentTool(server.instance, handlers.attachments, observe);
+  if (handlers.application && (handlers.stableRoster || handlers.application.applyBrain))
+    registerBrainApplicationTools(
+      server.instance,
+      handlers.application,
+      handlers.stableRoster,
+      observe,
+    );
   if (rosterComplete) {
-    try { handlers.observeTools?.(roster); } catch { /* Observability must not fail the observed turn. */ }
+    try {
+      handlers.observeTools?.(roster);
+    } catch {
+      /* Observability must not fail the observed turn. */
+    }
   }
   return server;
 }
 
 /** The exact MCP-prefixed tool name Claude sees in the stream. */
-export const ASK_USER_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(
-  SHARED_TOOL_NAME,
-  "claude"
-);
+export const ASK_USER_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(SHARED_TOOL_NAME, "claude");

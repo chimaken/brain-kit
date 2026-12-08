@@ -15,7 +15,7 @@ const VIEW_ROUTES: ReadonlyArray<{
 function matchesViewRoute(
   hash: string,
   view: Exclude<ActiveView, "chat">,
-  prefixMatch: boolean
+  prefixMatch: boolean,
 ): boolean {
   const route = `#/${view}`;
   return hash === route || (prefixMatch && hash.startsWith(`${route}/`));
@@ -36,11 +36,7 @@ export function useHashRoutes(): void {
   const root = useBrainUiRoot();
   const [hash, setHash] = useState(() => window.location.hash);
   const syncingFromHash = useRef(false);
-  const storage = useStorageGuidance(
-    root,
-    false,
-    hash === "#/settings/storage"
-  );
+  const storage = useStorageGuidance(root, false, hash === "#/settings/storage");
   const account = useRootStore("connection", (state) => state.accountKey);
   const openedStorage = useRef<{
     root: typeof root;
@@ -54,11 +50,7 @@ export function useHashRoutes(): void {
       openedStorage.current = null;
       return;
     }
-    if (
-      !storage.guidance ||
-      storage.error ||
-      root.authLock.state.getState().phase !== "active"
-    )
+    if (!storage.guidance || storage.error || root.authLock.state.getState().phase !== "active")
       return;
     const epoch = root.authLock.epoch();
     if (
@@ -72,7 +64,7 @@ export function useHashRoutes(): void {
     root.stores.ui.getState().openSettings("storage");
   }, [hash, storage.guidance, storage.error, root, account]);
   const storageOpen = useUIStore(
-    (state) => state.settingsPanelOpen && state.settingsTab === "storage"
+    (state) => state.settingsPanelOpen && state.settingsTab === "storage",
   );
   useEffect(() => {
     if (hash !== "#/settings/storage") {
@@ -83,19 +75,13 @@ export function useHashRoutes(): void {
       storageWasOpen.current = true;
       return;
     }
-    if (
-      !storageWasOpen.current ||
-      root.authLock.state.getState().phase !== "active"
-    )
-      return;
+    if (!storageWasOpen.current || root.authLock.state.getState().phase !== "active") return;
     storageWasOpen.current = false;
     const view = root.stores.ui.getState().activeView;
     history.replaceState(
       null,
       "",
-      `${window.location.pathname}${window.location.search}${
-        view === "chat" ? "" : `#/${view}`
-      }`
+      `${window.location.pathname}${window.location.search}${view === "chat" ? "" : `#/${view}`}`,
     );
     setHash(window.location.hash);
   }, [storageOpen, hash, root]);
@@ -162,12 +148,8 @@ export function useHashRoutes(): void {
       return;
     }
 
-    const config = VIEW_ROUTES.find(
-      (candidate) => candidate.view === activeView
-    )!;
-    if (
-      !matchesViewRoute(window.location.hash, config.view, config.prefixMatch)
-    ) {
+    const config = VIEW_ROUTES.find((candidate) => candidate.view === activeView)!;
+    if (!matchesViewRoute(window.location.hash, config.view, config.prefixMatch)) {
       history.replaceState(null, "", `#/${activeView}`);
     }
   }, [activeView]);

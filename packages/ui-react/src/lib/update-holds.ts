@@ -32,7 +32,10 @@ const registries = new WeakMap<object, Registry>();
 
 function registry(root: BrainUiServices): Registry {
   let reg = registries.get(root.stores);
-  if (!reg) { reg = { holds: new Set(), watchers: new Set() }; registries.set(root.stores, reg); }
+  if (!reg) {
+    reg = { holds: new Set(), watchers: new Set() };
+    registries.set(root.stores, reg);
+  }
   return reg;
 }
 
@@ -71,7 +74,9 @@ export function updateHeld(root: BrainUiServices): boolean {
 export function subscribeUpdateHolds(root: BrainUiServices, fn: () => void): () => void {
   const reg = registry(root);
   reg.watchers.add(fn);
-  return () => { reg.watchers.delete(fn); };
+  return () => {
+    reg.watchers.delete(fn);
+  };
 }
 
 /** @internal The holds every root carries from its creation. */
@@ -79,13 +84,22 @@ export function registerBuiltInUpdateHolds(root: BrainUiServices): void {
   const { drafts, voice } = root.stores;
   // A session's draft the host has not acknowledged, or a send nothing has
   // settled, in any session, on screen or not (#951).
-  registerUpdateHold(root, { busy: () => holdsUnsaved(drafts.getState()), subscribe: (fn) => drafts.subscribe(fn) });
+  registerUpdateHold(root, {
+    busy: () => holdsUnsaved(drafts.getState()),
+    subscribe: (fn) => drafts.subscribe(fn),
+  });
   // A staged track in any view: it lives in this page only (#1112).
-  registerUpdateHold(root, { busy: () => anyStagedTracks(root), subscribe: (fn) => subscribeAllTracks(root, fn) });
+  registerUpdateHold(root, {
+    busy: () => anyStagedTracks(root),
+    subscribe: (fn) => subscribeAllTracks(root, fn),
+  });
   // A live dictation: the session connecting, the mic listening, or the
   // transcript draining after Done. A reload would cut it off mid-word.
   registerUpdateHold(root, {
-    busy: () => { const s = voice.getState(); return s.mode !== "idle" || s.connecting || s.draining; },
+    busy: () => {
+      const s = voice.getState();
+      return s.mode !== "idle" || s.connecting || s.draining;
+    },
     subscribe: (fn) => voice.subscribe(fn),
   });
   // Dictated text a take handed over that no composer has moved into its

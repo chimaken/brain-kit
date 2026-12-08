@@ -30,13 +30,19 @@ export interface HandoffSnapshot {
  * settled and its ask and partial reply would join the handoff.
  */
 export function snapshotSource(
-  chat: (Pick<SessionChat, "messages" | "isStreaming"> & Partial<Pick<SessionChat, "networkApprovals">>) | undefined,
-  runState?: "streaming" | "queued" | "idle"
+  chat:
+    | (Pick<SessionChat, "messages" | "isStreaming"> &
+        Partial<Pick<SessionChat, "networkApprovals">>)
+    | undefined,
+  runState?: "streaming" | "queued" | "idle",
 ): HandoffSnapshot {
   const all = chat?.messages ?? [];
   let end = all.length;
-  const running = Boolean(chat?.isStreaming) || all.some((message) => message.isStreaming)
-    || runState === "streaming" || runState === "queued";
+  const running =
+    Boolean(chat?.isStreaming) ||
+    all.some((message) => message.isStreaming) ||
+    runState === "streaming" ||
+    runState === "queued";
   if (running) {
     const streaming = all.findIndex((message) => message.isStreaming);
     if (streaming >= 0) {
@@ -51,10 +57,8 @@ export function snapshotSource(
   }
   const messages = all.slice(0, end);
   const pendingApprovals =
-    all.reduce(
-      (n, message) => n + message.toolCalls.filter(awaitsDecision).length,
-      0
-    ) + (chat?.networkApprovals?.filter((item) => !item.readOnly).length ?? 0);
+    all.reduce((n, message) => n + message.toolCalls.filter(awaitsDecision).length, 0) +
+    (chat?.networkApprovals?.filter((item) => !item.readOnly).length ?? 0);
   return { messages, running, pendingApprovals };
 }
 
@@ -74,13 +78,16 @@ export function deterministicDraft(messages: readonly ChatMessage[]): string {
     .filter((message) => message.content.trim().length > 0)
     .slice(-HANDOFF_DRAFT_MESSAGES);
   const lines = recent.map((message) =>
-    message.role === "user" ? `Asked: ${message.content.trim()}` : `Answer: ${firstParagraph(message.content)}`
+    message.role === "user"
+      ? `Asked: ${message.content.trim()}`
+      : `Answer: ${firstParagraph(message.content)}`,
   );
   const text = lines.join("\n\n");
   return text.length > HANDOFF_MAX_CHARS ? text.slice(0, HANDOFF_MAX_CHARS) : text;
 }
 
-const PATH_RE = /(?:^|[\s("'`[])((?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.md)(?=$|[\s)"'`\],.;:!?])/g;
+const PATH_RE =
+  /(?:^|[\s("'`[])((?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.md)(?=$|[\s)"'`\],.;:!?])/g;
 
 /** Brain-relative paths a string mentions; external links are not paths. */
 export function mentionedPaths(text: string): string[] {
@@ -101,7 +108,13 @@ export function suggestedReferences(messages: readonly ChatMessage[]): string[] 
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (path: unknown) => {
-    if (typeof path !== "string" || !path.endsWith(".md") || path.startsWith("/") || path.includes("://")) return;
+    if (
+      typeof path !== "string" ||
+      !path.endsWith(".md") ||
+      path.startsWith("/") ||
+      path.includes("://")
+    )
+      return;
     const clean = path.replace(/^\.\//, "");
     if (seen.has(clean) || out.length >= HANDOFF_MAX_REFERENCES) return;
     seen.add(clean);
@@ -127,7 +140,10 @@ export function countTurns(messages: readonly Pick<ChatMessage, "role">[]): numb
  * How many messages precede a forward marker placed after `afterTurns`
  * turns: up to the next ask. Unknown or out of range means the end.
  */
-export function markerPosition(messages: readonly Pick<ChatMessage, "role">[], afterTurns: number | undefined): number {
+export function markerPosition(
+  messages: readonly Pick<ChatMessage, "role">[],
+  afterTurns: number | undefined,
+): number {
   if (afterTurns === undefined || afterTurns <= 0) return messages.length;
   let seen = 0;
   for (let index = 0; index < messages.length; index++) {

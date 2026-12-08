@@ -16,7 +16,9 @@ import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 beforeAll(registerDom);
 afterAll(unregisterDom);
 
-const saved = (["setInterval", "clearInterval"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const);
+const saved = (["setInterval", "clearInterval"] as const).map(
+  (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const,
+);
 const roots: BrainUiRoot[] = [];
 afterEach(() => {
   cleanup();
@@ -28,20 +30,58 @@ afterEach(() => {
 const POLL_MS = 2000;
 
 function row(id: string): Recording {
-  return { id, partition: "unassigned", state: "transcribing", createdAt: Date.UTC(2026, 6, 12, 9, 0), mime: "audio/webm;codecs=opus", durationMs: 12_000, bytes: 48_000, savedThroughMs: 12_000, contentHash: `hash-${id}`, chunkCount: 12 };
+  return {
+    id,
+    partition: "unassigned",
+    state: "transcribing",
+    createdAt: Date.UTC(2026, 6, 12, 9, 0),
+    mime: "audio/webm;codecs=opus",
+    durationMs: 12_000,
+    bytes: 48_000,
+    savedThroughMs: 12_000,
+    contentHash: `hash-${id}`,
+    chunkCount: 12,
+  };
 }
 
 test("three transcribing rows share one poll, which stops with the last of them", () => {
   const polls = new Map<number, { every: number; run: () => void }>();
   let seq = 0;
-  Object.defineProperty(globalThis, "setInterval", { ...saved[0]![1], value: (run: () => void, every = 0) => { polls.set(++seq, { every, run }); return seq; } });
-  Object.defineProperty(globalThis, "clearInterval", { ...saved[1]![1], value: (id: number) => { polls.delete(id); } });
+  Object.defineProperty(globalThis, "setInterval", {
+    ...saved[0]![1],
+    value: (run: () => void, every = 0) => {
+      polls.set(++seq, { every, run });
+      return seq;
+    },
+  });
+  Object.defineProperty(globalThis, "clearInterval", {
+    ...saved[1]![1],
+    value: (id: number) => {
+      polls.delete(id);
+    },
+  });
   const root = createBrainUiRoot({ storage: null });
   roots.push(root);
   let syncs = 0;
-  const store = { syncTranscriptions: async () => { syncs++; }, subscribe: () => () => {} } as unknown as RecordingStore;
-  const item = (id: string) => <RecordingItem key={id} row={row(id)} offline={false} store={store} onDiscard={async () => {}} onAccepted={() => {}} />;
-  const view = render(<BrainUiProvider root={root}>{["ithaca", "aeaea", "ogygia"].map(item)}</BrainUiProvider>);
+  const store = {
+    syncTranscriptions: async () => {
+      syncs++;
+    },
+    subscribe: () => () => {},
+  } as unknown as RecordingStore;
+  const item = (id: string) => (
+    <RecordingItem
+      key={id}
+      row={row(id)}
+      offline={false}
+      store={store}
+      onDiscard={async () => {}}
+      onAccepted={() => {}}
+    />
+  );
+  const view = render(
+    <BrainUiProvider root={root}>{["ithaca", "aeaea", "ogygia"].map(item)}</BrainUiProvider>,
+  );
   const running = () => [...polls.values()].filter((poll) => poll.every === POLL_MS);
   expect(running(), "one poll for three rows").toHaveLength(1);
   // The one poll reads this store's transcriptions once a beat, for all three rows.

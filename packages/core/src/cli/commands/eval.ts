@@ -5,7 +5,12 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "path";
 
 import type { BrainContext } from "../../lib/context.js";
-import { documentCount, isIndexedDocument, loadVecSupport, markdownContentHashes } from "../../lib/db.js";
+import {
+  documentCount,
+  isIndexedDocument,
+  loadVecSupport,
+  markdownContentHashes,
+} from "../../lib/db.js";
 import { getMarkdownFiles } from "../../lib/indexer.js";
 import { rerankSetup, type RerankSetup } from "../../lib/registry.js";
 import { envRerankMode } from "../../lib/reranker.js";
@@ -36,14 +41,28 @@ import type {
   ScoreRow,
   SetHeader,
 } from "../../lib/retrieval-eval.js";
-import { brainRelativeArgument, resolveWritable, safeResolve, writeFileSafely } from "../../lib/safe-path.js";
+import {
+  brainRelativeArgument,
+  resolveWritable,
+  safeResolve,
+  writeFileSafely,
+} from "../../lib/safe-path.js";
 import { isInScratch, isWriteRefusal, writeScratchFile } from "../../lib/scratch.js";
 import { hybridSearch, type SearchDeps } from "../../lib/search-engine.js";
 import type { EmbeddingProvider } from "../../lib/seams.js";
 import { packageRoot, packageVersion } from "../../package-version.js";
-import { assembleContext, emptyAssembleReport, estimateTokens } from "../../lib/context-assembler.js";
+import {
+  assembleContext,
+  emptyAssembleReport,
+  estimateTokens,
+} from "../../lib/context-assembler.js";
 import type { ContextSections } from "../../lib/retrieval-eval.js";
-import { BaselineError, compareRuns, parseStoredRun, redactEnvelope } from "../../lib/eval-baseline.js";
+import {
+  BaselineError,
+  compareRuns,
+  parseStoredRun,
+  redactEnvelope,
+} from "../../lib/eval-baseline.js";
 import type { BaselineReport, StoredRun } from "../../lib/eval-baseline.js";
 import type { CliContext, CoreCommand } from "../types.js";
 import { emit, openReadonlyDb, parseArgs, UsageError } from "../io.js";
@@ -104,7 +123,10 @@ const MODES: Readonly<Record<string, EvalMode[]>> = {
 
 /** A validity gate failed: exit 2, and no score is printed or written. */
 class EvalRefused extends Error {
-  constructor(readonly reason: string, readonly details: string[] = []) {
+  constructor(
+    readonly reason: string,
+    readonly details: string[] = [],
+  ) {
     super(reason);
   }
 }
@@ -128,7 +150,7 @@ function checkoutSource(): string | null {
 function loadSet(
   path: string,
   root: string,
-  redact: boolean
+  redact: boolean,
 ): { header: SetHeader | null; queries: EvalQuery[]; sha256: string } {
   const shown = displayPath(root, path);
   if (!existsSync(path)) {
@@ -141,14 +163,22 @@ function loadSet(
   } catch (e) {
     if (e instanceof EvalSetError) {
       // The reason can quote the line, and so the query text.
-      throw new UsageError(redact ? `${shown}: line ${e.line}: malformed (withheld by --redact)` : `${shown}: ${e.message}`);
+      throw new UsageError(
+        redact
+          ? `${shown}: line ${e.line}: malformed (withheld by --redact)`
+          : `${shown}: ${e.message}`,
+      );
     }
     throw e;
   }
   if (parsed.queries.length === 0) {
     throw new EvalRefused(`the query set at ${shown} has no queries. ${DOCS_POINTER}`);
   }
-  return { header: parsed.header, queries: parsed.queries, sha256: createHash("sha256").update(bytes).digest("hex") };
+  return {
+    header: parsed.header,
+    queries: parsed.queries,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
 }
 
 /**
@@ -157,7 +187,10 @@ function loadSet(
  * the date is only reproducible at the date it was written for; the flag is
  * reported as ignored rather than silently dropped.
  */
-function resolveNow(header: SetHeader | null, flag: string | undefined): { now: Date; warnings: string[] } {
+function resolveNow(
+  header: SetHeader | null,
+  flag: string | undefined,
+): { now: Date; warnings: string[] } {
   if (header?.now !== undefined) {
     const warnings =
       flag !== undefined && Date.parse(flag) !== Date.parse(header.now)
@@ -179,7 +212,9 @@ function resolveQueries(brain: BrainContext, queries: EvalQuery[], now: Date): R
   const load = (): FrontmatterDocument[] =>
     (documents ??= getMarkdownFiles(brain.root, brain.taxonomy).flatMap((path) => {
       try {
-        const parsed = parseFrontmatter(readFileSync(join(brain.root, path), "utf-8"), { dataOnly: true });
+        const parsed = parseFrontmatter(readFileSync(join(brain.root, path), "utf-8"), {
+          dataOnly: true,
+        });
         return [{ path, data: parsed.data, raw: parsed.matter }];
       } catch {
         return []; // unreadable or invalid frontmatter: the indexer skips it too
@@ -189,7 +224,8 @@ function resolveQueries(brain: BrainContext, queries: EvalQuery[], now: Date): R
   const resolved = queries.map((query): ResolvedQuery => {
     if (!query.expect) return { ...query, expected: query.expected! };
     const expected = selectPaths(query.expect.select, load(), now);
-    if (expected.length === 0) empty.push(`${query.id}: ${JSON.stringify(query.expect.select)} at ${now.toISOString()}`);
+    if (expected.length === 0)
+      empty.push(`${query.id}: ${JSON.stringify(query.expect.select)} at ${now.toISOString()}`);
     return { ...query, expected };
   });
   if (empty.length > 0) {
@@ -219,7 +255,10 @@ function checkExpectedPaths(root: string, db: Database, queries: ResolvedQuery[]
     }
   }
   if (outside.length > 0) {
-    throw new EvalRefused(`${outside.length} expected path(s) resolve outside the brain root`, outside);
+    throw new EvalRefused(
+      `${outside.length} expected path(s) resolve outside the brain root`,
+      outside,
+    );
   }
   if (missing.length > 0) {
     throw new EvalRefused(`${missing.length} expected path(s) do not exist in the brain`, missing);
@@ -230,7 +269,7 @@ function checkExpectedPaths(root: string, db: Database, queries: ResolvedQuery[]
   if (unindexed.length > 0) {
     throw new EvalRefused(
       `${unindexed.length} expected path(s) are not in the index (excluded, or missing title/type)`,
-      unindexed
+      unindexed,
     );
   }
 }
@@ -258,7 +297,10 @@ function checkIndexFresh(brain: BrainContext, db: Database, scanner: Contaminati
       if (!hashes.has(path)) continue;
       const code = (e as NodeJS.ErrnoException).code;
       if (code === "ENOENT") present.delete(path); // gone since the scan: reported below
-      else stale.push(`${path}: cannot be read to check it against the index (${code ?? (e as Error).message})`);
+      else
+        stale.push(
+          `${path}: cannot be read to check it against the index (${code ?? (e as Error).message})`,
+        );
       continue;
     }
     if (hashes.has(path)) {
@@ -284,11 +326,10 @@ function checkIndexFresh(brain: BrainContext, db: Database, scanner: Contaminati
   if (stale.length > 0) {
     throw new EvalRefused(
       `the index is older than the markdown (${stale.length} file(s)) — run \`brain index\` first`,
-      stale
+      stale,
     );
   }
 }
-
 
 /** The rerank deadline a scoring run allows (it measures order, not latency). */
 const EVAL_RERANK_TIMEOUT_MS = 20_000;
@@ -298,7 +339,7 @@ async function runMode(
   mode: EvalMode,
   queries: ResolvedQuery[],
   opts: { rerank: "none" | "heuristic" | "jev"; ks: number[]; pool: number; now: Date },
-  deps: SearchDeps
+  deps: SearchDeps,
 ): Promise<QueryOutcome[]> {
   const outcomes: QueryOutcome[] = [];
   for (const query of queries) {
@@ -308,14 +349,14 @@ async function runMode(
       // The brain's taxonomy, as `brain search` passes it: the reranker's
       // recency half-lives come from its types, so without it the run would
       // score a ranking no user sees.
-      deps
+      deps,
     );
     // Any warning means the lane did not run as requested, and scoring the
     // fallback under the requested mode's name would misreport it.
     if (warnings.length > 0) {
       throw new EvalRefused(
         `the ${mode} lane degraded on query "${query.id}"`,
-        warnings.map((w) => `${mode}: ${w}`)
+        warnings.map((w) => `${mode}: ${w}`),
       );
     }
     outcomes.push(scoreQuery(mode, query, results, opts.ks));
@@ -356,7 +397,7 @@ async function runContext(
   now: Date,
   embeddings: EmbeddingProvider | undefined,
   warnings: string[],
-  rerank: RerankSetup
+  rerank: RerankSetup,
 ): Promise<{ budgets: number[]; rows: ContextRow[]; per_query: ContextOutcome[] }> {
   const searchWarnings = new Set<string>();
   const perQuery: ContextOutcome[] = [];
@@ -366,24 +407,40 @@ async function runContext(
     for (const query of queries) {
       const found: string[] = [];
       const report = emptyAssembleReport();
-      const output = await assembleContext(db, brain, { query: query.q, maxTokens: budget, embeddings, now, warnings: found, report, rerank });
+      const output = await assembleContext(db, brain, {
+        query: query.q,
+        maxTokens: budget,
+        embeddings,
+        now,
+        warnings: found,
+        report,
+        rerank,
+      });
       found.forEach((w) => searchWarnings.add(w));
       outcomes.push({
         budget,
         id: query.id,
         class: query.class,
-        answer_present: query.class === NO_ANSWER_CLASS ? null : answerPresent(output, report, query),
+        answer_present:
+          query.class === NO_ANSWER_CLASS ? null : answerPresent(output, report, query),
         budget_used: estimateTokens(output) / budget,
         sections: contextSections(report),
       });
     }
-    const answerable = outcomes.flatMap((o) => (o.answer_present === null ? [] : [o.answer_present ? 1 : 0]));
+    const answerable = outcomes.flatMap((o) =>
+      o.answer_present === null ? [] : [o.answer_present ? 1 : 0],
+    );
     const used = outcomes.map((o) => o.budget_used);
     rows.push({
       budget,
       n: answerable.length,
-      answer_present: answerable.length > 0 ? answerable.reduce((a, b) => a + b, 0) / answerable.length : null,
-      budget_used: { median: percentile(used, 50), p10: percentile(used, 10), p90: percentile(used, 90) },
+      answer_present:
+        answerable.length > 0 ? answerable.reduce((a, b) => a + b, 0) / answerable.length : null,
+      budget_used: {
+        median: percentile(used, 50),
+        p10: percentile(used, 10),
+        p90: percentile(used, 90),
+      },
     });
     perQuery.push(...outcomes);
   }
@@ -403,13 +460,19 @@ function printContext(context: { rows: ContextRow[] }): void {
     pct(r.budget_used.p90),
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...table.map((row) => row[i].length)));
-  const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i])).join("  ").trimEnd();
+  const line = (cells: string[]) =>
+    cells
+      .map((c, i) => c.padEnd(widths[i]))
+      .join("  ")
+      .trimEnd();
   console.log(line(header));
   for (const row of table) console.log(line(row));
 }
 
 function printBaseline(report: BaselineReport): void {
-  console.log(`\nAgainst the baseline${report.file ? ` ${report.file}` : ""} (recorded with ${report.version}):`);
+  console.log(
+    `\nAgainst the baseline${report.file ? ` ${report.file}` : ""} (recorded with ${report.version}):`,
+  );
   if (!report.comparable) {
     for (const reason of report.not_comparable) console.log(`  not comparable: ${reason}`);
     return;
@@ -419,7 +482,9 @@ function printBaseline(report: BaselineReport): void {
     `lost ${f.lost.length} (${list(f.lost)}), gained ${f.gained.length} (${list(f.gained)}), unchanged ${f.unchanged}`;
   for (const m of report.modes) {
     for (const [k, f] of Object.entries(m.hit_at)) {
-      console.log(`  [${m.mode}] hit@${k}: ${flips(f)}, sign test p ${f.sign_test_p.toPrecision(3)}`);
+      console.log(
+        `  [${m.mode}] hit@${k}: ${flips(f)}, sign test p ${f.sign_test_p.toPrecision(3)}`,
+      );
       for (const c of m.per_class) console.log(`      ${c.class}: ${flips(c.hit_at[k])}`);
     }
   }
@@ -438,12 +503,23 @@ function printHuman(
   perQuery: ShownOutcome[],
   ks: number[],
   meta: Record<string, unknown>,
-  warnings: string[]
+  warnings: string[],
 ): void {
-  console.log(`brain eval — ${meta.queries} queries, ${meta.documents} documents, now ${meta.now}\n`);
+  console.log(
+    `brain eval — ${meta.queries} queries, ${meta.documents} documents, now ${meta.now}\n`,
+  );
   for (const warning of warnings) console.log(`Warning: ${warning}`);
   if (warnings.length > 0) console.log();
-  const header = ["mode", "class", "n", ...ks.map((k) => `hit@${k}`), "MRR@10", "oracle", "top1 median", "current first"];
+  const header = [
+    "mode",
+    "class",
+    "n",
+    ...ks.map((k) => `hit@${k}`),
+    "MRR@10",
+    "oracle",
+    "top1 median",
+    "current first",
+  ];
   const table = rows.map((r) => [
     r.mode,
     r.class ?? "(all answerable)",
@@ -455,7 +531,11 @@ function printHuman(
     pct(r.current_first),
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...table.map((row) => row[i].length)));
-  const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i])).join("  ").trimEnd();
+  const line = (cells: string[]) =>
+    cells
+      .map((c, i) => c.padEnd(widths[i]))
+      .join("  ")
+      .trimEnd();
   console.log(line(header));
   for (const row of table) console.log(line(row));
 
@@ -480,7 +560,8 @@ function writeOut(root: string, outRel: string, data: string): void {
   if (!parent) throw new UsageError(`Output path is not inside the brain: ${outRel}`);
   const target = join(parent, basename(outRel));
   try {
-    if (isInScratch(root, outRel) || isInScratch(root, target)) writeScratchFile(root, outRel, data, { replace: true });
+    if (isInScratch(root, outRel) || isInScratch(root, target))
+      writeScratchFile(root, outRel, data, { replace: true });
     else writeFileSafely(target, data);
   } catch (error) {
     if (isWriteRefusal(error)) throw new UsageError((error as Error).message);
@@ -507,7 +588,11 @@ function lintSet(json: boolean, root: string, setPath: string, redact: boolean):
     queries = parseEvalSet(bytes.toString("utf-8")).queries;
   } catch (e) {
     if (e instanceof EvalSetError) {
-      return refuse(redact ? `${shown}: line ${e.line}: malformed (withheld by --redact)` : `${shown}: ${e.message}`);
+      return refuse(
+        redact
+          ? `${shown}: line ${e.line}: malformed (withheld by --redact)`
+          : `${shown}: ${e.message}`,
+      );
     }
     throw e;
   }
@@ -523,7 +608,8 @@ function lintSet(json: boolean, root: string, setPath: string, redact: boolean):
   };
   const found = titleLeaks(queries, titleOf);
   // A finding quotes a title and the query's words, so --redact keeps its count.
-  const warnings = redact && found.length > 0 ? [`${found.length} warning(s) withheld by --redact`] : found;
+  const warnings =
+    redact && found.length > 0 ? [`${found.length} warning(s) withheld by --redact`] : found;
   const envelope = {
     schema_version: EVAL_SCHEMA_VERSION,
     meta: {
@@ -534,7 +620,8 @@ function lintSet(json: boolean, root: string, setPath: string, redact: boolean):
     warnings,
   };
   emit(json, envelope, () => {
-    if (warnings.length === 0) console.log(`${redact ? "The set" : shown}: ${queries.length} queries, no lint findings.`);
+    if (warnings.length === 0)
+      console.log(`${redact ? "The set" : shown}: ${queries.length} queries, no lint findings.`);
     else for (const warning of warnings) console.log(`Warning: ${warning}`);
   });
   return 0;
@@ -544,7 +631,18 @@ export const evalCommand: CoreCommand = {
   summary: "Score a retrieval query set against this brain's index",
   flags: {
     boolean: ["allow-set-change", "context", "lint", "redact", "strict"],
-    value: ["baseline", "budgets", "k", "max-net-loss", "mode", "must-pass", "now", "out", "rerank", "set"],
+    value: [
+      "baseline",
+      "budgets",
+      "k",
+      "max-net-loss",
+      "mode",
+      "must-pass",
+      "now",
+      "out",
+      "rerank",
+      "set",
+    ],
   },
   helpBlock: HELP,
   async run(args, cli) {
@@ -563,9 +661,21 @@ export const evalCommand: CoreCommand = {
 
 async function runEval(args: string[], cli: CliContext): Promise<number> {
   const { args: pos, flags } = parseArgs(args);
-  if (pos.length > 0) throw new UsageError(`brain eval takes no positional arguments (got "${pos[0]}")`);
+  if (pos.length > 0)
+    throw new UsageError(`brain eval takes no positional arguments (got "${pos[0]}")`);
 
-  for (const name of ["set", "out", "mode", "rerank", "k", "now", "budgets", "baseline", "max-net-loss", "must-pass"]) {
+  for (const name of [
+    "set",
+    "out",
+    "mode",
+    "rerank",
+    "k",
+    "now",
+    "budgets",
+    "baseline",
+    "max-net-loss",
+    "must-pass",
+  ]) {
     if (flags[name] === true) throw new UsageError(`--${name} requires a value`);
   }
 
@@ -580,7 +690,10 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
   // under jev's name.
   let setup: RerankSetup;
   try {
-    setup = rerankSetup(cli.brain.config?.reranker, typeof flags.rerank === "string" ? flags.rerank : undefined);
+    setup = rerankSetup(
+      cli.brain.config?.reranker,
+      typeof flags.rerank === "string" ? flags.rerank : undefined,
+    );
   } catch (e) {
     throw new UsageError((e as Error).message);
   }
@@ -604,7 +717,8 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
   }
   const baselineFlag = typeof flags.baseline === "string" ? flags.baseline : undefined;
   for (const name of ["max-net-loss", "must-pass", "allow-set-change"]) {
-    if (flags[name] !== undefined && baselineFlag === undefined) throw new UsageError(`--${name} needs --baseline`);
+    if (flags[name] !== undefined && baselineFlag === undefined)
+      throw new UsageError(`--${name} needs --baseline`);
   }
   if (baselineFlag !== undefined && !ks.includes(1)) {
     throw new UsageError("--baseline gates on hit@1, so --k must include 1");
@@ -612,11 +726,17 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
   let maxNetLoss = 2;
   if (typeof flags["max-net-loss"] === "string") {
     const raw = flags["max-net-loss"];
-    if (!/^[1-9]\d{0,5}$/.test(raw)) throw new UsageError(`--max-net-loss takes a positive integer, got "${raw}"`);
+    if (!/^[1-9]\d{0,5}$/.test(raw))
+      throw new UsageError(`--max-net-loss takes a positive integer, got "${raw}"`);
     maxNetLoss = Number(raw);
   }
   const mustPass =
-    typeof flags["must-pass"] === "string" ? flags["must-pass"].split(",").map((c) => c.trim()).filter(Boolean) : [];
+    typeof flags["must-pass"] === "string"
+      ? flags["must-pass"]
+          .split(",")
+          .map((c) => c.trim())
+          .filter(Boolean)
+      : [];
   if (flags["must-pass"] !== undefined && mustPass.length === 0) {
     throw new UsageError("--must-pass takes one or more classes, comma-separated");
   }
@@ -627,7 +747,10 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
   }
 
   const root = cli.brain.root;
-  const setPath = resolve(root, typeof flags.set === "string" ? flags.set : join("evals", "retrieval.jsonl"));
+  const setPath = resolve(
+    root,
+    typeof flags.set === "string" ? flags.set : join("evals", "retrieval.jsonl"),
+  );
   if (flags.lint === true) return lintSet(cli.json, root, setPath, redact);
   // Everything the CLI writes stays inside the brain (integration contract,
   // "Containment"): checked before any search runs, and again at the write.
@@ -662,7 +785,10 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
     checkIndexFresh(cli.brain, db, scanner);
     const contamination = scanner.warnings();
     if (contamination.length > 0 && flags.strict === true) {
-      throw new EvalRefused(`${contamination.length} indexed document(s) contain the set's queries (--strict)`, contamination);
+      throw new EvalRefused(
+        `${contamination.length} indexed document(s) contain the set's queries (--strict)`,
+        contamination,
+      );
     }
     const warnings = [...nowWarnings, ...contamination];
     // `brain context` always loads the extension; the context eval must
@@ -673,7 +799,10 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
     // score the fallback under the requested name: refuse, like a degraded lane.
     const requestedRerank = typeof flags.rerank === "string" ? flags.rerank : envRerankMode();
     if (setup.warning && requestedRerank === "jev" && setup.rerank !== "jev") {
-      throw new EvalRefused(`${typeof flags.rerank === "string" ? "--rerank jev" : "BRAIN_RERANK_MODE=jev"} cannot run`, [setup.warning]);
+      throw new EvalRefused(
+        `${typeof flags.rerank === "string" ? "--rerank jev" : "BRAIN_RERANK_MODE=jev"} cannot run`,
+        [setup.warning],
+      );
     }
     if (setup.warning) warnings.push(setup.warning);
     const pool = poolSize(ks);
@@ -683,9 +812,18 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
       // The eval measures ranking, not latency: a reranker gets a generous
       // deadline, so a slow call is not scored as a degraded lane.
       const rerankDeps = setup.deps.reranker
-        ? { ...setup.deps, rerankTimeoutMs: Math.max(setup.deps.rerankTimeoutMs ?? 0, EVAL_RERANK_TIMEOUT_MS) }
+        ? {
+            ...setup.deps,
+            rerankTimeoutMs: Math.max(setup.deps.rerankTimeoutMs ?? 0, EVAL_RERANK_TIMEOUT_MS),
+          }
         : {};
-      const outcomes = await runMode(db, mode, queries, { rerank: rerankFlag, ks, pool, now }, { embeddings: cli.embeddings, taxonomy: cli.brain.taxonomy, ...rerankDeps });
+      const outcomes = await runMode(
+        db,
+        mode,
+        queries,
+        { rerank: rerankFlag, ks, pool, now },
+        { embeddings: cli.embeddings, taxonomy: cli.brain.taxonomy, ...rerankDeps },
+      );
       perQuery.push(...outcomes);
       rows.push(...aggregate(mode, outcomes, ks));
     }
@@ -712,13 +850,21 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
       now: now.toISOString(),
     };
     const context =
-      budgets.length > 0 ? await runContext(db, cli.brain, queries, budgets, now, cli.embeddings, warnings, {
-          ...setup,
-          warning: undefined,
-          deps: setup.deps.reranker
-            ? { ...setup.deps, rerankTimeoutMs: Math.max(setup.deps.rerankTimeoutMs ?? 0, EVAL_RERANK_TIMEOUT_MS) }
-            : setup.deps,
-        }) : undefined;
+      budgets.length > 0
+        ? await runContext(db, cli.brain, queries, budgets, now, cli.embeddings, warnings, {
+            ...setup,
+            warning: undefined,
+            deps: setup.deps.reranker
+              ? {
+                  ...setup.deps,
+                  rerankTimeoutMs: Math.max(
+                    setup.deps.rerankTimeoutMs ?? 0,
+                    EVAL_RERANK_TIMEOUT_MS,
+                  ),
+                }
+              : setup.deps,
+          })
+        : undefined;
     let envelope: Record<string, unknown> = {
       schema_version: EVAL_SCHEMA_VERSION,
       meta,
@@ -733,7 +879,11 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
       const current = parseStoredRun(JSON.stringify(envelope));
       baseline = {
         file: displayPath(root, resolve(root, baselineFlag!)),
-        ...compareRuns(stored, current, { maxNetLoss, mustPass, allowSetChange: flags["allow-set-change"] === true }),
+        ...compareRuns(stored, current, {
+          maxNetLoss,
+          mustPass,
+          allowSetChange: flags["allow-set-change"] === true,
+        }),
       };
       envelope.baseline = baseline;
     }
@@ -764,7 +914,8 @@ async function runEval(args: string[], cli: CliContext): Promise<number> {
     console.error(`brain eval refused: ${e.reason}`);
     // A reason carries counts, query IDs and the paths the user passed; the
     // details name documents and quote search warnings.
-    if (redact && e.details.length > 0) console.error(`  ${e.details.length} detail(s) withheld by --redact`);
+    if (redact && e.details.length > 0)
+      console.error(`  ${e.details.length} detail(s) withheld by --redact`);
     else for (const detail of e.details) console.error(`  ${detail}`);
     return 2;
   } finally {

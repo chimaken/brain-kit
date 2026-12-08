@@ -20,7 +20,8 @@
 import type { SpeechProvider, SpeechSession } from "@schlessera/brain-ui-sdk/server";
 import { defineSpeechProvider } from "@schlessera/brain-ui-sdk/server";
 
-export const GEMINI_AUTH_TOKENS_URL = "https://generativelanguage.googleapis.com/v1beta/auth_tokens";
+export const GEMINI_AUTH_TOKENS_URL =
+  "https://generativelanguage.googleapis.com/v1beta/auth_tokens";
 // The installed @google/genai 2.24.0 connects ephemeral tokens to this v1alpha
 // constrained endpoint; Google's token guide says v1beta. #3710 qualifies which
 // one Google accepts. The server mints the URL, so a correction is server-only.
@@ -55,7 +56,8 @@ function geminiVocabulary(keyterms: readonly string[]): string[] {
   for (const raw of keyterms) {
     if (terms.length >= GEMINI_MAX_VOCABULARY_TERMS) break;
     const term = typeof raw === "string" ? raw.trim() : "";
-    if (!term || seen.has(term) || encoder.encode(term).byteLength > GEMINI_MAX_TERM_BYTES) continue;
+    if (!term || seen.has(term) || encoder.encode(term).byteLength > GEMINI_MAX_TERM_BYTES)
+      continue;
     seen.add(term);
     terms.push(term);
   }
@@ -71,18 +73,30 @@ function geminiLockedSetup(vocabulary: readonly string[], mode: "SMART" | "VERBA
   const setup = {
     model: GEMINI_TRANSCRIBE_MODEL,
     generationConfig: { responseModalities: ["TEXT"] },
-    inputAudioTranscription: { mode, languageCodes: [...GEMINI_LANGUAGE_CODES], ...(vocabulary.length ? { customVocabulary: [...vocabulary] } : {}) },
+    inputAudioTranscription: {
+      mode,
+      languageCodes: [...GEMINI_LANGUAGE_CODES],
+      ...(vocabulary.length ? { customVocabulary: [...vocabulary] } : {}),
+    },
   };
-  const fieldMask = ["model", "generationConfig.responseModalities", "inputAudioTranscription.mode", "inputAudioTranscription.languageCodes", ...(vocabulary.length ? ["inputAudioTranscription.customVocabulary"] : [])].join(",");
+  const fieldMask = [
+    "model",
+    "generationConfig.responseModalities",
+    "inputAudioTranscription.mode",
+    "inputAudioTranscription.languageCodes",
+    ...(vocabulary.length ? ["inputAudioTranscription.customVocabulary"] : []),
+  ].join(",");
   return { setup, fieldMask };
 }
 
 export function createGeminiSpeechProvider(apiKey: string): SpeechProvider {
-  if (typeof apiKey !== "string" || !apiKey.trim()) throw new Error("Gemini dictation requires GEMINI_API_KEY.");
+  if (typeof apiKey !== "string" || !apiKey.trim())
+    throw new Error("Gemini dictation requires GEMINI_API_KEY.");
   return defineSpeechProvider({
     id: "gemini",
     label: "Google Gemini 3.5 Transcribe Live",
-    destination: "Microphone audio streams from this browser to Google (gemini-3.5-transcribe-live).",
+    destination:
+      "Microphone audio streams from this browser to Google (gemini-3.5-transcribe-live).",
     capabilities: {
       streaming: true,
       interimResults: true,
@@ -122,8 +136,13 @@ export function createGeminiSpeechProvider(apiKey: string): SpeechProvider {
         throw new Error(GEMINI_SESSION_FAILED);
       }
       let name: unknown;
-      try { name = ((await response.json()) as { name?: unknown } | null)?.name; } catch { throw new Error(GEMINI_SESSION_FAILED); }
-      if (typeof name !== "string" || !TOKEN_NAME.test(name)) throw new Error(GEMINI_SESSION_FAILED);
+      try {
+        name = ((await response.json()) as { name?: unknown } | null)?.name;
+      } catch {
+        throw new Error(GEMINI_SESSION_FAILED);
+      }
+      if (typeof name !== "string" || !TOKEN_NAME.test(name))
+        throw new Error(GEMINI_SESSION_FAILED);
       return {
         url: GEMINI_TRANSCRIBE_URL,
         token: name,

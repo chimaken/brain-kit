@@ -1,18 +1,47 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { StatusIndicator, type StatusIndicatorOperation, type StatusIndicatorState } from "../src/index.js";
+import {
+  StatusIndicator,
+  type StatusIndicatorOperation,
+  type StatusIndicatorState,
+} from "../src/index.js";
 import { statusIndicatorLead } from "../src/chrome/StatusIndicator.js";
 
-const op = (id: string, state: StatusIndicatorState, stateLabel = `${id} ${state}`): StatusIndicatorOperation => ({ id, state, stateLabel });
-const render = (operations: StatusIndicatorOperation[]) => renderToStaticMarkup(
-  <StatusIndicator label="Draft" summary="Odysseus's raft list is being saved." title="Draft status" operations={operations} />);
+const op = (
+  id: string,
+  state: StatusIndicatorState,
+  stateLabel = `${id} ${state}`,
+): StatusIndicatorOperation => ({ id, state, stateLabel });
+const render = (operations: StatusIndicatorOperation[]) =>
+  renderToStaticMarkup(
+    <StatusIndicator
+      label="Draft"
+      summary="Odysseus's raft list is being saved."
+      title="Draft status"
+      operations={operations}
+    />,
+  );
 
 test("the approved priority is refused, failed, unknown, attention, active, queued, success, idle", () => {
-  const order: StatusIndicatorState[] = ["refused", "failed", "unknown", "attention", "active", "queued", "success", "idle"];
+  const order: StatusIndicatorState[] = [
+    "refused",
+    "failed",
+    "unknown",
+    "attention",
+    "active",
+    "queued",
+    "success",
+    "idle",
+  ];
   for (let i = 0; i < order.length; i++) {
-    const operations = order.slice(i).reverse().map((state, n) => op(`op-${n}`, state));
-    expect(statusIndicatorLead(operations)?.state, `lead of ${order.slice(i).join(",")}`).toBe(order[i]);
+    const operations = order
+      .slice(i)
+      .reverse()
+      .map((state, n) => op(`op-${n}`, state));
+    expect(statusIndicatorLead(operations)?.state, `lead of ${order.slice(i).join(",")}`).toBe(
+      order[i],
+    );
   }
   // Ties keep the first operation in the consumer's order.
   expect(statusIndicatorLead([op("a", "failed"), op("b", "failed")])?.id).toBe("a");
@@ -21,7 +50,16 @@ test("the approved priority is refused, failed, unknown, attention, active, queu
 
 test("each state has its own existing glyph, tone and accessible name", () => {
   const glyphs = new Set<string>();
-  const expected: Record<StatusIndicatorState, string> = { active: "amber", queued: "neutral", success: "teal", attention: "gold", unknown: "gold", failed: "red", refused: "red", idle: "neutral" };
+  const expected: Record<StatusIndicatorState, string> = {
+    active: "amber",
+    queued: "neutral",
+    success: "teal",
+    attention: "gold",
+    unknown: "gold",
+    failed: "red",
+    refused: "red",
+    idle: "neutral",
+  };
   for (const [state, tone] of Object.entries(expected) as [StatusIndicatorState, string][]) {
     const html = render([op("raft", state, `Raft ${state}`)]);
     expect(html).toContain(`data-status-indicator="${state}"`);
@@ -41,8 +79,20 @@ test("unknown never renders the success glyph", () => {
 });
 
 test("a native named control with no native title, no details or actions until opened", () => {
-  const html = renderToStaticMarkup(<StatusIndicator label="Chat deletions" summary="One removal is unconfirmed." title="Chat deletions"
-    operations={[{ ...op("del-1", "unknown", "Couldn't confirm removal"), facts: [{ key: "Requested", value: "12 Jul 2026, 09:14" }], actions: <button type="button">Check now</button> }]} />);
+  const html = renderToStaticMarkup(
+    <StatusIndicator
+      label="Chat deletions"
+      summary="One removal is unconfirmed."
+      title="Chat deletions"
+      operations={[
+        {
+          ...op("del-1", "unknown", "Couldn't confirm removal"),
+          facts: [{ key: "Requested", value: "12 Jul 2026, 09:14" }],
+          actions: <button type="button">Check now</button>,
+        },
+      ]}
+    />,
+  );
   expect(html.match(/<button/g)).toHaveLength(1);
   expect(html).toContain('type="button"');
   expect(html).toContain('aria-haspopup="dialog"');
@@ -71,7 +121,15 @@ test("an empty list reserves the slot without a control and is never success", (
 
 test("announce={false} renders no live region, for a consumer that announces the change itself (#3155)", () => {
   expect(render([op("raft", "failed")])).toContain("data-status-live");
-  const quiet = renderToStaticMarkup(<StatusIndicator label="Message 1 of 1" summary="Not sent" title="Unsent message" announce={false} operations={[op("raft", "failed", "Not sent")]} />);
+  const quiet = renderToStaticMarkup(
+    <StatusIndicator
+      label="Message 1 of 1"
+      summary="Not sent"
+      title="Unsent message"
+      announce={false}
+      operations={[op("raft", "failed", "Not sent")]}
+    />,
+  );
   expect(quiet).not.toContain("data-status-live");
   expect(quiet).not.toContain("aria-live");
   expect(quiet).toContain('aria-label="Message 1 of 1: Not sent. Details."');

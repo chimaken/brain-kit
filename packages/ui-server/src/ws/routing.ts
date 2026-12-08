@@ -10,7 +10,7 @@ export async function resolveTurnTarget(
   registry: BackendRegistry,
   catalog: SessionCatalog,
   sessionId: string | undefined,
-  requested: string | undefined
+  requested: string | undefined,
 ): Promise<{ profileId?: string; backend: AgentBackend; droppedPin?: string }> {
   if (sessionId) {
     const backend = await registry.getBackendForSession(catalog.getStoredBackendId(sessionId));

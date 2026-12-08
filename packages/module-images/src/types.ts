@@ -180,7 +180,7 @@ export interface Provider {
 export class ImageProviderError extends Error {
   constructor(
     message: string,
-    readonly opts: { retryable: boolean; status?: number; code?: string } = { retryable: false }
+    readonly opts: { retryable: boolean; status?: number; code?: string } = { retryable: false },
   ) {
     super(message);
     this.name = "ImageProviderError";

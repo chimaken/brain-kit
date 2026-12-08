@@ -195,7 +195,11 @@ function PreviewCard(p: LinkPreviewCardProps) {
 // ---------------------------------------------------------------------------
 
 /** The fixed provenance sentence: names what the brain wrote, and says the page was not opened. */
-function attribution(title: string | undefined, description: string | undefined, checked: boolean): string {
+function attribution(
+  title: string | undefined,
+  description: string | undefined,
+  checked: boolean,
+): string {
   const words =
     title && description
       ? "Title and summary by the brain"
@@ -231,7 +235,12 @@ function Host({ host, id }: { host: string; id?: string }) {
       {labels.map((label, i) => (
         <span
           key={i}
-          style={{ display: "inline-block", maxWidth: "100%", overflowWrap: "anywhere", verticalAlign: "top" }}
+          style={{
+            display: "inline-block",
+            maxWidth: "100%",
+            overflowWrap: "anywhere",
+            verticalAlign: "top",
+          }}
         >
           {i < labels.length - 1 ? `${label}.` : label}
         </span>
@@ -341,7 +350,12 @@ function LinkCard(p: LinkPreviewCardProps & { url: string }) {
 
   if (!verdict.ok) {
     return (
-      <section aria-label="Link withheld" aria-describedby={reasonId} data-link-card="withheld" style={box}>
+      <section
+        aria-label="Link withheld"
+        aria-describedby={reasonId}
+        data-link-card="withheld"
+        style={box}
+      >
         <div
           style={{
             display: "flex",
@@ -356,7 +370,10 @@ function LinkCard(p: LinkPreviewCardProps & { url: string }) {
           <Icon icon="trust" size={12} color={accent.neutral.ink} />
           Link withheld
         </div>
-        <span id={reasonId} style={{ ...note, font: `400 11.5px/1.45 ${font.body}`, color: color.inkDim }}>
+        <span
+          id={reasonId}
+          style={{ ...note, font: `400 11.5px/1.45 ${font.body}`, color: color.inkDim }}
+        >
           {refusalSentence(verdict)}
         </span>
         {title || description ? (
@@ -418,7 +435,12 @@ function LinkCard(p: LinkPreviewCardProps & { url: string }) {
           {verdict.path ? (
             <span
               data-link-path=""
-              style={{ ...note, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+              style={{
+                ...note,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
             >
               {verdict.path}
             </span>
@@ -428,7 +450,9 @@ function LinkCard(p: LinkPreviewCardProps & { url: string }) {
       <div id={wordsId}>
         {title ? <b style={titleStyle}>{title}</b> : null}
         {description ? (
-          <span style={title ? descriptionStyle : { ...descriptionStyle, marginTop: 0 }}>{description}</span>
+          <span style={title ? descriptionStyle : { ...descriptionStyle, marginTop: 0 }}>
+            {description}
+          </span>
         ) : null}
         {/* The host alone carries a card the brain wrote no words for. */}
         {title || description ? null : (
@@ -506,7 +530,11 @@ function LinkCard(p: LinkPreviewCardProps & { url: string }) {
       ) : null}
       {/* Always mounted, so the announcement lands in a live region that
           already existed when its text changed. */}
-      <span aria-live="polite" data-link-copied="" style={copied ? note : { display: "block", height: 0, overflow: "hidden" }}>
+      <span
+        aria-live="polite"
+        data-link-copied=""
+        style={copied ? note : { display: "block", height: 0, overflow: "hidden" }}
+      >
         {copied ? "Address copied" : ""}
       </span>
     </section>

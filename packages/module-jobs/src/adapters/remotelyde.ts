@@ -53,13 +53,17 @@ export class RemotelyDeAdapter extends BaseAdapter {
     const seenIds = new Set<string>();
 
     for (let page = 1; page <= PAGES_TO_FETCH; page++) {
-      const url = page === 1 ? `${ORIGIN}${LISTING_PATH}` : `${ORIGIN}${LISTING_PATH}/seite/${page}`;
+      const url =
+        page === 1 ? `${ORIGIN}${LISTING_PATH}` : `${ORIGIN}${LISTING_PATH}/seite/${page}`;
       try {
         this.ctx.log(`[remotelyde] Fetching page ${page}...`);
 
-        const fetched = await this.http.getPage(url, this.fetchOptions(opts, {
-          delayMs: 2000,
-        }));
+        const fetched = await this.http.getPage(
+          url,
+          this.fetchOptions(opts, {
+            delayMs: 2000,
+          }),
+        );
 
         const { jobs, missing } = this.parseCards(fetched.body);
         for (const [field, count] of Object.entries(missing)) {
@@ -130,7 +134,7 @@ export class RemotelyDeAdapter extends BaseAdapter {
           .find("span.text-accent-search")
           .map((_j, badge) => $(badge).text())
           .get()
-          .join(" · ")
+          .join(" · "),
       ).filter(Boolean);
       const company = card.find("span.truncate").first().text().trim() || (metaParts.shift() ?? "");
 

@@ -18,27 +18,75 @@ import { webRoutingRefusal } from "../../web-tools/routing.js";
  * refuse once a scope is blocked and count each admitted provider request at
  * unknown cost. A turn without a frozen policy admits no recipient.
  */
-export function createWebAccess(ctx: Pick<BridgeContext, "host" | "turn" | "turnId" | "principalId" | "signal" | "backendId" | "workerProfile" | "current" | "recordingAvailable">,
-  transcript: Pick<TurnTranscript, "collectedSessionId">, governance: MakeBridgeOptions["governance"],
-  providerMasks?: MakeBridgeOptions["providerMasks"]): Partial<BridgeSlice<"webAccess">> {
-  const { host, turn, turnId, principalId, signal, backendId, workerProfile, current, recordingAvailable } = ctx;
+export function createWebAccess(
+  ctx: Pick<
+    BridgeContext,
+    | "host"
+    | "turn"
+    | "turnId"
+    | "principalId"
+    | "signal"
+    | "backendId"
+    | "workerProfile"
+    | "current"
+    | "recordingAvailable"
+  >,
+  transcript: Pick<TurnTranscript, "collectedSessionId">,
+  governance: MakeBridgeOptions["governance"],
+  providerMasks?: MakeBridgeOptions["providerMasks"],
+): Partial<BridgeSlice<"webAccess">> {
+  const {
+    host,
+    turn,
+    turnId,
+    principalId,
+    signal,
+    backendId,
+    workerProfile,
+    current,
+    recordingAvailable,
+  } = ctx;
   const broker = host.webTools;
   if (!broker || backendId !== "pi") return {};
   const authority = (sessionId: string): WebCallAuthority => ({
     async admit(recipient): Promise<WebCallRefusal | null> {
-      if (!governance) return { code: "policy_denied", message: "This turn has no frozen governance policy, so no web provider could be admitted." };
-      const exposures = host.governedTurns ? await host.governedTurns.exposures([sessionId]) : undefined;
-      const routed = webRoutingRefusal(governance.policy.policy, providerMasks?.typeFolders, exposures, recipient);
+      if (!governance)
+        return {
+          code: "policy_denied",
+          message:
+            "This turn has no frozen governance policy, so no web provider could be admitted.",
+        };
+      const exposures = host.governedTurns
+        ? await host.governedTurns.exposures([sessionId])
+        : undefined;
+      const routed = webRoutingRefusal(
+        governance.policy.policy,
+        providerMasks?.typeFolders,
+        exposures,
+        recipient,
+      );
       if (routed) return routed;
       if (!host.budgets) return null;
       try {
         const blocked = await host.budgets.providerAdmission(turnId, governance.policy.policy);
-        return blocked ? { code: "budget_exceeded", message: new BudgetExceeded(blocked, "mid_turn").message } : null;
-      } catch { return { code: "unavailable", message: "Budget accounting is unavailable for this turn, so nothing was sent." }; }
+        return blocked
+          ? { code: "budget_exceeded", message: new BudgetExceeded(blocked, "mid_turn").message }
+          : null;
+      } catch {
+        return {
+          code: "unavailable",
+          message: "Budget accounting is unavailable for this turn, so nothing was sent.",
+        };
+      }
     },
     attempt(event) {
       // A failed write leaves the turn's accounting to refuse its next admission.
-      void host.budgets?.observeWebProvider(turnId, { attemptId: `web:${event.callId}:${crypto.randomUUID()}`, host: event.host }).catch(() => {});
+      void host.budgets
+        ?.observeWebProvider(turnId, {
+          attemptId: `web:${event.callId}:${crypto.randomUUID()}`,
+          host: event.host,
+        })
+        .catch(() => {});
     },
   });
   return {
@@ -46,12 +94,31 @@ export function createWebAccess(ctx: Pick<BridgeContext, "host" | "turn" | "turn
       const sessionId = transcript.collectedSessionId ?? turn.sessionId ?? null;
       const profile = workerProfile?.actualProfile;
       if (!sessionId || !profile) {
-        return { ok: false, tool: call.tool, error: { code: "unavailable", message: "Web tools run only in a governed or strict conversation." } };
+        return {
+          ok: false,
+          tool: call.tool,
+          error: {
+            code: "unavailable",
+            message: "Web tools run only in a governed or strict conversation.",
+          },
+        };
       }
-      return broker.call({ principalId, sessionId, turnId, toolCallId: call.toolCallId, profile, policyRevision: governance?.policy.hash ?? null },
+      return broker.call(
+        {
+          principalId,
+          sessionId,
+          turnId,
+          toolCallId: call.toolCallId,
+          profile,
+          policyRevision: governance?.policy.hash ?? null,
+        },
         // A journal hold pauses effects but revokes nothing; principal authority and
         // qualified input recording must both still hold when a result returns.
-        call, signal, () => current() && recordingAvailable(), authority(sessionId));
+        call,
+        signal,
+        () => current() && recordingAvailable(),
+        authority(sessionId),
+      );
     },
   };
 }

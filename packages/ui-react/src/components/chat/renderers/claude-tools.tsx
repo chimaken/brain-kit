@@ -54,8 +54,7 @@ const bashSemantics: ToolSemantics = {
 
 /** Claude's file-writing tools all name their target in the input. */
 const writeSemantics: ToolSemantics = {
-  writePath: (tool) =>
-    str(tool.input?.file_path) || str(tool.input?.notebook_path) || null,
+  writePath: (tool) => str(tool.input?.file_path) || str(tool.input?.notebook_path) || null,
 };
 
 /** Per-tool contract extras beyond the shared switch-based views. */
@@ -84,9 +83,12 @@ export const claudeToolPack: RendererPack = {
   backend: "claude",
   renderers: [
     ...CLAUDE_TOOL_NAMES.map(claudeRenderer),
-    { match: "mcp__brain__brain_search", icon: getToolIcon("Grep"),
-      summary: tool => str(tool.input?.query) || null,
+    {
+      match: "mcp__brain__brain_search",
+      icon: getToolIcon("Grep"),
+      summary: (tool) => str(tool.input?.query) || null,
       Input: ({ tool }) => <ToolInputView tool={asToolCall(tool)} />,
-      Output: SearchResultsOutput },
+      Output: SearchResultsOutput,
+    },
   ],
 };

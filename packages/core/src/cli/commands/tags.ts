@@ -49,12 +49,15 @@ export function summarizeTagReport(report: TagReport): string {
     `${report.redundant.length} redundant tag(s)`,
     `${report.aliasHits.length} alias hit(s)`,
   ];
-  if (report.outOfVocabulary) parts.push(`${report.outOfVocabulary.length} out-of-vocabulary tag(s)`);
+  if (report.outOfVocabulary)
+    parts.push(`${report.outOfVocabulary.length} out-of-vocabulary tag(s)`);
   return parts.join(", ");
 }
 
 function printHuman(report: TagReport): void {
-  console.log(`${report.tags} tag(s) across ${report.documents} document(s): ${summarizeTagReport(report)}`);
+  console.log(
+    `${report.tags} tag(s) across ${report.documents} document(s): ${summarizeTagReport(report)}`,
+  );
 
   if (report.variantGroups.length > 0) {
     console.log("\nVariant groups (proposed canonical first):");
@@ -62,13 +65,14 @@ function printHuman(report: TagReport): void {
       const others = group.members.filter((m) => m.tag !== group.canonical);
       const keep = group.members.find((m) => m.tag === group.canonical)!;
       console.log(
-        `  ${keep.tag} (${keep.count}) ← ${others.map((m) => `${m.tag} (${m.count})`).join(", ")}`
+        `  ${keep.tag} (${keep.count}) ← ${others.map((m) => `${m.tag} (${m.count})`).join(", ")}`,
       );
     }
   }
   if (report.redundant.length > 0) {
     console.log("\nRedundant tags:");
-    for (const r of report.redundant) console.log(`  ${r.path}: ${r.tag} (repeats its ${r.repeats})`);
+    for (const r of report.redundant)
+      console.log(`  ${r.path}: ${r.tag} (repeats its ${r.repeats})`);
   }
   if (report.aliasHits.length > 0) {
     console.log("\nAlias hits:");
@@ -92,7 +96,8 @@ function closeQuietly(db: Database | null): void {
 function printApply(report: TagApplyReport & { warnings: string[] }, dryRun: boolean): void {
   const verb = dryRun ? "Would rewrite" : "Rewrote";
   console.log(`${verb} tags in ${report.files.length} file(s).`);
-  for (const f of report.files) console.log(`  ${f.path}: [${f.from.join(", ")}] → [${f.to.join(", ")}]`);
+  for (const f of report.files)
+    console.log(`  ${f.path}: [${f.from.join(", ")}] → [${f.to.join(", ")}]`);
   if (report.skipped.length > 0) {
     console.log(`\nSkipped ${report.skipped.length} file(s):`);
     for (const s of report.skipped) console.log(`  ${s.path}: ${s.reason}`);
@@ -106,7 +111,8 @@ export const tagsCommand: CoreCommand = {
   helpBlock: HELP,
   async run(args, cli) {
     const { args: pos, flags } = parseArgs(args);
-    if (pos.length > 0) throw new UsageError(`brain tags takes no positional arguments (got "${pos[0]}")`);
+    if (pos.length > 0)
+      throw new UsageError(`brain tags takes no positional arguments (got "${pos[0]}")`);
 
     if (flags.apply === true) {
       if (flags.only === true) throw new UsageError("--only needs a tag");
@@ -145,12 +151,14 @@ export const tagsCommand: CoreCommand = {
           // exactly the bytes the rewrite wrote. A file edited since is left
           // for silent-edit detection.
           try {
-            warnings.push(...(await indexAndAccept(db, cli.brain.root, cli.brain.taxonomy, written)));
+            warnings.push(
+              ...(await indexAndAccept(db, cli.brain.root, cli.brain.taxonomy, written)),
+            );
           } catch (e) {
             indexFailed = true;
             warnings.push(
               `reindexing the rewritten files failed (${(e as Error).message}); ` +
-                "run `brain index`, then `brain accept-mtime <path>` for each rewritten file"
+                "run `brain index`, then `brain accept-mtime <path>` for each rewritten file",
             );
           }
         }

@@ -19,7 +19,7 @@ import { MUTATING_TOOL_MATCHER } from "../src/tool-policy";
 
 function backendFor(
   run: (options: Options) => AsyncGenerator<unknown>,
-  decision: PermissionDecision
+  decision: PermissionDecision,
 ): {
   frames: ServerMessage[];
   permissionCalls: PermissionRequest[];
@@ -72,18 +72,14 @@ describe("createClaudeBackend permission characterization", () => {
       (options) =>
         (async function* () {
           yield init;
-          sdkDecision = await options.canUseTool!(
-            "mcp__external__search",
-            originalInput,
-            {
-              signal: new AbortController().signal,
-              toolUseID: "tool-allow",
-              description: "Search the external catalog",
-            } as never
-          );
+          sdkDecision = await options.canUseTool!("mcp__external__search", originalInput, {
+            signal: new AbortController().signal,
+            toolUseID: "tool-allow",
+            description: "Search the external catalog",
+          } as never);
           yield result;
         })(),
-      { behavior: "allow", updatedInput: { query: "after" } }
+      { behavior: "allow", updatedInput: { query: "after" } },
     );
 
     await harness.start();
@@ -110,17 +106,13 @@ describe("createClaudeBackend permission characterization", () => {
       (options) =>
         (async function* () {
           yield init;
-          sdkDecision = await options.canUseTool!(
-            "mcp__external__publish",
-            { id: 7 },
-            {
-              signal: new AbortController().signal,
-              toolUseID: "tool-deny",
-            } as never
-          );
+          sdkDecision = await options.canUseTool!("mcp__external__publish", { id: 7 }, {
+            signal: new AbortController().signal,
+            toolUseID: "tool-deny",
+          } as never);
           yield result;
         })(),
-      { behavior: "deny", message: "Publishing was not approved." }
+      { behavior: "deny", message: "Publishing was not approved." },
     );
 
     await harness.start();
@@ -155,8 +147,7 @@ describe("createClaudeBackend permission characterization", () => {
         (async function* () {
           yield init;
           const matcher = options.hooks?.PreToolUse?.[0];
-          if (!matcher)
-            throw new Error("missing mutating-tool PreToolUse hook");
+          if (!matcher) throw new Error("missing mutating-tool PreToolUse hook");
           hookOutput = await matcher.hooks[0]!(
             {
               hook_event_name: "PreToolUse",
@@ -165,14 +156,14 @@ describe("createClaudeBackend permission characterization", () => {
               tool_use_id: "bash-confirm",
             } as never,
             "bash-confirm",
-            { signal: new AbortController().signal }
+            { signal: new AbortController().signal },
           );
           yield result;
         })(),
       {
         behavior: "allow",
         updatedInput: { command: "git status --short" },
-      }
+      },
     );
 
     await harness.start();
@@ -207,10 +198,9 @@ describe("createClaudeBackend permission characterization", () => {
           // By matcher, not index: an enforced turn prepends another hook
           // (#124). The cases above predate that and pin a non-enforced turn.
           const matcher = options.hooks?.PreToolUse?.find(
-            (entry) => entry.matcher === MUTATING_TOOL_MATCHER
+            (entry) => entry.matcher === MUTATING_TOOL_MATCHER,
           );
-          if (!matcher)
-            throw new Error("missing mutating-tool PreToolUse hook");
+          if (!matcher) throw new Error("missing mutating-tool PreToolUse hook");
           hookOutput = await matcher.hooks[0]!(
             {
               hook_event_name: "PreToolUse",
@@ -219,11 +209,11 @@ describe("createClaudeBackend permission characterization", () => {
               tool_use_id: "bash-plain-allow",
             } as never,
             "bash-plain-allow",
-            { signal: new AbortController().signal }
+            { signal: new AbortController().signal },
           );
           yield result;
         })(),
-      { behavior: "allow" }
+      { behavior: "allow" },
     );
 
     await harness.start();
@@ -239,8 +229,7 @@ describe("createClaudeBackend permission characterization", () => {
         (async function* () {
           yield init;
           const matcher = options.hooks?.PreToolUse?.[0];
-          if (!matcher)
-            throw new Error("missing mutating-tool PreToolUse hook");
+          if (!matcher) throw new Error("missing mutating-tool PreToolUse hook");
           hookOutput = await matcher.hooks[0]!(
             {
               hook_event_name: "PreToolUse",
@@ -249,11 +238,11 @@ describe("createClaudeBackend permission characterization", () => {
               tool_use_id: "bash-deny",
             } as never,
             "bash-deny",
-            { signal: new AbortController().signal }
+            { signal: new AbortController().signal },
           );
           yield result;
         })(),
-      { behavior: "deny", message: "Keep the notes." }
+      { behavior: "deny", message: "Keep the notes." },
     );
 
     await harness.start();

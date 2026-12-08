@@ -44,7 +44,7 @@ export interface SiteSelectors {
 function readOne(
   card: any,
   field: Omit<FieldSelector, "fallbacks">,
-  pageUrl: string
+  pageUrl: string,
 ): string | undefined {
   const el = field.selector ? card.find(field.selector).first() : card;
   if (!el || el.length === 0) return undefined;
@@ -55,11 +55,7 @@ function readOne(
 }
 
 /** Read one field, trying its fallbacks in order. */
-export function readField(
-  card: any,
-  field: FieldSelector,
-  pageUrl: string
-): string | undefined {
+export function readField(card: any, field: FieldSelector, pageUrl: string): string | undefined {
   const direct = readOne(card, field, pageUrl);
   if (direct !== undefined) return direct;
   for (const fallback of field.fallbacks ?? []) {
@@ -79,7 +75,7 @@ export function readField(
 export function extractCards(
   $: CheerioAPI,
   selectors: SiteSelectors,
-  pageUrl: string
+  pageUrl: string,
 ): Array<Record<string, string>> {
   const records: Array<Record<string, string>> = [];
 

@@ -1,4 +1,13 @@
-import { Overlay, Button, IconButton, Callout, Composer as KitComposer, ModelPicker, ListRow, type ComposerState } from "@schlessera/brain-ui-kit";
+import {
+  Overlay,
+  Button,
+  IconButton,
+  Callout,
+  Composer as KitComposer,
+  ModelPicker,
+  ListRow,
+  type ComposerState,
+} from "@schlessera/brain-ui-kit";
 import { TrackChip } from "./track-chip.js";
 import { FileChip } from "./file-chip.js";
 import type { PendingTrack } from "../../lib/track-uploads.js";
@@ -200,8 +209,13 @@ export function ComposerView(p: ComposerViewProps) {
     remove();
     if (!hadFocus) return;
     setTimeout(() => {
-      const buttons = frame?.querySelectorAll<HTMLElement>('[data-file-chips] [data-file-chip] button[aria-label^="Remove "]');
-      const target = buttons?.[index] ?? buttons?.[index - 1] ?? frame?.querySelector<HTMLElement>('[role="button"][aria-label^="Attach"]');
+      const buttons = frame?.querySelectorAll<HTMLElement>(
+        '[data-file-chips] [data-file-chip] button[aria-label^="Remove "]',
+      );
+      const target =
+        buttons?.[index] ??
+        buttons?.[index - 1] ??
+        frame?.querySelector<HTMLElement>('[role="button"][aria-label^="Attach"]');
       target?.focus();
     }, 0);
   }
@@ -220,40 +234,139 @@ export function ComposerView(p: ComposerViewProps) {
     : `Photo, camera, ${p.onPickTracks ? "track files, " : ""}or paste.`;
   const attachMenu = (
     <div className={pointer ? "bk-focus-clip flex flex-col rounded-[inherit]" : "flex flex-col"}>
-      {!desktopFiles && <ListRow variant="group" icon="image" iconTone="teal" title="Photo library" subtitle="Pick images already on this device" onClick={p.onPickLibrary} />}
-      {!desktopFiles && <ListRow variant="group" icon="attach" iconTone="amber" title="Camera" subtitle="Take a photo now" onClick={p.onPickCamera} />}
-      {p.onPickFiles
-        ? <ListRow variant="group" icon="file" iconTone="teal" title={desktopFiles ? "Files…" : "Files"} subtitle="Images, PDFs, tracks, any file" onClick={p.onPickFiles} />
-        : p.onPickTracks && <ListRow variant="group" icon="file" iconTone="teal" title="Track files" subtitle="GPX, KML or GeoJSON" onClick={p.onPickTracks} />}
-      <ListRow variant="group" icon="copy" iconTone="neutral" title={desktopFiles ? "Paste or drop" : "Paste"}
-        subtitle={p.onPickFiles ? desktopFiles ? "Files paste or drop into the field" : "Files paste into the field" : "Images and track files paste into the field"} last />
+      {!desktopFiles && (
+        <ListRow
+          variant="group"
+          icon="image"
+          iconTone="teal"
+          title="Photo library"
+          subtitle="Pick images already on this device"
+          onClick={p.onPickLibrary}
+        />
+      )}
+      {!desktopFiles && (
+        <ListRow
+          variant="group"
+          icon="attach"
+          iconTone="amber"
+          title="Camera"
+          subtitle="Take a photo now"
+          onClick={p.onPickCamera}
+        />
+      )}
+      {p.onPickFiles ? (
+        <ListRow
+          variant="group"
+          icon="file"
+          iconTone="teal"
+          title={desktopFiles ? "Files…" : "Files"}
+          subtitle="Images, PDFs, tracks, any file"
+          onClick={p.onPickFiles}
+        />
+      ) : (
+        p.onPickTracks && (
+          <ListRow
+            variant="group"
+            icon="file"
+            iconTone="teal"
+            title="Track files"
+            subtitle="GPX, KML or GeoJSON"
+            onClick={p.onPickTracks}
+          />
+        )
+      )}
+      <ListRow
+        variant="group"
+        icon="copy"
+        iconTone="neutral"
+        title={desktopFiles ? "Paste or drop" : "Paste"}
+        subtitle={
+          p.onPickFiles
+            ? desktopFiles
+              ? "Files paste or drop into the field"
+              : "Files paste into the field"
+            : "Images and track files paste into the field"
+        }
+        last
+      />
     </div>
   );
 
   return (
-    <div ref={p.frameRef} data-composer="" className="relative mx-auto max-w-3xl" onKeyDown={onKeyDown} onPaste={onPaste} onDrop={onDrop} onDragOver={onDragOver}>
+    <div
+      ref={p.frameRef}
+      data-composer=""
+      className="relative mx-auto max-w-3xl"
+      onKeyDown={onKeyDown}
+      onPaste={onPaste}
+      onDrop={onDrop}
+      onDragOver={onDragOver}
+    >
       {p.dictation}
       {p.captureNotice && (
-        <div className="mb-2 flex items-start gap-2" role="status" data-capture-notice="local" onPointerDown={(event) => {
-          const button = (event.target as HTMLElement).closest('[role="button"]');
-          if (button && button !== document.activeElement) event.preventDefault();
-        }}>
-          <div data-capture-message="" className="min-w-0 flex-1"><Callout tone="amber" variant="boxed" icon="mic" text={p.captureNotice} /></div>
-          {p.onDismissCaptureNotice && <span data-capture-dismiss="" className="contents"><Button label="Dismiss" ariaLabel="Dismiss capture notice" tone="quiet" size="sm" block={false} reach onClick={p.onDismissCaptureNotice} /></span>}
+        <div
+          className="mb-2 flex items-start gap-2"
+          role="status"
+          data-capture-notice="local"
+          onPointerDown={(event) => {
+            const button = (event.target as HTMLElement).closest('[role="button"]');
+            if (button && button !== document.activeElement) event.preventDefault();
+          }}
+        >
+          <div data-capture-message="" className="min-w-0 flex-1">
+            <Callout tone="amber" variant="boxed" icon="mic" text={p.captureNotice} />
+          </div>
+          {p.onDismissCaptureNotice && (
+            <span data-capture-dismiss="" className="contents">
+              <Button
+                label="Dismiss"
+                ariaLabel="Dismiss capture notice"
+                tone="quiet"
+                size="sm"
+                block={false}
+                reach
+                onClick={p.onDismissCaptureNotice}
+              />
+            </span>
+          )}
         </div>
       )}
       {p.uploadNotice && (
         <div className="mb-2 flex items-start gap-2" role="status" data-upload-notice="">
-          <div className="min-w-0 flex-1" data-upload-notice-text=""><Callout tone="gold" variant="boxed" icon="attention" text={p.uploadNotice} /></div>
-          {p.onDismissUploadNotice && <Button label="Dismiss" ariaLabel="Dismiss upload notice" tone="quiet" size="sm" block={false} reach onClick={p.onDismissUploadNotice} />}
+          <div className="min-w-0 flex-1" data-upload-notice-text="">
+            <Callout tone="gold" variant="boxed" icon="attention" text={p.uploadNotice} />
+          </div>
+          {p.onDismissUploadNotice && (
+            <Button
+              label="Dismiss"
+              ariaLabel="Dismiss upload notice"
+              tone="quiet"
+              size="sm"
+              block={false}
+              reach
+              onClick={p.onDismissUploadNotice}
+            />
+          )}
         </div>
       )}
       {p.attachErrors.length > 0 && (
         <div className="mb-2 flex items-start gap-2" role="alert">
           <div className="min-w-0 flex-1">
-            <Callout tone="red" variant="banner" icon="failed" mono text={p.attachErrors.join(" · ")} />
+            <Callout
+              tone="red"
+              variant="banner"
+              icon="failed"
+              mono
+              text={p.attachErrors.join(" · ")}
+            />
           </div>
-          <Button label="Dismiss" tone="quiet" size="sm" block={false} onClick={p.onDismissErrors} />
+          <Button
+            label="Dismiss"
+            tone="quiet"
+            size="sm"
+            block={false}
+            onClick={p.onDismissErrors}
+          />
         </div>
       )}
 
@@ -261,74 +374,147 @@ export function ComposerView(p: ComposerViewProps) {
         <div className="mb-2 flex flex-wrap gap-2">
           {p.attachments.map((a, i) => (
             <div key={i} className="relative h-16 w-16 shrink-0">
-              <img src={a.previewUrl} alt={a.name} className="h-16 w-16 rounded-lg border border-border object-cover" />
-              <IconButton size="sm" tone="overlay" name={`Remove ${a.name}`} glyph={<X />}
-                style={{ position: "absolute", top: -8, right: -8 }} onClick={() => p.onRemoveAttachment(i)} />
+              <img
+                src={a.previewUrl}
+                alt={a.name}
+                className="h-16 w-16 rounded-lg border border-border object-cover"
+              />
+              <IconButton
+                size="sm"
+                tone="overlay"
+                name={`Remove ${a.name}`}
+                glyph={<X />}
+                style={{ position: "absolute", top: -8, right: -8 }}
+                onClick={() => p.onRemoveAttachment(i)}
+              />
             </div>
           ))}
         </div>
       )}
 
-      {p.onPickFiles && <div className="sr-only" aria-live="polite" data-file-announcement="">{p.fileAnnouncement ?? ""}</div>}
-      {fileCount > 0 && files && <div className="mb-2 grid gap-2" data-file-chips="">
-        {files.queued.map((item, i) => <FileChip key={item.id} queued={item}
-          onRemove={() => removeAndRefocus(i, () => p.onRemoveQueuedFile?.(item.id))} onRetry={() => p.onRetryQueuedFile?.(item.id)} />)}
-        {files.stored.map((entry, i) => <FileChip key={entry.file.fileId} stored={entry.file} detached={entry.detached} image={entry.image}
-          onRemove={() => removeAndRefocus(files.queued.length + i, () => p.onRemoveStoredFile?.(entry.file.fileId))} />)}
-      </div>}
+      {p.onPickFiles && (
+        <div className="sr-only" aria-live="polite" data-file-announcement="">
+          {p.fileAnnouncement ?? ""}
+        </div>
+      )}
+      {fileCount > 0 && files && (
+        <div className="mb-2 grid gap-2" data-file-chips="">
+          {files.queued.map((item, i) => (
+            <FileChip
+              key={item.id}
+              queued={item}
+              onRemove={() => removeAndRefocus(i, () => p.onRemoveQueuedFile?.(item.id))}
+              onRetry={() => p.onRetryQueuedFile?.(item.id)}
+            />
+          ))}
+          {files.stored.map((entry, i) => (
+            <FileChip
+              key={entry.file.fileId}
+              stored={entry.file}
+              detached={entry.detached}
+              image={entry.image}
+              onRemove={() =>
+                removeAndRefocus(files.queued.length + i, () =>
+                  p.onRemoveStoredFile?.(entry.file.fileId),
+                )
+              }
+            />
+          ))}
+        </div>
+      )}
 
-      {!!p.tracks?.length && <div className="mb-2 grid gap-2" aria-live="polite">{p.tracks.map(track => <TrackChip key={track.id} track={track} onRemove={() => p.onRemoveTrack?.(track.id)} onRetry={() => p.onRetryTrack?.(track.id)} />)}</div>}
+      {!!p.tracks?.length && (
+        <div className="mb-2 grid gap-2" aria-live="polite">
+          {p.tracks.map((track) => (
+            <TrackChip
+              key={track.id}
+              track={track}
+              onRemove={() => p.onRemoveTrack?.(track.id)}
+              onRetry={() => p.onRetryTrack?.(track.id)}
+            />
+          ))}
+        </div>
+      )}
 
       {p.palette}
 
       {/* The provider list, anchored above the field: the chip that opens it
           sits in the kit's hint line, so the list is the frame's. */}
-      {p.provider?.menuOpen && <ModelPicker id={pickerId} containerRef={p.providerMenuRef}
-        models={p.provider.options} selectedModelId={p.provider.selectedId} modelLocked={p.provider.locked}
-        phone={!pointer} defaultEffort={p.provider.defaultEffort} effortLevels={p.provider.effortLevels}
-        selectedEffort={p.provider.selectedEffort ?? null} onModel={p.onProviderSelect}
-        {...(p.provider.lockedAction ? { lockedAction: p.provider.lockedAction } : {})}
-        onEffort={(level) => { if (level === null || isThinkingLevel(level)) p.onEffortSelect(level); }} onDismiss={p.onProviderDismiss} />}
+      {p.provider?.menuOpen && (
+        <ModelPicker
+          id={pickerId}
+          containerRef={p.providerMenuRef}
+          models={p.provider.options}
+          selectedModelId={p.provider.selectedId}
+          modelLocked={p.provider.locked}
+          phone={!pointer}
+          defaultEffort={p.provider.defaultEffort}
+          effortLevels={p.provider.effortLevels}
+          selectedEffort={p.provider.selectedEffort ?? null}
+          onModel={p.onProviderSelect}
+          {...(p.provider.lockedAction ? { lockedAction: p.provider.lockedAction } : {})}
+          onEffort={(level) => {
+            if (level === null || isThinkingLevel(level)) p.onEffortSelect(level);
+          }}
+          onDismiss={p.onProviderDismiss}
+        />
+      )}
 
       {/* Capture is a MENU behind the paperclip (D37): a popover on a pointer
           screen, the kit sheet on a phone. */}
       {p.attachMenuOpen && pointer && (
-        <div role="menu" aria-label="Attach" className="absolute bottom-full left-4 z-popover mb-1 w-72 overflow-hidden rounded-xl border border-[var(--bk-color-edge)] bg-[var(--bk-color-raised)] shadow-2xl">
+        <div
+          role="menu"
+          aria-label="Attach"
+          className="absolute bottom-full left-4 z-popover mb-1 w-72 overflow-hidden rounded-xl border border-[var(--bk-color-edge)] bg-[var(--bk-color-raised)] shadow-2xl"
+        >
           {attachMenu}
         </div>
       )}
-      <Overlay open={p.attachMenuOpen && !pointer} variant="sheet" title="Attach" data-overlay-site="attach"
+      <Overlay
+        open={p.attachMenuOpen && !pointer}
+        variant="sheet"
+        title="Attach"
+        data-overlay-site="attach"
         subtitle={attachSubtitle}
-        onClose={p.onAttachToggle}>
+        onClose={p.onAttachToggle}
+      >
         {attachMenu}
       </Overlay>
 
-      {p.voiceField ?? <KitComposer
-        variant="send"
-        state={p.state}
-        placeholder={p.placeholder}
-        hint={p.hint}
-        blockedWhy={p.blockedWhy}
-        value={p.value}
-        provider={p.provider?.label}
-        providerDetail={p.provider?.selectedEffort}
-        providerDetailExplanation={p.provider?.effortExplanation}
-        providerExpanded={p.provider?.menuOpen}
-        providerControls={pickerId}
-        onProvider={p.provider && (!p.provider.locked || p.provider.effortLevels?.length || p.provider.lockedAction) ? p.onProviderToggle : undefined}
-        onChange={p.onChange}
-        onSend={p.onSend}
-        onStop={p.onStop}
-        onAttach={p.onAttachToggle}
-        attachLabel={attachLabel}
-        onMic={p.onMic}
-        mic={p.mic}
-        micLabel={p.micLabel}
-        micTip={p.micTip}
-        micUnavailable={p.micUnavailable}
-        micControl={p.micControl}
-        status={p.status}
-      />}
+      {p.voiceField ?? (
+        <KitComposer
+          variant="send"
+          state={p.state}
+          placeholder={p.placeholder}
+          hint={p.hint}
+          blockedWhy={p.blockedWhy}
+          value={p.value}
+          provider={p.provider?.label}
+          providerDetail={p.provider?.selectedEffort}
+          providerDetailExplanation={p.provider?.effortExplanation}
+          providerExpanded={p.provider?.menuOpen}
+          providerControls={pickerId}
+          onProvider={
+            p.provider &&
+            (!p.provider.locked || p.provider.effortLevels?.length || p.provider.lockedAction)
+              ? p.onProviderToggle
+              : undefined
+          }
+          onChange={p.onChange}
+          onSend={p.onSend}
+          onStop={p.onStop}
+          onAttach={p.onAttachToggle}
+          attachLabel={attachLabel}
+          onMic={p.onMic}
+          mic={p.mic}
+          micLabel={p.micLabel}
+          micTip={p.micTip}
+          micUnavailable={p.micUnavailable}
+          micControl={p.micControl}
+          status={p.status}
+        />
+      )}
     </div>
   );
 }

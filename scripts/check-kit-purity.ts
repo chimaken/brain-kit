@@ -106,7 +106,7 @@ export function scanSource(file: string, text: string): Finding[] {
         1,
         node.moduleSpecifier.text,
         "the kit holds no store — take the state as a prop and let " +
-          "@schlessera/brain-ui-react own the zustand store"
+          "@schlessera/brain-ui-react own the zustand store",
       );
     }
     if (
@@ -133,7 +133,7 @@ export function scanSource(file: string, text: string): Finding[] {
           node,
           banned.rule,
           `${(node.expression as ts.Identifier).text}.${node.name.text}`,
-          `\`${node.name.text}\` — ${banned.instead}`
+          `\`${node.name.text}\` — ${banned.instead}`,
         );
       }
       if (node.name.text === "location") {
@@ -141,8 +141,7 @@ export function scanSource(file: string, text: string): Finding[] {
           node,
           6,
           `${(node.expression as ts.Identifier).text}.location`,
-          "`window.location` — navigation is a callback prop, not something " +
-            "the kit performs"
+          "`window.location` — navigation is a callback prop, not something " + "the kit performs",
         );
       }
     }
@@ -174,13 +173,13 @@ export function lintGate(root: string): number {
   for (const f of findings) {
     console.error(
       `  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: ` +
-        `[rule ${f.rule}] ${f.symbol}: ${f.message}`
+        `[rule ${f.rule}] ${f.symbol}: ${f.message}`,
     );
   }
   console.error(
     `\n${findings.length} finding(s). @schlessera/brain-ui-kit is 100% prop-driven ` +
       "(D13): props in, callbacks out. Anything ambient belongs in " +
-      "@schlessera/brain-ui-react, which composes the kit."
+      "@schlessera/brain-ui-react, which composes the kit.",
   );
   return 1;
 }

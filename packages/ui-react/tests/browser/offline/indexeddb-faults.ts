@@ -20,7 +20,9 @@
  * covered. Call `restore()` when the test ends.
  */
 
-export type QuotaFault = ({ next: true } | { afterBytes: number }) & { errorName?: "QuotaExceededError" | "DataError" };
+export type QuotaFault = ({ next: true } | { afterBytes: number }) & {
+  errorName?: "QuotaExceededError" | "DataError";
+};
 
 export interface QuotaFaultHandle {
   /** Writes failed so far. */
@@ -72,7 +74,8 @@ export function failIndexedDbWrites(fault: QuotaFault): QuotaFaultHandle {
   const open = new Map<IDBTransaction, Array<{ size: number; released: boolean }>>();
   const reserved = () => {
     let sum = 0;
-    for (const [tx, writes] of open) if (!tx.error) for (const w of writes) if (!w.released) sum += w.size;
+    for (const [tx, writes] of open)
+      if (!tx.error) for (const w of writes) if (!w.released) sum += w.size;
     return sum;
   };
 
@@ -91,13 +94,20 @@ export function failIndexedDbWrites(fault: QuotaFault): QuotaFaultHandle {
     const write = { size, released: false };
     writes.push(write);
     // A failed request stores nothing, even if its handler lets the transaction complete.
-    req.addEventListener("error", () => { write.released = true; });
+    req.addEventListener("error", () => {
+      write.released = true;
+    });
   }
 
   function write(kind: "put" | "add") {
-    return function faulted(this: IDBObjectStore, value: unknown, key?: IDBValidKey): IDBRequest<IDBValidKey> {
+    return function faulted(
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ): IDBRequest<IDBValidKey> {
       const size = estimate(value);
-      const fail = "next" in fault ? armed : full || committed + reserved() + size > fault.afterBytes;
+      const fail =
+        "next" in fault ? armed : full || committed + reserved() + size > fault.afterBytes;
       // The native call validates first: a write it refuses (a missing key, an
       // inactive transaction) throws here and leaves the fault untouched.
       const req = original[kind].call(this, value, key);
@@ -110,7 +120,12 @@ export function failIndexedDbWrites(fault: QuotaFault): QuotaFaultHandle {
       if ("next" in fault) armed = false;
       else full = true;
       failures++;
-      const error = new DOMException(fault.errorName === "DataError" ? "Failed to write blobs (IOError)" : "The quota has been exceeded.", fault.errorName ?? "QuotaExceededError");
+      const error = new DOMException(
+        fault.errorName === "DataError"
+          ? "Failed to write blobs (IOError)"
+          : "The quota has been exceeded.",
+        fault.errorName ?? "QuotaExceededError",
+      );
       // Registered before the caller can add its own handlers: the caller still
       // sees this write succeed, then the transaction abort.
       req.addEventListener("success", () => {
@@ -128,8 +143,12 @@ export function failIndexedDbWrites(fault: QuotaFault): QuotaFaultHandle {
   };
 
   return {
-    get failures() { return failures; },
-    get bytesWritten() { return committed; },
+    get failures() {
+      return failures;
+    },
+    get bytesWritten() {
+      return committed;
+    },
     restore() {
       proto.put = original.put;
       proto.add = original.add;
@@ -139,14 +158,18 @@ export function failIndexedDbWrites(fault: QuotaFault): QuotaFaultHandle {
 }
 
 /** Keep the next matching write transaction alive, after request success but before commit. */
-export function holdIndexedDbWrite(matches: (key: IDBValidKey | undefined, value: unknown) => boolean): { started: Promise<void>; release(): void; restore(): void } {
+export function holdIndexedDbWrite(
+  matches: (key: IDBValidKey | undefined, value: unknown) => boolean,
+): { started: Promise<void>; release(): void; restore(): void } {
   const proto = IDBObjectStore.prototype;
   const put = proto.put;
   let held = false;
   let released = false;
   let started!: () => void;
-  const waiting = new Promise<void>((resolve) => { started = resolve; });
-  proto.put = function(value: unknown, key?: IDBValidKey) {
+  const waiting = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  proto.put = function (value: unknown, key?: IDBValidKey) {
     const req = put.call(this, value, key);
     if (!held && matches(key, value)) {
       held = true;
@@ -163,5 +186,14 @@ export function holdIndexedDbWrite(matches: (key: IDBValidKey | undefined, value
     }
     return req;
   };
-  return { started: waiting, release() { released = true; }, restore() { released = true; proto.put = put; } };
+  return {
+    started: waiting,
+    release() {
+      released = true;
+    },
+    restore() {
+      released = true;
+      proto.put = put;
+    },
+  };
 }

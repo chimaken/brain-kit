@@ -16,7 +16,11 @@ import { imageHeader, isPng } from "@schlessera/brain-common/internal/image-head
 import type { ImageInput } from "./types.js";
 
 // The header reader is shared with the chat server's markup application (#3975).
-export { imageHeader, isPng, type ImageHeader } from "@schlessera/brain-common/internal/image-header";
+export {
+  imageHeader,
+  isPng,
+  type ImageHeader,
+} from "@schlessera/brain-common/internal/image-header";
 
 export const MARKUP_LIMITS = { maxPixels: 16_777_216, maxBytes: 50 * 1024 * 1024 } as const;
 
@@ -39,8 +43,12 @@ export function markupProblem(markup: ImageInput, first: ImageInput | undefined)
   }
   const refName = first.label ?? "the first --ref image";
   const base = imageHeader(first.data);
-  if (!base) return `Cannot read the width and height of ${refName}; markup needs a PNG, JPEG or WebP first --ref.`;
-  for (const [what, h] of [[refName, base], [name, layer]] as const) {
+  if (!base)
+    return `Cannot read the width and height of ${refName}; markup needs a PNG, JPEG or WebP first --ref.`;
+  for (const [what, h] of [
+    [refName, base],
+    [name, layer],
+  ] as const) {
     if (h.width * h.height > MARKUP_LIMITS.maxPixels) {
       return `${what} is ${h.width}x${h.height}, over the 16,777,216-pixel limit for markup edits.`;
     }

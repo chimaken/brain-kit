@@ -50,7 +50,10 @@ export const NoRisk = Default.extend({ args: { risk: "" } });
  * permission nobody can judge. The badge keeps its place and nothing escapes.
  */
 export const LongTarget = Default.extend({
-  args: { target: "winds.example.invalid/seventeen-days/from-ogygia/bearing-east-north-east/keep-the-great-bear-on-the-left-hand" },
+  args: {
+    target:
+      "winds.example.invalid/seventeen-days/from-ogygia/bearing-east-north-east/keep-the-great-bear-on-the-left-hand",
+  },
   play: async ({ canvas, canvasElement, args }) => {
     const card = canvasElement.querySelector("div > div") as HTMLElement;
     const target = canvas.getByText(args.target!);
@@ -59,7 +62,9 @@ export const LongTarget = Default.extend({
     await expect(getComputedStyle(target).textOverflow).not.toBe("ellipsis");
     // Wrapped onto more than one line: taller than the tool name beside it.
     const tool = canvas.getByText(args.tool!);
-    await expect(target.getBoundingClientRect().height).toBeGreaterThan(tool.getBoundingClientRect().height * 1.8);
+    await expect(target.getBoundingClientRect().height).toBeGreaterThan(
+      tool.getBoundingClientRect().height * 1.8,
+    );
     // And the full string is in the DOM, not a clipped one.
     await expect(target.scrollWidth).toBeLessThanOrEqual(target.clientWidth + 1);
   },

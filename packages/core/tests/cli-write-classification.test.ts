@@ -34,7 +34,10 @@ function makeReadOnlyCorpus(): string {
   const config = join(dir, "brain.config.ts");
   writeFileSync(
     config,
-    readFileSync(config, "utf8").replace('"@schlessera/brain"', JSON.stringify(resolve("packages/core/src/index.ts")))
+    readFileSync(config, "utf8").replace(
+      '"@schlessera/brain"',
+      JSON.stringify(resolve("packages/core/src/index.ts")),
+    ),
   );
   return dir;
 }
@@ -72,7 +75,7 @@ async function runInReadOnlyMount(root: string, ...args: string[]) {
       },
       stdout: "pipe",
       stderr: "pipe",
-    }
+    },
   );
   const [stdout, stderr, exit] = await Promise.all([
     new Response(child.stdout).text(),
@@ -84,9 +87,40 @@ async function runInReadOnlyMount(root: string, ...args: string[]) {
 
 describe("CLI pre-dispatch write classification (#5152)", () => {
   const mutatingCases: Array<[string, string[]]> = [
-    ["hygiene keep-copy", ["hygiene", "keep-copy", "media-x-1234", "--expect-fingerprint", "deadbeef", "--copy", "notes/a.png", "--copy-sha256", "0000", "--journal", "j1", "--json"]],
+    [
+      "hygiene keep-copy",
+      [
+        "hygiene",
+        "keep-copy",
+        "media-x-1234",
+        "--expect-fingerprint",
+        "deadbeef",
+        "--copy",
+        "notes/a.png",
+        "--copy-sha256",
+        "0000",
+        "--journal",
+        "j1",
+        "--json",
+      ],
+    ],
     ["hygiene unkeep", ["hygiene", "unkeep", "media-x-1234", "--journal", "j1", "--json"]],
-    ["hygiene media (apply)", ["hygiene", "media", "persist", "media-x-1234", "--expect-fingerprint", "deadbeef", "--expect-premise", "abcd", "--journal", "j1", "--json"]],
+    [
+      "hygiene media (apply)",
+      [
+        "hygiene",
+        "media",
+        "persist",
+        "media-x-1234",
+        "--expect-fingerprint",
+        "deadbeef",
+        "--expect-premise",
+        "abcd",
+        "--journal",
+        "j1",
+        "--json",
+      ],
+    ],
     ["doctor --fix", ["doctor", "--fix", "--json"]],
   ];
 
@@ -94,9 +128,12 @@ describe("CLI pre-dispatch write classification (#5152)", () => {
     const dir = makeUninitializedDir();
     for (const [label, args] of mutatingCases) {
       const res = await runCli(dir, args, { ...keylessEnv(dir), BRAIN_ROOT: dir });
-      expect(res.code, `${label}: expected exit 1, got ${res.code} (stdout=${res.stdout}, stderr=${res.stderr})`).toBe(1);
+      expect(
+        res.code,
+        `${label}: expected exit 1, got ${res.code} (stdout=${res.stdout}, stderr=${res.stderr})`,
+      ).toBe(1);
       expect(res.stderr, `${label}: expected uninitialized-directory refusal`).toContain(
-        "refusing to modify an uninitialized directory"
+        "refusing to modify an uninitialized directory",
       );
     }
   }, 60_000);
@@ -108,7 +145,10 @@ describe("CLI pre-dispatch write classification (#5152)", () => {
 
     for (const [label, args] of mutatingCases) {
       const res = await runInReadOnlyMount(root, ...args);
-      expect(res.exit, `${label}: expected exit 2, got ${res.exit} (stdout=${res.stdout}, stderr=${res.stderr})`).toBe(2);
+      expect(
+        res.exit,
+        `${label}: expected exit 2, got ${res.exit} (stdout=${res.stdout}, stderr=${res.stderr})`,
+      ).toBe(2);
       const parsed = JSON.parse(res.stdout) as { ok: boolean; error?: { code?: string } };
       expect(parsed.ok, label).toBe(false);
       expect(parsed.error?.code, label).toBe("read_only_brain");
@@ -119,12 +159,24 @@ describe("CLI pre-dispatch write classification (#5152)", () => {
     const dir = makeUninitializedDir();
     const dryUninit = await runCli(
       dir,
-      ["hygiene", "media", "persist", "media-x-1234", "--expect-fingerprint", "deadbeef", "--dry-run", "--json"],
-      { ...keylessEnv(dir), BRAIN_ROOT: dir }
+      [
+        "hygiene",
+        "media",
+        "persist",
+        "media-x-1234",
+        "--expect-fingerprint",
+        "deadbeef",
+        "--dry-run",
+        "--json",
+      ],
+      { ...keylessEnv(dir), BRAIN_ROOT: dir },
     );
     expect(dryUninit.stderr).not.toContain("refusing to modify an uninitialized directory");
 
-    const plainDoctorUninit = await runCli(dir, ["doctor", "--json"], { ...keylessEnv(dir), BRAIN_ROOT: dir });
+    const plainDoctorUninit = await runCli(dir, ["doctor", "--json"], {
+      ...keylessEnv(dir),
+      BRAIN_ROOT: dir,
+    });
     expect(plainDoctorUninit.code, plainDoctorUninit.stderr).toBe(0);
     expect(plainDoctorUninit.stderr).not.toContain("refusing to modify an uninitialized directory");
 
@@ -142,7 +194,7 @@ describe("CLI pre-dispatch write classification (#5152)", () => {
       "--expect-fingerprint",
       "deadbeef",
       "--dry-run",
-      "--json"
+      "--json",
     );
     expect(dryRo.stdout).not.toContain('"read_only_brain"');
 

@@ -24,9 +24,9 @@ const CUSTOM_OPENROUTER_KEY = "models.customOpenRouter";
 const THINKING_OVERRIDES_KEY = "models.thinking";
 
 export function getSetting<T>(db: Database, key: string, fallback: T, log?: Logger): T {
-  const row = db
-    .query("SELECT value FROM settings WHERE key = ?")
-    .get(key) as { value: string } | null;
+  const row = db.query("SELECT value FROM settings WHERE key = ?").get(key) as {
+    value: string;
+  } | null;
   if (!row) return fallback;
   try {
     return JSON.parse(row.value) as T;
@@ -43,7 +43,7 @@ export function getSetting<T>(db: Database, key: string, fallback: T, log?: Logg
 export function setSetting(db: Database, key: string, value: unknown): void {
   db.query(
     `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
   ).run(key, JSON.stringify(value), Date.now());
 }
 
@@ -66,10 +66,7 @@ export function setHiddenModelIds(db: Database, ids: string[]): void {
  * applies). Anything that is not exactly "subscription" or "api" is dropped
  * on read, so a corrupt row degrades to auto rather than misbilling.
  */
-export function getBillingOverrides(
-  db: Database,
-  log?: Logger
-): Record<string, BillingMode> {
+export function getBillingOverrides(db: Database, log?: Logger): Record<string, BillingMode> {
   const value = getSetting<unknown>(db, BILLING_OVERRIDES_KEY, {}, log);
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return Object.create(null);
@@ -85,14 +82,9 @@ export function getBillingOverrides(
 }
 
 /** Replace the override record (the client always sends the full record, not a delta). */
-export function setBillingOverrides(
-  db: Database,
-  overrides: Record<string, BillingMode>
-): void {
+export function setBillingOverrides(db: Database, overrides: Record<string, BillingMode>): void {
   const clean = Object.fromEntries(
-    Object.entries(overrides).filter(
-      ([profileId, mode]) => profileId && isBillingMode(mode)
-    )
+    Object.entries(overrides).filter(([profileId, mode]) => profileId && isBillingMode(mode)),
   );
   setSetting(db, BILLING_OVERRIDES_KEY, clean);
 }
@@ -130,10 +122,7 @@ export function setCustomOpenRouterModels(db: Database, models: string[]): void 
  * profile absent from the record keeps its configured default. Invalid
  * levels are dropped on read (same degradation discipline as billing).
  */
-export function getThinkingOverrides(
-  db: Database,
-  log?: Logger
-): Record<string, ThinkingLevel> {
+export function getThinkingOverrides(db: Database, log?: Logger): Record<string, ThinkingLevel> {
   const value = getSetting<unknown>(db, THINKING_OVERRIDES_KEY, {}, log);
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return Object.create(null);
@@ -146,14 +135,9 @@ export function getThinkingOverrides(
 }
 
 /** Replace the override record (the client always sends the full record, not a delta). */
-export function setThinkingOverrides(
-  db: Database,
-  overrides: Record<string, ThinkingLevel>
-): void {
+export function setThinkingOverrides(db: Database, overrides: Record<string, ThinkingLevel>): void {
   const clean = Object.fromEntries(
-    Object.entries(overrides).filter(
-      ([profileId, level]) => profileId && isThinkingLevel(level)
-    )
+    Object.entries(overrides).filter(([profileId, level]) => profileId && isThinkingLevel(level)),
   );
   setSetting(db, THINKING_OVERRIDES_KEY, clean);
 }
@@ -168,7 +152,9 @@ const TOOL_AUTO_ALLOW_KEY = "toolAutoAllow";
  */
 export function getAutoAllowedTools(db: Database, log?: Logger): string[] {
   const raw = getSetting<unknown>(db, TOOL_AUTO_ALLOW_KEY, [], log);
-  return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string" && t !== "") : [];
+  return Array.isArray(raw)
+    ? raw.filter((t): t is string => typeof t === "string" && t !== "")
+    : [];
 }
 
 export function setAutoAllowedTools(db: Database, tools: string[]): void {
@@ -182,20 +168,38 @@ export function getDictationSettings(db: Database): DictationSettings {
   const value = getSetting<unknown>(db, DICTATION_KEY, null);
   if (!value || typeof value !== "object" || Array.isArray(value)) return fallback;
   const row = value as Record<string, unknown>;
-  if (!(row.defaultProvider === null || typeof row.defaultProvider === "string" && row.defaultProvider.length > 0 && row.defaultProvider === row.defaultProvider.trim().toLowerCase()) ||
-      typeof row.smart !== "boolean" || typeof row.revision !== "number" || !Number.isSafeInteger(row.revision) || row.revision < 0) return fallback;
+  if (
+    !(
+      row.defaultProvider === null ||
+      (typeof row.defaultProvider === "string" &&
+        row.defaultProvider.length > 0 &&
+        row.defaultProvider === row.defaultProvider.trim().toLowerCase())
+    ) ||
+    typeof row.smart !== "boolean" ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 0
+  )
+    return fallback;
   return { defaultProvider: row.defaultProvider, smart: row.smart, revision: String(row.revision) };
 }
 
 /** The revision comparison and write run in the same writer transaction. */
-export function saveDictationSettings(db: Database, expected: string, value: { defaultProvider: string | null; smart: boolean }) {
-  return db.transaction(() => {
-    const current = getDictationSettings(db);
-    if (expected !== current.revision || Number(current.revision) >= Number.MAX_SAFE_INTEGER) return { saved: false, current };
-    const revision = Number(current.revision) + 1;
-    setSetting(db, DICTATION_KEY, { ...value, revision });
-    return { saved: true, current: { ...value, revision: String(revision) } };
-  }).immediate();
+export function saveDictationSettings(
+  db: Database,
+  expected: string,
+  value: { defaultProvider: string | null; smart: boolean },
+) {
+  return db
+    .transaction(() => {
+      const current = getDictationSettings(db);
+      if (expected !== current.revision || Number(current.revision) >= Number.MAX_SAFE_INTEGER)
+        return { saved: false, current };
+      const revision = Number(current.revision) + 1;
+      setSetting(db, DICTATION_KEY, { ...value, revision });
+      return { saved: true, current: { ...value, revision: String(revision) } };
+    })
+    .immediate();
 }
 
 const LIVE_DEFAULT_KEY = "voice.live.defaultProvider";
@@ -209,20 +213,32 @@ export function getLiveDefaultProvider(db: Database): VoiceLiveSettings {
   const value = getSetting<unknown>(db, LIVE_DEFAULT_KEY, null);
   if (!value || typeof value !== "object" || Array.isArray(value)) return fallback;
   const row = value as Record<string, unknown>;
-  if (!(row.value === null || typeof row.value === "string" && row.value.length > 0) ||
-      typeof row.revision !== "number" || !Number.isSafeInteger(row.revision) || row.revision < 0) return fallback;
+  if (
+    !(row.value === null || (typeof row.value === "string" && row.value.length > 0)) ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 0
+  )
+    return fallback;
   return { defaultProvider: row.value, revision: row.revision };
 }
 
 /** The revision comparison and write run in the same writer transaction. */
-export function saveLiveDefaultProvider(db: Database, expected: number, defaultProvider: string | null) {
-  return db.transaction(() => {
-    const current = getLiveDefaultProvider(db);
-    if (expected !== current.revision || current.revision >= Number.MAX_SAFE_INTEGER) return { saved: false, current };
-    const revision = current.revision + 1;
-    setSetting(db, LIVE_DEFAULT_KEY, { value: defaultProvider, revision });
-    return { saved: true, current: { defaultProvider, revision } };
-  }).immediate();
+export function saveLiveDefaultProvider(
+  db: Database,
+  expected: number,
+  defaultProvider: string | null,
+) {
+  return db
+    .transaction(() => {
+      const current = getLiveDefaultProvider(db);
+      if (expected !== current.revision || current.revision >= Number.MAX_SAFE_INTEGER)
+        return { saved: false, current };
+      const revision = current.revision + 1;
+      setSetting(db, LIVE_DEFAULT_KEY, { value: defaultProvider, revision });
+      return { saved: true, current: { defaultProvider, revision } };
+    })
+    .immediate();
 }
 
 const LIVE_PERSONA_KEY = "voice.live.persona";
@@ -237,18 +253,27 @@ export function getLivePersonaSelection(db: Database): { value: string; revision
   const row = getSetting<unknown>(db, LIVE_PERSONA_KEY, null);
   if (!row || typeof row !== "object" || Array.isArray(row)) return fallback;
   const { value, revision } = row as Record<string, unknown>;
-  if (typeof value !== "string" || !PERSONA_SELECTION.test(value) ||
-      typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) return fallback;
+  if (
+    typeof value !== "string" ||
+    !PERSONA_SELECTION.test(value) ||
+    typeof revision !== "number" ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0
+  )
+    return fallback;
   return { value, revision };
 }
 
 /** Compare-and-set in one writer transaction; a stale revision saves nothing. */
 export function saveLivePersonaSelection(db: Database, expected: number, value: string) {
-  return db.transaction(() => {
-    const current = getLivePersonaSelection(db);
-    if (expected !== current.revision || current.revision >= Number.MAX_SAFE_INTEGER) return { saved: false, current };
-    const next = { value, revision: current.revision + 1 };
-    setSetting(db, LIVE_PERSONA_KEY, next);
-    return { saved: true, current: next };
-  }).immediate();
+  return db
+    .transaction(() => {
+      const current = getLivePersonaSelection(db);
+      if (expected !== current.revision || current.revision >= Number.MAX_SAFE_INTEGER)
+        return { saved: false, current };
+      const next = { value, revision: current.revision + 1 };
+      setSetting(db, LIVE_PERSONA_KEY, next);
+      return { saved: true, current: next };
+    })
+    .immediate();
 }

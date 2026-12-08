@@ -41,7 +41,10 @@ function eolOf(text: string): string {
  * marker, two of either, the closing one first) throws, and the caller leaves
  * the file alone rather than guess which part is generated.
  */
-function locate(body: string, name: string): { start: number; end: number; inner: [number, number] } | null {
+function locate(
+  body: string,
+  name: string,
+): { start: number; end: number; inner: [number, number] } | null {
   const { open, close } = markers(name);
   const opens: number[] = [];
   const closes: number[] = [];
@@ -59,7 +62,7 @@ function locate(body: string, name: string): { start: number; end: number; inner
   if (opens.length === 0 && closes.length === 0) return null;
   if (opens.length !== 1 || closes.length !== 1 || closes[0] < opens[0]) {
     throw new Error(
-      `generated region "${name}" has malformed markers: ${opens.length} opening and ${closes.length} closing line(s)`
+      `generated region "${name}" has malformed markers: ${opens.length} opening and ${closes.length} closing line(s)`,
     );
   }
   const [start, closeAt] = [opens[0], closes[0]];
@@ -114,9 +117,14 @@ export function replaceGeneratedRegion(body: string, name: string, content: stri
   // The region must read back as written. A body that ends inside an unclosed
   // code fence would swallow an appended region, and every run would append
   // another: refuse, and leave the file to its author.
-  const expected = content.replace(/\r\n/g, "\n").replace(/^\s*\n/, "").replace(/\n\s*$/, "");
+  const expected = content
+    .replace(/\r\n/g, "\n")
+    .replace(/^\s*\n/, "")
+    .replace(/\n\s*$/, "");
   if (readGeneratedRegion(next, name) !== expected) {
-    throw new Error(`generated region "${name}" would not read back as written (does the file end inside a code block?)`);
+    throw new Error(
+      `generated region "${name}" would not read back as written (does the file end inside a code block?)`,
+    );
   }
   return next;
 }
@@ -144,7 +152,10 @@ export function splitFrontmatterBlock(raw: string): { frontmatter: string; body:
  * and an HTML comment opener cannot hide what follows or pass for a marker.
  */
 export function inertGeneratedText(text: string): string {
-  return text.replace(/\r?\n|\r/g, " ").replace(/\|/g, "\\|").replace(/<!--/g, "&lt;!--");
+  return text
+    .replace(/\r?\n|\r/g, " ")
+    .replace(/\|/g, "\\|")
+    .replace(/<!--/g, "&lt;!--");
 }
 
 /**
@@ -152,7 +163,12 @@ export function inertGeneratedText(text: string): string {
  * its `updated:` frontmatter line set to `asOf`. Null when the region is
  * already current: the caller writes nothing. Throws on malformed markers.
  */
-export function rewriteGeneratedRegion(raw: string, name: string, content: string, asOf: string): string | null {
+export function rewriteGeneratedRegion(
+  raw: string,
+  name: string,
+  content: string,
+  asOf: string,
+): string | null {
   const { frontmatter, body } = splitFrontmatterBlock(raw);
   const next = replaceGeneratedRegion(body, name, content);
   if (next === body) return null;

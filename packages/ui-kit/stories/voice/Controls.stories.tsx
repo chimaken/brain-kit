@@ -25,19 +25,33 @@ const PHASES: MicPhase[] = ["idle", "pressed", "holding", "complete"];
 export const MicPhases = meta.story({
   render: () => (
     <div style={{ display: "flex", gap: 18, alignItems: "center" }}>
-      {PHASES.map((phase) => <MicButton key={phase} phase={phase} progress={0.6} name={`Dictate, ${phase}`} onClick={fn()} />)}
+      {PHASES.map((phase) => (
+        <MicButton
+          key={phase}
+          phase={phase}
+          progress={0.6}
+          name={`Dictate, ${phase}`}
+          onClick={fn()}
+        />
+      ))}
     </div>
   ),
   play: async ({ canvasElement }) => {
     await voiceA11y(canvasElement);
-    const progress = [...canvasElement.querySelectorAll(".bk-voice-ring")].map((r) => r.getAttribute("data-progress"));
+    const progress = [...canvasElement.querySelectorAll(".bk-voice-ring")].map((r) =>
+      r.getAttribute("data-progress"),
+    );
     await expect(progress, "ring only while holding or complete").toEqual(["0.6", "1"]);
   },
 });
 
 /** The hold hint floats above the mic and is not a target. */
 export const MicWithHint = meta.story({
-  render: () => <div style={{ paddingTop: 44 }}><MicButton phase="holding" progress={0.3} hint onClick={fn()} /></div>,
+  render: () => (
+    <div style={{ paddingTop: 44 }}>
+      <MicButton phase="holding" progress={0.3} hint onClick={fn()} />
+    </div>
+  ),
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Keep holding to talk live")).toBeVisible();
   },
@@ -45,13 +59,19 @@ export const MicWithHint = meta.story({
 
 /** Keyboard and screen readers: "Talk live…" stays out of sight until it takes focus. */
 export const TalkLiveAction = meta.story({
-  render: () => <div style={{ paddingTop: 52 }}><MicButton onClick={fn()} onTalkLive={fn()} /></div>,
+  render: () => (
+    <div style={{ paddingTop: 52 }}>
+      <MicButton onClick={fn()} onTalkLive={fn()} />
+    </div>
+  ),
   play: async ({ canvas }) => {
     const talk = canvas.getByRole("button", { name: "Talk live…" });
     await expect(talk.getBoundingClientRect().width, "out of sight at rest").toBeLessThanOrEqual(1);
     await userEvent.tab();
     await expect(talk).toHaveFocus();
-    await expect(talk.getBoundingClientRect().height, "44px when focused").toBeGreaterThanOrEqual(44);
+    await expect(talk.getBoundingClientRect().height, "44px when focused").toBeGreaterThanOrEqual(
+      44,
+    );
     await expect(getComputedStyle(talk).outlineStyle).toBe("solid");
   },
 });
@@ -70,7 +90,10 @@ export const ControlButtons = meta.story({
   ),
   play: async ({ canvas, canvasElement }) => {
     await voiceA11y(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Unmute" })).toHaveAttribute("aria-pressed", "true");
+    await expect(canvas.getByRole("button", { name: "Unmute" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await expect(canvas.getByRole("button", { name: "Interrupt" })).toBeDisabled();
   },
 });
@@ -85,9 +108,28 @@ export const FocusOnEveryFill = meta.story({
   render: () => (
     <>
       {TONES.map((tone) => (
-        <VoiceField key={tone} shape="tall" tone={tone} name={`${tone} field`} label={{ icon: "mic", word: tone }} meter="level" level={0.5} controls={liveControls({ interrupt: true })} />
+        <VoiceField
+          key={tone}
+          shape="tall"
+          tone={tone}
+          name={`${tone} field`}
+          label={{ icon: "mic", word: tone }}
+          meter="level"
+          level={0.5}
+          controls={liveControls({ interrupt: true })}
+        />
       ))}
-      <VoiceField shape="compact" tone="you" name="compact field" label={{ icon: "mic", word: "Listening" }} meter="level" level={0.5} trailing={<VoiceControlButton name="Finish dictation" icon="confirm" tone="you" onClick={fn()} />}>
+      <VoiceField
+        shape="compact"
+        tone="you"
+        name="compact field"
+        label={{ icon: "mic", word: "Listening" }}
+        meter="level"
+        level={0.5}
+        trailing={
+          <VoiceControlButton name="Finish dictation" icon="confirm" tone="you" onClick={fn()} />
+        }
+      >
         <VoiceText text="Ask Calypso" />
       </VoiceField>
     </>
@@ -99,7 +141,10 @@ export const FocusOnEveryFill = meta.story({
       await userEvent.tab();
       await expect(button).toHaveFocus();
       const style = getComputedStyle(button);
-      await expect(`${style.outlineStyle} ${style.outlineWidth}`, `${button.getAttribute("aria-label")} ring`).toBe("solid 2px");
+      await expect(
+        `${style.outlineStyle} ${style.outlineWidth}`,
+        `${button.getAttribute("aria-label")} ring`,
+      ).toBe("solid 2px");
     }
   },
 });

@@ -96,7 +96,12 @@ export function focusSibling(
  * from the table rather than deliberately absent" (the fourth drop's answer to
  * design-feedback §11).
  */
-export function focusEdge(from: HTMLElement, edge: "first" | "last", item: string, group?: string): HTMLElement | null {
+export function focusEdge(
+  from: HTMLElement,
+  edge: "first" | "last",
+  item: string,
+  group?: string,
+): HTMLElement | null {
   const scope = (group ? from.closest(group) : null) ?? from.parentElement;
   if (!scope) return null;
   const items = [...scope.querySelectorAll<HTMLElement>(item)];

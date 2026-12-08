@@ -23,7 +23,8 @@ function readableHint(singleKeys = true) {
     const start = hint.textContent!.indexOf(phrase);
     expect(start).toBeGreaterThanOrEqual(0);
     const range = document.createRange();
-    range.setStart(...position(start)); range.setEnd(...position(start + phrase.length));
+    range.setStart(...position(start));
+    range.setEnd(...position(start + phrase.length));
     const lines = [...range.getClientRects()];
     expect(lines, `keyboard hint phrase wraps: ${phrase}`).toHaveLength(1);
   }
@@ -38,10 +39,13 @@ async function hoverHairline(name: string) {
   try {
     const hoverColor = getComputedStyle(swatch).color;
     await userEvent.hover(button);
-    expect(getComputedStyle(button).boxShadow, `footer hover hairline: ${name}`)
-      .toBe(`${hoverColor} 0px 0px 0px 1px inset`);
+    expect(getComputedStyle(button).boxShadow, `footer hover hairline: ${name}`).toBe(
+      `${hoverColor} 0px 0px 0px 1px inset`,
+    );
     await userEvent.unhover(button);
-  } finally { swatch.remove(); }
+  } finally {
+    swatch.remove();
+  }
 }
 for (const theme of ["dark", "light"] as const) {
   for (const width of [320, 960]) {
@@ -53,13 +57,17 @@ for (const theme of ["dark", "light"] as const) {
         const variant = singleKeys ? "" : "-arrows-only";
         const submit = vi.fn();
         const dismiss = vi.fn();
-        const story = (width === 320 ? RankUntouched : RankWide).extend({ args: { onSubmit: submit, onDismiss: dismiss, singleKeys } });
+        const story = (width === 320 ? RankUntouched : RankWide).extend({
+          args: { onSubmit: submit, onDismiss: dismiss, singleKeys },
+        });
         await story.run({ globals: { theme } });
         expect(document.documentElement.dataset.theme).toBe(theme);
         expect(initial).toHaveLength(5);
         expect(order()).toEqual(initial); // Actual five-choice story.
-        readableHint(singleKeys); containedActions(["Dismiss", "Keep this order"]);
-        await hoverHairline("Dismiss"); await hoverHairline("Keep this order");
+        readableHint(singleKeys);
+        containedActions(["Dismiss", "Keep this order"]);
+        await hoverHairline("Dismiss");
+        await hoverHairline("Keep this order");
         await userEvent.click(page.getByRole("button", { name: "Keep this order", exact: true }));
         expect(submit).toHaveBeenCalledExactlyOnceWith({ order: initial, unchanged: true });
         submit.mockClear();
@@ -71,29 +79,43 @@ for (const theme of ["dark", "light"] as const) {
         const hint = readableHint(singleKeys); // This assertion must fail for the old layout.
         containedActions(["Dismiss", "Reset", "Submit order"]);
         console.info(`rank footer ${theme} ${width}: hint ${hint.width} × ${hint.height}`);
-        if (singleKeys) await expect(document.querySelector<HTMLElement>(".bk-askrank")!).toMatchScreenshot(`rank-footer-changed-${theme}-${width}`, { comparatorOptions: { threshold: 0.03 } });
+        if (singleKeys)
+          await expect(document.querySelector<HTMLElement>(".bk-askrank")!).toMatchScreenshot(
+            `rank-footer-changed-${theme}-${width}`,
+            { comparatorOptions: { threshold: 0.03 } },
+          );
 
         await userEvent.click(page.getByRole("button", { name: "Reset", exact: true }));
         expect(order()).toEqual(initial);
-        readableHint(singleKeys); containedActions(["Undo", "Dismiss", "Keep this order"]);
+        readableHint(singleKeys);
+        containedActions(["Undo", "Dismiss", "Keep this order"]);
         await commands.rankFooterCapture(`reset-${theme}-${width}${variant}`);
         await userEvent.click(page.getByRole("button", { name: "Undo", exact: true }));
         expect(order()[0]).toBe(initial[2]);
-        readableHint(singleKeys); containedActions(["Dismiss", "Reset", "Submit order"]);
+        readableHint(singleKeys);
+        containedActions(["Dismiss", "Reset", "Submit order"]);
 
-        const first = page.getByRole("button", { name: "Circe’s island, position 1 of 5", exact: true });
+        const first = page.getByRole("button", {
+          name: "Circe’s island, position 1 of 5",
+          exact: true,
+        });
         await userEvent.click(first);
         containedActions(["Cancel"]);
         await commands.rankFooterCapture(`picked-${theme}-${width}${variant}`);
         await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
-        expect(order()[0]).toBe(initial[2]); readableHint(singleKeys);
+        expect(order()[0]).toBe(initial[2]);
+        readableHint(singleKeys);
         // Exercise the keyboard reorder path on this same composition.
         await userEvent.click(first);
         await userEvent.keyboard("{ArrowDown}{Enter}");
         expect(order()[1]).toBe(initial[2]);
-        readableHint(singleKeys); containedActions(["Dismiss", "Reset", "Submit order"]);
+        readableHint(singleKeys);
+        containedActions(["Dismiss", "Reset", "Submit order"]);
         await userEvent.click(page.getByRole("button", { name: "Submit order", exact: true }));
-        expect(submit).toHaveBeenCalledExactlyOnceWith({ order: [initial[0], initial[2], initial[1], initial[3], initial[4]], unchanged: false });
+        expect(submit).toHaveBeenCalledExactlyOnceWith({
+          order: [initial[0], initial[2], initial[1], initial[3], initial[4]],
+          unchanged: false,
+        });
         await userEvent.click(page.getByRole("button", { name: "Dismiss", exact: true }));
         expect(dismiss).toHaveBeenCalledTimes(1);
       });

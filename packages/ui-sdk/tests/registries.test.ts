@@ -126,7 +126,11 @@ describe("asr client registry", () => {
   };
 
   test("factory dispatch by providerId", () => {
-    const client: AsrClient = { start: async () => {}, stop: () => {}, drainAndStop: async () => {} };
+    const client: AsrClient = {
+      start: async () => {},
+      stop: () => {},
+      drainAndStop: async () => {},
+    };
     registerAsrClient("webspeech", () => client);
     expect(createAsrClient({ session, onEvent: () => {}, onError: () => {} })).toBe(client);
   });
@@ -137,7 +141,7 @@ describe("asr client registry", () => {
         session: { ...session, providerId: "missing" },
         onEvent: () => {},
         onError: () => {},
-      })
+      }),
     ).toThrow(/No AsrClient registered .* none/);
   });
 

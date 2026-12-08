@@ -41,10 +41,7 @@ test("DISCOVERY_LAYOUT_NOTICE: changed data announces once while retaining ident
     });
     response = {
       ...base,
-      nodes: [
-        ...base.nodes,
-        { ...base.nodes[1]!, id: 2, path: "people/circe.md", title: "Circe" },
-      ],
+      nodes: [...base.nodes, { ...base.nodes[1]!, id: 2, path: "people/circe.md", title: "Circe" }],
       edges: [...base.edges, { source: 0, target: 2 }],
     };
     await store.getState().fetchScene();
@@ -84,19 +81,13 @@ test("DISCOVERY_NOTICE_CAPABILITY_FAILURE_CLEARS: unavailable scenes do not reta
   let failure = false;
   const addition = {
     ...base,
-    nodes: [
-      ...base.nodes,
-      { ...base.nodes[1]!, id: 2, path: "people/circe.md", title: "Circe" },
-    ],
+    nodes: [...base.nodes, { ...base.nodes[1]!, id: 2, path: "people/circe.md", title: "Circe" }],
   };
   const ui = createBrainUiRoot({
     storage: null,
     request: async () =>
       failure
-        ? Response.json(
-            { error: "graph_unavailable", reason: "core_unavailable" },
-            { status: 503 }
-          )
+        ? Response.json({ error: "graph_unavailable", reason: "core_unavailable" }, { status: 503 })
         : Response.json(addition),
   });
   try {

@@ -32,22 +32,42 @@ import ts from "typescript";
 import { listTree, parse } from "./lib/source";
 import { isTestFile, makeResolver } from "./check-unused-exports.ts";
 
-export interface CycleAllowlistEntry { files: string[]; reason: string }
+export interface CycleAllowlistEntry {
+  files: string[];
+  reason: string;
+}
 
 /** Cycles that exist today, each with its exact file set and why it stays. */
 export const ALLOWLIST: CycleAllowlistEntry[] = [
   // Mutual recursion by design: each partner is read only inside a function body.
-  { files: ["packages/module-diagrams/src/axis-layout.ts", "packages/module-diagrams/src/geometry.ts"],
-    reason: "permanent: mutual recursion by design; each module reads the other only inside function bodies" },
-  { files: ["packages/ui-react/src/components/chat/brain-markdown.tsx", "packages/ui-react/src/components/chat/share-block.tsx"],
-    reason: "permanent: mutual recursion by design; a share block renders markdown and markdown renders share blocks, inside components" },
+  {
+    files: [
+      "packages/module-diagrams/src/axis-layout.ts",
+      "packages/module-diagrams/src/geometry.ts",
+    ],
+    reason:
+      "permanent: mutual recursion by design; each module reads the other only inside function bodies",
+  },
+  {
+    files: [
+      "packages/ui-react/src/components/chat/brain-markdown.tsx",
+      "packages/ui-react/src/components/chat/share-block.tsx",
+    ],
+    reason:
+      "permanent: mutual recursion by design; a share block renders markdown and markdown renders share blocks, inside components",
+  },
 
   // #2530 cuts the worker-runtime cycle in the host runtime (moved from ui-sdk by #5256).
-  { files: [
-    "packages/host-runtime/src/server/maintenance-worker.ts", "packages/host-runtime/src/server/worker-launcher.ts",
-    "packages/host-runtime/src/server/worker-protection.ts", "packages/host-runtime/src/server/worker-sandbox.ts",
-    "packages/host-runtime/src/server/worker-turn-temp.ts",
-  ], reason: "the worker launcher and its helpers import each other; #2530 cuts it" },
+  {
+    files: [
+      "packages/host-runtime/src/server/maintenance-worker.ts",
+      "packages/host-runtime/src/server/worker-launcher.ts",
+      "packages/host-runtime/src/server/worker-protection.ts",
+      "packages/host-runtime/src/server/worker-sandbox.ts",
+      "packages/host-runtime/src/server/worker-turn-temp.ts",
+    ],
+    reason: "the worker launcher and its helpers import each other; #2530 cuts it",
+  },
 ];
 
 interface CycleReport {
@@ -70,7 +90,6 @@ interface CycleCheckOptions {
 const SOURCE = /\.(?:[cm]?tsx?|[cm]?jsx?)$/;
 const PACKAGE_SRC = /^packages\/([^/]+)\/src\//;
 
-
 /** The specifiers of `file`'s static value imports and re-exports. */
 export function valueImports(text: string, file: string): string[] {
   const source = parse(file, text);
@@ -80,16 +99,33 @@ export function valueImports(text: string, file: string): string[] {
       const clause = statement.importClause;
       if (clause?.isTypeOnly) continue;
       const bindings = clause?.namedBindings;
-      const allTypes = clause && !clause.name && bindings && ts.isNamedImports(bindings) &&
-        bindings.elements.length > 0 && bindings.elements.every(element => element.isTypeOnly);
+      const allTypes =
+        clause &&
+        !clause.name &&
+        bindings &&
+        ts.isNamedImports(bindings) &&
+        bindings.elements.length > 0 &&
+        bindings.elements.every((element) => element.isTypeOnly);
       if (!allTypes) out.push(statement.moduleSpecifier.text);
-    } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+    ) {
       if (statement.isTypeOnly) continue;
       const clause = statement.exportClause;
-      const allTypes = clause && ts.isNamedExports(clause) && clause.elements.length > 0 && clause.elements.every(element => element.isTypeOnly);
+      const allTypes =
+        clause &&
+        ts.isNamedExports(clause) &&
+        clause.elements.length > 0 &&
+        clause.elements.every((element) => element.isTypeOnly);
       if (!allTypes) out.push(statement.moduleSpecifier.text);
-    } else if (ts.isImportEqualsDeclaration(statement) && !statement.isTypeOnly &&
-      ts.isExternalModuleReference(statement.moduleReference) && ts.isStringLiteral(statement.moduleReference.expression)) {
+    } else if (
+      ts.isImportEqualsDeclaration(statement) &&
+      !statement.isTypeOnly &&
+      ts.isExternalModuleReference(statement.moduleReference) &&
+      ts.isStringLiteral(statement.moduleReference.expression)
+    ) {
       out.push(statement.moduleReference.expression.text);
     }
   }
@@ -107,16 +143,22 @@ export function stronglyConnected(graph: Map<string, string[]>): string[][] {
   for (const start of graph.keys()) {
     if (index.has(start)) continue;
     const work: Array<{ node: string; edge: number }> = [{ node: start, edge: 0 }];
-    index.set(start, next); low.set(start, next); next++;
-    stack.push(start); onStack.add(start);
+    index.set(start, next);
+    low.set(start, next);
+    next++;
+    stack.push(start);
+    onStack.add(start);
     while (work.length > 0) {
       const frame = work[work.length - 1]!;
       const edges = graph.get(frame.node) ?? [];
       if (frame.edge < edges.length) {
         const to = edges[frame.edge++]!;
         if (!index.has(to)) {
-          index.set(to, next); low.set(to, next); next++;
-          stack.push(to); onStack.add(to);
+          index.set(to, next);
+          low.set(to, next);
+          next++;
+          stack.push(to);
+          onStack.add(to);
           work.push({ node: to, edge: 0 });
         } else if (onStack.has(to)) {
           low.set(frame.node, Math.min(low.get(frame.node)!, index.get(to)!));
@@ -129,7 +171,11 @@ export function stronglyConnected(graph: Map<string, string[]>): string[][] {
       if (low.get(frame.node) === index.get(frame.node)) {
         const component: string[] = [];
         let member: string;
-        do { member = stack.pop()!; onStack.delete(member); component.push(member); } while (member !== frame.node);
+        do {
+          member = stack.pop()!;
+          onStack.delete(member);
+          component.push(member);
+        } while (member !== frame.node);
         if (component.length > 1) components.push(component.sort());
       }
     }
@@ -140,20 +186,26 @@ export function stronglyConnected(graph: Map<string, string[]>): string[][] {
 export function checkImportCycles(root: string, options: CycleCheckOptions = {}): CycleReport {
   const allowlist = options.allowlist ?? ALLOWLIST;
   const listed = options.files ?? listTree(root);
-  const files = listed.filter(file => PACKAGE_SRC.test(file) && SOURCE.test(file) && !file.endsWith(".d.ts") && !isTestFile(file));
+  const files = listed.filter(
+    (file) =>
+      PACKAGE_SRC.test(file) && SOURCE.test(file) && !file.endsWith(".d.ts") && !isTestFile(file),
+  );
   // Relative specifiers only: a workspace specifier crosses a package.
   const resolveSpecifier = makeResolver(new Set(files), new Map());
   const graph = new Map<string, string[]>();
   for (const file of files) {
     const pkg = file.match(PACKAGE_SRC)![1];
     const targets = valueImports(readFileSync(join(root, file), "utf8"), file)
-      .map(specifier => resolveSpecifier(file, specifier))
-      .filter((target): target is string => target !== undefined && target !== file && target.match(PACKAGE_SRC)?.[1] === pkg);
+      .map((specifier) => resolveSpecifier(file, specifier))
+      .filter(
+        (target): target is string =>
+          target !== undefined && target !== file && target.match(PACKAGE_SRC)?.[1] === pkg,
+      );
     graph.set(file, [...new Set(targets)]);
   }
   const components = stronglyConnected(graph);
   const key = (set: string[]) => [...set].sort().join("\0");
-  const allowed = new Map(allowlist.map(entry => [key(entry.files), entry]));
+  const allowed = new Map(allowlist.map((entry) => [key(entry.files), entry]));
   const findings: string[][] = [];
   const allowlisted: CycleAllowlistEntry[] = [];
   for (const component of components) {
@@ -163,8 +215,12 @@ export function checkImportCycles(root: string, options: CycleCheckOptions = {})
   }
   const hit = new Set(allowlisted);
   return {
-    schemaVersion: 1, scannedFiles: files.length, components, findings, allowlisted,
-    staleAllowlist: allowlist.filter(entry => !hit.has(entry)),
+    schemaVersion: 1,
+    scannedFiles: files.length,
+    components,
+    findings,
+    allowlisted,
+    staleAllowlist: allowlist.filter((entry) => !hit.has(entry)),
   };
 }
 
@@ -174,15 +230,22 @@ export function lintGate(root: string): number {
   const empty = report.scannedFiles === 0;
   const failed = empty || report.findings.length > 0 || report.staleAllowlist.length > 0;
   // A scan that matches nothing would pass forever.
-  if (empty) console.error("import-cycles: no source files under packages/*/src; the gate checked nothing");
+  if (empty)
+    console.error("import-cycles: no source files under packages/*/src; the gate checked nothing");
   for (const component of report.findings) {
-    console.error(`import-cycles: these files import each other at runtime — cut the cycle (move the shared code into a leaf module, or make one edge \`import type\`):\n  ${component.join("\n  ")}`);
+    console.error(
+      `import-cycles: these files import each other at runtime — cut the cycle (move the shared code into a leaf module, or make one edge \`import type\`):\n  ${component.join("\n  ")}`,
+    );
   }
   for (const entry of report.staleAllowlist) {
-    console.error(`scripts/check-import-cycles.ts: stale allowlist entry — no cycle has exactly these files; remove or correct the entry:\n  ${entry.files.join("\n  ")}`);
+    console.error(
+      `scripts/check-import-cycles.ts: stale allowlist entry — no cycle has exactly these files; remove or correct the entry:\n  ${entry.files.join("\n  ")}`,
+    );
   }
   if (!failed) {
-    console.log(`import-cycles: ${report.scannedFiles} files in packages/*/src, ${report.components.length} cycles, all allowlisted`);
+    console.log(
+      `import-cycles: ${report.scannedFiles} files in packages/*/src, ${report.components.length} cycles, all allowlisted`,
+    );
   }
   return failed ? 1 : 0;
 }
@@ -190,11 +253,15 @@ export function lintGate(root: string): number {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const json = args.includes("--json");
-  const root = resolve(args.find(arg => !arg.startsWith("--")) ?? join(import.meta.dir, ".."));
+  const root = resolve(args.find((arg) => !arg.startsWith("--")) ?? join(import.meta.dir, ".."));
   if (json) {
     const report = checkImportCycles(root);
     console.log(JSON.stringify(report, null, 2));
-    process.exit(report.scannedFiles === 0 || report.findings.length > 0 || report.staleAllowlist.length > 0 ? 1 : 0);
+    process.exit(
+      report.scannedFiles === 0 || report.findings.length > 0 || report.staleAllowlist.length > 0
+        ? 1
+        : 0,
+    );
   }
   process.exit(lintGate(root));
 }

@@ -52,14 +52,12 @@ const HISTORICAL_OPTIONS = {
 } satisfies Omit<EmitCrontabOptions, "modules">;
 
 function jsonFixture(name: string): BrainModuleListPayload | null {
-  return JSON.parse(readFileSync(join(FIXTURES, name), "utf8")) as
-    | BrainModuleListPayload
-    | null;
+  return JSON.parse(readFileSync(join(FIXTURES, name), "utf8")) as BrainModuleListPayload | null;
 }
 
 function render(
   modules: BrainModuleListPayload | null,
-  overrides: Partial<Omit<EmitCrontabOptions, "modules">> = {}
+  overrides: Partial<Omit<EmitCrontabOptions, "modules">> = {},
 ): string {
   return emitCrontab({ modules, ...HISTORICAL_OPTIONS, ...overrides });
 }
@@ -71,7 +69,7 @@ describe("emitCrontab", () => {
   // brain's `bunfig.toml` and `.env` must never load into it.
   test("is byte-equal to the historical bash output, started outside the brain", () => {
     expect(render(jsonFixture("valid-multi-module.json"), { hygiene: false })).toBe(
-      readFileSync(join(FIXTURES, "historical.crontab"), "utf8")
+      readFileSync(join(FIXTURES, "historical.crontab"), "utf8"),
     );
   });
 
@@ -82,7 +80,7 @@ describe("emitCrontab", () => {
         wrapperCommand: `${bin} run`,
         digestCommand: `${bin} digest`,
         subprocessEnvExtraNames: ["CUSTOM_CRON_TOKEN"],
-      })
+      }),
     ).toBe(readFileSync(join(FIXTURES, "production-cutover.crontab"), "utf8"));
   });
 
@@ -115,7 +113,7 @@ describe("emitCrontab", () => {
     const output = render(jsonFixture("no-jobs.json"), { legacyScraperPresent: true });
     expect(output).toContain("finance-remind -- brain finance reminders");
     expect(output).toContain(
-      "jobs -- bun scripts/jobs/scrape-all.ts --api-only 2>&1 | logger -t brain-jobs"
+      "jobs -- bun scripts/jobs/scrape-all.ts --api-only 2>&1 | logger -t brain-jobs",
     );
   });
 
@@ -152,25 +150,21 @@ describe("emitCrontab", () => {
 
   test("rejects a newline in trusted deployment parameters", () => {
     expect(() =>
-      render(jsonFixture("empty.json"), { user: "root\n* * * * * root reboot" })
+      render(jsonFixture("empty.json"), { user: "root\n* * * * * root reboot" }),
     ).toThrow("user must be a single line");
   });
 
   test("carries validated escape-hatch names into every generated wrapper call", () => {
     const output = render(jsonFixture("valid-multi-module.json"), {
-      subprocessEnvExtraNames: [
-        " CUSTOM_CRON_TOKEN ",
-        "bad-name",
-        "CUSTOM_CRON_TOKEN",
-      ],
+      subprocessEnvExtraNames: [" CUSTOM_CRON_TOKEN ", "bad-name", "CUSTOM_CRON_TOKEN"],
       legacyScraperPresent: true,
     });
 
     expect(output).toContain(
-      "brain-ui/server/scripts/cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN sync --"
+      "brain-ui/server/scripts/cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN sync --",
     );
     expect(output).toContain(
-      "brain-ui/server/scripts/cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN jobs-scrape --"
+      "brain-ui/server/scripts/cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN jobs-scrape --",
     );
     expect(output).not.toContain("bad-name");
 
@@ -179,7 +173,7 @@ describe("emitCrontab", () => {
       legacyScraperPresent: true,
     });
     expect(legacyOutput).toContain(
-      "brain-ui/server/scripts/cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN jobs --"
+      "brain-ui/server/scripts/cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN jobs --",
     );
   });
 });
@@ -194,7 +188,9 @@ describe("the weekly hygiene job", () => {
     expect(lines).toContain(HYGIENE_LINE);
     // A base job: after the digest, before the module jobs.
     expect(lines.indexOf(HYGIENE_LINE)).toBe(lines.findIndex((l) => l.includes(" digest -- ")) + 1);
-    expect(lines.indexOf(HYGIENE_LINE)).toBeLessThan(lines.indexOf("# Module jobs (from enabled modules' cron manifests, when exposed)"));
+    expect(lines.indexOf(HYGIENE_LINE)).toBeLessThan(
+      lines.indexOf("# Module jobs (from enabled modules' cron manifests, when exposed)"),
+    );
   });
 
   test("is left out when opted out", () => {
@@ -204,8 +200,12 @@ describe("the weekly hygiene job", () => {
   });
 
   test("carries the escape-hatch names like every other wrapped job", () => {
-    const output = render(jsonFixture("empty.json"), { subprocessEnvExtraNames: ["CUSTOM_CRON_TOKEN"] });
-    expect(output).toContain("cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN hygiene -- brain hygiene reconcile");
+    const output = render(jsonFixture("empty.json"), {
+      subprocessEnvExtraNames: ["CUSTOM_CRON_TOKEN"],
+    });
+    expect(output).toContain(
+      "cron-run.ts --subprocess-env-extra CUSTOM_CRON_TOKEN hygiene -- brain hygiene reconcile",
+    );
   });
 
   test("is never a trusted job, so it cannot run unwrapped (#81)", () => {
@@ -215,7 +215,10 @@ describe("the weekly hygiene job", () => {
   test("BRAIN_UI_CRON_HYGIENE turns it off with a false token, and it is on otherwise", () => {
     expect(resolveCronConfig({}).hygiene).toBe(true);
     for (const value of ["0", "false", "off", "no", " OFF "]) {
-      expect({ value, hygiene: resolveCronConfig({ BRAIN_UI_CRON_HYGIENE: value }).hygiene }).toEqual({ value, hygiene: false });
+      expect({
+        value,
+        hygiene: resolveCronConfig({ BRAIN_UI_CRON_HYGIENE: value }).hygiene,
+      }).toEqual({ value, hygiene: false });
     }
     expect(resolveCronConfig({ BRAIN_UI_CRON_HYGIENE: "on" }).hygiene).toBe(true);
   });
@@ -227,7 +230,9 @@ describe("the separate propagation prepass", () => {
     expect(resolveCronConfig({ BRAIN_UI_CRON_PROPAGATION: "on" }).propagation).toBe(true);
     expect(render(jsonFixture("empty.json"))).not.toContain("hygiene-propagation");
     const output = render(jsonFixture("empty.json"), { propagation: true });
-    expect(output).toContain("45 5 * * * root cd / && bun /opt/brain-ui/server/scripts/cron-run.ts hygiene-propagation -- brain hygiene propagation --json");
+    expect(output).toContain(
+      "45 5 * * * root cd / && bun /opt/brain-ui/server/scripts/cron-run.ts hygiene-propagation -- brain hygiene propagation --json",
+    );
     expect(output).toContain(" hygiene -- brain hygiene reconcile");
     expect([...TRUSTED_JOB_NAMES]).not.toContain("hygiene-propagation");
   });
@@ -243,24 +248,20 @@ describe("emitEnvironment", () => {
     const cronAudience = Object.entries(SUBPROCESS_ENV)
       .filter(([, audiences]) => (audiences as readonly string[]).includes("cron"))
       .map(([name]) => name);
-    expect([...cronAudience].sort()).toEqual(
-      [...CRON_ENV_ORDER, "NODE_ENV"].sort()
-    );
+    expect([...cronAudience].sort()).toEqual([...CRON_ENV_ORDER, "NODE_ENV"].sort());
     expect(SUBPROCESS_ENV.NODE_ENV).toContain("cron");
     expect([...CRON_ENV_EXCLUSIONS]).toContain("NODE_ENV");
     expect(CRON_ENV_NAMES).not.toContain("NODE_ENV");
   });
 
   test("emits set values in fixed order and excludes unrelated values", () => {
-    const env = Object.fromEntries(
-      CRON_ENV_ORDER.map((name) => [name, `value-for-${name}`])
-    );
+    const env = Object.fromEntries(CRON_ENV_ORDER.map((name) => [name, `value-for-${name}`]));
     env.NODE_ENV = "production";
     env.ANTHROPIC_API_KEY = "must-not-be-forwarded";
     env.UNRELATED = "must-not-be-forwarded";
 
     expect(emitEnvironment(env)).toBe(
-      `${CRON_ENV_ORDER.map((name) => `${name}="value-for-${name}"`).join("\n")}\n`
+      `${CRON_ENV_ORDER.map((name) => `${name}="value-for-${name}"`).join("\n")}\n`,
     );
   });
 
@@ -273,8 +274,8 @@ describe("emitEnvironment", () => {
           BRAIN_UI_SUBPROCESS_ENV_EXTRA: "CUSTOM_CRON_TOKEN",
           UNRELATED: "must-not-pass",
         },
-        ["CUSTOM_CRON_TOKEN", "CUSTOM_CRON_TOKEN", "bad-name"]
-      )
+        ["CUSTOM_CRON_TOKEN", "CUSTOM_CRON_TOKEN", "bad-name"],
+      ),
     ).toBe('PATH="/usr/bin"\nCUSTOM_CRON_TOKEN="custom"\n');
   });
 
@@ -284,7 +285,7 @@ describe("emitEnvironment", () => {
         PATH: "/usr/bin",
         BRAIN_PATH: "",
         TZ: undefined,
-      })
+      }),
     ).toBe('PATH="/usr/bin"\n');
   });
 
@@ -298,7 +299,7 @@ describe("emitEnvironment", () => {
     ["NUL", "nul\0byte"],
   ])("rejects an unsafe %s value", (label, value) => {
     expect(() => emitEnvironment({ GITHUB_TOKEN: value })).toThrow(
-      "cannot emit unsafe /etc/environment value for GITHUB_TOKEN"
+      "cannot emit unsafe /etc/environment value for GITHUB_TOKEN",
     );
     if (label === "NUL") {
       expect(value.length).toBeGreaterThan(0);

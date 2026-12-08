@@ -52,7 +52,8 @@ function blockerOf(root: string): PendingState["blocker"] {
   if (refExists(root, "CHERRY_PICK_HEAD")) return "cherry-pick";
   if (refExists(root, "REVERT_HEAD")) return "revert";
   const todo = gitPath(root, "sequencer/todo");
-  if (existsSync(todo)) return /^revert\s/.test(readFileSync(todo, "utf-8")) ? "revert" : "cherry-pick";
+  if (existsSync(todo))
+    return /^revert\s/.test(readFileSync(todo, "utf-8")) ? "revert" : "cherry-pick";
   return undefined;
 }
 
@@ -105,7 +106,11 @@ function rememberedStash(root: string): string[] {
 export function rememberStash(root: string, state: PendingState): void {
   if (state.kind !== "stash" || state.unmerged.length === 0) return;
   const paths = state.stashPaths ?? state.unmerged;
-  writeFileSync(gitPath(root, STASH_MARKER), JSON.stringify({ head: headSha(root), paths }) + "\n", "utf-8");
+  writeFileSync(
+    gitPath(root, STASH_MARKER),
+    JSON.stringify({ head: headSha(root), paths }) + "\n",
+    "utf-8",
+  );
 }
 
 const ORIGIN_MAIN = "refs/remotes/origin/main";
@@ -151,7 +156,11 @@ export function rememberResolvedExtras(root: string, paths: readonly string[]): 
   if (paths.length === 0) return;
   const pending = pendingState(root);
   if (pending.kind !== "merge" && pending.kind !== "squash") return;
-  const record = readExtras(root, pending.kind) ?? { head: headSha(root), incoming: incoming(root, pending.kind), files: {} };
+  const record = readExtras(root, pending.kind) ?? {
+    head: headSha(root),
+    incoming: incoming(root, pending.kind),
+    files: {},
+  };
   for (const path of paths) record.files[path] = stagedBlob(root, path);
   writeFileSync(gitPath(root, EXTRAS_MARKER), JSON.stringify(record) + "\n", "utf-8");
 }
@@ -160,7 +169,11 @@ export function rememberResolvedExtras(root: string, paths: readonly string[]): 
 function resolvedExtras(root: string, kind: "merge" | "squash"): Set<string> {
   const record = readExtras(root, kind);
   if (record === null) return new Set();
-  return new Set(Object.entries(record.files).filter(([path, blob]) => blob !== "" && stagedBlob(root, path) === blob).map(([path]) => path));
+  return new Set(
+    Object.entries(record.files)
+      .filter(([path, blob]) => blob !== "" && stagedBlob(root, path) === blob)
+      .map(([path]) => path),
+  );
 }
 
 /**
@@ -203,35 +216,54 @@ export function foreignReason(root: string, kind: "merge" | "squash"): string | 
   const shas = incoming(root, kind);
   const record = kind === "merge" ? "MERGE_HEAD" : "SQUASH_MSG";
   if (shas.length === 0) return `the pending ${kind}'s ${record} names no commit`;
-  if (!refExists(root, ORIGIN_MAIN)) return `there is no origin/main to tell this ${kind} is a sync's`;
+  if (!refExists(root, ORIGIN_MAIN))
+    return `there is no origin/main to tell this ${kind} is a sync's`;
   const foreign = shas.filter((sha) => !isAncestor(root, sha, ORIGIN_MAIN));
   if (foreign.length > 0) {
     const names = foreign.map((sha) => sha.slice(0, 12)).join(", ");
     return `a ${kind} of ${names}, which is not in origin/main, is in progress; sync did not start it, so finish or abort it with git`;
   }
 
-  const staged = nulSeparated(root, ["diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD"]);
+  const staged = nulSeparated(root, [
+    "diff",
+    "--cached",
+    "--name-only",
+    "-z",
+    "--no-renames",
+    "HEAD",
+  ]);
   const secrets = staged.filter(
     (path) =>
       matchesAnyPattern(path, SENSITIVE_PATTERNS) &&
       git(root, ["rev-parse", "-q", "--verify", `:0:${path}`]).stdout !==
-        git(root, ["rev-parse", "-q", "--verify", `${ORIGIN_MAIN}:${path}`]).stdout
+        git(root, ["rev-parse", "-q", "--verify", `${ORIGIN_MAIN}:${path}`]).stdout,
   );
-  if (secrets.length > 0) return `the index stages ${secrets.join(", ")}, which origin/main does not hold; unstage it before the ${kind} is committed`;
+  if (secrets.length > 0)
+    return `the index stages ${secrets.join(", ")}, which origin/main does not hold; unstage it before the ${kind} is committed`;
 
   const brought = new Set<string>();
   for (const sha of shas) {
     const base = git(root, ["merge-base", "HEAD", sha]).stdout;
     if (!base) return `the pending ${kind} shares no history with HEAD`;
-    for (const path of nulSeparated(root, ["diff", "--name-only", "-z", "--no-renames", base, sha])) brought.add(path);
+    for (const path of nulSeparated(root, ["diff", "--name-only", "-z", "--no-renames", base, sha]))
+      brought.add(path);
   }
   const own = resolvedExtras(root, kind);
-  const stray = staged.filter((path) => !brought.has(path) && !own.has(path) && !DERIVED_CACHES.has(path));
-  if (stray.length > 0) return `the index stages ${stray.join(", ")} beside the ${kind}, which does not bring it in; unstage it before the ${kind} is committed`;
+  const stray = staged.filter(
+    (path) => !brought.has(path) && !own.has(path) && !DERIVED_CACHES.has(path),
+  );
+  if (stray.length > 0)
+    return `the index stages ${stray.join(", ")} beside the ${kind}, which does not bring it in; unstage it before the ${kind} is committed`;
   return null;
 }
 
-export type ConcludeOutcome = "committed" | "unstaged" | "nothing" | "blocked" | "unresolved" | "failed";
+export type ConcludeOutcome =
+  | "committed"
+  | "unstaged"
+  | "nothing"
+  | "blocked"
+  | "unresolved"
+  | "failed";
 
 export interface Conclusion {
   outcome: ConcludeOutcome;
@@ -254,7 +286,8 @@ export interface Conclusion {
  */
 export function conclude(root: string, state: PendingState = pendingState(root)): Conclusion {
   const { kind } = state;
-  if (kind === "blocked") return { outcome: "blocked", kind, detail: `a ${state.blocker} is in progress` };
+  if (kind === "blocked")
+    return { outcome: "blocked", kind, detail: `a ${state.blocker} is in progress` };
   const unmerged = unmergedPaths(root);
   if (unmerged.length > 0) {
     rememberStash(root, state);
@@ -269,10 +302,10 @@ export function conclude(root: string, state: PendingState = pendingState(root))
     const known = (state.stashPaths ?? state.unmerged).filter(
       (path) =>
         refExists(root, `HEAD:${path}`) ||
-        git(root, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", path]).code === 0
+        git(root, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", path]).code === 0,
     );
     const drifted = known.filter(
-      (path) => git(root, ["--literal-pathspecs", "diff", "--quiet", "--", path]).code !== 0
+      (path) => git(root, ["--literal-pathspecs", "diff", "--quiet", "--", path]).code !== 0,
     );
     if (drifted.length > 0) {
       return {
@@ -282,7 +315,9 @@ export function conclude(root: string, state: PendingState = pendingState(root))
       };
     }
     const restored =
-      known.length === 0 ? null : git(root, ["--literal-pathspecs", "restore", "--staged", "--", ...known]);
+      known.length === 0
+        ? null
+        : git(root, ["--literal-pathspecs", "restore", "--staged", "--", ...known]);
     if (restored && restored.code !== 0) {
       return { outcome: "failed", kind, detail: restored.stderr || restored.stdout };
     }
@@ -293,7 +328,8 @@ export function conclude(root: string, state: PendingState = pendingState(root))
   const foreign = foreignReason(root, kind);
   if (foreign) return { outcome: "blocked", kind, detail: foreign };
   const committed = git(root, ["commit", "--no-edit"]);
-  if (committed.code !== 0) return { outcome: "failed", kind, detail: committed.stderr || committed.stdout };
+  if (committed.code !== 0)
+    return { outcome: "failed", kind, detail: committed.stderr || committed.stdout };
   rmSync(gitPath(root, EXTRAS_MARKER), { force: true });
   return { outcome: "committed", kind };
 }

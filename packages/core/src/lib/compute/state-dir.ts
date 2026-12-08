@@ -37,7 +37,11 @@ function inside(parent: string, child: string): boolean {
  * `$XDG_STATE_HOME/brain/compute/<brain key>`. A relative path, or one inside
  * the brain checkout, is refused.
  */
-export function resolveComputeStateDir(opts: { root: string; override?: string; env?: NodeJS.ProcessEnv }): string {
+export function resolveComputeStateDir(opts: {
+  root: string;
+  override?: string;
+  env?: NodeJS.ProcessEnv;
+}): string {
   const { dir, refuseInside } = locate(opts);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const canonical = realpathSync(dir);
@@ -50,7 +54,11 @@ export function resolveComputeStateDir(opts: { root: string; override?: string; 
  * read-only callers (`plan`); undefined when it does not exist yet. The same
  * refusals apply.
  */
-export function existingComputeStateDir(opts: { root: string; override?: string; env?: NodeJS.ProcessEnv }): string | undefined {
+export function existingComputeStateDir(opts: {
+  root: string;
+  override?: string;
+  env?: NodeJS.ProcessEnv;
+}): string | undefined {
   const { dir, refuseInside } = locate(opts);
   if (!existsSync(dir)) return undefined;
   const canonical = realpathSync(dir);
@@ -58,7 +66,10 @@ export function existingComputeStateDir(opts: { root: string; override?: string;
   return canonical;
 }
 
-function locate(opts: { root: string; override?: string; env?: NodeJS.ProcessEnv }): { dir: string; refuseInside: (path: string) => void } {
+function locate(opts: { root: string; override?: string; env?: NodeJS.ProcessEnv }): {
+  dir: string;
+  refuseInside: (path: string) => void;
+} {
   const env = resolveEnv(opts.env);
   const configured = opts.override ?? env.computeStateDir;
   if (configured !== undefined && !isAbsolute(configured)) {
@@ -66,12 +77,15 @@ function locate(opts: { root: string; override?: string; env?: NodeJS.ProcessEnv
   }
   const root = realpathSync(opts.root);
   const dir = configured ?? join(env.stateHome, "brain", "compute", computeBrainKey(root));
-  if (!isAbsolute(dir)) throw new ComputeStateError(`the compute state directory must be absolute: ${dir}`);
+  if (!isAbsolute(dir))
+    throw new ComputeStateError(`the compute state directory must be absolute: ${dir}`);
   // Refuse before creating anything: resolve the deepest existing ancestor,
   // which may be a link into the checkout, and check where the rest would land.
   const refuseInside = (path: string) => {
     if (inside(root, path)) {
-      throw new ComputeStateError(`the compute state directory ${path} is inside the brain checkout; it must live outside it`);
+      throw new ComputeStateError(
+        `the compute state directory ${path} is inside the brain checkout; it must live outside it`,
+      );
     }
   };
   refuseInside(prospectivePath(dir));

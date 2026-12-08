@@ -235,6 +235,13 @@ available and required bytes alongside the runtime and mutation receipts.
   completes. Keep the test preload and offline browser guards enabled; run the
   targeted tests outside the restrictive execution sandbox rather than
   skipping them or disabling sandbox restrictions globally.
+- A test launches a real browser with `launchTestBrowser` (Playwright) or
+  `launchTestPuppeteer` from `tests/helpers/browser-launch.ts`. The libraries'
+  default SIGTERM and SIGHUP handlers close the browser and keep the process
+  alive, so a worker the CI runner stops after its sibling failed printed false
+  "Target page, context or browser has been closed" failures (#5043). The
+  helpers turn those handlers off, and `bun run lint` refuses a direct launch
+  in a test file (`browser-launch`, `scripts/check-test-helpers.ts`).
 - Tests replacing browser globals must save and restore complete own-property
   descriptors, including originally absent properties. Install configurable
   writable test values; restore accessors/flags/value identity with

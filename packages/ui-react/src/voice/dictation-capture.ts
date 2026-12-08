@@ -65,7 +65,13 @@ export function endDictation(
 ): boolean {
   const { finalText, partial, reviewText, draining } = voice.getState();
   if (draining && also.draining !== false) {
-    voice.setState({ connecting: false, micPrompt: false, quiet: false, mode: "idle", dictationGate: null });
+    voice.setState({
+      connecting: false,
+      micPrompt: false,
+      quiet: false,
+      mode: "idle",
+      dictationGate: null,
+    });
     return false;
   }
   const merged = [finalText, partial].filter(Boolean).join(" ").trim();
@@ -80,7 +86,9 @@ export function endDictation(
     finalText: "",
     partial: "",
     audioLevel: 0,
-    ...(commitToReview && merged ? { reviewText: reviewText ? `${reviewText} ${merged}` : merged } : {}),
+    ...(commitToReview && merged
+      ? { reviewText: reviewText ? `${reviewText} ${merged}` : merged }
+      : {}),
   });
   return true;
 }
@@ -96,7 +104,16 @@ export function providerEnded(stores: BrainUiRoot["stores"], client: AsrClient):
   if (!capture || capture.client !== client || stopping.has(capture)) return;
   release(capture);
   const { finalText, partial } = stores.voice.getState();
-  endDictation(stores.voice, true, capture.failure ? {
-    dictationNotice: endedNotice(capture.failure, [finalText, partial].filter(Boolean).join(" ")),
-  } : {});
+  endDictation(
+    stores.voice,
+    true,
+    capture.failure
+      ? {
+          dictationNotice: endedNotice(
+            capture.failure,
+            [finalText, partial].filter(Boolean).join(" "),
+          ),
+        }
+      : {},
+  );
 }

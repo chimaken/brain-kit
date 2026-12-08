@@ -55,8 +55,19 @@ const FALLBACK_COLUMNS: DataTableColumn[] = [
 ];
 
 const FALLBACK_ROWS: DataTableRow[] = [
-  { cells: [{ v: "Ismarus", bold: true }, { v: "72", mono: true }, { v: "9", mono: true }] },
-  { cells: [{ v: "Laestrygonians", bold: true }, { v: "462", mono: true, tone: "red" }] },
+  {
+    cells: [
+      { v: "Ismarus", bold: true },
+      { v: "72", mono: true },
+      { v: "9", mono: true },
+    ],
+  },
+  {
+    cells: [
+      { v: "Laestrygonians", bold: true },
+      { v: "462", mono: true, tone: "red" },
+    ],
+  },
 ];
 
 export function DataTable(p: DataTableProps) {
@@ -90,7 +101,12 @@ export function DataTable(p: DataTableProps) {
         {cols.map((c, i) => (
           <span
             key={`${c.label}-${i}`}
-            style={{ width: c.w || undefined, flex: c.w ? "none" : 1, minWidth: 0, textAlign: c.align || "left" }}
+            style={{
+              width: c.w || undefined,
+              flex: c.w ? "none" : 1,
+              minWidth: 0,
+              textAlign: c.align || "left",
+            }}
           >
             {c.label}
           </span>

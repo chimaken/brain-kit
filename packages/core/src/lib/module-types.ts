@@ -98,10 +98,12 @@ export function defineModuleTool<
   C = unknown,
   Input extends z.ZodObject = z.ZodObject,
   Output extends z.ZodObject = z.ZodObject,
->(tool: ModuleTool<C, z.output<Input>, z.output<Output>> & {
-  inputSchema: Input;
-  outputSchema: Output;
-}): ModuleTool<C, z.output<Input>, z.output<Output>> & {
+>(
+  tool: ModuleTool<C, z.output<Input>, z.output<Output>> & {
+    inputSchema: Input;
+    outputSchema: Output;
+  },
+): ModuleTool<C, z.output<Input>, z.output<Output>> & {
   inputSchema: Input;
   outputSchema: Output;
 } {

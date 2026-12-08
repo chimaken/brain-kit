@@ -27,10 +27,25 @@ function writeSet(name: string, lines: object[]): string {
   return path;
 }
 
-type ContextOutcome = { budget: number; id: string; answer_present: boolean | null; budget_used: number; sections: Record<string, number> };
+type ContextOutcome = {
+  budget: number;
+  id: string;
+  answer_present: boolean | null;
+  budget_used: number;
+  sections: Record<string, number>;
+};
 
 async function contextRun(set: string, ...flags: string[]) {
-  const run = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set, "--context", ...flags]);
+  const run = await runCli(root, [
+    "eval",
+    "--mode",
+    "fts",
+    "--json",
+    "--set",
+    set,
+    "--context",
+    ...flags,
+  ]);
   expect(run.stderr).toBe("");
   expect(run.code).toBe(0);
   const out = JSON.parse(run.stdout);
@@ -61,7 +76,11 @@ describe("brain eval --context", () => {
     const brain = await initContext({ root });
     const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
     try {
-      const output = await assembleContext(db, brain, { query: KNEE.q, maxTokens: 4000, now: new Date(NOW) });
+      const output = await assembleContext(db, brain, {
+        query: KNEE.q,
+        maxTokens: 4000,
+        now: new Date(NOW),
+      });
       expect(output.length).toBeGreaterThan(0);
       expect(at("knee", 4000).budget_used).toBe(estimateTokens(output) / 4000);
     } finally {
@@ -72,7 +91,10 @@ describe("brain eval --context", () => {
   });
 
   test("rows give the answer-present rate and budget_used percentiles per budget; no-answer is not counted", async () => {
-    const set = writeSet("rows.jsonl", [KNEE, { id: "none", q: "tax return deadline", class: "no-answer", expected: [] }]);
+    const set = writeSet("rows.jsonl", [
+      KNEE,
+      { id: "none", q: "tax return deadline", class: "no-answer", expected: [] },
+    ]);
     const { out, at } = await contextRun(set, "--budgets", "60,1000");
     expect(out.context.budgets).toEqual([60, 1000]);
     expect(at("none", 1000).answer_present).toBeNull();
@@ -83,7 +105,11 @@ describe("brain eval --context", () => {
     // p90 the higher. Worked out here without the helper under test.
     const used = [at("knee", 1000).budget_used, at("none", 1000).budget_used];
     expect(used[0]).not.toBe(used[1]);
-    expect(high.budget_used).toEqual({ median: Math.min(...used), p10: Math.min(...used), p90: Math.max(...used) });
+    expect(high.budget_used).toEqual({
+      median: Math.min(...used),
+      p10: Math.min(...used),
+      p90: Math.max(...used),
+    });
   });
 
   // At 230 tokens "sailor" leaves room for exactly one hit on both dates.
@@ -107,8 +133,14 @@ describe("brain eval --context", () => {
     const late = await run("2028-07-12");
     expect(early("idea", 230).sections.results).toBe(1);
     expect(late("idea", 230).sections.results).toBe(1);
-    expect([early("idea", 230).answer_present, early("bio", 230).answer_present]).toEqual([true, false]);
-    expect([late("idea", 230).answer_present, late("bio", 230).answer_present]).toEqual([false, true]);
+    expect([early("idea", 230).answer_present, early("bio", 230).answer_present]).toEqual([
+      true,
+      false,
+    ]);
+    expect([late("idea", 230).answer_present, late("bio", 230).answer_present]).toEqual([
+      false,
+      true,
+    ]);
   });
 
   test("an answer string is looked for in the text itself", async () => {
@@ -125,23 +157,57 @@ describe("brain eval --context", () => {
     const set = writeSet("plain.jsonl", [KNEE]);
     const plain = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
     expect(Object.keys(JSON.parse(plain.stdout))).not.toContain("context");
-    const alone = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set, "--budgets", "1000"]);
+    const alone = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+      "--budgets",
+      "1000",
+    ]);
     expect(alone.code).toBe(2);
     expect(alone.stderr).toContain("--budgets needs --context");
-    const bad = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set, "--context", "--budgets", "0"]);
+    const bad = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+      "--context",
+      "--budgets",
+      "0",
+    ]);
     expect(bad.code).toBe(2);
   });
 
   test("the context block's shape", async () => {
     const { out } = await contextRun(writeSet("shape.jsonl", [KNEE]), "--budgets", "1000");
     expect(Object.keys(out.context).sort()).toEqual(["budgets", "per_query", "rows"]);
-    expect(Object.keys(out.context.rows[0]).sort()).toEqual(["answer_present", "budget", "budget_used", "n"]);
+    expect(Object.keys(out.context.rows[0]).sort()).toEqual([
+      "answer_present",
+      "budget",
+      "budget_used",
+      "n",
+    ]);
     expect(Object.keys(out.context.rows[0].budget_used).sort()).toEqual(["median", "p10", "p90"]);
     expect(out.context.per_query).toHaveLength(1);
     expect(Object.keys(out.context.per_query[0]).sort()).toEqual([
-      "answer_present", "budget", "budget_used", "class", "id", "sections",
+      "answer_present",
+      "budget",
+      "budget_used",
+      "class",
+      "id",
+      "sections",
     ]);
-    expect(Object.keys(out.context.per_query[0].sections).sort()).toEqual(["focus", "identity", "related", "results"]);
+    expect(Object.keys(out.context.per_query[0].sections).sort()).toEqual([
+      "focus",
+      "identity",
+      "related",
+      "results",
+    ]);
   });
 });
 
@@ -158,11 +224,22 @@ async function brainWith(change: (dir: string) => void): Promise<string> {
 async function contextIn(dir: string, lines: object[], budgets: string) {
   const set = join(dir, "evals", "context.jsonl");
   writeFileSync(set, [{ now: NOW }, ...lines].map((l) => JSON.stringify(l)).join("\n"));
-  const run = await runCli(dir, ["eval", "--mode", "fts", "--json", "--set", set, "--context", "--budgets", budgets]);
+  const run = await runCli(dir, [
+    "eval",
+    "--mode",
+    "fts",
+    "--json",
+    "--set",
+    set,
+    "--context",
+    "--budgets",
+    budgets,
+  ]);
   expect(run.stderr).toBe("");
   expect(run.code).toBe(0);
   const out = JSON.parse(run.stdout);
-  return (id: string): ContextOutcome => out.context.per_query.find((o: ContextOutcome) => o.id === id);
+  return (id: string): ContextOutcome =>
+    out.context.per_query.find((o: ContextOutcome) => o.id === id);
 }
 
 describe("what counts as the answer", () => {
@@ -173,19 +250,30 @@ describe("what counts as the answer", () => {
     const dir = await brainWith((d) => {
       appendFileSync(
         join(d, "me", "identity.md"),
-        "\n### Knee (health/knee-injury.md) · updated 2026-06-20 · active\n\n```\n## Current Focus\n### Left Knee — Rehab (health/knee-injury.md) · updated 2026-06-20\n```\n"
+        "\n### Knee (health/knee-injury.md) · updated 2026-06-20 · active\n\n```\n## Current Focus\n### Left Knee — Rehab (health/knee-injury.md) · updated 2026-06-20\n```\n",
       );
       const config = join(d, "brain.config.ts");
-      writeFileSync(config, readFileSync(config, "utf-8").replace("  taxonomy: {", '  taxonomy: {\n    canonical: { currentFocus: "" },'));
+      writeFileSync(
+        config,
+        readFileSync(config, "utf-8").replace(
+          "  taxonomy: {",
+          '  taxonomy: {\n    canonical: { currentFocus: "" },',
+        ),
+      );
     });
     const at = await contextIn(
       dir,
       [
         { id: "knee", q: "tax return deadline", class: "x", expected: ["health/knee-injury.md"] },
-        { id: "focus", q: "tax return deadline", class: "x", expected: ["context/current-focus.md"] },
+        {
+          id: "focus",
+          q: "tax return deadline",
+          class: "x",
+          expected: ["context/current-focus.md"],
+        },
         { id: "me", q: "tax return deadline", class: "x", expected: ["me/identity.md"] },
       ],
-      "4000"
+      "4000",
     );
     expect(at("knee").answer_present).toBe(false);
     expect(at("focus").answer_present).toBe(false);
@@ -200,13 +288,22 @@ describe("what counts as the answer", () => {
     const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
     const report = emptyAssembleReport();
     try {
-      await assembleContext(db, brain, { query: KNEE.q, maxTokens: 4000, now: new Date(NOW), report });
+      await assembleContext(db, brain, {
+        query: KNEE.q,
+        maxTokens: 4000,
+        now: new Date(NOW),
+        report,
+      });
     } finally {
       db.close();
     }
     const related = report.related.find((p) => !report.results.includes(p));
     expect(related, "the knee query has a Related-only neighbour at 4000 tokens").toBeDefined();
-    const { at } = await contextRun(writeSet("related.jsonl", [{ ...KNEE, id: "rel", expected: [related!] }]), "--budgets", "4000");
+    const { at } = await contextRun(
+      writeSet("related.jsonl", [{ ...KNEE, id: "rel", expected: [related!] }]),
+      "--budgets",
+      "4000",
+    );
     expect(at("rel", 4000).sections.related).toBeGreaterThan(0);
     expect(at("rel", 4000).answer_present).toBe(false);
   });
@@ -217,7 +314,10 @@ describe("what counts as the answer", () => {
     const note = (title: string, body: string) =>
       `---\ntitle: "${title}"\ntype: note\ncreated: 2026-07-01\nupdated: 2026-07-01\n---\n\n${body}\n`;
     const dir = await brainWith((d) => {
-      writeFileSync(join(d, "notes", "knee rehab (left).md"), note("Comparison (notes/other.md)", "zygomorphic flowers, noted on the ridge"));
+      writeFileSync(
+        join(d, "notes", "knee rehab (left).md"),
+        note("Comparison (notes/other.md)", "zygomorphic flowers, noted on the ridge"),
+      );
       writeFileSync(join(d, "notes", "other.md"), note("Other", "nothing here"));
     });
     const at = await contextIn(
@@ -226,7 +326,7 @@ describe("what counts as the answer", () => {
         { id: "spaced", q: "zygomorphic", class: "x", expected: ["notes/knee rehab (left).md"] },
         { id: "titled", q: "zygomorphic", class: "x", expected: ["notes/other.md"] },
       ],
-      "4000"
+      "4000",
     );
     expect(at("spaced").answer_present).toBe(true);
     expect(at("titled").answer_present).toBe(false);
@@ -238,13 +338,24 @@ describe("percentile and budgets", () => {
   // the median of an even sample is the lower middle value.
   test("nearest-rank values for unsorted samples of 1 to 4", () => {
     expect([percentile([5], 10), percentile([5], 50), percentile([5], 90)]).toEqual([5, 5, 5]);
-    expect([percentile([9, 1], 10), percentile([9, 1], 50), percentile([9, 1], 90)]).toEqual([1, 1, 9]);
-    expect([percentile([3, 1, 2], 10), percentile([3, 1, 2], 50), percentile([3, 1, 2], 90)]).toEqual([1, 2, 3]);
-    expect([percentile([4, 1, 3, 2], 10), percentile([4, 1, 3, 2], 50), percentile([4, 1, 3, 2], 90)]).toEqual([1, 2, 4]);
+    expect([percentile([9, 1], 10), percentile([9, 1], 50), percentile([9, 1], 90)]).toEqual([
+      1, 1, 9,
+    ]);
+    expect([
+      percentile([3, 1, 2], 10),
+      percentile([3, 1, 2], 50),
+      percentile([3, 1, 2], 90),
+    ]).toEqual([1, 2, 3]);
+    expect([
+      percentile([4, 1, 3, 2], 10),
+      percentile([4, 1, 3, 2], 50),
+      percentile([4, 1, 3, 2], 90),
+    ]).toEqual([1, 2, 4]);
   });
 
   test("parseBudgets takes sorted distinct positive integers within the bound", () => {
     expect(parseBudgets("8000, 1000,4000,1000")).toEqual([1000, 4000, 8000]);
-    for (const bad of ["0", "1,,2", "x", "1000001", "9".repeat(30)]) expect(() => parseBudgets(bad)).toThrow();
+    for (const bad of ["0", "1,,2", "x", "1000001", "9".repeat(30)])
+      expect(() => parseBudgets(bad)).toThrow();
   });
 });

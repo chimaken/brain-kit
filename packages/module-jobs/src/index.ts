@@ -17,14 +17,7 @@ export {
 export { runScrape, getAdapter } from "./scrape.js";
 export type { ScrapeReport } from "./scrape.js";
 export type { JobSummary } from "./review.js";
-export type {
-  RawJob,
-  JobRow,
-  Source,
-  SourceStatus,
-  ReviewStatus,
-  JobAdapter,
-} from "./types.js";
+export type { RawJob, JobRow, Source, SourceStatus, ReviewStatus, JobAdapter } from "./types.js";
 export { ALL_SOURCES, REVIEW_STATUSES } from "./types.js";
 
 export { default, configSchema, type JobsConfig } from "./module.js";

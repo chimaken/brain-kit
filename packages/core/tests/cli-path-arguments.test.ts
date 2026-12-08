@@ -20,7 +20,10 @@ let outside: string;
 beforeAll(() => {
   root = makeTempBrain();
   outside = mkdtempSync(join(tmpdir(), "brain-cli-path-outside-"));
-  writeFileSync(join(outside, "secret.md"), "---\ntitle: Secret\ntype: note\n---\n\nOutside the brain.\n");
+  writeFileSync(
+    join(outside, "secret.md"),
+    "---\ntitle: Secret\ntype: note\n---\n\nOutside the brain.\n",
+  );
   symlinkSync(outside, join(root, "notes", "link-out"));
 });
 
@@ -44,7 +47,10 @@ describe("brain read <path>", () => {
   });
 
   test("an absolute path through a symlink that leaves the brain is refused", async () => {
-    const { code, stdout, stderr } = await runCli(root, ["read", join(root, "notes", "link-out", "secret.md")]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "read",
+      join(root, "notes", "link-out", "secret.md"),
+    ]);
     expect(code).not.toBe(0);
     expect(stdout).not.toContain("Outside the brain");
     expect(stderr).toContain("File not found");
@@ -53,7 +59,12 @@ describe("brain read <path>", () => {
 
 describe("brain archive <path>", () => {
   test("an absolute path inside the brain is archived, reported brain-relative", async () => {
-    const { code, stdout } = await runCli(root, ["archive", join(root, "notes", "loose-idea.md"), "--dry-run", "--json"]);
+    const { code, stdout } = await runCli(root, [
+      "archive",
+      join(root, "notes", "loose-idea.md"),
+      "--dry-run",
+      "--json",
+    ]);
     expect(code).toBe(0);
     expect(JSON.parse(stdout).path).toBe("notes/loose-idea.md");
   });
@@ -69,7 +80,13 @@ describe("brain archive <path>", () => {
 
 describe("brain okf export --out <dir>", () => {
   test("an absolute directory inside the brain passes containment and is named brain-relative", async () => {
-    const { stderr } = await runCli(root, ["okf", "export", "--out", join(root, "okf-abs"), "--json"]);
+    const { stderr } = await runCli(root, [
+      "okf",
+      "export",
+      "--out",
+      join(root, "okf-abs"),
+      "--json",
+    ]);
     // The fixture does not exclude this directory from indexing, so the export
     // stops at that later check, which names the converted relative path.
     expect(stderr).not.toContain("escapes the brain root");

@@ -26,8 +26,7 @@ import { envFlag } from "@schlessera/brain-common/internal/env";
  * from a package.json import, and it is not worth a build-time dependency for
  * a string a site operator reads once.
  */
-export const DEFAULT_USER_AGENT =
-  "brain-scrape (+https://github.com/schlessera/brain-kit)";
+export const DEFAULT_USER_AGENT = "brain-scrape (+https://github.com/schlessera/brain-kit)";
 
 /**
  * One environment variable this package reads.

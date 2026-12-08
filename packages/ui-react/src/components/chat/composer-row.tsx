@@ -1,10 +1,19 @@
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useStore } from "zustand";
 import { useBrainUiRoot } from "../../root-context.js";
-import { ComposerRow, PendingFollowUps, SessionStrip, type PendingFollowUp, type WorkingSession } from "@schlessera/brain-ui-kit";
+import {
+  ComposerRow,
+  PendingFollowUps,
+  SessionStrip,
+  type PendingFollowUp,
+  type WorkingSession,
+} from "@schlessera/brain-ui-kit";
 import { useMemo } from "react";
 import { useChatStore } from "../../stores/chat-store.js";
-import { useFollowUpStore, type PendingFollowUp as StoredFollowUp } from "../../stores/follow-up-store.js";
+import {
+  useFollowUpStore,
+  type PendingFollowUp as StoredFollowUp,
+} from "../../stores/follow-up-store.js";
 import { useSoftKeyboard } from "../../hooks/use-soft-keyboard.js";
 import { useNow } from "../../hooks/use-now.js";
 import { useWorkingSessions } from "../../hooks/use-working-sessions.js";
@@ -52,7 +61,10 @@ export function pendingView(f: StoredFollowUp): PendingFollowUp {
  * composer passes three lines the row hides first (R4), so the transcript
  * keeps its height; the summaries return as the composer shrinks.
  */
-export function ChatComposerRow({ wide = false, onOpenTracker }: {
+export function ChatComposerRow({
+  wide = false,
+  onOpenTracker,
+}: {
   wide?: boolean;
   onOpenTracker?: (sessionId: string) => void;
 }) {
@@ -71,13 +83,24 @@ export function ChatComposerRow({ wide = false, onOpenTracker }: {
   const followUps = hidden ? [] : pending.map(pendingView);
   const mine = announcement && announcement.sessionId === sessionId ? announcement : null;
   const working: WorkingSession[] = useMemo(
-    () => (hidden || wide || !onOpenTracker ? [] : tracked.shown.map((s) => ({ ...s, onOpen: () => onOpenTracker(s.id) }))),
+    () =>
+      hidden || wide || !onOpenTracker
+        ? []
+        : tracked.shown.map((s) => ({ ...s, onOpen: () => onOpenTracker(s.id) })),
     [hidden, wide, tracked, onOpenTracker],
   );
   return (
-    <div className={collapseVoiceRow ? "px-4 md:px-6 [&_[data-session-strip]]:hidden! [&_[data-pending-follow-ups]]:hidden!" : "px-4 md:px-6"}>
+    <div
+      className={
+        collapseVoiceRow
+          ? "px-4 md:px-6 [&_[data-session-strip]]:hidden! [&_[data-pending-follow-ups]]:hidden!"
+          : "px-4 md:px-6"
+      }
+    >
       <ComposerRow
-        left={<SessionStrip sessions={working} now={now} keyboardOpen={keyboard.open || voiceActive} />}
+        left={
+          <SessionStrip sessions={working} now={now} keyboardOpen={keyboard.open || voiceActive} />
+        }
         right={
           <PendingFollowUps
             followUps={followUps}

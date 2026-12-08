@@ -1,7 +1,12 @@
 import type { FetchOptions, SiteAdapter, AdapterStatus } from "@schlessera/brain-scrape";
 
 import { ALL_SOURCES } from "./boards.js";
-export { ALL_SOURCES, SOURCES, DISABLED_BY_DEFAULT, SOURCES as DEFAULT_JOB_BOARDS } from "./boards.js";
+export {
+  ALL_SOURCES,
+  SOURCES,
+  DISABLED_BY_DEFAULT,
+  SOURCES as DEFAULT_JOB_BOARDS,
+} from "./boards.js";
 export type Source = (typeof ALL_SOURCES)[number];
 
 /**

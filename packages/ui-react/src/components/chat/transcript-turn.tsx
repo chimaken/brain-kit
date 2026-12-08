@@ -34,15 +34,28 @@ export function TurnHeader(p: TurnHeaderProps) {
       <span
         className={cn(
           "select-none font-[family-name:var(--font-mono)] text-xs font-semibold uppercase tracking-widest",
-          p.tone === "neutral" ? "text-muted-foreground" : p.tone === "user" ? "text-primary" : "text-accent",
+          p.tone === "neutral"
+            ? "text-muted-foreground"
+            : p.tone === "user"
+              ? "text-primary"
+              : "text-accent",
         )}
       >
         {p.who}
       </span>
-      {p.effort && <span className="font-[family-name:var(--font-mono)] text-[10px] text-[var(--bk-amber-ink)]">{p.effort}</span>}
+      {p.effort && (
+        <span className="font-[family-name:var(--font-mono)] text-[10px] text-[var(--bk-amber-ink)]">
+          {p.effort}
+        </span>
+      )}
       <div className="h-px flex-1 bg-border/40" />
       {p.when !== undefined && (
-        <span data-turn-time="" className="shrink-0 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground">{p.when}</span>
+        <span
+          data-turn-time=""
+          className="shrink-0 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground"
+        >
+          {p.when}
+        </span>
       )}
     </div>
   );
@@ -61,7 +74,15 @@ export function UserTurn({ children, spoken = false }: { children: ReactNode; sp
 
 /** A resumed message knows only how many images it carried. */
 export function AttachmentCount({ count }: { count: number }) {
-  return <Chip label={`${count} image${count === 1 ? "" : "s"}`} icon="image" variant="outline" tone="neutral" mono={false} />;
+  return (
+    <Chip
+      label={`${count} image${count === 1 ? "" : "s"}`}
+      icon="image"
+      variant="outline"
+      tone="neutral"
+      mono={false}
+    />
+  );
 }
 
 interface ThinkingBlockProps {
@@ -87,7 +108,12 @@ export function ThinkingBlock(p: ThinkingBlockProps) {
     );
   }
   return (
-    <Disclosure label={`Thought for ~${Math.round(p.chars / 4)} tokens`} icon="agent" open={p.open} onOpenChange={p.onOpenChange}>
+    <Disclosure
+      label={`Thought for ~${Math.round(p.chars / 4)} tokens`}
+      icon="agent"
+      open={p.open}
+      onOpenChange={p.onOpenChange}
+    >
       <div className="font-[family-name:var(--font-mono)] text-xs italic leading-relaxed text-muted-foreground/60 whitespace-pre-wrap">
         {p.content}
       </div>

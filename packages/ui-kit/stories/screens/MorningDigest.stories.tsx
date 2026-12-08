@@ -2,7 +2,13 @@ import preview from "#.storybook/preview";
 import { expect, fn, within } from "storybook/test";
 
 import { actions } from "../../fixtures/actions.js";
-import { digestFootnote, digestStats, overnight, overnightSpend, today } from "../../fixtures/events.js";
+import {
+  digestFootnote,
+  digestStats,
+  overnight,
+  overnightSpend,
+  today,
+} from "../../fixtures/events.js";
 import { tabs } from "../../fixtures/files.js";
 import { ScreenBody } from "../../src/chrome/ScreenBody.js";
 import { ScreenHeader } from "../../src/chrome/ScreenHeader.js";
@@ -101,7 +107,8 @@ export const FactsBeforeAnythingAsks = MorningDigest.extend({
   play: async ({ canvas }) => {
     await expect(await canvas.findAllByText("Today")).toHaveLength(1);
     await expect(await canvas.findAllByText(today[0]!.meta!)).toHaveLength(1);
-    for (const item of today[0]!.items) await expect(await canvas.findByText(item.title)).toBeVisible();
+    for (const item of today[0]!.items)
+      await expect(await canvas.findByText(item.title)).toBeVisible();
     const order = [
       await canvas.findByText(digestStats[0]!.label),
       await canvas.findByText("Overnight"),
@@ -120,10 +127,19 @@ export const FactsBeforeAnythingAsks = MorningDigest.extend({
     // no approve/deny pair, one chevron to somewhere else.
     // The card is the FYI kind, and no card on the screen is a kind that asks.
     // (A control nested inside the card is refused by the axe gate already.)
-    const card = (await canvas.findByText(fyi.title)).closest('[role="button"]') as HTMLElement | null;
+    const card = (await canvas.findByText(fyi.title)).closest(
+      '[role="button"]',
+    ) as HTMLElement | null;
     await expect(card).not.toBeNull();
     await expect(within(card!).getByText("FYI")).toBeVisible();
-    for (const kind of ["Approval", "Choose", "Dead letter", "Quarantined", "Premise unverified", "Suggestion"]) {
+    for (const kind of [
+      "Approval",
+      "Choose",
+      "Dead letter",
+      "Quarantined",
+      "Premise unverified",
+      "Suggestion",
+    ]) {
       await expect(canvas.queryByText(kind)).toBeNull();
     }
     await expect(await canvas.findByText(fyi.rightMeta!)).toBeTruthy();

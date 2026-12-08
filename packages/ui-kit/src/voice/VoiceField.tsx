@@ -66,7 +66,9 @@ export function VoiceField(p: VoiceFieldProps) {
       data-outline={p.outline ? "true" : undefined}
       data-motion={motionAttr(p.motion)}
     >
-      {shape === "card" ? null : <VoiceMeter mode={p.meter ?? "none"} level={p.level} motion={p.motion} />}
+      {shape === "card" ? null : (
+        <VoiceMeter mode={p.meter ?? "none"} level={p.level} motion={p.motion} />
+      )}
       {shape === "compact" ? (
         <>
           <div className="bk-voice-body">
@@ -81,7 +83,11 @@ export function VoiceField(p: VoiceFieldProps) {
             {label}
             {p.children}
           </div>
-          {p.controls ? <div ref={p.controlsRef} className="bk-voice-controls">{p.controls}</div> : null}
+          {p.controls ? (
+            <div ref={p.controlsRef} className="bk-voice-controls">
+              {p.controls}
+            </div>
+          ) : null}
         </>
       ) : (
         <>
@@ -123,7 +129,12 @@ export function VoiceText(p: VoiceTextProps) {
       <span>
         {empty ? <span className="bk-voice-text-placeholder">{p.placeholder ?? ""}</span> : null}
         {p.children ?? p.text}
-        {p.partial ? <span className="bk-voice-text-partial">{p.text || p.children ? " " : ""}{p.partial}</span> : null}
+        {p.partial ? (
+          <span className="bk-voice-text-partial">
+            {p.text || p.children ? " " : ""}
+            {p.partial}
+          </span>
+        ) : null}
       </span>
     </div>
   );

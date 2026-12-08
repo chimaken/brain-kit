@@ -386,7 +386,7 @@ Stated before the requirements because five of them derive from it.
 - R50. **Escalation notices need an aggregate row.** `notification_intents` constrains `kind`
   to `failure|completion|stuck`, requires an activity `run_id`, coalesces only by dropping a
   later same-tag intent without updating a count
-  (`function createIntent(input: {`, `packages/ui-server/src/activity/notify.ts`), and the sender emits one push per
+  (`function createIntent(`, `packages/ui-server/src/activity/notify.ts`), and the sender emits one push per
   pending row (`async deliverPending(notifier) {`, `packages/ui-server/src/activity/push-sender.ts`). Reuse subscriptions, retry budget, and delivery
   status; add an Actions-aware aggregate carrying group key, count, priority, quiet-hours
   eligibility, and an Actions deep link. The

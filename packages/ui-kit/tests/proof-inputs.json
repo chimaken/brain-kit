@@ -3,7 +3,7 @@
     "owner": "packages/ui-react/tests/browser/dispatch-actions-command.ts",
     "inputs": [
       {
-        "expression": "spawn(process.env.BUN_BIN ?? \"bun\",\n    [\"--preload\", resolve(\"../../scripts/test-network-child-preload.ts\"), resolve(\"../ui-react/tests/fixtures/dispatch-browser-server.ts\"), origin],\n    { cwd: resolve(\"../..\"), env: process.env, stdio: [\"ignore\", \"pipe\", \"pipe\"] })",
+        "expression": "spawn(\n    process.env.BUN_BIN ?? \"bun\",\n    [\n      \"--preload\",\n      resolve(\"../../scripts/test-network-child-preload.ts\"),\n      resolve(\"../ui-react/tests/fixtures/dispatch-browser-server.ts\"),\n      origin,\n    ],\n    { cwd: resolve(\"../..\"), env: process.env, stdio: [\"ignore\", \"pipe\", \"pipe\"] },\n  )",
         "targets": [
           "packages/ui-react/tests/fixtures/dispatch-browser-server.ts",
           "scripts/test-network-child-preload.ts"
@@ -15,7 +15,7 @@
     "owner": "packages/ui-react/tests/browser/hygiene-server-command.ts",
     "inputs": [
       {
-        "expression": "spawn(\n      process.env.BUN_BIN ?? \"bun\",\n      [\n        \"--preload\",\n        resolve(\"../../scripts/test-network-child-preload.ts\"),\n        resolve(\"../ui-react/tests/fixtures/hygiene-browser-server.ts\"),\n      ],\n      { cwd: resolve(\"../..\"), env: process.env, stdio: [\"ignore\", \"pipe\", \"pipe\"] }\n    )",
+        "expression": "spawn(\n      process.env.BUN_BIN ?? \"bun\",\n      [\n        \"--preload\",\n        resolve(\"../../scripts/test-network-child-preload.ts\"),\n        resolve(\"../ui-react/tests/fixtures/hygiene-browser-server.ts\"),\n      ],\n      { cwd: resolve(\"../..\"), env: process.env, stdio: [\"ignore\", \"pipe\", \"pipe\"] },\n    )",
         "targets": [
           "packages/ui-react/tests/fixtures/hygiene-browser-server.ts",
           "scripts/test-network-child-preload.ts"
@@ -33,7 +33,7 @@
     "owner": "packages/ui-react/tests/browser/policy-server-command.ts",
     "inputs": [
       {
-        "expression": "spawn(process.env.BUN_BIN ?? \"bun\", [\"--preload\", resolve(\"../../scripts/test-network-child-preload.ts\"), resolve(\"../ui-react/tests/fixtures/policy-browser-server.ts\")],\n      { cwd: resolve(\"../..\"), env: process.env, stdio: [\"ignore\", \"pipe\", \"pipe\"] })",
+        "expression": "spawn(\n      process.env.BUN_BIN ?? \"bun\",\n      [\n        \"--preload\",\n        resolve(\"../../scripts/test-network-child-preload.ts\"),\n        resolve(\"../ui-react/tests/fixtures/policy-browser-server.ts\"),\n      ],\n      { cwd: resolve(\"../..\"), env: process.env, stdio: [\"ignore\", \"pipe\", \"pipe\"] },\n    )",
         "targets": [
           "packages/ui-react/tests/fixtures/policy-browser-server.ts",
           "scripts/test-network-child-preload.ts"
@@ -45,33 +45,33 @@
     "owner": "packages/ui-react/tests/browser/hygiene-loop-command.ts",
     "inputs": [
       {
-        "expression": "spawn(process.env.BUN_BIN ?? \"bun\", [\"--preload\", join(repo, \"scripts/test-network-child-preload.ts\"), join(root, \"scripts/brain-cli.ts\"), ...args], { cwd: root, env: process.env })",
+        "expression": "spawn(\n      process.env.BUN_BIN ?? \"bun\",\n      [\n        \"--preload\",\n        join(repo, \"scripts/test-network-child-preload.ts\"),\n        join(root, \"scripts/brain-cli.ts\"),\n        ...args,\n      ],\n      { cwd: root, env: process.env },\n    )",
         "targets": [
           "packages/ui-react/tests/fixtures/hygiene-loop-cli.ts",
           "scripts/test-network-child-preload.ts"
         ]
       },
       {
-        "expression": "spawn(process.env.BUN_BIN ?? \"bun\", [\"--preload\", join(repo, \"scripts/test-network-child-preload.ts\"), join(repo, \"packages/ui-react/tests/fixtures/hygiene-loop-server.ts\"), root, String(port)], { cwd: repo, env: process.env })",
+        "expression": "spawn(\n      process.env.BUN_BIN ?? \"bun\",\n      [\n        \"--preload\",\n        join(repo, \"scripts/test-network-child-preload.ts\"),\n        join(repo, \"packages/ui-react/tests/fixtures/hygiene-loop-server.ts\"),\n        root,\n        String(port),\n      ],\n      { cwd: repo, env: process.env },\n    )",
         "targets": [
           "packages/ui-react/tests/fixtures/hygiene-loop-server.ts",
           "scripts/test-network-child-preload.ts"
         ]
       },
       {
-        "expression": "readFileSync(join(repo, \"packages/core/fixtures/corpus/notes/quick-note-water.md\"), \"utf8\").replace(\"[[materials]]\", \"materials\").replace(\"updated: 2026-07-02\", \"updated: 2026-07-12\").replace(\"tags: [note, voyage, water]\", \"tags: [voyage, water]\")",
+        "expression": "readFileSync(join(repo, \"packages/core/fixtures/corpus/notes/quick-note-water.md\"), \"utf8\")\n        .replace(\"[[materials]]\", \"materials\")\n        .replace(\"updated: 2026-07-02\", \"updated: 2026-07-12\")\n        .replace(\"tags: [note, voyage, water]\", \"tags: [voyage, water]\")",
         "targets": [
           "packages/core/fixtures/corpus"
         ]
       },
       {
-        "expression": "readFileSync(join(repo, \"packages/core/fixtures/corpus/notes/quick-note-water.md\"), \"utf8\").replace(\"[[materials]]\", \"materials\").replace(\"updated: 2026-07-02\", \"updated: 2026-07-12\")",
+        "expression": "readFileSync(join(repo, \"packages/core/fixtures/corpus/notes/quick-note-water.md\"), \"utf8\")\n        .replace(\"[[materials]]\", \"materials\")\n        .replace(\"updated: 2026-07-02\", \"updated: 2026-07-12\")",
         "targets": [
           "packages/core/fixtures/corpus"
         ]
       },
       {
-        "expression": "readFileSync(join(repo, \"packages/core/fixtures/corpus/notes/quick-note-water.md\"), \"utf8\").replace(\"[[materials]]\", \"materials\")",
+        "expression": "readFileSync(join(repo, \"packages/core/fixtures/corpus/notes/quick-note-water.md\"), \"utf8\")\n        .replace(\"[[materials]]\", \"materials\")",
         "targets": [
           "packages/core/fixtures/corpus"
         ]
@@ -83,7 +83,7 @@
         ]
       },
       {
-        "expression": "route.fulfill({ contentType: \"text/html\", body: `<html data-theme=\"dark\"><body style=\"margin:0\"><div id=\"scene\" class=\"bg-background text-foreground\" style=\"height:100vh;display:flex\"></div><script>window.__c5Url=${JSON.stringify(url)}</script><script type=\"module\" src=\"/@fs${join(repo, \"packages/ui-react/tests/browser/hygiene-reload-scene.tsx\")}\"></script></body></html>` })",
+        "expression": "route.fulfill({\n              contentType: \"text/html\",\n              body: `<html data-theme=\"dark\"><body style=\"margin:0\"><div id=\"scene\" class=\"bg-background text-foreground\" style=\"height:100vh;display:flex\"></div><script>window.__c5Url=${JSON.stringify(url)}</script><script type=\"module\" src=\"/@fs${join(repo, \"packages/ui-react/tests/browser/hygiene-reload-scene.tsx\")}\"></script></body></html>`,\n            })",
         "targets": [
           "packages/ui-react/tests/browser/hygiene-reload-scene.tsx"
         ]
@@ -138,7 +138,7 @@
     "owner": "packages/ui-react/tests/browser/diagram-proof-command.ts",
     "inputs": [
       {
-        "expression": "readFile(resolve(name?`../../packages/module-diagrams/skills/diagram/references/examples/${name}.diagram.yaml`:\"../../packages/module-diagrams/tests/fixtures/adopted-homecoming-relay.diagram.yaml\"),\"utf8\")",
+        "expression": "readFile(\n    resolve(\n      name\n        ? `../../packages/module-diagrams/skills/diagram/references/examples/${name}.diagram.yaml`\n        : \"../../packages/module-diagrams/tests/fixtures/adopted-homecoming-relay.diagram.yaml\",\n    ),\n    \"utf8\",\n  )",
         "targets": [
           "packages/module-diagrams/tests/fixtures/adopted-homecoming-relay.diagram.yaml",
           "packages/module-diagrams/skills/diagram/references/examples/architecture.diagram.yaml",

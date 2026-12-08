@@ -43,7 +43,12 @@ describe("tone lookups keep each site's fallback for an unknown tone (#4728)", (
   });
 
   test("valueInk: a DataTable cell reads an out-of-union dim as ink, not dim ink", () => {
-    const html = renderToStaticMarkup(<DataTable columns={[{ label: "Crew" }]} rows={[{ cells: [{ v: "Elpenor", tone: "dim" as never }] }]} />);
+    const html = renderToStaticMarkup(
+      <DataTable
+        columns={[{ label: "Crew" }]}
+        rows={[{ cells: [{ v: "Elpenor", tone: "dim" as never }] }]}
+      />,
+    );
     expect(html).toMatch(/data-tone="dim"[^>]*color:([^;"]+)/);
     expect(html.match(/data-tone="dim"[^>]*color:([^;"]+)/)?.[1]).toBe(color.ink);
   });
@@ -51,9 +56,10 @@ describe("tone lookups keep each site's fallback for an unknown tone (#4728)", (
 
 describe("valueInk (#4728)", () => {
   const accents = ["amber", "gold", "teal", "purple", "blue", "red", "neutral"] as const;
-  for (const tone of accents) test(`${tone} is the accent's ink`, () => {
-    expect(valueInk(tone, "dim")).toBe(accent[tone].ink);
-  });
+  for (const tone of accents)
+    test(`${tone} is the accent's ink`, () => {
+      expect(valueInk(tone, "dim")).toBe(accent[tone].ink);
+    });
   test("ink and dim are the two plain inks", () => {
     expect(valueInk("ink", "dim")).toBe(color.ink);
     expect(valueInk("dim", "ink")).toBe(color.inkDim);

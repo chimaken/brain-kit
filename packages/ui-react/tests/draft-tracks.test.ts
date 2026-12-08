@@ -6,11 +6,17 @@ import { tracksFor, trackKey } from "../src/lib/draft-tracks.ts";
 // the root aborts them, as unmounting the composer used to.
 test("disposing the root disposes every staged track queue", () => {
   const root = createBrainUiRoot({ storage: null, request: async () => new Response("{}") });
-  const entries = [tracksFor(root, trackKey("odysseus-raft", "d-1")), tracksFor(root, trackKey(null, "d-2"))];
+  const entries = [
+    tracksFor(root, trackKey("odysseus-raft", "d-1")),
+    tracksFor(root, trackKey(null, "d-2")),
+  ];
   let disposed = 0;
   for (const entry of entries) {
     const dispose = entry.uploads.dispose.bind(entry.uploads);
-    entry.uploads.dispose = () => { disposed++; dispose(); };
+    entry.uploads.dispose = () => {
+      disposed++;
+      dispose();
+    };
   }
   root.dispose();
   expect(disposed).toBe(2);

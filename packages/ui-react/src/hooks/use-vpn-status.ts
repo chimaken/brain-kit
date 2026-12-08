@@ -2,9 +2,7 @@ import { useBrainUiRoot } from "../root-context.js";
 import type { BrainUiRoot } from "../root.js";
 import { useEffect, useRef, useState } from "react";
 import { readVpnCheck } from "../lib/vpn-check.js";
-import {
-  type VpnStatus,
-} from "../stores/connection-store.js";
+import { type VpnStatus } from "../stores/connection-store.js";
 
 const POLL_INTERVAL = 15_000;
 // Tighter cadence while offline so recovery is near-immediate
@@ -26,7 +24,8 @@ async function fetchVpnStatus(root: BrainUiRoot): Promise<VpnReading> {
       signal: controller.signal,
     });
 
-    if (status >= 200 && status < 300) return { status: "connected", accountKey: validAccountKey(accountKey) };
+    if (status >= 200 && status < 300)
+      return { status: "connected", accountKey: validAccountKey(accountKey) };
     if (status === 401) return { status: "unauthorized" };
     if (status === 403) return { status: "forbidden" };
     return { status: "unreachable" };
@@ -76,14 +75,18 @@ export function useVpnStatus(localOnly = false) {
         if (!disposed && !(socketOpenedDuringCheck && status !== "connected")) {
           // A locked page is unlocked only by the explicit sign-in completion,
           // never by a background poll (including another tab signing in).
-          if (epoch !== root.authLock.epoch() || root.authLock.state.getState().phase !== "active") return;
+          if (epoch !== root.authLock.epoch() || root.authLock.state.getState().phase !== "active")
+            return;
           if (status === "unauthorized") {
             await root.authLock.expire();
             if (disposed || root.authLock.state.getState().phase !== "active") return;
           }
           root.stores.connection.getState().setVpnStatus(status, accountKey);
           if (status === "connected") {
-            setSuccessfulProbe((previous) => ({ root, count: previous.root === root ? previous.count + 1 : 1 }));
+            setSuccessfulProbe((previous) => ({
+              root,
+              count: previous.root === root ? previous.count + 1 : 1,
+            }));
           }
         }
       } finally {
@@ -97,10 +100,7 @@ export function useVpnStatus(localOnly = false) {
             const status = root.stores.connection.getState().vpnStatus;
             // Auth required but no valid session is still a reachable server.
             const reachable = status === "connected" || status === "unauthorized";
-            timer = setTimeout(
-              check,
-              reachable ? POLL_INTERVAL : OFFLINE_POLL_INTERVAL
-            );
+            timer = setTimeout(check, reachable ? POLL_INTERVAL : OFFLINE_POLL_INTERVAL);
           }
         }
       }
@@ -127,5 +127,8 @@ export function useVpnStatus(localOnly = false) {
     };
   }, [root]);
 
-  return { successfulProbeCount: successfulProbe.root === root ? successfulProbe.count : 0, localStatus };
+  return {
+    successfulProbeCount: successfulProbe.root === root ? successfulProbe.count : 0,
+    localStatus,
+  };
 }

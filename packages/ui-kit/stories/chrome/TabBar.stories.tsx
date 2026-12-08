@@ -104,7 +104,9 @@ export const HitTargetIsExact = meta.story({
         ["left", box.left + 1],
         ["right", box.right - 1],
       ] as const) {
-        const owner = document.elementFromPoint(x, box.top + box.height / 2)?.closest('[role="tab"]');
+        const owner = document
+          .elementFromPoint(x, box.top + box.height / 2)
+          ?.closest('[role="tab"]');
         await expect(`${tab.textContent} ${side} -> ${owner === tab ? "self" : "STOLEN"}`).toBe(
           `${tab.textContent} ${side} -> self`,
         );
@@ -151,7 +153,9 @@ export const NarrowBarStealsTheClick = meta.story({
   play: async ({ canvas }) => {
     const tabs = await canvas.findAllByRole("tab");
     const first = tabs[0].getBoundingClientRect();
-    const owner = document.elementFromPoint(first.right - 1, first.top + first.height / 2)?.closest('[role="tab"]');
+    const owner = document
+      .elementFromPoint(first.right - 1, first.top + first.height / 2)
+      ?.closest('[role="tab"]');
     await expect(owner).toBe(tabs[1]);
   },
 });

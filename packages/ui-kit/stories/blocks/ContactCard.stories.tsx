@@ -1,7 +1,12 @@
 import preview from "#.storybook/preview";
 import { expect, fn } from "storybook/test";
 
-import { penelopeActions, penelopeFacts, poseidonActions, poseidonFacts } from "../../fixtures/people.js";
+import {
+  penelopeActions,
+  penelopeFacts,
+  poseidonActions,
+  poseidonFacts,
+} from "../../fixtures/people.js";
 import { ContactCard } from "../../src/blocks/ContactCard.js";
 import { stage, wide } from "../_stage.js";
 
@@ -40,7 +45,12 @@ export const Hostile = Default.extend({
 /** A company is a rounded square in blue, a project a rounded square in
  * purple. Only a person is a circle. */
 export const Company = Default.extend({
-  args: { kind: "company", label: "The council", role: "Olympos · decided in your favour", facts: [] },
+  args: {
+    kind: "company",
+    label: "The council",
+    role: "Olympos · decided in your favour",
+    facts: [],
+  },
 });
 
 export const Project = Default.extend({

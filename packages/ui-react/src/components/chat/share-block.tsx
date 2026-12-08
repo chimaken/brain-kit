@@ -35,7 +35,7 @@ export function ShareBlock({ body, format = "image", title }: ShareBlockProps) {
 
   const primary = makeAction(root, format, body, filename, title, bodyRef);
   const secondary: ShareOption[] = ORDER.filter((f) => f !== format).map((f) =>
-    makeAction(root, f, body, filename, title, bodyRef)
+    makeAction(root, f, body, filename, title, bodyRef),
   );
 
   return (
@@ -43,21 +43,27 @@ export function ShareBlock({ body, format = "image", title }: ShareBlockProps) {
       <div className="flex items-center justify-between gap-3 border-b border-primary/20 bg-primary-fill/[0.06] px-3 py-2">
         <div className="flex min-w-0 items-center gap-2 text-xs">
           <Share2 className="h-3.5 w-3.5 shrink-0 text-primary/80" />
-          <span className="truncate font-medium text-primary/90">
-            {title ?? "Share"}
-          </span>
+          <span className="truncate font-medium text-primary/90">{title ?? "Share"}</span>
           <span className="rounded-full bg-primary-fill/15 px-2 py-0.5 text-[10px] uppercase tracking-wide text-primary">
             {format}
           </span>
         </div>
         <div className="flex items-center gap-1">
-          <Button tone="primary" size="sm" block={false} reach
-            label={primary.label} onClick={() => void primary.run()} />
+          <Button
+            tone="primary"
+            size="sm"
+            block={false}
+            reach
+            label={primary.label}
+            onClick={() => void primary.run()}
+          />
           <ShareMenu options={secondary} title="Other formats" />
         </div>
       </div>
       <div ref={bodyRef} className="px-4 py-3">
-        <ContentRendererSurface.Provider value={{mode:"share"}}><BrainMarkdown content={body} className="brain-prose" fileLinks /></ContentRendererSurface.Provider>
+        <ContentRendererSurface.Provider value={{ mode: "share" }}>
+          <BrainMarkdown content={body} className="brain-prose" fileLinks />
+        </ContentRendererSurface.Provider>
       </div>
     </div>
   );
@@ -69,7 +75,7 @@ function makeAction(
   body: string,
   filename: string,
   title: string | undefined,
-  bodyRef: React.RefObject<HTMLDivElement | null>
+  bodyRef: React.RefObject<HTMLDivElement | null>,
 ): ShareOption {
   return {
     id: fmt,
@@ -84,7 +90,7 @@ async function runFormat(
   body: string,
   filename: string,
   title: string | undefined,
-  bodyRef: React.RefObject<HTMLDivElement | null>
+  bodyRef: React.RefObject<HTMLDivElement | null>,
 ): Promise<boolean> {
   switch (fmt) {
     case "image":
@@ -108,10 +114,9 @@ async function runFormat(
     case "text":
       return shareText({ text: stripMarkdown(body), title });
     case "markdown":
-      return shareFile(
-        new File([body], `${filename}.md`, { type: "text/markdown" }),
-        { title: title ?? filename }
-      );
+      return shareFile(new File([body], `${filename}.md`, { type: "text/markdown" }), {
+        title: title ?? filename,
+      });
     case "richtext": {
       const html = bodyRef.current?.innerHTML ?? `<pre>${escapeHtml(body)}</pre>`;
       return copyRichText(html, stripMarkdown(body));

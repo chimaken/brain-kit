@@ -1,5 +1,5 @@
-import {gitIgnoreEnvironment} from "../config/env.js";
-import {isWithin} from "@schlessera/brain-common/internal/safe-path";
+import { gitIgnoreEnvironment } from "../config/env.js";
+import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 /**
  * Which paths under a brain git ignores, asked in fixed-size batches.
  *
@@ -27,14 +27,19 @@ const NOTHING_IGNORED: IgnoredMatcher = () => false;
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 /** Run git in `dir` and split its NUL-separated output; null when git fails or is missing. */
-function gitList(dir: string, args: string[], stdin?:Buffer): string[] | null {
+function gitList(dir: string, args: string[], stdin?: Buffer): string[] | null {
   let result: ReturnType<typeof Bun.spawnSync>;
   try {
-    result = Bun.spawnSync(["git", "-C", dir, ...args], { stdout: "pipe", stderr: "pipe",env:gitIgnoreEnvironment(),...(stdin?{stdin}:{}) });
+    result = Bun.spawnSync(["git", "-C", dir, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: gitIgnoreEnvironment(),
+      ...(stdin ? { stdin } : {}),
+    });
   } catch {
     return null; // git is not installed
   }
-  if(stdin&&result.exitCode===1)return [];
+  if (stdin && result.exitCode === 1) return [];
   if (result.exitCode !== 0) return null; // not a work tree
   return decoder.decode(result.stdout).split("\u0000").filter(Boolean);
 }
@@ -45,41 +50,75 @@ function gitList(dir: string, args: string[], stdin?:Buffer): string[] | null {
  * a submodule's boundary, while the asset scan does not, so each nested work
  * tree gets the same fixed number of calls of its own.
  */
-function collectIgnored(dir: string, prefix: string, files: Set<string>, dirs: Set<string>, depth: number, candidates?: readonly string[]): boolean {
-  const local=candidates?.filter(path=>path.startsWith(prefix)).map(path=>path.slice(prefix.length));
-  if(local && !local.length)return true;
-  const modules=submodulePaths(dir).filter(path=>(!local||local.some(file=>isWithin(path,file,{includeRoot:false})))&&existsSync(join(dir,path,".git")));
-  if(local){
+function collectIgnored(
+  dir: string,
+  prefix: string,
+  files: Set<string>,
+  dirs: Set<string>,
+  depth: number,
+  candidates?: readonly string[],
+): boolean {
+  const local = candidates
+    ?.filter((path) => path.startsWith(prefix))
+    .map((path) => path.slice(prefix.length));
+  if (local && !local.length) return true;
+  const modules = submodulePaths(dir).filter(
+    (path) =>
+      (!local || local.some((file) => isWithin(path, file, { includeRoot: false }))) &&
+      existsSync(join(dir, path, ".git")),
+  );
+  if (local) {
     // Ignore checking's index lookup treats wildcard names as pathspecs. Read
     // tracked names separately, then query literal stdin paths with --no-index.
     // Both process argv lists stay constant-sized regardless of corpus size.
-    const tracked=gitList(dir,["ls-files","--cached","-z"]);if(tracked===null)return false;
-    const trackedNames=new Set(tracked),boundaries=new Map<string,string|undefined>();
-    const boundary=(directory:string):string|undefined=>{
-      if(!directory)return;
-      if(boundaries.has(directory))return boundaries.get(directory);
-      const slash=directory.lastIndexOf("/"),parent=slash<0?"":directory.slice(0,slash);
-      const found=boundary(parent)??(existsSync(join(dir,directory,".git"))?directory:undefined);
-      boundaries.set(directory,found);return found;
+    const tracked = gitList(dir, ["ls-files", "--cached", "-z"]);
+    if (tracked === null) return false;
+    const trackedNames = new Set(tracked),
+      boundaries = new Map<string, string | undefined>();
+    const boundary = (directory: string): string | undefined => {
+      if (!directory) return;
+      if (boundaries.has(directory)) return boundaries.get(directory);
+      const slash = directory.lastIndexOf("/"),
+        parent = slash < 0 ? "" : directory.slice(0, slash);
+      const found =
+        boundary(parent) ?? (existsSync(join(dir, directory, ".git")) ? directory : undefined);
+      boundaries.set(directory, found);
+      return found;
     };
-    const queries=new Map<string,string>();
-    for(const path of local){
-      if(trackedNames.has(path)||modules.some(module=>isWithin(module,path)))continue;
-      const slash=path.lastIndexOf("/"),nested=boundary(slash<0?"":path.slice(0,slash));
-      queries.set(path,nested?`${nested}/`:path);
+    const queries = new Map<string, string>();
+    for (const path of local) {
+      if (trackedNames.has(path) || modules.some((module) => isWithin(module, path))) continue;
+      const slash = path.lastIndexOf("/"),
+        nested = boundary(slash < 0 ? "" : path.slice(0, slash));
+      queries.set(path, nested ? `${nested}/` : path);
     }
     // A declared but untracked nested repository can itself be ignored by
     // the outer worktree. Tracked gitlinks retain their own ignore context.
-    for(const module of modules)if(!trackedNames.has(module))queries.set(module+"/",module+"/");
-    const input=[...new Set(queries.values())];
-    const ignored=input.length?gitList(dir,["check-ignore","--no-index","--stdin","-z"],Buffer.from(input.map(path=>`./${path}\u0000`).join(""))):[];
-    if(ignored===null)return false;
-    const names=new Set(ignored.map(path=>path.replace(/^\.\//,"")));
-    for(const [path,query]of queries)if(names.has(query))(path.endsWith("/")?dirs:files).add(prefix+path);
-  }else{
-    const entries=gitList(dir,["ls-files","--others","--ignored","--exclude-standard","--directory","-z"]);
-    if(entries===null)return false;
-    for(const entry of entries)(entry.endsWith("/")?dirs:files).add(prefix+entry);
+    for (const module of modules)
+      if (!trackedNames.has(module)) queries.set(module + "/", module + "/");
+    const input = [...new Set(queries.values())];
+    const ignored = input.length
+      ? gitList(
+          dir,
+          ["check-ignore", "--no-index", "--stdin", "-z"],
+          Buffer.from(input.map((path) => `./${path}\u0000`).join("")),
+        )
+      : [];
+    if (ignored === null) return false;
+    const names = new Set(ignored.map((path) => path.replace(/^\.\//, "")));
+    for (const [path, query] of queries)
+      if (names.has(query)) (path.endsWith("/") ? dirs : files).add(prefix + path);
+  } else {
+    const entries = gitList(dir, [
+      "ls-files",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--directory",
+      "-z",
+    ]);
+    if (entries === null) return false;
+    for (const entry of entries) (entry.endsWith("/") ? dirs : files).add(prefix + entry);
   }
   if (depth >= MAX_SUBMODULE_DEPTH) return true;
   // The submodules are the paths `.gitmodules` declares, read from disk rather
@@ -87,7 +126,8 @@ function collectIgnored(dir: string, prefix: string, files: Set<string>, dirs: S
   // initialised has its own `.git`; an uninitialised one is an empty directory.
   for (const path of modules) {
     const nested = join(dir, path);
-    if (existsSync(join(nested, ".git"))) collectIgnored(nested, `${prefix}${path}/`, files, dirs, depth + 1, candidates);
+    if (existsSync(join(nested, ".git")))
+      collectIgnored(nested, `${prefix}${path}/`, files, dirs, depth + 1, candidates);
   }
   return true;
 }
@@ -100,10 +140,12 @@ function submodulePaths(dir: string): string[] {
   } catch {
     return [];
   }
-  return [...text.matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)]
-    .map((m) => m[1].replace(/\/+$/, ""))
-    // Only paths inside this work tree: `.gitmodules` is a tracked file anyone can edit.
-    .filter((path) => path && !isAbsolute(path) && !path.split("/").includes(".."));
+  return (
+    [...text.matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)]
+      .map((m) => m[1].replace(/\/+$/, ""))
+      // Only paths inside this work tree: `.gitmodules` is a tracked file anyone can edit.
+      .filter((path) => path && !isAbsolute(path) && !path.split("/").includes(".."))
+  );
 }
 
 /** Submodules nest; a cycle through a symlinked checkout must still stop. */

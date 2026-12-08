@@ -20,13 +20,7 @@ function Shell() {
   const view = useUIStore((s) => s.activeView);
   return (
     <AppShell>
-      {view === "activity" ? (
-        <ActivityPage />
-      ) : view === "graph" ? (
-        <GraphPage />
-      ) : (
-        <ChatPage />
-      )}
+      {view === "activity" ? <ActivityPage /> : view === "graph" ? <GraphPage /> : <ChatPage />}
     </AppShell>
   );
 }
@@ -34,7 +28,7 @@ function render() {
   mount.render(
     <BrainUiProvider root={root}>
       <Shell />
-    </BrainUiProvider>
+    </BrainUiProvider>,
   );
 }
 render();
@@ -55,9 +49,7 @@ Object.assign(window, {
         ack: root.stores.connection.getState().chatRequestAck,
       };
     },
-    frame: (
-      frame: Parameters<typeof root.connection.handleServerMessage>[0]
-    ) => {
+    frame: (frame: Parameters<typeof root.connection.handleServerMessage>[0]) => {
       root.connection.handleServerMessage(frame);
       root.connection.flushChatDeltas();
     },
@@ -90,8 +82,7 @@ Object.assign(window, {
     sessions: () => root.stores.ui.getState().setSessionPanelOpen(true),
     select: (id: string) => root.stores.chat.getState().setActiveSession(id),
     clear: () => root.stores.chat.getState().clearMessages(),
-    send: (value: Parameters<typeof root.connection.send>[0]) =>
-      root.connection.send(value),
+    send: (value: Parameters<typeof root.connection.send>[0]) => root.connection.send(value),
     disconnect: () => root.connection.dispose(),
     fresh: () => {
       release();

@@ -90,7 +90,13 @@ export const Emphases = meta.story({
   render: (args) => (
     <>
       {EMPHASES.map((emphasis) => (
-        <ActionCard {...args} key={emphasis} emphasis={emphasis} kindLabel={emphasis} body={undefined} />
+        <ActionCard
+          {...args}
+          key={emphasis}
+          emphasis={emphasis}
+          kindLabel={emphasis}
+          body={undefined}
+        />
       ))}
     </>
   ),
@@ -113,7 +119,13 @@ export const Provenance = Default.extend({
 /** A premise that has gone stale strikes the title through — the claim is
  * still shown, because deleting it would hide what the brain believed. */
 export const Struck = Default.extend({
-  args: { kind: "unverified", title: actions[4].title, body: actions[4].body, struck: true, footDot: undefined },
+  args: {
+    kind: "unverified",
+    title: actions[4].title,
+    body: actions[4].body,
+    struck: true,
+    footDot: undefined,
+  },
 });
 
 /* ── The children slot ─────────────────────────────────────────────────── */
@@ -125,7 +137,11 @@ export const WithReceipt = Default.extend({
   args: {
     children: (
       <div style={{ marginTop: 9 }}>
-        <Receipt rows={fetchReceipt.rows} footnote={fetchReceipt.footnote} title="Capability you'd grant" />
+        <Receipt
+          rows={fetchReceipt.rows}
+          footnote={fetchReceipt.footnote}
+          title="Capability you'd grant"
+        />
       </div>
     ),
   },
@@ -161,7 +177,14 @@ export const WithButtons = Default.extend({
     chevron: false,
     children: (
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-        <Button label="Fetch once" tone="primary" size="sm" block={false} effect="enqueue" onClick={fn()} />
+        <Button
+          label="Fetch once"
+          tone="primary"
+          size="sm"
+          block={false}
+          effect="enqueue"
+          onClick={fn()}
+        />
         <Button label="Skip it" tone="danger" size="sm" block={false} onClick={fn()} />
       </div>
     ),
@@ -181,7 +204,11 @@ export const Empty = Default.extend({ args: { state: "empty" } });
 export const ErrorState = Default.extend({ args: { state: "error", onStateAction: fn() } });
 
 export const EmptyOverridden = Default.extend({
-  args: { state: "empty", stateMessage: "Nothing is waiting on you", stateDetail: "41 resolved this week." },
+  args: {
+    state: "empty",
+    stateMessage: "Nothing is waiting on you",
+    stateDetail: "41 resolved this week.",
+  },
 });
 
 export const Retried = ErrorState.extend({
@@ -247,7 +274,11 @@ export const LoadingToReady = meta.story({
   parameters: wide,
   render: () => {
     const { thread: _thread, ...card } = actions[0]!;
-    return <Handoff render={(loading) => <ActionCard state={loading ? "loading" : "ready"} {...card} />} />;
+    return (
+      <Handoff
+        render={(loading) => <ActionCard state={loading ? "loading" : "ready"} {...card} />}
+      />
+    );
   },
   play: playHandoff,
 });

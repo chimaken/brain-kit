@@ -67,28 +67,59 @@ export const TRACKS: Record<string, { epics: number[]; also: number[]; repo: str
     { epics: [26, 70, 608, 1348, 1422], also: [69], repo: "schlessera/brain-kit" },
     { epics: [], also: [1, 2, 3], repo: "schlessera/brain-template" },
   ],
-  Hardening: [{ epics: [1343, 1636, 1642, 1643, 1644, 1645, 1646, 1647, 1668, 1863, 2539, 2554, 2765, 3234, 3428, 3596, 3597, 3598, 3669, 3813], also: [38, 152, 251, 282, 1391], repo: "schlessera/brain-kit" }],
-  Reliability: [{
-    epics: [89, 191, 366, 367, 577, 578, 735, 736, 902, 1342, 1344, 1346, 1347, 1392, 1767, 1777, 1779, 1849, 2045, 2540, 2542, 2565, 2587, 2753, 2850, 2934, 2948, 2963, 3133,
-      4658, 4659, 4660, 4661, 4662, 4663, 4664, 4665, 4666, 4667, 4668],
-    also: [30, 31, 58, 61, 65, 66, 72, 142, 210, 243, 254, 286, 290, 544, 547, 591, 598, 1152, 1365, 1366],
-    repo: "schlessera/brain-kit",
-  }],
-  "Design system": [{
-    epics: [39, 734, 929, 2553, 2576, 2586, 2596],
-    also: [46, 47, 48, 88, 93, 541, 543],
-    repo: "schlessera/brain-kit",
-  }],
+  Hardening: [
+    {
+      epics: [
+        1343, 1636, 1642, 1643, 1644, 1645, 1646, 1647, 1668, 1863, 2539, 2554, 2765, 3234, 3428,
+        3596, 3597, 3598, 3669, 3813,
+      ],
+      also: [38, 152, 251, 282, 1391],
+      repo: "schlessera/brain-kit",
+    },
+  ],
+  Reliability: [
+    {
+      epics: [
+        89, 191, 366, 367, 577, 578, 735, 736, 902, 1342, 1344, 1346, 1347, 1392, 1767, 1777, 1779,
+        1849, 2045, 2540, 2542, 2565, 2587, 2753, 2850, 2934, 2948, 2963, 3133, 4658, 4659, 4660,
+        4661, 4662, 4663, 4664, 4665, 4666, 4667, 4668,
+      ],
+      also: [
+        30, 31, 58, 61, 65, 66, 72, 142, 210, 243, 254, 286, 290, 544, 547, 591, 598, 1152, 1365,
+        1366,
+      ],
+      repo: "schlessera/brain-kit",
+    },
+  ],
+  "Design system": [
+    {
+      epics: [39, 734, 929, 2553, 2576, 2586, 2596],
+      also: [46, 47, 48, 88, 93, 541, 543],
+      repo: "schlessera/brain-kit",
+    },
+  ],
   "Answer quality": [
-    { epics: [363, 364, 365, 838, 918, 1603, 3103, 3120, 3150, 3157, 3640, 3791, 4201, 4220], also: [50], repo: "schlessera/brain-kit" },
+    {
+      epics: [363, 364, 365, 838, 918, 1603, 3103, 3120, 3150, 3157, 3640, 3791, 4201, 4220],
+      also: [50],
+      repo: "schlessera/brain-kit",
+    },
     // The Google Workspace epics' template counterparts (#4201).
     { epics: [], also: [6], repo: "schlessera/brain-template" },
     { epics: [], also: [42], repo: "schlessera/brain-hosting-template" },
   ],
-  Modules: [{ epics: [32, 524, 731, 732, 733, 1100, 2079, 3017, 3018, 3781], also: [59, 60, 1393], repo: "schlessera/brain-kit" }],
+  Modules: [
+    {
+      epics: [32, 524, 731, 732, 733, 1100, 2079, 3017, 3018, 3781],
+      also: [59, 60, 1393],
+      repo: "schlessera/brain-kit",
+    },
+  ],
   "Async collaboration": [{ epics: [51, 912], also: [], repo: "schlessera/brain-kit" }],
   Voice: [{ epics: [54, 3690, 3705], also: [91], repo: "schlessera/brain-kit" }],
-  "Contract and 1.0": [{ epics: [56, 1341, 1345, 2541], also: [57, 62, 1375], repo: "schlessera/brain-kit" }],
+  "Contract and 1.0": [
+    { epics: [56, 1341, 1345, 2541], also: [57, 62, 1375], repo: "schlessera/brain-kit" },
+  ],
 };
 
 const SIZES = ["XS", "S", "M", "L"];
@@ -121,9 +152,9 @@ interface Project {
 
 async function ensureProject(apply: boolean): Promise<Project> {
   const raw = await gh(["project", "list", "--owner", OWNER, "--format", "json", "--limit", "100"]);
-  const existing = (
-    JSON.parse(raw).projects as (Project & { title: string })[]
-  ).find((project) => project.title === TITLE);
+  const existing = (JSON.parse(raw).projects as (Project & { title: string })[]).find(
+    (project) => project.title === TITLE,
+  );
   if (existing) return existing;
   if (!apply) {
     runtime.log(`would create project "${TITLE}"`);
@@ -159,8 +190,17 @@ async function readBoard(
     }
   }`;
   type Value = { name?: string } | null;
-  type Item = { id: string; content?: { url?: string } | null; status?: Value; priority?: Value; track?: Value };
-  type Page = { nodes: (Item | null)[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+  type Item = {
+    id: string;
+    content?: { url?: string } | null;
+    status?: Value;
+    priority?: Value;
+    track?: Value;
+  };
+  type Page = {
+    nodes: (Item | null)[];
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  };
   const items = new Map<string, { itemId: string; current: Record<string, string | undefined> }>();
   const cursors = new Set<string>();
   let after: string | undefined;
@@ -172,7 +212,9 @@ async function readBoard(
       errors?: { message: string }[];
     };
     if (response.errors?.length) {
-      throw new Error(`Cannot read project #${project.number}: ${response.errors.map((error) => error.message).join("; ")}`);
+      throw new Error(
+        `Cannot read project #${project.number}: ${response.errors.map((error) => error.message).join("; ")}`,
+      );
     }
     const page = response.data?.node?.items;
     if (!page || !Array.isArray(page.nodes) || typeof page.pageInfo?.hasNextPage !== "boolean") {
@@ -182,7 +224,11 @@ async function readBoard(
       if (!item?.content?.url) continue;
       items.set(item.content.url, {
         itemId: item.id,
-        current: { Status: item.status?.name, Priority: item.priority?.name, Track: item.track?.name },
+        current: {
+          Status: item.status?.name,
+          Priority: item.priority?.name,
+          Track: item.track?.name,
+        },
       });
     }
     if (!page.pageInfo.hasNextPage) return items;
@@ -311,7 +357,13 @@ async function openIssues(): Promise<Issue[]> {
 /** Which sub-issues each epic owns, so a track seeds through the hierarchy. */
 async function subIssueRefs(repo: string, parent: number): Promise<string[]> {
   try {
-    const raw = await gh(["api", "--paginate", `repos/${repo}/issues/${parent}/sub_issues`, "--jq", ".[].html_url"]);
+    const raw = await gh([
+      "api",
+      "--paginate",
+      `repos/${repo}/issues/${parent}/sub_issues`,
+      "--jq",
+      ".[].html_url",
+    ]);
     return raw.split("\n").flatMap((url) => {
       const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(url);
       const childRepo = match && boardRepo(match[1]!);
@@ -383,7 +435,10 @@ const MENTIONS_BLOCKED_BY = /blocked[\s_*`~-]*by(?![a-z])/i;
  * mentions a reference after its list, is `unreadable` — reading only part of
  * it could clear a label while the part it skipped is still open.
  */
-export function parseBlockers(body: string, repo: string): { refs: string[]; unreadable: string[] } {
+export function parseBlockers(
+  body: string,
+  repo: string,
+): { refs: string[]; unreadable: string[] } {
   const refs: string[] = [];
   const lines = body.split(/\r?\n/);
   /** Indices of the lines read in full as plain declarations. */
@@ -394,7 +449,9 @@ export function parseBlockers(body: string, repo: string): { refs: string[]; unr
   let fence: { char: string; length: number } | undefined;
   // HTML comments are blanked the same way: what a reader cannot see is not
   // a declaration the script may act on. Newlines survive, so indices match.
-  const visible = body.replace(/<!--[\s\S]*?(?:-->|$)/g, (hidden) => hidden.replace(/[^\r\n]/g, " "));
+  const visible = body.replace(/<!--[\s\S]*?(?:-->|$)/g, (hidden) =>
+    hidden.replace(/[^\r\n]/g, " "),
+  );
   visible.split(/\r?\n/).forEach((line, index) => {
     const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
     if (fence) {
@@ -542,7 +599,9 @@ export async function reconcileBlocked<T extends BlockableIssue>(
     // GitHub owner and repository names are case-insensitive, so compare
     // them that way: `Schlessera/Brain-Kit#1` is on the board.
     const board = new Set(repos.map((repo) => repo.toLowerCase()));
-    const outside = refs.filter((ref) => !board.has(ref.slice(0, ref.lastIndexOf("#")).toLowerCase()));
+    const outside = refs.filter(
+      (ref) => !board.has(ref.slice(0, ref.lastIndexOf("#")).toLowerCase()),
+    );
     if (outside.length > 0) {
       unverifiable.push({
         issue,
@@ -598,7 +657,16 @@ async function issuesUnderReview(repos: readonly string[] = REPOS): Promise<Set<
   const under = new Set<string>();
   for (const repo of repos) {
     const raw = await gh([
-      "pr", "list", "--repo", repo, "--state", "open", "--limit", "100", "--json", "number,body",
+      "pr",
+      "list",
+      "--repo",
+      repo,
+      "--state",
+      "open",
+      "--limit",
+      "100",
+      "--json",
+      "number,body",
     ]);
     for (const pr of JSON.parse(raw) as { body?: string }[]) {
       for (const ref of closingRefs(pr.body ?? "", repo)) under.add(ref);
@@ -671,7 +739,15 @@ const trackerIO: BlockerIO = {
     }
   },
   async removeLabel(issue) {
-    await gh(["issue", "edit", String(issue.number), "--repo", issue.repo, "--remove-label", "blocked"]);
+    await gh([
+      "issue",
+      "edit",
+      String(issue.number),
+      "--repo",
+      issue.repo,
+      "--remove-label",
+      "blocked",
+    ]);
   },
   async comment(issue, text) {
     await gh(["issue", "comment", String(issue.number), "--repo", issue.repo, "--body", text]);
@@ -679,8 +755,11 @@ const trackerIO: BlockerIO = {
   async hasComment(issue, marker) {
     // One JSON string per comment, so a comment is compared whole.
     const bodies = await gh([
-      "api", "--paginate", `repos/${issue.repo}/issues/${issue.number}/comments`,
-      "--jq", ".[].body | @json",
+      "api",
+      "--paginate",
+      `repos/${issue.repo}/issues/${issue.number}/comments`,
+      "--jq",
+      ".[].body | @json",
     ]);
     return bodies
       .split("\n")
@@ -865,8 +944,14 @@ async function readIssue(
   try {
     const raw = await gh(["api", `repos/${repo}/issues/${number}`]);
     const data = JSON.parse(raw) as {
-      number: number; title: string; html_url: string; body?: string | null; state: string;
-      labels: { name: string }[]; pull_request?: unknown; node_id: string;
+      number: number;
+      title: string;
+      html_url: string;
+      body?: string | null;
+      state: string;
+      labels: { name: string }[];
+      pull_request?: unknown;
+      node_id: string;
     };
     return {
       number: data.number,
@@ -889,9 +974,7 @@ async function readIssue(
  * query. The full sweep lists every item with every field, which costs
  * hundreds of points; this reads only what one issue needs.
  */
-async function boardForIssue(
-  nodeId: string,
-): Promise<{
+async function boardForIssue(nodeId: string): Promise<{
   project: Project;
   fields: ProjectField[];
   itemId?: string;
@@ -927,10 +1010,31 @@ async function boardForIssue(
   }`;
   type Value = { name?: string } | null;
   const data = JSON.parse(
-    await gh(["api", "graphql", "-f", `query=${query}`, "-F", `owner=${OWNER}`, "-F", `node=${nodeId}`]),
+    await gh([
+      "api",
+      "graphql",
+      "-f",
+      `query=${query}`,
+      "-F",
+      `owner=${OWNER}`,
+      "-F",
+      `node=${nodeId}`,
+    ]),
   ).data as {
-    user: { projectsV2: { nodes: (Project & { title: string; fields: { nodes: ProjectField[] } })[] } };
-    node: { projectItems?: { nodes: { id: string; project: { id: string }; status: Value; priority: Value; track: Value }[] } };
+    user: {
+      projectsV2: { nodes: (Project & { title: string; fields: { nodes: ProjectField[] } })[] };
+    };
+    node: {
+      projectItems?: {
+        nodes: {
+          id: string;
+          project: { id: string };
+          status: Value;
+          priority: Value;
+          track: Value;
+        }[];
+      };
+    };
   };
   const project = data.user.projectsV2.nodes.find((p) => p.title === TITLE);
   if (!project) throw new Error(`project "${TITLE}" not found; run the full sync to create it`);
@@ -951,16 +1055,31 @@ function boardIO(project: Project): BoardIO {
     async add(issue) {
       const result = JSON.parse(
         await gh([
-          "project", "item-add", String(project.number), "--owner", OWNER,
-          "--url", issue.url, "--format", "json",
+          "project",
+          "item-add",
+          String(project.number),
+          "--owner",
+          OWNER,
+          "--url",
+          issue.url,
+          "--format",
+          "json",
         ]),
       ) as { id: string };
       return result.id;
     },
     async edit(itemId, fieldId, optionId) {
       await gh([
-        "project", "item-edit", "--id", itemId, "--project-id", project.id,
-        "--field-id", fieldId, "--single-select-option-id", optionId,
+        "project",
+        "item-edit",
+        "--id",
+        itemId,
+        "--project-id",
+        project.id,
+        "--field-id",
+        fieldId,
+        "--single-select-option-id",
+        optionId,
       ]);
     },
   };
@@ -975,8 +1094,11 @@ export async function dependantsOf(ref: string): Promise<string[]> {
   const found: string[] = [];
   for (const repo of REPOS) {
     const raw = await gh([
-      "api", "--paginate", `repos/${repo}/issues?state=open&labels=blocked&per_page=100`,
-      "--jq", ".[] | select(.pull_request | not) | {number, body} | @json",
+      "api",
+      "--paginate",
+      `repos/${repo}/issues?state=open&labels=blocked&per_page=100`,
+      "--jq",
+      ".[] | select(.pull_request | not) | {number, body} | @json",
     ]);
     for (const line of raw.split("\n").filter(Boolean)) {
       const { number, body } = JSON.parse(line) as { number: number; body: string | null };
@@ -1014,8 +1136,12 @@ async function syncTargets(refs: string[], apply: boolean): Promise<void> {
       // Closing is the project's own "Item closed" workflow's to record. What
       // this run owes a closed issue is the issues it was blocking: sync those,
       // so a dependant is unblocked now rather than at the daily sweep.
-      const dependants = (await dependantsOf(`${repo}#${issue.number}`)).filter((d) => !queue.includes(d));
-      runtime.log(`skip ${ref}: closed${dependants.length ? `; syncing what it blocked: ${dependants.join(", ")}` : ""}`);
+      const dependants = (await dependantsOf(`${repo}#${issue.number}`)).filter(
+        (d) => !queue.includes(d),
+      );
+      runtime.log(
+        `skip ${ref}: closed${dependants.length ? `; syncing what it blocked: ${dependants.join(", ")}` : ""}`,
+      );
       queue.push(...dependants);
       continue;
     }
@@ -1079,7 +1205,7 @@ export async function main(argv: string[]): Promise<number> {
         runtime.log(`skip ${prRef}: not a pull request in the board's repositories`);
         return 0;
       }
-      const body = await gh(["api", `repos/${repo}/pulls/${pr.number}`, "--jq", ".body // \"\""]);
+      const body = await gh(["api", `repos/${repo}/pulls/${pr.number}`, "--jq", '.body // ""']);
       refs = [...refs, ...closingRefs(body, repo)];
     }
     await syncTargets(refs, apply);

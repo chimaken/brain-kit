@@ -70,11 +70,7 @@ export function requireExactOrigin(trustProxy: boolean): (c: Context) => boolean
  * upstream, so preserve the historical host+port comparison. Once proxy
  * headers are trusted, include the scheme sourced from X-Forwarded-Proto.
  */
-function originMatchesRequest(
-  c: Context,
-  origin: string,
-  trustProxy: boolean
-): boolean {
+function originMatchesRequest(c: Context, origin: string, trustProxy: boolean): boolean {
   const host = c.req.header("host");
   if (!host) return false;
 
@@ -82,9 +78,7 @@ function originMatchesRequest(
   if (!trustProxy) return parsedOrigin.host === host;
 
   const forwarded = forwardedScheme(c);
-  const protocol = forwarded
-    ? webOriginProtocol(forwarded)
-    : new URL(c.req.url).protocol;
+  const protocol = forwarded ? webOriginProtocol(forwarded) : new URL(c.req.url).protocol;
 
   return parsedOrigin.origin === new URL(`${protocol}//${host}`).origin;
 }
@@ -103,7 +97,7 @@ function originMatchesRequest(
 export function isSameOriginRequest(
   c: Context,
   allowedOrigins: readonly string[],
-  trustProxy = false
+  trustProxy = false,
 ): boolean {
   const site = c.req.header("sec-fetch-site")?.toLowerCase();
   const origin = c.req.header("origin");
@@ -134,17 +128,14 @@ export function isSameOriginRequest(
 export function originPolicy(
   allowedOrigins: readonly string[],
   trustProxy = false,
-  scopedAllowlist?: { pathPrefix: string; origins: readonly string[] }
+  scopedAllowlist?: { pathPrefix: string; origins: readonly string[] },
 ): MiddlewareHandler {
   return async (c, next) => {
     const requestAllowedOrigins =
       scopedAllowlist && c.req.path.startsWith(scopedAllowlist.pathPrefix)
         ? [...allowedOrigins, ...scopedAllowlist.origins]
         : allowedOrigins;
-    if (
-      c.req.method !== "GET" &&
-      !isSameOriginRequest(c, requestAllowedOrigins, trustProxy)
-    ) {
+    if (c.req.method !== "GET" && !isSameOriginRequest(c, requestAllowedOrigins, trustProxy)) {
       return c.json({ error: "cross_origin_rejected" }, 403);
     }
     await next();

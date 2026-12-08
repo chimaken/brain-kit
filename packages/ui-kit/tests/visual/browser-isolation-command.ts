@@ -25,7 +25,10 @@ export const browserIsolationSnapshot: BrowserCommand<[], ViewportSize> = async 
  * restore the baseline immediately so subsequent files in the worker are never
  * poisoned, and report the leak so the offending file fails loudly (#5169).
  */
-export const browserIsolationCheckViewport: BrowserCommand<[ViewportSize], ViewportIsolationResult> = async (ctx, expected) => {
+export const browserIsolationCheckViewport: BrowserCommand<
+  [ViewportSize],
+  ViewportIsolationResult
+> = async (ctx, expected) => {
   const actual = ctx.page.viewportSize();
   if (!actual) throw new Error("Browser viewport is unavailable");
   const leaked = actual.width !== expected.width || actual.height !== expected.height;
@@ -40,7 +43,10 @@ export const browserIsolationCheckViewport: BrowserCommand<[ViewportSize], Viewp
 };
 
 /** Restore a project's configured reduced-motion media emulation after a leak (#5169). */
-export const browserIsolationRestoreMotion: BrowserCommand<["reduce" | "no-preference"], void> = async (ctx, reducedMotion) => {
+export const browserIsolationRestoreMotion: BrowserCommand<
+  ["reduce" | "no-preference"],
+  void
+> = async (ctx, reducedMotion) => {
   await ctx.page.emulateMedia({ reducedMotion });
 };
 

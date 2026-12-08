@@ -75,9 +75,7 @@ describe("chat store askUser state", () => {
 
     const chat = draft();
     expect(chat.askUser?.answers).toBeUndefined();
-    expect(
-      chat.messages[chat.messages.length - 1].askUserExchanges?.[0].answers
-    ).toBeUndefined();
+    expect(chat.messages[chat.messages.length - 1].askUserExchanges?.[0].answers).toBeUndefined();
   });
 
   test("multiple requests append exchanges in order", () => {

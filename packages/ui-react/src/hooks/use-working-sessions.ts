@@ -16,8 +16,14 @@ type WorkingSessionData = Omit<WorkingSession, "onOpen">;
  * Read from the session list at render time; the tracker record stores no
  * title (D52 §4).
  */
-export function trackerLabel(sessionId: string, listed: ListedSession | undefined, chat: Pick<ChatState, "buffers">): string {
-  return listed?.label?.trim() || listed?.title?.trim() || firstPrompt(chat, sessionId) || "Untitled";
+export function trackerLabel(
+  sessionId: string,
+  listed: ListedSession | undefined,
+  chat: Pick<ChatState, "buffers">,
+): string {
+  return (
+    listed?.label?.trim() || listed?.title?.trim() || firstPrompt(chat, sessionId) || "Untitled"
+  );
 }
 
 /** The first line of a session's first prompt, when this page holds its transcript. */
@@ -37,15 +43,35 @@ function workingSession(view: TrackerView, label: string): WorkingSessionData {
   const base = { id: view.sessionId, label, startedAt: view.startedAt, endedAt: view.endedAt };
   switch (view.state) {
     case "needs_you":
-      return { ...base, state: "needs-you", ...(view.pendingKind ? { need: view.pendingKind } : {}) };
+      return {
+        ...base,
+        state: "needs-you",
+        ...(view.pendingKind ? { need: view.pendingKind } : {}),
+      };
     case "failed":
-      return { ...base, state: "failed", outcome: view.outcome === "interrupted" ? "interrupted" : view.outcome === "timeout" ? "timed out" : "failed" };
+      return {
+        ...base,
+        state: "failed",
+        outcome:
+          view.outcome === "interrupted"
+            ? "interrupted"
+            : view.outcome === "timeout"
+              ? "timed out"
+              : "failed",
+      };
     case "cancelled":
-      return { ...base, state: "cancelled", outcome: view.outcome === "denied" ? "denied" : "cancelled" };
+      return {
+        ...base,
+        state: "cancelled",
+        outcome: view.outcome === "denied" ? "denied" : "cancelled",
+      };
     case "queued":
       return { ...base, state: "queued", ...(view.queueNote ? { queueNote: view.queueNote } : {}) };
     case "cant_check": {
-      const reason = view.cantCheck && view.cantCheck !== "unauthorized" ? CANT_CHECK[view.cantCheck] : undefined;
+      const reason =
+        view.cantCheck && view.cantCheck !== "unauthorized"
+          ? CANT_CHECK[view.cantCheck]
+          : undefined;
       return { ...base, state: "cant-check", ...(reason ? { reason } : {}) };
     }
     default:
@@ -82,14 +108,20 @@ export function useWorkingSessions(active = true): WorkingSessions {
   const sessions = useRootStore("sessions", (s) => s.sessions);
   // Only the fallback labels of tracked sessions, as one string, so a
   // streaming delta does not redraw the pills.
-  const prompts = useRootStore("chat", (s) => !active ? "[]" : JSON.stringify(Object.keys(records).map((id) => [id, firstPrompt(s, id)])));
+  const prompts = useRootStore("chat", (s) =>
+    !active ? "[]" : JSON.stringify(Object.keys(records).map((id) => [id, firstPrompt(s, id)])),
+  );
   return useMemo(() => {
     if (!active) return NONE;
     const all = trackerViews({ records, evidence, unconfirmed, recoverySupported }, queueNotes);
     const { shown, overflow } = trackerRow(all);
     const listed = new Map(sessions.map((s) => [s.id, s]));
     const fallback = new Map(JSON.parse(prompts) as Array<[string, string]>);
-    const label = (id: string) => listed.get(id)?.label?.trim() || listed.get(id)?.title?.trim() || fallback.get(id) || "Untitled";
+    const label = (id: string) =>
+      listed.get(id)?.label?.trim() ||
+      listed.get(id)?.title?.trim() ||
+      fallback.get(id) ||
+      "Untitled";
     return {
       shown: shown.map((view) => workingSession(view, label(view.sessionId))),
       overflow: new Set(overflow.map((v) => v.sessionId)),

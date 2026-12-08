@@ -39,83 +39,142 @@ export const RECLAIMABLE = [
   "/usr/share/swift",
 ] as const;
 
-export interface DiskReading { path: string; totalBytes: number; availableBytes: number; floorBytes: number }
+export interface DiskReading {
+  path: string;
+  totalBytes: number;
+  availableBytes: number;
+  floorBytes: number;
+}
 type Statfs = (path: string) => { blocks: number; bsize: number; bavail: number };
 
 export function turnFreeSpaceFloor(totalBytes: number): number {
-  return Math.max(totalBytes * .05, TURN_FREE_BYTES);
+  return Math.max(totalBytes * 0.05, TURN_FREE_BYTES);
 }
 
 export function readDisk(path = tmpdir(), statfs: Statfs = statfsSync): DiskReading {
   const fs = statfs(path);
   const totalBytes = fs.blocks * fs.bsize;
-  return { path, totalBytes, availableBytes: fs.bavail * fs.bsize, floorBytes: turnFreeSpaceFloor(totalBytes) };
+  return {
+    path,
+    totalBytes,
+    availableBytes: fs.bavail * fs.bsize,
+    floorBytes: turnFreeSpaceFloor(totalBytes),
+  };
 }
 
 const gib = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(2)} GiB`;
 
 /** The setup refusal: a named infrastructure prerequisite, never a test failure. */
-export function headroomProblem(reading: DiskReading, reserve = PROOF_RESERVE_BYTES): string | undefined {
+export function headroomProblem(
+  reading: DiskReading,
+  reserve = PROOF_RESERVE_BYTES,
+): string | undefined {
   const required = reading.floorBytes + reserve;
   if (reading.availableBytes >= required) return undefined;
-  return `Runner disk at ${reading.path} has ${reading.availableBytes} available bytes (${gib(reading.availableBytes)}); `
-    + `unit proof needs ${required} (turn-fixture floor ${reading.floorBytes} = max(5% of ${reading.totalBytes}, ${TURN_FREE_BYTES}) `
-    + `plus a ${reserve}-byte proof reserve). This is a runner provisioning failure, not a test result.`;
+  return (
+    `Runner disk at ${reading.path} has ${reading.availableBytes} available bytes (${gib(reading.availableBytes)}); ` +
+    `unit proof needs ${required} (turn-fixture floor ${reading.floorBytes} = max(5% of ${reading.totalBytes}, ${TURN_FREE_BYTES}) ` +
+    `plus a ${reserve}-byte proof reserve). This is a runner provisioning failure, not a test result.`
+  );
 }
 
 /** A proof that dipped below the floor ran its turn fixtures on a runner that
  * could not admit turns; any failure there is attributed to the runner. */
-export function floorProblem(path: string, minimumAvailableBytes: number, floorBytes: number): string | undefined {
+export function floorProblem(
+  path: string,
+  minimumAvailableBytes: number,
+  floorBytes: number,
+): string | undefined {
   if (minimumAvailableBytes >= floorBytes) return undefined;
-  return `Runner disk at ${path} fell to ${minimumAvailableBytes} available bytes (${gib(minimumAvailableBytes)}) during proof, `
-    + `below the turn-fixture free-space floor of ${floorBytes} bytes (${gib(floorBytes)}). Turns stop at that floor, `
-    + "so turn-dependent test failures in this job are runner disk exhaustion (#3256), not product results.";
+  return (
+    `Runner disk at ${path} fell to ${minimumAvailableBytes} available bytes (${gib(minimumAvailableBytes)}) during proof, ` +
+    `below the turn-fixture free-space floor of ${floorBytes} bytes (${gib(floorBytes)}). Turns stop at that floor, ` +
+    "so turn-dependent test failures in this job are runner disk exhaustion (#3256), not product results."
+  );
 }
 
 /** One-second sampling of the fixtures' filesystem during proof. */
 export function diskSampler(path = tmpdir(), statfs: Statfs = statfsSync) {
   const first = readDisk(path, statfs);
-  let minimum = first.availableBytes, last = first.availableBytes, samples = 1;
+  let minimum = first.availableBytes,
+    last = first.availableBytes,
+    samples = 1;
   const sample = () => {
-    try { const reading = readDisk(path, statfs); last = reading.availableBytes; minimum = Math.min(minimum, last); samples++; }
-    catch { /* A transient statfs failure leaves the recorded minimum intact. */ }
+    try {
+      const reading = readDisk(path, statfs);
+      last = reading.availableBytes;
+      minimum = Math.min(minimum, last);
+      samples++;
+    } catch {
+      /* A transient statfs failure leaves the recorded minimum intact. */
+    }
   };
   return {
     sample,
-    summary: () => ({ path, totalBytes: first.totalBytes, floorBytes: first.floorBytes, startAvailableBytes: first.availableBytes,
-      minimumAvailableBytes: minimum, endAvailableBytes: last, samples,
-      belowFloor: minimum < first.floorBytes }),
+    summary: () => ({
+      path,
+      totalBytes: first.totalBytes,
+      floorBytes: first.floorBytes,
+      startAvailableBytes: first.availableBytes,
+      minimumAvailableBytes: minimum,
+      endAvailableBytes: last,
+      samples,
+      belowFloor: minimum < first.floorBytes,
+    }),
   };
 }
 
-export async function reclaim(options: { root: string; path?: string; remove?: (paths: string[]) => Promise<void>;
-  exists?: (path: string) => boolean; statfs?: Statfs; summary?: string }) {
+export async function reclaim(options: {
+  root: string;
+  path?: string;
+  remove?: (paths: string[]) => Promise<void>;
+  exists?: (path: string) => boolean;
+  statfs?: Statfs;
+  summary?: string;
+}) {
   const path = options.path ?? tmpdir();
   const exists = options.exists ?? existsSync;
   const before = readDisk(path, options.statfs);
   const needsReclaim = headroomProblem(before) !== undefined;
-  const removed = needsReclaim ? RECLAIMABLE.filter(dir => exists(dir)) : [];
+  const removed = needsReclaim ? RECLAIMABLE.filter((dir) => exists(dir)) : [];
   const started = performance.now();
   if (removed.length) await (options.remove ?? removeAll)([...removed]);
   const elapsedSeconds = (performance.now() - started) / 1000;
   const after = removed.length ? readDisk(path, options.statfs) : before;
   const problem = headroomProblem(after);
-  const record = { path, removed, elapsedSeconds, before, after, reserveBytes: PROOF_RESERVE_BYTES,
-    reclaimedBytes: after.availableBytes - before.availableBytes, problem: problem ?? null };
+  const record = {
+    path,
+    removed,
+    elapsedSeconds,
+    before,
+    after,
+    reserveBytes: PROOF_RESERVE_BYTES,
+    reclaimedBytes: after.availableBytes - before.availableBytes,
+    problem: problem ?? null,
+  };
   mkdirSync(join(options.root, "tmp"), { recursive: true });
   writeFileSync(join(options.root, "tmp/runner-disk.json"), JSON.stringify(record, null, 2));
   console.log(`BRAIN_RUNNER_DISK ${JSON.stringify(record)}`);
-  if (options.summary) appendFileSync(options.summary,
-    `Runner disk at ${path}: ${gib(before.availableBytes)} available before, ${gib(after.availableBytes)} after removing `
-    + `${removed.length} unused toolchain(s) in ${elapsedSeconds.toFixed(1)} s; turn-fixture floor ${gib(after.floorBytes)}.\n`);
+  if (options.summary)
+    appendFileSync(
+      options.summary,
+      `Runner disk at ${path}: ${gib(before.availableBytes)} available before, ${gib(after.availableBytes)} after removing ` +
+        `${removed.length} unused toolchain(s) in ${elapsedSeconds.toFixed(1)} s; turn-fixture floor ${gib(after.floorBytes)}.\n`,
+    );
   return record;
 }
 
 async function removeAll(paths: string[]) {
-  const children = paths.map(path => Bun.spawn(["sudo", "rm", "-rf", "--one-file-system", "--", path], { stdout: "inherit", stderr: "inherit" }));
-  const codes = await Promise.all(children.map(child => child.exited));
+  const children = paths.map((path) =>
+    Bun.spawn(["sudo", "rm", "-rf", "--one-file-system", "--", path], {
+      stdout: "inherit",
+      stderr: "inherit",
+    }),
+  );
+  const codes = await Promise.all(children.map((child) => child.exited));
   const failed = paths.filter((_, index) => codes[index] !== 0);
-  if (failed.length) throw new Error(`Could not remove unused runner toolchains: ${failed.join(", ")}`);
+  if (failed.length)
+    throw new Error(`Could not remove unused runner toolchains: ${failed.join(", ")}`);
 }
 
 if (import.meta.main) {
@@ -124,6 +183,12 @@ if (import.meta.main) {
     console.error("usage: bun scripts/ci-disk.ts reclaim");
     process.exit(2);
   }
-  const record = await reclaim({ root: join(import.meta.dir, ".."), summary: process.env.GITHUB_STEP_SUMMARY || undefined });
-  if (record.problem) { console.error(`::error title=Runner disk below unit proof headroom::${record.problem}`); process.exit(1); }
+  const record = await reclaim({
+    root: join(import.meta.dir, ".."),
+    summary: process.env.GITHUB_STEP_SUMMARY || undefined,
+  });
+  if (record.problem) {
+    console.error(`::error title=Runner disk below unit proof headroom::${record.problem}`);
+    process.exit(1);
+  }
 }

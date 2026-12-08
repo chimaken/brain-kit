@@ -36,7 +36,8 @@ export function binModeProblems(root: string): string[] {
         problems.push(`${shown}: missing`);
         continue;
       }
-      if ((mode & 0o111) !== 0o111) problems.push(`${shown}: mode ${(mode & 0o777).toString(8)} is not executable`);
+      if ((mode & 0o111) !== 0o111)
+        problems.push(`${shown}: mode ${(mode & 0o777).toString(8)} is not executable`);
     }
   }
   return problems;

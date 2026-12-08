@@ -17,9 +17,21 @@ import { Button } from "../primitives/Button.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { IconButton } from "../primitives/IconButton.js";
 import { MARKUP_INK, color, font } from "../tokens.js";
-import { MARKUP_COLORS, MARKUP_WIDTHS, type MarkupColor, type MarkupTool, type MarkupWidth } from "./markup.js";
+import {
+  MARKUP_COLORS,
+  MARKUP_WIDTHS,
+  type MarkupColor,
+  type MarkupTool,
+  type MarkupWidth,
+} from "./markup.js";
 
-export const MARKUP_TOOLS: { tool: MarkupTool; icon: IconName; label: string; name: string; key: string }[] = [
+export const MARKUP_TOOLS: {
+  tool: MarkupTool;
+  icon: IconName;
+  label: string;
+  name: string;
+  key: string;
+}[] = [
   { tool: "pen", icon: "pen", label: "Pen", name: "Pen", key: "P" },
   { tool: "arrow", icon: "arrow", label: "Arrow", name: "Arrow", key: "A" },
   { tool: "ellipse", icon: "ellipse", label: "Ellipse", name: "Ellipse", key: "E" },
@@ -53,8 +65,22 @@ export interface MarkupToolbarProps {
 const COLOR_ORDER: MarkupColor[] = ["red", "yellow", "cyan"];
 const WIDTH_ORDER: MarkupWidth[] = ["thin", "medium", "thick"];
 
-function ToolToggle({ active, icon, label, name, shortcut, wide, onClick }: {
-  active: boolean; icon: IconName; label: string; name: string; shortcut: string; wide: boolean; onClick: () => void;
+function ToolToggle({
+  active,
+  icon,
+  label,
+  name,
+  shortcut,
+  wide,
+  onClick,
+}: {
+  active: boolean;
+  icon: IconName;
+  label: string;
+  name: string;
+  shortcut: string;
+  wide: boolean;
+  onClick: () => void;
 }) {
   const style: CSSProperties = {
     display: "inline-flex",
@@ -93,7 +119,13 @@ function ToolToggle({ active, icon, label, name, shortcut, wide, onClick }: {
 }
 
 /** A radiogroup with roving focus: one tab stop, arrows move and select. */
-function RadioRow<T extends string>({ name, items, value, onChange, render }: {
+function RadioRow<T extends string>({
+  name,
+  items,
+  value,
+  onChange,
+  render,
+}: {
   name: string;
   items: { value: T; label: string }[];
   value: T;
@@ -101,10 +133,17 @@ function RadioRow<T extends string>({ name, items, value, onChange, render }: {
   render: (value: T, checked: boolean) => ReactNode;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const index = Math.max(0, items.findIndex(item => item.value === value));
+  const index = Math.max(
+    0,
+    items.findIndex((item) => item.value === value),
+  );
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
-      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const step =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
     if (!step) return;
     event.preventDefault();
     const next = (index + step + items.length) % items.length;
@@ -119,7 +158,9 @@ function RadioRow<T extends string>({ name, items, value, onChange, render }: {
           // raw-button: kit — A radio in a roving radiogroup, drawn as its swatch.
           <button
             key={item.value}
-            ref={el => { refs.current[i] = el; }}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={checked}
@@ -159,7 +200,9 @@ function Swatch({ value, checked }: { value: MarkupColor; checked: boolean }) {
         height: 22,
         borderRadius: "50%",
         background: MARKUP_COLORS[value].hex,
-        boxShadow: checked ? `0 0 0 2px ${color.canvas}, 0 0 0 4px ${color.ink}` : `0 0 0 1px ${MARKUP_INK.halo}`,
+        boxShadow: checked
+          ? `0 0 0 2px ${color.canvas}, 0 0 0 4px ${color.ink}`
+          : `0 0 0 1px ${MARKUP_INK.halo}`,
       }}
     />
   );
@@ -180,19 +223,26 @@ function WidthSample({ value, checked }: { value: MarkupWidth; checked: boolean 
         boxShadow: checked ? `inset 0 0 0 2px ${color.ink}` : undefined,
       }}
     >
-      <span style={{ width: 18, height: thickness, borderRadius: thickness, background: color.ink }} />
+      <span
+        style={{ width: 18, height: thickness, borderRadius: thickness, background: color.ink }}
+      />
     </span>
   );
 }
 
-const divider: CSSProperties = { width: 1, alignSelf: "stretch", margin: "8px 4px", background: color.edge };
+const divider: CSSProperties = {
+  width: 1,
+  alignSelf: "stretch",
+  margin: "8px 4px",
+  background: color.edge,
+};
 
 export function MarkupToolbar(p: MarkupToolbarProps) {
   const hintId = useId();
   const wide = p.layout === "wide";
   const tools = (
     <div role="group" aria-label="Tools" style={{ display: "flex", gap: 4 }}>
-      {MARKUP_TOOLS.map(t => (
+      {MARKUP_TOOLS.map((t) => (
         <ToolToggle
           key={t.tool}
           active={p.tool === t.tool}
@@ -209,7 +259,7 @@ export function MarkupToolbar(p: MarkupToolbarProps) {
   const colours = (
     <RadioRow
       name="Mark colour"
-      items={COLOR_ORDER.map(value => ({ value, label: MARKUP_COLORS[value].name }))}
+      items={COLOR_ORDER.map((value) => ({ value, label: MARKUP_COLORS[value].name }))}
       value={p.color}
       onChange={p.onColor}
       render={(value, checked) => <Swatch value={value} checked={checked} />}
@@ -218,7 +268,7 @@ export function MarkupToolbar(p: MarkupToolbarProps) {
   const widths = (
     <RadioRow
       name="Stroke width"
-      items={WIDTH_ORDER.map(value => ({ value, label: MARKUP_WIDTHS[value].name }))}
+      items={WIDTH_ORDER.map((value) => ({ value, label: MARKUP_WIDTHS[value].name }))}
       value={p.width}
       onChange={p.onWidth}
       render={(value, checked) => <WidthSample value={value} checked={checked} />}
@@ -226,13 +276,40 @@ export function MarkupToolbar(p: MarkupToolbarProps) {
   );
   const history = (
     <div role="group" aria-label="History" style={{ display: "flex", gap: 0 }}>
-      <IconButton name="Undo" icon="undo" disabled={!p.canUndo} onClick={p.onUndo} style={{ color: color.ink }} />
-      <IconButton name="Redo" icon="redo" disabled={!p.canRedo} onClick={p.onRedo} style={{ color: color.ink }} />
-      <IconButton name="Clear marks" icon="erase" disabled={!p.canClear} onClick={p.onClear} style={{ color: color.ink }} />
+      <IconButton
+        name="Undo"
+        icon="undo"
+        disabled={!p.canUndo}
+        onClick={p.onUndo}
+        style={{ color: color.ink }}
+      />
+      <IconButton
+        name="Redo"
+        icon="redo"
+        disabled={!p.canRedo}
+        onClick={p.onRedo}
+        style={{ color: color.ink }}
+      />
+      <IconButton
+        name="Clear marks"
+        icon="erase"
+        disabled={!p.canClear}
+        onClick={p.onClear}
+        style={{ color: color.ink }}
+      />
     </div>
   );
   const send = (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: wide ? "flex-end" : "stretch", gap: 4, flex: wide ? "none" : "1 1 auto", minWidth: 0 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: wide ? "flex-end" : "stretch",
+        gap: 4,
+        flex: wide ? "none" : "1 1 auto",
+        minWidth: 0,
+      }}
+    >
       <Button
         label="Send markup"
         tone="primary"
@@ -247,7 +324,15 @@ export function MarkupToolbar(p: MarkupToolbarProps) {
     </div>
   );
   const hint = !p.canSubmit ? (
-    <div id={hintId} style={{ font: `400 12px/16px ${font.body}`, color: color.inkMute, textAlign: wide ? "right" : "center" }} data-markup-hint="">
+    <div
+      id={hintId}
+      style={{
+        font: `400 12px/16px ${font.body}`,
+        color: color.inkMute,
+        textAlign: wide ? "right" : "center",
+      }}
+      data-markup-hint=""
+    >
       {MARKUP_EMPTY_HINT}
     </div>
   ) : null;

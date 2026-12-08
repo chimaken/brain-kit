@@ -47,7 +47,8 @@ const FALLBACK: StatTile[] = [
 ];
 
 export function StatTiles(p: StatTilesProps) {
-  if (p.tiles && !Array.isArray(p.tiles)) warnOnce("StatTiles: `tiles` is not an array; no tiles will render.");
+  if (p.tiles && !Array.isArray(p.tiles))
+    warnOnce("StatTiles: `tiles` is not an array; no tiles will render.");
   const src = p.tiles || FALLBACK;
   const requestedBasis = Number(p.minTile);
   const basis = Number.isFinite(requestedBasis) && requestedBasis > 0 ? requestedBasis : 96;

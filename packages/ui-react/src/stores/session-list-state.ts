@@ -35,7 +35,10 @@ export interface SessionListState {
  *
  * Handoff links (#61) are indexed from every answer, as the drawer did.
  */
-export function createSessionListStore(env: Pick<StoreEnvironment, "api">, onList?: (sessions: ListedSession[]) => void) {
+export function createSessionListStore(
+  env: Pick<StoreEnvironment, "api">,
+  onList?: (sessions: ListedSession[]) => void,
+) {
   let latest = 0;
   /** The chain in flight, and the one follow-up marked behind it. */
   let inFlight: Promise<void> | null = null;
@@ -52,14 +55,26 @@ export function createSessionListStore(env: Pick<StoreEnvironment, "api">, onLis
         let cursor = data.retainedAfter;
         while (cursor && mine === latest) {
           const next = await env.api.sessions(cursor);
-          for (const h of next.retainedConversations ?? []) if (!retained.has(h.id)) retained.set(h.id, h);
+          for (const h of next.retainedConversations ?? [])
+            if (!retained.has(h.id)) retained.set(h.id, h);
           if (next.retainedAfter === cursor) throw new Error("Repeated history cursor");
           cursor = next.retainedAfter;
         }
         if (mine !== latest) return;
         onList?.(data.sessions);
         set({
-          sessions: [...data.sessions,...[...retained.values()].map(h=>({id:`dialogue:${h.id}`,title:"Voice conversation",createdAt:h.created_at,lastActiveAt:h.created_at,totalCostUsd:0,numTurns:0,historyOwnerId:h.id}))],
+          sessions: [
+            ...data.sessions,
+            ...[...retained.values()].map((h) => ({
+              id: `dialogue:${h.id}`,
+              title: "Voice conversation",
+              createdAt: h.created_at,
+              lastActiveAt: h.created_at,
+              totalCostUsd: 0,
+              numTurns: 0,
+              historyOwnerId: h.id,
+            })),
+          ],
           loaded: true,
           warning: data.unavailableBackends?.length
             ? "Some session histories are unavailable. Showing available sessions."

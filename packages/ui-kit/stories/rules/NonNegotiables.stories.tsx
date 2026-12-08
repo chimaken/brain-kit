@@ -31,7 +31,14 @@ const meta = preview.meta({
   parameters: { stageWidth: "none" },
 });
 
-const QUEUE_STATES: QueueState[] = ["claimed", "blocked", "ready", "scheduled", "failed", "superseded"];
+const QUEUE_STATES: QueueState[] = [
+  "claimed",
+  "blocked",
+  "ready",
+  "scheduled",
+  "failed",
+  "superseded",
+];
 const ACTION_KINDS: ActionKind[] = [
   "approval",
   "choose",
@@ -66,14 +73,26 @@ export const NeverColourAlone = meta.story({
     "Renders every queue state, including superseded (opacity .7). The monochrome filter does not cause this; it is §4 seen without colour.",
   ),
   render: () => (
-    <div style={{ filter: "grayscale(1)", display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
+    <div
+      style={{
+        filter: "grayscale(1)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        width: "100%",
+      }}
+    >
       {QUEUE_STATES.map((state) => (
         <QueueItemRow key={state} state={state} subject={`edit · ${state}/_index.md`} meta="6h" />
       ))}
       {ACTION_KINDS.map((kind) => (
         <ActionCard key={kind} kind={kind} title={`A card of kind ${kind}`} />
       ))}
-      <LinkPreviewCard title="A page from outside the corpus" meta="example.invalid · 4 min" trust="relayed · unverified" />
+      <LinkPreviewCard
+        title="A page from outside the corpus"
+        meta="example.invalid · 4 min"
+        trust="relayed · unverified"
+      />
       <Chip label="relayed · second-hand" variant="soft" tone="purple" icon="link" />
     </div>
   ),
@@ -91,11 +110,21 @@ export const NeverColourAlone = meta.story({
     // The words are the DOM's, not the screen's: the label is uppercased by
     // `text-transform`, so a test written against the rendered capitals would
     // pass today and break the day the transform moves, for no real reason.
-    const KIND_LABELS = ["Approval", "Choose", "Dead letter", "Quarantined", "Premise unverified", "FYI", "Suggestion"];
+    const KIND_LABELS = [
+      "Approval",
+      "Choose",
+      "Dead letter",
+      "Quarantined",
+      "Premise unverified",
+      "FYI",
+      "Suggestion",
+    ];
     for (const label of KIND_LABELS) {
       await expect(await canvas.findByText(label)).toBeVisible();
     }
-    await expect(canvasElement.querySelectorAll("svg").length).toBeGreaterThanOrEqual(ACTION_KINDS.length);
+    await expect(canvasElement.querySelectorAll("svg").length).toBeGreaterThanOrEqual(
+      ACTION_KINDS.length,
+    );
 
     // Provenance: the purple border is never the only thing saying "untrusted".
     await expect(await canvas.findByText(/relayed · unverified/)).toBeVisible();
@@ -107,7 +136,9 @@ export const NeverColourAlone = meta.story({
     // Measured on the dots themselves: every round mark in the render shares
     // its container with words. (No class marks a colour-only element, so
     // asserting one absent would hold whatever the components drew.)
-    const dots = [...canvasElement.querySelectorAll<HTMLElement>('span[style*="border-radius: 50%"]')];
+    const dots = [
+      ...canvasElement.querySelectorAll<HTMLElement>('span[style*="border-radius: 50%"]'),
+    ];
     await expect(dots.length).toBeGreaterThanOrEqual(QUEUE_STATES.length);
     for (const dot of dots) await expect(dot.parentElement!.textContent!.trim()).not.toBe("");
   },
@@ -136,7 +167,9 @@ export const AnnounceTheEffect = meta.story({
   ),
   play: async ({ canvas }) => {
     // The name is the label AND the effect, in that order.
-    await expect(await canvas.findByRole("button", { name: "Approve this edit enqueue" })).toBeVisible();
+    await expect(
+      await canvas.findByRole("button", { name: "Approve this edit enqueue" }),
+    ).toBeVisible();
     await expect(await canvas.findByRole("button", { name: "Deny no write" })).toBeVisible();
 
     // A control that does not write has no chip and no second half — the rule
@@ -160,7 +193,11 @@ export const AnnounceTheEffect = meta.story({
 export const LiveRegionsAnnounceOnce = meta.story({
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
-      <StreamingAnswer phase="searching" target="scylla charybdis · 3 of 4 tools done" elapsed="1.4s" />
+      <StreamingAnswer
+        phase="searching"
+        target="scylla charybdis · 3 of 4 tools done"
+        elapsed="1.4s"
+      />
       <InlineToast text="Queued" target="3 edits" effect="enqueue" undoLabel="Undo" onUndo={fn()} />
       <InlineToast text="Snoozed" target="until tomorrow" tone="teal" undoLabel="" />
       <InlineToast text="Filed" target="omens/" tone="teal" undoLabel="" />
@@ -214,7 +251,12 @@ export const LiveRegionsAnnounceOnce = meta.story({
 export const ReducedMotion = meta.story({
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, width: "100%" }}>
-      <QueueItemRow state="claimed" subject="index · omens/" meta="lease 40s" note="held by note-filer" />
+      <QueueItemRow
+        state="claimed"
+        subject="index · omens/"
+        meta="lease 40s"
+        note="held by note-filer"
+      />
       <StreamingAnswer phase="writing" target="drafting" elapsed="4.1s" />
       <StreamingAnswer phase="searching" target="omens · 1 of 3 tools" elapsed="0.8s" text="" />
       <InlineToast text="Queued" target="3 edits" pending undoLabel="Undo" onUndo={fn()} />

@@ -69,9 +69,28 @@ const CLAUDE_SPECIFIC_KEYS = ["allowed-tools", "disable-model-invocation"];
 // trees, file listings, and sample output far more often than commands.
 const SHELL_FENCE_LANGS = new Set(["sh", "bash", "shell", "zsh", "console"]);
 const SHELL_KEYWORDS = new Set([
-  "if", "then", "else", "elif", "fi", "for", "while", "do", "done", "case", "esac",
-  "function", "return", "exit", "cd", "echo", "true", "false", "set", "export",
-  "EOF", "eof",
+  "if",
+  "then",
+  "else",
+  "elif",
+  "fi",
+  "for",
+  "while",
+  "do",
+  "done",
+  "case",
+  "esac",
+  "function",
+  "return",
+  "exit",
+  "cd",
+  "echo",
+  "true",
+  "false",
+  "set",
+  "export",
+  "EOF",
+  "eof",
 ]);
 
 export function lintSkills(skills: SkillManifest[]): LintFinding[] {
@@ -103,7 +122,8 @@ function lintSkill(skill: SkillManifest): LintFinding[] {
 
   // Rule: name + description present; name matches directory.
   const dirName = basename(skill.dir);
-  const name = typeof frontmatter.name === "string" && frontmatter.name ? frontmatter.name : skill.name;
+  const name =
+    typeof frontmatter.name === "string" && frontmatter.name ? frontmatter.name : skill.name;
   const description =
     typeof frontmatter.description === "string" && frontmatter.description
       ? frontmatter.description
@@ -120,7 +140,7 @@ function lintSkill(skill: SkillManifest): LintFinding[] {
       add(
         "claude-specific-frontmatter",
         "info",
-        `\`${key}\` is Claude-specific and ignored by other agents`
+        `\`${key}\` is Claude-specific and ignored by other agents`,
       );
     }
   }
@@ -137,7 +157,7 @@ function lintSkill(skill: SkillManifest): LintFinding[] {
     add(
       "manual-only-without-flag",
       "warning",
-      `description says "${manualPhrase}" but the frontmatter lacks \`disable-model-invocation: true\`, so its ~${estimateTokens(description)} tokens load into every Claude Code session; add the flag (and agents/openai.yaml, see manual-only-policy)`
+      `description says "${manualPhrase}" but the frontmatter lacks \`disable-model-invocation: true\`, so its ~${estimateTokens(description)} tokens load into every Claude Code session; add the flag (and agents/openai.yaml, see manual-only-policy)`,
     );
   }
 
@@ -148,7 +168,7 @@ function lintSkill(skill: SkillManifest): LintFinding[] {
       add(
         "claude-only-tool",
         "error",
-        `references Claude-only tool \`${tool}\` outside an <!-- agent:claude --> section`
+        `references Claude-only tool \`${tool}\` outside an <!-- agent:claude --> section`,
       );
     }
   }
@@ -156,19 +176,19 @@ function lintSkill(skill: SkillManifest): LintFinding[] {
     add(
       "claude-only-tool",
       "error",
-      "references Claude-only tool `Task(` outside an <!-- agent:claude --> section"
+      "references Claude-only tool `Task(` outside an <!-- agent:claude --> section",
     );
   }
 
   // Rule: "Claude should…" acting-agent phrasing → warning (first hit).
   const acting = body.match(
-    /\bClaude\s+(should|shall|must|will|would|can|could|needs?\s+to|is\s+expected\s+to)\b/i
+    /\bClaude\s+(should|shall|must|will|would|can|could|needs?\s+to|is\s+expected\s+to)\b/i,
   );
   if (acting) {
     add(
       "acting-agent",
       "warning",
-      `"${acting[0].trim()}" names Claude as the acting agent; prefer "the agent"`
+      `"${acting[0].trim()}" names Claude as the acting agent; prefer "the agent"`,
     );
   }
 
@@ -189,7 +209,7 @@ function lintSkill(skill: SkillManifest): LintFinding[] {
     add(
       "non-spec-frontmatter",
       "warning",
-      `\`requires:\` is not a specification field; state it in \`compatibility:\` instead, e.g. "Requires ${legacyRequires.join(" and ")}"`
+      `\`requires:\` is not a specification field; state it in \`compatibility:\` instead, e.g. "Requires ${legacyRequires.join(" and ")}"`,
     );
   }
 
@@ -203,7 +223,7 @@ function lintSkill(skill: SkillManifest): LintFinding[] {
     add(
       "shell-command",
       "warning",
-      `shell command \`${cmd}\` is neither \`brain …\` nor named in \`compatibility:\``
+      `shell command \`${cmd}\` is neither \`brain …\` nor named in \`compatibility:\``,
     );
   }
 
@@ -253,10 +273,7 @@ function mentionsWord(text: string, word: string): boolean {
 
 /** Remove `<!-- agent:claude --> … <!-- /agent:claude -->` regions. */
 function stripClaudeSections(body: string): string {
-  return body.replace(
-    /<!--\s*agent:claude\s*-->[\s\S]*?<!--\s*\/agent:claude\s*-->/g,
-    ""
-  );
+  return body.replace(/<!--\s*agent:claude\s*-->[\s\S]*?<!--\s*\/agent:claude\s*-->/g, "");
 }
 
 /** Distinct absolute paths (`/a/b…`, ≥2 segments) not part of a URL. */
@@ -278,7 +295,7 @@ function findShellCommands(body: string): string[] {
   const fence = /```([^\n`]*)\n([\s\S]*?)```/g;
   let block: RegExpExecArray | null;
   while ((block = fence.exec(body))) {
-    const lang = (block[1].trim().toLowerCase().split(/\s+/)[0] ?? "");
+    const lang = block[1].trim().toLowerCase().split(/\s+/)[0] ?? "";
     if (!SHELL_FENCE_LANGS.has(lang)) continue;
 
     for (const rawLine of block[2].split("\n")) {

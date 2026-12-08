@@ -65,7 +65,11 @@ export function ComposerMic(p: ComposerMicProps) {
       window.removeEventListener("pointercancel", released, true);
       expiry = setTimeout(end, SWALLOW_MS);
     };
-    const click = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); end(); };
+    const click = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      end();
+    };
     const end = () => {
       window.removeEventListener("click", click, true);
       window.removeEventListener("pointerdown", end, true);
@@ -125,7 +129,11 @@ export function ComposerMic(p: ComposerMicProps) {
       setPhase("complete");
       setProgress(1);
       swallowNextClick(event.pointerId);
-      try { navigator.vibrate?.(10); } catch { /* No haptic on this device. */ }
+      try {
+        navigator.vibrate?.(10);
+      } catch {
+        /* No haptic on this device. */
+      }
       latest.current.onTalkLive?.();
     }, HOLD_MS);
   }

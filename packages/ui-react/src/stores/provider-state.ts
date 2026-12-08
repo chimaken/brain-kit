@@ -37,7 +37,6 @@ export function createProviderStore(env: StoreEnvironment) {
     return env.storage()?.getItem(PROVIDER_ID_KEY) ?? "";
   }
 
-
   return createStore<ProviderState>((set, get) => ({
     available: [],
     unavailable: [],
@@ -56,16 +55,10 @@ export function createProviderStore(env: StoreEnvironment) {
           // instead of leaving the composer pointing at a profile the picker no
           // longer lists.
           const stillValid = providers.some((p) => p.id === s.selectedId);
-          const selectedId =
-            stillValid && s.selectedId
-              ? s.selectedId
-              : providers[0]?.id ?? "";
+          const selectedId = stillValid && s.selectedId ? s.selectedId : (providers[0]?.id ?? "");
           // Persist the fallback too — otherwise the stale id sits in
           // localStorage and has to be re-resolved on every boot.
-          if (
-            selectedId !== s.selectedId &&
-            env.storage() !== null
-          ) {
+          if (selectedId !== s.selectedId && env.storage() !== null) {
             env.storage()?.setItem(PROVIDER_ID_KEY, selectedId);
           }
           return {
@@ -96,4 +89,3 @@ export function createProviderStore(env: StoreEnvironment) {
     },
   }));
 }
-

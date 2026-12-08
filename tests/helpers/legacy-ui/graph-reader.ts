@@ -31,7 +31,10 @@ import type {
   GraphNodePayload,
   GraphSubgraphResponse,
 } from "@schlessera/brain-ui-sdk/protocol";
-import { BrainDbUnavailableError, openBrainDb } from "../../../packages/ui-server/src/db/brain-db.js";
+import {
+  BrainDbUnavailableError,
+  openBrainDb,
+} from "../../../packages/ui-server/src/db/brain-db.js";
 
 /** brain.db schema that first carries the graph tables. */
 export const MIN_SCHEMA_VERSION = 8;
@@ -122,7 +125,12 @@ function withDb<T>(brainPath: string, fn: (db: Database) => T): T {
   }
 }
 
-const GRAPH_TABLES = ["graph_metrics", "graph_communities", "graph_root_distances", "graph_layouts"];
+const GRAPH_TABLES = [
+  "graph_metrics",
+  "graph_communities",
+  "graph_root_distances",
+  "graph_layouts",
+];
 
 /**
  * A db can claim schema 8 in metadata and still lack the tables (a hand-copied
@@ -132,7 +140,7 @@ function hasGraphTables(db: Database): boolean {
   const rows = db
     .query<{ name: string }, []>(
       `SELECT name FROM sqlite_master WHERE type = 'table'
-         AND name IN ('graph_metrics', 'graph_communities', 'graph_root_distances', 'graph_layouts')`
+         AND name IN ('graph_metrics', 'graph_communities', 'graph_root_distances', 'graph_layouts')`,
     )
     .all();
   return rows.length === GRAPH_TABLES.length;
@@ -140,7 +148,9 @@ function hasGraphTables(db: Database): boolean {
 
 function readMetadata(db: Database): Map<string, string> {
   try {
-    const rows = db.query<{ key: string; value: string }, []>("SELECT key, value FROM index_metadata").all();
+    const rows = db
+      .query<{ key: string; value: string }, []>("SELECT key, value FROM index_metadata")
+      .all();
     return new Map(rows.map((r) => [r.key, r.value]));
   } catch {
     return new Map();
@@ -225,7 +235,7 @@ function loadNodesByIds(db: Database, ids: number[], withGraphTables: boolean): 
     const placeholders = chunk.map(() => "?").join(", ");
     const rows = db
       .query<NodeRow, number[]>(
-        `${nodeSelect(withGraphTables)} WHERE ${MARKDOWN_ONLY} AND d.id IN (${placeholders})`
+        `${nodeSelect(withGraphTables)} WHERE ${MARKDOWN_ONLY} AND d.id IN (${placeholders})`,
       )
       .all(...chunk);
     out.push(...rows);
@@ -236,7 +246,9 @@ function loadNodesByIds(db: Database, ids: number[], withGraphTables: boolean): 
 function lookupDocumentId(db: Database, path: string): number {
   const normalized = path.replace(/^\.?\//, "");
   const row = db
-    .query<{ id: number }, [string]>(`SELECT d.id AS id FROM documents d WHERE ${MARKDOWN_ONLY} AND d.path = ?`)
+    .query<{ id: number }, [string]>(
+      `SELECT d.id AS id FROM documents d WHERE ${MARKDOWN_ONLY} AND d.path = ?`,
+    )
     .get(normalized);
   if (!row) throw new GraphNotFoundError(path);
   return row.id;
@@ -293,7 +305,7 @@ function bfs(
   start: number,
   direction: GraphDirection,
   maxDepth: number,
-  limit: number
+  limit: number,
 ): BfsResult {
   const distances = new Map<number, number>([[start, 0]]);
   let frontier = [start];
@@ -334,7 +346,7 @@ function bfs(
 function applyCaps(
   nodes: GraphNodePayload[],
   edges: GraphEdgePayload[],
-  maxNodes: number
+  maxNodes: number,
 ): GraphSubgraphResponse {
   let truncated = false;
   let keptNodes = nodes;
@@ -342,7 +354,11 @@ function applyCaps(
   if (nodes.length > maxNodes) {
     truncated = true;
     keptNodes = [...nodes]
-      .sort((a, b) => Number(b.virtual ?? false) - Number(a.virtual ?? false) || (b.pagerank ?? 0) - (a.pagerank ?? 0))
+      .sort(
+        (a, b) =>
+          Number(b.virtual ?? false) - Number(a.virtual ?? false) ||
+          (b.pagerank ?? 0) - (a.pagerank ?? 0),
+      )
       .slice(0, maxNodes);
   }
 
@@ -353,7 +369,10 @@ function applyCaps(
     truncated = true;
     const rank = new Map(keptNodes.map((n) => [n.id, n.pagerank ?? 0]));
     keptEdges = keptEdges
-      .map((edge) => ({ edge, weight: Math.min(rank.get(edge.source) ?? 0, rank.get(edge.target) ?? 0) }))
+      .map((edge) => ({
+        edge,
+        weight: Math.min(rank.get(edge.source) ?? 0, rank.get(edge.target) ?? 0),
+      }))
       .sort((a, b) => b.weight - a.weight)
       .slice(0, MAX_EDGES)
       .map((entry) => entry.edge);
@@ -366,7 +385,9 @@ function applyCaps(
 
 function countGraph(db: Database): { nodeCount: number; edgeCount: number } {
   try {
-    const edges = db.query<{ c: number }, []>(`SELECT COUNT(*) AS c FROM (${DISTINCT_EDGES_SQL})`).get();
+    const edges = db
+      .query<{ c: number }, []>(`SELECT COUNT(*) AS c FROM (${DISTINCT_EDGES_SQL})`)
+      .get();
     return { nodeCount: countMarkdownDocs(db), edgeCount: edges?.c ?? 0 };
   } catch {
     return { nodeCount: 0, edgeCount: 0 };
@@ -387,7 +408,9 @@ function hasResolvedRoot(meta: Map<string, string>): boolean {
 
 function countMarkdownDocs(db: Database): number {
   return (
-    db.query<{ c: number }, []>(`SELECT COUNT(*) AS c FROM documents d WHERE ${MARKDOWN_ONLY}`).get()?.c ?? 0
+    db
+      .query<{ c: number }, []>(`SELECT COUNT(*) AS c FROM documents d WHERE ${MARKDOWN_ONLY}`)
+      .get()?.c ?? 0
   );
 }
 
@@ -412,14 +435,15 @@ function parseRootLinks(meta: Map<string, string>): number[] {
 function readCommunities(db: Database): GraphCommunityPayload[] {
   const rows = db
     .query<{ community: number; size: number; label: string | null; top_terms: string | null }, []>(
-      "SELECT community, size, label, top_terms FROM graph_communities ORDER BY size DESC, community ASC"
+      "SELECT community, size, label, top_terms FROM graph_communities ORDER BY size DESC, community ASC",
     )
     .all();
   return rows.map((row) => {
     let topTerms: string[] = [];
     try {
       const parsed = row.top_terms ? JSON.parse(row.top_terms) : [];
-      if (Array.isArray(parsed)) topTerms = parsed.filter((t): t is string => typeof t === "string");
+      if (Array.isArray(parsed))
+        topTerms = parsed.filter((t): t is string => typeof t === "string");
     } catch {
       topTerms = [];
     }
@@ -433,7 +457,9 @@ function readCommunities(db: Database): GraphCommunityPayload[] {
  * structural check.
  */
 function isStale(db: Database, computedAt: string): boolean {
-  const row = db.query<{ newest: string | null }, []>("SELECT MAX(indexed_at) AS newest FROM documents").get();
+  const row = db
+    .query<{ newest: string | null }, []>("SELECT MAX(indexed_at) AS newest FROM documents")
+    .get();
   if (!row?.newest) return false;
   const computed = Date.parse(computedAt);
   const indexed = Date.parse(row.newest);
@@ -480,7 +506,7 @@ export function getGraphMeta(opts: GraphReadOptions): GraphMetaResponse {
 function unavailable(
   reason: GraphUnavailableReason,
   schemaVersion: number,
-  counts: { nodeCount: number; edgeCount: number }
+  counts: { nodeCount: number; edgeCount: number },
 ): GraphMetaResponse {
   return {
     available: false,
@@ -512,14 +538,14 @@ export function getClusters(opts: ClustersOptions): GraphSubgraphResponse {
 
     const rows = db
       .query<NodeRow, number[]>(
-        `${nodeSelect(true)} WHERE ${filters.join(" AND ")} ORDER BY m.pagerank DESC, d.id ASC`
+        `${nodeSelect(true)} WHERE ${filters.join(" AND ")} ORDER BY m.pagerank DESC, d.id ASC`,
       )
       .all(...params);
 
     return applyCaps(
       rows.map((row) => toNode(row)),
       loadLinkStructure(db).edges,
-      MAX_NODES
+      MAX_NODES,
     );
   });
 }
@@ -537,7 +563,13 @@ export function getNeighborhood(opts: NeighborhoodOptions): GraphSubgraphRespons
     const centerId = lookupDocumentId(db, opts.center);
     const withGraphTables = hasGraphTables(db);
     const structure = loadLinkStructure(db);
-    const { distances, truncated } = bfs(structure, centerId, direction, depth, MAX_NEIGHBORHOOD_NODES);
+    const { distances, truncated } = bfs(
+      structure,
+      centerId,
+      direction,
+      depth,
+      MAX_NEIGHBORHOOD_NODES,
+    );
 
     const rows = loadNodesByIds(db, [...distances.keys()], withGraphTables);
     const nodes = rows.map((row) => toNode(row, distances.get(row.id)));
@@ -564,7 +596,7 @@ export function getDiscovery(opts: DiscoveryOptions): GraphSubgraphResponse {
       const capped = applyCaps(
         rows.map((row) => toNode(row, distances.get(row.id))),
         structure.edges,
-        MAX_NODES
+        MAX_NODES,
       );
       // Reach is a property of the graph, not of the scene, so it is measured
       // by a second walk with no depth window. A BFS can neither exceed the
@@ -582,7 +614,7 @@ export function getDiscovery(opts: DiscoveryOptions): GraphSubgraphResponse {
     // does not apply here — the precomputed walk is the one that was run.
     const distanceRows = db
       .query<{ document_id: number; distance: number }, [number]>(
-        "SELECT document_id, distance FROM graph_root_distances WHERE distance <= ?"
+        "SELECT document_id, distance FROM graph_root_distances WHERE distance <= ?",
       )
       .all(maxDepth);
     const distances = new Map(distanceRows.map((row) => [row.document_id, row.distance]));
@@ -634,7 +666,7 @@ export function getMaintenance(opts: MaintenanceOptions): GraphMaintenanceRespon
       .query<NodeRow, [number]>(
         `${nodeSelect(true)} WHERE ${MARKDOWN_ONLY}
            AND COALESCE(m.in_degree, 0) = 0 AND COALESCE(m.out_degree, 0) = 0
-         ORDER BY d.updated DESC, d.id ASC LIMIT ?`
+         ORDER BY d.updated DESC, d.id ASC LIMIT ?`,
       )
       .all(MAX_NODES)
       .map((row) => toNode(row));
@@ -646,21 +678,21 @@ export function getMaintenance(opts: MaintenanceOptions): GraphMaintenanceRespon
     const unreachable = !hasResolvedRoot(meta)
       ? []
       : db
-            .query<NodeRow, [number]>(
-              `${nodeSelect(true)}
+          .query<NodeRow, [number]>(
+            `${nodeSelect(true)}
                  LEFT JOIN graph_root_distances rd ON rd.document_id = d.id
                WHERE ${MARKDOWN_ONLY} AND rd.document_id IS NULL
-               ORDER BY m.pagerank DESC, d.id ASC LIMIT ?`
-            )
-            .all(MAX_NODES)
-            .map((row) => toNode(row));
+               ORDER BY m.pagerank DESC, d.id ASC LIMIT ?`,
+          )
+          .all(MAX_NODES)
+          .map((row) => toNode(row));
 
     const brokenLinks = db
       .query<{ sourcePath: string; target: string }, [number]>(
         `SELECT d.path AS sourcePath, l.target AS target
            FROM links l JOIN documents d ON d.id = l.source_id
           WHERE l.target_id IS NULL
-          ORDER BY d.path ASC, l.target ASC LIMIT ?`
+          ORDER BY d.path ASC, l.target ASC LIMIT ?`,
       )
       .all(MAX_NODES);
 
@@ -671,7 +703,7 @@ export function getMaintenance(opts: MaintenanceOptions): GraphMaintenanceRespon
       .query<NodeRow & { updated: string }, [string, number]>(
         `${nodeSelect(true, ", d.updated AS updated")}
          WHERE ${MARKDOWN_ONLY} AND substr(d.updated, 1, 10) < ?
-         ORDER BY d.updated ASC, d.id ASC LIMIT ?`
+         ORDER BY d.updated ASC, d.id ASC LIMIT ?`,
       )
       .all(cutoff, MAX_NODES)
       .map((row) => ({ ...toNode(row), updated: row.updated }));

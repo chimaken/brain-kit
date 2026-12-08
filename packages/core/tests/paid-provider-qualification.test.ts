@@ -23,10 +23,7 @@ for (const mode of ["providers", "cli", "images"] as const) {
           'ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all "$@"',
           "odysseus-paid-providers",
           process.execPath,
-          new URL(
-            "./fixtures/paid-provider-qualification-probe.ts",
-            import.meta.url
-          ).pathname,
+          new URL("./fixtures/paid-provider-qualification-probe.ts", import.meta.url).pathname,
           mode,
         ],
         {
@@ -40,7 +37,7 @@ for (const mode of ["providers", "cli", "images"] as const) {
           stdout: "pipe",
           stderr: "pipe",
           timeout: 45_000,
-        }
+        },
       );
       const [stdout, stderr, exit] = await Promise.all([
         new Response(child.stdout).text(),
@@ -50,32 +47,19 @@ for (const mode of ["providers", "cli", "images"] as const) {
       expect(exit, stderr || stdout).toBe(0);
       expect(stderr).toBe("");
       const result = JSON.parse(stdout);
-      expect(
-        result.namespace,
-        "PAID_PROVIDER_PRIVATE_NETWORK_NAMESPACE"
-      ).not.toBe(readlinkSync("/proc/self/ns/net"));
+      expect(result.namespace, "PAID_PROVIDER_PRIVATE_NETWORK_NAMESPACE").not.toBe(
+        readlinkSync("/proc/self/ns/net"),
+      );
       if (mode === "providers") {
-        expect(result.embeddingOperations).toEqual([
-          "text-batch",
-          "query",
-          "image",
-          "pdf",
-        ]);
-        expect(
-          result.absentEmbeddingUsage,
-          "MISSING_EMBEDDING_USAGE_STAYS_UNKNOWN"
-        ).toBeNull();
-        expect(
-          result.rawEmbeddingUsage,
-          "RAW_EMBEDDING_USAGE_BEFORE_SDK_CONVERSION"
-        ).toEqual({
+        expect(result.embeddingOperations).toEqual(["text-batch", "query", "image", "pdf"]);
+        expect(result.absentEmbeddingUsage, "MISSING_EMBEDDING_USAGE_STAYS_UNKNOWN").toBeNull();
+        expect(result.rawEmbeddingUsage, "RAW_EMBEDDING_USAGE_BEFORE_SDK_CONVERSION").toEqual({
           promptTokenCount: 17,
           promptTokenDetails: [{ modality: "TEXT", tokenCount: 17 }],
         });
-        expect(
-          result.nativeEmbeddingHasRawUsage,
-          "INSTALLED_SDK_DROPS_RAW_EMBEDDING_USAGE"
-        ).toBe(false);
+        expect(result.nativeEmbeddingHasRawUsage, "INSTALLED_SDK_DROPS_RAW_EMBEDDING_USAGE").toBe(
+          false,
+        );
         expect(result.embeddingBatchSizes).toEqual([100, 1]);
         expect(result.completionResults).toEqual([
           "Odysseus checks Ithaca.",
@@ -90,10 +74,12 @@ for (const mode of ["providers", "cli", "images"] as const) {
           anthropic: { input_tokens: 7, output_tokens: 3 },
         });
         expect(result.completionReturnsUsage).toBe(false);
-        expect(
-          result.anthropicCredentials,
-          "NATIVE_ANTHROPIC_CREDENTIAL_PLACEMENT"
-        ).toEqual([true, true, true, true]);
+        expect(result.anthropicCredentials, "NATIVE_ANTHROPIC_CREDENTIAL_PLACEMENT").toEqual([
+          true,
+          true,
+          true,
+          true,
+        ]);
         expect(result.retryAttempts).toBe(2);
         expect(result.invalidResponseRefused).toBe(true);
         expect(result.videoLifecycle).toEqual([
@@ -113,7 +99,7 @@ for (const mode of ["providers", "cli", "images"] as const) {
         expect(result.cancelled).toBe(true);
         expect(result.googleCredentials).toBe(true);
         expect(result.requestedAnthropicOrigins).toEqual(
-          Array(4).fill("https://api.anthropic.com")
+          Array(4).fill("https://api.anthropic.com"),
         );
         expect(
           result.transport
@@ -121,15 +107,15 @@ for (const mode of ["providers", "cli", "images"] as const) {
             .filter(
               (call: { method: string; model: string }) =>
                 call.method !== "POST" ||
-                call.model.replace(/^models\//, "") !== "gemini-embedding-2"
+                call.model.replace(/^models\//, "") !== "gemini-embedding-2",
             ),
-          "NATIVE_EMBEDDING_MODEL_AND_METHOD"
+          "NATIVE_EMBEDDING_MODEL_AND_METHOD",
         ).toEqual([]);
         expect(
           result.transport.map((call: { method: string; path: string }) => [
             call.method,
             call.path,
-          ])
+          ]),
         ).toContainEqual(["DELETE", "/v1beta/files/odysseus"]);
       } else if (mode === "cli") {
         expect(Number(result.index.code), String(result.index.stderr)).toBe(0);
@@ -137,10 +123,7 @@ for (const mode of ["providers", "cli", "images"] as const) {
         expect(result.searches).toHaveLength(2);
         for (const search of result.searches) {
           expect(Number(search.code), String(search.stderr)).toBe(0);
-          expect(
-            search.embeddingRequests,
-            "EACH_REAL_CLI_SEARCH_DISPATCHES_ITS_QUERY"
-          ).toBe(1);
+          expect(search.embeddingRequests, "EACH_REAL_CLI_SEARCH_DISPATCHES_ITS_QUERY").toBe(1);
           expect(search.keys).toEqual(["results", "warnings"]);
           expect(search.found).toBe(true);
         }
@@ -155,11 +138,7 @@ for (const mode of ["providers", "cli", "images"] as const) {
           action: "keep",
           generationRequests: 1,
         });
-        expect(result.process.keys).toEqual([
-          "action",
-          "operations",
-          "reasoning",
-        ]);
+        expect(result.process.keys).toEqual(["action", "operations", "reasoning"]);
         expect(result.credentialsWereFictional).toBe(true);
         expect(result.providerMeteringActivated).toBe(false);
       } else {
@@ -171,18 +150,13 @@ for (const mode of ["providers", "cli", "images"] as const) {
         expect(
           result.transport
             .slice(0, 3)
-            .map((call: { method: string; path: string }) => [
-              call.method,
-              call.path,
-            ])
+            .map((call: { method: string; path: string }) => [call.method, call.path]),
         ).toEqual([
           ["POST", "/v1/images/generations"],
           ["POST", "/v1/images/edits"],
           ["POST", "/v1beta/interactions"],
         ]);
-        expect(result.transport[1].contentType).toStartWith(
-          "multipart/form-data;"
-        );
+        expect(result.transport[1].contentType).toStartWith("multipart/form-data;");
         expect(result.credentials).toEqual([true, true, true, true, true]);
         expect(result.reportedUsage, "NATIVE_IMAGE_USAGE_PRESERVED").toEqual({
           input_tokens: 100,
@@ -190,14 +164,8 @@ for (const mode of ["providers", "cli", "images"] as const) {
           input_tokens_details: { text_tokens: 60, image_tokens: 40 },
         });
         expect(result.costIsEstimate).toBe(true);
-        expect(result.estimatedCost).toBeCloseTo(
-          (60 * 5 + 40 * 8 + 1000 * 30) / 1_000_000,
-          10
-        );
-        expect(
-          result.missingUsageCost,
-          "MISSING_IMAGE_USAGE_COST_STAYS_UNKNOWN"
-        ).toBeNull();
+        expect(result.estimatedCost).toBeCloseTo((60 * 5 + 40 * 8 + 1000 * 30) / 1_000_000, 10);
+        expect(result.missingUsageCost, "MISSING_IMAGE_USAGE_COST_STAYS_UNKNOWN").toBeNull();
         expect(Number(result.cli.code), String(result.cli.stderr)).toBe(0);
         expect(result.cli.keys).toEqual([
           "bytes",

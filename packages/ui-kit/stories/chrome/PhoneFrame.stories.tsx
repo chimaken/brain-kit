@@ -43,7 +43,12 @@ const meta = preview.meta({
       <ScreenHeader title="Actions" meta="6 waiting · 2 snoozed" metaTone="teal" />
       <ScreenBody overflow="auto">
         {queueItems.map((item, i) => (
-          <QueueItemRow key={`${item.subject}-${i}`} state={item.state} subject={item.subject} meta={item.meta} />
+          <QueueItemRow
+            key={`${item.subject}-${i}`}
+            state={item.state}
+            subject={item.subject}
+            meta={item.meta}
+          />
         ))}
       </ScreenBody>
       <Composer variant="plain" hint={undefined} />

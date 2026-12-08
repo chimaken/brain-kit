@@ -67,7 +67,7 @@ function insertDoc(db: Database, d: DocRow): number {
       "markdown",
       "2026-01-01",
       d.generatedFrom ?? null,
-    ]
+    ],
   );
   return (db.prepare("SELECT id FROM documents WHERE path = ?").get(d.path) as { id: number }).id;
 }
@@ -118,24 +118,54 @@ describe("audit generated_from", () => {
     const db = freshDb();
     insertDoc(db, { path: "notes/source.md", type: "note", updated: "2026-06-01" });
     insertDoc(db, { path: "notes/old-source.md", type: "note", updated: "2026-03-01" });
-    insertDoc(db, { path: "notes/lagging.md", type: "note", updated: "2026-05-01", generatedFrom: "notes/source.md" });
-    insertDoc(db, { path: "notes/current.md", type: "note", updated: "2026-05-01", generatedFrom: "notes/old-source.md" });
-    insertDoc(db, { path: "notes/scraped.md", type: "note", updated: "2026-01-01", generatedFrom: "route-scraper" });
-    insertDoc(db, { path: "notes/dangling.md", type: "note", updated: "2026-01-01", generatedFrom: "notes/gone.md" });
-    insertDoc(db, { path: "notes/outside.md", type: "note", updated: "2026-01-01", generatedFrom: "../notes/source.md" });
+    insertDoc(db, {
+      path: "notes/lagging.md",
+      type: "note",
+      updated: "2026-05-01",
+      generatedFrom: "notes/source.md",
+    });
+    insertDoc(db, {
+      path: "notes/current.md",
+      type: "note",
+      updated: "2026-05-01",
+      generatedFrom: "notes/old-source.md",
+    });
+    insertDoc(db, {
+      path: "notes/scraped.md",
+      type: "note",
+      updated: "2026-01-01",
+      generatedFrom: "route-scraper",
+    });
+    insertDoc(db, {
+      path: "notes/dangling.md",
+      type: "note",
+      updated: "2026-01-01",
+      generatedFrom: "notes/gone.md",
+    });
+    insertDoc(db, {
+      path: "notes/outside.md",
+      type: "note",
+      updated: "2026-01-01",
+      generatedFrom: "../notes/source.md",
+    });
     return db;
   };
 
   test("a derivative older than its generated_from source yields exactly one propagation issue", () => {
     const db = setup();
-    const prop = categories(audit(db, taxonomy, { now: NOW }), "propagation").filter((i) => i.path === "notes/lagging.md");
-    expect(prop).toEqual([{
-      path: "notes/lagging.md",
-      severity: "warning",
-      category: "propagation",
-      message: "notes/source.md was updated more recently than this derivative (source: 2026-06-01, this: 2026-05-01)",
-      suggestion: "Regenerate notes/lagging.md from notes/source.md",
-    }]);
+    const prop = categories(audit(db, taxonomy, { now: NOW }), "propagation").filter(
+      (i) => i.path === "notes/lagging.md",
+    );
+    expect(prop).toEqual([
+      {
+        path: "notes/lagging.md",
+        severity: "warning",
+        category: "propagation",
+        message:
+          "notes/source.md was updated more recently than this derivative (source: 2026-06-01, this: 2026-05-01)",
+        suggestion: "Regenerate notes/lagging.md from notes/source.md",
+      },
+    ]);
     db.close();
   });
 
@@ -152,9 +182,16 @@ describe("audit generated_from paths", () => {
     test(`${written} resolves to notes/source.md`, () => {
       const db = freshDb();
       insertDoc(db, { path: "notes/source.md", type: "note", updated: "2026-06-01" });
-      insertDoc(db, { path: "notes/lagging.md", type: "note", updated: "2026-05-01", generatedFrom: written });
+      insertDoc(db, {
+        path: "notes/lagging.md",
+        type: "note",
+        updated: "2026-05-01",
+        generatedFrom: written,
+      });
       const prop = categories(audit(db, taxonomy, { now: NOW }), "propagation");
-      expect(prop.map((i) => [i.path, i.suggestion])).toEqual([["notes/lagging.md", "Regenerate notes/lagging.md from notes/source.md"]]);
+      expect(prop.map((i) => [i.path, i.suggestion])).toEqual([
+        ["notes/lagging.md", "Regenerate notes/lagging.md from notes/source.md"],
+      ]);
       db.close();
     });
   }
@@ -196,7 +233,8 @@ describe("audit tag-noise", () => {
     const id = insertDoc(db, { path: "notes/tagged.md", type: "note", updated: "2026-06-20" });
     for (const name of ["eagles", "watercask", "lichen"]) {
       db.run("INSERT INTO tags (name) VALUES (?)", [name]);
-      const tagId = (db.prepare("SELECT id FROM tags WHERE name = ?").get(name) as { id: number }).id;
+      const tagId = (db.prepare("SELECT id FROM tags WHERE name = ?").get(name) as { id: number })
+        .id;
       db.run("INSERT INTO document_tags (document_id, tag_id) VALUES (?, ?)", [id, tagId]);
     }
 
@@ -250,7 +288,11 @@ describe("audit orphan", () => {
     insertDoc(db, { path: "journal/2026-06-15.md", type: "journal", updated: "2026-06-20" });
 
     // hub has an outgoing link (target need not resolve); lonely has none.
-    db.run("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)", [hub, "somewhere", null]);
+    db.run("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)", [
+      hub,
+      "somewhere",
+      null,
+    ]);
     void lonely;
 
     const orphans = categories(audit(db, taxonomy, { now: NOW }), "orphan");
@@ -269,8 +311,16 @@ describe("audit orphan", () => {
     // link for anything — the orphan scan reads target_id in bulk now, and a
     // NULL swept into that set would silently rescue whichever document the
     // set was keyed on.
-    db.run("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)", [source, "target", target]);
-    db.run("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)", [source, "nowhere", null]);
+    db.run("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)", [
+      source,
+      "target",
+      target,
+    ]);
+    db.run("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)", [
+      source,
+      "nowhere",
+      null,
+    ]);
 
     const orphans = categories(audit(db, taxonomy, { now: NOW }), "orphan");
     expect(orphans.map((o) => o.path)).toEqual(["notes/lonely.md"]);
@@ -285,21 +335,35 @@ describe("audit fact-drift (#392)", () => {
         facts: {
           troy_fell: { source: "me/basics/FACTS.md", patterns: ["Troy fell in (\\d{4})"] },
           years_on_aeaea: { source: "me/basics/FACTS.md", patterns: ["(\\w+) years? on Aeaea"] },
-          passage_miles: { source: "me/basics/FACTS.md", patterns: ["passage of (\\d+(?:\\.\\d+)?) miles"] },
+          passage_miles: {
+            source: "me/basics/FACTS.md",
+            patterns: ["passage of (\\d+(?:\\.\\d+)?) miles"],
+          },
         },
       },
     }),
   });
 
   /** Documents on disk (frontmatter + body) and in the index (body only), as the indexer leaves them. */
-  function brain(docs: Array<{ path: string; frontmatter?: string; body: string; status?: string }>): { root: string; db: Database } {
+  function brain(
+    docs: Array<{ path: string; frontmatter?: string; body: string; status?: string }>,
+  ): { root: string; db: Database } {
     const root = mkdtempSync(join(tmpdir(), "brain-fact-drift-"));
     roots.push(root);
     const db = freshDb();
     for (const doc of docs) {
       mkdirSync(dirname(join(root, doc.path)), { recursive: true });
-      writeFileSync(join(root, doc.path), `---\ntype: identity\ntitle: T\n${doc.frontmatter ?? ""}---\n${doc.body}`);
-      insertDoc(db, { path: doc.path, type: "identity", updated: "2026-06-01", content: doc.body, status: doc.status });
+      writeFileSync(
+        join(root, doc.path),
+        `---\ntype: identity\ntitle: T\n${doc.frontmatter ?? ""}---\n${doc.body}`,
+      );
+      insertDoc(db, {
+        path: doc.path,
+        type: "identity",
+        updated: "2026-06-01",
+        content: doc.body,
+        status: doc.status,
+      });
     }
     return { root, db };
   }
@@ -331,15 +395,21 @@ describe("audit fact-drift (#392)", () => {
     const drifted = "Troy fell in 2015, after two years on Aeaea.\n";
     const { root, db } = brain([
       SOURCE,
-      { path: "journal/2020-retrospective.md", frontmatter: "facts_ignore: [troy_fell]\n", body: drifted },
+      {
+        path: "journal/2020-retrospective.md",
+        frontmatter: "facts_ignore: [troy_fell]\n",
+        body: drifted,
+      },
       { path: "me/basics/long-bio.md", body: drifted },
     ]);
     const drift = categories(audit(db, factTaxonomy, { now: NOW, root }), "fact-drift");
-    expect(drift.map((i) => `${i.path} ${i.message}`).sort()).toEqual([
-      "journal/2020-retrospective.md years_on_aeaea: found two, canonical one",
-      "me/basics/long-bio.md troy_fell: found 2015, canonical 2016",
-      "me/basics/long-bio.md years_on_aeaea: found two, canonical one",
-    ].sort());
+    expect(drift.map((i) => `${i.path} ${i.message}`).sort()).toEqual(
+      [
+        "journal/2020-retrospective.md years_on_aeaea: found two, canonical one",
+        "me/basics/long-bio.md troy_fell: found 2015, canonical 2016",
+        "me/basics/long-bio.md years_on_aeaea: found two, canonical one",
+      ].sort(),
+    );
     db.close();
   });
 
@@ -354,19 +424,28 @@ describe("audit fact-drift (#392)", () => {
       { path: "me/basics/long-bio.md", body: "Odysseus records a passage of 13 miles.\n" },
     ]);
     const drift = categories(audit(db, factTaxonomy, { now: NOW, root }), "fact-drift");
-    expect(drift.map((i) => `${i.path} ${i.message}`)).toEqual(["me/basics/long-bio.md passage_miles: found 13, canonical 12.5"]);
+    expect(drift.map((i) => `${i.path} ${i.message}`)).toEqual([
+      "me/basics/long-bio.md passage_miles: found 13, canonical 12.5",
+    ]);
     db.close();
   });
 
   test("a capture that reaches into code is not a restatement, though the match starts in prose", () => {
     const codeTaxonomy = buildTaxonomy({
       user: brainConfigSchema.parse({
-        taxonomy: { facts: { troy_fell: { source: "me/basics/FACTS.md", patterns: ["Troy fell in .*?(\\d{4})"] } } },
+        taxonomy: {
+          facts: {
+            troy_fell: { source: "me/basics/FACTS.md", patterns: ["Troy fell in .*?(\\d{4})"] },
+          },
+        },
       }),
     });
     const { root, db } = brain([
       SOURCE,
-      { path: "me/basics/short-bio.md", body: "Listed as Troy fell in `2015` in the old export.\n" },
+      {
+        path: "me/basics/short-bio.md",
+        body: "Listed as Troy fell in `2015` in the old export.\n",
+      },
       { path: "me/basics/long-bio.md", body: "Troy fell in the spring of 2015.\n" },
     ]);
     const drift = categories(audit(db, codeTaxonomy, { now: NOW, root }), "fact-drift");
@@ -377,10 +456,15 @@ describe("audit fact-drift (#392)", () => {
   test("an empty capture is compared like any other value", () => {
     const emptyTaxonomy = buildTaxonomy({
       user: brainConfigSchema.parse({
-        taxonomy: { facts: { troy_fell: { source: "me/basics/FACTS.md", patterns: ["Troy fell in (\\d*)"] } } },
+        taxonomy: {
+          facts: { troy_fell: { source: "me/basics/FACTS.md", patterns: ["Troy fell in (\\d*)"] } },
+        },
       }),
     });
-    const { root, db } = brain([SOURCE, { path: "me/basics/long-bio.md", body: "Troy fell in . Years unknown.\n" }]);
+    const { root, db } = brain([
+      SOURCE,
+      { path: "me/basics/long-bio.md", body: "Troy fell in . Years unknown.\n" },
+    ]);
     const drift = categories(audit(db, emptyTaxonomy, { now: NOW, root }), "fact-drift");
     expect(drift.map((i) => i.message)).toEqual(['troy_fell: found "", canonical 2016']);
     db.close();
@@ -393,16 +477,26 @@ describe("audit fact-drift (#392)", () => {
           taxonomy: { facts: { troy_fell: { source, patterns: ["Troy fell in (\\d{4})"] } } },
         }),
       });
-      const { root, db } = brain([SOURCE, { path: "me/basics/long-bio.md", body: "Troy fell in 2015.\n" }]);
+      const { root, db } = brain([
+        SOURCE,
+        { path: "me/basics/long-bio.md", body: "Troy fell in 2015.\n" },
+      ]);
       const drift = categories(audit(db, spelled, { now: NOW, root }), "fact-drift");
-      expect({ source, paths: drift.map((i) => i.path) }).toEqual({ source, paths: ["me/basics/long-bio.md"] });
+      expect({ source, paths: drift.map((i) => i.path) }).toEqual({
+        source,
+        paths: ["me/basics/long-bio.md"],
+      });
       db.close();
     }
   });
 
   test("a pattern without exactly one capture group fails config load, naming the key", () => {
     // The third is malformed on its own and only looks valid once wrapped.
-    for (const patterns of [["Troy fell in \\d{4}"], ["(Troy) fell in (\\d{4})"], ["Troy)|(2015"]]) {
+    for (const patterns of [
+      ["Troy fell in \\d{4}"],
+      ["(Troy) fell in (\\d{4})"],
+      ["Troy)|(2015"],
+    ]) {
       const parsed = brainConfigSchema.safeParse({
         taxonomy: { facts: { troy_fell: { source: "me/basics/FACTS.md", patterns } } },
       });
@@ -411,8 +505,15 @@ describe("audit fact-drift (#392)", () => {
     }
     expect(
       brainConfigSchema.safeParse({
-        taxonomy: { facts: { troy_fell: { source: "me/basics/FACTS.md", patterns: ["Troy fell in (?:about )?(\\d{4})"] } } },
-      }).success
+        taxonomy: {
+          facts: {
+            troy_fell: {
+              source: "me/basics/FACTS.md",
+              patterns: ["Troy fell in (?:about )?(\\d{4})"],
+            },
+          },
+        },
+      }).success,
     ).toBe(true);
   });
 });
@@ -434,12 +535,15 @@ describe("audit repeated-text (#431)", () => {
     expect(BOILERPLATE.length).toBeGreaterThanOrEqual(REPEATED_TEXT_MIN_CHARS);
     const db = freshDb();
     // Wrapped differently in two copies: only whitespace normalisation makes six.
-    for (let i = 0; i < 6; i++) insertDoc(db, note(i, i >= 4 ? BOILERPLATE.replace(/\. /g, ".\n") : BOILERPLATE));
+    for (let i = 0; i < 6; i++)
+      insertDoc(db, note(i, i >= 4 ? BOILERPLATE.replace(/\. /g, ".\n") : BOILERPLATE));
     const issues = repeated(db);
     expect(issues.length).toBe(1);
     expect(issues[0]).toMatchObject({ path: "(corpus)", severity: "info" });
     expect(issues[0].message).toContain("6 documents");
-    expect(issues[0].message).toContain("notes/survey-0.md, notes/survey-1.md, notes/survey-2.md, …");
+    expect(issues[0].message).toContain(
+      "notes/survey-0.md, notes/survey-1.md, notes/survey-2.md, …",
+    );
     expect(issues[0].message).toContain(`"${BOILERPLATE.slice(0, 80)}…"`);
     db.close();
   });
@@ -504,7 +608,10 @@ describe("audit repeated-text (#431)", () => {
   });
 
   test("a list of short items is not a paragraph", () => {
-    const list = Array.from({ length: 8 }, (_, i) => `- Observation ${i}: the reading is provisional.`).join("\n");
+    const list = Array.from(
+      { length: 8 },
+      (_, i) => `- Observation ${i}: the reading is provisional.`,
+    ).join("\n");
     expect(reportedWith(list)).toEqual(control);
   });
 
@@ -520,7 +627,13 @@ describe("audit repeated-text (#431)", () => {
 });
 
 describe("audit duplicate-title (#416)", () => {
-  const titled = (path: string, title: string, status = "active") => ({ path, title, type: "note", updated: "2026-06-01", status });
+  const titled = (path: string, title: string, status = "active") => ({
+    path,
+    title,
+    type: "note",
+    updated: "2026-06-01",
+    status,
+  });
 
   test("two documents with the same title each get one finding naming the other", () => {
     const db = freshDb();
@@ -529,8 +642,16 @@ describe("audit duplicate-title (#416)", () => {
     insertDoc(db, titled("notes/c.md", "Route Log, 2025"));
     const found = categories(audit(db, taxonomy, { now: NOW }), "duplicate-title");
     expect(found.map((i) => ({ path: i.path, severity: i.severity, message: i.message }))).toEqual([
-      { path: "notes/a.md", severity: "info", message: 'Title "Route Log" is also the title of notes/b.md' },
-      { path: "notes/b.md", severity: "info", message: 'Title "Route Log" is also the title of notes/a.md' },
+      {
+        path: "notes/a.md",
+        severity: "info",
+        message: 'Title "Route Log" is also the title of notes/b.md',
+      },
+      {
+        path: "notes/b.md",
+        severity: "info",
+        message: 'Title "Route Log" is also the title of notes/a.md',
+      },
     ]);
     db.close();
   });

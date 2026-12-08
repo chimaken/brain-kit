@@ -70,7 +70,7 @@ describe("config/env descriptor", () => {
         "TYPESAFE_API_KEY",
         "XDG_BIN_HOME",
         "XDG_STATE_HOME",
-      ].sort()
+      ].sort(),
     );
   });
 });

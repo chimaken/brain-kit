@@ -172,12 +172,19 @@ export function ChatApprovalStack({
   if (groups.length === 0) return null;
 
   const collapsed = manualCollapsed !== null ? manualCollapsed : keyboardOpen;
-  const nonManagedWithSession = groups.filter((g) => !g.managedReference && g.scopes.includes("session"));
+  const nonManagedWithSession = groups.filter(
+    (g) => !g.managedReference && g.scopes.includes("session"),
+  );
   const showAllowAll = nonManagedWithSession.length >= 2;
-  const allowAllLabel = showAllowAll ? `Allow all ${nonManagedWithSession.length} sites for this chat` : undefined;
+  const allowAllLabel = showAllowAll
+    ? `Allow all ${nonManagedWithSession.length} sites for this chat`
+    : undefined;
   const anyArmed = groups.some((g) => armingMs > 0 && now - g.latestUpdatedAt < armingMs);
 
-  function decideGroup(group: OriginGroup, decision: { approved: true; scope?: NetworkApprovalScopeChoice } | { approved: false }) {
+  function decideGroup(
+    group: OriginGroup,
+    decision: { approved: true; scope?: NetworkApprovalScopeChoice } | { approved: false },
+  ) {
     // oxlint-disable-next-line react/purity -- a decision handler, not render: the arming window is judged at the press.
     if (armingMs > 0 && Date.now() - group.latestUpdatedAt < armingMs) return;
     if (group.anySending) return;
@@ -188,7 +195,9 @@ export function ChatApprovalStack({
         sessionId,
         send,
         group.oldest,
-        decision.scope !== undefined ? { approved: true, scope: decision.scope } : { approved: true }
+        decision.scope !== undefined
+          ? { approved: true, scope: decision.scope }
+          : { approved: true },
       );
     } else {
       // Deny applies to all currently waiting requests for this grouped origin.
@@ -202,7 +211,10 @@ export function ChatApprovalStack({
     if (anyArmed) return;
     const target = nonManagedWithSession[0];
     if (!target || target.anySending) return;
-    replyToNetworkApproval(root, sessionId, send, target.oldest, { approved: true, scope: "session" });
+    replyToNetworkApproval(root, sessionId, send, target.oldest, {
+      approved: true,
+      scope: "session",
+    });
   }
 
   function onCardKeyDown(group: OriginGroup, event: KeyboardEvent<HTMLDivElement>) {

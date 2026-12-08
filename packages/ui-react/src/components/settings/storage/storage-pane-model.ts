@@ -20,13 +20,27 @@ import type {
 import type { HistoryPoint } from "@schlessera/brain-ui-kit";
 import { humanReason, type StorageMetric } from "./storage-model.js";
 import { appPoints, storageSeries } from "./storage-history.js";
-import { DAY_MS, signedBytes, storageFormat, type StorageFormat, type StorageVolume } from "./storage-volumes.js";
+import {
+  DAY_MS,
+  signedBytes,
+  storageFormat,
+  type StorageFormat,
+  type StorageVolume,
+} from "./storage-volumes.js";
 
 const count = (value: number) => new Intl.NumberFormat("en").format(value);
 
 /** The header's single mono line and the one action beside it. */
 interface StorageStatusLine {
-  state: "loading" | "unavailable" | "never" | "measuring" | "failed" | "out-of-date" | "partial" | "complete";
+  state:
+    | "loading"
+    | "unavailable"
+    | "never"
+    | "measuring"
+    | "failed"
+    | "out-of-date"
+    | "partial"
+    | "complete";
   /** Its shape carries the state, so it survives greyscale. */
   glyph: string;
   text: string;
@@ -58,10 +72,16 @@ export function storageStatusLine(input: {
   const { status, snapshot, now } = input;
   if (!status)
     return input.unavailable
-      ? { state: "unavailable", glyph: "?", text: "Not measured · Storage could not be read", action: null }
+      ? {
+          state: "unavailable",
+          glyph: "?",
+          text: "Not measured · Storage could not be read",
+          action: null,
+        }
       : { state: "loading", glyph: "○", text: "Loading Storage…", action: null };
   const showing = snapshot ? `showing ${format.time(snapshot.observedAt)}` : "nothing measured yet";
-  if (status.state === "scanning") return { state: "measuring", glyph: "◐", text: `Measuring… · ${showing}`, action: "cancel" };
+  if (status.state === "scanning")
+    return { state: "measuring", glyph: "◐", text: `Measuring… · ${showing}`, action: "cancel" };
   const failure = status.lastFailure;
   if (failure && (!snapshot || failure.at > snapshot.observedAt))
     return {
@@ -124,9 +144,10 @@ const hour = (value: number) => `${String(value).padStart(2, "0")}:00`;
  */
 export function storageAlertsLine(
   notifications: StorageGuidanceResponse["notifications"] | null,
-  pushCapable: boolean
+  pushCapable: boolean,
 ): StorageAlertsLine {
-  if (!notifications) return { state: "unavailable", text: "? not available on this host", link: null };
+  if (!notifications)
+    return { state: "unavailable", text: "? not available on this host", link: null };
   const { start, end } = notifications.quietHours;
   const devices = notifications.subscriptions;
   if (!devices.length)
@@ -134,10 +155,15 @@ export function storageAlertsLine(
       ? { state: "off", text: "Off · you won't be told when space runs very low", link: "change" }
       : { state: "no-device", text: "? no device to notify · add one in Devices", link: "devices" };
   const known = devices.filter((device) => device.zoneKnown);
-  if (!known.length) return { state: "unknown-zone", text: "On · ? no alerts · timezone unknown", link: "change" };
+  if (!known.length)
+    return { state: "unknown-zone", text: "On · ? no alerts · timezone unknown", link: "change" };
   if (known.every((device) => device.quiet === true))
     return { state: "quiet", text: `On · ◑ quiet until ${hour(end)}`, link: "change" };
-  return { state: "on", text: `On · at Very low · quiet ${hour(start)}–${hour(end)}`, link: "change" };
+  return {
+    state: "on",
+    text: `On · at Very low · quiet ${hour(start)}–${hour(end)}`,
+    link: "change",
+  };
 }
 
 /** The attention banner (D4): one sentence, only when a volume is Low or Very low. */
@@ -153,7 +179,13 @@ function rateSentence(pressure: StoragePressureView | null | undefined): string 
   if (!evidence) return null;
   const finite = (["short", "long"] as const)
     .map((window) => evidence[window])
-    .find((scenario) => scenario.state === "finite" && scenario.days !== null && scenario.start !== null && scenario.end !== null);
+    .find(
+      (scenario) =>
+        scenario.state === "finite" &&
+        scenario.days !== null &&
+        scenario.start !== null &&
+        scenario.end !== null,
+    );
   if (!finite) return null;
   const span = Math.max(1, Math.round((finite.end! - finite.start!) / DAY_MS));
   const days = new Intl.NumberFormat("en", { maximumFractionDigits: 0 }).format(finite.days!);
@@ -168,9 +200,11 @@ function rateSentence(pressure: StoragePressureView | null | undefined): string 
 export function storageBanner(
   volumes: readonly StorageVolume[],
   guidance: StorageGuidanceResponse | null,
-  format: StorageFormat = storageFormat()
+  format: StorageFormat = storageFormat(),
 ): StorageBanner | null {
-  const worst = volumes.find((volume) => volume.severity === "critical" || volume.severity === "low");
+  const worst = volumes.find(
+    (volume) => volume.severity === "critical" || volume.severity === "low",
+  );
   if (!worst) return null;
   const severity = worst.severity as "low" | "critical";
   const pressure = guidance?.capacities.find((value) => value.identity === worst.id) ?? null;
@@ -189,13 +223,22 @@ export function storageBanner(
 /** "What this app added": the App stores' change over the rate's own window. */
 export function appAddedSummary(
   rate: StorageObservedRate | null | undefined,
-  format: StorageFormat = storageFormat()
+  format: StorageFormat = storageFormat(),
 ): { value: string; window: string; spoken: string } {
-  if (!rate) return { value: "? rate unavailable", window: "no comparable window", spoken: "App usage change unavailable" };
+  if (!rate)
+    return {
+      value: "? rate unavailable",
+      window: "no comparable window",
+      spoken: "App usage change unavailable",
+    };
   const days = Math.max(1, Math.round((rate.end - rate.start) / DAY_MS));
   const change = Math.round(rate.bytesPerDay * ((rate.end - rate.start) / DAY_MS));
   const value = signedBytes(change, format);
-  return { value, window: `${days} d`, spoken: `App changed ${value} in ${days} ${days === 1 ? "day" : "days"}` };
+  return {
+    value,
+    window: `${days} d`,
+    spoken: `App changed ${value} in ${days} ${days === 1 ? "day" : "days"}`,
+  };
 }
 
 /**
@@ -211,9 +254,12 @@ export function appUsage(input: {
   format?: StorageFormat;
 }): { points: HistoryPoint[]; value: string; window: string; spoken: string } {
   const { pressure, history, identity, metric, now } = input;
-  const rate = metric === "allocated" ? pressure?.evidence?.appAllocated : pressure?.evidence?.appLogical;
+  const rate =
+    metric === "allocated" ? pressure?.evidence?.appAllocated : pressure?.evidence?.appLogical;
   const summary = appAddedSummary(pressure?.scopeChanged ? null : rate, input.format);
-  const points = history ? appPoints(storageSeries(history, identity, "six-hour", now), metric) : [];
+  const points = history
+    ? appPoints(storageSeries(history, identity, "six-hour", now), metric)
+    : [];
   return { points, ...summary };
 }
 
@@ -232,25 +278,35 @@ export function relevantTools<T extends Pick<StorageMaintenanceRow, "id" | "scop
     selected: string | null;
     /** A tool whose run this pane holds: it stays listed on any volume. */
     keep?: string | null;
-  }
+  },
 ): { tools: T[]; empty: string | null } {
   const { inventory, volumes, selected, keep } = input;
   const asked = volumes.filter(
-    (volume) => volume.id === selected || volume.severity === "low" || volume.severity === "critical"
+    (volume) =>
+      volume.id === selected || volume.severity === "low" || volume.severity === "critical",
   );
   const categories = asked.map((volume) => {
     const capacity = inventory?.capacities.find((value) => value.id === volume.id);
     return capacity
-      ? new Set(inventory!.roots.filter((root) => capacity.rootIds.includes(root.id)).map((root) => root.category))
+      ? new Set(
+          inventory!.roots
+            .filter((root) => capacity.rootIds.includes(root.id))
+            .map((root) => root.category),
+        )
       : null;
   });
-  if (!asked.length || categories.some((value) => value === null)) return { tools: [...operations], empty: null };
+  if (!asked.length || categories.some((value) => value === null))
+    return { tools: [...operations], empty: null };
   const tools = operations.filter(
-    (tool) => tool.id === keep || tool.scope.some((category) => categories.some((value) => value!.has(category)))
+    (tool) =>
+      tool.id === keep ||
+      tool.scope.some((category) => categories.some((value) => value!.has(category))),
   );
   return {
     tools,
-    empty: tools.length ? null : `No owner-supported tool frees space on ${asked.map((volume) => volume.name).join(" or ")}.`,
+    empty: tools.length
+      ? null
+      : `No owner-supported tool frees space on ${asked.map((volume) => volume.name).join(" or ")}.`,
   };
 }
 

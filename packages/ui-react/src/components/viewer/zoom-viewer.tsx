@@ -64,7 +64,10 @@ export function ZoomViewer({
   minScale = MIN_SCALE,
   label = "Zoomed view",
 }: ZoomViewerProps) {
-  const boundedScale = useCallback((value: number) => Math.max(minScale, clampScale(value)), [minScale]);
+  const boundedScale = useCallback(
+    (value: number) => Math.max(minScale, clampScale(value)),
+    [minScale],
+  );
   const stageRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -138,7 +141,7 @@ export function ZoomViewer({
         },
       });
     },
-    [apply, boundedScale]
+    [apply, boundedScale],
   );
 
   const zoomCenter = useCallback(
@@ -147,7 +150,7 @@ export function ZoomViewer({
       if (!stage) return;
       zoomAt(factor, { x: stage.clientWidth / 2, y: stage.clientHeight / 2 });
     },
-    [zoomAt]
+    [zoomAt],
   );
 
   const stagePoint = (e: { clientX: number; clientY: number }): Point => {
@@ -290,53 +293,81 @@ export function ZoomViewer({
   return createPortal(
     <Overlay open variant="fullscreen" label={label} closeLabel="Close" onClose={onClose}>
       <div className="flex h-full flex-col">
-      <div
-        className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2"
-        style={{ paddingTop: "calc(0.5rem + env(safe-area-inset-top))" }}
-      >
-        <span className="px-1 font-[family-name:var(--font-mono)] text-xs tabular-nums text-muted-foreground">
-          {Math.round(scale * 100)}%
-        </span>
-        <div className="flex items-center gap-1 [&>div>button]:min-h-11 [&>div>button]:min-w-11">
-          <IconButton size="md" name="Zoom out" glyph={<Minus className="h-4 w-4" />} onClick={() => zoomCenter(0.8)} />
-          <IconButton size="md" name="Zoom in" icon="add" onClick={() => zoomCenter(1.25)} />
-          <IconButton size="md" name="Fit to screen" glyph={<Maximize2 className="h-4 w-4" />} onClick={fit} />
-          {actions}
-          <span aria-hidden="true" style={{ width: 44, height: 44 }} />
-        </div>
-      </div>
-
-      <div
-        ref={stageRef}
-        className="relative flex-1 cursor-grab touch-none overflow-hidden active:cursor-grabbing [&_img]:max-w-none [&_svg]:max-w-none"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endPointer}
-        onPointerCancel={endPointer}
-        onDoubleClick={onDoubleClick}
-        onFocusCapture={(event) => {
-          // Native focus scrolling does not reveal nodes inside translated SVG.
-          // Move the existing view, preserving its readable scale and focus.
-          const stage=stageRef.current;
-          if(!stage || !(event.target instanceof Element)) return;
-          const frame=stage.getBoundingClientRect(), target=event.target.getBoundingClientRect();
-          const dx=target.left<frame.left+8?frame.left+8-target.left:target.right>frame.right-8?frame.right-8-target.right:0;
-          const dy=target.top<frame.top+8?frame.top+8-target.top:target.bottom>frame.bottom-8?frame.bottom-8-target.bottom:0;
-          if(dx || dy){ touched.current=true; apply({scale:view.current.scale,offset:{x:view.current.offset.x+dx,y:view.current.offset.y+dy}}); }
-        }}
-      >
         <div
-          ref={contentRef}
-          className="absolute left-0 top-0 origin-top-left"
-          style={{
-            transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
-            visibility: ready ? "visible" : "hidden",
+          className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2"
+          style={{ paddingTop: "calc(0.5rem + env(safe-area-inset-top))" }}
+        >
+          <span className="px-1 font-[family-name:var(--font-mono)] text-xs tabular-nums text-muted-foreground">
+            {Math.round(scale * 100)}%
+          </span>
+          <div className="flex items-center gap-1 [&>div>button]:min-h-11 [&>div>button]:min-w-11">
+            <IconButton
+              size="md"
+              name="Zoom out"
+              glyph={<Minus className="h-4 w-4" />}
+              onClick={() => zoomCenter(0.8)}
+            />
+            <IconButton size="md" name="Zoom in" icon="add" onClick={() => zoomCenter(1.25)} />
+            <IconButton
+              size="md"
+              name="Fit to screen"
+              glyph={<Maximize2 className="h-4 w-4" />}
+              onClick={fit}
+            />
+            {actions}
+            <span aria-hidden="true" style={{ width: 44, height: 44 }} />
+          </div>
+        </div>
+
+        <div
+          ref={stageRef}
+          className="relative flex-1 cursor-grab touch-none overflow-hidden active:cursor-grabbing [&_img]:max-w-none [&_svg]:max-w-none"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endPointer}
+          onPointerCancel={endPointer}
+          onDoubleClick={onDoubleClick}
+          onFocusCapture={(event) => {
+            // Native focus scrolling does not reveal nodes inside translated SVG.
+            // Move the existing view, preserving its readable scale and focus.
+            const stage = stageRef.current;
+            if (!stage || !(event.target instanceof Element)) return;
+            const frame = stage.getBoundingClientRect(),
+              target = event.target.getBoundingClientRect();
+            const dx =
+              target.left < frame.left + 8
+                ? frame.left + 8 - target.left
+                : target.right > frame.right - 8
+                  ? frame.right - 8 - target.right
+                  : 0;
+            const dy =
+              target.top < frame.top + 8
+                ? frame.top + 8 - target.top
+                : target.bottom > frame.bottom - 8
+                  ? frame.bottom - 8 - target.bottom
+                  : 0;
+            if (dx || dy) {
+              touched.current = true;
+              apply({
+                scale: view.current.scale,
+                offset: { x: view.current.offset.x + dx, y: view.current.offset.y + dy },
+              });
+            }
           }}
         >
-          {children}
+          <div
+            ref={contentRef}
+            className="absolute left-0 top-0 origin-top-left"
+            style={{
+              transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+              visibility: ready ? "visible" : "hidden",
+            }}
+          >
+            {children}
+          </div>
         </div>
       </div>
-      </div>
-    </Overlay>, document.body
+    </Overlay>,
+    document.body,
   );
 }

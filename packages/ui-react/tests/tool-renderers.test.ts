@@ -1,10 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, spyOn } from "bun:test";
 import { type ToolCallView } from "@schlessera/brain-ui-sdk/client";
 import { resetToolRenderers, resolveToolRenderer } from "../../ui-sdk/src/client/renderers.js";
-import {
-  registerBuiltinRenderers,
-  GENERIC_RENDERER,
-} from "../src/components/chat/renderers";
+import { registerBuiltinRenderers, GENERIC_RENDERER } from "../src/components/chat/renderers";
 
 function toolCall(name: string, extra: Partial<ToolCallView> = {}): ToolCallView {
   return { id: "t1", name, input: {}, ...extra };
@@ -31,9 +28,7 @@ describe("tool-renderer resolution", () => {
     const bash = resolveToolRenderer(toolCall("bash"), "pi");
     expect(bash).not.toBeNull();
     expect(bash).not.toBe(GENERIC_RENDERER);
-    expect(bash?.semantics?.command?.(toolCall("bash", { input: { command: "ls" } }))).toBe(
-      "ls"
-    );
+    expect(bash?.semantics?.command?.(toolCall("bash", { input: { command: "ls" } }))).toBe("ls");
     // Case-sensitive and backend-scoped in both directions.
     expect(resolveToolRenderer(toolCall("bash"), "claude")).toBe(GENERIC_RENDERER);
     expect(resolveToolRenderer(toolCall("Bash"), "pi")).toBe(GENERIC_RENDERER);
@@ -42,7 +37,7 @@ describe("tool-renderer resolution", () => {
   test("pi write tools expose touchedFile and writePath semantics", () => {
     const write = resolveToolRenderer(
       toolCall("write_file", { input: { path: "notes/a.md", content: "x" } }),
-      "pi"
+      "pi",
     );
     const tool = toolCall("write_file", { input: { path: "notes/a.md", content: "x" } });
     expect(write?.touchedFile?.(tool)).toBe("notes/a.md");

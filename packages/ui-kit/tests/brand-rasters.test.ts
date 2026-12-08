@@ -44,7 +44,9 @@ describe("brand rasters", () => {
       "social-card.png": [1200, 630],
       "social-card@2x.png": [2400, 1260],
     };
-    expect(Object.keys(want).sort()).toEqual(BRAND_RASTERS.filter((f) => f.endsWith(".png")).sort());
+    expect(Object.keys(want).sort()).toEqual(
+      BRAND_RASTERS.filter((f) => f.endsWith(".png")).sort(),
+    );
     for (const [file, [w, h]] of Object.entries(want)) {
       const img = png(file);
       expect([img.width, img.height], file).toEqual([w, h]);
@@ -54,14 +56,16 @@ describe("brand rasters", () => {
   test("favicon.ico holds 16, 32 and 48px images of those sizes", () => {
     const images = icoImages(read("favicon.ico"));
     expect(images.map((i) => i.size)).toEqual([16, 32, 48]);
-    for (const { size, image } of images) expect([image.width, image.height], `${size}px`).toEqual([size, size]);
+    for (const { size, image } of images)
+      expect([image.width, image.height], `${size}px`).toEqual([size, size]);
   });
 
   test("apple-touch-icon.png has no transparent pixel", () => {
     const img = png("apple-touch-icon.png");
     const translucent: string[] = [];
     for (let y = 0; y < img.height; y++) {
-      for (let x = 0; x < img.width; x++) if (pixel(img, x, y)[3] !== 255) translucent.push(`${x},${y}`);
+      for (let x = 0; x < img.width; x++)
+        if (pixel(img, x, y)[3] !== 255) translucent.push(`${x},${y}`);
     }
     expect(img.width * img.height).toBeGreaterThan(0);
     expect(translucent).toEqual([]);
@@ -97,7 +101,9 @@ describe("brand rasters", () => {
   test("re-running the generator reproduces the committed files byte for byte", () => {
     // The social cards are reviewed raster masters (#1428), pinned by hash in
     // brand-assets.test.ts; the generator renders every other raster.
-    const generated = BRAND_RASTERS.filter((f): f is GeneratedRaster => !f.startsWith("social-card"));
+    const generated = BRAND_RASTERS.filter(
+      (f): f is GeneratedRaster => !f.startsWith("social-card"),
+    );
     const rendered = renderBrandRasters();
     expect(generated.length).toBe(BRAND_RASTERS.length - 2);
     expect(Object.keys(rendered).sort()).toEqual([...generated].sort());
@@ -129,6 +135,7 @@ describe("the exported icon lists match the shipped files", () => {
 
   test("every head link resolves to a shipped file", () => {
     expect(HTML_ICON_LINKS.length).toBeGreaterThan(0);
-    for (const link of HTML_ICON_LINKS) expect(readFileSync(resolve(link.href)).length, link.href).toBeGreaterThan(0);
+    for (const link of HTML_ICON_LINKS)
+      expect(readFileSync(resolve(link.href)).length, link.href).toBeGreaterThan(0);
   });
 });

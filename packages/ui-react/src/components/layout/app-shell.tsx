@@ -18,9 +18,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <SideRail />
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Amber filament line */}
-        <div
-          className={cn("filament", isStreaming && "filament--active")}
-        />
+        <div className={cn("filament", isStreaming && "filament--active")} />
         <StorageIndicator />
         <main className="flex flex-1 flex-col overflow-hidden pb-16 tablet:pb-0">
           <PageBoundary>{children}</PageBoundary>

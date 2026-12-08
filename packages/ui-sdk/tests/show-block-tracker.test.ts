@@ -39,13 +39,30 @@ describe("show_block: tracker", () => {
     const one = tracker([event()]);
     expect(handleShowBlock(one)).toEqual(one);
     const mixed = tracker([
-      event({ url: "https://github.com/ithaca/hall/issues/12", action: "opened", title: "Suitors overstay" }),
+      event({
+        url: "https://github.com/ithaca/hall/issues/12",
+        action: "opened",
+        title: "Suitors overstay",
+      }),
       event(),
-      event({ url: "https://github.com/ithaca/hall/issues/9", action: "closed", qualifier: "not planned", title: "Weave a second shroud" }),
-      event({ url: "https://tracker.ogygia-shipyard.example/t/4", action: "opened", title: "Order pine for the raft" }),
+      event({
+        url: "https://github.com/ithaca/hall/issues/9",
+        action: "closed",
+        qualifier: "not planned",
+        title: "Weave a second shroud",
+      }),
+      event({
+        url: "https://tracker.ogygia-shipyard.example/t/4",
+        action: "opened",
+        title: "Order pine for the raft",
+      }),
     ]);
     expect(handleShowBlock(mixed)).toEqual(mixed);
-    const twenty = tracker(Array.from({ length: 20 }, (_, i) => event({ url: `https://github.com/ithaca/hall/issues/${i + 1}` })));
+    const twenty = tracker(
+      Array.from({ length: 20 }, (_, i) =>
+        event({ url: `https://github.com/ithaca/hall/issues/${i + 1}` }),
+      ),
+    );
     expect(SHOW_BLOCK_INPUT_SCHEMA.safeParse(twenty).success).toBe(true);
   });
 
@@ -58,10 +75,16 @@ describe("show_block: tracker", () => {
   test("rejects an event without a url or a known action", () => {
     const { url: _url, ...noUrl } = event();
     expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([noUrl]))).toStartWith("block.events.0.url:");
-    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ url: "" })]))).toStartWith("block.events.0.url:");
+    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ url: "" })]))).toStartWith(
+      "block.events.0.url:",
+    );
     const { action: _action, ...noAction } = event();
-    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([noAction]))).toStartWith("block.events.0.action:");
-    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ action: "deleted" })]))).toStartWith("block.events.0.action:");
+    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([noAction]))).toStartWith(
+      "block.events.0.action:",
+    );
+    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ action: "deleted" })]))).toStartWith(
+      "block.events.0.action:",
+    );
   });
 
   test("rejects an event that states its repository, number or type, naming the key", () => {
@@ -74,7 +97,10 @@ describe("show_block: tracker", () => {
     ] as const) {
       // Both the model's call and the client's render parse refuse it, so a
       // stated identity reaches no pill by either path.
-      for (const schema of [SHOW_BLOCK_INPUT_SCHEMA, SHOW_BLOCK_INPUT_SCHEMA.extend({ block: BLOCK_SCHEMA })]) {
+      for (const schema of [
+        SHOW_BLOCK_INPUT_SCHEMA,
+        SHOW_BLOCK_INPUT_SCHEMA.extend({ block: BLOCK_SCHEMA }),
+      ]) {
         const message = rejection(schema, tracker([event({ [key]: value })]));
         expect(message).toStartWith("block.events.0:");
         expect(message).toContain(key);
@@ -83,9 +109,15 @@ describe("show_block: tracker", () => {
   });
 
   test("a title and a qualifier are one line", () => {
-    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ title: "two\nlines" })]))).toContain("one line");
-    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ qualifier: "not\nplanned" })]))).toContain("one line");
-    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ title: "  " })]))).toStartWith("block.events.0.title:");
+    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ title: "two\nlines" })]))).toContain(
+      "one line",
+    );
+    expect(
+      rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ qualifier: "not\nplanned" })])),
+    ).toContain("one line");
+    expect(rejection(SHOW_BLOCK_INPUT_SCHEMA, tracker([event({ title: "  " })]))).toStartWith(
+      "block.events.0.title:",
+    );
   });
 
   test("a url the link policy refuses is a rejected call that names the event and the reason", () => {
@@ -104,7 +136,9 @@ describe("show_block: tracker", () => {
   test("the client parse is structural: a refused url still parses, for the withheld pill", () => {
     const input = tracker([event({ url: "javascript:alert(1)" })]);
     expect(parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify(input))).toEqual(input);
-    expect(parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify(tracker([event({ number: 21 })])))).toBeNull();
+    expect(
+      parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify(tracker([event({ number: 21 })]))),
+    ).toBeNull();
   });
 
   test("the description tells the model to use it instead of prose, and never to state identity", () => {
