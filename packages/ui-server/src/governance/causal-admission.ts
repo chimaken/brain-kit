@@ -22,7 +22,7 @@ export function createCausalAdmissionSafety(
     revision = 0n,
     localGeneration = 0n;
   const localIds = new WeakMap<object, string>();
-  const settledByBaseline = new Map<string, Set<string>>();
+  const settledByBaseline = new Map<string, { revision: string; ids: Set<string> }>();
   const baselines = new Map<
     string,
     { sequence: string; coverage: string; turns: string; externalRevision: string | null }
@@ -157,18 +157,34 @@ export function createCausalAdmissionSafety(
           )
           .map((item) => item.id);
       };
-      for (const pending of root.pendingRecording?.(before, signal, ownPending) ?? []) {
-        const turns = safetyScopeTurns(db, options.turnId, options.sessionId()),
+      const sample = () => {
+        const session = options.sessionId(),
+          turns = safetyScopeTurns(db, options.turnId, session),
           own = options.own();
-        for (const item of safetyQueue(db).pending)
+        for (const item of safetyQueue(db).pending) {
           if (
             item.occurrenceId &&
-            item.turnId &&
-            turns.has(item.turnId) &&
-            !own.ids.includes(item.occurrenceId)
+            item.source !== null &&
+            ((item.turnId !== null && turns.has(item.turnId)) ||
+              (session !== null && item.sessionId === session)) &&
+            (!own.valid || !own.ids.includes(item.occurrenceId))
           )
             settled.add(item.occurrenceId);
-        yield pending;
+        }
+      };
+      const listeners = safetyQueue(db).listeners;
+      let subscribed = false;
+      try {
+        for (const pending of root.pendingRecording?.(before, signal, ownPending) ?? []) {
+          if (!subscribed) {
+            listeners.add(sample);
+            subscribed = true;
+          }
+          sample();
+          yield pending;
+        }
+      } finally {
+        if (subscribed) listeners.delete(sample);
       }
       if (
         !signal?.aborted &&
@@ -177,29 +193,40 @@ export function createCausalAdmissionSafety(
         baseline.externalRevision === null &&
         settled.size
       ) {
-        const own = options.own(),
-          turns = [...safetyScopeTurns(db, options.turnId, options.sessionId())].sort(),
-          after = view.read();
-        const allSettled = new Set([
-          ...(settledByBaseline.get(before.evidenceRevision) ?? []),
-          ...settled,
-        ]);
-        const committed = [...allSettled].every(
-          (id) =>
-            !!db.query("SELECT 1 FROM safety_records WHERE id=? AND kind='occurrence'").get(id),
-        );
-        const projection = options.writes.safety(options.turnId, options.sessionId());
-        if (
-          own.valid &&
-          committed &&
-          after.recordingAvailable &&
-          JSON.stringify(turns) === baseline.turns &&
-          JSON.stringify(projection.coverage) === baseline.coverage &&
-          sequenceWithout(turns, [...own.ids, ...allSettled]) === baseline.sequence
-        ) {
-          retainSettledAdmission(view, before, after);
-          settledByBaseline.set(before.evidenceRevision, allSettled);
-        }
+        readSnapshot(db, () => {
+          const own = options.own(),
+            turns = [...safetyScopeTurns(db, options.turnId, options.sessionId())].sort(),
+            after = view.read();
+          const allSettled = new Set([
+            ...(settledByBaseline.get(before.evidenceRevision)?.ids ?? []),
+            ...settled,
+          ]);
+          const committed = [...allSettled].every(
+            (id) =>
+              !!db.query("SELECT 1 FROM safety_records WHERE id=? AND kind='occurrence'").get(id),
+          );
+          const projection = options.writes.safety(options.turnId, options.sessionId());
+          if (
+            own.valid &&
+            committed &&
+            after.recordingAvailable &&
+            JSON.stringify(turns) === baseline.turns &&
+            JSON.stringify(projection.coverage) === baseline.coverage &&
+            sequenceWithout(turns, [...own.ids, ...allSettled]) === baseline.sequence
+          ) {
+            retainSettledAdmission(view, before, after);
+            for (const entry of settledByBaseline.values()) {
+              if (entry.revision === before.evidenceRevision) {
+                for (const id of allSettled) entry.ids.add(id);
+                entry.revision = after.evidenceRevision;
+              }
+            }
+            settledByBaseline.set(before.evidenceRevision, {
+              revision: after.evidenceRevision,
+              ids: allSettled,
+            });
+          }
+        });
       }
     },
     subscribe: (changed) => root.subscribe(changed),

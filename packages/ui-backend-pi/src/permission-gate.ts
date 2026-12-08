@@ -366,12 +366,18 @@ async function decidePiToolPermissionUnchecked(
   }
   if (turn.signal?.aborted)
     return { behavior: "deny", message: "Turn cancelled before tool admission." };
-  const snapshot = safety?.read();
-  for (const pending of safety?.pendingRecording?.(snapshot, turn.signal ?? undefined) ?? [])
+  let snapshot = safety?.read();
+  let waited = false;
+  for (const pending of safety?.pendingRecording?.(snapshot, turn.signal ?? undefined) ?? []) {
+    waited = true;
     await pending;
-  if (snapshot && !snapshot.recordingAvailable) {
+  }
+  if (turn.signal?.aborted)
+    return { behavior: "deny", message: "Turn cancelled before tool admission." };
+  if (waited || (snapshot && !snapshot.recordingAvailable)) {
     const refusal = safetyAdmissionRefusal(safety, snapshot);
     if (refusal) return { behavior: "deny", message: refusal };
+    snapshot = safety?.read();
   }
   const outwardPlan = outward(input);
 
