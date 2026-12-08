@@ -12,10 +12,13 @@ import {
   appendDesignFontProbes,
   previewFaces,
 } from "../../../ui-kit/tests/visual/design-font-probes.ts";
+import {
+  diffAndRestoreStorage,
+  snapshotStorage,
+} from "../../../ui-kit/tests/visual/browser-isolation-helpers.ts";
 import { formConsumerStyles } from "../../../ui-kit/tests/visual/form-browser.ts";
 import { installWorkerBoundary } from "../../../../scripts/browser-worker-boundary.ts";
 import { watchdogMs } from "../../../../scripts/test-deadlines.ts";
-import type { captureKeyboardHintsIsolation } from "./keyboard-hints-scene.tsx";
 
 declare global {
   interface Window {
@@ -41,6 +44,24 @@ function designFontInputs() {
       (face) => `${face.family}|${face.weight}|${face.style}`,
     ).sort(),
   };
+}
+
+function captureKeyboardHintsIsolation(
+  snapshot: typeof snapshotStorage,
+  restore: typeof diffAndRestoreStorage,
+) {
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reducedMotion()) throw new Error("Keyboard hints live context requires reduced motion");
+  // The shared runner takes its baseline with the ambient root's tab ID present.
+  sessionStorage.setItem("brain-ui:work-tab:root:", crypto.randomUUID());
+  const local = snapshot(localStorage);
+  const session = snapshot(sessionStorage);
+  return () => ({
+    localStorage: restore(localStorage, local),
+    sessionStorage: restore(sessionStorage, session),
+    reducedMotion: reducedMotion(),
+    viewport: { width: innerWidth, height: innerHeight },
+  });
 }
 
 function paintedFontIdentities(targets: PaintedFont[][]): string[][] {
@@ -71,8 +92,10 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     if (!boundary || typeof window.recordKeyboardHintsWorkerAttempt !== "function")
       throw new Error("Keyboard hints live Worker boundary was not installed");
     boundary.assert("before keyboard hints product imports");
-    const { mountKeyboardHints, renderStandaloneHintRail, captureKeyboardHintsIsolation } = await import(${JSON.stringify(`/@fs${scene}`)});
-    const checkIsolation = captureKeyboardHintsIsolation();
+    const checkIsolation = (${captureKeyboardHintsIsolation.toString()})(
+      ${snapshotStorage.toString()}, ${diffAndRestoreStorage.toString()}
+    );
+    const { mountKeyboardHints, renderStandaloneHintRail } = await import(${JSON.stringify(`/@fs${scene}`)});
     const { ui, renderer } = mountKeyboardHints(document.querySelector("#scene"));
     window.keyboardHintsFixture = {
       filesOpen: () => ui.stores.ui.getState().filePanelOpen,
@@ -138,6 +161,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
         void timedClose.catch(() => {});
       }, timeout).unref()
     : undefined;
+  let failure: { error: unknown } | undefined;
   try {
     await context.exposeFunction("recordKeyboardHintsWorkerAttempt", (resource: string) => {
       workerAttempts.push(resource);
@@ -323,12 +347,17 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     }
     assertNoPageErrors();
   } catch (error) {
+    failure = { error };
     await captureFailure();
-    throw error;
   } finally {
     clearTimeout(watchdog);
-    await (timedClose ?? context.close());
+    await (timedClose ?? context.close()).catch(async (error: unknown) => {
+      if (failure) console.error("Could not close the live keyboard hints context", error);
+      else failure = { error };
+      await captureFailure();
+    });
   }
+  if (failure) throw failure.error;
   if (timedClose || workerAttempts.length || pageErrors.length) await captureFailure();
   assert.ok(!timedClose, timeoutReason);
   assert.deepEqual(workerAttempts, [], "Worker attempts in the live keyboard hints context");

@@ -8,23 +8,6 @@ import { SideRail } from "../../src/components/layout/side-rail.js";
 import { DesktopPalette } from "../../src/components/layout/desktop-palette.js";
 import { MobileTabBar } from "../../src/components/layout/mobile-tab-bar.js";
 import { FilePanel } from "../../src/components/files/file-panel.js";
-import {
-  diffAndRestoreStorage,
-  snapshotStorage,
-} from "../../../ui-kit/tests/visual/browser-isolation-helpers.ts";
-
-export function captureKeyboardHintsIsolation() {
-  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (!reducedMotion()) throw new Error("Keyboard hints live context requires reduced motion");
-  const local = snapshotStorage(localStorage);
-  const session = snapshotStorage(sessionStorage);
-  return () => ({
-    localStorage: diffAndRestoreStorage(localStorage, local),
-    sessionStorage: diffAndRestoreStorage(sessionStorage, session),
-    reducedMotion: reducedMotion(),
-    viewport: { width: innerWidth, height: innerHeight },
-  });
-}
 
 function Scene() {
   const files = useUIStore((s) => s.filePanelOpen);
