@@ -3,7 +3,7 @@
 import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 // In-process scripted inference has no external worker; containment is separate proof.
 workerHostBoundary.probe = () => ({ ok: true });
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createGeminiConversationProvider } from "../../../ui-server/src/voice/gemini-conversation.js";
@@ -30,6 +30,14 @@ const delayedIdentity = process.argv[4] === "delayed-identity";
 const missingSession = process.argv[5] === "missing-session";
 const holdOpening = process.argv[6] === "held-opening";
 const holdValidation = process.argv[7] === "held-validation";
+// #5198: name a stalled step. Each request's begin and end, and any event-loop
+// lag over 250 ms, go to stderr, which the conversationServer command collects
+// and a failing test reports. Diagnostics only: nothing here changes a reply.
+const bootedAt = performance.now();
+const trace = (line: string) => { try { writeSync(2, `+${Math.round(performance.now() - bootedAt)}ms ${line}\n`); } catch { /* best effort */ } };
+let tickedAt = bootedAt, requests = 0;
+const noteLag = () => { const now = performance.now(), lag = now - tickedAt - 100; tickedAt = now; if (lag > 250) trace(`event loop lagged ${Math.round(lag)}ms`); };
+setInterval(noteLag, 100).unref();
 let validationCalls = 0, validationHeld = false;
 let releaseValidation!: () => void;
 const validationReady = new Promise<void>(resolve => { releaseValidation = resolve; });
@@ -164,6 +172,7 @@ const awaitSettledWork = (deadlineMs = 5000) => new Promise<"settled" | "deadlin
 await handlers.onOpen(undefined as never, ws);
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
   if (req.method !== "POST") return new Response(null, { status: 405 });
+  const request = ++requests, began = performance.now(); trace(`req ${request} begin`);
   const body = await req.json() as { client: unknown[]; provider: unknown[]; release?: boolean; identify?: boolean; failHistory?: boolean; releaseOpening?: boolean; releaseValidation?: boolean; settledWork?: boolean };
   for (const frame of body.client) {
     if(holdValidation && !validationHeld && (frame as {type?:string}).type === "conversation_start") holdStartValidation=true;
@@ -181,7 +190,9 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
   // their condition holds, so this drain only batches more frames into it.
   await Bun.sleep(10);
   const settledWork = body.settledWork ? await awaitSettledWork() : undefined;
-  return Response.json({ settledWork, frames: frames.splice(0), sent: sent.splice(0), tasks, released, opening, validationHeld, validationCalls, historyPending: pendingHistory.length > 0, providerOpens, providerCloses, missingChatExists: catalog.hasSession!("odysseus-ithaca"), effect: existsSync(join(root, "notes/contextual-raft.md")) });
+  const reply = Response.json({ settledWork, frames: frames.splice(0), sent: sent.splice(0), tasks, released, opening, validationHeld, validationCalls, historyPending: pendingHistory.length > 0, providerOpens, providerCloses, missingChatExists: catalog.hasSession!("odysseus-ithaca"), effect: existsSync(join(root, "notes/contextual-raft.md")) });
+  trace(`req ${request} end ${Math.round(performance.now() - began)}ms`);
+  return reply;
 } });
-process.on("SIGTERM", async () => { releaseValidation(); releaseOpening(); release(); await host.close(); for (const reject of pendingHistory.splice(0)) reject(new Error("Odysseus history fixture closed.")); db.close(); await native.close(); remote?.close(); upstream.stop(true); server.stop(true); rmSync(root, { recursive: true, force: true }); rmSync(state, { recursive: true, force: true }); process.exit(0); });
+process.on("SIGTERM", async () => { noteLag(); trace("stopping"); releaseValidation(); releaseOpening(); release(); await host.close(); for (const reject of pendingHistory.splice(0)) reject(new Error("Odysseus history fixture closed.")); db.close(); await native.close(); remote?.close(); upstream.stop(true); server.stop(true); rmSync(root, { recursive: true, force: true }); rmSync(state, { recursive: true, force: true }); process.exit(0); });
 console.log(JSON.stringify({ url: `http://127.0.0.1:${server.port}` }));
