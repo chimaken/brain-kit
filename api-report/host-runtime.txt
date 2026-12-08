@@ -138,6 +138,7 @@ export "./internal" (./src/internal.ts)
   egressAddressRefusal
   egressBootstrapEntry
   egressChargeRefusal
+  egressWorkerReadPaths
   envMaskedPaths
   hasManagedNativeStorage
   hasNativeBrainBoundary
