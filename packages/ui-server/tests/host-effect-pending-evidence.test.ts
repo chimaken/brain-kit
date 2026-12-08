@@ -985,15 +985,13 @@ async function landing(name: Effect, arm: "held" | "settled") {
           connection as never,
         );
       if (frame.type === "markup_request")
-        host.coordinator
-          .claimMarkup(frame.requestId)
-          ?.resolve({
-            notes: ["moor here"],
-            marks: { pen: 1, arrow: 0, ellipse: 0, text: 1 },
-            png: png(frame.width, frame.height, {
-              pixel: (x) => (x === 7 ? [255, 59, 48, 255] : [0, 0, 0, 0]),
-            }),
-          });
+        host.coordinator.claimMarkup(frame.requestId)?.resolve({
+          notes: ["moor here"],
+          marks: { pen: 1, arrow: 0, ellipse: 0, text: 1 },
+          png: png(frame.width, frame.height, {
+            pixel: (x) => (x === 7 ? [255, 59, 48, 255] : [0, 0, 0, 0]),
+          }),
+        });
     },
   };
   host.clients.add(ws, h.principal.id);
