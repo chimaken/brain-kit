@@ -391,7 +391,9 @@ export const STYLES = String.raw`
 /** `s` as a CSS string literal that cannot end the string, or the `<style>` element it sits in. */
 function cssString(s: string): string {
   const escaped = [...s.replace(/\s+/g, " ")]
-    .map((ch) => (/[\w .,:;!?'()&+\-/]/.test(ch) ? ch : `\\${ch.codePointAt(0)!.toString(16).padStart(6, "0")}`))
+    .map((ch) =>
+      /[\w .,:;!?'()&+\-/]/.test(ch) ? ch : `\\${ch.codePointAt(0)!.toString(16).padStart(6, "0")}`,
+    )
     .join("");
   return `"${escaped}"`;
 }
@@ -405,7 +407,8 @@ function cssString(s: string): string {
  * never shows them.
  */
 export function pageFooter(runningTitle?: string): string {
-  const box = "font: 10px/1.2 system-ui, -apple-system, \"Segoe UI\", Roboto, \"Noto Sans\", \"Liberation Sans\", Arial, sans-serif; color: #5f584c;";
+  const box =
+    'font: 10px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif; color: #5f584c;';
   const title = runningTitle?.trim();
   return String.raw`
 @layer brain-document {

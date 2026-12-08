@@ -8,12 +8,25 @@
  */
 
 import type { BrainConfig } from "./config.js";
-import type { AgentRunner, CompletionProvider, ComputeProvider, EmbeddingProvider, Reranker } from "./seams.js";
+import type {
+  AgentRunner,
+  CompletionProvider,
+  ComputeProvider,
+  EmbeddingProvider,
+  Reranker,
+} from "./seams.js";
 import { readEnvVar, resolveEnv } from "../config/env.js";
-import { isWithheldKey, providerUnavailableNotice } from "@schlessera/brain-common/internal/provider-unavailable";
+import {
+  isWithheldKey,
+  providerUnavailableNotice,
+} from "@schlessera/brain-common/internal/provider-unavailable";
 import { providerCredential, relayedKey } from "@schlessera/brain-common/internal/provider-relay";
 import { buildPathMatcher, envRerankMode, isRerankMode, RERANK_MODES } from "./reranker.js";
-import { jevReranker, JEV_API_KEY_ENV, type JevRerankerConfig } from "../providers/rerankers/jev.js";
+import {
+  jevReranker,
+  JEV_API_KEY_ENV,
+  type JevRerankerConfig,
+} from "../providers/rerankers/jev.js";
 
 import {
   geminiEmbeddings,
@@ -47,13 +60,25 @@ export interface KeyedBuiltin<C, P> {
 export const DEFAULT_EMBEDDING_PROVIDER = "gemini";
 export const DEFAULT_COMPLETION_PROVIDER = "gemini-flash";
 
-export const EMBEDDING_PROVIDERS: Record<string, KeyedBuiltin<GeminiEmbeddingConfig, EmbeddingProvider>> = {
+export const EMBEDDING_PROVIDERS: Record<
+  string,
+  KeyedBuiltin<GeminiEmbeddingConfig, EmbeddingProvider>
+> = {
   gemini: { keyEnv: GEMINI_EMBEDDINGS_KEY_ENV, create: (config) => geminiEmbeddings(config) },
 };
 
-export const COMPLETION_PROVIDERS: Record<string, KeyedBuiltin<{ apiKeyEnv?: string }, CompletionProvider>> = {
-  "gemini-flash": { keyEnv: GEMINI_COMPLETIONS_KEY_ENV, create: (config) => geminiCompletions(config) },
-  "anthropic-haiku": { keyEnv: ANTHROPIC_KEY_ENV, create: (config) => anthropicCompletions(config) },
+export const COMPLETION_PROVIDERS: Record<
+  string,
+  KeyedBuiltin<{ apiKeyEnv?: string }, CompletionProvider>
+> = {
+  "gemini-flash": {
+    keyEnv: GEMINI_COMPLETIONS_KEY_ENV,
+    create: (config) => geminiCompletions(config),
+  },
+  "anthropic-haiku": {
+    keyEnv: ANTHROPIC_KEY_ENV,
+    create: (config) => anthropicCompletions(config),
+  },
 };
 
 /**
@@ -84,7 +109,7 @@ function unknownMessage(
   kind: string,
   name: string,
   registry: Record<string, unknown>,
-  iface: string
+  iface: string,
 ): string {
   const available = Object.keys(registry).sort().join(", ");
   return `Unknown ${kind} "${name}". Available built-ins: ${available}. Pass a custom ${iface} value instead.`;
@@ -96,25 +121,35 @@ function unknownMessage(
 
 /** Default built-in when no embeddings config is present. */
 export function resolveEmbeddingProvider(config?: EmbeddingsConfig): EmbeddingProvider {
-  const { provider, model, apiKeyEnv, dimensions } = config ?? { provider: DEFAULT_EMBEDDING_PROVIDER };
+  const { provider, model, apiKeyEnv, dimensions } = config ?? {
+    provider: DEFAULT_EMBEDDING_PROVIDER,
+  };
   if (typeof provider !== "string") return provider; // custom value, used as-is
 
-  const builtin = Object.hasOwn(EMBEDDING_PROVIDERS, provider) ? EMBEDDING_PROVIDERS[provider] : undefined;
+  const builtin = Object.hasOwn(EMBEDDING_PROVIDERS, provider)
+    ? EMBEDDING_PROVIDERS[provider]
+    : undefined;
   if (!builtin) {
-    throw new Error(unknownMessage("embedding provider", provider, EMBEDDING_PROVIDERS, "EmbeddingProvider"));
+    throw new Error(
+      unknownMessage("embedding provider", provider, EMBEDDING_PROVIDERS, "EmbeddingProvider"),
+    );
   }
   return builtin.create({ model, apiKeyEnv, dimensions });
 }
 
 function resolveCompletionEntry(
   entry: string | CompletionProvider,
-  apiKeyEnv: string | undefined
+  apiKeyEnv: string | undefined,
 ): CompletionProvider {
   if (typeof entry !== "string") return entry; // custom value, used as-is
 
-  const builtin = Object.hasOwn(COMPLETION_PROVIDERS, entry) ? COMPLETION_PROVIDERS[entry] : undefined;
+  const builtin = Object.hasOwn(COMPLETION_PROVIDERS, entry)
+    ? COMPLETION_PROVIDERS[entry]
+    : undefined;
   if (!builtin) {
-    throw new Error(unknownMessage("completion provider", entry, COMPLETION_PROVIDERS, "CompletionProvider"));
+    throw new Error(
+      unknownMessage("completion provider", entry, COMPLETION_PROVIDERS, "CompletionProvider"),
+    );
   }
   return builtin.create(apiKeyEnv ? { apiKeyEnv } : {});
 }
@@ -126,11 +161,14 @@ function resolveCompletionEntry(
  */
 function withFallback(
   primary: CompletionProvider,
-  fallback: CompletionProvider
+  fallback: CompletionProvider,
 ): CompletionProvider {
   return {
     id: `${primary.id}+fallback:${fallback.id}`,
-    capabilities: { vision: primary.capabilities.vision, video: primary.capabilities.video ?? false },
+    capabilities: {
+      vision: primary.capabilities.vision,
+      video: primary.capabilities.video ?? false,
+    },
     async complete(req) {
       try {
         return await primary.complete(req);
@@ -145,7 +183,10 @@ function withFallback(
 
 /** Default built-in is "gemini-flash"; a configured fallback wraps the primary. */
 export function resolveCompletionProvider(config?: CompletionsConfig): CompletionProvider {
-  const primary = resolveCompletionEntry(config?.provider ?? DEFAULT_COMPLETION_PROVIDER, config?.apiKeyEnv);
+  const primary = resolveCompletionEntry(
+    config?.provider ?? DEFAULT_COMPLETION_PROVIDER,
+    config?.apiKeyEnv,
+  );
   if (config?.fallback === undefined) return primary;
   return withFallback(primary, resolveCompletionEntry(config.fallback, config.fallbackApiKeyEnv));
 }
@@ -174,7 +215,7 @@ export function resolveAgentRunner(config?: AgentRunnerConfig): AgentRunner {
 function unsetKey(
   registry: Record<string, KeyedBuiltin<never, unknown>>,
   entry: unknown,
-  apiKeyEnv: string | undefined
+  apiKeyEnv: string | undefined,
 ): string | undefined {
   if (typeof entry !== "string") return undefined;
   const env = apiKeyEnv ?? (Object.hasOwn(registry, entry) ? registry[entry].keyEnv : undefined);
@@ -189,7 +230,7 @@ function unsetKey(
 function withheldBuiltin(
   registry: Record<string, KeyedBuiltin<never, unknown>>,
   entry: unknown,
-  apiKeyEnv: string | undefined
+  apiKeyEnv: string | undefined,
 ): WithheldProvider | undefined {
   // Only a built-in name: an unknown one is the resolver's to report.
   if (typeof entry !== "string" || !Object.hasOwn(registry, entry)) return undefined;
@@ -199,7 +240,11 @@ function withheldBuiltin(
 
 /** The unset key variable that keeps the configured embedding provider off. */
 export function missingEmbeddingKey(config?: EmbeddingsConfig): string | undefined {
-  return unsetKey(EMBEDDING_PROVIDERS, config ? config.provider : DEFAULT_EMBEDDING_PROVIDER, config?.apiKeyEnv);
+  return unsetKey(
+    EMBEDDING_PROVIDERS,
+    config ? config.provider : DEFAULT_EMBEDDING_PROVIDER,
+    config?.apiKeyEnv,
+  );
 }
 
 /** A configured provider that is off because the host withheld its key (#1666). */
@@ -230,10 +275,14 @@ export interface ResolvedProviders {
 export function resolveProviders(config?: BrainConfig | null): ResolvedProviders {
   const resolved: ResolvedProviders = { warnings: {} };
   try {
-    if (!missingEmbeddingKey(config?.embeddings)) resolved.embeddings = resolveEmbeddingProvider(config?.embeddings);
+    if (!missingEmbeddingKey(config?.embeddings))
+      resolved.embeddings = resolveEmbeddingProvider(config?.embeddings);
     else {
-      const withheld = withheldBuiltin(EMBEDDING_PROVIDERS, config?.embeddings ? config.embeddings.provider : DEFAULT_EMBEDDING_PROVIDER,
-        config?.embeddings?.apiKeyEnv);
+      const withheld = withheldBuiltin(
+        EMBEDDING_PROVIDERS,
+        config?.embeddings ? config.embeddings.provider : DEFAULT_EMBEDDING_PROVIDER,
+        config?.embeddings?.apiKeyEnv,
+      );
       if (withheld) resolved.withheld = { ...resolved.withheld, embeddings: withheld };
     }
   } catch (e) {
@@ -242,11 +291,20 @@ export function resolveProviders(config?: BrainConfig | null): ResolvedProviders
   try {
     const cfg = config?.completions;
     const available =
-      !unsetKey(COMPLETION_PROVIDERS, cfg?.provider ?? DEFAULT_COMPLETION_PROVIDER, cfg?.apiKeyEnv) ||
-      (cfg?.fallback !== undefined && !unsetKey(COMPLETION_PROVIDERS, cfg.fallback, cfg.fallbackApiKeyEnv));
+      !unsetKey(
+        COMPLETION_PROVIDERS,
+        cfg?.provider ?? DEFAULT_COMPLETION_PROVIDER,
+        cfg?.apiKeyEnv,
+      ) ||
+      (cfg?.fallback !== undefined &&
+        !unsetKey(COMPLETION_PROVIDERS, cfg.fallback, cfg.fallbackApiKeyEnv));
     if (available) resolved.completions = resolveCompletionProvider(cfg);
     else {
-      const withheld = withheldBuiltin(COMPLETION_PROVIDERS, cfg?.provider ?? DEFAULT_COMPLETION_PROVIDER, cfg?.apiKeyEnv);
+      const withheld = withheldBuiltin(
+        COMPLETION_PROVIDERS,
+        cfg?.provider ?? DEFAULT_COMPLETION_PROVIDER,
+        cfg?.apiKeyEnv,
+      );
       if (withheld) resolved.withheld = { ...resolved.withheld, completions: withheld };
     }
   } catch (e) {
@@ -255,7 +313,8 @@ export function resolveProviders(config?: BrainConfig | null): ResolvedProviders
   try {
     // A credential-free maintenance worker can log no agent in (#3243): a
     // runner there could only fail, so it is absent, as when none resolves.
-    if (!resolveEnv().agentRunnerUnavailable) resolved.agentRunner = resolveAgentRunner(config?.agentRunner);
+    if (!resolveEnv().agentRunnerUnavailable)
+      resolved.agentRunner = resolveAgentRunner(config?.agentRunner);
   } catch (e) {
     resolved.warnings.agentRunner = `agent runner unavailable — ${(e as Error).message}`;
   }
@@ -279,7 +338,7 @@ export function resolveReranker(config?: RerankerSettings): Reranker | undefined
   const factory = Object.hasOwn(RERANKERS, provider) ? RERANKERS[provider] : undefined;
   if (!factory) {
     throw new Error(
-      `Unknown reranker "${provider}". Available: ${RERANK_MODES.join(", ")}. Pass a custom Reranker instead.`
+      `Unknown reranker "${provider}". Available: ${RERANK_MODES.join(", ")}. Pass a custom Reranker instead.`,
     );
   }
   return factory({ model: config?.model, apiKeyEnv: config?.apiKeyEnv });
@@ -315,10 +374,12 @@ export interface RerankerSelection {
 export function selectReranker(
   config?: RerankerSettings,
   requested?: string,
-  opts: { preview?: boolean } = {}
+  opts: { preview?: boolean } = {},
 ): RerankerSelection {
   if (requested !== undefined && !isRerankMode(requested)) {
-    throw new Error(`Unknown rerank mode "${requested}". Expected one of: ${RERANK_MODES.join(", ")}.`);
+    throw new Error(
+      `Unknown rerank mode "${requested}". Expected one of: ${RERANK_MODES.join(", ")}.`,
+    );
   }
   let warning: string | undefined;
   let name: string | undefined = requested;
@@ -326,7 +387,8 @@ export function selectReranker(
     const envRaw = readEnvVar("BRAIN_RERANK_MODE");
     const env = envRerankMode();
     if (env) name = env;
-    else if (envRaw) warning = `BRAIN_RERANK_MODE="${envRaw}" is not one of ${RERANK_MODES.join(", ")}; ignored`;
+    else if (envRaw)
+      warning = `BRAIN_RERANK_MODE="${envRaw}" is not one of ${RERANK_MODES.join(", ")}; ignored`;
   }
   const explicit = name !== undefined;
   const provider = config?.provider ?? "jev";
@@ -350,7 +412,8 @@ export function selectReranker(
         : warning,
     };
   }
-  if (!explicit && typeof provider !== "string") return { rerank: "jev", reranker: provider, warning };
+  if (!explicit && typeof provider !== "string")
+    return { rerank: "jev", reranker: provider, warning };
   // A dry run builds the request without sending it, so it needs no key. A
   // key the host withholds and relays is available through the relay (#3792).
   if (!opts.preview && !readEnvVar(rerankerKeyEnv(config)) && !relayedKey(rerankerKeyEnv(config))) {
@@ -359,8 +422,10 @@ export function selectReranker(
       rerank: "heuristic",
       // A withheld key is named even for the configured default: the brain asked for reranking (#1666).
       warning: isWithheldKey(key)
-        ? providerUnavailableNotice({ provider: name, capability: "reranking", key, degradedTo: "lifecycle_order" },
-          "results are in lifecycle order")
+        ? providerUnavailableNotice(
+            { provider: name, capability: "reranking", key, degradedTo: "lifecycle_order" },
+            "results are in lifecycle order",
+          )
         : explicit
           ? `rerank "jev" unavailable: ${key} not set; results are in lifecycle order`
           : warning,
@@ -373,7 +438,6 @@ export function selectReranker(
       : resolveReranker({ ...config, provider: name } as RerankerSettings);
   return { rerank: "jev", reranker, warning };
 }
-
 
 /** What a search entry point passes to hybridSearch for reranking. */
 export interface RerankSetup {
@@ -397,7 +461,7 @@ export interface RerankSetup {
 export function rerankSetup(
   config?: RerankerSettings,
   requested?: string,
-  opts: { preview?: boolean } = {}
+  opts: { preview?: boolean } = {},
 ): RerankSetup {
   const selection = selectReranker(config, requested, opts);
   return {
@@ -436,7 +500,9 @@ export interface ComputeBuiltin {
  * variable an instance without `apiKeyEnv` reads. The specifier is a value,
  * not a literal, so the compiler resolves no package core does not declare.
  */
-export async function loadComputePackage(specifier: string): Promise<{ provider: ComputeProvider; keyEnv?: string }> {
+export async function loadComputePackage(
+  specifier: string,
+): Promise<{ provider: ComputeProvider; keyEnv?: string }> {
   let mod: { computeProvider?: ComputeProvider; defaultKeyEnv?: unknown };
   try {
     mod = (await import(specifier)) as typeof mod;
@@ -447,9 +513,13 @@ export async function loadComputePackage(specifier: string): Promise<{ provider:
       // install, not a missing one, and reinstalling core's peer would not help.
       const missing = /cannot find (?:package|module) ['"]([^'"]+)['"]/i.exec(message)?.[1];
       if (missing !== undefined && missing !== specifier && resolves(specifier)) {
-        throw new Error(`${specifier} is installed but cannot load its dependency ${missing}; reinstall it`);
+        throw new Error(
+          `${specifier} is installed but cannot load its dependency ${missing}; reinstall it`,
+        );
       }
-      throw new Error(`${specifier} is not installed; install it beside @schlessera/brain to use it`);
+      throw new Error(
+        `${specifier} is not installed; install it beside @schlessera/brain to use it`,
+      );
     }
     throw error;
   }
@@ -517,7 +587,7 @@ export type ComputeInstanceResolution =
 export async function resolveComputeInstance(
   id: string,
   entry: ComputeInstanceConfig,
-  deps: { env?: NodeJS.ProcessEnv; registry?: Record<string, ComputeBuiltin> } = {}
+  deps: { env?: NodeJS.ProcessEnv; registry?: Record<string, ComputeBuiltin> } = {},
 ): Promise<ComputeInstanceResolution> {
   const registry = deps.registry ?? COMPUTE_PROVIDERS;
   let provider: ComputeProvider;
@@ -525,7 +595,11 @@ export async function resolveComputeInstance(
   if (typeof entry.provider === "string") {
     const builtin = Object.hasOwn(registry, entry.provider) ? registry[entry.provider] : undefined;
     if (!builtin) {
-      return { ok: false, code: "provider_unknown", reason: unknownMessage("compute provider", entry.provider, registry, "ComputeProvider") };
+      return {
+        ok: false,
+        code: "provider_unknown",
+        reason: unknownMessage("compute provider", entry.provider, registry, "ComputeProvider"),
+      };
     }
     try {
       ({ provider, keyEnv: builtinKeyEnv } = await builtin.load());
@@ -544,7 +618,11 @@ export async function resolveComputeInstance(
   if (keyEnv !== undefined) {
     secret = readEnvVar(keyEnv, deps.env)?.trim() || undefined;
     if (secret === undefined) {
-      return { ok: false, code: "provider_unavailable", reason: `compute instance "${id}" needs its credential in ${keyEnv}, which is not set` };
+      return {
+        ok: false,
+        code: "provider_unavailable",
+        reason: `compute instance "${id}" needs its credential in ${keyEnv}, which is not set`,
+      };
     }
   }
   let options: unknown = entry.options ?? {};

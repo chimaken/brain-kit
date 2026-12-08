@@ -43,9 +43,23 @@ export function GitHubMergeEvent(p: GitHubMergeEventProps) {
         <Icon icon="pr-merged" size={12} />
       </span>
       <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-        Merged{who ? <> by <span style={{ font: `600 11px/1.5 ${font.mono}` }}><Field>{who}</Field></span></> : null} into{" "}
-        <span style={{ font: `500 11px/1.5 ${font.mono}` }}><Field>{p.into}</Field></span>
-        {p.sha ? <span style={{ font: `400 11px/1.5 ${font.mono}`, color: color.inkDim }}> · {p.sha}</span> : null}
+        Merged
+        {who ? (
+          <>
+            {" "}
+            by{" "}
+            <span style={{ font: `600 11px/1.5 ${font.mono}` }}>
+              <Field>{who}</Field>
+            </span>
+          </>
+        ) : null}{" "}
+        into{" "}
+        <span style={{ font: `500 11px/1.5 ${font.mono}` }}>
+          <Field>{p.into}</Field>
+        </span>
+        {p.sha ? (
+          <span style={{ font: `400 11px/1.5 ${font.mono}`, color: color.inkDim }}> · {p.sha}</span>
+        ) : null}
         {p.time ? <span style={{ color: color.inkMute }}> · {p.time}</span> : null}
       </span>
     </div>

@@ -27,12 +27,24 @@ export const overlayMouse: BrowserCommand<[{ x: number; y: number }]> = async (c
  * hover state into the screenshot (#5011).
  */
 export const parkPointer: BrowserCommand<[]> = async (ctx) => {
-  const bounds = await (await ctx.frame()).frameElement().then(element => element.boundingBox());
+  const bounds = await (await ctx.frame()).frameElement().then((element) => element.boundingBox());
   const viewport = ctx.page.viewportSize();
-  if (!bounds || !viewport) throw new Error("Parking the pointer needs a painted test frame and a page viewport");
-  const corners = [[viewport.width - 1, viewport.height - 1], [0, 0], [viewport.width - 1, 0], [0, viewport.height - 1]] as const;
-  const outside = corners.find(([x, y]) => x < bounds.x || x >= bounds.x + bounds.width || y < bounds.y || y >= bounds.y + bounds.height);
-  if (!outside) throw new Error("The test frame covers every page corner; there is nowhere outside it to park the pointer");
+  if (!bounds || !viewport)
+    throw new Error("Parking the pointer needs a painted test frame and a page viewport");
+  const corners = [
+    [viewport.width - 1, viewport.height - 1],
+    [0, 0],
+    [viewport.width - 1, 0],
+    [0, viewport.height - 1],
+  ] as const;
+  const outside = corners.find(
+    ([x, y]) =>
+      x < bounds.x || x >= bounds.x + bounds.width || y < bounds.y || y >= bounds.y + bounds.height,
+  );
+  if (!outside)
+    throw new Error(
+      "The test frame covers every page corner; there is nowhere outside it to park the pointer",
+    );
   await ctx.page.mouse.move(outside[0], outside[1]);
 };
 
@@ -45,7 +57,10 @@ declare module "vitest/browser" {
 
 /** Compare actual navigation paint with and without destination effects.
  * The active tab/focus stay identical; shadows are absent from hit testing. */
-export const destinationPaint: BrowserCommand<[string, string, string], { same: boolean; stable: boolean }> = async (ctx, navigation, panel, label) => {
+export const destinationPaint: BrowserCommand<
+  [string, string, string],
+  { same: boolean; stable: boolean }
+> = async (ctx, navigation, panel, label) => {
   if (!/^[a-zA-Z0-9-]+$/.test(label)) throw new Error("Invalid destination paint label");
   const nav = ctx.iframe.locator(navigation);
   const overlay = ctx.iframe.locator(panel);
@@ -53,7 +68,7 @@ export const destinationPaint: BrowserCommand<[string, string, string], { same: 
   // Removing a destination otherwise changes one Files glyph-edge sample at
   // its paused 150ms transform (#1938). A zero-depth transform changes neither
   // navigation geometry nor stacking order; clipping mutations still leak.
-  const transform = await nav.evaluate(element => {
+  const transform = await nav.evaluate((element) => {
     const node = element as HTMLElement;
     const value = node.style.transform;
     node.style.transform = "translateZ(0)";
@@ -67,7 +82,7 @@ export const destinationPaint: BrowserCommand<[string, string, string], { same: 
     // Keep the real opening animations and exact byte comparison intact.
     const painted = await nav.screenshot({ animations: "allow", caret: "initial" });
     const paintedAgain = await nav.screenshot({ animations: "allow", caret: "initial" });
-    visibility = await overlay.evaluate(element => {
+    visibility = await overlay.evaluate((element) => {
       const node = element as HTMLElement;
       const value = node.style.visibility;
       node.style.visibility = "hidden";
@@ -84,49 +99,102 @@ export const destinationPaint: BrowserCommand<[string, string, string], { same: 
         const describe = (element: Element) => {
           const css = getComputedStyle(element);
           return {
-            tag: element.tagName, class: element.className,
+            tag: element.tagName,
+            class: element.className,
             text: element.textContent?.slice(0, 100),
             rect: element.getBoundingClientRect().toJSON(),
-            transform: css.transform, opacity: css.opacity, visibility: css.visibility, zIndex: css.zIndex, position: css.position,
-            color: css.color, background: css.backgroundColor, font: css.font,
-            hovered: element.matches(":hover"), focused: element.matches(":focus"),
+            transform: css.transform,
+            opacity: css.opacity,
+            visibility: css.visibility,
+            zIndex: css.zIndex,
+            position: css.position,
+            color: css.color,
+            background: css.backgroundColor,
+            font: css.font,
+            hovered: element.matches(":hover"),
+            focused: element.matches(":focus"),
           };
         };
         return {
-          now: performance.now(), viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
-          navigation: describe(nav), panel: describe(document.querySelector(panelSelector)!),
+          now: performance.now(),
+          viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
+          navigation: describe(nav),
+          panel: describe(document.querySelector(panelSelector)!),
           tabs: [...nav.querySelectorAll('[role="tab"]')].map(describe),
           active: document.activeElement?.outerHTML.slice(0, 1000),
-          fonts: { status: document.fonts.status, faces: [...document.fonts].map(f => ({ family: f.family, weight: f.weight, status: f.status })) },
-          animations: document.getAnimations().slice(0, 64).map(a => ({
-            time: a.currentTime, state: a.playState,
-            target: describe((a.effect as KeyframeEffect).target as Element),
-            timing: a.effect?.getComputedTiming(),
-          })),
+          fonts: {
+            status: document.fonts.status,
+            faces: [...document.fonts].map((f) => ({
+              family: f.family,
+              weight: f.weight,
+              status: f.status,
+            })),
+          },
+          animations: document
+            .getAnimations()
+            .slice(0, 64)
+            .map((a) => ({
+              time: a.currentTime,
+              state: a.playState,
+              target: describe((a.effect as KeyframeEffect).target as Element),
+              timing: a.effect?.getComputedTiming(),
+            })),
         };
       }, panel);
-      const directory = resolve(".vitest-attachments/destination-paint", `${ctx.project.name.replace(/[^a-z0-9-]/gi, "-")}-${label}`);
-      await mkdir(directory, {recursive: true});
+      const directory = resolve(
+        ".vitest-attachments/destination-paint",
+        `${ctx.project.name.replace(/[^a-z0-9-]/gi, "-")}-${label}`,
+      );
+      await mkdir(directory, { recursive: true });
       await writeFile(resolve(directory, "painted.png"), painted);
       await writeFile(resolve(directory, "painted-again.png"), paintedAgain);
       await writeFile(resolve(directory, "clear.png"), clear);
       await writeFile(resolve(directory, "clear-again.png"), clearAgain);
-      await writeFile(resolve(directory, "state.json"), JSON.stringify({ label, same, stable, reference: "visibility:hidden; navigation:translateZ(0)", navigation, panel, paintedBytes: painted.length, clearBytes: clear.length, afterComparison }, null, 2));
+      await writeFile(
+        resolve(directory, "state.json"),
+        JSON.stringify(
+          {
+            label,
+            same,
+            stable,
+            reference: "visibility:hidden; navigation:translateZ(0)",
+            navigation,
+            panel,
+            paintedBytes: painted.length,
+            clearBytes: clear.length,
+            afterComparison,
+          },
+          null,
+          2,
+        ),
+      );
     }
     return { same, stable };
   } finally {
     try {
-      if (visibility !== undefined) await overlay.evaluate((element, value) => { (element as HTMLElement).style.visibility = value; }, visibility);
+      if (visibility !== undefined)
+        await overlay.evaluate((element, value) => {
+          (element as HTMLElement).style.visibility = value;
+        }, visibility);
     } finally {
-      await nav.evaluate((element, value) => { (element as HTMLElement).style.transform = value; }, transform);
+      await nav.evaluate((element, value) => {
+        (element as HTMLElement).style.transform = value;
+      }, transform);
     }
   }
 };
 
 /** Failure-only state captured in the test task, before the command round trip. */
-export const destinationMotion: BrowserCommand<[string, unknown], void> = async (ctx, label, state) => {
+export const destinationMotion: BrowserCommand<[string, unknown], void> = async (
+  ctx,
+  label,
+  state,
+) => {
   if (!/^[a-zA-Z0-9-]+$/.test(label)) throw new Error("Invalid destination motion label");
-  const directory = resolve(".vitest-attachments/destination-motion", ctx.project.name.replace(/[^a-z0-9-]/gi, "-"));
+  const directory = resolve(
+    ".vitest-attachments/destination-motion",
+    ctx.project.name.replace(/[^a-z0-9-]/gi, "-"),
+  );
   await mkdir(directory, { recursive: true });
   await writeFile(resolve(directory, `${label}.json`), JSON.stringify(state, null, 2));
 };
@@ -134,13 +202,20 @@ export const destinationMotion: BrowserCommand<[string, unknown], void> = async 
 /** Exercise Chromium's real env() values, rather than replacing CSS geometry. */
 export const destinationSafeArea: BrowserCommand<[number], void> = async (ctx, bottom) => {
   const session = await ctx.page.context().newCDPSession(ctx.page);
-  try { await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom } }); }
-  finally { await session.detach(); }
+  try {
+    await session.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom } });
+  } finally {
+    await session.detach();
+  }
 };
 
 declare module "vitest/browser" {
   interface BrowserCommands {
-    destinationPaint(navigation: string, panel: string, label: string): Promise<{ same: boolean; stable: boolean }>;
+    destinationPaint(
+      navigation: string,
+      panel: string,
+      label: string,
+    ): Promise<{ same: boolean; stable: boolean }>;
     destinationMotion(label: string, state: unknown): Promise<void>;
     destinationSafeArea(bottom: number): Promise<void>;
   }
@@ -158,26 +233,39 @@ const filesImportGates = new WeakMap<object, FilesImportGate>();
 const filesImportPattern = "**/file-viewer.*";
 
 /** Hold the first real Files chunk beyond the unchanged content poll (#2677). */
-export const destinationFilesImportGate: BrowserCommand<[string, "hold" | "arrived" | "release" | "stop"], number> = async (ctx, owner, action) => {
+export const destinationFilesImportGate: BrowserCommand<
+  [string, "hold" | "arrived" | "release" | "stop"],
+  number
+> = async (ctx, owner, action) => {
   if (action === "hold") {
     if (filesImportGates.has(ctx.page)) throw new Error("A Files import gate is already installed");
     let arrived!: () => void;
     let release!: () => void;
     let finished!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const gate: FilesImportGate = {
       owner,
-      arrived: new Promise<void>((resolve) => { arrived = resolve; }),
+      arrived: new Promise<void>((resolve) => {
+        arrived = resolve;
+      }),
       release: () => release(),
-      finished: new Promise<void>((resolve) => { finished = resolve; }),
+      finished: new Promise<void>((resolve) => {
+        finished = resolve;
+      }),
       requests: 0,
     };
     filesImportGates.set(ctx.page, gate);
     await ctx.page.route(filesImportPattern, async (route) => {
       gate.requests++;
       arrived();
-      try { await held; await route.continue(); }
-      finally { finished(); }
+      try {
+        await held;
+        await route.continue();
+      } finally {
+        finished();
+      }
     });
     return 0;
   }
@@ -205,6 +293,9 @@ export const destinationFilesImportGate: BrowserCommand<[string, "hold" | "arriv
 
 declare module "vitest/browser" {
   interface BrowserCommands {
-    destinationFilesImportGate(owner: string, action: "hold" | "arrived" | "release" | "stop"): Promise<number>;
+    destinationFilesImportGate(
+      owner: string,
+      action: "hold" | "arrived" | "release" | "stop",
+    ): Promise<number>;
   }
 }

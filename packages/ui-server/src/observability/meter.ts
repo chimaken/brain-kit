@@ -34,12 +34,7 @@ import type {
   UpDownCounter,
 } from "@opentelemetry/api";
 
-import {
-  flattenAttributes,
-  seriesKey,
-  type MetricPoint,
-  type MetricSnapshot,
-} from "./types.js";
+import { flattenAttributes, seriesKey, type MetricPoint, type MetricSnapshot } from "./types.js";
 
 /** Read side of the recorded metrics. */
 export interface MetricsReader {
@@ -63,7 +58,7 @@ class Recorder {
     name: string,
     kind: MetricPoint["kind"],
     value: number,
-    attributes: Attributes | undefined
+    attributes: Attributes | undefined,
   ): void {
     const key = seriesKey(name, attributes);
     const existing = this.series.get(key);
@@ -109,7 +104,7 @@ class InMemoryMeter implements Meter {
 
   createCounter<A extends Attributes = Attributes>(
     name: string,
-    _options?: MetricOptions
+    _options?: MetricOptions,
   ): Counter<A> {
     return {
       add: (value: number, attributes?: A) =>
@@ -119,7 +114,7 @@ class InMemoryMeter implements Meter {
 
   createUpDownCounter<A extends Attributes = Attributes>(
     name: string,
-    _options?: MetricOptions
+    _options?: MetricOptions,
   ): UpDownCounter<A> {
     return {
       add: (value: number, attributes?: A) =>
@@ -129,7 +124,7 @@ class InMemoryMeter implements Meter {
 
   createHistogram<A extends Attributes = Attributes>(
     name: string,
-    _options?: MetricOptions
+    _options?: MetricOptions,
   ): Histogram<A> {
     return {
       // Count of observations, not the distribution: a real SDK owns buckets.
@@ -138,10 +133,7 @@ class InMemoryMeter implements Meter {
     } as Histogram<A>;
   }
 
-  createGauge<A extends Attributes = Attributes>(
-    name: string,
-    _options?: MetricOptions
-  ): Gauge<A> {
+  createGauge<A extends Attributes = Attributes>(name: string, _options?: MetricOptions): Gauge<A> {
     return {
       record: (value: number, attributes?: A) =>
         this.recorder.record(name, "gauge", value, attributes),
@@ -154,18 +146,16 @@ class InMemoryMeter implements Meter {
   createObservableCounter<A extends Attributes = Attributes>(): ObservableCounter<A> {
     return noopObservable<ObservableCounter<A>>();
   }
-  createObservableUpDownCounter<
-    A extends Attributes = Attributes,
-  >(): ObservableUpDownCounter<A> {
+  createObservableUpDownCounter<A extends Attributes = Attributes>(): ObservableUpDownCounter<A> {
     return noopObservable<ObservableUpDownCounter<A>>();
   }
   addBatchObservableCallback<A extends Attributes = Attributes>(
     _callback: BatchObservableCallback<A>,
-    _observables: Observable<A>[]
+    _observables: Observable<A>[],
   ): void {}
   removeBatchObservableCallback<A extends Attributes = Attributes>(
     _callback: BatchObservableCallback<A>,
-    _observables: Observable<A>[]
+    _observables: Observable<A>[],
   ): void {}
 }
 

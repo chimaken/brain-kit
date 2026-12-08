@@ -35,7 +35,10 @@ export function MarkdownContent({
   const content = streaming ? holdOpenLink(buffer).shown : buffer;
   const cuts = usableBlocks(content, blocks);
   const markdown = (text: string, offset: number, key?: string) => (
-    <MarkdownRangeContext.Provider key={key} value={range ? { start: range.start - offset, end: range.end - offset } : null}>
+    <MarkdownRangeContext.Provider
+      key={key}
+      value={range ? { start: range.start - offset, end: range.end - offset } : null}
+    >
       <BrainMarkdown content={text} fileLinks />
     </MarkdownRangeContext.Provider>
   );
@@ -45,11 +48,12 @@ export function MarkdownContent({
   cuts.forEach((cut, i) => {
     const before = content.slice(cursor, cut.start);
     if (before.trim()) pieces.push(markdown(before, cursor, `md-${i}`));
-    if (!range || cut.start >= range.start && cut.start < range.end) pieces.push(
-      <div key={`block-${i}`} className="my-3" data-classified-block={cut.block.kind}>
-        <BlockCard block={cut.block} />
-      </div>
-    );
+    if (!range || (cut.start >= range.start && cut.start < range.end))
+      pieces.push(
+        <div key={`block-${i}`} className="my-3" data-classified-block={cut.block.kind}>
+          <BlockCard block={cut.block} />
+        </div>,
+      );
     cursor = cut.end;
   });
   const after = content.slice(cursor);

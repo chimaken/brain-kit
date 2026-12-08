@@ -97,7 +97,8 @@ function isAnswers(value: unknown): value is ClassificationAnswers {
     (answer) =>
       !!answer &&
       typeof answer === "object" &&
-      ((answer as { type?: unknown }).type === "choice" || (answer as { type?: unknown }).type === "noul")
+      ((answer as { type?: unknown }).type === "choice" ||
+        (answer as { type?: unknown }).type === "noul"),
   );
 }
 
@@ -111,8 +112,12 @@ export function createJevClient(options: JevClientOptions): JevClient {
   async function attempt(
     body: string,
     signal: AbortSignal,
-    dispatched?: () => void
-  ): Promise<{ kind: "ok"; answers: ClassificationAnswers; model?: string; usage?: JevResult["usage"] } | { kind: "status"; status: number } | { kind: "bad"; model?: string; usage?: JevResult["usage"] }> {
+    dispatched?: () => void,
+  ): Promise<
+    | { kind: "ok"; answers: ClassificationAnswers; model?: string; usage?: JevResult["usage"] }
+    | { kind: "status"; status: number }
+    | { kind: "bad"; model?: string; usage?: JevResult["usage"] }
+  > {
     dispatched?.();
     const response = await doFetch(endpoint, {
       method: "POST",
@@ -134,12 +139,21 @@ export function createJevClient(options: JevClientOptions): JevClient {
     if (options.production) {
       // Preserve valid siblings. The production caller validates each answer;
       // accepting this map never grants trust, tools, priority or paths.
-      const raw = json as { model?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown } } | null;
+      const raw = json as {
+        model?: unknown;
+        usage?: { input_tokens?: unknown; output_tokens?: unknown };
+      } | null;
       const counts = [raw?.usage?.input_tokens, raw?.usage?.output_tokens];
-      const usage = counts.every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
-        ? { inputTokens: counts[0] as number, outputTokens: counts[1] as number } : undefined;
+      const usage = counts.every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
+        ? { inputTokens: counts[0] as number, outputTokens: counts[1] as number }
+        : undefined;
       return answers && typeof answers === "object" && !Array.isArray(answers)
-        ? { kind: "ok", answers: answers as ClassificationAnswers, model: typeof raw?.model === "string" ? raw.model : undefined, usage }
+        ? {
+            kind: "ok",
+            answers: answers as ClassificationAnswers,
+            model: typeof raw?.model === "string" ? raw.model : undefined,
+            usage,
+          }
         : { kind: "bad", model: typeof raw?.model === "string" ? raw.model : undefined, usage };
     }
     return isAnswers(answers) ? { kind: "ok", answers } : { kind: "bad" };
@@ -162,7 +176,10 @@ export function createJevClient(options: JevClientOptions): JevClient {
     backoffMs = Math.min(wait * 2, BREAKER_MAX_MS);
     options.log?.emit({
       severityText: "WARN",
-      body: consecutiveFailures === BREAKER_FAILURES ? "classifier breaker opened" : "classifier probe failed; breaker stays open",
+      body:
+        consecutiveFailures === BREAKER_FAILURES
+          ? "classifier breaker opened"
+          : "classifier probe failed; breaker stays open",
       attributes: {
         "classification.outcome": outcome,
         "classification.consecutive_failures": consecutiveFailures,
@@ -189,7 +206,11 @@ export function createJevClient(options: JevClientOptions): JevClient {
     breaker: () => ({ open: retryAt !== null && now() < retryAt, consecutiveFailures, retryAt }),
     async classify(request, hooks) {
       const startedAt = now();
-      const done = (outcome: JevOutcome, answers: ClassificationAnswers | null, status?: number): JevResult => {
+      const done = (
+        outcome: JevOutcome,
+        answers: ClassificationAnswers | null,
+        status?: number,
+      ): JevResult => {
         const result: JevResult = { outcome, answers, durationMs: now() - startedAt };
         if (status !== undefined) result.status = status;
         if (outcome === "answered") recordSuccess();
@@ -212,10 +233,17 @@ export function createJevClient(options: JevClientOptions): JevClient {
           if (signal.aborted) break;
           try {
             const outcome = await attempt(body, signal, hooks?.dispatched);
-            if (outcome.kind === "ok") return { ...done("answered", outcome.answers), model: outcome.model, usage: outcome.usage };
-            if (outcome.kind === "bad") return { ...done("bad_response", null), model: outcome.model, usage: outcome.usage };
+            if (outcome.kind === "ok")
+              return {
+                ...done("answered", outcome.answers),
+                model: outcome.model,
+                usage: outcome.usage,
+              };
+            if (outcome.kind === "bad")
+              return { ...done("bad_response", null), model: outcome.model, usage: outcome.usage };
             lastStatus = outcome.status;
-            if (!RETRY_STATUSES.has(outcome.status)) return done("http_error", null, outcome.status);
+            if (!RETRY_STATUSES.has(outcome.status))
+              return done("http_error", null, outcome.status);
             // Retry once, immediately: any backoff long enough to matter would
             // outlive the budget.
           } catch (err) {

@@ -56,7 +56,7 @@ export class NodeskAdapter extends BrowserAdapter {
       const company = card?.querySelector("h3")?.textContent?.trim() || "";
       const text = card?.textContent || "";
       const locMatch = text.match(
-        /Remote:\s*(.*?)(?:\n|Engineering|Design|Marketing|Sales|Product|Customer|Non|Operations|Other)/s
+        /Remote:\s*(.*?)(?:\n|Engineering|Design|Marketing|Sales|Product|Customer|Non|Operations|Other)/s,
       );
 
       jobs.push({

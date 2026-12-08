@@ -30,18 +30,25 @@ import { dropVectorsForDocuments } from "./vectors.js";
 export async function forgetCachedEnrichment(
   db: Database,
   root: string,
-  path: string
+  path: string,
 ): Promise<number | null> {
   const doc = db
     .prepare("SELECT id, title, asset_type, content_hash FROM documents WHERE path = ?")
-    .get(path) as { id: number; title: string; asset_type: string; content_hash: string | null } | null;
+    .get(path) as {
+    id: number;
+    title: string;
+    asset_type: string;
+    content_hash: string | null;
+  } | null;
   if (!doc) return null;
 
   // A vector left behind would keep the chunk out of the next run's work, so
   // stored vectors must be droppable before anything is forgotten.
   const vec = await loadVecSupport(db);
   if (!vec.ok && vecTableExists(db)) {
-    throw new Error(`Cannot drop stored vectors: sqlite-vec did not load (${vec.detail ?? vec.reason})`);
+    throw new Error(
+      `Cannot drop stored vectors: sqlite-vec did not load (${vec.detail ?? vec.reason})`,
+    );
   }
   const hasVectors = vec.ok;
 
@@ -59,7 +66,7 @@ function forgetDocument(
   db: Database,
   root: string,
   doc: { id: number; title: string },
-  hasVectors: boolean
+  hasVectors: boolean,
 ): number {
   const chunks = db
     .prepare("SELECT heading, content FROM chunks WHERE document_id = ?")
@@ -70,13 +77,15 @@ function forgetDocument(
   // back. Every chunk under a forgotten key is reset, not only this document's.
   const sharing = db.prepare(
     `SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id
-     WHERE d.asset_type = 'markdown' AND d.title = ? AND c.heading = ? AND c.content = ?`
+     WHERE d.asset_type = 'markdown' AND d.title = ? AND c.heading = ? AND c.content = ?`,
   );
   const clearContext = db.prepare("UPDATE chunks SET context = NULL WHERE id = ?");
   const dropVector = hasVectors ? db.prepare("DELETE FROM vec_chunks WHERE chunk_id = ?") : null;
   db.transaction(() => {
     for (const chunk of chunks) {
-      for (const { id } of sharing.all(doc.title, chunk.heading, chunk.content) as { id: number }[]) {
+      for (const { id } of sharing.all(doc.title, chunk.heading, chunk.content) as {
+        id: number;
+      }[]) {
         clearContext.run(id);
         dropVector?.run(id);
       }
@@ -89,22 +98,22 @@ function forgetAsset(
   db: Database,
   root: string,
   contentHash: string | null,
-  hasVectors: boolean
+  hasVectors: boolean,
 ): number {
   if (!contentHash) return 0;
   const twins = db
     .prepare(
       `SELECT id, path, title, asset_type FROM documents
-       WHERE asset_type != 'markdown' AND content_hash = ?`
+       WHERE asset_type != 'markdown' AND content_hash = ?`,
     )
     .all(contentHash) as { id: number; path: string; title: string; asset_type: string }[];
   const updateDoc = db.prepare("UPDATE documents SET content = ? WHERE id = ?");
   const updateChunk = db.prepare(
-    "UPDATE chunks SET content = ? WHERE document_id = ? AND chunk_index = 0"
+    "UPDATE chunks SET content = ? WHERE document_id = ? AND chunk_index = 0",
   );
   const deleteFts = db.prepare("DELETE FROM documents_fts WHERE rowid = ?");
   const insertFts = db.prepare(
-    "INSERT INTO documents_fts(rowid, title, summary, content, tags) VALUES (?, ?, '', ?, '')"
+    "INSERT INTO documents_fts(rowid, title, summary, content, tags) VALUES (?, ?, '', ?, '')",
   );
   db.transaction(() => {
     for (const twin of twins) {
@@ -114,7 +123,11 @@ function forgetAsset(
       deleteFts.run(twin.id);
       insertFts.run(twin.id, twin.title, placeholder);
     }
-    if (hasVectors) dropVectorsForDocuments(db, twins.map((t) => t.id));
+    if (hasVectors)
+      dropVectorsForDocuments(
+        db,
+        twins.map((t) => t.id),
+      );
   }).immediate();
   return forgetAssetEntries(root, contentHash);
 }

@@ -17,7 +17,12 @@ afterAll(async () => {
 });
 
 test("a flag that was there is put back with its whole descriptor, after two registrations", async () => {
-  Object.defineProperty(globalThis, ACT_FLAG, { value: false, writable: true, enumerable: false, configurable: true });
+  Object.defineProperty(globalThis, ACT_FLAG, {
+    value: false,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  });
   const planted = Object.getOwnPropertyDescriptor(globalThis, ACT_FLAG);
   const dom = await fixture();
   // A test file registers again after its import has: the second must not take the fixture's own flag as the original.
@@ -25,7 +30,10 @@ test("a flag that was there is put back with its whole descriptor, after two reg
   dom.registerLoadReportsDom();
   expect(scope[ACT_FLAG], "DOM_FIXTURE_SETS_THE_FLAG").toBe(true);
   await dom.unregisterLoadReportsDom();
-  expect(Object.getOwnPropertyDescriptor(globalThis, ACT_FLAG), "DOM_FIXTURE_PUTS_THE_FLAG_BACK").toEqual(planted);
+  expect(
+    Object.getOwnPropertyDescriptor(globalThis, ACT_FLAG),
+    "DOM_FIXTURE_PUTS_THE_FLAG_BACK",
+  ).toEqual(planted);
 });
 
 test("a flag that was not there is removed, after two registrations", async () => {
@@ -35,5 +43,8 @@ test("a flag that was not there is removed, after two registrations", async () =
   dom.registerLoadReportsDom();
   expect(scope[ACT_FLAG], "DOM_FIXTURE_SETS_THE_FLAG").toBe(true);
   await dom.unregisterLoadReportsDom();
-  expect(Object.getOwnPropertyDescriptor(globalThis, ACT_FLAG), "DOM_FIXTURE_REMOVES_THE_FLAG").toBeUndefined();
+  expect(
+    Object.getOwnPropertyDescriptor(globalThis, ACT_FLAG),
+    "DOM_FIXTURE_REMOVES_THE_FLAG",
+  ).toBeUndefined();
 });

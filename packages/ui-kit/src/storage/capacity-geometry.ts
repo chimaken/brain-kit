@@ -155,6 +155,7 @@ export function tickLayout(
     veryLow,
     gapPx,
     collapsed: gapPx < TICK_COLLAPSE_PX,
-    split: gapPx >= TICK_SPLIT_PX && lowRoom >= need(labels.low) && veryLowRoom >= need(labels.veryLow),
+    split:
+      gapPx >= TICK_SPLIT_PX && lowRoom >= need(labels.low) && veryLowRoom >= need(labels.veryLow),
   };
 }

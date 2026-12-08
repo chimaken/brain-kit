@@ -102,7 +102,7 @@ export function planClassification(textParts: readonly string[]): Classification
 /** The blocks the answers yield, anchored; candidates the answers leave alone are absent. */
 export function applyClassification(
   plan: ClassificationPlan,
-  answers: ClassificationAnswers
+  answers: ClassificationAnswers,
 ): MessageBlock[] {
   const out: MessageBlock[] = [];
   for (const { partIndex, candidate } of plan.candidates) {
@@ -162,7 +162,7 @@ export interface QuestionObservation {
 export function observeClassification(
   plan: ClassificationPlan,
   answers: ClassificationAnswers,
-  blocks: readonly MessageBlock[]
+  blocks: readonly MessageBlock[],
 ): QuestionObservation[] {
   const drawn = new Set(blocks.map((block) => `${block.partIndex}:${block.start}:${block.end}`));
   // The asked question ids, grouped by the candidate they name, in the order
@@ -176,7 +176,9 @@ export function observeClassification(
   }
   const out: QuestionObservation[] = [];
   for (const { partIndex, candidate } of plan.candidates) {
-    const outcome = drawn.has(`${partIndex}:${candidate.start}:${candidate.end}`) ? "swapped" : "kept";
+    const outcome = drawn.has(`${partIndex}:${candidate.start}:${candidate.end}`)
+      ? "swapped"
+      : "kept";
     const prefix = `${candidate.id}.`;
     for (const id of asked.get(candidate.id) ?? []) {
       const answer = answers[id];

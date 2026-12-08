@@ -8,21 +8,41 @@
  * Actor never changes it.
  */
 import {
-  APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES,
-  type ApifyEnvelope, type ApifyOperation, type ApifyToolName,
+  APIFY_DESCRIPTIONS,
+  APIFY_INPUT_SCHEMAS,
+  APIFY_OPERATIONS,
+  APIFY_TOOL_NAMES,
+  type ApifyEnvelope,
+  type ApifyOperation,
+  type ApifyToolName,
 } from "@schlessera/brain-apify/internal/catalog";
 import { defineToolContract, type ToolContract } from "./contract.js";
 
-export type { ApifyEnvelope, ApifyErrorCode, ApifyOperation, ApifyToolName } from "@schlessera/brain-apify/internal/catalog";
-export { APIFY_ERROR_CODES, APIFY_GUIDANCE, APIFY_OPERATIONS, APIFY_TOOL_NAMES, apifyOperationOf } from "@schlessera/brain-apify/internal/catalog";
+export type {
+  ApifyEnvelope,
+  ApifyErrorCode,
+  ApifyOperation,
+  ApifyToolName,
+} from "@schlessera/brain-apify/internal/catalog";
+export {
+  APIFY_ERROR_CODES,
+  APIFY_GUIDANCE,
+  APIFY_OPERATIONS,
+  APIFY_TOOL_NAMES,
+  apifyOperationOf,
+} from "@schlessera/brain-apify/internal/catalog";
 
 /** The ten contracts, in the order discovery leads to execution. */
-export const APIFY_TOOL_CONTRACTS: readonly ToolContract<ApifyToolName>[] = Object.freeze(APIFY_OPERATIONS.map((operation: ApifyOperation) => defineToolContract({
-  name: APIFY_TOOL_NAMES[operation],
-  input: APIFY_INPUT_SCHEMAS[operation],
-  description: APIFY_DESCRIPTIONS[operation],
-  brief: name => `- \`${name}\`: ${APIFY_DESCRIPTIONS[operation]}`,
-})));
+export const APIFY_TOOL_CONTRACTS: readonly ToolContract<ApifyToolName>[] = Object.freeze(
+  APIFY_OPERATIONS.map((operation: ApifyOperation) =>
+    defineToolContract({
+      name: APIFY_TOOL_NAMES[operation],
+      input: APIFY_INPUT_SCHEMAS[operation],
+      description: APIFY_DESCRIPTIONS[operation],
+      brief: (name) => `- \`${name}\`: ${APIFY_DESCRIPTIONS[operation]}`,
+    }),
+  ),
+);
 
 /** What a backend hands the host: the tool and its parsed input, nothing else. */
 export interface ApifyToolCall {

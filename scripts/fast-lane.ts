@@ -12,7 +12,7 @@
 export const CORE_PACKAGES = ["ui-react", "ui-kit", "ui-server", "core"] as const;
 
 export function isCorePackagePath(path: string): boolean {
-  return CORE_PACKAGES.some(name => path.startsWith(`packages/${name}/`));
+  return CORE_PACKAGES.some((name) => path.startsWith(`packages/${name}/`));
 }
 
 /** True when any changed path lies under a core package: the full lane. */
@@ -21,8 +21,18 @@ export function touchesCorePackages(paths: readonly string[]): boolean {
 }
 
 if (import.meta.main) {
-  const paths = (await Bun.stdin.text()).split("\n").map(line => line.trim()).filter(Boolean);
-  if (!paths.length) { console.error("usage: gh pr diff <pr> --name-only | bun scripts/fast-lane.ts (no changed paths were read)"); process.exit(2); }
+  const paths = (await Bun.stdin.text())
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!paths.length) {
+    console.error(
+      "usage: gh pr diff <pr> --name-only | bun scripts/fast-lane.ts (no changed paths were read)",
+    );
+    process.exit(2);
+  }
   const corePaths = paths.filter(isCorePackagePath);
-  console.log(JSON.stringify({ lane: corePaths.length ? "full" : "fast", paths: paths.length, corePaths }));
+  console.log(
+    JSON.stringify({ lane: corePaths.length ? "full" : "fast", paths: paths.length, corePaths }),
+  );
 }

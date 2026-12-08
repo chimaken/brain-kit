@@ -73,16 +73,22 @@ describe("independent UI clients", () => {
   });
 
   test("a failed or cancelled request cannot affect another client's request", async () => {
-    const bad = createBrainApi(() => "/api", async () => Response.json({ error: "Unavailable" }, { status: 503 }));
+    const bad = createBrainApi(
+      () => "/api",
+      async () => Response.json({ error: "Unavailable" }, { status: 503 }),
+    );
     const good = createBrainApi(() => "/api", transport().request);
     await expect(bad.health()).rejects.toThrow("Unavailable");
     await expect(good.health()).resolves.toHaveProperty("ok", true);
     const cancel = new AbortController();
     cancel.abort();
-    const cancelled = createBrainApi(() => "/api", async (_url, init) => {
-      init?.signal?.throwIfAborted();
-      return Response.json({});
-    });
+    const cancelled = createBrainApi(
+      () => "/api",
+      async (_url, init) => {
+        init?.signal?.throwIfAborted();
+        return Response.json({});
+      },
+    );
     await expect(cancelled.brainSearch("test", { signal: cancel.signal })).rejects.toThrow();
     await expect(good.health()).resolves.toHaveProperty("ok", true);
   });
@@ -104,7 +110,11 @@ describe("root-owned backend URLs", () => {
     const config = createBrainUiConfig();
     expect(apiBaseFor(config)).toBe("/api");
     expect(getBackendUrlFor(config, "/api/brain/whatsup")).toBe("/api/brain/whatsup");
-    expect(getWsUrlFor(config, { protocol: "https:", host: "ui.example:8443" })).toBe("wss://ui.example:8443/ws");
-    expect(getWsUrlFor(config, { protocol: "http:", host: "localhost:3000" })).toBe("ws://localhost:3000/ws");
+    expect(getWsUrlFor(config, { protocol: "https:", host: "ui.example:8443" })).toBe(
+      "wss://ui.example:8443/ws",
+    );
+    expect(getWsUrlFor(config, { protocol: "http:", host: "localhost:3000" })).toBe(
+      "ws://localhost:3000/ws",
+    );
   });
 });

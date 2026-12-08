@@ -21,22 +21,29 @@ export const ACTION_PINS = {
 } as const;
 type ActionPin = keyof typeof ACTION_PINS;
 
-const split = (pin: string): [string, string] => [pin.slice(0, pin.lastIndexOf("@")), pin.slice(pin.lastIndexOf("@") + 1)];
+const split = (pin: string): [string, string] => [
+  pin.slice(0, pin.lastIndexOf("@")),
+  pin.slice(pin.lastIndexOf("@") + 1),
+];
 
 /** The `uses:` value for a reviewed action release: `owner/name@<commit>`. */
 export function pinned(pin: ActionPin): string {
   return `${split(pin)[0]}@${ACTION_PINS[pin]}`;
 }
 
-const REVIEWED = new Map<string, string>(Object.entries(ACTION_PINS).map(([pin, sha]) => [`${split(pin)[0]}@${sha}`, split(pin)[1]]));
+const REVIEWED = new Map<string, string>(
+  Object.entries(ACTION_PINS).map(([pin, sha]) => [`${split(pin)[0]}@${sha}`, split(pin)[1]]),
+);
 const USES_LINE = /^\s*(?:-\s*)?uses:\s*(.*?)\s*$/;
 
 /** Every `uses:` value a parsed workflow carries, wherever its YAML spells it. */
 function parsedUses(value: unknown, found: string[] = []): string[] {
   if (Array.isArray(value)) for (const entry of value) parsedUses(entry, found);
-  else if (value && typeof value === "object") for (const [key, entry] of Object.entries(value)) {
-    if (key === "uses") found.push(String(entry)); else parsedUses(entry, found);
-  }
+  else if (value && typeof value === "object")
+    for (const [key, entry] of Object.entries(value)) {
+      if (key === "uses") found.push(String(entry));
+      else parsedUses(entry, found);
+    }
   return found;
 }
 
@@ -48,9 +55,14 @@ function parsedUses(value: unknown, found: string[] = []): string[] {
  * reference cannot pass unread.
  */
 export function actionPinProblems(text: string, file: string): string[] {
-  const problems: string[] = [], fail = (message: string) => problems.push(`${file}: ${message}`);
+  const problems: string[] = [],
+    fail = (message: string) => problems.push(`${file}: ${message}`);
   let parsed: unknown;
-  try { parsed = Bun.YAML.parse(text); } catch { return [`${file}: invalid YAML`]; }
+  try {
+    parsed = Bun.YAML.parse(text);
+  } catch {
+    return [`${file}: invalid YAML`];
+  }
   let lines = 0;
   for (const line of text.split("\n")) {
     const value = USES_LINE.exec(line)?.[1];
@@ -58,13 +70,22 @@ export function actionPinProblems(text: string, file: string): string[] {
     lines++;
     if (LOCAL_ACTION.test(value)) continue;
     const match = /^([^\s@"'#]+)@([0-9a-f]{40})\s+#\s+(\S+)$/.exec(value);
-    if (!match) { fail(`action reference must be a full commit followed by its tag comment, not: ${value}`); continue; }
+    if (!match) {
+      fail(`action reference must be a full commit followed by its tag comment, not: ${value}`);
+      continue;
+    }
     const tag = REVIEWED.get(`${match[1]}@${match[2]}`);
     if (!tag) fail(`${match[1]}@${match[2]} is not a reviewed pin in scripts/action-pins.ts`);
-    else if (tag !== match[3]) fail(`${match[1]}@${match[2]} is the reviewed commit of ${tag}, not ${match[3]}`);
+    else if (tag !== match[3])
+      fail(`${match[1]}@${match[2]} is the reviewed commit of ${tag}, not ${match[3]}`);
   }
   const uses = parsedUses(parsed);
-  for (const value of uses) if (!REVIEWED.has(value) && !LOCAL_ACTION.test(value)) fail(`${value} is not a reviewed action commit`);
-  if (uses.length !== lines) fail(`${uses.length} action references but ${lines} readable uses: lines; write each as its own block line`);
+  for (const value of uses)
+    if (!REVIEWED.has(value) && !LOCAL_ACTION.test(value))
+      fail(`${value} is not a reviewed action commit`);
+  if (uses.length !== lines)
+    fail(
+      `${uses.length} action references but ${lines} readable uses: lines; write each as its own block line`,
+    );
   return [...new Set(problems)];
 }

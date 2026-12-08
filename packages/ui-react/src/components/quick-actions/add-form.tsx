@@ -93,8 +93,22 @@ export function AddForm(p: AddFormProps) {
             </div>
           )}
           <div className="flex gap-2">
-            <Button label="Add another" icon="add" tone="ghost" size="sm" block={false} onClick={p.onAddAnother} />
-            <Button label="Done" icon="confirm" tone="primary" size="sm" block={false} onClick={p.onClose} />
+            <Button
+              label="Add another"
+              icon="add"
+              tone="ghost"
+              size="sm"
+              block={false}
+              onClick={p.onAddAnother}
+            />
+            <Button
+              label="Done"
+              icon="confirm"
+              tone="primary"
+              size="sm"
+              block={false}
+              onClick={p.onClose}
+            />
           </div>
         </div>
       </div>

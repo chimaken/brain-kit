@@ -5,7 +5,10 @@
  */
 import type { AskUserFormSpec, AskUserRankSpec } from "@schlessera/brain-ui-sdk/protocol";
 
-export function rankReaskMessage(rank: Pick<AskUserRankSpec, "prompt" | "items" | "cutoff">, order: string[]): string {
+export function rankReaskMessage(
+  rank: Pick<AskUserRankSpec, "prompt" | "items" | "cutoff">,
+  order: string[],
+): string {
   const labels = new Map(rank.items.map((item) => [item.id, item.label]));
   return [
     `Answering “${rank.prompt}”:`,

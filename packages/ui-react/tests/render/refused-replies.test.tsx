@@ -17,7 +17,12 @@ import { installSmokeHarness, PageSocket, flushPromises, render } from "./smoke-
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import { BrainUiClient } from "@schlessera/brain-ui-sdk/client";
-import { ASK_RECEIPTS_CAPABILITY, PROTOCOL_REV, type ClientMessage, type ServerLocationRequest } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  ASK_RECEIPTS_CAPABILITY,
+  PROTOCOL_REV,
+  type ClientMessage,
+  type ServerLocationRequest,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
@@ -38,7 +43,18 @@ const ECHO_HOST_HELLO = { type: "server_hello", protocolRev: PROTOCOL_REV, capab
 const TRACKED = 256;
 /** What the stubbed canvas exports, and so what the mask reply carries. */
 const MASK_PNG = "iVBORw0KGgo=";
-const POSITION = { coords: { latitude: 38.4, longitude: 20.7, accuracy: 12, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: 1 } as GeolocationPosition;
+const POSITION = {
+  coords: {
+    latitude: 38.4,
+    longitude: 20.7,
+    accuracy: 12,
+    altitude: null,
+    altitudeAccuracy: null,
+    heading: null,
+    speed: null,
+  },
+  timestamp: 1,
+} as GeolocationPosition;
 
 type Frame = Record<string, unknown>;
 
@@ -49,9 +65,14 @@ type Frame = Record<string, unknown>;
 function holdGeolocation() {
   const original = Object.getOwnPropertyDescriptor(navigator, "geolocation");
   const calls: { success: PositionCallback; failure?: PositionErrorCallback | null }[] = [];
-  Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
-    getCurrentPosition: (success: PositionCallback, failure?: PositionErrorCallback | null) => { calls.push({ success, failure }); },
-  } });
+  Object.defineProperty(navigator, "geolocation", {
+    configurable: true,
+    value: {
+      getCurrentPosition: (success: PositionCallback, failure?: PositionErrorCallback | null) => {
+        calls.push({ success, failure });
+      },
+    },
+  });
   const restore = () => {
     if (original) Object.defineProperty(navigator, "geolocation", original);
     else Reflect.deleteProperty(navigator, "geolocation");
@@ -62,7 +83,14 @@ function holdGeolocation() {
 /** The chat page on a root whose socket is open to a current host, which may offer `capabilities`. */
 async function page(capabilities: Record<string, boolean> = {}) {
   globalThis.fetch = (async () =>
-    Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] })) as unknown as typeof fetch;
+    Response.json({
+      entries: [],
+      providers: [],
+      backends: {},
+      slugs: {},
+      models: [],
+      sessions: [],
+    })) as unknown as typeof fetch;
   globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
   const geolocation = holdGeolocation();
   const root = createBrainUiRoot({ storage: null });
@@ -75,18 +103,30 @@ async function page(capabilities: Record<string, boolean> = {}) {
     socket.deliver({ type: "text_delta", text: "Charting the course home." });
     root.connection.flushChatDeltas();
   });
-  const view = render(<BrainUiProvider root={root}><ChatPage /></BrainUiProvider>);
+  const view = render(
+    <BrainUiProvider root={root}>
+      <ChatPage />
+    </BrainUiProvider>,
+  );
   await act(flushPromises);
-  const frames = (type: string) => socket.sent.map((raw) => JSON.parse(raw) as Frame).filter((f) => f.type === type);
+  const frames = (type: string) =>
+    socket.sent.map((raw) => JSON.parse(raw) as Frame).filter((f) => f.type === type);
   /**
    * A runaway turn asks for more: after this many later requests the client
    * no longer knows the turn of any request before them.
    */
   const crowdOut = () => {
-    for (let i = 0; i < TRACKED; i++) deliver({ type: "location_request", requestId: `crowd-${i}`, turnId: "turn-crowd" });
+    for (let i = 0; i < TRACKED; i++)
+      deliver({ type: "location_request", requestId: `crowd-${i}`, turnId: "turn-crowd" });
   };
   const done = () => {
-    try { view.unmount(); release(); root.dispose(); } finally { geolocation.restore(); }
+    try {
+      view.unmount();
+      release();
+      root.dispose();
+    } finally {
+      geolocation.restore();
+    }
   };
   return { root, socket, view, deliver, frames, crowdOut, geolocation, done };
 }
@@ -106,10 +146,21 @@ function stubCanvas(): () => void {
   const getContext = Object.getOwnPropertyDescriptor(proto, "getContext");
   const toDataURL = Object.getOwnPropertyDescriptor(proto, "toDataURL");
   const context = new Proxy({}, { get: () => () => {}, set: () => true });
-  Object.defineProperty(proto, "getContext", { configurable: true, writable: true, value: () => context });
-  Object.defineProperty(proto, "toDataURL", { configurable: true, writable: true, value: () => `data:image/png;base64,${MASK_PNG}` });
+  Object.defineProperty(proto, "getContext", {
+    configurable: true,
+    writable: true,
+    value: () => context,
+  });
+  Object.defineProperty(proto, "toDataURL", {
+    configurable: true,
+    writable: true,
+    value: () => `data:image/png;base64,${MASK_PNG}`,
+  });
   return () => {
-    for (const [key, descriptor] of [["getContext", getContext], ["toDataURL", toDataURL]] as const) {
+    for (const [key, descriptor] of [
+      ["getContext", getContext],
+      ["toDataURL", toDataURL],
+    ] as const) {
       if (descriptor) Object.defineProperty(proto, key, descriptor);
       else Reflect.deleteProperty(proto, key);
     }
@@ -125,34 +176,71 @@ function paint(view: ReturnType<typeof render>): void {
   fireEvent.pointerUp(canvas, { pointerId: 1 });
 }
 
-const MASK_REQUEST = { type: "mask_request", requestId: "mask-sail", imagePath: "photos/raft-at-ogygia.jpg", instruction: "the torn sail" };
+const MASK_REQUEST = {
+  type: "mask_request",
+  requestId: "mask-sail",
+  imagePath: "photos/raft-at-ogygia.jpg",
+  instruction: "the torn sail",
+};
 const MARKUP_REQUEST = {
-  type: "markup_request", requestId: "markup-raft", imagePath: "photos/raft-at-ogygia.jpg", instruction: "mark where the mast goes",
-  width: 640, height: 480, maxBytes: 52_428_800, uploadPath: "/markup/markup-raft", sourcePath: "/markup/markup-raft/source",
+  type: "markup_request",
+  requestId: "markup-raft",
+  imagePath: "photos/raft-at-ogygia.jpg",
+  instruction: "mark where the mast goes",
+  width: 640,
+  height: 480,
+  maxBytes: 52_428_800,
+  uploadPath: "/markup/markup-raft",
+  sourcePath: "/markup/markup-raft/source",
 };
 const ASK_REQUEST = {
-  type: "ask_user_request", requestId: "ask-harbour",
-  questions: [{ question: "Which harbour first?", header: "Harbour", multiSelect: false, options: [{ label: "Ithaca", description: "Home" }, { label: "Pylos", description: "Nestor's court" }] }],
+  type: "ask_user_request",
+  requestId: "ask-harbour",
+  questions: [
+    {
+      question: "Which harbour first?",
+      header: "Harbour",
+      multiSelect: false,
+      options: [
+        { label: "Ithaca", description: "Home" },
+        { label: "Pylos", description: "Nestor's court" },
+      ],
+    },
+  ],
 };
 
 describe("ask cancel (#5421)", () => {
   const exchange = (root: ReturnType<typeof createBrainUiRoot>) =>
-    activeChat(root.stores.chat.getState()).messages.flatMap((m) => m.askUserExchanges ?? []).find((e) => e.requestId === ASK_REQUEST.requestId);
-  const dismiss = (view: ReturnType<typeof render>) => view.getAllByRole("button").find((b) => b.textContent === "Dismiss");
+    activeChat(root.stores.chat.getState())
+      .messages.flatMap((m) => m.askUserExchanges ?? [])
+      .find((e) => e.requestId === ASK_REQUEST.requestId);
+  const dismiss = (view: ReturnType<typeof render>) =>
+    view.getAllByRole("button").find((b) => b.textContent === "Dismiss");
 
   test("Dismiss names the ask's own turn, which the client has forgotten", async () => {
     const p = await page();
     try {
       p.deliver({ ...ASK_REQUEST, turnId: TURN });
       p.crowdOut();
-      expectForgotten(p.root, { type: "ask_user_cancel", requestId: ASK_REQUEST.requestId, reason: "probe" });
+      expectForgotten(p.root, {
+        type: "ask_user_cancel",
+        requestId: ASK_REQUEST.requestId,
+        reason: "probe",
+      });
       expect(exchange(p.root)?.turnId, "the card holds its request's turn").toBe(TURN);
       fireEvent.click(dismiss(p.view)!);
       expect(p.frames("ask_user_cancel"), "the cancel names the ask's turn").toEqual([
-        { type: "ask_user_cancel", requestId: ASK_REQUEST.requestId, reason: "User dismissed", turnId: TURN },
+        {
+          type: "ask_user_cancel",
+          requestId: ASK_REQUEST.requestId,
+          reason: "User dismissed",
+          turnId: TURN,
+        },
       ]);
       expect(exchange(p.root)?.cancelled, "a cancel that went out dismisses the card").toBe(true);
-    } finally { p.done(); }
+    } finally {
+      p.done();
+    }
   });
 
   test("a cancel the client does not send leaves the card waiting", async () => {
@@ -165,7 +253,9 @@ describe("ask cancel (#5421)", () => {
       expect(p.frames("ask_user_cancel"), "nothing went out").toEqual([]);
       expect(exchange(p.root)?.cancelled, "the card is not dismissed").toBeUndefined();
       expect(dismiss(p.view), "the card still offers Dismiss").toBeDefined();
-    } finally { p.done(); }
+    } finally {
+      p.done();
+    }
   });
 
   test("a cancel the client does not send keeps an answer this device could not save", async () => {
@@ -176,14 +266,20 @@ describe("ask cancel (#5421)", () => {
       // This root keeps nothing on the device, so the answer is refused as not saved and waits for Try again.
       const sessionId = p.root.stores.chat.getState().activeSessionId;
       await act(async () => {
-        await p.root.answers.submit({ requestId: ASK_REQUEST.requestId, sessionId, payload: { kind: "ask_user", answers: { "Which harbour first?": "Ithaca" } } });
+        await p.root.answers.submit({
+          requestId: ASK_REQUEST.requestId,
+          sessionId,
+          payload: { kind: "ask_user", answers: { "Which harbour first?": "Ithaca" } },
+        });
       });
       const delivery = () => p.root.stores.chat.getState().deliveries[ASK_REQUEST.requestId];
       expect(delivery()?.state, "the answer was not saved").toBe("notSaved");
       fireEvent.click(dismiss(p.view)!);
       expect(p.frames("ask_user_cancel"), "nothing went out").toEqual([]);
       expect(delivery()?.state, "the unsaved answer is kept for Try again").toBe("notSaved");
-    } finally { p.done(); }
+    } finally {
+      p.done();
+    }
   });
 });
 
@@ -194,23 +290,53 @@ describe("mask editor (#5421)", () => {
     try {
       p.deliver({ ...MASK_REQUEST, turnId: TURN });
       p.crowdOut();
-      expectForgotten(p.root, { type: "mask_error", requestId: MASK_REQUEST.requestId, code: "cancelled", message: "probe" });
+      expectForgotten(p.root, {
+        type: "mask_error",
+        requestId: MASK_REQUEST.requestId,
+        code: "cancelled",
+        message: "probe",
+      });
       paint(p.view);
       fireEvent.click(p.view.getByRole("button", { name: "Use this area" }));
       expect(p.frames("mask_response"), "the mask names its request's turn").toEqual([
-        { type: "mask_response", requestId: MASK_REQUEST.requestId, maskPng: MASK_PNG, turnId: TURN },
+        {
+          type: "mask_response",
+          requestId: MASK_REQUEST.requestId,
+          maskPng: MASK_PNG,
+          turnId: TURN,
+        },
       ]);
-      expect(p.root.stores.mask.getState().request, "a mask that went out closes the editor").toBeNull();
+      expect(
+        p.root.stores.mask.getState().request,
+        "a mask that went out closes the editor",
+      ).toBeNull();
 
       p.deliver({ ...MASK_REQUEST, requestId: "mask-hull", turnId: TURN });
       p.crowdOut();
-      expectForgotten(p.root, { type: "mask_error", requestId: "mask-hull", code: "cancelled", message: "probe" });
+      expectForgotten(p.root, {
+        type: "mask_error",
+        requestId: "mask-hull",
+        code: "cancelled",
+        message: "probe",
+      });
       fireEvent.click(p.view.getByRole("button", { name: "Cancel" }));
       expect(p.frames("mask_error"), "the cancel names its request's turn").toEqual([
-        { type: "mask_error", requestId: "mask-hull", code: "cancelled", message: "The user closed the mask editor", turnId: TURN },
+        {
+          type: "mask_error",
+          requestId: "mask-hull",
+          code: "cancelled",
+          message: "The user closed the mask editor",
+          turnId: TURN,
+        },
       ]);
-      expect(p.root.stores.mask.getState().request, "a cancel that went out closes the editor").toBeNull();
-    } finally { p.done(); restoreCanvas(); }
+      expect(
+        p.root.stores.mask.getState().request,
+        "a cancel that went out closes the editor",
+      ).toBeNull();
+    } finally {
+      p.done();
+      restoreCanvas();
+    }
   });
 
   test("a mask or cancel the client does not send leaves the editor open", async () => {
@@ -221,12 +347,24 @@ describe("mask editor (#5421)", () => {
       paint(p.view);
       fireEvent.click(p.view.getByRole("button", { name: "Use this area" }));
       expect(p.frames("mask_response"), "no mask went out").toEqual([]);
-      expect(p.root.stores.mask.getState().request?.requestId, "the editor stays open after a refused mask").toBe(MASK_REQUEST.requestId);
+      expect(
+        p.root.stores.mask.getState().request?.requestId,
+        "the editor stays open after a refused mask",
+      ).toBe(MASK_REQUEST.requestId);
       fireEvent.click(p.view.getByRole("button", { name: "Cancel" }));
       expect(p.frames("mask_error"), "no cancel went out").toEqual([]);
-      expect(p.root.stores.mask.getState().request?.requestId, "the editor stays open after a refused cancel").toBe(MASK_REQUEST.requestId);
-      expect(p.view.getByRole("button", { name: "Use this area" }), "the editor is still drawn").toBeTruthy();
-    } finally { p.done(); restoreCanvas(); }
+      expect(
+        p.root.stores.mask.getState().request?.requestId,
+        "the editor stays open after a refused cancel",
+      ).toBe(MASK_REQUEST.requestId);
+      expect(
+        p.view.getByRole("button", { name: "Use this area" }),
+        "the editor is still drawn",
+      ).toBeTruthy();
+    } finally {
+      p.done();
+      restoreCanvas();
+    }
   });
 });
 
@@ -236,12 +374,27 @@ describe("markup editor (#5421)", () => {
     try {
       p.deliver({ ...MARKUP_REQUEST, turnId: TURN });
       p.crowdOut();
-      expectForgotten(p.root, { type: "markup_error", requestId: MARKUP_REQUEST.requestId, code: "cancelled", message: "probe" });
+      expectForgotten(p.root, {
+        type: "markup_error",
+        requestId: MARKUP_REQUEST.requestId,
+        code: "cancelled",
+        message: "probe",
+      });
       const close = await p.view.findByRole("button", { name: "Close" });
-      await act(async () => { fireEvent.click(close); });
-      expect(p.frames("markup_error").map((f) => f.turnId), "the decline names its request's turn").toEqual([TURN]);
-      expect(p.root.stores.markup.getState().request, "a decline that went out closes the editor").toBeNull();
-    } finally { p.done(); }
+      await act(async () => {
+        fireEvent.click(close);
+      });
+      expect(
+        p.frames("markup_error").map((f) => f.turnId),
+        "the decline names its request's turn",
+      ).toEqual([TURN]);
+      expect(
+        p.root.stores.markup.getState().request,
+        "a decline that went out closes the editor",
+      ).toBeNull();
+    } finally {
+      p.done();
+    }
   });
 
   test("a decline the client does not send leaves the editor open", async () => {
@@ -249,10 +402,16 @@ describe("markup editor (#5421)", () => {
     try {
       p.deliver(MARKUP_REQUEST);
       const close = await p.view.findByRole("button", { name: "Close" });
-      await act(async () => { fireEvent.click(close); });
+      await act(async () => {
+        fireEvent.click(close);
+      });
       expect(p.frames("markup_error"), "no decline went out").toEqual([]);
-      expect(p.root.stores.markup.getState().request?.requestId, "the editor stays open").toBe(MARKUP_REQUEST.requestId);
-    } finally { p.done(); }
+      expect(p.root.stores.markup.getState().request?.requestId, "the editor stays open").toBe(
+        MARKUP_REQUEST.requestId,
+      );
+    } finally {
+      p.done();
+    }
   });
 });
 
@@ -264,14 +423,30 @@ describe("location (#5421)", () => {
       p.deliver({ type: "location_request", requestId: "loc-denied", turnId: TURN });
       const [found, denied] = p.geolocation.calls;
       p.crowdOut();
-      expectForgotten(p.root, { type: "location_error", requestId: "loc-found", code: 0, message: "probe" });
+      expectForgotten(p.root, {
+        type: "location_error",
+        requestId: "loc-found",
+        code: 0,
+        message: "probe",
+      });
       act(() => {
         found!.success(POSITION);
-        denied!.failure!({ code: 1, message: "User denied Geolocation" } as GeolocationPositionError);
+        denied!.failure!({
+          code: 1,
+          message: "User denied Geolocation",
+        } as GeolocationPositionError);
       });
-      expect(p.frames("location_response").map((f) => [f.requestId, f.turnId]), "the position names its request's turn").toEqual([["loc-found", TURN]]);
-      expect(p.frames("location_error").map((f) => [f.requestId, f.turnId]), "the error names its request's turn").toEqual([["loc-denied", TURN]]);
-    } finally { p.done(); }
+      expect(
+        p.frames("location_response").map((f) => [f.requestId, f.turnId]),
+        "the position names its request's turn",
+      ).toEqual([["loc-found", TURN]]);
+      expect(
+        p.frames("location_error").map((f) => [f.requestId, f.turnId]),
+        "the error names its request's turn",
+      ).toEqual([["loc-denied", TURN]]);
+    } finally {
+      p.done();
+    }
   });
 
   test("the answer reports whether it went out", async () => {
@@ -286,11 +461,15 @@ describe("location (#5421)", () => {
       onStatusChange: () => {},
       onClose: () => {},
       onProtocolError: () => {},
-      createClient: (options) => new BrainUiClient({ ...options, socketFactory: () => {
-        const socket = new PageSocket();
-        sockets.push(socket);
-        return socket as unknown as WebSocket;
-      } }),
+      createClient: (options) =>
+        new BrainUiClient({
+          ...options,
+          socketFactory: () => {
+            const socket = new PageSocket();
+            sockets.push(socket);
+            return socket as unknown as WebSocket;
+          },
+        }),
     });
     const release = lease.acquire(() => lease.close());
     try {
@@ -299,20 +478,38 @@ describe("location (#5421)", () => {
       socket.deliver(ECHO_HOST_HELLO);
       const ask = (request: ServerLocationRequest) => {
         socket.deliver(request);
-        const answered = answerLocationRequest(request, lease.pinned(() => true));
+        const answered = answerLocationRequest(
+          request,
+          lease.pinned(() => true),
+        );
         geolocation.calls.at(-1)!.success(POSITION);
         return answered;
       };
-      const replies = () => socket.sent.map((raw) => JSON.parse(raw) as Frame).filter((f) => f.type === "location_response");
+      const replies = () =>
+        socket.sent
+          .map((raw) => JSON.parse(raw) as Frame)
+          .filter((f) => f.type === "location_response");
 
-      expect(await ask({ type: "location_request", requestId: "loc-bound", turnId: TURN }), "an answer that went out reports it").toBe(true);
+      expect(
+        await ask({ type: "location_request", requestId: "loc-bound", turnId: TURN }),
+        "an answer that went out reports it",
+      ).toBe(true);
       expect(replies().map((f) => f.requestId)).toEqual(["loc-bound"]);
       // A request that named no turn: the client does not send its answer.
-      expect(await ask({ type: "location_request", requestId: "loc-unbound" }), "an answer the client refused reports it").toBe(false);
-      expect(replies().map((f) => f.requestId), "nothing more went out").toEqual(["loc-bound"]);
+      expect(
+        await ask({ type: "location_request", requestId: "loc-unbound" }),
+        "an answer the client refused reports it",
+      ).toBe(false);
+      expect(
+        replies().map((f) => f.requestId),
+        "nothing more went out",
+      ).toEqual(["loc-bound"]);
 
       // An answer that arrives after its socket was replaced is dropped.
-      const late = answerLocationRequest({ type: "location_request", requestId: "loc-late", turnId: TURN }, lease.pinned(() => true));
+      const late = answerLocationRequest(
+        { type: "location_request", requestId: "loc-late", turnId: TURN },
+        lease.pinned(() => true),
+      );
       lease.close();
       geolocation.calls.at(-1)!.success(POSITION);
       expect(await late, "an answer the pinned channel dropped reports it").toBe(false);

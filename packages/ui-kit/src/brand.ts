@@ -81,7 +81,10 @@ export const WEB_APP_MANIFEST_ICONS: readonly WebAppManifestIcon[] = [
 ];
 
 /** The manifest's `theme_color` and `background_color`, both the icon tile's dark ground (#1423 §6). */
-export const WEB_APP_COLORS = { theme_color: BRAND_ICON_GROUND, background_color: BRAND_ICON_GROUND } as const;
+export const WEB_APP_COLORS = {
+  theme_color: BRAND_ICON_GROUND,
+  background_color: BRAND_ICON_GROUND,
+} as const;
 
 /** One `<link>` a host page declares for its tab and home-screen icons. */
 export interface HtmlIconLink {

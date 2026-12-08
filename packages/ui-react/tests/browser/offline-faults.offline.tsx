@@ -23,15 +23,31 @@ import { DeepgramClient } from "../../src/voice/asr-deepgram.js";
 import { createIndexedDbAnswerStorage } from "../../src/lib/answer-delivery/storage.js";
 import type { QueuedAnswer } from "../../src/lib/answer-delivery/types.js";
 import { AUDIO_FIXTURES, FIXTURE_TONE_HZ, generateWav } from "./offline/audio-fixtures.ts";
-import { installFaultNetwork, type FaultNetwork, type FaultNetworkOptions } from "./offline/fault-network.ts";
-import { dominantFrequency, hidePage, installWavMicrophone, watchMicrophone } from "./offline/fake-microphone.ts";
+import {
+  installFaultNetwork,
+  type FaultNetwork,
+  type FaultNetworkOptions,
+} from "./offline/fault-network.ts";
+import {
+  dominantFrequency,
+  hidePage,
+  installWavMicrophone,
+  watchMicrophone,
+} from "./offline/fake-microphone.ts";
 import { failIndexedDbWrites } from "./offline/indexeddb-faults.ts";
 import { openScene } from "./offline/scene.ts";
 
 const HELLO = { type: "server_hello", protocolRev: 5, capabilities: {} };
 /** The FFT resolution at 48 kHz is about 12 Hz. */
 const TONE_TOLERANCE_HZ = 25;
-const RAW_AUDIO = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } };
+const RAW_AUDIO = {
+  audio: {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: 1,
+  },
+};
 
 function network(ctx: TestContext, options: FaultNetworkOptions = {}): FaultNetwork {
   const net = installFaultNetwork(options);
@@ -39,9 +55,12 @@ function network(ctx: TestContext, options: FaultNetworkOptions = {}): FaultNetw
   return net;
 }
 
-const stopAll = (stream: MediaStream) => { for (const track of stream.getTracks()) track.stop(); };
+const stopAll = (stream: MediaStream) => {
+  for (const track of stream.getTracks()) track.stop();
+};
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const probes = (net: FaultNetwork) => net.requests.filter((r) => r.url.endsWith("/api/vpn-check")).length;
+const probes = (net: FaultNetwork) =>
+  net.requests.filter((r) => r.url.endsWith("/api/vpn-check")).length;
 
 /** The real gate over a stand-in for the app, connected through the fault network. */
 async function mountGate(ctx: TestContext, net: FaultNetwork) {
@@ -77,13 +96,20 @@ test("the fake microphone plays the fixture: its tone, encoded by today's dictat
   // Chromium's own fake device, fed the generated file by the project's launch flags.
   const raw = await navigator.mediaDevices.getUserMedia(RAW_AUDIO);
   ctx.onTestFinished(() => stopAll(raw));
-  expect(Math.abs((await dominantFrequency(raw)) - FIXTURE_TONE_HZ)).toBeLessThan(TONE_TOLERANCE_HZ);
+  expect(Math.abs((await dominantFrequency(raw)) - FIXTURE_TONE_HZ)).toBeLessThan(
+    TONE_TOLERANCE_HZ,
+  );
 
   const net = network(ctx);
-  const client = new DeepgramClient({ url: "wss://speech.invalid/v1/listen", token: "odysseus", onEvent: () => {} });
+  const client = new DeepgramClient({
+    url: "wss://speech.invalid/v1/listen",
+    token: "odysseus",
+    onEvent: () => {},
+  });
   ctx.onTestFinished(() => client.stop());
   await client.start();
-  const speech = () => net.frames.filter((f) => f.url.startsWith("wss://speech.invalid/") && f.data instanceof Blob);
+  const speech = () =>
+    net.frames.filter((f) => f.url.startsWith("wss://speech.invalid/") && f.data instanceof Blob);
   await expect.poll(() => speech().length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
   const bytes = speech().reduce((sum, f) => sum + f.bytes, 0);
   expect(bytes).toBeGreaterThan(0);
@@ -118,26 +144,37 @@ test("the network spy catches a fetch, an XHR, a beacon and a socket frame that 
     ["xhr", "POST", "/odysseus/xhr"],
     ["beacon", "POST", "/odysseus/beacon"],
   ]);
-  expect(net.frames.map((f) => [f.url, f.data])).toEqual([["wss://ithaca.invalid/ws", JSON.stringify({ type: "chat_message", text: "Which way is home?" })]]);
+  expect(net.frames.map((f) => [f.url, f.data])).toEqual([
+    [
+      "wss://ithaca.invalid/ws",
+      JSON.stringify({ type: "chat_message", text: "Which way is home?" }),
+    ],
+  ]);
 });
 
-test("a transport drop produces today's reconnect pill, and recovery clears it", { timeout: 30_000 }, async (ctx) => {
-  const net = network(ctx, { onOpen: (s) => s.deliver(HELLO) });
-  const { host, transcript } = await mountGate(ctx, net);
-  expect(pill(host)).toBeNull();
-  const opened = net.sockets.length;
+test(
+  "a transport drop produces today's reconnect pill, and recovery clears it",
+  { timeout: 30_000 },
+  async (ctx) => {
+    const net = network(ctx, { onOpen: (s) => s.deliver(HELLO) });
+    const { host, transcript } = await mountGate(ctx, net);
+    expect(pill(host)).toBeNull();
+    const opened = net.sockets.length;
 
-  net.drop({ announce: true });
-  // Three failed handshakes (1 s, 2 s, 4 s) ask the probe, which fails too.
-  await expect.poll(() => pill(host), { timeout: 12_000, interval: 100 }).toBe("Connection lost — reconnecting…");
-  expect(host.querySelector("main"), "the app stays mounted through a drop").toBe(transcript);
+    net.drop({ announce: true });
+    // Three failed handshakes (1 s, 2 s, 4 s) ask the probe, which fails too.
+    await expect
+      .poll(() => pill(host), { timeout: 12_000, interval: 100 })
+      .toBe("Connection lost — reconnecting…");
+    expect(host.querySelector("main"), "the app stays mounted through a drop").toBe(transcript);
 
-  net.recover();
-  await expect.poll(() => pill(host), { timeout: 8_000, interval: 100 }).toBeNull();
-  expect(net.socket()!.readyState).toBe(1);
-  expect(net.sockets.length).toBeGreaterThan(opened);
-  expect(host.querySelector("main")).toBe(transcript);
-});
+    net.recover();
+    await expect.poll(() => pill(host), { timeout: 8_000, interval: 100 }).toBeNull();
+    expect(net.socket()!.readyState).toBe(1);
+    expect(net.sockets.length).toBeGreaterThan(opened);
+    expect(host.querySelector("main")).toBe(transcript);
+  },
+);
 
 test("an auth expiry produces today's login screen", { timeout: 30_000 }, async (ctx) => {
   const net = network(ctx, { onOpen: (s) => s.deliver(HELLO) });
@@ -179,10 +216,16 @@ test("a microphone interruption ends the track and today's recorder stops sendin
   const mic = watchMicrophone();
   ctx.onTestFinished(() => mic.restore());
   const net = network(ctx);
-  const client = new DeepgramClient({ url: "wss://speech.invalid/v1/listen", token: "odysseus", onEvent: () => {} });
+  const client = new DeepgramClient({
+    url: "wss://speech.invalid/v1/listen",
+    token: "odysseus",
+    onEvent: () => {},
+  });
   ctx.onTestFinished(() => client.stop());
   await client.start();
-  const speech = () => net.frames.filter((f) => f.url.startsWith("wss://speech.invalid/") && f.data instanceof Blob).length;
+  const speech = () =>
+    net.frames.filter((f) => f.url.startsWith("wss://speech.invalid/") && f.data instanceof Blob)
+      .length;
   await expect.poll(speech, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
   const [track] = mic.streams[0]!.getAudioTracks();
   const ended: string[] = [];
@@ -198,14 +241,25 @@ test("a microphone interruption ends the track and today's recorder stops sendin
 });
 
 const answer = (submissionId: string, note = "Sail west") =>
-  ({ v: 1, submissionId, principalKey: "odysseus", requestId: `ask-${submissionId}`, sessionId: "odysseus-ithaca", turnId: null, submittedAt: Date.UTC(2026, 6, 12, 9, 41), sent: false, payload: { kind: "ask_user", answer: note } }) as unknown as QueuedAnswer;
+  ({
+    v: 1,
+    submissionId,
+    principalKey: "odysseus",
+    requestId: `ask-${submissionId}`,
+    sessionId: "odysseus-ithaca",
+    turnId: null,
+    submittedAt: Date.UTC(2026, 6, 12, 9, 41),
+    sent: false,
+    payload: { kind: "ask_user", answer: note },
+  }) as unknown as QueuedAnswer;
 
 async function answerStore(ctx: TestContext) {
   const name = `odysseus-answers-${crypto.randomUUID()}`;
   ctx.onTestFinished(() => void indexedDB.deleteDatabase(name));
   return createIndexedDbAnswerStorage(name);
 }
-const ids = async (store: Awaited<ReturnType<typeof answerStore>>) => ((await store.load()) as QueuedAnswer[]).map((a) => a.submissionId).sort();
+const ids = async (store: Awaited<ReturnType<typeof answerStore>>) =>
+  ((await store.load()) as QueuedAnswer[]).map((a) => a.submissionId).sort();
 
 test("a quota failure on the next write fails today's answer store, and keeps what committed", async (ctx) => {
   const store = await answerStore(ctx);
@@ -226,9 +280,13 @@ test("a quota failure after a byte threshold fails every later write", async (ct
   ctx.onTestFinished(() => quota.restore());
 
   await store.put(answer("troy"));
-  await expect(store.put(answer("aeolia", "x".repeat(400)))).rejects.toMatchObject({ name: "QuotaExceededError" });
+  await expect(store.put(answer("aeolia", "x".repeat(400)))).rejects.toMatchObject({
+    name: "QuotaExceededError",
+  });
   // Smaller than the write that crossed it, and still refused: the origin is full.
-  await expect(store.put(answer("ithaca", ""))).rejects.toMatchObject({ name: "QuotaExceededError" });
+  await expect(store.put(answer("ithaca", ""))).rejects.toMatchObject({
+    name: "QuotaExceededError",
+  });
   expect(await ids(store)).toEqual(["troy"]);
   expect(quota.failures).toBe(2);
   expect(quota.bytesWritten).toBeGreaterThan(0);
@@ -243,7 +301,10 @@ async function notesDb(ctx: TestContext): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  ctx.onTestFinished(() => { db.close(); void indexedDB.deleteDatabase(name); });
+  ctx.onTestFinished(() => {
+    db.close();
+    void indexedDB.deleteDatabase(name);
+  });
   return db;
 }
 /** One readwrite transaction; resolves with how it ended. */
@@ -269,7 +330,11 @@ test("a quota failure lets a transaction queue all its writes, then aborts it wh
 
   const ended = await transact(db, (store) => {
     for (const id of ["chunk-1", "chunk-2", "index"]) {
-      try { store.put({ id }); } catch (error) { thrown.push((error as DOMException).name); }
+      try {
+        store.put({ id });
+      } catch (error) {
+        thrown.push((error as DOMException).name);
+      }
     }
   });
   expect(ended).toBe("abort:QuotaExceededError");
@@ -288,9 +353,17 @@ test("a write that never commits gives its bytes back to the threshold", async (
   // A duplicate key: the transaction aborts and stores nothing.
   expect(await transact(db, (s) => s.add(note("a")))).toBe("abort:ConstraintError");
   // A duplicate key whose error is handled: the transaction completes without it.
-  expect(await transact(db, (s) => { s.add(note("a")).onerror = (e) => e.preventDefault(); })).toBe("complete");
+  expect(
+    await transact(db, (s) => {
+      s.add(note("a")).onerror = (e) => e.preventDefault();
+    }),
+  ).toBe("complete");
   // A write the store refuses outright, larger than the whole budget: no key.
-  expect(await transact(db, (s) => { expect(() => s.add({ text: "x".repeat(400) })).toThrow(); })).toBe("complete");
+  expect(
+    await transact(db, (s) => {
+      expect(() => s.add({ text: "x".repeat(400) })).toThrow();
+    }),
+  ).toBe("complete");
   // The caller aborts, and writes again before any abort event.
   const aborted = db.transaction("notes", "readwrite");
   aborted.objectStore("notes").add(note("c"));
@@ -303,26 +376,34 @@ test("a write that never commits gives its bytes back to the threshold", async (
 
 const scene = new URL("./offline/scenes/answer-store.scene.ts", import.meta.url);
 
-test("a reload relaunches the page after its unload handlers ran, and committed storage survives", { timeout: 30_000 }, async (ctx) => {
-  const s = await openScene(scene);
-  ctx.onTestFinished(() => s.close());
-  await s.call("save", "troy");
-  await s.call("keepSaving", "sea");
+test(
+  "a reload relaunches the page after its unload handlers ran, and committed storage survives",
+  { timeout: 30_000 },
+  async (ctx) => {
+    const s = await openScene(scene);
+    ctx.onTestFinished(() => s.close());
+    await s.call("save", "troy");
+    await s.call("keepSaving", "sea");
 
-  await s.reload();
-  expect(await s.call("launches")).toBe(2);
-  expect(await s.call("pagehides")).toEqual([1]);
-  expect(await s.call<string[]>("saved")).toContain("troy");
-});
+    await s.reload();
+    expect(await s.call("launches")).toBe(2);
+    expect(await s.call("pagehides")).toEqual([1]);
+    expect(await s.call<string[]>("saved")).toContain("troy");
+  },
+);
 
-test("a termination relaunches the page with no unload handler run, mid-write, and committed storage survives", { timeout: 30_000 }, async (ctx) => {
-  const s = await openScene(scene);
-  ctx.onTestFinished(() => s.close());
-  await s.call("save", "troy");
-  await s.call("keepSaving", "sea");
+test(
+  "a termination relaunches the page with no unload handler run, mid-write, and committed storage survives",
+  { timeout: 30_000 },
+  async (ctx) => {
+    const s = await openScene(scene);
+    ctx.onTestFinished(() => s.close());
+    await s.call("save", "troy");
+    await s.call("keepSaving", "sea");
 
-  await s.terminate();
-  expect(await s.call("launches")).toBe(2);
-  expect(await s.call("pagehides"), "no pagehide ran").toEqual([]);
-  expect(await s.call<string[]>("saved")).toContain("troy");
-});
+    await s.terminate();
+    expect(await s.call("launches")).toBe(2);
+    expect(await s.call("pagehides"), "no pagehide ran").toEqual([]);
+    expect(await s.call<string[]>("saved")).toContain("troy");
+  },
+);

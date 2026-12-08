@@ -67,7 +67,12 @@ export function EffectPreview(p: EffectPreviewProps) {
   const lines = effectLineCount(p.input);
   const gated = lines > max && p.revealed !== true;
   const shown = gated ? p.input!.split("\n").slice(0, max).join("\n") : p.input;
-  const tone = variant === "malformed" ? accent.red.ink : variant === "unavailable" ? color.inkMute : accent.amber.ink;
+  const tone =
+    variant === "malformed"
+      ? accent.red.ink
+      : variant === "unavailable"
+        ? color.inkMute
+        : accent.amber.ink;
 
   const box: CSSProperties = {
     boxSizing: "border-box",
@@ -109,7 +114,12 @@ export function EffectPreview(p: EffectPreviewProps) {
     color: color.ink,
   };
   const key: CSSProperties = { font: `500 10px/1.5 ${font.mono}`, color: color.inkMute };
-  const wrap: CSSProperties = { minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word", whiteSpace: "pre-wrap" };
+  const wrap: CSSProperties = {
+    minWidth: 0,
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
+    whiteSpace: "pre-wrap",
+  };
   const mono: CSSProperties = { ...wrap, font: `500 11px/1.5 ${font.mono}` };
   const pathStyle: CSSProperties = { ...mono, color: accent.teal.ink, wordBreak: "break-all" };
   const pre: CSSProperties = {
@@ -121,7 +131,11 @@ export function EffectPreview(p: EffectPreviewProps) {
     border: `1px solid ${color.line}`,
     fontSize: 10.5,
   };
-  const note: CSSProperties = { ...wrap, font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute };
+  const note: CSSProperties = {
+    ...wrap,
+    font: `400 11.5px/1.5 ${font.body}`,
+    color: color.inkMute,
+  };
 
   return (
     <div style={box} data-effect-preview={variant}>
@@ -140,7 +154,9 @@ export function EffectPreview(p: EffectPreviewProps) {
           {p.path ? (
             <div style={row}>
               <span style={key}>path</span>
-              <span style={pathStyle} data-effect-path="">{p.path}</span>
+              <span style={pathStyle} data-effect-path="">
+                {p.path}
+              </span>
             </div>
           ) : null}
           {p.instruction ? (
@@ -153,7 +169,9 @@ export function EffectPreview(p: EffectPreviewProps) {
             <div style={row}>
               <span style={key}>input</span>
               <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-                <pre style={pre} data-effect-input="">{shown}</pre>
+                <pre style={pre} data-effect-input="">
+                  {shown}
+                </pre>
                 {gated ? (
                   <Button
                     label={`Show all ${lines} lines · ${sizeLabel(p.input!)}`}
@@ -184,7 +202,9 @@ export function EffectPreview(p: EffectPreviewProps) {
         <>
           {p.message ? <div style={note}>{p.message}</div> : null}
           {variant === "malformed" && p.raw !== undefined ? (
-            <pre style={pre} data-effect-raw="">{p.raw}</pre>
+            <pre style={pre} data-effect-raw="">
+              {p.raw}
+            </pre>
           ) : null}
         </>
       )}

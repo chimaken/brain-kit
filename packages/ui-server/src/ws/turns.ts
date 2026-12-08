@@ -149,7 +149,9 @@ export function followUpView(entry: QueuedFollowUp): QueuedFollowUpView {
     text,
     ...(text !== entry.text ? { textTruncated: true } : {}),
     ...(entry.attachments.length ? { attachmentCount: entry.attachments.length } : {}),
-    ...((entry.files?.length ?? 0) + (entry.attachmentFiles?.length ?? 0) ? { fileCount: (entry.files?.length ?? 0) + (entry.attachmentFiles?.length ?? 0) } : {}),
+    ...((entry.files?.length ?? 0) + (entry.attachmentFiles?.length ?? 0)
+      ? { fileCount: (entry.files?.length ?? 0) + (entry.attachmentFiles?.length ?? 0) }
+      : {}),
     ...(entry.source ? { source: entry.source } : {}),
     queuedAt: entry.queuedAt ?? 0,
     ...(entry.label ? { label: entry.label } : {}),
@@ -179,7 +181,8 @@ export interface FollowUpQueueChange {
  * worth walking.
  */
 export function queuedFollowUpBytes(
-  entry: Pick<QueuedFollowUp, "text" | "attachments" | "files" | "refusedFollowUp"> & Partial<Pick<QueuedFollowUp, "attachmentFiles">>
+  entry: Pick<QueuedFollowUp, "text" | "attachments" | "files" | "refusedFollowUp"> &
+    Partial<Pick<QueuedFollowUp, "attachmentFiles">>,
 ): number {
   let bytes = Buffer.byteLength(entry.text, "utf-8");
   for (const attachment of entry.attachments) {
@@ -188,7 +191,8 @@ export function queuedFollowUpBytes(
   // A refused follow-up holds the exchanges its prompt took until it runs.
   const exchanges = entry.refusedFollowUp?.exchanges;
   if (exchanges?.length) bytes += Buffer.byteLength(JSON.stringify(exchanges), "utf8");
-  if (entry.attachmentFiles?.length) bytes += Buffer.byteLength(JSON.stringify(entry.attachmentFiles), "utf8");
+  if (entry.attachmentFiles?.length)
+    bytes += Buffer.byteLength(JSON.stringify(entry.attachmentFiles), "utf8");
   return bytes + (entry.files?.length ? Buffer.byteLength(JSON.stringify(entry.files), "utf8") : 0);
 }
 
@@ -305,14 +309,18 @@ export interface RunningTurn extends TurnFields {
   draftId: string | null;
 }
 
-export type ApprovalExpiryCause = "safety_changed" | "turn_ended" | "grant_storage_failed" | "operation_cancelled";
+export type ApprovalExpiryCause =
+  | "safety_changed"
+  | "turn_ended"
+  | "grant_storage_failed"
+  | "operation_cancelled";
 
 /** Map a host expiry cause + turn state to its truthful Activity span outcome (#1763). */
 export function expirySpanOutcome(
   turn: Pick<RunningTurn, "timedOutTurnId">,
   turnId: string,
   cause: ApprovalExpiryCause,
-  reason: string
+  reason: string,
 ): "timeout" | "cancelled" {
   return cause === "turn_ended" && (turn.timedOutTurnId === turnId || reason === "Turn timed out")
     ? "timeout"
@@ -339,8 +347,13 @@ export interface PendingApproval {
   expire?: (reason: string, cause: ApprovalExpiryCause) => void;
   resolve: (
     decision: PermissionDecision,
-    response?: { principalId: string; always?: boolean; channel?: ApprovalChannel; networkScope?: NetworkApprovalScope },
-    expired?: { cause: ApprovalExpiryCause; reason: string; outcome: "timeout" | "cancelled" }
+    response?: {
+      principalId: string;
+      always?: boolean;
+      channel?: ApprovalChannel;
+      networkScope?: NetworkApprovalScope;
+    },
+    expired?: { cause: ApprovalExpiryCause; reason: string; outcome: "timeout" | "cancelled" },
   ) => void;
 }
 
@@ -516,9 +529,13 @@ interface PendingMarkup {
   reject: (err: Error) => void;
 }
 
-
 /** The ask kinds in the order every per-kind walk visits them. */
-const ASK_KINDS: readonly AskKind[] = ["ask_user", "ask_user_list", "ask_user_rank", "ask_user_form"];
+const ASK_KINDS: readonly AskKind[] = [
+  "ask_user",
+  "ask_user_list",
+  "ask_user_rank",
+  "ask_user_form",
+];
 
 /**
  * Mutable turn state for one ws host: the running session slots and every
@@ -694,14 +711,21 @@ export class TurnCoordinator {
    * and the entry being handed over. Leases are released by the caller's
    * own path (the slot's loop releases a handed-over entry itself).
    */
-  private takePending(turn: RunningTurn): { taken: QueuedFollowUp[]; handingOver?: QueuedFollowUp } {
+  private takePending(turn: RunningTurn): {
+    taken: QueuedFollowUp[];
+    handingOver?: QueuedFollowUp;
+  } {
     const handingOver = turn.handingOver;
     turn.handingOver = undefined;
     return { taken: turn.queue.splice(0), ...(handingOver ? { handingOver } : {}) };
   }
 
   /** Drop a session start's queue, releasing each lease, and report it. */
-  dropStartingQueue(sessionId: string, starting: { queue: QueuedFollowUp[] }, reason: string): void {
+  dropStartingQueue(
+    sessionId: string,
+    starting: { queue: QueuedFollowUp[] },
+    reason: string,
+  ): void {
     const dropped = starting.queue.splice(0);
     for (const entry of dropped) entry.releaseAuthorization();
     this.queueChanged(sessionId, { dropped: { entries: dropped, reason } });
@@ -767,7 +791,8 @@ export class TurnCoordinator {
 
   /** Stop tracking a preparation, unless a newer one holds the key. */
   releaseHandoffPreparation(handoffId: string, abort: AbortController): void {
-    if (this.#handoffPreparations.get(handoffId)?.abort === abort) this.#handoffPreparations.delete(handoffId);
+    if (this.#handoffPreparations.get(handoffId)?.abort === abort)
+      this.#handoffPreparations.delete(handoffId);
   }
 
   /** Remember what became of an ask request, within the TTL/count bounds. */
@@ -793,7 +818,10 @@ export class TurnCoordinator {
     return outcome;
   }
 
-  private closeAsk(p: { turn: RunningTurn; turnId: string; requestId: string }, reason: "ended" | "cancelled"): void {
+  private closeAsk(
+    p: { turn: RunningTurn; turnId: string; requestId: string },
+    reason: "ended" | "cancelled",
+  ): void {
     this.recordAskOutcome({
       requestId: p.requestId,
       sessionId: p.turn.sessionId,
@@ -866,7 +894,8 @@ export class TurnCoordinator {
 
   /** Open a permission request unless another turn holds its id; says whether it opened. */
   openApproval(toolUseId: string, entry: PendingApproval): boolean {
-    if (this.#claimedApprovals.has(toolUseId) || this.#expiringApprovals.has(toolUseId)) return false;
+    if (this.#claimedApprovals.has(toolUseId) || this.#expiringApprovals.has(toolUseId))
+      return false;
     if (this.collides(this.#pendingApprovals.get(toolUseId), toolUseId, entry.turn)) return false;
     this.#pendingApprovals.set(toolUseId, entry);
     return true;
@@ -876,7 +905,10 @@ export class TurnCoordinator {
    * Transfer a pending answer to one handler. Keep it owned through any
    * storage wait so invalidation/teardown can still expire it exactly once.
    */
-  claimApproval(toolUseId: string, accepts: (p: PendingApproval) => boolean = () => true): PendingApproval | undefined {
+  claimApproval(
+    toolUseId: string,
+    accepts: (p: PendingApproval) => boolean = () => true,
+  ): PendingApproval | undefined {
     const p = this.#pendingApprovals.get(toolUseId);
     if (!p || !accepts(p)) return undefined;
     this.#pendingApprovals.delete(toolUseId);
@@ -887,7 +919,7 @@ export class TurnCoordinator {
   /** Update a pending approval card in place under the same toolUseId (#4966). */
   updateApproval(
     toolUseId: string,
-    update: { revision: string; description?: string; network?: NetworkApprovalOffer }
+    update: { revision: string; description?: string; network?: NetworkApprovalOffer },
   ): PendingApproval | undefined {
     const p = this.#pendingApprovals.get(toolUseId);
     if (!p) return undefined;
@@ -906,17 +938,22 @@ export class TurnCoordinator {
     toolUseId: string,
     scope: NetworkApprovalScope | undefined,
     reason: string,
-    grantedClasses?: readonly string[]
+    grantedClasses?: readonly string[],
   ): boolean {
     const p = this.#pendingApprovals.get(toolUseId);
     if (!p) return false;
     if (p.request.networkCard?.signal?.aborted) {
-      this.expireApproval(toolUseId, "The network request stopped waiting.", "operation_cancelled", entry => entry === p);
+      this.expireApproval(
+        toolUseId,
+        "The network request stopped waiting.",
+        "operation_cancelled",
+        (entry) => entry === p,
+      );
       return false;
     }
     const refusal = p.revalidate?.();
     if (refusal) {
-      this.expireApproval(toolUseId, refusal, "safety_changed", entry => entry === p);
+      this.expireApproval(toolUseId, refusal, "safety_changed", (entry) => entry === p);
       return false;
     }
     this.#pendingApprovals.delete(toolUseId);
@@ -929,7 +966,11 @@ export class TurnCoordinator {
       grantedByGrant: true,
       reason,
     });
-    p.resolve({ behavior: "allow", ...(scope ? { networkScope: scope } : {}), grantedByGrant: true });
+    p.resolve({
+      behavior: "allow",
+      ...(scope ? { networkScope: scope } : {}),
+      grantedByGrant: true,
+    });
     return true;
   }
 
@@ -941,7 +982,7 @@ export class TurnCoordinator {
     predicate: (req: PermissionRequest) => boolean,
     scope: NetworkApprovalScope | undefined,
     reason: string,
-    grantedClasses?: readonly string[]
+    grantedClasses?: readonly string[],
   ): number {
     let settled = 0;
     for (const [id, p] of [...this.#pendingApprovals]) {
@@ -956,8 +997,12 @@ export class TurnCoordinator {
   }
 
   /** Expire a waiting or claimed answer; late handlers can no longer settle it. */
-  expireApproval(toolUseId: string, reason: string, cause: ApprovalExpiryCause,
-    accepts: (p: PendingApproval) => boolean = () => true): boolean {
+  expireApproval(
+    toolUseId: string,
+    reason: string,
+    cause: ApprovalExpiryCause,
+    accepts: (p: PendingApproval) => boolean = () => true,
+  ): boolean {
     const p = this.#pendingApprovals.get(toolUseId) ?? this.#claimedApprovals.get(toolUseId);
     if (!p || !accepts(p)) return false;
     this.#pendingApprovals.delete(toolUseId);
@@ -970,8 +1015,18 @@ export class TurnCoordinator {
     });
     if (p.expire) p.expire(reason, cause);
     else {
-      this.recordApprovalOutcome(toolUseId, { outcome: "expired", turnId: p.turnId, sessionId: p.turn.sessionId, expiryCause: cause, reason });
-      p.resolve({ behavior: "deny", message: reason }, undefined, { cause, reason, outcome: expirySpanOutcome(p.turn, p.turnId, cause, reason) });
+      this.recordApprovalOutcome(toolUseId, {
+        outcome: "expired",
+        turnId: p.turnId,
+        sessionId: p.turn.sessionId,
+        expiryCause: cause,
+        reason,
+      });
+      p.resolve({ behavior: "deny", message: reason }, undefined, {
+        cause,
+        reason,
+        outcome: expirySpanOutcome(p.turn, p.turnId, cause, reason),
+      });
     }
     return true;
   }
@@ -986,12 +1041,17 @@ export class TurnCoordinator {
     toolUseId: string,
     claimed: PendingApproval,
     decision: PermissionDecision,
-    response: { principalId: string; always?: boolean; channel?: ApprovalChannel; networkScope?: NetworkApprovalScope }
+    response: {
+      principalId: string;
+      always?: boolean;
+      channel?: ApprovalChannel;
+      networkScope?: NetworkApprovalScope;
+    },
   ): boolean {
     if (this.#claimedApprovals.get(toolUseId) !== claimed) return false;
     const refusal = decision.behavior === "allow" ? claimed.revalidate?.() : null;
     if (refusal) {
-      this.expireApproval(toolUseId, refusal, "safety_changed", p => p === claimed);
+      this.expireApproval(toolUseId, refusal, "safety_changed", (p) => p === claimed);
       return false;
     }
     this.#claimedApprovals.delete(toolUseId);
@@ -1014,7 +1074,10 @@ export class TurnCoordinator {
   }
 
   /** Remove and return a pending location request that `accepts` matches; the caller settles it. */
-  claimLocation(requestId: string, accepts: (p: PendingLocation) => boolean = () => true): PendingLocation | undefined {
+  claimLocation(
+    requestId: string,
+    accepts: (p: PendingLocation) => boolean = () => true,
+  ): PendingLocation | undefined {
     const p = this.#pendingLocation.get(requestId);
     if (!p || !accepts(p)) return undefined;
     this.#pendingLocation.delete(requestId);
@@ -1029,7 +1092,10 @@ export class TurnCoordinator {
   }
 
   /** Remove and return a pending mask request that `accepts` matches; the caller settles it. */
-  claimMask(requestId: string, accepts: (p: PendingMask) => boolean = () => true): PendingMask | undefined {
+  claimMask(
+    requestId: string,
+    accepts: (p: PendingMask) => boolean = () => true,
+  ): PendingMask | undefined {
     const p = this.#pendingMask.get(requestId);
     if (!p || !accepts(p)) return undefined;
     this.#pendingMask.delete(requestId);
@@ -1044,13 +1110,19 @@ export class TurnCoordinator {
   }
 
   /** A pending markup request that `accepts` matches, left open: an upload checks before it reads. */
-  peekMarkup(requestId: string, accepts: (p: PendingMarkup) => boolean = () => true): PendingMarkup | undefined {
+  peekMarkup(
+    requestId: string,
+    accepts: (p: PendingMarkup) => boolean = () => true,
+  ): PendingMarkup | undefined {
     const p = this.#pendingMarkup.get(requestId);
     return p && accepts(p) ? p : undefined;
   }
 
   /** Remove and return a pending markup request that `accepts` matches; the caller settles it. */
-  claimMarkup(requestId: string, accepts: (p: PendingMarkup) => boolean = () => true): PendingMarkup | undefined {
+  claimMarkup(
+    requestId: string,
+    accepts: (p: PendingMarkup) => boolean = () => true,
+  ): PendingMarkup | undefined {
     const p = this.#pendingMarkup.get(requestId);
     if (!p || !accepts(p)) return undefined;
     this.#pendingMarkup.delete(requestId);
@@ -1230,11 +1302,15 @@ export class TurnCoordinator {
   }
 
   /** The terminal host receipt distinguishes a superseded card from an owner denial. */
-  networkRefusal(turnId:string,toolUseId:string): false | "superseded" | "expired" | "unconfirmed" {
+  networkRefusal(
+    turnId: string,
+    toolUseId: string,
+  ): false | "superseded" | "expired" | "unconfirmed" {
     const record = this.#resolvedApprovals.get(toolUseId);
     if (record?.turnId !== turnId) return "unconfirmed";
     if (record.outcome === "denied") return false;
-    if (record.outcome !== "expired" || record.expiryCause === "grant_storage_failed") return "unconfirmed";
+    if (record.outcome !== "expired" || record.expiryCause === "grant_storage_failed")
+      return "unconfirmed";
     return record.expiryCause === "safety_changed" ? "superseded" : "expired";
   }
 
@@ -1268,7 +1344,11 @@ export class TurnCoordinator {
    * as the drain would have, and return the drain's reason. Undefined when
    * the turn's requests were not drained and the ask may open.
    */
-  refuseDrainedAsk(p: { turn: RunningTurn; turnId: string; requestId: string }): string | undefined {
+  refuseDrainedAsk(p: {
+    turn: RunningTurn;
+    turnId: string;
+    requestId: string;
+  }): string | undefined {
     const reason = this.drainedReason(p.turn, p.turnId);
     if (reason !== undefined) this.closeAsk(p, "ended");
     return reason;
@@ -1278,14 +1358,19 @@ export class TurnCoordinator {
   drainPendingForTurn(turn: RunningTurn, reason: string, options?: { terminal?: boolean }): void {
     // Timeout and budget stops drain cards before abort listeners run, so the
     // card and any later question retain the same terminal reason.
-    const ended = options?.terminal === true || turn.timedOutTurnId === turn.turnId || turn.hostStop?.turnId === turn.turnId || turn.cancelled || turn.abortController?.signal.aborted;
+    const ended =
+      options?.terminal === true ||
+      turn.timedOutTurnId === turn.turnId ||
+      turn.hostStop?.turnId === turn.turnId ||
+      turn.cancelled ||
+      turn.abortController?.signal.aborted;
     if (ended && this.#drained.get(turn)?.turnId !== turn.turnId)
       this.#drained.set(turn, { turnId: turn.turnId, reason });
     for (const [id, p] of [...this.#pendingApprovals, ...this.#claimedApprovals]) {
       if (p.turn !== turn) continue;
       // A terminal turn settles its own cards: no tool_result is coming, and
       // a client must be able to clear the card without waiting for one.
-      this.expireApproval(id, reason, "turn_ended", entry => entry === p);
+      this.expireApproval(id, reason, "turn_ended", (entry) => entry === p);
     }
     // Kind by kind, in the order the per-kind maps were once drained.
     for (const kind of ASK_KINDS) {
@@ -1335,7 +1420,11 @@ export class TurnCoordinator {
    * a future backend broke that invariant — fail the new request loudly rather
    * than silently overwriting (and thus resolving) another turn's entry.
    */
-  private collides(existing: { turn: RunningTurn } | undefined, id: string, turn: RunningTurn): boolean {
+  private collides(
+    existing: { turn: RunningTurn } | undefined,
+    id: string,
+    turn: RunningTurn,
+  ): boolean {
     if (existing && existing.turn !== turn) {
       this.#log?.emit({
         severityText: "ERROR",

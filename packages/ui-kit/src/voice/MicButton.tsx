@@ -84,7 +84,12 @@ export function MicButton(p: MicButtonProps) {
           <Icon icon="mic" size={17} strokeWidth={2.25} />
         </span>
         {ring ? (
-          <svg className="bk-voice-ring" viewBox="0 0 44 44" aria-hidden="true" data-progress={progress}>
+          <svg
+            className="bk-voice-ring"
+            viewBox="0 0 44 44"
+            aria-hidden="true"
+            data-progress={progress}
+          >
             <circle className="bk-voice-ring-track" cx="22" cy="22" r={R} />
             <circle
               className="bk-voice-ring-fill"

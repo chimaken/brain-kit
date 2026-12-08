@@ -1,10 +1,16 @@
 import { expect, type TestContext } from "vitest";
 import { page } from "vitest/browser";
 import { TrustSettingsSection } from "../../src/components/settings/trust-settings-section.js";
-import type { TrustChange, TrustOperation, TrustRule, TrustSettingsRead } from "../../src/lib/trust-settings.js";
+import type {
+  TrustChange,
+  TrustOperation,
+  TrustRule,
+  TrustSettingsRead,
+} from "../../src/lib/trust-settings.js";
 import { mount } from "./hit-reach-scene.js";
 
-export const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" });
+export const button = (name: string | RegExp) =>
+  page.getByRole("button", { name, exact: typeof name === "string" });
 
 export const rule = {
   id: "ithaca",
@@ -25,10 +31,10 @@ export async function trustScene(
     revision: "0",
     policyHash: null,
     error: null,
-    instances: Object.fromEntries(rules.map(r => [r.id, "birth-0"])),
+    instances: Object.fromEntries(rules.map((r) => [r.id, "birth-0"])),
     rules,
-    origins: rules.filter(r => !r.selector.kind.startsWith("github_")),
-    repositories: rules.filter(r => r.selector.kind.startsWith("github_")),
+    origins: rules.filter((r) => !r.selector.kind.startsWith("github_")),
+    repositories: rules.filter((r) => r.selector.kind.startsWith("github_")),
     mutationAllowed: true,
     capabilities: {
       originRules: true,
@@ -39,20 +45,32 @@ export async function trustScene(
     },
   };
   const calls: { path: string; body?: Record<string, unknown> }[] = [];
-  let change: TrustChange, operation: TrustOperation, stale = false, loseReply = false;
-  let listFailure = 0, policyFailure = 0, receiptFailure = 0, commitFailure = 0, expired = false, dropCommit = false;
+  let change: TrustChange,
+    operation: TrustOperation,
+    stale = false,
+    loseReply = false;
+  let listFailure = 0,
+    policyFailure = 0,
+    receiptFailure = 0,
+    commitFailure = 0,
+    expired = false,
+    dropCommit = false;
   let prepareWait: Promise<void> | undefined, listWait: Promise<void> | undefined;
   let releaseList: (() => void) | undefined;
-  let commitWait: Promise<void> | undefined, policyWait: Promise<void> | undefined, receiptWait: Promise<void> | undefined;
+  let commitWait: Promise<void> | undefined,
+    policyWait: Promise<void> | undefined,
+    receiptWait: Promise<void> | undefined;
   let releaseReceipt: (() => void) | undefined;
   let releaseCommit: (() => void) | undefined, releasePolicy: (() => void) | undefined;
-  let prepareReplies = 0, commitEnforced = true;
+  let prepareReplies = 0,
+    commitEnforced = true;
   let releasePrepare: (() => void) | undefined;
   const s = await mount(
     ctx,
     width,
     async (url, init) => {
-      const path = new URL(url, location.href).pathname, body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      const path = new URL(url, location.href).pathname,
+        body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ path, body });
       if (path.endsWith("/agent-policy")) {
         const hash = read.policyHash;
@@ -99,20 +117,21 @@ export async function trustScene(
         return Response.json(operation);
       }
       if (path.endsWith("/trust-settings/commit")) {
-        if (commitFailure) return Response.json({ reason: "unauthorized" }, { status: commitFailure });
+        if (commitFailure)
+          return Response.json({ reason: "unauthorized" }, { status: commitFailure });
         if (dropCommit) throw new Error("connection ended before commit");
         if (expired) return Response.json({ reason: "request_expired" }, { status: 409 });
         const selected = change;
         read.rules =
           selected.action === "remove"
-            ? read.rules.filter(r => r.id !== selected.ruleId)
-            : [...read.rules.filter(r => r.id !== selected.rule.id), selected.rule];
+            ? read.rules.filter((r) => r.id !== selected.ruleId)
+            : [...read.rules.filter((r) => r.id !== selected.rule.id), selected.rule];
         read = {
           ...read,
           revision: String(Number(read.revision) + 1),
           policyHash: "a".repeat(64),
-          origins: read.rules.filter(r => !r.selector.kind.startsWith("github_")),
-          repositories: read.rules.filter(r => r.selector.kind.startsWith("github_")),
+          origins: read.rules.filter((r) => !r.selector.kind.startsWith("github_")),
+          repositories: read.rules.filter((r) => r.selector.kind.startsWith("github_")),
         };
         operation = {
           ...operation,
@@ -130,10 +149,14 @@ export async function trustScene(
       }
       if (path.endsWith("/trust-settings/ithaca-review")) {
         if (receiptWait) await receiptWait;
-        return receiptFailure ? Response.json({ reason: "unavailable" }, { status: receiptFailure }) : Response.json(operation);
+        return receiptFailure
+          ? Response.json({ reason: "unavailable" }, { status: receiptFailure })
+          : Response.json(operation);
       }
       if (listWait) await listWait;
-      return listFailure ? Response.json({ reason: "read_unavailable" }, { status: listFailure }) : Response.json(read);
+      return listFailure
+        ? Response.json({ reason: "read_unavailable" }, { status: listFailure })
+        : Response.json(read);
     },
     options,
   );
@@ -150,32 +173,87 @@ export async function trustScene(
         ...next,
         ...(next.rules
           ? {
-              origins: next.rules.filter(r => !r.selector.kind.startsWith("github_")),
-              repositories: next.rules.filter(r => r.selector.kind.startsWith("github_")),
+              origins: next.rules.filter((r) => !r.selector.kind.startsWith("github_")),
+              repositories: next.rules.filter((r) => r.selector.kind.startsWith("github_")),
             }
           : {}),
       };
     },
-    holdReceipt() { receiptWait = new Promise<void>(resolve => { releaseReceipt = resolve; }); },
-    releaseReceipt() { releaseReceipt?.(); },
-    holdCommit() { commitWait = new Promise<void>(resolve => { releaseCommit = resolve; }); },
-    releaseCommit() { releaseCommit?.(); },
-    holdPolicy() { policyWait = new Promise<void>(resolve => { releasePolicy = resolve; }); },
-    releasePolicy() { releasePolicy?.(); },
-    failPolicy(status: number) { policyFailure = status; },
-    unavailableCommit() { commitEnforced = false; },
-    prepareReplies() { return prepareReplies; },
-    failReceipt(status: number) { receiptFailure = status; },
-    rejectCommit(status: number) { commitFailure = status; },
-    loseBeforeCommit() { dropCommit = true; },
-    holdList() { listWait = new Promise<void>(resolve => { releaseList = resolve; }); },
-    releaseList() { releaseList?.(); },
-    failList(status: number) { listFailure = status; },
-    expireHostReview() { expired = true; operation.review.expiresAt = Date.now() - 1; },
-    unknownExpiredReceipt() { operation.receipt.stage = "unknown"; operation.receipt.publication = "unknown"; operation.review.expiresAt = Date.now() - 1; },
-    holdPrepare() { prepareWait = new Promise<void>(resolve => { releasePrepare = resolve; }); },
-    releasePrepare() { releasePrepare?.(); },
-    stale(value: boolean) { stale = value; },
-    loseReply() { loseReply = true; },
+    holdReceipt() {
+      receiptWait = new Promise<void>((resolve) => {
+        releaseReceipt = resolve;
+      });
+    },
+    releaseReceipt() {
+      releaseReceipt?.();
+    },
+    holdCommit() {
+      commitWait = new Promise<void>((resolve) => {
+        releaseCommit = resolve;
+      });
+    },
+    releaseCommit() {
+      releaseCommit?.();
+    },
+    holdPolicy() {
+      policyWait = new Promise<void>((resolve) => {
+        releasePolicy = resolve;
+      });
+    },
+    releasePolicy() {
+      releasePolicy?.();
+    },
+    failPolicy(status: number) {
+      policyFailure = status;
+    },
+    unavailableCommit() {
+      commitEnforced = false;
+    },
+    prepareReplies() {
+      return prepareReplies;
+    },
+    failReceipt(status: number) {
+      receiptFailure = status;
+    },
+    rejectCommit(status: number) {
+      commitFailure = status;
+    },
+    loseBeforeCommit() {
+      dropCommit = true;
+    },
+    holdList() {
+      listWait = new Promise<void>((resolve) => {
+        releaseList = resolve;
+      });
+    },
+    releaseList() {
+      releaseList?.();
+    },
+    failList(status: number) {
+      listFailure = status;
+    },
+    expireHostReview() {
+      expired = true;
+      operation.review.expiresAt = Date.now() - 1;
+    },
+    unknownExpiredReceipt() {
+      operation.receipt.stage = "unknown";
+      operation.receipt.publication = "unknown";
+      operation.review.expiresAt = Date.now() - 1;
+    },
+    holdPrepare() {
+      prepareWait = new Promise<void>((resolve) => {
+        releasePrepare = resolve;
+      });
+    },
+    releasePrepare() {
+      releasePrepare?.();
+    },
+    stale(value: boolean) {
+      stale = value;
+    },
+    loseReply() {
+      loseReply = true;
+    },
   };
 }

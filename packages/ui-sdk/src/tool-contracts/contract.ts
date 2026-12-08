@@ -63,10 +63,9 @@ export interface ToolComponentContract<
 }
 
 /** Declare a tool contract, preserving the literal name and schema types. */
-export function defineToolContract<
-  Name extends string,
-  Input extends z.ZodObject,
->(contract: ToolContract<Name, Input>): ToolContract<Name, Input> {
+export function defineToolContract<Name extends string, Input extends z.ZodObject>(
+  contract: ToolContract<Name, Input>,
+): ToolContract<Name, Input> {
   return contract;
 }
 
@@ -76,7 +75,7 @@ export function defineToolComponentContract<
   Input extends z.ZodObject,
   Payload extends z.ZodType,
 >(
-  contract: ToolComponentContract<Name, Input, Payload>
+  contract: ToolComponentContract<Name, Input, Payload>,
 ): ToolComponentContract<Name, Input, Payload> {
   return contract;
 }
@@ -98,9 +97,7 @@ export type ToolInput<Contract> =
  * the MODEL must send, so defaults and transforms are presented as optional
  * rather than as already-applied.
  */
-export function toolInputJsonSchema(
-  contract: ToolContract | z.ZodObject
-): Record<string, unknown> {
+export function toolInputJsonSchema(contract: ToolContract | z.ZodObject): Record<string, unknown> {
   const schema = "input" in contract ? contract.input : contract;
   const { $schema: _schema, ...parameters } = z.toJSONSchema(schema, {
     io: "input",
@@ -119,7 +116,7 @@ export function toolInputJsonSchema(
  */
 export function parseToolPayload<Contract extends ToolComponentContract>(
   contract: Contract,
-  output: string | undefined
+  output: string | undefined,
 ): ToolPayload<Contract> | null {
   if (typeof output !== "string" || output.trim() === "") return null;
   let json: unknown;
@@ -141,7 +138,7 @@ export function parseToolPayload<Contract extends ToolComponentContract>(
  */
 export function toolBriefLines(
   contracts: readonly ToolContract[],
-  available: (contract: ToolContract) => string | false | undefined
+  available: (contract: ToolContract) => string | false | undefined,
 ): string[] {
   const lines: string[] = [];
   for (const contract of contracts) {

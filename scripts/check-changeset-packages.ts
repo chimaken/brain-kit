@@ -7,10 +7,12 @@ import { resolve } from "node:path";
 const require = createRequire(import.meta.url);
 const cliRequire = createRequire(require.resolve("@changesets/cli/package.json"));
 const { default: readChangesets } = cliRequire("@changesets/read") as {
-  default(root: string): Promise<{
-    id: string;
-    releases: { name: string; type: string }[];
-  }[]>;
+  default(root: string): Promise<
+    {
+      id: string;
+      releases: { name: string; type: string }[];
+    }[]
+  >;
 };
 const { getPackages } = cliRequire("@manypkg/get-packages") as {
   getPackages(root: string): Promise<{
@@ -19,20 +21,23 @@ const { getPackages } = cliRequire("@manypkg/get-packages") as {
 };
 
 export async function pendingChangesetPackageErrors(root: string): Promise<string[]> {
-  const [changesets, workspace] = await Promise.all([
-    readChangesets(root), getPackages(root),
-  ]);
-  const names = new Set(workspace.packages.map(p => p.packageJson.name));
-  return changesets.flatMap(changeset => changeset.releases
-    .filter(release => !names.has(release.name))
-    .map(release => `.changeset/${changeset.id}.md: unknown workspace package "${release.name}"`))
+  const [changesets, workspace] = await Promise.all([readChangesets(root), getPackages(root)]);
+  const names = new Set(workspace.packages.map((p) => p.packageJson.name));
+  return changesets
+    .flatMap((changeset) =>
+      changeset.releases
+        .filter((release) => !names.has(release.name))
+        .map(
+          (release) => `.changeset/${changeset.id}.md: unknown workspace package "${release.name}"`,
+        ),
+    )
     .sort();
 }
 
 if (import.meta.main) {
   try {
     const errors = await pendingChangesetPackageErrors(
-      resolve(process.argv[2] ?? resolve(import.meta.dir, ".."))
+      resolve(process.argv[2] ?? resolve(import.meta.dir, "..")),
     );
     if (errors.length > 0) {
       console.error(errors.join("\n"));

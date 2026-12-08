@@ -11,8 +11,9 @@ export function setup(db: Database) {
   return {
     /** Records the root unless one is recorded already; first insert wins. */
     create(identity: string, path: string, secret: string, at: number): void {
-      db.query("INSERT OR IGNORE INTO schedule_root (id, root_identity, root_path, cursor_secret, created_at) VALUES (1, ?, ?, ?, ?)")
-        .run(identity, path, secret, at);
+      db.query(
+        "INSERT OR IGNORE INTO schedule_root (id, root_identity, root_path, cursor_secret, created_at) VALUES (1, ?, ?, ?, ?)",
+      ).run(identity, path, secret, at);
     },
   };
 }

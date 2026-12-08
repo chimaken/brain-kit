@@ -1,12 +1,6 @@
 import { describe, expect, jest, test } from "bun:test";
-import {
-  createMemoryShareStoreForTests,
-  pruneStoredShares,
-} from "../src/client/share-store";
-import {
-  handleShareTargetRequest,
-  isShareTargetRequest,
-} from "../src/client/share-target-handler";
+import { createMemoryShareStoreForTests, pruneStoredShares } from "../src/client/share-store";
+import { handleShareTargetRequest, isShareTargetRequest } from "../src/client/share-target-handler";
 import {
   DEFAULT_SHARE_TARGET_PATH,
   SHARE_ERROR_PARAM,
@@ -33,12 +27,8 @@ function redirectTarget(response: Response): URL {
 describe("isShareTargetRequest", () => {
   test("matches only a POST to the configured path", () => {
     expect(isShareTargetRequest(shareRequest(new FormData()))).toBe(true);
-    expect(
-      isShareTargetRequest(new Request(`${ORIGIN}/share-target`))
-    ).toBe(false);
-    expect(
-      isShareTargetRequest(shareRequest(new FormData(), "/something-else"))
-    ).toBe(false);
+    expect(isShareTargetRequest(new Request(`${ORIGIN}/share-target`))).toBe(false);
+    expect(isShareTargetRequest(shareRequest(new FormData(), "/something-else"))).toBe(false);
   });
 
   test("ignores the query string when matching", () => {
@@ -58,9 +48,7 @@ describe("handleShareTargetRequest", () => {
     form.set("text", "worth keeping");
     form.set("url", "https://example.com/post");
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
 
     const id = target.searchParams.get(SHARE_QUERY_PARAM);
     expect(id).toBeTruthy();
@@ -81,9 +69,7 @@ describe("handleShareTargetRequest", () => {
     form.append("files", new File(["a"], "one.txt", { type: "text/plain" }));
     form.append("attachment", new File(["bb"], "two.png", { type: "image/png" }));
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
     const stored = await store.get(target.searchParams.get(SHARE_QUERY_PARAM)!);
 
     expect(stored!.files.map((f) => f.name)).toEqual(["one.txt", "two.png"]);
@@ -95,9 +81,7 @@ describe("handleShareTargetRequest", () => {
     const form = new FormData();
     form.append("files", new File([], "nothing.txt", { type: "text/plain" }));
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
 
     expect(target.searchParams.get(SHARE_ERROR_PARAM)).toBe("empty");
     expect(await store.list()).toEqual([]);
@@ -112,9 +96,7 @@ describe("handleShareTargetRequest", () => {
     form.set("title", "still a share");
     form.append("files", new File([], "nothing.txt", { type: "text/plain" }));
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
     const stored = await store.get(target.searchParams.get(SHARE_QUERY_PARAM)!);
 
     expect(stored!.title).toBe("still a share");
@@ -126,9 +108,7 @@ describe("handleShareTargetRequest", () => {
     const form = new FormData();
     form.append("files", new File(["x"], "photo.jpg", { type: "image/jpeg" }));
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
     const stored = await store.get(target.searchParams.get(SHARE_QUERY_PARAM)!);
 
     expect(stored!.files).toHaveLength(1);
@@ -143,9 +123,7 @@ describe("handleShareTargetRequest", () => {
     const form = new FormData();
     form.append("files", new Blob(["raw bytes"], { type: "image/png" }));
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
     const stored = await store.get(target.searchParams.get(SHARE_QUERY_PARAM)!);
 
     expect(stored!.files).toHaveLength(1);
@@ -161,9 +139,7 @@ describe("handleShareTargetRequest", () => {
     form.set("text", "hello");
     const before = Date.now();
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
     const id = target.searchParams.get(SHARE_QUERY_PARAM)!;
     const stored = await store.get(id);
 
@@ -179,7 +155,7 @@ describe("handleShareTargetRequest", () => {
       "files",
       new File([new Uint8Array(25_000_001)], "big.bin", {
         type: "application/octet-stream",
-      })
+      }),
     );
 
     const tooMany = new FormData();
@@ -191,9 +167,7 @@ describe("handleShareTargetRequest", () => {
     tooChatty.set("text", "x".repeat(200_001));
 
     for (const form of [overSized, tooMany, tooChatty]) {
-      const target = redirectTarget(
-        await handleShareTargetRequest(shareRequest(form), { store })
-      );
+      const target = redirectTarget(await handleShareTargetRequest(shareRequest(form), { store }));
       expect(target.searchParams.get(SHARE_ERROR_PARAM)).toBe("too_large");
     }
     // Nothing reached the device.
@@ -214,9 +188,7 @@ describe("handleShareTargetRequest", () => {
       value: new Headers({ "content-length": String(400_000_000) }),
     });
 
-    const target = redirectTarget(
-      await handleShareTargetRequest(request, { store })
-    );
+    const target = redirectTarget(await handleShareTargetRequest(request, { store }));
 
     expect(target.searchParams.get(SHARE_ERROR_PARAM)).toBe("too_large");
   });
@@ -225,10 +197,15 @@ describe("handleShareTargetRequest", () => {
     // The store deadline is the handler's 5 s timer; a fake clock reaches it
     // without spending it, and shows the handler waits the whole window.
     let putCalled!: () => void;
-    const reached = new Promise<void>((resolve) => { putCalled = resolve; });
+    const reached = new Promise<void>((resolve) => {
+      putCalled = resolve;
+    });
     const broken: ShareStore = {
       ...createMemoryShareStoreForTests(),
-      put: () => { putCalled(); return new Promise<void>(() => {}); },
+      put: () => {
+        putCalled();
+        return new Promise<void>(() => {});
+      },
     };
     const form = new FormData();
     form.set("text", "something");
@@ -236,8 +213,9 @@ describe("handleShareTargetRequest", () => {
     jest.useFakeTimers();
     try {
       let settled = false;
-      const answer = handleShareTargetRequest(shareRequest(form), { store: broken })
-        .finally(() => { settled = true; });
+      const answer = handleShareTargetRequest(shareRequest(form), { store: broken }).finally(() => {
+        settled = true;
+      });
       await reached;
       jest.advanceTimersByTime(4_999);
       await Promise.resolve();
@@ -262,7 +240,7 @@ describe("handleShareTargetRequest", () => {
     });
 
     const target = redirectTarget(
-      await handleShareTargetRequest(request, { store: createMemoryShareStoreForTests() })
+      await handleShareTargetRequest(request, { store: createMemoryShareStoreForTests() }),
     );
 
     expect(target.searchParams.get(SHARE_ERROR_PARAM)).toBe("parse");
@@ -279,7 +257,7 @@ describe("handleShareTargetRequest", () => {
     form.set("text", "something");
 
     const target = redirectTarget(
-      await handleShareTargetRequest(shareRequest(form), { store: broken })
+      await handleShareTargetRequest(shareRequest(form), { store: broken }),
     );
 
     expect(target.searchParams.get(SHARE_ERROR_PARAM)).toBe("store");
@@ -293,7 +271,7 @@ describe("handleShareTargetRequest", () => {
       await handleShareTargetRequest(shareRequest(form), {
         store: createMemoryShareStoreForTests(),
         landingPath: "/inbox",
-      })
+      }),
     );
 
     expect(target.pathname).toBe("/inbox");
@@ -306,7 +284,7 @@ describe("handleShareTargetRequest", () => {
       const form = new FormData();
       form.set("text", "same text");
       return redirectTarget(
-        await handleShareTargetRequest(shareRequest(form), { store })
+        await handleShareTargetRequest(shareRequest(form), { store }),
       ).searchParams.get(SHARE_QUERY_PARAM);
     };
 
@@ -385,9 +363,12 @@ describe("registerShareTarget", () => {
     // before respondWith and the browser has already gone to the network with
     // a body it cannot replay.
     const listeners: Array<(event: ShareFetchEvent) => void> = [];
-    registerShareTarget({ store: createMemoryShareStoreForTests() }, {
-      addEventListener: (_type, listener) => listeners.push(listener),
-    });
+    registerShareTarget(
+      { store: createMemoryShareStoreForTests() },
+      {
+        addEventListener: (_type, listener) => listeners.push(listener),
+      },
+    );
 
     const form = new FormData();
     form.set("text", "hello");
@@ -406,7 +387,7 @@ describe("registerShareTarget", () => {
     const listeners: Array<(event: ShareFetchEvent) => void> = [];
     registerShareTarget(
       { store: createMemoryShareStoreForTests(), path: "/inbox-target" },
-      { addEventListener: (_type, listener) => listeners.push(listener) }
+      { addEventListener: (_type, listener) => listeners.push(listener) },
     );
 
     const seen: string[] = [];
@@ -434,35 +415,74 @@ describe("readShareLaunchParams", () => {
 });
 
 test("the documented track manifest reaches the registered worker and stashes nonempty original GPX with mixed content", async () => {
-  const doc = await Bun.file(new URL("../../../docs/integration-contract/package-api.md", import.meta.url)).text();
-  const example = doc.split("<!-- track-share-target-example -->")[1]?.split("<!-- /track-share-target-example -->")[0];
+  const doc = await Bun.file(
+    new URL("../../../docs/integration-contract/package-api.md", import.meta.url),
+  ).text();
+  const example = doc
+    .split("<!-- track-share-target-example -->")[1]
+    ?.split("<!-- /track-share-target-example -->")[0];
   expect(example).toBeDefined();
-  const json = example!.match(/```json\n([\s\S]+?)\n```/)?.[1]; expect(json).toBeDefined();
+  const json = example!.match(/```json\n([\s\S]+?)\n```/)?.[1];
+  expect(json).toBeDefined();
   const target = JSON.parse(json!).share_target;
-  for (const pair of [["application/gpx+xml", ".gpx"], ["application/vnd.google-earth.kml+xml", ".kml"], ["application/geo+json", ".geojson"]]) for (const value of pair) expect(target.params.files[0].accept).toContain(value);
-  expect(target.method).toBe("POST"); expect(target.enctype).toBe("multipart/form-data");
+  for (const pair of [
+    ["application/gpx+xml", ".gpx"],
+    ["application/vnd.google-earth.kml+xml", ".kml"],
+    ["application/geo+json", ".geojson"],
+  ])
+    for (const value of pair) expect(target.params.files[0].accept).toContain(value);
+  expect(target.method).toBe("POST");
+  expect(target.enctype).toBe("multipart/form-data");
   const store = createMemoryShareStoreForTests();
   let listener!: (event: ShareFetchEvent) => void;
-  registerShareTarget({ path: target.action, store }, { addEventListener(_type, callback) { listener = callback; } });
-  const gpx = '<gpx version="1.1"><trk><trkseg><trkpt lat="2" lon="3"/><trkpt lat="2" lon="3.01"/></trkseg></trk></gpx>';
+  registerShareTarget(
+    { path: target.action, store },
+    {
+      addEventListener(_type, callback) {
+        listener = callback;
+      },
+    },
+  );
+  const gpx =
+    '<gpx version="1.1"><trk><trkseg><trkpt lat="2" lon="3"/><trkpt lat="2" lon="3.01"/></trkseg></trk></gpx>';
   // Serialize real multipart bytes: Bun's in-memory FormData Request shortcut
   // drops part MIME types. The Chrome intake test covers MIME preservation.
   const boundary = "synthetic-track-share";
-  const request = new Request(`${ORIGIN}${target.action}`, { method: target.method,
+  const request = new Request(`${ORIGIN}${target.action}`, {
+    method: target.method,
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
     body: Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${target.params.text}"\r\n\r\nOdysseus shared a synthetic route.\r\n`),
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${target.params.files[0].name}"; filename="shared-1"\r\nContent-Type: application/octet-stream\r\n\r\n${gpx}\r\n`),
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${target.params.files[0].name}"; filename="raft.png"\r\nContent-Type: image/png\r\n\r\n`),
-      Buffer.from([1,2,3]), Buffer.from(`\r\n--${boundary}--\r\n`),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${target.params.text}"\r\n\r\nOdysseus shared a synthetic route.\r\n`,
+      ),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${target.params.files[0].name}"; filename="shared-1"\r\nContent-Type: application/octet-stream\r\n\r\n${gpx}\r\n`,
+      ),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${target.params.files[0].name}"; filename="raft.png"\r\nContent-Type: image/png\r\n\r\n`,
+      ),
+      Buffer.from([1, 2, 3]),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
     ]),
   });
   let response!: Promise<Response>;
-  listener({ request, respondWith(value) { response = Promise.resolve(value); } });
+  listener({
+    request,
+    respondWith(value) {
+      response = Promise.resolve(value);
+    },
+  });
   expect(response).toBeDefined();
   const result = redirectTarget(await response);
-  const records = await store.list(); expect(records).toHaveLength(1); expect(result.searchParams.get(SHARE_QUERY_PARAM)).toBe(records[0]!.id);
-  expect(records[0]!.files).toHaveLength(2); expect(records[0]!.files[0]!.size).toBeGreaterThan(0);
-  expect(await records[0]!.files[0]!.text()).toBe(gpx); expect(records[0]!.files[0]!.name).toBe("shared-1");
-  expect(records[0]!.text).toBe("Odysseus shared a synthetic route."); expect(new Uint8Array(await records[0]!.files[1]!.arrayBuffer())).toEqual(new Uint8Array([1,2,3]));
+  const records = await store.list();
+  expect(records).toHaveLength(1);
+  expect(result.searchParams.get(SHARE_QUERY_PARAM)).toBe(records[0]!.id);
+  expect(records[0]!.files).toHaveLength(2);
+  expect(records[0]!.files[0]!.size).toBeGreaterThan(0);
+  expect(await records[0]!.files[0]!.text()).toBe(gpx);
+  expect(records[0]!.files[0]!.name).toBe("shared-1");
+  expect(records[0]!.text).toBe("Odysseus shared a synthetic route.");
+  expect(new Uint8Array(await records[0]!.files[1]!.arrayBuffer())).toEqual(
+    new Uint8Array([1, 2, 3]),
+  );
 });

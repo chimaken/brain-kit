@@ -18,7 +18,9 @@ import { TOKENS } from "../src/tokens.js";
 import { PACKAGE_ROOT } from "./_theme.js";
 
 const REPO = resolve(PACKAGE_ROOT, "..", "..");
-const modules = readdirSync(join(REPO, "packages")).filter((p) => p.startsWith("module-")).map((p) => join(REPO, "packages", p, "src"));
+const modules = readdirSync(join(REPO, "packages"))
+  .filter((p) => p.startsWith("module-"))
+  .map((p) => join(REPO, "packages", p, "src"));
 const ROOTS = [
   ...["src", "stories", ".storybook"].map((dir) => join(PACKAGE_ROOT, dir)),
   join(REPO, "packages", "ui-react", "src"),
@@ -34,7 +36,12 @@ const ROOTS = [
  * generated skin names each one, so they need no entry.)
  */
 const TEMPLATE_BUILT: Record<string, string> = {
-  ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`canvas-ramp-${n}`, "src/tokens.ts: canvas.ramp, token(`canvas-ramp-${n}`)"])),
+  ...Object.fromEntries(
+    [1, 2, 3, 4, 5].map((n) => [
+      `canvas-ramp-${n}`,
+      "src/tokens.ts: canvas.ramp, token(`canvas-ramp-${n}`)",
+    ]),
+  ),
 };
 
 function files(dir: string): string[] {
@@ -55,7 +62,10 @@ function code(path: string): string {
   return text.replace(/--bk-[\w-]+\s*:/g, "");
 }
 
-const corpus = ROOTS.flatMap(files).map((path) => ({ name: relative(REPO, path), text: code(path) }));
+const corpus = ROOTS.flatMap(files).map((path) => ({
+  name: relative(REPO, path),
+  text: code(path),
+}));
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const readers = (name: string) => {
   const pattern = new RegExp(`--bk-${escape(name)}(?![\\w-])|["'\`]${escape(name)}["'\`]`);
@@ -71,14 +81,19 @@ describe("tokens the kit declares", () => {
   });
 
   test("every token in TOKENS has a reader", () => {
-    const unread = Object.keys(TOKENS).filter((name) => !(name in TEMPLATE_BUILT) && readers(name).length === 0);
+    const unread = Object.keys(TOKENS).filter(
+      (name) => !(name in TEMPLATE_BUILT) && readers(name).length === 0,
+    );
     expect(unread).toEqual([]);
   });
 
   test("the template-built list holds only names a plain search cannot find", () => {
     for (const name of Object.keys(TEMPLATE_BUILT)) {
       expect(name in TOKENS, `${name} is a token`).toBe(true);
-      expect(readers(name), `${name} is found by a plain search, so it does not belong in the list`).toEqual([]);
+      expect(
+        readers(name),
+        `${name} is found by a plain search, so it does not belong in the list`,
+      ).toEqual([]);
     }
   });
 });

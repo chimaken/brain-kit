@@ -45,13 +45,20 @@ describe("show_block: link", () => {
     expect(() => handleShowBlock(link(`https://x.example/${"a".repeat(2048)}`))).toThrow();
     expect(() => handleShowBlock(link("https://x.example/", { title: "t".repeat(101) }))).toThrow();
     // The host is never a field: an unknown key is stripped, never echoed.
-    const echoed = handleShowBlock(link("https://ithaca-harbour.example/", { host: "bank.example" }));
+    const echoed = handleShowBlock(
+      link("https://ithaca-harbour.example/", { host: "bank.example" }),
+    );
     expect(echoed.block).not.toHaveProperty("host");
   });
 
   test("the client parse is structural: a refused address still parses, for the withheld card", () => {
-    const payload = parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify(link("javascript:alert(1)")));
+    const payload = parseToolPayload(
+      SHOW_BLOCK_CONTRACT,
+      JSON.stringify(link("javascript:alert(1)")),
+    );
     expect(payload).toEqual(link("javascript:alert(1)"));
-    expect(parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify({ block: { kind: "link" } }))).toBeNull();
+    expect(
+      parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify({ block: { kind: "link" } })),
+    ).toBeNull();
   });
 });

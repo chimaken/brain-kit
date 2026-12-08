@@ -98,9 +98,12 @@ export class JobgetherAdapter extends BaseAdapter {
       this.ctx.log(`[jobgether] Fetching: ${API_URL}...`);
 
       // One page per run: robots.txt wins over POST paging (docs/decisions/scraping-politeness.md).
-      const data = await this.http.getJson<JobgetherResponse>(API_URL, this.fetchOptions(opts, {
-        delayMs: CRAWL_DELAY_MS,
-      }));
+      const data = await this.http.getJson<JobgetherResponse>(
+        API_URL,
+        this.fetchOptions(opts, {
+          delayMs: CRAWL_DELAY_MS,
+        }),
+      );
 
       // An envelope carrying a `jobs` array with nothing in it is the API
       // saying it has no offers today; a body with no `jobs` array at all is

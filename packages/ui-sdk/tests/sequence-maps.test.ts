@@ -22,7 +22,10 @@ describe("server snapshot sequence maps", () => {
         const result = parseServerMessage(raw);
         expect(result.ok).toBe(true);
         if (!result.ok) throw new Error(result.error);
-        if (result.message.type !== "inbox_snapshot" && result.message.type !== "activity_snapshot") {
+        if (
+          result.message.type !== "inbox_snapshot" &&
+          result.message.type !== "activity_snapshot"
+        ) {
           throw new Error("Expected the snapshot under test");
         }
         const output = result.message.highWaterSeq;
@@ -34,7 +37,10 @@ describe("server snapshot sequence maps", () => {
         expect(Object.keys(output).sort()).toEqual(keys.toSorted());
         expect(Object.getPrototypeOf(output)).toBe(Object.prototype);
         expect(Object.getOwnPropertyDescriptor(output, "__proto__")).toEqual({
-          value: 7, enumerable: true, writable: true, configurable: true,
+          value: 7,
+          enumerable: true,
+          writable: true,
+          configurable: true,
         });
       }
     });
@@ -42,7 +48,10 @@ describe("server snapshot sequence maps", () => {
     test(`${snapshot.type} rejects invalid values even on the skipped prototype key`, () => {
       for (const key of ["__proto__", "constructor", "ithaca"]) {
         for (const value of [null, "7", true, [], { polluted: true }]) {
-          const highWaterSeq = Object.fromEntries([[key, value], ["ordinary", 9]]);
+          const highWaterSeq = Object.fromEntries([
+            [key, value],
+            ["ordinary", 9],
+          ]);
           expect(Object.hasOwn(highWaterSeq, key)).toBe(true);
           const result = parseServerMessage(JSON.stringify({ ...snapshot, highWaterSeq }));
           expect(result.ok, `${key}: ${JSON.stringify(value)}`).toBe(false);
@@ -57,7 +66,8 @@ describe("server snapshot sequence maps", () => {
         expect(parseServerMessage(JSON.stringify({ ...snapshot, highWaterSeq })).ok).toBe(false);
       }
       expect(parseServerMessage(JSON.stringify({ ...snapshot, highWaterSeq: {} }))).toEqual({
-        ok: true, message: { ...snapshot, highWaterSeq: {} },
+        ok: true,
+        message: { ...snapshot, highWaterSeq: {} },
       });
     });
   }
@@ -65,11 +75,17 @@ describe("server snapshot sequence maps", () => {
   test("Inbox retains safe nonnegative integer validation for every key", () => {
     for (const key of ["__proto__", "constructor", "ithaca"]) {
       for (const value of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-        const result = parseServerMessage(JSON.stringify({ ...snapshots[0], highWaterSeq: Object.fromEntries([[key, value]]) }));
+        const result = parseServerMessage(
+          JSON.stringify({ ...snapshots[0], highWaterSeq: Object.fromEntries([[key, value]]) }),
+        );
         expect(result.ok, `${key}: ${value}`).toBe(false);
       }
       for (const value of [0, Number.MAX_SAFE_INTEGER]) {
-        expect(parseServerMessage(JSON.stringify({ ...snapshots[0], highWaterSeq: Object.fromEntries([[key, value]]) })).ok).toBe(true);
+        expect(
+          parseServerMessage(
+            JSON.stringify({ ...snapshots[0], highWaterSeq: Object.fromEntries([[key, value]]) }),
+          ).ok,
+        ).toBe(true);
       }
     }
   });
@@ -81,7 +97,11 @@ describe("server snapshot sequence maps", () => {
         expect(parseServerMessage(JSON.stringify(frame))).toEqual({ ok: true, message: frame });
       }
       // JSON can encode an overflowing number even though JSON.stringify(Infinity) emits null.
-      expect(parseServerMessage(`{"type":"activity_snapshot","view":"index","spans":[],"events":[],"highWaterSeq":{"${key}":1e400}}`).ok).toBe(false);
+      expect(
+        parseServerMessage(
+          `{"type":"activity_snapshot","view":"index","spans":[],"events":[],"highWaterSeq":{"${key}":1e400}}`,
+        ).ok,
+      ).toBe(false);
     }
   });
 });

@@ -132,7 +132,9 @@ async function apply(repo: string, action: Action): Promise<void> {
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
-  const repo = resolveRepository({ flag: argv.includes("--repo") ? argv[argv.indexOf("--repo") + 1] : undefined });
+  const repo = resolveRepository({
+    flag: argv.includes("--repo") ? argv[argv.indexOf("--repo") + 1] : undefined,
+  });
   const shouldApply = argv.includes("--apply");
   const prune = argv.includes("--prune");
 

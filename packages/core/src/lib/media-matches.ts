@@ -57,25 +57,39 @@ const LARGEST = 5;
  * The current matches of `pattern` among the files sync sees, classed under
  * `before` and `after`, from a fresh `sync assess` of `root`.
  */
-export function mediaMatches(root: string, pattern: string, before: MediaPolicy, after: MediaPolicy): MediaMatches {
+export function mediaMatches(
+  root: string,
+  pattern: string,
+  before: MediaPolicy,
+  after: MediaPolicy,
+): MediaMatches {
   const rows = assess(root, before)
     .filter((f) => f.status !== "D")
     .map((f) => ({ path: f.path, sensitive: f.class === "SENSITIVE" }))
     .filter((f) => matchesAnyPattern(f.path, [pattern]))
     .map((f): MediaMatch => {
       const info = lstatSync(join(root, f.path), { throwIfNoEntry: false });
-      const klass = (policy: MediaPolicy): MediaListClass => (f.sensitive ? "SENSITIVE" : mediaPolicyClass(f.path, policy));
-      return { path: f.path, bytes: info?.isFile() ? info.size : null, before: klass(before), after: klass(after) };
+      const klass = (policy: MediaPolicy): MediaListClass =>
+        f.sensitive ? "SENSITIVE" : mediaPolicyClass(f.path, policy);
+      return {
+        path: f.path,
+        bytes: info?.isFile() ? info.size : null,
+        before: klass(before),
+        after: klass(after),
+      };
     })
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  const largest = [...rows].sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1) || (a.path < b.path ? -1 : 1)).slice(0, LARGEST);
+  const largest = [...rows]
+    .sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1) || (a.path < b.path ? -1 : 1))
+    .slice(0, LARGEST);
   return {
     pattern,
     anyFolder: !pattern.includes("/"),
     count: rows.length,
     bytes: rows.reduce((n, r) => n + (r.bytes ?? 0), 0),
     changed: rows.filter((r) => r.before !== r.after).length,
-    ignoredStill: rows.filter((r) => r.after === "ARTIFACT" && after.track.includes(pattern)).length,
+    ignoredStill: rows.filter((r) => r.after === "ARTIFACT" && after.track.includes(pattern))
+      .length,
     sensitive: rows.filter((r) => r.before === "SENSITIVE").length,
     largest,
     digest: createHash("sha256").update(JSON.stringify(rows)).digest("hex"),
@@ -87,9 +101,18 @@ export function mediaMatches(root: string, pattern: string, before: MediaPolicy,
  * `*`; there is no negation, and an entry is a relative path or a file name.
  */
 export function patternRefusal(pattern: string): string | null {
-  if (pattern === "" || Buffer.byteLength(pattern) > 4096 || /[\\\u0000-\u001f\u007f]/u.test(pattern)) return "invalid-pattern";
+  if (
+    pattern === "" ||
+    Buffer.byteLength(pattern) > 4096 ||
+    /[\\\u0000-\u001f\u007f]/u.test(pattern)
+  )
+    return "invalid-pattern";
   if (pattern.startsWith("!")) return "not-expressible";
-  if (pattern.startsWith("/") || pattern.split("/").some((part) => part === "" || part === "." || part === "..")) return "invalid-pattern";
+  if (
+    pattern.startsWith("/") ||
+    pattern.split("/").some((part) => part === "" || part === "." || part === "..")
+  )
+    return "invalid-pattern";
   return null;
 }
 

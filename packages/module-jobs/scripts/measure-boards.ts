@@ -101,14 +101,21 @@ export class TeeingClient extends ScrapeClient {
 }
 
 function safeName(url: string, index: number, status: number): string {
-  const slug = url.replace(/^https?:\/\//, "").replace(/[^a-z0-9]+/gi, "-").slice(0, 80);
+  const slug = url
+    .replace(/^https?:\/\//, "")
+    .replace(/[^a-z0-9]+/gi, "-")
+    .slice(0, 80);
   return `${String(index).padStart(2, "0")}-${status}-${slug}`;
 }
 
 /** Does this look like a job title rather than navigation chrome or a slug? */
 function titleLooksLikeAJob(title: string): boolean {
   if (!title || title.length < 5 || title.length > 120) return false;
-  if (/^(home|jobs?|browse|categories|sign in|log ?in|post a job|about|blog|companies)$/i.test(title.trim())) {
+  if (
+    /^(home|jobs?|browse|categories|sign in|log ?in|post a job|about|blog|companies)$/i.test(
+      title.trim(),
+    )
+  ) {
     return false;
   }
   // A title assembled out of a card's whole text — the remoteineurope failure
@@ -125,7 +132,10 @@ function titleLooksLikeAJob(title: string): boolean {
  * nodesk split below is counted rather than guessed.
  */
 function slugify(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 /**
@@ -138,9 +148,12 @@ function slugify(value: string): string {
  * placeholder, `other` is a name that came from somewhere else. Boards whose
  * URLs are opaque ids (dice) report everything as `not_applicable`.
  */
-function companyVsUrl(
-  rows: Array<{ company: string; url: string | null }>
-): { matched: number; unknown: number; other: number; not_applicable: number } {
+function companyVsUrl(rows: Array<{ company: string; url: string | null }>): {
+  matched: number;
+  unknown: number;
+  other: number;
+  not_applicable: number;
+} {
   const split = { matched: 0, unknown: 0, other: 0, not_applicable: 0 };
   for (const row of rows) {
     if (row.company === "Unknown") {
@@ -178,7 +191,9 @@ function lastPathSegment(url: string | null): string {
 
 /** A guid or a hash, which no company name will ever agree with. */
 function isOpaqueId(segment: string): boolean {
-  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(segment) || /^[0-9a-f]{16,}$/.test(segment);
+  return (
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(segment) || /^[0-9a-f]{16,}$/.test(segment)
+  );
 }
 
 function companyLooksReal(company: string, title: string): boolean {
@@ -187,7 +202,8 @@ function companyLooksReal(company: string, title: string): boolean {
   if (c === "Unknown" || c.length < 2 || c.length > 60) return false;
   if (c === title) return false;
   // A location or a date where a company should be.
-  if (/^(remote|worldwide|anywhere|europe|germany|usa|united states|emea|global)\b/i.test(c)) return false;
+  if (/^(remote|worldwide|anywhere|europe|germany|usa|united states|emea|global)\b/i.test(c))
+    return false;
   if (/^\d/.test(c)) return false;
   return true;
 }
@@ -244,7 +260,7 @@ function browserLauncher(options: {
     throw new Error(
       "--replay cannot use SCRAPE_CHROME_URL: an attached browser's network " +
         "flags belong to whoever launched it, and the replay must not reach " +
-        "the site the capture came from. Unset it and let this launch its own."
+        "the site the capture came from. Unset it and let this launch its own.",
     );
   }
   return async () => {
@@ -285,7 +301,7 @@ function browserLauncher(options: {
             if (response.frame() !== page.mainFrame()) return;
             if (!response.request().isNavigationRequest()) return;
             options.onMainFrameResponse?.(response.url(), response.status());
-          }
+          },
         );
       }
       return page;
@@ -323,7 +339,7 @@ async function replay(source: string, file: string): Promise<void> {
         "belong to whoever launched it, so the replay cannot promise it will not\n" +
         "reach the site the capture came from — and a replay that quietly did\n" +
         "would produce numbers indistinguishable from the offline ones.\n" +
-        "Unset SCRAPE_CHROME_URL and let this launch its own browser."
+        "Unset SCRAPE_CHROME_URL and let this launch its own browser.",
     );
     process.exit(2);
   }
@@ -465,7 +481,10 @@ async function main() {
   await browser?.close();
 
   for (const [i, capture] of [...http.captures, ...renderedPages].entries()) {
-    writeFileSync(join(outDir, "raw", `${safeName(capture.url, i, capture.status)}.txt`), capture.body);
+    writeFileSync(
+      join(outDir, "raw", `${safeName(capture.url, i, capture.status)}.txt`),
+      capture.body,
+    );
   }
 
   // Stored, not just found: `ingestJobs` drops a row with no source_id, title
@@ -513,7 +532,8 @@ async function main() {
     quality: {
       titles_ok: stored.filter((r) => titleLooksLikeAJob(r.title)).length,
       companies_ok: stored.filter((r) => companyLooksReal(r.company, r.title)).length,
-      descriptions_present: stored.filter((r) => (r.description_text ?? "").trim().length > 0).length,
+      descriptions_present: stored.filter((r) => (r.description_text ?? "").trim().length > 0)
+        .length,
       // The shape check above cannot tell a right company from a neighbour's.
       company_vs_url: companyVsUrl(stored),
     },

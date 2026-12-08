@@ -70,7 +70,7 @@ function toCaptured(scope: string, record: LogRecord): CapturedLog {
 
 /** The production consumer: severity-filtered lines on stdout/stderr. */
 export function createConsoleLoggerProvider(
-  options: ConsoleLoggerProviderOptions = {}
+  options: ConsoleLoggerProviderOptions = {},
 ): LoggerProvider {
   const threshold = severityRank(options.minSeverity ?? "INFO");
   const write = options.write ?? defaultWriter;
@@ -108,7 +108,10 @@ export interface RecordingLoggerProvider extends LoggerProvider, LogReader {}
 function matches(record: CapturedLog, query: LogQuery): boolean {
   if (query.scope !== undefined && record.scope !== query.scope) return false;
   if (query.severity !== undefined && record.severity !== query.severity) return false;
-  if (query.minSeverity !== undefined && severityRank(record.severity) < severityRank(query.minSeverity)) {
+  if (
+    query.minSeverity !== undefined &&
+    severityRank(record.severity) < severityRank(query.minSeverity)
+  ) {
     return false;
   }
   if (query.body !== undefined && !record.body.includes(query.body)) return false;
@@ -133,7 +136,7 @@ export interface RecordingLoggerProviderOptions {
  * the instrumentation under test cannot tell the difference.
  */
 export function createRecordingLoggerProvider(
-  options: RecordingLoggerProviderOptions = {}
+  options: RecordingLoggerProviderOptions = {},
 ): RecordingLoggerProvider {
   const limit = options.limit ?? 1000;
   const captured: CapturedLog[] = [];

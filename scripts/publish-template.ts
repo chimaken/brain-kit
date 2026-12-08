@@ -57,7 +57,7 @@ export async function templateFilesToPublish(dir = TEMPLATE_DIR): Promise<string
 
 async function run(
   cmd: string[],
-  cwd: string
+  cwd: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const proc = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr] = await Promise.all([
@@ -97,7 +97,7 @@ export async function publishTemplate(options: PublishTemplateOptions = {}): Pro
     throw new Error(
       `template/package.json pins ${core.name}@${pin}, but this tree is at ` +
         `${core.version}. Bump the pin (see the release skill) before publishing ` +
-        `the template — the published repository is what a user installs.`
+        `the template — the published repository is what a user installs.`,
     );
   }
 
@@ -106,7 +106,7 @@ export async function publishTemplate(options: PublishTemplateOptions = {}): Pro
       throw new Error(
         `${core.name}@${core.version} is not on the registry yet, so \`bun install\` in ` +
           `a clone of ${repo} would fail. Publish the packages first — this step runs ` +
-          `at the end of \`bun run release\` for exactly this reason.`
+          `at the end of \`bun run release\` for exactly this reason.`,
       );
     }
   }
@@ -114,7 +114,7 @@ export async function publishTemplate(options: PublishTemplateOptions = {}): Pro
   const files = await templateFilesToPublish();
   console.log(
     `Publishing ${files.length} files from template/ to ${repo} at ${core.version} ` +
-      `(excluded: ${TEMPLATE_EXCLUDES.join(", ")})`
+      `(excluded: ${TEMPLATE_EXCLUDES.join(", ")})`,
   );
   if (options.dryRun) {
     for (const file of files) console.log(`  ${file}`);
@@ -122,10 +122,7 @@ export async function publishTemplate(options: PublishTemplateOptions = {}): Pro
     return;
   }
 
-  const work = join(
-    process.env.TMPDIR ?? "/tmp",
-    `brain-template-publish-${Date.now()}`
-  );
+  const work = join(process.env.TMPDIR ?? "/tmp", `brain-template-publish-${Date.now()}`);
   mkdirSync(work, { recursive: true });
   const clone = join(work, "clone");
   try {
@@ -156,10 +153,7 @@ export async function publishTemplate(options: PublishTemplateOptions = {}): Pro
       return;
     }
     console.log(status.trimEnd());
-    await mustRun(
-      ["git", "commit", "-m", `chore: template at ${core.version}`],
-      clone
-    );
+    await mustRun(["git", "commit", "-m", `chore: template at ${core.version}`], clone);
     await mustRun(["git", "push"], clone);
     console.log(`Published template/ to ${repo} at ${core.version}.`);
   } finally {

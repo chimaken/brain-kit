@@ -64,11 +64,14 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
     if (scheme === "print") return;
     let active = true;
     const timer = setTimeout(() => {
-      void renderMermaidSvg(source, "print").then(result => {
+      void renderMermaidSvg(source, "print").then((result) => {
         if (active && result) setPrintSvg(result);
       });
     }, 250);
-    return () => { active = false; clearTimeout(timer); };
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [source, scheme]);
 
   const diagramReady = svg !== null;
@@ -93,19 +96,36 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
         </pre>
       )}
       {showDiagram && scheme !== "print" && printSvg && (
-        <div data-mermaid-print="" className="hidden p-4 print:block [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
-          dangerouslySetInnerHTML={{ __html: printSvg }} />
+        <div
+          data-mermaid-print=""
+          className="hidden p-4 print:block [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: printSvg }}
+        />
       )}
       <div className="print:hidden absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-all focus-within:opacity-100 group-hover:opacity-100">
         {showDiagram && (
-          <IconButton size="sm" tone="overlay" name="Open diagram" glyph={<Expand />} onClick={() => setZoomed(true)} />
+          <IconButton
+            size="sm"
+            tone="overlay"
+            name="Open diagram"
+            glyph={<Expand />}
+            onClick={() => setZoomed(true)}
+          />
         )}
         {diagramReady && (
           <ShareMenu
             options={buildDiagramShareOptions(root, source)}
             title="Share diagram"
             renderTrigger={({ onClick, busy, icon }) => (
-              <IconButton size="sm" tone="overlay" name="Share diagram" glyph={icon} haspopup="menu" onClick={onClick} disabled={busy} />
+              <IconButton
+                size="sm"
+                tone="overlay"
+                name="Share diagram"
+                glyph={icon}
+                haspopup="menu"
+                onClick={onClick}
+                disabled={busy}
+              />
             )}
           />
         )}

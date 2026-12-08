@@ -7,13 +7,21 @@ import { overflowing, stage } from "../_stage.js";
 const box = (el: HTMLElement) => el.getBoundingClientRect();
 
 /** Later and Dismiss wrap as a pair: same row, equal width, never one alone. */
-async function sidesPaired(canvasElement: HTMLElement, canvas: { getByRole: (role: "button", o: { name: RegExp }) => HTMLElement }) {
+async function sidesPaired(
+  canvasElement: HTMLElement,
+  canvas: { getByRole: (role: "button", o: { name: RegExp }) => HTMLElement },
+) {
   const later = box(canvas.getByRole("button", { name: /^Later/ }));
   const dismiss = box(canvas.getByRole("button", { name: /^Dismiss/ }));
   await expect(Math.round(dismiss.top), "Dismiss shares Later's row").toBe(Math.round(later.top));
-  await expect(Math.abs(dismiss.width - later.width), "Later and Dismiss split their row evenly").toBeLessThanOrEqual(1);
+  await expect(
+    Math.abs(dismiss.width - later.width),
+    "Later and Dismiss split their row evenly",
+  ).toBeLessThanOrEqual(1);
   const bar = box(canvasElement.querySelector<HTMLElement>("[data-disposition-bar]")!);
-  await expect(Math.round(later.left), "the pair starts at the bar's edge").toBe(Math.round(bar.left));
+  await expect(Math.round(later.left), "the pair starts at the bar's edge").toBe(
+    Math.round(bar.left),
+  );
   await expect(Math.round(dismiss.right), "the pair fills its row").toBe(Math.round(bar.right));
   for (const side of [later, dismiss]) {
     await expect(side.width).toBeGreaterThanOrEqual(96);
@@ -27,7 +35,12 @@ const meta = preview.meta({
   component: DispositionBar,
   decorators: [stage],
   args: {
-    commit: { label: "Approve", name: "Approve: Edit finances/ithaca-port.md", effect: "enqueue", onClick: fn() },
+    commit: {
+      label: "Approve",
+      name: "Approve: Edit finances/ithaca-port.md",
+      effect: "enqueue",
+      onClick: fn(),
+    },
     later: { label: "Later", name: "Later: File the harbour-fee notice", onClick: fn() },
     dismiss: { label: "Dismiss", name: "Dismiss: File the harbour-fee notice", onClick: fn() },
   },
@@ -36,7 +49,9 @@ const meta = preview.meta({
 /** The commit takes the remaining width; Later and Dismiss keep a 96 x 44 floor. */
 export const Approve = meta.story({
   play: async ({ canvas, canvasElement, userEvent, args }) => {
-    const approve = await canvas.findByRole("button", { name: "Approve: Edit finances/ithaca-port.md" });
+    const approve = await canvas.findByRole("button", {
+      name: "Approve: Edit finances/ithaca-port.md",
+    });
     await userEvent.click(approve);
     await expect(args.commit!.onClick).toHaveBeenCalledTimes(1);
     await sidesPaired(canvasElement, canvas);
@@ -49,12 +64,21 @@ export const Approve = meta.story({
  * second.
  */
 export const Choose = meta.story({
-  args: { commit: { label: "Apply: journeys/ogygia.md", name: "Apply: Edit journeys/ogygia.md", effect: "enqueue", onClick: fn() } },
+  args: {
+    commit: {
+      label: "Apply: journeys/ogygia.md",
+      name: "Apply: Edit journeys/ogygia.md",
+      effect: "enqueue",
+      onClick: fn(),
+    },
+  },
   play: async ({ canvas, canvasElement }) => {
     const commit = canvas.getByRole("button", { name: "Apply: Edit journeys/ogygia.md" });
     const later = box(canvas.getByRole("button", { name: /^Later/ }));
     await expect(box(commit).bottom, "the commit has its own row").toBeLessThanOrEqual(later.top);
-    await expect(Math.round(box(commit).width), "the commit spans the row").toBe(canvasElement.querySelector<HTMLElement>("[data-disposition-bar]")!.clientWidth);
+    await expect(Math.round(box(commit).width), "the commit spans the row").toBe(
+      canvasElement.querySelector<HTMLElement>("[data-disposition-bar]")!.clientWidth,
+    );
     await sidesPaired(canvasElement, canvas);
   },
 });
@@ -66,8 +90,12 @@ export const Wide = meta.story({
     const commit = box(canvas.getByRole("button", { name: /^Approve/ }));
     const later = box(canvas.getByRole("button", { name: /^Later/ }));
     const dismiss = box(canvas.getByRole("button", { name: /^Dismiss/ }));
-    await expect(Math.round(later.top), "Later shares the commit's row").toBe(Math.round(commit.top));
-    await expect(Math.round(dismiss.top), "Dismiss shares the commit's row").toBe(Math.round(commit.top));
+    await expect(Math.round(later.top), "Later shares the commit's row").toBe(
+      Math.round(commit.top),
+    );
+    await expect(Math.round(dismiss.top), "Dismiss shares the commit's row").toBe(
+      Math.round(commit.top),
+    );
     await expect(commit.width).toBeGreaterThan(later.width);
     await expect(commit.width).toBeGreaterThan(dismiss.width);
     await expect(overflowing(canvasElement)).toEqual([]);
@@ -104,14 +132,21 @@ export const Disabled = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("needs the host")).toBeTruthy();
-    for (const button of canvas.getAllByRole("button")) await expect(button.getAttribute("aria-disabled")).toBe("true");
+    for (const button of canvas.getAllByRole("button"))
+      await expect(button.getAttribute("aria-disabled")).toBe("true");
   },
 });
 
 /** At 320px the row wraps rather than shrinking a control below its floor. */
 export const Wrap320 = meta.story({
   parameters: { stageWidth: 320 },
-  args: { commit: { label: "Review 48 lines to approve", name: "Review all 48 lines before approving", onClick: fn() } },
+  args: {
+    commit: {
+      label: "Review 48 lines to approve",
+      name: "Review all 48 lines before approving",
+      onClick: fn(),
+    },
+  },
   play: async ({ canvas, canvasElement }) => {
     await sidesPaired(canvasElement, canvas);
   },

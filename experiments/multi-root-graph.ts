@@ -46,10 +46,20 @@ function note(title: string, summary: string, links: string[]): string {
  */
 export function fixtureDocuments(): Record<string, string> {
   const docs: Record<string, string> = {
-    "notes/raft.md": note("Raft build", "Build the raft on Ogygia before the July 29 departure",
-      ["timber", "sail", "calypso", "crew-ledger", "Bronze Axe", "raft"]),
-    "notes/passage.md": note("Seventeen-day passage", "Sail from Ogygia to Scheria by the stars",
-      ["sail", "star-bearings", "scheria", "Poseidon Forecast"]),
+    "notes/raft.md": note("Raft build", "Build the raft on Ogygia before the July 29 departure", [
+      "timber",
+      "sail",
+      "calypso",
+      "crew-ledger",
+      "Bronze Axe",
+      "raft",
+    ]),
+    "notes/passage.md": note("Seventeen-day passage", "Sail from Ogygia to Scheria by the stars", [
+      "sail",
+      "star-bearings",
+      "scheria",
+      "Poseidon Forecast",
+    ]),
     "notes/timber.md": note("Twenty trees", "Felled timber for the deck frame", ["calypso"]),
     "notes/sail.md": note("Sail", "Woven sail sized for the raft mast", ["raft", "canvas"]),
     "notes/canvas.md": note("Canvas", "Cloth Calypso supplies for the sail", []),
@@ -59,21 +69,37 @@ export function fixtureDocuments(): Record<string, string> {
     "notes/scheria.md": note("Scheria", "Landfall among the Phaeacians", ["ithaca"]),
     "notes/ithaca.md": note("Ithaca", "Home, held by Penelope", ["telemachus"]),
     "notes/telemachus.md": note("Telemachus", "Seeking news in Sparta", []),
-    "notes/loom.md": note("Penelope's loom", "The shroud woven by day and unpicked by night",
-      ["shroud", "suitors", "Laertes Shroud Pattern"]),
+    "notes/loom.md": note("Penelope's loom", "The shroud woven by day and unpicked by night", [
+      "shroud",
+      "suitors",
+      "Laertes Shroud Pattern",
+    ]),
     "notes/shroud.md": note("Shroud", "Burial cloth for Laertes", []),
     "notes/suitors.md": note("Suitors", "Waiting for the shroud to be finished", ["loom"]),
-    "notes/driftwood.md": note("Driftwood", "A plank washed up on the beach, linked to nothing", []),
-    "notes/crew-ledger.md": note("Crew ledger", "600 men in 12 ships from Troy; no survivors after Thrinacia",
-      [...Array.from({ length: SHIPS }, (_, s) => `ship-${pad(s + 1)}`), "Thrinacia"]),
+    "notes/driftwood.md": note(
+      "Driftwood",
+      "A plank washed up on the beach, linked to nothing",
+      [],
+    ),
+    "notes/crew-ledger.md": note(
+      "Crew ledger",
+      "600 men in 12 ships from Troy; no survivors after Thrinacia",
+      [...Array.from({ length: SHIPS }, (_, s) => `ship-${pad(s + 1)}`), "Thrinacia"],
+    ),
   };
   for (let s = 1; s <= SHIPS; s++) {
     const pages = Array.from({ length: ROSTER_PAGES }, (_, p) => `roster-${pad(s)}-${pad(p + 1)}`);
-    docs[`notes/ship-${pad(s)}.md`] = note(`Ship ${s}`, `Ship ${s} of the twelve that left Troy, with its fifty oarsmen`,
-      ["crew-ledger", ...pages]);
+    docs[`notes/ship-${pad(s)}.md`] = note(
+      `Ship ${s}`,
+      `Ship ${s} of the twelve that left Troy, with its fifty oarsmen`,
+      ["crew-ledger", ...pages],
+    );
     for (let p = 1; p <= ROSTER_PAGES; p++) {
-      docs[`notes/roster-${pad(s)}-${pad(p)}.md`] = note(`Ship ${s} roster page ${p}`,
-        `Oarsmen listed on page ${p} of the ship ${s} roster, all lost after Thrinacia`, [`ship-${pad(s)}`]);
+      docs[`notes/roster-${pad(s)}-${pad(p)}.md`] = note(
+        `Ship ${s} roster page ${p}`,
+        `Oarsmen listed on page ${p} of the ship ${s} roster, all lost after Thrinacia`,
+        [`ship-${pad(s)}`],
+      );
     }
   }
   return docs;
@@ -82,7 +108,8 @@ export function fixtureDocuments(): Record<string, string> {
 export function writeFixture(root: string): void {
   mkdirSync(join(root, "notes"), { recursive: true });
   writeFileSync(join(root, "brain.config.json"), JSON.stringify({ profile: { name: "Odysseus" } }));
-  for (const [rel, content] of Object.entries(fixtureDocuments())) writeFileSync(join(root, rel), content);
+  for (const [rel, content] of Object.entries(fixtureDocuments()))
+    writeFileSync(join(root, rel), content);
 }
 
 /** The comparison scenarios: roots, depth, direction, and the evidence a task over them needs. */
@@ -101,41 +128,66 @@ export const SCENARIOS: Scenario[] = [
     roots: ["notes/raft.md", "notes/passage.md"],
     depth: 1,
     direction: "both",
-    evidence: ["notes/raft.md->notes/sail.md", "notes/passage.md->notes/sail.md", "notes/raft.md->Bronze Axe",
-      "notes/passage.md->Poseidon Forecast", "notes/star-bearings.md->notes/passage.md"],
+    evidence: [
+      "notes/raft.md->notes/sail.md",
+      "notes/passage.md->notes/sail.md",
+      "notes/raft.md->Bronze Axe",
+      "notes/passage.md->Poseidon Forecast",
+      "notes/star-bearings.md->notes/passage.md",
+    ],
   },
   {
     id: "disjoint-2",
     roots: ["notes/passage.md", "notes/loom.md"],
     depth: 2,
     direction: "both",
-    evidence: ["notes/passage.md->notes/scheria.md", "notes/scheria.md->notes/ithaca.md",
-      "notes/loom.md->Laertes Shroud Pattern", "notes/suitors.md->notes/loom.md"],
+    evidence: [
+      "notes/passage.md->notes/scheria.md",
+      "notes/scheria.md->notes/ithaca.md",
+      "notes/loom.md->Laertes Shroud Pattern",
+      "notes/suitors.md->notes/loom.md",
+    ],
   },
   {
     id: "hub-2",
     roots: ["notes/crew-ledger.md", "notes/raft.md", "notes/passage.md", "notes/loom.md"],
     depth: 2,
     direction: "both",
-    evidence: ["notes/raft.md->notes/sail.md", "notes/raft.md->Bronze Axe", "notes/timber.md->notes/calypso.md",
-      "notes/passage.md->Poseidon Forecast", "notes/scheria.md->notes/ithaca.md", "notes/loom.md->notes/suitors.md",
-      "notes/loom.md->Laertes Shroud Pattern", "notes/crew-ledger.md->Thrinacia", "notes/ship-12.md->notes/roster-12-12.md"],
+    evidence: [
+      "notes/raft.md->notes/sail.md",
+      "notes/raft.md->Bronze Axe",
+      "notes/timber.md->notes/calypso.md",
+      "notes/passage.md->Poseidon Forecast",
+      "notes/scheria.md->notes/ithaca.md",
+      "notes/loom.md->notes/suitors.md",
+      "notes/loom.md->Laertes Shroud Pattern",
+      "notes/crew-ledger.md->Thrinacia",
+      "notes/ship-12.md->notes/roster-12-12.md",
+    ],
   },
   {
     id: "outgoing-3",
     roots: ["notes/raft.md", "notes/passage.md"],
     depth: 3,
     direction: "outgoing",
-    evidence: ["notes/sail.md->notes/canvas.md", "notes/calypso.md->notes/ogygia.md",
-      "notes/ithaca.md->notes/telemachus.md", "notes/ship-01.md->notes/roster-01-01.md"],
+    evidence: [
+      "notes/sail.md->notes/canvas.md",
+      "notes/calypso.md->notes/ogygia.md",
+      "notes/ithaca.md->notes/telemachus.md",
+      "notes/ship-01.md->notes/roster-01-01.md",
+    ],
   },
   {
     id: "incoming-2",
     roots: ["notes/sail.md", "notes/calypso.md"],
     depth: 2,
     direction: "incoming",
-    evidence: ["notes/raft.md->notes/sail.md", "notes/passage.md->notes/sail.md", "notes/timber.md->notes/calypso.md",
-      "notes/star-bearings.md->notes/passage.md"],
+    evidence: [
+      "notes/raft.md->notes/sail.md",
+      "notes/passage.md->notes/sail.md",
+      "notes/timber.md->notes/calypso.md",
+      "notes/star-bearings.md->notes/passage.md",
+    ],
   },
 ];
 
@@ -173,7 +225,8 @@ export function countingDb(db: Database, work: Work): Database {
     get(target, prop) {
       const value = Reflect.get(target, prop, target);
       if (prop === "prepare" || prop === "query") {
-        return (...args: unknown[]) => wrap((value as (...a: unknown[]) => object).apply(target, args));
+        return (...args: unknown[]) =>
+          wrap((value as (...a: unknown[]) => object).apply(target, args));
       }
       return typeof value === "function" ? value.bind(target) : value;
     },
@@ -251,11 +304,12 @@ const edgeKey = (e: { source: string; target: string }) => `${e.source}->${e.tar
 export function walkLinksMulti(
   db: Database,
   opts: MultiRootOptions,
-  hooks: { betweenRoots?: (index: number) => void; afterEdges?: () => void } = {}
+  hooks: { betweenRoots?: (index: number) => void; afterEdges?: () => void } = {},
 ): MultiRootResult {
   const { bounds } = opts;
   if (opts.roots.length === 0) throw new Error("at least one root is required");
-  if (opts.roots.length > bounds.maxRoots) throw new Error(`at most ${bounds.maxRoots} roots per call`);
+  if (opts.roots.length > bounds.maxRoots)
+    throw new Error(`at most ${bounds.maxRoots} roots per call`);
 
   return db.transaction(() => {
     let statements = 0;
@@ -275,13 +329,20 @@ export function walkLinksMulti(
       const found: LinkEdge[] = [];
       if (wantOut) {
         statements++;
-        for (const r of db.prepare(OUTGOING).all(path) as Array<{ source: string; target: string; resolved: number }>) {
+        for (const r of db.prepare(OUTGOING).all(path) as Array<{
+          source: string;
+          target: string;
+          resolved: number;
+        }>) {
           found.push({ source: r.source, target: r.target, resolved: r.resolved === 1 });
         }
       }
       if (wantIn) {
         statements++;
-        for (const r of db.prepare(INCOMING).all(path) as Array<{ source: string; target: string }>) {
+        for (const r of db.prepare(INCOMING).all(path) as Array<{
+          source: string;
+          target: string;
+        }>) {
           found.push({ source: r.source, target: r.target, resolved: true });
         }
       }
@@ -292,18 +353,41 @@ export function walkLinksMulti(
     opts.roots.forEach((path, index) => {
       const first = opts.roots.indexOf(path);
       if (first !== index) {
-        summaries.push({ path, status: "duplicate", duplicate_of: first, complete: true, reached_edges: 0, returned_edges: 0, omitted_edges: 0 });
+        summaries.push({
+          path,
+          status: "duplicate",
+          duplicate_of: first,
+          complete: true,
+          reached_edges: 0,
+          returned_edges: 0,
+          omitted_edges: 0,
+        });
         rootEdges.push([]);
         return;
       }
       if (statements + 1 > budget) {
-        summaries.push({ path, status: "found", complete: false, reached_edges: 0, returned_edges: 0, omitted_edges: 0, work_exhausted: true });
+        summaries.push({
+          path,
+          status: "found",
+          complete: false,
+          reached_edges: 0,
+          returned_edges: 0,
+          omitted_edges: 0,
+          work_exhausted: true,
+        });
         rootEdges.push([]);
         return;
       }
       statements++;
       if (!exists.get(path)) {
-        summaries.push({ path, status: "missing", complete: true, reached_edges: 0, returned_edges: 0, omitted_edges: 0 });
+        summaries.push({
+          path,
+          status: "missing",
+          complete: true,
+          reached_edges: 0,
+          returned_edges: 0,
+          omitted_edges: 0,
+        });
         rootEdges.push([]);
         return;
       }
@@ -318,7 +402,10 @@ export function walkLinksMulti(
           if (visited.has(current)) continue;
           visited.add(current);
           const found = expand(current);
-          if (!found) { exhausted = true; break walk; }
+          if (!found) {
+            exhausted = true;
+            break walk;
+          }
           for (const e of found) {
             edges.push(e);
             if (e.resolved) next.add(e.source === current ? e.target : e.source);
@@ -329,7 +416,15 @@ export function walkLinksMulti(
       const seen = new Set<string>();
       const unique = edges.filter((e) => !seen.has(edgeKey(e)) && seen.add(edgeKey(e)));
       rootEdges.push(unique);
-      summaries.push({ path, status: "found", complete: false, reached_edges: unique.length, returned_edges: 0, omitted_edges: 0, ...(exhausted ? { work_exhausted: true as const } : {}) });
+      summaries.push({
+        path,
+        status: "found",
+        complete: false,
+        reached_edges: unique.length,
+        returned_edges: 0,
+        omitted_edges: 0,
+        ...(exhausted ? { work_exhausted: true as const } : {}),
+      });
       hooks.betweenRoots?.(index);
     });
 
@@ -351,7 +446,9 @@ export function walkLinksMulti(
       if (e.resolved) touched.add(e.target);
     }
     const allNodes = db
-      .prepare(`SELECT path, title, type, summary, updated FROM documents WHERE path IN (SELECT value FROM json_each(?)) ORDER BY path`)
+      .prepare(
+        `SELECT path, title, type, summary, updated FROM documents WHERE path IN (SELECT value FROM json_each(?)) ORDER BY path`,
+      )
       .all(JSON.stringify([...touched])) as LinkNode[];
     const byPath = new Map(allNodes.map((n) => [n.path, n]));
 
@@ -359,7 +456,14 @@ export function walkLinksMulti(
     // every summary at its widest, so the final JSON never exceeds maxChars.
     const reserve = JSON.stringify({
       complete: false,
-      roots: summaries.map((s) => ({ ...s, complete: false, reached_edges: COUNT_PLACEHOLDER, returned_edges: COUNT_PLACEHOLDER, omitted_edges: COUNT_PLACEHOLDER, work_exhausted: true })),
+      roots: summaries.map((s) => ({
+        ...s,
+        complete: false,
+        reached_edges: COUNT_PLACEHOLDER,
+        returned_edges: COUNT_PLACEHOLDER,
+        omitted_edges: COUNT_PLACEHOLDER,
+        work_exhausted: true,
+      })),
       edges: [],
       nodes: [],
     }).length;
@@ -373,15 +477,22 @@ export function walkLinksMulti(
     /** Take a root's next unselected edge; false when it is done or does not fit. */
     const take = (index: number): boolean => {
       const edges = rootEdges[index]!;
-      while (cursor[index]! < edges.length && selected.has(edgeKey(edges[cursor[index]!]!))) cursor[index]!++;
+      while (cursor[index]! < edges.length && selected.has(edgeKey(edges[cursor[index]!]!)))
+        cursor[index]!++;
       if (cursor[index]! >= edges.length) return false;
       const edge = union.get(edgeKey(edges[cursor[index]!]!))!;
       const fresh = [edge.source, ...(edge.resolved ? [edge.target] : [])].filter(
-        (p, i, all) => !keptNodes.has(p) && byPath.has(p) && all.indexOf(p) === i
+        (p, i, all) => !keptNodes.has(p) && byPath.has(p) && all.indexOf(p) === i,
       );
       let cost = JSON.stringify(edge).length + (kept.length > 0 ? 1 : 0);
-      fresh.forEach((p, i) => { cost += JSON.stringify(byPath.get(p)).length + (keptNodes.size > 0 || i > 0 ? 1 : 0); });
-      if (size + cost > bounds.maxChars || kept.length + 1 > bounds.maxEdges || keptNodes.size + fresh.length > bounds.maxNodes) {
+      fresh.forEach((p, i) => {
+        cost += JSON.stringify(byPath.get(p)).length + (keptNodes.size > 0 || i > 0 ? 1 : 0);
+      });
+      if (
+        size + cost > bounds.maxChars ||
+        kept.length + 1 > bounds.maxEdges ||
+        keptNodes.size + fresh.length > bounds.maxNodes
+      ) {
         blocked[index] = true;
         return false;
       }
@@ -405,7 +516,9 @@ export function walkLinksMulti(
 
     // Kept edges in a stable order: each root's walk order, roots in order.
     const order = new Map<string, number>();
-    rootEdges.flat().forEach((e) => { if (!order.has(edgeKey(e))) order.set(edgeKey(e), order.size); });
+    rootEdges.flat().forEach((e) => {
+      if (!order.has(edgeKey(e))) order.set(edgeKey(e), order.size);
+    });
     kept.sort((a, b) => order.get(edgeKey(a))! - order.get(edgeKey(b))!);
 
     for (const [index, s] of summaries.entries()) {
@@ -431,7 +544,12 @@ export interface WalkLike {
 }
 
 /** Edges and nodes that appear in more than one independent result, and the bytes they cost. */
-export function duplication(results: WalkLike[]): { duplicateEdges: number; duplicateNodes: number; sumBytes: number; unionBytes: number } {
+export function duplication(results: WalkLike[]): {
+  duplicateEdges: number;
+  duplicateNodes: number;
+  sumBytes: number;
+  unionBytes: number;
+} {
   const edges = new Map<string, WalkLike["edges"][number]>();
   const nodes = new Map<string, WalkLike["nodes"][number]>();
   let totalEdges = 0;
@@ -444,8 +562,16 @@ export function duplication(results: WalkLike[]): { duplicateEdges: number; dupl
     for (const e of r.edges) edges.set(edgeKey(e), e);
     for (const n of r.nodes) nodes.set(n.path, n);
   }
-  const unionBytes = JSON.stringify({ edges: [...edges.values()], nodes: [...nodes.values()] }).length;
-  return { duplicateEdges: totalEdges - edges.size, duplicateNodes: totalNodes - nodes.size, sumBytes, unionBytes };
+  const unionBytes = JSON.stringify({
+    edges: [...edges.values()],
+    nodes: [...nodes.values()],
+  }).length;
+  return {
+    duplicateEdges: totalEdges - edges.size,
+    duplicateNodes: totalNodes - nodes.size,
+    sumBytes,
+    unionBytes,
+  };
 }
 
 /** The share of a scenario's evidence edges present in any of the results. */

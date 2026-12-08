@@ -14,11 +14,19 @@ for (const boards of [["remoteok"], ["remoteok", "builtin"]]) {
     expect(BROWSER_SOURCES.some((source) => !boards.includes(source))).toBe(true);
     expect(Object.keys(DISABLED_BY_DEFAULT).some((source) => !boards.includes(source))).toBe(true);
     const root = tempDir("jobs-scheduled-selection-");
-    const child = Bun.spawn([
-      "bun", join(import.meta.dir, "helpers/scheduled-scrape-runner.ts"), root, JSON.stringify(boards),
-    ], { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn(
+      [
+        "bun",
+        join(import.meta.dir, "helpers/scheduled-scrape-runner.ts"),
+        root,
+        JSON.stringify(boards),
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
     const [stdout, stderr, code] = await Promise.all([
-      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
     ]);
     expect(stderr).toBe("");
     expect(code).toBe(0);
@@ -33,10 +41,13 @@ for (const boards of [["remoteok"], ["remoteok", "builtin"]]) {
     expect(result.fetchCalls).toBe(0);
     expect(result.spawnCalls).toBe(0);
     if (boards.includes("builtin")) {
-      expect(result.observed.find((entry: { source: string }) => entry.source === "builtin"))
-        .toEqual({ source: "builtin", needsBrowser: true, hasBrowser: true });
+      expect(
+        result.observed.find((entry: { source: string }) => entry.source === "builtin"),
+      ).toEqual({ source: "builtin", needsBrowser: true, hasBrowser: true });
     } else {
-      expect(result.observed).toEqual([{ source: "remoteok", needsBrowser: false, hasBrowser: false }]);
+      expect(result.observed).toEqual([
+        { source: "remoteok", needsBrowser: false, hasBrowser: false },
+      ]);
     }
   });
 }

@@ -8,7 +8,16 @@
  * keyless (FTS-only, deterministic) paths are exercised.
  */
 
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync } from "fs";
+import {
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
@@ -37,7 +46,9 @@ let binHome: string | null = null;
 let utilityRoot: string | undefined;
 
 /** The preload places process-lifetime utilities under launcher-owned storage. */
-export function setCliUtilityRoot(root: string): void { utilityRoot = root; }
+export function setCliUtilityRoot(root: string): void {
+  utilityRoot = root;
+}
 
 /**
  * `brain setup` and `brain doctor --fix` link `brain` into the shared test bin
@@ -51,7 +62,11 @@ function dropBinLinksInto(dir: string): void {
   for (const name of readdirSync(binHome)) {
     const link = join(binHome, name);
     try {
-      if (lstatSync(link).isSymbolicLink() && resolve(binHome, readlinkSync(link)).startsWith(prefix)) rmSync(link, { force: true });
+      if (
+        lstatSync(link).isSymbolicLink() &&
+        resolve(binHome, readlinkSync(link)).startsWith(prefix)
+      )
+        rmSync(link, { force: true });
     } catch {
       /* best effort */
     }
@@ -153,7 +168,11 @@ export interface CliResult {
 }
 
 /** Run the real bin keyless; overrides (e.g. PATH or HOME) must be test-owned. */
-export async function runCli(root: string, args: string[], env: Record<string, string> = {}): Promise<CliResult> {
+export async function runCli(
+  root: string,
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<CliResult> {
   const proc = Bun.spawn(["bun", BRAIN_BIN, ...args], {
     env: { ...keylessEnv(root), ...env },
     stdout: "pipe",

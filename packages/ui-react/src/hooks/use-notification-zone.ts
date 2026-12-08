@@ -20,7 +20,10 @@ export interface NotificationZoneSignals {
  * The server stamps its own clock; nothing here sends a client time.
  */
 export function useNotificationZoneRefresh(api: BrainApi, signals: NotificationZoneSignals): void {
-  const current = useRef<{ refresher: ReturnType<typeof createZoneRefresher>; controller: AbortController } | null>(null);
+  const current = useRef<{
+    refresher: ReturnType<typeof createZoneRefresher>;
+    controller: AbortController;
+  } | null>(null);
   const latest = useRef(signals);
   latest.current = signals;
 
@@ -41,7 +44,8 @@ export function useNotificationZoneRefresh(api: BrainApi, signals: NotificationZ
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
     return () => {
       controller.abort();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
+      if (typeof document !== "undefined")
+        document.removeEventListener("visibilitychange", onVisible);
       current.current = null;
     };
   }, [api]);

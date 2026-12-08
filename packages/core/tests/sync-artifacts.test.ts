@@ -30,7 +30,11 @@ const dirs: string[] = [];
 let savedEnv: Record<string, string | undefined> = {};
 beforeEach(() => {
   const isolated = withoutSigning({ ...process.env } as Record<string, string>);
-  savedEnv = Object.fromEntries(Object.keys(isolated).filter((key) => key.startsWith("GIT_CONFIG_")).map((key) => [key, process.env[key]]));
+  savedEnv = Object.fromEntries(
+    Object.keys(isolated)
+      .filter((key) => key.startsWith("GIT_CONFIG_"))
+      .map((key) => [key, process.env[key]]),
+  );
   for (const key of Object.keys(savedEnv)) process.env[key] = isolated[key];
 });
 
@@ -41,7 +45,6 @@ afterEach(() => {
   }
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
 
 /** A repository with one commit, a local empty hooks directory, and Odysseus as its author. */
 function repo(files: Record<string, string> = { "notes.md": "# Notes\n" }): string {
@@ -65,13 +68,21 @@ function write(root: string, path: string, text: string): void {
   writeFileSync(join(root, path), text);
 }
 
-const untracked = (klass: AssessedFile["class"], path: string): AssessedFile => ({ status: "?", class: klass, path });
+const untracked = (klass: AssessedFile["class"], path: string): AssessedFile => ({
+  status: "?",
+  class: klass,
+  path,
+});
 
 describe("planIgnores", () => {
   test("an artifact gets the pattern it matched, once however often it recurs", () => {
     const plan = planIgnores(
-      [untracked("ARTIFACT", ".DS_Store"), untracked("ARTIFACT", "trips/.DS_Store"), untracked("ARTIFACT", "draft.md.swp")],
-      { artifact: ARTIFACT }
+      [
+        untracked("ARTIFACT", ".DS_Store"),
+        untracked("ARTIFACT", "trips/.DS_Store"),
+        untracked("ARTIFACT", "draft.md.swp"),
+      ],
+      { artifact: ARTIFACT },
     );
     expect(plan.additions).toEqual([
       { line: ".DS_Store", reason: "artifact", paths: [".DS_Store", "trips/.DS_Store"] },
@@ -80,10 +91,13 @@ describe("planIgnores", () => {
   });
 
   test("a sensitive file gets its exact, anchored path and never a glob", () => {
-    const plan = planIgnores([untracked("SENSITIVE", "config/.env"), untracked("SENSITIVE", "navigator_token.txt")], {
-      artifact: ARTIFACT,
-      sensitive: [".env", "*_token*"],
-    });
+    const plan = planIgnores(
+      [untracked("SENSITIVE", "config/.env"), untracked("SENSITIVE", "navigator_token.txt")],
+      {
+        artifact: ARTIFACT,
+        sensitive: [".env", "*_token*"],
+      },
+    );
     expect(plan.additions).toEqual([
       { line: "/config/.env", reason: "sensitive", paths: ["config/.env"] },
       { line: "/navigator_token.txt", reason: "sensitive", paths: ["navigator_token.txt"] },
@@ -92,8 +106,11 @@ describe("planIgnores", () => {
 
   test("a tracked artifact or secret is reported, not given a line", () => {
     const plan = planIgnores(
-      [{ status: "M", class: "ARTIFACT", path: "debug.log" }, { status: "A", class: "SENSITIVE", path: ".env" }],
-      { artifact: ARTIFACT }
+      [
+        { status: "M", class: "ARTIFACT", path: "debug.log" },
+        { status: "A", class: "SENSITIVE", path: ".env" },
+      ],
+      { artifact: ARTIFACT },
     );
     expect(plan.additions).toEqual([]);
     expect(plan.tracked).toEqual([
@@ -104,8 +121,13 @@ describe("planIgnores", () => {
 
   test("a pattern that would also match a file assess keeps visible falls back to the exact path", () => {
     // `*.log` would hide the TRACK file `field.log` too.
-    const plan = planIgnores([untracked("ARTIFACT", "build.log"), untracked("TRACK", "field.log")], { artifact: ARTIFACT });
-    expect(plan.additions).toEqual([{ line: "/build.log", reason: "artifact", paths: ["build.log"] }]);
+    const plan = planIgnores(
+      [untracked("ARTIFACT", "build.log"), untracked("TRACK", "field.log")],
+      { artifact: ARTIFACT },
+    );
+    expect(plan.additions).toEqual([
+      { line: "/build.log", reason: "artifact", paths: ["build.log"] },
+    ]);
     expect(plan.visible).toEqual(["field.log"]);
   });
 
@@ -131,19 +153,27 @@ describe("exactIgnoreLine", () => {
 
 describe("appendIgnoreLines", () => {
   test("opens a `# brain sync` block after a blank line and keeps the final newline", () => {
-    expect(appendIgnoreLines("node_modules/\n", ["*.log"])).toBe("node_modules/\n\n# brain sync\n*.log\n");
+    expect(appendIgnoreLines("node_modules/\n", ["*.log"])).toBe(
+      "node_modules/\n\n# brain sync\n*.log\n",
+    );
   });
 
   test("a file without a final newline still has none", () => {
-    expect(appendIgnoreLines("node_modules/", ["*.log"])).toBe("node_modules/\n\n# brain sync\n*.log");
+    expect(appendIgnoreLines("node_modules/", ["*.log"])).toBe(
+      "node_modules/\n\n# brain sync\n*.log",
+    );
   });
 
   test("keeps CRLF line endings", () => {
-    expect(appendIgnoreLines("node_modules/\r\n", ["*.log"])).toBe("node_modules/\r\n\r\n# brain sync\r\n*.log\r\n");
+    expect(appendIgnoreLines("node_modules/\r\n", ["*.log"])).toBe(
+      "node_modules/\r\n\r\n# brain sync\r\n*.log\r\n",
+    );
   });
 
   test("continues a block the file already ends in", () => {
-    expect(appendIgnoreLines("a\n\n# brain sync\n*.log\n", ["/.env"])).toBe("a\n\n# brain sync\n*.log\n/.env\n");
+    expect(appendIgnoreLines("a\n\n# brain sync\n*.log\n", ["/.env"])).toBe(
+      "a\n\n# brain sync\n*.log\n/.env\n",
+    );
   });
 
   test("an empty file is the block alone", () => {
@@ -161,18 +191,27 @@ describe("applyIgnores", () => {
     write(root, "notes.md", "# Notes\n\nedited, not staged\n");
     const before = git(root, "rev-parse", "HEAD");
 
-    const result = applyIgnores(root, planIgnores([untracked("ARTIFACT", ".DS_Store"), untracked("SENSITIVE", "config/.env")], { artifact: ARTIFACT }));
+    const result = applyIgnores(
+      root,
+      planIgnores([untracked("ARTIFACT", ".DS_Store"), untracked("SENSITIVE", "config/.env")], {
+        artifact: ARTIFACT,
+      }),
+    );
 
     expect(result.added).toEqual([".DS_Store", "/config/.env"]);
     expect(result.notIgnored).toEqual([]);
     expect(result.commit?.status).toBe("committed");
-    expect(readFileSync(join(root, ".gitignore"), "utf-8")).toBe("node_modules/\n\n# brain sync\n.DS_Store\n/config/.env\n");
+    expect(readFileSync(join(root, ".gitignore"), "utf-8")).toBe(
+      "node_modules/\n\n# brain sync\n.DS_Store\n/config/.env\n",
+    );
     // Never deletes: the ignored files are still on disk.
     expect(existsSync(join(root, ".DS_Store"))).toBe(true);
     expect(existsSync(join(root, "config/.env"))).toBe(true);
     // One commit, `.gitignore` only, with the fixed message.
     expect(git(root, "rev-parse", "HEAD~1")).toBe(before);
-    expect(git(root, "show", "--name-only", "--format=%s", "HEAD")).toBe("Ignore generated artifacts and secrets\n\n.gitignore");
+    expect(git(root, "show", "--name-only", "--format=%s", "HEAD")).toBe(
+      "Ignore generated artifacts and secrets\n\n.gitignore",
+    );
     // Someone else's staged and unstaged work is left as it was.
     expect(git(root, "diff", "--cached", "--name-only")).toBe("staged.md");
     expect(git(root, "diff", "--name-only")).toBe("notes.md");
@@ -195,7 +234,10 @@ describe("applyIgnores", () => {
   test("creates `.gitignore` when there is none and commits it", () => {
     const root = repo();
     write(root, "draft.md~", "backup\n");
-    const result = applyIgnores(root, planIgnores([untracked("ARTIFACT", "draft.md~")], { artifact: ARTIFACT }));
+    const result = applyIgnores(
+      root,
+      planIgnores([untracked("ARTIFACT", "draft.md~")], { artifact: ARTIFACT }),
+    );
     expect(result.commit?.status).toBe("committed");
     expect(git(root, "show", "HEAD:.gitignore")).toBe("# brain sync\n*~");
   });
@@ -221,7 +263,12 @@ describe("applyIgnores", () => {
   test("a `.gitignore` this call created and then refused is removed again", () => {
     const root = repo();
     write(root, "field.md", "# Field notes\n");
-    const plan: IgnorePlan = { additions: [{ line: "*.md", reason: "artifact", paths: [] }], tracked: [], unignorable: [], visible: ["field.md"] };
+    const plan: IgnorePlan = {
+      additions: [{ line: "*.md", reason: "artifact", paths: [] }],
+      tracked: [],
+      unignorable: [],
+      visible: ["field.md"],
+    };
     expect(applyIgnores(root, plan).refused).toBe("the lines would hide field.md");
     expect(existsSync(join(root, ".gitignore"))).toBe(false);
   });
@@ -231,17 +278,28 @@ describe("applyIgnores", () => {
     write(root, ".gitignore", "node_modules/\ndist/\n");
     write(root, "debug.log", "noise\n");
     const head = git(root, "rev-parse", "HEAD");
-    const result = applyIgnores(root, planIgnores([untracked("ARTIFACT", "debug.log")], { artifact: ARTIFACT }));
+    const result = applyIgnores(
+      root,
+      planIgnores([untracked("ARTIFACT", "debug.log")], { artifact: ARTIFACT }),
+    );
     expect(result.added).toEqual(["*.log"]);
-    expect(result.commit).toEqual({ status: "skipped", reason: ".gitignore had uncommitted changes; commit it with them" });
+    expect(result.commit).toEqual({
+      status: "skipped",
+      reason: ".gitignore had uncommitted changes; commit it with them",
+    });
     expect(git(root, "rev-parse", "HEAD")).toBe(head);
-    expect(readFileSync(join(root, ".gitignore"), "utf-8")).toBe("node_modules/\ndist/\n\n# brain sync\n*.log\n");
+    expect(readFileSync(join(root, ".gitignore"), "utf-8")).toBe(
+      "node_modules/\ndist/\n\n# brain sync\n*.log\n",
+    );
   });
 
   test("a path a nested `.gitignore` re-includes is reported as not ignored", () => {
     const root = repo({ "notes.md": "# Notes\n", "logs/.gitignore": "!keep.log\n" });
     write(root, "logs/keep.log", "kept on purpose\n");
-    const result = applyIgnores(root, planIgnores([untracked("ARTIFACT", "logs/keep.log")], { artifact: ARTIFACT }));
+    const result = applyIgnores(
+      root,
+      planIgnores([untracked("ARTIFACT", "logs/keep.log")], { artifact: ARTIFACT }),
+    );
     expect(result.added).toEqual(["*.log"]);
     expect(result.notIgnored).toEqual(["logs/keep.log"]);
   });

@@ -21,9 +21,7 @@ interface AttachedClient {
 }
 
 function canSendRaw(raw: unknown): raw is { send: (data: string) => unknown } {
-  return (
-    typeof raw === "object" && raw !== null && "send" in raw && typeof raw.send === "function"
-  );
+  return typeof raw === "object" && raw !== null && "send" in raw && typeof raw.send === "function";
 }
 
 /** Serialize + size-bound a frame, then send it to one specific socket. */
@@ -47,8 +45,8 @@ export class ClientSet {
   constructor(
     readonly maxConnections: number = 32,
     private readonly invalidateAuthorizations: (
-      principalIds: ReadonlySet<string>
-    ) => void = () => {}
+      principalIds: ReadonlySet<string>,
+    ) => void = () => {},
   ) {}
 
   add(ws: WSContext, principalId: string, options?: { onRemove?: () => void }): boolean {
@@ -69,7 +67,10 @@ export class ClientSet {
    * Record what a connection declared in `client_hello`. Negotiated frames
    * (`tool_resolution`) go only to connections that asked for them.
    */
-  setCapabilities(ws: WSContext, capabilities: Readonly<Record<string, boolean>> | undefined): void {
+  setCapabilities(
+    ws: WSContext,
+    capabilities: Readonly<Record<string, boolean>> | undefined,
+  ): void {
     const client = this.clients.get(ws.raw ?? ws);
     if (client) client.capabilities = { ...(capabilities ?? {}) };
   }
@@ -161,12 +162,17 @@ export class ClientSet {
     /** Only connections that declared this `client_hello` capability. */
     requiredCapability?: string,
     /** Only this principal's connections, or only those of the principals it admits. */
-    principalId?: string | ((principalId: string) => boolean)
+    principalId?: string | ((principalId: string) => boolean),
   ): void {
     if (this.clients.size === 0) return;
     const payload = JSON.stringify(shrinkForReplication(msg));
     for (const { ws, capabilities, principalId: owner } of this.clients.values()) {
-      if (typeof principalId === "string" ? owner !== principalId : principalId !== undefined && !principalId(owner)) continue;
+      if (
+        typeof principalId === "string"
+          ? owner !== principalId
+          : principalId !== undefined && !principalId(owner)
+      )
+        continue;
       if (requiredCapability !== undefined && capabilities?.[requiredCapability] !== true) continue;
       try {
         // Bun's ServerWebSocket reports a dropped write by RETURNING 0 (closed

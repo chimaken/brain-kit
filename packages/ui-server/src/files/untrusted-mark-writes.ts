@@ -8,9 +8,16 @@ export function setup(db: Database) {
   return untrustedMarkOperations(db);
 }
 type Operations = ReturnType<typeof untrustedMarkOperations>;
-export type UntrustedMarkWrites = { [K in keyof Operations]: (...args: Parameters<Operations[K]>) => Promise<ReturnType<Operations[K]>> };
+export type UntrustedMarkWrites = {
+  [K in keyof Operations]: (
+    ...args: Parameters<Operations[K]>
+  ) => Promise<ReturnType<Operations[K]>>;
+};
 
-export function createUntrustedMarkWrites(db: Database, writer?: SqliteWriter): UntrustedMarkWrites {
+export function createUntrustedMarkWrites(
+  db: Database,
+  writer?: SqliteWriter,
+): UntrustedMarkWrites {
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   return {
     mark: (...args) => call("mark", ...args),

@@ -51,18 +51,16 @@ for (const theme of ["dark", "light"])
       win.scrollTo(0, 400);
       await new Promise((resolve) => requestAnimationFrame(resolve));
       expect(header.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
-      expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-        win.innerHeight + 1,
-      );
+      expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(win.innerHeight + 1);
       flushSync(() => {
         input.value = "Remember the crossing";
         const event = doc.createEvent("Event");
         event.initEvent("input", true, false);
         input.dispatchEvent(event);
       });
-      const submit = [
-        ...card.querySelectorAll<HTMLElement>('[role="button"]'),
-      ].find((el) => el.textContent === "Submit")!;
+      const submit = [...card.querySelectorAll<HTMLElement>('[role="button"]')].find(
+        (el) => el.textContent === "Submit",
+      )!;
       flushSync(() => submit.click());
       expect(sent).toEqual([{ n0: "Remember the crossing" }]);
     } finally {

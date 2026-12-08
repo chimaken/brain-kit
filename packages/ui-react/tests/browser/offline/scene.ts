@@ -43,11 +43,17 @@ export async function openScene(module: URL): Promise<SceneHandle> {
 
 function sceneHandle(id: string): SceneHandle {
   return {
-    async sibling(copySession) { return sceneHandle(await commands.offlineScene({ op: "sibling", id, copySession }) as string); },
+    async sibling(copySession) {
+      return sceneHandle(
+        (await commands.offlineScene({ op: "sibling", id, copySession })) as string,
+      );
+    },
     async call<T>(action: string, ...args: unknown[]) {
       return (await commands.offlineScene({ op: "call", id, action, args })) as T;
     },
-    async viewport(width, height) { await commands.offlineScene({ op: "viewport", id, width, height }); },
+    async viewport(width, height) {
+      await commands.offlineScene({ op: "viewport", id, width, height });
+    },
     async reload() {
       await commands.offlineScene({ op: "reload", id });
     },

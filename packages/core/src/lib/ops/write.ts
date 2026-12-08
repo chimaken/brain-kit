@@ -28,7 +28,10 @@ export interface WriteDeps {
 
 /** A comma-separated tag string as a list: trimmed, empties dropped. */
 export function splitTags(tags: string): string[] {
-  return tags.split(",").map((t) => t.trim()).filter(Boolean);
+  return tags
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
 }
 
 /**
@@ -37,8 +40,9 @@ export function splitTags(tags: string): string[] {
  * edited elsewhere since the last complete run stays unindexed (and counted
  * stale) until one runs.
  */
-const reindex = (deps: Pick<WriteDeps, "root" | "taxonomy">) => (db: Database, paths?: readonly string[]) =>
-  indexAll(db, { root: deps.root, taxonomy: deps.taxonomy, force: false, quiet: true, paths });
+const reindex =
+  (deps: Pick<WriteDeps, "root" | "taxonomy">) => (db: Database, paths?: readonly string[]) =>
+    indexAll(db, { root: deps.root, taxonomy: deps.taxonomy, force: false, quiet: true, paths });
 
 export interface AddInput {
   content: string;
@@ -50,9 +54,14 @@ export interface AddInput {
 /** Classify, write and index new content, or append it to the document it matches. */
 export function addDocument(deps: WriteDeps, input: AddInput): Promise<IngestOutcome> {
   return ingest(
-    { content: input.content, type: input.type as DocumentType | undefined, title: input.title, tags: input.tags },
+    {
+      content: input.content,
+      type: input.type as DocumentType | undefined,
+      title: input.title,
+      tags: input.tags,
+    },
     deps.db,
-    { root: deps.root, taxonomy: deps.taxonomy, written: deps.written }
+    { root: deps.root, taxonomy: deps.taxonomy, written: deps.written },
   );
 }
 
@@ -83,7 +92,10 @@ export interface UpdateResult {
  * document, bump `updated` and reindex. Throws when the path leaves the root,
  * is not an existing markdown document, or nothing would change.
  */
-export async function updateDocumentFields(deps: WriteDeps, input: UpdateInput): Promise<UpdateResult> {
+export async function updateDocumentFields(
+  deps: WriteDeps,
+  input: UpdateInput,
+): Promise<UpdateResult> {
   const fullPath = safeResolve(deps.root, input.path);
   if (!fullPath) throw new Error("path escapes the brain root directory");
   if (!existsSync(fullPath) || !fullPath.endsWith(".md")) {
@@ -94,10 +106,22 @@ export async function updateDocumentFields(deps: WriteDeps, input: UpdateInput):
   const updates: Record<string, FrontmatterValue> = {};
   const changes: string[] = [];
 
-  if (input.summary !== undefined) { updates.summary = input.summary; changes.push("summary"); }
-  if (input.status !== undefined) { updates.status = input.status; changes.push("status"); }
-  if (input.relevance !== undefined) { updates.relevance = input.relevance; changes.push("relevance"); }
-  if (input.tags !== undefined) { updates.tags = input.tags; changes.push("tags"); }
+  if (input.summary !== undefined) {
+    updates.summary = input.summary;
+    changes.push("summary");
+  }
+  if (input.status !== undefined) {
+    updates.status = input.status;
+    changes.push("status");
+  }
+  if (input.relevance !== undefined) {
+    updates.relevance = input.relevance;
+    changes.push("relevance");
+  }
+  if (input.tags !== undefined) {
+    updates.tags = input.tags;
+    changes.push("tags");
+  }
   if (input.deadline !== undefined) {
     updates.deadline = input.deadline === "" ? null : input.deadline;
     changes.push("deadline");
@@ -138,7 +162,7 @@ export async function updateDocumentFields(deps: WriteDeps, input: UpdateInput):
  */
 export function archiveWithReindex(
   deps: Omit<WriteDeps, "db"> & { db?: Database; embeddingDimensions?: number },
-  input: { path: string; dryRun: boolean }
+  input: { path: string; dryRun: boolean },
 ): Promise<ArchiveResult> {
   return archiveDocument(deps.root, input.path, {
     dryRun: input.dryRun,

@@ -23,7 +23,7 @@ describe("shared permission gate", () => {
         input: {},
         allowedTools,
         confirmPatterns,
-      })
+      }),
     ).toEqual({
       kind: "tool",
       reason: 'Tool "external_tool" is not auto-allowed in this deployment.',
@@ -35,7 +35,7 @@ describe("shared permission gate", () => {
         input: { command: "rm -rf notes" },
         allowedTools,
         confirmPatterns,
-      })
+      }),
     ).toEqual({
       kind: "command",
       reason: "This command matches a pattern configured to require confirmation.",
@@ -47,7 +47,7 @@ describe("shared permission gate", () => {
         input: {},
         allowedTools,
         confirmPatterns,
-      })
+      }),
     ).toBeNull();
     expect(
       decideToolPermission({
@@ -56,7 +56,7 @@ describe("shared permission gate", () => {
         input: { command: "rm -rf notes" },
         allowedTools: new Set(["Bash"]),
         confirmPatterns,
-      })
+      }),
     ).toBeNull();
   });
 
@@ -69,7 +69,7 @@ describe("shared permission gate", () => {
         input: { query: "x" },
         description: "Runtime description",
         approval,
-      })
+      }),
     ).toEqual({
       toolUseId: "t1",
       toolName: "external_tool",
@@ -107,9 +107,7 @@ describe("shared permission gate", () => {
       expect(decision.behavior).toBe("deny");
       // Named, so the model knows which call failed and a listener hears it.
       expect(decision.behavior === "deny" && decision.message).toContain("Bash");
-      expect(decision.behavior === "deny" && decision.message.trimEnd().endsWith(".")).toBe(
-        true
-      );
+      expect(decision.behavior === "deny" && decision.message.trimEnd().endsWith(".")).toBe(true);
     }
 
     // Nothing was put to the host, so no card was parked anywhere.
@@ -147,7 +145,7 @@ describe("shared permission gate", () => {
         description: "reason",
         kind: "tool" as const,
       },
-      { noGrantSurface: true }
+      { noGrantSurface: true },
     );
 
     expect(decision.behavior).toBe("deny");
@@ -170,7 +168,7 @@ describe("shared permission gate", () => {
         input: {},
         description: "reason",
         kind: "command" as const,
-      })
+      }),
     ).resolves.toEqual({ behavior: "allow" });
     expect(asked).toEqual(["Bash"]);
   });
@@ -219,8 +217,8 @@ describe("an update that archives", () => {
       withUpdate(
         "mcp__brain__brain_update",
         { path: "a.md", status: "archived" },
-        "mcp__brain__brain_update"
-      )
+        "mcp__brain__brain_update",
+      ),
     ).toEqual({ kind: "command", reason: ARCHIVE_REASON });
     // A runtime that did not declare an update tool gets the old behaviour,
     // and a same-named tool from another runtime is not silently gated.
@@ -231,10 +229,10 @@ describe("an update that archives", () => {
         input: { path: "a.md", status: "archived" },
         allowedTools: new Set(["brain_update"]),
         confirmPatterns,
-      })
+      }),
     ).toBeNull();
     expect(
-      withUpdate("brain_update", { path: "a.md", status: "archived" }, "mcp__brain__brain_update")
+      withUpdate("brain_update", { path: "a.md", status: "archived" }, "mcp__brain__brain_update"),
     ).toBeNull();
   });
 
@@ -262,7 +260,7 @@ describe("an update that archives", () => {
         input: { path: "a.md", status: "archived" },
         allowedTools: new Set(["bash"]),
         confirmPatterns,
-      })
+      }),
     ).toEqual({
       kind: "tool",
       reason: 'Tool "brain_update" is not auto-allowed in this deployment.',
@@ -306,7 +304,11 @@ describe("checkEditedApproval", () => {
   test("an edit that needs no confirmation passes", () => {
     expect(check("bash", { command: "rm -rf notes" }, { command: "ls notes" })).toBeNull();
     expect(
-      check("brain_update", { path: "a.md", status: "archived" }, { path: "a.md", status: "active" })
+      check(
+        "brain_update",
+        { path: "a.md", status: "archived" },
+        { path: "a.md", status: "active" },
+      ),
     ).toBeNull();
     expect(check("read_file", { path: "a.md" }, { path: "b.md" })).toBeNull();
   });
@@ -315,14 +317,14 @@ describe("checkEditedApproval", () => {
     // Only what the confirmation is not about may change: here the command
     // text is identical and a field beside it moves.
     expect(
-      check("bash", { command: "rm -rf notes" }, { command: "rm -rf notes", timeout: 5 })
+      check("bash", { command: "rm -rf notes" }, { command: "rm -rf notes", timeout: 5 }),
     ).toBeNull();
     expect(
       check(
         "brain_update",
         { path: "a.md", status: "archived" },
-        { path: "a.md", status: "archived", summary: "Gone." }
-      )
+        { path: "a.md", status: "archived", summary: "Gone." },
+      ),
     ).toBeNull();
   });
 
@@ -334,21 +336,21 @@ describe("checkEditedApproval", () => {
     const added = check(
       "bash",
       { command: "rm -rf notes" },
-      { command: "rm -rf notes && git push --force" }
+      { command: "rm -rf notes && git push --force" },
     );
     expect(added).toContain("bash");
 
     const document = check(
       "brain_update",
       { path: "a.md", status: "archived" },
-      { path: "b.md", status: "archived" }
+      { path: "b.md", status: "archived" },
     );
     expect(document).toContain("brain_update");
     expect(document).toContain(ARCHIVE_REASON);
 
     // Nothing was confirmed at all: the card was for an input that needed none.
     expect(
-      check("brain_update", { path: "a.md", summary: "x" }, { path: "a.md", status: "archived" })
+      check("brain_update", { path: "a.md", summary: "x" }, { path: "a.md", status: "archived" }),
     ).toContain("brain_update");
   });
 
@@ -368,7 +370,7 @@ describe("checkEditedApproval", () => {
     expect(retarget).toContain("did not run");
     // Narrowing is refused too: the card did not show the narrower command.
     expect(check("bash", { command: "rm -rf notes" }, { command: "rm -rf notes/old" })).toContain(
-      "bash"
+      "bash",
     );
   });
 
@@ -396,7 +398,7 @@ describe("an edited input, as the backends receive it", () => {
   const via = (updatedInput: unknown) =>
     requestToolPermission(
       { requestPermission: async () => ({ behavior: "allow", updatedInput }) as never },
-      request
+      request,
     );
 
   test("is a plain snapshot: accessors are read once and serialization hooks are applied once", async () => {
@@ -441,7 +443,7 @@ describe("an edited input, as the backends receive it", () => {
     };
     const got = await requestToolPermission(
       { requestPermission: async () => decision as never },
-      request
+      request,
     );
     expect(got).toEqual({ behavior: "allow" });
     expect(got).not.toBe(decision);
@@ -501,7 +503,13 @@ describe("a caller-supplied stateful RegExp", () => {
 describe("requestToolPermission networkCard live scope updates", () => {
   test("validates decision.networkScope against the latest in-place evaluateChange() scopes", async () => {
     const { requestToolPermission } = await import("../src/server/permission-gate.js");
-    const baseOffer = { transport: "http" as const, scheme: "https" as const, host: "ithaca.invalid", port: 443, classes: ["web_fetch"] };
+    const baseOffer = {
+      transport: "http" as const,
+      scheme: "https" as const,
+      host: "ithaca.invalid",
+      port: 443,
+      classes: ["web_fetch"],
+    };
 
     // Upgrade ["once"] -> ["once", "origin", "session"] via evaluateChange() allows "origin".
     const upgraded = await requestToolPermission(
@@ -526,9 +534,12 @@ describe("requestToolPermission networkCard live scope updates", () => {
           }),
           revalidate: () => null,
         },
-      }
+      },
     );
-    expect(upgraded, "UPGRADED_SCOPES_ALLOW_ORIGIN").toEqual({ behavior: "allow", networkScope: "origin" });
+    expect(upgraded, "UPGRADED_SCOPES_ALLOW_ORIGIN").toEqual({
+      behavior: "allow",
+      networkScope: "origin",
+    });
 
     // Downgrade ["once", "origin", "session"] -> ["once"] refuses "origin".
     const downgraded = await requestToolPermission(
@@ -553,7 +564,7 @@ describe("requestToolPermission networkCard live scope updates", () => {
           }),
           revalidate: () => null,
         },
-      }
+      },
     );
     expect(downgraded.behavior, "DOWNGRADED_SCOPES_DENY_ORIGIN").toBe("deny");
 
@@ -582,7 +593,7 @@ describe("requestToolPermission networkCard live scope updates", () => {
         kind: "command",
         input: { command: "echo hi" },
         networkCard: { evaluateChange: () => "noop", revalidate: () => null },
-      }
+      },
     );
     expect(nonNetworkDenied.behavior, "NON_NETWORK_CANNOT_BYPASS_SAFETY_GATE").toBe("deny");
 
@@ -601,9 +612,10 @@ describe("requestToolPermission networkCard live scope updates", () => {
         input: { host: "ithaca.invalid", port: 443 },
         network: { ...baseOffer, scopes: ["once"] },
         networkCard: { evaluateChange: () => "noop", revalidate: () => null },
-      }
+      },
     );
-    expect(opUnavailableDenied.behavior, "OP_RECORDING_UNAVAILABLE_DENIES_DESPITE_PENDING").toBe("deny");
+    expect(opUnavailableDenied.behavior, "OP_RECORDING_UNAVAILABLE_DENIES_DESPITE_PENDING").toBe(
+      "deny",
+    );
   });
 });
-

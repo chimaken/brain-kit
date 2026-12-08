@@ -32,7 +32,8 @@ const meta = preview.meta({
 
 type Box = { left: number; right: number; top: number; bottom: number };
 
-const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const overlaps = (a: Box, b: Box) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 /**
  * What "legible" means for a map of numbered places, as things a browser can
@@ -56,11 +57,16 @@ async function legible(root: HTMLElement, places: number) {
   }
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
-      await expect(overlaps(boxes[i]!, boxes[j]!), `${marks[i]!.textContent} covers ${marks[j]!.textContent}`).toBe(false);
+      await expect(
+        overlaps(boxes[i]!, boxes[j]!),
+        `${marks[i]!.textContent} covers ${marks[j]!.textContent}`,
+      ).toBe(false);
     }
   }
   // Every place is a badge or a member of a cluster, and none is both.
-  const badges = marks.filter((mark) => mark.dataset.pin === "badge").map((mark) => Number(mark.textContent));
+  const badges = marks
+    .filter((mark) => mark.dataset.pin === "badge")
+    .map((mark) => Number(mark.textContent));
   const clusters = marks
     .filter((mark) => mark.dataset.pin === "cluster")
     .map((mark) => {
@@ -72,15 +78,21 @@ async function legible(root: HTMLElement, places: number) {
   for (const cluster of clusters) {
     await waitFor(() =>
       expect(
-        [...root.querySelectorAll("li[data-place]")].filter((li) => li.textContent!.includes(`in ${cluster.letter}`)),
+        [...root.querySelectorAll("li[data-place]")].filter((li) =>
+          li.textContent!.includes(`in ${cluster.letter}`),
+        ),
       ).toHaveLength(cluster.size),
     );
   }
   for (const n of badges) {
-    await expect(root.querySelector(`li[data-place="${n}"]`)!.textContent).not.toMatch(/ in [A-Z]+$/);
+    await expect(root.querySelector(`li[data-place="${n}"]`)!.textContent).not.toMatch(
+      / in [A-Z]+$/,
+    );
   }
   // Nothing clipped: a name that does not fit wraps, it is never cut.
-  for (const el of root.querySelectorAll<HTMLElement>("li *, [data-place-line], [data-place-positions]")) {
+  for (const el of root.querySelectorAll<HTMLElement>(
+    "li *, [data-place-line], [data-place-positions]",
+  )) {
     // The visually hidden `1. ` that numbers a row for a screen reader is
     // clipped on purpose.
     if (getComputedStyle(el).position === "absolute") continue;
@@ -98,7 +110,9 @@ export const EightInOneTown = meta.story({
     await expect(canvasElement.querySelectorAll("li[data-place]")).toHaveLength(8);
     await legible(canvasElement, 8);
     // The two harbour pins are 35 m apart: at a phone's width that is one mark.
-    await waitFor(() => expect(canvasElement.querySelectorAll('[data-pin="cluster"]')).toHaveLength(1));
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('[data-pin="cluster"]')).toHaveLength(1),
+    );
   },
 });
 
@@ -140,7 +154,9 @@ export const TwoContinents = meta.story({
     await expect(frames).toHaveLength(2);
     const [a, b] = frames.map((frame) => frame.getBoundingClientRect());
     await expect(b!.top).toBeGreaterThanOrEqual(a!.bottom);
-    await expect(canvasElement.textContent).toContain("Too far apart for one map · 508 km between them");
+    await expect(canvasElement.textContent).toContain(
+      "Too far apart for one map · 508 km between them",
+    );
     await expect(canvasElement.textContent!.split("© OpenStreetMap contributors")).toHaveLength(2);
     await expect(canvasElement.querySelectorAll('[role="img"]')).toHaveLength(2);
   },
@@ -156,7 +172,8 @@ export const TwoContinentsWide = meta.story({
     await expect(canvasElement.querySelectorAll('[role="img"]')).toHaveLength(2);
     const row = frames[0]!.parentElement!;
     const style = getComputedStyle(row);
-    const available = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const available =
+      row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const [a, b] = frames.map((frame) => frame.getBoundingClientRect());
     if (available >= 560) {
       await expect(Math.abs(a!.top - b!.top)).toBeLessThan(1);

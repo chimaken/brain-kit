@@ -47,8 +47,17 @@ export function MarkupNoteField(p: MarkupNoteFieldProps) {
 
   return (
     <div
-      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: 8, borderRadius: 14, background: color.raised, border: `1px solid ${color.edge}` }}
-      onPointerDown={event => event.stopPropagation()}
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 8,
+        padding: 8,
+        borderRadius: 14,
+        background: color.raised,
+        border: `1px solid ${color.edge}`,
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
       data-bk-markup-note-field=""
     >
       <input
@@ -59,8 +68,10 @@ export function MarkupNoteField(p: MarkupNoteFieldProps) {
         value={p.value}
         enterKeyHint="done"
         autoComplete="off"
-        onChange={event => p.onChange(event.target.value.replace(/[\r\n]+/g, " ").slice(0, MARKUP_NOTE_MAX))}
-        onKeyDown={event => {
+        onChange={(event) =>
+          p.onChange(event.target.value.replace(/[\r\n]+/g, " ").slice(0, MARKUP_NOTE_MAX))
+        }
+        onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") {
             event.preventDefault();
@@ -75,8 +86,24 @@ export function MarkupNoteField(p: MarkupNoteFieldProps) {
         style={field}
       />
       <div style={{ display: "flex", gap: 8 }}>
-        <Button label="Place" size="md" tone="affirm" block={false} onClick={place} style={{ minHeight: 44 }} />
-        {p.onDelete ? <Button label="Delete" size="md" tone="danger" block={false} onClick={p.onDelete} style={{ minHeight: 44 }} /> : null}
+        <Button
+          label="Place"
+          size="md"
+          tone="affirm"
+          block={false}
+          onClick={place}
+          style={{ minHeight: 44 }}
+        />
+        {p.onDelete ? (
+          <Button
+            label="Delete"
+            size="md"
+            tone="danger"
+            block={false}
+            onClick={p.onDelete}
+            style={{ minHeight: 44 }}
+          />
+        ) : null}
       </div>
     </div>
   );

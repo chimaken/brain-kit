@@ -69,7 +69,16 @@ const blocks: [string, React.ReactNode][] = [
   ["timeline", <TimelineList key="timeline" items={overnight} />],
   ["schedule", <ScheduleList key="schedule" groups={today} />],
   ["quote", <QuoteCard key="quote" {...forecastQuote} />],
-  ["contact", <ContactCard key="contact" label="Penelope" role="Wife · holding Ithaca" kind="person" facts={penelopeFacts} />],
+  [
+    "contact",
+    <ContactCard
+      key="contact"
+      label="Penelope"
+      role="Wife · holding Ithaca"
+      kind="person"
+      facts={penelopeFacts}
+    />,
+  ],
 ];
 
 function Column({ kinds }: { kinds: string[] }) {
@@ -136,7 +145,10 @@ export const AllBlocks = meta.story({
       }));
       const expected = drawn.map(({ tone }) => ({ tone, cues: map[tone] ? [map[tone]] : [] }));
       await expect({ kind, drawn }).toEqual({ kind, drawn: expected });
-      await expect({ kind, cued: drawn.filter((d) => d.cues.length).length }).not.toEqual({ kind, cued: 0 });
+      await expect({ kind, cued: drawn.filter((d) => d.cues.length).length }).not.toEqual({
+        kind,
+        cued: 0,
+      });
     }
     for (const svg of canvasElement.querySelectorAll("svg[data-cue]")) {
       await expect(svg.getAttribute("aria-hidden")).toBe("true");
@@ -149,7 +161,11 @@ export const AllBlocks = meta.story({
  * screenshot paints what is in the viewport, so the visual baselines take
  * these rather than the long column.
  */
-export const Figures = meta.story({ render: () => <Column kinds={["comparison", "stats", "trend", "table"]} /> });
-export const Records = meta.story({ render: () => <Column kinds={["bars", "receipt", "steps"]} /> });
+export const Figures = meta.story({
+  render: () => <Column kinds={["comparison", "stats", "trend", "table"]} />,
+});
+export const Records = meta.story({
+  render: () => <Column kinds={["bars", "receipt", "steps"]} />,
+});
 export const Events = meta.story({ render: () => <Column kinds={["timeline", "schedule"]} /> });
 export const People = meta.story({ render: () => <Column kinds={["quote", "contact"]} /> });

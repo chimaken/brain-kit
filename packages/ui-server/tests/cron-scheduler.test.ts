@@ -20,7 +20,7 @@ describe("cron scheduler logic", () => {
     // Insert multiple runs for the same job
     for (let i = 0; i < 5; i++) {
       db.prepare(
-        "INSERT INTO cron_runs (job_name, started_at, finished_at, status, duration_ms) VALUES (?, ?, ?, 'success', ?)"
+        "INSERT INTO cron_runs (job_name, started_at, finished_at, status, duration_ms) VALUES (?, ?, ?, 'success', ?)",
       ).run("sync", 1000 + i * 100, 1000 + i * 100 + 50, 50);
     }
 
@@ -29,12 +29,14 @@ describe("cron scheduler logic", () => {
   });
 
   test("handles multiple job types independently", () => {
-    db.prepare(
-      "INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'success')"
-    ).run("sync", 1000);
-    db.prepare(
-      "INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'error')"
-    ).run("validate", 2000);
+    db.prepare("INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'success')").run(
+      "sync",
+      1000,
+    );
+    db.prepare("INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'error')").run(
+      "validate",
+      2000,
+    );
 
     const status = createCronScheduler({ db }).getCronStatus();
     expect(status.find((job) => job.name === "sync")!.lastStatus).toBe("success");
@@ -51,16 +53,34 @@ describe("cron scheduler logic", () => {
       { name: "validate", ...never },
     ]);
     const seed = db.prepare(
-      "INSERT INTO cron_runs (job_name, started_at, finished_at, status, duration_ms, error_message) VALUES (?, ?, ?, ?, ?, ?)"
+      "INSERT INTO cron_runs (job_name, started_at, finished_at, status, duration_ms, error_message) VALUES (?, ?, ?, ?, ?, ?)",
     );
     seed.run("sync", 1000, 1040, "success", 40, null);
     seed.run("sync", 2000, 2050, "error", 50, "brain sync failed (exit 2): the loom is tangled");
     seed.run("validate", 1500, 1520, "success", 20, null);
     seed.run("jobs-scrape", 1800, null, "running", null, null);
     expect(createCronScheduler({ db }).getCronStatus()).toEqual([
-      { name: "sync", lastRunAt: 2000, lastStatus: "error", lastDurationMs: 50, lastError: "brain sync failed (exit 2): the loom is tangled" },
-      { name: "validate", lastRunAt: 1500, lastStatus: "success", lastDurationMs: 20, lastError: null },
-      { name: "jobs-scrape", lastRunAt: 1800, lastStatus: "running", lastDurationMs: null, lastError: null },
+      {
+        name: "sync",
+        lastRunAt: 2000,
+        lastStatus: "error",
+        lastDurationMs: 50,
+        lastError: "brain sync failed (exit 2): the loom is tangled",
+      },
+      {
+        name: "validate",
+        lastRunAt: 1500,
+        lastStatus: "success",
+        lastDurationMs: 20,
+        lastError: null,
+      },
+      {
+        name: "jobs-scrape",
+        lastRunAt: 1800,
+        lastStatus: "running",
+        lastDurationMs: null,
+        lastError: null,
+      },
     ]);
   });
 
@@ -103,7 +123,9 @@ describe("recordCronRun (external scheduler seam)", () => {
       const record = recordCronRun(db, "sync");
       clock.mockReturnValue(startedAt + 1500);
       record.finish();
-    } finally { clock.mockRestore(); }
+    } finally {
+      clock.mockRestore();
+    }
 
     const row = lastRun("sync");
     expect(row.status).toBe("success");
@@ -120,7 +142,9 @@ describe("recordCronRun (external scheduler seam)", () => {
       const record = recordCronRun(db, "validate");
       clock.mockReturnValue(2_750);
       record.finish("brain validate exited 1");
-    } finally { clock.mockRestore(); }
+    } finally {
+      clock.mockRestore();
+    }
 
     const row = lastRun("validate");
     expect(row.status).toBe("error");

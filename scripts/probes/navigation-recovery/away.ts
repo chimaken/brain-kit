@@ -1,23 +1,10 @@
 import { createHarness } from "./harness.ts";
-const {
-  results,
-  reset,
-  open,
-  summary,
-  persist,
-  close,
-  controls,
-  starts,
-  origin,
-} = await createHarness("away");
+const { results, reset, open, summary, persist, close, controls, starts, origin } =
+  await createHarness("away");
 try {
   const p = await open(900, false, "dark");
   await reset(p, false);
-  for (const sid of [
-    "odysseus-away-success",
-    "odysseus-away-failure",
-    "odysseus-still-running",
-  ]) {
+  for (const sid of ["odysseus-away-success", "odysseus-away-failure", "odysseus-still-running"]) {
     await p.evaluate((id) => (window as any).probe.select(id), sid);
     await p.evaluate(
       (id) =>
@@ -26,11 +13,11 @@ try {
           text: id,
           sessionId: id,
         }),
-      sid
+      sid,
     );
     await p.waitForFunction(
       (id) => (window as any).probe.state().buffers[id]?.messages.length > 0,
-      sid
+      sid,
     );
   }
   const before = await summary(p);
@@ -40,9 +27,8 @@ try {
   controls.get("odysseus-away-success")!.finish();
   controls.get("odysseus-away-failure")!.finish(true);
   await p.waitForFunction(
-    (n) =>
-      (window as any).probeSockets.length > n && (window as any).probe.ready(),
-    n
+    (n) => (window as any).probeSockets.length > n && (window as any).probe.ready(),
+    n,
   );
   await p.waitForTimeout(150);
   const after = await summary(p);
@@ -56,9 +42,8 @@ try {
   });
   for (const sid of ["odysseus-away-success", "odysseus-away-failure"])
     await p.evaluate(
-      (id) =>
-        (window as any).probe.send({ type: "session_resume", sessionId: id }),
-      sid
+      (id) => (window as any).probe.send({ type: "session_resume", sessionId: id }),
+      sid,
     );
   await p.waitForTimeout(150);
   results.host.push({

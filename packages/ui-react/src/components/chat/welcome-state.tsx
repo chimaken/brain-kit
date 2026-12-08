@@ -46,8 +46,11 @@ export function WelcomeState({
             label="Start with"
             items={[
               {
-                label: "What's new?", icon: "digest", tone: "amber",
-                disabled: briefingWhy !== undefined, why: briefingWhy,
+                label: "What's new?",
+                icon: "digest",
+                tone: "amber",
+                disabled: briefingWhy !== undefined,
+                why: briefingWhy,
                 onClick: () => onAction("whatsup"),
               },
               { label: "Search…", icon: "search", onClick: () => onAction("search") },

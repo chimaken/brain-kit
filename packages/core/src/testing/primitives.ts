@@ -27,8 +27,10 @@ export interface ContractTestPrimitives {
  */
 export async function settleWithin<T>(
   promise: Promise<T>,
-  ms: number
-): Promise<{ state: "resolved"; value: T } | { state: "rejected"; error: unknown } | { state: "pending" }> {
+  ms: number,
+): Promise<
+  { state: "resolved"; value: T } | { state: "rejected"; error: unknown } | { state: "pending" }
+> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Promise<{ state: "pending" }>((resolve) => {
     timer = setTimeout(() => resolve({ state: "pending" }), ms);
@@ -37,7 +39,7 @@ export async function settleWithin<T>(
     return await Promise.race([
       promise.then(
         (value) => ({ state: "resolved" as const, value }),
-        (error: unknown) => ({ state: "rejected" as const, error })
+        (error: unknown) => ({ state: "rejected" as const, error }),
       ),
       pending,
     ]);

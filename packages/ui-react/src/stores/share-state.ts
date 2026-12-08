@@ -42,13 +42,12 @@ export function createShareStore() {
       set((state) =>
         state.queue.some((queued) => queued.id === record.id)
           ? state
-          : { queue: [...state.queue, record].sort((a, b) => a.receivedAt - b.receivedAt) }
+          : { queue: [...state.queue, record].sort((a, b) => a.receivedAt - b.receivedAt) },
       ),
 
-    remove: (id) =>
-      set((state) => ({ queue: state.queue.filter((queued) => queued.id !== id) })),
+    remove: (id) => set((state) => ({ queue: state.queue.filter((queued) => queued.id !== id) })),
 
-    setPhase: phase => set({ phase }),
+    setPhase: (phase) => set({ phase }),
     setBusy: (busy) => set({ busy, ...(!busy ? { phase: "review" as const } : {}) }),
     setError: (error) => set({ error }),
     setNotes: (notes) => set({ notes }),

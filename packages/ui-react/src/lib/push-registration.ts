@@ -52,7 +52,9 @@ export function onNotificationZoneReported(api: BrainApi, listener: () => void):
   let listeners = zoneListeners.get(api);
   if (!listeners) zoneListeners.set(api, (listeners = new Set()));
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /**
@@ -60,14 +62,15 @@ export function onNotificationZoneReported(api: BrainApi, listener: () => void):
  * This does not request permission or create a subscription: it only binds an
  * already-enabled endpoint to the newly issued server principal.
  */
-export async function rebindPushSubscriptionAfterLogin(api: BrainApi, signal?: AbortSignal): Promise<void> {
+export async function rebindPushSubscriptionAfterLogin(
+  api: BrainApi,
+  signal?: AbortSignal,
+): Promise<void> {
   signal?.throwIfAborted();
   const subscription = await existingSubscription(signal);
   if (!subscription) return;
   const label =
-    typeof navigator.userAgent === "string"
-      ? navigator.userAgent.slice(0, 100)
-      : undefined;
+    typeof navigator.userAgent === "string" ? navigator.userAgent.slice(0, 100) : undefined;
   if (subscription.options.applicationServerKey) {
     const { publicKey } = await api.pushPublicKey();
     signal?.throwIfAborted();
@@ -109,7 +112,7 @@ export async function reportNotificationZone(api: BrainApi, signal?: AbortSignal
  */
 export function createZoneRefresher(
   report: (signal?: AbortSignal) => Promise<string>,
-  readZone: () => string | undefined = currentTimeZone
+  readZone: () => string | undefined = currentTimeZone,
 ) {
   let reported: string | undefined;
   let owed = true;
@@ -138,7 +141,10 @@ export function createZoneRefresher(
   };
 }
 
-async function existingSubscription(signal?: AbortSignal, waitForWorker = true): Promise<PushSubscription | null> {
+async function existingSubscription(
+  signal?: AbortSignal,
+  waitForWorker = true,
+): Promise<PushSubscription | null> {
   if (
     typeof Notification === "undefined" ||
     Notification.permission !== "granted" ||
@@ -150,7 +156,9 @@ async function existingSubscription(signal?: AbortSignal, waitForWorker = true):
   // Capture before awaiting: the page may begin navigating immediately after
   // login while the service-worker readiness promise settles.
   const serviceWorker = navigator.serviceWorker;
-  const registration = waitForWorker ? await serviceWorker.ready : await serviceWorker.getRegistration();
+  const registration = waitForWorker
+    ? await serviceWorker.ready
+    : await serviceWorker.getRegistration();
   signal?.throwIfAborted();
   if (!registration) return null;
   const subscription = await registration.pushManager.getSubscription();
@@ -162,5 +170,10 @@ async function existingSubscription(signal?: AbortSignal, waitForWorker = true):
 export function subscriptionMatchesKey(subscription: PushSubscription, publicKey: string): boolean {
   const key = subscription.options.applicationServerKey;
   if (!key) return true;
-  return bytesToBase64(new Uint8Array(key)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") === publicKey;
+  return (
+    bytesToBase64(new Uint8Array(key))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "") === publicKey
+  );
 }

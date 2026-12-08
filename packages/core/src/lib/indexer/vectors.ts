@@ -21,7 +21,12 @@ import {
   vecTableExists,
 } from "../db.js";
 import { chunkTextForEmbedding } from "../chunker.js";
-import { embeddingEligibilitySql, embedsType, providerExcludedDocuments, unaliasedEmbeddingSource } from "../embedding-policy.js";
+import {
+  embeddingEligibilitySql,
+  embedsType,
+  providerExcludedDocuments,
+  unaliasedEmbeddingSource,
+} from "../embedding-policy.js";
 import type { EmbeddingProvider } from "../seams.js";
 import type { IndexRun } from "./types.js";
 
@@ -47,8 +52,15 @@ export function dropMarkdownVectors(db: Database): void {
 }
 
 /** The key a carried vector is found by: a hash of the exact text it was embedded from. */
-export function embeddingTextKey(title: string, heading: string, content: string, context: string | null): string {
-  return createHash("sha256").update(chunkTextForEmbedding(title, heading, content, context)).digest("hex");
+export function embeddingTextKey(
+  title: string,
+  heading: string,
+  content: string,
+  context: string | null,
+): string {
+  return createHash("sha256")
+    .update(chunkTextForEmbedding(title, heading, content, context))
+    .digest("hex");
 }
 
 /** The connection's temp table a `--force` run carries its markdown vectors in. */
@@ -80,13 +92,25 @@ export function carryMarkdownVectors(db: Database, provider: EmbeddingProvider):
       `SELECT d.title, c.heading, c.content, c.context, v.embedding
        FROM vec_chunks v JOIN chunks c ON c.id = v.chunk_id
        JOIN documents d ON d.id = c.document_id
-       WHERE d.asset_type = 'markdown'`
+       WHERE d.asset_type = 'markdown'`,
     );
-    const insert = db.prepare(`INSERT OR REPLACE INTO ${CARRY_TABLE} (text_key, embedding) VALUES (?, ?)`);
+    const insert = db.prepare(
+      `INSERT OR REPLACE INTO ${CARRY_TABLE} (text_key, embedding) VALUES (?, ?)`,
+    );
     db.transaction(() => {
-      for (const row of rows.iterate() as Iterable<{ title: string; heading: string; content: string; context: string | null; embedding: Uint8Array }>) {
-        if (row.embedding.byteLength !== provider.dimensions * Float32Array.BYTES_PER_ELEMENT) continue;
-        insert.run(embeddingTextKey(row.title, row.heading, row.content, row.context), row.embedding);
+      for (const row of rows.iterate() as Iterable<{
+        title: string;
+        heading: string;
+        content: string;
+        context: string | null;
+        embedding: Uint8Array;
+      }>) {
+        if (row.embedding.byteLength !== provider.dimensions * Float32Array.BYTES_PER_ELEMENT)
+          continue;
+        insert.run(
+          embeddingTextKey(row.title, row.heading, row.content, row.context),
+          row.embedding,
+        );
       }
     })();
   } catch {
@@ -98,7 +122,9 @@ export function carryMarkdownVectors(db: Database, provider: EmbeddingProvider):
 
 /** The carried vector for one embedding text key, or null when none was carried. */
 export function carriedVector(db: Database, key: string): Float32Array | null {
-  const row = db.query(`SELECT embedding FROM ${CARRY_TABLE} WHERE text_key = ?`).get(key) as { embedding: Uint8Array } | null;
+  const row = db.query(`SELECT embedding FROM ${CARRY_TABLE} WHERE text_key = ?`).get(key) as {
+    embedding: Uint8Array;
+  } | null;
   // Copied out: the blob's offset need not be 4-byte aligned.
   return row ? new Float32Array(new Uint8Array(row.embedding).buffer) : null;
 }
@@ -127,15 +153,23 @@ export function dropOrphanedVectors(db: Database): void {
 
 /** Reconcile config-only opt-outs even on unchanged, non-embedding runs. */
 export async function dropIneligibleVectors(run: IndexRun): Promise<void> {
-  if (run.embeddingRouting) run.embeddingRouting.excludedDocuments = providerExcludedDocuments(run.db, run.root, run.embeddingRouting.rules, currentGeminiEmbeddingRecipient(run.provider));
+  if (run.embeddingRouting)
+    run.embeddingRouting.excludedDocuments = providerExcludedDocuments(
+      run.db,
+      run.root,
+      run.embeddingRouting.rules,
+      currentGeminiEmbeddingRecipient(run.provider),
+    );
   const eligible = embeddingEligibilitySql(run.taxonomy, run.embeddingRouting?.excludedDocuments);
   if (eligible.sql === "1" || !vecTableExists(run.db)) return;
   // Load existing vectors without changing their width or migrating them.
   if (!(await loadVecSupport(run.db)).ok) return;
   try {
-    run.db.prepare(`DELETE FROM vec_chunks WHERE chunk_id IN (
+    run.db
+      .prepare(`DELETE FROM vec_chunks WHERE chunk_id IN (
       SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id
-      WHERE NOT (${eligible.sql}))`).run(...eligible.params);
+      WHERE NOT (${eligible.sql}))`)
+      .run(...eligible.params);
   } catch (error) {
     run.warn(`  Could not reconcile embedding eligibility: ${(error as Error).message}`);
   }
@@ -160,11 +194,13 @@ export function syncVectorFilters(db: Database): number {
          FROM vec_chunks v JOIN chunks c ON c.id = v.chunk_id
          JOIN documents d ON d.id = c.document_id
          WHERE v.is_archived IS NOT (CASE WHEN d.status = 'archived' THEN 1 ELSE 0 END)
-            OR v.doc_type IS NOT d.type`
+            OR v.doc_type IS NOT d.type`,
       )
       .all() as { chunk_id: number; archived: number; type: string }[];
     if (stale.length === 0) return 0;
-    const update = db.prepare("UPDATE vec_chunks SET is_archived = ?, doc_type = ? WHERE chunk_id = ?");
+    const update = db.prepare(
+      "UPDATE vec_chunks SET is_archived = ?, doc_type = ? WHERE chunk_id = ?",
+    );
     db.transaction(() => {
       for (const row of stale) update.run(row.archived, row.type, row.chunk_id);
     }).immediate();
@@ -182,7 +218,7 @@ export function dropVectorsForDocuments(db: Database, docIds: number[]): void {
     const ids = docIds.slice(i, i + ID_BATCH).join(",");
     if (!ids) continue;
     db.run(
-      `DELETE FROM vec_chunks WHERE chunk_id IN (SELECT id FROM chunks WHERE document_id IN (${ids}))`
+      `DELETE FROM vec_chunks WHERE chunk_id IN (SELECT id FROM chunks WHERE document_id IN (${ids}))`,
     );
   }
 }
@@ -199,20 +235,23 @@ export function dropVectorsForDocuments(db: Database, docIds: number[]): void {
  */
 export async function prepareVectorStore(
   run: IndexRun,
-  provider: EmbeddingProvider
+  provider: EmbeddingProvider,
 ): Promise<boolean> {
   const storedModel = getMeta(run.db, "embedding_model");
   const storedDims = getMeta(run.db, "embedding_dimensions");
   // Metadata describes the last provider, not necessarily the physical table:
   // --force can empty a markdown-only store before this phase is reached.
-  const table = run.db.query("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as { sql: string } | null;
+  const table = run.db.query("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as {
+    sql: string;
+  } | null;
   const tableDims = table?.sql.match(/\bembedding\s+float\[(\d+)\]/i)?.[1];
   if (table && !tableDims) throw new Error("Cannot determine vec_chunks dimensions");
   const dimensionsChanged = tableDims !== String(provider.dimensions);
   const mismatch =
     vecStoreHasRows(run.db) &&
     (!embeddingIdentityMatches(storedModel, provider.id) ||
-      storedDims !== String(provider.dimensions) || dimensionsChanged);
+      storedDims !== String(provider.dimensions) ||
+      dimensionsChanged);
 
   if (mismatch && !run.force) {
     run.warn(
@@ -221,15 +260,13 @@ export async function prepareVectorStore(
         `'${provider.id}' (dim ${provider.dimensions}). Re-run ` +
         `'brain index --embeddings --force' to drop and re-embed them ` +
         `(this re-runs paid embedding calls). Skipping the embedding pass; ` +
-        `vector search stays disabled until then.`
+        `vector search stays disabled until then.`,
     );
     return false;
   }
 
   if (mismatch || dimensionsChanged) {
-    run.report(
-      `  Preparing vector table for '${provider.id}' (dim ${provider.dimensions})`
-    );
+    run.report(`  Preparing vector table for '${provider.id}' (dim ${provider.dimensions})`);
     // Drop and recreate inside migrateVecSchema's immediate transaction:
     // vec0 tables are fixed-width, so a cross-dimension provider swap must
     // recreate at the new width without leaving vec_chunks dropped on failure.
@@ -250,26 +287,50 @@ export function createVectorWriter(run: IndexRun, provider: EmbeddingProvider) {
     JOIN documents d ON d.id = c.document_id WHERE c.id = ?`);
   const hasVector = run.db.prepare("SELECT chunk_id FROM vec_chunks WHERE chunk_id = ?");
   const insert = run.db.prepare(
-    "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, ?, ?)"
+    "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, ?, ?)",
   );
-  const write = run.db.transaction((rows: Array<{ chunkId: number; content: string; embedding: Float32Array }>) => {
-    if (!embeddingIdentityMatches(getMeta(run.db, "embedding_model"), provider.id) ||
-        getMeta(run.db, "embedding_dimensions") !== String(provider.dimensions)) {
-      run.warn("  Skipping stale embedding results: vector provider changed during the request");
-      return 0;
-    }
-    let written = 0;
-    for (const row of rows) {
-      const chunk = current.get(row.chunkId) as { content: string; status: string; type: string; path: string } | null;
-      if (!chunk || chunk.content !== row.content || hasVector.get(row.chunkId)) continue;
-      if (!embedsType(run.taxonomy, chunk.type)) continue;
-      if (run.embeddingRouting && (!unaliasedEmbeddingSource(run.root, chunk.path) || !providerAllows(run.embeddingRouting.rules, chunk.path, chunk.type, currentGeminiEmbeddingRecipient(run.provider)))) continue;
-      if (row.embedding.length !== provider.dimensions) throw new Error("Embedding provider returned incorrect vector dimensions");
-      const bytes = new Uint8Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength);
-      insert.run(row.chunkId, bytes, chunk.status === "archived" ? 1 : 0, chunk.type);
-      written++;
-    }
-    return written;
-  });
+  const write = run.db.transaction(
+    (rows: Array<{ chunkId: number; content: string; embedding: Float32Array }>) => {
+      if (
+        !embeddingIdentityMatches(getMeta(run.db, "embedding_model"), provider.id) ||
+        getMeta(run.db, "embedding_dimensions") !== String(provider.dimensions)
+      ) {
+        run.warn("  Skipping stale embedding results: vector provider changed during the request");
+        return 0;
+      }
+      let written = 0;
+      for (const row of rows) {
+        const chunk = current.get(row.chunkId) as {
+          content: string;
+          status: string;
+          type: string;
+          path: string;
+        } | null;
+        if (!chunk || chunk.content !== row.content || hasVector.get(row.chunkId)) continue;
+        if (!embedsType(run.taxonomy, chunk.type)) continue;
+        if (
+          run.embeddingRouting &&
+          (!unaliasedEmbeddingSource(run.root, chunk.path) ||
+            !providerAllows(
+              run.embeddingRouting.rules,
+              chunk.path,
+              chunk.type,
+              currentGeminiEmbeddingRecipient(run.provider),
+            ))
+        )
+          continue;
+        if (row.embedding.length !== provider.dimensions)
+          throw new Error("Embedding provider returned incorrect vector dimensions");
+        const bytes = new Uint8Array(
+          row.embedding.buffer,
+          row.embedding.byteOffset,
+          row.embedding.byteLength,
+        );
+        insert.run(row.chunkId, bytes, chunk.status === "archived" ? 1 : 0, chunk.type);
+        written++;
+      }
+      return written;
+    },
+  );
   return (rows: Parameters<typeof write>[0]) => write.immediate(rows);
 }

@@ -25,8 +25,8 @@ describe("connection issue derivation", () => {
           vpnStatus: vpnStatus as VpnStatus,
           handshakeFailures,
           lastCloseCode,
-        })
+        }),
       ).toBe(expected);
-    }
+    },
   );
 });

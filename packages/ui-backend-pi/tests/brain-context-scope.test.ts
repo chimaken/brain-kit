@@ -52,15 +52,26 @@ afterAll(() => {
 });
 
 function contextTool(): ToolDefinition {
-  const tools = createBrainTools({ brain: createBrainAccess(brain.root), turn: createTurnContext(), lock: toolLockFromKeyed(createKeyedLock()) });
+  const tools = createBrainTools({
+    brain: createBrainAccess(brain.root),
+    turn: createTurnContext(),
+    lock: toolLockFromKeyed(createKeyedLock()),
+  });
   return tools.find((tool) => tool.name === "brain_context")!;
 }
 
-const counts = async () => Promise.all(counters.map(async ([rel, counter]) => [rel, await counter.opens()] as const));
+const counts = async () =>
+  Promise.all(counters.map(async ([rel, counter]) => [rel, await counter.opens()] as const));
 
 async function run(params: Record<string, unknown>) {
   const before = new Map(await counts());
-  const result = await contextTool().execute("c", { query: SCOPE_QUERY, maxTokens: 12000, ...params }, undefined, undefined, CTX);
+  const result = await contextTool().execute(
+    "c",
+    { query: SCOPE_QUERY, maxTokens: 12000, ...params },
+    undefined,
+    undefined,
+    CTX,
+  );
   const opened = (await counts()).filter(([rel, n]) => n > before.get(rel)!).map(([rel]) => rel);
   return { text: resultText(result), details: result.details as Record<string, unknown>, opened };
 }
@@ -80,31 +91,53 @@ describe("brain_context in pi", () => {
   test("exclude keeps both files unopened and out of every lane, and the result says what it covers", async () => {
     const { text, details, opened } = await run({ exclude: [FOCUS, REGISTRY] });
     expect(opened, "PI_EXCLUDED_NOT_OPENED").toEqual([]);
-    for (const marker of [FOCUS_MARKER, REGISTRY_MARKER, `(${FOCUS})`, `(${REGISTRY})`]) expect(text).not.toContain(marker);
+    for (const marker of [FOCUS_MARKER, REGISTRY_MARKER, `(${FOCUS})`, `(${REGISTRY})`])
+      expect(text).not.toContain(marker);
     // Pi's canonical slots stay off when scoped, too.
     expect(text.split("\n")).not.toContain("## Identity");
-    expect(text).toContain("### Coverage\nScoped briefing: ranked excerpts within a budget, not an inventory of the scope.");
-    const coverage = details.coverage as { exhaustive: boolean; exclude: string[]; excerpts: Array<{ path: string; lane: string }> };
+    expect(text).toContain(
+      "### Coverage\nScoped briefing: ranked excerpts within a budget, not an inventory of the scope.",
+    );
+    const coverage = details.coverage as {
+      exhaustive: boolean;
+      exclude: string[];
+      excerpts: Array<{ path: string; lane: string }>;
+    };
     expect(coverage.exhaustive).toBe(false);
     expect(coverage.exclude).toEqual([FOCUS, REGISTRY]);
     expect(coverage.excerpts.length).toBeGreaterThan(0);
-    expect(coverage.excerpts.filter((e) => e.lane !== "search" && e.lane !== "related")).toEqual([]);
+    expect(coverage.excerpts.filter((e) => e.lane !== "search" && e.lane !== "related")).toEqual(
+      [],
+    );
   });
 
   test("include constrains selection and expansion, and names requested paths it left out", async () => {
     const include = ["projects/active/sail-repairs/", "health/knee-injury.md"];
     const { text, details } = await run({ include });
-    const coverage = details.coverage as { excerpts: Array<{ path: string }>; omitted: Array<{ path: string; reason: string }> };
+    const coverage = details.coverage as {
+      excerpts: Array<{ path: string }>;
+      omitted: Array<{ path: string; reason: string }>;
+    };
     expect(coverage.excerpts.length).toBeGreaterThan(0);
-    for (const { path } of coverage.excerpts) expect(path.startsWith("projects/active/sail-repairs/"), path).toBe(true);
-    expect(coverage.omitted).toContainEqual({ path: "health/knee-injury.md", reason: "not_ranked" });
+    for (const { path } of coverage.excerpts)
+      expect(path.startsWith("projects/active/sail-repairs/"), path).toBe(true);
+    expect(coverage.omitted).toContainEqual({
+      path: "health/knee-injury.md",
+      reason: "not_ranked",
+    });
     expect(text).toContain("health/knee-injury.md (not ranked)");
   });
 
   test("an invalid entry is refused before anything is read", async () => {
     const before = new Map(await counts());
     await expect(
-      contextTool().execute("c", { query: SCOPE_QUERY, include: ["../outside.md"] }, undefined, undefined, CTX)
+      contextTool().execute(
+        "c",
+        { query: SCOPE_QUERY, include: ["../outside.md"] },
+        undefined,
+        undefined,
+        CTX,
+      ),
     ).rejects.toThrow("include:");
     const after = await counts();
     expect(after).toEqual([...before]);

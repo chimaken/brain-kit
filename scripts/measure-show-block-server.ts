@@ -46,7 +46,14 @@ import { posix, resolve, join, dirname } from "node:path";
 
 import type { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
-import { SUGGESTION_ARMS, SUGGESTION_PROMPTS, observeSuggestions, suggestionReport, type SuggestionTurn, type SuggestionArm } from "./measure-suggestions.ts";
+import {
+  SUGGESTION_ARMS,
+  SUGGESTION_PROMPTS,
+  observeSuggestions,
+  suggestionReport,
+  type SuggestionTurn,
+  type SuggestionArm,
+} from "./measure-suggestions.ts";
 
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -201,7 +208,7 @@ export function assertMeasurableBrainPath(brainPath: string): void {
       `--brain ${JSON.stringify(brainPath)} contains whitespace. The escape rule reads` +
         " serialised tool arguments, where a space after the brain has to mean the next" +
         " shell argument, so a brain path with one cannot be judged. Copy the brain to a" +
-        " path without whitespace."
+        " path without whitespace.",
     );
   }
 }
@@ -365,10 +372,16 @@ async function measure(): Promise<void> {
   // the stream is computed rather than spelled.
   const blockTool = visibleToolName(SHOW_BLOCK_TOOL_NAME, backend);
   const suggestions = process.argv.includes("--suggestions");
-  const prompts: readonly string[] = suggestions ? SUGGESTION_PROMPTS.map((prompt) => prompt.text) : PROMPTS;
+  const prompts: readonly string[] = suggestions
+    ? SUGGESTION_PROMPTS.map((prompt) => prompt.text)
+    : PROMPTS;
   const indexes = (flag("prompts") ?? prompts.map((_, i) => i).join(",")).split(",").map(Number);
   const runs = Number(flag("runs") ?? (suggestions ? "3" : "1"));
-  if (!Number.isInteger(runs) || runs < 1 || indexes.some((index) => !Number.isInteger(index) || !prompts[index])) {
+  if (
+    !Number.isInteger(runs) ||
+    runs < 1 ||
+    indexes.some((index) => !Number.isInteger(index) || !prompts[index])
+  ) {
     throw new Error("Select valid --prompts indexes and a positive integer --runs.");
   }
 
@@ -418,7 +431,11 @@ async function measure(): Promise<void> {
   const save = () =>
     Bun.write(
       outPath,
-      JSON.stringify({ backend, model: `${vendor}/${model}`, environment, versions: runtimeVersions(), records }, null, 2)
+      JSON.stringify(
+        { backend, model: `${vendor}/${model}`, environment, versions: runtimeVersions(), records },
+        null,
+        2,
+      ),
     );
 
   try {
@@ -426,7 +443,15 @@ async function measure(): Promise<void> {
       for (let runIndex = 0; runIndex < runs; runIndex++) {
         console.error(`[measure] prompt ${promptIndex} run ${runIndex + 1}/${runs}`);
         observability.logs.clear();
-        const record = await runOnce(url, profile, brainPath, blockTool, promptIndex, runIndex, prompts[promptIndex]);
+        const record = await runOnce(
+          url,
+          profile,
+          brainPath,
+          blockTool,
+          promptIndex,
+          runIndex,
+          prompts[promptIndex],
+        );
         record.observedVersions = observedRuntimeVersions(app.db, record.result?.sessionId);
         // One turn is one session here and the log was cleared before it, so
         // the pass's record for this turn is the only one present — but the
@@ -460,7 +485,7 @@ async function measure(): Promise<void> {
           `[measure]   show_block=${record.showBlockCalls.length}` +
             ` tables=${record.markdownTables} tools=[${record.toolNames.join(",")}]` +
             ` class=${record.classification ? `${record.classification.outcome}/${record.classification.durationMs}ms` : "off"}` +
-            ` ${record.wallMs}ms errors=${record.errors.length}`
+            ` ${record.wallMs}ms errors=${record.errors.length}`,
         );
         await save();
       }
@@ -480,7 +505,9 @@ export async function runOnce(
   promptIndex: number,
   runIndex: number,
   prompt: string = PROMPTS[promptIndex],
-  arm: SuggestionArm | undefined = process.env.BRAIN_MEASURE_SUGGESTIONS_ARM as SuggestionArm | undefined
+  arm: SuggestionArm | undefined = process.env.BRAIN_MEASURE_SUGGESTIONS_ARM as
+    | SuggestionArm
+    | undefined,
 ): Promise<RunRecord> {
   const frames: ServerMessage[] = [];
   const protocolErrors: string[] = [];
@@ -531,7 +558,10 @@ export async function runOnce(
     // budget, then transforms and persists before the frame goes out, so the
     // wait has to outlast that rather than match it.
     if (resultAt !== null && Date.now() - resultAt > 8000) break;
-    if (!hasResult && frames.some((f) => f.type === "error" && !("sessionId" in f && f.sessionId))) {
+    if (
+      !hasResult &&
+      frames.some((f) => f.type === "error" && !("sessionId" in f && f.sessionId))
+    ) {
       await Bun.sleep(500);
       break;
     }
@@ -544,31 +574,49 @@ export async function runOnce(
   // them off the surface, so they are not counted here either (D43).
   const toolCalls = frames.filter(
     (f): f is Extract<ServerMessage, { type: "tool_use_complete" }> =>
-      f.type === "tool_use_complete" && !f.parentToolUseId
+      f.type === "tool_use_complete" && !f.parentToolUseId,
   );
   const textParts = collector.textParts();
   const result =
     (frames.find((f) => f.type === "result") as Record<string, unknown> | undefined) ?? null;
   const blocksFrame = frames.find(
-    (f): f is Extract<ServerMessage, { type: "message_blocks" }> => f.type === "message_blocks"
+    (f): f is Extract<ServerMessage, { type: "message_blocks" }> => f.type === "message_blocks",
   );
   const resultByToolUse = new Map(
     frames
-      .filter(
-        (f): f is Extract<ServerMessage, { type: "tool_result" }> => f.type === "tool_result"
-      )
-      .map((f) => [f.toolUseId, f])
+      .filter((f): f is Extract<ServerMessage, { type: "tool_result" }> => f.type === "tool_result")
+      .map((f) => [f.toolUseId, f]),
   );
 
   const escapedBrain = escapesBrain(
-    frames.filter((frame): frame is Extract<ServerMessage, { type: "tool_use_complete" }> =>
-      frame.type === "tool_use_complete" && frame.toolName !== blockTool).map((call) => call.input), brainPath);
-  const suggestionTurn: SuggestionTurn | undefined = arm === "rule" || arm === "no-rule" ? {
-    arm, prompt, group: SUGGESTION_PROMPTS[promptIndex].group, answerParts: textParts,
-    suggestions: toolCalls.filter((call) => call.toolName === blockTool && resultByToolUse.get(call.toolUseId)?.isError === false)
-      .flatMap((call) => { const observation = observeSuggestions(call.input, prompt); return observation ? [observation] : []; }),
-    completed: result?.outcome === "success" && result?.isError === false && !escapedBrain,
-  } : undefined;
+    frames
+      .filter(
+        (frame): frame is Extract<ServerMessage, { type: "tool_use_complete" }> =>
+          frame.type === "tool_use_complete" && frame.toolName !== blockTool,
+      )
+      .map((call) => call.input),
+    brainPath,
+  );
+  const suggestionTurn: SuggestionTurn | undefined =
+    arm === "rule" || arm === "no-rule"
+      ? {
+          arm,
+          prompt,
+          group: SUGGESTION_PROMPTS[promptIndex].group,
+          answerParts: textParts,
+          suggestions: toolCalls
+            .filter(
+              (call) =>
+                call.toolName === blockTool &&
+                resultByToolUse.get(call.toolUseId)?.isError === false,
+            )
+            .flatMap((call) => {
+              const observation = observeSuggestions(call.input, prompt);
+              return observation ? [observation] : [];
+            }),
+          completed: result?.outcome === "success" && result?.isError === false && !escapedBrain,
+        }
+      : undefined;
   return {
     ...(suggestionTurn ? { suggestionTurn } : {}),
     promptIndex,
@@ -646,7 +694,7 @@ async function classifyRecorded(paths: string[]): Promise<void> {
       `| ${record.prompt} | ${plan.candidates.length} | ${kinds} | ${result.outcome}` +
         ` | ${result.durationMs} | ${blocks.length}` +
         `${blocks.length ? ` (${blocks.map((b) => b.block.kind).join(", ")})` : ""}` +
-        ` | ${confidences} |`
+        ` | ${confidences} |`,
     );
   }
   console.log(`\nanswers with a candidate: ${asked}/${usable.length}`);
@@ -665,7 +713,7 @@ async function report(paths: string[]): Promise<void> {
     if (backend && (parsed.backend !== backend || parsed.model !== model)) {
       throw new Error(
         `${path} is ${parsed.backend}/${parsed.model}, not ${backend}/${model} —` +
-          " one report is one backend and one model"
+          " one report is one backend and one model",
       );
     }
     backend = parsed.backend;
@@ -674,9 +722,14 @@ async function report(paths: string[]): Promise<void> {
   }
 
   if (records.some((record) => record.suggestionTurn)) {
-    if (records.some((record) => !record.suggestionTurn)) throw new Error("Do not pool legacy block runs with suggestions runs.");
-    console.log(`backend: ${backend}\nmodel: ${model}\nversions: ${JSON.stringify(versions)}\nenvironments: ${JSON.stringify(environments.map((entry) => entry.environment))}\n`);
-    console.log(`observed runtime versions: ${JSON.stringify(records.map((record) => record.observedVersions ?? { runtime: "not recorded" }))}\n`);
+    if (records.some((record) => !record.suggestionTurn))
+      throw new Error("Do not pool legacy block runs with suggestions runs.");
+    console.log(
+      `backend: ${backend}\nmodel: ${model}\nversions: ${JSON.stringify(versions)}\nenvironments: ${JSON.stringify(environments.map((entry) => entry.environment))}\n`,
+    );
+    console.log(
+      `observed runtime versions: ${JSON.stringify(records.map((record) => record.observedVersions ?? { runtime: "not recorded" }))}\n`,
+    );
     console.log(suggestionReport(records.map((record) => record.suggestionTurn!)));
     return;
   }
@@ -695,7 +748,7 @@ async function report(paths: string[]): Promise<void> {
     if (group.length && group[0].prompt !== record.prompt) {
       throw new Error(
         `prompt ${record.promptIndex} is two different prompts across these files:` +
-          `\n  ${group[0].prompt}\n  ${record.prompt}`
+          `\n  ${group[0].prompt}\n  ${record.prompt}`,
       );
     }
     byPrompt.set(record.promptIndex, [...group, record]);
@@ -706,7 +759,7 @@ async function report(paths: string[]): Promise<void> {
     `backend: ${backend}\nmodel: ${model}\nturns: ${records.length}` +
       ` (counted ${counted.length}; excluded ${dropped.length}: ` +
       `${records.filter((r) => !r.completed).length} did not complete, ` +
-      `${records.filter((r) => r.completed && r.escapedBrain).length} left the brain)\n`
+      `${records.filter((r) => r.completed && r.escapedBrain).length} left the brain)\n`,
   );
 
   console.log("## show_block\n");
@@ -715,7 +768,7 @@ async function report(paths: string[]): Promise<void> {
   // kind column is the other half of the question (#156) — a block of the
   // wrong kind scores the same as the right one on rate alone.
   console.log(
-    "| prompt | turns | turns with a block | blocks drawn | expected kind | right kind | kinds drawn | markdown tables |"
+    "| prompt | turns | turns with a block | blocks drawn | expected kind | right kind | kinds drawn | markdown tables |",
   );
   console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
   let rejected = 0;
@@ -746,7 +799,7 @@ async function report(paths: string[]): Promise<void> {
           for (const call of accepted) {
             wrongKinds.set(
               `${expected}\u2192${call.kind ?? "?"}`,
-              (wrongKinds.get(`${expected}\u2192${call.kind ?? "?"}`) ?? 0) + 1
+              (wrongKinds.get(`${expected}\u2192${call.kind ?? "?"}`) ?? 0) + 1,
             );
           }
         }
@@ -757,17 +810,19 @@ async function report(paths: string[]): Promise<void> {
     console.log(
       `| ${list[0].prompt} | ${list.length} | ${turnsWithBlock} | ${drawn.length}` +
         ` | ${expected ?? "\u2014"} | ${expected ? `${right}/${turnsWithBlock}` : "not scored"}` +
-        ` | ${kinds.join(", ") || "\u2014"} | ${tables} |`
+        ` | ${kinds.join(", ") || "\u2014"} | ${tables} |`,
     );
   }
   const withBlock = counted.filter((r) => r.showBlockCalls.some((c) => c.ok)).length;
   console.log(
     `\nturns that drew at least one block: ${withBlock}/${counted.length}` +
-      `; calls the handler rejected: ${rejected}`
+      `; calls the handler rejected: ${rejected}`,
   );
   console.log(
     `right kind: ${rightKind}/${scorable} scorable turns` +
-      (wrongKinds.size ? `; wrong: ${[...wrongKinds].map(([k, n]) => `${k} \u00d7${n}`).join(", ")}` : "")
+      (wrongKinds.size
+        ? `; wrong: ${[...wrongKinds].map(([k, n]) => `${k} \u00d7${n}`).join(", ")}`
+        : ""),
   );
 
   console.log("\n## classification candidates\n");
@@ -796,11 +851,11 @@ async function report(paths: string[]): Promise<void> {
     none += promptNone;
     total += promptTotal;
     console.log(
-      `| ${list[0].prompt} | ${list.length} | ${promptNone} | ${promptTotal} | ${[...kinds].join(", ") || "—"} |`
+      `| ${list[0].prompt} | ${list.length} | ${promptNone} | ${promptTotal} | ${[...kinds].join(", ") || "—"} |`,
     );
   }
   console.log(
-    `\ncandidates: ${total} across ${counted.length - none} answers; ${none} answers had none`
+    `\ncandidates: ${total} across ${counted.length - none} answers; ${none} answers had none`,
   );
   console.log(`candidate kinds: ${[...tally].map(([k, n]) => `${k} ${n}`).join(", ") || "none"}`);
 
@@ -808,7 +863,7 @@ async function report(paths: string[]): Promise<void> {
   console.log(
     swapped === 0
       ? "classifier swaps: none recorded (no TYPESAFE_API_KEY means the pass is disabled)"
-      : `classifier swaps: ${swapped} answers carried blocks`
+      : `classifier swaps: ${swapped} answers carried blocks`,
   );
 
   const errored = records.filter((r) => r.errors.length > 0).length;
@@ -817,11 +872,11 @@ async function report(paths: string[]): Promise<void> {
     .map((r) => r.result?.costUsd)
     .filter((c): c is number => typeof c === "number");
   console.log(
-    `\nturns with errors: ${errored}; wall ms min ${walls[0]} median ${walls[walls.length >> 1]} max ${walls[walls.length - 1]}`
+    `\nturns with errors: ${errored}; wall ms min ${walls[0]} median ${walls[walls.length >> 1]} max ${walls[walls.length - 1]}`,
   );
   if (costs.length) {
     console.log(
-      `cost recorded on ${costs.length}/${records.length} turns, total $${costs.reduce((a, b) => a + b, 0).toFixed(4)}`
+      `cost recorded on ${costs.length}/${records.length} turns, total $${costs.reduce((a, b) => a + b, 0).toFixed(4)}`,
     );
   }
   const outcomes = new Map<string, number>();
@@ -832,7 +887,7 @@ async function report(paths: string[]): Promise<void> {
   console.log(
     `outcomes, all ${records.length} turns: ${[...outcomes]
       .map(([k, n]) => `${k} ×${n}`)
-      .join(", ")}`
+      .join(", ")}`,
   );
   // Per file, never merged: pooling a classifier-off run with a
   // classifier-on one is legitimate for the block rate and NOT legitimate to
@@ -865,8 +920,12 @@ async function report(paths: string[]): Promise<void> {
 /** Versions the backend actually reported, without its credential/account fields. */
 export function observedRuntimeVersions(db: Database, sessionId: unknown): Record<string, string> {
   if (typeof sessionId !== "string") return { runtime: "not reported" };
-  const row = db.query("SELECT attrs FROM activity_spans WHERE session_id = ? AND parent_span_id IS NULL ORDER BY started_at DESC LIMIT 1").get(sessionId) as { attrs: string | null } | null;
-  const attrs = row?.attrs ? JSON.parse(row.attrs) as Record<string, unknown> : {};
+  const row = db
+    .query(
+      "SELECT attrs FROM activity_spans WHERE session_id = ? AND parent_span_id IS NULL ORDER BY started_at DESC LIMIT 1",
+    )
+    .get(sessionId) as { attrs: string | null } | null;
+  const attrs = row?.attrs ? (JSON.parse(row.attrs) as Record<string, unknown>) : {};
   const versions: Record<string, string> = {};
   for (const kind of ["runtime", "sdk"]) {
     const name = attrs[`brain.${kind}.name`];
@@ -885,8 +944,13 @@ function runtimeVersions(): Record<string, string> {
       const manifest = join(dir, "package.json");
       try {
         const pkg = JSON.parse(readFileSync(manifest, "utf8"));
-        if (pkg.name === name) { versions[name] = pkg.version; break; }
-      } catch { /* walk to the package root */ }
+        if (pkg.name === name) {
+          versions[name] = pkg.version;
+          break;
+        }
+      } catch {
+        /* walk to the package root */
+      }
       const parent = dirname(dir);
       if (parent === dir) throw new Error(`Could not find ${name}'s installed version.`);
       dir = parent;
@@ -904,29 +968,59 @@ async function measureSuggestionArms(): Promise<void> {
     const armOut = `${out}.${arm}.json`;
     const args = process.argv.slice(2);
     args[args.indexOf("--out") + 1] = armOut;
-    const child = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "measure-suggestions-preload.ts"), import.meta.path, ...args], {
-      env: { ...process.env, BRAIN_MEASURE_SUGGESTIONS_ARM: arm }, stdout: "inherit", stderr: "inherit",
-    });
-    if (await child.exited !== 0) throw new Error(`Suggestions arm ${arm} failed; partial records remain in ${armOut}.`);
-    files.push(await Bun.file(armOut).json() as RunFile);
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--preload",
+        join(import.meta.dir, "measure-suggestions-preload.ts"),
+        import.meta.path,
+        ...args,
+      ],
+      {
+        env: { ...process.env, BRAIN_MEASURE_SUGGESTIONS_ARM: arm },
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    );
+    if ((await child.exited) !== 0)
+      throw new Error(`Suggestions arm ${arm} failed; partial records remain in ${armOut}.`);
+    files.push((await Bun.file(armOut).json()) as RunFile);
   }
-  await Bun.write(out, JSON.stringify({ ...files[0], records: files.flatMap((file) => file.records) }, null, 2));
+  await Bun.write(
+    out,
+    JSON.stringify({ ...files[0], records: files.flatMap((file) => file.records) }, null, 2),
+  );
 }
 
 /** Keyless audit of the tool definitions/handlers that both backends load. */
 async function inspectSuggestions(): Promise<void> {
-  const { createShowBlockTool } = await import("../packages/ui-backend-claude/src/show-block-tool.ts");
+  const { createShowBlockTool } =
+    await import("../packages/ui-backend-claude/src/show-block-tool.ts");
   const { createPiBridgeTools } = await import("../packages/ui-backend-pi/src/bridge-tools.ts");
   const { createTurnContext } = await import("../packages/ui-backend-pi/src/turn-context.ts");
   const { listedTool } = await import("./show-block-schema-forms.ts");
   const claude = createShowBlockTool();
-  const pi = createPiBridgeTools({ brainPath: "/tmp/fictional-brain", turn: createTurnContext() }).find((tool) => tool.name === "show_block")!;
-  const input = { block: { kind: "suggestions" as const, items: [{ label: "Plan the raft step" }] } };
-  console.log(JSON.stringify({
-    claude: await listedTool(claude),
-    pi: { description: pi.description, inputSchema: pi.parameters },
-    claudeResult: await claude.handler(input, {}), piResult: await pi.execute("inspect", input, undefined, undefined, {} as Parameters<typeof pi.execute>[4]),
-  }));
+  const pi = createPiBridgeTools({
+    brainPath: "/tmp/fictional-brain",
+    turn: createTurnContext(),
+  }).find((tool) => tool.name === "show_block")!;
+  const input = {
+    block: { kind: "suggestions" as const, items: [{ label: "Plan the raft step" }] },
+  };
+  console.log(
+    JSON.stringify({
+      claude: await listedTool(claude),
+      pi: { description: pi.description, inputSchema: pi.parameters },
+      claudeResult: await claude.handler(input, {}),
+      piResult: await pi.execute(
+        "inspect",
+        input,
+        undefined,
+        undefined,
+        {} as Parameters<typeof pi.execute>[4],
+      ),
+    }),
+  );
 }
 
 // Guarded, so `experiments/measure-show-block-gate.test.ts` can import the counting

@@ -4,7 +4,13 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 import { WriteRefusedError } from "../src/lib/safe-path.js";
-import { SCRATCH_DIR, isWriteRefusal, scratchDir, scratchIgnored, writeScratchFile } from "../src/lib/scratch.js";
+import {
+  SCRATCH_DIR,
+  isWriteRefusal,
+  scratchDir,
+  scratchIgnored,
+  writeScratchFile,
+} from "../src/lib/scratch.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -29,7 +35,10 @@ describe("scratch nonreplacement publication", () => {
     const competingBytes = Buffer.from("concurrent writer owns these bytes\n");
     const original = fs.lstatSync;
     let targetReads = 0;
-    const spy = spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: { throwIfNoEntry?: boolean }) => {
+    const spy = spyOn(fs, "lstatSync").mockImplementation(((
+      path: fs.PathLike,
+      options?: { throwIfNoEntry?: boolean },
+    ) => {
       const result = original(path, options as never);
       if (String(path) === target && ++targetReads === 2) {
         expect(result).toBeUndefined();
@@ -38,9 +47,13 @@ describe("scratch nonreplacement publication", () => {
       return result;
     }) as typeof fs.lstatSync);
     let failure: unknown;
-    try { writeScratchFile(root, target, "replacement bytes", { replace: false }); }
-    catch (error) { failure = error; }
-    finally { spy.mockRestore(); }
+    try {
+      writeScratchFile(root, target, "replacement bytes", { replace: false });
+    } catch (error) {
+      failure = error;
+    } finally {
+      spy.mockRestore();
+    }
 
     // Byte preservation comes first: a refusal assertion must not mask data loss.
     expect(fs.readFileSync(target)).toEqual(competingBytes);
@@ -78,7 +91,10 @@ describe("scratch nonreplacement publication", () => {
         if (!arriving) createEntry();
         const original = fs.lstatSync;
         let targetReads = 0;
-        const spy = spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: { throwIfNoEntry?: boolean }) => {
+        const spy = spyOn(fs, "lstatSync").mockImplementation(((
+          path: fs.PathLike,
+          options?: { throwIfNoEntry?: boolean },
+        ) => {
           const result = original(path, options as never);
           if (String(path) === target && ++targetReads === 2 && arriving) {
             expect(result).toBeUndefined();
@@ -87,13 +103,21 @@ describe("scratch nonreplacement publication", () => {
           return result;
         }) as typeof fs.lstatSync);
         let failure: unknown;
-        try { writeScratchFile(root, target, "replacement bytes", { replace: false }); }
-        catch (error) { failure = error; }
-        finally { spy.mockRestore(); }
+        try {
+          writeScratchFile(root, target, "replacement bytes", { replace: false });
+        } catch (error) {
+          failure = error;
+        } finally {
+          spy.mockRestore();
+        }
 
         if (kind === "file") expect(fs.readFileSync(target)).toEqual(bytes);
-        else if (kind === "directory") expect(fs.readFileSync(join(target, "keep.bin"))).toEqual(bytes);
-        else expect(fs.readlinkSync(target)).toBe(kind === "symlink" ? other : join(root, "absent.bin"));
+        else if (kind === "directory")
+          expect(fs.readFileSync(join(target, "keep.bin"))).toEqual(bytes);
+        else
+          expect(fs.readlinkSync(target)).toBe(
+            kind === "symlink" ? other : join(root, "absent.bin"),
+          );
         expect(targetInode).toBeGreaterThan(0);
         expect(fs.lstatSync(target).ino).toBe(targetInode);
         expect(fs.lstatSync(target).mode).toBe(targetMode);
@@ -156,9 +180,13 @@ describe("scratch nonreplacement publication", () => {
         throw expected;
       });
       let failure: unknown;
-      try { writeScratchFile(root, target, "replacement bytes", { replace: false }); }
-      catch (error) { failure = error; }
-      finally { spy.mockRestore(); }
+      try {
+        writeScratchFile(root, target, "replacement bytes", { replace: false });
+      } catch (error) {
+        failure = error;
+      } finally {
+        spy.mockRestore();
+      }
       expect(fs.readFileSync(target)).toEqual(bytes);
       expect(fs.readFileSync(pending)).toEqual(bytes);
       expect(temporary).not.toBe("");
@@ -176,19 +204,34 @@ describe("scratch nonreplacement publication", () => {
     const bytes = Buffer.from("this temporary entry belongs to another writer\n");
     const original = fs.openSync;
     let borrowed = "";
-    const spy = spyOn(fs, "openSync").mockImplementation(((path: fs.PathLike, flags: string | number, mode?: fs.Mode) => {
-      if (String(path).startsWith(`${directory}/.`) && String(path).endsWith(".tmp") && flags === "wx") {
+    const spy = spyOn(fs, "openSync").mockImplementation(((
+      path: fs.PathLike,
+      flags: string | number,
+      mode?: fs.Mode,
+    ) => {
+      if (
+        String(path).startsWith(`${directory}/.`) &&
+        String(path).endsWith(".tmp") &&
+        flags === "wx"
+      ) {
         borrowed = String(path);
         const fd = original(path, "wx", 0o600);
-        try { fs.writeSync(fd, bytes); }
-        finally { fs.closeSync(fd); }
+        try {
+          fs.writeSync(fd, bytes);
+        } finally {
+          fs.closeSync(fd);
+        }
       }
       return original(path, flags, mode);
     }) as typeof fs.openSync);
     let failure: unknown;
-    try { writeScratchFile(root, target, "replacement bytes", { replace: false }); }
-    catch (error) { failure = error; }
-    finally { spy.mockRestore(); }
+    try {
+      writeScratchFile(root, target, "replacement bytes", { replace: false });
+    } catch (error) {
+      failure = error;
+    } finally {
+      spy.mockRestore();
+    }
     expect(borrowed).not.toBe("");
     expect(fs.readFileSync(borrowed)).toEqual(bytes);
     expect(fs.existsSync(target)).toBe(false);
@@ -217,9 +260,13 @@ describe("scratch nonreplacement publication", () => {
       fs.symlinkSync(outside, parent);
     });
     let failure: unknown;
-    try { writeScratchFile(root, target, "complete output bytes", { replace: false }); }
-    catch (error) { failure = error; }
-    finally { spy.mockRestore(); }
+    try {
+      writeScratchFile(root, target, "complete output bytes", { replace: false });
+    } catch (error) {
+      failure = error;
+    } finally {
+      spy.mockRestore();
+    }
     expect(foreign).not.toBe("");
     expect(fs.existsSync(foreign)).toBe(true);
     expect(fs.readFileSync(foreign)).toEqual(bytes);

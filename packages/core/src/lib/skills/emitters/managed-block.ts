@@ -21,7 +21,8 @@ export type BlockScan =
 
 function occurrences(text: string, needle: string): number {
   let count = 0;
-  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) count++;
+  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length))
+    count++;
   return count;
 }
 
@@ -31,11 +32,15 @@ export function scanBlock(text: string, { start, end }: Markers): BlockScan {
   const ends = occurrences(text, end);
   if (starts === 0 && ends === 0) return { kind: "absent" };
   if (starts !== 1 || ends !== 1) {
-    return { kind: "malformed", reason: `${starts} start and ${ends} end marker(s), expected one of each` };
+    return {
+      kind: "malformed",
+      reason: `${starts} start and ${ends} end marker(s), expected one of each`,
+    };
   }
   const from = text.indexOf(start);
   const endAt = text.indexOf(end);
-  if (endAt < from + start.length) return { kind: "malformed", reason: "the end marker comes before the start marker" };
+  if (endAt < from + start.length)
+    return { kind: "malformed", reason: "the end marker comes before the start marker" };
   return { kind: "present", from, to: endAt + end.length };
 }
 

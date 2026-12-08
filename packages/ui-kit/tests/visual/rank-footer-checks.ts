@@ -2,12 +2,16 @@ import { expect } from "vitest";
 import { rankingJourneys } from "../../fixtures/ranking.js";
 
 export const initial = rankingJourneys.slice(0, 5).map((item) => item.id);
-export const order = () => [...document.querySelectorAll<HTMLElement>("[data-rank-row]")].map((row) => row.dataset.rankRow);
+export const order = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-rank-row]")].map((row) => row.dataset.rankRow);
 
 export async function previewFonts() {
-  const faces = ["400 12px 'DM Serif Text'", "italic 400 12px 'DM Serif Text'",
+  const faces = [
+    "400 12px 'DM Serif Text'",
+    "italic 400 12px 'DM Serif Text'",
     ...[400, 500, 600].map((weight) => `${weight} 11px 'JetBrains Mono'`),
-    ...[400, 500, 600, 700].map((weight) => `${weight} 13px 'Plus Jakarta Sans'`)];
+    ...[400, 500, 600, 700].map((weight) => `${weight} 13px 'Plus Jakarta Sans'`),
+  ];
   for (const face of faces) {
     const loaded = await document.fonts.load(face, "Odysseus");
     expect(loaded.length, `required preview face: ${face}`).toBeGreaterThan(0);
@@ -23,7 +27,8 @@ export function containedActions(names: string[]) {
   expect(buttons.map((button) => button.textContent?.trim())).toEqual(names);
   for (const button of buttons) {
     const bounds = button.getBoundingClientRect();
-    expect(bounds.width).toBeGreaterThan(0); expect(bounds.height).toBeGreaterThan(0);
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(bounds.height).toBeGreaterThan(0);
     expect(bounds.left).toBeGreaterThanOrEqual(card.left);
     expect(bounds.right).toBeLessThanOrEqual(card.right);
     expect(bounds.top).toBeGreaterThanOrEqual(card.top);

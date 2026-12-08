@@ -33,8 +33,18 @@ beforeAll(async () => {
     "notes/lantern-a.md": doc("Lantern A", "2020-08-09", "Check the lantern wick.", "2020-10-09"),
     "notes/lantern-b.md": doc("Lantern B", "2020-08-10", "Check the lantern wick.", "2020-10-10"),
     "notes/lantern-c.md": doc("Lantern C", "2020-08-11", "Check the lantern wick.", "2020-10-11"),
-    "notes/lantern-far.md": doc("Lantern Far", "2020-08-01", "Check the lantern wick.", "2099-01-01"),
-    "notes/lantern-past.md": doc("Lantern Past", "2020-08-01", "Check the lantern wick.", "2000-01-01"),
+    "notes/lantern-far.md": doc(
+      "Lantern Far",
+      "2020-08-01",
+      "Check the lantern wick.",
+      "2099-01-01",
+    ),
+    "notes/lantern-past.md": doc(
+      "Lantern Past",
+      "2020-08-01",
+      "Check the lantern wick.",
+      "2000-01-01",
+    ),
     "notes/beacon-u.md": doc("Signal U", "2020-05-01", "beacon beacon beacon beacon beacon beacon"),
     "notes/beacon-1.md": doc("Signal 1", "2020-05-02", "beacon beacon beacon beacon", "2020-12-03"),
     "notes/beacon-2.md": doc("Signal 2", "2020-05-03", "beacon beacon", "2020-12-02"),
@@ -47,7 +57,12 @@ beforeAll(async () => {
     "notes/ember-today.md": doc("Glow T", "2020-05-01", "ember", "2026-07-01"),
     "notes/ember-tomorrow.md": doc("Glow M", "2020-05-01", "ember", "2026-07-02"),
     "notes/ember-soon.md": doc("Glow S", "2020-05-01", "ember", "2026-08-01"),
-    "notes/ember-late.md": doc("Glow L", "2020-05-01", "ember ember ember ember ember", "2026-09-01"),
+    "notes/ember-late.md": doc(
+      "Glow L",
+      "2020-05-01",
+      "ember ember ember ember ember",
+      "2026-09-01",
+    ),
   });
   const list = createBrainTools({
     brain: createBrainAccess(brain.root),
@@ -60,7 +75,13 @@ beforeAll(async () => {
 afterAll(() => brain.cleanup());
 
 async function paths(params: Record<string, unknown>): Promise<string[]> {
-  const res = await search.execute("s", { limit: 50, ...params } as never, undefined, undefined, CTX);
+  const res = await search.execute(
+    "s",
+    { limit: 50, ...params } as never,
+    undefined,
+    undefined,
+    CTX,
+  );
   return resultText(res)
     .split("\n")
     .filter((line) => line.startsWith("- "))
@@ -99,16 +120,30 @@ describe("date bounds, each inclusive", () => {
 
 describe("sorts", () => {
   test("the premise: score order runs opposite to date order", async () => {
-    expect(await beacon()).toEqual(["notes/beacon-u.md", "notes/beacon-1.md", "notes/beacon-2.md", "notes/beacon-3.md"]);
+    expect(await beacon()).toEqual([
+      "notes/beacon-u.md",
+      "notes/beacon-1.md",
+      "notes/beacon-2.md",
+      "notes/beacon-3.md",
+    ]);
   });
   test("sort deadline lists the earliest deadline first", async () => {
-    expect((await beacon({ sort: "deadline" })).slice(0, 3)).toEqual(["notes/beacon-3.md", "notes/beacon-2.md", "notes/beacon-1.md"]);
+    expect((await beacon({ sort: "deadline" })).slice(0, 3)).toEqual([
+      "notes/beacon-3.md",
+      "notes/beacon-2.md",
+      "notes/beacon-1.md",
+    ]);
   });
   test("sort deadline lists an undated doc last", async () => {
     expect((await beacon({ sort: "deadline" })).at(-1)).toBe("notes/beacon-u.md");
   });
   test("sort updated lists the newest first", async () => {
-    expect(await beacon({ sort: "updated" })).toEqual(["notes/beacon-3.md", "notes/beacon-2.md", "notes/beacon-1.md", "notes/beacon-u.md"]);
+    expect(await beacon({ sort: "updated" })).toEqual([
+      "notes/beacon-3.md",
+      "notes/beacon-2.md",
+      "notes/beacon-1.md",
+      "notes/beacon-u.md",
+    ]);
   });
 });
 
@@ -127,7 +162,9 @@ describe("upcoming", () => {
     const ranked = await paths({ query: "ember" });
     expect(ranked).toContain("notes/ember-late.md");
     expect(ranked).toContain("notes/ember-soon.md");
-    expect(ranked.indexOf("notes/ember-late.md")).toBeLessThan(ranked.indexOf("notes/ember-soon.md"));
+    expect(ranked.indexOf("notes/ember-late.md")).toBeLessThan(
+      ranked.indexOf("notes/ember-soon.md"),
+    );
   });
   test("excludes a deadline yesterday", async () => {
     expect(await upcoming()).not.toContain("notes/ember-yesterday.md");
@@ -137,27 +174,38 @@ describe("upcoming", () => {
   });
   test("lists every deadline from today on, earliest first", async () => {
     expect(await upcoming()).toEqual([
-      "notes/ember-today.md", "notes/ember-tomorrow.md", "notes/ember-soon.md", "notes/ember-late.md",
+      "notes/ember-today.md",
+      "notes/ember-tomorrow.md",
+      "notes/ember-soon.md",
+      "notes/ember-late.md",
     ]);
   });
   test("an explicit deadline_from wins over today", async () => {
     expect(await upcoming({ deadline_from: "2026-07-02" })).toEqual([
-      "notes/ember-tomorrow.md", "notes/ember-soon.md", "notes/ember-late.md",
+      "notes/ember-tomorrow.md",
+      "notes/ember-soon.md",
+      "notes/ember-late.md",
     ]);
   });
   test("an explicit sort wins over the deadline sort", async () => {
     const ranked = await upcoming({ sort: "score" });
     expect(ranked).toContain("notes/ember-late.md");
     expect(ranked).toContain("notes/ember-soon.md");
-    expect(ranked.indexOf("notes/ember-late.md")).toBeLessThan(ranked.indexOf("notes/ember-soon.md"));
+    expect(ranked.indexOf("notes/ember-late.md")).toBeLessThan(
+      ranked.indexOf("notes/ember-soon.md"),
+    );
   });
 });
 
 describe("the registered schema", () => {
-  const schema = () => JSON.parse(JSON.stringify(search.parameters)) as {
-    required: string[];
-    properties: Record<string, { type?: string; description?: string; anyOf?: { const: string }[] }>;
-  };
+  const schema = () =>
+    JSON.parse(JSON.stringify(search.parameters)) as {
+      required: string[];
+      properties: Record<
+        string,
+        { type?: string; description?: string; anyOf?: { const: string }[] }
+      >;
+    };
 
   test("adds the six date inputs, each optional and described", () => {
     const { required, properties } = schema();
@@ -172,7 +220,11 @@ describe("the registered schema", () => {
 
   test("sort is an enum of score, updated and deadline", () => {
     const { properties } = schema();
-    expect(properties.sort?.anyOf?.map((option) => option.const)).toEqual(["score", "updated", "deadline"]);
+    expect(properties.sort?.anyOf?.map((option) => option.const)).toEqual([
+      "score",
+      "updated",
+      "deadline",
+    ]);
     expect(properties.sort?.description).toContain("earliest first");
   });
 });
@@ -181,13 +233,19 @@ describe("invalid input is a tool error", () => {
   for (const value of ["2026-02-30", "next tuesday"]) {
     test(`deadline_from ${JSON.stringify(value)}`, async () => {
       await expect(
-        search.execute("s", { query: "lantern", deadline_from: value } as never, undefined, undefined, CTX)
+        search.execute(
+          "s",
+          { query: "lantern", deadline_from: value } as never,
+          undefined,
+          undefined,
+          CTX,
+        ),
       ).rejects.toThrow("deadline_from must be a date written YYYY-MM-DD");
     });
   }
   test("an unknown sort", async () => {
     await expect(
-      search.execute("s", { query: "lantern", sort: "newest" } as never, undefined, undefined, CTX)
+      search.execute("s", { query: "lantern", sort: "newest" } as never, undefined, undefined, CTX),
     ).rejects.toThrow("sort must be one of");
   });
 });

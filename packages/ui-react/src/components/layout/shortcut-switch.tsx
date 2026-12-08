@@ -21,7 +21,9 @@ export function ShortcutSwitch() {
     <div className="flex items-center gap-3 px-3 py-3">
       <Icon icon="capability" size={17} color="var(--bk-amber-ink)" />
       <span className="min-w-0 flex-1">
-        <span id={id} className="block text-[12.5px] font-semibold text-foreground">Single-key shortcuts</span>
+        <span id={id} className="block text-[12.5px] font-semibold text-foreground">
+          Single-key shortcuts
+        </span>
         <span className="mt-0.5 block font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground">
           a d on a focused approval · j k in a list
         </span>

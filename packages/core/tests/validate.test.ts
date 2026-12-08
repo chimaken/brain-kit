@@ -63,14 +63,24 @@ describe("validate", () => {
   });
 
   test("accepts frontmatter after a byte order mark, as the indexer reads it (#2507)", () => {
-    const fields = { type: "identity", title: "Identity", created: '"2026-01-01"', updated: '"2026-01-02"', tags: "[me]" };
+    const fields = {
+      type: "identity",
+      title: "Identity",
+      created: '"2026-01-01"',
+      updated: '"2026-01-02"',
+      tags: "[me]",
+    };
     const root = makeCorpus({ "me/identity.md": `\uFEFF${doc(fields)}` });
     expect(validate(root, taxonomy).filter((i) => i.level === "error")).toEqual([]);
   });
 
   test("a four-dash first line is not frontmatter (#2507)", () => {
     const root = makeCorpus({ "notes/raw.md": "----\ntitle: x\n----\nbody\n" });
-    expect(validate(root, taxonomy)).toContainEqual({ file: "notes/raw.md", level: "error", message: "Missing YAML frontmatter" });
+    expect(validate(root, taxonomy)).toContainEqual({
+      file: "notes/raw.md",
+      level: "error",
+      message: "Missing YAML frontmatter",
+    });
   });
 
   test("reports an invalid type and lists the taxonomy's valid types", () => {
@@ -89,18 +99,24 @@ describe("validate", () => {
       "studies/b/research.md": doc({ type: "study", title: "B Research", tags: "[b]" }),
       "me/identity.md": doc(
         { type: "identity", title: "Identity", tags: "[me]" },
-        "See [[research]] and [[nonexistent]]."
+        "See [[research]] and [[nonexistent]].",
       ),
     });
     const warnings = validate(root, taxonomy).filter((i) => i.level === "warning");
-    expect(warnings.some((w) => w.message.includes("Ambiguous wiki-link: [[research]]"))).toBe(true);
-    expect(warnings.some((w) => w.message.includes("Unresolved wiki-link: [[nonexistent]]"))).toBe(true);
+    expect(warnings.some((w) => w.message.includes("Ambiguous wiki-link: [[research]]"))).toBe(
+      true,
+    );
+    expect(warnings.some((w) => w.message.includes("Unresolved wiki-link: [[nonexistent]]"))).toBe(
+      true,
+    );
   });
 });
 
 describe("an archived document that still claims primary relevance", () => {
   const brains: string[] = [];
-  afterAll(() => { for (const dir of brains) cleanup(dir); });
+  afterAll(() => {
+    for (const dir of brains) cleanup(dir);
+  });
 
   const ADDED = "projects/archive/practice-spar.md";
   const MESSAGE = "status: archived contradicts relevance: primary; set relevance: historical";
@@ -110,19 +126,27 @@ describe("an archived document that still claims primary relevance", () => {
     const root = makeTempBrain();
     brains.push(root);
     if (addArchivedPrimary) {
-      writeFileSync(join(root, ADDED), doc({
-        type: "project",
-        title: '"Practice Spar (archived)"',
-        created: "2025-01-10",
-        updated: "2025-03-01",
-        tags: "[project, shipbuilding]",
-        status: "archived",
-        relevance: "primary",
-        summary: '"A finished practice spar"',
-      }));
+      writeFileSync(
+        join(root, ADDED),
+        doc({
+          type: "project",
+          title: '"Practice Spar (archived)"',
+          created: "2025-01-10",
+          updated: "2025-03-01",
+          tags: "[project, shipbuilding]",
+          status: "archived",
+          relevance: "primary",
+          summary: '"A finished practice spar"',
+        }),
+      );
     }
     const res = await runCli(root, ["validate", "--json"]);
-    return JSON.parse(res.stdout) as { ok: boolean; issues: { file: string; level: string; message: string }[]; errors: number; warnings: number };
+    return JSON.parse(res.stdout) as {
+      ok: boolean;
+      issues: { file: string; level: string; message: string }[];
+      errors: number;
+      warnings: number;
+    };
   }
 
   test("yields exactly one warning naming both fields and the fix", async () => {
@@ -135,7 +159,11 @@ describe("an archived document that still claims primary relevance", () => {
 
   test("the corpus's archived historical document yields none", async () => {
     const report = await validateJson(true);
-    expect(report.issues.filter((i) => i.file === "projects/archive/one-old-build.md" && i.message === MESSAGE)).toEqual([]);
+    expect(
+      report.issues.filter(
+        (i) => i.file === "projects/archive/one-old-build.md" && i.message === MESSAGE,
+      ),
+    ).toEqual([]);
   });
 
   test("the --json report is unchanged apart from the new finding", async () => {
@@ -143,7 +171,9 @@ describe("an archived document that still claims primary relevance", () => {
     const after = await validateJson(true);
     expect(Object.keys(after).sort()).toEqual(["errors", "issues", "ok", "warnings"]);
     expect(after.issues.filter((i) => i.file !== ADDED)).toEqual(before.issues);
-    expect(after.issues.filter((i) => i.file === ADDED)).toEqual([{ file: ADDED, level: "warning", message: MESSAGE }]);
+    expect(after.issues.filter((i) => i.file === ADDED)).toEqual([
+      { file: ADDED, level: "warning", message: MESSAGE },
+    ]);
     expect(after.warnings).toBe(before.warnings + 1);
     expect(after.errors).toBe(before.errors);
     expect(after.ok).toBe(before.ok);
@@ -165,11 +195,16 @@ describe("validate against taxonomy.tags", () => {
 
   test("warns on a tag that is an aliases key and names the canonical tag", () => {
     const issues = validate(tagged(), withTags({ aliases: { talks: "talk" } }));
-    expect(tagWarnings(issues)).toEqual([warning('Tag "talks" is an alias in taxonomy.tags — use "talk"')]);
+    expect(tagWarnings(issues)).toEqual([
+      warning('Tag "talks" is an alias in taxonomy.tags — use "talk"'),
+    ]);
   });
 
   test("warns on a tag outside the vocabulary, once per tag, and not twice for an alias key", () => {
-    const issues = validate(tagged(), withTags({ vocabulary: ["talk"], aliases: { talks: "talk" } }));
+    const issues = validate(
+      tagged(),
+      withTags({ vocabulary: ["talk"], aliases: { talks: "talk" } }),
+    );
     expect(tagWarnings(issues)).toEqual([
       warning('Tag "talks" is an alias in taxonomy.tags — use "talk"'),
       warning('Tag "sailing" is not in taxonomy.tags.vocabulary'),

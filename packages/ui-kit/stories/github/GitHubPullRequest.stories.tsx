@@ -2,10 +2,21 @@ import preview from "#.storybook/preview";
 import { useState } from "react";
 import { expect, userEvent, within } from "storybook/test";
 
-import { argos, commits, eurycleia, penelope, pr, prThread, telemachus } from "../../fixtures/github.js";
+import {
+  argos,
+  commits,
+  eurycleia,
+  penelope,
+  pr,
+  prThread,
+  telemachus,
+} from "../../fixtures/github.js";
 import { GitHubCommitRow } from "../../src/github/GitHubCommitRow.js";
 import { GitHubDetailSection } from "../../src/github/GitHubDetailSection.js";
-import { GitHubPullRequest, type GitHubPullRequestProps } from "../../src/github/GitHubPullRequest.js";
+import {
+  GitHubPullRequest,
+  type GitHubPullRequestProps,
+} from "../../src/github/GitHubPullRequest.js";
 import { GitHubThread } from "../../src/github/GitHubThread.js";
 import { stage } from "../_stage.js";
 import { avatarsLoaded, desktop, narrow, withAvatar } from "./_github.js";
@@ -23,19 +34,47 @@ function TabContent({ tab }: { tab: number }) {
     return (
       <GitHubThread
         items={prThread}
-        before={<GitHubDetailSection state="idle" noun="comments" object="pull request" idleLabel="Load 9 earlier comments" />}
+        before={
+          <GitHubDetailSection
+            state="idle"
+            noun="comments"
+            object="pull request"
+            idleLabel="Load 9 earlier comments"
+          />
+        }
       />
     );
   if (tab === 1)
     return (
-      <GitHubDetailSection state="loaded" noun="commits" object="pull request" idleLabel="Show commits" moreLabel="Load 30 more · 2 of 112 shown">
+      <GitHubDetailSection
+        state="loaded"
+        noun="commits"
+        object="pull request"
+        idleLabel="Show commits"
+        moreLabel="Load 30 more · 2 of 112 shown"
+      >
         {commits.slice(0, 2).map((commit) => (
           <GitHubCommitRow key={commit.sha} {...commit} />
         ))}
       </GitHubDetailSection>
     );
-  if (tab === 2) return <GitHubDetailSection state="idle" noun="files" object="pull request" idleLabel="Show files · 6 changed" />;
-  return <GitHubDetailSection state="loading" noun="checks" object="pull request" idleLabel="Show checks" />;
+  if (tab === 2)
+    return (
+      <GitHubDetailSection
+        state="idle"
+        noun="files"
+        object="pull request"
+        idleLabel="Show files · 6 changed"
+      />
+    );
+  return (
+    <GitHubDetailSection
+      state="loading"
+      noun="checks"
+      object="pull request"
+      idleLabel="Show checks"
+    />
+  );
 }
 
 type StoryArgs = Omit<GitHubPullRequestProps, "tabs" | "children"> & { tab?: number };
@@ -73,13 +112,23 @@ export const ChangesRequestedNarrow = ChangesRequested.extend({ ...narrow });
 
 /** Approved and passing. */
 export const ApprovedPassing = meta.story({
-  args: { reviews: { changesRequested: 0, approved: 2 }, checks: { passed: 8, failed: 0, running: 0 }, reviewers: [{ person: penelope, state: "approved", time: "1 d ago" }, { person: eurycleia, state: "approved", time: "1 d ago" }] },
+  args: {
+    reviews: { changesRequested: 0, approved: 2 },
+    checks: { passed: 8, failed: 0, running: 0 },
+    reviewers: [
+      { person: penelope, state: "approved", time: "1 d ago" },
+      { person: eurycleia, state: "approved", time: "1 d ago" },
+    ],
+  },
   ...desktop,
 });
 export const ApprovedPassingNarrow = ApprovedPassing.extend({ ...narrow });
 
 /** Checks still running. */
-export const ChecksRunning = meta.story({ args: { checks: { passed: 5, failed: 0, running: 2 } }, ...desktop });
+export const ChecksRunning = meta.story({
+  args: { checks: { passed: 5, failed: 0, running: 2 } },
+  ...desktop,
+});
 export const ChecksRunningNarrow = ChecksRunning.extend({ ...narrow });
 
 /** No checks reported: "— None reported", never teal, never ✓. */
@@ -98,7 +147,9 @@ export const ReviewUnknown = meta.story({
   args: { reviews: null, reviewers: [{ person: argos, state: null }] },
   ...desktop,
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector("[data-github-fact='reviews']")!.textContent).toBe("Reviews—Not reported");
+    await expect(canvasElement.querySelector("[data-github-fact='reviews']")!.textContent).toBe(
+      "Reviews—Not reported",
+    );
     const reviewers = canvasElement.querySelector("[role='group'][aria-label='Reviewers']")!;
     await expect(reviewers.textContent).toContain("—Not reported");
     await expect(reviewers.querySelectorAll("[data-github-state='approved'], svg")).toHaveLength(0);
@@ -106,7 +157,16 @@ export const ReviewUnknown = meta.story({
 });
 export const ReviewUnknownNarrow = ReviewUnknown.extend({ ...narrow });
 
-export const Draft = meta.story({ args: { state: "draft", title: "Draft: bow-draw weight table", checks: null, reviews: { changesRequested: 0, approved: 0 }, reviewers: [] }, ...desktop });
+export const Draft = meta.story({
+  args: {
+    state: "draft",
+    title: "Draft: bow-draw weight table",
+    checks: null,
+    reviews: { changesRequested: 0, approved: 0 },
+    reviewers: [],
+  },
+  ...desktop,
+});
 export const DraftNarrow = Draft.extend({ ...narrow });
 
 /** Merged: the banner under the header, and no checks reported. */
@@ -115,7 +175,10 @@ export const Merged = meta.story({
     state: "merged",
     checks: null,
     reviews: { changesRequested: 0, approved: 2 },
-    reviewers: [{ person: penelope, state: "approved", time: "1 d ago" }, { person: eurycleia, state: "approved", time: "1 d ago" }],
+    reviewers: [
+      { person: penelope, state: "approved", time: "1 d ago" },
+      { person: eurycleia, state: "approved", time: "1 d ago" },
+    ],
     merge: { by: penelope, into: "main", sha: "a3f9c21", time: "1 d ago" },
     brainRead: "description, 2 reviews, 1 comment, 4 commits.",
   },
@@ -123,13 +186,17 @@ export const Merged = meta.story({
 });
 export const MergedNarrow = Merged.extend({ ...narrow });
 
-export const ClosedNotMerged = meta.story({ args: { state: "closed", checks: { passed: 3, failed: 2, running: 0 } }, ...desktop });
+export const ClosedNotMerged = meta.story({
+  args: { state: "closed", checks: { passed: 3, failed: 2, running: 0 } },
+  ...desktop,
+});
 export const ClosedNotMergedNarrow = ClosedNotMerged.extend({ ...narrow });
 
 /** A long title and branch at 320: both wrap anywhere, nothing overflows. */
 export const LongTitleNarrow = meta.story({
   args: {
-    title: "Restring the great bow before the contest, re-cut the worn upper nock, wax the new sinew twice and align all twelve axe heads in the hall floor",
+    title:
+      "Restring the great bow before the contest, re-cut the worn upper nock, wax the new sinew twice and align all twelve axe heads in the hall floor",
     headRef: "telemachus/restring-the-great-bow-and-recut-the-upper-nock-before-the-contest",
   },
   ...narrow,
@@ -147,7 +214,10 @@ export const CommitsTab = meta.story({
     const tabs = canvas.getAllByRole("tab");
     await expect(tabs[1]).toHaveAttribute("aria-selected", "true");
     await userEvent.click(tabs[2]!);
-    await expect(canvas.getByRole("tab", { name: /Files/ })).toHaveAttribute("aria-selected", "true");
+    await expect(canvas.getByRole("tab", { name: /Files/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await userEvent.click(tabs[1]!);
   },
 });
@@ -182,7 +252,11 @@ export const PreviewLongDraft = meta.story({
     await expect(canvas.queryByText(/Truncated/), "a draft is never shown cut").toBeNull();
     const length = Array.from(LONG_PR_DRAFT).length;
     await expect(length).toBeGreaterThan(20_000);
-    await userEvent.click(canvas.getByRole("button", { name: `Show full description · ${length.toLocaleString("en-US")} characters` }));
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: `Show full description · ${length.toLocaleString("en-US")} characters`,
+      }),
+    );
     await expect(canvas.getByText(/The last line of the draft\./)).toBeVisible();
   },
 });

@@ -37,7 +37,8 @@ interface Row {
 
 const remoteHead = (brain: Brain) => git(brain.remote, "rev-parse", "main");
 const head = (brain: Brain) => git(brain.root, "rev-parse", "HEAD");
-const originInHead = (brain: Brain) => gitMayFail(brain.root, "merge-base", "--is-ancestor", "origin/main", "HEAD") === 0;
+const originInHead = (brain: Brain) =>
+  gitMayFail(brain.root, "merge-base", "--is-ancestor", "origin/main", "HEAD") === 0;
 const pushedFile = (brain: Brain, file: string) => git(brain.remote, "show", `main:${file}`);
 
 /** Pushed: the remote is exactly this clone's HEAD, and post-sync found heads at parity. */
@@ -96,7 +97,11 @@ const ROWS: Row[] = [
     check(brain, body) {
       expect(body.steps.pull[0].status).toBe("conflicted");
       expect(body.steps.resolve[0].resolved).toEqual([
-        expect.objectContaining({ path: FIELD_NOTE, strategy: "synthesize", decisions: { jev: 0, default: 1 } }),
+        expect.objectContaining({
+          path: FIELD_NOTE,
+          strategy: "synthesize",
+          decisions: { jev: 0, default: 1 },
+        }),
       ]);
       expect(body.steps.conclude).toEqual([{ outcome: "committed", kind: "merge" }]);
       expect(body.report).toContain(`Resolved:\n  ${FIELD_NOTE} — synthesize`);
@@ -113,7 +118,11 @@ const ROWS: Row[] = [
     status: "needs-judgment",
     check(brain, body, before) {
       expect(body.leftovers.unresolved).toEqual([
-        { path: "scripts/backup.sh", strategy: "code-merge", reason: expect.stringContaining("code-merge") },
+        {
+          path: "scripts/backup.sh",
+          strategy: "code-merge",
+          reason: expect.stringContaining("code-merge"),
+        },
       ]);
       expect(body.steps.push).toEqual([]);
       expect(body.steps.postSync).toEqual([]);
@@ -129,7 +138,10 @@ const ROWS: Row[] = [
     code: 0,
     status: "complete",
     check(brain, body) {
-      expect(body.steps.push.map((p: { status: string }) => p.status)).toEqual(["rejected", "pushed"]);
+      expect(body.steps.push.map((p: { status: string }) => p.status)).toEqual([
+        "rejected",
+        "pushed",
+      ]);
       expect(body.steps.pull).toHaveLength(2);
       expect(git(brain.remote, "log", "--format=%s", "main")).toContain("raced");
       inSync(brain, body);
@@ -150,7 +162,9 @@ const ROWS: Row[] = [
       // prunes these made-up keys from the file afterwards).
       const merges = git(brain.root, "log", "--merges", "--format=%H").split("\n");
       const concluded = merges.map((sha) => git(brain.root, "show", `${sha}:${CACHE}`));
-      expect(concluded.some((cache) => cache.includes('"k":"ours"') && cache.includes('"k":"theirs"'))).toBe(true);
+      expect(
+        concluded.some((cache) => cache.includes('"k":"ours"') && cache.includes('"k":"theirs"')),
+      ).toBe(true);
       expect(pushedFile(brain, "notes/elk-sighting.md")).toContain("bull elk");
       inSync(brain, body);
     },
@@ -162,9 +176,14 @@ const ROWS: Row[] = [
     status: "complete",
     check(brain, body) {
       expect(body.steps.assess[0].skipped).toContain("merge state is pending (stash)");
-      expect(body.steps.resolve[0].resolved[0]).toMatchObject({ path: FIELD_NOTE, strategy: "synthesize" });
+      expect(body.steps.resolve[0].resolved[0]).toMatchObject({
+        path: FIELD_NOTE,
+        strategy: "synthesize",
+      });
       expect(body.steps.conclude).toEqual([{ outcome: "unstaged", kind: "stash" }]);
-      const committed = body.steps.commit.flatMap((c: { commits: { subject: string }[] }) => c.commits);
+      const committed = body.steps.commit.flatMap(
+        (c: { commits: { subject: string }[] }) => c.commits,
+      );
       expect(committed).toHaveLength(1);
       const merged = pushedFile(brain, FIELD_NOTE);
       expect(merged).toContain(OURS_RIDGE);
@@ -185,7 +204,8 @@ describe("brain sync run: E3 scenarios", () => {
       row.setup(brain);
       const before = remoteHead(brain);
       const { code, body, stderr } = await syncJson(brain.root, "run");
-      if (body?.status !== row.status) console.error(stderr, typeof body === "string" ? body : body?.report);
+      if (body?.status !== row.status)
+        console.error(stderr, typeof body === "string" ? body : body?.report);
       expect(body.status).toBe(row.status);
       expect(code).toBe(row.code);
       expect(typeof body.report).toBe("string");

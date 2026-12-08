@@ -17,9 +17,15 @@ import { isRefusedAdmission } from "./answer-delivery/types.js";
 
 /** A request the user has neither answered nor dismissed. */
 export function isPendingExchange(
-  exchange: AskUserExchange | null | undefined
+  exchange: AskUserExchange | null | undefined,
 ): exchange is AskUserExchange {
-  return !!exchange && !exchange.answers && !exchange.order && !exchange.formAnswers && !exchange.cancelled;
+  return (
+    !!exchange &&
+    !exchange.answers &&
+    !exchange.order &&
+    !exchange.formAnswers &&
+    !exchange.cancelled
+  );
 }
 
 /**
@@ -43,7 +49,7 @@ export function takeComposerTextAsAnswer(
   chat: Pick<ChatState, "buffers" | "draft" | "deliveries">,
   key: ChatKey,
   text: string,
-  submit: (answer: SubmitAnswer) => void
+  submit: (answer: SubmitAnswer) => void,
 ): boolean {
   const buffer = key === null ? chat.draft : chat.buffers[key];
   const exchange = buffer?.askUser;
@@ -77,7 +83,7 @@ export function takeComposerTextAsAnswer(
  */
 export function reaskMessage(
   questions: readonly Pick<AskUserQuestion, "question">[],
-  answers: Record<string, string>
+  answers: Record<string, string>,
 ): string {
   return questions
     .map((q) => `Answering \u201C${q.question}\u201D: ${answers[q.question] ?? ""}`)

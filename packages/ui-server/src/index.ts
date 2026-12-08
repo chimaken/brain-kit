@@ -39,9 +39,7 @@ export {
   type BackendRegistry,
   type ModelDiscoverySource,
 } from "./agent/backend.js";
-export {
-  type AuthMode,
-} from "./middleware/auth.js";
+export { type AuthMode } from "./middleware/auth.js";
 
 export { type Principal } from "./db/principals.js";
 
@@ -82,10 +80,7 @@ export {
   MIN_BRAIN_CLI_VERSION,
   type BrainClient,
 } from "./brain/client.js";
-export {
-  type BrainSyncAgent,
-  type BrainSyncOutput,
-} from "./brain/sync-result.js";
+export { type BrainSyncAgent, type BrainSyncOutput } from "./brain/sync-result.js";
 
 // The activity record. The cron wrapper is a second PROCESS writing spans
 // into the same store (root span + heartbeat + span-sink ingest); everything

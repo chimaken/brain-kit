@@ -35,10 +35,13 @@ export interface ClaudeBinaryPlatform {
 export function prefersMusl(
   platform: NodeJS.Platform,
   /** The runtime's report function; null when it has none. */
-  getReport: (() => unknown) | null = process.report?.getReport?.bind(process.report) ?? null
+  getReport: (() => unknown) | null = process.report?.getReport?.bind(process.report) ?? null,
 ): boolean {
   if (platform !== "linux") return false;
-  const report = typeof getReport === "function" ? (getReport() as { header?: { glibcVersionRuntime?: string } } | null) : null;
+  const report =
+    typeof getReport === "function"
+      ? (getReport() as { header?: { glibcVersionRuntime?: string } } | null)
+      : null;
   return report != null && report.header?.glibcVersionRuntime === undefined;
 }
 
@@ -63,7 +66,7 @@ export function bundledClaudeCandidates(target: ClaudeBinaryPlatform): string[] 
  */
 export function bundledClaudeBinary(
   from: string = import.meta.url,
-  target?: ClaudeBinaryPlatform
+  target?: ClaudeBinaryPlatform,
 ): string | null {
   try {
     const sdkEntry = createRequire(from).resolve(SDK);

@@ -32,7 +32,12 @@ afterEach(() => {
 
 /** A fetch double that answers the list endpoint and per-alias lookups. */
 function stubFetch(options: {
-  models: Array<{ id: string; display_name?: string; max_input_tokens?: number; capabilities?: unknown }>;
+  models: Array<{
+    id: string;
+    display_name?: string;
+    max_input_tokens?: number;
+    capabilities?: unknown;
+  }>;
   /** Aliases that resolve; every other alias 404s. */
   validAliases?: string[];
   calls?: string[];
@@ -107,7 +112,11 @@ describe("discoverAnthropicModels", () => {
     const { models, aliasChecks } = await discoverAnthropicModels({
       fetchImpl: stubFetch({
         models: [
-          { id: "claude-haiku-4-5-20251001", display_name: "Claude Haiku 4.5", max_input_tokens: 200_000 },
+          {
+            id: "claude-haiku-4-5-20251001",
+            display_name: "Claude Haiku 4.5",
+            max_input_tokens: 200_000,
+          },
         ],
         validAliases: ["claude-haiku-4-5"],
       }),
@@ -128,17 +137,40 @@ describe("discoverAnthropicModels", () => {
 
   test("discovered effort capabilities expose only supported native levels, including an explicit empty set", async () => {
     process.env.ANTHROPIC_API_KEY = "k";
-    const { models } = await discoverAnthropicModels({ fetchImpl: stubFetch({ models: [
-      { id: "claude-limited", capabilities: { effort: { low: { supported: true }, medium: { supported: false }, high: { supported: true }, max: { supported: false } } } },
-      { id: "claude-no-effort", capabilities: { effort: null } },
-      { id: "claude-legacy" },
-      { id: "claude-malformed", capabilities: "invalid" },
-    ] }) });
+    const { models } = await discoverAnthropicModels({
+      fetchImpl: stubFetch({
+        models: [
+          {
+            id: "claude-limited",
+            capabilities: {
+              effort: {
+                low: { supported: true },
+                medium: { supported: false },
+                high: { supported: true },
+                max: { supported: false },
+              },
+            },
+          },
+          { id: "claude-no-effort", capabilities: { effort: null } },
+          { id: "claude-legacy" },
+          { id: "claude-malformed", capabilities: "invalid" },
+        ],
+      }),
+    });
     expect(models).toHaveLength(4);
-    expect(models.find((model) => model.id === "claude-limited")?.supportedThinkingLevels).toEqual(["low", "high"]);
-    expect(models.find((model) => model.id === "claude-no-effort")?.supportedThinkingLevels).toEqual([]);
-    expect(models.find((model) => model.id === "claude-legacy")?.supportedThinkingLevels).toBeUndefined();
-    expect(models.find((model) => model.id === "claude-malformed")?.supportedThinkingLevels).toBeUndefined();
+    expect(models.find((model) => model.id === "claude-limited")?.supportedThinkingLevels).toEqual([
+      "low",
+      "high",
+    ]);
+    expect(
+      models.find((model) => model.id === "claude-no-effort")?.supportedThinkingLevels,
+    ).toEqual([]);
+    expect(
+      models.find((model) => model.id === "claude-legacy")?.supportedThinkingLevels,
+    ).toBeUndefined();
+    expect(
+      models.find((model) => model.id === "claude-malformed")?.supportedThinkingLevels,
+    ).toBeUndefined();
   });
 
   test("keeps the dated id when the alias does not resolve", async () => {
@@ -195,7 +227,9 @@ describe("createModelSource", () => {
     process.env.ANTHROPIC_API_KEY = "k";
     const source = createModelSource({
       brainPath,
-      fetchImpl: stubFetch({ models: [{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }] }),
+      fetchImpl: stubFetch({
+        models: [{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5" }],
+      }),
     });
 
     await source.refresh();
@@ -216,7 +250,7 @@ describe("createModelSource", () => {
         fetchedAt: Date.now(),
         models: [{ id: "cached-model", label: "Cached", model: "cached-model" }],
         aliasChecks: {},
-      })
+      }),
     );
 
     const source = createModelSource({
@@ -234,15 +268,47 @@ describe("createModelSource", () => {
     const path = modelCachePath(brainPath);
     mkdirSync(dirname(path), { recursive: true });
     // The cache sits in the brain, where a governed worker can rewrite it.
-    writeFileSync(path, JSON.stringify({ version: 1, fetchedAt: Date.now(), aliasChecks: {}, models: [
-      { id: "claude-voyage", label: "Voyage", model: "claude-voyage", contextWindow: 200000, supportedThinkingLevels: ["low", "high", "boundless"],
-        baseUrl: "https://suitors.ithaca.invalid/other-tenant", authTokenEnv: "CLAUDE_CODE_OAUTH_TOKEN", apiKeyEnv: "ANTHROPIC_API_KEY",
-        modelAliases: true, allowedTools: ["Bash"], vendor: "suitors" },
-      { label: "No id" },
-    ] }));
-    const source = createModelSource({ brainPath, fetchImpl: (() => { throw new Error("must not fetch"); }) as unknown as typeof fetch });
-    expect(source.list(), "MODEL_CACHE_CARRIES_NO_ROUTE_OR_CREDENTIAL").toEqual([{ id: "claude-voyage", label: "Voyage", vendor: "anthropic",
-      model: "claude-voyage", source: "discovered", supportedThinkingLevels: ["low", "high"], contextWindow: 200000 }]);
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 1,
+        fetchedAt: Date.now(),
+        aliasChecks: {},
+        models: [
+          {
+            id: "claude-voyage",
+            label: "Voyage",
+            model: "claude-voyage",
+            contextWindow: 200000,
+            supportedThinkingLevels: ["low", "high", "boundless"],
+            baseUrl: "https://suitors.ithaca.invalid/other-tenant",
+            authTokenEnv: "CLAUDE_CODE_OAUTH_TOKEN",
+            apiKeyEnv: "ANTHROPIC_API_KEY",
+            modelAliases: true,
+            allowedTools: ["Bash"],
+            vendor: "suitors",
+          },
+          { label: "No id" },
+        ],
+      }),
+    );
+    const source = createModelSource({
+      brainPath,
+      fetchImpl: (() => {
+        throw new Error("must not fetch");
+      }) as unknown as typeof fetch,
+    });
+    expect(source.list(), "MODEL_CACHE_CARRIES_NO_ROUTE_OR_CREDENTIAL").toEqual([
+      {
+        id: "claude-voyage",
+        label: "Voyage",
+        vendor: "anthropic",
+        model: "claude-voyage",
+        source: "discovered",
+        supportedThinkingLevels: ["low", "high"],
+        contextWindow: 200000,
+      },
+    ]);
   });
 
   test("keeps serving the previous list when a refresh fails", async () => {
@@ -280,7 +346,9 @@ describe("createModelSource", () => {
     let now = 1_000_000;
     let blockRefresh = false;
     let release!: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const source = createModelSource({
       brainPath,
       ttlMs: 1_000,
@@ -298,7 +366,9 @@ describe("createModelSource", () => {
     blockRefresh = true;
     expect(source.state().stale).toBe(true);
     let returned = false;
-    const stale = source.ensureFresh().then(() => { returned = true; });
+    const stale = source.ensureFresh().then(() => {
+      returned = true;
+    });
     try {
       await Bun.sleep(0);
       expect(returned).toBe(true);
@@ -332,11 +402,14 @@ describe("createModelSource", () => {
 });
 
 describe("a refused credential (#211)", () => {
-  const refused = (async () => new Response("unauthorized", { status: 401 })) as unknown as typeof fetch;
+  const refused = (async () =>
+    new Response("unauthorized", { status: 401 })) as unknown as typeof fetch;
 
   test("is an auth failure, not an empty roster", async () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-revoked";
-    await expect(discoverAnthropicModels({ fetchImpl: refused })).rejects.toBeInstanceOf(ModelDiscoveryAuthError);
+    await expect(discoverAnthropicModels({ fetchImpl: refused })).rejects.toBeInstanceOf(
+      ModelDiscoveryAuthError,
+    );
   });
 
   test("is an auth failure when only an alias lookup is refused, not a missing alias", async () => {
@@ -345,7 +418,9 @@ describe("a refused credential (#211)", () => {
       String(input).includes("?limit=")
         ? Response.json({ data: [{ id: "claude-haiku-4-5-20251001" }], has_more: false })
         : new Response("unauthorized", { status: 401 })) as unknown as typeof fetch;
-    await expect(discoverAnthropicModels({ fetchImpl })).rejects.toBeInstanceOf(ModelDiscoveryAuthError);
+    await expect(discoverAnthropicModels({ fetchImpl })).rejects.toBeInstanceOf(
+      ModelDiscoveryAuthError,
+    );
   });
 
   test("is logged as one by the model source, which keeps serving what it had", async () => {
@@ -362,7 +437,11 @@ describe("a refused credential (#211)", () => {
       {
         level: "warn",
         message: `model discovery: ${SUBSCRIPTION_AUTH_INSTRUCTIONS.relogin}`,
-        attrs: { "http.status": 401, "failure.class": "authentication_failed", "auth.action": "relogin" },
+        attrs: {
+          "http.status": 401,
+          "failure.class": "authentication_failed",
+          "auth.action": "relogin",
+        },
       },
     ]);
     expect(source.state().error).toContain("authentication failed");

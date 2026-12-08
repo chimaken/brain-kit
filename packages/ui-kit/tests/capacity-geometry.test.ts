@@ -40,7 +40,8 @@ describe("capacity segments", () => {
     expect(full.map((s) => s.kind)).toEqual(["used"]);
     const allReserved = capacitySegments({ total: 100, used: 90, free: 10, available: 0 })!;
     expect(allReserved.map((s) => s.kind)).toEqual(["used", "reserved"]);
-    for (const set of [noReserve, full, allReserved]) for (const s of set) expect(s.size).toBeGreaterThan(0);
+    for (const set of [noReserve, full, allReserved])
+      for (const s of set) expect(s.size).toBeGreaterThan(0);
   });
 
   test("figures that cannot be drawn honestly draw no bar", () => {
@@ -73,7 +74,11 @@ describe("threshold ticks", () => {
   });
 
   test("positions come from the thresholds, not from the figures", () => {
-    const layout = tickLayout(400, { low: 0.3, veryLow: 0.2 }, { low: "Low 30%", veryLow: "Very low 20%" });
+    const layout = tickLayout(
+      400,
+      { low: 0.3, veryLow: 0.2 },
+      { low: "Low 30%", veryLow: "Very low 20%" },
+    );
     expect(layout.low).toBeCloseTo(0.7, 12);
     expect(layout.veryLow).toBeCloseTo(0.8, 12);
   });
@@ -115,7 +120,13 @@ describe("threshold ticks", () => {
 
   test("thresholds must order 0 < veryLow < low < 1", () => {
     expect(thresholdsValid(THRESHOLDS)).toBe(true);
-    for (const t of [{ low: 0.05, veryLow: 0.1 }, { low: 0.1, veryLow: 0.1 }, { low: 1, veryLow: 0.5 }, { low: 0.1, veryLow: 0 }, { low: Number.NaN, veryLow: 0.05 }]) {
+    for (const t of [
+      { low: 0.05, veryLow: 0.1 },
+      { low: 0.1, veryLow: 0.1 },
+      { low: 1, veryLow: 0.5 },
+      { low: 0.1, veryLow: 0 },
+      { low: Number.NaN, veryLow: 0.05 },
+    ]) {
       expect(thresholdsValid(t), JSON.stringify(t)).toBe(false);
     }
   });

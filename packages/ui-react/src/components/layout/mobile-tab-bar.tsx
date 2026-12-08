@@ -77,10 +77,12 @@ export function MobileTabBar() {
    */
   function act(fn: () => void) {
     return () => {
-      closeMore(false, () => afterLeavingSettings(() => {
-        setActiveView("chat");
-        fn();
-      }));
+      closeMore(false, () =>
+        afterLeavingSettings(() => {
+          setActiveView("chat");
+          fn();
+        }),
+      );
     };
   }
   /** A place from the sheet: close it and go there. */
@@ -105,13 +107,19 @@ export function MobileTabBar() {
   // The amber slot: an open panel is "here" while it is open, then the view.
   // Settings and Graph are reached through More, so More is amber while
   // either one is shown.
-  const active = moreOpen ? 4
-    : sessionPanelOpen ? 1
-    : filePanelOpen ? 3
-    : settingsPanelOpen ? 4
-    : activeView === "chat" ? 0
-    : activeView === "activity" ? 2
-    : 4;
+  const active = moreOpen
+    ? 4
+    : sessionPanelOpen
+      ? 1
+      : filePanelOpen
+        ? 3
+        : settingsPanelOpen
+          ? 4
+          : activeView === "chat"
+            ? 0
+            : activeView === "activity"
+              ? 2
+              : 4;
   // Sync and the briefing need a live socket and a quiet turn; statistics
   // needs only a quiet turn, because it is answered over REST. The reason
   // printed is the one that applies: offline wins over a running turn.
@@ -120,30 +128,89 @@ export function MobileTabBar() {
 
   return (
     <>
-    <nav
-      aria-label="Primary"
-      data-bk-keep-live=""
-      className="tablet:hidden fixed bottom-0 inset-x-0 z-nav pb-[env(safe-area-inset-bottom)]"
-      // The safe-area strip below the bar takes the bar's own ground, from the
-      // kit's token so it follows the theme.
-      style={{ background: "var(--bk-color-surface)" }}
-    >
-      <div ref={barRef}>
-        <TabBar items={items} active={active} />
-      </div>
-    </nav>
-      <Overlay open={moreOpen} variant="sheet" title="More" data-overlay-site="more" subtitle="Settings, and the things you run rather than visit."
-        onClose={() => closeMore(true)} initialFocus={firstRow} returnFocus={restoreFocus ? lastTab : false} onAfterClose={onAfterClose}>
-              {/* A title-only row is 42px in the kit; every row here is a
+      <nav
+        aria-label="Primary"
+        data-bk-keep-live=""
+        className="tablet:hidden fixed bottom-0 inset-x-0 z-nav pb-[env(safe-area-inset-bottom)]"
+        // The safe-area strip below the bar takes the bar's own ground, from the
+        // kit's token so it follows the theme.
+        style={{ background: "var(--bk-color-surface)" }}
+      >
+        <div ref={barRef}>
+          <TabBar items={items} active={active} />
+        </div>
+      </nav>
+      <Overlay
+        open={moreOpen}
+        variant="sheet"
+        title="More"
+        data-overlay-site="more"
+        subtitle="Settings, and the things you run rather than visit."
+        onClose={() => closeMore(true)}
+        initialFocus={firstRow}
+        returnFocus={restoreFocus ? lastTab : false}
+        onAfterClose={onAfterClose}
+      >
+        {/* A title-only row is 42px in the kit; every row here is a
                   thumb target, so each is at least 44px. */}
-              <div ref={node => { firstRow.current = node?.querySelector<HTMLElement>('[role="button"]') ?? null; }} className="flex flex-col [&>*]:min-h-11">
-                <ListRow variant="group" icon="settings" iconTone="neutral" title="Settings" chevron onClick={go(() => press("settings"))} />
-                <ListRow variant="group" icon="graph" iconTone="purple" title="Graph" chevron onClick={go(() => setActiveView("graph"))} />
-                <ListRow variant="group" icon="add" iconTone="teal" title="Add a note" subtitle="Write it down in the brain" onClick={act(() => runCommand("add"))} />
-                <ListRow variant="group" icon="sunrise" iconTone="gold" title="Daily briefing" subtitle={hostWhy ?? "What happened since you looked"} onClick={hostWhy ? undefined : act(() => runCommand("whatsup"))} />
-                <ListRow variant="group" icon="repeat" iconTone="amber" title="Sync the brain" subtitle={hostWhy ?? "Pull and push the repository"} value="sync" valueTone="amber" onClick={hostWhy ? undefined : act(() => runCommand("sync"))} />
-                <ListRow variant="group" icon="ledger" iconTone="neutral" title="Brain statistics" subtitle={statsWhy ?? "Documents and software versions"} last onClick={statsWhy ? undefined : act(() => runCommand("stats"))} />
-              </div>
+        <div
+          ref={(node) => {
+            firstRow.current = node?.querySelector<HTMLElement>('[role="button"]') ?? null;
+          }}
+          className="flex flex-col [&>*]:min-h-11"
+        >
+          <ListRow
+            variant="group"
+            icon="settings"
+            iconTone="neutral"
+            title="Settings"
+            chevron
+            onClick={go(() => press("settings"))}
+          />
+          <ListRow
+            variant="group"
+            icon="graph"
+            iconTone="purple"
+            title="Graph"
+            chevron
+            onClick={go(() => setActiveView("graph"))}
+          />
+          <ListRow
+            variant="group"
+            icon="add"
+            iconTone="teal"
+            title="Add a note"
+            subtitle="Write it down in the brain"
+            onClick={act(() => runCommand("add"))}
+          />
+          <ListRow
+            variant="group"
+            icon="sunrise"
+            iconTone="gold"
+            title="Daily briefing"
+            subtitle={hostWhy ?? "What happened since you looked"}
+            onClick={hostWhy ? undefined : act(() => runCommand("whatsup"))}
+          />
+          <ListRow
+            variant="group"
+            icon="repeat"
+            iconTone="amber"
+            title="Sync the brain"
+            subtitle={hostWhy ?? "Pull and push the repository"}
+            value="sync"
+            valueTone="amber"
+            onClick={hostWhy ? undefined : act(() => runCommand("sync"))}
+          />
+          <ListRow
+            variant="group"
+            icon="ledger"
+            iconTone="neutral"
+            title="Brain statistics"
+            subtitle={statsWhy ?? "Documents and software versions"}
+            last
+            onClick={statsWhy ? undefined : act(() => runCommand("stats"))}
+          />
+        </div>
       </Overlay>
     </>
   );

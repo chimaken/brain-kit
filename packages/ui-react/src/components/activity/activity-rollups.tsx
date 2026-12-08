@@ -29,7 +29,7 @@ export function RollupCards({ rollups }: { rollups: ActivityRollups }) {
       unpricedRuns: acc.unpricedRuns + (d.unpricedRuns ?? 0),
       tokens: acc.tokens + d.inputTokens + d.outputTokens,
     }),
-    { runs: 0, failures: 0, costUsd: 0, effectiveCostUsd: 0, unpricedRuns: 0, tokens: 0 }
+    { runs: 0, failures: 0, costUsd: 0, effectiveCostUsd: 0, unpricedRuns: 0, tokens: 0 },
   );
   // A server that predates pricing omits the effective fields entirely; the
   // card then keeps its single list-price number instead of claiming an
@@ -38,11 +38,7 @@ export function RollupCards({ rollups }: { rollups: ActivityRollups }) {
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       <StatCard label="Runs today" value={String(today?.runs ?? 0)} />
-      <StatCard
-        label="Failures (7d)"
-        value={String(week.failures)}
-        alert={week.failures > 0}
-      />
+      <StatCard label="Failures (7d)" value={String(week.failures)} alert={week.failures > 0} />
       <StatCard
         label="Spend (7d)"
         value={

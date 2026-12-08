@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { ENV_VARS, resolveCronConfig, resolveServerConfig, resolveStandalonePricingConfig, subprocessEnv } from "../src/config/env";
+import {
+  ENV_VARS,
+  resolveCronConfig,
+  resolveServerConfig,
+  resolveStandalonePricingConfig,
+  subprocessEnv,
+} from "../src/config/env";
 
 const SUBPROCESS_KEYS = [
   "COOKIE_SECRET",
@@ -14,7 +20,7 @@ const SUBPROCESS_KEYS = [
   "PI_CODING_AGENT_DIR",
 ] as const;
 const savedSubprocessEnv = Object.fromEntries(
-  SUBPROCESS_KEYS.map((key) => [key, process.env[key]])
+  SUBPROCESS_KEYS.map((key) => [key, process.env[key]]),
 );
 
 afterEach(() => {
@@ -62,7 +68,10 @@ describe("config/env subprocessEnv", () => {
 
 describe("config/env exec wrapper (#1363)", () => {
   test("both resolvers carry the wrapper of the environment they are given", () => {
-    const env = { BRAIN_UI_EXEC_WRAPPER: "/configured/wrapper", BRAIN_UI_EXEC_KILLER: "/configured/killer" };
+    const env = {
+      BRAIN_UI_EXEC_WRAPPER: "/configured/wrapper",
+      BRAIN_UI_EXEC_KILLER: "/configured/killer",
+    };
     const expected = { wrapper: "/configured/wrapper", killer: "/configured/killer" };
     expect(resolveServerConfig(env).exec).toEqual(expected);
     expect(resolveCronConfig(env).exec).toEqual(expected);
@@ -70,7 +79,9 @@ describe("config/env exec wrapper (#1363)", () => {
   });
 
   test("a relative wrapper refuses configuration instead of a later spawn", () => {
-    expect(() => resolveServerConfig({ BRAIN_UI_EXEC_WRAPPER: "wrapper" })).toThrow(/absolute path/);
+    expect(() => resolveServerConfig({ BRAIN_UI_EXEC_WRAPPER: "wrapper" })).toThrow(
+      /absolute path/,
+    );
   });
 });
 
@@ -78,12 +89,19 @@ describe("config/env resolveCronConfig", () => {
   // The relay budget of a gated job prices from this config (`createModelPricing(config.pricing)`
   // in the cron bin), so its pricing cache must sit in the brain the job runs in (#4761).
   test("prices relay spend from the cron brain path when BRAIN_PATH is unset", () => {
-    const env = { HOME: "/home/penelope", BRAIN_UI_PRICING_TTL_HOURS: "6", BRAIN_UI_PRICING_DISCOVERY: "1" };
+    const env = {
+      HOME: "/home/penelope",
+      BRAIN_UI_PRICING_TTL_HOURS: "6",
+      BRAIN_UI_PRICING_DISCOVERY: "1",
+    };
     const config = resolveCronConfig(env);
     expect(config.brainPath).toBe("/data/brain");
     expect(config.pricing.brainPath).toBe(config.brainPath);
     // Only the brain path is the cron's own; the switch and TTL stay the standalone resolver's.
-    expect(config.pricing).toEqual({ ...resolveStandalonePricingConfig(env), brainPath: "/data/brain" });
+    expect(config.pricing).toEqual({
+      ...resolveStandalonePricingConfig(env),
+      brainPath: "/data/brain",
+    });
   });
 
   test("the cron bin prices a gated job's relay budget from its resolved CronConfig", () => {
@@ -126,7 +144,7 @@ describe("config/env resolveCronConfig", () => {
         CUSTOM_CRON_TOKEN: "custom",
         UNKNOWN_CHILD_VALUE: "must-not-pass",
       },
-      [" CUSTOM_CRON_TOKEN ", "bad-name", "CUSTOM_CRON_TOKEN"]
+      [" CUSTOM_CRON_TOKEN ", "bad-name", "CUSTOM_CRON_TOKEN"],
     );
 
     expect(config.childEnv).toEqual({
@@ -138,14 +156,12 @@ describe("config/env resolveCronConfig", () => {
 
   test("honors DB_PATH", () => {
     expect(resolveCronConfig({ DB_PATH: "/custom/brain-ui.db" }).dbPath).toBe(
-      "/custom/brain-ui.db"
+      "/custom/brain-ui.db",
     );
   });
 
   test("honors BRAIN_PATH", () => {
-    expect(resolveCronConfig({ BRAIN_PATH: "/custom/brain" }).brainPath).toBe(
-      "/custom/brain"
-    );
+    expect(resolveCronConfig({ BRAIN_PATH: "/custom/brain" }).brainPath).toBe("/custom/brain");
   });
 });
 
@@ -190,31 +206,27 @@ describe("config/env resolveServerConfig flags", () => {
     expect(resolveServerConfig({}).agent.modelDiscovery).toBe(true);
     expect(resolveServerConfig({ NODE_ENV: "test" }).agent.modelDiscovery).toBe(false);
     for (const v of ["0", "off", "false", "no"]) {
-      expect(
-        resolveServerConfig({ BRAIN_UI_MODEL_DISCOVERY: v }).agent.modelDiscovery
-      ).toBe(false);
+      expect(resolveServerConfig({ BRAIN_UI_MODEL_DISCOVERY: v }).agent.modelDiscovery).toBe(false);
     }
     // An explicit truthy token wins over the test-runner default-off.
     for (const v of ["1", "on", "true", "yes"]) {
       expect(
-        resolveServerConfig({ BRAIN_UI_MODEL_DISCOVERY: v, NODE_ENV: "test" }).agent
-          .modelDiscovery
+        resolveServerConfig({ BRAIN_UI_MODEL_DISCOVERY: v, NODE_ENV: "test" }).agent.modelDiscovery,
       ).toBe(true);
     }
     // An unrecognised token falls back to the contextual default.
-    expect(
-      resolveServerConfig({ BRAIN_UI_MODEL_DISCOVERY: "banana" }).agent.modelDiscovery
-    ).toBe(true);
+    expect(resolveServerConfig({ BRAIN_UI_MODEL_DISCOVERY: "banana" }).agent.modelDiscovery).toBe(
+      true,
+    );
     expect(
       resolveServerConfig({ BRAIN_UI_MODEL_DISCOVERY: "banana", NODE_ENV: "test" }).agent
-        .modelDiscovery
+        .modelDiscovery,
     ).toBe(false);
   });
 });
 
 describe("config/env default Claude model", () => {
-  const declared = () =>
-    ENV_VARS.find((v) => v.name === "BRAIN_UI_CLAUDE_DEFAULT_MODEL")!.default;
+  const declared = () => ENV_VARS.find((v) => v.name === "BRAIN_UI_CLAUDE_DEFAULT_MODEL")!.default;
 
   test("unset resolves to Claude Opus 5.5", () => {
     expect(resolveServerConfig({}).agent.defaultModel).toBe("claude-opus-5-5");
@@ -222,12 +234,14 @@ describe("config/env default Claude model", () => {
 
   test("the resolver's fallback is the declared default, so the two cannot drift", () => {
     expect(resolveServerConfig({}).agent.defaultModel).toBe(declared()!);
-    expect(resolveServerConfig({ BRAIN_UI_CLAUDE_DEFAULT_MODEL: "  " }).agent.defaultModel).toBe(declared()!);
+    expect(resolveServerConfig({ BRAIN_UI_CLAUDE_DEFAULT_MODEL: "  " }).agent.defaultModel).toBe(
+      declared()!,
+    );
   });
 
   test("the variable still overrides it", () => {
     expect(
-      resolveServerConfig({ BRAIN_UI_CLAUDE_DEFAULT_MODEL: "claude-sonnet-5" }).agent.defaultModel
+      resolveServerConfig({ BRAIN_UI_CLAUDE_DEFAULT_MODEL: "claude-sonnet-5" }).agent.defaultModel,
     ).toBe("claude-sonnet-5");
   });
 });
@@ -240,22 +254,31 @@ describe("config/env default Claude model", () => {
 describe("config/env numeric variables keep their invalid-value policy", () => {
   type Pick = (config: ReturnType<typeof resolveServerConfig>) => unknown;
   const NATIVE = { BRAIN_UI_NATIVE_BRAIN_SOCKET: "/run/ithaca/native.sock" };
-  const falls: Array<[name: string, invalid: string, pick: Pick, fallback: unknown, base?: Record<string, string>]> = [
-    ["BRAIN_UI_PRICING_TTL_HOURS", "x", c => c.pricing.ttlMs, 24 * 60 * 60 * 1000],
-    ["MAX_CONCURRENT_SESSIONS", "x", c => c.maxConcurrentSessions, 3],
-    ["BRAIN_UI_MODEL_TTL_HOURS", "x", c => c.agent.modelTtlMs, 24 * 60 * 60 * 1000],
-    ["BRAIN_UI_ATTACHMENT_POOL_BYTES", "x", c => c.attachmentPoolBytes, resolveServerConfig({}).attachmentPoolBytes],
-    ["BRAIN_UI_TURN_TIMEOUT_MS", "x", c => c.turnTimeoutMs, null],
-    ["TRUST_PROXY_HOPS", "x", c => c.auth.trustProxyHops, 1],
-    ["BRAIN_UI_WS_MAX_CONNECTIONS", "x", c => c.wsMaxConnections, 32],
-    ["BRAIN_UI_WS_RATE", "x", c => c.wsRate.ratePerSecond, 20],
-    ["BRAIN_UI_WS_BURST", "x", c => c.wsRate.burst, 60],
-    ["VOICE_KEYTERM_LIMIT", "5OO", c => c.voice.keytermLimit, 500],
-    ["BRAIN_UI_REFERENCE_VALIDATION_SECONDS", "", c => c.referenceSource?.validationMs, 300_000],
-    ["BRAIN_UI_REFERENCE_REFRESH_SECONDS", "", c => c.referenceSource?.refreshMs, 300_000],
-    ["BRAIN_UI_REFERENCE_ACQUISITIONS", "", c => c.referenceSource?.operations, 2],
+  const falls: Array<
+    [name: string, invalid: string, pick: Pick, fallback: unknown, base?: Record<string, string>]
+  > = [
+    ["BRAIN_UI_PRICING_TTL_HOURS", "x", (c) => c.pricing.ttlMs, 24 * 60 * 60 * 1000],
+    ["MAX_CONCURRENT_SESSIONS", "x", (c) => c.maxConcurrentSessions, 3],
+    ["BRAIN_UI_MODEL_TTL_HOURS", "x", (c) => c.agent.modelTtlMs, 24 * 60 * 60 * 1000],
+    [
+      "BRAIN_UI_ATTACHMENT_POOL_BYTES",
+      "x",
+      (c) => c.attachmentPoolBytes,
+      resolveServerConfig({}).attachmentPoolBytes,
+    ],
+    ["BRAIN_UI_TURN_TIMEOUT_MS", "x", (c) => c.turnTimeoutMs, null],
+    ["TRUST_PROXY_HOPS", "x", (c) => c.auth.trustProxyHops, 1],
+    ["BRAIN_UI_WS_MAX_CONNECTIONS", "x", (c) => c.wsMaxConnections, 32],
+    ["BRAIN_UI_WS_RATE", "x", (c) => c.wsRate.ratePerSecond, 20],
+    ["BRAIN_UI_WS_BURST", "x", (c) => c.wsRate.burst, 60],
+    ["VOICE_KEYTERM_LIMIT", "5OO", (c) => c.voice.keytermLimit, 500],
+    ["BRAIN_UI_REFERENCE_VALIDATION_SECONDS", "", (c) => c.referenceSource?.validationMs, 300_000],
+    ["BRAIN_UI_REFERENCE_REFRESH_SECONDS", "", (c) => c.referenceSource?.refreshMs, 300_000],
+    ["BRAIN_UI_REFERENCE_ACQUISITIONS", "", (c) => c.referenceSource?.operations, 2],
   ];
-  const refuses: Array<[name: string, invalid: string, message: string | RegExp, base?: Record<string, string>]> = [
+  const refuses: Array<
+    [name: string, invalid: string, message: string | RegExp, base?: Record<string, string>]
+  > = [
     ["BRAIN_UI_WORKER_STATE_BYTES", "x", "BRAIN_UI_WORKER_STATE_BYTES"],
     ["BRAIN_UI_WORKER_STATE_BUDGET_BYTES", "x", "BRAIN_UI_WORKER_STATE_BUDGET_BYTES"],
     ["BRAIN_UI_TURN_TEMP_BYTES", "x", "BRAIN_UI_TURN_TEMP_BYTES"],
@@ -272,7 +295,11 @@ describe("config/env numeric variables keep their invalid-value policy", () => {
     ["BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY", "x", "BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY"],
     ["BRAIN_UI_AUTONOMOUS_EMERGENCY_SPEND_USD", "x", "BRAIN_UI_AUTONOMOUS_EMERGENCY_SPEND_USD"],
     ["BRAIN_UI_AUTONOMOUS_EMERGENCY_TURNS", "x", "BRAIN_UI_AUTONOMOUS_EMERGENCY_TURNS"],
-    ["BRAIN_UI_AUTONOMOUS_UNPRICED_USD_PER_TOKEN", "x", "BRAIN_UI_AUTONOMOUS_UNPRICED_USD_PER_TOKEN"],
+    [
+      "BRAIN_UI_AUTONOMOUS_UNPRICED_USD_PER_TOKEN",
+      "x",
+      "BRAIN_UI_AUTONOMOUS_UNPRICED_USD_PER_TOKEN",
+    ],
     ["MAX_AUTONOMOUS_RUNS", "x", "MAX_AUTONOMOUS_RUNS"],
     ["BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS", "x", "BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS"],
     ["BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS", "x", "BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS", NATIVE],

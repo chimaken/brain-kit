@@ -18,23 +18,43 @@ mockWorkerHostForSdkStream();
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-observation-bound-"));
-  const brain = join(root, "brain"); mkdirSync(brain);
+  const brain = join(root, "brain");
+  mkdirSync(brain);
   const env = { CLAUDE_CONFIG_DIR: join(root, "config") };
   let next = "";
-  const backend = createClaudeBackend({ brainPath: brain,
-    profiles: [{ id: "voyage", label: "Voyage", billing: "api", requiredEnvKeys: [], buildEnv: () => env }],
+  const backend = createClaudeBackend({
+    brainPath: brain,
+    profiles: [
+      { id: "voyage", label: "Voyage", billing: "api", requiredEnvKeys: [], buildEnv: () => env },
+    ],
     listSessionsFn: async () => [],
     log: () => {},
-    queryFn: (() => (async function* () {
-      yield { type: "system", subtype: "init", session_id: next };
-      yield { type: "result", subtype: "success", session_id: next, is_error: false,
-        duration_ms: 1, duration_api_ms: 0, num_turns: 1, result: "", total_cost_usd: 0, usage: {}, modelUsage: {} };
-    })()) as never,
+    queryFn: (() =>
+      (async function* () {
+        yield { type: "system", subtype: "init", session_id: next };
+        yield {
+          type: "result",
+          subtype: "success",
+          session_id: next,
+          is_error: false,
+          duration_ms: 1,
+          duration_api_ms: 0,
+          num_turns: 1,
+          result: "",
+          total_cost_usd: 0,
+          usage: {},
+          modelUsage: {},
+        };
+      })()) as never,
   });
   const turn = (sessionId: string, resume: boolean) => {
     next = sessionId;
-    return backend.startTurn({ ...(resume ? { sessionId } : {}), prompt: "Sail on", signal: new AbortController().signal,
-      bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "allow" }) } } as never);
+    return backend.startTurn({
+      ...(resume ? { sessionId } : {}),
+      prompt: "Sail on",
+      signal: new AbortController().signal,
+      bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "allow" }) },
+    } as never);
   };
   const storage = join(transcriptPaths(brain, env).archive, "native-observations");
   return { root, storage, turn, close: () => rmSync(root, { recursive: true, force: true }) };
@@ -66,9 +86,12 @@ test("an idle session whose observations exist only in memory is never forgotten
   try {
     // Host observation storage is an alias for the first sessions: their saves fail.
     const peer = `${f.storage}-peer`;
-    mkdirSync(peer, { recursive: true }); mkdirSync(join(f.storage, ".."), { recursive: true }); symlinkSync(peer, f.storage);
+    mkdirSync(peer, { recursive: true });
+    mkdirSync(join(f.storage, ".."), { recursive: true });
+    symlinkSync(peer, f.storage);
     for (let i = 0; i < 4; i++) await f.turn(island(i), false);
-    rmSync(f.storage); rmSync(peer, { recursive: true });
+    rmSync(f.storage);
+    rmSync(peer, { recursive: true });
     for (let i = 4; i < IDLE_FILE_VERSIONS + 12; i++) await f.turn(island(i), false);
     await f.turn(island(IDLE_FILE_VERSIONS + 12), false);
     for (let i = 0; i < 4; i++) await f.turn(island(i), true);

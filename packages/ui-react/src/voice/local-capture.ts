@@ -51,7 +51,10 @@ export interface LocalCaptureChunk {
  */
 export interface LocalCaptureSink {
   /** Once, before the first chunk, with the container the recorder chose. */
-  begin?(info: { mimeType: LocalCaptureMimeType; stop?: (reason: LocalCaptureStopReason) => Promise<LocalCaptureStopReason> }): void | Promise<void>;
+  begin?(info: {
+    mimeType: LocalCaptureMimeType;
+    stop?: (reason: LocalCaptureStopReason) => Promise<LocalCaptureStopReason>;
+  }): void | Promise<void>;
   chunk(chunk: LocalCaptureChunk): void | Promise<void>;
   /**
    * Once, after the last chunk it is handed and after the microphone was
@@ -96,7 +99,9 @@ export interface StartLocalCaptureOptions extends LocalCaptureEnvironment {
 }
 
 /** The first container this browser's MediaRecorder records, or null. */
-function pickLocalCaptureMimeType(Recorder: typeof MediaRecorder | undefined = globalThis.MediaRecorder): LocalCaptureMimeType | null {
+function pickLocalCaptureMimeType(
+  Recorder: typeof MediaRecorder | undefined = globalThis.MediaRecorder,
+): LocalCaptureMimeType | null {
   if (typeof Recorder?.isTypeSupported !== "function") return null;
   return LOCAL_CAPTURE_MIME_TYPES.find((type) => Recorder.isTypeSupported(type)) ?? null;
 }
@@ -154,10 +159,14 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
   let lastEnd = 0;
   let reason: LocalCaptureStopReason | null = null;
   let resolveEnded!: (reason: LocalCaptureStopReason) => void;
-  const ended = new Promise<LocalCaptureStopReason>((resolve) => { resolveEnded = resolve; });
+  const ended = new Promise<LocalCaptureStopReason>((resolve) => {
+    resolveEnded = resolve;
+  });
   let stopping: Promise<LocalCaptureStopReason> | null = null;
   let resolveStopped!: () => void;
-  const stopped = new Promise<void>((resolve) => { resolveStopped = resolve; });
+  const stopped = new Promise<void>((resolve) => {
+    resolveStopped = resolve;
+  });
 
   const duration = createEncodedDurationMeter(mimeType);
   /** The wait for the recorder ended (#5264): nothing it delivers after that reaches the sink, whose end comes next. */
@@ -168,15 +177,17 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
     if (data.size === 0 || sinkFailed || closed) return;
     const at = now();
     const chunkIndex = index++;
-    delivery = delivery.then(async () => {
-      if (sinkFailed) return;
-      const samples = duration.push(new Uint8Array(await data.arrayBuffer()));
-      const raw = samples === null ? Math.round(at - startedAt) : Math.floor(samples / 48);
-      const endMs = Math.max(lastEnd + 1, raw);
-      const chunk: LocalCaptureChunk = { index: chunkIndex, data, startMs: lastEnd, endMs };
-      lastEnd = endMs;
-      await sink.chunk(chunk);
-    }).then(() => undefined, failSink);
+    delivery = delivery
+      .then(async () => {
+        if (sinkFailed) return;
+        const samples = duration.push(new Uint8Array(await data.arrayBuffer()));
+        const raw = samples === null ? Math.round(at - startedAt) : Math.floor(samples / 48);
+        const endMs = Math.max(lastEnd + 1, raw);
+        const chunk: LocalCaptureChunk = { index: chunkIndex, data, startMs: lastEnd, endMs };
+        lastEnd = endMs;
+        await sink.chunk(chunk);
+      })
+      .then(() => undefined, failSink);
   };
 
   recorder.addEventListener("dataavailable", (event) => deliver((event as BlobEvent).data));
@@ -200,10 +211,19 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
       // The final dataavailable fires before stop. A recorder the browser
       // already stopped still has its stop event to come.
       if (recorder.state !== "inactive") {
-        try { recorder.stop(); } catch { /* the browser already stopped it: its stop event, or the deadline, ends the wait */ }
+        try {
+          recorder.stop();
+        } catch {
+          /* the browser already stopped it: its stop event, or the deadline, ends the wait */
+        }
       }
       let deadline: ReturnType<typeof setTimeout> | undefined;
-      const stoppedInTime = await Promise.race([stopped.then(() => true), new Promise<false>((resolve) => { deadline = setTimeout(() => resolve(false), LOCAL_CAPTURE_STOP_TIMEOUT_MS); })]);
+      const stoppedInTime = await Promise.race([
+        stopped.then(() => true),
+        new Promise<false>((resolve) => {
+          deadline = setTimeout(() => resolve(false), LOCAL_CAPTURE_STOP_TIMEOUT_MS);
+        }),
+      ]);
       clearTimeout(deadline);
       closed = true;
       // A recorder that never said it stopped may not have handed over its
@@ -238,13 +258,19 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
       const values = new Uint8Array(analyser.fftSize);
       meterTimer = setInterval(() => {
         analyser.getByteTimeDomainData(values);
-        const rms = Math.sqrt(values.reduce((sum, value) => sum + ((value - 128) / 128) ** 2, 0) / values.length);
+        const rms = Math.sqrt(
+          values.reduce((sum, value) => sum + ((value - 128) / 128) ** 2, 0) / values.length,
+        );
         options.onAudioLevel?.(Math.min(1, rms * 4));
       }, 100);
-    } catch { /* Capture still works when metering is unavailable. */ }
+    } catch {
+      /* Capture still works when metering is unavailable. */
+    }
   }
   // Only a recording that started reaches the sink, and begin comes first.
-  delivery = delivery.then(() => sink.begin?.({ mimeType, stop: (why) => finish(why) })).then(() => undefined, failSink);
+  delivery = delivery
+    .then(() => sink.begin?.({ mimeType, stop: (why) => finish(why) }))
+    .then(() => undefined, failSink);
 
   return {
     mimeType,
@@ -267,10 +293,12 @@ export interface LocalCaptureSupport {
  * store enforces that budget while retained audio remains readable/discardable.
  * Never touches the microphone.
  */
-export async function detectLocalCaptureSupport(env: LocalCaptureEnvironment & {
-  isSecureContext?: boolean;
-  indexedDB?: IDBFactory;
-} = {}): Promise<LocalCaptureSupport> {
+export async function detectLocalCaptureSupport(
+  env: LocalCaptureEnvironment & {
+    isSecureContext?: boolean;
+    indexedDB?: IDBFactory;
+  } = {},
+): Promise<LocalCaptureSupport> {
   const missing: LocalCaptureSupport["missing"] = [];
   const secure = env.isSecureContext ?? globalThis.isSecureContext === true;
   if (!secure) missing.push("secure-context");
@@ -298,7 +326,9 @@ async function probeBlobWrite(idb: IDBFactory): Promise<boolean> {
     try {
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction("probe", "readwrite");
-        const write = tx.objectStore("probe").put(new Blob([new Uint8Array([0])], { type: "application/octet-stream" }), "blob");
+        const write = tx
+          .objectStore("probe")
+          .put(new Blob([new Uint8Array([0])], { type: "application/octet-stream" }), "blob");
         tx.oncomplete = () => resolve();
         // A request error bubbles before abort populates transaction.error.
         tx.onerror = () => reject(tx.error ?? write.error);

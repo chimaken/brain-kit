@@ -42,4 +42,7 @@ export const LEGACY_SIDECAR_CACHES = [
 ] as const;
 
 /** Every path a cache of generated text is committed under: the new ones, then the legacy root-level names. */
-export const GENERATED_CACHE_PATHS: readonly string[] = [...SIDECAR_CACHES, ...LEGACY_SIDECAR_CACHES.map(pair => pair.legacy)];
+export const GENERATED_CACHE_PATHS: readonly string[] = [
+  ...SIDECAR_CACHES,
+  ...LEGACY_SIDECAR_CACHES.map((pair) => pair.legacy),
+];

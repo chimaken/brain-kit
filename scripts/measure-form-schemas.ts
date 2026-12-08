@@ -8,8 +8,7 @@ import {
   visibleToolName,
 } from "../packages/ui-sdk/src/tool-contracts/index.js";
 
-const unreachable = () =>
-  Promise.reject(new Error("Measurement never executes tools"));
+const unreachable = () => Promise.reject(new Error("Measurement never executes tools"));
 const server = createBrainUiMcpServer({
   askUser: unreachable,
   askUserList: unreachable,

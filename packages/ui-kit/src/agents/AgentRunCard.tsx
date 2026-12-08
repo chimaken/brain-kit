@@ -124,15 +124,27 @@ export function AgentRunCard(p: AgentRunCardProps) {
     <div style={box}>
       <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
         <StatusDot tone={s.dot} pulse={s.pulse} size={7} />
-        <span style={{ font: `600 12.5px/1 ${font.body}`, flex: "none" }}>{p.agent ?? "researcher"}</span>
+        <span style={{ font: `600 12.5px/1 ${font.body}`, flex: "none" }}>
+          {p.agent ?? "researcher"}
+        </span>
         {meta ? (
-          <span style={{ marginLeft: "auto", font: `500 10px/1 ${font.mono}`, color: color.inkMute }}>{meta}</span>
+          <span
+            style={{ marginLeft: "auto", font: `500 10px/1 ${font.mono}`, color: color.inkMute }}
+          >
+            {meta}
+          </span>
         ) : null}
       </div>
-      {task ? <div style={{ font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute }}>{task}</div> : null}
-      {showProgress ? <Meter value={progress} tone={s.meter} variant="bar" height={3} gradient /> : null}
+      {task ? (
+        <div style={{ font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute }}>{task}</div>
+      ) : null}
+      {showProgress ? (
+        <Meter value={progress} tone={s.meter} variant="bar" height={3} gradient />
+      ) : null}
       {tools.length ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, font: `400 10.5px/1 ${font.mono}` }}>
+        <div
+          style={{ display: "flex", flexWrap: "wrap", gap: 8, font: `400 10.5px/1 ${font.mono}` }}
+        >
           {tools.map((t, i) => (
             <span key={i} style={{ color: t.ink, flex: "none" }}>
               {t.text}

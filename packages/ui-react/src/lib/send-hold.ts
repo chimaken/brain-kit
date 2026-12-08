@@ -11,9 +11,11 @@
 export const SEND_HOLD_SENTENCES = {
   failedTrack: "Your draft is kept. Retry or remove the failed track before sending.",
   unstoredFile: "Your draft is kept. Retry or remove the file that wasn't stored before sending.",
-  unattachedFiles: "Your draft is kept. Remove the files marked not attached, or choose them again, before sending.",
+  unattachedFiles:
+    "Your draft is kept. Remove the files marked not attached, or choose them again, before sending.",
   refusedSave: "Your draft is kept. The brain refused to save it; change it and try again.",
-  unsavedFiles: "Your draft is kept. Its files couldn't be saved with it; remove one and try again.",
+  unsavedFiles:
+    "Your draft is kept. Its files couldn't be saved with it; remove one and try again.",
   conflict: "Your draft is kept. Choose which version to keep before sending.",
   conflictFiles: "Your draft is kept. Choose which version to keep before sending its files.",
   lastMessage: "Your draft is kept. Send waits until your last message is saved.",

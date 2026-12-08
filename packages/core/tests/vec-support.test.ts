@@ -39,9 +39,11 @@ async function stage(pending: string[] = []): Promise<string> {
   const db = openDatabase(dbPath, { embeddingDimensions: DIM });
   expect(await migrateVecSchema(db, DIM)).toBe(true);
   db.run(
-    "INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'notes/1.md','Doc','note','active','2026-01-01','2026-01-01','topic','2026-01-01')"
+    "INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'notes/1.md','Doc','note','active','2026-01-01','2026-01-01','topic','2026-01-01')",
   );
-  db.run("INSERT INTO chunks(id,document_id,chunk_index,heading,content,token_estimate) VALUES (1,1,0,'','topic',1)");
+  db.run(
+    "INSERT INTO chunks(id,document_id,chunk_index,heading,content,token_estimate) VALUES (1,1,0,'','topic',1)",
+  );
   db.run("INSERT INTO vec_chunks(chunk_id,embedding,is_archived,doc_type) VALUES (1,?,0,'note')", [
     new Uint8Array(new Float32Array(DIM).fill(0.25).buffer),
   ]);
@@ -129,7 +131,19 @@ describe("storedVectorWidth", () => {
     // sqlite-vec caps a vec0 column at 8192, and `Number()` would read the
     // last two of these as 16 and 100. A width that cannot be declared, or
     // that arrived in a spelling core never writes, is not a width.
-    for (const junk of ["not a number", "0", "-16", "16.5", "", "8193", "99999", "0x10", "1e2", " 16", "+16"]) {
+    for (const junk of [
+      "not a number",
+      "0",
+      "-16",
+      "16.5",
+      "",
+      "8193",
+      "99999",
+      "0x10",
+      "1e2",
+      " 16",
+      "+16",
+    ]) {
       setMeta(db, "embedding_dimensions", junk);
       expect(storedVectorWidth(db, 1536)).toBe(1536);
     }
@@ -177,7 +191,9 @@ describe.skipIf(!vecAvailable)("readVectorSlots (#420)", () => {
     const db = new Database(dbPath);
     try {
       await loadVec(db);
-      expect(db.prepare("SELECT SUM(slots) AS n FROM vec_chunks_chunks").get()).toEqual({ n: 1024 });
+      expect(db.prepare("SELECT SUM(slots) AS n FROM vec_chunks_chunks").get()).toEqual({
+        n: 1024,
+      });
       expect(readVectorSlots(db)).toEqual({ live: 1, allocated: null });
     } finally {
       db.close();
@@ -209,13 +225,19 @@ describe.skipIf(!vecAvailable)("readVectorSlots (#420)", () => {
     try {
       await loadVec(db);
       // The shape before the v2 migration: no metadata columns.
-      db.run(`CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[${DIM}])`);
+      db.run(
+        `CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[${DIM}])`,
+      );
       const insert = db.prepare("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?, ?)");
       for (let id = 1; id <= 3; id++) insert.run(id, new Float32Array(DIM).fill(id / 10));
       const definition = () =>
-        db.prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as { sql: string };
+        db.prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as {
+          sql: string;
+        };
       const rows = () =>
-        db.prepare("SELECT chunk_id, vec_to_json(embedding) AS v FROM vec_chunks ORDER BY chunk_id").all();
+        db
+          .prepare("SELECT chunk_id, vec_to_json(embedding) AS v FROM vec_chunks ORDER BY chunk_id")
+          .all();
       const before = { definition: definition(), rows: rows() };
 
       let compacted: boolean | undefined;

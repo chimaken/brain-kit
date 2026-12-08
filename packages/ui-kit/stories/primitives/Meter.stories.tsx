@@ -10,7 +10,14 @@ const meta = preview.meta({
   title: "Primitives/Meter",
   component: Meter,
   decorators: [stage],
-  args: { value: 38, tone: "teal", variant: "row", label: "supplies", valueText: "9 days / 20", height: 5 },
+  args: {
+    value: 38,
+    tone: "teal",
+    variant: "row",
+    label: "supplies",
+    valueText: "9 days / 20",
+    height: 5,
+  },
   argTypes: {
     value: { control: { type: "range", min: 0, max: 100, step: 1 } },
     reserve: { control: { type: "range", min: 0, max: 100, step: 1 } },
@@ -34,7 +41,9 @@ export const WithReserve = Default.extend({
   args: { label: "water", value: 42, reserve: 18, valueText: "42% + 18% held", tone: "amber" },
 });
 
-export const Full = Default.extend({ args: { value: 100, label: "days at Troy", valueText: "10 of 10" } });
+export const Full = Default.extend({
+  args: { value: 100, label: "days at Troy", valueText: "10 of 10" },
+});
 
 /** The value is clamped to 0-100, so a caller that computes 140% still draws a
  * full track rather than overflowing it. */

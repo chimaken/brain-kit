@@ -41,7 +41,10 @@ export function GitHubStateChip(p: GitHubStateChipProps) {
           padding: "3px 9px",
           borderRadius: 999,
           border: `1px ${look.dashed ? "dashed" : "solid"} ${look.tone === "neutral" ? color.edge : token(`chip-border-${look.tone}`)}`,
-          background: look.tone === "neutral" || look.dashed ? "transparent" : token(`chip-tint-${look.tone}`),
+          background:
+            look.tone === "neutral" || look.dashed
+              ? "transparent"
+              : token(`chip-tint-${look.tone}`),
           font: `500 11px/1.35 ${font.body}`,
           color: ink,
           whiteSpace: "nowrap",
@@ -56,7 +59,11 @@ export function GitHubStateChip(p: GitHubStateChipProps) {
 
   return (
     <span style={box} data-github-state={p.state}>
-      {icon ? <Icon icon={icon} size={variant === "chip" ? 12 : 12} /> : <span aria-hidden="true">—</span>}
+      {icon ? (
+        <Icon icon={icon} size={variant === "chip" ? 12 : 12} />
+      ) : (
+        <span aria-hidden="true">—</span>
+      )}
       {word}
     </span>
   );

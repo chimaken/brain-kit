@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  clearGraphSceneCache,
-  useGraphStore,
-} from "../src/stores/graph-store.js";
+import { clearGraphSceneCache, useGraphStore } from "../src/stores/graph-store.js";
 
 /** Route-matching fetch mock; records calls for cache assertions. */
 function mockFetch(routes: Record<string, { status?: number; body: unknown }>) {
@@ -159,17 +156,27 @@ describe("graph-store", () => {
   });
 
   test("503 with both texts records the gating reason and the host's error (#4725)", async () => {
-    mockFetch({ "/graph/clusters": { status: 503, body: { error: "graph_unavailable", reason: "schema" } } });
+    mockFetch({
+      "/graph/clusters": { status: 503, body: { error: "graph_unavailable", reason: "schema" } },
+    });
     useGraphStore.getState().setMode("clusters");
     await settle();
-    expect(useGraphStore.getState().error).toEqual({ kind: "unavailable", reason: "schema", message: "graph_unavailable" });
+    expect(useGraphStore.getState().error).toEqual({
+      kind: "unavailable",
+      reason: "schema",
+      message: "graph_unavailable",
+    });
   });
 
   test("a failure body with only a reason reads as that reason, with its status kept (#4725)", async () => {
     mockFetch({ "/graph/clusters": { status: 503, body: { reason: "index_missing" } } });
     useGraphStore.getState().setMode("clusters");
     await settle();
-    expect(useGraphStore.getState().error).toEqual({ kind: "unavailable", reason: "not_computed", message: "index_missing" });
+    expect(useGraphStore.getState().error).toEqual({
+      kind: "unavailable",
+      reason: "not_computed",
+      message: "index_missing",
+    });
   });
 
   test("identical scene requests hit the cache", async () => {

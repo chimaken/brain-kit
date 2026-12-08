@@ -17,7 +17,11 @@ const meta = preview.meta({
   args: { events: EVENTS },
 });
 
-type Ctx = { canvasElement: HTMLElement; globals: { viewport?: unknown }; parameters: { viewportWidth?: number } };
+type Ctx = {
+  canvasElement: HTMLElement;
+  globals: { viewport?: unknown };
+  parameters: { viewportWidth?: number };
+};
 
 async function listed(ctx: Ctx, numbers: number[]) {
   await openAt(ctx.parameters.viewportWidth ?? 320, ctx.globals);
@@ -26,13 +30,21 @@ async function listed(ctx: Ctx, numbers: number[]) {
   for (const row of rows) {
     // The number is in the row as words for assistive technology, and drawn for the eye.
     await expect(row.textContent).toContain(`Event ${row.dataset.event}: `);
-    await expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(ctx.canvasElement.getBoundingClientRect().right + 1);
+    await expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(
+      ctx.canvasElement.getBoundingClientRect().right + 1,
+    );
   }
-  await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+  await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+    document.documentElement.clientWidth,
+  );
 }
 
 /** One event. */
-export const One = meta.story({ ...phone, args: { events: EVENTS.slice(0, 1) }, play: (ctx) => listed(ctx, [1]) });
+export const One = meta.story({
+  ...phone,
+  args: { events: EVENTS.slice(0, 1) },
+  play: (ctx) => listed(ctx, [1]),
+});
 export const OneDesktop = One.extend({ ...desktop });
 
 /** Three events, in number order. */
@@ -40,7 +52,11 @@ export const Three = meta.story({ ...phone, play: (ctx) => listed(ctx, [1, 2, 3]
 export const ThreeDesktop = Three.extend({ ...desktop });
 
 /** Four events the chart merges into `1` and `2–4`: the list keeps all four. */
-export const Clustered = meta.story({ ...phone, args: { events: CLUSTERED_EVENTS }, play: (ctx) => listed(ctx, [1, 2, 3, 4]) });
+export const Clustered = meta.story({
+  ...phone,
+  args: { events: CLUSTERED_EVENTS },
+  play: (ctx) => listed(ctx, [1, 2, 3, 4]),
+});
 
 /** No events: nothing renders, rather than an empty list. */
 export const None = meta.story({

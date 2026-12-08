@@ -1,5 +1,13 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { closeSync, fchmodSync, fsyncSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fchmodSync,
+  fsyncSync,
+  openSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { BlockList, isIP } from "node:net";
 import { Hono } from "hono";
@@ -13,7 +21,8 @@ loopback.addAddress("::1", "ipv6");
 /** Mint once per app boot. The host provisions the containing runtime directory. */
 export function createInboxPokeAuth(tokenFile: string | null) {
   if (tokenFile === null) return null;
-  if (!isAbsolute(tokenFile)) throw new Error("BRAIN_UI_INBOX_POKE_TOKEN_FILE must be an absolute runtime file path");
+  if (!isAbsolute(tokenFile))
+    throw new Error("BRAIN_UI_INBOX_POKE_TOKEN_FILE must be an absolute runtime file path");
   const token = randomBytes(32).toString("hex");
   const temporary = join(dirname(tokenFile), `.inbox-poke-${randomBytes(16).toString("hex")}.tmp`);
   let fd: number | undefined;
@@ -27,13 +36,20 @@ export function createInboxPokeAuth(tokenFile: string | null) {
     renameSync(temporary, tokenFile);
   } catch {
     if (fd !== undefined) closeSync(fd);
-    try { unlinkSync(temporary); } catch { /* no temporary file was created */ }
+    try {
+      unlinkSync(temporary);
+    } catch {
+      /* no temporary file was created */
+    }
     throw new Error("Unable to write the inbox poke runtime token file");
   }
   return {
     accepts(header: string | undefined): boolean {
       const supplied = /^Bearer ([0-9a-f]{64})$/.exec(header ?? "")?.[1];
-      return supplied !== undefined && timingSafeEqual(Buffer.from(supplied, "hex"), Buffer.from(token, "hex"));
+      return (
+        supplied !== undefined &&
+        timingSafeEqual(Buffer.from(supplied, "hex"), Buffer.from(token, "hex"))
+      );
     },
   };
 }
@@ -60,6 +76,8 @@ export function createInternalRoutes(deps: {
       return c.json({ error: "inbox_drain_failed" }, 503);
     }
   });
-  app.all("/internal/inbox/poke", (c) => c.json({ error: "method_not_allowed" }, 405, { Allow: "POST" }));
+  app.all("/internal/inbox/poke", (c) =>
+    c.json({ error: "method_not_allowed" }, 405, { Allow: "POST" }),
+  );
   return app;
 }

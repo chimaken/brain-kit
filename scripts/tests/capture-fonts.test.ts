@@ -14,11 +14,23 @@ function createFontFixture() {
   const root = mkdtempSync(join(tmpdir(), "capture-fonts-"));
   roots.push(root);
   const cache = join(root, "cache");
-  const original = JSON.parse(readFileSync(resolve(import.meta.dir, "../captures/font-lock.json"), "utf8"));
+  const original = JSON.parse(
+    readFileSync(resolve(import.meta.dir, "../captures/font-lock.json"), "utf8"),
+  );
   const font = Buffer.from("odysseus test font bytes");
   const license = Buffer.from("odysseus original font notice");
-  const asset = { ...original.assets[0], file: "fonts/0.ttf", sha256: sha256(font), bytes: font.length };
-  const notice = { ...original.licenses[0], file: "licenses/plusjakartasans.txt", sha256: sha256(license), bytes: license.length };
+  const asset = {
+    ...original.assets[0],
+    file: "fonts/0.ttf",
+    sha256: sha256(font),
+    bytes: font.length,
+  };
+  const notice = {
+    ...original.licenses[0],
+    file: "licenses/plusjakartasans.txt",
+    sha256: sha256(license),
+    bytes: license.length,
+  };
   const css = `@font-face { src: url(${asset.url}); }`;
   const lock = {
     ...original,
@@ -32,7 +44,10 @@ function createFontFixture() {
   };
   write(join(root, "scripts/captures/font-lock.json"), JSON.stringify(lock));
   write(join(root, "scripts/captures/fonts.css"), css);
-  write(join(root, "packages/ui-kit/.storybook/preview-head.html"), `<link href="${lock.preview_stylesheet_url}">`);
+  write(
+    join(root, "packages/ui-kit/.storybook/preview-head.html"),
+    `<link href="${lock.preview_stylesheet_url}">`,
+  );
   return { root, cache, asset, notice, font, license };
 }
 
@@ -42,12 +57,15 @@ describe("prepareFontCache retries (#5184)", () => {
     const attempts = new Map<string, number>();
     const sleeps: number[] = [];
     const fakeFetch = async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const count = (attempts.get(url) ?? 0) + 1;
       attempts.set(url, count);
       if (url === asset.url) {
-        if (count === 1) return new Response("rate limited", { status: 429, headers: { "retry-after": "2" } });
-        if (count === 2) return new Response("rate limited", { status: 429, headers: { "retry-after": "999" } });
+        if (count === 1)
+          return new Response("rate limited", { status: 429, headers: { "retry-after": "2" } });
+        if (count === 2)
+          return new Response("rate limited", { status: 429, headers: { "retry-after": "999" } });
         return new Response(font, { status: 200 });
       }
       if (url === notice.url) {
@@ -59,7 +77,9 @@ describe("prepareFontCache retries (#5184)", () => {
 
     await prepareFontCache(root, cache, {
       fetch: fakeFetch,
-      sleep: async (ms) => { sleeps.push(ms); },
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
       baseDelayMs: 1_000,
       maxDelayMs: 15_000,
     });
@@ -76,7 +96,8 @@ describe("prepareFontCache retries (#5184)", () => {
     const attempts = new Map<string, number>();
     const sleeps: number[] = [];
     const fakeFetch = async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const count = (attempts.get(url) ?? 0) + 1;
       attempts.set(url, count);
       if (url === asset.url) {
@@ -90,13 +111,17 @@ describe("prepareFontCache retries (#5184)", () => {
       return new Response("still rate limited", { status: 429 });
     };
 
-    await expect(prepareFontCache(root, cache, {
-      fetch: fakeFetch,
-      sleep: async (ms) => { sleeps.push(ms); },
-      maxAttempts: 4,
-      baseDelayMs: 500,
-      maxDelayMs: 2_000,
-    })).rejects.toThrow("Could not prepare licenses/plusjakartasans.txt: HTTP 429");
+    await expect(
+      prepareFontCache(root, cache, {
+        fetch: fakeFetch,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+        maxAttempts: 4,
+        baseDelayMs: 500,
+        maxDelayMs: 2_000,
+      }),
+    ).rejects.toThrow("Could not prepare licenses/plusjakartasans.txt: HTTP 429");
 
     expect(attempts.get(asset.url)).toBe(2);
     expect(attempts.get(notice.url)).toBe(4);
@@ -113,10 +138,14 @@ describe("prepareFontCache retries (#5184)", () => {
         return new Response("client error", { status });
       };
 
-      await expect(prepareFontCache(root, cache, {
-        fetch: fakeFetch,
-        sleep: async (ms) => { sleeps.push(ms); },
-      })).rejects.toThrow(`Could not prepare ${asset.file}: HTTP ${status}`);
+      await expect(
+        prepareFontCache(root, cache, {
+          fetch: fakeFetch,
+          sleep: async (ms) => {
+            sleeps.push(ms);
+          },
+        }),
+      ).rejects.toThrow(`Could not prepare ${asset.file}: HTTP ${status}`);
       expect(calls, `HTTP_${status}_NO_RETRY`).toBe(1);
       expect(sleeps).toEqual([]);
     }
@@ -135,10 +164,14 @@ describe("prepareFontCache retries (#5184)", () => {
     try {
       const loopbackFetch = (_input: string | URL | Request, init?: RequestInit) =>
         fetch(server.url, init);
-      await expect(prepareFontCache(root, cache, {
-        fetch: loopbackFetch,
-        sleep: async (ms) => { sleeps.push(ms); },
-      })).rejects.toThrow(/redirect/i);
+      await expect(
+        prepareFontCache(root, cache, {
+          fetch: loopbackFetch,
+          sleep: async (ms) => {
+            sleeps.push(ms);
+          },
+        }),
+      ).rejects.toThrow(/redirect/i);
       expect(hits, "REDIRECT_NO_RETRY").toBe(1);
       expect(sleeps).toEqual([]);
     } finally {
@@ -155,10 +188,14 @@ describe("prepareFontCache retries (#5184)", () => {
       return new Response(Buffer.from("corrupted payload bytes!"), { status: 200 });
     };
 
-    await expect(prepareFontCache(root, cache, {
-      fetch: fakeFetch,
-      sleep: async (ms) => { sleeps.push(ms); },
-    })).rejects.toThrow(`Downloaded font input checksum mismatch: ${asset.file}`);
+    await expect(
+      prepareFontCache(root, cache, {
+        fetch: fakeFetch,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      }),
+    ).rejects.toThrow(`Downloaded font input checksum mismatch: ${asset.file}`);
     expect(calls, "CHECKSUM_MISMATCH_NO_RETRY").toBe(1);
     expect(sleeps).toEqual([]);
   });

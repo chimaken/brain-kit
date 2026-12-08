@@ -98,7 +98,8 @@ export interface SiteAdapter<T> {
 /** Nonempty success; zero items without empty-state evidence reports a parse failure. */
 export function ok<T>(items: T[], cursor?: string): AdapterResult<T> {
   return {
-    items, cursor,
+    items,
+    cursor,
     status: items.length > 0 ? "ok" : "unparseable",
     errors: items.length > 0 ? [] : ["No items without confirmed-empty evidence"],
   };

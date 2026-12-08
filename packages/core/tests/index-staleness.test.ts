@@ -23,14 +23,19 @@ beforeAll(async () => {
   // A project MCP config, so doctor's mcp check never probes a host `claude`.
   writeFileSync(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
   );
   const idx = await runCli(root, ["index", "--json"]);
   expect(idx.code).toBe(0);
 
   const future = new Date(Date.now() + 60 * 60 * 1000);
   utimesSync(join(root, "notes/loose-idea.md"), future, future);
-  writeFileSync(join(root, "notes/after-the-index.md"), "---\ntitle: After the index\ntype: note\n---\n\nWritten later.\n");
+  writeFileSync(
+    join(root, "notes/after-the-index.md"),
+    "---\ntitle: After the index\ntype: note\n---\n\nWritten later.\n",
+  );
   rmSync(join(root, "health/sleep-tracking.md"));
 });
 
@@ -46,7 +51,9 @@ test("the MCP warning and doctor's db check report the same stale count", async 
   const client = new Client({ name: "index-staleness-test", version: "1.0.0" });
   let mcpCount: number | null;
   try {
-    await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+    await client.connect(
+      new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }),
+    );
     const result = await client.callTool({ name: "brain_list", arguments: {} });
     const warnings = (result.structuredContent as { warnings: string[] }).warnings;
     mcpCount = staleCount(warnings.find((w) => w.startsWith("index is stale")));
@@ -56,9 +63,15 @@ test("the MCP warning and doctor's db check report the same stale count", async 
 
   const { stdout, code } = await runCli(root, ["doctor", "--json"]);
   expect(code).toBe(0);
-  const db = JSON.parse(stdout).checks.find((c: { id: string }) => c.id === "db") as { status: string; detail: string };
+  const db = JSON.parse(stdout).checks.find((c: { id: string }) => c.id === "db") as {
+    status: string;
+    detail: string;
+  };
   expect(db.status).toBe("warn");
   const doctorCount = staleCount(db.detail);
 
-  expect({ mcp: mcpCount, doctor: doctorCount }).toEqual({ mcp: EXPECTED_STALE, doctor: EXPECTED_STALE });
+  expect({ mcp: mcpCount, doctor: doctorCount }).toEqual({
+    mcp: EXPECTED_STALE,
+    doctor: EXPECTED_STALE,
+  });
 });

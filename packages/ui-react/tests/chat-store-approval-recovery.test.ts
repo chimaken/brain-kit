@@ -13,7 +13,13 @@ const SID = "odysseus-sirens";
 
 function reset() {
   flushChatDeltas();
-  useChatStore.setState({ buffers: {}, draft: null, pendingDraftId: null, activeSessionId: null, runStates: {} });
+  useChatStore.setState({
+    buffers: {},
+    draft: null,
+    pendingDraftId: null,
+    activeSessionId: null,
+    runStates: {},
+  });
   useChatStore.getState().setActiveSession(SID);
 }
 
@@ -23,13 +29,24 @@ function replay(messages: SessionHistoryMessage[]) {
 
 function approval(toolUseId: string, turnId: string) {
   handleServerMessage({
-    type: "tool_approval_request", sessionId: SID, turnId, toolUseId, toolName: "Bash",
-    input: { command: "seal --ears crew" }, description: "Seal the crew's ears with wax.", kind: "command",
+    type: "tool_approval_request",
+    sessionId: SID,
+    turnId,
+    toolUseId,
+    toolName: "Bash",
+    input: { command: "seal --ears crew" },
+    description: "Seal the crew's ears with wax.",
+    kind: "command",
   } as ServerMessage);
 }
 
 const messages = () => useChatStore.getState().buffers[SID]!.messages;
-const cards = () => messages().flatMap((m) => m.toolCalls.filter((t) => t.status === "pending_approval").map((t) => ({ ...t, turnId: m.turnId })));
+const cards = () =>
+  messages().flatMap((m) =>
+    m.toolCalls
+      .filter((t) => t.status === "pending_approval")
+      .map((t) => ({ ...t, turnId: m.turnId })),
+  );
 
 describe("a re-delivered approval after a replay", () => {
   beforeEach(reset);
@@ -37,11 +54,23 @@ describe("a re-delivered approval after a replay", () => {
   test("a replay ending on the user's message gets a turn shell holding only the card, restored", () => {
     replay([{ role: "user", content: "Row past the Sirens", toolCalls: [] }]);
     approval("tool-wax", "turn-2");
-    expect(messages().map((m) => [m.role, m.content])).toEqual([["user", "Row past the Sirens"], ["assistant", ""]]);
+    expect(messages().map((m) => [m.role, m.content])).toEqual([
+      ["user", "Row past the Sirens"],
+      ["assistant", ""],
+    ]);
     const shell = messages()[1]!;
-    expect(shell).toMatchObject({ turnId: "turn-2", isStreaming: false, parts: [{ kind: "tool", toolIndex: 0 }] });
+    expect(shell).toMatchObject({
+      turnId: "turn-2",
+      isStreaming: false,
+      parts: [{ kind: "tool", toolIndex: 0 }],
+    });
     expect(shell.toolCalls).toHaveLength(1);
-    expect(shell.toolCalls[0]).toMatchObject({ id: "tool-wax", status: "pending_approval", approvalKind: "command", restored: true });
+    expect(shell.toolCalls[0]).toMatchObject({
+      id: "tool-wax",
+      status: "pending_approval",
+      approvalKind: "command",
+      restored: true,
+    });
   });
 
   test("an earlier turn's answer never receives a later turn's card", () => {
@@ -80,7 +109,12 @@ describe("a re-delivered approval after a replay", () => {
 
   test("a card raised while the turn streams is live, not restored", () => {
     useChatStore.getState().setMessages(SID, []);
-    handleServerMessage({ type: "text_delta", sessionId: SID, turnId: "turn-3", text: "Sealing their ears." } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      sessionId: SID,
+      turnId: "turn-3",
+      text: "Sealing their ears.",
+    } as ServerMessage);
     flushChatDeltas();
     approval("tool-wax", "turn-3");
     expect(cards()).toHaveLength(1);
@@ -91,11 +125,27 @@ describe("a re-delivered approval after a replay", () => {
     replay([{ role: "user", content: "Row past the Sirens", toolCalls: [] }]);
     approval("tool-wax", "turn-2");
     useChatStore.getState().resolveToolApproval(SID, "tool-wax", true);
-    handleServerMessage({ type: "text_delta", sessionId: SID, turnId: "turn-2", text: "Ears sealed." } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      sessionId: SID,
+      turnId: "turn-2",
+      text: "Ears sealed.",
+    } as ServerMessage);
     flushChatDeltas();
-    handleServerMessage({ type: "tool_result", sessionId: SID, turnId: "turn-2", toolUseId: "tool-wax", output: "sealed", isError: false } as ServerMessage);
+    handleServerMessage({
+      type: "tool_result",
+      sessionId: SID,
+      turnId: "turn-2",
+      toolUseId: "tool-wax",
+      output: "sealed",
+      isError: false,
+    } as ServerMessage);
     const shell = messages()[1]!;
-    expect(shell.toolCalls[0]).toMatchObject({ id: "tool-wax", status: "complete", output: "sealed" });
+    expect(shell.toolCalls[0]).toMatchObject({
+      id: "tool-wax",
+      status: "complete",
+      output: "sealed",
+    });
     expect(messages().at(-1)!.content).toBe("Ears sealed.");
   });
 
@@ -152,7 +202,12 @@ describe("replayed turn ids", () => {
 
   test("an assistant message keeps the host-proven turn id; a user message never takes one", () => {
     replay([
-      { role: "user", content: "Count the crew", toolCalls: [], turnId: "turn-1" } as SessionHistoryMessage,
+      {
+        role: "user",
+        content: "Count the crew",
+        toolCalls: [],
+        turnId: "turn-1",
+      } as SessionHistoryMessage,
       { role: "assistant", content: "Forty-four aboard.", toolCalls: [], turnId: "turn-1" },
       { role: "assistant", content: "Unlinked.", toolCalls: [] },
     ]);

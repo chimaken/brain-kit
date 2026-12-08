@@ -48,7 +48,10 @@ const GB = 1e9;
 const T0 = Date.UTC(2026, 5, 26, 12);
 
 /** Six-hourly points from T0; `null` entries are gaps. */
-function series(values: Array<number | null>, opts: { provisionalLast?: boolean; otherBefore?: number } = {}): HistoryPoint[] {
+function series(
+  values: Array<number | null>,
+  opts: { provisionalLast?: boolean; otherBefore?: number } = {},
+): HistoryPoint[] {
   return values.map((value, i) => ({
     at: T0 + i * 6 * H,
     value,
@@ -83,7 +86,10 @@ describe("scales", () => {
     expect(niceCeil(0)).toBe(1);
     expect(niceCeil(Number.NaN)).toBe(1);
     for (const m of [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8]) {
-      for (const tick of valueTicks(m, true)) expect(String(Number(tick.toPrecision(3))).replace(/^0\.|\./, "").length).toBeLessThanOrEqual(3);
+      for (const tick of valueTicks(m, true))
+        expect(
+          String(Number(tick.toPrecision(3))).replace(/^0\.|\./, "").length,
+        ).toBeLessThanOrEqual(3);
     }
   });
 
@@ -171,7 +177,9 @@ describe("gaps are never interpolated", () => {
 
   test("gap spans run between measured neighbours and keep the unobserved buckets for the caption", () => {
     const pts = series([30, null, null, 27]);
-    expect(gapSpans(pts)).toEqual([{ from: pts[0]!.at, to: pts[3]!.at, first: pts[1]!.at, last: pts[2]!.at, count: 2 }]);
+    expect(gapSpans(pts)).toEqual([
+      { from: pts[0]!.at, to: pts[3]!.at, first: pts[1]!.at, last: pts[2]!.at, count: 2 },
+    ]);
   });
 
   test("a gap at either end is bounded by its own buckets", () => {
@@ -193,7 +201,10 @@ describe("gaps are never interpolated", () => {
   });
 
   test("a point standing alone between gaps is drawn as a dot, so it does not vanish", () => {
-    const layout = historyLayout({ width: 320, points: series([...Array(30).fill(5), null, 4, null, ...Array(30).fill(3)]) });
+    const layout = historyLayout({
+      width: 320,
+      points: series([...Array(30).fill(5), null, 4, null, ...Array(30).fill(3)]),
+    });
     expect(layout.sparse).toBe(false);
     expect(layout.dots.map((d) => d.value)).toEqual([4]);
   });
@@ -218,7 +229,14 @@ describe("scope change", () => {
     const layout = historyLayout({
       width: 880,
       points: pts,
-      scenarios: [{ window: "short", name: "7-day", detail: "empty ~20 Jul", to: { at: pts[2]!.at + 8 * DAY, value: 0 } }],
+      scenarios: [
+        {
+          window: "short",
+          name: "7-day",
+          detail: "empty ~20 Jul",
+          to: { at: pts[2]!.at + 8 * DAY, value: 0 },
+        },
+      ],
     });
     expect(layout.scenarioLines).toEqual([]);
   });
@@ -273,15 +291,28 @@ describe("scenarios: one line per qualified window, never a cone", () => {
   });
 
   test("two windows give two separate lines and no filled shape reaches into the future", () => {
-    const pts = series([34, 30, 26, 22, 18, 16.4].map((v) => v * GB), { provisionalLast: true });
+    const pts = series(
+      [34, 30, 26, 22, 18, 16.4].map((v) => v * GB),
+      { provisionalLast: true },
+    );
     const now = pts[5]!.at;
     const layout = historyLayout({
       width: 880,
       points: pts,
       now,
       scenarios: [
-        { window: "short", name: "7-day", detail: "empty ~20 Jul", to: { at: now + 8 * DAY, value: 0 } },
-        { window: "long", name: "30-day", detail: "empty ~28 Jul", to: { at: now + 16 * DAY, value: 0 } },
+        {
+          window: "short",
+          name: "7-day",
+          detail: "empty ~20 Jul",
+          to: { at: now + 8 * DAY, value: 0 },
+        },
+        {
+          window: "long",
+          name: "30-day",
+          detail: "empty ~28 Jul",
+          to: { at: now + 16 * DAY, value: 0 },
+        },
       ],
     });
     expect(layout.scenarioLines).toHaveLength(2);
@@ -291,15 +322,26 @@ describe("scenarios: one line per qualified window, never a cone", () => {
     }
     // The only filled shapes the series makes are its areas, and every one of
     // them ends at now: nothing joins the two lines.
-    for (const s of layout.segments) for (const x of pathXs(s.area)) expect(x).toBeLessThanOrEqual(layout.nowX + 0.01);
+    for (const s of layout.segments)
+      for (const x of pathXs(s.area)) expect(x).toBeLessThanOrEqual(layout.nowX + 0.01);
   });
 
   test("gutter labels exist only from 600px, sit 28px apart and keep the lines' order", () => {
     const pts = series([34, 30, 26, 22, 18, 16.4].map((v) => v * GB));
     const now = pts[5]!.at;
     const scenarios: HistoryScenario[] = [
-      { window: "short", name: "7-day", detail: "empty ~20 Jul", to: { at: now + 30 * DAY, value: 0 } },
-      { window: "long", name: "30-day", detail: "empty ~28 Jul", to: { at: now + 32 * DAY, value: 0 } },
+      {
+        window: "short",
+        name: "7-day",
+        detail: "empty ~20 Jul",
+        to: { at: now + 30 * DAY, value: 0 },
+      },
+      {
+        window: "long",
+        name: "30-day",
+        detail: "empty ~28 Jul",
+        to: { at: now + 32 * DAY, value: 0 },
+      },
     ];
     expect(historyLayout({ width: 599, points: pts, now, scenarios }).scenarioLabels).toEqual([]);
     const wide = historyLayout({ width: 600, points: pts, now, scenarios });
@@ -334,7 +376,8 @@ describe("label collision", () => {
     const out = spreadLabels([295, 298, 299], 28, 0, 300);
     expect(Math.max(...out)).toBeLessThanOrEqual(300);
     const sorted = [...out].sort((a, b) => a - b);
-    for (let i = 1; i < sorted.length; i += 1) expect(sorted[i]! - sorted[i - 1]!).toBeGreaterThanOrEqual(28 - 1e-9);
+    for (let i = 1; i < sorted.length; i += 1)
+      expect(sorted[i]! - sorted[i - 1]!).toBeGreaterThanOrEqual(28 - 1e-9);
   });
 });
 
@@ -363,24 +406,36 @@ describe("ticks", () => {
     const d = historyLayout({ width: 880, points: daily, now: daily[89]!.at }).xTicks.slice(1, -1);
     expect(d[1]!.at - d[0]!.at).toBe(14 * DAY);
     const weekly = Array.from({ length: 32 }, (_, i) => ({ at: T0 + i * 7 * DAY, value: 20 }));
-    const w = historyLayout({ width: 880, points: weekly, now: weekly[31]!.at }).xTicks.slice(1, -1);
+    const w = historyLayout({ width: 880, points: weekly, now: weekly[31]!.at }).xTicks.slice(
+      1,
+      -1,
+    );
     expect(w[1]!.at - w[0]!.at).toBe(61 * DAY);
   });
 
   test("no two ticks sit closer than 48px, and none within 48px of now", () => {
     for (const width of [240, 296, 600, 880, 1280]) {
       const ticks = historyLayout({ width, points: pts, now }).xTicks;
-      for (let i = 1; i < ticks.length; i += 1) expect(ticks[i]!.x - ticks[i - 1]!.x).toBeGreaterThanOrEqual(48);
+      for (let i = 1; i < ticks.length; i += 1)
+        expect(ticks[i]!.x - ticks[i - 1]!.x).toBeGreaterThanOrEqual(48);
     }
     expect(TICK_MIN_GAP).toBe(48);
   });
 
   test("a tick that would crowd now is dropped rather than moved", () => {
     // Start (0px) and the midpoint (21px) both sit within 48px of now (42px).
-    const narrow = timeTicks({ start: 0, now: 60 * DAY, end: 100 * DAY }, linearScale([0, 100 * DAY], [0, 70]), false);
+    const narrow = timeTicks(
+      { start: 0, now: 60 * DAY, end: 100 * DAY },
+      linearScale([0, 100 * DAY], [0, 70]),
+      false,
+    );
     expect(narrow.map((t) => t.at)).toEqual([60 * DAY]);
     // At 60px from each other, all three stay.
-    const wider = timeTicks({ start: 0, now: 60 * DAY, end: 100 * DAY }, linearScale([0, 100 * DAY], [0, 200]), false);
+    const wider = timeTicks(
+      { start: 0, now: 60 * DAY, end: 100 * DAY },
+      linearScale([0, 100 * DAY], [0, 200]),
+      false,
+    );
     expect(wider.map((t) => t.at)).toEqual([0, 30 * DAY, 60 * DAY]);
   });
 
@@ -390,18 +445,33 @@ describe("ticks", () => {
       { at: T0 + 7 * DAY, value: 22 },
       { at: T0 + 14 * DAY, value: 16, provisional: true },
     ];
-    const layout = historyLayout({ width: 296, points: weekly, now: weekly[2]!.at, intervalMs: 7 * DAY });
+    const layout = historyLayout({
+      width: 296,
+      points: weekly,
+      now: weekly[2]!.at,
+      intervalMs: 7 * DAY,
+    });
     expect(layout.sparse).toBe(true);
     expect(layout.xTicks.map((t) => t.at)).toEqual(weekly.map((p) => p.at));
     expect(layout.dots).toHaveLength(3);
-    const single = historyLayout({ width: 296, points: [weekly[2]!], now: weekly[2]!.at, intervalMs: 6 * H });
-    expect(single.xTicks).toEqual([{ at: weekly[2]!.at, x: single.nowX, now: true, anchor: "middle" }]);
+    const single = historyLayout({
+      width: 296,
+      points: [weekly[2]!],
+      now: weekly[2]!.at,
+      intervalMs: 6 * H,
+    });
+    expect(single.xTicks).toEqual([
+      { at: weekly[2]!.at, x: single.nowX, now: true, anchor: "middle" },
+    ]);
   });
 });
 
 describe("provisional point", () => {
   test("the last edge into a provisional point is its own dotted tail, not part of the line", () => {
-    const layout = historyLayout({ width: 880, points: series([5, 4, 3, 2], { provisionalLast: true }) });
+    const layout = historyLayout({
+      width: 880,
+      points: series([5, 4, 3, 2], { provisionalLast: true }),
+    });
     const [s] = layout.segments;
     expect(pathXs(s!.line)).toHaveLength(3);
     expect(pathXs(s!.tail)).toHaveLength(2);
@@ -460,7 +530,8 @@ describe("event markers", () => {
       expect(a).toBeGreaterThanOrEqual(-1e-9);
       expect(b).toBeLessThanOrEqual(200 + 1e-9);
     }
-    for (let i = 1; i < boxes.length; i += 1) expect(boxes[i]![0]).toBeGreaterThanOrEqual(boxes[i - 1]![1]);
+    for (let i = 1; i < boxes.length; i += 1)
+      expect(boxes[i]![0]).toBeGreaterThanOrEqual(boxes[i - 1]![1]);
   });
 });
 
@@ -470,12 +541,45 @@ describe("layout", () => {
     // constant back would follow it anywhere.
     expect(GUTTER_MIN_WIDTH).toBe(600);
     expect(chartFrame(599, false).wide).toBe(false);
-    expect(chartFrame(600, false)).toMatchObject({ wide: true, left: 56, right: 450, top: 8, bottom: 208 });
-    expect(chartFrame(296, true)).toMatchObject({ wide: false, left: 44, right: 284, bottom: 158, height: 206 });
+    expect(chartFrame(600, false)).toMatchObject({
+      wide: true,
+      left: 56,
+      right: 450,
+      top: 8,
+      bottom: 208,
+    });
+    expect(chartFrame(296, true)).toMatchObject({
+      wide: false,
+      left: 44,
+      right: 284,
+      bottom: 158,
+      height: 206,
+    });
   });
 
   test("a gap keeps its full label at the top of the hatch from 600px; a phone shows ? and captions it", () => {
-    const pts = series([30, 29, null, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11]);
+    const pts = series([
+      30,
+      29,
+      null,
+      27,
+      26,
+      25,
+      24,
+      23,
+      22,
+      21,
+      20,
+      19,
+      18,
+      17,
+      16,
+      15,
+      14,
+      13,
+      12,
+      11,
+    ]);
     const wide = historyLayout({ width: 880, points: pts });
     expect(wide.gaps[0]).toMatchObject({ label: HISTORY_COPY.gap, captioned: false });
     const narrow = historyLayout({ width: 296, points: pts });
@@ -490,12 +594,15 @@ describe("layout", () => {
     expect(layout.topLabels[0]!.role).toBe("scope");
     expect(layout.scopeBreaks[0]!.captioned).toBe(false);
     const boxes = layout.topLabels.map(labelBox);
-    for (let i = 1; i < boxes.length; i += 1) expect(boxes[i]!.left >= boxes[0]!.right || boxes[i]!.right <= boxes[0]!.left).toBe(true);
+    for (let i = 1; i < boxes.length; i += 1)
+      expect(boxes[i]!.left >= boxes[0]!.right || boxes[i]!.right <= boxes[0]!.left).toBe(true);
   });
 
   test("the same input lays out identically", () => {
     const pts = series([30, null, 28, 27]);
-    expect(JSON.stringify(historyLayout({ width: 500, points: pts }))).toBe(JSON.stringify(historyLayout({ width: 500, points: pts })));
+    expect(JSON.stringify(historyLayout({ width: 500, points: pts }))).toBe(
+      JSON.stringify(historyLayout({ width: 500, points: pts })),
+    );
   });
 });
 
@@ -521,7 +628,8 @@ describe("projection reason copy", () => {
 });
 
 describe("sparkline", () => {
-  const pts = (values: Array<number | null>) => values.map((value, i) => ({ at: T0 + i * 6 * H, value }));
+  const pts = (values: Array<number | null>) =>
+    values.map((value, i) => ({ at: T0 + i * 6 * H, value }));
 
   test("a gap breaks the line into two paths", () => {
     const g = sparklineGeometry(pts([1, 2, null, 4, 5]), 120, 24);
@@ -557,7 +665,11 @@ function labelBox(l: { text: string; x: number; anchor: "start" | "middle" | "en
 
 describe("every in-plot label stays inside the plot (F2)", () => {
   test("a scope change just before now keeps its labels inside a 296px chart", () => {
-    const pts = Array.from({ length: 64 }, (_, i) => ({ at: T0 + i * 6 * H, value: 20 * GB, otherScope: i < 63 ? true : undefined }));
+    const pts = Array.from({ length: 64 }, (_, i) => ({
+      at: T0 + i * 6 * H,
+      value: 20 * GB,
+      otherScope: i < 63 ? true : undefined,
+    }));
     const layout = historyLayout({ width: 296, points: pts, now: pts[63]!.at });
     expect(layout.scopeBreaks).toHaveLength(1);
     for (const l of layout.topLabels) {
@@ -570,20 +682,38 @@ describe("every in-plot label stays inside the plot (F2)", () => {
   test("at every scope position and width, top labels sit inside the plot and never overlap", () => {
     for (const width of [240, 296, 600, 880]) {
       for (let cut = 1; cut < 64; cut += 1) {
-        const pts = Array.from({ length: 64 }, (_, i) => ({ at: T0 + i * 6 * H, value: (i === 20 ? null : 20 * GB), otherScope: i < cut ? true : undefined }));
+        const pts = Array.from({ length: 64 }, (_, i) => ({
+          at: T0 + i * 6 * H,
+          value: i === 20 ? null : 20 * GB,
+          otherScope: i < cut ? true : undefined,
+        }));
         const layout = historyLayout({ width, points: pts, now: pts[63]!.at });
         const boxes = layout.topLabels.map(labelBox);
         for (const [i, b] of boxes.entries()) {
-          expect(b.left, `${width}px, cut ${cut}: "${layout.topLabels[i]!.text}"`).toBeGreaterThanOrEqual(layout.frame.left - 0.5);
-          expect(b.right, `${width}px, cut ${cut}: "${layout.topLabels[i]!.text}"`).toBeLessThanOrEqual(layout.frame.right + 0.5);
-          for (const c of boxes.slice(i + 1)) expect(b.right <= c.left || c.right <= b.left, `${width}px, cut ${cut}: labels overlap`).toBe(true);
+          expect(
+            b.left,
+            `${width}px, cut ${cut}: "${layout.topLabels[i]!.text}"`,
+          ).toBeGreaterThanOrEqual(layout.frame.left - 0.5);
+          expect(
+            b.right,
+            `${width}px, cut ${cut}: "${layout.topLabels[i]!.text}"`,
+          ).toBeLessThanOrEqual(layout.frame.right + 0.5);
+          for (const c of boxes.slice(i + 1))
+            expect(
+              b.right <= c.left || c.right <= b.left,
+              `${width}px, cut ${cut}: labels overlap`,
+            ).toBe(true);
         }
       }
     }
   });
 
   test("with no room either side of the rule, the scope change is captioned rather than clipped", () => {
-    const pts = Array.from({ length: 64 }, (_, i) => ({ at: T0 + i * 6 * H, value: 20 * GB, otherScope: i < 32 ? true : undefined }));
+    const pts = Array.from({ length: 64 }, (_, i) => ({
+      at: T0 + i * 6 * H,
+      value: 20 * GB,
+      otherScope: i < 32 ? true : undefined,
+    }));
     const layout = historyLayout({ width: 120, points: pts, now: pts[63]!.at });
     expect(layout.scopeBreaks[0]!.captioned).toBe(true);
     expect(layout.topLabels.map((l) => l.role)).not.toContain("scope");
@@ -596,7 +726,14 @@ describe("every in-plot label stays inside the plot (F2)", () => {
       width: 880,
       points: pts,
       now,
-      scenarios: [{ window: "short", name: "7-day", detail: "empty around 20 July 2026 if this rate holds", to: { at: now + 8 * DAY, value: 0 } }],
+      scenarios: [
+        {
+          window: "short",
+          name: "7-day",
+          detail: "empty around 20 July 2026 if this rate holds",
+          to: { at: now + 8 * DAY, value: 0 },
+        },
+      ],
     });
     const room = layout.frame.width - layout.frame.right;
     for (const l of layout.scenarioLabels) {
@@ -632,8 +769,18 @@ describe("a gutter label's whole box stays inside the chart (F6)", () => {
       points: pts,
       now,
       scenarios: [
-        { window: "short", name: "7-day", detail: "empty ~13 Jul", to: { at: now + 0.2 * DAY, value: 0 } },
-        { window: "long", name: "30-day", detail: "empty ~14 Jul", to: { at: now + 0.3 * DAY, value: 0 } },
+        {
+          window: "short",
+          name: "7-day",
+          detail: "empty ~13 Jul",
+          to: { at: now + 0.2 * DAY, value: 0 },
+        },
+        {
+          window: "long",
+          name: "30-day",
+          detail: "empty ~14 Jul",
+          to: { at: now + 0.3 * DAY, value: 0 },
+        },
       ],
     });
     expect(layout.scenarioLabels).toHaveLength(2);
@@ -649,8 +796,21 @@ describe("a gutter label's whole box stays inside the chart (F6)", () => {
 describe("the last measurement is not now's value (F5)", () => {
   test("a trailing missing observation: now is not measured, and no scenario starts from the older value", () => {
     const pts = series([30, 20, null].map((v) => (v === null ? null : v * GB)));
-    const scenarios: HistoryScenario[] = [{ window: "short", name: "7-day", detail: "empty ~20 Jul", to: { at: pts[2]!.at + 8 * DAY, value: 0 } }];
-    const layout = historyLayout({ width: 880, points: pts, now: pts[2]!.at, intervalMs: DAY, scenarios });
+    const scenarios: HistoryScenario[] = [
+      {
+        window: "short",
+        name: "7-day",
+        detail: "empty ~20 Jul",
+        to: { at: pts[2]!.at + 8 * DAY, value: 0 },
+      },
+    ];
+    const layout = historyLayout({
+      width: 880,
+      points: pts,
+      now: pts[2]!.at,
+      intervalMs: DAY,
+      scenarios,
+    });
     expect(layout.latest!.value).toBe(20 * GB);
     expect(layout.nowMeasured).toBe(false);
     expect(layout.scenarioLines).toEqual([]);
@@ -658,14 +818,26 @@ describe("the last measurement is not now's value (F5)", () => {
 
   test("a last measurement more than one interval before now is not now either", () => {
     const pts = series([30, 20]);
-    expect(historyLayout({ width: 880, points: pts, now: pts[1]!.at + 2 * DAY, intervalMs: DAY }).nowMeasured).toBe(false);
-    expect(historyLayout({ width: 880, points: pts, now: pts[1]!.at + 2 * H, intervalMs: DAY }).nowMeasured).toBe(true);
+    expect(
+      historyLayout({ width: 880, points: pts, now: pts[1]!.at + 2 * DAY, intervalMs: DAY })
+        .nowMeasured,
+    ).toBe(false);
+    expect(
+      historyLayout({ width: 880, points: pts, now: pts[1]!.at + 2 * H, intervalMs: DAY })
+        .nowMeasured,
+    ).toBe(true);
   });
 
   test("a measured current bucket is now, and another volume's last value never is", () => {
     const pts = series([30, 20, 16]);
     expect(historyLayout({ width: 880, points: pts, now: pts[2]!.at }).nowMeasured).toBe(true);
-    expect(historyLayout({ width: 880, points: series([30, 20, 16], { otherBefore: 3 }), now: pts[2]!.at }).nowMeasured).toBe(false);
+    expect(
+      historyLayout({
+        width: 880,
+        points: series([30, 20, 16], { otherBefore: 3 }),
+        now: pts[2]!.at,
+      }).nowMeasured,
+    ).toBe(false);
   });
 });
 
@@ -673,23 +845,39 @@ describe("the last measurement is not now's value (F5)", () => {
 
 describe("event boxes always fit the plot", () => {
   /** Every marker in exactly one cluster; every box inside the plot; no two boxes touching. */
-  function boxesHold(markers: Array<{ at: number; n: number; label: string }>, width: number, now: number, what: string) {
+  function boxesHold(
+    markers: Array<{ at: number; n: number; label: string }>,
+    width: number,
+    now: number,
+    what: string,
+  ) {
     const pts = Array.from({ length: 64 }, (_, i) => ({ at: T0 + i * 6 * H, value: 20 * GB }));
     const layout = historyLayout({ width, points: pts, now, markers });
     const { left, right } = layout.frame;
     const seen = layout.markers.flatMap((c) => c.markers.map((m) => m.n)).sort((a, b) => a - b);
-    expect(seen, `${what}: every event is in exactly one box`).toEqual(markers.map((m) => m.n).sort((a, b) => a - b));
-    const boxes = layout.markers.map((c) => [c.boxX - c.boxWidth / 2, c.boxX + c.boxWidth / 2] as const).sort((a, b) => a[0] - b[0]);
+    expect(seen, `${what}: every event is in exactly one box`).toEqual(
+      markers.map((m) => m.n).sort((a, b) => a - b),
+    );
+    const boxes = layout.markers
+      .map((c) => [c.boxX - c.boxWidth / 2, c.boxX + c.boxWidth / 2] as const)
+      .sort((a, b) => a[0] - b[0]);
     for (const [a, b] of boxes) {
       expect(a, `${what}: a box's left edge`).toBeGreaterThanOrEqual(left - 1e-6);
       expect(b, `${what}: a box's right edge`).toBeLessThanOrEqual(right + 1e-6);
     }
-    for (let i = 1; i < boxes.length; i += 1) expect(boxes[i]![0], `${what}: boxes overlap`).toBeGreaterThanOrEqual(boxes[i - 1]![1] - 1e-6);
+    for (let i = 1; i < boxes.length; i += 1)
+      expect(boxes[i]![0], `${what}: boxes overlap`).toBeGreaterThanOrEqual(
+        boxes[i - 1]![1] - 1e-6,
+      );
   }
 
   test("eighteen events in nine pairs at 296px: the first boxes stay inside the plot", () => {
     const now = T0 + 63 * 6 * H;
-    const markers = Array.from({ length: 18 }, (_, i) => ({ at: T0 + Math.floor(i / 2) * 2 * DAY + (i % 2) * 6 * H, n: i + 1, label: `event ${i + 1}` }));
+    const markers = Array.from({ length: 18 }, (_, i) => ({
+      at: T0 + Math.floor(i / 2) * 2 * DAY + (i % 2) * 6 * H,
+      n: i + 1,
+      label: `event ${i + 1}`,
+    }));
     // Two days apart: nine separate pairs, at x=-78 and x=-36 for the first two before the fix.
     boxesHold(markers, 296, now, "nine pairs");
   });
@@ -700,7 +888,11 @@ describe("event boxes always fit the plot", () => {
     for (const width of [240, 296, 600, 880]) {
       for (const count of [1, 2, 3, 5, 8, 13, 21, 34, 60]) {
         for (const spacing of [0, 0.002, 0.01, 0.03, 0.08, 0.2]) {
-          const markers = Array.from({ length: count }, (_, i) => ({ at: T0 + ((i * spacing * span) % span), n: i + 1, label: "e" }));
+          const markers = Array.from({ length: count }, (_, i) => ({
+            at: T0 + ((i * spacing * span) % span),
+            n: i + 1,
+            label: "e",
+          }));
           boxesHold(markers, width, now, `${width}px, ${count} events, spacing ${spacing}`);
         }
       }
@@ -714,10 +906,16 @@ describe("the y labels never leave the chart", () => {
     const long = (v: number) => `${(v / GB).toFixed(2)} gigabytes`;
     for (const width of [240, 296, 880]) {
       const layout = historyLayout({ width, points: pts, formatValue: long });
-      for (const t of layout.yTicks) expect(layout.frame.left - 6 - [...long(t.value)].length * 9.5 * 0.6, `${width}px "${long(t.value)}"`).toBeGreaterThanOrEqual(0);
+      for (const t of layout.yTicks)
+        expect(
+          layout.frame.left - 6 - [...long(t.value)].length * 9.5 * 0.6,
+          `${width}px "${long(t.value)}"`,
+        ).toBeGreaterThanOrEqual(0);
     }
     // Short labels keep the designed gutter.
-    expect(historyLayout({ width: 296, points: pts, formatValue: (v) => `${v / GB} GB` }).frame.left).toBe(44);
+    expect(
+      historyLayout({ width: 296, points: pts, formatValue: (v) => `${v / GB} GB` }).frame.left,
+    ).toBe(44);
   });
 });
 
@@ -736,25 +934,38 @@ describe("no two labels overlap, and all stay inside (property)", () => {
     };
   }
   const gb = (v: number) => `${Number((v / GB).toPrecision(3))} GB`;
-  const day = (at: number) => { const d = new Date(at); return `${d.getUTCDate()} ${["Jun", "Jul", "Aug"][d.getUTCMonth() - 5] ?? "Jan"}`; };
+  const day = (at: number) => {
+    const d = new Date(at);
+    return `${d.getUTCDate()} ${["Jun", "Jul", "Aug"][d.getUTCMonth() - 5] ?? "Jan"}`;
+  };
   const hit = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
   test("the reviewer's case: 150 GB available, 16.1 / 8.05 GB thresholds, 296px", () => {
     const pts = Array.from({ length: 64 }, (_, i) => ({ at: T0 + i * 6 * H, value: 150 * GB }));
-    const layout = historyLayout({ width: 296, points: pts, thresholds: { low: 16.1 * GB, veryLow: 8.05 * GB }, formatValue: gb });
+    const layout = historyLayout({
+      width: 296,
+      points: pts,
+      thresholds: { low: 16.1 * GB, veryLow: 8.05 * GB },
+      formatValue: gb,
+    });
     // Both bands are 6px tall: no room to keep two 12px labels apart in the
     // plot, so both move to the caption, with their copy intact.
     const bands = layout.labels.filter((l) => l.role.startsWith("band-"));
     expect(layout.bandsCaptioned).toBe(true);
     expect(bands).toHaveLength(0);
-    expect(layout.bandTexts.map((b) => b.text)).toEqual(["\u25b2 Very low < 8.05 GB", "\u25b3 Low < 16.1 GB"]);
+    expect(layout.bandTexts.map((b) => b.text)).toEqual([
+      "\u25b2 Very low < 8.05 GB",
+      "\u25b3 Low < 16.1 GB",
+    ]);
   });
 
   test("random y maxima, thresholds, events, scenarios and widths", () => {
     const next = rng(4559);
     for (let k = 0; k < 600; k += 1) {
-      const width = [136, 200, 240, 296, 360, 480, 599, 600, 720, 880, 1240][Math.floor(next() * 11)]!;
+      const width = [136, 200, 240, 296, 360, 480, 599, 600, 720, 880, 1240][
+        Math.floor(next() * 11)
+      ]!;
       const total = 10 ** (9 + next() * 4); // 1 GB .. 10 TB
       const level = total * (0.02 + next() * 0.96);
       const n = 2 + Math.floor(next() * 80);
@@ -767,40 +978,91 @@ describe("no two labels overlap, and all stay inside (property)", () => {
       }));
       const now = pts[n - 1]!.at;
       const thresholds = next() < 0.85 ? { low: total * 0.1, veryLow: total * 0.05 } : undefined;
-      const markers = Array.from({ length: Math.floor(next() * 12) }, (_, i) => ({ at: T0 + next() * (now - T0), n: i + 1, label: "e" }));
-      const scenarios: HistoryScenario[] = next() < 0.7
-        ? [
-            { window: "short", name: "7-day", detail: "empty ~20 Jul", to: { at: now + next() * 10 * DAY, value: next() < 0.5 ? 0 : level * next() } },
-            { window: "long", name: "30-day", detail: "empty ~28 Jul", to: { at: now + next() * 40 * DAY, value: next() < 0.5 ? 0 : level * next() } },
-          ]
-        : [];
-      const layout = historyLayout({ width, points: pts, now, intervalMs: 6 * H, thresholds, markers, scenarios, formatValue: gb, formatTick: day });
+      const markers = Array.from({ length: Math.floor(next() * 12) }, (_, i) => ({
+        at: T0 + next() * (now - T0),
+        n: i + 1,
+        label: "e",
+      }));
+      const scenarios: HistoryScenario[] =
+        next() < 0.7
+          ? [
+              {
+                window: "short",
+                name: "7-day",
+                detail: "empty ~20 Jul",
+                to: { at: now + next() * 10 * DAY, value: next() < 0.5 ? 0 : level * next() },
+              },
+              {
+                window: "long",
+                name: "30-day",
+                detail: "empty ~28 Jul",
+                to: { at: now + next() * 40 * DAY, value: next() < 0.5 ? 0 : level * next() },
+              },
+            ]
+          : [];
+      const layout = historyLayout({
+        width,
+        points: pts,
+        now,
+        intervalMs: 6 * H,
+        thresholds,
+        markers,
+        scenarios,
+        formatValue: gb,
+        formatTick: day,
+      });
       const { frame } = layout;
       const what = `case ${k}: ${width}px, total ${gb(total)}, level ${gb(level)}`;
       const boxes = layout.labels.map((l) => ({ l, b: textBox(l) }));
       for (const { l, b } of boxes) {
         const right = l.role === "now" ? frame.width : frame.right;
-        expect(b.x >= frame.left - 0.5 && b.x + b.width <= right + 0.5, `${what}: "${l.text}" across x`).toBe(true);
-        expect(b.y >= frame.top - 0.5 && b.y + b.height <= frame.bottom + 0.5, `${what}: "${l.text}" across y`).toBe(true);
+        expect(
+          b.x >= frame.left - 0.5 && b.x + b.width <= right + 0.5,
+          `${what}: "${l.text}" across x`,
+        ).toBe(true);
+        expect(
+          b.y >= frame.top - 0.5 && b.y + b.height <= frame.bottom + 0.5,
+          `${what}: "${l.text}" across y`,
+        ).toBe(true);
       }
-      const gutter = layout.scenarioLabels.map((g) => ({ x: frame.right + 6, y: g.y - SCENARIO_LABEL_BOX.above, width: 16 + 10 * 0.6 * 13, height: SCENARIO_LABEL_BOX.above + SCENARIO_LABEL_BOX.below }));
-      for (const g of gutter) expect(g.y >= -0.5 && g.y + g.height <= frame.height + 0.5, `${what}: a gutter label`).toBe(true);
+      const gutter = layout.scenarioLabels.map((g) => ({
+        x: frame.right + 6,
+        y: g.y - SCENARIO_LABEL_BOX.above,
+        width: 16 + 10 * 0.6 * 13,
+        height: SCENARIO_LABEL_BOX.above + SCENARIO_LABEL_BOX.below,
+      }));
+      for (const g of gutter)
+        expect(g.y >= -0.5 && g.y + g.height <= frame.height + 0.5, `${what}: a gutter label`).toBe(
+          true,
+        );
       const all = [...boxes.map((x) => x.b), ...gutter];
-      for (let i = 0; i < all.length; i += 1) for (let j = i + 1; j < all.length; j += 1) expect(hit(all[i]!, all[j]!), `${what}: two labels overlap`).toBe(false);
+      for (let i = 0; i < all.length; i += 1)
+        for (let j = i + 1; j < all.length; j += 1)
+          expect(hit(all[i]!, all[j]!), `${what}: two labels overlap`).toBe(false);
       // Tick labels: inside the chart and apart.
       const ticks = layout.xTicks.map((t) => {
         const w = t.now ? 3 * 9.5 * 0.6 : day(t.at).length * 9.5 * 0.6;
         return t.anchor === "start" ? [t.x, t.x + w] : [t.x - w / 2, t.x + w / 2];
       });
-      for (const [l, r] of ticks) expect(l >= -0.5 && r <= frame.width + 0.5, `${what}: a tick label`).toBe(true);
-      for (let i = 1; i < ticks.length; i += 1) expect(ticks[i]![0]! >= ticks[i - 1]![1]!, `${what}: tick labels overlap`).toBe(true);
+      for (const [l, r] of ticks)
+        expect(l >= -0.5 && r <= frame.width + 0.5, `${what}: a tick label`).toBe(true);
+      for (let i = 1; i < ticks.length; i += 1)
+        expect(ticks[i]![0]! >= ticks[i - 1]![1]!, `${what}: tick labels overlap`).toBe(true);
       // The axes' labels against each other: y labels end 6px left of the
       // plot, tick labels hang under it; the corner is where they could meet.
-      const tickBoxes = layout.xTicks.map((t, i) => ({ x: ticks[i]![0]!, y: frame.bottom + 13 - 9.5 * 1.02, width: ticks[i]![1]! - ticks[i]![0]!, height: 9.5 * 1.32 }));
-      const yBoxes = layout.yTicks.map((t) => textBox({ text: gb(t.value), x: frame.left - 6, y: t.y + 3, anchor: "end", size: 9.5 }));
+      const tickBoxes = layout.xTicks.map((t, i) => ({
+        x: ticks[i]![0]!,
+        y: frame.bottom + 13 - 9.5 * 1.02,
+        width: ticks[i]![1]! - ticks[i]![0]!,
+        height: 9.5 * 1.32,
+      }));
+      const yBoxes = layout.yTicks.map((t) =>
+        textBox({ text: gb(t.value), x: frame.left - 6, y: t.y + 3, anchor: "end", size: 9.5 }),
+      );
       for (const yb of yBoxes) {
         expect(yb.x, `${what}: a y label leaves the chart`).toBeGreaterThanOrEqual(-0.5);
-        for (const tb of tickBoxes) expect(hit(yb, tb), `${what}: a y label meets a tick label`).toBe(false);
+        for (const tb of tickBoxes)
+          expect(hit(yb, tb), `${what}: a y label meets a tick label`).toBe(false);
       }
     }
   });

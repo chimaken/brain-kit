@@ -73,7 +73,13 @@ describe("withheld candidates", () => {
     const { sendable, withheld } = partitionForRerank(pool, undefined);
     expect(sendable).toHaveLength(5);
     expect(withheld.size).toBe(0);
-    expect(mergeWithheld([...sendable].reverse(), withheld, 5).map((c) => c.id)).toEqual(["e", "d", "c", "b", "a"]);
+    expect(mergeWithheld([...sendable].reverse(), withheld, 5).map((c) => c.id)).toEqual([
+      "e",
+      "d",
+      "c",
+      "b",
+      "a",
+    ]);
   });
 });
 
@@ -81,7 +87,12 @@ describe("assertPermutation", () => {
   const input = [candidate({ id: "a" }), candidate({ id: "b", source: "calendar" })];
 
   test("accepts a reordering", () => {
-    expect(() => assertPermutation(input, [{ item: input[1], score: 0.9 }, { item: input[0], score: 0.1 }])).not.toThrow();
+    expect(() =>
+      assertPermutation(input, [
+        { item: input[1], score: 0.9 },
+        { item: input[0], score: 0.1 },
+      ]),
+    ).not.toThrow();
   });
 
   test("rejects a dropped candidate", () => {
@@ -89,8 +100,18 @@ describe("assertPermutation", () => {
   });
 
   test("rejects duplicates and strangers", () => {
-    expect(() => assertPermutation(input, [{ item: input[0], score: 1 }, { item: input[0], score: 1 }])).toThrow(/duplicate/);
-    expect(() => assertPermutation(input, [{ item: input[0], score: 1 }, { item: candidate({ id: "zzz" }), score: 1 }])).toThrow(/not one it was given/);
+    expect(() =>
+      assertPermutation(input, [
+        { item: input[0], score: 1 },
+        { item: input[0], score: 1 },
+      ]),
+    ).toThrow(/duplicate/);
+    expect(() =>
+      assertPermutation(input, [
+        { item: input[0], score: 1 },
+        { item: candidate({ id: "zzz" }), score: 1 },
+      ]),
+    ).toThrow(/not one it was given/);
   });
 
   test("identity is source + id, so the same id from two sources is two candidates", () => {
@@ -98,15 +119,33 @@ describe("assertPermutation", () => {
     const b = candidate({ id: "x", source: "calendar" });
     expect(candidateKey(a)).toBe("brain:x");
     expect(candidateKey(b)).toBe("calendar:x");
-    expect(() => assertPermutation([a, b], [{ item: b, score: 1 }, { item: a, score: 0 }])).not.toThrow();
+    expect(() =>
+      assertPermutation(
+        [a, b],
+        [
+          { item: b, score: 1 },
+          { item: a, score: 0 },
+        ],
+      ),
+    ).not.toThrow();
   });
 
   test("rejects an equal copy: the caller's objects must come back by reference", () => {
     const copy = { ...input[0] };
-    expect(() => assertPermutation(input, [{ item: copy, score: 1 }, { item: input[1], score: 0 }])).toThrow(/not one it was given/);
+    expect(() =>
+      assertPermutation(input, [
+        { item: copy, score: 1 },
+        { item: input[1], score: 0 },
+      ]),
+    ).toThrow(/not one it was given/);
   });
 
   test("rejects non-finite scores", () => {
-    expect(() => assertPermutation(input, [{ item: input[0], score: NaN }, { item: input[1], score: 1 }])).toThrow(/non-finite/);
+    expect(() =>
+      assertPermutation(input, [
+        { item: input[0], score: NaN },
+        { item: input[1], score: 1 },
+      ]),
+    ).toThrow(/non-finite/);
   });
 });

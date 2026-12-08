@@ -7,17 +7,12 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
  * (`2026-03-06T00:00:00.000Z`), violating the frontmatter schema. Normalize
  * Date values (top-level and inside arrays) back to YYYY-MM-DD strings.
  */
-export function normalizeFrontmatterDates(
-  data: Record<string, any>
-): Record<string, any> {
-  const toDateString = (v: any) =>
-    v instanceof Date ? v.toISOString().split("T")[0] : v;
+export function normalizeFrontmatterDates(data: Record<string, any>): Record<string, any> {
+  const toDateString = (v: any) => (v instanceof Date ? v.toISOString().split("T")[0] : v);
 
   const normalized: Record<string, any> = {};
   for (const [key, value] of Object.entries(data)) {
-    normalized[key] = Array.isArray(value)
-      ? value.map(toDateString)
-      : toDateString(value);
+    normalized[key] = Array.isArray(value) ? value.map(toDateString) : toDateString(value);
   }
   return normalized;
 }
@@ -32,14 +27,15 @@ export function normalizeFrontmatterDates(
  * date-like strings (they'd otherwise resolve as YAML timestamps), so bare
  * dates are restored inside the frontmatter block afterwards.
  */
-export function stringifyDocument(
-  content: string,
-  data: Record<string, any>
-): string {
-  const out = matter.stringify(parseFrontmatter(content, { dataOnly: true }), normalizeFrontmatterDates(data), {
-    flowLevel: 1,
-  } as any);
+export function stringifyDocument(content: string, data: Record<string, any>): string {
+  const out = matter.stringify(
+    parseFrontmatter(content, { dataOnly: true }),
+    normalizeFrontmatterDates(data),
+    {
+      flowLevel: 1,
+    } as any,
+  );
   return out.replace(/^---\n[\s\S]*?\n---/, (block) =>
-    block.replace(/^(\w[\w-]*): '(\d{4}-\d{2}-\d{2})'$/gm, "$1: $2")
+    block.replace(/^(\w[\w-]*): '(\d{4}-\d{2}-\d{2})'$/gm, "$1: $2"),
   );
 }

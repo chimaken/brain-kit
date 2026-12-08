@@ -66,7 +66,8 @@ interface DiagramPalette {
 }
 
 function palette(scheme: MermaidTheme): DiagramPalette {
-  const t = (name: TokenName) => scheme === "print" ? PRINT_TOKENS[name] : readToken(name, scheme);
+  const t = (name: TokenName) =>
+    scheme === "print" ? PRINT_TOKENS[name] : readToken(name, scheme);
   return {
     bg: t("diagram-bg"),
     node: t("diagram-node"),
@@ -95,7 +96,12 @@ function palette(scheme: MermaidTheme): DiagramPalette {
 }
 
 /** Expand a scale into the `${prefix}0..count-1` (or 1-based) shape mermaid wants. */
-function scale(series: string[], prefix: string, count: number, oneBased = false): Record<string, string> {
+function scale(
+  series: string[],
+  prefix: string,
+  count: number,
+  oneBased = false,
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (let i = 0; i < count; i++) {
     out[`${prefix}${oneBased ? i + 1 : i}`] = series[i % series.length]!;

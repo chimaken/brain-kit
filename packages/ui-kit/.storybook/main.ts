@@ -16,8 +16,20 @@ export default defineMain({
       // (#3800). The connection closes when the page lets it go.
       {
         name: "brain-held-avatar",
-        configureServer(server: { middlewares: { use: (path: string, handler: (req: { on: (event: string, fn: () => void) => void }, res: { end: () => void }) => void) => void } }) {
-          server.middlewares.use("/__held-avatar.svg", (req, res) => req.on("close", () => res.end()));
+        configureServer(server: {
+          middlewares: {
+            use: (
+              path: string,
+              handler: (
+                req: { on: (event: string, fn: () => void) => void },
+                res: { end: () => void },
+              ) => void,
+            ) => void;
+          };
+        }) {
+          server.middlewares.use("/__held-avatar.svg", (req, res) =>
+            req.on("close", () => res.end()),
+          );
         },
       },
     ],

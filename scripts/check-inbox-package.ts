@@ -2,11 +2,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 const flag = process.argv.indexOf("--root");
-if (flag < 0 || !process.argv[flag + 1]) throw new Error("check-inbox-package requires --root <consumer install>");
-const consumer = resolve(process.argv[flag + 1]), probe = mkdtempSync(join(consumer, ".inbox-package-probe-"));
+if (flag < 0 || !process.argv[flag + 1])
+  throw new Error("check-inbox-package requires --root <consumer install>");
+const consumer = resolve(process.argv[flag + 1]),
+  probe = mkdtempSync(join(consumer, ".inbox-package-probe-"));
 try {
   const script = join(probe, "probe.ts");
-  await Bun.write(script, `
+  await Bun.write(
+    script,
+    `
 import { createUiDb } from "@schlessera/brain-ui-server/internal";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -51,7 +55,15 @@ if (JSON.stringify(refused) !== JSON.stringify({ schema_version: 1, ok: false, e
   throw new Error("Packed nonempty restore was not refused");
 opened.close();
 console.log("packed inbox export/restore: populated state, versioned JSON and nonempty refusal pass");
-`);
-  const child = Bun.spawn([process.execPath, script], { cwd: consumer, stdout: "inherit", stderr: "inherit", stdin: "ignore" });
-  if (await child.exited !== 0) throw new Error("Packed operational recovery runtime failed");
-} finally { rmSync(probe, { recursive: true, force: true }); }
+`,
+  );
+  const child = Bun.spawn([process.execPath, script], {
+    cwd: consumer,
+    stdout: "inherit",
+    stderr: "inherit",
+    stdin: "ignore",
+  });
+  if ((await child.exited) !== 0) throw new Error("Packed operational recovery runtime failed");
+} finally {
+  rmSync(probe, { recursive: true, force: true });
+}

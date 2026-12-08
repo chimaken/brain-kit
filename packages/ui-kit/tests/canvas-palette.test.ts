@@ -23,7 +23,12 @@ const paper = (name: string): Rgb => parse(L[name]!).rgb;
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `canvas-slot-${n}`);
 const RAMP = [1, 2, 3, 4, 5].map((n) => `canvas-ramp-${n}`);
 const ROLES = ["canvas-root", "canvas-other"];
-const LENSES = ["canvas-lens-orphan", "canvas-lens-unreachable", "canvas-lens-broken", "canvas-lens-stale"];
+const LENSES = [
+  "canvas-lens-orphan",
+  "canvas-lens-unreachable",
+  "canvas-lens-broken",
+  "canvas-lens-stale",
+];
 /** The diagram's lines and text carry information; its three grounds are surfaces. */
 const DIAGRAM_MARKS = ["diagram-line", "diagram-cluster-border", "diagram-text"];
 const DIAGRAM_GROUNDS = ["diagram-bg", "diagram-node", "diagram-cluster"];

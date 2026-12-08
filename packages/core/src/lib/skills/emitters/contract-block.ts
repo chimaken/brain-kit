@@ -48,7 +48,11 @@ export interface ContractBlockHooks {
  * or overlapping markers, an unreadable installed contract, or a refusing hook
  * leave the file unchanged, with a warning.
  */
-export function upsertContractBlock(file: string, label: string, hooks: ContractBlockHooks = {}): ContractBlockResult {
+export function upsertContractBlock(
+  file: string,
+  label: string,
+  hooks: ContractBlockHooks = {},
+): ContractBlockResult {
   const result: ContractBlockResult = { written: [], removed: [], warnings: [] };
   const original = existsSync(file) ? readFileSync(file, "utf8") : null;
   const text = original ?? "";
@@ -60,12 +64,21 @@ export function upsertContractBlock(file: string, label: string, hooks: Contract
     [index, "old skills index"],
   ] as const) {
     if (scan.kind === "malformed") {
-      result.warnings.push(`${label} has ${scan.reason} for the ${block} block; left it unchanged, fix the markers by hand`);
+      result.warnings.push(
+        `${label} has ${scan.reason} for the ${block} block; left it unchanged, fix the markers by hand`,
+      );
       return result;
     }
   }
-  if (contract.kind === "present" && index.kind === "present" && contract.from < index.to && index.from < contract.to) {
-    result.warnings.push(`${label} has the contract and old skills index blocks overlapping; left it unchanged, fix the markers by hand`);
+  if (
+    contract.kind === "present" &&
+    index.kind === "present" &&
+    contract.from < index.to &&
+    index.from < contract.to
+  ) {
+    result.warnings.push(
+      `${label} has the contract and old skills index blocks overlapping; left it unchanged, fix the markers by hand`,
+    );
     return result;
   }
 
@@ -74,12 +87,16 @@ export function upsertContractBlock(file: string, label: string, hooks: Contract
     block = renderContractBlock(readFileSync(CONTRACT_FILE, "utf8"));
   } catch (e) {
     result.warnings.push(
-      `could not read the installed CONTRACT.md (${(e as Error).message}); left ${label} unchanged, check the @schlessera/brain installation and retry sync`
+      `could not read the installed CONTRACT.md (${(e as Error).message}); left ${label} unchanged, check the @schlessera/brain installation and retry sync`,
     );
     return result;
   }
 
-  if (index.kind === "present" && hooks.migrateIndex && !hooks.migrateIndex(text.slice(index.from, index.to), result)) {
+  if (
+    index.kind === "present" &&
+    hooks.migrateIndex &&
+    !hooks.migrateIndex(text.slice(index.from, index.to), result)
+  ) {
     return result;
   }
 

@@ -13,12 +13,41 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { isWithin } from "../src/safe-path";
 
 const PATHS = [
-  "", "/", "//", "/a", "/a/", "/a/b", "/a/b/", "/a/bc", "/a/b/c", "/a/b/../c", "/a/b/./c", "/a//b", "/A/b",
-  "/a/b\\c", "a", "a/", "a/b", "ab", "A", "..", "../a", "./a", ".git", ".git/x", ".gitx", "a\\b", "é/x",
+  "",
+  "/",
+  "//",
+  "/a",
+  "/a/",
+  "/a/b",
+  "/a/b/",
+  "/a/bc",
+  "/a/b/c",
+  "/a/b/../c",
+  "/a/b/./c",
+  "/a//b",
+  "/A/b",
+  "/a/b\\c",
+  "a",
+  "a/",
+  "a/b",
+  "ab",
+  "A",
+  "..",
+  "../a",
+  "./a",
+  ".git",
+  ".git/x",
+  ".gitx",
+  "a\\b",
+  "é/x",
 ];
 
 /** Each replaced shape: the expression as it was written, and its replacement. */
-const SHAPES: Array<{ name: string; legacy: (root: string, path: string) => boolean; now: (root: string, path: string) => boolean }> = [
+const SHAPES: Array<{
+  name: string;
+  legacy: (root: string, path: string) => boolean;
+  now: (root: string, path: string) => boolean;
+}> = [
   {
     name: "path === root || path.startsWith(`${root}/`)",
     legacy: (root, path) => path === root || path.startsWith(`${root}/`),
@@ -36,7 +65,8 @@ const SHAPES: Array<{ name: string; legacy: (root: string, path: string) => bool
   },
   {
     name: "path !== root && !path.startsWith(`${root}/`) && !root.startsWith(`${path}/`)",
-    legacy: (root, path) => path !== root && !path.startsWith(`${root}/`) && !root.startsWith(`${path}/`),
+    legacy: (root, path) =>
+      path !== root && !path.startsWith(`${root}/`) && !root.startsWith(`${path}/`),
     now: (root, path) => !isWithin(root, path) && !isWithin(path, root),
   },
   {
@@ -45,12 +75,17 @@ const SHAPES: Array<{ name: string; legacy: (root: string, path: string) => bool
       const rel = relative(root, path);
       return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`));
     },
-    now: (root, path) => isWithin(root, path, { resolvePaths: true, separator: sep, trailingSeparator: "boundary" }),
+    now: (root, path) =>
+      isWithin(root, path, { resolvePaths: true, separator: sep, trailingSeparator: "boundary" }),
   },
   {
     name: "protected-target `within`: `/` holds every absolute path",
     legacy: (root, path) => path === root || path.startsWith(root === sep ? root : `${root}${sep}`),
-    now: (root, path) => isWithin(root, path, { separator: sep, trailingSeparator: root === sep ? "boundary" : "append" }),
+    now: (root, path) =>
+      isWithin(root, path, {
+        separator: sep,
+        trailingSeparator: root === sep ? "boundary" : "append",
+      }),
   },
 ];
 
@@ -60,7 +95,8 @@ describe("each replaced inline shape keeps its answer", () => {
       const disagreements: string[] = [];
       for (const root of PATHS) {
         for (const path of PATHS) {
-          if (shape.legacy(root, path) !== shape.now(root, path)) disagreements.push(`${JSON.stringify(root)} ${JSON.stringify(path)}`);
+          if (shape.legacy(root, path) !== shape.now(root, path))
+            disagreements.push(`${JSON.stringify(root)} ${JSON.stringify(path)}`);
         }
       }
       expect(disagreements).toEqual([]);
@@ -87,9 +123,12 @@ describe("symlinks", () => {
     mkdirSync(join(base, "outside"));
     symlinkSync(join(base, "outside"), join(base, "root", "escape"));
     const through = join(base, "root", "escape", "file");
-    for (const shape of SHAPES.filter(s => !s.name.startsWith("path !=="))) {
-      expect({ shape: shape.name, legacy: shape.legacy(join(base, "root"), through), now: shape.now(join(base, "root"), through) })
-        .toEqual({ shape: shape.name, legacy: true, now: true });
+    for (const shape of SHAPES.filter((s) => !s.name.startsWith("path !=="))) {
+      expect({
+        shape: shape.name,
+        legacy: shape.legacy(join(base, "root"), through),
+        now: shape.now(join(base, "root"), through),
+      }).toEqual({ shape: shape.name, legacy: true, now: true });
     }
   });
 });

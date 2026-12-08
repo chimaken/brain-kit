@@ -7,7 +7,13 @@ import { GitHubLink, type GitHubPerson } from "./shared.js";
 import { COMMENT_MAX_CHARS } from "./GitHubComment.js";
 
 /** A review's state. `null` is a state the payload does not report, read as absent. */
-export type GitHubReviewState = "approved" | "changes-requested" | "commented" | "dismissed" | "review-requested" | null;
+export type GitHubReviewState =
+  | "approved"
+  | "changes-requested"
+  | "commented"
+  | "dismissed"
+  | "review-requested"
+  | null;
 
 /**
  * `GitHubReview` — a review is its own event in the thread, not a comment
@@ -34,27 +40,65 @@ export function GitHubReview(p: GitHubReviewProps) {
   const login = p.reviewer.login === null ? "@ghost" : `@${p.reviewer.login}`;
   const state = p.state ?? "not-reported";
   return (
-    <article style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }} aria-label={`Review by ${login}`} data-github-review="">
-      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "2px 8px", minWidth: 0 }}>
+    <article
+      style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}
+      aria-label={`Review by ${login}`}
+      data-github-review=""
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "2px 8px",
+          minWidth: 0,
+        }}
+      >
         <GitHubIdentity
           {...p.reviewer}
           meta={
-            <span style={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "0 8px" }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "0 8px",
+              }}
+            >
               <GitHubStateChip state={state} variant="inline" />
               {p.time ? <span>{p.time}</span> : null}
             </span>
           }
         />
-        <GitHubLink href={p.htmlUrl} name={`Review by ${login}`} style={{ marginInlineStart: "auto" }} />
+        <GitHubLink
+          href={p.htmlUrl}
+          name={`Review by ${login}`}
+          style={{ marginInlineStart: "auto" }}
+        />
       </div>
       {p.body ? (
         <div style={{ paddingInlineStart: 28 }}>
-          <UntrustedText text={p.body} source="GitHub" author={login} frame="rule" caption={false} lines={6} expandLabel="Show whole review" maxChars={COMMENT_MAX_CHARS} />
+          <UntrustedText
+            text={p.body}
+            source="GitHub"
+            author={login}
+            frame="rule"
+            caption={false}
+            lines={6}
+            expandLabel="Show whole review"
+            maxChars={COMMENT_MAX_CHARS}
+          />
         </div>
       ) : null}
       {p.lineComments && p.onShowLineComments && !p.children ? (
         <div style={{ paddingInlineStart: 28 }}>
-          <button type="button" className="bk-text-btn" data-tone="inherit" onClick={p.onShowLineComments} style={{ color: color.inkDim, fontSize: 12 }}>
+          <button
+            type="button"
+            className="bk-text-btn"
+            data-tone="inherit"
+            onClick={p.onShowLineComments}
+            style={{ color: color.inkDim, fontSize: 12 }}
+          >
             Show {p.lineComments} line {p.lineComments === 1 ? "comment" : "comments"}
           </button>
         </div>

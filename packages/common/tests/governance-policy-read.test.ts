@@ -9,18 +9,34 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import * as fs from "node:fs";
-import { linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { spyOn } from "bun:test";
-import { checkGovernancePolicy, GOVERNANCE_POLICY_MAX_BYTES, GOVERNANCE_POLICY_PATH } from "../src/governance-policy";
+import {
+  checkGovernancePolicy,
+  GOVERNANCE_POLICY_MAX_BYTES,
+  GOVERNANCE_POLICY_PATH,
+} from "../src/governance-policy";
 
-const policy = "---\nschema_version: 1\nprofiles:\n  interactive: governed\n---\nPenelope keeps the policy.\n";
-const replacement = "---\nschema_version: 1\nprofiles:\n  interactive: strict\n---\nThe suitors rewrote the policy.\n";
+const policy =
+  "---\nschema_version: 1\nprofiles:\n  interactive: governed\n---\nPenelope keeps the policy.\n";
+const replacement =
+  "---\nschema_version: 1\nprofiles:\n  interactive: strict\n---\nThe suitors rewrote the policy.\n";
 const sha = (text: string | Uint8Array) => createHash("sha256").update(text).digest("hex");
 const cleanup: Array<() => void> = [];
-afterEach(() => { for (const fn of cleanup.splice(0).reverse()) fn(); });
+afterEach(() => {
+  for (const fn of cleanup.splice(0).reverse()) fn();
+});
 
 function brain(content: string | null = policy) {
   const root = mkdtempSync(join(tmpdir(), "governance-read-"));
@@ -42,7 +58,10 @@ function onPolicyStat(hook?: () => void, size?: (real: number) => number) {
   const spy = spyOn(fs, "fstatSync").mockImplementation(((fd: number, options?: fs.StatOptions) => {
     const info = original(fd, options as never) as fs.Stats;
     if (!info.isFile()) return info;
-    if (!fired && hook) { fired = true; hook(); }
+    if (!fired && hook) {
+      fired = true;
+      hook();
+    }
     if (size) Object.defineProperty(info, "size", { value: size(info.size) });
     return info;
   }) as typeof fs.fstatSync);
@@ -52,17 +71,25 @@ function onPolicyStat(hook?: () => void, size?: (real: number) => number) {
 
 /** Largest single result either read API handed back for a descriptor. */
 function readHighWater() {
-  const readSync = fs.readSync, readFileSync = fs.readFileSync;
+  const readSync = fs.readSync,
+    readFileSync = fs.readFileSync;
   let most = 0;
   const a = spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
-    const n = (readSync as (...x: unknown[]) => number)(...args); most = Math.max(most, n); return n;
+    const n = (readSync as (...x: unknown[]) => number)(...args);
+    most = Math.max(most, n);
+    return n;
   }) as typeof fs.readSync);
-  const b = spyOn(fs, "readFileSync").mockImplementation(((...args: Parameters<typeof fs.readFileSync>) => {
+  const b = spyOn(fs, "readFileSync").mockImplementation(((
+    ...args: Parameters<typeof fs.readFileSync>
+  ) => {
     const out = (readFileSync as (...x: unknown[]) => Buffer | string)(...args);
     if (typeof args[0] === "number") most = Math.max(most, out.length);
     return out;
   }) as typeof fs.readFileSync);
-  cleanup.push(() => { a.mockRestore(); b.mockRestore(); });
+  cleanup.push(() => {
+    a.mockRestore();
+    b.mockRestore();
+  });
   return () => most;
 }
 
@@ -87,10 +114,19 @@ test("a valid policy is read with the hash of its exact bytes", () => {
 });
 
 test("a missing file and a missing ancestor both select defaults as missing", () => {
-  expect(checkGovernancePolicy(brain(null).root)).toMatchObject({ ok: true, status: "missing", content_hash: null, errors: [] });
+  expect(checkGovernancePolicy(brain(null).root)).toMatchObject({
+    ok: true,
+    status: "missing",
+    content_hash: null,
+    errors: [],
+  });
   const { root } = brain(null);
   rmSync(join(root, "context"), { recursive: true });
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: true, status: "missing", content_hash: null });
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: true,
+    status: "missing",
+    content_hash: null,
+  });
 });
 
 test("a symlinked policy file is refused, not followed", () => {
@@ -106,43 +142,70 @@ test("a symlinked ancestor is refused, not followed", () => {
   const { root } = brain();
   renameSync(join(root, "context"), join(root, "real-context"));
   symlinkSync(join(root, "real-context"), join(root, "context"));
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid", content_hash: null });
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: false,
+    status: "invalid",
+    content_hash: null,
+  });
 });
 
 test("a hardlinked policy file is refused", () => {
   const { root, path } = brain();
   linkSync(path, join(root, "alias.md"));
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid", errors: ["Policy must be a regular file without hardlink aliases"] });
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy must be a regular file without hardlink aliases"],
+  });
 });
 
 test("a FIFO at the policy name is refused without blocking", () => {
   const { path, root } = brain(null);
   const made = Bun.spawnSync(["mkfifo", path]);
   expect(made.exitCode).toBe(0);
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid", errors: ["Policy must be a regular file without hardlink aliases"] });
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy must be a regular file without hardlink aliases"],
+  });
 });
 
 test("an oversized policy is refused before its bytes are read", () => {
   const { root } = brain("x".repeat(GOVERNANCE_POLICY_MAX_BYTES + 1));
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid", errors: ["Policy exceeds the 1 MiB input bound"] });
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy exceeds the 1 MiB input bound"],
+  });
 });
 
 test("a short read (fewer bytes than the descriptor reported) is refused as a change", () => {
   const { root } = brain();
-  onPolicyStat(undefined, real => real + 16);
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid", errors: ["Policy changed while it was read; retry the check or repair the edit"] });
+  onPolicyStat(undefined, (real) => real + 16);
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy changed while it was read; retry the check or repair the edit"],
+  });
 });
 
 test("a file that grows during the read is refused as a change", () => {
   const { root, path } = brain();
   onPolicyStat(() => fs.appendFileSync(path, "Antinous appended this.\n"));
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid", errors: ["Policy changed while it was read; retry the check or repair the edit"] });
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy changed while it was read; retry the check or repair the edit"],
+  });
 });
 
 test("a file that grows past the bound after its size check never loads more than the bound", () => {
   const { root, path } = brain();
   const highWater = readHighWater();
-  onPolicyStat(() => fs.appendFileSync(path, "x".repeat(4 * GOVERNANCE_POLICY_MAX_BYTES)), () => policy.length);
+  onPolicyStat(
+    () => fs.appendFileSync(path, "x".repeat(4 * GOVERNANCE_POLICY_MAX_BYTES)),
+    () => policy.length,
+  );
   expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid" });
   expect(highWater()).toBeLessThanOrEqual(GOVERNANCE_POLICY_MAX_BYTES + 1);
 });
@@ -153,7 +216,11 @@ test("an ancestor replaced while the policy is read is refused on Linux (the wri
   const fired = onPolicyStat(() => replaceAncestry(root));
   const checked = checkGovernancePolicy(root);
   expect(fired()).toBe(true);
-  expect(checked, "GOVERNANCE_READ_LINUX_ANCESTRY_RECHECK").toMatchObject({ ok: false, status: "invalid", errors: ["Policy ancestry changed while it was read"] });
+  expect(checked, "GOVERNANCE_READ_LINUX_ANCESTRY_RECHECK").toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy ancestry changed while it was read"],
+  });
 });
 
 test("an ancestor removed while the policy is read is refused, not reported missing (non-Linux traversal)", () => {
@@ -162,12 +229,20 @@ test("an ancestor removed while the policy is read is refused, not reported miss
   const fired = onPolicyStat(() => renameSync(join(root, "context"), join(root, "old-context")));
   const checked = checkGovernancePolicy(root);
   expect(fired()).toBe(true);
-  expect(checked, "GOVERNANCE_READ_REMOVED_ANCESTOR_IS_NOT_MISSING").toMatchObject({ ok: false, status: "invalid", errors: ["Policy ancestry changed while it was read"] });
+  expect(checked, "GOVERNANCE_READ_REMOVED_ANCESTOR_IS_NOT_MISSING").toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy ancestry changed while it was read"],
+  });
 });
 
 test("an ancestor replaced while the policy is read is refused (non-Linux traversal)", () => {
   const { root } = brain();
   withPlatform("darwin");
   onPolicyStat(() => replaceAncestry(root));
-  expect(checkGovernancePolicy(root)).toMatchObject({ ok: false, status: "invalid", errors: ["Policy ancestry changed while it was read"] });
+  expect(checkGovernancePolicy(root)).toMatchObject({
+    ok: false,
+    status: "invalid",
+    errors: ["Policy ancestry changed while it was read"],
+  });
 });

@@ -296,7 +296,7 @@ request. Known spend and larger reported overruns always remain fully charged
 The evidence is the offline installed-runtime continuation fixture from
 #1578: Claude sends a second request after the checkpoint, held open before
 any usage arrives, while pi stops at the completed boundary in the same case
-(`test("an escalated API turn retains completed response usage without a final provider result"`,
+(`"an escalated API turn retains completed response usage without a final provider result"`,
 `tests/autonomous-dispatch.test.ts`). The assertions require Claude's
 $0.000008 completed spend plus a $0.062 allowance to settle at $0.062008,
 and pi to settle at $0.000008. The fixture can fail on insufficient allowance;

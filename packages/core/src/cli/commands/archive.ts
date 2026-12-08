@@ -21,8 +21,12 @@ export const archiveCommand: CoreCommand = {
     // No db: the archiver opens its own handle with the configured width and
     // migrates the vector schema before it reindexes.
     const result = await archiveWithReindex(
-      { root: cli.brain.root, taxonomy: cli.brain.taxonomy, embeddingDimensions: embeddingDims(cli.embeddings) },
-      { path: relPath, dryRun: flags["dry-run"] === true }
+      {
+        root: cli.brain.root,
+        taxonomy: cli.brain.taxonomy,
+        embeddingDimensions: embeddingDims(cli.embeddings),
+      },
+      { path: relPath, dryRun: flags["dry-run"] === true },
     );
 
     emit(cli.json, result, () => {

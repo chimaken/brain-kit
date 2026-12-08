@@ -15,12 +15,17 @@ export function useBackendName(): (backendId: string | undefined) => string {
   const available = useProviderStore((s) => s.available);
   const unavailable = useProviderStore((s) => s.unavailable);
   // A new function only when the lists change: the Sessions list memoizes its rows on it (#4892).
-  return useCallback((backendId: string | undefined) => {
-    if (!backendId) return "another backend";
-    return available.find((profile) => profile.backendId === backendId)?.label
-      ?? unavailable.find((profile) => profile.backendId === backendId)?.label
-      ?? backendId;
-  }, [available, unavailable]);
+  return useCallback(
+    (backendId: string | undefined) => {
+      if (!backendId) return "another backend";
+      return (
+        available.find((profile) => profile.backendId === backendId)?.label ??
+        unavailable.find((profile) => profile.backendId === backendId)?.label ??
+        backendId
+      );
+    },
+    [available, unavailable],
+  );
 }
 
 /**
@@ -50,13 +55,20 @@ export function HandoffCard({ content }: { content: string }) {
           <Label text="Handoff from" icon="history" />
           <div className="mt-1 truncate text-sm text-foreground">
             {title}
-            {source?.backendId ? <span className="text-muted-foreground"> · {backendName(source.backendId)}</span> : null}
+            {source?.backendId ? (
+              <span className="text-muted-foreground"> · {backendName(source.backendId)}</span>
+            ) : null}
           </div>
         </div>
         {source ? (
-          <TextButton tone="link" label="Open" iconEnd="next"
+          <TextButton
+            tone="link"
+            label="Open"
+            iconEnd="next"
             style={{ marginRight: -8, marginTop: -8, flexShrink: 0 }}
-            ariaLabel={`Open source chat: ${title}`} onClick={() => openSession(source.sessionId)} />
+            ariaLabel={`Open source chat: ${title}`}
+            onClick={() => openSession(source.sessionId)}
+          />
         ) : null}
       </div>
 
@@ -66,21 +78,31 @@ export function HandoffCard({ content }: { content: string }) {
         {linkifyPaths(summary)}
       </div>
       {long ? (
-        <TextButton tone="link" label={expanded ? "Show less" : "Show all"}
-          style={{ marginLeft: -8 }} expanded={expanded} onClick={() => setExpanded((v) => !v)} />
+        <TextButton
+          tone="link"
+          label={expanded ? "Show less" : "Show all"}
+          style={{ marginLeft: -8 }}
+          expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        />
       ) : null}
 
       {references.length > 0 ? (
         <ul aria-label="References" className="mt-2 flex flex-wrap gap-1.5">
           {references.map((path) => (
-            <li key={path} className="rounded-md border border-border px-2 py-1 font-mono text-[11px] text-foreground">
+            <li
+              key={path}
+              className="rounded-md border border-border px-2 py-1 font-mono text-[11px] text-foreground"
+            >
               {linkifyPaths(path)}
             </li>
           ))}
         </ul>
       ) : null}
 
-      <p className="mt-3 text-xs text-muted-foreground">This chat only knows what is in this card.</p>
+      <p className="mt-3 text-xs text-muted-foreground">
+        This chat only knows what is in this card.
+      </p>
     </section>
   );
 }
@@ -90,16 +112,33 @@ export function HandoffCard({ content }: { content: string }) {
  * continued elsewhere, linking to the new chat. The source stays usable;
  * the row keeps its place when the conversation goes on.
  */
-export function HandoffMarker({ sessionId, backendId, title }: { sessionId: string; backendId?: string; title: string | null }) {
+export function HandoffMarker({
+  sessionId,
+  backendId,
+  title,
+}: {
+  sessionId: string;
+  backendId?: string;
+  title: string | null;
+}) {
   const openSession = useOpenSession();
   const backendName = useBackendName();
   const where = backendName(backendId);
   return (
-    <div role="note" data-handoff-marker="" className="my-2 flex items-center gap-3 text-xs text-muted-foreground">
+    <div
+      role="note"
+      data-handoff-marker=""
+      className="my-2 flex items-center gap-3 text-xs text-muted-foreground"
+    >
       <span aria-hidden className="h-px flex-1 bg-border" />
       <span title={title ?? undefined}>
-        <TextButton tone="link" label={`Continued in a new chat on ${where}`} iconEnd="next"
-          ariaLabel={`Continued in a new chat on ${where}: open`} onClick={() => openSession(sessionId)} />
+        <TextButton
+          tone="link"
+          label={`Continued in a new chat on ${where}`}
+          iconEnd="next"
+          ariaLabel={`Continued in a new chat on ${where}: open`}
+          onClick={() => openSession(sessionId)}
+        />
       </span>
       <span aria-hidden className="h-px flex-1 bg-border" />
     </div>

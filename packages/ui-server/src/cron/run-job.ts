@@ -17,7 +17,12 @@ import { cronJobClass, type HostBoundary } from "../brain/host-boundary.js";
 import { parseSyncResult, syncActivityAttrs, syncMessage } from "../brain/sync-result.js";
 import { execWrapperSpawnOptions } from "@schlessera/brain-ui-sdk/internal";
 import type { JobRepositories } from "./job-repositories.js";
-import { githubRepositoryOf, startModuleGitHubRelay, type ModuleGitHubRelay, type ModuleGitHubRelayOptions } from "../github/module-relay.js";
+import {
+  githubRepositoryOf,
+  startModuleGitHubRelay,
+  type ModuleGitHubRelay,
+  type ModuleGitHubRelayOptions,
+} from "../github/module-relay.js";
 import { wrapCommand } from "@schlessera/brain-ui-sdk/server";
 
 /** Tail of stderr retained for the cron_runs error row. */
@@ -35,7 +40,9 @@ const READ_ONLY_BOUNDARY_HINT =
 
 /** A read-only write in the job's own stderr that nothing above it already explained. */
 function readOnlyWithoutBoundary(stderr: string): boolean {
-  return /\bEROFS\b|read-only file system/i.test(stderr) && !stderr.includes("host execution boundary");
+  return (
+    /\bEROFS\b|read-only file system/i.test(stderr) && !stderr.includes("host execution boundary")
+  );
 }
 
 /** The host refused a job before starting it, such as for a repository the operator has not allowed (#3380). */
@@ -68,7 +75,12 @@ interface SpawnedJob {
 
 interface RunRecorder {
   /** `attrs` join the root span's own on its terminal write. */
-  finish(error: string | undefined, output: string, exitCode: number, attrs?: Record<string, string>): void;
+  finish(
+    error: string | undefined,
+    output: string,
+    exitCode: number,
+    attrs?: Record<string, string>,
+  ): void;
   /** One event on the run's root span; fail-open. */
   event?(type: string, payload: unknown): void;
   close(): void;
@@ -112,7 +124,7 @@ interface RunJobDependencies {
       stderr: "pipe";
       env: Record<string, string | undefined>;
       cwd?: string;
-    }
+    },
   ) => SpawnedJob;
   sinkPath?: string;
   startRecord?: (
@@ -120,7 +132,7 @@ interface RunJobDependencies {
     sinkPath: string,
     command: string[],
     dbPath: string,
-    stderr: TextSink
+    stderr: TextSink,
   ) => Promise<RunRecorder | null>;
   removeSink?: (path: string) => void;
 }
@@ -131,7 +143,11 @@ function messageOf(error: unknown): string {
 
 function writeLine(sink: TextSink, text: string): void {
   // The diagnostic channel itself failed: there is nowhere left to report it.
-  try { sink.write(`${text}\n`); } catch { /* Logging cannot stop the job. */ }
+  try {
+    sink.write(`${text}\n`);
+  } catch {
+    /* Logging cannot stop the job. */
+  }
 }
 
 /**
@@ -153,14 +169,18 @@ function trackingDiagnostics(stderr: TextSink): (stage: string, error: unknown) 
 async function teeStream(
   stream: ReadableStream<Uint8Array>,
   sink: TextSink,
-  onText: (text: string) => void
+  onText: (text: string) => void,
 ): Promise<void> {
   const decoder = new TextDecoder();
   let forwarding = true;
   const forward = async (text: string) => {
     onText(text);
     if (!forwarding) return;
-    try { await sink.write(text); } catch { forwarding = false; }
+    try {
+      await sink.write(text);
+    } catch {
+      forwarding = false;
+    }
   };
   for await (const chunk of stream) {
     await forward(decoder.decode(chunk, { stream: true }));
@@ -201,7 +221,7 @@ async function startRecord(
   sinkPath: string,
   command: string[],
   dbPath: string,
-  stderr: TextSink
+  stderr: TextSink,
 ): Promise<RunRecorder | null> {
   let db: ReturnType<typeof openSharedUiDb> | undefined;
   const trackingFailed = trackingDiagnostics(stderr);
@@ -219,7 +239,7 @@ async function startRecord(
           store,
           sinkPath,
           { runId, rootSpanId, jobName: name },
-          sinkOffset
+          sinkOffset,
         );
         sinkOffset = result.offset;
       } catch (error) {
@@ -241,7 +261,11 @@ async function startRecord(
 
     return {
       event(type, payload) {
-        try { store.appendEvent(rootSpanId, type, payload); } catch (error) { trackingFailed(`${type} event`, error); }
+        try {
+          store.appendEvent(rootSpanId, type, payload);
+        } catch (error) {
+          trackingFailed(`${type} event`, error);
+        }
       },
       finish(error, output, exitCode, attrs) {
         record.finish(error);
@@ -278,11 +302,12 @@ async function startRecord(
       },
     };
   } catch (error) {
-    try { db?.close(); } catch (closeError) { trackingFailed("database close", closeError); }
-    writeLine(
-      stderr,
-      `[cron-run] tracking unavailable (job runs anyway): ${messageOf(error)}`
-    );
+    try {
+      db?.close();
+    } catch (closeError) {
+      trackingFailed("database close", closeError);
+    }
+    writeLine(stderr, `[cron-run] tracking unavailable (job runs anyway): ${messageOf(error)}`);
     return null;
   }
 }
@@ -290,17 +315,22 @@ async function startRecord(
 /** Run a job as argv (never through a shell) and return its exact exit code. */
 export async function runJob(
   options: RunJobOptions,
-  dependencies: RunJobDependencies = {}
+  dependencies: RunJobDependencies = {},
 ): Promise<number> {
   const stdout = options.stdout ?? process.stdout;
   const stderr = options.stderr ?? process.stderr;
   const sinkPath =
-    dependencies.sinkPath ??
-    `/tmp/brain-activity-sink-${process.pid}-${Date.now()}.jsonl`;
+    dependencies.sinkPath ?? `/tmp/brain-activity-sink-${process.pid}-${Date.now()}.jsonl`;
   const beginRecord = dependencies.startRecord ?? startRecord;
   let recorder: RunRecorder | null = null;
   try {
-    recorder = await beginRecord(options.jobName, sinkPath, options.command, options.dbPath, stderr);
+    recorder = await beginRecord(
+      options.jobName,
+      sinkPath,
+      options.command,
+      options.dbPath,
+      stderr,
+    );
   } catch (error) {
     writeLine(stderr, `[cron-run] tracking unavailable (job runs anyway): ${messageOf(error)}`);
   }
@@ -318,7 +348,8 @@ export async function runJob(
   // A job's module GitHub relay (#4259) lives exactly as long as its run.
   let githubRelay: ModuleGitHubRelay | undefined;
   try {
-    const spawn = dependencies.spawn ?? ((command, spawnOptions) => Bun.spawn(command, spawnOptions));
+    const spawn =
+      dependencies.spawn ?? ((command, spawnOptions) => Bun.spawn(command, spawnOptions));
     // Through the exec wrapper like every other child. A scheduled job runs a
     // command out of the brain repository, which makes it the same class of
     // input as an agent tool call — and the recorder around it stays outside
@@ -345,28 +376,51 @@ export async function runJob(
     let proc: SpawnedJob;
     const inWorker = !trusted && Boolean(options.boundary?.isolated());
     if (inWorker && options.boundary) {
-      const access = !syncJob && options.repositories ? await options.repositories(options.jobName, options.command) : undefined;
-      for (const note of access?.notes ?? []) writeLine(stderr, `[cron-run] ${options.jobName}: ${note}`);
+      const access =
+        !syncJob && options.repositories
+          ? await options.repositories(options.jobName, options.command)
+          : undefined;
+      for (const note of access?.notes ?? [])
+        writeLine(stderr, `[cron-run] ${options.jobName}: ${note}`);
       if (access && !access.ok) throw new JobRefusedError(access.reason);
       // The sink is the one host file the job may append to.
       closeSync(openSync(sinkPath, "a", 0o600));
       // Its granted GitHub repositories' API, through a per-run host relay (#4259).
-      const githubRepositories = access?.ok ? access.repositories.map(repository => githubRepositoryOf(repository.url)).filter((name): name is string => name !== null) : [];
+      const githubRepositories = access?.ok
+        ? access.repositories
+            .map((repository) => githubRepositoryOf(repository.url))
+            .filter((name): name is string => name !== null)
+        : [];
       if (githubRepositories.length && options.githubRelay) {
         if (options.githubRelay.invalid?.length)
-          writeLine(stderr, `[cron-run] ${options.jobName}: BRAIN_UI_MODULE_GITHUB_WRITES ignores invalid entries (expected https://github.com/<owner>/<repo>#issue_comment or #issue_state): ${options.githubRelay.invalid.join(", ")}`);
+          writeLine(
+            stderr,
+            `[cron-run] ${options.jobName}: BRAIN_UI_MODULE_GITHUB_WRITES ignores invalid entries (expected https://github.com/<owner>/<repo>#issue_comment or #issue_state): ${options.githubRelay.invalid.join(", ")}`,
+          );
         const { invalid: _invalid, ...relayOptions } = options.githubRelay;
-        githubRelay = startModuleGitHubRelay({ ...relayOptions, repositories: githubRepositories,
+        githubRelay = startModuleGitHubRelay({
+          ...relayOptions,
+          repositories: githubRepositories,
           // Each write reaches the run's own output too, so it is recorded even where Activity tracking is unavailable.
-          observe: write => {
-            writeLine(stderr, `[cron-run] ${options.jobName}: github_write ${write.operation} ${write.repository}#${write.number} status ${write.status}`);
+          observe: (write) => {
+            writeLine(
+              stderr,
+              `[cron-run] ${options.jobName}: github_write ${write.operation} ${write.repository}#${write.number} status ${write.status}`,
+            );
             recorder?.event?.("github_write", write);
-          } });
+          },
+        });
       }
-      proc = await options.boundary.launch({ argv: options.command, env, ...cronJobClass(options.jobName),
-        purpose: `cron ${options.jobName}`, writeFiles: [sinkPath], ...(syncJob ? { sync: true } : {}),
+      proc = await options.boundary.launch({
+        argv: options.command,
+        env,
+        ...cronJobClass(options.jobName),
+        purpose: `cron ${options.jobName}`,
+        writeFiles: [sinkPath],
+        ...(syncJob ? { sync: true } : {}),
         ...(access?.ok && access.repositories.length ? { repositories: access.repositories } : {}),
-        ...(githubRelay ? { githubRelay: githubRelay.dir } : {}) });
+        ...(githubRelay ? { githubRelay: githubRelay.dir } : {}),
+      });
     } else {
       proc = spawn(wrapCommand(options.command, cronExec.wrapper), {
         stdin: "inherit",
@@ -374,7 +428,9 @@ export async function runJob(
         stderr: "pipe",
         env,
         // A brain that is not there leaves the job where the runner started, as before.
-        ...(!trusted && options.brainPath && existsSync(options.brainPath) ? { cwd: options.brainPath } : {}),
+        ...(!trusted && options.brainPath && existsSync(options.brainPath)
+          ? { cwd: options.brainPath }
+          : {}),
         ...execWrapperSpawnOptions(cronExec.wrapper),
       });
     }
@@ -395,16 +451,17 @@ export async function runJob(
     // The launch frees its writer gate only once its worker's stdio is
     // released (#2863); the host's database closes right after this job.
     await proc.settled;
-    const publication=proc.gitPublication;
-    if(publication){
-      spanAttrs={...spanAttrs,"maintenance.git_publication":JSON.stringify(publication)};
-      recorder?.event?.("git_publication",publication);
-      if(publication.state==="discarded"){
-        const notice=`git_publication_discarded: ${publication.reason}`;
-        writeLine(stderr,`[cron-run] ${notice}`);outputTail=appendTail(outputTail,notice+"\n",OUTPUT_TAIL_CHARS);
+    const publication = proc.gitPublication;
+    if (publication) {
+      spanAttrs = { ...spanAttrs, "maintenance.git_publication": JSON.stringify(publication) };
+      recorder?.event?.("git_publication", publication);
+      if (publication.state === "discarded") {
+        const notice = `git_publication_discarded: ${publication.reason}`;
+        writeLine(stderr, `[cron-run] ${notice}`);
+        outputTail = appendTail(outputTail, notice + "\n", OUTPUT_TAIL_CHARS);
         // A complete, successful process with no usable report did not prove
         // packing publication. Keep its exit code, but record the host failure.
-        if(publication.reason?.startsWith("maintenance_report_"))errorMessage=notice;
+        if (publication.reason?.startsWith("maintenance_report_")) errorMessage = notice;
       }
     }
     for (const outcome of outcomes.slice(0, 2)) {
@@ -415,9 +472,11 @@ export async function runJob(
     if (held) {
       const text = held.release();
       const result = text === null ? null : parseSyncResult(text);
-      const readable = result ? `${syncMessage(result)}\n` : text ?? "";
+      const readable = result ? `${syncMessage(result)}\n` : (text ?? "");
       if (readable) {
-        try { await stdout.write(readable); } catch (error) {
+        try {
+          await stdout.write(readable);
+        } catch (error) {
           writeLine(stderr, `[cron-run] failed to write the sync report: ${messageOf(error)}`);
         }
       }
@@ -434,7 +493,11 @@ export async function runJob(
       errorMessage = trimmedTail ? `${cause}; stderr tail: ${trimmedTail}` : cause;
       if (inWorker && readOnlyWithoutBoundary(stderrTail)) {
         writeLine(stderr, `[cron-run] ${options.jobName}: ${READ_ONLY_BOUNDARY_HINT}`);
-        outputTail = appendTail(outputTail, `[cron-run] ${READ_ONLY_BOUNDARY_HINT}\n`, OUTPUT_TAIL_CHARS);
+        outputTail = appendTail(
+          outputTail,
+          `[cron-run] ${READ_ONLY_BOUNDARY_HINT}\n`,
+          OUTPUT_TAIL_CHARS,
+        );
         errorMessage = `${READ_ONLY_BOUNDARY_HINT} (${errorMessage})`;
       }
     }
@@ -449,7 +512,9 @@ export async function runJob(
     }
   }
 
-  try { await githubRelay?.stop(); } catch (error) {
+  try {
+    await githubRelay?.stop();
+  } catch (error) {
     writeLine(stderr, `[cron-run] failed to stop the module GitHub relay: ${messageOf(error)}`);
   }
 
@@ -459,7 +524,9 @@ export async function runJob(
     } catch (error) {
       writeLine(stderr, `[cron-run] failed to record run outcome: ${messageOf(error)}`);
     } finally {
-      try { recorder.close(); } catch (error) {
+      try {
+        recorder.close();
+      } catch (error) {
         writeLine(stderr, `[cron-run] failed to close tracking: ${messageOf(error)}`);
       }
     }
@@ -470,7 +537,10 @@ export async function runJob(
   } catch (error) {
     // Never emitted, or already gone, is the normal case; anything else is not.
     if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT")
-      writeLine(stderr, `[cron-run] failed to remove the span sink ${sinkPath}: ${messageOf(error)}`);
+      writeLine(
+        stderr,
+        `[cron-run] failed to remove the span sink ${sinkPath}: ${messageOf(error)}`,
+      );
   }
 
   return exitCode;

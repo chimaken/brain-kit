@@ -19,7 +19,8 @@ describe("storage breakdown copy (#4544 Q2–Q5)", () => {
     expect(storageUnknownReason("root-budget")).toBe("too many stores to measure in one scan");
     expect(storageUnknownReason("partial")).toBe(STORAGE_PARTIAL_REASON);
     expect(STORAGE_PARTIAL_REASON).toBe("size so far · scan stopped early");
-    for (const other of [null, undefined, "", "EACCES", "something-new"]) expect(storageUnknownReason(other)).toBe("not measured");
+    for (const other of [null, undefined, "", "EACCES", "something-new"])
+      expect(storageUnknownReason(other)).toBe("not measured");
   });
 
   test("the legend's unknown chip counts stores, singular and plural", () => {
@@ -50,7 +51,10 @@ describe("storage breakdown copy (#4544 Q2–Q5)", () => {
     expect(eligibilityCopy("kept", "tracked by Git")).toBe("Kept · tracked by Git");
     expect(eligibilityCopy("cant-tell", "not measured")).toBe("Can't tell · not measured");
     expect(selectionCopy(2, "5.0 GB", "on disk")).toBe("2 selected · 5.0 GB on disk");
-    expect(selectionCopy(3, "5.0 GB", "on disk", true)).toBe("3 selected · 5.0 GB on disk + ? unknown");
-    for (const copy of [selectionCopy(1, "1 GB", "file size"), unknownStoresCopy(3)]) expect(copy).not.toMatch(/\bfree\b|freed/i);
+    expect(selectionCopy(3, "5.0 GB", "on disk", true)).toBe(
+      "3 selected · 5.0 GB on disk + ? unknown",
+    );
+    for (const copy of [selectionCopy(1, "1 GB", "file size"), unknownStoresCopy(3)])
+      expect(copy).not.toMatch(/\bfree\b|freed/i);
   });
 });

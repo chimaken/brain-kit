@@ -6,7 +6,12 @@ import { ScreenBody } from "../../src/chrome/ScreenBody.js";
 import { ScreenHeader } from "../../src/chrome/ScreenHeader.js";
 import { MicButton } from "../../src/voice/MicButton.js";
 import { StartCard } from "../../src/voice/StartCard.js";
-import { SpokenTurn, UncertainWord, UnplayedText, VoiceToolChip } from "../../src/voice/SpokenTurn.js";
+import {
+  SpokenTurn,
+  UncertainWord,
+  UnplayedText,
+  VoiceToolChip,
+} from "../../src/voice/SpokenTurn.js";
 import { VoiceControlButton } from "../../src/voice/VoiceControlButton.js";
 import { VoiceField, VoiceText } from "../../src/voice/VoiceField.js";
 import { phone } from "../_phone.js";
@@ -29,14 +34,20 @@ const meta = preview.meta({
 const header = <ScreenHeader variant="nav" title="Raft launch" back />;
 
 const ask = "What’s left before the raft launches?";
-const answer = "Two things: the timber tally and a cask for the water. The cask is the one at risk.";
+const answer =
+  "Two things: the timber tally and a cask for the water. The cask is the one at risk.";
 
 /** D3: the field fills amber and the words land in it. */
 export const Dictating = meta.story({
   render: () => (
     <>
       {header}
-      <ScreenBody padding="14px 16px 10px" gap={12} overflow="auto" style={{ justifyContent: "flex-end" }}>
+      <ScreenBody
+        padding="14px 16px 10px"
+        gap={12}
+        overflow="auto"
+        style={{ justifyContent: "flex-end" }}
+      >
         <MessageBubble role="user" text={ask} actions={false} />
         <MessageBubble role="brain" text={answer} actions={false} />
       </ScreenBody>
@@ -47,7 +58,9 @@ export const Dictating = meta.story({
           label={{ icon: "mic", word: "Listening" }}
           meter="level"
           level={0.8}
-          trailing={<VoiceControlButton name="Finish dictation" icon="confirm" tone="you" onClick={fn()} />}
+          trailing={
+            <VoiceControlButton name="Finish dictation" icon="confirm" tone="you" onClick={fn()} />
+          }
         >
           <VoiceText text="Ask Calypso about the axe" partial="and the sail" />
         </VoiceField>
@@ -64,7 +77,12 @@ export const Starting = meta.story({
   render: () => (
     <>
       {header}
-      <ScreenBody padding="14px 16px 10px" gap={12} overflow="auto" style={{ justifyContent: "flex-end" }}>
+      <ScreenBody
+        padding="14px 16px 10px"
+        gap={12}
+        overflow="auto"
+        style={{ justifyContent: "flex-end" }}
+      >
         <MessageBubble role="brain" text={answer} actions={false} />
       </ScreenBody>
       <div style={{ padding: "6px 12px 18px" }}>
@@ -78,7 +96,9 @@ export const Starting = meta.story({
           ]}
           selectedPersona="steward"
           onSelectPersona={fn()}
-          shared={["Your microphone audio goes to Gemini Live through this app’s host while the conversation runs."]}
+          shared={[
+            "Your microphone audio goes to Gemini Live through this app’s host while the conversation runs.",
+          ]}
           onStart={fn()}
           onCancel={fn()}
         />
@@ -95,14 +115,23 @@ export const LiveSpeaking = meta.story({
   render: () => (
     <>
       {header}
-      <ScreenBody padding="14px 16px 10px" gap={12} overflow="auto" style={{ justifyContent: "flex-end" }}>
+      <ScreenBody
+        padding="14px 16px 10px"
+        gap={12}
+        overflow="auto"
+        style={{ justifyContent: "flex-end" }}
+      >
         <MessageBubble role="user" text={ask} actions={false} />
         <MessageBubble role="brain" text={answer} actions={false} />
-        <SpokenTurn speaker="you">When is <UncertainWord>Calypso’s</UncertainWord> axe back?</SpokenTurn>
+        <SpokenTurn speaker="you">
+          When is <UncertainWord>Calypso’s</UncertainWord> axe back?
+        </SpokenTurn>
         <div style={{ display: "flex" }}>
           <VoiceToolChip state="done" label="Read the timber tally" />
         </div>
-        <SpokenTurn speaker="brain">On the twelfth, <UnplayedText>two days before the launch tide.</UnplayedText></SpokenTurn>
+        <SpokenTurn speaker="brain">
+          On the twelfth, <UnplayedText>two days before the launch tide.</UnplayedText>
+        </SpokenTurn>
       </ScreenBody>
       <div style={{ padding: "6px 12px 18px" }}>
         <VoiceField
@@ -133,12 +162,22 @@ export const Ready = meta.story({
   render: () => (
     <>
       {header}
-      <ScreenBody padding="14px 16px 10px" gap={12} overflow="auto" style={{ justifyContent: "flex-end" }}>
+      <ScreenBody
+        padding="14px 16px 10px"
+        gap={12}
+        overflow="auto"
+        style={{ justifyContent: "flex-end" }}
+      >
         <MessageBubble role="user" text={ask} actions={false} />
         <MessageBubble role="brain" text={answer} actions={false} />
       </ScreenBody>
       <div style={{ padding: "6px 12px 18px" }}>
-        <VoiceField shape="compact" tone="idle" name="Message" trailing={<MicButton onClick={fn()} onTalkLive={fn()} />}>
+        <VoiceField
+          shape="compact"
+          tone="idle"
+          name="Message"
+          trailing={<MicButton onClick={fn()} onTalkLive={fn()} />}
+        >
           <VoiceText placeholder="Message" />
         </VoiceField>
       </div>

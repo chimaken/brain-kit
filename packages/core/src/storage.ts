@@ -10,12 +10,32 @@ export interface StorageReadOptions {
   signal?: AbortSignal;
 }
 export async function readStorageInventory(options: StorageReadOptions): Promise<StorageInventory> {
-  const paths = [options.brainPath, ...options.gitRoots ?? []];
-  if (paths.length > 17 || paths.some(path => typeof path !== "string" || !isAbsolute(path) || path.length > 4096 || path.includes("\0"))) throw Error("Storage requires bounded absolute host roots.");
-  return collectStorageProcess(options.brainPath, options.gitRoots ?? [], options.signal ?? new AbortController().signal, true);
+  const paths = [options.brainPath, ...(options.gitRoots ?? [])];
+  if (
+    paths.length > 17 ||
+    paths.some(
+      (path) =>
+        typeof path !== "string" || !isAbsolute(path) || path.length > 4096 || path.includes("\0"),
+    )
+  )
+    throw Error("Storage requires bounded absolute host roots.");
+  return collectStorageProcess(
+    options.brainPath,
+    options.gitRoots ?? [],
+    options.signal ?? new AbortController().signal,
+    true,
+  );
 }
 
-export { STORAGE_ATTACHMENT_LIMITS, StorageAttachmentRefusal, storageAttachmentPath, inspectStorageAttachment, removeStorageAttachment, restoreStorageAttachment, storageAttachmentVacant } from "./lib/storage-attachments.js";
+export {
+  STORAGE_ATTACHMENT_LIMITS,
+  StorageAttachmentRefusal,
+  storageAttachmentPath,
+  inspectStorageAttachment,
+  removeStorageAttachment,
+  restoreStorageAttachment,
+  storageAttachmentVacant,
+} from "./lib/storage-attachments.js";
 export type { StorageAttachmentVersion } from "./lib/storage-attachments.js";
 export { inspectStorageAttachmentFacts } from "./lib/storage-attachment-facts.js";
 export type { StorageAttachmentFacts } from "./lib/storage-attachment-facts.js";

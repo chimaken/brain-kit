@@ -19,10 +19,7 @@
 import { join } from "node:path";
 
 import { handleShowBlock } from "@schlessera/brain-ui-sdk/server";
-import {
-  SHOW_BLOCK_DESCRIPTION,
-  SHOW_BLOCK_TOOL_NAME,
-} from "@schlessera/brain-ui-sdk/server";
+import { SHOW_BLOCK_DESCRIPTION, SHOW_BLOCK_TOOL_NAME } from "@schlessera/brain-ui-sdk/server";
 import {
   SHIPPED_SHOW_BLOCK_SCHEMA_FORM,
   showBlockInputSchema,
@@ -45,7 +42,7 @@ export const SCHEMA_ARM_NAMES = Object.keys(SCHEMA_ARMS) as SchemaArm[];
 // listing below is the serialisation production's copy performs.
 export const SDK_ENTRY = Bun.resolveSync(
   "@anthropic-ai/claude-agent-sdk",
-  join(import.meta.dir, "../packages/ui-backend-claude/src")
+  join(import.meta.dir, "../packages/ui-backend-claude/src"),
 );
 const sdk = (await import(SDK_ENTRY)) as typeof import("@anthropic-ai/claude-agent-sdk");
 
@@ -64,7 +61,9 @@ export function showBlockToolIn(arm: SchemaArm) {
       return { content: [{ type: "text" as const, text: JSON.stringify(payload) }] };
     } catch (err) {
       return {
-        content: [{ type: "text" as const, text: err instanceof Error ? err.message : "show_block failed" }],
+        content: [
+          { type: "text" as const, text: err instanceof Error ? err.message : "show_block failed" },
+        ],
         isError: true,
       };
     }
@@ -80,7 +79,9 @@ type SdkTool = Parameters<typeof sdk.createSdkMcpServer>[0]["tools"] extends (in
  * `tools/list` serialisation the CLI forwards to the API as the tool's
  * `input_schema`.
  */
-export async function listedTool(tool: SdkTool): Promise<{ description?: string; inputSchema: Json }> {
+export async function listedTool(
+  tool: SdkTool,
+): Promise<{ description?: string; inputSchema: Json }> {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
   const server = sdk.createSdkMcpServer({ name: "brain-ui", version: "0.1.0", tools: [tool] });
@@ -100,10 +101,13 @@ export async function listedTool(tool: SdkTool): Promise<{ description?: string;
  * factory's tool and throws if the selected shipped arm differs. Historical
  * baseline options stay fixed when the shipped default changes.
  */
-export async function listedShowBlock(arm: SchemaArm): Promise<{ description?: string; inputSchema: Json }> {
+export async function listedShowBlock(
+  arm: SchemaArm,
+): Promise<{ description?: string; inputSchema: Json }> {
   const listed = await listedTool(showBlockToolIn(arm));
   if (JSON.stringify(SCHEMA_ARMS[arm]) === JSON.stringify(SHIPPED_SHOW_BLOCK_SCHEMA_FORM)) {
-    const { createShowBlockTool } = await import("../packages/ui-backend-claude/src/show-block-tool.js");
+    const { createShowBlockTool } =
+      await import("../packages/ui-backend-claude/src/show-block-tool.js");
     const shipped = await listedTool(createShowBlockTool());
     if (JSON.stringify(shipped) !== JSON.stringify(listed)) {
       throw new Error("the selected shipped arm no longer lists what createShowBlockTool lists");
@@ -130,7 +134,9 @@ export const OAUTH_BETA = "oauth-2025-04-20";
  * headers and what the report names; each turn also records the
  * `apiKeySource` its `init` reported, which is the CLI's own account of it.
  */
-export function liveCredential(env: Record<string, string | undefined> = process.env): LiveCredential | null {
+export function liveCredential(
+  env: Record<string, string | undefined> = process.env,
+): LiveCredential | null {
   const base = { "content-type": "application/json", "anthropic-version": "2023-06-01" };
   const apiKey = env["ANTHROPIC_API_KEY"]?.trim();
   if (apiKey) return { source: "ANTHROPIC_API_KEY", headers: { ...base, "x-api-key": apiKey } };

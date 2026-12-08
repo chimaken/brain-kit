@@ -31,7 +31,8 @@ export function createDeltaBuffer(chat: BrainUiServices["stores"]["chat"]): Delt
   let frameId: number | undefined;
 
   function flush(): void {
-    if (frameId !== undefined && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
+    if (frameId !== undefined && typeof cancelAnimationFrame === "function")
+      cancelAnimationFrame(frameId);
     frameId = undefined;
     flushScheduled = false;
     if (pending.size === 0) return;

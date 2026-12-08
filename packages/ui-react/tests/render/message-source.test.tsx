@@ -53,8 +53,8 @@ function replayAndRender(messages: SessionHistoryMessage[]) {
         onAskUserSubmit={noop}
         onAskUserCancel={noop}
         onAskUserListSubmit={noop}
-      />
-    )
+      />,
+    ),
   );
 }
 
@@ -66,14 +66,20 @@ describe("a replayed user message keeps its source", () => {
     ]);
     expect(dictated!.container.textContent).toContain("Buy oat milk");
     expect(dictated!.getByRole("img", { name: "Spoken by you" })).toBeTruthy();
-    expect(dictated!.container.querySelectorAll(".bk-spoken-mark"), "one mark, inline in the turn").toHaveLength(1);
+    expect(
+      dictated!.container.querySelectorAll(".bk-spoken-mark"),
+      "one mark, inline in the turn",
+    ).toHaveLength(1);
   });
 
   test("a message replayed without a source renders as typed, with no badge", () => {
     const [typed] = replayAndRender([{ role: "user", content: "Buy oat milk", toolCalls: [] }]);
     expect(typed!.container.textContent).toContain("Buy oat milk");
     expect(typed!.queryByRole("img", { name: /^Spoken by/ })).toBeNull();
-    expect(typed!.container.querySelector(".bk-spoken-turn"), "a legacy turn is a plain bubble").toBeNull();
+    expect(
+      typed!.container.querySelector(".bk-spoken-turn"),
+      "a legacy turn is a plain bubble",
+    ).toBeNull();
     expect(useChatStore.getState().buffers["s1"]!.messages[0]!.source).toBe("typed");
   });
 });

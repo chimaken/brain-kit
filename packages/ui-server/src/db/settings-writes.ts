@@ -9,15 +9,22 @@ import { keepSubscriptionProof, lastSubscriptionTurnAt } from "../agent/subscrip
 export const url = import.meta.url;
 function operations(db: Database, log?: Logger) {
   return {
-    saveDictationSettings: (expected: string, value: { defaultProvider: string | null; smart: boolean }) => settings.saveDictationSettings(db, expected, value),
-    saveLiveDefaultProvider: (expected: number, defaultProvider: string | null) => settings.saveLiveDefaultProvider(db, expected, defaultProvider),
-    saveLivePersonaSelection: (expected: number, value: string) => settings.saveLivePersonaSelection(db, expected, value),
+    saveDictationSettings: (
+      expected: string,
+      value: { defaultProvider: string | null; smart: boolean },
+    ) => settings.saveDictationSettings(db, expected, value),
+    saveLiveDefaultProvider: (expected: number, defaultProvider: string | null) =>
+      settings.saveLiveDefaultProvider(db, expected, defaultProvider),
+    saveLivePersonaSelection: (expected: number, value: string) =>
+      settings.saveLivePersonaSelection(db, expected, value),
     setSetting: (key: string, value: unknown) => settings.setSetting(db, key, value),
     setHiddenModelIds: (ids: string[]) => settings.setHiddenModelIds(db, ids),
     setDefaultModelId: (id: string | null) => settings.setDefaultModelId(db, id),
     setCustomOpenRouterModels: (ids: string[]) => settings.setCustomOpenRouterModels(db, ids),
-    setBillingOverrides: (value: Parameters<typeof settings.setBillingOverrides>[1]) => settings.setBillingOverrides(db, value),
-    setThinkingOverrides: (value: Parameters<typeof settings.setThinkingOverrides>[1]) => settings.setThinkingOverrides(db, value),
+    setBillingOverrides: (value: Parameters<typeof settings.setBillingOverrides>[1]) =>
+      settings.setBillingOverrides(db, value),
+    setThinkingOverrides: (value: Parameters<typeof settings.setThinkingOverrides>[1]) =>
+      settings.setThinkingOverrides(db, value),
     setAutoAllowedTools: (tools: string[]) => settings.setAutoAllowedTools(db, tools),
     addAutoAllowedTool(tool: string) {
       settings.setAutoAllowedTools(db, [...settings.getAutoAllowedTools(db, log), tool]);
@@ -25,7 +32,10 @@ function operations(db: Database, log?: Logger) {
     removeAutoAllowedTool(tool: string) {
       const current = settings.getAutoAllowedTools(db, log);
       if (!current.includes(tool)) return null;
-      settings.setAutoAllowedTools(db, current.filter(t => t !== tool));
+      settings.setAutoAllowedTools(
+        db,
+        current.filter((t) => t !== tool),
+      );
       return settings.getAutoAllowedTools(db, log);
     },
     dismissActivityDigest: (now: number) => dismissActivityDigest(db, now),
@@ -37,7 +47,12 @@ function operations(db: Database, log?: Logger) {
 type Procedures = ReturnType<typeof operations>;
 export function setup(db: Database) {
   const records: LogRecord[] = [];
-  const procedures = operations(db, { emit: record => { records.push(record); }, enabled: () => true });
+  const procedures = operations(db, {
+    emit: (record) => {
+      records.push(record);
+    },
+    enabled: () => true,
+  });
   return {
     write(name: keyof Procedures, args: unknown[]) {
       records.length = 0;
@@ -47,13 +62,19 @@ export function setup(db: Database) {
   };
 }
 export type SettingsWrites = {
-  [K in keyof Procedures]: (...args: Parameters<Procedures[K]>) => ReturnType<Procedures[K]> | Promise<ReturnType<Procedures[K]>>;
+  [K in keyof Procedures]: (
+    ...args: Parameters<Procedures[K]>
+  ) => ReturnType<Procedures[K]> | Promise<ReturnType<Procedures[K]>>;
 };
-export function createSettingsWrites(db: Database, writer?: SqliteWriter, log?: Logger): SettingsWrites {
+export function createSettingsWrites(
+  db: Database,
+  writer?: SqliteWriter,
+  log?: Logger,
+): SettingsWrites {
   if (!writer) return operations(db, log);
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   const invoke = <K extends keyof Procedures>(name: K, args: Parameters<Procedures[K]>) =>
-    call("write", name, args).then(result => {
+    call("write", name, args).then((result) => {
       for (const record of result.records) log?.emit(record);
       return result.value;
     });

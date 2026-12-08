@@ -13,8 +13,13 @@ const retain = routeInputs.retainNativeRouteInputs;
 
 /** Returns the restore. Call it after the fixture acquisition stand-in is in place. */
 export function standInFixtureRouteInputs(): () => void {
-  const spy = spyOn(routeInputs, "retainNativeRouteInputs")
-    .mockImplementation(source => retain(isFixtureStartupView(source) ? source.root : source));
+  const spy = spyOn(routeInputs, "retainNativeRouteInputs").mockImplementation((source) =>
+    retain(isFixtureStartupView(source) ? source.root : source),
+  );
   let restored = false;
-  return () => { if (restored) return; restored = true; spy.mockRestore(); };
+  return () => {
+    if (restored) return;
+    restored = true;
+    spy.mockRestore();
+  };
 }

@@ -19,12 +19,18 @@ marked.setOptions({ gfm: true, breaks: false });
 // Preserve the original link token before marked's URI encoding can hide raw
 // controls. Ordinary links resolve character references as HTML does; an
 // autolink's href is literal (marked's Tokens.Link contract).
-const exportMarkdown = new Marked({ gfm: true, breaks: false, renderer: {
-  link({ href, tokens, autolink }) {
-    const attribute = autolink ? escapeHtml(href) : href.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    return `<a href="${attribute}"${autolink ? ' data-brain-export-autolink=""' : ""}>${this.parser.parseInline(tokens)}</a>`;
+const exportMarkdown = new Marked({
+  gfm: true,
+  breaks: false,
+  renderer: {
+    link({ href, tokens, autolink }) {
+      const attribute = autolink
+        ? escapeHtml(href)
+        : href.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return `<a href="${attribute}"${autolink ? ' data-brain-export-autolink=""' : ""}>${this.parser.parseInline(tokens)}</a>`;
+    },
   },
-} });
+});
 
 /** What `content` holds — markdown to parse, or HTML to pass through. */
 export type RenderContentType = "markdown" | "html";
@@ -79,7 +85,7 @@ function placeholderRemoteImages(html: string, allowHosts: string[], full: boole
     const label = attribute(el, "alt");
     out.push(
       html.slice(copied, loc.startOffset + shift),
-      `<span class="remote-image">[${label ? escapeHtml(label) : "remote image"} — not embedded]</span>`
+      `<span class="remote-image">[${label ? escapeHtml(label) : "remote image"} — not embedded]</span>`,
     );
     copied = loc.endOffset + shift;
   }
@@ -103,7 +109,11 @@ export function isFullDocument(html: string): boolean {
  * `<title>` stands; `title` only fills one in when there is none.
  * `<meta name="brain-render" content="bare">` in its head leaves it as it is.
  */
-function injectShell(doc: string, title: string | undefined, runningTitle: string | false | undefined): string {
+function injectShell(
+  doc: string,
+  title: string | undefined,
+  runningTitle: string | false | undefined,
+): string {
   const parsed = parseDocument(doc);
   const shift = leadingBom(doc);
   const { html, head, doctype } = documentParts(parsed);
@@ -112,7 +122,7 @@ function injectShell(doc: string, title: string | undefined, runningTitle: strin
     (e) =>
       e.tagName === "meta" &&
       attribute(e, "name")?.toLowerCase() === "brain-render" &&
-      attribute(e, "content")?.trim().toLowerCase() === "bare"
+      attribute(e, "content")?.trim().toLowerCase() === "bare",
   );
   if (bare) return doc;
   const titleEl = titleElement(parsed);
@@ -179,12 +189,19 @@ export function buildHtmlDocument(opts: BuildHtmlDocumentOptions): string {
 export function buildDocument(opts: BuildHtmlDocumentOptions, renderedMarkdown?: string): string {
   const allowHosts = opts.allowHosts ?? [];
   if (opts.contentType === "html" && isFullDocument(opts.content)) {
-    const document = injectShell(placeholderRemoteImages(opts.content, allowHosts, true), opts.title, opts.runningTitle);
+    const document = injectShell(
+      placeholderRemoteImages(opts.content, allowHosts, true),
+      opts.title,
+      opts.runningTitle,
+    );
     return opts.linkPolicy ? applyExportLinkPolicy(document) : document;
   }
   const rendered =
     opts.contentType === "markdown"
-      ? (renderedMarkdown ?? ((opts.linkPolicy ? exportMarkdown : marked).parse(opts.content, { async: false }) as string))
+      ? (renderedMarkdown ??
+        ((opts.linkPolicy ? exportMarkdown : marked).parse(opts.content, {
+          async: false,
+        }) as string))
       : opts.content;
   const inner = placeholderRemoteImages(rendered, allowHosts, false);
   const title = opts.title ?? DEFAULT_TITLE;

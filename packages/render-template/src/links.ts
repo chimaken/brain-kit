@@ -85,7 +85,10 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 
 /** Every hidden code point spelled out, so the reader sees that it was there. */
 function spell(raw: string): string {
-  return raw.replace(HIDDEN_ALL, (ch) => `⟨U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
+  return raw.replace(
+    HIDDEN_ALL,
+    (ch) => `⟨U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`,
+  );
 }
 
 /** Userinfo (`user:pass@`) replaced by `•••@`, whether or not it parses. */
@@ -100,7 +103,9 @@ function shown(raw: string): string {
 }
 
 function refuse(raw: string, reason: LinkRefusalReason, scheme?: string): LinkRefusal {
-  return scheme ? { ok: false, reason, scheme, shown: shown(raw) } : { ok: false, reason, shown: shown(raw) };
+  return scheme
+    ? { ok: false, reason, scheme, shown: shown(raw) }
+    : { ok: false, reason, shown: shown(raw) };
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +150,7 @@ export function decodePunycode(input: string): string | null {
   let n = INITIAL_N;
   let bias = INITIAL_BIAS;
   let i = 0;
-  for (let index = cut > 0 ? cut + 1 : 0; index < input.length; ) {
+  for (let index = cut > 0 ? cut + 1 : 0; index < input.length;) {
     const oldi = i;
     for (let w = 1, k = BASE; ; k += BASE) {
       if (index >= input.length) return null;
@@ -237,7 +242,8 @@ export function highlyRestrictive(label: string): boolean {
   if (sets.length === 0) return true;
   // One script covers every character: the resolved script set is non-empty.
   let resolved = new Set(sets[0]);
-  for (const set of sets.slice(1)) resolved = new Set([...resolved].filter((code) => set.has(code)));
+  for (const set of sets.slice(1))
+    resolved = new Set([...resolved].filter((code) => set.has(code)));
   if (resolved.size > 0) return true;
   return ALLOWED_MIXES.some((mix) => sets.every((set) => [...set].some((code) => mix.has(code))));
 }
@@ -261,7 +267,8 @@ export function classifyLink(raw: string): LinkVerdict {
   // unreadable.
   const firstDelimiter = raw.search(/[/?#]/);
   const colon = raw.indexOf(":");
-  if (colon === -1 || (firstDelimiter !== -1 && firstDelimiter < colon)) return refuse(raw, "relative");
+  if (colon === -1 || (firstDelimiter !== -1 && firstDelimiter < colon))
+    return refuse(raw, "relative");
   const scheme = SCHEME.exec(raw);
   if (!scheme) return refuse(raw, "unparseable");
 
@@ -373,7 +380,8 @@ export function classifyMailto(raw: string): MailVerdict {
   if (HIDDEN.test(raw) || raw !== raw.trim()) return refuse(raw, "hidden-characters");
   const scheme = SCHEME.exec(raw);
   if (!scheme) return refuse(raw, colonless(raw) ? "relative" : "unparseable");
-  if (scheme[1]!.toLowerCase() !== "mailto") return refuse(raw, "scheme", `${scheme[1]!.toLowerCase()}:`);
+  if (scheme[1]!.toLowerCase() !== "mailto")
+    return refuse(raw, "scheme", `${scheme[1]!.toLowerCase()}:`);
 
   const rest = raw.slice(scheme[0].length);
   const query = rest.indexOf("?");
@@ -400,7 +408,9 @@ export function classifyMailto(raw: string): MailVerdict {
     if (!host.ok) return refuse(raw, host.reason === "credentials" ? "unparseable" : host.reason);
     addresses.push(`${local}@${host.host}`);
   }
-  const encoded = addresses.map((address) => address.replace(/[%?#&]/g, (ch) => encodeURIComponent(ch)));
+  const encoded = addresses.map((address) =>
+    address.replace(/[%?#&]/g, (ch) => encodeURIComponent(ch)),
+  );
   return { ok: true, href: `mailto:${encoded.join(",")}`, display: addresses.join(","), addresses };
 }
 

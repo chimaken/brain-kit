@@ -121,12 +121,18 @@ describe("formatStats over fixtures/corpus", () => {
         "  Links: 37 (2 broken)",
         "  Chunks: 25",
         "",
-      ].join("\n")
+      ].join("\n"),
     );
 
     // Health comes first, and nothing of it leaks into the inventory.
     expect(out.indexOf("\nHealth\n")).toBeLessThan(out.indexOf("\nInventory\n"));
-    for (const figure of ["Broken links:", "Embedding coverage:", "Stale:", "Orphans:", "Untagged:"]) {
+    for (const figure of [
+      "Broken links:",
+      "Embedding coverage:",
+      "Stale:",
+      "Orphans:",
+      "Untagged:",
+    ]) {
       expect(out.slice(out.indexOf("\nInventory\n"))).not.toContain(figure);
     }
   });
@@ -241,13 +247,19 @@ describe("capped breakdowns", () => {
 
   test("exactly five values print no remainder line", () => {
     const five = { a: 5, b: 4, c: 3, d: 2, e: 1 };
-    const out = formatStats(statsWith({ byType: five, documents: 15 }), { all: false, stale: STALE });
+    const out = formatStats(statsWith({ byType: five, documents: 15 }), {
+      all: false,
+      stale: STALE,
+    });
     expect(out).not.toContain("more (");
   });
 
   test("a single remaining value is singular", () => {
     const six = { a: 6, b: 5, c: 4, d: 3, e: 2, f: 1 };
-    const out = formatStats(statsWith({ byType: six, documents: 21 }), { all: false, stale: STALE });
+    const out = formatStats(statsWith({ byType: six, documents: 21 }), {
+      all: false,
+      stale: STALE,
+    });
     expect(out).toContain("+1 more (1 document)");
   });
 
@@ -265,7 +277,7 @@ describe("null figures never read as a number", () => {
         brokenLinks: 0,
         health: { ...statsWith().health, brokenLinkRate: null },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     expect(out).toContain("  Broken links:       n/a — no links to judge (ceiling 5.0%)");
     expect(out).not.toContain("Broken links:       0 of 0");
@@ -275,7 +287,7 @@ describe("null figures never read as a number", () => {
   test("an unknowable embedding coverage is n/a, never a passing ratio", () => {
     const out = formatStats(
       statsWith({ embeddings: 0, health: { ...statsWith().health, embeddingCoverage: null } }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     expect(out).toContain("  Embedding coverage: n/a — not measured (floor 90.0%)");
     expect(out).not.toMatch(/Embedding coverage:.*(meets|below) the/);
@@ -290,9 +302,13 @@ describe("null figures never read as a number", () => {
   test("unknowable sizes are n/a, not 0", () => {
     const out = formatStats(
       statsWith({
-        size: { corpus: null, db: { bytes: null, tables: {}, vectorSlots: { live: null, allocated: null } }, freeBytes: null },
+        size: {
+          corpus: null,
+          db: { bytes: null, tables: {}, vectorSlots: { live: null, allocated: null } },
+          freeBytes: null,
+        },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     expect(out).toContain("  Corpus: n/a");
     expect(out).toContain("  Index: n/a");
@@ -316,9 +332,13 @@ describe("null figures never read as a number", () => {
         chunks: 0,
         embeddings: 0,
         health: { ...statsWith().health, brokenLinkRate: null, embeddingCoverage: null },
-        size: { corpus: null, db: { bytes: null, tables: {}, vectorSlots: { live: null, allocated: null } }, freeBytes: null },
+        size: {
+          corpus: null,
+          db: { bytes: null, tables: {}, vectorSlots: { live: null, allocated: null } },
+          freeBytes: null,
+        },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
 
     const health = allNull.slice(allNull.indexOf("Health"), allNull.indexOf("Inventory"));
@@ -336,14 +356,16 @@ describe("null figures never read as a number", () => {
         brokenLinks: 3,
         health: { ...statsWith().health, brokenLinkRate: 0.3, embeddingCoverage: 0.4 },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     expect(over).toContain("  Broken links:       3 of 10 (30.0%), over the 5.0% ceiling");
     expect(over).toContain("  Embedding coverage: 40.0% of eligible chunks, below the 90.0% floor");
 
     const within = formatStats(statsWith(), { all: false, stale: STALE });
     expect(within).toContain("  Broken links:       0 of 4 (0.0%), within the 5.0% ceiling");
-    expect(within).toContain("  Embedding coverage: 100.0% of eligible chunks, meets the 90.0% floor");
+    expect(within).toContain(
+      "  Embedding coverage: 100.0% of eligible chunks, meets the 90.0% floor",
+    );
   });
 });
 
@@ -369,10 +391,10 @@ describe("empty brain", () => {
           thresholds: DEFAULT_STATS_THRESHOLDS,
         },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     expect(out).toBe(
-      "Brain Statistics\n\n  No documents indexed. Add markdown under the brain root, then run `brain index`."
+      "Brain Statistics\n\n  No documents indexed. Add markdown under the brain root, then run `brain index`.",
     );
     expect(out).not.toContain("NaN");
     expect(out).not.toContain("Infinity");
@@ -450,7 +472,7 @@ describe("brain stats (spawned)", () => {
     expect(capped.code).toBe(0);
     expect(capped.stdout).toContain("+3 more (6 documents)");
     expect(capped.stdout.split("\n").filter((l) => /^ {4}\w+: \d+$/.test(l)).length).toBe(
-      BREAKDOWN_CAP + 3 + 3 // type rows capped at 5; status and relevance have 3 each
+      BREAKDOWN_CAP + 3 + 3, // type rows capped at 5; status and relevance have 3 each
     );
 
     const all = await runCli(root, ["stats", "--all", "--human"]);
@@ -470,8 +492,10 @@ describe("brain stats (spawned)", () => {
 
     // Byte-identical but for free space, which measures the volume rather than
     // the brain and can move between two subprocesses on a busy machine.
-    const normalize = (s: string) => s.replace(/"freeBytes": \d+/, '"freeBytes": <volume>')
-      .replace(/"evaluatedAt": "[^"]+"/, '"evaluatedAt": "<clock>"');
+    const normalize = (s: string) =>
+      s
+        .replace(/"freeBytes": \d+/, '"freeBytes": <volume>')
+        .replace(/"evaluatedAt": "[^"]+"/, '"evaluatedAt": "<clock>"');
     expect(normalize(all.stdout)).toBe(normalize(plain.stdout));
 
     // And both carry the uncapped breakdowns.
@@ -528,7 +552,7 @@ describe("brain stats (spawned)", () => {
       const { stdout, code } = await runCli(empty, ["stats", "--human"]);
       expect(code).toBe(0);
       expect(stdout.trim()).toBe(
-        "Brain Statistics\n\n  No documents indexed. Add markdown under the brain root, then run `brain index`."
+        "Brain Statistics\n\n  No documents indexed. Add markdown under the brain root, then run `brain index`.",
       );
       expect(stdout).not.toContain("NaN");
     } finally {
@@ -576,7 +600,10 @@ describe("an embeddings count that could not be taken reads as unknown", () => {
     const noneOut = formatStats(none, { all: false, stale: STALE });
     expect(noneOut).not.toMatch(/^ {2}Embeddings:/m);
 
-    const uncounted = formatStats(statsWith({ ...none, embeddings: null }), { all: false, stale: STALE });
+    const uncounted = formatStats(statsWith({ ...none, embeddings: null }), {
+      all: false,
+      stale: STALE,
+    });
     expect(uncounted).not.toBe(noneOut);
   });
 
@@ -584,14 +611,21 @@ describe("an embeddings count that could not be taken reads as unknown", () => {
     // The empty state returns before the inventory, where the n/a row lives.
     // A leftover vector table this host cannot read must not vanish with it.
     const empty = { documents: 0, byType: {}, byStatus: {}, byRelevance: {}, chunks: 0 };
-    const unknown = formatStats(statsWith({ ...empty, embeddings: null }), { all: false, stale: STALE });
+    const unknown = formatStats(statsWith({ ...empty, embeddings: null }), {
+      all: false,
+      stale: STALE,
+    });
     const none = formatStats(statsWith({ ...empty, embeddings: 0 }), { all: false, stale: STALE });
 
     expect(unknown).toContain("No documents indexed.");
-    expect(unknown).toMatch(/^ {2}Embeddings: n\/a — vector table could not be read on this host$/m);
+    expect(unknown).toMatch(
+      /^ {2}Embeddings: n\/a — vector table could not be read on this host$/m,
+    );
     expect(none).not.toMatch(/Embeddings:/);
     // --all changes nothing about it.
-    expect(formatStats(statsWith({ ...empty, embeddings: null }), { all: true, stale: STALE })).toBe(unknown);
+    expect(
+      formatStats(statsWith({ ...empty, embeddings: null }), { all: true, stale: STALE }),
+    ).toBe(unknown);
   });
 
   test("a counted brain does show the row", () => {
@@ -614,7 +648,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
     // Whole tokens only: a sign or an exponent must fail the match, not be
     // cut off so the digits after it pass for the number.
     const m = text.match(
-      /(?:\(|: )(\d+\.\d+)%\)?(?: of [^,]+)?, (\w+) the (\d+\.\d+)% (?:ceiling|floor)$/
+      /(?:\(|: )(\d+\.\d+)%\)?(?: of [^,]+)?, (\w+) the (\d+\.\d+)% (?:ceiling|floor)$/,
     );
     if (!m) throw new Error(`not a judged health line: ${text}`);
     return { ratio: m[1], verdict: m[2], threshold: m[3] };
@@ -627,14 +661,16 @@ describe("a ratio next to its threshold never reads as the same number", () => {
         links: 119,
         health: { ...statsWith().health, brokenLinkRate: 6 / 119 },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     const broken = parts(line(out, "Broken links"));
 
     expect(broken.verdict).toBe("over");
     expect(broken.ratio).not.toBe(broken.threshold);
     expect(Number(broken.ratio)).toBeGreaterThan(Number(broken.threshold));
-    expect(line(out, "Broken links")).toBe("  Broken links:       6 of 119 (5.04%), over the 5.00% ceiling");
+    expect(line(out, "Broken links")).toBe(
+      "  Broken links:       6 of 119 (5.04%), over the 5.00% ceiling",
+    );
   });
 
   test("a coverage just below its floor shows a different number, and is still below", () => {
@@ -644,7 +680,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
         chunks: 5000,
         health: { ...statsWith().health, embeddingCoverage: 4498 / 5000 },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     const coverage = parts(line(out, "Embedding coverage"));
 
@@ -652,7 +688,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
     expect(coverage.ratio).not.toBe(coverage.threshold);
     expect(Number(coverage.ratio)).toBeLessThan(Number(coverage.threshold));
     expect(line(out, "Embedding coverage")).toBe(
-      "  Embedding coverage: 89.96% of eligible chunks, below the 90.00% floor"
+      "  Embedding coverage: 89.96% of eligible chunks, below the 90.00% floor",
     );
   });
 
@@ -671,7 +707,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
           thresholds: { ...DEFAULT_STATS_THRESHOLDS, brokenLinkCeiling: ceiling },
         },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     const broken = parts(line(out, "Broken links"));
     expect(broken.verdict).toBe("over");
@@ -698,7 +734,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
           thresholds: { ...DEFAULT_STATS_THRESHOLDS, brokenLinkCeiling: ceiling },
         },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     const broken = parts(line(out, "Broken links"));
     expect(broken.verdict).toBe("over");
@@ -733,7 +769,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
             thresholds: { ...DEFAULT_STATS_THRESHOLDS, brokenLinkCeiling: ceiling },
           },
         }),
-        { all: false, stale: STALE }
+        { all: false, stale: STALE },
       );
       const got = parts(line(out, label));
       expect(got.verdict).toBe(verdict);
@@ -742,7 +778,11 @@ describe("a ratio next to its threshold never reads as the same number", () => {
       expect(got.ratio > got.threshold).toBe(true);
       // The magnitude too, not only the order: 1/2097165 is 4.768342023636671e-7,
       // so 0.0000476834…% — two places moved, not one.
-      expect(got).toEqual({ ratio: "0.00004768342023636671", verdict, threshold: "0.00004768342023636670" });
+      expect(got).toEqual({
+        ratio: "0.00004768342023636671",
+        verdict,
+        threshold: "0.00004768342023636670",
+      });
     }
 
     // A collapse with a whole part: 1/3 and the double two below it are
@@ -758,7 +798,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
           thresholds: { ...DEFAULT_STATS_THRESHOLDS, brokenLinkCeiling: 0.33333333333333326 },
         },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     expect((1 / 3) * 100).toBe(0.33333333333333326 * 100);
     expect(parts(line(third, "Broken links"))).toEqual({
@@ -781,7 +821,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
             thresholds: { ...DEFAULT_STATS_THRESHOLDS, coverageFloor: floor },
           },
         }),
-        { all: false, stale: STALE }
+        { all: false, stale: STALE },
       );
       const coverage = parts(line(out, "Embedding coverage"));
       expect(coverage.verdict).toBe("below");
@@ -798,10 +838,14 @@ describe("a ratio next to its threshold never reads as the same number", () => {
   });
 
   test("the line parser refuses a signed or exponent figure instead of reading its tail", () => {
-    expect(() => parts("  Embedding coverage: 1e+21% of eligible chunks, meets the 100.0% floor")).toThrow();
+    expect(() =>
+      parts("  Embedding coverage: 1e+21% of eligible chunks, meets the 100.0% floor"),
+    ).toThrow();
     expect(() => parts("  Broken links:       1 of 2 (-2.0%), within the 5.0% ceiling")).toThrow();
     expect(() => parts("  Broken links:       1 of 2 (2.0%), within the -5.0% ceiling")).toThrow();
-    expect(() => parts("  Embedding coverage: 50.0% of eligible chunks, meets the 1e-5% floor")).toThrow();
+    expect(() =>
+      parts("  Embedding coverage: 50.0% of eligible chunks, meets the 1e-5% floor"),
+    ).toThrow();
     expect(parts("  Broken links:       1 of 2 (5.04%), over the 5.00% ceiling")).toEqual({
       ratio: "5.04",
       verdict: "over",
@@ -823,7 +867,7 @@ describe("a ratio next to its threshold never reads as the same number", () => {
           thresholds: { ...DEFAULT_STATS_THRESHOLDS, brokenLinkCeiling: 0.0525 },
         },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
     const broken = parts(line(out, "Broken links"));
     expect(broken.verdict).toBe("over");
@@ -836,14 +880,14 @@ describe("a ratio next to its threshold never reads as the same number", () => {
     for (const rate of [0.05004, 0.0500001]) {
       const out = formatStats(
         statsWith({ health: { ...statsWith().health, brokenLinkRate: rate } }),
-        { all: false, stale: STALE }
+        { all: false, stale: STALE },
       );
       expect(parts(line(out, "Broken links")).verdict).toBe("over");
     }
     for (const coverage of [0.89996, 0.8999999]) {
       const out = formatStats(
         statsWith({ health: { ...statsWith().health, embeddingCoverage: coverage } }),
-        { all: false, stale: STALE }
+        { all: false, stale: STALE },
       );
       expect(parts(line(out, "Embedding coverage")).verdict).toBe("below");
     }
@@ -858,10 +902,14 @@ describe("a ratio next to its threshold never reads as the same number", () => {
         chunks: 100,
         health: { ...statsWith().health, brokenLinkRate: 0.05, embeddingCoverage: 0.9 },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
-    expect(line(at, "Broken links")).toBe("  Broken links:       5 of 100 (5.0%), within the 5.0% ceiling");
-    expect(line(at, "Embedding coverage")).toBe("  Embedding coverage: 90.0% of eligible chunks, meets the 90.0% floor");
+    expect(line(at, "Broken links")).toBe(
+      "  Broken links:       5 of 100 (5.0%), within the 5.0% ceiling",
+    );
+    expect(line(at, "Embedding coverage")).toBe(
+      "  Embedding coverage: 90.0% of eligible chunks, meets the 90.0% floor",
+    );
 
     const far = formatStats(
       statsWith({
@@ -869,10 +917,14 @@ describe("a ratio next to its threshold never reads as the same number", () => {
         links: 37,
         health: { ...statsWith().health, brokenLinkRate: 2 / 37, embeddingCoverage: 0.5 },
       }),
-      { all: false, stale: STALE }
+      { all: false, stale: STALE },
     );
-    expect(line(far, "Broken links")).toBe("  Broken links:       2 of 37 (5.4%), over the 5.0% ceiling");
-    expect(line(far, "Embedding coverage")).toBe("  Embedding coverage: 50.0% of eligible chunks, below the 90.0% floor");
+    expect(line(far, "Broken links")).toBe(
+      "  Broken links:       2 of 37 (5.4%), over the 5.0% ceiling",
+    );
+    expect(line(far, "Embedding coverage")).toBe(
+      "  Embedding coverage: 50.0% of eligible chunks, below the 90.0% floor",
+    );
   });
 });
 
@@ -894,10 +946,19 @@ describe("byte scaling", () => {
 
   for (const [count, rendered] of cases) {
     test(`${count} bytes renders as ${rendered}`, () => {
-      const out = formatStats(statsWith({ size: { corpus: null, db: { bytes: count, tables: {}, vectorSlots: { live: 0, allocated: 0 } }, freeBytes: null } }), {
-        all: false,
-        stale: STALE,
-      });
+      const out = formatStats(
+        statsWith({
+          size: {
+            corpus: null,
+            db: { bytes: count, tables: {}, vectorSlots: { live: 0, allocated: 0 } },
+            freeBytes: null,
+          },
+        }),
+        {
+          all: false,
+          stale: STALE,
+        },
+      );
       expect(out).toContain(`  Index: ${rendered}\n`);
     });
   }
@@ -909,9 +970,21 @@ describe("ordering is not locale-dependent", () => {
   // locale-aware collation does not agree with it on case or on accents.
   test("ties break by code unit, the same answer under any ICU collation", () => {
     const tied = { Zeta: 3, alpha: 3, Ábra: 3, beta: 3, gamma: 3, delta: 3, epsilon: 3 };
-    const out = formatStats(statsWith({ byType: tied, documents: 21 }), { all: false, stale: STALE });
-    const rows = out.slice(out.indexOf("  By type:")).split("\n").slice(1, 1 + BREAKDOWN_CAP);
-    expect(rows).toEqual(["    Zeta: 3", "    alpha: 3", "    beta: 3", "    delta: 3", "    epsilon: 3"]);
+    const out = formatStats(statsWith({ byType: tied, documents: 21 }), {
+      all: false,
+      stale: STALE,
+    });
+    const rows = out
+      .slice(out.indexOf("  By type:"))
+      .split("\n")
+      .slice(1, 1 + BREAKDOWN_CAP);
+    expect(rows).toEqual([
+      "    Zeta: 3",
+      "    alpha: 3",
+      "    beta: 3",
+      "    delta: 3",
+      "    epsilon: 3",
+    ]);
     expect(out).toContain("+2 more (6 documents)");
   });
 });

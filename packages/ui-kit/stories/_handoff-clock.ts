@@ -75,7 +75,10 @@ const outgoing = ".bk-ghost, .bk-ghost-out";
  * Watch one frame from its arrival commit to its ghost's removal. `isArrival`
  * says when the frame has committed its real content over the outgoing ghost.
  */
-export function watchHandoff(frame: HTMLElement, isArrival: (frame: HTMLElement) => boolean): HandoffClock {
+export function watchHandoff(
+  frame: HTMLElement,
+  isArrival: (frame: HTMLElement) => boolean,
+): HandoffClock {
   let frames = 0;
   let fadeEndedAt: number | undefined;
   let raf = 0;
@@ -86,7 +89,9 @@ export function watchHandoff(frame: HTMLElement, isArrival: (frame: HTMLElement)
     framesAfterFade: 0,
     fadeEnded: false,
     framesAfterArrival: 0,
-    settled: new Promise<void>(resolve => { settle = resolve; }),
+    settled: new Promise<void>((resolve) => {
+      settle = resolve;
+    }),
     observe,
     dispose,
   };
@@ -96,8 +101,13 @@ export function watchHandoff(frame: HTMLElement, isArrival: (frame: HTMLElement)
       clock.arrived = true;
       clock.arrivedAt = performance.now();
       // The story's own geometry reads flush style in this same task.
-      const fades = frame.getAnimations({ subtree: true }).filter(a => (a as CSSAnimation).animationName === "ghost-out");
-      if (fades.length) clock.fadeMs = Math.max(...fades.map(a => Number(a.effect?.getComputedTiming().endTime ?? Infinity)));
+      const fades = frame
+        .getAnimations({ subtree: true })
+        .filter((a) => (a as CSSAnimation).animationName === "ghost-out");
+      if (fades.length)
+        clock.fadeMs = Math.max(
+          ...fades.map((a) => Number(a.effect?.getComputedTiming().endTime ?? Infinity)),
+        );
       raf = requestAnimationFrame(tick);
     }
     if (clock.arrived && !clock.removed && !frame.querySelector(outgoing)) {
@@ -111,7 +121,9 @@ export function watchHandoff(frame: HTMLElement, isArrival: (frame: HTMLElement)
 
   function sampleMidFade() {
     const out = frame.querySelector(".bk-ghost-out");
-    const fade = out?.getAnimations().find(a => (a as CSSAnimation).animationName === "ghost-out");
+    const fade = out
+      ?.getAnimations()
+      .find((a) => (a as CSSAnimation).animationName === "ghost-out");
     const fadeTime = Number(fade?.currentTime ?? 0);
     if (!out || fade?.playState !== "running" || fadeTime < FADE_MS / 10) return;
     const incoming = frame.querySelector(".bk-ghost-in");
@@ -143,7 +155,12 @@ export function watchHandoff(frame: HTMLElement, isArrival: (frame: HTMLElement)
   }
 
   const observer = new MutationObserver(observe);
-  observer.observe(frame, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "aria-busy"] });
+  observer.observe(frame, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class", "aria-busy"],
+  });
   frame.addEventListener("animationend", onFadeEnd);
 
   function dispose() {
@@ -154,4 +171,3 @@ export function watchHandoff(frame: HTMLElement, isArrival: (frame: HTMLElement)
 
   return clock;
 }
-

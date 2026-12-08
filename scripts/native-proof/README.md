@@ -39,12 +39,17 @@ bytes are below a tenth of its total, the proof that it shares the
 checkpoint's extents. It is a measurement, not part of the default
 qualification.
 
-`--observation-timing` measures the turn journal's per-call cost (#2834). For
-pi, 11 fresh governed conversations each make 20 calls of one tool, one call
-per request: `read_file`, `brain_read_base`, `query_activity`, `inbox_list`,
-`brain_search`, `write_file`, `edit_file`, a reading `bash`, a writing `bash`,
-and `read_file` once after one `write_file` and once after one `bash` in the
-same worker. For each call it records the model-side round trip (response sent
+`--observation-timing` measures the turn journal's per-call cost (#2834) and
+provider/MCP startup (#4420). For pi, 11 fresh governed conversations each make
+20 calls of one tool, one call per request: `read_file`, `brain_read_base`,
+`query_activity`, `inbox_list`, `brain_search`, `write_file`, `edit_file`, a
+reading `bash`, a writing `bash`, and `read_file` once after one `write_file`
+and once after one `bash` in the same worker. For Claude, 3 fresh governed
+conversations each make 20 calls: `read_file` (`Read`), `brain_read`
+(`mcp__brain__brain_read`, inline in both `bridge` and `stdio` modes), and
+`bash write` (`Bash`), directly comparing bridged vs
+legacy stdio MCP tool latency and measuring the post-tool hold to the next
+provider request. For each call it records the model-side round trip (response sent
 to next request received), the tool time between the host's `tool_use_start`
 and `tool_result` frames, and every journal observation and worker hold in
 between. Both backends then run 10 one-write turns and record journal begin and
@@ -54,9 +59,11 @@ after 300 notes changed while no turn ran, and (c) the first turn after 30 turns
 recorded on a journal clock 31 days behind. Scenarios (b) and (c) wait 65 s
 first, past the hosted app's idle observation interval. The five last harbour
 turns are the warm baseline. Medians, p95s, per-call rows, the admission
-phases and steps per scenario, and the host load before and after are in
-`observation-timing.json`. It is a measurement, not part of the default
-qualification.
+phases and steps per scenario, `admissionMode` (`workspaceMode` and
+`stateBoundaryMode`), `claudeProvider` (MCP mode, MCP init readiness, tool-search
+status, provider-history summary and post-tool hold), and the host load before
+and after are in `observation-timing.json`. It is a measurement, not part of the
+default qualification.
 
 `--tree=large` adds deterministic empty workspace/dependency files and tiny
 content-addressed journal objects before the app starts. Defaults:
@@ -133,22 +140,48 @@ several observations. Partial/count-mismatched windows are retained in
 `rejectedSamples` and retried. The request's explicit watchdog owns the matrix;
 server and client idle deadlines are disabled for that request only.
 
-The `backendStartup` section (#4285/#4286) includes the first turn after
-server start and those five warm turns. Each sample carries invocation to
-first relay receipt when observed, the observed turn `endedAt`, the `openSubPhases` backend steps, their host receipt timestamps and
-worker clock tags, and `backendMissingEvidence` for unavailable SDK marks.
-Worker durations are reported from `workerElapsedMs`, separately from host
-intervals. Nested resource/session/initialize samples overlap; do not sum them.
+`--claude-mcp=bridge|stdio` selects the Claude MCP comparison mode (#4420,
+#4325). Default `bridge` seeds the canonical `.mcp.json`, `@schlessera/brain`
+package manifest, and readable `.brain-index/brain.db` so `brain-bridge-inventory-entry.ts`
+returns `core-only`, activating the per-turn brain bridge with first-party tool
+search (`ENABLE_TOOL_SEARCH="true"`), deferred freeze (#4292) and prompt-gate
+effective-settings verification (#4319). `--claude-mcp=stdio` adds an explicit
+`env` property to `.mcp.json` so inventory exits `NOT_CANONICAL`, exercising
+the legacy project `.mcp.json` stdio server with `ENABLE_TOOL_SEARCH="false"`
+and `MCP_CONNECTION_NONBLOCKING="0"` (so the stdio server connects before the
+first model request, attributing stdio startup cost to `runtime_to_sdk_init` /
+`first_relay_request`) without modifying product code. Without the option,
+Docker arguments are unchanged; when set without `--backend=claude`, it applies
+only to Claude cells. `observation-timing.json` (`claudeProvider.mcpMode`, `mcpInit`,
+`toolSearchEnabled`, `postToolHold`) and `claude-provider-history.json` retain
+the mode that ran so paired comparisons attribute startup and tool latency to
+the actual MCP path. For paired host-overhead qualification (#4420, #4278),
+alternate candidate and `main` on one isolated VM for at least three repeats
+with a disk I/O benchmark across both backends, both UIDs, default, `--tree=large`,
+`--tree=large --workspace-entries=40000`, and both `--claude-mcp=bridge` and
+`--claude-mcp=stdio`.
 
-Coverage is explicit: the Claude qualification uses a hand-driven `queryFn`
-which launches a real shell worker and synthesizes SDK responses. It exercises
-`host_probe`, `worker_host_probe` and `worker_launch`; it does not run Claude's
-SDK process or send a model request. Its `coverage` and `unobserved` fields
-identify that limitation, and relay receipt stays null. It cannot qualify
-Claude SDK/MCP/enqueue/first-request timings; those still need a real SDK run.
-The Claude worker-fixture projection omits those unsupported SDK intervals from
-both `steps` and `backendSteps`, even when an older raw record carries an open
-SDK-init timer. No numeric SDK initialization duration is inferred from turn end.
+The `backendStartup` section (#4285/#4286/#4420) includes the first turn after
+server start and those five warm turns. Each sample carries invocation to
+first relay receipt when observed, the observed turn `endedAt`, `backendMcpInit`
+readiness when reported, the `openSubPhases` backend steps, their host receipt
+timestamps and worker clock tags, and `backendMissingEvidence` for unavailable
+SDK marks. Worker durations are reported from `workerElapsedMs`, separately from
+host intervals. Nested resource/session/initialize samples overlap; do not sum
+them.
+
+Both Claude and Pi run their real SDKs (`coverage: { worker: "native", sdk:
+"native", firstRelayRequest: "required" }`) against keyless loopback Anthropic
+SSE servers (`claude-inference.ts` and `pi-inference.ts`). Claude must provide
+`host_probe`, `worker_host_probe`, `worker_launch`, `runtime_to_sdk_init` and
+`first_relay_request` on the first sample and every warm sample, plus
+`backendMcpInit` reporting `brain` connected (in-process `brain-ui` is recorded
+via `mcp_connect:brain-ui` in `backendMissingEvidence`, and `brain_tool_inventory`
+is recorded when the backend runs bridged inventory). Post-relay Claude CLI worker metrics
+(`cli_time_to_request`, `cli_ttft`, `cli_ttft_stream`) are reported with
+`timeBase: "worker"` at their terminal result receipt point within `endedAt`.
+The historical `claude_worker_fixture` projection mode remains unit-tested in
+`lifecycle-timing.ts` for older mock-query records.
 The Pi fixture runs its real SDK and must provide all seven startup steps
 (`preparation`, `host_probe`, `worker_spawn`, `bootstrap_imports`, `resources`,
 `session`, `initialize`) plus a relay receipt. Every required step must be
@@ -216,14 +249,22 @@ receipts are retained under `tmp/worker-identity-proof/`. The fixture is protoco
 qualification, not a production helper distribution; production packaging and
 installation belong to the hosting template.
 
-Claude uses its actual backend adapter and production worker launcher with a
-deterministic SDK-query fixture that launches a scripted shell and emits SDK
-messages; this native check does not execute the Claude CLI or its HTTP transport.
-Pi uses its actual SDK session and Bash tool through keyless loopback Anthropic
-SSE. Both retain the real app admission, worker, native storage and journal.
-The separate offline Claude CLI measurements exercise real HTTP and tool behavior
-with explicit copied fixture inputs; they do not qualify native Btrfs storage. The proof checks real
-first/warm writes, Stop, admission cancellation, reconnect and owned cleanup.
+Both Claude and Pi use their actual backend adapters, production worker
+launchers, real SDK runtimes, and keyless loopback Anthropic SSE transports
+(`claude-inference.ts` and `pi-inference.ts`). On Claude, the host child wraps
+`globalThis.fetch` after the offline test preload to rewrite only
+`https://api.anthropic.com/v1/messages` and `/v1/messages/count_tokens` to its
+loopback server, keeping the offline network guard in force for every other
+host while exercising first-party upstream qualification (`#4306`, `#4292`,
+`#4319`, `#4325`). Every captured Claude `/v1/messages` exchange is checked
+against the provider-history guard (`verifyClaudeProviderHistory`,
+`scripts/native-proof/claude-provider-history.ts`) across turns: previously sent
+tool definitions preserve exact bytes and relative order, newly added tools are
+limited to valid referenced deferred discoveries, system and earlier messages
+preserve the append-only prefix, and no internal host notes enter provider
+requests (`claude-provider-history.json`). Both backends retain the real app
+admission, worker, native storage and journal. The proof checks real first/warm
+writes, Stop, admission cancellation, reconnect and owned cleanup.
 A fixed Python witness executes inside actual agent and automatic index
 maintenance workers: capabilities are zero, `no_new_privs` holds, all seven
 Btrfs mutation ioctls and trusted OverlayFS markers are denied, and native
@@ -236,10 +277,10 @@ fixture origin as `localhost`, which only the proxy resolves. The proof reads
 `ui.db` and requires exactly one durable `egress_connection` record per turn
 for that fetch. The record must carry its host, port, path, method, bytes and
 outcome, the turn's session, the interactive actor and the governed profile.
-Pi's model requests must each appear as their own record with
-`inference: true`, and the fixture model accepts only the host-held fixture key,
-so a request that did not pass through the relay's credential injection fails; Claude's fixture makes none. `egress-records.json` keeps the
-rows.
+Both backends' model requests appear as their own records with `inference: true`
+(`127.0.0.1` for Pi, `api.anthropic.com` for Claude), and both fixture servers
+accept only the host-held fixture key, so any request bypassing relay
+credential injection fails (`egress-records.json`).
 
 The fixture refuses an existing loop1790, creates an exclusive fully allocated
 backing, and verifies its device/inode/minor before format and cleanup. Its

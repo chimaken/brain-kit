@@ -6,7 +6,15 @@ type Any = Record<string, any>;
 function merge(a: Any = {}, b: Any = {}): Any {
   const out: Any = { ...a };
   for (const [k, v] of Object.entries(b)) {
-    out[k] = v && typeof v === "object" && !Array.isArray(v) && typeof a[k] === "object" && a[k] && !Array.isArray(a[k]) ? merge(a[k], v) : v;
+    out[k] =
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      typeof a[k] === "object" &&
+      a[k] &&
+      !Array.isArray(a[k])
+        ? merge(a[k], v)
+        : v;
   }
   return out;
 }
@@ -31,7 +39,11 @@ function makeStory(meta: Any, input: Any): Any {
 
 const preview = {
   meta(input: Any) {
-    return { __bkMeta: true, input, story: (s: Any = {}) => makeStory(input, typeof s === "function" ? { render: s } : s) };
+    return {
+      __bkMeta: true,
+      input,
+      story: (s: Any = {}) => makeStory(input, typeof s === "function" ? { render: s } : s),
+    };
   },
 };
 

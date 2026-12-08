@@ -97,7 +97,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
   const { chat, transport } = options;
   const now = options.now ?? Date.now;
   const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-  const clearTimer = options.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  const clearTimer =
+    options.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const newId = options.newId ?? (() => crypto.randomUUID());
   let storage = options.storage;
   const tabs = options.tabs;
@@ -125,7 +126,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
   function show(delivery: AnswerDelivery, broadcast: boolean): void {
     if (disposed) return;
     chat.getState().setDelivery(delivery.requestId, delivery);
-    if (broadcast) tabs?.post({ type: "delivery", delivery: { ...delivery, focus: false, mirror: false } });
+    if (broadcast)
+      tabs?.post({ type: "delivery", delivery: { ...delivery, focus: false, mirror: false } });
   }
 
   function viewOf(entry: Entry, patch: Partial<AnswerDelivery> = {}): AnswerDelivery {
@@ -228,7 +230,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     clearTimer(entry.watchdog);
     clearTimer(entry.expiry);
     entries.delete(entry.item.submissionId);
-    if (byRequest.get(entry.item.requestId) === entry.item.submissionId) byRequest.delete(entry.item.requestId);
+    if (byRequest.get(entry.item.requestId) === entry.item.submissionId)
+      byRequest.delete(entry.item.requestId);
     entry.letGo?.();
   }
 
@@ -453,7 +456,14 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
         }
         return;
       }
-      if (disposed || epoch !== sentIn || entries.get(submissionId) !== entry || !entry.owned || entry.cancelling || !usable(entry)) {
+      if (
+        disposed ||
+        epoch !== sentIn ||
+        entries.get(submissionId) !== entry ||
+        !entry.owned ||
+        entry.cancelling ||
+        !usable(entry)
+      ) {
         return;
       }
       transmit(updated);
@@ -483,7 +493,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     const existing = chat.getState().deliveries[requestId];
     // One submission per request while one may still arrive. A refused
     // admission is not a submission, so it may be tried again.
-    if (existing && !["full", "notSaved", "cancelled", "update"].includes(existing.state)) return "ignored";
+    if (existing && !["full", "notSaved", "cancelled", "update"].includes(existing.state))
+      return "ignored";
     if (byRequest.has(requestId)) return "ignored";
     refused.delete(requestId);
     // Logout during admission voids it: no principal may find this answer.
@@ -509,7 +520,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     // the device it survives `Reload app` (and replays, status first, once
     // the host is updated); with nowhere to keep it, say Update needed
     // rather than Not saved, which would point at the wrong fix.
-    if (transport.ready() && !transport.supportsReceipts() && (!storage || !key)) return view("update");
+    if (transport.ready() && !transport.supportsReceipts() && (!storage || !key))
+      return view("update");
     if (!storage || !key) return view("notSaved");
     const store = storage;
 
@@ -566,8 +578,13 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       await exclusive(() => store.remove(saved.submissionId)).catch(() => {});
       if (!disposed && epoch !== admittedIn) {
         chat.getState().setDelivery(requestId, {
-          requestId, submissionId: saved.submissionId, sessionId: saved.sessionId, state: "signedOut",
-          payload: saved.payload, submittedAt: saved.submittedAt, settledAt: now(),
+          requestId,
+          submissionId: saved.submissionId,
+          sessionId: saved.sessionId,
+          state: "signedOut",
+          payload: saved.payload,
+          submittedAt: saved.submittedAt,
+          settledAt: now(),
         });
       }
       return "refused";
@@ -614,7 +631,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       const current = chat.getState().deliveries[pendingCancel.requestId];
       if (!current || current.submissionId !== frame.submissionId) return;
       // Cancelling cannot undo an answer the host already took.
-      if (frame.state === "accepted") show({ ...current, state: "answered", settledAt: now() }, false);
+      if (frame.state === "accepted")
+        show({ ...current, state: "answered", settledAt: now() }, false);
       else show({ ...current, state: "cancelled", editable: frame.state === "pending" }, false);
       return;
     }
@@ -663,7 +681,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       const store = storage;
       if (store) await exclusive(() => store.remove(entry.item.submissionId));
     } catch {
-      if (disposed || epoch !== cancelledIn || entries.get(entry.item.submissionId) !== entry) return;
+      if (disposed || epoch !== cancelledIn || entries.get(entry.item.submissionId) !== entry)
+        return;
       entry.cancelling = false;
       replay(entry);
       return;
@@ -674,7 +693,12 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     cancelled.set(entry.item.submissionId, entry.item);
     const delivery = viewOf(entry, { state: "cancelled", settledAt: now(), mirror: undefined });
     show(delivery, false);
-    tabs?.post({ type: "removed", submissionId: entry.item.submissionId, requestId, delivery: { ...delivery, focus: false } });
+    tabs?.post({
+      type: "removed",
+      submissionId: entry.item.submissionId,
+      requestId,
+      delivery: { ...delivery, focus: false },
+    });
     // Ask whether the question is still open, so Edit is offered honestly.
     if (transport.ready() && transport.supportsReceipts()) {
       transport.send({
@@ -792,7 +816,11 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
         const id = message.delivery.submissionId;
         const entry = entries.get(id);
         if (entry?.owned) return;
-        chat.getState().setDelivery(message.delivery.requestId, { ...message.delivery, mirror: true, focus: false });
+        chat.getState().setDelivery(message.delivery.requestId, {
+          ...message.delivery,
+          mirror: true,
+          focus: false,
+        });
         return;
       }
       case "removed": {
@@ -802,7 +830,9 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
           forget(entry);
         }
         if (message.delivery && !entry?.owned) {
-          chat.getState().setDelivery(message.requestId, { ...message.delivery, mirror: true, focus: false });
+          chat
+            .getState()
+            .setDelivery(message.requestId, { ...message.delivery, mirror: true, focus: false });
         }
         return;
       }
@@ -900,11 +930,15 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     /** Submissions held on this device, for tests and measurement. */
     held: () => [...entries.values()].map((e) => ({ ...e.item, owned: e.owned })),
     dispose() {
-      disposed = true; epoch++;
-      saving.clear(); principal = null;
+      disposed = true;
+      epoch++;
+      saving.clear();
+      principal = null;
       unsubscribe?.();
       for (const entry of [...entries.values()]) forget(entry);
-      cancelled.clear(); refused.clear(); byRequest.clear();
+      cancelled.clear();
+      refused.clear();
+      byRequest.clear();
     },
   };
 }

@@ -162,7 +162,14 @@ export const ItemCard = forwardRef<HTMLDivElement, ItemCardProps>(function ItemC
               </span>
             ) : null}
             {note ? (
-              <span id={noteId} style={{ font: `400 12px/1.45 ${font.body}`, color: color.inkMute, overflowWrap: "anywhere" }}>
+              <span
+                id={noteId}
+                style={{
+                  font: `400 12px/1.45 ${font.body}`,
+                  color: color.inkMute,
+                  overflowWrap: "anywhere",
+                }}
+              >
                 {note}
               </span>
             ) : null}
@@ -175,7 +182,13 @@ export const ItemCard = forwardRef<HTMLDivElement, ItemCardProps>(function ItemC
         <div
           id={expansion.bodyId}
           data-item-card-body=""
-          style={{ minWidth: 0, padding: "4px 12px 12px", display: "flex", flexDirection: "column", gap: 12 }}
+          style={{
+            minWidth: 0,
+            padding: "4px 12px 12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+          }}
         >
           {children}
         </div>
@@ -196,7 +209,9 @@ function ActionsMenu({ title, actions }: { title: string; actions: readonly Item
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   items.current.length = actions.length;
-  useEffect(() => { if (open) items.current[0]?.focus(); }, [open]);
+  useEffect(() => {
+    if (open) items.current[0]?.focus();
+  }, [open]);
 
   function close() {
     setOpen(false);
@@ -205,9 +220,15 @@ function ActionsMenu({ title, actions }: { title: string; actions: readonly Item
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const at = items.current.indexOf(event.target as HTMLButtonElement);
     const last = actions.length - 1;
-    const move = (to: number) => { event.preventDefault(); items.current[to]?.focus(); };
-    if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); close(); }
-    else if (event.key === "ArrowDown") move(at >= last ? 0 : at + 1);
+    const move = (to: number) => {
+      event.preventDefault();
+      items.current[to]?.focus();
+    };
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "ArrowDown") move(at >= last ? 0 : at + 1);
     else if (event.key === "ArrowUp") move(at <= 0 ? last : at - 1);
     else if (event.key === "Home") move(0);
     else if (event.key === "End") move(last);
@@ -256,7 +277,9 @@ function ActionsMenu({ title, actions }: { title: string; actions: readonly Item
           {actions.map((action, index) => (
             <button
               key={action.label}
-              ref={(node) => { items.current[index] = node; }}
+              ref={(node) => {
+                items.current[index] = node;
+              }}
               type="button"
               role="menuitem"
               className="bk-row"
@@ -279,7 +302,9 @@ function ActionsMenu({ title, actions }: { title: string; actions: readonly Item
                 font: `500 13px/1.4 ${font.body}`,
                 color: action.disabled ? color.inkMute : action.danger ? accent.red.ink : color.ink,
                 cursor: action.disabled ? "not-allowed" : "pointer",
-                ...({ "--hv-bg": action.disabled ? "transparent" : "var(--bk-hover-veil-strong)" } as CSSProperties),
+                ...({
+                  "--hv-bg": action.disabled ? "transparent" : "var(--bk-hover-veil-strong)",
+                } as CSSProperties),
               }}
             >
               {action.label}

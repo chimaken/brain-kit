@@ -15,7 +15,14 @@
 import { describe, expect, test } from "bun:test";
 import { tempDirs } from "../../../tests/helpers/temp";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { serializeCaptureRecord } from "../scripts/capture-record.js";
@@ -135,9 +142,11 @@ function recordLabel(dir: string): string {
 }
 
 function capturesOf(dir: string): Capture[] {
-  return (JSON.parse(readFileSync(join(FIXTURES, dir, "capture.json"), "utf-8")) as {
-    captures: Capture[];
-  }).captures;
+  return (
+    JSON.parse(readFileSync(join(FIXTURES, dir, "capture.json"), "utf-8")) as {
+      captures: Capture[];
+    }
+  ).captures;
 }
 
 /**
@@ -256,9 +265,10 @@ describe("capture records", () => {
     for (const dir of dirs) {
       // Named here rather than left to throw out of `capturesOf`, because
       // "this directory has no record" is the failure this guard exists for.
-      expect(existsSync(join(FIXTURES, dir, "capture.json")), `${recordLabel(dir)} has no capture.json`).toBe(
-        true
-      );
+      expect(
+        existsSync(join(FIXTURES, dir, "capture.json")),
+        `${recordLabel(dir)} has no capture.json`,
+      ).toBe(true);
       expect(capturesOf(dir).length).toBeGreaterThan(0);
     }
   });

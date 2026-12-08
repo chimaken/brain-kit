@@ -18,10 +18,7 @@ interface DigestDependencies {
 }
 
 /** Generate and persist one digest, returning a process-compatible status. */
-export function runDigest(
-  options: DigestOptions,
-  dependencies: DigestDependencies = {}
-): number {
+export function runDigest(options: DigestOptions, dependencies: DigestDependencies = {}): number {
   const stdout = options.stdout ?? process.stdout;
   const stderr = options.stderr ?? process.stderr;
   const openDb = dependencies.createDb ?? createUiDb;
@@ -32,7 +29,7 @@ export function runDigest(
     db = openDb(options.dbPath);
     const digest = generate(db);
     stdout.write(
-      `[brain-digest] generated: ${digest.runs} runs, ${digest.failures} failures, $${digest.costUsd.toFixed(2)}\n`
+      `[brain-digest] generated: ${digest.runs} runs, ${digest.failures} failures, $${digest.costUsd.toFixed(2)}\n`,
     );
     return 0;
   } catch (error) {

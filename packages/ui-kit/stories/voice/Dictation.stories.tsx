@@ -24,10 +24,27 @@ const meta = preview.meta({
   decorators: [stage],
 });
 
-const IDS: DictationId[] = ["D0", "D1", "D2", "Dc", "D3", "D3b", "D4", "D5", "D6", "D7", "D8", "Dx1", "Dx2"];
+const IDS: DictationId[] = [
+  "D0",
+  "D1",
+  "D2",
+  "Dc",
+  "D3",
+  "D3b",
+  "D4",
+  "D5",
+  "D6",
+  "D7",
+  "D8",
+  "Dx1",
+  "Dx2",
+];
 
 /** The accessible names of every button in `root`, in document order. */
-const buttonNames = (root: HTMLElement) => [...root.querySelectorAll("button")].map((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim());
+const buttonNames = (root: HTMLElement) =>
+  [...root.querySelectorAll("button")].map((b) =>
+    (b.getAttribute("aria-label") ?? b.textContent ?? "").trim(),
+  );
 
 /** First take only: the destination is named before any session request or mic access. */
 export const D0FirstTake = meta.story({
@@ -35,9 +52,14 @@ export const D0FirstTake = meta.story({
   render: () => <>{dictation("D0")}</>,
   play: async ({ canvas, canvasElement }) => {
     await voiceA11y(canvasElement);
-    await expect(canvas.getByRole("status"), "announced politely").toHaveTextContent("Your words are sent to Google Gemini to be written down. The audio isn’t kept.");
+    await expect(canvas.getByRole("status"), "announced politely").toHaveTextContent(
+      "Your words are sent to Google Gemini to be written down. The audio isn’t kept.",
+    );
     await expect(buttonNames(canvasElement)).toEqual(["Cancel", "Start dictation"]);
-    await expect(canvas.getByRole("button", { name: "Start dictation" }), "K1: initial focus on Start dictation").toHaveFocus();
+    await expect(
+      canvas.getByRole("button", { name: "Start dictation" }),
+      "K1: initial focus on Start dictation",
+    ).toHaveFocus();
   },
 });
 
@@ -65,9 +87,14 @@ export const DcConnecting = meta.story({
     await voiceA11y(canvasElement);
     const field = canvasElement.querySelector<HTMLElement>(".bk-voice-field")!;
     await expect(field.dataset.tone, "grey").toBe("idle");
-    await expect(field, "never says Listening before the mic is open").not.toHaveTextContent("Listening");
+    await expect(field, "never says Listening before the mic is open").not.toHaveTextContent(
+      "Listening",
+    );
     await expect(field).toHaveTextContent("Not listening yet");
-    await expect(field.querySelector(".bk-voice-label-meta"), "the destination is named").toHaveTextContent("to Google Gemini");
+    await expect(
+      field.querySelector(".bk-voice-label-meta"),
+      "the destination is named",
+    ).toHaveTextContent("to Google Gemini");
     await expect(buttonNames(canvasElement)).toEqual(["Cancel dictation"]);
   },
 });
@@ -85,7 +112,9 @@ export const D3BrowserSpeech = meta.story({
   render: () => <>{dictation("D3b")}</>,
   play: async ({ canvasElement }) => {
     await voiceA11y(canvasElement);
-    await expect(canvasElement.querySelector(".bk-voice-label-meta")).toHaveTextContent("browser speech · sent by your browser");
+    await expect(canvasElement.querySelector(".bk-voice-label-meta")).toHaveTextContent(
+      "browser speech · sent by your browser",
+    );
   },
 });
 /** No speech: the meter lies flat and a hint appears. After 30 s of silence it stops by itself (V3). */
@@ -111,7 +140,10 @@ export const D6Review = meta.story({
   play: async ({ canvas, canvasElement }) => {
     await voiceA11y(canvasElement);
     const word = canvas.getByRole("button", { name: /sail \(uncertain\)/ });
-    await expect(getComputedStyle(word.firstElementChild!).textDecorationStyle, "dotted underline").toBe("dotted");
+    await expect(
+      getComputedStyle(word.firstElementChild!).textDecorationStyle,
+      "dotted underline",
+    ).toBe("dotted");
   },
 });
 /** Plain words and one action. No error codes. Tapping the mic again retries. */
@@ -168,7 +200,15 @@ export const AllStates = meta.story({
  * the transcript above it.
  */
 export const HeightIsStable = meta.story({
-  render: () => <>{(["D3", "D4", "D5", "D1", "Dc", "D3b"] as const).map((id) => <div key={id} style={{ width: "100%" }}>{dictation(id)}</div>)}</>,
+  render: () => (
+    <>
+      {(["D3", "D4", "D5", "D1", "Dc", "D3b"] as const).map((id) => (
+        <div key={id} style={{ width: "100%" }}>
+          {dictation(id)}
+        </div>
+      ))}
+    </>
+  ),
   play: async ({ canvasElement }) => {
     const [d3, d4, d5, d1, dc, d3b] = fieldHeights(canvasElement);
     await expect(d3, "D3 height").toBe(84);
@@ -207,16 +247,33 @@ export const LongDestinationAt320 = meta.story({
  * them (#3746).
  */
 export const LabelTopWordsBottom = meta.story({
-  render: () => <>{(["D3", "D4", "D5"] as const).map((id) => <div key={id} style={{ width: "100%" }}>{dictation(id)}</div>)}</>,
+  render: () => (
+    <>
+      {(["D3", "D4", "D5"] as const).map((id) => (
+        <div key={id} style={{ width: "100%" }}>
+          {dictation(id)}
+        </div>
+      ))}
+    </>
+  ),
   play: async ({ canvasElement }) => {
     for (const field of canvasElement.querySelectorAll<HTMLElement>(".bk-voice-field")) {
       const box = field.getBoundingClientRect();
       const label = field.querySelector("[data-voice-label]")!.getBoundingClientRect();
       const words = field.querySelector(".bk-voice-text")!.getBoundingClientRect();
       const word = field.querySelector("[data-voice-word]")!.textContent;
-      await expect(Math.round(label.top - box.top), `${word}: label anchored to the top`).toBeLessThanOrEqual(10);
-      await expect(Math.round(box.bottom - words.bottom), `${word}: words attached to the bottom`).toBeLessThanOrEqual(10);
-      const fade = getComputedStyle(field.querySelector(".bk-voice-meter")!, "::after").backgroundImage;
+      await expect(
+        Math.round(label.top - box.top),
+        `${word}: label anchored to the top`,
+      ).toBeLessThanOrEqual(10);
+      await expect(
+        Math.round(box.bottom - words.bottom),
+        `${word}: words attached to the bottom`,
+      ).toBeLessThanOrEqual(10);
+      const fade = getComputedStyle(
+        field.querySelector(".bk-voice-meter")!,
+        "::after",
+      ).backgroundImage;
       await expect(fade, `${word}: gradient behind the words`).toContain("linear-gradient");
     }
   },

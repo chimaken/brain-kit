@@ -52,7 +52,7 @@ function countWalks(root: string): () => number {
     spyOn(fs, "readdirSync").mockImplementation(((path: unknown, ...rest: unknown[]) => {
       if (typeof path === "string" && resolve(path) === target) walks++;
       return (real as (...a: unknown[]) => unknown)(path, ...rest);
-    }) as typeof fs.readdirSync)
+    }) as typeof fs.readdirSync),
   );
   return () => walks;
 }
@@ -63,9 +63,12 @@ test("one repairHandlers call for a broken link walks the tree once and still su
   write(root, "brain.config.json", JSON.stringify({ taxonomy: {} }));
   write(root, DOC, note("Return to Ithaca", "Odysseus met [[lost/eumaeus-hut]] at the gate."));
   write(root, "places/eumaeus-hut.md", note("Eumaios hut", "The swineherd's hut."));
-  for (let i = 0; i < 20; i++) write(root, `ledger/entry-${i}.md`, note(`Ledger ${i}`, "A day at sea."));
+  for (let i = 0; i < 20; i++)
+    write(root, `ledger/entry-${i}.md`, note(`Ledger ${i}`, "A day at sea."));
   const brain = context(root);
-  const finding = (await repairDetection(brain, new Date("2026-07-12T12:00:00Z"))).findings.get(hygieneId("broken-link", DOC, "lost/eumaeus-hut"));
+  const finding = (await repairDetection(brain, new Date("2026-07-12T12:00:00Z"))).findings.get(
+    hygieneId("broken-link", DOC, "lost/eumaeus-hut"),
+  );
   expect(finding).toBeDefined();
 
   const walks = countWalks(root);

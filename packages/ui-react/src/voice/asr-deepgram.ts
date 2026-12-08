@@ -83,7 +83,10 @@ export class DeepgramClient implements AsrClient {
     // `token` fails the handshake outright (no 101, close 1002), which reads
     // as "the mic sheet opens and immediately closes".
     this.ws = new WebSocket(this.opts.url, ["bearer", this.opts.token]);
-    this.handshake = setTimeout(() => this.fail(speechError("Deepgram handshake timed out", "network")), DEEPGRAM_HANDSHAKE_MS);
+    this.handshake = setTimeout(
+      () => this.fail(speechError("Deepgram handshake timed out", "network")),
+      DEEPGRAM_HANDSHAKE_MS,
+    );
 
     this.ws.onopen = () => {
       this.clearHandshake();
@@ -95,9 +98,7 @@ export class DeepgramClient implements AsrClient {
         const data = JSON.parse(evt.data);
         this.handleDeepgramMessage(data);
       } catch (err) {
-        this.opts.onError?.(
-          err instanceof Error ? err : new Error("Bad Deepgram message")
-        );
+        this.opts.onError?.(err instanceof Error ? err : new Error("Bad Deepgram message"));
       }
     };
 
@@ -283,7 +284,9 @@ export class DeepgramClient implements AsrClient {
       } else {
         try {
           recorder.stop();
-        } catch { /* the recorder stopped already */ }
+        } catch {
+          /* the recorder stopped already */
+        }
       }
     }
     // If the socket is still connecting, give it a moment to open so the
@@ -351,7 +354,9 @@ export class DeepgramClient implements AsrClient {
       if (recorder.state !== "inactive") {
         try {
           recorder.stop();
-        } catch { /* the recorder stopped already */ }
+        } catch {
+          /* the recorder stopped already */
+        }
       }
     }
     this.pending = [];
@@ -381,18 +386,16 @@ export class DeepgramClient implements AsrClient {
             ws.send(JSON.stringify({ type: "CloseStream" }));
           }
           ws.close();
-        } catch { /* a socket that cannot close is closing already */ }
+        } catch {
+          /* a socket that cannot close is closing already */
+        }
       }
     }
   }
 }
 
 function pickOpusMime(): string {
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/ogg;codecs=opus",
-    "audio/webm",
-  ];
+  const candidates = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"];
   for (const c of candidates) {
     if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(c)) {
       return c;

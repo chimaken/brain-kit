@@ -6,7 +6,16 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
@@ -38,11 +47,13 @@ describe("the template ships search evaluation", () => {
     expect(lines.length).toBe(3);
     const { queries } = parseEvalSet(lines.join("\n"));
     // One static answer, one selector, one no-answer, as the README says.
-    expect(queries.map((q) => [q.class, q.expected !== undefined, q.expect !== undefined])).toEqual([
-      ["exact", true, false],
-      ["time", false, true],
-      ["no-answer", true, false],
-    ]);
+    expect(queries.map((q) => [q.class, q.expected !== undefined, q.expect !== undefined])).toEqual(
+      [
+        ["exact", true, false],
+        ["time", false, true],
+        ["no-answer", true, false],
+      ],
+    );
   });
 
   test("the evals directory exists in a new brain", () => {
@@ -73,7 +84,13 @@ describe("bun run eval in a brain generated from the template", () => {
   }
 
   async function run(cmd: string[]) {
-    const proc = Bun.spawn(cmd, { cwd: brain, env: env(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const proc = Bun.spawn(cmd, {
+      cwd: brain,
+      env: env(),
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: "ignore",
+    });
     const [stdout, stderr, code] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),
@@ -86,9 +103,15 @@ describe("bun run eval in a brain generated from the template", () => {
     brain = mkdtempSync(join(tmpdir(), "brain-template-eval-"));
     cpSync(TEMPLATE, brain, { recursive: true });
     mkdirSync(join(brain, "node_modules", ".bin"), { recursive: true });
-    symlinkSync(join(ROOT, "node_modules", "@schlessera"), join(brain, "node_modules", "@schlessera"));
+    symlinkSync(
+      join(ROOT, "node_modules", "@schlessera"),
+      join(brain, "node_modules", "@schlessera"),
+    );
     const bin = join(brain, "node_modules", ".bin", "brain");
-    writeFileSync(bin, `#!/bin/sh\nexec bun ${JSON.stringify(join(ROOT, "packages/core/src/cli/brain.ts"))} "$@"\n`);
+    writeFileSync(
+      bin,
+      `#!/bin/sh\nexec bun ${JSON.stringify(join(ROOT, "packages/core/src/cli/brain.ts"))} "$@"\n`,
+    );
     chmodSync(bin, 0o755);
     const index = await run(["bun", "run", "brain", "index", "--json"]);
     expect(index.stderr).not.toContain("error");
@@ -120,6 +143,8 @@ describe("bun run eval in a brain generated from the template", () => {
       expect(out.meta.modes).toEqual(["fts"]);
       expect(out.per_query).toHaveLength(1);
       expect(out.per_query[0]).toMatchObject({ id: "hello", rank: 1 });
-    } finally { rmSync(set, { force: true }); }
+    } finally {
+      rmSync(set, { force: true });
+    }
   });
 });

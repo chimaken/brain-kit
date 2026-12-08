@@ -240,8 +240,7 @@ const BRAIN_READ_TOOLS = new Set([
 function declaredPath(toolName: string, input: unknown): string | null {
   if (!input || typeof input !== "object") return null;
   const record = input as Record<string, unknown>;
-  const raw =
-    toolName === "NotebookEdit" ? record.notebook_path : record.file_path;
+  const raw = toolName === "NotebookEdit" ? record.notebook_path : record.file_path;
   return typeof raw === "string" && raw.trim() ? raw : null;
 }
 
@@ -249,18 +248,16 @@ function declaredPath(toolName: string, input: unknown): string | null {
  * The lock key one tool call must hold while it executes, or null for no
  * lock. Exported for tests: this classification IS the serialization policy.
  */
-export function lockKeyForTool(
-  toolName: string,
-  input: unknown,
-  brainPath: string
-): string | null {
+export function lockKeyForTool(toolName: string, input: unknown, brainPath: string): string | null {
   if (toolName === "Bash") {
     const command = bashCommand(input);
     if (!command) return null;
     return bashLockKey(command);
   }
-  if ((toolName.startsWith(BRAIN_MCP_PREFIX) && !BRAIN_READ_TOOLS.has(toolName)) ||
-      (toolName.startsWith("mcp__brain-ui__") && MUTATING_TOOLS.has(toolName))) {
+  if (
+    (toolName.startsWith(BRAIN_MCP_PREFIX) && !BRAIN_READ_TOOLS.has(toolName)) ||
+    (toolName.startsWith("mcp__brain-ui__") && MUTATING_TOOLS.has(toolName))
+  ) {
     return BRAIN_LOCK_KEY;
   }
   if (toolName === "Edit" || toolName === "Write" || toolName === "NotebookEdit") {

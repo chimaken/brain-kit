@@ -26,21 +26,33 @@ export interface AnswerStorage {
 
 const KINDS = new Set(["ask_user", "ask_user_list", "ask_user_rank", "ask_user_form"]);
 const MAX_ID = 128;
-const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_ID;
+const isId = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= MAX_ID;
 
 /** A stored record, if it is a well-formed answer this client could send. */
 export function parseQueuedAnswer(raw: unknown): QueuedAnswer | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  if (r.v !== 1 || !isId(r.submissionId) || !isId(r.principalKey) || !isId(r.requestId)) return null;
+  if (r.v !== 1 || !isId(r.submissionId) || !isId(r.principalKey) || !isId(r.requestId))
+    return null;
   if (r.sessionId !== null && !isId(r.sessionId)) return null;
   if (r.turnId !== null && !isId(r.turnId)) return null;
   if (typeof r.submittedAt !== "number" || !Number.isFinite(r.submittedAt)) return null;
   if (typeof r.sent !== "boolean") return null;
   const payload = r.payload as Record<string, unknown> | null;
   if (!payload || typeof payload !== "object" || !KINDS.has(payload.kind as string)) return null;
-  if (payload.kind === "ask_user_form" && (!Array.isArray(payload.visibleNodes) || !payload.visibleNodes.every((n) => typeof n === "string"))) return null;
-  if (payload.kind === "ask_user" && payload.typed !== undefined && typeof payload.typed !== "boolean") return null;
+  if (
+    payload.kind === "ask_user_form" &&
+    (!Array.isArray(payload.visibleNodes) ||
+      !payload.visibleNodes.every((n) => typeof n === "string"))
+  )
+    return null;
+  if (
+    payload.kind === "ask_user" &&
+    payload.typed !== undefined &&
+    typeof payload.typed !== "boolean"
+  )
+    return null;
   const item = raw as QueuedAnswer;
   // The frame it would become must pass the same boundary the host applies.
   const frame = answerFrame({ ...item, turnId: item.turnId ?? "pending" });
@@ -48,7 +60,9 @@ export function parseQueuedAnswer(raw: unknown): QueuedAnswer | null {
 }
 
 /** A store for tests and for a page without IndexedDB, which then cannot promise reload safety. */
-export function createMemoryAnswerStorage(): AnswerStorage & { readonly records: Map<string, unknown> } {
+export function createMemoryAnswerStorage(): AnswerStorage & {
+  readonly records: Map<string, unknown>;
+} {
   const records = new Map<string, unknown>();
   let principalKey: string | null = null;
   return {
@@ -85,14 +99,18 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 }
 
 /** IndexedDB-backed storage, one database per root storage prefix. */
-export function createIndexedDbAnswerStorage(name: string, factory: IDBFactory = indexedDB): AnswerStorage {
+export function createIndexedDbAnswerStorage(
+  name: string,
+  factory: IDBFactory = indexedDB,
+): AnswerStorage {
   let opened: Promise<IDBDatabase> | null = null;
   function db(): Promise<IDBDatabase> {
     opened ??= new Promise<IDBDatabase>((resolve, reject) => {
       const req = factory.open(name, 1);
       req.onupgradeneeded = () => {
         const d = req.result;
-        if (!d.objectStoreNames.contains(ANSWERS)) d.createObjectStore(ANSWERS, { keyPath: "submissionId" });
+        if (!d.objectStoreNames.contains(ANSWERS))
+          d.createObjectStore(ANSWERS, { keyPath: "submissionId" });
         if (!d.objectStoreNames.contains(META)) d.createObjectStore(META);
       };
       req.onsuccess = () => resolve(req.result);
@@ -126,7 +144,9 @@ export function createIndexedDbAnswerStorage(name: string, factory: IDBFactory =
     clear: () => write(ANSWERS, (s) => s.clear()),
     async getPrincipalKey() {
       const d = await db();
-      const value = await request(d.transaction(META, "readonly").objectStore(META).get("principalKey"));
+      const value = await request(
+        d.transaction(META, "readonly").objectStore(META).get("principalKey"),
+      );
       return typeof value === "string" ? value : null;
     },
     setPrincipalKey: (key) => write(META, (s) => s.put(key, "principalKey")),

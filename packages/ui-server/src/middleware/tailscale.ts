@@ -11,11 +11,7 @@ import { getConnInfo } from "hono/bun";
  * config says `trustProxy` (TRUST_PROXY=1) — set that ONLY when a trusted
  * reverse proxy in front of brain-ui sets the forwarding header.
  */
-export function isTailscaleAllowed(
-  c: Context,
-  trustProxy: boolean,
-  trustProxyHops = 1
-): boolean {
+export function isTailscaleAllowed(c: Context, trustProxy: boolean, trustProxyHops = 1): boolean {
   const ip = clientIp(c, trustProxy, trustProxyHops);
   return isTailscaleIp(ip) || isLocalIp(ip);
 }

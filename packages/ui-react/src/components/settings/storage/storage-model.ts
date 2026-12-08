@@ -11,23 +11,18 @@ export type StorageMetric = "allocated" | "logical";
 export const bytes = (value: number | null) => {
   if (value === null || !Number.isFinite(value)) return "Unknown";
   const units = ["bytes", "kB", "MB", "GB", "TB"],
-    index =
-      value === 0
-        ? 0
-        : Math.min(4, Math.max(0, Math.floor(Math.log10(Math.abs(value)) / 3)));
+    index = value === 0 ? 0 : Math.min(4, Math.max(0, Math.floor(Math.log10(Math.abs(value)) / 3)));
   return `${new Intl.NumberFormat("en", { maximumSignificantDigits: 3 }).format(
-    value / 1000 ** index
+    value / 1000 ** index,
   )} ${units[index]}`;
 };
 export const exactBytes = (value: number | null) =>
-  value === null
-    ? "Unknown"
-    : `${new Intl.NumberFormat("en").format(value)} bytes`;
+  value === null ? "Unknown" : `${new Intl.NumberFormat("en").format(value)} bytes`;
 const percent = (value: number | null, total: number | null) =>
   value === null || total === null || total <= 0
     ? "Unknown share"
     : `${new Intl.NumberFormat("en", { maximumSignificantDigits: 3 }).format(
-        (value / total) * 100
+        (value / total) * 100,
       )}% of measured parent`;
 export const time = (value: number) => new Date(value).toLocaleString();
 export const humanReason = (reason: string | null) =>
@@ -40,24 +35,24 @@ export const humanReason = (reason: string | null) =>
  * `consequences_incomplete`; either way an empty list is not "no links".
  */
 export const knownLinks = (
-  inspected: { facts: StorageRemovalFile | null; complete: boolean } | undefined
+  inspected: { facts: StorageRemovalFile | null; complete: boolean } | undefined,
 ): number | null =>
   inspected?.facts && inspected.complete && inspected.facts.reason !== "consequences_incomplete"
     ? inspected.facts.references.length
     : null;
 export const canonicalPath = (
   entry: StorageFileEntry,
-  roots: readonly StorageRoot[]
+  roots: readonly StorageRoot[],
 ): string | null => {
   const root = roots.find((value) => value.id === entry.rootId);
   if (!root || root.owner !== "brain") return null;
   return root.category === "content"
     ? entry.path
     : root.category === "scratch"
-    ? `.brain/scratch/${entry.path}`
-    : root.category === "workspace"
-    ? `workspaces/${entry.path}`
-    : null;
+      ? `.brain/scratch/${entry.path}`
+      : root.category === "workspace"
+        ? `workspaces/${entry.path}`
+        : null;
 };
 const SIDECAR = /-(wal|shm|journal)$/;
 /** The database a sidecar name belongs to, or `null` for any other name. */
@@ -79,7 +74,7 @@ export function foldSidecars(nodes: readonly StorageTreeNode[]): Map<string, Sto
         value.name === base &&
         (node.kind === "root"
           ? value.kind === "root" && value.owner === node.owner
-          : node.kind === "file" && value.kind === "file" && value.rootId === node.rootId)
+          : node.kind === "file" && value.kind === "file" && value.rootId === node.rootId),
     );
   const folded = new Map<string, StorageTreeNode[]>();
   for (const node of nodes) {
@@ -92,7 +87,7 @@ export function foldSidecars(nodes: readonly StorageTreeNode[]): Map<string, Sto
 export function mapItems(
   page: StorageTreePage,
   metric: StorageMetric,
-  phone: boolean
+  phone: boolean,
 ): StorageMapItem[] {
   const total = page.totals[metric];
   if (total === null || total <= 0) return [];
@@ -112,10 +107,7 @@ export function mapItems(
     interactive: head.kind !== "metadata",
     label: `${bytes(area)} · ${percent(area, total).replace(" of measured parent", "")}`,
   }));
-  const remainder = Math.max(
-    0,
-    total - shown.reduce((sum, item) => sum + item.area, 0)
-  );
+  const remainder = Math.max(0, total - shown.reduce((sum, item) => sum + item.area, 0));
   // Items, not nodes: the page's undrawn items, plus the matched nodes past it.
   const smaller = folded.length - shown.length + Math.max(0, page.matched - page.nodes.length);
   if (remainder > 0)
@@ -126,7 +118,7 @@ export function mapItems(
       bytes: remainder,
       label: `${bytes(remainder)} · ${percent(remainder, total).replace(
         " of measured parent",
-        ""
+        "",
       )}`,
       smaller: true,
     } as StorageMapItem);

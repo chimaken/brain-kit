@@ -144,7 +144,13 @@ export const DOCUMENT_BLOCKS: readonly DocumentBlock[] = [
   {
     name: "badge",
     group: "block",
-    classes: ["doc-badge", "doc-badge--accent", "doc-badge--ok", "doc-badge--warn", "doc-badge--bad"],
+    classes: [
+      "doc-badge",
+      "doc-badge--accent",
+      "doc-badge--ok",
+      "doc-badge--warn",
+      "doc-badge--bad",
+    ],
     use: "A status in words, inline. Plain, accent, ok, warn or bad.",
     html: `<span class="doc-badge">Draft</span> <span class="doc-badge doc-badge--accent">New</span> <span class="doc-badge doc-badge--ok">Confirmed</span> <span class="doc-badge doc-badge--warn">Due Friday</span> <span class="doc-badge doc-badge--bad">Overdue</span>`,
   },
@@ -198,7 +204,14 @@ export const DOCUMENT_BLOCKS: readonly DocumentBlock[] = [
   {
     name: "stats",
     group: "block",
-    classes: ["doc-stats", "doc-stat-value", "doc-stat-label", "doc-delta", "doc-delta--up", "doc-delta--down"],
+    classes: [
+      "doc-stats",
+      "doc-stat-value",
+      "doc-stat-label",
+      "doc-delta",
+      "doc-delta--up",
+      "doc-delta--down",
+    ],
     use: "Headline figures in tiles, each with an optional change beneath.",
     html: `<div class="doc-stats">
   <div><span class="doc-stat-value">4,812</span><span class="doc-stat-label">Accounts</span><span class="doc-delta doc-delta--up">12% vs June</span></div>
@@ -244,7 +257,7 @@ export const DOCUMENT_BLOCKS: readonly DocumentBlock[] = [
     name: "table",
     group: "block",
     classes: ["num"],
-    use: "A plain table needs no class: hairline rows under an uppercase header. class=\"num\" right-aligns a figure.",
+    use: 'A plain table needs no class: hairline rows under an uppercase header. class="num" right-aligns a figure.',
     html: `<table><thead><tr><th>Plan</th><th class="num">Accounts</th></tr></thead>
 <tbody><tr><td>Free</td><td class="num">3,120</td></tr></tbody></table>`,
   },

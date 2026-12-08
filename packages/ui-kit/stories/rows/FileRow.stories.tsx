@@ -40,7 +40,15 @@ const meta = preview.meta({
   title: "Rows/FileRow",
   component: FileRow,
   decorators: [stage, tree],
-  args: { view: "ready", label: "omens", kind: "open", depth: 0, badge: "3", meta: "86", onClick: fn() },
+  args: {
+    view: "ready",
+    label: "omens",
+    kind: "open",
+    depth: 0,
+    badge: "3",
+    meta: "86",
+    onClick: fn(),
+  },
   argTypes: {
     view: { control: "select", options: ["ready", "loading", "empty", "error"] },
     kind: { control: "select", options: KINDS },
@@ -52,20 +60,31 @@ const meta = preview.meta({
 
 export const Default = meta.story({});
 
-export const Closed = Default.extend({ args: { kind: "folder", label: "voyage", badge: undefined, meta: "612" } });
+export const Closed = Default.extend({
+  args: { kind: "folder", label: "voyage", badge: undefined, meta: "612" },
+});
 
 export const File = Default.extend({
   args: { kind: "file", label: "day-3651-eagle.md", depth: 1, badge: undefined, meta: "1d" },
 });
 
-export const Image = File.extend({ args: { kind: "image", label: "ionian-approach.png", meta: "sketch" } });
+export const Image = File.extend({
+  args: { kind: "image", label: "ionian-approach.png", meta: "sketch" },
+});
 
 export const Active = Default.extend({ args: { active: true } });
 
 /** A staleness flag and a gold meta, which is the tree's way of saying a folder
  * needs attention without pushing a notification about it. */
 export const Flagged = Default.extend({
-  args: { kind: "folder", label: "oaths", badge: undefined, meta: "stale 38d", metaTone: "gold", flag: "gold" },
+  args: {
+    kind: "folder",
+    label: "oaths",
+    badge: undefined,
+    meta: "stale 38d",
+    metaTone: "gold",
+    flag: "gold",
+  },
 });
 
 /**
@@ -131,7 +150,14 @@ export const Roles = meta.story({
     <>
       <FileRow {...args} kind="folder" label="voyage" badge={undefined} meta="612" />
       <FileRow {...args} kind="open" label="omens" />
-      <FileRow {...args} kind="file" label="day-3651-eagle.md" depth={1} badge={undefined} meta="1d" />
+      <FileRow
+        {...args}
+        kind="file"
+        label="day-3651-eagle.md"
+        depth={1}
+        badge={undefined}
+        meta="1d"
+      />
     </>
   ),
   play: async ({ canvas }) => {
@@ -209,7 +235,14 @@ export const Unfolded = meta.story({
 /** A file has nothing to fold, and a row without `onFold` binds nothing —
  * the arrow keys fall through untouched. */
 export const NothingToFold = meta.story({
-  args: { kind: "file", label: "day-3651-eagle.md", depth: 1, badge: undefined, meta: "1d", onFold: fn() },
+  args: {
+    kind: "file",
+    label: "day-3651-eagle.md",
+    depth: 1,
+    badge: undefined,
+    meta: "1d",
+    onFold: fn(),
+  },
   play: async ({ canvas, userEvent, args }) => {
     const row = await canvas.findByRole("treeitem");
     row.focus();
@@ -221,7 +254,12 @@ export const NothingToFold = meta.story({
 /** The name carries itself as a `title`: the row OPENS the record, so the
  * ellipsis is allowed, and a pointer user never has to click to read it. */
 export const NameCarriesATitle = meta.story({
-  args: { kind: "file", label: "the-swineherd-reports-an-eagle-over-the-hall-at-first-light.md", depth: 1, badge: undefined },
+  args: {
+    kind: "file",
+    label: "the-swineherd-reports-an-eagle-over-the-hall-at-first-light.md",
+    depth: 1,
+    badge: undefined,
+  },
   play: async ({ canvasElement, args }) => {
     await expect(canvasElement.querySelector(`[title="${args.label}"]`)).not.toBeNull();
   },
@@ -239,7 +277,12 @@ export const LoadingToReady = meta.story({
   render: () => (
     <Handoff
       render={(loading) => (
-        <FileRow view={loading ? "loading" : "ready"} kind="file" depth={1} label="day-3651-eagle.md" />
+        <FileRow
+          view={loading ? "loading" : "ready"}
+          kind="file"
+          depth={1}
+          label="day-3651-eagle.md"
+        />
       )}
     />
   ),

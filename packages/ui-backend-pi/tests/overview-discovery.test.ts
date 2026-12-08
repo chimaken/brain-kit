@@ -13,7 +13,13 @@ import { dirname, join } from "path";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import type { DocumentPage } from "@schlessera/brain/queries";
 
-import { BRAIN_BIN, cleanup, keylessEnv, makeTempBrain, runCli } from "../../core/tests/cli-harness";
+import {
+  BRAIN_BIN,
+  cleanup,
+  keylessEnv,
+  makeTempBrain,
+  runCli,
+} from "../../core/tests/cli-harness";
 import { createBrainAccess } from "../src/brain-access";
 import { MAX_OUTPUT_BYTES } from "../src/tool-kit";
 import { createBrainTools, toolLockFromKeyed } from "../src/tools";
@@ -22,7 +28,10 @@ import { resultText } from "./helpers";
 
 let root: string;
 let client: Client;
-let call: (name: "brain_list" | "brain_search", args?: Record<string, unknown>) => Promise<{ text: string; details: unknown }>;
+let call: (
+  name: "brain_list" | "brain_search",
+  args?: Record<string, unknown>,
+) => Promise<{ text: string; details: unknown }>;
 
 /** Enough long-summary notes that an overview search must stop at its budget. */
 const SUITORS = 120;
@@ -38,16 +47,21 @@ beforeAll(async () => {
   root = makeTempBrain();
   for (let i = 0; i < SUITORS; i++) {
     const n = String(i).padStart(3, "0");
-    const summary = `Suitor ${n} feasts in the hall of Ithaca and waits for Penelope's answer. `.repeat(6);
+    const summary =
+      `Suitor ${n} feasts in the hall of Ithaca and waits for Penelope's answer. `.repeat(6);
     write(
       `notes/suitors/suitor-${n}.md`,
-      `---\ntype: note\ntitle: "Suitor ${n}"\ncreated: 2026-07-01\nupdated: 2026-07-12\nstatus: active\nrelevance: secondary\nsummary: ${JSON.stringify(summary)}\n---\n\nThe suitor ${n} eats and drinks in the megaron.\n`
+      `---\ntype: note\ntitle: "Suitor ${n}"\ncreated: 2026-07-01\nupdated: 2026-07-12\nstatus: active\nrelevance: secondary\nsummary: ${JSON.stringify(summary)}\n---\n\nThe suitor ${n} eats and drinks in the megaron.\n`,
     );
   }
   const indexed = await runCli(root, ["index", "--json"]);
   expect(indexed.code).toBe(0);
 
-  const tools = createBrainTools({ brain: createBrainAccess(root), turn: createTurnContext(), lock: toolLockFromKeyed(createKeyedLock()) });
+  const tools = createBrainTools({
+    brain: createBrainAccess(root),
+    turn: createTurnContext(),
+    lock: toolLockFromKeyed(createKeyedLock()),
+  });
   call = async (name, args = {}) => {
     const tool = tools.find((t) => t.name === name)!;
     const result = await tool.execute("call", args as never, undefined, undefined, {} as never);
@@ -55,7 +69,9 @@ beforeAll(async () => {
   };
 
   client = new Client({ name: "pi-overview-parity", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+  await client.connect(
+    new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }),
+  );
 });
 
 afterAll(async () => {
@@ -70,7 +86,8 @@ describe("pi brain_list paged discovery", () => {
     expect(Object.keys(value)).toEqual(["documents"]);
     // The corpus holds more than five projects, so the loop below checks a full page.
     expect(value.documents).toHaveLength(5);
-    for (const row of value.documents) expect(Object.keys(row)).toEqual(["path", "title", "type", "relevance", "status", "tags"]);
+    for (const row of value.documents)
+      expect(Object.keys(row)).toEqual(["path", "title", "type", "relevance", "status", "tags"]);
   });
 
   test("CLI, MCP and pi return the same page and cursor for the same request", async () => {
@@ -78,10 +95,26 @@ describe("pi brain_list paged discovery", () => {
     const seen: string[] = [];
     for (let i = 0; i < 20; i++) {
       const extra = cursor ? { cursor } : {};
-      const pi = JSON.parse((await call("brain_list", { path_prefix: "projects", overview: true, limit: 2, ...extra })).text) as DocumentPage;
-      const mcp = (await client.callTool({ name: "brain_list", arguments: { path_prefix: "projects", overview: true, limit: 2, ...extra } }))
-        .structuredContent as DocumentPage;
-      const cli = await runCli(root, ["list", "--path-prefix", "projects", "--overview", "--limit", "2", ...(cursor ? ["--cursor", cursor] : []), "--json"]);
+      const pi = JSON.parse(
+        (await call("brain_list", { path_prefix: "projects", overview: true, limit: 2, ...extra }))
+          .text,
+      ) as DocumentPage;
+      const mcp = (
+        await client.callTool({
+          name: "brain_list",
+          arguments: { path_prefix: "projects", overview: true, limit: 2, ...extra },
+        })
+      ).structuredContent as DocumentPage;
+      const cli = await runCli(root, [
+        "list",
+        "--path-prefix",
+        "projects",
+        "--overview",
+        "--limit",
+        "2",
+        ...(cursor ? ["--cursor", cursor] : []),
+        "--json",
+      ]);
       expect(cli.code).toBe(0);
       expect(pi).toEqual(mcp);
       expect(pi).toEqual(JSON.parse(cli.stdout));
@@ -94,7 +127,11 @@ describe("pi brain_list paged discovery", () => {
   });
 
   test("a page of long summaries stays within the tool's output budget and advances", async () => {
-    const { text } = await call("brain_list", { path_prefix: "notes/suitors", overview: true, limit: 100 });
+    const { text } = await call("brain_list", {
+      path_prefix: "notes/suitors",
+      overview: true,
+      limit: 100,
+    });
     expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(MAX_OUTPUT_BYTES);
     const page = JSON.parse(text) as DocumentPage;
     expect(page.truncated).toBe(true);
@@ -104,15 +141,25 @@ describe("pi brain_list paged discovery", () => {
   });
 
   test("an invalid cursor or prefix is a thrown tool error naming the inputs", async () => {
-    await expect(call("brain_list", { cursor: "nope" })).rejects.toThrow("a cursor only continues the listing that returned it");
-    await expect(call("brain_list", { path_prefix: "../ithaca" })).rejects.toThrow("path_prefix must be a root-relative folder or file");
+    await expect(call("brain_list", { cursor: "nope" })).rejects.toThrow(
+      "a cursor only continues the listing that returned it",
+    );
+    await expect(call("brain_list", { path_prefix: "../ithaca" })).rejects.toThrow(
+      "path_prefix must be a root-relative folder or file",
+    );
   });
 });
 
 describe("pi brain_search overview", () => {
   test("keeps core's status, dates and summary when asked", async () => {
-    const { text } = await call("brain_search", { query: "raft status next action", limit: 5, overview: true });
-    expect(text).toContain("- projects/active/raft/status.md — Raft — Status [project] · status active · updated 2026-06-30 · due 2026-07-29");
+    const { text } = await call("brain_search", {
+      query: "raft status next action",
+      limit: 5,
+      overview: true,
+    });
+    expect(text).toContain(
+      "- projects/active/raft/status.md — Raft — Status [project] · status active · updated 2026-06-30 · due 2026-07-29",
+    );
     expect(text).toContain("    summary: Latest planning check and next action for leaving Ogygia");
   });
 
@@ -124,7 +171,11 @@ describe("pi brain_search overview", () => {
   });
 
   test("an overview too large for the budget keeps whole entries and counts the rest", async () => {
-    const { text, details } = await call("brain_search", { query: "suitor feasts megaron", limit: SUITORS, overview: true });
+    const { text, details } = await call("brain_search", {
+      query: "suitor feasts megaron",
+      limit: SUITORS,
+      overview: true,
+    });
     expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(MAX_OUTPUT_BYTES);
     const footer = /\n… (\d+) more result\(s\) omitted to fit the output budget$/.exec(text);
     expect(footer).not.toBeNull();
@@ -133,6 +184,7 @@ describe("pi brain_search overview", () => {
     // Every listed entry is whole: its summary line follows it, capped at 300 code points.
     const summaries = text.split("\n").filter((l) => l.startsWith("    summary: "));
     expect(summaries.length).toBe(entries.length);
-    for (const s of summaries) expect(Array.from(s.slice("    summary: ".length)).length).toBeLessThanOrEqual(300);
+    for (const s of summaries)
+      expect(Array.from(s.slice("    summary: ".length)).length).toBeLessThanOrEqual(300);
   });
 });

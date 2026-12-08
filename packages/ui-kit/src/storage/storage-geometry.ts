@@ -35,7 +35,11 @@ export const TILE_LABEL_MIN = { width: 62, height: 40 } as const;
 /** A tile is an activation target only from here; smaller items use the list. */
 export const TILE_TARGET_MIN = 44;
 
-export const OWNER_WORD: Record<StorageOwner, string> = { brain: "Brain", app: "App", operator: "Operator" };
+export const OWNER_WORD: Record<StorageOwner, string> = {
+  brain: "Brain",
+  app: "App",
+  operator: "Operator",
+};
 const OWNER_LETTER: Record<StorageOwner, string> = { brain: "B", app: "A", operator: "O" };
 
 /**
@@ -59,11 +63,19 @@ export function ownerEdge(owner: StorageOwner | null): StorageEdgeSpec {
  * side, which has no inside to draw a frame in, gets that 1px pattern as a
  * line down its long axis. The aggregate's outline is already 1px.
  */
-export function ownerEdgeAt(owner: StorageOwner | null, width: number, height: number): StorageEdgeSpec & { shape: "frame" | "line" } {
+export function ownerEdgeAt(
+  owner: StorageOwner | null,
+  width: number,
+  height: number,
+): StorageEdgeSpec & { shape: "frame" | "line" } {
   const full = ownerEdge(owner);
   const short = Math.min(width, height);
   if (short >= full.width * 2 + 1) return { ...full, shape: "frame" };
-  const thin = { ...full, width: 1, dash: full.edge === "dotted" ? "1 1" : full.edge === "dashed" ? "3 2" : null };
+  const thin = {
+    ...full,
+    width: 1,
+    dash: full.edge === "dotted" ? "1 1" : full.edge === "dashed" ? "3 2" : null,
+  };
   return { ...thin, shape: short >= 2 ? "frame" : "line" };
 }
 
@@ -104,7 +116,11 @@ interface StorageRect<T extends StorageArea = StorageArea> {
  * is already a disjoint union; anything that is not a finite positive size is
  * dropped here, so an unknown or zero entry can never become a tile.
  */
-export function storageRectangles<T extends StorageArea>(items: readonly T[], width: number, height: number): StorageRect<T>[] {
+export function storageRectangles<T extends StorageArea>(
+  items: readonly T[],
+  width: number,
+  height: number,
+): StorageRect<T>[] {
   const result: StorageRect<T>[] = [];
   function split(rows: readonly T[], x: number, y: number, w: number, h: number) {
     if (!rows.length || w <= 0 || h <= 0) return;
@@ -115,7 +131,8 @@ export function storageRectangles<T extends StorageArea>(items: readonly T[], wi
     const total = rows.reduce((sum, row) => sum + row.bytes, 0);
     let cut = 1,
       first = rows[0]!.bytes;
-    while (cut < rows.length - 1 && first + rows[cut]!.bytes <= total / 2) first += rows[cut++]!.bytes;
+    while (cut < rows.length - 1 && first + rows[cut]!.bytes <= total / 2)
+      first += rows[cut++]!.bytes;
     const ratio = first / total;
     if (w >= h) {
       split(rows.slice(0, cut), x, y, w * ratio, h);
@@ -164,7 +181,12 @@ function insetSpan(start: number, size: number, extent: number, gutter: number):
  * takes the same strip off each and no tile gains on another. The 62 × 40
  * label and 44 × 44 target rules are measured on these drawn boxes.
  */
-export function storageTiles<T extends StorageArea>(items: readonly T[], width: number, height: number, gutter = TILE_GUTTER): StorageRect<T>[] {
+export function storageTiles<T extends StorageArea>(
+  items: readonly T[],
+  width: number,
+  height: number,
+  gutter = TILE_GUTTER,
+): StorageRect<T>[] {
   return storageRectangles(items, width, height).map((rect) => {
     const [x, w] = insetSpan(rect.x, rect.width, width, gutter);
     const [y, h] = insetSpan(rect.y, rect.height, height, gutter);
@@ -173,7 +195,9 @@ export function storageTiles<T extends StorageArea>(items: readonly T[], width: 
 }
 
 /** The targets in reading order (top to bottom, then left to right): the arrow-key order. */
-export function storageTargets<T extends StorageArea & { interactive?: boolean }>(rects: readonly StorageRect<T>[]): StorageRect<T>[] {
+export function storageTargets<T extends StorageArea & { interactive?: boolean }>(
+  rects: readonly StorageRect<T>[],
+): StorageRect<T>[] {
   return rects
     .filter((rect) => isTileTarget(rect.width, rect.height, rect.item.interactive !== false))
     .sort((a, b) => a.y - b.y || a.x - b.x);

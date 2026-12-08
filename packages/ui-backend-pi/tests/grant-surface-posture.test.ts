@@ -40,7 +40,10 @@ function fakeSession(sessionId: string): PiSessionLike {
 }
 
 async function runTurn(
-  posture: Pick<StartTurnRequest, "enforceAllowedTools" | "noGrantSurface" | "posture" | "outputSpeed">
+  posture: Pick<
+    StartTurnRequest,
+    "enforceAllowedTools" | "noGrantSurface" | "posture" | "outputSpeed"
+  >,
 ): Promise<{ outcome: Promise<void>; frames: ServerMessage[]; sessions: () => number }> {
   const brain = makeEmptyBrain();
   let opened = 0;
@@ -128,16 +131,24 @@ describe("pi: noGrantSurface without enforceAllowedTools", () => {
     };
     const turn = (
       sessionId: string,
-      posture: Pick<StartTurnRequest, "enforceAllowedTools" | "noGrantSurface">
+      posture: Pick<StartTurnRequest, "enforceAllowedTools" | "noGrantSurface">,
     ) =>
-      backend.startTurn({ prompt: "hi", sessionId, signal: new AbortController().signal, bridge, ...posture });
+      backend.startTurn({
+        prompt: "hi",
+        sessionId,
+        signal: new AbortController().signal,
+        bridge,
+        ...posture,
+      });
     return { brain, frames, turn, opened: () => opened };
   }
 
   test("a cold resume is refused before anything is opened for it", async () => {
     const r = resumable();
     try {
-      await expect(r.turn("cold", { noGrantSurface: true })).rejects.toBeInstanceOf(BackendRequestError);
+      await expect(r.turn("cold", { noGrantSurface: true })).rejects.toBeInstanceOf(
+        BackendRequestError,
+      );
       expect(r.opened()).toBe(0);
       expect(r.frames).toHaveLength(0);
     } finally {
@@ -153,11 +164,13 @@ describe("pi: noGrantSurface without enforceAllowedTools", () => {
       expect(r.opened()).toBe(1);
 
       r.frames.length = 0;
-      await expect(r.turn("warm", { noGrantSurface: true })).rejects.toBeInstanceOf(BackendRequestError);
+      await expect(r.turn("warm", { noGrantSurface: true })).rejects.toBeInstanceOf(
+        BackendRequestError,
+      );
       expect(r.frames).toHaveLength(0);
 
       await expect(
-        r.turn("warm", { noGrantSurface: true, enforceAllowedTools: true })
+        r.turn("warm", { noGrantSurface: true, enforceAllowedTools: true }),
       ).resolves.toBeUndefined();
       expectSucceeded(r.frames);
       // The same resident session served both valid turns.
@@ -170,7 +183,11 @@ describe("pi: noGrantSurface without enforceAllowedTools", () => {
 
 describe("pi: the voice posture (#957)", () => {
   test("a voice-posture turn is refused before a session exists: pi declares no voice allowlist", async () => {
-    const turn = await runTurn({ posture: "voice", enforceAllowedTools: true, noGrantSurface: true });
+    const turn = await runTurn({
+      posture: "voice",
+      enforceAllowedTools: true,
+      noGrantSurface: true,
+    });
 
     await expect(turn.outcome).rejects.toBeInstanceOf(BackendRequestError);
     await expect(turn.outcome).rejects.toThrow(/no voice tool posture/);
@@ -181,7 +198,9 @@ describe("pi: the voice posture (#957)", () => {
   test("a voice posture without the enforced no-grant pair is refused by the shared rule", async () => {
     const turn = await runTurn({ posture: "voice", enforceAllowedTools: true });
 
-    await expect(turn.outcome).rejects.toThrow(/voice-posture turn must declare enforceAllowedTools and noGrantSurface/);
+    await expect(turn.outcome).rejects.toThrow(
+      /voice-posture turn must declare enforceAllowedTools and noGrantSurface/,
+    );
     expect(turn.sessions()).toBe(0);
   });
 });
@@ -192,7 +211,9 @@ describe("pi: a session's output speed", () => {
   test("a fast session is refused before a session exists", async () => {
     const turn = await runTurn({ outputSpeed: "fast" });
     await expect(turn.outcome).rejects.toBeInstanceOf(FastOutputUnavailableError);
-    await expect(turn.outcome).rejects.toThrow("fast_output_unavailable: the pi backend has no fast output mode");
+    await expect(turn.outcome).rejects.toThrow(
+      "fast_output_unavailable: the pi backend has no fast output mode",
+    );
     expect(turn.frames).toHaveLength(0);
     expect(turn.sessions()).toBe(0);
   });

@@ -65,11 +65,17 @@ function fills(rings: [number, number][][], [x, y]: [number, number]): boolean {
  * decimal places make vanishingly unlikely; a closure's ends and corners are
  * the boundary by construction.
  */
-function isClosedAgainstViewport(ring: [number, number][], box: [number, number, number, number]): boolean {
+function isClosedAgainstViewport(
+  ring: [number, number][],
+  box: [number, number, number, number],
+): boolean {
   // Four decimal places can move a coordinate by about 6 m, which at these
   // spans is a fifth of a pixel and well inside this.
   const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
-  const on = ring.filter(([lon, lat]) => near(lon, box[0]) || near(lon, box[2]) || near(lat, box[1]) || near(lat, box[3]));
+  const on = ring.filter(
+    ([lon, lat]) =>
+      near(lon, box[0]) || near(lon, box[2]) || near(lat, box[1]) || near(lat, box[3]),
+  );
   return on.length >= 2;
 }
 
@@ -87,7 +93,10 @@ function onAnEdge(rings: [number, number][][], [x, y]: [number, number]): boolea
       const [bx, by] = ring[i + 1]!;
       const dx = bx - ax;
       const dy = by - ay;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      const t = Math.max(
+        0,
+        Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)),
+      );
       if (Math.hypot(x - ax - t * dx, y - ay - t * dy) < EDGE) return true;
     }
   }
@@ -117,7 +126,8 @@ function witnessReading(
   const witnesses = roads
     .flat()
     .filter(
-      ([lon, lat]) => lon > box[0] + EDGE && lon < box[2] - EDGE && lat > box[1] + EDGE && lat < box[3] - EDGE,
+      ([lon, lat]) =>
+        lon > box[0] + EDGE && lon < box[2] - EDGE && lat > box[1] + EDGE && lat < box[3] - EDGE,
     )
     .filter((point) => !onAnEdge(land, point));
   if (witnesses.length < 20) return "too few witnesses";
@@ -135,7 +145,12 @@ describe("the geometry is geometry", () => {
     const fixture = geo[id];
 
     test(`${id}: every coordinate is a pair inside the Mediterranean basin`, () => {
-      const lines = [...fixture.coastline, ...fixture.roads, ...(fixture.streets ?? []), ...(fixture.land ?? [])];
+      const lines = [
+        ...fixture.coastline,
+        ...fixture.roads,
+        ...(fixture.streets ?? []),
+        ...(fixture.land ?? []),
+      ];
       expect(lines.length).toBeGreaterThan(0);
 
       const wrong: string[] = [];
@@ -145,8 +160,10 @@ describe("the geometry is geometry", () => {
         for (const point of line) {
           if (point.length !== 2) wrong.push(`a coordinate has ${point.length} numbers`);
           const [lon, lat] = point;
-          if (!(lat >= BASIN.lat[0] && lat <= BASIN.lat[1])) wrong.push(`lat ${lat} is outside the basin`);
-          if (!(lon >= BASIN.lon[0] && lon <= BASIN.lon[1])) wrong.push(`lon ${lon} is outside the basin`);
+          if (!(lat >= BASIN.lat[0] && lat <= BASIN.lat[1]))
+            wrong.push(`lat ${lat} is outside the basin`);
+          if (!(lon >= BASIN.lon[0] && lon <= BASIN.lon[1]))
+            wrong.push(`lon ${lon} is outside the basin`);
         }
       }
       expect(wrong.slice(0, 5)).toEqual([]);
@@ -196,16 +213,29 @@ describe("the geometry is geometry", () => {
       // Legacy files have no detail metadata; regenerated files must be
       // complete and use the scene's scale (Troy deliberately forces roads).
       if (fixture.detail) {
-        const expected = id === "troy" ? "roads"
-          : fixture.toleranceM <= 8 ? "streets"
-          : fixture.toleranceM <= 40 ? "roads" : "coast";
-        expect({ id, detail: fixture.detail, partial: fixture.partial }).toEqual({ id, detail: expected, partial: false });
+        const expected =
+          id === "troy"
+            ? "roads"
+            : fixture.toleranceM <= 8
+              ? "streets"
+              : fixture.toleranceM <= 40
+                ? "roads"
+                : "coast";
+        expect({ id, detail: fixture.detail, partial: fixture.partial }).toEqual({
+          id,
+          detail: expected,
+          partial: false,
+        });
         if (expected !== "coast") expect(fixture.roads.length).toBeGreaterThan(0);
         if (expected === "streets") expect(streets.length).toBeGreaterThan(0);
         else expect(streets).toHaveLength(0);
       }
       const paths = geoPaths(id);
-      expect(paths.map((path) => path.coords)).toEqual([...fixture.coastline, ...fixture.roads, ...streets]);
+      expect(paths.map((path) => path.coords)).toEqual([
+        ...fixture.coastline,
+        ...fixture.roads,
+        ...streets,
+      ]);
       for (const path of paths.slice(fixture.coastline.length + fixture.roads.length)) {
         expect(path.width).toBeLessThan(0.6);
       }
@@ -230,7 +260,8 @@ describe("the geometry is geometry", () => {
       expect(rings.length, `${id}: land rings are nonempty`).toBeGreaterThan(0);
       for (const ring of rings) {
         const nested = rings.some((other) => other !== ring && fills([other], ring[0]!));
-        if (!nested && signedArea(ring) <= 0) backwards.push(`${id}: a ring of ${ring.length} points`);
+        if (!nested && signedArea(ring) <= 0)
+          backwards.push(`${id}: a ring of ${ring.length} points`);
       }
     }
     expect(backwards).toEqual([]);
@@ -251,7 +282,9 @@ describe("the geometry is geometry", () => {
       const fixture = geo[id];
       const box = envelope(id);
       if (!(fixture.land ?? []).some((ring) => isClosedAgainstViewport(ring, box))) continue;
-      measured.push(`${id}: ${witnessReading([...fixture.roads, ...(fixture.streets ?? [])], fixture.land, box)}`);
+      measured.push(
+        `${id}: ${witnessReading([...fixture.roads, ...(fixture.streets ?? [])], fixture.land, box)}`,
+      );
     }
     // The measurement is in the expectation rather than behind a threshold: a
     // fixture that stops carrying a closure, one whose closure inverted, and
@@ -274,14 +307,26 @@ describe("the geometry is geometry", () => {
     // network well inside it, and one vertex just off its eastern shore: a
     // loosened `EDGE` would swallow that vertex, and with it the ability to see
     // a fill that stops short of the roads.
-    const land: [number, number][][] = [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]];
+    const land: [number, number][][] = [
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+        [0, 0],
+      ],
+    ];
     const box: [number, number, number, number] = [-1, -1, 2, 2];
     const inland: [number, number][] = Array.from({ length: 25 }, (_, i) => [0.1 + i * 0.03, 0.5]);
     expect(witnessReading([inland], land, box)).toBe("100.0% of 25 road vertices are on land");
     // ON the shore, a fifth of a rounding step out: no answer, not counted.
-    expect(witnessReading([[...inland, [1.00002, 0.5]]], land, box)).toBe("100.0% of 25 road vertices are on land");
+    expect(witnessReading([[...inland, [1.00002, 0.5]]], land, box)).toBe(
+      "100.0% of 25 road vertices are on land",
+    );
     // Two rounding steps out — about 20 m of sea — is a road off the fill.
-    expect(witnessReading([[...inland, [1.0002, 0.5]]], land, box)).toBe("96.2% of 26 road vertices are on land");
+    expect(witnessReading([[...inland, [1.0002, 0.5]]], land, box)).toBe(
+      "96.2% of 26 road vertices are on land",
+    );
   });
 
   test("the whole set stays in the same league as a single raster tile", () => {
@@ -315,7 +360,10 @@ describe("the geometry is geometry", () => {
   test("a street layer is drawn after roads, on a fixture that has none of its own", () => {
     const fixture = geo.ithaca;
     const previous = fixture.streets;
-    const street: [number, number][] = [[20.7202, 38.3647], [20.721, 38.365]];
+    const street: [number, number][] = [
+      [20.7202, 38.3647],
+      [20.721, 38.365],
+    ];
     try {
       fixture.streets = [street];
       const paths = geoPaths("ithaca");
@@ -350,7 +398,10 @@ describe("the licence obligations are met", () => {
       .filter((scene) => {
         const usesGeo = geoIds.some((id) =>
           scene.paths.some((path) =>
-            geo[id].coastline.some((line) => line[0]?.[0] === path.coords[0]?.[0] && line[0]?.[1] === path.coords[0]?.[1]),
+            geo[id].coastline.some(
+              (line) =>
+                line[0]?.[0] === path.coords[0]?.[0] && line[0]?.[1] === path.coords[0]?.[1],
+            ),
           ),
         );
         return usesGeo && scene.attribution !== OSM_ATTRIBUTION;
@@ -366,7 +417,9 @@ describe("the licence obligations are met", () => {
     // and the README. Asserted rather than trusted, because `files` is one line
     // in a manifest and adding `fixtures` to it would relicense the tarball
     // silently.
-    const manifest = JSON.parse(readFileSync(join(KIT, "package.json"), "utf8")) as { files: string[] };
+    const manifest = JSON.parse(readFileSync(join(KIT, "package.json"), "utf8")) as {
+      files: string[];
+    };
     expect(manifest.files).toEqual(["src", "dist", "assets", "README.md"]);
     expect(manifest.files).not.toContain("fixtures");
   });

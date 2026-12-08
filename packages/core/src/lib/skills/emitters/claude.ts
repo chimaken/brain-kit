@@ -17,7 +17,7 @@ export const claudeEmitter: SkillEmitter = {
   emit(skills, repoRoot) {
     const { linked, pruned } = linkSkillsInto(
       join(repoRoot, ".claude", "skills"),
-      skills.map((skill) => ({ name: skill.name, target: `../../.agents/skills/${skill.name}` }))
+      skills.map((skill) => ({ name: skill.name, target: `../../.agents/skills/${skill.name}` })),
     );
     return {
       written: linked.map((name) => `.claude/skills/${name}`),

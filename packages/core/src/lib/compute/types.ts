@@ -26,11 +26,24 @@ export type ComputeCaller =
   | { kind: "mcp"; principal: string }
   | { kind: "hosted"; principal: string; session: string; turn: string };
 
-export type ComputeActiveState = "admitted" | "allocating" | "staging" | "running" | "collecting" | "releasing" | "uncertain";
+export type ComputeActiveState =
+  | "admitted"
+  | "allocating"
+  | "staging"
+  | "running"
+  | "collecting"
+  | "releasing"
+  | "uncertain";
 export type ComputeTerminalState = "succeeded" | "failed" | "cancelled" | "expired" | "abandoned";
 export type ComputeJobState = ComputeActiveState | ComputeTerminalState;
 
-export const COMPUTE_TERMINAL_STATES: readonly ComputeTerminalState[] = ["succeeded", "failed", "cancelled", "expired", "abandoned"];
+export const COMPUTE_TERMINAL_STATES: readonly ComputeTerminalState[] = [
+  "succeeded",
+  "failed",
+  "cancelled",
+  "expired",
+  "abandoned",
+];
 
 export function isTerminal(state: ComputeJobState): state is ComputeTerminalState {
   return (COMPUTE_TERMINAL_STATES as readonly string[]).includes(state);
@@ -41,14 +54,35 @@ export function isTerminal(state: ComputeJobState): state is ComputeTerminalStat
  * cleanup never reads as success. `none`: nothing was ever allocated.
  * `unknown`: an allocation may exist that the host could not locate.
  */
-export type ComputeCleanupState = "none" | "pending" | "released" | "release_failed" | "retained" | "unknown";
+export type ComputeCleanupState =
+  | "none"
+  | "pending"
+  | "released"
+  | "release_failed"
+  | "retained"
+  | "unknown";
 
 /** Exit as reported, or `unknown` when the job ended without a known exit. */
 export type ComputeJobExitReason = ComputeExitReason | "unknown";
 
 export interface ComputeReceipt {
   at: number;
-  step: "admit" | "allocate" | "find" | "stage" | "exec" | "poll" | "kill" | "collect" | "release" | "usage" | "settle" | "cancel" | "abandon" | "expire" | "reconcile";
+  step:
+    | "admit"
+    | "allocate"
+    | "find"
+    | "stage"
+    | "exec"
+    | "poll"
+    | "kill"
+    | "collect"
+    | "release"
+    | "usage"
+    | "settle"
+    | "cancel"
+    | "abandon"
+    | "expire"
+    | "reconcile";
   phase: "intent" | "outcome";
   outcome?: string;
   detail?: string;
@@ -92,7 +126,11 @@ export interface ComputeJobRecord {
   stageAttempts: number;
   collectAttempts: number;
   exit: { code: number | null; signal: string | null; reason: ComputeJobExitReason } | null;
-  output: { stdout: ComputeOutputRecord | null; stderr: ComputeOutputRecord | null; truncated: boolean } | null;
+  output: {
+    stdout: ComputeOutputRecord | null;
+    stderr: ComputeOutputRecord | null;
+    truncated: boolean;
+  } | null;
   artifacts: ComputeArtifactRecord[];
   /** The terminal state decided before release; applied once release has an outcome. */
   outcome: { state: ComputeTerminalState; reason: string } | null;
@@ -123,7 +161,12 @@ export interface ComputeJobView {
   lease: { seconds: number; deadline: number };
   source: { hash: string; files: number };
   exit: ComputeJobRecord["exit"];
-  artifacts: { path: string; status: ComputeArtifactRecord["status"]; bytes: number | null; sha256: string | null }[];
+  artifacts: {
+    path: string;
+    status: ComputeArtifactRecord["status"];
+    bytes: number | null;
+    sha256: string | null;
+  }[];
   cleanup: { state: ComputeCleanupState; retainedUntil: number | null; lastError: string | null };
   cost: JobCost;
   cancelRequested: boolean;
@@ -191,7 +234,11 @@ export interface ComputePlan {
  * Standalone has no ledger: the reservation is recorded, not enforced.
  */
 export interface ComputeBudget {
-  reserve(jobId: string, usd: number | null, caller: ComputeCaller): Promise<"ok" | "exceeded"> | "ok" | "exceeded";
+  reserve(
+    jobId: string,
+    usd: number | null,
+    caller: ComputeCaller,
+  ): Promise<"ok" | "exceeded"> | "ok" | "exceeded";
   settle(jobId: string, actualUsd: number | null): Promise<void> | void;
 }
 
@@ -214,7 +261,10 @@ export interface ComputeServiceOptions {
   /** The data-to-provider rules (`providers` of the effective governance policy). */
   sourcePolicy?: { providers: EffectiveGovernancePolicy["providers"] };
   /** Host approval; absent means none is required. */
-  approve?: (plan: ComputePlan, caller: ComputeCaller) => Promise<ComputeApproval> | ComputeApproval;
+  approve?: (
+    plan: ComputePlan,
+    caller: ComputeCaller,
+  ) => Promise<ComputeApproval> | ComputeApproval;
   /**
    * The host's last word on its caller, asked under the admission lock just
    * before the slot count and budget reservation: false (or a throw) refuses

@@ -16,14 +16,45 @@ export function count(n: number): string {
   return n.toLocaleString("en-US");
 }
 
-export function Header(p: { state: GitHubState; kind: "pr" | "issue"; repo: string; number?: number | null; htmlUrl?: string | null; title: string; children?: ReactNode }) {
+export function Header(p: {
+  state: GitHubState;
+  kind: "pr" | "issue";
+  repo: string;
+  number?: number | null;
+  htmlUrl?: string | null;
+  title: string;
+  children?: ReactNode;
+}) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 14px",
+        minWidth: 0,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "4px 8px",
+          minWidth: 0,
+        }}
+      >
         <GitHubStateChip state={p.state} kind={p.kind} />
         <GitHubRef kind={p.kind} repo={p.repo} number={p.number} htmlUrl={p.htmlUrl} />
       </div>
-      <h3 style={{ margin: 0, font: `650 15px/1.35 ${font.body}`, color: color.ink, overflowWrap: "anywhere" }}>
+      <h3
+        style={{
+          margin: 0,
+          font: `650 15px/1.35 ${font.body}`,
+          color: color.ink,
+          overflowWrap: "anywhere",
+        }}
+      >
         <Field>{p.title}</Field>
       </h3>
       {p.children}
@@ -56,7 +87,15 @@ export function Labels({ labels }: { labels: string[] }) {
           aria-expanded={false}
           aria-label={`Show ${rest} more ${rest === 1 ? "label" : "labels"}`}
           onClick={() => setAll(true)}
-          style={{ padding: "3px 9px", borderRadius: 999, border: `1px solid ${color.edge}`, background: "transparent", font: `500 10.5px/1.35 ${font.body}`, color: color.inkDim, cursor: "pointer" }}
+          style={{
+            padding: "3px 9px",
+            borderRadius: 999,
+            border: `1px solid ${color.edge}`,
+            background: "transparent",
+            font: `500 10.5px/1.35 ${font.body}`,
+            color: color.inkDim,
+            cursor: "pointer",
+          }}
         >
           +{rest}
         </button>
@@ -77,15 +116,28 @@ export const DRAFT_CAPTION = "Brain's draft · not posted";
  * approved is what is posted, up to 65,536 characters (#4197, as #4154 did
  * for the W4 comment preview).
  */
-export function Body(p: { body?: string | null; author: string; bodyLength?: number; bodyTruncated?: boolean; htmlUrl?: string | null; draft?: boolean }) {
+export function Body(p: {
+  body?: string | null;
+  author: string;
+  bodyLength?: number;
+  bodyTruncated?: boolean;
+  htmlUrl?: string | null;
+  draft?: boolean;
+}) {
   if (!p.body) {
-    return <p style={{ margin: 0, font: `400 12px/1.5 ${font.body}`, color: color.inkMute }}>— No description provided.</p>;
+    return (
+      <p style={{ margin: 0, font: `400 12px/1.5 ${font.body}`, color: color.inkMute }}>
+        — No description provided.
+      </p>
+    );
   }
   const length = p.bodyLength ?? Array.from(p.body).length;
   return (
     <UntrustedText
       text={p.body}
-      {...(p.draft ? { ...DRAFT_SOURCE, author: null, caption: DRAFT_CAPTION } : { source: "GitHub", author: p.author })}
+      {...(p.draft
+        ? { ...DRAFT_SOURCE, author: null, caption: DRAFT_CAPTION }
+        : { source: "GitHub", author: p.author })}
       frame="box"
       lines={8}
       linesNarrow={10}
@@ -95,7 +147,8 @@ export function Body(p: { body?: string | null; author: string; bodyLength?: num
       truncatedNote={
         !p.draft && githubHref(p.htmlUrl) ? (
           <>
-            Truncated · rest on <GitHubLink href={p.htmlUrl} label="GitHub" name="The full description" />
+            Truncated · rest on{" "}
+            <GitHubLink href={p.htmlUrl} label="GitHub" name="The full description" />
           </>
         ) : (
           "Truncated · the rest is on GitHub"
@@ -117,11 +170,19 @@ export function TabStrip({ children }: { children: ReactNode }) {
   return (
     <div
       className="bk-gh-tabs"
-      style={{ width: 0, minWidth: "100%", overflowX: "auto", padding: "12px 0", margin: "-12px 0" }}
+      style={{
+        width: 0,
+        minWidth: "100%",
+        overflowX: "auto",
+        padding: "12px 0",
+        margin: "-12px 0",
+      }}
       data-github-tabs=""
       // FilterRow's own row is the nearest scroll container and needs no
       // scroll, so focusing a tab does not reach this one: bring it into view.
-      onFocus={(event) => (event.target as HTMLElement).scrollIntoView?.({ block: "nearest", inline: "nearest" })}
+      onFocus={(event) =>
+        (event.target as HTMLElement).scrollIntoView?.({ block: "nearest", inline: "nearest" })
+      }
     >
       <div style={{ width: "max-content", minWidth: "100%" }}>{children}</div>
     </div>
@@ -129,9 +190,28 @@ export function TabStrip({ children }: { children: ReactNode }) {
 }
 
 /** A divided section of the card. */
-export function Part({ children, pad = "12px 14px", label }: { children: ReactNode; pad?: string; label?: string }) {
+export function Part({
+  children,
+  pad = "12px 14px",
+  label,
+}: {
+  children: ReactNode;
+  pad?: string;
+  label?: string;
+}) {
   return (
-    <div style={{ padding: pad, borderTop: `1px solid ${color.line}`, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }} aria-label={label} role={label ? "group" : undefined}>
+    <div
+      style={{
+        padding: pad,
+        borderTop: `1px solid ${color.line}`,
+        minWidth: 0,
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+      }}
+      aria-label={label}
+      role={label ? "group" : undefined}
+    >
       {children}
     </div>
   );

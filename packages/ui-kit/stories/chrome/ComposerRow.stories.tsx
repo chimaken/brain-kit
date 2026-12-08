@@ -7,20 +7,41 @@ import { PendingFollowUps } from "../../src/chrome/PendingFollowUps.js";
 import { SessionStrip, type WorkingSession } from "../../src/chrome/SessionStrip.js";
 import { stage } from "../_stage.js";
 
-const working: WorkingSession[] = [workingByState["needs-you"], workingByState.running, workingByState.done, workingByState.queued].map((s) => ({ ...s, onOpen: fn() }));
+const working: WorkingSession[] = [
+  workingByState["needs-you"],
+  workingByState.running,
+  workingByState.done,
+  workingByState.queued,
+].map((s) => ({ ...s, onOpen: fn() }));
 
 /** The right half: pending follow-ups for the open session (#1002). */
 function Pending({ labels, keyboardOpen }: { labels: string[]; keyboardOpen?: boolean }) {
-  return <PendingFollowUps followUps={labels.map((label, i) => ({ id: `follow-up:${i}`, label, text: label }))} keyboardOpen={keyboardOpen} />;
+  return (
+    <PendingFollowUps
+      followUps={labels.map((label, i) => ({ id: `follow-up:${i}`, label, text: label }))}
+      keyboardOpen={keyboardOpen}
+    />
+  );
 }
 
-interface Scene { working: number; pending: string[]; keyboardOpen?: boolean }
+interface Scene {
+  working: number;
+  pending: string[];
+  keyboardOpen?: boolean;
+}
 
 /** `ComposerRow` with a `SessionStrip` on the left and pending stand-ins on the right. */
 function RowScene(s: Scene) {
   return (
     <ComposerRow
-      left={<SessionStrip sessions={working.slice(0, s.working)} now={WORKING_NOW} formatClock={ogygiaClock} keyboardOpen={s.keyboardOpen} />}
+      left={
+        <SessionStrip
+          sessions={working.slice(0, s.working)}
+          now={WORKING_NOW}
+          formatClock={ogygiaClock}
+          keyboardOpen={s.keyboardOpen}
+        />
+      }
       right={<Pending labels={s.pending} keyboardOpen={s.keyboardOpen} />}
     />
   );
@@ -35,8 +56,14 @@ const meta = preview.meta({
 });
 
 function halves(root: HTMLElement) {
-  const [left, right] = [...root.querySelectorAll<HTMLElement>("[data-row-half]")].map((el) => el.getBoundingClientRect());
-  return { left: left!, right: right!, row: root.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect() };
+  const [left, right] = [...root.querySelectorAll<HTMLElement>("[data-row-half]")].map((el) =>
+    el.getBoundingClientRect(),
+  );
+  return {
+    left: left!,
+    right: right!,
+    row: root.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect(),
+  };
 }
 
 /** Both halves populated at 320: two-line pills, an 8px gutter, 94px tall. */
@@ -46,7 +73,9 @@ export const BothHalves320 = meta.story({
     await expect(right.left - left.right).toBeGreaterThanOrEqual(8);
     await expect(row.height).toBe(94);
     // Bottom-aligned: the lone pending pill sits on the composer edge.
-    const pending = canvasElement.querySelector<HTMLElement>('[aria-label="Pending follow-ups"] [data-pill]')!;
+    const pending = canvasElement.querySelector<HTMLElement>(
+      '[aria-label="Pending follow-ups"] [data-pill]',
+    )!;
     await expect(pending.getBoundingClientRect().bottom).toBe(row.bottom);
   },
 });
@@ -78,7 +107,9 @@ export const KeyboardUp = meta.story({
     const { left, right, row } = halves(canvasElement);
     await expect(row.height).toBe(44);
     await expect(right.left - left.right).toBeGreaterThanOrEqual(8);
-    const pending = canvasElement.querySelector<HTMLElement>("[data-pending-summary]")!.getBoundingClientRect();
+    const pending = canvasElement
+      .querySelector<HTMLElement>("[data-pending-summary]")!
+      .getBoundingClientRect();
     await expect(pending.height).toBe(44);
     await expect(pending.left).toBeGreaterThanOrEqual(right.left);
   },

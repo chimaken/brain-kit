@@ -1380,7 +1380,14 @@ export const MARKUP_INK = {
 } as const;
 
 /** Named document layers. Native modal dialogs use the browser top layer. */
-export const LAYERS = { raised: 10, popover: 20, nav: 30, panel: 40, banner: 50, modal: 60 } as const;
+export const LAYERS = {
+  raised: 10,
+  popover: 20,
+  nav: 30,
+  panel: 40,
+  banner: 50,
+  modal: 60,
+} as const;
 export const z = {
   raised: "var(--bk-z-raised)",
   popover: "var(--bk-z-popover)",

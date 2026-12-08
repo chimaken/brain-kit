@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { useFileStore } from "../src/stores/file-store";
 const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; useFileStore.getState().reset(); });
+afterEach(() => {
+  globalThis.fetch = realFetch;
+  useFileStore.getState().reset();
+});
 
 function setup() {
   useFileStore.getState().reset();
@@ -24,9 +27,12 @@ describe("file request ownership", () => {
     const third = useFileStore.getState().openFile("a.md");
     expect(requests[0]!.signal.aborted).toBe(true);
     expect(requests[1]!.signal.aborted).toBe(true);
-    requests[2]!.resolve(content("new")); await third;
-    requests[0]!.resolve(content("old")); await first;
-    requests[1]!.resolve(content("wrong")); await second;
+    requests[2]!.resolve(content("new"));
+    await third;
+    requests[0]!.resolve(content("old"));
+    await first;
+    requests[1]!.resolve(content("wrong"));
+    await second;
     expect(useFileStore.getState().currentContent?.content).toBe("new");
   });
 
@@ -38,8 +44,10 @@ describe("file request ownership", () => {
       expect(requests[0]!.signal.aborted).toBe(true);
       expect(useFileStore.getState().contentLoading).toBe(false);
       const current = useFileStore.getState().openFile("a.md");
-      requests[1]!.resolve(content("new")); await current;
-      requests[0]!.resolve(Response.json({ error: "old failure" }, { status: 500 })); await old;
+      requests[1]!.resolve(content("new"));
+      await current;
+      requests[0]!.resolve(Response.json({ error: "old failure" }, { status: 500 }));
+      await old;
       expect(useFileStore.getState().contentError).toBeNull();
       expect(useFileStore.getState().currentContent?.content).toBe("new");
     }
@@ -48,7 +56,8 @@ describe("file request ownership", () => {
   test("a 413 with the host's size records too-large with that size (#4725)", async () => {
     const requests = setup();
     const open = useFileStore.getState().openFile("big.md");
-    requests[0]!.resolve(Response.json({ error: "too large", size: 1234 }, { status: 413 })); await open;
+    requests[0]!.resolve(Response.json({ error: "too large", size: 1234 }, { status: 413 }));
+    await open;
     expect(useFileStore.getState().contentFailure).toEqual({ kind: "too-large", size: 1234 });
   });
 });

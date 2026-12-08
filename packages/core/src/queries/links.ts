@@ -7,19 +7,22 @@ import type { LinkWalk } from "./types.js";
  * transaction, with cached statements. `afterEdges` runs between the
  * traversal and the node lookup.
  */
-export function linkWalk(db: Database, opts: {
-  path: string;
-  depth: number;
-  direction: "outgoing" | "incoming" | "both";
-}, afterEdges?: () => void): LinkWalk {
+export function linkWalk(
+  db: Database,
+  opts: {
+    path: string;
+    depth: number;
+    direction: "outgoing" | "incoming" | "both";
+  },
+  afterEdges?: () => void,
+): LinkWalk {
   const edges: LinkWalk["edges"] = [];
   const visited = new Set<string>();
   let frontier = new Set<string>([opts.path]);
   for (let hop = 0; hop < opts.depth; hop++) {
     const nextFrontier = new Set<string>();
     for (const currentPath of frontier) {
-      if (visited.has(currentPath))
-        continue;
+      if (visited.has(currentPath)) continue;
       visited.add(currentPath);
       if (opts.direction === "outgoing" || opts.direction === "both") {
         // A target_id whose document is gone reads as unresolved, with
@@ -39,8 +42,7 @@ export function linkWalk(db: Database, opts: {
         for (const row of outgoing) {
           const resolved = row.resolved === 1;
           edges.push({ source: row.source, target: row.target, resolved });
-          if (resolved)
-            nextFrontier.add(row.target);
+          if (resolved) nextFrontier.add(row.target);
         }
       }
       if (opts.direction === "incoming" || opts.direction === "both") {
@@ -65,8 +67,7 @@ export function linkWalk(db: Database, opts: {
   const seen = new Set<string>();
   const uniqueEdges = edges.filter((e) => {
     const key = `${e.source}->${e.target}`;
-    if (seen.has(key))
-      return false;
+    if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
@@ -75,8 +76,7 @@ export function linkWalk(db: Database, opts: {
   const touched = new Set<string>();
   for (const e of uniqueEdges) {
     touched.add(e.source);
-    if (e.resolved)
-      touched.add(e.target);
+    if (e.resolved) touched.add(e.target);
   }
   const nodes = db
     .query(`SELECT path, title, type, summary, updated FROM documents

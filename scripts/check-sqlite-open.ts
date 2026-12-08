@@ -41,9 +41,15 @@ const OWNER = "packages/ui-server/src/db/";
 const MODULE = "bun:sqlite";
 const CLASS_NAMES = new Set(["Database", "default"]);
 
-export interface Finding { file: string; line: number; column: number; message: string }
+export interface Finding {
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+}
 
-const isModule = (node: ts.Node | undefined): boolean => !!node && ts.isStringLiteralLike(node) && node.text === MODULE;
+const isModule = (node: ts.Node | undefined): boolean =>
+  !!node && ts.isStringLiteralLike(node) && node.text === MODULE;
 
 /** What in one file makes `bun:sqlite`'s Database available as a value. */
 function sites(file: string, text: string): Finding[] {
@@ -52,8 +58,12 @@ function sites(file: string, text: string): Finding[] {
   const found: Finding[] = [];
   const report = (node: ts.Node, what: string) => {
     const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-    found.push({ file, line: line + 1, column: character + 1,
-      message: `${what} outside packages/ui-server/src/db/ — open the file through a helper there (openSqlite, deserializeSqlite, createUiDb, openBrainDb)` });
+    found.push({
+      file,
+      line: line + 1,
+      column: character + 1,
+      message: `${what} outside packages/ui-server/src/db/ — open the file through a helper there (openSqlite, deserializeSqlite, createUiDb, openBrainDb)`,
+    });
   };
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) && isModule(node.moduleSpecifier)) {
@@ -61,22 +71,35 @@ function sites(file: string, text: string): Finding[] {
       if (clause && !clause.isTypeOnly) {
         if (clause.name) report(node, "a value import of bun:sqlite's default export");
         const bindings = clause.namedBindings;
-        if (bindings && ts.isNamespaceImport(bindings)) report(node, "a namespace import of bun:sqlite");
+        if (bindings && ts.isNamespaceImport(bindings))
+          report(node, "a namespace import of bun:sqlite");
         if (bindings && ts.isNamedImports(bindings)) {
           for (const element of bindings.elements) {
-            if (!element.isTypeOnly && CLASS_NAMES.has((element.propertyName ?? element.name).text)) report(element, "a value import of bun:sqlite's Database");
+            if (!element.isTypeOnly && CLASS_NAMES.has((element.propertyName ?? element.name).text))
+              report(element, "a value import of bun:sqlite's Database");
           }
         }
       }
     }
-    if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference) &&
-      isModule(node.moduleReference.expression)) report(node, "an import-equals of bun:sqlite");
-    if (ts.isExportDeclaration(node) && !node.isTypeOnly && isModule(node.moduleSpecifier)) report(node, "an export from bun:sqlite");
+    if (
+      ts.isImportEqualsDeclaration(node) &&
+      !node.isTypeOnly &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      isModule(node.moduleReference.expression)
+    )
+      report(node, "an import-equals of bun:sqlite");
+    if (ts.isExportDeclaration(node) && !node.isTypeOnly && isModule(node.moduleSpecifier))
+      report(node, "an export from bun:sqlite");
     if (ts.isCallExpression(node) && isModule(node.arguments[0])) {
       const callee = node.expression;
-      report(node, callee.kind === ts.SyntaxKind.ImportKeyword ? "a dynamic import of bun:sqlite"
-        : ts.isIdentifier(callee) && callee.text === "require" ? "a require of bun:sqlite"
-        : "a loader call that takes bun:sqlite");
+      report(
+        node,
+        callee.kind === ts.SyntaxKind.ImportKeyword
+          ? "a dynamic import of bun:sqlite"
+          : ts.isIdentifier(callee) && callee.text === "require"
+            ? "a require of bun:sqlite"
+            : "a loader call that takes bun:sqlite",
+      );
     }
     ts.forEachChild(node, visit);
   };
@@ -86,14 +109,16 @@ function sites(file: string, text: string): Finding[] {
 
 /** Checks `files` (path → text): every value binding of the class outside src/db/ is a finding. */
 export function check(files: ReadonlyMap<string, string>): Finding[] {
-  return [...files].sort(([a], [b]) => a.localeCompare(b))
+  return [...files]
+    .sort(([a], [b]) => a.localeCompare(b))
     .filter(([file]) => !file.startsWith(OWNER))
     .flatMap(([file, text]) => sites(file, text));
 }
 
 export function scanTree(root: string): Finding[] {
   const files = new Map<string, string>();
-  for (const file of treeFiles(root, SCOPE)) files.set(file, readFileSync(resolve(root, file), "utf8"));
+  for (const file of treeFiles(root, SCOPE))
+    files.set(file, readFileSync(resolve(root, file), "utf8"));
   return check(files);
 }
 
@@ -105,7 +130,8 @@ export function lintGate(root: string): number {
     return 0;
   }
   console.error("bun:sqlite's Database available outside packages/ui-server/src/db/:");
-  for (const f of findings) console.error(`  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: ${f.message}`);
+  for (const f of findings)
+    console.error(`  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: ${f.message}`);
   console.error(`\n${findings.length} finding(s); see scripts/check-sqlite-open.ts.`);
   return 1;
 }

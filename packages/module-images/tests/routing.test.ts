@@ -14,7 +14,7 @@ const img = (): ImageInput => ({ data: new Uint8Array([1]), mime: "image/png" })
 const ids = (models: ModelCapabilities[]) => models.map((m) => m.id);
 const picked = (d: ReturnType<typeof route>) => {
   expect(d.kind).toBe("resolved");
-  return (d as { model: ModelCapabilities; reason: string });
+  return d as { model: ModelCapabilities; reason: string };
 };
 const SUNBURST = "gpt-image-2.6-sunburst";
 const FLARE = "gpt-image-2.6-flare";
@@ -37,7 +37,12 @@ describe("availability", () => {
   });
 
   test("OpenAI offers exactly the 2.6 and 2.5 pairs, and neither retired one", () => {
-    expect(ids(OPENAI_ONLY)).toEqual([SUNBURST, FLARE, "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]);
+    expect(ids(OPENAI_ONLY)).toEqual([
+      SUNBURST,
+      FLARE,
+      "gpt-image-2.5-sunburst",
+      "gpt-image-2.5-flare",
+    ]);
     expect(ids(ALL)).not.toContain("gpt-image-2");
     expect(ids(ALL)).not.toContain("gpt-image-1.5");
   });
@@ -69,7 +74,11 @@ describe("hard capability rules", () => {
   });
 
   test("transparency with an explicit Flare stays Flare — pinned or preferred", () => {
-    const pinned = route({ request: { prompt: "x", transparent: true }, available: ALL, pinnedModel: FLARE });
+    const pinned = route({
+      request: { prompt: "x", transparent: true },
+      available: ALL,
+      pinnedModel: FLARE,
+    });
     expect(picked(pinned).model.id).toBe(FLARE);
     const preferred = route({
       request: { prompt: "x", transparent: true, format: "webp" },
@@ -85,9 +94,16 @@ describe("hard capability rules", () => {
       available: ALL,
     });
     expect(picked(masked).model.id).toBe(SUNBURST);
-    const sized = route({ request: { prompt: "x", transparent: true, size: "1360x768" }, available: ALL });
+    const sized = route({
+      request: { prompt: "x", transparent: true, size: "1360x768" },
+      available: ALL,
+    });
     expect(picked(sized).model.id).toBe(SUNBURST);
-    const draft = route({ request: { prompt: "x", transparent: true }, available: ALL, intent: { draft: true } });
+    const draft = route({
+      request: { prompt: "x", transparent: true },
+      available: ALL,
+      intent: { draft: true },
+    });
     expect(picked(draft).model.id).toBe(SUNBURST);
     const flareMask = route({
       request: { prompt: "x", transparent: true, mask: img(), references: [img()] },
@@ -107,7 +123,10 @@ describe("hard capability rules", () => {
   });
 
   test("transparency plus JPEG is refused — JPEG has no alpha channel", () => {
-    const d = route({ request: { prompt: "x", transparent: true, format: "jpeg" }, available: ALL });
+    const d = route({
+      request: { prompt: "x", transparent: true, format: "jpeg" },
+      available: ALL,
+    });
     expect(d.kind).toBe("impossible");
     expect((d as { reason: string }).reason).toMatch(/no alpha channel/i);
   });
@@ -188,7 +207,11 @@ describe("documented-strength preferences", () => {
     // weakness, and this test exists so that inference is not made again.
     // (That lead was measured on gpt-image-2, now retired; the 2.5 default
     // is a maintainer decision, not a successor to the measurement.)
-    const d = route({ request: { prompt: "a poster" }, available: ALL, intent: { textInImage: true } });
+    const d = route({
+      request: { prompt: "a poster" },
+      available: ALL,
+      intent: { textInImage: true },
+    });
     expect(picked(d).model.id).toBe(SUNBURST);
   });
 
@@ -215,7 +238,11 @@ describe("documented-strength preferences", () => {
   });
 
   test("no-watermark with only Gemini is impossible — SynthID has no opt-out", () => {
-    const d = route({ request: { prompt: "x" }, available: GEMINI_ONLY, intent: { noWatermark: true } });
+    const d = route({
+      request: { prompt: "x" },
+      available: GEMINI_ONLY,
+      intent: { noWatermark: true },
+    });
     expect(d.kind).toBe("impossible");
     expect((d as { reason: string }).reason).toMatch(/SynthID/);
   });
@@ -228,7 +255,11 @@ describe("documented-strength preferences", () => {
 
   test("draft falls back to the cheapest that fits when the lite model cannot serve", () => {
     // Lite is 1K-only, so a 2K request removes it before routing gets here.
-    const d = route({ request: { prompt: "x", resolution: "2K" }, available: ALL, intent: { draft: true } });
+    const d = route({
+      request: { prompt: "x", resolution: "2K" },
+      available: ALL,
+      intent: { draft: true },
+    });
     expect(d.kind).toBe("resolved");
     const picked = (d as { model: ModelCapabilities }).model;
     expect(picked.id).not.toBe("gemini-3.1-flash-lite-image");
@@ -238,7 +269,11 @@ describe("documented-strength preferences", () => {
   test("draft with no priced model left takes the preference order, not a guessed price", () => {
     // Only the 2.5 models take a mask; neither has a published per-image price.
     const d = picked(
-      route({ request: { prompt: "x", mask: img(), references: [img()] }, available: ALL, intent: { draft: true } })
+      route({
+        request: { prompt: "x", mask: img(), references: [img()] },
+        available: ALL,
+        intent: { draft: true },
+      }),
     );
     expect(d.model.id).toBe(SUNBURST);
   });
@@ -251,7 +286,11 @@ describe("documented-strength preferences", () => {
     const transparent = route({ request: { prompt: "a logo", transparent: true }, available: ALL });
     expect((transparent as { model: ModelCapabilities }).model.id).toBe(SUNBURST);
 
-    const quick = route({ request: { prompt: "a doodle" }, available: ALL, intent: { draft: true } });
+    const quick = route({
+      request: { prompt: "a doodle" },
+      available: ALL,
+      intent: { draft: true },
+    });
     expect((quick as { model: ModelCapabilities }).model.id).toBe("gemini-3.1-flash-lite-image");
   });
 });
@@ -305,7 +344,9 @@ describe("ambiguity", () => {
   });
 
   test("with only OpenAI, the default is still Sunburst", () => {
-    expect(picked(route({ request: { prompt: "x" }, available: OPENAI_ONLY })).model.id).toBe(SUNBURST);
+    expect(picked(route({ request: { prompt: "x" }, available: OPENAI_ONLY })).model.id).toBe(
+      SUNBURST,
+    );
   });
 });
 
@@ -344,12 +385,18 @@ describe("pinning", () => {
   });
 
   test("an explicit Flare stays Flare", () => {
-    expect(picked(route({ request: { prompt: "x" }, available: ALL, pinnedModel: FLARE })).model.id).toBe(FLARE);
+    expect(
+      picked(route({ request: { prompt: "x" }, available: ALL, pinnedModel: FLARE })).model.id,
+    ).toBe(FLARE);
   });
 
   for (const retired of ["gpt-image-2", "gpt-image-1.5"]) {
     test(`pinning retired ${retired} is a migration error naming both replacements`, () => {
-      const d = route({ request: { prompt: "x", transparent: true }, available: ALL, pinnedModel: retired });
+      const d = route({
+        request: { prompt: "x", transparent: true },
+        available: ALL,
+        pinnedModel: retired,
+      });
       expect(d.kind).toBe("impossible");
       const reason = (d as { reason: string }).reason;
       expect(reason).toMatch(/retired/);
@@ -358,9 +405,15 @@ describe("pinning", () => {
     });
 
     test(`${retired} in preferredModels is a migration error, not a silent skip`, () => {
-      const d = route({ request: { prompt: "x" }, available: ALL, preferredModels: [retired, FLARE] });
+      const d = route({
+        request: { prompt: "x" },
+        available: ALL,
+        preferredModels: [retired, FLARE],
+      });
       expect(d.kind).toBe("impossible");
-      expect((d as { reason: string }).reason).toMatch(/retired.*preferredModels|preferredModels.*retired/s);
+      expect((d as { reason: string }).reason).toMatch(
+        /retired.*preferredModels|preferredModels.*retired/s,
+      );
     });
   }
 
@@ -371,30 +424,47 @@ describe("pinning", () => {
 });
 
 test("a key the host withholds but relays keeps its provider's models available (#1673)", () => {
-  const relayed = availableModels(cfg, { BRAIN_PROVIDER_RELAY_SOCKET: "/run/brain-egress/providers.sock",
-    BRAIN_WITHHELD_KEYS: "OPENAI_API_KEY" } as NodeJS.ProcessEnv);
-  expect(relayed.map(model => model.id), "RELAYED_IMAGE_PROVIDER_AVAILABLE").toEqual(OPENAI_ONLY.map(model => model.id));
-  expect(availableModels(cfg, { BRAIN_WITHHELD_KEYS: "OPENAI_API_KEY" } as NodeJS.ProcessEnv)).toEqual([]);
+  const relayed = availableModels(cfg, {
+    BRAIN_PROVIDER_RELAY_SOCKET: "/run/brain-egress/providers.sock",
+    BRAIN_WITHHELD_KEYS: "OPENAI_API_KEY",
+  } as NodeJS.ProcessEnv);
+  expect(
+    relayed.map((model) => model.id),
+    "RELAYED_IMAGE_PROVIDER_AVAILABLE",
+  ).toEqual(OPENAI_ONLY.map((model) => model.id));
+  expect(
+    availableModels(cfg, { BRAIN_WITHHELD_KEYS: "OPENAI_API_KEY" } as NodeJS.ProcessEnv),
+  ).toEqual([]);
 });
 
 describe("markup layer (#3785)", () => {
   test("markup with both providers routes to OpenAI and says why", () => {
-    const d = picked(route({ request: { prompt: "x", markup: img(), references: [img()] }, available: ALL }));
+    const d = picked(
+      route({ request: { prompt: "x", markup: img(), references: [img()] }, available: ALL }),
+    );
     expect(d.model.provider).toBe("openai");
     expect(d.model.id).toBe(SUNBURST);
     expect(d.reason).toMatch(/markup/);
   });
 
   test("markup with only Gemini is impossible", () => {
-    const d = route({ request: { prompt: "x", markup: img(), references: [img()] }, available: GEMINI_ONLY });
+    const d = route({
+      request: { prompt: "x", markup: img(), references: [img()] },
+      available: GEMINI_ONLY,
+    });
     expect(d.kind).toBe("impossible");
     expect((d as { reason: string }).reason).toContain("OPENAI_API_KEY");
   });
 
   test("markup without a reference, or with a mask, is impossible", () => {
-    expect(route({ request: { prompt: "x", markup: img() }, available: ALL }).kind).toBe("impossible");
+    expect(route({ request: { prompt: "x", markup: img() }, available: ALL }).kind).toBe(
+      "impossible",
+    );
     expect(
-      route({ request: { prompt: "x", markup: img(), mask: img(), references: [img()] }, available: ALL }).kind
+      route({
+        request: { prompt: "x", markup: img(), mask: img(), references: [img()] },
+        available: ALL,
+      }).kind,
     ).toBe("impossible");
   });
 

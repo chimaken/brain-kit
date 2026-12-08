@@ -31,7 +31,14 @@ export const PROVIDER_RELAY_PLACEHOLDER = "brain-provider-relay-placeholder";
 export type ProviderRelayFamily = "gemini" | "anthropic" | "openai" | "typesafe";
 
 /** Credential headers the CLI never sends to the relay, whatever a provider SDK set. */
-export const CREDENTIAL_HEADERS = ["authorization", "x-api-key", "x-goog-api-key", "api-key", "cookie", "proxy-authorization"];
+export const CREDENTIAL_HEADERS = [
+  "authorization",
+  "x-api-key",
+  "x-goog-api-key",
+  "api-key",
+  "cookie",
+  "proxy-authorization",
+];
 
 /**
  * The value of a provider key this process may send itself, or undefined. The
@@ -66,7 +73,11 @@ export function relayedKey(key: string, env?: NodeJS.ProcessEnv): boolean {
  * family, key name and original origin travel as headers. Redirects are never
  * followed.
  */
-export function providerRelayFetch(family: ProviderRelayFamily, key: string, env?: NodeJS.ProcessEnv): typeof fetch | undefined {
+export function providerRelayFetch(
+  family: ProviderRelayFamily,
+  key: string,
+  env?: NodeJS.ProcessEnv,
+): typeof fetch | undefined {
   const socket = providerRelaySocket(env);
   if (socket === undefined || !isWithheldKey(key, env)) return undefined;
   const relayed = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -79,8 +90,12 @@ export function providerRelayFetch(family: ProviderRelayFamily, key: string, env
     headers.set(PROVIDER_RELAY_ORIGIN_HEADER, target.origin);
     const body = request.body ? new Uint8Array(await request.arrayBuffer()) : undefined;
     return fetch(`http://localhost${target.pathname}${target.search}`, {
-      method: request.method, headers, signal: request.signal, redirect: "manual",
-      ...(body ? { body } : {}), unix: socket,
+      method: request.method,
+      headers,
+      signal: request.signal,
+      redirect: "manual",
+      ...(body ? { body } : {}),
+      unix: socket,
     } as RequestInit);
   };
   return relayed as typeof fetch;

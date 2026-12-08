@@ -66,17 +66,19 @@ export function StorageAlertsRow({
         ) : null}
       </p>
       {open && notifications ? (
-        <div id={`${id}-alerts`} className="grid min-w-0 max-w-[68ch] gap-3 rounded-lg border border-border p-3 text-xs">
+        <div
+          id={`${id}-alerts`}
+          className="grid min-w-0 max-w-[68ch] gap-3 rounded-lg border border-border p-3 text-xs"
+        >
           <div className="flex min-h-11 items-center">
             <PushToggle />
           </div>
           <p>
-            Through this app's existing push subscription. Only Very low Storage
-            episodes send a notice; there are no recurring reminders. Quiet hours
+            Through this app's existing push subscription. Only Very low Storage episodes send a
+            notice; there are no recurring reminders. Quiet hours
             {` ${hour(notifications.quietHours.start)}–${hour(notifications.quietHours.end)} `}
-            in each device's reported timezone hold notices and retries. An unknown
-            timezone sends nothing. Stale or unresolved evidence can stay visible
-            without sending a notice.
+            in each device's reported timezone hold notices and retries. An unknown timezone sends
+            nothing. Stale or unresolved evidence can stay visible without sending a notice.
           </p>
           {notifications.subscriptions.length ? (
             <ul className="grid gap-1" aria-label="Devices">
@@ -86,8 +88,8 @@ export function StorageAlertsRow({
                   {!row.zoneKnown
                     ? "timezone unknown · delivery pending"
                     : row.quiet
-                    ? "quiet hours · delivery deferred"
-                    : "outside quiet hours; other eligibility checks still apply"}
+                      ? "quiet hours · delivery deferred"
+                      : "outside quiet hours; other eligibility checks still apply"}
                   .
                 </li>
               ))}
@@ -95,7 +97,9 @@ export function StorageAlertsRow({
           ) : (
             <p>No bound push subscription was reported for this account.</p>
           )}
-          {notifications.subscriptionsTruncated && <p>Additional subscription summaries are not shown.</p>}
+          {notifications.subscriptionsTruncated && (
+            <p>Additional subscription summaries are not shown.</p>
+          )}
           <div className="[&>div>.bk-control]:min-h-11">
             <Disclosure
               label={`Delivery receipts · ${notifications.receipts.length}`}
@@ -107,14 +111,17 @@ export function StorageAlertsRow({
                 <ul className="grid gap-2">
                   {notifications.receipts.map((row, index) => (
                     <li key={`${row.episode}:${index}`}>
-                      Episode {row.episode.slice(0, 8)}: {RECEIPT[row.state]} · {row.attempts} of 3 attempts.
+                      Episode {row.episode.slice(0, 8)}: {RECEIPT[row.state]} · {row.attempts} of 3
+                      attempts.
                       {row.nextAt !== null &&
                         ` Earliest retry ${time(row.nextAt)}; quiet hours and fresh evidence still apply.`}
                     </li>
                   ))}
                 </ul>
               )}
-              {notifications.receiptsTruncated && <p>Additional delivery receipts are not shown.</p>}
+              {notifications.receiptsTruncated && (
+                <p>Additional delivery receipts are not shown.</p>
+              )}
             </Disclosure>
           </div>
         </div>

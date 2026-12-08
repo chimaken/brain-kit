@@ -15,7 +15,12 @@ import {
   type AuditDoc,
 } from "../../lib/auditor.js";
 import type { Taxonomy } from "../../lib/taxonomy.js";
-import { documentUpdated, focusLinkedDocuments, overdueReviewRows, upcomingDeadlines } from "../../lib/briefing-reads.js";
+import {
+  documentUpdated,
+  focusLinkedDocuments,
+  overdueReviewRows,
+  upcomingDeadlines,
+} from "../../lib/briefing-reads.js";
 import { openDatabase } from "../../lib/db.js";
 import { silentEdits } from "../../lib/hygiene.js";
 import { codeRanges, inRanges } from "../../lib/markdown-code.js";
@@ -62,28 +67,45 @@ function isDay(value: string): boolean {
  * audit's own checks, so the briefing and `brain audit` cannot disagree.
  * Every interpolated value is rendered through `literal`.
  */
-function focusWarnings(docs: AuditDoc[], taxonomy: Taxonomy, focusRel: string, now: number): string[] {
+function focusWarnings(
+  docs: AuditDoc[],
+  taxonomy: Taxonomy,
+  focusRel: string,
+  now: number,
+): string[] {
   const focus = docs.find((d) => d.path === focusRel);
   if (!focus) return [];
   const warnings: string[] = [];
   const todayStr = isoDay(now);
   const path = literal(focusRel);
 
-  for (const { due } of findOverdueReviews(docs, taxonomy, now).filter((r) => r.doc.path === focusRel)) {
+  for (const { due } of findOverdueReviews(docs, taxonomy, now).filter(
+    (r) => r.doc.path === focusRel,
+  )) {
     if (isDay(due)) {
       const days = Math.round((Date.parse(todayStr) - Date.parse(due)) / MS_PER_DAY);
-      warnings.push(`> **Warning:** ${path} is ${days} day(s) overdue for review (due ${due}); the priorities below may be stale.`);
+      warnings.push(
+        `> **Warning:** ${path} is ${days} day(s) overdue for review (due ${due}); the priorities below may be stale.`,
+      );
     } else {
-      warnings.push(`> **Warning:** ${path} is overdue for review (its due date ${literal(due)} is not a YYYY-MM-DD day); the priorities below may be stale.`);
+      warnings.push(
+        `> **Warning:** ${path} is overdue for review (its due date ${literal(due)} is not a YYYY-MM-DD day); the priorities below may be stale.`,
+      );
     }
   }
-  for (const { tokens, maxTokens } of findBudgetOverruns(docs, taxonomy).filter((o) => o.doc.path === focusRel)) {
-    warnings.push(`> **Warning:** ${path} is ~${tokens} tokens, over its ${maxTokens}-token budget.`);
+  for (const { tokens, maxTokens } of findBudgetOverruns(docs, taxonomy).filter(
+    (o) => o.doc.path === focusRel,
+  )) {
+    warnings.push(
+      `> **Warning:** ${path} is ~${tokens} tokens, over its ${maxTokens}-token budget.`,
+    );
   }
   if (focus.status !== "archived" && taxonomy.canonicalPolicy.currentFocus) {
     const past = findPastDates(focus.content, todayStr).length;
     if (past > 0) {
-      warnings.push(`> **Warning:** ${path} has ${past} line(s) naming a past date; \`brain audit\` lists them.`);
+      warnings.push(
+        `> **Warning:** ${path} has ${past} line(s) naming a past date; \`brain audit\` lists them.`,
+      );
     }
   }
   return warnings;
@@ -136,7 +158,10 @@ function countOpenEntries(text: string): number {
  * content-hygiene last ran and what it left open when the brain keeps logs.
  */
 function upkeepLines(root: string, todayStr: string, mustFix: number): string[] {
-  const lines = ["\n## Upkeep\n", `- ${mustFix} must-fix audit finding(s) (errors and warnings; brain audit)`];
+  const lines = [
+    "\n## Upkeep\n",
+    `- ${mustFix} must-fix audit finding(s) (errors and warnings; brain audit)`,
+  ];
   const lastRunPath = resolve(root, HYGIENE_LAST_RUN);
   const openPath = resolve(root, HYGIENE_OPEN);
   if (!existsSync(lastRunPath) && !existsSync(openPath)) return lines;
@@ -183,7 +208,11 @@ function upkeepLines(root: string, todayStr: string, mustFix: number): string[] 
  * path is unset — essential for a fresh template with no current-focus file.
  * Throws when the index is missing so importers can handle it themselves.
  */
-export async function generateBriefing(brain: BrainContext, limit = 15, opts: BriefingOptions = {}): Promise<string> {
+export async function generateBriefing(
+  brain: BrainContext,
+  limit = 15,
+  opts: BriefingOptions = {},
+): Promise<string> {
   const reviewLimit = opts.reviewLimit ?? DEFAULT_REVIEW_LIMIT;
   if (!existsSync(brain.dbPath)) {
     throw new Error("Database not found. Run `brain index` first.");
@@ -195,12 +224,14 @@ export async function generateBriefing(brain: BrainContext, limit = 15, opts: Br
   // One identity for the focus document: the indexed spelling, and only while
   // the file is there. Warnings, the section and its links all follow it.
   const canonicalFocus = brain.taxonomy.canonicalPath("currentFocus");
-  const focusRel = canonicalFocus && existsSync(resolve(brain.root, canonicalFocus)) ? canonicalFocus : null;
+  const focusRel =
+    canonicalFocus && existsSync(resolve(brain.root, canonicalFocus)) ? canonicalFocus : null;
 
   try {
     const docs = loadAuditDocs(db);
     const trends = readStatsTrends(brain.root, resolveStatsThresholds(brain.config), now);
-    for (const v of trends.verdicts) if (v.state === "warning") lines.push(`> **Warning:** ${v.message}`, "");
+    for (const v of trends.verdicts)
+      if (v.state === "warning") lines.push(`> **Warning:** ${v.message}`, "");
 
     // 0. Warnings about the focus document, ahead of it, so stale priorities
     // are not read as current.
@@ -211,7 +242,9 @@ export async function generateBriefing(brain: BrainContext, limit = 15, opts: Br
 
     // 1. Current focus (verbatim, without frontmatter)
     if (focusRel) {
-      const { content } = parseFrontmatter(readFileSync(resolve(brain.root, focusRel), "utf-8"), { dataOnly: true });
+      const { content } = parseFrontmatter(readFileSync(resolve(brain.root, focusRel), "utf-8"), {
+        dataOnly: true,
+      });
       lines.push("## Current Focus\n");
       lines.push(content.trim());
     }
@@ -260,7 +293,9 @@ export async function generateBriefing(brain: BrainContext, limit = 15, opts: Br
     if (recent.length > 0) {
       lines.push("\n## Recently Active\n");
       for (const r of recent) {
-        lines.push(`- ${documentUpdated(db, r.path) || "?"} | ${r.type} | ${r.path} | ${r.title} | ${(r.summary || "").slice(0, 80)}`);
+        lines.push(
+          `- ${documentUpdated(db, r.path) || "?"} | ${r.type} | ${r.path} | ${r.title} | ${(r.summary || "").slice(0, 80)}`,
+        );
       }
     }
 
@@ -277,7 +312,7 @@ export async function generateBriefing(brain: BrainContext, limit = 15, opts: Br
     // 7. Stale documents, by the taxonomy's thresholds: findStale is the
     // definition `brain audit` and `brain stats` share. Most overdue first.
     const stale = findStale(docs, brain.taxonomy, now.getTime()).sort(
-      (a, b) => b.ageDays - b.threshold - (a.ageDays - a.threshold) || b.ageDays - a.ageDays
+      (a, b) => b.ageDays - b.threshold - (a.ageDays - a.threshold) || b.ageDays - a.ageDays,
     );
     if (stale.length > 0) {
       lines.push("\n## Stale Documents\n");
@@ -304,7 +339,8 @@ export const briefingCommand: CoreCommand = {
     const limit = positiveIntegerFlag(flags, "limit") ?? 15;
     let reviewLimit: number | undefined;
     if (flags["limit-reviews"] !== undefined) {
-      reviewLimit = typeof flags["limit-reviews"] === "string" ? Number(flags["limit-reviews"]) : NaN;
+      reviewLimit =
+        typeof flags["limit-reviews"] === "string" ? Number(flags["limit-reviews"]) : NaN;
       if (!Number.isSafeInteger(reviewLimit) || reviewLimit < 0) {
         throw new UsageError("--limit-reviews must be a non-negative integer");
       }

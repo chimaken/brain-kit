@@ -77,7 +77,9 @@ export function SkillsTab({ active }: { active: boolean }) {
     setInstalling(false);
     setOutcomes(null);
     if (active) void reload();
-    const invalidate = () => { lifetime.current++; };
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return invalidate;
   }, [active, root, reload]);
 
@@ -92,7 +94,8 @@ export function SkillsTab({ active }: { active: boolean }) {
       if (result && "warning" in result && result.warning) setWarning(result.warning);
       await reload();
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Skill operation failed");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Skill operation failed");
     } finally {
       if (generation === lifetime.current) setBusy(null);
     }
@@ -112,7 +115,8 @@ export function SkillsTab({ active }: { active: boolean }) {
       });
       setError(null);
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Could not load skill");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Could not load skill");
     } finally {
       if (generation === lifetime.current) setBusy(null);
     }
@@ -151,7 +155,8 @@ export function SkillsTab({ active }: { active: boolean }) {
       if (result.warning) setWarning(result.warning);
       await reload();
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Install failed");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Install failed");
     } finally {
       if (generation === lifetime.current) setInstalling(false);
     }
@@ -189,9 +194,13 @@ export function SkillsTab({ active }: { active: boolean }) {
       onGithubSource={setGithubSource}
       onOverwrite={setOverwrite}
       onInstallZip={(file) => void install(() => api.skillInstallZip(file, overwrite))}
-      onInstallGitHub={() => void install(() => api.skillInstallGitHub(githubSource.trim(), overwrite))}
+      onInstallGitHub={() =>
+        void install(() => api.skillInstallGitHub(githubSource.trim(), overwrite))
+      }
       onOpen={(skill) => void openEditor(skill)}
-      onToggle={(skill) => void run(skill.name, () => api.skillSetEnabled(skill.name, !skill.enabled))}
+      onToggle={(skill) =>
+        void run(skill.name, () => api.skillSetEnabled(skill.name, !skill.enabled))
+      }
       onRemove={(skill) => {
         if (confirm(`Delete the skill "${skill.name}" permanently?`)) {
           void run(skill.name, () => api.skillRemove(skill.name));

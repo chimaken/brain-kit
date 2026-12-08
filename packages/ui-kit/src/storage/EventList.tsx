@@ -50,7 +50,14 @@ export function EventList({ events, label = "Events on this chart" }: EventListP
         <li
           key={event.n}
           data-event={event.n}
-          style={{ display: "flex", alignItems: "baseline", gap: 7, minWidth: 0, font: `400 12px/1.45 ${font.body}`, color: color.inkDim }}
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            gap: 7,
+            minWidth: 0,
+            font: `400 12px/1.45 ${font.body}`,
+            color: color.inkDim,
+          }}
         >
           <span
             aria-hidden="true"
@@ -70,7 +77,11 @@ export function EventList({ events, label = "Events on this chart" }: EventListP
           </span>
           <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
             <span className="bk-sr-only">{`Event ${event.n}: `}</span>
-            {event.time ? <span style={{ color: color.inkMute }}>{event.time} {"·"} </span> : null}
+            {event.time ? (
+              <span style={{ color: color.inkMute }}>
+                {event.time} {"·"}{" "}
+              </span>
+            ) : null}
             {event.label}
           </span>
         </li>

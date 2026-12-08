@@ -23,7 +23,9 @@ interface ComposedStory {
   run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
 }
 
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 const before = { width: window.innerWidth, height: window.innerHeight };
 
@@ -61,7 +63,10 @@ async function render(story: unknown, theme: "dark" | "light", width: number) {
   await page.viewport(width, 720);
   await parkPointer();
   await (story as ComposedStory).run({ globals: { theme } });
-  expect(document.elementFromPoint(width - 2, 718)?.closest(".bk-spoken-turn"), "the parked pointer rests clear of every turn").toBeNull();
+  expect(
+    document.elementFromPoint(width - 2, 718)?.closest(".bk-spoken-turn"),
+    "the parked pointer rests clear of every turn",
+  ).toBeNull();
   expect(document.documentElement.dataset.theme).toBe(theme);
   expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
   expect(document.documentElement.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(width);
@@ -80,14 +85,20 @@ const STATES = [
   [marks.DetailsRightClickSelection, "selection"],
 ] as const;
 
-const WIDTHS = [[320, "320"], [1280, "desktop"]] as const;
+const WIDTHS = [
+  [320, "320"],
+  [1280, "desktop"],
+] as const;
 
 for (const theme of ["dark", "light"] as const) {
   for (const [width, size] of WIDTHS) {
     for (const [story, state] of STATES) {
       test(`spoken-turn details, ${state}, ${size}, ${theme}`, async () => {
         await render(story, theme, width);
-        await expect(document.body).toMatchScreenshot(`voice-turn-details-${state}-${size}-${theme}`, TOLERANCE);
+        await expect(document.body).toMatchScreenshot(
+          `voice-turn-details-${state}-${size}-${theme}`,
+          TOLERANCE,
+        );
       });
     }
   }

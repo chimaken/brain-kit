@@ -79,7 +79,11 @@ export function cachedStaleness(probe: () => string | null, now: () => number): 
       } catch {
         // Never let the staleness probe break a read.
       }
-      cache = { at: start, ttl: Math.max(STALENESS_MIN_TTL_MS, (now() - start) * STALENESS_TTL_PROBE_MULTIPLE), warning };
+      cache = {
+        at: start,
+        ttl: Math.max(STALENESS_MIN_TTL_MS, (now() - start) * STALENESS_TTL_PROBE_MULTIPLE),
+        warning,
+      };
       return warning;
     },
     reset() {

@@ -31,14 +31,77 @@ export interface IngestContext {
 
 // Stop words excluded from tag extraction
 const STOP_WORDS = new Set([
-  "the", "and", "for", "are", "but", "not", "you", "all", "can", "had",
-  "her", "was", "one", "our", "out", "has", "have", "been", "some", "them",
-  "than", "its", "over", "also", "that", "with", "this", "from", "they",
-  "will", "each", "make", "like", "into", "many", "then", "more", "very",
-  "when", "what", "your", "how", "about", "which", "their", "would", "there",
-  "could", "other", "just", "these", "should", "being", "does", "through",
-  "where", "most", "much", "while", "after", "before", "between", "still",
-  "here", "both", "such", "only", "any", "well", "those", "same",
+  "the",
+  "and",
+  "for",
+  "are",
+  "but",
+  "not",
+  "you",
+  "all",
+  "can",
+  "had",
+  "her",
+  "was",
+  "one",
+  "our",
+  "out",
+  "has",
+  "have",
+  "been",
+  "some",
+  "them",
+  "than",
+  "its",
+  "over",
+  "also",
+  "that",
+  "with",
+  "this",
+  "from",
+  "they",
+  "will",
+  "each",
+  "make",
+  "like",
+  "into",
+  "many",
+  "then",
+  "more",
+  "very",
+  "when",
+  "what",
+  "your",
+  "how",
+  "about",
+  "which",
+  "their",
+  "would",
+  "there",
+  "could",
+  "other",
+  "just",
+  "these",
+  "should",
+  "being",
+  "does",
+  "through",
+  "where",
+  "most",
+  "much",
+  "while",
+  "after",
+  "before",
+  "between",
+  "still",
+  "here",
+  "both",
+  "such",
+  "only",
+  "any",
+  "well",
+  "those",
+  "same",
 ]);
 
 export interface Classification {
@@ -80,11 +143,7 @@ function extractTags(content: string): string[] {
  *    config-supplied hints (core ships the date-sensitive "context" hints).
  * 3. Default -> the capture inbox type (note by default).
  */
-export function classifyContent(
-  content: string,
-  db: Database,
-  taxonomy: Taxonomy
-): Classification {
+export function classifyContent(content: string, db: Database, taxonomy: Taxonomy): Classification {
   const tags = extractTags(content);
   const derivedTitle = titleFromContent(content).toLowerCase();
 
@@ -94,9 +153,10 @@ export function classifyContent(
   // substring mention routes updates into the wrong file.
   for (const type of taxonomy.appendMatchTypes()) {
     try {
-      const docs = db
-        .prepare("SELECT path, title FROM documents WHERE type = ?")
-        .all(type) as { path: string; title: string }[];
+      const docs = db.prepare("SELECT path, title FROM documents WHERE type = ?").all(type) as {
+        path: string;
+        title: string;
+      }[];
 
       for (const doc of docs) {
         if (derivedTitle === doc.title.toLowerCase()) {
@@ -123,8 +183,11 @@ export function classifyContent(
  * Keep Unicode letters/numbers, normalize equivalent spellings, and bound the filename.
  */
 function slugify(title: string): string {
-  const normalized = title.normalize("NFC").toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-").replace(/^-+|-+$/g, "");
+  const normalized = title
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
   // 60 code points also stays below common filename byte limits for CJK.
   return Array.from(normalized).slice(0, 60).join("").replace(/-+$/, "") || "untitled";
 }
@@ -156,11 +219,17 @@ function today(): string {
 async function reindex(
   db: Database,
   ctx: IngestContext,
-  path: string
+  path: string,
 ): Promise<{ indexed: boolean; indexError?: string }> {
   try {
     const { indexAll } = await import("./indexer.js");
-    await indexAll(db, { root: ctx.root, taxonomy: ctx.taxonomy, force: false, quiet: true, paths: [path] });
+    await indexAll(db, {
+      root: ctx.root,
+      taxonomy: ctx.taxonomy,
+      force: false,
+      quiet: true,
+      paths: [path],
+    });
     return { indexed: true };
   } catch (e) {
     return { indexed: false, indexError: (e as Error).message };
@@ -175,14 +244,19 @@ async function reindex(
 export function prepareIngest(
   input: IngestInput,
   db: Database,
-  ctx: IngestContext
-): { path: string; content: string; baseContent: string | null; outcome: Omit<IngestOutcome, "indexed" | "indexError"> } {
+  ctx: IngestContext,
+): {
+  path: string;
+  content: string;
+  baseContent: string | null;
+  outcome: Omit<IngestOutcome, "indexed" | "indexError">;
+} {
   const { content } = input;
   const { root, taxonomy } = ctx;
 
   if (input.type && !taxonomy.isValidType(input.type)) {
     throw new Error(
-      `Invalid type "${input.type}". Valid types: ${taxonomy.validTypes().join(", ")}`
+      `Invalid type "${input.type}". Valid types: ${taxonomy.validTypes().join(", ")}`,
     );
   }
 
@@ -209,22 +283,37 @@ export function prepareIngest(
   // A filename collision is never evidence of an append match. Revalidate
   // the classified document on disk, since the index may be stale or the
   // caller may have overridden its title/type.
-  if (classification.path && !input.path && !input.type && title.toLowerCase() === classification.title?.toLowerCase()) {
+  if (
+    classification.path &&
+    !input.path &&
+    !input.type &&
+    title.toLowerCase() === classification.title?.toLowerCase()
+  ) {
     const fullPath = resolvePath(classification.path);
-    const raw = ctx.readDocument ? ctx.readDocument(classification.path) :
-      (existsSync(fullPath) ? readFileSync(fullPath, "utf-8") : null);
+    const raw = ctx.readDocument
+      ? ctx.readDocument(classification.path)
+      : existsSync(fullPath)
+        ? readFileSync(fullPath, "utf-8")
+        : null;
     if (raw !== null) {
       const parsed = parseFrontmatter(raw, { dataOnly: true });
-      if (String(parsed.data.title).toLowerCase() === title.toLowerCase() && parsed.data.type === type) {
+      if (
+        String(parsed.data.title).toLowerCase() === title.toLowerCase() &&
+        parsed.data.type === type
+      ) {
         // Only `updated` changes in the frontmatter; its other bytes stay as written.
         const section = `## ${today()} Update\n\n${content.trim()}`;
-        return { path: relative(canonicalRoot, fullPath),
-          content: updateDocument(raw, { updated: today() }, section), baseContent: raw, outcome: {
-          action: "appended",
+        return {
           path: relative(canonicalRoot, fullPath),
-          title: String(parsed.data.title),
-          type,
-        } };
+          content: updateDocument(raw, { updated: today() }, section),
+          baseContent: raw,
+          outcome: {
+            action: "appended",
+            path: relative(canonicalRoot, fullPath),
+            title: String(parsed.data.title),
+            type,
+          },
+        };
       }
     }
   }
@@ -250,12 +339,21 @@ export function prepareIngest(
       continue;
     }
     const path = relative(canonicalRoot, fullPath);
-    return { path, content: output, baseContent: null, outcome: { action: "created", path, title, type } };
+    return {
+      path,
+      content: output,
+      baseContent: null,
+      outcome: { action: "created", path, title, type },
+    };
   }
 }
 
 /** Terminal ingestion retains exclusive creation and the same deterministic plan. */
-export async function ingest(input: IngestInput, db: Database, ctx: IngestContext): Promise<IngestOutcome> {
+export async function ingest(
+  input: IngestInput,
+  db: Database,
+  ctx: IngestContext,
+): Promise<IngestOutcome> {
   for (;;) {
     const plan = prepareIngest(input, db, ctx);
     const fullPath = safeResolve(ctx.root, plan.path);
@@ -263,7 +361,13 @@ export async function ingest(input: IngestInput, db: Database, ctx: IngestContex
     try {
       writeFileSafely(fullPath, plan.content, { replace: plan.baseContent !== null });
     } catch (error) {
-      if (plan.baseContent === null && !input.path && error instanceof WriteRefusedError && error.code === "EEXIST") continue;
+      if (
+        plan.baseContent === null &&
+        !input.path &&
+        error instanceof WriteRefusedError &&
+        error.code === "EEXIST"
+      )
+        continue;
       throw error;
     }
     ctx.written?.();

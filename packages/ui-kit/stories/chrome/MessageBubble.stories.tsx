@@ -24,7 +24,8 @@ export const User = meta.story({});
  * bubble would say "a message"; a full-column answer says "this is the document
  * you asked for", and the trace line is what makes that claim checkable.
  */
-const BRAIN_ANSWER = "Circe named her on Aeaea, the morning you sailed — six heads, six men, one pass. You did not tell the crew.";
+const BRAIN_ANSWER =
+  "Circe named her on Aeaea, the morning you sailed — six heads, six men, one pass. You did not tell the crew.";
 
 export const Brain = User.extend({
   args: {
@@ -73,7 +74,9 @@ export const OnlyTheUserGetsABubble = meta.story({
     await expect(getComputedStyle(user).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
     const brain = (await canvas.findByText(BRAIN_ANSWER)) as HTMLElement;
     await expect(getComputedStyle(brain).borderTopWidth, "a brain turn has no border").toBe("0px");
-    await expect(getComputedStyle(brain).backgroundColor, "a brain turn has no background").toBe("rgba(0, 0, 0, 0)");
+    await expect(getComputedStyle(brain).backgroundColor, "a brain turn has no background").toBe(
+      "rgba(0, 0, 0, 0)",
+    );
   },
 });
 

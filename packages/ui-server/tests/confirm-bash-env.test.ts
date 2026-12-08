@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { registryBrainFixture } from "./helpers/registry-brain";
 
 let brain: ReturnType<typeof registryBrainFixture>;
-beforeEach(() => { brain = registryBrainFixture(); });
+beforeEach(() => {
+  brain = registryBrainFixture();
+});
 afterEach(() => brain.cleanup());
 
 import { resolveServerConfig } from "../src/config/env";
@@ -25,13 +27,17 @@ describe("BRAIN_UI_CONFIRM_BASH", () => {
 
   test("the object form keeps its effect", () => {
     expect(
-      patternsFrom(JSON.stringify([{ pattern: String.raw`\bdeploy\b`, effect: "ship to production" }]))
+      patternsFrom(
+        JSON.stringify([{ pattern: String.raw`\bdeploy\b`, effect: "ship to production" }]),
+      ),
     ).toEqual([{ pattern: String.raw`\bdeploy\b`, effect: "ship to production" }]);
   });
 
   test("the two forms mix", () => {
     expect(
-      patternsFrom(JSON.stringify([String.raw`\bfoo\b`, { pattern: String.raw`\bbar\b`, effect: "bar it" }]))
+      patternsFrom(
+        JSON.stringify([String.raw`\bfoo\b`, { pattern: String.raw`\bbar\b`, effect: "bar it" }]),
+      ),
     ).toEqual([String.raw`\bfoo\b`, { pattern: String.raw`\bbar\b`, effect: "bar it" }]);
   });
 
@@ -51,17 +57,23 @@ describe("BRAIN_UI_CONFIRM_BASH through real backend initialization", () => {
   for (const backendId of ["claude", "pi"]) {
     const registryFor = (value?: string) => {
       const config = resolveServerConfig({
-        NODE_ENV: "test", BRAIN_PATH: brain.root, AGENT_BACKEND: backendId, BRAIN_UI_CONFIRM_BASH: value,
+        NODE_ENV: "test",
+        BRAIN_PATH: brain.root,
+        AGENT_BACKEND: backendId,
+        BRAIN_UI_CONFIRM_BASH: value,
       });
       return createBackendRegistry({
-        brainPath: config.brainPath, agent: config.agent,
+        brainPath: config.brainPath,
+        agent: config.agent,
         log: { emit: () => {}, enabled: () => false },
       });
     };
 
     test(`${backendId}: an all-invalid regex list rejects initialization`, async () => {
       const registry = registryFor('["("]');
-      await expect(registry.getBackends()).rejects.toThrow(/confirmBashPatterns.*BRAIN_UI_CONFIRM_BASH.*no valid/);
+      await expect(registry.getBackends()).rejects.toThrow(
+        /confirmBashPatterns.*BRAIN_UI_CONFIRM_BASH.*no valid/,
+      );
     });
 
     for (const [name, value] of [
@@ -70,7 +82,9 @@ describe("BRAIN_UI_CONFIRM_BASH through real backend initialization", () => {
       ["mixed valid/invalid", JSON.stringify(["(", { pattern: "deploy", effect: "ship a build" }])],
     ] as const) {
       test(`${backendId}: ${name} configuration initializes`, async () => {
-        expect((await registryFor(value).getBackends()).map((backend) => backend.id)).toEqual([backendId]);
+        expect((await registryFor(value).getBackends()).map((backend) => backend.id)).toEqual([
+          backendId,
+        ]);
       });
     }
   }

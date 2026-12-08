@@ -19,13 +19,23 @@ import { currentGeminiEmbeddingRecipient } from "../../providers/embeddings/gemi
 
 import { chunkTextForEmbedding } from "../chunker.js";
 import { hasVecSupport } from "../db.js";
-import { embeddingEligibilitySql, embedsType, unaliasedEmbeddingSource } from "../embedding-policy.js";
+import {
+  embeddingEligibilitySql,
+  embedsType,
+  unaliasedEmbeddingSource,
+} from "../embedding-policy.js";
 import type { EmbeddingProvider } from "../seams.js";
 import { queueAssetsMissingVectors } from "./assets.js";
 import { loadContextCache } from "./caches.js";
 import { generateChunkContexts, type EmbeddableChunk } from "./contexts.js";
 import type { AssetEmbedTask, IndexRun } from "./types.js";
-import { carriedVector, createVectorWriter, dropVectorsForDocuments, embeddingTextKey, prepareVectorStore } from "./vectors.js";
+import {
+  carriedVector,
+  createVectorWriter,
+  dropVectorsForDocuments,
+  embeddingTextKey,
+  prepareVectorStore,
+} from "./vectors.js";
 
 /** Texts per provider call. */
 const BATCH_SIZE = 50;
@@ -36,21 +46,34 @@ const ASSET_CONCURRENCY = 10;
 /** Recheck after asynchronous context/file work, before sending captured bytes. */
 function routeStillAllows(run: IndexRun, chunkId: number): boolean {
   if (!run.embeddingRouting) return true;
-  const doc = run.db.query("SELECT d.path,d.type FROM documents d JOIN chunks c ON c.document_id=d.id WHERE c.id=?").get(chunkId) as {path:string;type:string} | null;
-  return Boolean(doc && unaliasedEmbeddingSource(run.root, doc.path) && providerAllows(run.embeddingRouting.rules, doc.path, doc.type, currentGeminiEmbeddingRecipient(run.provider)));
+  const doc = run.db
+    .query("SELECT d.path,d.type FROM documents d JOIN chunks c ON c.document_id=d.id WHERE c.id=?")
+    .get(chunkId) as { path: string; type: string } | null;
+  return Boolean(
+    doc &&
+    unaliasedEmbeddingSource(run.root, doc.path) &&
+    providerAllows(
+      run.embeddingRouting.rules,
+      doc.path,
+      doc.type,
+      currentGeminiEmbeddingRecipient(run.provider),
+    ),
+  );
 }
 
 /** One page of missing chunks; the parent body is fetched once per document later. */
 function chunksNeedingVectors(run: IndexRun, after: number, through: number): EmbeddableChunk[] {
   const eligible = embeddingEligibilitySql(run.taxonomy, run.embeddingRouting?.excludedDocuments);
-  return run.db.prepare(
-    `SELECT c.id, c.document_id, c.heading, c.content, c.context, d.title, d.summary
+  return run.db
+    .prepare(
+      `SELECT c.id, c.document_id, c.heading, c.content, c.context, d.title, d.summary
      FROM chunks c JOIN documents d ON d.id = c.document_id
      WHERE d.asset_type = 'markdown' AND c.id > ? AND c.id <= ?
        AND (${eligible.sql})
        AND NOT EXISTS (SELECT 1 FROM vec_chunks v WHERE v.chunk_id = c.id)
-     ORDER BY c.id LIMIT ?`
-  ).all(after, through, ...eligible.params, BATCH_SIZE * CONCURRENCY) as EmbeddableChunk[];
+     ORDER BY c.id LIMIT ?`,
+    )
+    .all(after, through, ...eligible.params, BATCH_SIZE * CONCURRENCY) as EmbeddableChunk[];
 }
 
 /** Generate contexts and vectors for one bounded page at a time. */
@@ -58,7 +81,9 @@ async function embedMarkdownChunks(run: IndexRun, provider: EmbeddingProvider): 
   const writeVectors = createVectorWriter(run, provider);
   // A finite high-water mark prevents an active editor from extending this run
   // forever. Failed chunks are passed by the cursor and retried NEXT run.
-  const { last } = run.db.query("SELECT COALESCE(MAX(id), 0) AS last FROM chunks").get() as { last: number };
+  const { last } = run.db.query("SELECT COALESCE(MAX(id), 0) AS last FROM chunks").get() as {
+    last: number;
+  };
   let after = 0;
   let skipped = 0;
   let reusedTotal = 0;
@@ -75,7 +100,10 @@ async function embedMarkdownChunks(run: IndexRun, provider: EmbeddingProvider): 
     if (run.carriedVectors) {
       const reused: Array<{ chunkId: number; content: string; embedding: Float32Array }> = [];
       embeddable = embeddable.filter((c) => {
-        const vector = carriedVector(run.db, embeddingTextKey(c.title, c.heading, c.content, c.context));
+        const vector = carriedVector(
+          run.db,
+          embeddingTextKey(c.title, c.heading, c.content, c.context),
+        );
         if (!vector) return true;
         reused.push({ chunkId: c.id, content: c.content, embedding: vector });
         return false;
@@ -108,15 +136,18 @@ async function embedMarkdownChunks(run: IndexRun, provider: EmbeddingProvider): 
         run.warn("  SKIP embed batch: provider returned an incorrect vector count");
         continue;
       }
-      run.stats.embeddings += writeVectors(result.value.map((embedding, j) => ({
-        chunkId: batchChunks[j].id,
-        content: batchChunks[j].content,
-        embedding,
-      })));
+      run.stats.embeddings += writeVectors(
+        result.value.map((embedding, j) => ({
+          chunkId: batchChunks[j].id,
+          content: batchChunks[j].content,
+          embedding,
+        })),
+      );
     }
   }
   run.report(`  Embedded ${run.stats.embeddings} text chunks`);
-  if (reusedTotal > 0) run.report(`  Reused ${reusedTotal} vectors whose embedding text did not change`);
+  if (reusedTotal > 0)
+    run.report(`  Reused ${reusedTotal} vectors whose embedding text did not change`);
   if (skipped > 0) {
     run.warn(`  ${skipped} batch(es) skipped on errors — rerun with --embeddings to backfill`);
   }
@@ -130,23 +161,32 @@ async function embedMarkdownChunks(run: IndexRun, provider: EmbeddingProvider): 
 async function embedAssets(
   run: IndexRun,
   provider: EmbeddingProvider,
-  queue: AssetEmbedTask[]
+  queue: AssetEmbedTask[],
 ): Promise<void> {
   // Descriptions also feed FTS. Gate only their vector work, including both
   // newly described assets and the unchanged-asset backfill queue.
-  queue = queue.filter((asset) => embedsType(run.taxonomy, asset.docType)
-    && (!run.embeddingRouting || providerAllows(run.embeddingRouting.rules, asset.path, asset.docType, run.embeddingRouting.recipient)));
+  queue = queue.filter(
+    (asset) =>
+      embedsType(run.taxonomy, asset.docType) &&
+      (!run.embeddingRouting ||
+        providerAllows(
+          run.embeddingRouting.rules,
+          asset.path,
+          asset.docType,
+          run.embeddingRouting.recipient,
+        )),
+  );
   if (queue.length === 0) return;
   run.report(`  Embedding ${queue.length} assets...`);
 
   dropVectorsForDocuments(
     run.db,
-    queue.map((a) => a.docId)
+    queue.map((a) => a.docId),
   );
 
   const writeVectors = createVectorWriter(run, provider);
   const getChunkId = run.db.prepare(
-    "SELECT id, content FROM chunks WHERE document_id = ? AND chunk_index = 0"
+    "SELECT id, content FROM chunks WHERE document_id = ? AND chunk_index = 0",
   );
 
   const tasks = queue
@@ -160,10 +200,9 @@ async function embedAssets(
     const batch = tasks.slice(i, i + ASSET_CONCURRENCY);
     const results = await Promise.allSettled(
       batch.map(async (asset) => {
-        const buffer = Buffer.from(
-          await Bun.file(resolve(run.root, asset.path)).arrayBuffer()
-        );
-        if (!routeStillAllows(run, asset.chunkId)) throw new Error("provider_policy_denied: asset eligibility changed before embedding");
+        const buffer = Buffer.from(await Bun.file(resolve(run.root, asset.path)).arrayBuffer());
+        if (!routeStillAllows(run, asset.chunkId))
+          throw new Error("provider_policy_denied: asset eligibility changed before embedding");
         if (asset.mimeType === "application/pdf") {
           return provider.embedPdf
             ? provider.embedPdf(buffer, asset.description)
@@ -172,18 +211,20 @@ async function embedAssets(
         return provider.embedImage
           ? provider.embedImage(buffer, asset.mimeType, asset.description)
           : (await provider.embed([asset.description]))[0];
-      })
+      }),
     );
     for (let j = 0; j < results.length; j++) {
       const asset = batch[j];
       const result = results[j];
       if (result.status === "fulfilled") {
-        const written = writeVectors([{ chunkId: asset.chunkId, content: asset.content, embedding: result.value }]);
+        const written = writeVectors([
+          { chunkId: asset.chunkId, content: asset.content, embedding: result.value },
+        ]);
         run.stats.embeddings += written;
         if (written) run.report(`    Embedded: ${asset.path}`);
       } else {
         run.warn(
-          `    SKIP embedding: ${asset.path} — ${(result.reason as Error)?.message || result.reason}`
+          `    SKIP embedding: ${asset.path} — ${(result.reason as Error)?.message || result.reason}`,
         );
       }
     }
@@ -202,7 +243,7 @@ async function embedAssets(
 export async function runEmbeddingPhase(
   run: IndexRun,
   assetQueue: AssetEmbedTask[],
-  assetsOnDisk: Set<string>
+  assetsOnDisk: Set<string>,
 ): Promise<boolean> {
   const provider = run.provider;
   if (!run.wantEmbeddings || !provider || !hasVecSupport(run.db)) return false;

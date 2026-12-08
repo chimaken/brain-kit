@@ -34,7 +34,7 @@ export function GraphNodeRail() {
       selectedId === null || !subgraph
         ? null
         : (subgraph.nodes.find((n) => n.id === selectedId) ?? null),
-    [selectedId, subgraph]
+    [selectedId, subgraph],
   );
 
   return (
@@ -46,9 +46,7 @@ export function GraphNodeRail() {
       {node ? (
         <SelectedNode node={node} />
       ) : (
-        <p className="font-mono text-[10px] text-muted-foreground">
-          click a node on the canvas
-        </p>
+        <p className="font-mono text-[10px] text-muted-foreground">click a node on the canvas</p>
       )}
     </aside>
   );
@@ -83,9 +81,17 @@ function SelectedNode({ node }: { node: GraphNodePayload }) {
   const expansionReasonId = useId();
   const detailsHost = useRef<HTMLDivElement>(null);
   if (actions.canExpand)
-    cardActions.push({ label: actions.expandLabel, icon: "expand", tone: "ghost", onClick: actions.expand,
-      disabled: actions.expandDisabled, ariaDisabled: actions.expandLoading, loading: actions.expandLoading,
-      ariaLabel: actions.expandName, ariaDescribedBy: actions.expandReason ? expansionReasonId : undefined });
+    cardActions.push({
+      label: actions.expandLabel,
+      icon: "expand",
+      tone: "ghost",
+      onClick: actions.expand,
+      disabled: actions.expandDisabled,
+      ariaDisabled: actions.expandLoading,
+      loading: actions.expandLoading,
+      ariaLabel: actions.expandName,
+      ariaDescribedBy: actions.expandReason ? expansionReasonId : undefined,
+    });
 
   const neighbours = useMemo(() => {
     const byId = new Map(subgraph.nodes.map((n) => [n.id, n]));
@@ -107,21 +113,40 @@ function SelectedNode({ node }: { node: GraphNodePayload }) {
 
   return (
     <>
-      <div ref={detailsHost} data-discovery-node-details=""><ContactCard
-        label={node.title || node.path}
-        role={`${kindLabel} · ${node.path}`}
-        kind={entity.kind}
-        tone={entity.tone}
-        facts={facts}
-        actions={cardActions}
-        keyWidth={72}
-      />
-      {actions.canExpand && actions.expandReason && <p id={expansionReasonId} className="text-xs text-muted-foreground">
-        {actions.expandReason}{actions.expandError && <TextButton label={actions.expandNeedsRefresh ? "Refresh graph" : "Retry"} ariaLabel={actions.expandNeedsRefresh ? `Refresh graph before expanding ${node.title || node.path}` : `Retry expanding ${node.title || node.path}`} tone="meta" inline style={{ marginLeft: 8 }} onClick={() => {
-          [...detailsHost.current!.querySelectorAll<HTMLElement>('[role="button"]')].find(el => el.getAttribute("aria-label") === actions.expandName)?.focus();
-          actions.retry();
-        }} />}
-      </p>}
+      <div ref={detailsHost} data-discovery-node-details="">
+        <ContactCard
+          label={node.title || node.path}
+          role={`${kindLabel} · ${node.path}`}
+          kind={entity.kind}
+          tone={entity.tone}
+          facts={facts}
+          actions={cardActions}
+          keyWidth={72}
+        />
+        {actions.canExpand && actions.expandReason && (
+          <p id={expansionReasonId} className="text-xs text-muted-foreground">
+            {actions.expandReason}
+            {actions.expandError && (
+              <TextButton
+                label={actions.expandNeedsRefresh ? "Refresh graph" : "Retry"}
+                ariaLabel={
+                  actions.expandNeedsRefresh
+                    ? `Refresh graph before expanding ${node.title || node.path}`
+                    : `Retry expanding ${node.title || node.path}`
+                }
+                tone="meta"
+                inline
+                style={{ marginLeft: 8 }}
+                onClick={() => {
+                  [...detailsHost.current!.querySelectorAll<HTMLElement>('[role="button"]')]
+                    .find((el) => el.getAttribute("aria-label") === actions.expandName)
+                    ?.focus();
+                  actions.retry();
+                }}
+              />
+            )}
+          </p>
+        )}
       </div>
       {neighbours.length > 0 && (
         <>
@@ -131,7 +156,8 @@ function SelectedNode({ node }: { node: GraphNodePayload }) {
             meta=""
             items={neighbours.map(({ node: other, direction }) => ({
               path: other.title || other.path,
-              reason: direction === "out" ? `links to · ${other.path}` : `linked from · ${other.path}`,
+              reason:
+                direction === "out" ? `links to · ${other.path}` : `linked from · ${other.path}`,
               icon: other.virtual ? "graph" : "file",
               tone: direction === "out" ? "teal" : "blue",
               onClick: () => select(other.id),

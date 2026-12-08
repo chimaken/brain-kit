@@ -23,7 +23,11 @@ const loaded: LoadedModule = {
 const observed: Array<{ source: string; needsBrowser: boolean; hasBrowser: boolean }> = [];
 const scrape = BaseAdapter.prototype.scrape;
 BaseAdapter.prototype.scrape = function (ctx, options) {
-  observed.push({ source: this.source, needsBrowser: this.needsBrowser, hasBrowser: !!ctx.browser });
+  observed.push({
+    source: this.source,
+    needsBrowser: this.needsBrowser,
+    hasBrowser: !!ctx.browser,
+  });
   return scrape.call(this, ctx, options);
 };
 for (const source of ALL_SOURCES) {
@@ -45,14 +49,24 @@ const logSpy = spyOn(console, "log").mockImplementation((value) => output.push(S
 const imported = await contribution.commands![namespace!]!();
 const command = "default" in imported ? imported.default : imported;
 const code = await command.run(args, {
-  root: root!, json: true, config, taxonomy: buildTaxonomy({ modules: [loaded] }),
+  root: root!,
+  json: true,
+  config,
+  taxonomy: buildTaxonomy({ modules: [loaded] }),
 });
 const fetchCalls = fetchSpy.mock.calls.length;
 const spawnCalls = spawnSpy.mock.calls.length;
 logSpy.mockRestore();
 fetchSpy.mockRestore();
 spawnSpy.mockRestore();
-console.log(JSON.stringify({
-  code, command: cron.command, schedule: cron.schedule,
-  report: JSON.parse(output[0]!).report, observed, fetchCalls, spawnCalls,
-}));
+console.log(
+  JSON.stringify({
+    code,
+    command: cron.command,
+    schedule: cron.schedule,
+    report: JSON.parse(output[0]!).report,
+    observed,
+    fetchCalls,
+    spawnCalls,
+  }),
+);

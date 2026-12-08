@@ -1,6 +1,30 @@
-import { clientSafetyReadSchema, clientSafetySubscribeSchema, clientSafetyUnsubscribeSchema, serverSafetyHistorySchema, serverSafetyUpdateSchema, serverSafetyUnavailableSchema, safetyCapabilitiesSchema } from "./safety.js";
+import {
+  clientSafetyReadSchema,
+  clientSafetySubscribeSchema,
+  clientSafetyUnsubscribeSchema,
+  serverSafetyHistorySchema,
+  serverSafetyUpdateSchema,
+  serverSafetyUnavailableSchema,
+  safetyCapabilitiesSchema,
+} from "./safety.js";
 import { POLICY_CHANGE_REVIEW_SCHEMA } from "./tool-contracts/policy.js";
-import type { HygieneAction, HygieneDiff, HygieneEffect, HygieneMediaMatches, HygieneMediaPlan, HygieneMediaProbe, HygieneMediaReceipt, HygieneMediaRefusal, HygieneReviewCommand, HygieneReviewMediaUndoCommand, HygieneReviewRequest, HygienePreviewRequest, HygieneReviewState, HygieneReviewRead, HygieneWorktreeDetailsRead } from "./protocol.js";
+import type {
+  HygieneAction,
+  HygieneDiff,
+  HygieneEffect,
+  HygieneMediaMatches,
+  HygieneMediaPlan,
+  HygieneMediaProbe,
+  HygieneMediaReceipt,
+  HygieneMediaRefusal,
+  HygieneReviewCommand,
+  HygieneReviewMediaUndoCommand,
+  HygieneReviewRequest,
+  HygienePreviewRequest,
+  HygieneReviewState,
+  HygieneReviewRead,
+  HygieneWorktreeDetailsRead,
+} from "./protocol.js";
 import { attachmentFileSchema, sharedFileMetaSchema } from "./track-schemas.js";
 // ============================================================
 // Runtime wire-protocol schemas
@@ -23,13 +47,27 @@ import { attachmentFileSchema, sharedFileMetaSchema } from "./track-schemas.js";
 
 import { z } from "zod";
 import { isMcpTimingServerName } from "./protocol-helpers.js";
-import { CONVERSATION_LIMITS, HOST_STOP_CAUSES, LIVE_PERSONA_LIMITS, isOutputSpeed, isThinkingLevel, PILL_LABEL_MAX_CHARS, SESSION_NOT_FOUND, SHARE_MAX_FILES } from "./protocol.js";
+import {
+  CONVERSATION_LIMITS,
+  HOST_STOP_CAUSES,
+  LIVE_PERSONA_LIMITS,
+  isOutputSpeed,
+  isThinkingLevel,
+  PILL_LABEL_MAX_CHARS,
+  SESSION_NOT_FOUND,
+  SHARE_MAX_FILES,
+} from "./protocol.js";
 import type { OutputSpeed, ThinkingLevel, StateRoomObservation } from "./protocol.js";
 
 const thinkingLevelSchema = z.custom<ThinkingLevel>(isThinkingLevel, "Invalid thinking level");
 const outputSpeedSchema = z.custom<OutputSpeed>(isOutputSpeed, "Invalid output speed");
 
-import { ASK_USER_FORM_INPUT_SCHEMA, ASK_USER_FORM_ANSWER_SCHEMA, type AskUserFormNode, type AskUserFormAnswers } from "./tool-contracts/form.js";
+import {
+  ASK_USER_FORM_INPUT_SCHEMA,
+  ASK_USER_FORM_ANSWER_SCHEMA,
+  type AskUserFormNode,
+  type AskUserFormAnswers,
+} from "./tool-contracts/form.js";
 import { BLOCK_SCHEMA } from "./tool-contracts/blocks.js";
 
 import type {
@@ -71,11 +109,29 @@ import type {
   ServerSessionQueue,
   QueuedFollowUpView,
   ClientHello,
-  QueueAddRequest, QueueAddResult,
-  ClientInboxResolve, ClientInboxSnooze, ClientInboxSubscribe, ClientInboxUnsubscribe,
-  InboxView, InboxQueueStatus, InboxActionStatus, InboxDismissReason, InboxThread,
-  InboxOperation, InboxWorkPayload, ResolutionEffect, V1ResolutionEffect, InboxOption,
-  InboxItemBase, InboxQueueItem, InboxActionItem, InboxItem, InboxChange, InboxSnapshot, InboxDelta,
+  QueueAddRequest,
+  QueueAddResult,
+  ClientInboxResolve,
+  ClientInboxSnooze,
+  ClientInboxSubscribe,
+  ClientInboxUnsubscribe,
+  InboxView,
+  InboxQueueStatus,
+  InboxActionStatus,
+  InboxDismissReason,
+  InboxThread,
+  InboxOperation,
+  InboxWorkPayload,
+  ResolutionEffect,
+  V1ResolutionEffect,
+  InboxOption,
+  InboxItemBase,
+  InboxQueueItem,
+  InboxActionItem,
+  InboxItem,
+  InboxChange,
+  InboxSnapshot,
+  InboxDelta,
   ClientRetryTurn,
   ClientRetryStatus,
   ServerRetryReceipt,
@@ -98,7 +154,11 @@ import type {
   ServerMarkupRequest,
   ServerMessage,
   ServerChatRetired,
-  DialogueEvidence, DialogueRecord, DialoguePage, ClientDialogueRead, ServerDialogueHistory,
+  DialogueEvidence,
+  DialogueRecord,
+  DialoguePage,
+  ClientDialogueRead,
+  ServerDialogueHistory,
   ServerResultMessage,
   MessageBlock,
   MessageSource,
@@ -222,7 +282,7 @@ function boundedRecord<T extends z.ZodTypeAny>(
   keySchema: z.ZodString,
   valueSchema: T,
   maxKeys: number,
-  label: string
+  label: string,
 ) {
   return z
     .custom<Record<string, unknown>>(
@@ -231,7 +291,7 @@ function boundedRecord<T extends z.ZodTypeAny>(
         val !== null &&
         !Array.isArray(val) &&
         Object.keys(val).length <= maxKeys,
-      { message: `${label} must be an object with at most ${maxKeys} entries` }
+      { message: `${label} must be an object with at most ${maxKeys} entries` },
     )
     .pipe(z.record(keySchema, valueSchema));
 }
@@ -269,7 +329,10 @@ const chatImageAttachmentSchema = z
         message: "attachment data length must be a multiple of 4",
       }),
     mediaType: z.enum(ALLOWED_IMAGE_MEDIA_TYPES),
-    fileId: z.string().regex(/^[a-f0-9-]{36}$/).optional(),
+    fileId: z
+      .string()
+      .regex(/^[a-f0-9-]{36}$/)
+      .optional(),
   })
   .refine((a) => decodedBase64Bytes(a.data) <= MAX_IMAGE_BYTES, {
     message: `image exceeds ${MAX_IMAGE_BYTES} decoded bytes`,
@@ -325,9 +388,17 @@ export const clientEnvironmentSchema = z.object({
   shareFiles: z.boolean().optional(),
   viewportWidth: z.number().int().min(1).max(20_000).optional(),
   /** BCP-47, validated against Intl (en, en-GB, zh-Hans-CN). */
-  locale: z.string().max(35).refine(isCanonicalLocale, { message: "not a valid BCP-47 locale" }).optional(),
+  locale: z
+    .string()
+    .max(35)
+    .refine(isCanonicalLocale, { message: "not a valid BCP-47 locale" })
+    .optional(),
   /** IANA zone, validated against the ICU database (Europe/Berlin, UTC). */
-  timeZone: z.string().max(64).refine(isKnownTimeZone, { message: "not a known IANA time zone" }).optional(),
+  timeZone: z
+    .string()
+    .max(64)
+    .refine(isKnownTimeZone, { message: "not a known IANA time zone" })
+    .optional(),
 }) satisfies z.ZodType<ClientEnvironment>;
 
 export const clientHelloSchema = z.looseObject({
@@ -369,7 +440,7 @@ export const localExchangeSchema = z.looseObject({
         return false; // circular / non-serializable
       }
     },
-    { message: `answer must serialize to at most ${MAX_LOCAL_ANSWER_CHARS} chars` }
+    { message: `answer must serialize to at most ${MAX_LOCAL_ANSWER_CHARS} chars` },
   ),
   context: z
     .string()
@@ -422,9 +493,12 @@ export const draftRefSchema = z.looseObject({
 export const clientChatMessageSchema = z
   .looseObject({
     type: z.literal("chat_message"),
-  historyOwnerId:id.optional(),
+    historyOwnerId: id.optional(),
     shareId: z.string().uuid().optional(),
-  profileDraftId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/).optional(),
+    profileDraftId: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/)
+      .optional(),
     text: z.string().max(MAX_PROMPT_CHARS),
     sessionId: id.optional(),
     providerId: id.optional(),
@@ -433,8 +507,16 @@ export const clientChatMessageSchema = z
     requestId: id.optional(),
     thinkingLevel: thinkingLevelSchema.optional(),
     attachments: z.array(chatImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
-    files: z.array(z.object({ kind: z.literal("file"), path: z.string().min(1).max(512) })).max(10).optional(),
-    attachmentRefs: z.array(z.object({ kind: z.literal("attachment"), fileId: z.string().regex(/^[a-f0-9-]{36}$/) })).max(10).optional(),
+    files: z
+      .array(z.object({ kind: z.literal("file"), path: z.string().min(1).max(512) }))
+      .max(10)
+      .optional(),
+    attachmentRefs: z
+      .array(
+        z.object({ kind: z.literal("attachment"), fileId: z.string().regex(/^[a-f0-9-]{36}$/) }),
+      )
+      .max(10)
+      .optional(),
     client: clientEnvironmentSchema.optional(),
     source: optionalMessageSource,
     localExchanges: z.array(localExchangeSchema).max(MAX_LOCAL_EXCHANGES_PER_MESSAGE).optional(),
@@ -445,14 +527,27 @@ export const clientChatMessageSchema = z
     (m) =>
       (m.attachments ?? []).reduce((sum, a) => sum + decodedBase64Bytes(a.data), 0) <=
       MAX_TOTAL_IMAGE_BYTES,
-    { message: `attachments exceed ${MAX_TOTAL_IMAGE_BYTES} total decoded bytes` }
+    { message: `attachments exceed ${MAX_TOTAL_IMAGE_BYTES} total decoded bytes` },
   )
-  .refine(m=>!m.historyOwnerId || (!m.sessionId && !m.shareId && !m.handoff), {message:"Retained conversation adoption requires a new plain chat"})
-  .refine(m => !(m.shareId && m.handoff), { message: "A share start cannot also create a handoff" }) satisfies z.ZodType<ClientChatMessage>;
+  .refine((m) => !m.historyOwnerId || (!m.sessionId && !m.shareId && !m.handoff), {
+    message: "Retained conversation adoption requires a new plain chat",
+  })
+  .refine((m) => !(m.shareId && m.handoff), {
+    message: "A share start cannot also create a handoff",
+  }) satisfies z.ZodType<ClientChatMessage>;
 
 const approvalChannelSchema = z.enum(["card", "voice"]) satisfies z.ZodType<ApprovalChannel>;
-export const networkApprovalScopeSchema = z.enum(["once", "origin", "session"]) satisfies z.ZodType<NetworkApprovalScope>;
-export const toolResolutionExpiryCauseSchema = z.enum(["safety_changed", "turn_ended", "grant_storage_failed", "operation_cancelled"]) satisfies z.ZodType<ToolResolutionExpiryCause>;
+export const networkApprovalScopeSchema = z.enum([
+  "once",
+  "origin",
+  "session",
+]) satisfies z.ZodType<NetworkApprovalScope>;
+export const toolResolutionExpiryCauseSchema = z.enum([
+  "safety_changed",
+  "turn_ended",
+  "grant_storage_failed",
+  "operation_cancelled",
+]) satisfies z.ZodType<ToolResolutionExpiryCause>;
 export const networkApprovalOfferSchema = z.looseObject({
   transport: z.enum(["http", "connect"]),
   scheme: z.enum(["http", "https", "connect"]),
@@ -498,7 +593,7 @@ export const clientToolApprovalSchema = z.looseObject({
     z.string().max(MAX_ANSWER_CHARS),
     z.unknown(),
     MAX_INPUT_KEYS,
-    "updatedInput"
+    "updatedInput",
   )
     .refine(
       (val) => {
@@ -508,7 +603,7 @@ export const clientToolApprovalSchema = z.looseObject({
           return false; // circular / non-serializable
         }
       },
-      { message: `updatedInput must serialize to at most ${MAX_INPUT_SERIALIZED_CHARS} chars` }
+      { message: `updatedInput must serialize to at most ${MAX_INPUT_SERIALIZED_CHARS} chars` },
     )
     .optional(),
   always: z.boolean().optional(),
@@ -556,13 +651,13 @@ export const clientAskUserResponseSchema = z.looseObject({
     z.string().max(MAX_ANSWER_CHARS),
     z.string().max(MAX_ANSWER_CHARS),
     MAX_ANSWER_KEYS,
-    "answers"
+    "answers",
   ),
   annotations: boundedRecord(
     z.string().max(MAX_ANSWER_CHARS),
     askUserAnnotationSchema,
     MAX_ANSWER_KEYS,
-    "annotations"
+    "annotations",
   ).optional(),
   turnId: id.optional(),
 }) satisfies z.ZodType<ClientAskUserResponse>;
@@ -588,25 +683,27 @@ export const clientAskUserListResponseSchema = z.looseObject({
     z.string().max(MAX_ANSWER_CHARS),
     z.string().max(MAX_ANSWER_CHARS),
     MAX_ANSWER_KEYS,
-    "answers"
+    "answers",
   ),
   notes: boundedRecord(
     z.string().max(MAX_ANSWER_CHARS),
     z.string().max(MAX_ANSWER_CHARS),
     MAX_ANSWER_KEYS,
-    "notes"
+    "notes",
   ).optional(),
   turnId: id.optional(),
 }) satisfies z.ZodType<ClientAskUserListResponse>;
 
-
 export const clientAskUserFormResponseSchema = z.looseObject({
-  type: z.literal("ask_user_form_response"), requestId: id,
+  type: z.literal("ask_user_form_response"),
+  requestId: id,
   ...askAnswerBinding,
-  answers: z.custom<AskUserFormAnswers>((value) => z.record(z.string().min(1).max(64), ASK_USER_FORM_ANSWER_SCHEMA).safeParse(value).success),
+  answers: z.custom<AskUserFormAnswers>(
+    (value) =>
+      z.record(z.string().min(1).max(64), ASK_USER_FORM_ANSWER_SCHEMA).safeParse(value).success,
+  ),
   turnId: id.optional(),
 }) satisfies z.ZodType<ClientAskUserFormResponse>;
-
 
 export const clientAskUserRankResponseSchema = z.looseObject({
   type: z.literal("ask_user_rank_response"),
@@ -628,7 +725,6 @@ export const clientPingSchema = z.looseObject({
   type: z.literal("ping"),
   probeId: id,
 }) satisfies z.ZodType<ClientPing>;
-
 
 const geoCoordsSchema = z.looseObject({
   latitude: z.number().min(-90).max(90),
@@ -708,30 +804,82 @@ export const clientActivityUnsubscribeSchema = z.looseObject({
   runId: id.optional(),
 }) satisfies z.ZodType<ClientActivityUnsubscribe>;
 
-export const clientRetryTurnSchema = z.looseObject({ type: z.literal("retry_turn"), sessionId: id, failedTurnId: id, requestId: id }) satisfies z.ZodType<ClientRetryTurn>;
-export const clientRetryStatusSchema = z.looseObject({ type: z.literal("retry_status"), sessionId: id, requestId: id }) satisfies z.ZodType<ClientRetryStatus>;
+export const clientRetryTurnSchema = z.looseObject({
+  type: z.literal("retry_turn"),
+  sessionId: id,
+  failedTurnId: id,
+  requestId: id,
+}) satisfies z.ZodType<ClientRetryTurn>;
+export const clientRetryStatusSchema = z.looseObject({
+  type: z.literal("retry_status"),
+  sessionId: id,
+  requestId: id,
+}) satisfies z.ZodType<ClientRetryStatus>;
 
 // --- Durable inbox submissions: a separate strict authority boundary ---
 
 export const inboxViewSchema = z.enum(["queue", "actions"]) satisfies z.ZodType<InboxView>;
-export const inboxQueueStatusSchema = z.enum(["scheduled", "ready", "claimed", "done", "blocked", "failed", "superseded", "expired", "dropped"]) satisfies z.ZodType<InboxQueueStatus>;
-export const inboxActionStatusSchema = z.enum(["pending", "snoozed", "resolved", "dismissed", "expired", "dropped"]) satisfies z.ZodType<InboxActionStatus>;
-export const inboxDismissReasonSchema = z.enum(["dont_ask_again", "wrong_call", "need_more_info", "no_longer_relevant"]) satisfies z.ZodType<InboxDismissReason>;
+export const inboxQueueStatusSchema = z.enum([
+  "scheduled",
+  "ready",
+  "claimed",
+  "done",
+  "blocked",
+  "failed",
+  "superseded",
+  "expired",
+  "dropped",
+]) satisfies z.ZodType<InboxQueueStatus>;
+export const inboxActionStatusSchema = z.enum([
+  "pending",
+  "snoozed",
+  "resolved",
+  "dismissed",
+  "expired",
+  "dropped",
+]) satisfies z.ZodType<InboxActionStatus>;
+export const inboxDismissReasonSchema = z.enum([
+  "dont_ask_again",
+  "wrong_call",
+  "need_more_info",
+  "no_longer_relevant",
+]) satisfies z.ZodType<InboxDismissReason>;
 const inboxTime = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const inboxSeq = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const inboxText = z.string().min(1).max(MAX_PROMPT_CHARS);
-const inboxTargetPath = z.string().min(1).max(4096).refine((path) =>
-  !/[\\\x00-\x1f\x7f]/.test(path) && !path.startsWith("/") && !/^[a-zA-Z]:/.test(path) &&
-  path.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
-  "Expected a canonical brain-relative target path"
-);
+const inboxTargetPath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    (path) =>
+      !/[\\\x00-\x1f\x7f]/.test(path) &&
+      !path.startsWith("/") &&
+      !/^[a-zA-Z]:/.test(path) &&
+      path.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
+    "Expected a canonical brain-relative target path",
+  );
 
 // Tool-specific input is inert JSON. Deny authority fields even when nested
 // inside it; arbitrary JSON must not become a second route around strictObject.
 const inboxAuthorityKeys = new Set([
-  "trust", "trustclass", "profile", "profileid", "providerid", "principal", "principalid",
-  "allowedtools", "toolpolicy", "capability", "capabilities", "grant", "grants",
-  "enforceallowedtools", "nograntsurface", "authority", "envelope",
+  "trust",
+  "trustclass",
+  "profile",
+  "profileid",
+  "providerid",
+  "principal",
+  "principalid",
+  "allowedtools",
+  "toolpolicy",
+  "capability",
+  "capabilities",
+  "grant",
+  "grants",
+  "enforceallowedtools",
+  "nograntsurface",
+  "authority",
+  "envelope",
 ]);
 function isInboxOperationInput(input: Record<string, unknown>): boolean {
   const stack: Array<{ value: unknown; depth: number }> = [{ value: input, depth: 0 }];
@@ -740,13 +888,20 @@ function isInboxOperationInput(input: Record<string, unknown>): boolean {
     const { value, depth } = stack.pop()!;
     if (depth > MAX_JSON_DEPTH) return false;
     if (value === null || typeof value === "string" || typeof value === "boolean") continue;
-    if (typeof value === "number") { if (!Number.isFinite(value)) return false; continue; }
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return false;
+      continue;
+    }
     if (typeof value !== "object" || seen.has(value)) return false;
     seen.add(value);
     if (Array.isArray(value)) {
       for (const entry of value) stack.push({ value: entry, depth: depth + 1 });
     } else {
-      if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return false;
+      if (
+        Object.getPrototypeOf(value) !== Object.prototype &&
+        Object.getPrototypeOf(value) !== null
+      )
+        return false;
       for (const [key, entry] of Object.entries(value)) {
         if (inboxAuthorityKeys.has(key.replace(/[_-]/g, "").toLowerCase())) return false;
         stack.push({ value: entry, depth: depth + 1 });
@@ -758,110 +913,407 @@ function isInboxOperationInput(input: Record<string, unknown>): boolean {
 
 export const inboxOperationSchema = z.strictObject({
   toolName: id,
-  input: z.record(z.string(), z.unknown()).refine(isInboxOperationInput, "Expected authority-free JSON input"),
+  input: z
+    .record(z.string(), z.unknown())
+    .refine(isInboxOperationInput, "Expected authority-free JSON input"),
   targetPath: inboxTargetPath,
 }) satisfies z.ZodType<InboxOperation>;
 export const inboxWorkPayloadSchema = z.strictObject({
   instruction: inboxText,
   operation: inboxOperationSchema.optional(),
 }) satisfies z.ZodType<InboxWorkPayload>;
-export const hygieneInputSchema = z.union([z.string().max(4096), z.array(z.string().max(256)).max(128), z.null()]);
-export const hygieneDiffSchema = z.strictObject({ path: inboxTargetPath, before: z.string().max(MAX_PROMPT_CHARS), after: z.string().max(MAX_PROMPT_CHARS), changes: z.array(z.strictObject({ before: z.string().max(MAX_PROMPT_CHARS), after: z.string().max(MAX_PROMPT_CHARS), line: z.number().int().min(1) })).max(1024) }) satisfies z.ZodType<HygieneDiff>;
+export const hygieneInputSchema = z.union([
+  z.string().max(4096),
+  z.array(z.string().max(256)).max(128),
+  z.null(),
+]);
+export const hygieneDiffSchema = z.strictObject({
+  path: inboxTargetPath,
+  before: z.string().max(MAX_PROMPT_CHARS),
+  after: z.string().max(MAX_PROMPT_CHARS),
+  changes: z
+    .array(
+      z.strictObject({
+        before: z.string().max(MAX_PROMPT_CHARS),
+        after: z.string().max(MAX_PROMPT_CHARS),
+        line: z.number().int().min(1),
+      }),
+    )
+    .max(1024),
+}) satisfies z.ZodType<HygieneDiff>;
 export const hygieneEffectSchema = z.strictObject({
-  kind: z.literal("hygiene"), operation: z.enum(["resolve", "check", "undo", "dismiss", "snooze", "defer", "media-delete", "media-move", "media-persist", "media-keep-copy"]),
-  findingId: id, fingerprint: id, handler: id.optional(), input: hygieneInputSchema.optional(),
-  previewToken: id.optional(), undoToken: z.string().regex(/^[a-f0-9]{32}$/).optional(),
-  destination: z.string().min(1).max(4096).optional(), premiseDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  kind: z.literal("hygiene"),
+  operation: z.enum([
+    "resolve",
+    "check",
+    "undo",
+    "dismiss",
+    "snooze",
+    "defer",
+    "media-delete",
+    "media-move",
+    "media-persist",
+    "media-keep-copy",
+  ]),
+  findingId: id,
+  fingerprint: id,
+  handler: id.optional(),
+  input: hygieneInputSchema.optional(),
+  previewToken: id.optional(),
+  undoToken: z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .optional(),
+  destination: z.string().min(1).max(4096).optional(),
+  premiseDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   approvedBy: id.optional(),
 }) satisfies z.ZodType<HygieneEffect>;
 const mediaPath = z.string().min(1).max(4096);
-const sha256OrNull = z.string().regex(/^([a-f0-9]{64}|directory)$/).nullable();
-export const hygieneMediaRefusalSchema = z.strictObject({ code: z.string().min(1).max(64), path: z.string().max(65_536).optional(), line: z.number().int().min(1).optional(), limit: z.string().max(64).optional(), effective: z.number().int().min(0).optional(), observed: z.number().int().min(0).optional() }) satisfies z.ZodType<HygieneMediaRefusal>;
+const sha256OrNull = z
+  .string()
+  .regex(/^([a-f0-9]{64}|directory)$/)
+  .nullable();
+export const hygieneMediaRefusalSchema = z.strictObject({
+  code: z.string().min(1).max(64),
+  path: z.string().max(65_536).optional(),
+  line: z.number().int().min(1).optional(),
+  limit: z.string().max(64).optional(),
+  effective: z.number().int().min(0).optional(),
+  observed: z.number().int().min(0).optional(),
+}) satisfies z.ZodType<HygieneMediaRefusal>;
 const listClass = z.enum(["TRACK", "ARTIFACT", "SENSITIVE"]).nullable();
 export const hygieneMediaMatchesSchema = z.strictObject({
-  pattern: z.string().min(1).max(4096), anyFolder: z.boolean(), count: z.number().int().min(0), bytes: z.number().int().min(0),
-  changed: z.number().int().min(0), ignoredStill: z.number().int().min(0), sensitive: z.number().int().min(0),
-  largest: z.array(z.strictObject({ path: mediaPath, bytes: z.number().int().min(0).nullable(), before: listClass, after: listClass })).max(5),
+  pattern: z.string().min(1).max(4096),
+  anyFolder: z.boolean(),
+  count: z.number().int().min(0),
+  bytes: z.number().int().min(0),
+  changed: z.number().int().min(0),
+  ignoredStill: z.number().int().min(0),
+  sensitive: z.number().int().min(0),
+  largest: z
+    .array(
+      z.strictObject({
+        path: mediaPath,
+        bytes: z.number().int().min(0).nullable(),
+        before: listClass,
+        after: listClass,
+      }),
+    )
+    .max(5),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
 }) satisfies z.ZodType<HygieneMediaMatches>;
 const probeValue = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable();
-export const hygieneMediaProbeSchema = z.strictObject({ width: probeValue, height: probeValue, durationMs: probeValue }) satisfies z.ZodType<HygieneMediaProbe>;
+export const hygieneMediaProbeSchema = z.strictObject({
+  width: probeValue,
+  height: probeValue,
+  durationMs: probeValue,
+}) satisfies z.ZodType<HygieneMediaProbe>;
 /** A media plan as the CLI previews it; unknown CLI keys are dropped, every kept one is bounded. */
 export const hygieneMediaPlanSchema = z.object({
-  action: z.enum(["delete", "move", "persist", "keep-copy"]), premiseDigest: z.string().regex(/^[a-f0-9]{64}$/), destination: mediaPath.nullable(),
-  files: z.array(z.strictObject({ path: mediaPath, role: z.enum(["source", "destination", "note", "config", "directory"]), before: sha256OrNull, after: sha256OrNull, bytes: z.number().int().min(0) })).max(10_000),
+  action: z.enum(["delete", "move", "persist", "keep-copy"]),
+  premiseDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  destination: mediaPath.nullable(),
+  files: z
+    .array(
+      z.strictObject({
+        path: mediaPath,
+        role: z.enum(["source", "destination", "note", "config", "directory"]),
+        before: sha256OrNull,
+        after: sha256OrNull,
+        bytes: z.number().int().min(0),
+      }),
+    )
+    .max(10_000),
   captureBytes: z.number().int().min(0),
-  links: z.strictObject({ state: z.enum(["linked", "unlinked", "unknown"]), conversations: z.number().int().min(0) }),
+  links: z.strictObject({
+    state: z.enum(["linked", "unlinked", "unknown"]),
+    conversations: z.number().int().min(0),
+  }),
   references: z.strictObject({ complete: z.boolean(), count: z.number().int().min(0) }),
-  rewrites: z.array(z.strictObject({ note: mediaPath, line: z.number().int().min(1), kind: z.string().max(32), before: z.string().max(4096), after: z.string().max(4096) })).max(10_000),
-  blockers: z.array(z.strictObject({ note: mediaPath, line: z.number().int().min(1), kind: z.string().max(32), target: z.string().max(65_536) })).max(10_000),
-  configDiff: z.strictObject({ path: mediaPath, track: z.strictObject({ before: z.array(z.string().max(4096)).max(10_000), after: z.array(z.string().max(4096)).max(10_000) }), ignore: z.strictObject({ before: z.array(z.string().max(4096)).max(10_000), after: z.array(z.string().max(4096)).max(10_000) }) }).nullable(),
+  rewrites: z
+    .array(
+      z.strictObject({
+        note: mediaPath,
+        line: z.number().int().min(1),
+        kind: z.string().max(32),
+        before: z.string().max(4096),
+        after: z.string().max(4096),
+      }),
+    )
+    .max(10_000),
+  blockers: z
+    .array(
+      z.strictObject({
+        note: mediaPath,
+        line: z.number().int().min(1),
+        kind: z.string().max(32),
+        target: z.string().max(65_536),
+      }),
+    )
+    .max(10_000),
+  configDiff: z
+    .strictObject({
+      path: mediaPath,
+      track: z.strictObject({
+        before: z.array(z.string().max(4096)).max(10_000),
+        after: z.array(z.string().max(4096)).max(10_000),
+      }),
+      ignore: z.strictObject({
+        before: z.array(z.string().max(4096)).max(10_000),
+        after: z.array(z.string().max(4096)).max(10_000),
+      }),
+    })
+    .nullable(),
   // Additive (#2781): a broader config change and what its approval binds; a CLI before it omits them.
-  scope: z.enum(["exact", "pattern"]).nullable().optional(), pattern: z.string().min(1).max(4096).nullable().optional(),
+  scope: z.enum(["exact", "pattern"]).nullable().optional(),
+  pattern: z.string().min(1).max(4096).nullable().optional(),
   ignoreAdjust: z.string().min(1).max(4096).nullable().optional(),
-  matches: z.strictObject({ track: hygieneMediaMatchesSchema, ignore: hygieneMediaMatchesSchema.nullable() }).nullable().optional(),
-  approvalDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
-  copy: z.strictObject({ bytes: z.number().int().min(0), sha256: z.string().regex(/^[a-f0-9]{64}$/), diskFreeAdvisory: z.number().min(0).nullable() }).nullable(),
+  matches: z
+    .strictObject({
+      track: hygieneMediaMatchesSchema,
+      ignore: hygieneMediaMatchesSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
+  approvalDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable()
+    .optional(),
+  copy: z
+    .strictObject({
+      bytes: z.number().int().min(0),
+      sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      diskFreeAdvisory: z.number().min(0).nullable(),
+    })
+    .nullable(),
   // Additive (#2781): the source's header facts; a CLI before it omits them.
   media: hygieneMediaProbeSchema.nullable().optional(),
   resultClass: z.enum(["TRACK", "ARTIFACT"]).nullable(),
   refusals: z.array(hygieneMediaRefusalSchema).max(10_000),
 }) satisfies z.ZodType<HygieneMediaPlan>;
 export const hygieneMediaReceiptSchema = z.strictObject({
-  journalId: z.string().regex(/^[A-Za-z0-9._-]{16,96}$/), action: z.enum(["delete", "move", "persist", "keep-copy"]),
-  outcome: z.enum(["pending", "applied", "kept", "compensated", "partial", "refused", "stale", "undone"]), reason: z.string().max(4096).optional(),
+  journalId: z.string().regex(/^[A-Za-z0-9._-]{16,96}$/),
+  action: z.enum(["delete", "move", "persist", "keep-copy"]),
+  outcome: z.enum([
+    "pending",
+    "applied",
+    "kept",
+    "compensated",
+    "partial",
+    "refused",
+    "stale",
+    "undone",
+  ]),
+  reason: z.string().max(4096).optional(),
   refusals: z.array(hygieneMediaRefusalSchema).max(10_000).optional(),
-  files: z.array(z.strictObject({ path: mediaPath, state: z.enum(["created", "changed", "removed", "restored", "unchanged", "left-changed", "conflict"]) })).max(10_000),
-  copySha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  undo: z.strictObject({ available: z.boolean(), reason: z.string().max(4096).optional(), path: mediaPath.optional() }),
+  files: z
+    .array(
+      z.strictObject({
+        path: mediaPath,
+        state: z.enum([
+          "created",
+          "changed",
+          "removed",
+          "restored",
+          "unchanged",
+          "left-changed",
+          "conflict",
+        ]),
+      }),
+    )
+    .max(10_000),
+  copySha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  undo: z.strictObject({
+    available: z.boolean(),
+    reason: z.string().max(4096).optional(),
+    path: mediaPath.optional(),
+  }),
 }) satisfies z.ZodType<HygieneMediaReceipt>;
-export const hygieneOutcomeSchema = z.strictObject({ version: z.literal(1), status: z.enum(["applying", "fixed", "stale", "refused", "check_failed", "still_detected", "not_detected", "undone", "dismissed", "snoozed", "superseded", "deferred", "kept"]), supersededBy: id.optional(), reason: z.string().max(4096).optional(), code: z.string().max(4096).optional(), undoToken: z.string().regex(/^[a-f0-9]{32}$/).optional(), fieldError: z.strictObject({ field: id, message: z.string().max(4096) }).optional(), media: hygieneMediaReceiptSchema.optional() }) satisfies z.ZodType<NonNullable<HygieneAction["outcome"]>>;
-export const hygieneActionSchema = z.strictObject({ findingId: id, fingerprint: id, finding: z.record(z.string(), z.unknown()), outcome: hygieneOutcomeSchema.optional() }) satisfies z.ZodType<HygieneAction>;
-export const hygieneReviewCountsSchema = z.strictObject({ eligibleRemaining: inboxSeq, fixed: inboxSeq, dismissed: inboxSeq, snoozed: inboxSeq, nextSnoozeDueAt: z.string().nullable(), informationalNotShown: inboxSeq, kept: inboxSeq.default(0) });
-export const hygieneReviewStateSchema = z.strictObject({ version: z.literal(1), status: z.enum(["idle", "active", "paused", "complete", "blocked"]), position: inboxSeq, fixed: inboxSeq, dismissed: inboxSeq, snoozed: inboxSeq, pendingActionId: id.optional(), pauseReason: z.strictObject({ kind: z.literal("actions-limit"), retiredActionId: id, retirementReceiptId: id }).optional(), counts: hygieneReviewCountsSchema.optional(), blocker: z.record(z.string(), z.unknown()).optional(),
+export const hygieneOutcomeSchema = z.strictObject({
+  version: z.literal(1),
+  status: z.enum([
+    "applying",
+    "fixed",
+    "stale",
+    "refused",
+    "check_failed",
+    "still_detected",
+    "not_detected",
+    "undone",
+    "dismissed",
+    "snoozed",
+    "superseded",
+    "deferred",
+    "kept",
+  ]),
+  supersededBy: id.optional(),
+  reason: z.string().max(4096).optional(),
+  code: z.string().max(4096).optional(),
+  undoToken: z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .optional(),
+  fieldError: z.strictObject({ field: id, message: z.string().max(4096) }).optional(),
+  media: hygieneMediaReceiptSchema.optional(),
+}) satisfies z.ZodType<NonNullable<HygieneAction["outcome"]>>;
+export const hygieneActionSchema = z.strictObject({
+  findingId: id,
+  fingerprint: id,
+  finding: z.record(z.string(), z.unknown()),
+  outcome: hygieneOutcomeSchema.optional(),
+}) satisfies z.ZodType<HygieneAction>;
+export const hygieneReviewCountsSchema = z.strictObject({
+  eligibleRemaining: inboxSeq,
+  fixed: inboxSeq,
+  dismissed: inboxSeq,
+  snoozed: inboxSeq,
+  nextSnoozeDueAt: z.string().nullable(),
+  informationalNotShown: inboxSeq,
+  kept: inboxSeq.default(0),
+});
+export const hygieneReviewStateSchema = z.strictObject({
+  version: z.literal(1),
+  status: z.enum(["idle", "active", "paused", "complete", "blocked"]),
+  position: inboxSeq,
+  fixed: inboxSeq,
+  dismissed: inboxSeq,
+  snoozed: inboxSeq,
+  pendingActionId: id.optional(),
+  pauseReason: z
+    .strictObject({
+      kind: z.literal("actions-limit"),
+      retiredActionId: id,
+      retirementReceiptId: id,
+    })
+    .optional(),
+  counts: hygieneReviewCountsSchema.optional(),
+  blocker: z.record(z.string(), z.unknown()).optional(),
   // Additive in #2780: a row stored before these fields parses with their defaults.
-  kept: inboxSeq.default(0), pass: inboxSeq.default(0), deferred: z.array(z.strictObject({ findingId: id, fingerprint: id })).max(10_000).default([]),
-  media: z.strictObject({ awaitingReview: inboxSeq, setAside: inboxSeq, kept: inboxSeq }).optional() }) satisfies z.ZodType<HygieneReviewState>;
-export const hygieneReviewCommandSchema = z.strictObject({ operation: z.enum(["start", "pause", "resume", "refresh"]) }) satisfies z.ZodType<HygieneReviewCommand>;
+  kept: inboxSeq.default(0),
+  pass: inboxSeq.default(0),
+  deferred: z
+    .array(z.strictObject({ findingId: id, fingerprint: id }))
+    .max(10_000)
+    .default([]),
+  media: z
+    .strictObject({ awaitingReview: inboxSeq, setAside: inboxSeq, kept: inboxSeq })
+    .optional(),
+}) satisfies z.ZodType<HygieneReviewState>;
+export const hygieneReviewCommandSchema = z.strictObject({
+  operation: z.enum(["start", "pause", "resume", "refresh"]),
+}) satisfies z.ZodType<HygieneReviewCommand>;
 /** Undo from review (#2781): the media receipt's journal ID, as `createMediaEffects` issues it. */
-export const hygieneReviewMediaUndoCommandSchema = z.strictObject({ operation: z.literal("undo-media"), journalId: z.string().regex(/^[A-Za-z0-9._-]{16,96}$/) }) satisfies z.ZodType<HygieneReviewMediaUndoCommand>;
+export const hygieneReviewMediaUndoCommandSchema = z.strictObject({
+  operation: z.literal("undo-media"),
+  journalId: z.string().regex(/^[A-Za-z0-9._-]{16,96}$/),
+}) satisfies z.ZodType<HygieneReviewMediaUndoCommand>;
 /** Every body `POST /hygiene/review` accepts. */
-export const hygieneReviewRequestSchema = z.union([hygieneReviewCommandSchema, hygieneReviewMediaUndoCommandSchema]) satisfies z.ZodType<HygieneReviewRequest>;
-export const hygienePreviewRequestSchema = z.strictObject({ itemId: id, optionId: id, expectedVersion: z.number().int().min(1), input: hygieneInputSchema,
+export const hygieneReviewRequestSchema = z.union([
+  hygieneReviewCommandSchema,
+  hygieneReviewMediaUndoCommandSchema,
+]) satisfies z.ZodType<HygieneReviewRequest>;
+export const hygienePreviewRequestSchema = z.strictObject({
+  itemId: id,
+  optionId: id,
+  expectedVersion: z.number().int().min(1),
+  input: hygieneInputSchema,
   // Additive (#2781, rev 5 §9): echoed in the response.
-  requestId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).optional() }) satisfies z.ZodType<HygienePreviewRequest>;
-const enqueueEffectSchema = z.strictObject({ kind: z.literal("enqueue"), payload: inboxWorkPayloadSchema });
+  requestId: z
+    .string()
+    .regex(/^[A-Za-z0-9._:-]{1,128}$/)
+    .optional(),
+}) satisfies z.ZodType<HygienePreviewRequest>;
+const enqueueEffectSchema = z.strictObject({
+  kind: z.literal("enqueue"),
+  payload: inboxWorkPayloadSchema,
+});
 const cancelBlockedEffectSchema = z.strictObject({ kind: z.literal("cancel_blocked") });
 const snoozeEffectSchema = z.strictObject({ kind: z.literal("snooze") });
-const dismissEffectSchema = z.strictObject({ kind: z.literal("dismiss"), reason: inboxDismissReasonSchema.optional() });
+const dismissEffectSchema = z.strictObject({
+  kind: z.literal("dismiss"),
+  reason: inboxDismissReasonSchema.optional(),
+});
 const writePolicyEffectSchema = z.strictObject({
   kind: z.literal("write_policy"),
-  policy: z.strictObject({ slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(128), content: inboxText }),
+  policy: z.strictObject({
+    slug: z
+      .string()
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+      .max(128),
+    content: inboxText,
+  }),
 });
 const openSessionEffectSchema = z.strictObject({
-  kind: z.literal("open_session"), seed: z.strictObject({ prompt: inboxText }),
+  kind: z.literal("open_session"),
+  seed: z.strictObject({ prompt: inboxText }),
 });
 /** All seven data variants; this is NOT the schema for v1 execution. */
 export const resolutionEffectSchema = z.discriminatedUnion("kind", [
-  hygieneEffectSchema, enqueueEffectSchema, cancelBlockedEffectSchema, snoozeEffectSchema, dismissEffectSchema,
-  writePolicyEffectSchema, openSessionEffectSchema,
+  hygieneEffectSchema,
+  enqueueEffectSchema,
+  cancelBlockedEffectSchema,
+  snoozeEffectSchema,
+  dismissEffectSchema,
+  writePolicyEffectSchema,
+  openSessionEffectSchema,
 ]) satisfies z.ZodType<ResolutionEffect>;
 /** Use at creation/application in v1: deferred kinds fail validation. */
 export const v1ResolutionEffectSchema = z.discriminatedUnion("kind", [
-  hygieneEffectSchema, enqueueEffectSchema, cancelBlockedEffectSchema, snoozeEffectSchema, dismissEffectSchema,
+  hygieneEffectSchema,
+  enqueueEffectSchema,
+  cancelBlockedEffectSchema,
+  snoozeEffectSchema,
+  dismissEffectSchema,
 ]) satisfies z.ZodType<V1ResolutionEffect>;
-export const inboxOptionSchema = z.strictObject({ id, label: inboxText, effect: resolutionEffectSchema, input: z.strictObject({ type: z.enum(["none", "string", "enum", "date", "strings", "path"]), values: z.array(z.string()).optional(), example: z.string().optional() }).optional(), preview: hygieneDiffSchema.optional(), media: hygieneMediaPlanSchema.optional() }) satisfies z.ZodType<InboxOption>;
+export const inboxOptionSchema = z.strictObject({
+  id,
+  label: inboxText,
+  effect: resolutionEffectSchema,
+  input: z
+    .strictObject({
+      type: z.enum(["none", "string", "enum", "date", "strings", "path"]),
+      values: z.array(z.string()).optional(),
+      example: z.string().optional(),
+    })
+    .optional(),
+  preview: hygieneDiffSchema.optional(),
+  media: hygieneMediaPlanSchema.optional(),
+}) satisfies z.ZodType<InboxOption>;
 
 // Compare exact JSON values, independent of object key order. An approved
 // operation binds the entire input and target, rather than just a tool name.
 function sameInboxInput(left: unknown, right: unknown): boolean {
   if (left === right) return true;
-  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object")
+    return false;
   if (Array.isArray(left) || Array.isArray(right)) {
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((value, i) => sameInboxInput(value, right[i]));
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, i) => sameInboxInput(value, right[i]))
+    );
   }
-  const a = Object.keys(left), b = Object.keys(right);
-  return a.length === b.length && a.every((key) => Object.hasOwn(right, key) && sameInboxInput((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+  const a = Object.keys(left),
+    b = Object.keys(right);
+  return (
+    a.length === b.length &&
+    a.every(
+      (key) =>
+        Object.hasOwn(right, key) &&
+        sameInboxInput(
+          (left as Record<string, unknown>)[key],
+          (right as Record<string, unknown>)[key],
+        ),
+    )
+  );
 }
 
 /**
@@ -870,16 +1322,25 @@ function sameInboxInput(left: unknown, right: unknown): boolean {
  * derive/revalidate that set for the principal and thread at each application.
  */
 export function validateResolutionEffect(
-  value: unknown, allowedOperations: readonly InboxOperation[], options: { hygiene?: boolean } = {}
+  value: unknown,
+  allowedOperations: readonly InboxOperation[],
+  options: { hygiene?: boolean } = {},
 ): ParseFrameResult<V1ResolutionEffect> {
   const parsed = v1ResolutionEffectSchema.safeParse(value);
   if (!parsed.success) return { ok: false, error: "Invalid or unavailable v1 resolution effect" };
   const effect = parsed.data;
-  if (effect.kind === "hygiene" && !options.hygiene) return { ok: false, error: "Hygiene effects require the human review coordinator" };
+  if (effect.kind === "hygiene" && !options.hygiene)
+    return { ok: false, error: "Hygiene effects require the human review coordinator" };
   if (effect.kind === "enqueue" && effect.payload.operation) {
     const operation = effect.payload.operation;
-    if (!allowedOperations.some((allowed) => allowed.toolName === operation.toolName &&
-      allowed.targetPath === operation.targetPath && sameInboxInput(allowed.input, operation.input))) {
+    if (
+      !allowedOperations.some(
+        (allowed) =>
+          allowed.toolName === operation.toolName &&
+          allowed.targetPath === operation.targetPath &&
+          sameInboxInput(allowed.input, operation.input),
+      )
+    ) {
       return { ok: false, error: "Requested operation is outside the thread envelope" };
     }
   }
@@ -887,11 +1348,26 @@ export function validateResolutionEffect(
 }
 
 export const clientInboxResolveSchema = z.strictObject({
-  type: z.literal("inbox_resolve"), itemId: id, optionId: id, reason: inboxDismissReasonSchema.optional(), input: hygieneInputSchema.optional(),
+  type: z.literal("inbox_resolve"),
+  itemId: id,
+  optionId: id,
+  reason: inboxDismissReasonSchema.optional(),
+  input: hygieneInputSchema.optional(),
 }) satisfies z.ZodType<ClientInboxResolve>;
-export const clientInboxSnoozeSchema = z.strictObject({ type: z.literal("inbox_snooze"), itemId: id }) satisfies z.ZodType<ClientInboxSnooze>;
-export const clientInboxSubscribeSchema = z.strictObject({ type: z.literal("inbox_subscribe"), view: inboxViewSchema, threadId: id.optional() }) satisfies z.ZodType<ClientInboxSubscribe>;
-export const clientInboxUnsubscribeSchema = z.strictObject({ type: z.literal("inbox_unsubscribe"), view: inboxViewSchema, threadId: id.optional() }) satisfies z.ZodType<ClientInboxUnsubscribe>;
+export const clientInboxSnoozeSchema = z.strictObject({
+  type: z.literal("inbox_snooze"),
+  itemId: id,
+}) satisfies z.ZodType<ClientInboxSnooze>;
+export const clientInboxSubscribeSchema = z.strictObject({
+  type: z.literal("inbox_subscribe"),
+  view: inboxViewSchema,
+  threadId: id.optional(),
+}) satisfies z.ZodType<ClientInboxSubscribe>;
+export const clientInboxUnsubscribeSchema = z.strictObject({
+  type: z.literal("inbox_unsubscribe"),
+  view: inboxViewSchema,
+  threadId: id.optional(),
+}) satisfies z.ZodType<ClientInboxUnsubscribe>;
 
 // --- Live conversation (additive, #957) ---
 
@@ -905,7 +1381,9 @@ const conversationPcmSchema = z
   .refine((d) => decodedBase64Bytes(d) <= CONVERSATION_LIMITS.maxAudioChunkBytes, {
     message: `pcm exceeds ${CONVERSATION_LIMITS.maxAudioChunkBytes} decoded bytes`,
   })
-  .refine((d) => decodedBase64Bytes(d) % 2 === 0, { message: "pcm must hold whole 16-bit samples" });
+  .refine((d) => decodedBase64Bytes(d) % 2 === 0, {
+    message: "pcm must hold whole 16-bit samples",
+  });
 
 /** Sample rates a conversation accepts; providers declare which one they use. */
 export const conversationSampleRateSchema = z.number().int().min(8_000).max(48_000);
@@ -916,10 +1394,18 @@ const sampleRangeSchema = z
   .looseObject({ start: z.number().int().min(0), end: z.number().int().min(0) })
   .refine((r) => r.end >= r.start, { message: "end must not precede start" });
 
-export const clientDialogueReadSchema = z.looseObject({
-  type: z.literal("dialogue_read"), requestId: id, cursor:z.string().max(2048).optional(), sessionId: id.optional(), ownerId: id.optional(),
-  before: conversationSequence.optional(), through: conversationSequence.optional(), generation: conversationEpoch.optional(),
-}).refine(v => !!v.sessionId !== !!v.ownerId) satisfies z.ZodType<ClientDialogueRead>;
+export const clientDialogueReadSchema = z
+  .looseObject({
+    type: z.literal("dialogue_read"),
+    requestId: id,
+    cursor: z.string().max(2048).optional(),
+    sessionId: id.optional(),
+    ownerId: id.optional(),
+    before: conversationSequence.optional(),
+    through: conversationSequence.optional(),
+    generation: conversationEpoch.optional(),
+  })
+  .refine((v) => !!v.sessionId !== !!v.ownerId) satisfies z.ZodType<ClientDialogueRead>;
 
 export const clientConversationStartSchema = z.looseObject({
   disclosed: z.lazy(() => conversationProfileSchema).optional(),
@@ -957,9 +1443,12 @@ export const clientConversationCommitSchema = z.looseObject({
   epoch: conversationEpoch,
   utteranceId: id,
   requestId: id,
-  text: z.string().max(CONVERSATION_LIMITS.maxCommitChars).refine((t) => t.trim().length > 0, {
-    message: "text must not be empty",
-  }),
+  text: z
+    .string()
+    .max(CONVERSATION_LIMITS.maxCommitChars)
+    .refine((t) => t.trim().length > 0, {
+      message: "text must not be empty",
+    }),
 }) satisfies z.ZodType<ClientConversationCommit>;
 
 export const clientConversationPlaybackSchema = z.looseObject({
@@ -977,8 +1466,14 @@ export const clientConversationStopSchema = z.looseObject({
   resumable: z.boolean().optional(),
 }) satisfies z.ZodType<ClientConversationStop>;
 
-const clientScopeDecisionSchema = z.strictObject({ type: z.literal("scope_decision"), sessionId: id, turnId: id,
-  eventId: id, submissionId: id, action: z.enum(["continue", "stop", "readback"]) }) satisfies z.ZodType<import("./protocol.js").ClientScopeDecision>;
+const clientScopeDecisionSchema = z.strictObject({
+  type: z.literal("scope_decision"),
+  sessionId: id,
+  turnId: id,
+  eventId: id,
+  submissionId: id,
+  action: z.enum(["continue", "stop", "readback"]),
+}) satisfies z.ZodType<import("./protocol.js").ClientScopeDecision>;
 export const clientTurnTimingSchema = z.strictObject({
   sendToFirstHostFrameMs: z.number().nonnegative(),
   sendToFirstContentFrameMs: z.number().nonnegative().optional(),
@@ -986,7 +1481,9 @@ export const clientTurnTimingSchema = z.strictObject({
   sendToFirstPhaseStatusFrameMs: z.number().nonnegative().optional(),
 }) satisfies z.ZodType<import("./protocol.js").ClientTurnTiming>;
 const clientTurnReceiptSchema = z.strictObject({
-  type: z.literal("client_turn_receipt"), turnId: id, timing: clientTurnTimingSchema,
+  type: z.literal("client_turn_receipt"),
+  turnId: id,
+  timing: clientTurnTimingSchema,
 }) satisfies z.ZodType<import("./protocol.js").ClientTurnReceipt>;
 export const clientMessageSchema = z.discriminatedUnion("type", [
   clientScopeDecisionSchema,
@@ -1017,8 +1514,13 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   clientHandoffPrepareSchema,
   clientHandoffPrepareCancelSchema,
   clientHandoffStatusSchema,
-  clientInboxResolveSchema, clientInboxSnoozeSchema, clientInboxSubscribeSchema, clientInboxUnsubscribeSchema,
-  clientSafetyReadSchema, clientSafetySubscribeSchema, clientSafetyUnsubscribeSchema,
+  clientInboxResolveSchema,
+  clientInboxSnoozeSchema,
+  clientInboxSubscribeSchema,
+  clientInboxUnsubscribeSchema,
+  clientSafetyReadSchema,
+  clientSafetySubscribeSchema,
+  clientSafetyUnsubscribeSchema,
   clientDialogueReadSchema,
   clientConversationStartSchema,
   clientConversationAudioSchema,
@@ -1055,7 +1557,7 @@ export type ParseFrameResult<T> =
  * frames are dropped before they are materialized at all.
  */
 export function parseClientMessage(
-  raw: string | ArrayBufferView | ArrayBuffer
+  raw: string | ArrayBufferView | ArrayBuffer,
 ): ParseFrameResult<ClientMessage> {
   // Binary input: reject on raw byte length without decoding.
   if (typeof raw !== "string") {
@@ -1078,10 +1580,16 @@ export function parseClientMessage(
   } catch {
     return { ok: false, error: "Frame is not valid JSON" };
   }
-  const frameType = json && typeof json === "object" && (json as { type?: unknown }).type === "client_turn_receipt"
-    ? { frameType: "client_turn_receipt" as const } : {};
+  const frameType =
+    json && typeof json === "object" && (json as { type?: unknown }).type === "client_turn_receipt"
+      ? { frameType: "client_turn_receipt" as const }
+      : {};
   if (frameType.frameType && utf8ByteLength(text) > MAX_CLIENT_TURN_RECEIPT_BYTES)
-    return { ok: false, error: `Receipt exceeds ${MAX_CLIENT_TURN_RECEIPT_BYTES} bytes`, ...frameType };
+    return {
+      ok: false,
+      error: `Receipt exceeds ${MAX_CLIENT_TURN_RECEIPT_BYTES} bytes`,
+      ...frameType,
+    };
   // Bun's JSON.parse is iterative, so a 500k-deep document parses fine and
   // only explodes later when something re-serializes it (unknown keys are
   // RETAINED by looseObject, so depth survives the boundary).
@@ -1164,7 +1672,7 @@ export const turnFailureSchema = z.looseObject({
   authAction: z.enum(["relogin", "check_account", "check_config"]).optional().catch(undefined),
   attempts: z.number().int().min(1).optional().catch(undefined),
   resetsAt: z.number().int().min(0).optional().catch(undefined),
-  budgetScope: z.enum(["turn","session","day"]).optional().catch(undefined),
+  budgetScope: z.enum(["turn", "session", "day"]).optional().catch(undefined),
 }) satisfies z.ZodType<TurnFailure>;
 
 const turnRetrySchema = z.looseObject({
@@ -1176,30 +1684,85 @@ const turnRetrySchema = z.looseObject({
 }) satisfies z.ZodType<TurnRetry>;
 
 export const turnBudgetReceiptSchema = z.looseObject({
-  listPriceCostUsd: z.number().finite().nonnegative().nullable(), listPriceIsEstimate:z.boolean().nullable().optional(), tokens: z.number().int().nonnegative().nullable(),
-  observedAt: z.number().int().nonnegative(), coverage: z.enum(["Built-in inference, relayed brain CLI providers and Apify runs this host admitted; other provider and tool spend is not metered",
+  listPriceCostUsd: z.number().finite().nonnegative().nullable(),
+  listPriceIsEstimate: z.boolean().nullable().optional(),
+  tokens: z.number().int().nonnegative().nullable(),
+  observedAt: z.number().int().nonnegative(),
+  coverage: z.enum([
+    "Built-in inference, relayed brain CLI providers and Apify runs this host admitted; other provider and tool spend is not metered",
     "Built-in inference and relayed brain CLI providers; Apify accounting is unavailable, so Apify spend is not counted; other provider and tool spend is not metered",
-    "Built-in inference and relayed brain CLI providers; other provider and tool spend is not metered", "Built-in inference only; provider and tool spend is not metered"]),
-  scopes: z.array(z.looseObject({ scope:z.enum(["turn","session","day"]), legacyRuns:z.number().int().nonnegative().optional(), costUsd:z.number().finite().nonnegative().nullable(), apifyUsd:z.number().finite().nonnegative().optional(),
-    tokens:z.number().int().nonnegative().nullable(), unknownRuns:z.number().int().nonnegative(),
-    warnUsd:z.number().finite().nonnegative(), blockUsd:z.number().finite().nonnegative(), blockTokens:z.number().int().nonnegative(),
-    warnTokens:z.number().int().nonnegative().optional(), resetAt:z.number().int().nonnegative().optional(), warning:z.boolean(), blocked:z.boolean() })).max(3),
+    "Built-in inference and relayed brain CLI providers; other provider and tool spend is not metered",
+    "Built-in inference only; provider and tool spend is not metered",
+  ]),
+  scopes: z
+    .array(
+      z.looseObject({
+        scope: z.enum(["turn", "session", "day"]),
+        legacyRuns: z.number().int().nonnegative().optional(),
+        costUsd: z.number().finite().nonnegative().nullable(),
+        apifyUsd: z.number().finite().nonnegative().optional(),
+        tokens: z.number().int().nonnegative().nullable(),
+        unknownRuns: z.number().int().nonnegative(),
+        warnUsd: z.number().finite().nonnegative(),
+        blockUsd: z.number().finite().nonnegative(),
+        blockTokens: z.number().int().nonnegative(),
+        warnTokens: z.number().int().nonnegative().optional(),
+        resetAt: z.number().int().nonnegative().optional(),
+        warning: z.boolean(),
+        blocked: z.boolean(),
+      }),
+    )
+    .max(3),
 }) satisfies z.ZodType<import("./protocol.js").TurnBudgetReceipt>;
 
 const scopeAmount = z.number().finite().nonnegative();
 export const turnScopeSummarySchema = z.looseObject({
-  indexBytes: scopeAmount.nullable().optional(), indexLimitBytes: scopeAmount.optional(),
+  indexBytes: scopeAmount.nullable().optional(),
+  indexLimitBytes: scopeAmount.optional(),
   policySource: z.enum(["policy", "default"]),
-  limits: z.looseObject({ files_changed: scopeAmount, minutes: scopeAmount, tool_calls: scopeAmount, turn_bytes: scopeAmount }),
-  hardTimeoutMs: scopeAmount, calls: scopeAmount, minutes: scopeAmount, changedPaths: scopeAmount.nullable(), observedBytes: scopeAmount.nullable(),
-  coverage: z.enum(["observed_versions", "partial"]), observedAt: scopeAmount,
-  receipts: z.array(z.looseObject({ measurement: z.literal("unknown").optional(), result: z.literal("index_capacity").optional(), eventId: id, dimension: z.enum(["files_changed", "minutes", "tool_calls", "turn_bytes", "free_space_floor"]),
-    count: scopeAmount, cap: scopeAmount, overshoot: scopeAmount, newCap: scopeAmount.optional(), observedAt: scopeAmount, frozen: z.boolean(),
-    state: z.enum(["paused", "continued", "stopped", "voice_stopped", "ended_before_answer"]), submissionId: id.optional(), reason: z.string().optional() })),
+  limits: z.looseObject({
+    files_changed: scopeAmount,
+    minutes: scopeAmount,
+    tool_calls: scopeAmount,
+    turn_bytes: scopeAmount,
+  }),
+  hardTimeoutMs: scopeAmount,
+  calls: scopeAmount,
+  minutes: scopeAmount,
+  changedPaths: scopeAmount.nullable(),
+  observedBytes: scopeAmount.nullable(),
+  coverage: z.enum(["observed_versions", "partial"]),
+  observedAt: scopeAmount,
+  receipts: z.array(
+    z.looseObject({
+      measurement: z.literal("unknown").optional(),
+      result: z.literal("index_capacity").optional(),
+      eventId: id,
+      dimension: z.enum([
+        "files_changed",
+        "minutes",
+        "tool_calls",
+        "turn_bytes",
+        "free_space_floor",
+      ]),
+      count: scopeAmount,
+      cap: scopeAmount,
+      overshoot: scopeAmount,
+      newCap: scopeAmount.optional(),
+      observedAt: scopeAmount,
+      frozen: z.boolean(),
+      state: z.enum(["paused", "continued", "stopped", "voice_stopped", "ended_before_answer"]),
+      submissionId: id.optional(),
+      reason: z.string().optional(),
+    }),
+  ),
 }) satisfies z.ZodType<import("./protocol.js").TurnScopeSummary>;
 export const turnJournalSummarySchema = z.looseObject({
   configurationCoverage: z.enum(["incomplete", "complete", "unknown"]).optional(),
-  configurationCoverageSet: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  configurationCoverageSet: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   scope: turnScopeSummarySchema.optional(),
   state: z.enum(["recording", "complete", "partial", "expired", "unknown", "unrecorded"]),
   changedFiles: z.number().int().nonnegative().nullable(),
@@ -1235,7 +1798,7 @@ const historyMessageSchema = z.looseObject({
       input: z.record(z.string(), z.unknown()),
       output: z.string().optional(),
       isError: z.boolean().optional(),
-    })
+    }),
   ),
   parts: z.array(messagePartSchema).optional(),
   attachmentCount: z.number().optional(),
@@ -1283,12 +1846,24 @@ export const attachmentLimitsSchema = z.looseObject({
 export const serverHelloSchema = z.looseObject({
   safetyCapabilities: safetyCapabilitiesSchema.optional().catch(undefined),
   type: z.literal("server_hello"),
-  conversationProfile: z.lazy(() => conversationProfileSchema).optional().catch(undefined),
+  conversationProfile: z
+    .lazy(() => conversationProfileSchema)
+    .optional()
+    .catch(undefined),
   // A malformed live-service roster is dropped rather than costing the whole hello (#3616).
-  conversationProfiles: z.lazy(() => conversationProfilesSchema).optional().catch(undefined),
-  liveDefault: z.lazy(() => liveDefaultSchema).optional().catch(undefined),
+  conversationProfiles: z
+    .lazy(() => conversationProfilesSchema)
+    .optional()
+    .catch(undefined),
+  liveDefault: z
+    .lazy(() => liveDefaultSchema)
+    .optional()
+    .catch(undefined),
   // A malformed persona status is dropped rather than costing the whole hello.
-  livePersona: z.lazy(() => livePersonaStatusSchema).optional().catch(undefined),
+  livePersona: z
+    .lazy(() => livePersonaStatusSchema)
+    .optional()
+    .catch(undefined),
   protocolRev: z.number(),
   principalKey: z.string().max(MAX_ID_CHARS).optional(),
   capabilities: z.record(z.string(), z.boolean()).optional(),
@@ -1319,7 +1894,11 @@ export const draftListResponseSchema = z.looseObject({
 export const draftAttachmentSchema = z.looseObject({
   attachmentId: id,
   mime: z.enum(ALLOWED_IMAGE_MEDIA_TYPES),
-  bytes: z.string().min(1).max(MAX_IMAGE_BASE64_CHARS).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  bytes: z
+    .string()
+    .min(1)
+    .max(MAX_IMAGE_BASE64_CHARS)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
   name: z.string().max(255).nullable(),
 }) satisfies z.ZodType<DraftAttachment>;
 
@@ -1331,20 +1910,28 @@ export const draftSchema = z.looseObject({
   text: z.string(),
   attachments: z.array(draftAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE),
   files: z.array(attachmentFileSchema).max(10).optional(),
-  outgoing: z.looseObject({
-    requestId: id,
-    text: z.string(),
-    fileIds: z.array(z.string().regex(/^[a-f0-9-]{36}$/)).max(10),
-    state: z.enum(["held", "dispatched"]),
-  }).nullable().optional(),
-  snapshots: z.array(z.looseObject({
-    snapshotId: id,
-    requestId: id,
-    text: z.string(),
-    fileIds: z.array(z.string().regex(/^[a-f0-9-]{36}$/)).max(10),
-    state: z.enum(["held", "returned", "dispatched"]),
-    createdAt: byteCount,
-  })).max(SESSION_DRAFT_LIMITS.maxOutgoingSnapshots ?? 10).optional(),
+  outgoing: z
+    .looseObject({
+      requestId: id,
+      text: z.string(),
+      fileIds: z.array(z.string().regex(/^[a-f0-9-]{36}$/)).max(10),
+      state: z.enum(["held", "dispatched"]),
+    })
+    .nullable()
+    .optional(),
+  snapshots: z
+    .array(
+      z.looseObject({
+        snapshotId: id,
+        requestId: id,
+        text: z.string(),
+        fileIds: z.array(z.string().regex(/^[a-f0-9-]{36}$/)).max(10),
+        state: z.enum(["held", "returned", "dispatched"]),
+        createdAt: byteCount,
+      }),
+    )
+    .max(SESSION_DRAFT_LIMITS.maxOutgoingSnapshots ?? 10)
+    .optional(),
 }) satisfies z.ZodType<Draft>;
 
 export const draftSaveResponseSchema = z.looseObject({
@@ -1356,39 +1943,51 @@ export const draftSaveResponseSchema = z.looseObject({
 
 const hostTime = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const sessionRecoverySchema = z.looseObject({
-  sessionId: id,
-  backendId: nullableId,
-  revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  latest: z.looseObject({
-    requestId: nullableId,
-    turnId: nullableId,
-    state: z.enum(["queued", "running", "terminal", "unknown"]),
-    outcome: z.enum(["success", "error", "timeout", "cancelled", "denied", "interrupted"]).nullable(),
-    startedAt: hostTime.nullable(),
-    endedAt: hostTime.nullable(),
-  }),
-  pending: z.array(z.looseObject({
-    kind: z.enum(["approval", "ask_user", "ask_user_list", "ask_user_rank", "ask_user_form"]),
-    requestId: id,
-    turnId: id,
-  })),
-}).refine(
-  // An outcome is a terminal fact; anything else carrying one is contradictory.
-  (value) => (value.latest.state === "terminal") === (value.latest.outcome !== null)
-    && (value.latest.state === "terminal" || value.latest.endedAt === null),
-  "latest.outcome and latest.endedAt belong to a terminal state only",
-) satisfies z.ZodType<SessionRecovery>;
+export const sessionRecoverySchema = z
+  .looseObject({
+    sessionId: id,
+    backendId: nullableId,
+    revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    latest: z.looseObject({
+      requestId: nullableId,
+      turnId: nullableId,
+      state: z.enum(["queued", "running", "terminal", "unknown"]),
+      outcome: z
+        .enum(["success", "error", "timeout", "cancelled", "denied", "interrupted"])
+        .nullable(),
+      startedAt: hostTime.nullable(),
+      endedAt: hostTime.nullable(),
+    }),
+    pending: z.array(
+      z.looseObject({
+        kind: z.enum(["approval", "ask_user", "ask_user_list", "ask_user_rank", "ask_user_form"]),
+        requestId: id,
+        turnId: id,
+      }),
+    ),
+  })
+  .refine(
+    // An outcome is a terminal fact; anything else carrying one is contradictory.
+    (value) =>
+      (value.latest.state === "terminal") === (value.latest.outcome !== null) &&
+      (value.latest.state === "terminal" || value.latest.endedAt === null),
+    "latest.outcome and latest.endedAt belong to a terminal state only",
+  ) satisfies z.ZodType<SessionRecovery>;
 
 /**
  * Classify one `GET /api/sessions/:id/recovery` answer as D52 §6 maps it.
  * `body` is the parsed JSON, or undefined when there was none. A transport
  * failure never reaches here: the caller reports it as `host_unreachable`.
  */
-export function classifySessionRecoveryResponse(status: number, body: unknown): SessionRecoveryResult {
+export function classifySessionRecoveryResponse(
+  status: number,
+  body: unknown,
+): SessionRecoveryResult {
   if (status === 200) {
     const parsed = sessionRecoverySchema.safeParse(body);
-    return parsed.success ? { ok: true, recovery: parsed.data } : { ok: false, reason: "host_unreachable" };
+    return parsed.success
+      ? { ok: true, recovery: parsed.data }
+      : { ok: false, reason: "host_unreachable" };
   }
   if (status === 401 || status === 403) return { ok: false, reason: "unauthorized" };
   if (status === 404) {
@@ -1451,10 +2050,25 @@ export const serverToolResultSchema = z.looseObject({
  * the approval itself is unaffected.
  */
 export const approvalDisplaySchema = z.looseObject({
-  github: z.looseObject({
-    poster: z.looseObject({ login: z.string().regex(/^[A-Za-z0-9-]{1,39}(?:\[bot\])?$/), is_bot: z.boolean() }).nullable().catch(null),
-    target: z.looseObject({ kind: z.enum(["issue", "pull_request"]), html_url: z.string().max(2048).nullable() }).nullable().catch(null),
-  }).optional().catch(undefined),
+  github: z
+    .looseObject({
+      poster: z
+        .looseObject({
+          login: z.string().regex(/^[A-Za-z0-9-]{1,39}(?:\[bot\])?$/),
+          is_bot: z.boolean(),
+        })
+        .nullable()
+        .catch(null),
+      target: z
+        .looseObject({
+          kind: z.enum(["issue", "pull_request"]),
+          html_url: z.string().max(2048).nullable(),
+        })
+        .nullable()
+        .catch(null),
+    })
+    .optional()
+    .catch(undefined),
 }) satisfies z.ZodType<ApprovalDisplay>;
 
 export const serverToolApprovalRequestSchema = z.looseObject({
@@ -1574,9 +2188,9 @@ export const serverAskUserRequestSchema = z.looseObject({
           label: z.string(),
           description: z.string(),
           preview: z.string().optional(),
-        })
+        }),
       ),
-    })
+    }),
   ),
   ...sessionScoped,
 }) satisfies z.ZodType<ServerAskUserRequest>;
@@ -1585,16 +2199,14 @@ export const serverAskUserListRequestSchema = z.looseObject({
   type: z.literal("ask_user_list_request"),
   requestId: z.string().max(MAX_ID_CHARS),
   prompt: z.string(),
-  scale: z.array(
-    z.looseObject({ label: z.string(), description: z.string().optional() })
-  ),
+  scale: z.array(z.looseObject({ label: z.string(), description: z.string().optional() })),
   items: z.array(
     z.looseObject({
       id: z.string(),
       label: z.string(),
       detail: z.string().optional(),
       link: z.string().optional(),
-    })
+    }),
   ),
   allowSkip: z.boolean(),
   notes: z.boolean(),
@@ -1602,10 +2214,13 @@ export const serverAskUserListRequestSchema = z.looseObject({
 }) satisfies z.ZodType<ServerAskUserListRequest>;
 
 export const serverAskUserFormRequestSchema = z.looseObject({
-  type: z.literal("ask_user_form_request"), requestId: id,
+  type: z.literal("ask_user_form_request"),
+  requestId: id,
   prompt: ASK_USER_FORM_INPUT_SCHEMA.shape.prompt,
   // Validate the known shape while preserving every nested additive field.
-  nodes: z.custom<AskUserFormNode[]>((value) => ASK_USER_FORM_INPUT_SCHEMA.shape.nodes.safeParse(value).success),
+  nodes: z.custom<AskUserFormNode[]>(
+    (value) => ASK_USER_FORM_INPUT_SCHEMA.shape.nodes.safeParse(value).success,
+  ),
   ...sessionScoped,
 }) satisfies z.ZodType<ServerAskUserFormRequest>;
 
@@ -1613,11 +2228,20 @@ export const serverAskUserRankRequestSchema = z.looseObject({
   type: z.literal("ask_user_rank_request"),
   requestId: id,
   prompt: z.string().min(1).max(300),
-  items: z.array(z.looseObject({ id: z.string().min(1).max(64), label: z.string().min(1).max(200), detail: z.string().max(200).optional(), link: z.string().max(2000).optional() })).min(2).max(15),
+  items: z
+    .array(
+      z.looseObject({
+        id: z.string().min(1).max(64),
+        label: z.string().min(1).max(200),
+        detail: z.string().max(200).optional(),
+        link: z.string().max(2000).optional(),
+      }),
+    )
+    .min(2)
+    .max(15),
   cutoff: z.number().int().min(1).max(15).optional(),
   ...sessionScoped,
 }) satisfies z.ZodType<ServerAskUserRankRequest>;
-
 
 export const serverLocationRequestSchema = z.looseObject({
   type: z.literal("location_request"),
@@ -1640,9 +2264,22 @@ export const serverMaskRequestSchema = z.looseObject({
   ...sessionScoped,
 }) satisfies z.ZodType<ServerMaskRequest>;
 
-const aliasScan = z.object({ scans: z.number().int().nonnegative(), entries: z.number().int().nonnegative() });
-const queueAhead = z.object({ count: z.number().int().nonnegative(), kinds: z.array(z.enum(["begin", "finish", "tool", "periodic", "scope", "refresh", "worktree", "memory"])).max(8) });
-const hostLoadSample = z.object({ load1: z.number().nonnegative().optional(), cpuCount: z.number().int().positive().optional() });
+const aliasScan = z.object({
+  scans: z.number().int().nonnegative(),
+  entries: z.number().int().nonnegative(),
+});
+const queueAhead = z.object({
+  count: z.number().int().nonnegative(),
+  kinds: z
+    .array(
+      z.enum(["begin", "finish", "tool", "periodic", "scope", "refresh", "worktree", "memory"]),
+    )
+    .max(8),
+});
+const hostLoadSample = z.object({
+  load1: z.number().nonnegative().optional(),
+  cpuCount: z.number().int().positive().optional(),
+});
 
 export const serverMarkupRequestSchema = z.looseObject({
   type: z.literal("markup_request"),
@@ -1694,25 +2331,88 @@ const activitySpanEventSchema = z.looseObject({
   truncated: z.boolean().optional(),
 }) satisfies z.ZodType<ActivitySpanEvent>;
 
-export const activityBackendMcpInitSchema = z.array(z.object({ name: z.string().max(48), status: z.enum(["connected", "failed", "needs-auth", "pending", "disabled", "other"]),
-  source: z.enum(["sdk", "plugin", "user", "project", "local", "dynamic", "managed", "enterprise", "claudeai", "agent", "other"]) }).refine(entry => isMcpTimingServerName(entry.name, entry.source))).max(8);
+export const activityBackendMcpInitSchema = z
+  .array(
+    z
+      .object({
+        name: z.string().max(48),
+        status: z.enum(["connected", "failed", "needs-auth", "pending", "disabled", "other"]),
+        source: z.enum([
+          "sdk",
+          "plugin",
+          "user",
+          "project",
+          "local",
+          "dynamic",
+          "managed",
+          "enterprise",
+          "claudeai",
+          "agent",
+          "other",
+        ]),
+      })
+      .refine((entry) => isMcpTimingServerName(entry.name, entry.source)),
+  )
+  .max(8);
 
 const activityTurnLifecycleSchema = z.looseObject({
-  stoppedTime: z.object({ totalMs: z.number().nonnegative(), intervals: z.number().int().nonnegative(),
-    sharedHolds: z.number().int().nonnegative(), openHolds: z.number().int().nonnegative(),
-    inferenceMs: z.number().nonnegative(), noInferenceMs: z.number().nonnegative(), unknownMs: z.number().nonnegative() }).optional(),
-  admissionLoad: z.object({ atDequeue: hostLoadSample.optional(), atBackendStart: hostLoadSample.optional(),
-    eventLoopMaxMs: z.number().nonnegative().optional(), eventLoopP99Ms: z.number().nonnegative().optional() }).optional(),
-  holds: z.array(z.looseObject({ holdId: id, cause: z.enum(["begin", "finish", "tool", "periodic", "scope"]), causeTurnId: id.nullable(),
-    toolUseId: id.optional(), requestedAt: z.number(), stoppedAt: z.number().nullable(), resumedAt: z.number().nullable(),
-    changedPaths: z.number().nonnegative().nullable(), otherTurnsStopped: z.number().nonnegative(), inferenceInFlight: z.boolean().nullable() })).optional(),
-  packageVersion: z.string().optional(), buildRevision: z.string().regex(/^[A-Za-z0-9._+-]{1,64}$/).optional(),
-  runtimeVersion: z.string().optional(), recorderSettledAt: z.number().nullable().optional(), idleEmittedAt: z.number().nullable().optional(),
+  stoppedTime: z
+    .object({
+      totalMs: z.number().nonnegative(),
+      intervals: z.number().int().nonnegative(),
+      sharedHolds: z.number().int().nonnegative(),
+      openHolds: z.number().int().nonnegative(),
+      inferenceMs: z.number().nonnegative(),
+      noInferenceMs: z.number().nonnegative(),
+      unknownMs: z.number().nonnegative(),
+    })
+    .optional(),
+  admissionLoad: z
+    .object({
+      atDequeue: hostLoadSample.optional(),
+      atBackendStart: hostLoadSample.optional(),
+      eventLoopMaxMs: z.number().nonnegative().optional(),
+      eventLoopP99Ms: z.number().nonnegative().optional(),
+    })
+    .optional(),
+  holds: z
+    .array(
+      z.looseObject({
+        holdId: id,
+        cause: z.enum(["begin", "finish", "tool", "periodic", "scope"]),
+        causeTurnId: id.nullable(),
+        toolUseId: id.optional(),
+        requestedAt: z.number(),
+        stoppedAt: z.number().nullable(),
+        resumedAt: z.number().nullable(),
+        changedPaths: z.number().nonnegative().nullable(),
+        otherTurnsStopped: z.number().nonnegative(),
+        inferenceInFlight: z.boolean().nullable(),
+      }),
+    )
+    .optional(),
+  packageVersion: z.string().optional(),
+  buildRevision: z
+    .string()
+    .regex(/^[A-Za-z0-9._+-]{1,64}$/)
+    .optional(),
+  runtimeVersion: z.string().optional(),
+  recorderSettledAt: z.number().nullable().optional(),
+  idleEmittedAt: z.number().nullable().optional(),
   clientTiming: z.looseObject(clientTurnTimingSchema.shape).optional(),
   clientTimingUnavailable: z.literal("invalid_receipt").optional(),
-  hostEvents: z.array(z.looseObject({principalId: id, kind: z.enum(["turn_cancelled", "ask_user_cancelled", "principal_revoked", "follow_up"]), observedAt: z.number()})),
+  hostEvents: z.array(
+    z.looseObject({
+      principalId: id,
+      kind: z.enum(["turn_cancelled", "ask_user_cancelled", "principal_revoked", "follow_up"]),
+      observedAt: z.number(),
+    }),
+  ),
   skippedPhases: z.array(z.enum(["governed", "budget", "journal"])),
-  lifecycleId: id, turnId: id, sessionId: id.nullable(), backendRunId: id.nullable(),
+  lifecycleId: id,
+  turnId: id,
+  sessionId: id.nullable(),
+  backendRunId: id.nullable(),
   acceptedAt: z.number(),
   queuedAt: z.number().optional(),
   dequeuedAt: z.number().nullable(),
@@ -1737,14 +2437,46 @@ const activityTurnLifecycleSchema = z.looseObject({
   budgetAdmissionMs: z.number().nullable(),
   journalBeginMs: z.number().nullable(),
   backendStartupMs: z.number().nullable(),
-  subPhases: z.array(z.looseObject({ queueAhead: queueAhead.optional(), aliasScan: aliasScan.optional(), phase: z.enum(["governed", "journal"]), name: z.string(), startedAt: z.number(),
-    endedAt: z.number().nullable(), elapsedMs: z.number().nullable() })).optional(),
-  openSubPhases: z.array(z.looseObject({ aliasScan: aliasScan.optional(), queueAhead: queueAhead.optional(), phase: z.string(), name: z.string(), startedAt: z.number(),
-    endedAt: z.number().nullable(), elapsedMs: z.number().nullable(), pending: z.boolean().optional(),
-    indexSettle: z.object({ queuedPaths: z.number().int().nonnegative(), updates: z.number().int().nonnegative(),
-      firstAlreadyRunning: z.boolean(), updateMs: z.number().nonnegative(), lastOutcome: z.enum(["complete", "failed", "index_capacity", "cancelled"]).nullable() }).optional(),
-    timeBase: z.literal("worker").optional(), workerElapsedMs: z.number().nonnegative().optional() })).optional(),
-  outcome: z.enum(["success", "error", "timeout", "cancelled", "denied", "interrupted"]).nullable(), reason: z.string().nullable(),
+  subPhases: z
+    .array(
+      z.looseObject({
+        queueAhead: queueAhead.optional(),
+        aliasScan: aliasScan.optional(),
+        phase: z.enum(["governed", "journal"]),
+        name: z.string(),
+        startedAt: z.number(),
+        endedAt: z.number().nullable(),
+        elapsedMs: z.number().nullable(),
+      }),
+    )
+    .optional(),
+  openSubPhases: z
+    .array(
+      z.looseObject({
+        aliasScan: aliasScan.optional(),
+        queueAhead: queueAhead.optional(),
+        phase: z.string(),
+        name: z.string(),
+        startedAt: z.number(),
+        endedAt: z.number().nullable(),
+        elapsedMs: z.number().nullable(),
+        pending: z.boolean().optional(),
+        indexSettle: z
+          .object({
+            queuedPaths: z.number().int().nonnegative(),
+            updates: z.number().int().nonnegative(),
+            firstAlreadyRunning: z.boolean(),
+            updateMs: z.number().nonnegative(),
+            lastOutcome: z.enum(["complete", "failed", "index_capacity", "cancelled"]).nullable(),
+          })
+          .optional(),
+        timeBase: z.literal("worker").optional(),
+        workerElapsedMs: z.number().nonnegative().optional(),
+      }),
+    )
+    .optional(),
+  outcome: z.enum(["success", "error", "timeout", "cancelled", "denied", "interrupted"]).nullable(),
+  reason: z.string().nullable(),
 });
 
 export const serverActivitySnapshotSchema = z.looseObject({
@@ -1791,10 +2523,17 @@ export const serverLocalExchangeResultSchema = z.looseObject({
   turnId: z.string().max(MAX_ID_CHARS).optional(),
 }) satisfies z.ZodType<ServerLocalExchangeResult>;
 
-export const serverRetryReceiptSchema = z.looseObject({ type: z.literal("retry_receipt"), ...sessionScoped, sessionId: id, requestId: id,
-  state: z.enum(["accepted", "refused", "unknown"]), message: z.string().optional(), text: z.string().optional(),
+export const serverRetryReceiptSchema = z.looseObject({
+  type: z.literal("retry_receipt"),
+  ...sessionScoped,
+  sessionId: id,
+  requestId: id,
+  state: z.enum(["accepted", "refused", "unknown"]),
+  message: z.string().optional(),
+  text: z.string().optional(),
   files: z.array(sharedFileMetaSchema).max(SHARE_MAX_FILES).optional(),
-  attachmentCount: z.number().int().min(0).optional(), source: optionalMessageSource,
+  attachmentCount: z.number().int().min(0).optional(),
+  source: optionalMessageSource,
   thinkingLevel: thinkingLevelSchema.optional().catch(undefined),
 }) satisfies z.ZodType<ServerRetryReceipt>;
 
@@ -1821,7 +2560,10 @@ export const serverAskAnswerReceiptSchema = z.looseObject({
   submissionId: id,
   state: z.enum(["accepted", "pending", "closed"]),
   // An unknown future reason must not drop the receipt: it still says closed.
-  reason: z.enum(["ended", "cancelled", "answered_elsewhere", "not_recognized", "refused"]).optional().catch(undefined),
+  reason: z
+    .enum(["ended", "cancelled", "answered_elsewhere", "not_recognized", "refused"])
+    .optional()
+    .catch(undefined),
 }) satisfies z.ZodType<ServerAskAnswerReceipt>;
 
 export const serverPongSchema = z.looseObject({
@@ -1831,66 +2573,144 @@ export const serverPongSchema = z.looseObject({
 
 // Durable server projections preserve additive fields; they are display data,
 // never fed to effect application without the strict submission validators.
-const wireOperationSchema = inboxOperationSchema.loose().extend({ input: z.record(z.string(), z.unknown()) });
-const wireWorkPayloadSchema = inboxWorkPayloadSchema.loose().extend({ operation: wireOperationSchema.optional() });
+const wireOperationSchema = inboxOperationSchema
+  .loose()
+  .extend({ input: z.record(z.string(), z.unknown()) });
+const wireWorkPayloadSchema = inboxWorkPayloadSchema
+  .loose()
+  .extend({ operation: wireOperationSchema.optional() });
 const wireEffectSchema = z.discriminatedUnion("kind", [
   enqueueEffectSchema.loose().extend({ payload: wireWorkPayloadSchema }),
-  hygieneEffectSchema.loose(), cancelBlockedEffectSchema.loose(), snoozeEffectSchema.loose(), dismissEffectSchema.loose(),
+  hygieneEffectSchema.loose(),
+  cancelBlockedEffectSchema.loose(),
+  snoozeEffectSchema.loose(),
+  dismissEffectSchema.loose(),
   writePolicyEffectSchema.loose().extend({ policy: writePolicyEffectSchema.shape.policy.loose() }),
   openSessionEffectSchema.loose().extend({ seed: openSessionEffectSchema.shape.seed.loose() }),
 ]);
 export const inboxThreadSchema = z.looseObject({
-  id, trustClass: z.enum(["trusted", "untrusted"]), source: z.enum(["share", "cli"]),
-  status: z.enum(["open", "closed"]), stateMd: z.string().refine((text) => utf8ByteLength(text) <= 4096, "Projection exceeds 4096 bytes"),
-  stakes: z.number().int().min(0).max(3), deadline: inboxTime.optional(), createdAt: inboxTime, lastSeenAt: inboxTime,
+  id,
+  trustClass: z.enum(["trusted", "untrusted"]),
+  source: z.enum(["share", "cli"]),
+  status: z.enum(["open", "closed"]),
+  stateMd: z
+    .string()
+    .refine((text) => utf8ByteLength(text) <= 4096, "Projection exceeds 4096 bytes"),
+  stakes: z.number().int().min(0).max(3),
+  deadline: inboxTime.optional(),
+  createdAt: inboxTime,
+  lastSeenAt: inboxTime,
 }) satisfies z.ZodType<InboxThread>;
 export const inboxItemBaseSchema = z.looseObject({
-  id, threadId: id, dedupKey: id, createdAt: inboxTime, updatedAt: inboxTime, expiresAt: inboxTime,
-  waitUntil: inboxTime.optional(), version: z.number().int().min(1), runId: id.optional(),
+  id,
+  threadId: id,
+  dedupKey: id,
+  createdAt: inboxTime,
+  updatedAt: inboxTime,
+  expiresAt: inboxTime,
+  waitUntil: inboxTime.optional(),
+  version: z.number().int().min(1),
+  runId: id.optional(),
 }) satisfies z.ZodType<InboxItemBase>;
 const queueItemSchema = inboxItemBaseSchema.extend({
-  queue: z.literal("queue"), status: inboxQueueStatusSchema,
-  attempts: z.number().int().min(0), maxAttempts: z.number().int().min(1),
-  claimedAt: inboxTime.optional(), leaseUntil: inboxTime.optional(), blockedByItemId: id.optional(),
+  queue: z.literal("queue"),
+  status: inboxQueueStatusSchema,
+  attempts: z.number().int().min(0),
+  maxAttempts: z.number().int().min(1),
+  claimedAt: inboxTime.optional(),
+  leaseUntil: inboxTime.optional(),
+  blockedByItemId: id.optional(),
 });
 export const inboxQueueItemSchema = z.discriminatedUnion("type", [
   queueItemSchema.extend({ type: z.literal("triage"), payload: z.looseObject({ stagingId: id }) }),
   queueItemSchema.extend({ type: z.literal("execute"), payload: wireWorkPayloadSchema }),
-  queueItemSchema.extend({ type: z.literal("cleanup_pending"), payload: z.looseObject({ stagingId: id }) }),
+  queueItemSchema.extend({
+    type: z.literal("cleanup_pending"),
+    payload: z.looseObject({ stagingId: id }),
+  }),
 ]) satisfies z.ZodType<InboxQueueItem>;
 const wireOptionSchema = inboxOptionSchema.loose().extend({ effect: wireEffectSchema });
-export const inboxActionItemSchema = inboxItemBaseSchema.extend({
-  queue: z.literal("actions"), type: z.enum(["approve", "choose", "fyi"]), status: inboxActionStatusSchema,
-  payload: z.looseObject({ title: inboxText, detail: z.string().max(MAX_PROMPT_CHARS) }), options: z.array(wireOptionSchema), hygiene: hygieneActionSchema.optional(),
-}).refine((item) => item.type !== "fyi" || item.options.length === 0, "FYIs cannot offer resolution options") satisfies z.ZodType<InboxActionItem>;
-export const hygieneReviewReadSchema = z.strictObject({ review: hygieneReviewStateSchema, action: inboxActionItemSchema.nullable(), privateDetailAccess: z.strictObject({ itemId: id }).optional(), mediaUndo: hygieneMediaReceiptSchema.optional() }) satisfies z.ZodType<HygieneReviewRead>;
+export const inboxActionItemSchema = inboxItemBaseSchema
+  .extend({
+    queue: z.literal("actions"),
+    type: z.enum(["approve", "choose", "fyi"]),
+    status: inboxActionStatusSchema,
+    payload: z.looseObject({ title: inboxText, detail: z.string().max(MAX_PROMPT_CHARS) }),
+    options: z.array(wireOptionSchema),
+    hygiene: hygieneActionSchema.optional(),
+  })
+  .refine(
+    (item) => item.type !== "fyi" || item.options.length === 0,
+    "FYIs cannot offer resolution options",
+  ) satisfies z.ZodType<InboxActionItem>;
+export const hygieneReviewReadSchema = z.strictObject({
+  review: hygieneReviewStateSchema,
+  action: inboxActionItemSchema.nullable(),
+  privateDetailAccess: z.strictObject({ itemId: id }).optional(),
+  mediaUndo: hygieneMediaReceiptSchema.optional(),
+}) satisfies z.ZodType<HygieneReviewRead>;
 const detailCount = z.number().int().min(0).nullable();
 export const hygieneWorktreeDetailsReadSchema = z.discriminatedUnion("status", [
-  z.strictObject({ status: z.literal("details"), details: z.strictObject({
-    owner: z.strictObject({ label: z.string(), kind: z.enum(["agent", "device"]) }).nullable(),
-    repository: z.string().nullable(), revision: z.string().nullable(), commit: z.string().nullable(),
-    changedPaths: detailCount, sample: z.array(z.string()), unverifiedPaths: detailCount, assessedAt: z.number().int().nullable(),
-  }) }),
+  z.strictObject({
+    status: z.literal("details"),
+    details: z.strictObject({
+      owner: z.strictObject({ label: z.string(), kind: z.enum(["agent", "device"]) }).nullable(),
+      repository: z.string().nullable(),
+      revision: z.string().nullable(),
+      commit: z.string().nullable(),
+      changedPaths: detailCount,
+      sample: z.array(z.string()),
+      unverifiedPaths: detailCount,
+      assessedAt: z.number().int().nullable(),
+    }),
+  }),
   z.strictObject({ status: z.literal("changed") }),
   z.strictObject({ status: z.literal("gone") }),
 ]) satisfies z.ZodType<HygieneWorktreeDetailsRead>;
-export const inboxItemSchema = z.discriminatedUnion("queue", [inboxQueueItemSchema, inboxActionItemSchema]) satisfies z.ZodType<InboxItem>;
-const inboxChangeBaseSchema = z.looseObject({ changeId: inboxSeq, threadId: id, seq: z.number().int().min(1) });
-export const inboxChangeSchema = z.discriminatedUnion("kind", [
-  inboxChangeBaseSchema.extend({ kind: z.literal("upsert_thread"), thread: inboxThreadSchema }),
-  inboxChangeBaseSchema.extend({ kind: z.literal("upsert_item"), itemId: id, item: inboxItemSchema }),
-  inboxChangeBaseSchema.extend({ kind: z.literal("remove_item"), itemId: id }),
-  inboxChangeBaseSchema.extend({ kind: z.literal("remove_thread") }),
-]).refine((change) => change.kind === "upsert_thread" ? change.thread.id === change.threadId :
-  change.kind === "upsert_item" ? change.item.id === change.itemId && change.item.threadId === change.threadId : true,
-  "Change payload does not match its scope"
-) satisfies z.ZodType<InboxChange>;
+export const inboxItemSchema = z.discriminatedUnion("queue", [
+  inboxQueueItemSchema,
+  inboxActionItemSchema,
+]) satisfies z.ZodType<InboxItem>;
+const inboxChangeBaseSchema = z.looseObject({
+  changeId: inboxSeq,
+  threadId: id,
+  seq: z.number().int().min(1),
+});
+export const inboxChangeSchema = z
+  .discriminatedUnion("kind", [
+    inboxChangeBaseSchema.extend({ kind: z.literal("upsert_thread"), thread: inboxThreadSchema }),
+    inboxChangeBaseSchema.extend({
+      kind: z.literal("upsert_item"),
+      itemId: id,
+      item: inboxItemSchema,
+    }),
+    inboxChangeBaseSchema.extend({ kind: z.literal("remove_item"), itemId: id }),
+    inboxChangeBaseSchema.extend({ kind: z.literal("remove_thread") }),
+  ])
+  .refine(
+    (change) =>
+      change.kind === "upsert_thread"
+        ? change.thread.id === change.threadId
+        : change.kind === "upsert_item"
+          ? change.item.id === change.itemId && change.item.threadId === change.threadId
+          : true,
+    "Change payload does not match its scope",
+  ) satisfies z.ZodType<InboxChange>;
 export const inboxSnapshotSchema = z.looseObject({
-  type: z.literal("inbox_snapshot"), view: inboxViewSchema, threadId: id.optional(),
-  threads: z.array(inboxThreadSchema), items: z.array(inboxItemSchema),
-  highWaterSeq: z.record(z.string(), inboxSeq), cursor: inboxSeq, append: z.boolean().optional(),
+  type: z.literal("inbox_snapshot"),
+  view: inboxViewSchema,
+  threadId: id.optional(),
+  threads: z.array(inboxThreadSchema),
+  items: z.array(inboxItemSchema),
+  highWaterSeq: z.record(z.string(), inboxSeq),
+  cursor: inboxSeq,
+  append: z.boolean().optional(),
 }) satisfies z.ZodType<InboxSnapshot>;
-export const inboxDeltaSchema = z.looseObject({ type: z.literal("inbox_delta"), view: inboxViewSchema, change: inboxChangeSchema }) satisfies z.ZodType<InboxDelta>;
+export const inboxDeltaSchema = z.looseObject({
+  type: z.literal("inbox_delta"),
+  view: inboxViewSchema,
+  change: inboxChangeSchema,
+}) satisfies z.ZodType<InboxDelta>;
 
 // --- Live conversation and tool resolution (additive, #957) ---
 
@@ -1924,12 +2744,22 @@ export const conversationProfileSchema = z.object({
   // Persona support (#3617). A malformed value means "no voice control", never a refused profile.
   voices: z.array(conversationVoiceSchema).max(128).optional().catch(undefined),
   defaultVoice: z.string().min(1).max(64).optional().catch(undefined),
-  personaInstructionBytes: z.number().int().min(1).max(LIVE_PERSONA_LIMITS.maxInstructionBytes).optional().catch(undefined),
+  personaInstructionBytes: z
+    .number()
+    .int()
+    .min(1)
+    .max(LIVE_PERSONA_LIMITS.maxInstructionBytes)
+    .optional()
+    .catch(undefined),
 }) satisfies z.ZodType<ConversationProfile>;
 
 /** Registered live services, in registration order (#3616). Ids are unique. */
-export const conversationProfilesSchema = z.array(conversationProfileSchema).max(64)
-  .refine((profiles) => new Set(profiles.map((p) => p.providerId)).size === profiles.length, { message: "duplicate providerId" });
+export const conversationProfilesSchema = z
+  .array(conversationProfileSchema)
+  .max(64)
+  .refine((profiles) => new Set(profiles.map((p) => p.providerId)).size === profiles.length, {
+    message: "duplicate providerId",
+  });
 
 export const liveDefaultSchema = z.looseObject({
   saved: id.nullable(),
@@ -1950,10 +2780,16 @@ export const voiceLiveSettingsSchema = z.looseObject({
   defaultProvider: id.nullable(),
   revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 }) satisfies z.ZodType<VoiceLiveSettings>;
-const personaId = z.string().regex(new RegExp(`^(?:[a-z0-9-]{1,${LIVE_PERSONA_LIMITS.maxIdChars}})$`));
+const personaId = z
+  .string()
+  .regex(new RegExp(`^(?:[a-z0-9-]{1,${LIVE_PERSONA_LIMITS.maxIdChars}})$`));
 const personaRevision = z.string().min(1).max(128);
-const personaVoices = z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/))
-  .refine(v => Object.keys(v).length <= LIVE_PERSONA_LIMITS.maxVoices);
+const personaVoices = z
+  .record(
+    z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+    z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/),
+  )
+  .refine((v) => Object.keys(v).length <= LIVE_PERSONA_LIMITS.maxVoices);
 
 export const conversationPersonaRefSchema = z.object({
   id: personaId,
@@ -1968,7 +2804,9 @@ export const livePersonaSummarySchema = z.looseObject({
   instructionBytes: z.number().int().min(0),
   revision: personaRevision,
   builtIn: z.literal(true).optional(),
-  invalid: z.enum(["front_matter", "schema", "name", "voices", "too_long", "encoding", "over_count"]).optional(),
+  invalid: z
+    .enum(["front_matter", "schema", "name", "voices", "too_long", "encoding", "over_count"])
+    .optional(),
 }) satisfies z.ZodType<LivePersonaSummary>;
 
 export const livePersonaSchema = livePersonaSummarySchema.extend({
@@ -2016,7 +2854,9 @@ export const conversationAudioFormatSchema = z.looseObject({
 
 const conversationIntervalSchema = z
   .looseObject({ startMs: z.number().min(0), endMs: z.number().min(0) })
-  .refine((i) => i.endMs >= i.startMs, { message: "endMs must not precede startMs" }) satisfies z.ZodType<ConversationInterval>;
+  .refine((i) => i.endMs >= i.startMs, {
+    message: "endMs must not precede startMs",
+  }) satisfies z.ZodType<ConversationInterval>;
 
 const fragmentText = z.string().max(CONVERSATION_LIMITS.maxFragmentChars);
 
@@ -2049,8 +2889,21 @@ export const conversationWireEventSchema = z.union([
     output: conversationAudioFormatSchema,
   }),
   inputFragmentEventSchema,
-  z.looseObject({ kind: z.literal("unassigned_input_fragment"), sequence: conversationSequence, text: fragmentText, sessionInterval: conversationIntervalSchema.optional(), timing: z.object({ kind: z.literal("unavailable") }).optional(), finalization: z.enum(["final", "unknown"]).optional() }).refine(e => !!e.sessionInterval !== !!e.timing && !("utteranceId" in e)),
-  z.looseObject({ kind: z.literal("unassigned_delegation"), handle: id, offsetMs: z.number().nonnegative() }),
+  z
+    .looseObject({
+      kind: z.literal("unassigned_input_fragment"),
+      sequence: conversationSequence,
+      text: fragmentText,
+      sessionInterval: conversationIntervalSchema.optional(),
+      timing: z.object({ kind: z.literal("unavailable") }).optional(),
+      finalization: z.enum(["final", "unknown"]).optional(),
+    })
+    .refine((e) => !!e.sessionInterval !== !!e.timing && !("utteranceId" in e)),
+  z.looseObject({
+    kind: z.literal("unassigned_delegation"),
+    handle: id,
+    offsetMs: z.number().nonnegative(),
+  }),
   z.looseObject({
     kind: z.literal("output_transcript"),
     outputId: id,
@@ -2067,7 +2920,6 @@ export const conversationWireEventSchema = z.union([
   }),
   z.looseObject({ kind: z.literal("interrupted"), outputId: id.optional() }),
 ]) satisfies z.ZodType<ConversationWireEvent>;
-
 
 const conversationWorkReceiptShape = {
   conversationId: id,
@@ -2086,10 +2938,18 @@ const conversationWorkReceiptShape = {
   reason: z.string().max(500).optional(),
 };
 
-const validWorkProvenance = (w: { provenance?: string; utteranceId?: string; taskId?: string; nativeHandle?: string }): boolean =>
-  w.provenance === "contextual" ? !!w.taskId && !!w.nativeHandle && w.utteranceId === undefined
+const validWorkProvenance = (w: {
+  provenance?: string;
+  utteranceId?: string;
+  taskId?: string;
+  nativeHandle?: string;
+}): boolean =>
+  w.provenance === "contextual"
+    ? !!w.taskId && !!w.nativeHandle && w.utteranceId === undefined
     : !!w.utteranceId && w.taskId === undefined && w.nativeHandle === undefined;
-export const conversationWorkReceiptSchema = z.looseObject(conversationWorkReceiptShape).refine(validWorkProvenance) as z.ZodType<ConversationWorkReceipt>;
+export const conversationWorkReceiptSchema = z
+  .looseObject(conversationWorkReceiptShape)
+  .refine(validWorkProvenance) as z.ZodType<ConversationWorkReceipt>;
 
 const conversationOutputRecordShape = {
   epoch: conversationEpoch,
@@ -2099,7 +2959,9 @@ const conversationOutputRecordShape = {
   playedSamples: sampleRangeSchema.optional(),
 };
 
-export const conversationOutputRecordSchema = z.looseObject(conversationOutputRecordShape) satisfies z.ZodType<ConversationOutputRecord>;
+export const conversationOutputRecordSchema = z.looseObject(
+  conversationOutputRecordShape,
+) satisfies z.ZodType<ConversationOutputRecord>;
 
 export const serverConversationOutputSchema = z.looseObject({
   type: z.literal("conversation_output"),
@@ -2131,40 +2993,129 @@ export const conversationLimitsSchema = z.looseObject({
  * type is asserted where it is declared (#4896).
  */
 const dialogueEvidenceUnion = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("voice"), conversationId: id, epoch: conversationEpoch, providerId: id, model:z.string().max(256).optional(),api:z.string().max(256).optional(),
+  z.object({
+    kind: z.literal("voice"),
+    conversationId: id,
+    epoch: conversationEpoch,
+    providerId: id,
+    model: z.string().max(256).optional(),
+    api: z.string().max(256).optional(),
     event: z.discriminatedUnion("kind", [
-      z.object({kind:z.literal("input_fragment"),utteranceId:id,sequence:conversationSequence,text:z.string().max(2000),interval:conversationIntervalSchema.transform(i=>({startMs:i.startMs,endMs:i.endMs})).optional(),finalization:z.enum(["interim","final","unknown"]),certainty:z.enum(["known","unknown"]),confidence:z.number().min(0).max(1).optional(),origin:z.enum(["user","assistant","unknown"])}),
-      z.object({kind:z.literal("unassigned_input_fragment"),sequence:conversationSequence,text:z.string().max(2000),sessionInterval:conversationIntervalSchema.transform(i=>({startMs:i.startMs,endMs:i.endMs})).optional(),timing:z.object({kind:z.literal("unavailable")}).optional(),finalization:z.enum(["final","unknown"]).optional()}),
-      z.object({kind:z.literal("output_transcript"),outputId:id,sequence:conversationSequence,text:z.string().max(2000),interval:conversationIntervalSchema.transform(i=>({startMs:i.startMs,endMs:i.endMs})).optional()}),
-    ]) }),
-  z.object({ kind: z.literal("voice_interruption"), conversationId: id, epoch: conversationEpoch, providerId: id, outputId: id.optional() }),
-  z.object({ kind: z.literal("voice_end"), conversationId: id, epoch: conversationEpoch, providerId: id, startedAt: z.number().int().nonnegative(), endedAt: z.number().int().nonnegative() })
-    .refine(e => e.endedAt >= e.startedAt, "A conversation cannot end before it started"),
+      z.object({
+        kind: z.literal("input_fragment"),
+        utteranceId: id,
+        sequence: conversationSequence,
+        text: z.string().max(2000),
+        interval: conversationIntervalSchema
+          .transform((i) => ({ startMs: i.startMs, endMs: i.endMs }))
+          .optional(),
+        finalization: z.enum(["interim", "final", "unknown"]),
+        certainty: z.enum(["known", "unknown"]),
+        confidence: z.number().min(0).max(1).optional(),
+        origin: z.enum(["user", "assistant", "unknown"]),
+      }),
+      z.object({
+        kind: z.literal("unassigned_input_fragment"),
+        sequence: conversationSequence,
+        text: z.string().max(2000),
+        sessionInterval: conversationIntervalSchema
+          .transform((i) => ({ startMs: i.startMs, endMs: i.endMs }))
+          .optional(),
+        timing: z.object({ kind: z.literal("unavailable") }).optional(),
+        finalization: z.enum(["final", "unknown"]).optional(),
+      }),
+      z.object({
+        kind: z.literal("output_transcript"),
+        outputId: id,
+        sequence: conversationSequence,
+        text: z.string().max(2000),
+        interval: conversationIntervalSchema
+          .transform((i) => ({ startMs: i.startMs, endMs: i.endMs }))
+          .optional(),
+      }),
+    ]),
+  }),
+  z.object({
+    kind: z.literal("voice_interruption"),
+    conversationId: id,
+    epoch: conversationEpoch,
+    providerId: id,
+    outputId: id.optional(),
+  }),
+  z
+    .object({
+      kind: z.literal("voice_end"),
+      conversationId: id,
+      epoch: conversationEpoch,
+      providerId: id,
+      startedAt: z.number().int().nonnegative(),
+      endedAt: z.number().int().nonnegative(),
+    })
+    .refine((e) => e.endedAt >= e.startedAt, "A conversation cannot end before it started"),
   z.object({ kind: z.literal("request"), turnId: id, requestId: id.optional() }),
-  z.object({ kind: z.literal("backend"), turnId: id, start: conversationSequence, end: conversationSequence, digest: z.string().regex(/^[a-f0-9]{64}$/), text: z.string().max(2000) }),
+  z.object({
+    kind: z.literal("backend"),
+    turnId: id,
+    start: conversationSequence,
+    end: conversationSequence,
+    digest: z.string().regex(/^[a-f0-9]{64}$/),
+    text: z.string().max(2000),
+  }),
 ]);
 /** `true` only when both types are the same, so a key one of them adds or drops makes it `false`. */
-type SameType<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2)
-  ? (<T>() => T extends B ? 1 : 2) extends (<T>() => T extends A ? 1 : 2) ? true : false : false;
+type SameType<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? (<T>() => T extends B ? 1 : 2) extends <T>() => T extends A ? 1 : 2
+      ? true
+      : false
+    : false;
 type Assert<T extends true> = T;
 /**
  * Fails `tsc --noEmit` unless the union is exactly `DialogueEvidence`. The
  * cast below hides it from the schema parity map (#4896).
  */
-type _DialogueEvidenceParity = Assert<SameType<z.infer<typeof dialogueEvidenceUnion>, DialogueEvidence>>;
-export const dialogueEvidenceSchema = dialogueEvidenceUnion.refine(e => e.kind !== "voice" || (e.event.kind === "input_fragment" ? (e.event.certainty === "known") === (e.event.confidence !== undefined)
-  : e.event.kind !== "unassigned_input_fragment" || !!e.event.sessionInterval !== !!e.event.timing), "Invalid dialogue evidence certainty or timing") as z.ZodType<DialogueEvidence>;
-export const dialogueRecordSchema = z.object({ sequence: conversationEpoch, identity: z.string().min(1).max(2048), evidence: dialogueEvidenceSchema }) satisfies z.ZodType<DialogueRecord>;
-export const dialoguePageSchema = z.object({ cursor:z.string().max(2048).optional(), ownerId: id, sessionId: id.optional(), generation: conversationEpoch,
-  through: conversationSequence, records: z.array(dialogueRecordSchema).max(200), before: conversationSequence.optional(),
+type _DialogueEvidenceParity = Assert<
+  SameType<z.infer<typeof dialogueEvidenceUnion>, DialogueEvidence>
+>;
+export const dialogueEvidenceSchema = dialogueEvidenceUnion.refine(
+  (e) =>
+    e.kind !== "voice" ||
+    (e.event.kind === "input_fragment"
+      ? (e.event.certainty === "known") === (e.event.confidence !== undefined)
+      : e.event.kind !== "unassigned_input_fragment" ||
+        !!e.event.sessionInterval !== !!e.event.timing),
+  "Invalid dialogue evidence certainty or timing",
+) as z.ZodType<DialogueEvidence>;
+export const dialogueRecordSchema = z.object({
+  sequence: conversationEpoch,
+  identity: z.string().min(1).max(2048),
+  evidence: dialogueEvidenceSchema,
+}) satisfies z.ZodType<DialogueRecord>;
+export const dialoguePageSchema = z.object({
+  cursor: z.string().max(2048).optional(),
+  ownerId: id,
+  sessionId: id.optional(),
+  generation: conversationEpoch,
+  through: conversationSequence,
+  records: z.array(dialogueRecordSchema).max(200),
+  before: conversationSequence.optional(),
   coverage: z.enum(["complete", "legacy", "partial"]),
 }) satisfies z.ZodType<DialoguePage>;
-export const serverDialogueHistorySchema = dialoguePageSchema.extend({ type: z.literal("dialogue_history"), requestId: id.optional() }) satisfies z.ZodType<ServerDialogueHistory>;
+export const serverDialogueHistorySchema = dialoguePageSchema.extend({
+  type: z.literal("dialogue_history"),
+  requestId: id.optional(),
+}) satisfies z.ZodType<ServerDialogueHistory>;
 
 export const serverConversationOpenedSchema = z.looseObject({
-  historyCoverage: z.object({ state: z.enum(["complete", "bounded", "partial", "unavailable"]), tailOmitted: z.boolean(), includedMessages: z.number().int().nonnegative().optional() }).optional(),
+  historyCoverage: z
+    .object({
+      state: z.enum(["complete", "bounded", "partial", "unavailable"]),
+      tailOmitted: z.boolean(),
+      includedMessages: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
   type: z.literal("conversation_opened"),
-  historyGeneration:conversationEpoch.optional(),
+  historyGeneration: conversationEpoch.optional(),
   historyOwnerId: id.optional(),
   requestId: id.optional(),
   agentProviderId: id.optional(),
@@ -2184,7 +3135,16 @@ export const serverConversationClosedSchema = z.looseObject({
   requestId: id.optional(),
   conversationId: id,
   epoch: conversationEpoch,
-  reason: z.enum(["stopped", "replaced", "disconnected", "provider_closed", "provider_error", "backpressure", "correlation", "refused"]),
+  reason: z.enum([
+    "stopped",
+    "replaced",
+    "disconnected",
+    "provider_closed",
+    "provider_error",
+    "backpressure",
+    "correlation",
+    "refused",
+  ]),
   message: z.string().max(500).optional(),
 }) satisfies z.ZodType<ServerConversationClosed>;
 
@@ -2196,10 +3156,13 @@ export const serverConversationEventSchema = z.looseObject({
   event: conversationWireEventSchema,
 }) satisfies z.ZodType<ServerConversationEvent>;
 
-export const serverConversationWorkSchema = z.looseObject({
-  type: z.literal("conversation_work"),
-  ...conversationWorkReceiptShape,
-}).refine(validWorkProvenance).transform(w => w as ServerConversationWork);
+export const serverConversationWorkSchema = z
+  .looseObject({
+    type: z.literal("conversation_work"),
+    ...conversationWorkReceiptShape,
+  })
+  .refine(validWorkProvenance)
+  .transform((w) => w as ServerConversationWork);
 
 export const serverConversationPermissionSchema = z.looseObject({
   type: z.literal("conversation_permission"),
@@ -2262,11 +3225,28 @@ export const serverChatRetiredSchema = z.looseObject({
 const attachmentReadEntrySchema = z.looseObject({
   fileId: z.string().regex(/^[a-f0-9-]{36}$/),
   turnId: id,
-  outcome: z.enum(["read", "partial", "no_text", "encrypted", "malformed", "failed", "unavailable", "changed"]),
-  scope: z.union([
-    z.looseObject({ pages: z.tuple([z.number().int().positive(), z.number().int().positive()]), pageCount: z.number().int().nonnegative() }),
-    z.looseObject({ bytes: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]), totalBytes: z.number().int().nonnegative() }),
-  ]).nullable(),
+  outcome: z.enum([
+    "read",
+    "partial",
+    "no_text",
+    "encrypted",
+    "malformed",
+    "failed",
+    "unavailable",
+    "changed",
+  ]),
+  scope: z
+    .union([
+      z.looseObject({
+        pages: z.tuple([z.number().int().positive(), z.number().int().positive()]),
+        pageCount: z.number().int().nonnegative(),
+      }),
+      z.looseObject({
+        bytes: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]),
+        totalBytes: z.number().int().nonnegative(),
+      }),
+    ])
+    .nullable(),
   at: z.number().int().nonnegative(),
 }) satisfies z.ZodType<import("./protocol.js").AttachmentReadEntry>;
 
@@ -2282,14 +3262,36 @@ export const serverAttachmentReadSchema = z.looseObject({
   read: attachmentReadEntrySchema,
 }) satisfies z.ZodType<import("./protocol.js").ServerAttachmentRead>;
 
-export const serverUsageSchema = z.looseObject({ type:z.literal("usage"),sessionId:id.optional(),turnId:id,
-  usage:turnUsageSchema,observedAt:z.number().int().nonnegative(),budget:turnBudgetReceiptSchema.optional().catch(undefined),
+export const serverUsageSchema = z.looseObject({
+  type: z.literal("usage"),
+  sessionId: id.optional(),
+  turnId: id,
+  usage: turnUsageSchema,
+  observedAt: z.number().int().nonnegative(),
+  budget: turnBudgetReceiptSchema.optional().catch(undefined),
 }) satisfies z.ZodType<import("./protocol.js").ServerUsage>;
 
-const serverScopeDecisionReceiptSchema = z.looseObject({ type: z.literal("scope_decision_receipt"), sessionId: id, turnId: id, eventId: id, submissionId: id,
-  state: z.enum(["accepted", "pending", "answered_elsewhere", "ended_before_answer", "refused", "failed"]), reason: z.string().optional() }) satisfies z.ZodType<import("./protocol.js").ServerScopeDecisionReceipt>;
+const serverScopeDecisionReceiptSchema = z.looseObject({
+  type: z.literal("scope_decision_receipt"),
+  sessionId: id,
+  turnId: id,
+  eventId: id,
+  submissionId: id,
+  state: z.enum([
+    "accepted",
+    "pending",
+    "answered_elsewhere",
+    "ended_before_answer",
+    "refused",
+    "failed",
+  ]),
+  reason: z.string().optional(),
+}) satisfies z.ZodType<import("./protocol.js").ServerScopeDecisionReceipt>;
 export const serverTurnJournalSchema = z.looseObject({
-  type: z.literal("turn_journal"), sessionId: id, turnId: id, journal: turnJournalSummarySchema,
+  type: z.literal("turn_journal"),
+  sessionId: id,
+  turnId: id,
+  journal: turnJournalSummarySchema,
 }) satisfies z.ZodType<import("./protocol.js").ServerTurnJournal>;
 
 export const serverMessageSchema = z.discriminatedUnion("type", [
@@ -2328,10 +3330,13 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   serverLocalExchangeResultSchema,
   serverHandoffDraftSchema,
   serverHandoffReceiptSchema,
-  inboxSnapshotSchema, inboxDeltaSchema,
+  inboxSnapshotSchema,
+  inboxDeltaSchema,
   serverToolResolutionSchema,
   serverSessionQueueSchema,
-  serverSafetyHistorySchema, serverSafetyUpdateSchema, serverSafetyUnavailableSchema,
+  serverSafetyHistorySchema,
+  serverSafetyUpdateSchema,
+  serverSafetyUnavailableSchema,
   serverDialogueHistorySchema,
   serverConversationOpenedSchema,
   serverLivePersonaSchema,
@@ -2351,7 +3356,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
  * as a fatal condition — see the section header.
  */
 export function parseServerMessage(
-  raw: string | ArrayBufferView | ArrayBuffer
+  raw: string | ArrayBufferView | ArrayBuffer,
 ): ParseFrameResult<ServerMessage> {
   if (typeof raw !== "string") {
     if (raw.byteLength > MAX_SERVER_FRAME_BYTES) {
@@ -2389,15 +3394,22 @@ export function parseServerMessage(
     // The successful frame parse above has already validated the map's shape.
     const input = (json as { highWaterSeq: Record<string, unknown> }).highWaterSeq;
     if (Object.hasOwn(input, "__proto__")) {
-      const valueSchema = message.type === "inbox_snapshot"
-        ? inboxSnapshotSchema.shape.highWaterSeq.valueType
-        : serverActivitySnapshotSchema.shape.highWaterSeq.valueType;
+      const valueSchema =
+        message.type === "inbox_snapshot"
+          ? inboxSnapshotSchema.shape.highWaterSeq.valueType
+          : serverActivitySnapshotSchema.shape.highWaterSeq.valueType;
       const sequence = valueSchema.safeParse(input["__proto__"]);
       if (!sequence.success) {
-        return { ok: false, error: `highWaterSeq.__proto__: ${sequence.error.issues[0]?.message ?? "Invalid sequence"}` };
+        return {
+          ok: false,
+          error: `highWaterSeq.__proto__: ${sequence.error.issues[0]?.message ?? "Invalid sequence"}`,
+        };
       }
       Object.defineProperty(message.highWaterSeq, "__proto__", {
-        value: sequence.data, enumerable: true, writable: true, configurable: true,
+        value: sequence.data,
+        enumerable: true,
+        writable: true,
+        configurable: true,
       });
     }
   }
@@ -2407,10 +3419,16 @@ export function parseServerMessage(
 /** Strict intake input never accepts authority, profile or target overrides. */
 export const queueAddRequestSchema = z.strictObject({
   key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/),
-  title: z.string().optional(), text: z.string().optional(), url: z.string().optional(),
+  title: z.string().optional(),
+  text: z.string().optional(),
+  url: z.string().optional(),
 }) satisfies z.ZodType<QueueAddRequest>;
 export const queueAddResultSchema = z.looseObject({
-  queued: z.literal(true), created: z.boolean(), threadId: id, itemId: id, stagingId: id,
+  queued: z.literal(true),
+  created: z.boolean(),
+  threadId: id,
+  itemId: id,
+  stagingId: id,
 }) satisfies z.ZodType<QueueAddResult>;
 
 export type { TrustRule } from "@schlessera/brain-common/internal/taint-trust";

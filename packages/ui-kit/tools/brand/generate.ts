@@ -28,7 +28,10 @@ export const BRAND_DIR = resolve(import.meta.dir, "..", "..", "assets", "brand")
 export type GeneratedRaster = Exclude<BrandRaster, "social-card.png" | "social-card@2x.png">;
 
 /** Each generated raster, the master it comes from, and the pixel widths it holds. */
-export const RASTER_SOURCES: Record<GeneratedRaster, { master: string; widths: readonly number[] }> = {
+export const RASTER_SOURCES: Record<
+  GeneratedRaster,
+  { master: string; widths: readonly number[] }
+> = {
   // The favicon master carries the small-size mark on its dark tile; the ICO
   // is the fallback for clients that do not take an SVG favicon.
   "favicon.ico": { master: "favicon.svg", widths: [16, 32, 48] },
@@ -77,7 +80,10 @@ export function encodeIco(images: readonly { size: number; png: Buffer }[]): Buf
 /** Every generated raster, rendered from the masters in `BRAND_DIR`, by file name. */
 export function renderBrandRasters(): Record<GeneratedRaster, Buffer> {
   const out = {} as Record<GeneratedRaster, Buffer>;
-  for (const [file, { master, widths }] of Object.entries(RASTER_SOURCES) as [GeneratedRaster, (typeof RASTER_SOURCES)[GeneratedRaster]][]) {
+  for (const [file, { master, widths }] of Object.entries(RASTER_SOURCES) as [
+    GeneratedRaster,
+    (typeof RASTER_SOURCES)[GeneratedRaster],
+  ][]) {
     const svg = readFileSync(join(BRAND_DIR, master), "utf8");
     out[file] = file.endsWith(".ico")
       ? encodeIco(widths.map((size) => ({ size, png: render(svg, size) })))

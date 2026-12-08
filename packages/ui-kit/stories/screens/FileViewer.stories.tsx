@@ -116,7 +116,11 @@ export const FileViewer = meta.story({
       <ScreenHeader variant="nav" title={note.title} subtitle={note.path} trailingIcon="share" />
       <ScreenBody padding="12px 18px 8px" gap={12} overflow="auto">
         <Disclosure label={viewerTreeLabel} icon="folder-open">
-          <div role="tree" aria-label="decisions" style={{ display: "flex", flexDirection: "column" }}>
+          <div
+            role="tree"
+            aria-label="decisions"
+            style={{ display: "flex", flexDirection: "column" }}
+          >
             {viewerTree.map((node, i) => (
               <FileRow key={node.label} {...node} onClick={on.tree[i]} />
             ))}
@@ -133,7 +137,9 @@ export const FileViewer = meta.story({
         <Label text={doc.heading} tone="amber" />
         {doc.paragraphs.map((para) => (
           <MessageBubble key={para.before} role="brain" text={para.before} actions={false}>
-            {para.link ? <PathRef variant="link" text={para.link} icon="link" fontSize={11.5} /> : null}
+            {para.link ? (
+              <PathRef variant="link" text={para.link} icon="link" fontSize={11.5} />
+            ) : null}
             {para.after}
           </MessageBubble>
         ))}
@@ -158,7 +164,15 @@ export const FileViewer = meta.story({
           onClick={on.ask}
           style={{ flex: "1 1 0", width: "auto" }}
         />
-        <Button label={doc.saveLabel} icon="bookmark" tone="quiet" size="md" center block={false} onClick={on.save} />
+        <Button
+          label={doc.saveLabel}
+          icon="bookmark"
+          tone="quiet"
+          size="md"
+          center
+          block={false}
+          onClick={on.save}
+        />
       </div>
     </>
   ),
@@ -214,7 +228,8 @@ export const TheRailCollapsesHonestly = FileViewer.extend({
  */
 export const EveryPathResolves = FileViewer.extend({
   play: async ({ canvas }) => {
-    for (const c of frontmatterChips) await expect(await canvas.findByText(`${c.k}: ${c.v}`)).toBeTruthy();
+    for (const c of frontmatterChips)
+      await expect(await canvas.findByText(`${c.k}: ${c.v}`)).toBeTruthy();
     for (const para of doc.paragraphs) {
       // A prose link may also be a backlink below, so it may appear twice.
       if (para.link) await expect(await canvas.findAllByText(para.link)).not.toHaveLength(0);
@@ -225,7 +240,9 @@ export const EveryPathResolves = FileViewer.extend({
       await expect(await canvas.findAllByText(b.reason!)).not.toHaveLength(0);
     }
     await expect(await canvas.findByText(String(backlinks.length))).toBeTruthy();
-    await expect(await canvas.findByRole("button", { name: new RegExp(doc.askLabel) })).toBeTruthy();
+    await expect(
+      await canvas.findByRole("button", { name: new RegExp(doc.askLabel) }),
+    ).toBeTruthy();
   },
 });
 

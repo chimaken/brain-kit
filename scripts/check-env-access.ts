@@ -48,13 +48,19 @@ interface Finding {
 /** True for `process.env` written as a property or element access. */
 function isProcessEnv(node: ts.Node): boolean {
   if (ts.isPropertyAccessExpression(node)) {
-    return ts.isIdentifier(node.expression) && node.expression.text === "process" &&
-      node.name.text === "env";
+    return (
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "process" &&
+      node.name.text === "env"
+    );
   }
   if (ts.isElementAccessExpression(node)) {
-    return ts.isIdentifier(node.expression) && node.expression.text === "process" &&
+    return (
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "process" &&
       ts.isStringLiteralLike(node.argumentExpression) &&
-      node.argumentExpression.text === "env";
+      node.argumentExpression.text === "env"
+    );
   }
   return false;
 }
@@ -70,7 +76,8 @@ function isImportMetaEnv(node: ts.Node): boolean {
   // Unwrap parentheses and `as`/`satisfies` casts around `import.meta`.
   for (;;) {
     if (ts.isParenthesizedExpression(target)) target = target.expression;
-    else if (ts.isAsExpression(target) || ts.isSatisfiesExpression(target)) target = target.expression;
+    else if (ts.isAsExpression(target) || ts.isSatisfiesExpression(target))
+      target = target.expression;
     else break;
   }
   return ts.isMetaProperty(target) && target.keywordToken === ts.SyntaxKind.ImportKeyword;
@@ -142,7 +149,7 @@ export function scanSource(file: string, text: string): Finding[] {
           node,
           1,
           "process.env outside the chokepoint — read it in this package's " +
-            "src/config/env.ts and pass the value in"
+            "src/config/env.ts and pass the value in",
         );
       }
       if (isModuleScopeFreeze(node)) {
@@ -150,7 +157,7 @@ export function scanSource(file: string, text: string): Finding[] {
           node,
           2,
           "module-scope binding initialised from process.env — this freezes " +
-            "config at import time; resolve it inside a function instead"
+            "config at import time; resolve it inside a function instead",
         );
       }
     }
@@ -159,7 +166,7 @@ export function scanSource(file: string, text: string): Finding[] {
         node,
         4,
         "import.meta.env in a published package — that binds the library to one " +
-          "bundler; take the value through the package's boot configuration instead"
+          "bundler; take the value through the package's boot configuration instead",
       );
     }
     ts.forEachChild(node, visit);
@@ -183,22 +190,24 @@ export function lintGate(root: string): number {
   if (findings.length === 0) {
     console.log(
       "All process.env access goes through the per-package chokepoints, and no " +
-        "package reads import.meta.env."
+        "package reads import.meta.env.",
     );
     return 0;
   }
 
   console.error("Ambient environment access found:");
   for (const f of findings) {
-    console.error(`  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: [rule ${f.rule}] ${f.message}`);
+    console.error(
+      `  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: [rule ${f.rule}] ${f.message}`,
+    );
   }
   const byRule = [1, 2, 3, 4].map(
-    (r) => `rule ${r}: ${findings.filter((f) => f.rule === r).length}`
+    (r) => `rule ${r}: ${findings.filter((f) => f.rule === r).length}`,
   );
   console.error(
     `\n${findings.length} finding(s) (${byRule.join(", ")}). Each package reads its ` +
       "environment in exactly one file, src/config/env.ts, which exports a typed " +
-      "descriptor of every variable."
+      "descriptor of every variable.",
   );
   return 1;
 }

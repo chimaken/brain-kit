@@ -17,12 +17,24 @@ import { dirname, join, resolve } from "path";
 import { scanKit, scanSource } from "../check-kit-purity.ts";
 
 const VIOLATIONS: [string, number, string][] = [
-  ["zustand import", 1, `import { create } from "zustand";\nexport const s = create(() => ({}));\n`],
-  ["zustand subpath", 1, `import { persist } from "zustand/middleware";\nexport const p = persist;\n`],
+  [
+    "zustand import",
+    1,
+    `import { create } from "zustand";\nexport const s = create(() => ({}));\n`,
+  ],
+  [
+    "zustand subpath",
+    1,
+    `import { persist } from "zustand/middleware";\nexport const p = persist;\n`,
+  ],
   ["dynamic zustand import", 1, `export const s = await import("zustand");\n`],
   ["fetch call", 2, `export async function load() {\n  return fetch("/api/x");\n}\n`],
   ["window.fetch", 2, `export async function load() {\n  return window.fetch("/api/x");\n}\n`],
-  ["uiConfig", 3, `import { uiConfig } from "./config.js";\nexport const base = uiConfig.apiBase;\n`],
+  [
+    "uiConfig",
+    3,
+    `import { uiConfig } from "./config.js";\nexport const base = uiConfig.apiBase;\n`,
+  ],
   ["localStorage", 4, `export const seen = localStorage.getItem("seen");\n`],
   ["sessionStorage", 5, `export const seen = window.sessionStorage.getItem("seen");\n`],
   ["window.location", 6, `export function go() {\n  window.location.href = "/x";\n}\n`],
@@ -59,18 +71,32 @@ describe("ui-kit purity gate", () => {
     try {
       for (const file of files) write(file, '\nfetch("/api/x");\n');
       write("packages/ui-kit/src/clean.tsx", "export const C = () => <div />;");
-      for (const file of ["packages/ui-react/src/a.ts", "packages/ui-kit/tests/a.ts",
-        "packages/ui-kit/src/a.js"]) write(file, 'fetch("/api/x");');
+      for (const file of [
+        "packages/ui-react/src/a.ts",
+        "packages/ui-kit/tests/a.ts",
+        "packages/ui-kit/src/a.js",
+      ])
+        write(file, 'fetch("/api/x");');
       const findings = scanKit(root);
-      expect(findings.map(({ file, line, column, rule, symbol }) => ({ file, line, column, rule, symbol })))
-        .toEqual(files.map(file => ({ file, line: 2, column: 1, rule: 2, symbol: "fetch" })));
+      expect(
+        findings.map(({ file, line, column, rule, symbol }) => ({
+          file,
+          line,
+          column,
+          rule,
+          symbol,
+        })),
+      ).toEqual(files.map((file) => ({ file, line: 2, column: 1, rule: 2, symbol: "fetch" })));
       for (const finding of findings) expect(finding.message).toContain("prop");
       const child = Bun.spawnSync({
         cmd: [process.execPath, resolve(import.meta.dir, "../check-kit-purity.ts"), root],
-        stdout: "pipe", stderr: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);
-      expect(child.stderr.toString()).toContain("packages/ui-kit/src/nested/a.ts:2:1: [rule 2] fetch");
+      expect(child.stderr.toString()).toContain(
+        "packages/ui-kit/src/nested/a.ts:2:1: [rule 2] fetch",
+      );
       for (const file of files) write(file, "export {};\n");
       expect(scanKit(root)).toEqual([]);
     } finally {

@@ -17,25 +17,39 @@ test("product timings stay on controlled time", () => {
   vi.useFakeTimers();
   try {
     let ready = false;
-    setTimeout(() => { ready = true; }, 600);
+    setTimeout(() => {
+      ready = true;
+    }, 600);
     vi.advanceTimersByTime(599);
     expect(ready).toBe(false);
     vi.advanceTimersByTime(1);
     expect(ready).toBe(true);
-  } finally { vi.useRealTimers(); }
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 for (const wait of ["poll", "waitFor"] as const) {
   test(`${wait} keeps its explicit timeout independently of project defaults`, async () => {
     let ready = false;
-    const timer = setTimeout(() => { ready = true; }, 200);
+    const timer = setTimeout(() => {
+      ready = true;
+    }, 200);
     try {
       // If the 80 ms wait were multiplied by three, readiness at 200 ms would
       // make it pass; rejection proves it kept its own limit.
-      const result = wait === "poll"
-        ? expect.poll(() => ready, { timeout: 80, interval: 10 }).toBe(true)
-        : vi.waitFor(() => { expect(ready).toBe(true); }, { timeout: 80, interval: 10 });
+      const result =
+        wait === "poll"
+          ? expect.poll(() => ready, { timeout: 80, interval: 10 }).toBe(true)
+          : vi.waitFor(
+              () => {
+                expect(ready).toBe(true);
+              },
+              { timeout: 80, interval: 10 },
+            );
       await expect(result).rejects.toThrow();
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+    }
   });
 }

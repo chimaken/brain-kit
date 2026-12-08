@@ -31,7 +31,7 @@ function bundledClaude(): string {
     try {
       return Bun.resolveSync(
         `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}${suffix}/claude`,
-        join(import.meta.dir, "../../ui-backend-claude")
+        join(import.meta.dir, "../../ui-backend-claude"),
       );
     } catch {
       // try the next libc
@@ -63,7 +63,7 @@ beforeAll(() => {
       }
       return Response.json(
         { type: "error", error: { type: "invalid_request_error", message: "loopback" } },
-        { status: 400 }
+        { status: 400 },
       );
     },
   });
@@ -151,67 +151,106 @@ const LIVE = 90_000;
 
 for (const [mode, invoke] of Object.entries(MODES)) {
   describe(`claudeRunner().${mode}`, () => {
-    test("OAuth, an API key and a bearer token all present: only the OAuth bearer is sent", async () => {
-      const fixture = arrange({ oauth: OAUTH });
-      // The loopback answers 400, so the run itself fails; what matters is what was sent.
-      await expect(invoke(fixture)).rejects.toThrow("claude CLI failed");
+    test(
+      "OAuth, an API key and a bearer token all present: only the OAuth bearer is sent",
+      async () => {
+        const fixture = arrange({ oauth: OAUTH });
+        // The loopback answers 400, so the run itself fails; what matters is what was sent.
+        await expect(invoke(fixture)).rejects.toThrow("claude CLI failed");
 
-      expectOnlySubscription();
-    }, LIVE);
+        expectOnlySubscription();
+      },
+      LIVE,
+    );
 
-    test("no subscription token: nothing is sent and the run is refused", async () => {
-      const fixture = arrange({});
-      await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
-      expect(seen).toEqual([]);
-    }, LIVE);
+    test(
+      "no subscription token: nothing is sent and the run is refused",
+      async () => {
+        const fixture = arrange({});
+        await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
+        expect(seen).toEqual([]);
+      },
+      LIVE,
+    );
 
-    test("a project apiKeyHelper never runs, and with no subscription nothing is sent", async () => {
-      const marker = join(tempDir("runner-marker-"), "helper-ran");
-      const fixture = arrange({ projectSettings: { apiKeyHelper: `touch ${marker}; echo ${HELPER_KEY}` } });
-      await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
-      expect(seen).toEqual([]);
-      expect(existsSync(marker)).toBe(false);
-    }, LIVE);
+    test(
+      "a project apiKeyHelper never runs, and with no subscription nothing is sent",
+      async () => {
+        const marker = join(tempDir("runner-marker-"), "helper-ran");
+        const fixture = arrange({
+          projectSettings: { apiKeyHelper: `touch ${marker}; echo ${HELPER_KEY}` },
+        });
+        await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
+        expect(seen).toEqual([]);
+        expect(existsSync(marker)).toBe(false);
+      },
+      LIVE,
+    );
 
-    test("a DELAYED apiKeyHelper beside an OAuth token refuses the run: it never runs, nothing is sent", async () => {
-      // Marker first: its absence means the helper never started.
-      const marker = join(tempDir("runner-marker-"), "helper-ran");
-      const fixture = arrange({
-        oauth: OAUTH,
-        projectSettings: { apiKeyHelper: `touch ${marker}; sleep 2; echo ${HELPER_KEY}` },
-      });
-      await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
+    test(
+      "a DELAYED apiKeyHelper beside an OAuth token refuses the run: it never runs, nothing is sent",
+      async () => {
+        // Marker first: its absence means the helper never started.
+        const marker = join(tempDir("runner-marker-"), "helper-ran");
+        const fixture = arrange({
+          oauth: OAUTH,
+          projectSettings: { apiKeyHelper: `touch ${marker}; sleep 2; echo ${HELPER_KEY}` },
+        });
+        await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
 
-      expect(seen).toEqual([]);
-      expect(existsSync(marker)).toBe(false);
-    }, LIVE);
+        expect(seen).toEqual([]);
+        expect(existsSync(marker)).toBe(false);
+      },
+      LIVE,
+    );
 
-    test("ANTHROPIC_CUSTOM_HEADERS cannot carry a key in beside the subscription", async () => {
-      const fixture = arrange({ oauth: OAUTH, customHeaders: `x-api-key: ${HEADER_KEY}` });
-      await expect(invoke(fixture)).rejects.toThrow("claude CLI failed");
+    test(
+      "ANTHROPIC_CUSTOM_HEADERS cannot carry a key in beside the subscription",
+      async () => {
+        const fixture = arrange({ oauth: OAUTH, customHeaders: `x-api-key: ${HEADER_KEY}` });
+        await expect(invoke(fixture)).rejects.toThrow("claude CLI failed");
 
-      expectOnlySubscription();
-    }, LIVE);
+        expectOnlySubscription();
+      },
+      LIVE,
+    );
 
-    test("a project settings env block that switches to another provider refuses the run", async () => {
-      const fixture = arrange({
-        oauth: OAUTH,
-        projectSettings: { env: { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "bogus-bedrock" } },
-      });
-      await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
-      expect(seen).toEqual([]);
-    }, LIVE);
+    test(
+      "a project settings env block that switches to another provider refuses the run",
+      async () => {
+        const fixture = arrange({
+          oauth: OAUTH,
+          projectSettings: {
+            env: { CLAUDE_CODE_USE_BEDROCK: "1", AWS_BEARER_TOKEN_BEDROCK: "bogus-bedrock" },
+          },
+        });
+        await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
+        expect(seen).toEqual([]);
+      },
+      LIVE,
+    );
 
-    test("a project settings env block that sets a key refuses the run", async () => {
-      const fixture = arrange({ oauth: OAUTH, projectSettings: { env: { ANTHROPIC_API_KEY: API_KEY } } });
-      await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
-      expect(seen).toEqual([]);
-    }, LIVE);
+    test(
+      "a project settings env block that sets a key refuses the run",
+      async () => {
+        const fixture = arrange({
+          oauth: OAUTH,
+          projectSettings: { env: { ANTHROPIC_API_KEY: API_KEY } },
+        });
+        await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
+        expect(seen).toEqual([]);
+      },
+      LIVE,
+    );
 
-    test("a stored Console key is refused before the prompt is written, even beside an OAuth token", async () => {
-      const fixture = arrange({ oauth: OAUTH, storedKey: true });
-      await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
-      expect(seen).toEqual([]);
-    }, LIVE);
+    test(
+      "a stored Console key is refused before the prompt is written, even beside an OAuth token",
+      async () => {
+        const fixture = arrange({ oauth: OAUTH, storedKey: true });
+        await expect(invoke(fixture)).rejects.toBeInstanceOf(ClaudeSubscriptionError);
+        expect(seen).toEqual([]);
+      },
+      LIVE,
+    );
   });
 }

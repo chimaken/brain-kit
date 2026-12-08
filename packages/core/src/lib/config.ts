@@ -5,7 +5,13 @@ import { geoConfigSchema } from "@schlessera/brain-geo";
 
 import { maintenanceConfigRoots, resolveEnv } from "../config/env.js";
 
-import type { AgentRunner, CompletionProvider, ComputeProvider, EmbeddingProvider, Reranker } from "./seams.js";
+import type {
+  AgentRunner,
+  CompletionProvider,
+  ComputeProvider,
+  EmbeddingProvider,
+  Reranker,
+} from "./seams.js";
 import { SCRATCH_DIR } from "./scratch.js";
 import { MERGE_STRATEGIES } from "./sync/types.js";
 
@@ -126,7 +132,12 @@ export const factRuleSchema = z
 export type FactRule = z.infer<typeof factRuleSchema>;
 
 const factsConfigSchema = z
-  .record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/, "a fact key is a letter, then letters, digits, _ or -"), factRuleSchema)
+  .record(
+    z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_-]*$/, "a fact key is a letter, then letters, digits, _ or -"),
+    factRuleSchema,
+  )
   .superRefine((facts, ctx) => {
     for (const [key, rule] of Object.entries(facts)) {
       rule.patterns.forEach((pattern, i) => {
@@ -186,7 +197,10 @@ const tagsConfigSchema = z
     /** Old tag → canonical tag. */
     aliases: z
       .record(tagNameSchema, tagNameSchema)
-      .refine((a) => Object.entries(a).every(([from, to]) => from !== to), "an alias cannot map a tag to itself")
+      .refine(
+        (a) => Object.entries(a).every(([from, to]) => from !== to),
+        "an alias cannot map a tag to itself",
+      )
       .optional(),
     /** Report tags that repeat the document's type or a directory of its path. */
     redundant: z.enum(["warn", "off"]).optional(),
@@ -219,7 +233,7 @@ const taxonomyConfigSchema = z
             /** Days after `updated` at which the document is `review-overdue`. */
             reviewDays: z.number().int().positive().max(3650).nullable().optional(),
           })
-          .strict()
+          .strict(),
       )
       .optional(),
     propagation: z.array(propagationRuleSchema).optional(),
@@ -246,28 +260,33 @@ export type TaxonomyConfig = z.infer<typeof taxonomyConfigSchema>;
 const excludeConfigSchema = z
   .object({
     dirs: z.array(z.string()).optional(),
-    files: z.array(z.string().refine((path) => !path.endsWith("/"), {
-      error: (issue) => `exact file exclusion ${JSON.stringify(issue.input)} must not end in /; use exclude.dirs for a directory`,
-    })).optional(),
+    files: z
+      .array(
+        z.string().refine((path) => !path.endsWith("/"), {
+          error: (issue) =>
+            `exact file exclusion ${JSON.stringify(issue.input)} must not end in /; use exclude.dirs for a directory`,
+        }),
+      )
+      .optional(),
     segments: z.array(z.string()).optional(),
   })
   .strict();
 
 const embeddingProviderValue = z.custom<EmbeddingProvider>(
   (v) => !!v && typeof v === "object" && typeof (v as EmbeddingProvider).embed === "function",
-  { message: "expected an EmbeddingProvider implementation" }
+  { message: "expected an EmbeddingProvider implementation" },
 );
 const completionProviderValue = z.custom<CompletionProvider>(
   (v) => !!v && typeof v === "object" && typeof (v as CompletionProvider).complete === "function",
-  { message: "expected a CompletionProvider implementation" }
+  { message: "expected a CompletionProvider implementation" },
 );
 const rerankerValue = z.custom<Reranker>(
   (v) => !!v && typeof v === "object" && typeof (v as Reranker).rerank === "function",
-  { message: "expected a Reranker implementation" }
+  { message: "expected a Reranker implementation" },
 );
 const agentRunnerValue = z.custom<AgentRunner>(
   (v) => !!v && typeof v === "object" && typeof (v as AgentRunner).run === "function",
-  { message: "expected an AgentRunner implementation" }
+  { message: "expected an AgentRunner implementation" },
 );
 
 const computeProviderValue = z.custom<ComputeProvider>(
@@ -276,11 +295,14 @@ const computeProviderValue = z.custom<ComputeProvider>(
     const p = v as Partial<Record<keyof ComputeProvider, unknown>>;
     return (
       typeof p.id === "string" &&
-      !!p.capabilities && typeof p.capabilities === "object" &&
-      (["health", "allocate", "exec", "poll", "kill", "release"] as const).every((m) => typeof p[m] === "function")
+      !!p.capabilities &&
+      typeof p.capabilities === "object" &&
+      (["health", "allocate", "exec", "poll", "kill", "release"] as const).every(
+        (m) => typeof p[m] === "function",
+      )
     );
   },
-  { message: "expected a ComputeProvider implementation" }
+  { message: "expected a ComputeProvider implementation" },
 );
 
 /** A `compute.providers` key: the instance id callers name. */
@@ -293,10 +315,15 @@ const computeInstanceSchema = z
     /** A built-in name (`boat`) or a ComputeProvider value. */
     provider: z.union([z.string().min(1), computeProviderValue]),
     /** The environment variable holding this instance's credential. Never the credential itself. */
-    apiKeyEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name").optional(),
+    apiKeyEnv: z
+      .string()
+      .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name")
+      .optional(),
     /** Opaque to core; validated by the implementation's own configSchema. */
     options: z.record(z.string(), z.unknown()).optional(),
-    lease: z.object({ maxSeconds: z.number().int().positive().max(COMPUTE_MAX_LEASE_SECONDS) }).strict(),
+    lease: z
+      .object({ maxSeconds: z.number().int().positive().max(COMPUTE_MAX_LEASE_SECONDS) })
+      .strict(),
     /** Concurrent jobs for this instance, including terminal ones whose cleanup is still pending. Absent means 1. */
     maxConcurrent: z.number().int().positive().max(1000).optional(),
     /** Optional hourly ceiling: admission reserves ceiling × lease. Absent admits with cost unknown. */
@@ -318,19 +345,25 @@ export const brainConfigSchema = z
       .optional(),
     taxonomy: taxonomyConfigSchema.optional(),
     /** Owner-authorized propagation freshness review; credentials alone never enable it. */
-    hygiene: z.object({
-      propagation: z.object({
-        enabled: z.boolean().optional(),
-        profile: z.enum(["conservative", "balanced", "permissive"]).optional(),
-        minConfidence: z.number().min(0).max(1).optional(),
-        crossChecks: z.boolean().optional(),
-        maxFiles: z.number().int().min(1).max(100).optional(),
-        timeoutMs: z.number().int().min(100).max(30000).optional(),
-        budgetMs: z.number().int().min(100).max(60000).optional(),
-        maxInputChars: z.number().int().min(1000).max(80000).optional(),
-        exclude: z.array(repoRelativePathSchema).optional(),
-      }).strict().optional(),
-    }).strict().optional(),
+    hygiene: z
+      .object({
+        propagation: z
+          .object({
+            enabled: z.boolean().optional(),
+            profile: z.enum(["conservative", "balanced", "permissive"]).optional(),
+            minConfidence: z.number().min(0).max(1).optional(),
+            crossChecks: z.boolean().optional(),
+            maxFiles: z.number().int().min(1).max(100).optional(),
+            timeoutMs: z.number().int().min(100).max(30000).optional(),
+            budgetMs: z.number().int().min(100).max(60000).optional(),
+            maxInputChars: z.number().int().min(1000).max(80000).optional(),
+            exclude: z.array(repoRelativePathSchema).optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
     /** Concrete OSM operations; absent leaves every new service disabled. */
     geo: geoConfigSchema.extend({ cacheDir: repoRelativePathSchema.optional() }).optional(),
     exclude: excludeConfigSchema.optional(),
@@ -363,8 +396,13 @@ export const brainConfigSchema = z
     compute: z
       .object({
         providers: z.record(
-          z.string().regex(COMPUTE_INSTANCE_ID, "instance id must be lowercase letters, digits and hyphens, at most 63"),
-          computeInstanceSchema
+          z
+            .string()
+            .regex(
+              COMPUTE_INSTANCE_ID,
+              "instance id must be lowercase letters, digits and hyphens, at most 63",
+            ),
+          computeInstanceSchema,
         ),
       })
       .strict()
@@ -503,17 +541,19 @@ export const brainConfigSchema = z
      */
     modules: z
       .record(
-        z.string().refine(
-          (key) =>
-            key.startsWith("./")
-              ? repoRelativePathSchema.safeParse(key.slice(2)).success
-              : /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/.test(key),
-          {
-            message:
-              "module key must be an npm package name or a ./repo-relative path (no .., no absolute)",
-          }
-        ),
-        z.unknown()
+        z
+          .string()
+          .refine(
+            (key) =>
+              key.startsWith("./")
+                ? repoRelativePathSchema.safeParse(key.slice(2)).success
+                : /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/.test(key),
+            {
+              message:
+                "module key must be an npm package name or a ./repo-relative path (no .., no absolute)",
+            },
+          ),
+        z.unknown(),
       )
       .optional(),
   })
@@ -533,7 +573,13 @@ export function defineConfig(config: BrainConfig): BrainConfig {
 /** Types every brain has, regardless of configuration. */
 export const CORE_TYPES: Record<string, TypeSpec> = {
   identity: { dir: "me", halfLifeDays: 1095, mergeStrategy: "latest-wins-additive" },
-  context: { dir: "context", staleDays: 30, staleSeverity: "warning", orphanExempt: true, halfLifeDays: 30 },
+  context: {
+    dir: "context",
+    staleDays: 30,
+    staleSeverity: "warning",
+    orphanExempt: true,
+    halfLifeDays: 30,
+  },
   note: { dir: "notes", inbox: true, halfLifeDays: 60, mergeStrategy: "keep-both" },
   index: { dir: null, orphanExempt: true, halfLifeDays: 365, mergeStrategy: "table-union" },
 };
@@ -549,8 +595,22 @@ export const DEFAULT_EXCLUDE = {
   // _voice: live-conversation personas (#3617, P5). Their instructions shape
   // how a voice service speaks, so search, briefings and agent context never
   // see them; the files stay in Git and editable on disk.
-  dirs: [".git", "node_modules", ".claude", ".agents", "scripts", "logs", "tmp", "workspaces", "okf-dist", SCRATCH_DIR, "evals",
-    "context/scheduled-tasks", "context/policies", "_voice"],
+  dirs: [
+    ".git",
+    "node_modules",
+    ".claude",
+    ".agents",
+    "scripts",
+    "logs",
+    "tmp",
+    "workspaces",
+    "okf-dist",
+    SCRATCH_DIR,
+    "evals",
+    "context/scheduled-tasks",
+    "context/policies",
+    "_voice",
+  ],
   files: ["CLAUDE.md", "README.md", "AGENTS.md", "GEMINI.md"],
   segments: [] as string[],
 };
@@ -566,9 +626,10 @@ export const DEFAULT_STATS_THRESHOLDS = { coverageFloor: 0.9, brokenLinkCeiling:
 export const DEFAULT_INSTRUCTIONS_MAX_TOKENS = 8000;
 
 /** Where the canonical policy lives when a config sets none: the focus document stays short. */
-export const DEFAULT_CANONICAL_POLICY: Record<string, { maxTokens?: number; reviewDays?: number }> = {
-  currentFocus: { maxTokens: 1000 },
-};
+export const DEFAULT_CANONICAL_POLICY: Record<string, { maxTokens?: number; reviewDays?: number }> =
+  {
+    currentFocus: { maxTokens: 1000 },
+  };
 
 export const DEFAULT_CANONICAL: Record<string, string> = {
   identity: "me/identity.md",
@@ -589,8 +650,10 @@ export const CONFIG_FILENAMES = ["brain.config.ts", "brain.config.json"];
  */
 export function resolveRoot(explicit?: string): string {
   const roots = maintenanceConfigRoots();
-  const dataRoot = (root: string): string => roots.data && roots.config && resolve(root) === resolve(roots.config)
-    ? resolve(roots.data) : resolve(root);
+  const dataRoot = (root: string): string =>
+    roots.data && roots.config && resolve(root) === resolve(roots.config)
+      ? resolve(roots.data)
+      : resolve(root);
   if (explicit) return dataRoot(explicit);
   const { brainRoot } = resolveEnv();
   if (brainRoot) return dataRoot(brainRoot);
@@ -607,8 +670,8 @@ export function resolveRoot(explicit?: string): string {
 
   return dataRoot(
     findUp((dir) => CONFIG_FILENAMES.some((f) => existsSync(join(dir, f)))) ??
-    findUp((dir) => existsSync(join(dir, ".git"))) ??
-    process.cwd()
+      findUp((dir) => existsSync(join(dir, ".git"))) ??
+      process.cwd(),
   );
 }
 
@@ -693,8 +756,17 @@ export async function loadUserConfig(root: string): Promise<LoadedConfig> {
   if (!parsed.success) {
     throw new Error(`Invalid ${path}:\n${formatConfigError(parsed.error)}`);
   }
-  if (await Bun.file(path).text() !== content) throw new Error("Brain config changed while loading; retry after reviewing it");
-  return { config: parsed.data, path: destination === root ? path : join(destination, source === "ts" ? "brain.config.ts" : "brain.config.json"), source, content };
+  if ((await Bun.file(path).text()) !== content)
+    throw new Error("Brain config changed while loading; retry after reviewing it");
+  return {
+    config: parsed.data,
+    path:
+      destination === root
+        ? path
+        : join(destination, source === "ts" ? "brain.config.ts" : "brain.config.json"),
+    source,
+    content,
+  };
 }
 
 /** Resolve a worker's data root to its frozen configuration view; other roots pass through. */

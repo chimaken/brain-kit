@@ -27,21 +27,26 @@ Object.assign(console, {
 
 let outputError = false;
 for (const stream of [process.stdout, process.stderr]) {
-  stream.on("error", () => { outputError = true; });
+  stream.on("error", () => {
+    outputError = true;
+  });
 }
 
 async function finish(code: number): Promise<void> {
-  await Promise.all([process.stdout, process.stderr].map((stream) =>
-    new Promise<void>((resolve) => {
-      if (stream.destroyed) return resolve();
-      const done = () => {
-        stream.off("error", done);
-        resolve();
-      };
-      stream.once("error", done);
-      stream.end(done);
-    })
-  ));
+  await Promise.all(
+    [process.stdout, process.stderr].map(
+      (stream) =>
+        new Promise<void>((resolve) => {
+          if (stream.destroyed) return resolve();
+          const done = () => {
+            stream.off("error", done);
+            resolve();
+          };
+          stream.once("error", done);
+          stream.end(done);
+        }),
+    ),
+  );
   // Only stdio completion delays exit; provider sockets/timers cannot keep a
   // finished command alive. An output failure is an internal failure.
   process.exit(outputError ? 2 : code);

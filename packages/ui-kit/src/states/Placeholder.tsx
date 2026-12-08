@@ -1,7 +1,14 @@
 import { GhostBand } from "../internal/GhostBand.js";
 import { useId, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
-import { DEFAULT_SIZE, GhostText, INCOMING, ghostFamily, useArrival, type GhostSpec } from "../internal/GhostText.js";
+import {
+  DEFAULT_SIZE,
+  GhostText,
+  INCOMING,
+  ghostFamily,
+  useArrival,
+  type GhostSpec,
+} from "../internal/GhostText.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
 import type { Tone } from "../types.js";
@@ -121,7 +128,8 @@ export function Placeholder(p: PlaceholderProps) {
   const lines = Math.max(1, Number(p.lines) || 2);
   const bordered = p.bordered !== false;
 
-  const message = empty || err ? (p.message ?? (err ? "Could not load this" : "Nothing here yet")) : null;
+  const message =
+    empty || err ? (p.message ?? (err ? "Could not load this" : "Nothing here yet")) : null;
   const actionLabel = err ? p.actionLabel : null;
   const icon = p.icon || (err ? "failed" : "fyi");
   const iconSize = Number(p.iconSize) || 14;
@@ -135,7 +143,13 @@ export function Placeholder(p: PlaceholderProps) {
         // The line box takes the role's own font, not the surrounding one: a
         // 12px ghost in a 16px parent would otherwise sit in a 16px strut.
         <div key={i} style={ghostLine(g.role, g.size ?? DEFAULT_SIZE[g.role])}>
-          <GhostText role={g.role} size={g.size} length={g.length} seed={`${seed}:${i}`} animate={!still} />
+          <GhostText
+            role={g.role}
+            size={g.size}
+            length={g.length}
+            seed={`${seed}:${i}`}
+            animate={!still}
+          />
         </div>
       ))
     : Array.from({ length: lines }).map((_, i) => (
@@ -164,8 +178,18 @@ export function Placeholder(p: PlaceholderProps) {
       : "none",
   };
 
-  const stack: CSSProperties = { display: "flex", flexDirection: "column", gap: Number(p.gap) || 4 };
-  const overlay: CSSProperties = { ...stack, position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" };
+  const stack: CSSProperties = {
+    display: "flex",
+    flexDirection: "column",
+    gap: Number(p.gap) || 4,
+  };
+  const overlay: CSSProperties = {
+    ...stack,
+    position: "absolute",
+    inset: 0,
+    overflow: "hidden",
+    pointerEvents: "none",
+  };
   const messageRow: CSSProperties = { display: "flex", alignItems: "center", gap: 9 };
   const textWrap: CSSProperties = {
     flex: 1,
@@ -205,7 +229,11 @@ export function Placeholder(p: PlaceholderProps) {
   }
 
   return (
-    <div ref={frame} style={{ ...box, position: "relative" }} aria-busy={loading && !arrived ? true : undefined}>
+    <div
+      ref={frame}
+      style={{ ...box, position: "relative" }}
+      aria-busy={loading && !arrived ? true : undefined}
+    >
       {loading && !arrived ? <div style={stack}>{ghosts}</div> : null}
       {arrived ? (
         // One tree from arrival on: ending the handoff drops the overlay and a

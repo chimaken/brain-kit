@@ -29,12 +29,20 @@ export const CHAT_POLICY_GLYPH: Record<ChatPolicyState, IconName> = {
 const inputs = (count: number) => `${count} ${count === 1 ? "input" : "inputs"} to review`;
 
 /** The state in words: the panel's title. */
-export function chatPolicyTitle(state: ChatPolicyState, opts: { count?: number; strict?: boolean } = {}): string {
-  const words = state === "normal" ? "Normal policy"
-    : state === "review" ? inputs(opts.count ?? 0)
-    : state === "recording" ? "Recording input…"
-    : state === "restricted" ? "Restricted for this chat"
-    : "Policy state unknown";
+export function chatPolicyTitle(
+  state: ChatPolicyState,
+  opts: { count?: number; strict?: boolean } = {},
+): string {
+  const words =
+    state === "normal"
+      ? "Normal policy"
+      : state === "review"
+        ? inputs(opts.count ?? 0)
+        : state === "recording"
+          ? "Recording input…"
+          : state === "restricted"
+            ? "Restricted for this chat"
+            : "Policy state unknown";
   return opts.strict ? `${words} · Strict` : words;
 }
 
@@ -42,9 +50,18 @@ export function chatPolicyTitle(state: ChatPolicyState, opts: { count?: number; 
  * The disc's accessible name: the act, then the full state, for example
  * "Chat policy: restricted for this chat, 2 inputs to review".
  */
-export function chatPolicyName(state: ChatPolicyState, opts: { count?: number; strict?: boolean } = {}): string {
+export function chatPolicyName(
+  state: ChatPolicyState,
+  opts: { count?: number; strict?: boolean } = {},
+): string {
   const count = opts.count ?? 0;
-  const parts = [state === "review" ? inputs(count) : chatPolicyTitle(state).replace(/…$/, "").replace(/^\w/, c => c.toLowerCase())];
+  const parts = [
+    state === "review"
+      ? inputs(count)
+      : chatPolicyTitle(state)
+          .replace(/…$/, "")
+          .replace(/^\w/, (c) => c.toLowerCase()),
+  ];
   if (state !== "review" && count > 0) parts.push(inputs(count));
   if (opts.strict) parts.push("Strict");
   return `Chat policy: ${parts.join(", ")}`;
@@ -73,25 +90,29 @@ export interface PolicyDiscProps {
  * Strict pip print the state; hover or focus expands "Chat policy" rightward,
  * the act's name and never the state (D22). Drawn in every state.
  */
-export const PolicyDisc = forwardRef<HTMLButtonElement, PolicyDiscProps>(function PolicyDisc(p, ref) {
-  const count = Math.max(0, Math.floor(p.count ?? 0));
-  const amber = p.state === "review" || p.state === "recording" || p.state === "restricted";
-  return <DiscButton
-    buttonRef={ref}
-    name={chatPolicyName(p.state, { count, strict: p.strict })}
-    icon={CHAT_POLICY_GLYPH[p.state]}
-    tone={amber ? "amber" : "mute"}
-    label="Chat policy"
-    anchor="start"
-    badge={count > 0 ? badge(count) : undefined}
-    pip={p.strict ? "scope" : undefined}
-    ring={p.state === "recording" ? "pending" : p.state === "unknown" ? "dashed" : undefined}
-    expanded={p.expanded}
-    controls={p.controls}
-    onClick={p.onClick}
-    style={p.style}
-  />;
-});
+export const PolicyDisc = forwardRef<HTMLButtonElement, PolicyDiscProps>(
+  function PolicyDisc(p, ref) {
+    const count = Math.max(0, Math.floor(p.count ?? 0));
+    const amber = p.state === "review" || p.state === "recording" || p.state === "restricted";
+    return (
+      <DiscButton
+        buttonRef={ref}
+        name={chatPolicyName(p.state, { count, strict: p.strict })}
+        icon={CHAT_POLICY_GLYPH[p.state]}
+        tone={amber ? "amber" : "mute"}
+        label="Chat policy"
+        anchor="start"
+        badge={count > 0 ? badge(count) : undefined}
+        pip={p.strict ? "scope" : undefined}
+        ring={p.state === "recording" ? "pending" : p.state === "unknown" ? "dashed" : undefined}
+        expanded={p.expanded}
+        controls={p.controls}
+        onClick={p.onClick}
+        style={p.style}
+      />
+    );
+  },
+);
 
 export interface ChatPolicyPanelProps {
   id?: string;
@@ -151,36 +172,135 @@ export function ChatPolicyPanel(p: ChatPolicyPanelProps) {
   const amber = p.state === "review" || p.state === "recording" || p.state === "restricted";
   const title = p.title ?? chatPolicyTitle(p.state, { count: p.count, strict: p.strict });
   // On a phone the sheet's close button sits top-right, so the header clears it.
-  const header = <header data-policy-header="" style={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 6, alignItems: "start", padding: p.phone ? "4px 52px 10px 4px" : "4px 4px 10px" }}>
-    <span aria-hidden="true" style={{ marginTop: 5, marginLeft: 4, color: amber ? accent.amber.ink : color.inkMute }}><Icon icon={glyph} size={18} /></span>
-    <h2 id={headingId} ref={setHeading} tabIndex={-1} data-policy-heading="" className="bk-policy-heading"
-      style={{ margin: 0, padding: "2px 4px", borderRadius: 6, font: `500 15px/1.4 ${font.body}`, color: color.ink, overflowWrap: "anywhere" }}>{title}</h2>
-    {p.reason ? <p data-policy-reason="" style={{ gridColumn: 2, margin: "0 4px", font: `400 12px/1.5 ${font.body}`, color: color.inkDim, overflowWrap: "anywhere" }}>{p.reason}</p> : null}
-  </header>;
-  const slot = (name: string, label: string | undefined, node: ReactNode) => node ? <section data-policy-slot={name} aria-label={label}
-    style={{ borderTop: `1px solid ${color.edge}`, padding: "8px 0" }}>
-    {label ? <h3 style={{ margin: 0, padding: "2px 8px 4px", font: `500 11px/1.5 ${font.mono}`, color: color.inkDim }}>{label}</h3> : null}
-    {node}
-  </section> : null;
-  const body = <>
-    {header}
-    {slot("effects", "While restricted", p.effects)}
-    {slot("review", "To review", p.review)}
-    {slot("accepted", undefined, p.accepted)}
-    {p.chat ? <div data-policy-slot="chat">{p.chat}</div> : null}
-    {p.footer ? <footer data-policy-slot="footer" style={{ borderTop: `1px solid ${color.edge}`, padding: "8px 8px 4px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{p.footer}</footer> : null}
-  </>;
+  const header = (
+    <header
+      data-policy-header=""
+      style={{
+        display: "grid",
+        gridTemplateColumns: "auto 1fr",
+        columnGap: 6,
+        alignItems: "start",
+        padding: p.phone ? "4px 52px 10px 4px" : "4px 4px 10px",
+      }}
+    >
+      <span
+        aria-hidden="true"
+        style={{ marginTop: 5, marginLeft: 4, color: amber ? accent.amber.ink : color.inkMute }}
+      >
+        <Icon icon={glyph} size={18} />
+      </span>
+      <h2
+        id={headingId}
+        ref={setHeading}
+        tabIndex={-1}
+        data-policy-heading=""
+        className="bk-policy-heading"
+        style={{
+          margin: 0,
+          padding: "2px 4px",
+          borderRadius: 6,
+          font: `500 15px/1.4 ${font.body}`,
+          color: color.ink,
+          overflowWrap: "anywhere",
+        }}
+      >
+        {title}
+      </h2>
+      {p.reason ? (
+        <p
+          data-policy-reason=""
+          style={{
+            gridColumn: 2,
+            margin: "0 4px",
+            font: `400 12px/1.5 ${font.body}`,
+            color: color.inkDim,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {p.reason}
+        </p>
+      ) : null}
+    </header>
+  );
+  const slot = (name: string, label: string | undefined, node: ReactNode) =>
+    node ? (
+      <section
+        data-policy-slot={name}
+        aria-label={label}
+        style={{ borderTop: `1px solid ${color.edge}`, padding: "8px 0" }}
+      >
+        {label ? (
+          <h3
+            style={{
+              margin: 0,
+              padding: "2px 8px 4px",
+              font: `500 11px/1.5 ${font.mono}`,
+              color: color.inkDim,
+            }}
+          >
+            {label}
+          </h3>
+        ) : null}
+        {node}
+      </section>
+    ) : null;
+  const body = (
+    <>
+      {header}
+      {slot("effects", "While restricted", p.effects)}
+      {slot("review", "To review", p.review)}
+      {slot("accepted", undefined, p.accepted)}
+      {p.chat ? <div data-policy-slot="chat">{p.chat}</div> : null}
+      {p.footer ? (
+        <footer
+          data-policy-slot="footer"
+          style={{
+            borderTop: `1px solid ${color.edge}`,
+            padding: "8px 8px 4px",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "center",
+          }}
+        >
+          {p.footer}
+        </footer>
+      ) : null}
+    </>
+  );
 
   if (p.phone) {
-    return <Overlay id={id} open={p.open} variant="sheet" labelledBy={headingId} closeLabel="Close chat policy" data-policy-panel="sheet"
-      initialFocus={p.initialFocus ?? heading} returnFocus={() => (p.returnFocus ? p.returnFocus() : p.anchor.current)} onClose={p.onClose}>
-      <div style={{ padding: "8px 8px 16px" }}>{body}</div>
-    </Overlay>;
+    return (
+      <Overlay
+        id={id}
+        open={p.open}
+        variant="sheet"
+        labelledBy={headingId}
+        closeLabel="Close chat policy"
+        data-policy-panel="sheet"
+        initialFocus={p.initialFocus ?? heading}
+        returnFocus={() => (p.returnFocus ? p.returnFocus() : p.anchor.current)}
+        onClose={p.onClose}
+      >
+        <div style={{ padding: "8px 8px 16px" }}>{body}</div>
+      </Overlay>
+    );
   }
-  return <PolicyPopover {...p} id={id} headingId={headingId} heading={heading}>{body}</PolicyPopover>;
+  return (
+    <PolicyPopover {...p} id={id} headingId={headingId} heading={heading}>
+      {body}
+    </PolicyPopover>
+  );
 }
 
-function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string; heading: RefObject<HTMLHeadingElement | null>; children: ReactNode }) {
+function PolicyPopover(
+  p: ChatPolicyPanelProps & {
+    id: string;
+    headingId: string;
+    heading: RefObject<HTMLHeadingElement | null>;
+    children: ReactNode;
+  },
+) {
   const surface = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const latest = useRef(p);
@@ -197,21 +317,41 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
       if (!rect || !self) return;
       const view = document.documentElement.clientWidth;
       const width = Math.min(WIDTH, view - 2 * EDGE);
-      const top = rect.bottom + GAP, left = Math.max(EDGE, Math.min(rect.left, view - EDGE - width));
+      const top = rect.bottom + GAP,
+        left = Math.max(EDGE, Math.min(rect.left, view - EDGE - width));
       const parent = self.offsetParent as HTMLElement | null;
-      const origin = !parent || parent === document.body
-        ? { top: -window.scrollY, left: -window.scrollX }
-        : (() => { const box = parent.getBoundingClientRect(); return { top: box.top + parent.clientTop - parent.scrollTop, left: box.left + parent.clientLeft - parent.scrollLeft }; })();
+      const origin =
+        !parent || parent === document.body
+          ? { top: -window.scrollY, left: -window.scrollX }
+          : (() => {
+              const box = parent.getBoundingClientRect();
+              return {
+                top: box.top + parent.clientTop - parent.scrollTop,
+                left: box.left + parent.clientLeft - parent.scrollLeft,
+              };
+            })();
       // The bottom is the nearest clipping ancestor's, not the viewport's: a
       // transcript that ends above the composer clips what hangs past it.
       let bottom = window.innerHeight;
       held.clip = null;
-      for (let node = self.parentElement; node && node !== document.body; node = node.parentElement) {
+      for (
+        let node = self.parentElement;
+        node && node !== document.body;
+        node = node.parentElement
+      ) {
         const style = getComputedStyle(node);
-        if (style.overflowY !== "visible" || style.overflowX !== "visible") { held.clip = node; bottom = Math.min(bottom, node.getBoundingClientRect().bottom); break; }
+        if (style.overflowY !== "visible" || style.overflowX !== "visible") {
+          held.clip = node;
+          bottom = Math.min(bottom, node.getBoundingClientRect().bottom);
+          break;
+        }
       }
       // Never taller than the room left: a clipped bottom cannot be scrolled to.
-      setPlace({ top: top - origin.top, left: left - origin.left, maxHeight: Math.max(0, bottom - top - GAP) });
+      setPlace({
+        top: top - origin.top,
+        left: left - origin.left,
+        maxHeight: Math.max(0, bottom - top - GAP),
+      });
     };
     const held: { clip: HTMLElement | null } = { clip: null };
     measure();
@@ -219,7 +359,10 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
     // The clipping box can shrink without a window resize (a growing composer).
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (held.clip && observer) observer.observe(held.clip);
-    return () => { window.removeEventListener("resize", measure); observer?.disconnect(); };
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, [p.open]);
 
   // Focus moves in once placed, and back to the disc on close.
@@ -240,7 +383,9 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
       const back = () => {
         const active = document.activeElement;
         if (active && active !== document.body && active.isConnected) return;
-        const target = latest.current.returnFocus ? latest.current.returnFocus() : latest.current.anchor.current;
+        const target = latest.current.returnFocus
+          ? latest.current.returnFocus()
+          : latest.current.anchor.current;
         target?.focus();
       };
       back();
@@ -254,7 +399,12 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
     if (!p.open) return;
     const outside = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (!target || surface.current?.contains(target) || latest.current.anchor.current?.contains(target)) return;
+      if (
+        !target ||
+        surface.current?.contains(target) ||
+        latest.current.anchor.current?.contains(target)
+      )
+        return;
       // Something layered above the panel (a modal it opened) is not outside.
       if ((target as Element).closest?.("dialog[open]")) return;
       latest.current.onClose("scrim");
@@ -283,13 +433,33 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
     event.stopPropagation();
     p.onClose("escape");
   };
-  return <div ref={surface} id={p.id} role="dialog" aria-labelledby={p.headingId} data-policy-panel="popover" onKeyDown={keys}
-    style={{
-      position: "absolute", top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? undefined : "hidden",
-      zIndex: z.popover, boxSizing: "border-box", width: WIDTH, maxWidth: `calc(100vw - ${2 * EDGE}px)`,
-      maxHeight: place?.maxHeight ?? 320, overflowY: "auto", overscrollBehavior: "contain",
-      borderRadius: 12, padding: 8, background: color.raised, boxShadow: `0 12px 36px ${token("palette-shadow")}`,
-    }}>
-    {p.children}
-  </div>;
+  return (
+    <div
+      ref={surface}
+      id={p.id}
+      role="dialog"
+      aria-labelledby={p.headingId}
+      data-policy-panel="popover"
+      onKeyDown={keys}
+      style={{
+        position: "absolute",
+        top: place?.top ?? 0,
+        left: place?.left ?? 0,
+        visibility: place ? undefined : "hidden",
+        zIndex: z.popover,
+        boxSizing: "border-box",
+        width: WIDTH,
+        maxWidth: `calc(100vw - ${2 * EDGE}px)`,
+        maxHeight: place?.maxHeight ?? 320,
+        overflowY: "auto",
+        overscrollBehavior: "contain",
+        borderRadius: 12,
+        padding: 8,
+        background: color.raised,
+        boxShadow: `0 12px 36px ${token("palette-shadow")}`,
+      }}
+    >
+      {p.children}
+    </div>
+  );
 }

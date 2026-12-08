@@ -87,7 +87,10 @@ function parseBlocks(lines: string[], quoteDepth: number): Block[] {
     }
 
     if (HEADING.test(line)) {
-      blocks.push({ type: "heading", children: parseInline(line.replace(HEADING, "").replace(/\s#+\s*$/, ""), 0) });
+      blocks.push({
+        type: "heading",
+        children: parseInline(line.replace(HEADING, "").replace(/\s#+\s*$/, ""), 0),
+      });
       i++;
       continue;
     }
@@ -114,7 +117,14 @@ function parseBlocks(lines: string[], quoteDepth: number): Block[] {
         if (!m) {
           // A non-blank, unmarked line continues the item above it.
           const next = lines[i]!;
-          if (next.trim() === "" || items.length === 0 || FENCE.test(next) || HEADING.test(next) || QUOTE.test(next)) break;
+          if (
+            next.trim() === "" ||
+            items.length === 0 ||
+            FENCE.test(next) ||
+            HEADING.test(next) ||
+            QUOTE.test(next)
+          )
+            break;
           const last = items[items.length - 1]!;
           last.children.push({ type: "text", text: "\n" }, ...parseInline(next.trim(), 0));
           i++;
@@ -147,7 +157,15 @@ function parseBlocks(lines: string[], quoteDepth: number): Block[] {
     const body: string[] = [];
     while (i < lines.length) {
       const next = lines[i]!;
-      if (next.trim() === "" || FENCE.test(next) || HEADING.test(next) || QUOTE.test(next) || opensWithTag(next) || (body.length > 0 && ITEM.test(next))) break;
+      if (
+        next.trim() === "" ||
+        FENCE.test(next) ||
+        HEADING.test(next) ||
+        QUOTE.test(next) ||
+        opensWithTag(next) ||
+        (body.length > 0 && ITEM.test(next))
+      )
+        break;
       body.push(next);
       i++;
     }
@@ -169,7 +187,10 @@ function parseInline(source: string, depth: number): Inline[] {
     if (text) out.push({ type: "text", text });
     text = "";
   };
-  const nested = (inner: string) => (depth < MAX_INLINE_DEPTH ? parseInline(inner, depth + 1) : [{ type: "text" as const, text: inner }]);
+  const nested = (inner: string) =>
+    depth < MAX_INLINE_DEPTH
+      ? parseInline(inner, depth + 1)
+      : [{ type: "text" as const, text: inner }];
 
   let i = 0;
   while (i < source.length) {
@@ -187,7 +208,10 @@ function parseInline(source: string, depth: number): Inline[] {
       const close = source.indexOf(run, i + run.length);
       if (close !== -1) {
         flush();
-        out.push({ type: "code", text: source.slice(i + run.length, close).replace(/^ (.+) $/, "$1") });
+        out.push({
+          type: "code",
+          text: source.slice(i + run.length, close).replace(/^ (.+) $/, "$1"),
+        });
         i = close + run.length;
         continue;
       }
@@ -211,7 +235,12 @@ function parseInline(source: string, depth: number): Inline[] {
       if (link) {
         flush();
         // A link inside link words is only its words: no nested links.
-        out.push({ type: "link", children: stripLinks(nested(link.text)), url: link.url, text: link.text });
+        out.push({
+          type: "link",
+          children: stripLinks(nested(link.text)),
+          url: link.url,
+          text: link.text,
+        });
         i = link.end;
         continue;
       }
@@ -237,7 +266,10 @@ function parseInline(source: string, depth: number): Inline[] {
       }
     }
 
-    if ((ch === "h" || ch === "H" || ch === "w" || ch === "W") && (i === 0 || /[\s(]/.test(source[i - 1]!))) {
+    if (
+      (ch === "h" || ch === "H" || ch === "w" || ch === "W") &&
+      (i === 0 || /[\s(]/.test(source[i - 1]!))
+    ) {
       const url = BARE_URL.exec(rest);
       if (url) {
         flush();
@@ -289,7 +321,10 @@ function closing(source: string, from: number, marker: string): number {
 }
 
 /** `[words](address "title")` starting at `open`, or `null`. */
-function bracketLink(source: string, open: number): { text: string; url: string; end: number } | null {
+function bracketLink(
+  source: string,
+  open: number,
+): { text: string; url: string; end: number } | null {
   let depth = 0;
   let close = -1;
   for (let j = open; j < source.length && j < open + 1000; j++) {
@@ -316,7 +351,8 @@ function bracketLink(source: string, open: number): { text: string; url: string;
 function stripLinks(nodes: Inline[]): Inline[] {
   return nodes.map((node) => {
     if (node.type === "link") return { type: "text", text: node.text };
-    if (node.type === "strong" || node.type === "em") return { ...node, children: stripLinks(node.children) };
+    if (node.type === "strong" || node.type === "em")
+      return { ...node, children: stripLinks(node.children) };
     return node;
   });
 }

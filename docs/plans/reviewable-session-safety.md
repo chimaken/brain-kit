@@ -73,7 +73,7 @@ public design or its fixtures. Fictional examples use the Odysseus world.
 
 The original source review used main
 `35217d283b849b5ef81700d5d4c2ec7486405d12`; the current collection path retains
-input **and** output signals (`if(!safetyHooked&&ingestion)`,
+input **and** output signals (`if (!safetyHooked && ingestion)`,
 `packages/ui-server/src/activity/recorder.ts`). These collectors provide the internal coverage/projection foundation. The
 read-only history DTOs and recovery follow the [authoritative wire contract](../integration-contract/wire.md#session-safety-history-additive-3604); public
 review and Settings mutation remain prospective. The earlier design

@@ -26,16 +26,41 @@ import { relayedKey } from "@schlessera/brain-common/internal/provider-relay";
 import type { CoreCommand, CliContext } from "../types.js";
 import { emit, parseArgs, reindexWithProviders } from "../io.js";
 import { resolveEmitters } from "../../lib/skills/resolve-emitters.js";
-import { GIT_MISSING, HOOK_NAMES, gitInstalled, installGitHooks, isGitRepo, packagedHooksDir } from "../hooks-util.js";
+import {
+  GIT_MISSING,
+  HOOK_NAMES,
+  gitInstalled,
+  installGitHooks,
+  isGitRepo,
+  packagedHooksDir,
+} from "../hooks-util.js";
 import { isToolLeftover } from "../../lib/tool-leftovers.js";
-import { formatBytes, indexedFiles, isMediaPath, mediaPolicy, type IndexedFile } from "../../lib/media.js";
-import { ignoreScratch, SCRATCH_DIR, ScratchRedirectedError, scratchIgnored } from "../../lib/scratch.js";
+import {
+  formatBytes,
+  indexedFiles,
+  isMediaPath,
+  mediaPolicy,
+  type IndexedFile,
+} from "../../lib/media.js";
+import {
+  ignoreScratch,
+  SCRATCH_DIR,
+  ScratchRedirectedError,
+  scratchIgnored,
+} from "../../lib/scratch.js";
 import { WriteRefusedError } from "../../lib/safe-path.js";
 import { builtFtsTokenizer, ftsTokenizer } from "../../lib/search-language.js";
-import { cachesWithoutPortableUnionMerge, cachesWithoutUnionMerge, unionMergeCaches } from "../../lib/cache-attributes.js";
+import {
+  cachesWithoutPortableUnionMerge,
+  cachesWithoutUnionMerge,
+  unionMergeCaches,
+} from "../../lib/cache-attributes.js";
 import { isGitWorkTree, looseObjects, originalRefs } from "../../lib/git-storage.js";
 import { gitConfig } from "../../lib/sync/git.js";
-import { INDEX_DB_PATH, LEGACY_INDEX_FAMILY } from "@schlessera/brain-common/internal/index-location";
+import {
+  INDEX_DB_PATH,
+  LEGACY_INDEX_FAMILY,
+} from "@schlessera/brain-common/internal/index-location";
 import { CACHE_DIR, LEGACY_SIDECAR_CACHES } from "@schlessera/brain-common/internal/cache-location";
 
 const HELP = `brain doctor — health check battery
@@ -81,19 +106,48 @@ function isDirectory(path: string): boolean {
 
 function checkRuntime(): Check {
   const v = process.versions.bun;
-  if (!v) return { id: "runtime", status: "fail", detail: "not running under Bun", fix: "install Bun (https://bun.sh)" };
+  if (!v)
+    return {
+      id: "runtime",
+      status: "fail",
+      detail: "not running under Bun",
+      fix: "install Bun (https://bun.sh)",
+    };
   const parts = v.split(".").map((n) => parseInt(n, 10));
   if (cmpSemver(parts, MIN_BUN) < 0) {
-    return { id: "runtime", status: "warn", detail: `Bun ${v} is older than ${MIN_BUN.join(".")} (CVE-2026-24910)`, fix: "upgrade Bun" };
+    return {
+      id: "runtime",
+      status: "warn",
+      detail: `Bun ${v} is older than ${MIN_BUN.join(".")} (CVE-2026-24910)`,
+      fix: "upgrade Bun",
+    };
   }
   return { id: "runtime", status: "pass", detail: `Bun ${v}` };
 }
 
 export function checkGitHooks(root: string, packaged = packagedHooksDir()): Check {
-  if (!gitInstalled()) return { id: "git-hooks", status: "warn", detail: GIT_MISSING, fix: "install git, then run `brain setup`" };
-  if (!isGitRepo(root)) return { id: "git-hooks", status: "warn", detail: "not a git repository", fix: "run `git init`, then `brain setup`" };
+  if (!gitInstalled())
+    return {
+      id: "git-hooks",
+      status: "warn",
+      detail: GIT_MISSING,
+      fix: "install git, then run `brain setup`",
+    };
+  if (!isGitRepo(root))
+    return {
+      id: "git-hooks",
+      status: "warn",
+      detail: "not a git repository",
+      fix: "run `git init`, then `brain setup`",
+    };
   const hooksPath = gitConfig(root, "core.hooksPath");
-  if (!hooksPath) return { id: "git-hooks", status: "fail", detail: "core.hooksPath is not set", fix: "run `brain setup`" };
+  if (!hooksPath)
+    return {
+      id: "git-hooks",
+      status: "fail",
+      detail: "core.hooksPath is not set",
+      fix: "run `brain setup`",
+    };
   const resolvedHooksPath = resolve(root, hooksPath);
   if (!isDirectory(resolvedHooksPath)) {
     return {
@@ -159,7 +213,7 @@ export function checkGitHooks(root: string, packaged = packagedHooksDir()): Chec
  */
 function compareHooks(
   installed: string,
-  packaged: string
+  packaged: string,
 ): { missing: string[]; differing: string[]; unverified: { name: string; reason: string }[] } {
   const missing: string[] = [];
   const differing: string[] = [];
@@ -218,13 +272,28 @@ function checkSymlinks(root: string): Check {
   }
   if (unreadable.length > 0) {
     const also = broken.length > 0 ? `; also broken: ${broken.join(", ")}` : "";
-    return { id: "symlinks", status: "warn", detail: unreadable.join("; ") + also, fix: "make .claude/skills a readable directory, then run `brain skills sync`" };
+    return {
+      id: "symlinks",
+      status: "warn",
+      detail: unreadable.join("; ") + also,
+      fix: "make .claude/skills a readable directory, then run `brain skills sync`",
+    };
   }
   if (foreign.length > 0) {
-    return { id: "symlinks", status: "warn", detail: `core skill link(s) into a foreign installation: ${foreign.join(", ")}${broken.length ? `; also broken: ${broken.join(", ")}` : ""}`, fix: "run `bun install`, then `brain skills sync` in this repository" };
+    return {
+      id: "symlinks",
+      status: "warn",
+      detail: `core skill link(s) into a foreign installation: ${foreign.join(", ")}${broken.length ? `; also broken: ${broken.join(", ")}` : ""}`,
+      fix: "run `bun install`, then `brain skills sync` in this repository",
+    };
   }
   if (broken.length > 0) {
-    return { id: "symlinks", status: "warn", detail: `${broken.length} stale/broken symlink(s): ${broken.slice(0, 3).join(", ")}`, fix: "run `brain skills sync`" };
+    return {
+      id: "symlinks",
+      status: "warn",
+      detail: `${broken.length} stale/broken symlink(s): ${broken.slice(0, 3).join(", ")}`,
+      fix: "run `brain skills sync`",
+    };
   }
   return { id: "symlinks", status: "pass", detail: "no broken symlinks" };
 }
@@ -251,7 +320,9 @@ function checkShadowedCommands(cli: CliContext): Check {
   if (!isDirectory(commandsDir)) return unreadable("it is not a directory");
   const shadowed: string[] = [];
   try {
-    const skills = new Set(discoverSkills({ root, modules: cli.brain.modules }).skills.map((s) => s.name));
+    const skills = new Set(
+      discoverSkills({ root, modules: cli.brain.modules }).skills.map((s) => s.name),
+    );
     for (const rel of new Bun.Glob("**/*.md").scanSync({ cwd: commandsDir })) {
       const name = rel.replace(/\.md$/, "").split(/[\\/]/).join(":");
       if (skills.has(name)) shadowed.push(`.claude/commands/${rel.split(sep).join("/")}`);
@@ -260,7 +331,11 @@ function checkShadowedCommands(cli: CliContext): Check {
     return unreadable((e as Error).message);
   }
   if (shadowed.length === 0) {
-    return { id: "shadowed-commands", status: "pass", detail: "no command file shares a name with a skill" };
+    return {
+      id: "shadowed-commands",
+      status: "pass",
+      detail: "no command file shares a name with a skill",
+    };
   }
   shadowed.sort();
   return {
@@ -283,7 +358,11 @@ function checkInstructionsWeight(cli: CliContext): Check {
   try {
     measured = measureInstructions(cli.brain.root, cli.brain.modules);
   } catch (e) {
-    return { id: "instructions-weight", status: "warn", detail: `could not measure: ${(e as Error).message}` };
+    return {
+      id: "instructions-weight",
+      status: "warn",
+      detail: `could not measure: ${(e as Error).message}`,
+    };
   }
   const { contributors, notes, problems } = measured;
 
@@ -298,7 +377,9 @@ function checkInstructionsWeight(cli: CliContext): Check {
         .join(", ")}. All: ${all}`
     : `~${total} tokens always loaded (limit ${limit}): ${all}`;
   const tail = [
-    ...(problems.length > 0 ? [`not measured, so the total is a lower bound: ${problems.join("; ")}`] : []),
+    ...(problems.length > 0
+      ? [`not measured, so the total is a lower bound: ${problems.join("; ")}`]
+      : []),
     ...notes,
   ];
   const detail = [lead, ...tail].join(". ");
@@ -306,34 +387,66 @@ function checkInstructionsWeight(cli: CliContext): Check {
   if (!over && problems.length === 0) return { id: "instructions-weight", status: "pass", detail };
   const fixes = [
     ...(problems.length > 0 ? ["fix or remove the imports and skills that could not be read"] : []),
-    ...(over ? ["trim the largest files, move rules a session rarely needs into a skill, or raise `instructions.maxTokens` in brain.config"] : []),
+    ...(over
+      ? [
+          "trim the largest files, move rules a session rarely needs into a skill, or raise `instructions.maxTokens` in brain.config",
+        ]
+      : []),
   ];
   return { id: "instructions-weight", status: "warn", detail, fix: fixes.join("; ") };
 }
 
 function checkConfig(cli: CliContext): Check {
-  if (cli.configError) return { id: "config", status: "fail", detail: `brain.config is invalid: ${cli.configError.split("\n")[0]}`, fix: "fix brain.config or re-run /brain-init" };
-  if (!cli.brain.config) return { id: "config", status: "warn", detail: "no brain.config found (using core defaults)", fix: "run `brain init --default` or /brain-init" };
+  if (cli.configError)
+    return {
+      id: "config",
+      status: "fail",
+      detail: `brain.config is invalid: ${cli.configError.split("\n")[0]}`,
+      fix: "fix brain.config or re-run /brain-init",
+    };
+  if (!cli.brain.config)
+    return {
+      id: "config",
+      status: "warn",
+      detail: "no brain.config found (using core defaults)",
+      fix: "run `brain init --default` or /brain-init",
+    };
   return { id: "config", status: "pass", detail: `loaded ${cli.brain.configPath}` };
 }
 
 function checkDb(cli: CliContext): Check {
   if (!existsSync(cli.brain.dbPath)) {
-    const detail = legacyIndexFiles(cli.brain.root).length > 0
-      ? `${INDEX_DB_PATH} is missing: the index moved there from the brain root and is rebuilt, not moved`
-      : `${INDEX_DB_PATH} is missing`;
+    const detail =
+      legacyIndexFiles(cli.brain.root).length > 0
+        ? `${INDEX_DB_PATH} is missing: the index moved there from the brain root and is rebuilt, not moved`
+        : `${INDEX_DB_PATH} is missing`;
     return { id: "db", status: "fail", detail, fix: "run `brain index`" };
   }
   const db = openDatabase(cli.brain.dbPath, { readonly: true });
   try {
     const schema = parseInt(getMeta(db, "schema_version") ?? "0", 10);
     if (schema < EXPECTED_SCHEMA_VERSION) {
-      return { id: "db", status: "warn", detail: `schema_version ${schema} < ${EXPECTED_SCHEMA_VERSION}`, fix: "run `brain index --force`" };
+      return {
+        id: "db",
+        status: "warn",
+        detail: `schema_version ${schema} < ${EXPECTED_SCHEMA_VERSION}`,
+        fix: "run `brain index --force`",
+      };
     }
     // The same staleness the MCP read tools warn about.
     const { stale, indexed } = indexStaleness(db, cli.brain.root, cli.brain.taxonomy);
-    if (stale > 0) return { id: "db", status: "warn", detail: `index is stale (${stale} file(s) newer than the index)`, fix: "run `brain index`" };
-    return { id: "db", status: "pass", detail: `schema v${schema}, ${indexed} document(s), index fresh` };
+    if (stale > 0)
+      return {
+        id: "db",
+        status: "warn",
+        detail: `index is stale (${stale} file(s) newer than the index)`,
+        fix: "run `brain index`",
+      };
+    return {
+      id: "db",
+      status: "pass",
+      detail: `schema v${schema}, ${indexed} document(s), index fresh`,
+    };
   } finally {
     db.close();
   }
@@ -351,16 +464,33 @@ function checkReranker(cli: CliContext): Check {
   try {
     resolved = resolveReranker(cfg);
   } catch (e) {
-    return { id: "reranker", status: "fail", detail: (e as Error).message, fix: "fix `reranker.provider` in brain.config" };
+    return {
+      id: "reranker",
+      status: "fail",
+      detail: (e as Error).message,
+      fix: "fix `reranker.provider` in brain.config",
+    };
   }
   if (cfg?.enabled !== true) {
-    return { id: "reranker", status: "pass", detail: "model reranking disabled (reranker.enabled defaults to false)" };
+    return {
+      id: "reranker",
+      status: "pass",
+      detail: "model reranking disabled (reranker.enabled defaults to false)",
+    };
   }
   if (cfg && typeof cfg.provider === "object") {
-    return { id: "reranker", status: "pass", detail: `custom reranker '${resolved?.id ?? "(unresolved)"}'` };
+    return {
+      id: "reranker",
+      status: "pass",
+      detail: `custom reranker '${resolved?.id ?? "(unresolved)"}'`,
+    };
   }
   if (!resolved) {
-    return { id: "reranker", status: "pass", detail: `reranking by ${cfg?.provider === "none" ? "retrieval order (none)" : "lifecycle factors (heuristic)"}, set in config` };
+    return {
+      id: "reranker",
+      status: "pass",
+      detail: `reranking by ${cfg?.provider === "none" ? "retrieval order (none)" : "lifecycle factors (heuristic)"}, set in config`,
+    };
   }
   const keyEnv = rerankerKeyEnv(cfg);
   // A key the host withholds and relays is available through the relay (#3792).
@@ -392,9 +522,20 @@ function checkReranker(cli: CliContext): Check {
 async function checkEmbeddings(cli: CliContext): Promise<Check> {
   const keyEnv = missingEmbeddingKey(cli.brain.config?.embeddings);
   if (keyEnv) {
-    return { id: "embeddings", status: "warn", detail: `${keyEnv} not set — vector search disabled (FTS still works)`, fix: `set ${keyEnv} to enable semantic search` };
+    return {
+      id: "embeddings",
+      status: "warn",
+      detail: `${keyEnv} not set — vector search disabled (FTS still works)`,
+      fix: `set ${keyEnv} to enable semantic search`,
+    };
   }
-  if (!existsSync(cli.brain.dbPath)) return { id: "embeddings", status: "warn", detail: "no index yet", fix: "run `brain index --embeddings`" };
+  if (!existsSync(cli.brain.dbPath))
+    return {
+      id: "embeddings",
+      status: "warn",
+      detail: "no index yet",
+      fix: "run `brain index --embeddings`",
+    };
   const db = openDatabase(cli.brain.dbPath, { readonly: true });
   try {
     const storedModel = getMeta(db, "embedding_model");
@@ -403,7 +544,12 @@ async function checkEmbeddings(cli: CliContext): Promise<Check> {
       storedModel &&
       !embeddingIdentityMatches(storedModel, cli.embeddings.id)
     ) {
-      return { id: "embeddings", status: "warn", detail: `stored vectors from '${storedModel}' but configured provider is '${cli.embeddings.id}'`, fix: "run `brain index --embeddings --force`" };
+      return {
+        id: "embeddings",
+        status: "warn",
+        detail: `stored vectors from '${storedModel}' but configured provider is '${cli.embeddings.id}'`,
+        fix: "run `brain index --embeddings --force`",
+      };
     }
     // `vec_chunks` is a sqlite-vec virtual table: without the extension loaded
     // into THIS connection, every query against it throws and the count reads
@@ -426,8 +572,18 @@ async function checkEmbeddings(cli: CliContext): Promise<Check> {
     } catch {
       /* vec table absent */
     }
-    if (vecCount === 0) return { id: "embeddings", status: "warn", detail: "API key set but no vectors stored", fix: "run `brain index --embeddings`" };
-    return { id: "embeddings", status: "pass", detail: `${vecCount} vector(s), model ${storedModel ?? "?"}` };
+    if (vecCount === 0)
+      return {
+        id: "embeddings",
+        status: "warn",
+        detail: "API key set but no vectors stored",
+        fix: "run `brain index --embeddings`",
+      };
+    return {
+      id: "embeddings",
+      status: "pass",
+      detail: `${vecCount} vector(s), model ${storedModel ?? "?"}`,
+    };
   } finally {
     db.close();
   }
@@ -439,7 +595,7 @@ function checkMcpRegistration(
   // null = only probe absolute paths. Relative args in ~/.claude.json resolve
   // against whatever cwd the MCP client uses, not the config's directory, so
   // probing them from here would produce false negatives.
-  baseDir: string | null
+  baseDir: string | null,
 ): Check {
   const args =
     registration &&
@@ -449,11 +605,7 @@ function checkMcpRegistration(
       : [];
   for (const arg of args) {
     if (typeof arg !== "string" || !/\.(?:[cm]?[jt]s)$/.test(arg)) continue;
-    const path = isAbsolute(arg)
-      ? arg
-      : baseDir === null
-        ? null
-        : resolve(baseDir, arg);
+    const path = isAbsolute(arg) ? arg : baseDir === null ? null : resolve(baseDir, arg);
     if (path === null) continue;
     if (!existsSync(path)) {
       return {
@@ -470,7 +622,9 @@ function checkMcpRegistration(
 function formatSubprocessFailure(proc: ReturnType<typeof Bun.spawnSync>): string {
   const stderr = proc.stderr ? new TextDecoder().decode(proc.stderr).trim() : "";
   if (proc.signalCode) {
-    return stderr ? `${stderr} (terminated by signal ${proc.signalCode})` : `terminated by signal ${proc.signalCode}`;
+    return stderr
+      ? `${stderr} (terminated by signal ${proc.signalCode})`
+      : `terminated by signal ${proc.signalCode}`;
   }
   if (proc.exitCode !== null) {
     return stderr ? `${stderr} (exit code ${proc.exitCode})` : `exit code ${proc.exitCode}`;
@@ -486,11 +640,7 @@ function checkMcp(root: string): Check {
     try {
       const cfg = JSON.parse(readFileSync(localMcp, "utf-8"));
       if (cfg?.mcpServers?.brain) {
-        return checkMcpRegistration(
-          cfg.mcpServers.brain,
-          "project .mcp.json",
-          root
-        );
+        return checkMcpRegistration(cfg.mcpServers.brain, "project .mcp.json", root);
       }
     } catch {
       /* fall through */
@@ -501,11 +651,7 @@ function checkMcp(root: string): Check {
     try {
       const cfg = JSON.parse(readFileSync(globalCfg, "utf-8"));
       if (cfg?.mcpServers?.brain) {
-        return checkMcpRegistration(
-          cfg.mcpServers.brain,
-          "~/.claude.json",
-          null
-        );
+        return checkMcpRegistration(cfg.mcpServers.brain, "~/.claude.json", null);
       }
     } catch {
       /* fall through */
@@ -521,20 +667,39 @@ function checkMcp(root: string): Check {
       };
     }
     const out = new TextDecoder().decode(proc.stdout);
-    if (/\bbrain\b/.test(out)) return { id: "mcp", status: "pass", detail: "registered (claude mcp list)" };
-    return { id: "mcp", status: "warn", detail: "brain MCP server not registered", fix: "run `claude mcp add brain -- bun node_modules/.bin/brain mcp`" };
+    if (/\bbrain\b/.test(out))
+      return { id: "mcp", status: "pass", detail: "registered (claude mcp list)" };
+    return {
+      id: "mcp",
+      status: "warn",
+      detail: "brain MCP server not registered",
+      fix: "run `claude mcp add brain -- bun node_modules/.bin/brain mcp`",
+    };
   }
-  return { id: "mcp", status: "warn", detail: "could not determine MCP registration (no .mcp.json / ~/.claude.json / claude CLI)", fix: "register the brain MCP server with your agent" };
+  return {
+    id: "mcp",
+    status: "warn",
+    detail: "could not determine MCP registration (no .mcp.json / ~/.claude.json / claude CLI)",
+    fix: "register the brain MCP server with your agent",
+  };
 }
 
 function checkDeps(root: string): Check {
   const nm = join(root, "node_modules");
   if (!existsSync(nm)) {
     // Monorepo dev: node_modules may live at a workspace root above the brain.
-    if (!existsSync(join(root, "..", "node_modules")) && !existsSync(join(root, "..", "..", "node_modules"))) {
+    if (
+      !existsSync(join(root, "..", "node_modules")) &&
+      !existsSync(join(root, "..", "..", "node_modules"))
+    ) {
       // Warn (not fail): if the CLI is running at all, @schlessera/brain resolved
       // — a locally-missing node_modules is advisory (git hooks/tests need it).
-      return { id: "deps", status: "warn", detail: "node_modules not found in the brain repo", fix: "run `bun install`" };
+      return {
+        id: "deps",
+        status: "warn",
+        detail: "node_modules not found in the brain repo",
+        fix: "run `bun install`",
+      };
     }
   }
   return { id: "deps", status: "pass", detail: "dependencies installed" };
@@ -561,11 +726,16 @@ function checkGitStorage(root: string): Check {
   let loose;
   let backups: string[];
   try {
-    if (!isGitWorkTree(root)) return { id: "git-storage", status: "pass", detail: "not a git repository" };
+    if (!isGitWorkTree(root))
+      return { id: "git-storage", status: "pass", detail: "not a git repository" };
     loose = looseObjects(root);
     backups = originalRefs(root);
   } catch (e) {
-    return { id: "git-storage", status: "warn", detail: `could not read git storage: ${(e as Error).message}` };
+    return {
+      id: "git-storage",
+      status: "warn",
+      detail: `could not read git storage: ${(e as Error).message}`,
+    };
   }
   const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   const problems: string[] = [];
@@ -575,14 +745,20 @@ function checkGitStorage(root: string): Check {
     fixes.push("run `brain maintain` to pack them");
   }
   if (backups.length > 0) {
-    problems.push(`${backups.length} filter-branch backup ref(s) keep rewritten history alive: ${backups.join(", ")}`);
+    problems.push(
+      `${backups.length} filter-branch backup ref(s) keep rewritten history alive: ${backups.join(", ")}`,
+    );
     fixes.push(
       "if the rewrite is final, delete them by hand — this cannot be undone: " +
-        "`git for-each-ref --format='delete %(refname)' refs/original/ | git update-ref --stdin`"
+        "`git for-each-ref --format='delete %(refname)' refs/original/ | git update-ref --stdin`",
     );
   }
   if (problems.length === 0) {
-    return { id: "git-storage", status: "pass", detail: `${loose.count} loose object(s), ${mb(loose.bytes)}; no refs/original backups` };
+    return {
+      id: "git-storage",
+      status: "pass",
+      detail: `${loose.count} loose object(s), ${mb(loose.bytes)}; no refs/original backups`,
+    };
   }
   return { id: "git-storage", status: "warn", detail: problems.join("; "), fix: fixes.join("; ") };
 }
@@ -594,16 +770,26 @@ function checkGitStorage(root: string): Check {
  */
 function checkEvalBaseline(root: string): Check {
   const path = join(root, "evals", "baseline.json");
-  if (!existsSync(path)) return { id: "eval-baseline", status: "pass", detail: "no evals/baseline.json" };
+  if (!existsSync(path))
+    return { id: "eval-baseline", status: "pass", detail: "no evals/baseline.json" };
   let version: unknown;
   try {
-    version = (JSON.parse(readFileSync(path, "utf-8")) as { meta?: { version?: unknown } }).meta?.version;
+    version = (JSON.parse(readFileSync(path, "utf-8")) as { meta?: { version?: unknown } }).meta
+      ?.version;
   } catch (e) {
-    return { id: "eval-baseline", status: "warn", detail: `evals/baseline.json could not be read: ${(e as Error).message}` };
+    return {
+      id: "eval-baseline",
+      status: "warn",
+      detail: `evals/baseline.json could not be read: ${(e as Error).message}`,
+    };
   }
   const installed = packageVersion();
   if (version === installed) {
-    return { id: "eval-baseline", status: "pass", detail: `evals/baseline.json matches the installed version (${installed})` };
+    return {
+      id: "eval-baseline",
+      status: "pass",
+      detail: `evals/baseline.json matches the installed version (${installed})`,
+    };
   }
   return {
     id: "eval-baseline",
@@ -614,12 +800,26 @@ function checkEvalBaseline(root: string): Check {
 }
 
 export function checkPrivacy(root: string, timeoutMs = GH_PRIVACY_TIMEOUT_MS): Check {
-  if (!gitInstalled()) return { id: "privacy", status: "warn", detail: `${GIT_MISSING}, so the remote's visibility was not checked` };
+  if (!gitInstalled())
+    return {
+      id: "privacy",
+      status: "warn",
+      detail: `${GIT_MISSING}, so the remote's visibility was not checked`,
+    };
   const hasRemoteProc = Bun.spawnSync(["git", "-C", root, "remote", "get-url", "origin"]);
   const hasRemote = hasRemoteProc.exitCode === 0 && !hasRemoteProc.signalCode;
-  if (!hasRemote) return { id: "privacy", status: "pass", detail: "no git remote (nothing published)" };
-  if (!which("gh")) return { id: "privacy", status: "warn", detail: "git remote exists but gh CLI unavailable — verify the repo is PRIVATE manually" };
-  const proc = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility"], { cwd: root, timeout: timeoutMs });
+  if (!hasRemote)
+    return { id: "privacy", status: "pass", detail: "no git remote (nothing published)" };
+  if (!which("gh"))
+    return {
+      id: "privacy",
+      status: "warn",
+      detail: "git remote exists but gh CLI unavailable — verify the repo is PRIVATE manually",
+    };
+  const proc = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility"], {
+    cwd: root,
+    timeout: timeoutMs,
+  });
   if (proc.exitCode !== 0 || proc.signalCode) {
     const detail = proc.signalCode
       ? `could not query repo visibility via gh (${formatSubprocessFailure(proc)})`
@@ -627,25 +827,41 @@ export function checkPrivacy(root: string, timeoutMs = GH_PRIVACY_TIMEOUT_MS): C
     return { id: "privacy", status: "warn", detail };
   }
   try {
-    const visibility = String(JSON.parse(new TextDecoder().decode(proc.stdout)).visibility || "").toUpperCase();
+    const visibility = String(
+      JSON.parse(new TextDecoder().decode(proc.stdout)).visibility || "",
+    ).toUpperCase();
     if (visibility === "PUBLIC") {
-      return { id: "privacy", status: "fail", detail: "the git remote is PUBLIC — a personal brain must stay private", fix: "make the repository private (gh repo edit --visibility private)" };
+      return {
+        id: "privacy",
+        status: "fail",
+        detail: "the git remote is PUBLIC — a personal brain must stay private",
+        fix: "make the repository private (gh repo edit --visibility private)",
+      };
     }
-    return { id: "privacy", status: "pass", detail: `repository visibility: ${visibility.toLowerCase()}` };
+    return {
+      id: "privacy",
+      status: "pass",
+      detail: `repository visibility: ${visibility.toLowerCase()}`,
+    };
   } catch {
     return { id: "privacy", status: "warn", detail: "could not parse gh repo visibility" };
   }
 }
 
 async function checkSqliteVecMac(): Promise<Check> {
-  if (process.platform !== "darwin") return { id: "sqlite-vec-macos", status: "pass", detail: "n/a (not macOS)" };
+  if (process.platform !== "darwin")
+    return { id: "sqlite-vec-macos", status: "pass", detail: "n/a (not macOS)" };
   try {
     const { load } = await import("sqlite-vec");
     const db = new Database(":memory:");
     load(db);
     vecVersion(db);
     db.close();
-    return { id: "sqlite-vec-macos", status: "pass", detail: "sqlite-vec loads on this macOS SQLite" };
+    return {
+      id: "sqlite-vec-macos",
+      status: "pass",
+      detail: "sqlite-vec loads on this macOS SQLite",
+    };
   } catch (e) {
     return {
       id: "sqlite-vec-macos",
@@ -665,7 +881,11 @@ function checkSearchLanguage(cli: CliContext): Check {
   const language = cli.brain.taxonomy.searchLanguage;
   const wanted = ftsTokenizer(language);
   if (!existsSync(cli.brain.dbPath)) {
-    return { id: "search-language", status: "pass", detail: `search.language "${language}"; no index yet` };
+    return {
+      id: "search-language",
+      status: "pass",
+      detail: `search.language "${language}"; no index yet`,
+    };
   }
   let built: string | null = null;
   try {
@@ -676,10 +896,18 @@ function checkSearchLanguage(cli: CliContext): Check {
       db.close();
     }
   } catch (e) {
-    return { id: "search-language", status: "warn", detail: `could not read the index: ${(e as Error).message}` };
+    return {
+      id: "search-language",
+      status: "warn",
+      detail: `could not read the index: ${(e as Error).message}`,
+    };
   }
   if (built === wanted) {
-    return { id: "search-language", status: "pass", detail: `search.language "${language}", index tokenizer ${wanted}` };
+    return {
+      id: "search-language",
+      status: "pass",
+      detail: `search.language "${language}", index tokenizer ${wanted}`,
+    };
   }
   return {
     id: "search-language",
@@ -702,19 +930,26 @@ function shellWord(path: string): string {
  */
 function checkTrackedLeftovers(root: string): Check {
   if (!gitInstalled()) return { id: "tracked-leftovers", status: "warn", detail: GIT_MISSING };
-  if (!isGitRepo(root)) return { id: "tracked-leftovers", status: "pass", detail: "not a git repository" };
+  if (!isGitRepo(root))
+    return { id: "tracked-leftovers", status: "pass", detail: "not a git repository" };
   const proc = Bun.spawnSync(["git", "-C", root, "ls-files", "-z"]);
   if (proc.exitCode !== 0 || proc.signalCode) {
-    return { id: "tracked-leftovers", status: "warn", detail: `git ls-files failed: ${formatSubprocessFailure(proc)}` };
+    return {
+      id: "tracked-leftovers",
+      status: "warn",
+      detail: `git ls-files failed: ${formatSubprocessFailure(proc)}`,
+    };
   }
   const leftovers = new TextDecoder()
     .decode(proc.stdout)
     .split("\0")
     .filter((path) => path !== "" && isToolLeftover(path))
     .sort();
-  if (leftovers.length === 0) return { id: "tracked-leftovers", status: "pass", detail: "no committed tool leftovers" };
+  if (leftovers.length === 0)
+    return { id: "tracked-leftovers", status: "pass", detail: "no committed tool leftovers" };
   const shown = leftovers.slice(0, 10);
-  const more = leftovers.length > shown.length ? ` and ${leftovers.length - shown.length} more` : "";
+  const more =
+    leftovers.length > shown.length ? ` and ${leftovers.length - shown.length} more` : "";
   return {
     id: "tracked-leftovers",
     status: "warn",
@@ -737,25 +972,36 @@ function checkTrackedMedia(cli: CliContext): Check {
   const root = cli.brain.root;
   const { maxTrackedBytes } = mediaPolicy(cli.brain.config);
   if (!gitInstalled()) return { id: "tracked-media", status: "warn", detail: GIT_MISSING };
-  if (!isGitRepo(root)) return { id: "tracked-media", status: "pass", detail: "not a git repository" };
+  if (!isGitRepo(root))
+    return { id: "tracked-media", status: "pass", detail: "not a git repository" };
   const { files, problems } = indexedFiles(root);
-  const bySize = (a: IndexedFile, b: IndexedFile) => b.bytes - a.bytes || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  const list = (entries: IndexedFile[]) => entries.map((f) => `${f.path} (${formatBytes(f.bytes)})`).join(", ");
+  const bySize = (a: IndexedFile, b: IndexedFile) =>
+    b.bytes - a.bytes || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const list = (entries: IndexedFile[]) =>
+    entries.map((f) => `${f.path} (${formatBytes(f.bytes)})`).join(", ");
   const lfs = files.filter((f) => f.lfs);
   const content = files.filter((f) => !f.lfs);
-  const largest = content.filter((f) => isMediaPath(f.path)).sort(bySize).slice(0, 5);
+  const largest = content
+    .filter((f) => isMediaPath(f.path))
+    .sort(bySize)
+    .slice(0, 5);
   const over = content.filter((f) => f.bytes > maxTrackedBytes).sort(bySize);
-  const parts = [largest.length > 0 ? `largest tracked binaries: ${list(largest)}` : "no tracked binaries"];
+  const parts = [
+    largest.length > 0 ? `largest tracked binaries: ${list(largest)}` : "no tracked binaries",
+  ];
   if (lfs.length > 0) parts.push(`${lfs.length} file(s) in Git LFS`);
   if (over.length > 0) {
     parts.unshift(
-      `${over.length} tracked file(s) over media.maxTrackedBytes (${formatBytes(maxTrackedBytes)}): ${list(over.slice(0, 5))}${over.length > 5 ? ` and ${over.length - 5} more` : ""}`
+      `${over.length} tracked file(s) over media.maxTrackedBytes (${formatBytes(maxTrackedBytes)}): ${list(over.slice(0, 5))}${over.length > 5 ? ` and ${over.length - 5} more` : ""}`,
     );
   }
   if (problems.length > 0) {
-    parts.unshift(`could not inspect ${problems.length} tracked file(s), so the figures are incomplete: ${problems.slice(0, 3).join("; ")}`);
+    parts.unshift(
+      `could not inspect ${problems.length} tracked file(s), so the figures are incomplete: ${problems.slice(0, 3).join("; ")}`,
+    );
   }
-  if (over.length === 0 && problems.length === 0) return { id: "tracked-media", status: "pass", detail: parts.join("; ") };
+  if (over.length === 0 && problems.length === 0)
+    return { id: "tracked-media", status: "pass", detail: parts.join("; ") };
   return {
     id: "tracked-media",
     status: "warn",
@@ -774,12 +1020,15 @@ function checkTrackedMedia(cli: CliContext): Check {
  * able to read an old copy of it. Disposable, so `--fix` deletes them.
  */
 function legacyIndexFiles(root: string): string[] {
-  return LEGACY_INDEX_FAMILY.filter((name) => lstatSync(join(root, name), { throwIfNoEntry: false }));
+  return LEGACY_INDEX_FAMILY.filter((name) =>
+    lstatSync(join(root, name), { throwIfNoEntry: false }),
+  );
 }
 
 function checkLegacyIndex(root: string): Check {
   const found = legacyIndexFiles(root);
-  if (found.length === 0) return { id: "legacy-index", status: "pass", detail: "no index files left in the brain root" };
+  if (found.length === 0)
+    return { id: "legacy-index", status: "pass", detail: "no index files left in the brain root" };
   return {
     id: "legacy-index",
     status: "warn",
@@ -793,7 +1042,8 @@ function removeLegacyIndex(root: string): boolean {
   let removed = false;
   for (const name of legacyIndexFiles(root)) {
     const path = join(root, name);
-    if (lstatSync(path).isDirectory()) throw new Error(`${name} in the brain root is a directory; remove it by hand`);
+    if (lstatSync(path).isDirectory())
+      throw new Error(`${name} in the brain root is a directory; remove it by hand`);
     unlinkSync(path);
     removed = true;
   }
@@ -808,12 +1058,19 @@ function removeLegacyIndex(root: string): boolean {
  * would too.
  */
 function legacyCacheFiles(root: string): string[] {
-  return LEGACY_SIDECAR_CACHES.map((pair) => pair.legacy).filter((name) => lstatSync(join(root, name), { throwIfNoEntry: false }));
+  return LEGACY_SIDECAR_CACHES.map((pair) => pair.legacy).filter((name) =>
+    lstatSync(join(root, name), { throwIfNoEntry: false }),
+  );
 }
 
 function checkLegacyCaches(root: string): Check {
   const found = legacyCacheFiles(root);
-  if (found.length === 0) return { id: "legacy-caches", status: "pass", detail: `no generated-text caches left in the brain root` };
+  if (found.length === 0)
+    return {
+      id: "legacy-caches",
+      status: "pass",
+      detail: `no generated-text caches left in the brain root`,
+    };
   return {
     id: "legacy-caches",
     status: "warn",
@@ -829,10 +1086,15 @@ function checkLegacyCaches(root: string): Check {
  */
 function checkScratch(root: string): Check {
   if (!gitInstalled()) {
-    return { id: "scratch", status: "warn", detail: `${GIT_MISSING}, so whether ${SCRATCH_DIR}/ is gitignored was not checked` };
+    return {
+      id: "scratch",
+      status: "warn",
+      detail: `${GIT_MISSING}, so whether ${SCRATCH_DIR}/ is gitignored was not checked`,
+    };
   }
   try {
-    if (scratchIgnored(root)) return { id: "scratch", status: "pass", detail: `${SCRATCH_DIR}/ is gitignored` };
+    if (scratchIgnored(root))
+      return { id: "scratch", status: "pass", detail: `${SCRATCH_DIR}/ is gitignored` };
   } catch (error) {
     if (error instanceof ScratchRedirectedError) {
       return { id: "scratch", status: "fail", detail: error.message, fix: "remove the symlink" };
@@ -867,7 +1129,9 @@ function checkCacheMerge(root: string): Check {
     return { id: "cache-merge", status: "warn", detail: (error as Error).message };
   }
   const list = (files: string[]) =>
-    files.length <= 1 ? files.join("") : `${files.slice(0, -1).join(", ")} and ${files[files.length - 1]}`;
+    files.length <= 1
+      ? files.join("")
+      : `${files.slice(0, -1).join(", ")} and ${files[files.length - 1]}`;
   if (portable.length > 0) {
     return {
       id: "cache-merge",
@@ -884,7 +1148,11 @@ function checkCacheMerge(root: string): Check {
       fix: "remove the overriding rule from .git/info/attributes or the file core.attributesFile names",
     };
   }
-  return { id: "cache-merge", status: "pass", detail: "the sidecar caches and the stats history union-merge (.gitattributes)" };
+  return {
+    id: "cache-merge",
+    status: "pass",
+    detail: "the sidecar caches and the stats history union-merge (.gitattributes)",
+  };
 }
 
 /**
@@ -896,12 +1164,26 @@ export async function guarded(id: string, check: () => Check | Promise<Check>): 
   try {
     return await check();
   } catch (e) {
-    return { id, status: "warn", detail: `the check itself failed: ${e instanceof Error ? e.message : String(e)}` };
+    return {
+      id,
+      status: "warn",
+      detail: `the check itself failed: ${e instanceof Error ? e.message : String(e)}`,
+    };
   }
 }
 
 /** A fix `applyFixes` can attempt, named by the id of the check it repairs. */
-type FixId = "git-hooks" | "scratch" | "cache-merge" | "symlinks" | "deps" | "db" | "embeddings" | "legacy-index" | "legacy-caches" | "mcp";
+type FixId =
+  | "git-hooks"
+  | "scratch"
+  | "cache-merge"
+  | "symlinks"
+  | "deps"
+  | "db"
+  | "embeddings"
+  | "legacy-index"
+  | "legacy-caches"
+  | "mcp";
 
 /**
  * One row of the battery: the check's id, the check, and the fixes that can
@@ -914,7 +1196,10 @@ type FixId = "git-hooks" | "scratch" | "cache-merge" | "symlinks" | "deps" | "db
  */
 type BatteryRow = [id: string, check: () => Check | Promise<Check>, affectedBy?: readonly FixId[]];
 
-async function runChecks(cli: CliContext, after?: { previous: Check[]; attempted: ReadonlySet<FixId> }): Promise<Check[]> {
+async function runChecks(
+  cli: CliContext,
+  after?: { previous: Check[]; attempted: ReadonlySet<FixId> },
+): Promise<Check[]> {
   const root = cli.brain.root;
   const battery: BatteryRow[] = [
     // The running Bun's own version.
@@ -955,7 +1240,11 @@ async function runChecks(cli: CliContext, after?: { previous: Check[]; attempted
   const checks: Check[] = [];
   for (const [i, [id, check, affectedBy]] of battery.entries()) {
     // After fixes, keep a first result no attempted fix can have changed.
-    const affected = after && (affectedBy === undefined ? after.attempted.size > 0 : affectedBy.some((fix) => after.attempted.has(fix)));
+    const affected =
+      after &&
+      (affectedBy === undefined
+        ? after.attempted.size > 0
+        : affectedBy.some((fix) => after.attempted.has(fix)));
     checks.push(after && !affected ? after.previous[i]! : await guarded(id, check));
   }
   return checks;
@@ -966,7 +1255,10 @@ async function runChecks(cli: CliContext, after?: { previous: Check[]; attempted
  * fixes that took effect (`fixesApplied`) and of every fix it attempted,
  * whether or not it succeeded.
  */
-async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: string[]; attempted: Set<FixId> }> {
+async function applyFixes(
+  cli: CliContext,
+  checks: Check[],
+): Promise<{ applied: string[]; attempted: Set<FixId> }> {
   const root = cli.brain.root;
   const applied: string[] = [];
   const attempted = new Set<FixId>();
@@ -980,7 +1272,8 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
     try {
       const result = installGitHooks(root);
       if (result.installed) applied.push("git-hooks");
-      else if (result.skipped) console.error(`doctor --fix: git-hooks fix failed: ${result.skipped}`);
+      else if (result.skipped)
+        console.error(`doctor --fix: git-hooks fix failed: ${result.skipped}`);
     } catch (e) {
       console.error(`doctor --fix: git-hooks fix failed: ${e instanceof Error ? e.message : e}`);
     }
@@ -994,8 +1287,13 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
     } catch (e) {
       // Anything else (a `.brain` that is a file, say) is reported by the check
       // too; record it and keep going rather than lose the rest of the fixes.
-      const reason = e instanceof ScratchRedirectedError || e instanceof WriteRefusedError ? "refused" : "failed";
-      console.error(`doctor --fix: scratch fix ${reason}: ${e instanceof Error ? e.message : String(e)}`);
+      const reason =
+        e instanceof ScratchRedirectedError || e instanceof WriteRefusedError
+          ? "refused"
+          : "failed";
+      console.error(
+        `doctor --fix: scratch fix ${reason}: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
   if (failing.has("cache-merge")) {
@@ -1050,19 +1348,23 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
       // The db fix's index run may already have moved them.
       migrateSidecarCaches(root);
       if (legacyCacheFiles(root).length === 0) applied.push("legacy-caches");
-      else console.error("doctor --fix: legacy-caches fix failed: the brain root could not be written");
+      else
+        console.error(
+          "doctor --fix: legacy-caches fix failed: the brain root could not be written",
+        );
     } catch (e) {
-      console.error(`doctor --fix: legacy-caches fix failed: ${e instanceof Error ? e.message : e}`);
+      console.error(
+        `doctor --fix: legacy-caches fix failed: ${e instanceof Error ? e.message : e}`,
+      );
     }
   }
   const mcpCheck = checks.find((c) => c.id === "mcp");
   if (mcpCheck && mcpCheck.status !== "pass" && mcpCheck.fix !== undefined && which("claude")) {
     attempted.add("mcp");
     const brainBin = resolve(root, "node_modules/.bin/brain");
-    const proc = Bun.spawnSync(
-      ["claude", "mcp", "add", "brain", "--", "bun", brainBin, "mcp"],
-      { cwd: root }
-    );
+    const proc = Bun.spawnSync(["claude", "mcp", "add", "brain", "--", "bun", brainBin, "mcp"], {
+      cwd: root,
+    });
     if (proc.exitCode === 0 && !proc.signalCode) {
       applied.push("mcp");
     } else {
@@ -1096,7 +1398,8 @@ export const doctorCommand: CoreCommand = {
         console.log(`  [${mark}] ${c.id.padEnd(18)} ${c.detail}`);
         if (c.status !== "pass" && c.fix) console.log(`         fix: ${c.fix}`);
       }
-      if (flags.fix === true) console.log(`\nFixes applied: ${applied.length ? applied.join(", ") : "none"}`);
+      if (flags.fix === true)
+        console.log(`\nFixes applied: ${applied.length ? applied.join(", ") : "none"}`);
     });
 
     // Doctor is a diagnostic report (exit 0). Failures are conveyed in the

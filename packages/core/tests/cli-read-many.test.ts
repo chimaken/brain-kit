@@ -18,13 +18,29 @@ afterAll(() => cleanup(root));
 
 describe("brain read-many --json", () => {
   test("paths as arguments: one compact envelope, items in order, the counted text exactly", async () => {
-    const r = await runCli(root, ["read-many", "me/identity.md", "../escape.md", "me/identity.md", "--json"]);
+    const r = await runCli(root, [
+      "read-many",
+      "me/identity.md",
+      "../escape.md",
+      "me/identity.md",
+      "--json",
+    ]);
     expect(r.code).toBe(0);
     const out = r.stdout.replace(/\n$/, "");
     const body = JSON.parse(out);
     expect(out).toBe(JSON.stringify(body));
-    expect(Object.keys(body)).toEqual(["items", "truncated", "max_total_chars", "max_item_chars", "warnings"]);
-    expect(body.items.map((i: { kind: string; code?: string }) => i.code ?? i.kind)).toEqual(["full", "refused", "duplicate"]);
+    expect(Object.keys(body)).toEqual([
+      "items",
+      "truncated",
+      "max_total_chars",
+      "max_item_chars",
+      "warnings",
+    ]);
+    expect(body.items.map((i: { kind: string; code?: string }) => i.code ?? i.kind)).toEqual([
+      "full",
+      "refused",
+      "duplicate",
+    ]);
     expect(body.items[0].content).toBe(readFileSync(join(root, "me/identity.md"), "utf-8"));
     expect(body.warnings).toEqual([]);
     expect(out).not.toContain(root);
@@ -37,7 +53,17 @@ describe("brain read-many --json", () => {
 
   test("--input takes the brain_read_many input, sections and caps included", async () => {
     const input = join(root, "read-many-input.json");
-    writeFileSync(input, JSON.stringify({ requests: [{ path: "me/identity.md", section: "Reaching Odysseus" }, { path: "me/identity.md", offset: 1 }], max_total_chars: 2_000, max_item_chars: 900 }));
+    writeFileSync(
+      input,
+      JSON.stringify({
+        requests: [
+          { path: "me/identity.md", section: "Reaching Odysseus" },
+          { path: "me/identity.md", offset: 1 },
+        ],
+        max_total_chars: 2_000,
+        max_item_chars: 900,
+      }),
+    );
     const r = await runCli(root, ["read-many", "--input", input, "--json"]);
     expect(r.code).toBe(0);
     expect(r.stdout.trimEnd().length).toBeLessThanOrEqual(2_000);
@@ -47,7 +73,15 @@ describe("brain read-many --json", () => {
   });
 
   test("the cap flags apply to argument paths and are refused, not clamped, out of range", async () => {
-    const ok = await runCli(root, ["read-many", "me/identity.md", "--max-total-chars", "2000", "--max-item-chars", "600", "--json"]);
+    const ok = await runCli(root, [
+      "read-many",
+      "me/identity.md",
+      "--max-total-chars",
+      "2000",
+      "--max-item-chars",
+      "600",
+      "--json",
+    ]);
     expect(JSON.parse(ok.stdout)).toMatchObject({ max_total_chars: 2_000, max_item_chars: 600 });
     for (const args of [
       ["--max-total-chars", "100"],
@@ -63,7 +97,13 @@ describe("brain read-many --json", () => {
 
   test("no request, too many, or two input forms at once are usage errors", async () => {
     const twentyOne = Array.from({ length: 21 }, () => "me/identity.md");
-    for (const args of [[], twentyOne, ["me/identity.md", "--input", "x.json"], ["--input"], ["--input", join(root, "missing.json")]]) {
+    for (const args of [
+      [],
+      twentyOne,
+      ["me/identity.md", "--input", "x.json"],
+      ["--input"],
+      ["--input", join(root, "missing.json")],
+    ]) {
       const r = await runCli(root, ["read-many", ...args, "--json"]);
       expect(r.code, args.join(" ").slice(0, 60)).toBe(1);
       expect(r.stdout).toBe("");

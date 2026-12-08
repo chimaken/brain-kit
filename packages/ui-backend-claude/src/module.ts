@@ -14,11 +14,7 @@ import { readEnvVar, ambientExecConfig } from "./config/env.js";
 import { createModelSource } from "./model-discovery.js";
 import { probeClaudeRuntime } from "./runtime-probe.js";
 import { turnEnv } from "./sdk-options.js";
-import {
-  defineProfiles,
-  type InferenceProfile,
-  type InferenceProfileInput,
-} from "./profiles.js";
+import { defineProfiles, type InferenceProfile, type InferenceProfileInput } from "./profiles.js";
 
 const PROFILE_SOURCE = "BRAIN_UI_CLAUDE_PROFILES";
 
@@ -38,7 +34,7 @@ const BUILTIN_PROFILE: InferenceProfileInput = {
 
 function parseProfiles(
   raw: string | null,
-  occupiedProfiles: readonly { id: string; source: string }[]
+  occupiedProfiles: readonly { id: string; source: string }[],
 ): BackendProfileParseResult {
   if (!raw) return { ok: true, profiles: [BUILTIN_PROFILE] };
 
@@ -77,10 +73,22 @@ function parseProfiles(
     }
     seen.add(input.id);
     if (input.thinkingLevel !== undefined && !isThinkingLevel(input.thinkingLevel)) {
-      return failure({ code: "invalid_entry", profileId: input.id, message: `Invalid thinkingLevel for profile "${input.id}".` });
+      return failure({
+        code: "invalid_entry",
+        profileId: input.id,
+        message: `Invalid thinkingLevel for profile "${input.id}".`,
+      });
     }
-    if (input.supportedThinkingLevels !== undefined && (!Array.isArray(input.supportedThinkingLevels) || !input.supportedThinkingLevels.every(isThinkingLevel))) {
-      return failure({ code: "invalid_entry", profileId: input.id, message: `Invalid supportedThinkingLevels for profile "${input.id}".` });
+    if (
+      input.supportedThinkingLevels !== undefined &&
+      (!Array.isArray(input.supportedThinkingLevels) ||
+        !input.supportedThinkingLevels.every(isThinkingLevel))
+    ) {
+      return failure({
+        code: "invalid_entry",
+        profileId: input.id,
+        message: `Invalid supportedThinkingLevels for profile "${input.id}".`,
+      });
     }
   }
 
@@ -128,15 +136,13 @@ function routeForBaseUrl(baseUrl: string | undefined): PricingRoute | undefined 
     // An unparseable baseUrl says nothing about the route.
     return undefined;
   }
-  return host === "openrouter.ai" || host.endsWith(".openrouter.ai")
-    ? "openrouter"
-    : undefined;
+  return host === "openrouter.ai" || host.endsWith(".openrouter.ai") ? "openrouter" : undefined;
 }
 
 /** The built-in profile runs on the configured default model, when one is set. */
 function builtinWithDefaultModel(
   input: InferenceProfileInput,
-  context: BackendModuleContext
+  context: BackendModuleContext,
 ): InferenceProfileInput {
   const defaultModel = configString(context, "defaultModel");
   return input.id === "claude" && input.source === "builtin" && defaultModel
@@ -192,8 +198,14 @@ export const backendModule: BackendModule = defineBackendModule({
         const overrides = context.settings.getThinkingOverrides?.() ?? {};
         return profiles.map((profile): InferenceProfile => {
           const override = overrides[profile.id];
-          const configured = profile.source === "builtin" ? configuredThinking ?? profile.thinkingLevel : profile.thinkingLevel ?? configuredThinking;
-          return { ...profile, thinkingLevel: isThinkingLevel(override) ? override : configured ?? "medium" };
+          const configured =
+            profile.source === "builtin"
+              ? (configuredThinking ?? profile.thinkingLevel)
+              : (profile.thinkingLevel ?? configuredThinking);
+          return {
+            ...profile,
+            thinkingLevel: isThinkingLevel(override) ? override : (configured ?? "medium"),
+          };
         });
       };
       const inputs = context.profiles as InferenceProfileInput[];
@@ -231,7 +243,7 @@ export const backendModule: BackendModule = defineBackendModule({
             authTokenEnv: "OPENROUTER_API_KEY",
             modelAliases: true,
             source: "declared",
-          })
+          }),
         );
         const discovered = (context.modelSource?.list() ?? []) as InferenceProfileInput[];
         const customKey = custom.map((profile) => profile.id).join("\n");
@@ -248,17 +260,19 @@ export const backendModule: BackendModule = defineBackendModule({
           declaredApiProfileIds.add(input.id);
           rememberRoute(input);
         }
-        const knownIds = new Set([
-          ...declaredIds,
-          ...customExtra.map((input) => input.id),
-        ]);
+        const knownIds = new Set([...declaredIds, ...customExtra.map((input) => input.id)]);
         const extra = discovered.filter((input) => !knownIds.has(input.id));
         for (const input of extra) rememberRoute(input);
-        const result = [...declared.map((profile) => {
-          const metadata = discovered.find((input) => input.model === profile.model);
-          return metadata?.supportedThinkingLevels !== undefined && profile.supportedThinkingLevels === undefined
-            ? { ...profile, supportedThinkingLevels: metadata.supportedThinkingLevels } : profile;
-        }), ...defineProfiles([...customExtra, ...extra])];
+        const result = [
+          ...declared.map((profile) => {
+            const metadata = discovered.find((input) => input.model === profile.model);
+            return metadata?.supportedThinkingLevels !== undefined &&
+              profile.supportedThinkingLevels === undefined
+              ? { ...profile, supportedThinkingLevels: metadata.supportedThinkingLevels }
+              : profile;
+          }),
+          ...defineProfiles([...customExtra, ...extra]),
+        ];
         mergeCache = { discovered, customKey, result };
         return withThinking(result);
       };
@@ -272,10 +286,17 @@ export const backendModule: BackendModule = defineBackendModule({
         exec: context.exec,
         ...(context.maintenance ? { maintenance: context.maintenance } : {}),
         brainPath: context.brainPath,
-        workerState: { ...(allowanceBytes !== undefined ? { allowanceBytes } : {}), ...(budgetBytes !== undefined ? { budgetBytes } : {}) },
-        turnTemp: { ...(turnTempBytes !== undefined ? { allowanceBytes: turnTempBytes } : {}),
-          ...(turnTempBudgetBytes !== undefined ? { budgetBytes: turnTempBudgetBytes } : {}) },
-        ...(context.versionRequirements ? { versionRequirements: context.versionRequirements } : {}),
+        workerState: {
+          ...(allowanceBytes !== undefined ? { allowanceBytes } : {}),
+          ...(budgetBytes !== undefined ? { budgetBytes } : {}),
+        },
+        turnTemp: {
+          ...(turnTempBytes !== undefined ? { allowanceBytes: turnTempBytes } : {}),
+          ...(turnTempBudgetBytes !== undefined ? { budgetBytes: turnTempBudgetBytes } : {}),
+        },
+        ...(context.versionRequirements
+          ? { versionRequirements: context.versionRequirements }
+          : {}),
         ...(claudeCodePath ? { claudeCodePath } : {}),
         profiles,
         ...(context.confirmBashPatterns !== null
@@ -303,7 +324,7 @@ export const backendModule: BackendModule = defineBackendModule({
             // never cached at setup: this value decides which rate lands in a
             // rollup, and a stale read would freeze the wrong one.
             return routeForBaseUrl(
-              profileBaseUrls.get(profile.id) ?? readEnvVar("ANTHROPIC_BASE_URL")
+              profileBaseUrls.get(profile.id) ?? readEnvVar("ANTHROPIC_BASE_URL"),
             );
           },
         },

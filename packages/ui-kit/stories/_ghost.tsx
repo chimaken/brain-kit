@@ -31,8 +31,12 @@ export function Handoff({ render }: { render: (loading: boolean, width: number) 
   );
 }
 
-const frames = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-width]")].map((w) => w.firstElementChild as HTMLElement);
-const afters = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-after]")].map((a) => a.getBoundingClientRect().top);
+const frames = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>("[data-width]")].map(
+    (w) => w.firstElementChild as HTMLElement,
+  );
+const afters = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>("[data-after]")].map((a) => a.getBoundingClientRect().top);
 const opacity = (el: Element | null) => (el ? Number(getComputedStyle(el).opacity) : NaN);
 
 /**
@@ -59,7 +63,9 @@ export async function playHandoff({
   await expect(canvasElement.querySelectorAll(".bk-ghost")).toHaveLength(0);
 
   await userEvent.click(await canvas.findByRole("button", { name: "Reload" }));
-  await waitFor(() => expect(canvasElement.querySelectorAll(".bk-ghost").length).toBeGreaterThan(0));
+  await waitFor(() =>
+    expect(canvasElement.querySelectorAll(".bk-ghost").length).toBeGreaterThan(0),
+  );
   const loading = frames(canvasElement);
   for (const f of loading) await expect(f.getAttribute("aria-busy")).toBe("true");
   const ghostRects = loading.map((f) => f.getBoundingClientRect());
@@ -69,7 +75,13 @@ export async function playHandoff({
   // counted in that page's rendered frames (#3417). Locator lookup and input
   // orchestration are not component handoff time (#1179); polling after
   // removal and a stalled runner cannot extend the interval either.
-  const handoffs = loading.map(frame => ({ frame, clock: watchHandoff(frame, f => !f.hasAttribute("aria-busy") && f.querySelector(".bk-ghost-out") !== null) }));
+  const handoffs = loading.map((frame) => ({
+    frame,
+    clock: watchHandoff(
+      frame,
+      (f) => !f.hasAttribute("aria-busy") && f.querySelector(".bk-ghost-out") !== null,
+    ),
+  }));
   try {
     await userEvent.click(await canvas.findByRole("button", { name: "Land" }));
     // The geometry is read now, in the arrival's own task neighbourhood, and
@@ -93,7 +105,10 @@ export async function playHandoff({
     // React commits the arrival inside the click, so it is observable now;
     // without an outgoing layer there is no handoff to wait for.
     sampledFrame.clock.observe();
-    await expect(sampledFrame.clock.arrived, "320px: arriving layers committed over the ghost").toBe(true);
+    await expect(
+      sampledFrame.clock.arrived,
+      "320px: arriving layers committed over the ghost",
+    ).toBe(true);
     await sampledFrame.clock.settled;
     const sampledAt = performance.now();
     const mid = sampledFrame.clock.midFade;
@@ -110,16 +125,27 @@ export async function playHandoff({
       // Diagnostic failures must never replace the original assertion error.
       try {
         const captureDocument = (view: Window) => ({
-          visibilityState: view.document.visibilityState, hasFocus: view.document.hasFocus(),
-          viewport: { width: view.innerWidth, height: view.innerHeight, scrollX: view.scrollX, scrollY: view.scrollY },
+          visibilityState: view.document.visibilityState,
+          hasFocus: view.document.hasFocus(),
+          viewport: {
+            width: view.innerWidth,
+            height: view.innerHeight,
+            scrollX: view.scrollX,
+            scrollY: view.scrollY,
+          },
         });
         const captureAncestor = (element: Element) => {
           const rect = element.getBoundingClientRect();
           const style = element.ownerDocument.defaultView!.getComputedStyle(element);
           return {
-            tag: element.tagName, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-            display: style.display, visibility: style.visibility, contentVisibility: style.contentVisibility,
-            opacity: style.opacity, transform: style.transform.slice(0, 128), transformTruncated: style.transform.length > 128,
+            tag: element.tagName,
+            rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+            display: style.display,
+            visibility: style.visibility,
+            contentVisibility: style.contentVisibility,
+            opacity: style.opacity,
+            transform: style.transform.slice(0, 128),
+            transformTruncated: style.transform.length > 128,
           };
         };
         // A hidden embedding iframe can suppress animations while the child
@@ -136,70 +162,109 @@ export async function playHandoff({
               ancestors.push(captureAncestor(element));
               element = element.parentElement;
             }
-            return { embedded, accessible, document, ancestors, truncated: element !== null, captureFailed: false };
+            return {
+              embedded,
+              accessible,
+              document,
+              ancestors,
+              truncated: element !== null,
+              captureFailed: false,
+            };
           } catch {
             // An inaccessible embedding must not suppress the layer receipt.
             return { embedded, ancestors, captureFailed: true };
           }
         };
         const allFrames = frames(canvasElement);
-        console.error("Ghost handoff failure: " + JSON.stringify({
-          sampledAt, midFade: mid ?? null, framesAfterArrival: sampledFrame.clock.framesAfterArrival, sampled: { out, incoming },
-          capturedAt: performance.now(),
-          timeline: document.timeline.currentTime, theme: document.documentElement.dataset.theme,
-          frameCount: allFrames.length, framesTruncated: allFrames.length > 2,
-          frames: allFrames.slice(0, 2).map((frame) => {
-            const layers = [...frame.querySelectorAll(".bk-ghost-out, .bk-ghost-in")];
-            const handoff = handoffs.find((h) => h.frame === frame)?.clock;
-            return {
-              width: frame.parentElement?.getAttribute("data-width"),
-              arrived: handoff?.arrivedAt, removed: handoff?.removedAt,
-              layerCount: layers.length, layersTruncated: layers.length > 32,
-              layers: layers.slice(0, 32).map((el, index) => {
-                const animations = el.getAnimations();
+        console.error(
+          "Ghost handoff failure: " +
+            JSON.stringify({
+              sampledAt,
+              midFade: mid ?? null,
+              framesAfterArrival: sampledFrame.clock.framesAfterArrival,
+              sampled: { out, incoming },
+              capturedAt: performance.now(),
+              timeline: document.timeline.currentTime,
+              theme: document.documentElement.dataset.theme,
+              frameCount: allFrames.length,
+              framesTruncated: allFrames.length > 2,
+              frames: allFrames.slice(0, 2).map((frame) => {
+                const layers = [...frame.querySelectorAll(".bk-ghost-out, .bk-ghost-in")];
+                const handoff = handoffs.find((h) => h.frame === frame)?.clock;
                 return {
-                  index,
-                  classes: String(el.className).slice(0, 128), classesTruncated: String(el.className).length > 128,
-                  opacity: opacity(el),
-                  animationCount: animations.length, animationsTruncated: animations.length > 4,
-                  animations: animations.slice(0, 4).map((a) => ({
-                    name: String((a as CSSAnimation).animationName ?? "").slice(0, 128),
-                    nameTruncated: String((a as CSSAnimation).animationName ?? "").length > 128,
-                    startTime: a.startTime, currentTime: a.currentTime,
-                    playState: a.playState, pending: a.pending, playbackRate: a.playbackRate,
-                    duration: a.effect?.getComputedTiming().duration,
-                  })),
+                  width: frame.parentElement?.getAttribute("data-width"),
+                  arrived: handoff?.arrivedAt,
+                  removed: handoff?.removedAt,
+                  layerCount: layers.length,
+                  layersTruncated: layers.length > 32,
+                  layers: layers.slice(0, 32).map((el, index) => {
+                    const animations = el.getAnimations();
+                    return {
+                      index,
+                      classes: String(el.className).slice(0, 128),
+                      classesTruncated: String(el.className).length > 128,
+                      opacity: opacity(el),
+                      animationCount: animations.length,
+                      animationsTruncated: animations.length > 4,
+                      animations: animations.slice(0, 4).map((a) => ({
+                        name: String((a as CSSAnimation).animationName ?? "").slice(0, 128),
+                        nameTruncated: String((a as CSSAnimation).animationName ?? "").length > 128,
+                        startTime: a.startTime,
+                        currentTime: a.currentTime,
+                        playState: a.playState,
+                        pending: a.pending,
+                        playbackRate: a.playbackRate,
+                        duration: a.effect?.getComputedTiming().duration,
+                      })),
+                    };
+                  }),
                 };
               }),
-            };
-          }),
-          // Read embedding layout after retaining the existing layer snapshot.
-          document: captureDocument(window), embedding: captureEmbedding(),
-        }));
-      } catch { /* Keep the original assertion authoritative if capture fails. */ }
+              // Read embedding layout after retaining the existing layer snapshot.
+              document: captureDocument(window),
+              embedding: captureEmbedding(),
+            }),
+        );
+      } catch {
+        /* Keep the original assertion authoritative if capture fails. */
+      }
       throw error;
     }
 
     for (const [i, busy] of arrivedBusy.entries()) {
       await expect(busy).toBeNull();
       // Same box loading and ready: the line count matched, and nothing moved.
-      await expect(Math.abs(arrivedRects[i]!.height - ghostRects[i]!.height)).toBeLessThanOrEqual(1);
+      await expect(Math.abs(arrivedRects[i]!.height - ghostRects[i]!.height)).toBeLessThanOrEqual(
+        1,
+      );
       await expect(Math.abs(arrivedRects[i]!.top - ghostRects[i]!.top)).toBeLessThanOrEqual(1);
       await expect(Math.abs(arrivedRects[i]!.height - ready[i]!.height)).toBeLessThanOrEqual(1);
     }
-    for (const [i, top] of arrivedAfter.entries()) await expect(Math.abs(top - ghostAfter[i]!)).toBeLessThanOrEqual(1);
+    for (const [i, top] of arrivedAfter.entries())
+      await expect(Math.abs(top - ghostAfter[i]!)).toBeLessThanOrEqual(1);
 
-    await Promise.all(handoffs.map(h => h.clock.settled));
+    await Promise.all(handoffs.map((h) => h.clock.settled));
     // Both widths must have entered and completed the real handoff. A missing
     // observation cannot turn into a zero-duration success.
     for (const { frame, clock } of handoffs) {
       clock.observe();
       const width = frame.parentElement?.getAttribute("data-width");
-      await expect(clock.arrived, `${width}px: arriving layers committed over the ghost`).toBe(true);
-      await expect(clock.fadeMs, `${width}px: the outgoing ghost's fade, in animation time`).toBeLessThanOrEqual(FADE_MS);
-      await expect(clock.framesAfterFade, `${width}px: frames rendered with the ghost after its fade ended`).toBeLessThanOrEqual(FRAMES_AFTER_FADE);
+      await expect(clock.arrived, `${width}px: arriving layers committed over the ghost`).toBe(
+        true,
+      );
+      await expect(
+        clock.fadeMs,
+        `${width}px: the outgoing ghost's fade, in animation time`,
+      ).toBeLessThanOrEqual(FADE_MS);
+      await expect(
+        clock.framesAfterFade,
+        `${width}px: frames rendered with the ghost after its fade ended`,
+      ).toBeLessThanOrEqual(FRAMES_AFTER_FADE);
       await expect(clock.removed, `${width}px: the outgoing ghost was removed`).toBe(true);
-      await expect(clock.fadeEnded, `${width}px: the outgoing ghost's fade ended before its removal`).toBe(true);
+      await expect(
+        clock.fadeEnded,
+        `${width}px: the outgoing ghost's fade ended before its removal`,
+      ).toBe(true);
     }
     await expect(canvasElement.querySelectorAll(".bk-ghost, .bk-ghost-out")).toHaveLength(0);
   } finally {

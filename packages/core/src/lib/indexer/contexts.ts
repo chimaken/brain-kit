@@ -38,7 +38,7 @@ export interface EmbeddableChunk {
 export async function generateChunkContexts(
   run: IndexRun,
   chunks: EmbeddableChunk[],
-  cache: Map<string, string> = loadContextCache(run.root)
+  cache: Map<string, string> = loadContextCache(run.root),
 ): Promise<Set<number>> {
   const failed = new Set<number>();
   let needsContext = chunks.filter((c) => c.context === null || c.context === undefined);
@@ -75,10 +75,16 @@ export async function generateChunkContexts(
       batch.map((c) => {
         // Tier 2: single-chunk documents, and any run without enrichment,
         // fall back to the frontmatter summary. Never blocks, never billed.
-        const current = currentDocument.get(c.document_id) as {path:string;type:string} | null;
+        const current = currentDocument.get(c.document_id) as { path: string; type: string } | null;
         // A vector recipient does not authorize a separate completion route.
         // Until that concrete route is proven, matching data uses local context.
-        if (!enrichment || (run.embeddingRouting && (!current || !unaliasedEmbeddingSource(run.root, current.path) || !providerAllows(run.embeddingRouting.rules, current.path, current.type, undefined)))) {
+        if (
+          !enrichment ||
+          (run.embeddingRouting &&
+            (!current ||
+              !unaliasedEmbeddingSource(run.root, current.path) ||
+              !providerAllows(run.embeddingRouting.rules, current.path, current.type, undefined)))
+        ) {
           return Promise.resolve(c.summary ?? "");
         }
         let doc = documents.get(c.document_id);
@@ -90,8 +96,14 @@ export async function generateChunkContexts(
         }
         if (doc.n <= 1) return Promise.resolve(c.summary ?? "");
         // Tier 3: generate.
-        return enrichment.generateChunkContext(c.title, doc.content, c.heading, c.content, c.summary);
-      })
+        return enrichment.generateChunkContext(
+          c.title,
+          doc.content,
+          c.heading,
+          c.content,
+          c.summary,
+        );
+      }),
     );
 
     for (let j = 0; j < results.length; j++) {
@@ -100,7 +112,7 @@ export async function generateChunkContexts(
       if (result.status === "rejected") {
         failed.add(chunk.id);
         run.warn(
-          `  SKIP context: chunk ${chunk.id} — ${(result.reason as Error)?.message ?? result.reason}`
+          `  SKIP context: chunk ${chunk.id} — ${(result.reason as Error)?.message ?? result.reason}`,
         );
         continue;
       }
@@ -112,9 +124,7 @@ export async function generateChunkContexts(
 
   if (generated > 0) run.report(`  Generated ${generated} chunk contexts`);
   if (failed.size > 0) {
-    run.warn(
-      `  ${failed.size} chunk context(s) failed — deferred to the next --embeddings run`
-    );
+    run.warn(`  ${failed.size} chunk context(s) failed — deferred to the next --embeddings run`);
   }
   return failed;
 }

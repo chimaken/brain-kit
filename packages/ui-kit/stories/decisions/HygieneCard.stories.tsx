@@ -25,12 +25,20 @@ const control = (invalid = false): CSSProperties => ({
   font: `400 13px/1.5 ${font.body}`,
 });
 
-const FIXES = ["Link to places/eumaeus-hut.md", "Link to another note…", "Keep the text, remove the link"];
+const FIXES = [
+  "Link to places/eumaeus-hut.md",
+  "Link to another note…",
+  "Keep the text, remove the link",
+];
 
 function FixOptions() {
   const [chosen, setChosen] = useState(FIXES[0]);
   return (
-    <div role="radiogroup" aria-label="Fix: broken link" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div
+      role="radiogroup"
+      aria-label="Fix: broken link"
+      style={{ display: "flex", flexDirection: "column", gap: 8 }}
+    >
       {FIXES.map((fix) => (
         <label
           key={fix}
@@ -74,7 +82,9 @@ const meta = preview.meta({
     controls: <FixOptions />,
     preview: {
       path: "journeys/return-to-ithaca.md",
-      changes: [{ line: 14, before: "[[Eumaios hut]]", after: "[[places/eumaeus-hut|Eumaios hut]]" }],
+      changes: [
+        { line: 14, before: "[[Eumaios hut]]", after: "[[places/eumaeus-hut|Eumaios hut]]" },
+      ],
     },
     postCheck: "Then re-checks the link before calling it fixed.",
     commit: { label: "Apply fix", onClick: click },
@@ -89,7 +99,9 @@ export const BrokenLink = meta.story({
     await expect(options).toHaveLength(3);
     for (const option of options) {
       const style = getComputedStyle(option);
-      await expect(style.fontSize, "a fix option uses the card's type, not the document's").toBe("13px");
+      await expect(style.fontSize, "a fix option uses the card's type, not the document's").toBe(
+        "13px",
+      );
       await expect(option.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
       await expect(style.borderTopStyle).toBe("solid");
     }
@@ -97,16 +109,28 @@ export const BrokenLink = meta.story({
     await expect(chosen, "the chosen fix is edged differently").not.toBe(other);
     // Later and Dismiss always share a row. On a phone that row is under the
     // commit and they fill it; on a wide card all three share one row.
-    const bar = canvasElement.querySelector<HTMLElement>("[data-disposition-bar]")!.getBoundingClientRect();
-    const commit = within(canvasElement).getByRole("button", { name: /^Apply fix/ }).getBoundingClientRect();
-    const later = within(canvasElement).getByRole("button", { name: /^Later/ }).getBoundingClientRect();
-    const dismiss = within(canvasElement).getByRole("button", { name: /^Dismiss/ }).getBoundingClientRect();
+    const bar = canvasElement
+      .querySelector<HTMLElement>("[data-disposition-bar]")!
+      .getBoundingClientRect();
+    const commit = within(canvasElement)
+      .getByRole("button", { name: /^Apply fix/ })
+      .getBoundingClientRect();
+    const later = within(canvasElement)
+      .getByRole("button", { name: /^Later/ })
+      .getBoundingClientRect();
+    const dismiss = within(canvasElement)
+      .getByRole("button", { name: /^Dismiss/ })
+      .getBoundingClientRect();
     await expect(Math.round(dismiss.top), "Dismiss shares Later's row").toBe(Math.round(later.top));
     if (later.top > commit.top) {
-      await expect(Math.round(later.left), "the pair starts at the bar's edge").toBe(Math.round(bar.left));
+      await expect(Math.round(later.left), "the pair starts at the bar's edge").toBe(
+        Math.round(bar.left),
+      );
       await expect(Math.round(dismiss.right), "the pair fills its row").toBe(Math.round(bar.right));
     } else {
-      await expect(commit.width, "on one row the commit takes the slack").toBeGreaterThan(later.width);
+      await expect(commit.width, "on one row the commit takes the slack").toBeGreaterThan(
+        later.width,
+      );
     }
   },
 });
@@ -118,11 +142,23 @@ export const RequiredField = meta.story({
     excerpt: undefined,
     controls: (
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <label htmlFor="created" style={{ font: `500 10px/1.5 ${font.mono}`, color: color.inkMute }}>
+        <label
+          htmlFor="created"
+          style={{ font: `500 10px/1.5 ${font.mono}`, color: color.inkMute }}
+        >
           created (YYYY-MM-DD)
         </label>
-        <input id="created" aria-describedby="created-error" aria-invalid defaultValue="2026-07-1" style={control(true)} />
-        <div id="created-error" style={{ color: "var(--bk-red-ink)", font: `400 11.5px/1.5 ${font.body}` }}>
+        <input
+          id="created"
+          aria-describedby="created-error"
+          aria-invalid
+          defaultValue="2026-07-1"
+          style={control(true)}
+        />
+        <div
+          id="created-error"
+          style={{ color: "var(--bk-red-ink)", font: `400 11.5px/1.5 ${font.body}` }}
+        >
           Use YYYY-MM-DD, for example 2026-07-12.
         </div>
       </div>
@@ -149,7 +185,11 @@ export const Stale = meta.story({
   args: { state: "stale", recovery: <TextButton label="Refresh finding" onClick={click} /> },
 });
 export const Refused = meta.story({
-  args: { state: "refused", reason: "the file is locked", recovery: <TextButton label="Try again" onClick={click} /> },
+  args: {
+    state: "refused",
+    reason: "the file is locked",
+    recovery: <TextButton label="Try again" onClick={click} />,
+  },
 });
 export const CheckFailed = meta.story({
   args: {

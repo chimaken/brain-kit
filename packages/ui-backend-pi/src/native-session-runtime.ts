@@ -8,17 +8,17 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 
-import type {
-  CreatePiBackendOptions,
-  PiSessionLike,
-  SessionEnv,
-} from "./backend-options.js";
+import type { CreatePiBackendOptions, PiSessionLike, SessionEnv } from "./backend-options.js";
 import { resolveModelSpec, toModel } from "./profiles.js";
 import type { TurnContext } from "./turn-context.js";
 import type { createSessionResources } from "./session-resources.js";
 
 /** An opened session, and what its loader loaded (`loadedPiExtensions`, #2874). */
-export interface OpenedNativeSession { session: PiSessionLike; turnContext: TurnContext; loadedExtensions: number }
+export interface OpenedNativeSession {
+  session: PiSessionLike;
+  turnContext: TurnContext;
+  loadedExtensions: number;
+}
 
 export interface SessionRuntime {
   newSession(profileId: string | undefined, env: SessionEnv): Promise<OpenedNativeSession>;
@@ -40,8 +40,11 @@ export function createSessionRuntime(options: {
 
   async function load(toolkit: ReturnType<typeof resources.buildToolkit>, env: SessionEnv) {
     let loaded: Awaited<ReturnType<typeof resources.build>>;
-    try { loaded = await resources.build(toolkit, env); }
-    catch { return refusePiInput(options.toolSafety); }
+    try {
+      loaded = await resources.build(toolkit, env);
+    } catch {
+      return refusePiInput(options.toolSafety);
+    }
     // Pi 0.99.2 CacheWarmer calls this public method dynamically, including
     // during refresh validation. applyOverrides is insufficient: the installed
     // getter reads globalSettings, not effective settings. Pin the worker-local
@@ -64,11 +67,16 @@ export function createSessionRuntime(options: {
       // Native discovery owns models/auth/cache paths and per-request auth.
       // Select from the SAME configured runtime that performs inference.
       const modelRuntime = await ModelRuntime.create(options.modelRuntimeOptions);
-      const model = declaredModel ? modelRuntime.getModel(declaredModel.provider, declaredModel.id) : undefined;
-      if (declaredModel && (!model || model.provider !== declaredModel.provider || model.id !== declaredModel.id)) {
+      const model = declaredModel
+        ? modelRuntime.getModel(declaredModel.provider, declaredModel.id)
+        : undefined;
+      if (
+        declaredModel &&
+        (!model || model.provider !== declaredModel.provider || model.id !== declaredModel.id)
+      ) {
         throw new BackendRequestError(
           `Cannot resolve configured model "${declaredModel.provider}/${declaredModel.id}". ` +
-            "Restore the declared built-in model in pi's native configuration."
+            "Restore the declared built-in model in pi's native configuration.",
         );
       }
       const { session } = await createAgentSession({
@@ -82,8 +90,14 @@ export function createSessionRuntime(options: {
         ...(model ? { model } : {}),
         ...(spec?.thinkingLevel ? { thinkingLevel: spec.thinkingLevel } : {}),
       });
-      installPiToolSafety(session.agent,options.toolSafety,()=>unqualifiedResources(loaded.loader,session));
-      return { session, turnContext: toolkit.turnContext, loadedExtensions: loadedPiExtensions(loaded.loader, session) };
+      installPiToolSafety(session.agent, options.toolSafety, () =>
+        unqualifiedResources(loaded.loader, session),
+      );
+      return {
+        session,
+        turnContext: toolkit.turnContext,
+        loadedExtensions: loadedPiExtensions(loaded.loader, session),
+      };
     },
 
     async openSession(sessionId, env) {
@@ -117,11 +131,17 @@ export function createSessionRuntime(options: {
         }
         throw new BackendRequestError(
           `Cannot resume on the session's saved model: ${modelFallbackMessage} ` +
-            "Restore the credential (e.g. `pi login`) or start a new conversation."
+            "Restore the credential (e.g. `pi login`) or start a new conversation.",
         );
       }
-      installPiToolSafety(session.agent,options.toolSafety,()=>unqualifiedResources(loaded.loader,session));
-      return { session, turnContext: toolkit.turnContext, loadedExtensions: loadedPiExtensions(loaded.loader, session) };
+      installPiToolSafety(session.agent, options.toolSafety, () =>
+        unqualifiedResources(loaded.loader, session),
+      );
+      return {
+        session,
+        turnContext: toolkit.turnContext,
+        loadedExtensions: loadedPiExtensions(loaded.loader, session),
+      };
     },
   };
 }
@@ -135,11 +155,15 @@ export function createSessionRuntime(options: {
  */
 export function loadedPiExtensions(loader: ResourceLoader, session?: AgentSession): number {
   const result = loader.getExtensions();
-  return result.extensions.length + result.errors.length + (session?.extensionRunner.getExtensionPaths().length ?? 0);
+  return (
+    result.extensions.length +
+    result.errors.length +
+    (session?.extensionRunner.getExtensionPaths().length ?? 0)
+  );
 }
 
 /** No extension identity/name/path is exempt: all extension code can add input
  * outside the collector. Failed extension loading is unknown coverage too. */
-function unqualifiedResources(loader: ResourceLoader,session?:AgentSession):boolean {
- return loadedPiExtensions(loader, session) > 0;
+function unqualifiedResources(loader: ResourceLoader, session?: AgentSession): boolean {
+  return loadedPiExtensions(loader, session) > 0;
 }

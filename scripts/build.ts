@@ -28,8 +28,12 @@ import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease
 // (scripts/build-fingerprint.ts, docs/decisions/incremental-build.md).
 // --force rebuilds every selected package from a clean output.
 const args = process.argv.slice(2);
-let dryRun = false, force = false, dryRoot: string | undefined, directories: string[] | undefined;
-let jobs = 1, jobsSeen = false;
+let dryRun = false,
+  force = false,
+  dryRoot: string | undefined,
+  directories: string[] | undefined;
+let jobs = 1,
+  jobsSeen = false;
 let packages: ReturnType<typeof selectBuildPackages>;
 let root: string;
 try {
@@ -37,15 +41,19 @@ try {
     const arg = args[index]!;
     if (arg === "--dry-run" && !dryRun) dryRun = true;
     else if (arg === "--force" && !force) force = true;
-    else if (/^--jobs=[12]$/.test(arg) && !jobsSeen) { jobs = Number(arg.slice(7)); jobsSeen = true; }
-    else if (arg === "--for" && directories === undefined) {
+    else if (/^--jobs=[12]$/.test(arg) && !jobsSeen) {
+      jobs = Number(arg.slice(7));
+      jobsSeen = true;
+    } else if (arg === "--for" && directories === undefined) {
       const value = args[++index];
-      if (!value || value.startsWith("--")) throw new Error("--for requires comma-separated package directories");
+      if (!value || value.startsWith("--"))
+        throw new Error("--for requires comma-separated package directories");
       directories = value.split(",");
     } else if (!arg.startsWith("--") && dryRoot === undefined) dryRoot = arg;
     else throw new Error(`Unexpected build argument: ${arg}`);
   }
-  if (dryRoot !== undefined && !dryRun) throw new Error("A root argument is accepted only with --dry-run");
+  if (dryRoot !== undefined && !dryRun)
+    throw new Error("A root argument is accepted only with --dry-run");
   root = resolve(dryRoot ?? resolve(import.meta.dir, ".."));
   packages = selectBuildPackages(root, directories);
 } catch (error) {
@@ -62,4 +70,11 @@ if (coordinated !== undefined) process.exit(coordinated);
 // Revoke any live invocation's build before the first output mutation, so a
 // failed or cancelled build here cannot leave an outer receipt describing dist.
 const generation = advanceOutputGeneration(root);
-process.exitCode = await executeBuild(root, packages, jobs as 1 | 2, directories !== undefined, generation, force);
+process.exitCode = await executeBuild(
+  root,
+  packages,
+  jobs as 1 | 2,
+  directories !== undefined,
+  generation,
+  force,
+);

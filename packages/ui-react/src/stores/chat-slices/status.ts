@@ -7,7 +7,8 @@ import type { ChatState } from "../chat-state.js";
 import type { ChatSliceContext } from "./buffers.js";
 import type { ChatPersistence } from "./persistence.js";
 
-type StatusSliceSlice = Pick<ChatState,
+type StatusSliceSlice = Pick<
+  ChatState,
   | "scopeDecisionReceipts"
   | "setScopeDecisionReceipt"
   | "chatReceipts"
@@ -32,21 +33,29 @@ type StatusSliceSlice = Pick<ChatState,
   | "clearComposerInsert"
 >;
 
-export function createStatusSlice(ctx: ChatSliceContext, persistence: ChatPersistence): StatusSliceSlice {
+export function createStatusSlice(
+  ctx: ChatSliceContext,
+  persistence: ChatPersistence,
+): StatusSliceSlice {
   const { set, get } = ctx;
-  const { readRetries, persistRetries, readStateRoomPreferences, persistStateRoomPreferences } = persistence;
+  const { readRetries, persistRetries, readStateRoomPreferences, persistStateRoomPreferences } =
+    persistence;
   /** Monotonic per store, so every take is a new request. */
   let composerInsertSeq = 0;
   return {
     scopeDecisionReceipts: {},
     setScopeDecisionReceipt(receipt) {
-      const entries = Object.entries(get().scopeDecisionReceipts).filter(([id]) => id !== receipt.eventId).slice(-255);
+      const entries = Object.entries(get().scopeDecisionReceipts)
+        .filter(([id]) => id !== receipt.eventId)
+        .slice(-255);
       set({ scopeDecisionReceipts: Object.fromEntries([...entries, [receipt.eventId, receipt]]) });
     },
     chatReceipts: {},
     setChatReceipt(requestId, state, sessionId) {
       if (get().chatReceipts[requestId]?.state === "accepted") return;
-      const entries = Object.entries(get().chatReceipts).filter(([id]) => id !== requestId).slice(-255);
+      const entries = Object.entries(get().chatReceipts)
+        .filter(([id]) => id !== requestId)
+        .slice(-255);
       set({ chatReceipts: Object.fromEntries([...entries, [requestId, { state, sessionId }]]) });
     },
     clearChatReceipt(requestId) {
@@ -74,31 +83,58 @@ export function createStatusSlice(ctx: ChatSliceContext, persistence: ChatPersis
       const rooms = { ...get().stateRooms };
       const current = rooms[sessionId];
       if (observation && current && current.observation.observedAt > observation.observedAt) return;
-      if (historical && current && !current.historical && (!observation || current.observation.observedAt === observation.observedAt)) return;
+      if (
+        historical &&
+        current &&
+        !current.historical &&
+        (!observation || current.observation.observedAt === observation.observedAt)
+      )
+        return;
       if (observation) rooms[sessionId] = { observation, historical };
       else delete rooms[sessionId];
       const preferences = { ...get().stateRoomPreferences };
-      if (observation && !historical && (preferences[sessionId]?.invalidatedAt !== undefined
-        || (preferences[sessionId]?.dismissedAllowance !== undefined && preferences[sessionId]!.dismissedAllowance !== observation.allowanceBytes))) {
+      if (
+        observation &&
+        !historical &&
+        (preferences[sessionId]?.invalidatedAt !== undefined ||
+          (preferences[sessionId]?.dismissedAllowance !== undefined &&
+            preferences[sessionId]!.dismissedAllowance !== observation.allowanceBytes))
+      ) {
         const dismissed = preferences[sessionId]?.dismissedAllowance;
-        preferences[sessionId] = { ...(dismissed === observation.allowanceBytes ? { dismissedAllowance: dismissed } : {}) };
+        preferences[sessionId] = {
+          ...(dismissed === observation.allowanceBytes ? { dismissedAllowance: dismissed } : {}),
+        };
         persistStateRoomPreferences(preferences);
       }
       set({ stateRooms: rooms, stateRoomPreferences: preferences });
     },
     dismissStateRoom(sessionId, allowanceBytes) {
-      const preferences = { ...get().stateRoomPreferences, [sessionId]: { ...get().stateRoomPreferences[sessionId], dismissedAllowance: allowanceBytes,
-        backendId: get().backendIds[sessionId], measuredAt: get().stateRooms[sessionId]?.observation.observedAt } };
-      persistStateRoomPreferences(preferences); set({ stateRoomPreferences: preferences });
+      const preferences = {
+        ...get().stateRoomPreferences,
+        [sessionId]: {
+          ...get().stateRoomPreferences[sessionId],
+          dismissedAllowance: allowanceBytes,
+          backendId: get().backendIds[sessionId],
+          measuredAt: get().stateRooms[sessionId]?.observation.observedAt,
+        },
+      };
+      persistStateRoomPreferences(preferences);
+      set({ stateRoomPreferences: preferences });
     },
     invalidateStateRoom(sessionId, observedAt) {
       const prior = get().stateRoomPreferences[sessionId];
       if (prior?.invalidatedAt === observedAt && prior.dismissedAllowance === undefined) return;
-      const preferences = { ...get().stateRoomPreferences, [sessionId]: { invalidatedAt: observedAt } };
-      persistStateRoomPreferences(preferences); set({ stateRoomPreferences: preferences });
+      const preferences = {
+        ...get().stateRoomPreferences,
+        [sessionId]: { invalidatedAt: observedAt },
+      };
+      persistStateRoomPreferences(preferences);
+      set({ stateRoomPreferences: preferences });
     },
     markStateRoomAnnounced(sessionId, allowanceBytes) {
-      set({ stateRoomAnnouncements: { ...get().stateRoomAnnouncements, [sessionId]: allowanceBytes } });
+      set({
+        stateRoomAnnouncements: { ...get().stateRoomAnnouncements, [sessionId]: allowanceBytes },
+      });
     },
 
     setRunState: (sessionId, runState, note) =>
@@ -124,12 +160,11 @@ export function createStatusSlice(ctx: ChatSliceContext, persistence: ChatPersis
       set((state) =>
         state.backendIds[sessionId] === backendId
           ? state
-          : { backendIds: { ...state.backendIds, [sessionId]: backendId } }
+          : { backendIds: { ...state.backendIds, [sessionId]: backendId } },
       ),
 
     composerInsert: null,
-    requestComposerInsert: (text) =>
-      set({ composerInsert: { seq: ++composerInsertSeq, text } }),
+    requestComposerInsert: (text) => set({ composerInsert: { seq: ++composerInsertSeq, text } }),
     clearComposerInsert: (seq) =>
       set((state) => (state.composerInsert?.seq === seq ? { composerInsert: null } : state)),
   };

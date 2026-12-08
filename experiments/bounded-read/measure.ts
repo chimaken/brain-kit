@@ -34,7 +34,8 @@ export const UNAVAILABLE = {
   providerOutputTokens: "unavailable: no real provider request was made",
   providerCacheTokens: "unavailable: no real provider request was made",
   cost: "unavailable: no real provider request was made",
-  modelUsability: "unavailable: no authorized real-model trial; scripted tool choices prove mechanics only",
+  modelUsability:
+    "unavailable: no authorized real-model trial; scripted tool choices prove mechanics only",
 } as const;
 
 /** Wall time of one async operation, in milliseconds. */
@@ -53,14 +54,29 @@ export function median(values: number[]): number {
 
 /** Largest number of intervals open at once. */
 export function maxOverlap(intervals: Array<{ start: number; end: number }>): number {
-  const edges = intervals.flatMap(i => [[i.start, 1], [i.end, -1]] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let open = 0, max = 0;
-  for (const [, d] of edges) { open += d; max = Math.max(max, open); }
+  const edges = intervals
+    .flatMap(
+      (i) =>
+        [
+          [i.start, 1],
+          [i.end, -1],
+        ] as const,
+    )
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let open = 0,
+    max = 0;
+  for (const [, d] of edges) {
+    open += d;
+    max = Math.max(max, open);
+  }
   return max;
 }
 
 /** Every JSON-RPC message one MCP client transport sent and received, as serialized JSON. */
-export interface WireLog { sent: string[]; received: string[] }
+export interface WireLog {
+  sent: string[];
+  received: string[];
+}
 
 /**
  * Record a connected MCP client transport's traffic. Call after
@@ -72,15 +88,25 @@ export function recordWire(transport: Transport): WireLog {
   const log: WireLog = { sent: [], received: [] };
   const onmessage = transport.onmessage;
   if (!onmessage) throw new Error("connect the client before recording its transport");
-  transport.onmessage = (message, extra) => { log.received.push(JSON.stringify(message)); onmessage.call(transport, message, extra); };
+  transport.onmessage = (message, extra) => {
+    log.received.push(JSON.stringify(message));
+    onmessage.call(transport, message, extra);
+  };
   const send = transport.send.bind(transport);
-  transport.send = async (message, options) => { log.sent.push(JSON.stringify(message)); return send(message, options); };
+  transport.send = async (message, options) => {
+    log.sent.push(JSON.stringify(message));
+    return send(message, options);
+  };
   return log;
 }
 
 /** Bytes and chars of a slice of a wire log. */
 export function wireTotals(lines: string[]): { messages: number; chars: number; bytes: number } {
-  return { messages: lines.length, chars: lines.reduce((a, l) => a + l.length, 0), bytes: lines.reduce((a, l) => a + bytes(l) + 1, 0) };
+  return {
+    messages: lines.length,
+    chars: lines.reduce((a, l) => a + l.length, 0),
+    bytes: lines.reduce((a, l) => a + bytes(l) + 1, 0),
+  };
 }
 
 /**

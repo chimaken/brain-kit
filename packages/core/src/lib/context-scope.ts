@@ -68,12 +68,16 @@ export function scopeEntryError(entry: unknown): string | null {
   if (typeof entry !== "string") return "a path scope entry must be a string";
   const shown = JSON.stringify(entry.length > 80 ? `${entry.slice(0, 80)}…` : entry);
   if (entry.length === 0) return "a path scope entry must not be empty";
-  if (entry.length > MAX_SCOPE_ENTRY_LENGTH) return `path scope entry ${shown} is longer than ${MAX_SCOPE_ENTRY_LENGTH} characters`;
-  if (/[\u0000-\u001f\u007f]/.test(entry)) return `path scope entry ${shown} holds a control character`;
+  if (entry.length > MAX_SCOPE_ENTRY_LENGTH)
+    return `path scope entry ${shown} is longer than ${MAX_SCOPE_ENTRY_LENGTH} characters`;
+  if (/[\u0000-\u001f\u007f]/.test(entry))
+    return `path scope entry ${shown} holds a control character`;
   if (entry.startsWith("/")) return `path scope entry ${shown} must be relative to the brain root`;
   const body = entry.endsWith("/") ? entry.slice(0, -1) : entry;
   const segments = body.split("/");
-  if (segments.some((s) => s === "" || s === "." || s === ".." || s.includes("\\") || s.includes(":"))) {
+  if (
+    segments.some((s) => s === "" || s === "." || s === ".." || s.includes("\\") || s.includes(":"))
+  ) {
     return `path scope entry ${shown} must be a plain relative path: no ".", "..", empty segments, "\\" or ":"`;
   }
   return null;
@@ -82,12 +86,16 @@ export function scopeEntryError(entry: unknown): string | null {
 /** Unicode compatibility case folding, for exclusion matching. */
 const fold = (text: string) => text.normalize("NFKC").toLowerCase();
 
-const matches = (entry: Entry, path: string) => (entry.prefix ? path.startsWith(entry.raw) : path === entry.raw);
+const matches = (entry: Entry, path: string) =>
+  entry.prefix ? path.startsWith(entry.raw) : path === entry.raw;
 
 function parseList(name: "include" | "exclude", list: unknown): Entry[] {
   if (list === undefined) return [];
   if (!Array.isArray(list)) throw new Error(`${name} must be a list of paths`);
-  if (list.length > MAX_SCOPE_ENTRIES) throw new Error(`${name} holds ${list.length} paths; the most it may hold is ${MAX_SCOPE_ENTRIES}`);
+  if (list.length > MAX_SCOPE_ENTRIES)
+    throw new Error(
+      `${name} holds ${list.length} paths; the most it may hold is ${MAX_SCOPE_ENTRIES}`,
+    );
   const entries: Entry[] = [];
   for (const raw of list) {
     const error = scopeEntryError(raw);
@@ -113,7 +121,8 @@ export function parseContextScope(input: ContextScopeInput | undefined): Context
     const key = fold(path);
     return folded.some((entry) => matches(entry, key));
   };
-  const allows = (path: string) => !excludes(path) && (include.length === 0 || include.some((entry) => matches(entry, path)));
+  const allows = (path: string) =>
+    !excludes(path) && (include.length === 0 || include.some((entry) => matches(entry, path)));
 
   return {
     include: include.length > 0 ? include.map((entry) => entry.raw) : null,
