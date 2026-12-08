@@ -1592,19 +1592,30 @@ export function endSafetyCollection(
             );
           });
           if (!valid) continue;
-          for (const occurrenceId of candidate.occurrences) {
-            appendRecord(
-              db,
-              c,
-              crypto.randomUUID(),
-              "exposure",
-              occurrenceId,
-              null,
-              null,
-              "not_delivered",
-              { operationId: candidate.operationId },
-              Date.now(),
-            );
+          // Isolate optional non-delivery settlement in a savepoint so a capacity
+          // or storage refusal (e.g. an unbound collection hitting unboundBytes)
+          // fails closed on not_delivered alone without rolling back ended=1,
+          // tool_reuse, or gapOwedResults.
+          db.exec("SAVEPOINT settle_non_delivery");
+          try {
+            for (const occurrenceId of candidate.occurrences) {
+              appendRecord(
+                db,
+                c,
+                crypto.randomUUID(),
+                "exposure",
+                occurrenceId,
+                null,
+                null,
+                "not_delivered",
+                { operationId: candidate.operationId },
+                Date.now(),
+              );
+            }
+            db.exec("RELEASE SAVEPOINT settle_non_delivery");
+          } catch {
+            db.exec("ROLLBACK TO SAVEPOINT settle_non_delivery");
+            db.exec("RELEASE SAVEPOINT settle_non_delivery");
           }
         }
       }

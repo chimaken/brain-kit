@@ -967,3 +967,74 @@ test("governed Pi worker RPC settles sole-admission partial-write fetch denial a
     await f.close();
   }
 });
+
+test("endSafetyCollection isolates non-delivery capacity failures so ended=1 and gapOwedResults still commit (#4514)", async () => {
+  const f = await safetyHistoryFixture();
+  try {
+    const unboundBinding = crypto.randomUUID();
+    await f.writes.safetyBegin({
+      turnId: "unbound_voyage",
+      bindingId: unboundBinding,
+      sessionId: null,
+      principalId: f.principal.id,
+      backendId: "claude",
+      at: PINNED_CLOCK,
+    });
+    await f.writes.safetyReady("unbound_voyage", "claude", 1);
+    const controller = new AbortController();
+    const collector = createSafetyCollector(f.db, f.writes, {
+      turnId: "unbound_voyage",
+      bindingId: unboundBinding,
+      backendId: "claude",
+      sessionId: () => null,
+      shellProxied: () => true,
+      signal: controller.signal,
+      stop: (error) => controller.abort(error),
+    });
+
+    // One allowed call that still owes its result (so gapOwedResults must commit at safetyEnd).
+    collector.admitting!("owed_call", "WebFetch");
+    await collector.begin("owed_call", "WebFetch", { url: "https://ithaca.example/owed" });
+    await collector.allowed!("owed_call");
+
+    // One partial-write sole-admission fetch denial that qualifies for non-delivery settlement.
+    installObligationFailure(f);
+    collector.admitting!("partial_fetch", "WebFetch");
+    const beginErr = await collector
+      .begin("partial_fetch", "WebFetch", { url: "https://ithaca.example/harbour" })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(beginErr).toBeInstanceOf(Error);
+    await collector.refused!("partial_fetch", true);
+    clearObligationFailure(f);
+
+    // Exhaust global unbound byte capacity via another turn's safety_pending reservation so
+    // appendRecord() inside endSafetyCollection throws SafetyCapacityExhausted.
+    const otherCollection = f.db
+      .query("SELECT id FROM safety_collections WHERE turn_id='voyage'")
+      .get() as { id: string };
+    f.db
+      .query("INSERT INTO safety_pending VALUES(?,?,?,?,?)")
+      .run(crypto.randomUUID(), otherCollection.id, 1024, 4, 9_000_000);
+
+    await f.writes.safetyEnd("unbound_voyage");
+
+    const row = f.db
+      .query("SELECT id, ended, failure FROM safety_collections WHERE turn_id='unbound_voyage'")
+      .get() as { id: string; ended: number; failure: string | null };
+    expect(row.ended, "UNBOUND_CAPACITY_STILL_ENDS_COLLECTION").toBe(1);
+    expect(row.failure, "UNBOUND_CAPACITY_STILL_GAPS_OWED_RESULT").toBe("recording_failed");
+    expect(
+      f.db
+        .query(
+          "SELECT COUNT(*) n FROM safety_records WHERE collection_id=? AND kind='exposure' AND state='not_delivered'",
+        )
+        .get(row.id),
+      "UNBOUND_CAPACITY_FAILS_CLOSED_ON_NOT_DELIVERED",
+    ).toEqual({ n: 0 });
+  } finally {
+    await f.close();
+  }
+});
