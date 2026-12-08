@@ -298,6 +298,7 @@ export async function admitGovernedTurn(run: TurnRun): Promise<GovernedAdmission
       {
         sessionId: turn.sessionId ?? null,
         actor: origin,
+        principalId: turn.principalId,
         model: run.mainModel,
         profile: heldProfile(run),
         workspacesWritable:

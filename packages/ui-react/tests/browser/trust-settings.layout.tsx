@@ -17,13 +17,13 @@ import { BrainUiProvider } from "../../src/root-context.js";
  * | T04 | draft/review | Cancel | idle, focus returns |
  * | T05 | committing | reply lost | uncertain, no replay |
  * | T06 | uncertain | proved receipt | idle, truthful current rule |
- * | T07 | review/uncertain | expired unsent or prepared/not_published | draft |
+ * | T07 | review/uncertain | host-proved expired prepared/not_published (not browser clock) | draft |
  * | T08 | uncertain | unknown receipt, including expired | uncertain |
  * | T09 | uncertain | receipt permanently 404 | receipt-lost |
  * | T10 | uncertain/receipt-lost | Leave as outcome unknown | idle + unknown notice |
  * | T11 | draft/review/uncertain/receipt-lost | read denied (401/403) | idle, no protected draft/bytes; dispatched saves stay unknown |
  * | T12 | any | auth epoch/root replaced | idle, no protected state; same-root unknown count retained |
- * | T13 | preparing/review | readable but owner unavailable | draft, no private/late review |
+ * | T13 | preparing/review or committing/uncertain/receipt-lost | readable but owner unavailable | preparing/review -> draft; dispatched saves drop private review and keep Check save receipt for owner return |
  * | T14 | any edit | read unavailable then recovers | suspended writes -> same edit; preparing -> draft, committing -> uncertain |
  * | T15 | draft/review | required enforcement withdrawn | same edit, writes disabled |
  * | T16 | capability-blocked | required enforcement restored | same intent, writes enabled |
@@ -39,6 +39,7 @@ import { expect, test, vi, type TestContext } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { flushSync } from "react-dom";
 import { PasskeyList } from "../../src/components/settings/passkey-list.js";
+import { SettingsPanel } from "../../src/components/settings/settings-panel.js";
 import { TrustSettingsSection } from "../../src/components/settings/trust-settings-section.js";
 import type { TrustChange, TrustRule, TrustSettingsRead } from "../../src/lib/trust-settings.js";
 import { button, rule, trustScene } from "./trust-settings-fixture.js";
@@ -225,6 +226,52 @@ test("T13 F2 owner downgrade removes the private review, including a late prepar
   await expect.poll(() => s.host.querySelector("pre")).toBeNull();
 });
 
+for (const phase of ["committing", "uncertain", "receipt-lost"] as const)
+  test(`T13 readable owner downgrade during ${phase} retains Check save receipt when owner authority returns without replay`, async (ctx) => {
+    const s = await prepared(ctx);
+    if (phase === "committing") {
+      s.holdCommit();
+      await button("Save rule").click();
+      await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/commit")).length).toBe(1);
+    } else {
+      s.loseReply();
+      await button("Save rule").click();
+      await expect.element(button("Check save receipt")).toBeVisible();
+      if (phase === "receipt-lost") {
+        s.failReceipt(404);
+        await button("Check save receipt").click();
+      }
+    }
+
+    s.setRead({ mutationAllowed: false });
+    window.dispatchEvent(new Event("focus"));
+    await expect.poll(() => s.host.textContent).toContain("Read-only.");
+    expect(s.host.querySelector("pre")).toBeNull();
+    await expect.element(button("Review change")).not.toBeInTheDocument();
+    await expect.element(button("Save rule")).not.toBeInTheDocument();
+    await expect.element(button("Cancel")).toBeDisabled();
+    await expect.element(button("Check save receipt")).toBeDisabled();
+    await expect.element(button("Leave as outcome unknown")).toBeEnabled();
+
+    if (phase === "committing") {
+      s.releaseCommit();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      expect(s.host.textContent).not.toContain("Publication proved");
+    }
+    if (phase === "receipt-lost") s.failReceipt(0);
+
+    s.setRead({ mutationAllowed: true });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Check save receipt")).toBeEnabled();
+    await expect.element(button("Review change")).not.toBeInTheDocument();
+    await button("Check save receipt").click();
+    await expect.element(button("Edit https://example.org:443")).toBeVisible();
+    expect(s.host.textContent).toContain("Publication proved");
+    expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+  });
+
 test("F3 expired prepared reviews recover without replaying a commit", async (ctx) => {
   const s = await prepared(ctx);
   s.expireHostReview();
@@ -307,12 +354,73 @@ for (const status of [403, 503])
         .toHaveValue("https://example.org");
   });
 
-test("T07 F3 locally expired unsent review returns to the draft without dispatch", async (ctx) => {
+test("T07 browser clock ahead of host does not reject an unsent review locally while host-marked expiry avoids dispatch", async (ctx) => {
   const s = await prepared(ctx);
   vi.setSystemTime(Date.now() + 900_001);
   await button("Save rule").click();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+
+  s.prepareHostExpired();
+  await button("Add origin").click();
+  await page.getByLabelText("Origin", { exact: true }).fill("https://troy.example.org");
+  await button("Review change").click();
+  await expect.element(button("Save rule")).toBeVisible();
+  await button("Save rule").click();
   await expect.element(button("Review change")).toBeEnabled();
-  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(0);
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+});
+
+test("T07 browser clock ahead of host keeps a dispatched save uncertain until host evidence proves expiry", async (ctx) => {
+  const s = await prepared(ctx);
+  s.loseBeforeCommit();
+  await button("Save rule").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+
+  // Browser clock jumps ahead of review.expiresAt while the host has not expired the review.
+  vi.setSystemTime(Date.now() + 900_001);
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  await expect.element(button("Cancel")).toBeDisabled();
+  await expect.element(button("Review change")).not.toBeInTheDocument();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+  expect(s.host.textContent).not.toContain("Review expired");
+
+  // Older hosts omitting review.expired also stay uncertain rather than trusting browser time.
+  s.omitReviewExpired();
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  await expect.element(button("Cancel")).toBeDisabled();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+
+  // Once host evidence proves the prepared review expired, return safely to draft without replay.
+  s.expireHostReview();
+  await button("Check save receipt").click();
+  await expect.element(button("Review change")).toBeEnabled();
+  await expect.element(button("Cancel")).toBeEnabled();
+  expect(s.host.textContent).toContain("Nothing was published");
+  expect(s.host.textContent).not.toContain("Save is not confirmed");
+  await button("Cancel").click();
+  expect(s.host.textContent).not.toContain("Save is not confirmed");
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+});
+
+test("T07 browser clock ahead of host stays uncertain until host proves a delayed commit", async (ctx) => {
+  const s = await prepared(ctx);
+  s.loseBeforeCommit();
+  await button("Save rule").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+
+  vi.setSystemTime(Date.now() + 900_001);
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+
+  s.proveCommitOnHost();
+  await button("Check save receipt").click();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(s.host.textContent).toContain("Publication proved");
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
 });
 
 test("T07 F3 expired prepared receipt proves an interrupted commit can leave review", async (ctx) => {
@@ -901,6 +1009,294 @@ for (const missing of ["capabilities", "originRules"] as const)
       )
       .toBeVisible();
     await expect.element(button("Remove https://example.org:443")).toBeEnabled();
+    expect(
+      s.calls.filter((c) => c.path.endsWith("/prepare") || c.path.endsWith("/commit")),
+    ).toHaveLength(0);
+  });
+
+const validBaseRead = {
+  revision: "1",
+  policyHash: "a".repeat(64),
+  error: null,
+  rules: [rule],
+  origins: [rule],
+  repositories: [],
+  instances: { [rule.id]: "birth-1" },
+  mutationAllowed: true,
+  capabilities: {
+    originRules: true,
+    recipientRules: true,
+    repositoryRules: false,
+    repositoryIdentity: true,
+    readOnlyReason: null,
+  },
+} satisfies TrustSettingsRead;
+
+for (const [label, malformed] of [
+  ["missing origins", { ...validBaseRead, origins: undefined }],
+  ["non-array repositories", { ...validBaseRead, repositories: {} }],
+  ["non-array rules", { ...validBaseRead, rules: "not-an-array" }],
+  [
+    "malformed rule element",
+    {
+      ...validBaseRead,
+      rules: [
+        {
+          id: "broken",
+          label: "Broken",
+          incomingContent: true,
+          recipientWhileRestricted: false,
+          selector: { kind: "web_origin", origin: "not-a-valid-origin" },
+        },
+      ],
+      origins: [
+        {
+          id: "broken",
+          label: "Broken",
+          incomingContent: true,
+          recipientWhileRestricted: false,
+          selector: { kind: "web_origin", origin: "not-a-valid-origin" },
+        },
+      ],
+    },
+  ],
+  [
+    "rule omitting boolean flags",
+    {
+      ...validBaseRead,
+      rules: [{ id: "ithaca", label: "Ithaca", selector: rule.selector }],
+      origins: [{ id: "ithaca", label: "Ithaca", selector: rule.selector }],
+    },
+  ],
+  [
+    "inconsistent list partition",
+    {
+      ...validBaseRead,
+      rules: [rule],
+      origins: [],
+      repositories: [],
+    },
+  ],
+] as const)
+  test(`malformed trust-settings read (${label}) degrades to unavailable, fences writes and recovers`, async (ctx) => {
+    const s = await prepared(ctx);
+    expect(s.host.querySelector("pre")).not.toBeNull();
+    s.setRawRead(malformed);
+    window.dispatchEvent(new Event("focus"));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Trust settings unavailable. No configured rule is confirmed active.");
+    await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+    expect(s.host.textContent).not.toContain("No rules configured.");
+    expect(s.host.querySelector("pre")).toBeNull();
+    await expect.element(button("Save rule")).toBeDisabled();
+    expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(0);
+
+    // Recovers cleanly to a valid empty policy (distinct from malformed) and to a valid populated read.
+    s.setRead({ revision: "0", policyHash: null, rules: [], instances: {} });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await expect
+      .element(
+        page
+          .getByText("No rules configured. No sources gain trust from this list.", { exact: true })
+          .first(),
+      )
+      .toBeVisible();
+    await expect.element(button("Save rule")).toBeEnabled();
+
+    await button("Cancel").click();
+    s.setRead({ revision: "2", policyHash: "b".repeat(64), rules: [rule] });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Edit https://example.org:443")).toBeEnabled();
+  });
+
+test("composed Settings stays mounted on malformed trust-settings reads and recovers on valid read", async (ctx) => {
+  const s = await scene(ctx, 1280, "dark", [rule]);
+  let trustPayload: unknown = { ...validBaseRead, origins: undefined };
+  const composed = createBrainUiRoot({
+    storage: null,
+    request: async (url) => {
+      const path = new URL(String(url), location.href).pathname;
+      if (path.endsWith("/trust-settings")) return Response.json(trustPayload);
+      if (path.endsWith("/agent-policy"))
+        return Response.json({ error: "Not configured" }, { status: 404 });
+      if (path.endsWith("/passkey/list")) return Response.json({ credentials: [] });
+      if (path.endsWith("/tool-permissions")) return Response.json({ tools: [] });
+      return Response.json({
+        models: [],
+        customModels: [],
+        discovery: { enabled: false },
+        providers: [],
+        tools: [],
+        principals: [],
+        credentials: [],
+        skills: [],
+        enabled: [],
+        available: [],
+      });
+    },
+  });
+  ctx.onTestFinished(() => composed.dispose());
+  composed.stores.ui.getState().openSettings("security");
+  s.draw(
+    <BrainUiProvider root={composed}>
+      <SettingsPanel open onClose={() => {}} />
+    </BrainUiProvider>,
+  );
+  await import("../../src/components/settings/passkey-tab.js");
+  await expect
+    .element(page.getByRole("heading", { name: "Source trust and data sending", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Trust settings unavailable. No configured rule is confirmed active.");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(page.getByRole("tabpanel").element().textContent).not.toContain("No rules configured.");
+  // Settings frame and sibling Security controls remain mounted and intact.
+  await expect.element(page.getByRole("tab", { name: "Security", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("tab", { name: "Models", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Sign out everywhere", exact: true }))
+    .toBeVisible();
+
+  // Recovery from a prior malformed read restores normal trust rendering inside Settings.
+  trustPayload = validBaseRead;
+  window.dispatchEvent(new Event("focus"));
+  await expect.element(button("Edit https://example.org:443")).toBeEnabled();
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+});
+
+for (const nonBoolean of ["false", 1] as const)
+  test(`truthy non-boolean capability (${JSON.stringify(nonBoolean)}) keeps enforcement-dependent actions disabled`, async (ctx) => {
+    const repoRule: TrustRule = {
+      id: "navigation",
+      label: "Navigation",
+      incomingContent: true,
+      recipientWhileRestricted: false,
+      selector: {
+        kind: "github_repository",
+        host: "github.com",
+        owner: "odysseus",
+        repository: "navigation",
+        repositoryId: "12",
+      },
+    };
+    const s = await scene(ctx, 320, "light", [rule, repoRule]);
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      capabilities: {
+        originRules: nonBoolean,
+        recipientRules: nonBoolean,
+        repositoryRules: nonBoolean,
+        repositoryIdentity: nonBoolean,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeDisabled();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect
+      .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
+      .toBeDisabled();
+    await expect
+      .element(
+        page.getByText(
+          "Origin enforcement unavailable. Configured origins are not confirmed active.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Recipient enforcement unavailable; configured permission is not confirmed active.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText(/Repository enforcement unavailable\./)).toBeVisible();
+    await expect.element(button("Remove https://example.org:443")).toBeEnabled();
+
+    // Isolate repositoryRules with repositoryIdentity strictly true so truthy non-true repositoryRules
+    // still shows the unavailability notice and disables repository writes.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      capabilities: {
+        originRules: true,
+        recipientRules: true,
+        repositoryRules: nonBoolean,
+        repositoryIdentity: true,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeEnabled();
+    await expect.element(page.getByText(/Repository enforcement unavailable\./)).toBeVisible();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect
+      .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
+      .toBeDisabled();
+
+    // Even when originRules and repositoryRules are strictly true, truthy non-true recipientRules
+    // keeps the recipient checkbox disabled and truthy non-true repositoryIdentity keeps repository writes disabled.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      capabilities: {
+        originRules: true,
+        recipientRules: nonBoolean,
+        repositoryRules: true,
+        repositoryIdentity: nonBoolean,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeEnabled();
+    await expect
+      .element(page.getByText(/Repository enforcement unavailable\./))
+      .not.toBeInTheDocument();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect
+      .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
+      .toBeDisabled();
+    await button("Add origin").click();
+    await expect
+      .element(page.getByRole("checkbox", { name: /Allow sending data while restricted/ }))
+      .toBeDisabled();
+    await button("Cancel").click();
+
+    // Even when all capabilities are strictly true, truthy non-true mutationAllowed keeps writes disabled.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      mutationAllowed: nonBoolean,
+      capabilities: {
+        originRules: true,
+        recipientRules: true,
+        repositoryRules: true,
+        repositoryIdentity: true,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeDisabled();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect.element(button("Remove https://example.org:443")).toBeDisabled();
     expect(
       s.calls.filter((c) => c.path.endsWith("/prepare") || c.path.endsWith("/commit")),
     ).toHaveLength(0);

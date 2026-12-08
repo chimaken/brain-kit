@@ -5686,6 +5686,11 @@ asynchronous. On the `TurnJournal` reachable through `WsHost.journal`:
   `bindModel` still answers synchronously, from the active turn's binding.
 - `ready` settles once startup recovery has committed. It rejects with the
   refusal that `createTurnJournal` used to throw.
+- `begin` (via its options object) and `reserveRevert` accept optional
+  `principalId?: string | null` to record the executing principal on the turn
+  row, and `turnPrincipal(sessionId, turnId)` returns the recorded principal ID
+  or `null` when absent or unattributed (`createTurnJournal`,
+  `packages/ui-server/src/brain/turn-journal.ts`).
 
 `AwaitableActivityStore` is the Activity store as the hosted server holds it.
 Its reads are the `ActivityStore` reads. Its writes may return promises that
@@ -6103,9 +6108,22 @@ and per-request receipt reads retain the live owner checks. Mixed-version hosts
 that omit `mutationAllowed` are read-only in the UI. List reads recheck live
 principal usability after the brain-lock wait: a revoked or expired caller gets
 no policy facts. Losing owner availability invalidates private review bytes and
-pending mutation replies; a failed list refresh disables writes until a fresh
-successful read. Expired, uncommitted prepared reviews can be discarded without
-republishing, while unknown publication remains uncertain. The list's optional `instances` maps each rule ID to an observation-only source
+pending mutation replies; a readable downgrade (`mutationAllowed !== true`)
+during a dispatched save (`committing`, `uncertain` or `receipt-lost`) drops
+private review bytes while keeping the receipt request ID so "Check save
+receipt" returns when owner authority is restored without replaying the save,
+and a failed list refresh disables writes until a fresh successful read.
+Operation responses (`/api/trust-settings/prepare`, `/api/trust-settings/commit`
+and `/api/trust-settings/:request`) include the additive boolean
+`review.expired`, evaluated against the host clock under the brain lock
+(`readCurrent`, `packages/ui-server/src/brain/trust-settings.ts`; optional
+`expired` field on `TrustOperation`,
+`packages/ui-react/src/lib/trust-settings.ts`). Only host-proved expiry
+(`review.expired === true` on a `prepared`/`not_published` receipt or a
+`request_expired` commit refusal) lets the UI discard a review as unpublished;
+browser clocks ahead of the host and older hosts that omit `review.expired`
+leave a dispatched save uncertain until host evidence establishes its outcome,
+while unknown publication remains uncertain. The list's optional `instances` maps each rule ID to an observation-only source
 incarnation token captured with that policy. It grants no publication authority.
 An edit/remove draft can refresh across unrelated trust revisions only when its
 selected rule bytes and incarnation are unchanged. A changed/missing incarnation

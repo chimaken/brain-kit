@@ -758,18 +758,25 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
       }
       for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
       const finalPlan = outward(toolName, effectiveInput, safety);
+      const approved = shown || (outwardPlan.needsApproval && perUseDecision?.behavior === "allow");
       const refusal = commitOutwardPlan(finalPlan, {
         bridge: req.bridge,
         safety,
         before: snapshot,
-
-        approved: shown || (outwardPlan.needsApproval && perUseDecision?.behavior === "allow"),
+        approved,
         signal: req.signal,
       });
       observe(finalPlan, toolName, effectiveInput, opts.toolUseID, refusal ? "refused" : decision);
       if (refusal) {
         turnLock.releaseForTool(opts.toolUseID);
         return { behavior: "deny", message: refusal };
+      }
+      if (approved || finalPlan.rules.some(Boolean)) {
+        outwardAdmissions.set(opts.toolUseID, {
+          toolName,
+          input: JSON.stringify(effectiveInput),
+          kind: approved ? "per-use" : "standing",
+        });
       }
     } else {
       observe(outward(toolName, input), toolName, input, opts.toolUseID, decision);
@@ -1217,6 +1224,13 @@ function createRewriteHooks(ctx: PermissionContext, options: PermissionWiringOpt
               permissionDecisionReason: finalRefusal,
             },
           };
+        if (finalPlan.rules.some(Boolean)) {
+          ctx.outwardAdmissions.set(args[0].tool_use_id, {
+            toolName,
+            input: JSON.stringify(output.hookSpecificOutput.updatedInput),
+            kind: "standing",
+          });
+        }
       }
       return output;
     };
@@ -1321,21 +1335,37 @@ export function createPermissionWiring(
       }
       if (result?.behavior === "allow") {
         const effective = result.updatedInput ?? input;
+        const admission = ctx.outwardAdmissions.get(opts.toolUseID);
+        const standingAdmitted =
+          admission?.kind === "standing" &&
+          admission.toolName === toolName &&
+          admission.input === JSON.stringify(effective);
+        ctx.outwardAdmissions.delete(opts.toolUseID);
+        const signal = opts.signal ? AbortSignal.any([req.signal, opts.signal]) : req.signal;
         const validate = () => {
           req.signal.throwIfAborted();
           opts.signal?.throwIfAborted();
+          const finalPlan = outward(toolName, effective);
           return (
             safetyAdmissionRefusal(safety, before) ??
-            (outward(toolName, effective).classification.actions.length
-              ? outwardAdmissionRefusal(safety, before)
-              : null)
+            (standingAdmitted
+              ? commitOutwardPlan(finalPlan, {
+                  bridge: req.bridge,
+                  safety,
+                  before,
+                  approved: false,
+                  signal,
+                })
+              : finalPlan.classification.actions.length
+                ? outwardAdmissionRefusal(safety, before)
+                : null)
           );
         };
         await admitToolDispatch({
           inputSafety: req.bridge.inputSafety,
           toolUseId: opts.toolUseID,
           validate,
-          pending: () => safety?.pendingRecording?.(before, req.signal) ?? [],
+          pending: () => safety?.pendingRecording?.(before, signal) ?? [],
           dispatchesNow: true,
         });
       }
@@ -1396,30 +1426,41 @@ export function createPermissionWiring(
       }
 
       output = await hook(...args);
-      let waited = false;
       const signal = AbortSignal.any([req.signal, args[2].signal]);
       for (const pending of safety?.pendingRecording?.(snapshot, signal) ?? []) {
-        waited = true;
         await pending;
       }
-      if (waited && args[0].hook_event_name === "PreToolUse") {
-        const admission = ctx.outwardAdmissions.get(args[0].tool_use_id);
-        if (admission?.kind === "standing" && admission.toolName === args[0].tool_name) {
-          const stale = commitOutwardPlan(
-            ctx.outward(admission.toolName, JSON.parse(admission.input), safety),
-            { bridge: req.bridge, safety, before: snapshot, approved: false, signal },
-          );
-          if (stale) throw new Error(stale);
-        }
-      }
+      const alreadyDenied =
+        "hookSpecificOutput" in output &&
+        output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
+        output.hookSpecificOutput.permissionDecision === "deny";
       const outwardInput =
         "hookSpecificOutput" in output && output.hookSpecificOutput?.hookEventName === "PreToolUse"
           ? output.hookSpecificOutput.updatedInput
           : undefined;
+      const effectiveInput =
+        args[0].hook_event_name === "PreToolUse" ? (outwardInput ?? args[0].tool_input) : undefined;
       const finalOutward =
         args[0].hook_event_name === "PreToolUse"
-          ? outward(args[0].tool_name, outwardInput ?? args[0].tool_input)
+          ? outward(args[0].tool_name, effectiveInput)
           : undefined;
+      if (!alreadyDenied && args[0].hook_event_name === "PreToolUse") {
+        const admission = ctx.outwardAdmissions.get(args[0].tool_use_id);
+        if (admission?.kind === "standing" && admission.toolName === args[0].tool_name) {
+          const standingPlan =
+            admission.input === JSON.stringify(effectiveInput)
+              ? finalOutward!
+              : ctx.outward(admission.toolName, JSON.parse(admission.input), safety);
+          const stale = commitOutwardPlan(standingPlan, {
+            bridge: req.bridge,
+            safety,
+            before: snapshot,
+            approved: false,
+            signal,
+          });
+          if (stale) throw new Error(stale);
+        }
+      }
       const refusal =
         safetyAdmissionRefusal(safety, snapshot) ??
         (args[0].hook_event_name === "PreToolUse" &&

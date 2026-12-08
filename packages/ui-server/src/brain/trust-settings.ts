@@ -215,6 +215,7 @@ export function createTrustSettings(options: {
     root = resolve(options.root);
   }
   const brain = hash(root);
+  const preparationAvailable = () => process.platform === "linux";
   const capabilities = {
     ...TRUST_RUNTIME_CAPABILITIES,
     repositoryIdentity: !!options.github,
@@ -618,6 +619,7 @@ export function createTrustSettings(options: {
         diff: exactDiff(payload.base, payload.proposed),
         reviewedBytesHash: payload.proposedHash,
         expiresAt: r.expires_at,
+        expired: r.expires_at < now(),
         repositoryIdentity: payload.githubIdentity ?? null,
         includesFutureRepositories: payload.rule?.selector.kind === "github_owner",
       },
@@ -632,6 +634,11 @@ export function createTrustSettings(options: {
     );
   };
   return {
+    /** Whether protected Settings preparation can run on this host platform. */
+    preparationAvailable,
+    /** Whether this host can both prepare and enforce a future origin rule. */
+    futureRulesAvailable: () =>
+      preparationAvailable() && capabilities.originRules && capabilities.recipientRules,
     /** Stop the policy watch and the recovery retry timer; no later read starts either again. */
     close() {
       closed = true;
@@ -794,11 +801,11 @@ export function createTrustSettings(options: {
       principal: string,
       raw: unknown,
       signal?: AbortSignal,
-      safetyReview?: Payload["safetyReview"],
+      safetyReview?: Payload["safetyReview"] | (() => Promise<Payload["safetyReview"]>),
     ) {
       const auth = authority(principal),
         input = TrustPrepareSchema.parse(raw);
-      if (process.platform !== "linux") throw new TrustSettingsError("unavailable", 503);
+      if (!preparationAvailable()) throw new TrustSettingsError("unavailable", 503);
       // Names/IDs supplied by browsers cannot create repository identity proof.
       // Removal remains possible even while repository qualification is unavailable.
       if (
@@ -877,7 +884,7 @@ export function createTrustSettings(options: {
           196608
         )
           throw new TrustSettingsError("capacity", 503);
-        const payload: Payload = {
+        const basePayload: Payload = {
           input,
           reviewId: id(),
           proposed,
@@ -885,8 +892,36 @@ export function createTrustSettings(options: {
           base,
           topology: identity,
           rule: change.action === "remove" ? null : change.rule,
-          ...(safetyReview ? { safetyReview } : {}),
           ...(githubIdentity ? { githubIdentity } : {}),
+        };
+        let resolvedSafetyReview: Payload["safetyReview"];
+        if (typeof safetyReview === "function") {
+          signal?.throwIfAborted();
+          const at = now();
+          const total = options.db
+            .query(
+              "SELECT count(*) n, coalesce(sum(payload_bytes + 16384),0) bytes FROM trust_settings_operations WHERE retain_until >= ?",
+            )
+            .get(at) as { n: number; bytes: number };
+          const pending = options.db
+            .query(
+              "SELECT count(*) n, coalesce(sum(principal_id = ?),0) own FROM trust_settings_operations WHERE brain_id = ? AND stage = 'prepared' AND expires_at >= ? AND retain_until >= ?",
+            )
+            .get(principal, brain, at, at) as { n: number; own: number };
+          if (
+            total.n >= 10000 ||
+            total.bytes + Buffer.byteLength(JSON.stringify(basePayload)) + 32768 > 16777216 ||
+            pending.n >= 256 ||
+            pending.own >= 32
+          )
+            throw new TrustSettingsError("capacity", 503);
+          resolvedSafetyReview = await safetyReview();
+        } else {
+          resolvedSafetyReview = safetyReview;
+        }
+        const payload: Payload = {
+          ...basePayload,
+          ...(resolvedSafetyReview ? { safetyReview: resolvedSafetyReview } : {}),
         };
         const receipt: Receipt = {
           version: 1,
