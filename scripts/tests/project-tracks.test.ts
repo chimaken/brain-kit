@@ -56,6 +56,7 @@ describe("TRACKS", () => {
     [3597, "Hardening"],
     [3598, "Hardening"],
     [3690, "Voice"],
+    [5635, "Reliability"],
   ];
 
   test.each(expected)("#%d is on the %s track", (number, track) => {
