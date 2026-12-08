@@ -36,9 +36,17 @@ declare global {
   }
 }
 
-function designFontInputs() {
+function designFontInputs(style: Element) {
+  if (
+    !(style instanceof HTMLStyleElement) ||
+    !style.isConnected ||
+    style !== document.querySelector("style[data-design-fonts]") ||
+    !style.sheet
+  )
+    throw new Error("Locked design font stylesheet must stay installed");
   return {
-    css: document.querySelector("style[data-design-fonts]")?.textContent,
+    css: style.textContent,
+    rules: Array.from(style.sheet.cssRules, (rule) => rule.cssText),
     faces: Array.from(
       document.fonts,
       (face) => `${face.family}|${face.weight}|${face.style}`,
@@ -117,11 +125,17 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][], number | null],
     viewport,
     reducedMotion: "reduce",
   });
-  const captureTimeout = watchdogMs(1_000, ctx.project.config.env);
-  const closeAllowance = watchdogMs(500, ctx.project.config.env);
-  // Leave time for the screenshot and context close before Vitest ends the case.
-  const timeout =
-    deadline === null ? 0 : Math.max(1, deadline - Date.now() - captureTimeout - closeAllowance);
+  const remaining = deadline === null ? Number.POSITIVE_INFINITY : deadline - Date.now();
+  // Keep most of a short deadline for the case while leaving time for a capture and close.
+  const captureTimeout = Math.min(
+    watchdogMs(1_000, ctx.project.config.env),
+    Math.max(1, Math.floor(remaining / 10)),
+  );
+  const closeAllowance = Math.min(
+    watchdogMs(500, ctx.project.config.env),
+    Math.max(1, Math.floor(remaining / 20)),
+  );
+  const timeout = deadline === null ? 0 : Math.max(1, remaining - captureTimeout - closeAllowance);
   const timeoutReason = "Keyboard hints live fixture timed out";
   let page: Page | undefined;
   let timedClose: Promise<void> | undefined;
@@ -200,6 +214,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][], number | null],
     page.setDefaultTimeout(timeout);
     await page.route(url, (route) => route.fulfill({ contentType: "text/html", body: html }));
     await page.goto(url, { timeout });
+    const fontStyle = await page.locator("style[data-design-fonts]").elementHandle();
     await page.addStyleTag({ content: styles });
     await page.evaluate(async (faces) => {
       for (const { family, weight, style } of faces) {
@@ -212,7 +227,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][], number | null],
       }
       await document.fonts.ready;
     }, previewFaces);
-    const fontInputs = await page.evaluate(designFontInputs);
+    const fontInputs = await fontStyle.evaluate(designFontInputs);
     assert.equal(fontInputs.css, fontCss, "locked design font stylesheet");
     const probes = await page.evaluateHandle(appendDesignFontProbes, previewFaces);
     const actualFonts = await paintedDesignFonts(
@@ -349,7 +364,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][], number | null],
           fixture.dispose();
         });
         assert.deepEqual(
-          await page.evaluate(designFontInputs),
+          await fontStyle.evaluate(designFontInputs),
           fontInputs,
           "design font inputs remain stable through fixture cleanup",
         );
