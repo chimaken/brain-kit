@@ -55,6 +55,7 @@ import { HOST_STOP_REASONS } from "../src/ws/host-stop";
 import { createSessionCatalog } from "../src/ws/session-catalog";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { testAuthorization } from "./helpers/principal";
+import { STALE_SAFETY_ADMISSION } from "@schlessera/brain-ui-sdk/internal";
 import { requestToolPermission } from "@schlessera/brain-ui-sdk/server";
 import { NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 import { handleToolApproval, handleToolDenial } from "../src/ws/handlers/tool-permission";
@@ -3550,6 +3551,437 @@ for (const seeded of [false, true])
           await f.close();
         }
       });
+for (const invalidation of ["evidence", "trust", "authority"] as const)
+  test(`host card opened after pending recording settles records root revision at card creation (invalidation=${invalidation})`, async () => {
+    const f = await fixture(false),
+      raised = Promise.withResolvers<void>(),
+      waiting = Promise.withResolvers<void>();
+    const store = createActivityStore(f.db);
+    let principalAuthorized = true;
+    const host = new WsHost({
+      brainPath: f.root,
+      registry: createStaticBackendRegistry([makeFakeBackend({ id: "claude" })], "claude"),
+      catalog: createSessionCatalog(() => f.db),
+      isPrincipalAuthorized: (id) => principalAuthorized && id === f.principal.id,
+      safetyTrust: {
+        revision: () => f.safety.read().trustRevision,
+        subscribe: (callback) => f.safety.subscribe(callback),
+      },
+      activity: {
+        store,
+        stream: createActivityStream(store),
+        governanceDb: f.db,
+        governanceWrites: f.writes,
+      },
+    });
+    const authorization = host.coordinator.openAuthorization({
+      principalId: f.principal.id,
+      valid: true,
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    });
+    const turn = {
+      turnId: "voyage",
+      principalId: f.principal.id,
+      authorization,
+      startedAt: 1,
+      sessionId: "ithaca",
+      abortController: f.controller,
+      queue: [],
+    } as unknown as RunningTurn;
+    const frames: ServerMessage[] = [];
+    const ws = {
+      send(text: string) {
+        const frame = JSON.parse(text) as ServerMessage;
+        frames.push(frame);
+        if (frame.type === "tool_approval_request") raised.resolve();
+      },
+    };
+    host.clients.add(ws, f.principal.id);
+    const bridge = {
+      emit() {},
+      inputSafety: f.collector,
+      admissionSafety: f.safety,
+    } as unknown as BackendBridge;
+    Object.assign(
+      bridge,
+      createPermissions(
+        createBridgeContext(host, turn, {
+          promptText: "Return to Ithaca",
+          backendId: "claude",
+        }),
+        () => bridge,
+      ),
+    );
+    const originalSubscribe = f.safety.subscribe;
+    let holding = false,
+      pendingWaitSubscriptions = 0;
+    let settle: (() => Promise<void>) | undefined;
+    let work: Promise<Awaited<ReturnType<BackendBridge["requestPermission"]>>> | undefined;
+    f.safety.subscribe = (changed) => {
+      const release = originalSubscribe(changed);
+      if (holding) {
+        pendingWaitSubscriptions++;
+        waiting.resolve();
+      }
+      return release;
+    };
+    try {
+      await f.add("before_pending_card");
+      holding = true;
+      settle = await holdSiblingEvidence(f.writer, f.writes, "voyage", f.bindingId, "ithaca");
+      expect(f.state().reasons).toContain("recording_pending");
+      const preSettlementRoot = f.safety.read();
+      expect(preSettlementRoot.recordingPending).toBe(true);
+      expect(preSettlementRoot.recordingAvailable).toBe(false);
+
+      const id = `post-settlement-card-${invalidation}`;
+      f.collector.admitting!(id, "Bash");
+      const causal = f.collector.forAdmission!(id, "Bash", f.safety);
+      work = bridge.requestPermission({
+        toolUseId: id,
+        toolName: "Bash",
+        kind: "command",
+        input: { command },
+        description: "Review the outward command",
+      });
+
+      await Promise.race([
+        waiting.promise,
+        work.then((result) => {
+          throw new Error("HOST_CARD_MUST_WAIT_FOR_PENDING_RECORDING " + JSON.stringify(result));
+        }),
+      ]);
+      expect(pendingWaitSubscriptions).toBeGreaterThan(0);
+      expect(frames.filter((frame) => frame.type === "tool_approval_request")).toHaveLength(0);
+
+      holding = false;
+      const releasePending = settle;
+      settle = undefined;
+      await releasePending();
+
+      await Promise.race([
+        raised.promise,
+        work.then((result) => {
+          throw new Error("HOST_CARD_MUST_OPEN_AFTER_PENDING_SETTLES " + JSON.stringify(result));
+        }),
+      ]);
+
+      const rootAtCardCreation = f.safety.read();
+      const causalAtCardCreation = causal.read();
+      expect(rootAtCardCreation.recordingAvailable).toBe(true);
+      expect(
+        rootAtCardCreation.evidenceRevision,
+        "POST_SETTLEMENT_ROOT_REVISION_DIFFERS_FROM_PRE_SETTLEMENT",
+      ).not.toBe(preSettlementRoot.evidenceRevision);
+      expect(
+        rootAtCardCreation.evidenceRevision,
+        "ROOT_REVISION_DIFFERS_FROM_CAUSAL_LOCAL_REVISION",
+      ).not.toBe(causalAtCardCreation.evidenceRevision);
+
+      // Own input advances the root snapshot without expiring this exact causal card.
+      await f.collector.begin(id, "Bash", { command });
+      expect(f.safety.read().evidenceRevision).not.toBe(rootAtCardCreation.evidenceRevision);
+      expect(causal.read()).toEqual(causalAtCardCreation);
+      expect(host.coordinator.pendingApprovals.has(id)).toBe(true);
+      expect(
+        queryGovernanceEvents(f.db, {
+          sessionId: "ithaca",
+          kinds: ["safety_admission_expired"],
+          limit: 20,
+        }),
+      ).toHaveLength(0);
+
+      if (invalidation === "evidence") {
+        await f.add("independent_after_settlement");
+      } else if (invalidation === "trust") {
+        f.remove();
+        f.remove();
+      } else {
+        principalAuthorized = false;
+        f.revoke();
+        await host.revokePrincipals([f.principal.id], 1008, "Revoked");
+      }
+
+      const decision = await work;
+      expect(decision, "INVALIDATED_CARD_DOES_NOT_DISPATCH").toEqual({
+        behavior: "deny",
+        message: STALE_SAFETY_ADMISSION,
+      });
+      expect(host.coordinator.claimApproval(id)).toBeUndefined();
+      expect(host.coordinator.resolvedApprovals.get(id)).toMatchObject({
+        outcome: "expired",
+        expiryCause: "safety_changed",
+      });
+
+      // A late approval reply after invalidation cannot reopen or dispatch the card.
+      await handleToolApproval(
+        {
+          host,
+          ws,
+          requireEcho: true,
+          connection: { principal: f.principal, authorization },
+        } as never,
+        { type: "tool_approval", toolUseId: id, turnId: "voyage", channel: "card" },
+      );
+      await f.collector.refused!(id, true);
+      await expect(f.collector.allowed!(id)).rejects.toThrow();
+
+      expect(frames.filter((frame) => frame.type === "tool_approval_request")).toHaveLength(1);
+      const events = queryGovernanceEvents(f.db, {
+        sessionId: "ithaca",
+        kinds: ["safety_admission_expired"],
+        limit: 20,
+      });
+      expect(events, "EXACT_CARD_EXPIRES_ONCE").toHaveLength(1);
+      expect(
+        events[0]?.payload,
+        "EXPIRY_RECEIPT_NAMES_POST_SETTLEMENT_ROOT_REVISION",
+      ).toMatchObject({
+        toolUseId: id,
+        evidenceRevision: rootAtCardCreation.evidenceRevision,
+        trustRevision: rootAtCardCreation.trustRevision,
+        authorityEpoch: rootAtCardCreation.authorityEpoch,
+        reason: "safety_changed",
+      });
+      expect(events[0]?.payload.evidenceRevision).not.toBe(preSettlementRoot.evidenceRevision);
+      expect(events[0]?.payload.evidenceRevision).not.toBe(causalAtCardCreation.evidenceRevision);
+    } finally {
+      holding = false;
+      f.safety.subscribe = originalSubscribe;
+      await settle?.();
+      authorization.release();
+      host.close();
+      await work;
+      await f.close();
+    }
+  });
+test("host policy card opened after pending recording settles records root revision at card creation", async () => {
+  const f = await fixture(false),
+    raised = Promise.withResolvers<void>(),
+    waiting = Promise.withResolvers<void>();
+  const store = createActivityStore(f.db);
+  const host = new WsHost({
+    brainPath: f.root,
+    registry: createStaticBackendRegistry([makeFakeBackend({ id: "claude" })], "claude"),
+    catalog: createSessionCatalog(() => f.db),
+    isPrincipalAuthorized: (id) => id === f.principal.id,
+    safetyTrust: {
+      revision: () => f.safety.read().trustRevision,
+      subscribe: (callback) => f.safety.subscribe(callback),
+    },
+    activity: {
+      store,
+      stream: createActivityStream(store),
+      governanceDb: f.db,
+      governanceWrites: f.writes,
+    },
+  });
+  const authorization = host.coordinator.openAuthorization({
+    principalId: f.principal.id,
+    valid: true,
+    expiresAt: Number.MAX_SAFE_INTEGER,
+  });
+  const turn = {
+    turnId: "voyage",
+    principalId: f.principal.id,
+    authorization,
+    startedAt: 1,
+    sessionId: "ithaca",
+    abortController: f.controller,
+    queue: [],
+  } as unknown as RunningTurn;
+  const ws = {
+    send(text: string) {
+      if (JSON.parse(text).type === "tool_approval_request") raised.resolve();
+    },
+  };
+  host.clients.add(ws, f.principal.id);
+  const bridge = {
+    emit() {},
+    inputSafety: f.collector,
+    admissionSafety: f.safety,
+  } as unknown as BackendBridge;
+  Object.assign(
+    bridge,
+    createPermissions(
+      createBridgeContext(host, turn, {
+        promptText: "Return to Ithaca",
+        backendId: "claude",
+      }),
+      () => bridge,
+    ),
+  );
+  const originalSubscribe = f.safety.subscribe;
+  let holding = false;
+  let settle: (() => Promise<void>) | undefined;
+  let work: Promise<Awaited<ReturnType<BackendBridge["requestPermission"]>>> | undefined;
+  f.safety.subscribe = (changed) => {
+    const release = originalSubscribe(changed);
+    if (holding) waiting.resolve();
+    return release;
+  };
+  try {
+    await f.add("before_pending_policy_card");
+    holding = true;
+    settle = await holdSiblingEvidence(f.writer, f.writes, "voyage", f.bindingId, "ithaca");
+    const preSettlementRoot = f.safety.read();
+
+    const id = "post-settlement-policy-card";
+    work = bridge.requestPermission({
+      toolUseId: id,
+      toolName: "policy_change",
+      kind: "policy",
+      input: { summary: "Allow harbour sync" },
+      description: "Review the policy change",
+    });
+
+    await Promise.race([
+      waiting.promise,
+      work.then((result) => {
+        throw new Error("POLICY_CARD_MUST_WAIT_FOR_PENDING_RECORDING " + JSON.stringify(result));
+      }),
+    ]);
+
+    holding = false;
+    const releasePending = settle;
+    settle = undefined;
+    await releasePending();
+
+    await Promise.race([
+      raised.promise,
+      work.then((result) => {
+        throw new Error("POLICY_CARD_MUST_OPEN_AFTER_PENDING_SETTLES " + JSON.stringify(result));
+      }),
+    ]);
+
+    const rootAtCardCreation = f.safety.read();
+    expect(rootAtCardCreation.evidenceRevision).not.toBe(preSettlementRoot.evidenceRevision);
+
+    f.remove();
+    expect(await work).toEqual({ behavior: "deny", message: STALE_SAFETY_ADMISSION });
+
+    const events = queryGovernanceEvents(f.db, {
+      sessionId: "ithaca",
+      kinds: ["safety_admission_expired"],
+      limit: 20,
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.payload).toMatchObject({
+      toolUseId: id,
+      evidenceRevision: rootAtCardCreation.evidenceRevision,
+      trustRevision: rootAtCardCreation.trustRevision,
+      authorityEpoch: rootAtCardCreation.authorityEpoch,
+      reason: "safety_changed",
+    });
+    expect(events[0]?.payload.evidenceRevision).not.toBe(preSettlementRoot.evidenceRevision);
+  } finally {
+    holding = false;
+    f.safety.subscribe = originalSubscribe;
+    await settle?.();
+    authorization.release();
+    host.close();
+    await work;
+    await f.close();
+  }
+});
+test("host card fails closed instead of substituting causal local revision when root snapshot is missing", async () => {
+  const f = await fixture(false);
+  const store = createActivityStore(f.db);
+  const host = new WsHost({
+    brainPath: f.root,
+    registry: createStaticBackendRegistry([makeFakeBackend({ id: "claude" })], "claude"),
+    catalog: createSessionCatalog(() => f.db),
+    isPrincipalAuthorized: (id) => id === f.principal.id,
+    activity: {
+      store,
+      stream: createActivityStream(store),
+      governanceDb: f.db,
+      governanceWrites: f.writes,
+    },
+  });
+  const authorization = host.coordinator.openAuthorization({
+    principalId: f.principal.id,
+    valid: true,
+    expiresAt: Number.MAX_SAFE_INTEGER,
+  });
+  const turn = {
+    turnId: "voyage",
+    principalId: f.principal.id,
+    authorization,
+    startedAt: 1,
+    sessionId: "ithaca",
+    abortController: f.controller,
+    queue: [],
+  } as unknown as RunningTurn;
+  const frames: ServerMessage[] = [];
+  host.clients.add(
+    {
+      send(text: string) {
+        const frame = JSON.parse(text) as ServerMessage;
+        frames.push(frame);
+        // If unfixed code opens the card anyway, expire it immediately so the test never hangs.
+        if (frame.type === "tool_approval_request") f.remove();
+      },
+    },
+    f.principal.id,
+  );
+  let rootReads = 0;
+  const id = "missing-root-snapshot-card";
+  const realCausal = f.collector.forAdmission!(id, "Bash", f.safety);
+  const rootAdapter: typeof f.safety = {
+    read() {
+      rootReads++;
+      return undefined as unknown as ReturnType<typeof f.safety.read>;
+    },
+    subscribe: (changed) => f.safety.subscribe(changed),
+    pendingRecording: f.safety.pendingRecording,
+  };
+  const bridge = {
+    emit() {},
+    admissionSafety: rootAdapter,
+    inputSafety: {
+      ...f.collector,
+      forAdmission: () => realCausal,
+    },
+  } as unknown as BackendBridge;
+  Object.assign(
+    bridge,
+    createPermissions(
+      createBridgeContext(host, turn, {
+        promptText: "Return to Ithaca",
+        backendId: "claude",
+      }),
+      () => bridge,
+    ),
+  );
+  try {
+    const decision = await bridge.requestPermission({
+      toolUseId: id,
+      toolName: "Bash",
+      kind: "command",
+      input: { command },
+      description: "Review the outward command",
+    });
+    expect(rootReads).toBeGreaterThan(0);
+    expect(decision, "MISSING_ROOT_SNAPSHOT_MUST_FAIL_CLOSED").toEqual({
+      behavior: "deny",
+      message: STALE_SAFETY_ADMISSION,
+    });
+    expect(frames.filter((frame) => frame.type === "tool_approval_request")).toHaveLength(0);
+    expect(
+      queryGovernanceEvents(f.db, {
+        sessionId: "ithaca",
+        kinds: ["safety_admission_expired"],
+        limit: 20,
+      }),
+      "CAUSAL_LOCAL_REVISION_IS_NEVER_RECORDED_AS_ROOT_RECEIPT",
+    ).toHaveLength(0);
+  } finally {
+    authorization.release();
+    host.close();
+    await f.close();
+  }
+});
 for (const perUse of [false, true])
   for (const binding of ["claude-hook", "claude-callback", "pi"] as const)
     test(`${binding}: first own input admission (perUse=${perUse})`, async () => {

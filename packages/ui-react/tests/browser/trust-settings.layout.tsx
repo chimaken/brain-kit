@@ -17,13 +17,13 @@ import { BrainUiProvider } from "../../src/root-context.js";
  * | T04 | draft/review | Cancel | idle, focus returns |
  * | T05 | committing | reply lost | uncertain, no replay |
  * | T06 | uncertain | proved receipt | idle, truthful current rule |
- * | T07 | review/uncertain | expired unsent or prepared/not_published | draft |
+ * | T07 | review/uncertain | host-proved expired prepared/not_published (not browser clock) | draft |
  * | T08 | uncertain | unknown receipt, including expired | uncertain |
  * | T09 | uncertain | receipt permanently 404 | receipt-lost |
  * | T10 | uncertain/receipt-lost | Leave as outcome unknown | idle + unknown notice |
  * | T11 | draft/review/uncertain/receipt-lost | read denied (401/403) | idle, no protected draft/bytes; dispatched saves stay unknown |
  * | T12 | any | auth epoch/root replaced | idle, no protected state; same-root unknown count retained |
- * | T13 | preparing/review | readable but owner unavailable | draft, no private/late review |
+ * | T13 | preparing/review or committing/uncertain/receipt-lost | readable but owner unavailable | preparing/review -> draft; dispatched saves drop private review and keep Check save receipt for owner return |
  * | T14 | any edit | read unavailable then recovers | suspended writes -> same edit; preparing -> draft, committing -> uncertain |
  * | T15 | draft/review | required enforcement withdrawn | same edit, writes disabled |
  * | T16 | capability-blocked | required enforcement restored | same intent, writes enabled |
@@ -39,12 +39,19 @@ import { expect, test, vi, type TestContext } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { flushSync } from "react-dom";
 import { PasskeyList } from "../../src/components/settings/passkey-list.js";
+import { SettingsPanel } from "../../src/components/settings/settings-panel.js";
 import { TrustSettingsSection } from "../../src/components/settings/trust-settings-section.js";
+import type { AgentPolicyRead } from "@schlessera/brain-ui-sdk/protocol";
 import type { TrustChange, TrustRule, TrustSettingsRead } from "../../src/lib/trust-settings.js";
 import { button, rule, trustScene } from "./trust-settings-fixture.js";
 
-const scene = (ctx: TestContext, width: number, theme: string, rules: TrustRule[] = []) =>
-  trustScene(ctx, width, theme, rules, { checkPointerPremise: false });
+const scene = (
+  ctx: TestContext,
+  width: number,
+  theme: string,
+  rules: TrustRule[] = [],
+  policy?: Partial<AgentPolicyRead>,
+) => trustScene(ctx, width, theme, rules, { checkPointerPremise: false, policy });
 
 for (const width of [320, 1280])
   for (const theme of ["dark", "light"]) {
@@ -140,6 +147,155 @@ test("T04 keyboard review and cancel retain focus without changing the policy", 
   expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(0);
 });
 
+test("T03 T04 keyboard proved save restores focus to the returning Add or Edit control and falls back to the trust heading on removal or failed reload", async (ctx) => {
+  const s = await scene(ctx, 320, "dark");
+  const heading = () =>
+    page.getByRole("heading", { name: "Source trust and data sending", exact: true }).element();
+
+  // 1. Proved origin create returns focus to Add origin after reload.
+  (button("Add origin").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Ithaca");
+  await page.getByLabelText("Origin", { exact: true }).fill("https://example.org");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(document.activeElement).toBe(button("Add origin").element());
+
+  // 2. Proved origin edit does not focus the heading prematurely while reloading and returns focus to the returning Edit control.
+  (button("Edit https://example.org:443").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Home harbor");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.holdList();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(document.activeElement).not.toBe(heading());
+  s.releaseList();
+  await expect.poll(() => s.host.textContent).toContain("Home harbor");
+  expect(document.activeElement).toBe(button("Edit https://example.org:443").element());
+
+  // 3. Proved repository create returns focus to Add repository or organization.
+  s.setRead({
+    capabilities: {
+      originRules: true,
+      recipientRules: true,
+      repositoryRules: true,
+      repositoryIdentity: true,
+      readOnlyReason: null,
+    },
+  });
+  window.dispatchEvent(new Event("focus"));
+  await expect.element(button("Add repository or organization")).toBeEnabled();
+  (button("Add repository or organization").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Navigation");
+  await page.getByLabelText("GitHub owner/repository", { exact: true }).fill("Odysseus/Navigation");
+  await page
+    .getByLabelText("Stable provider ID (verified independently by the host)", { exact: true })
+    .fill("12");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  const repoTarget = "github.com/odysseus/navigation · repository ID 12";
+  await expect.element(button(`Edit ${repoTarget}`)).toBeVisible();
+  expect(document.activeElement).toBe(button("Add repository or organization").element());
+
+  // 4. Proved repository edit returns focus to the returning repository Edit control.
+  (button(`Edit ${repoTarget}`).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Argo");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => s.host.textContent).toContain("Argo");
+  expect(document.activeElement).toBe(button(`Edit ${repoTarget}`).element());
+
+  // 5. Proved removal moves focus to the trust heading after reload.
+  (button("Remove https://example.org:443").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Remove rule")).toBeVisible();
+  (button("Remove rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Add origin")).toBeEnabled();
+  expect(s.host.textContent).toContain("Current rule: removed");
+  expect(document.activeElement).toBe(heading());
+
+  // 6. Failed reload after proved save moves focus to the trust heading.
+  (button(`Edit ${repoTarget}`).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Odyssey");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.failList(503);
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Trust settings unavailable. No configured rule is confirmed active.");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(document.activeElement).toBe(heading());
+});
+
+test("T03 T21 proved save reload does not steal focus moved deliberately away while pending", async (ctx) => {
+  const s = await scene(ctx, 320, "dark");
+  const destination = document.createElement("button");
+  destination.textContent = "Another destination";
+  document.body.append(destination);
+  ctx.onTestFinished(() => destination.remove());
+  const heading = () =>
+    page.getByRole("heading", { name: "Source trust and data sending", exact: true }).element();
+
+  // Focus moved away while post-save reload is pending must not be stolen.
+  (button("Add origin").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Origin", { exact: true }).fill("https://example.org");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.holdList();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(document.activeElement).not.toBe(heading());
+  destination.focus();
+  expect(document.activeElement).toBe(destination);
+  s.releaseList();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  await expect.element(button("Add origin")).toBeEnabled();
+  expect(document.activeElement).toBe(destination);
+
+  // Focus moved away while commit itself is pending must not be stolen either.
+  (button("Edit https://example.org:443").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await page.getByLabelText("Label", { exact: true }).fill("Moved focus harbor");
+  (button("Review change").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Save rule")).toBeVisible();
+  s.holdCommit();
+  (button("Save rule").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/commit")).length).toBe(2);
+  destination.focus();
+  expect(document.activeElement).toBe(destination);
+  s.releaseCommit();
+  await expect.poll(() => s.host.textContent).toContain("Moved focus harbor");
+  expect(document.activeElement).toBe(destination);
+});
+
 for (const kind of ["github_repository", "github_owner"] as const)
   test(`qualified host exposes bounded ${kind} CRUD without recipient permission`, async (ctx) => {
     const s = await scene(ctx, 320, "light");
@@ -225,6 +381,52 @@ test("T13 F2 owner downgrade removes the private review, including a late prepar
   await expect.poll(() => s.host.querySelector("pre")).toBeNull();
 });
 
+for (const phase of ["committing", "uncertain", "receipt-lost"] as const)
+  test(`T13 readable owner downgrade during ${phase} retains Check save receipt when owner authority returns without replay`, async (ctx) => {
+    const s = await prepared(ctx);
+    if (phase === "committing") {
+      s.holdCommit();
+      await button("Save rule").click();
+      await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/commit")).length).toBe(1);
+    } else {
+      s.loseReply();
+      await button("Save rule").click();
+      await expect.element(button("Check save receipt")).toBeVisible();
+      if (phase === "receipt-lost") {
+        s.failReceipt(404);
+        await button("Check save receipt").click();
+      }
+    }
+
+    s.setRead({ mutationAllowed: false });
+    window.dispatchEvent(new Event("focus"));
+    await expect.poll(() => s.host.textContent).toContain("Read-only.");
+    expect(s.host.querySelector("pre")).toBeNull();
+    await expect.element(button("Review change")).not.toBeInTheDocument();
+    await expect.element(button("Save rule")).not.toBeInTheDocument();
+    await expect.element(button("Cancel")).toBeDisabled();
+    await expect.element(button("Check save receipt")).toBeDisabled();
+    await expect.element(button("Leave as outcome unknown")).toBeEnabled();
+
+    if (phase === "committing") {
+      s.releaseCommit();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      expect(s.host.textContent).not.toContain("Publication proved");
+    }
+    if (phase === "receipt-lost") s.failReceipt(0);
+
+    s.setRead({ mutationAllowed: true });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Check save receipt")).toBeEnabled();
+    await expect.element(button("Review change")).not.toBeInTheDocument();
+    await button("Check save receipt").click();
+    await expect.element(button("Edit https://example.org:443")).toBeVisible();
+    expect(s.host.textContent).toContain("Publication proved");
+    expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+  });
+
 test("F3 expired prepared reviews recover without replaying a commit", async (ctx) => {
   const s = await prepared(ctx);
   s.expireHostReview();
@@ -307,12 +509,73 @@ for (const status of [403, 503])
         .toHaveValue("https://example.org");
   });
 
-test("T07 F3 locally expired unsent review returns to the draft without dispatch", async (ctx) => {
+test("T07 browser clock ahead of host does not reject an unsent review locally while host-marked expiry avoids dispatch", async (ctx) => {
   const s = await prepared(ctx);
   vi.setSystemTime(Date.now() + 900_001);
   await button("Save rule").click();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+
+  s.prepareHostExpired();
+  await button("Add origin").click();
+  await page.getByLabelText("Origin", { exact: true }).fill("https://troy.example.org");
+  await button("Review change").click();
+  await expect.element(button("Save rule")).toBeVisible();
+  await button("Save rule").click();
   await expect.element(button("Review change")).toBeEnabled();
-  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(0);
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+});
+
+test("T07 browser clock ahead of host keeps a dispatched save uncertain until host evidence proves expiry", async (ctx) => {
+  const s = await prepared(ctx);
+  s.loseBeforeCommit();
+  await button("Save rule").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+
+  // Browser clock jumps ahead of review.expiresAt while the host has not expired the review.
+  vi.setSystemTime(Date.now() + 900_001);
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  await expect.element(button("Cancel")).toBeDisabled();
+  await expect.element(button("Review change")).not.toBeInTheDocument();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+  expect(s.host.textContent).not.toContain("Review expired");
+
+  // Older hosts omitting review.expired also stay uncertain rather than trusting browser time.
+  s.omitReviewExpired();
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  await expect.element(button("Cancel")).toBeDisabled();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+
+  // Once host evidence proves the prepared review expired, return safely to draft without replay.
+  s.expireHostReview();
+  await button("Check save receipt").click();
+  await expect.element(button("Review change")).toBeEnabled();
+  await expect.element(button("Cancel")).toBeEnabled();
+  expect(s.host.textContent).toContain("Nothing was published");
+  expect(s.host.textContent).not.toContain("Save is not confirmed");
+  await button("Cancel").click();
+  expect(s.host.textContent).not.toContain("Save is not confirmed");
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
+});
+
+test("T07 browser clock ahead of host stays uncertain until host proves a delayed commit", async (ctx) => {
+  const s = await prepared(ctx);
+  s.loseBeforeCommit();
+  await button("Save rule").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+
+  vi.setSystemTime(Date.now() + 900_001);
+  await button("Check save receipt").click();
+  await expect.element(button("Check save receipt")).toBeVisible();
+  expect(s.host.textContent).not.toContain("Nothing was published");
+
+  s.proveCommitOnHost();
+  await button("Check save receipt").click();
+  await expect.element(button("Edit https://example.org:443")).toBeVisible();
+  expect(s.host.textContent).toContain("Publication proved");
+  expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(1);
 });
 
 test("T07 F3 expired prepared receipt proves an interrupted commit can leave review", async (ctx) => {
@@ -683,11 +946,16 @@ test("T18 mixed-version observation gaps never rebase a selected rule across rev
 test("T22 pending and failed policy facts never label an old hash as enforcing", async (ctx) => {
   const s = await scene(ctx, 320, "dark");
   await expect.poll(() => s.host.textContent).toContain("Enforcing version: built-in defaults");
+  expect(s.host.textContent).toContain("No policy file. Built-in defaults apply.");
   s.holdPolicy();
   s.setRead({ policyHash: "b".repeat(64) });
   window.dispatchEvent(new Event("focus"));
   await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(2);
   expect(s.host.textContent).not.toContain("Enforcing version: built-in defaults");
+  expect(s.host.textContent).not.toContain("Built-in defaults apply.");
+  expect(s.host.textContent).toContain(
+    "No policy file on the last read; current enforcement is refreshing.",
+  );
   s.failPolicy(503);
   s.releasePolicy();
   await expect
@@ -696,6 +964,103 @@ test("T22 pending and failed policy facts never label an old hash as enforcing",
   s.failPolicy(0);
   window.dispatchEvent(new Event("focus"));
   await expect.poll(() => s.host.textContent).toContain(`Enforcing version: ${"b".repeat(64)}`);
+});
+
+test("T22 last_valid warning never claims current enforcement while refreshing or unavailable", async (ctx) => {
+  const oldHash = "a".repeat(64),
+    newHash = "b".repeat(64);
+  const s = await scene(ctx, 320, "dark", [], {
+    source: "last_valid",
+    hash: oldHash,
+    errors: ["invalid rule"],
+  });
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain(
+      `The policy file does not validate: invalid rule. Enforcing the last valid version ${oldHash}.`,
+    );
+  expect(s.host.textContent).toContain(`Enforcing version: ${oldHash}`);
+
+  s.holdPolicy();
+  s.setPolicy({ source: "last_valid", hash: newHash, errors: ["still invalid"] });
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(2);
+  expect(s.host.textContent).toContain(`Last read version: ${oldHash}`);
+  expect(s.host.textContent).toContain("Refreshing enforcing policy…");
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).not.toContain("The policy file does not validate:");
+  expect(s.host.textContent).toContain(
+    `Last read policy file did not validate: invalid rule. Last read valid version ${oldHash}; current enforcement is refreshing.`,
+  );
+
+  s.failPolicy(503);
+  s.releasePolicy();
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain("Could not read this brain's enforcing policy");
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).not.toContain(oldHash);
+
+  s.failPolicy(0);
+  s.holdPolicy();
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(3);
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).toContain(
+    `Last read policy file did not validate: invalid rule. Last read valid version ${oldHash}; current enforcement is refreshing.`,
+  );
+
+  s.releasePolicy();
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain(
+      `The policy file does not validate: still invalid. Enforcing the last valid version ${newHash}.`,
+    );
+  expect(s.host.textContent).toContain(`Enforcing version: ${newHash}`);
+
+  s.holdPolicy();
+  s.setRead({ policyHash: newHash });
+  s.setPolicy(null);
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(4);
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).toContain(
+    `Last read policy file did not validate: still invalid. Last read valid version ${newHash}; current enforcement is refreshing.`,
+  );
+
+  s.releasePolicy();
+  await expect.poll(() => s.host.textContent).toContain(`Enforcing version: ${newHash}`);
+  expect(s.host.textContent).not.toContain("Enforcing the last valid version");
+  expect(s.host.textContent).not.toContain("Last read policy file did not validate");
+  expect(s.host.textContent).not.toContain("The policy file does not validate");
+});
+
+test("T22 invalid policy with default fallback never claims defaults apply while refreshing", async (ctx) => {
+  const s = await scene(ctx, 320, "dark", [], {
+    source: "default",
+    hash: null,
+    errors: ["bad schema"],
+  });
+  await expect
+    .poll(() => s.host.textContent)
+    .toContain(
+      "The policy file does not validate: bad schema. No valid policy has been loaded; built-in defaults apply.",
+    );
+
+  s.holdPolicy();
+  s.setRead({ policyHash: "b".repeat(64) });
+  s.setPolicy(null);
+  window.dispatchEvent(new Event("focus"));
+  await expect.poll(() => s.calls.filter((c) => c.path.endsWith("/agent-policy")).length).toBe(2);
+  expect(s.host.textContent).not.toContain("built-in defaults apply");
+  expect(s.host.textContent).not.toContain("The policy file does not validate:");
+  expect(s.host.textContent).toContain(
+    "Last read policy file did not validate: bad schema. No valid policy was loaded on the last read; current enforcement is refreshing.",
+  );
+
+  s.releasePolicy();
+  await expect.poll(() => s.host.textContent).toContain(`Enforcing version: ${"b".repeat(64)}`);
+  expect(s.host.textContent).not.toContain("Last read policy file did not validate");
 });
 
 for (const phase of ["preparing", "committing"] as const)
@@ -901,6 +1266,294 @@ for (const missing of ["capabilities", "originRules"] as const)
       )
       .toBeVisible();
     await expect.element(button("Remove https://example.org:443")).toBeEnabled();
+    expect(
+      s.calls.filter((c) => c.path.endsWith("/prepare") || c.path.endsWith("/commit")),
+    ).toHaveLength(0);
+  });
+
+const validBaseRead = {
+  revision: "1",
+  policyHash: "a".repeat(64),
+  error: null,
+  rules: [rule],
+  origins: [rule],
+  repositories: [],
+  instances: { [rule.id]: "birth-1" },
+  mutationAllowed: true,
+  capabilities: {
+    originRules: true,
+    recipientRules: true,
+    repositoryRules: false,
+    repositoryIdentity: true,
+    readOnlyReason: null,
+  },
+} satisfies TrustSettingsRead;
+
+for (const [label, malformed] of [
+  ["missing origins", { ...validBaseRead, origins: undefined }],
+  ["non-array repositories", { ...validBaseRead, repositories: {} }],
+  ["non-array rules", { ...validBaseRead, rules: "not-an-array" }],
+  [
+    "malformed rule element",
+    {
+      ...validBaseRead,
+      rules: [
+        {
+          id: "broken",
+          label: "Broken",
+          incomingContent: true,
+          recipientWhileRestricted: false,
+          selector: { kind: "web_origin", origin: "not-a-valid-origin" },
+        },
+      ],
+      origins: [
+        {
+          id: "broken",
+          label: "Broken",
+          incomingContent: true,
+          recipientWhileRestricted: false,
+          selector: { kind: "web_origin", origin: "not-a-valid-origin" },
+        },
+      ],
+    },
+  ],
+  [
+    "rule omitting boolean flags",
+    {
+      ...validBaseRead,
+      rules: [{ id: "ithaca", label: "Ithaca", selector: rule.selector }],
+      origins: [{ id: "ithaca", label: "Ithaca", selector: rule.selector }],
+    },
+  ],
+  [
+    "inconsistent list partition",
+    {
+      ...validBaseRead,
+      rules: [rule],
+      origins: [],
+      repositories: [],
+    },
+  ],
+] as const)
+  test(`malformed trust-settings read (${label}) degrades to unavailable, fences writes and recovers`, async (ctx) => {
+    const s = await prepared(ctx);
+    expect(s.host.querySelector("pre")).not.toBeNull();
+    s.setRawRead(malformed);
+    window.dispatchEvent(new Event("focus"));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Trust settings unavailable. No configured rule is confirmed active.");
+    await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+    expect(s.host.textContent).not.toContain("No rules configured.");
+    expect(s.host.querySelector("pre")).toBeNull();
+    await expect.element(button("Save rule")).toBeDisabled();
+    expect(s.calls.filter((c) => c.path.endsWith("/commit"))).toHaveLength(0);
+
+    // Recovers cleanly to a valid empty policy (distinct from malformed) and to a valid populated read.
+    s.setRead({ revision: "0", policyHash: null, rules: [], instances: {} });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    await expect
+      .element(
+        page
+          .getByText("No rules configured. No sources gain trust from this list.", { exact: true })
+          .first(),
+      )
+      .toBeVisible();
+    await expect.element(button("Save rule")).toBeEnabled();
+
+    await button("Cancel").click();
+    s.setRead({ revision: "2", policyHash: "b".repeat(64), rules: [rule] });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Edit https://example.org:443")).toBeEnabled();
+  });
+
+test("composed Settings stays mounted on malformed trust-settings reads and recovers on valid read", async (ctx) => {
+  const s = await scene(ctx, 1280, "dark", [rule]);
+  let trustPayload: unknown = { ...validBaseRead, origins: undefined };
+  const composed = createBrainUiRoot({
+    storage: null,
+    request: async (url) => {
+      const path = new URL(String(url), location.href).pathname;
+      if (path.endsWith("/trust-settings")) return Response.json(trustPayload);
+      if (path.endsWith("/agent-policy"))
+        return Response.json({ error: "Not configured" }, { status: 404 });
+      if (path.endsWith("/passkey/list")) return Response.json({ credentials: [] });
+      if (path.endsWith("/tool-permissions")) return Response.json({ tools: [] });
+      return Response.json({
+        models: [],
+        customModels: [],
+        discovery: { enabled: false },
+        providers: [],
+        tools: [],
+        principals: [],
+        credentials: [],
+        skills: [],
+        enabled: [],
+        available: [],
+      });
+    },
+  });
+  ctx.onTestFinished(() => composed.dispose());
+  composed.stores.ui.getState().openSettings("security");
+  s.draw(
+    <BrainUiProvider root={composed}>
+      <SettingsPanel open onClose={() => {}} />
+    </BrainUiProvider>,
+  );
+  await import("../../src/components/settings/passkey-tab.js");
+  await expect
+    .element(page.getByRole("heading", { name: "Source trust and data sending", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Trust settings unavailable. No configured rule is confirmed active.");
+  await expect.element(page.getByText("No trust policy loaded.", { exact: true })).toBeVisible();
+  expect(page.getByRole("tabpanel").element().textContent).not.toContain("No rules configured.");
+  // Settings frame and sibling Security controls remain mounted and intact.
+  await expect.element(page.getByRole("tab", { name: "Security", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("tab", { name: "Models", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Sign out everywhere", exact: true }))
+    .toBeVisible();
+
+  // Recovery from a prior malformed read restores normal trust rendering inside Settings.
+  trustPayload = validBaseRead;
+  window.dispatchEvent(new Event("focus"));
+  await expect.element(button("Edit https://example.org:443")).toBeEnabled();
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+});
+
+for (const nonBoolean of ["false", 1] as const)
+  test(`truthy non-boolean capability (${JSON.stringify(nonBoolean)}) keeps enforcement-dependent actions disabled`, async (ctx) => {
+    const repoRule: TrustRule = {
+      id: "navigation",
+      label: "Navigation",
+      incomingContent: true,
+      recipientWhileRestricted: false,
+      selector: {
+        kind: "github_repository",
+        host: "github.com",
+        owner: "odysseus",
+        repository: "navigation",
+        repositoryId: "12",
+      },
+    };
+    const s = await scene(ctx, 320, "light", [rule, repoRule]);
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      capabilities: {
+        originRules: nonBoolean,
+        recipientRules: nonBoolean,
+        repositoryRules: nonBoolean,
+        repositoryIdentity: nonBoolean,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeDisabled();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect
+      .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
+      .toBeDisabled();
+    await expect
+      .element(
+        page.getByText(
+          "Origin enforcement unavailable. Configured origins are not confirmed active.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Recipient enforcement unavailable; configured permission is not confirmed active.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText(/Repository enforcement unavailable\./)).toBeVisible();
+    await expect.element(button("Remove https://example.org:443")).toBeEnabled();
+
+    // Isolate repositoryRules with repositoryIdentity strictly true so truthy non-true repositoryRules
+    // still shows the unavailability notice and disables repository writes.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      capabilities: {
+        originRules: true,
+        recipientRules: true,
+        repositoryRules: nonBoolean,
+        repositoryIdentity: true,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeEnabled();
+    await expect.element(page.getByText(/Repository enforcement unavailable\./)).toBeVisible();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect
+      .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
+      .toBeDisabled();
+
+    // Even when originRules and repositoryRules are strictly true, truthy non-true recipientRules
+    // keeps the recipient checkbox disabled and truthy non-true repositoryIdentity keeps repository writes disabled.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      capabilities: {
+        originRules: true,
+        recipientRules: nonBoolean,
+        repositoryRules: true,
+        repositoryIdentity: nonBoolean,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeEnabled();
+    await expect
+      .element(page.getByText(/Repository enforcement unavailable\./))
+      .not.toBeInTheDocument();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect
+      .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
+      .toBeDisabled();
+    await button("Add origin").click();
+    await expect
+      .element(page.getByRole("checkbox", { name: /Allow sending data while restricted/ }))
+      .toBeDisabled();
+    await button("Cancel").click();
+
+    // Even when all capabilities are strictly true, truthy non-true mutationAllowed keeps writes disabled.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      mutationAllowed: nonBoolean,
+      capabilities: {
+        originRules: true,
+        recipientRules: true,
+        repositoryRules: true,
+        repositoryIdentity: true,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeDisabled();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect.element(button("Remove https://example.org:443")).toBeDisabled();
     expect(
       s.calls.filter((c) => c.path.endsWith("/prepare") || c.path.endsWith("/commit")),
     ).toHaveLength(0);

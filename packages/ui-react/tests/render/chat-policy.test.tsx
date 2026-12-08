@@ -106,6 +106,7 @@ beforeEach(() => {
       if (path.endsWith("/safety/reviews/prepare") && holdPrepare) await holdPrepare;
       if (path.endsWith("/commit") && holdCommit) await holdCommit;
       if (path.endsWith("/commit") && commitLost) throw new TypeError("Network connection lost");
+      if (path.endsWith("/safety/reviews/future/status")) return Response.json(null);
       if (path.endsWith("/safety/reviews/prepare"))
         return Response.json({
           version: 1,
@@ -154,6 +155,8 @@ function evidence(
     records?: Record<string, SafetyRecord>;
     projection?: Partial<SafetyHistoryProjection>;
     review?: boolean;
+    originRules?: boolean;
+    recipientRules?: boolean;
     readOnlyReason?: "owner_required" | "review_unavailable" | null;
   } = {},
 ) {
@@ -178,6 +181,8 @@ function evidence(
       capabilities: {
         ...SAFETY_READ_CAPABILITIES,
         review: patch.review ?? true,
+        originRules: patch.originRules ?? false,
+        recipientRules: patch.recipientRules ?? false,
         readOnlyReason: patch.readOnlyReason ?? null,
       },
       projection: projection(patch.projection),
@@ -1351,4 +1356,50 @@ test("a streamed flush that rebuilds a step's tool list renders its mark once, s
   } finally {
     root.authLock.epoch = epoch;
   }
+});
+
+test("when future rules are unavailable, Accept shows only single-input confirmation (#4436)", async () => {
+  const proxied = {
+    occ_fetch: occurrence("occ_fetch", {
+      detector: "proxy_input",
+      provenance: {
+        kind: "web_origin",
+        origin: { scheme: "https", host: "ithaca.invalid", port: 443 },
+        verifiedBy: "host_transport",
+      },
+    }),
+  };
+  evidence({
+    records: proxied,
+    projection: { unresolvedCount: 1 },
+    originRules: false,
+    recipientRules: false,
+  });
+  const unavailable = mount();
+  unavailable.open();
+  act(() => {
+    fireEvent.click(unavailable.row("occ_fetch")!.querySelector<HTMLElement>("[data-accept]")!);
+  });
+  expect(unavailable.row("occ_fetch")!.textContent).toContain("Accept this input");
+  expect(
+    unavailable.row("occ_fetch")!.textContent,
+    "NO_FUTURE_RULE_OPTION_WHEN_UNAVAILABLE",
+  ).not.toContain("Also trust");
+  cleanup();
+
+  evidence({
+    records: proxied,
+    projection: { unresolvedCount: 1 },
+    originRules: true,
+    recipientRules: true,
+  });
+  const available = mount();
+  available.open();
+  await flush();
+  act(() => {
+    fireEvent.click(available.row("occ_fetch")!.querySelector<HTMLElement>("[data-accept]")!);
+  });
+  expect(available.row("occ_fetch")!.textContent).toContain(
+    "Also trust https://ithaca.invalid:443 from now on",
+  );
 });

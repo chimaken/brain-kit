@@ -1,5 +1,6 @@
 import { expect, type TestContext } from "vitest";
 import { page } from "vitest/browser";
+import type { AgentPolicyRead } from "@schlessera/brain-ui-sdk/protocol";
 import { TrustSettingsSection } from "../../src/components/settings/trust-settings-section.js";
 import type {
   TrustChange,
@@ -25,7 +26,7 @@ export async function trustScene(
   width: number,
   theme: string,
   rules: TrustRule[] = [],
-  options: { checkPointerPremise?: boolean } = {},
+  options: { checkPointerPremise?: boolean; policy?: Partial<AgentPolicyRead> } = {},
 ) {
   let read: TrustSettingsRead = {
     revision: "0",
@@ -54,6 +55,7 @@ export async function trustScene(
     receiptFailure = 0,
     commitFailure = 0,
     expired = false,
+    prepareExpired = false,
     dropCommit = false;
   let prepareWait: Promise<void> | undefined, listWait: Promise<void> | undefined;
   let releaseList: (() => void) | undefined;
@@ -65,6 +67,8 @@ export async function trustScene(
   let prepareReplies = 0,
     commitEnforced = true;
   let releasePrepare: (() => void) | undefined;
+  let policyOverride: Partial<AgentPolicyRead> | null = options.policy ?? null;
+  let rawRead: { value: unknown } | null = null;
   const s = await mount(
     ctx,
     width,
@@ -74,6 +78,7 @@ export async function trustScene(
       calls.push({ path, body });
       if (path.endsWith("/agent-policy")) {
         const hash = read.policyHash;
+        const override = policyOverride;
         if (policyWait) await policyWait;
         return policyFailure
           ? Response.json({ reason: "unavailable" }, { status: policyFailure })
@@ -86,6 +91,7 @@ export async function trustScene(
               profiles: { interactive: "governed", voice: "strict" },
               protectedPaths: [],
               workerLimits: null,
+              ...override,
             });
       }
       if (path.endsWith("/trust-settings/prepare")) {
@@ -107,6 +113,7 @@ export async function trustScene(
             proposed: JSON.stringify(change),
             diff: JSON.stringify(change),
             expiresAt: Date.now() + 60_000,
+            expired: prepareExpired,
             includesFutureRepositories: false,
           },
           policy: read,
@@ -156,7 +163,7 @@ export async function trustScene(
       if (listWait) await listWait;
       return listFailure
         ? Response.json({ reason: "read_unavailable" }, { status: listFailure })
-        : Response.json(read);
+        : Response.json(rawRead ? rawRead.value : read);
     },
     options,
   );
@@ -168,6 +175,7 @@ export async function trustScene(
     ...s,
     calls,
     setRead(next: Partial<TrustSettingsRead>) {
+      rawRead = null;
       read = {
         ...read,
         ...next,
@@ -178,6 +186,12 @@ export async function trustScene(
             }
           : {}),
       };
+    },
+    setRawRead(value: unknown) {
+      rawRead = { value };
+    },
+    clearRawRead() {
+      rawRead = null;
     },
     holdReceipt() {
       receiptWait = new Promise<void>((resolve) => {
@@ -205,6 +219,9 @@ export async function trustScene(
     },
     failPolicy(status: number) {
       policyFailure = status;
+    },
+    setPolicy(next: Partial<AgentPolicyRead> | null) {
+      policyOverride = next;
     },
     unavailableCommit() {
       commitEnforced = false;
@@ -235,11 +252,43 @@ export async function trustScene(
     expireHostReview() {
       expired = true;
       operation.review.expiresAt = Date.now() - 1;
+      operation.review.expired = true;
+    },
+    prepareHostExpired() {
+      prepareExpired = true;
+    },
+    omitReviewExpired() {
+      delete operation.review.expired;
+    },
+    proveCommitOnHost() {
+      const selected = change;
+      read.rules =
+        selected.action === "remove"
+          ? read.rules.filter((r) => r.id !== selected.ruleId)
+          : [...read.rules.filter((r) => r.id !== selected.rule.id), selected.rule];
+      read = {
+        ...read,
+        revision: String(Number(read.revision) + 1),
+        policyHash: "a".repeat(64),
+        origins: read.rules.filter((r) => !r.selector.kind.startsWith("github_")),
+        repositories: read.rules.filter((r) => r.selector.kind.startsWith("github_")),
+      };
+      operation = {
+        ...operation,
+        receipt: {
+          ...operation.receipt,
+          stage: commitEnforced ? "committed" : "partial",
+          publication: "proved",
+          currentRule: selected.action === "remove" ? "removed" : "present",
+          enforcement: commitEnforced ? "enforced" : "unavailable",
+        },
+      };
     },
     unknownExpiredReceipt() {
       operation.receipt.stage = "unknown";
       operation.receipt.publication = "unknown";
       operation.review.expiresAt = Date.now() - 1;
+      operation.review.expired = true;
     },
     holdPrepare() {
       prepareWait = new Promise<void>((resolve) => {

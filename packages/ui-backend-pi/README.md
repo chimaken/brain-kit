@@ -3,7 +3,7 @@
 The OSS-default [`AgentBackend`](../ui-sdk/src/server/backend.ts) for the
 brain-kit chat UI, purpose-built on the upstream
 [`pi`](https://github.com/earendil-works/pi) coding-agent SDK
-(`@earendil-works/pi-coding-agent`, pinned to `0.99.2` together with
+(`@earendil-works/pi-coding-agent`, pinned to `1.8.0` together with
 `pi-agent-core` and `pi-ai`).
 
 It gives a knowledge-base agent a brain-repo-scoped tool surface with the same
@@ -19,7 +19,7 @@ import { createPiBackend } from "@schlessera/brain-backend-pi";
 const backend = createPiBackend({
   brainPath: "/path/to/brain",
   profiles: [
-    { id: "sonnet", label: "Claude Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" },
+    { id: "sonnet", label: "Claude Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" },
   ],
 });
 ```
@@ -325,16 +325,20 @@ Autonomous turns get none of these tools. A host without a web executor
 refuses them before they run.
 
 The host web executor (#3686) runs the pinned upstream extension,
-`pi-web-access` 0.41.0, in a real Pi SDK session on the host, one child
+`pi-web-access` 0.48.0, in a real Pi SDK session on the host, one child
 process per conversation. That process loads only that extension, with empty
 settings and no discovery. It runs in a fresh private directory (HOME, Pi
 agent directory, cache and temp) beside the UI database, which workers
 already have masked. It reads a sanitized copy of the host's
 `web-search.json` and gets the catalog providers' API keys from the host
-environment. The copy turns off the extension's workflow, curator, summary,
-media, GitHub-cloning, command and browser-cookie paths, and removes every
-`!command` credential. Settings, the Settings card and the system-prompt
-brief list the same unavailable features (`WEB_TOOL_UNAVAILABLE_FEATURES`).
+environment (refusing plaintext-HTTP, cookie and proxy env overrides such as
+`PI_WEB_ACCESS_ALLOW_HTTP_BASE_URLS`). The copy turns off the extension's
+workflow, curator, summary, media, GitHub-cloning, command, plaintext-HTTP
+(`allowHttpBaseUrls: false`) and browser-cookie paths, strips
+`fetchContent.curl`, `queryRewriteModel`, `toolExposure`, `proxy`, `lockProxy`
+and `authFetch`, and removes every `!command` credential. Settings, the
+Settings card and the system-prompt brief list the same unavailable features
+(`WEB_TOOL_UNAVAILABLE_FEATURES`).
 The directory is removed when the executor ends; an executor that dies is
 replaced on the next call, and its stored results go with it.
 
@@ -608,7 +612,7 @@ hoisted dependency cannot vouch for them. SDK metadata is read from each
 resolved package's owning manifest and must retain its expected name and full
 SemVer version.
 
-Optional `versionRequirements: { sdk: "0.99.2" }` on `createPiBackend` or the
+Optional `versionRequirements: { sdk: "1.8.0" }` on `createPiBackend` or the
 module context composes a full SemVer minimum with the primary
 `@earendil-works/pi-coding-agent` constraint. It cannot weaken any package pin.
 The descriptor's asynchronous `probeRuntime` reports `{ sdk: { name, version } }`

@@ -7,6 +7,7 @@ import {
   type CaseSummary,
   type Declared,
 } from "../test-health/accounting";
+import { scanSource } from "../test-health/signals";
 import type { Finding } from "../test-health/worksheet";
 
 const OARS = "packages/ithaca/tests/oars.test.ts";
@@ -58,6 +59,52 @@ describe("declarations that disappear", () => {
       staticAccounting(["works"], ["rows"], { ...none, renames: [{ from: "works", to: "sails" }] })
         .problems,
     ).toEqual(['renamed to a title that does not exist after the change: "sails"']);
+  });
+});
+
+describe("accounting for template titles", () => {
+  const titles = (suite: string, title: string) =>
+    scanSource(
+      OARS,
+      `import { describe, expect, test } from "bun:test";
+       describe(${suite}, () => {
+         test(${title}, () => { expect(oars()).toBe(12); });
+       });`,
+    ).titles;
+
+  test("formatting interpolations retains the test and suite titles", () => {
+    const before = titles(
+      "`voyage ${homeward?'to Ithaca':'from Pylos'}`",
+      "`Odysseus  navigates ${night?'by the  stars':'by the sun'}`",
+    );
+    const after = titles(
+      '`voyage ${homeward ? "to Ithaca" : "from Pylos"}`',
+      '`Odysseus  navigates ${night ? "by the  stars" : "by the sun"}`',
+    );
+
+    expect(staticAccounting(before, after, none), "FORMATTED_TEMPLATE_TITLES_RETAINED").toEqual({
+      before: 1,
+      after: 1,
+      gone: [],
+      problems: [],
+    });
+  });
+
+  test("template text, interpolated string text, and expression changes count as renames", () => {
+    const suite = '"voyage to Ithaca"';
+    const title = '`Odysseus  navigates ${night ? "by the  stars" : "by the sun"}`';
+    const before = titles(suite, title);
+    const changes = [
+      title.replace("Odysseus  navigates", "Odysseus navigates"),
+      title.replace("by the  stars", "by the stars"),
+      title.replace("night", "calm"),
+    ];
+    expect(before).toHaveLength(1);
+    for (const change of changes) {
+      const after = titles(suite, change);
+      expect(after).toHaveLength(1);
+      expect(staticAccounting(before, after, none).gone, change).toEqual(before);
+    }
   });
 });
 

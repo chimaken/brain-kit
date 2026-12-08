@@ -545,7 +545,14 @@ export function createStorageRemoval(
         check();
         await journal.begin(
           row.journal_turn_id,
-          { sessionId: null, actor: "user", model: null, profile: "strict", policyHash: null },
+          {
+            sessionId: null,
+            actor: "user",
+            principalId: row.principal_id,
+            model: null,
+            profile: "strict",
+            policyHash: null,
+          },
           () => controller.abort(),
           controller.signal,
         );

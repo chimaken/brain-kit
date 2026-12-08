@@ -18,6 +18,7 @@ import {
 import { useBrainUiRoot } from "../../root-context.js";
 import { ApiRequestError } from "../../lib/api-client.js";
 import {
+  parseTrustSettingsRead,
   trustTarget,
   type TrustChange,
   type TrustOperation,
@@ -42,17 +43,43 @@ type Draft = {
   hash: string | null;
 };
 type Edit =
-  | { phase: "draft" | "preparing"; draft: Draft; operation: null }
+  | { phase: "draft" | "preparing"; draft: Draft; operation: null; requestId: null }
   | {
-      phase: "review" | "committing" | "uncertain" | "receipt-lost";
+      phase: "review" | "committing";
       draft: Draft;
       operation: TrustOperation;
+      requestId: string;
+    }
+  | {
+      phase: "uncertain" | "receipt-lost";
+      draft: Draft;
+      operation: TrustOperation | null;
+      requestId: string;
     };
+type RestoreTarget =
+  | { kind: "opener" }
+  | { kind: "add"; list: "origins" | "repositories" }
+  | { kind: "edit"; ruleId: string }
+  | { kind: "heading" };
+function isFocusableControl(node: HTMLElement | null): node is HTMLElement {
+  return (
+    node !== null &&
+    node.isConnected &&
+    node.getAttribute("aria-disabled") !== "true" &&
+    !node.matches(":disabled") &&
+    node.tabIndex >= 0
+  );
+}
 type Session = { edit: Edit | null; unknownOutcomes: number };
 const sessions = new WeakMap<object, { epoch: number; store: StoreApi<Session> }>();
 const unresolvedSave = (edit: Edit | null) =>
   edit && ["committing", "uncertain", "receipt-lost"].includes(edit.phase) ? 1 : 0;
-const draftEdit = (draft: Draft): Edit => ({ phase: "draft", draft, operation: null });
+const draftEdit = (draft: Draft): Edit => ({
+  phase: "draft",
+  draft,
+  operation: null,
+  requestId: null,
+});
 function sessionFor(root: object, epoch: number) {
   let session = sessions.get(root);
   if (!session || session.epoch !== epoch) {
@@ -124,16 +151,22 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     });
   const [error, setError] = useState(""),
     [readError, setReadError] = useState(""),
-    [notice, setNotice] = useState("");
+    [notice, setNotice] = useState(""),
+    [restoreTick, setRestoreTick] = useState(0);
   const readRequest = useRef(0),
     generation = useRef(0),
     epoch = useRef(root.authLock.epoch()),
     controller = useRef(new AbortController());
   const opener = useRef<HTMLElement | null>(null),
     heading = useRef<HTMLHeadingElement>(null),
-    editor = useRef<HTMLDivElement>(null);
+    editor = useRef<HTMLDivElement>(null),
+    addButtons = useRef<Record<"origins" | "repositories", HTMLElement | null>>({
+      origins: null,
+      repositories: null,
+    }),
+    editButtons = useRef<Map<string, HTMLElement>>(new Map());
   const focusEditor = useRef(draft?.focused ?? false),
-    restoreFocus = useRef(false),
+    restoreFocus = useRef<{ target: RestoreTarget; waitForReload: boolean } | null>(null),
     focusReview = useRef(false);
   const current = useCallback(
     (token: number) =>
@@ -147,10 +180,29 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   const invalidatePrivate = useCallback(
     (readDenied: boolean) => {
       generation.current++;
-      session.setState((state) => ({
-        edit: readDenied || !state.edit ? null : draftEdit(state.edit.draft),
-        unknownOutcomes: state.unknownOutcomes + unresolvedSave(state.edit),
-      }));
+      session.setState((state) => {
+        if (readDenied || !state.edit) {
+          return {
+            edit: null,
+            unknownOutcomes: state.unknownOutcomes + unresolvedSave(state.edit),
+          };
+        }
+        if (
+          state.edit.phase === "committing" ||
+          state.edit.phase === "uncertain" ||
+          state.edit.phase === "receipt-lost"
+        ) {
+          return {
+            edit: {
+              phase: state.edit.phase === "committing" ? "uncertain" : state.edit.phase,
+              draft: state.edit.draft,
+              operation: null,
+              requestId: state.edit.requestId,
+            },
+          };
+        }
+        return { edit: draftEdit(state.edit.draft) };
+      });
       setChecking(false);
       setError("");
       setNotice("");
@@ -169,17 +221,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       request = ++readRequest.current;
     try {
       const data = await api.trustSettings(controller.current.signal);
-      // Mixed-version hosts may omit enforcement advertisements; only true supports a capability.
-      const next = {
-        ...data,
-        capabilities: {
-          originRules: data.capabilities?.originRules === true,
-          recipientRules: data.capabilities?.recipientRules === true,
-          repositoryRules: data.capabilities?.repositoryRules === true,
-          repositoryIdentity: data.capabilities?.repositoryIdentity === true,
-          readOnlyReason: data.capabilities?.readOnlyReason ?? null,
-        },
-      };
+      const next = parseTrustSettingsRead(data);
       if (current(token) && request === readRequest.current) {
         const pending = session.getState().edit;
         if (next.mutationAllowed !== true) invalidatePrivate(false);
@@ -196,6 +238,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
         setRead(next);
         setReadError("");
         setPolicyRefresh(request);
+        if (restoreFocus.current?.waitForReload) {
+          restoreFocus.current = { target: restoreFocus.current.target, waitForReload: false };
+          setRestoreTick((n) => n + 1);
+        }
         return next;
       }
     } catch (err) {
@@ -218,6 +264,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
           }));
           setReadError("Trust settings unavailable. No configured rule is confirmed active.");
         }
+        if (restoreFocus.current?.waitForReload) {
+          restoreFocus.current = { target: restoreFocus.current.target, waitForReload: false };
+          setRestoreTick((n) => n + 1);
+        }
       }
     }
     return null;
@@ -233,6 +283,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     setReadError("");
     setNotice("");
     setChecking(false);
+    restoreFocus.current = null;
     if (!active) return () => lifetime.abort();
     void load();
     const refresh = () => {
@@ -247,12 +298,14 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
         setRead(null);
         setReadError("");
         opener.current = null;
+        restoreFocus.current = null;
       }
     });
     return () => {
       // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
       generation.current++;
       lifetime.abort();
+      restoreFocus.current = null;
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
       stop();
@@ -279,11 +332,28 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       ].find((node) => node.dataset.trustFocus === draft.focusField && !node.matches(":disabled"));
       (field ?? editor.current?.querySelector<HTMLElement>("[data-trust-review], h4"))?.focus();
     }
-    if (restoreFocus.current && !draft) {
-      restoreFocus.current = false;
-      (opener.current?.isConnected ? opener.current : heading.current)?.focus();
+    if (restoreFocus.current && !restoreFocus.current.waitForReload && !draft) {
+      const { target } = restoreFocus.current;
+      restoreFocus.current = null;
+      const activeEl = document.activeElement;
+      const focusElsewhere =
+        activeEl instanceof HTMLElement &&
+        activeEl !== document.body &&
+        activeEl !== document.documentElement &&
+        activeEl !== heading.current;
+      if (!focusElsewhere) {
+        const candidate =
+          target.kind === "opener"
+            ? opener.current
+            : target.kind === "add"
+              ? addButtons.current[target.list]
+              : target.kind === "edit"
+                ? (editButtons.current.get(target.ruleId) ?? null)
+                : null;
+        (isFocusableControl(candidate) ? candidate : heading.current)?.focus();
+      }
     }
-  }, [draft, operation, read]);
+  }, [draft, operation, read, restoreTick]);
   function rememberFocus(target: EventTarget | null, focused: boolean) {
     const field =
       target instanceof HTMLElement
@@ -305,28 +375,31 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
           },
     );
   }
-  function close() {
+  function finishEdit(restore: RestoreTarget | null, waitForReload = false) {
     session.setState({ edit: null });
     setError("");
     setChecking(false);
-    restoreFocus.current = true;
+    restoreFocus.current = restore ? { target: restore, waitForReload } : null;
+  }
+  function close() {
+    finishEdit({ kind: "opener" });
   }
   function leaveUnknown() {
     const pending = session.getState().edit;
-    if (!pending?.operation || !["uncertain", "receipt-lost", "committing"].includes(pending.phase))
-      return;
+    if (!pending || !["uncertain", "receipt-lost", "committing"].includes(pending.phase)) return;
     generation.current++;
     setChecking(false);
     setRead(null);
     session.setState((state) => ({ edit: null, unknownOutcomes: state.unknownOutcomes + 1 }));
     setError("");
     setNotice("");
-    restoreFocus.current = true;
+    restoreFocus.current = { target: { kind: "heading" }, waitForReload: false };
     void load();
   }
   function start(action: Draft["action"], rule: TrustRule | null = null, repository = false) {
     if (!read || !canMutate || busy || edit) return;
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    restoreFocus.current = null;
     setError("");
     setNotice("");
     focusEditor.current = true;
@@ -401,7 +474,9 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       return;
     }
     const token = generation.current;
-    session.setState({ edit: { phase: "preparing", draft: value, operation: null } });
+    session.setState({
+      edit: { phase: "preparing", draft: value, operation: null, requestId: null },
+    });
     setError("");
     try {
       const next = await api.trustPrepare(
@@ -412,7 +487,14 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       );
       if (current(token)) {
         focusReview.current = true;
-        session.setState({ edit: { phase: "review", draft: value, operation: next } });
+        session.setState({
+          edit: {
+            phase: "review",
+            draft: value,
+            operation: next,
+            requestId: next.receipt.requestId,
+          },
+        });
       }
     } catch (err) {
       if (current(token) && !ownerRefused(err)) {
@@ -426,6 +508,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   function expiredReview(value: Draft) {
     session.setState({ edit: draftEdit(value) });
     setChecking(false);
+    setNotice("");
     setError(
       "Review expired. Nothing was published. Refresh base and review again; your draft is kept.",
     );
@@ -437,32 +520,66 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     if (
       receipt.stage === "prepared" &&
       receipt.publication === "not_published" &&
-      next.review.expiresAt < Date.now()
+      next.review.expired === true
     ) {
       expiredReview(pending.draft);
       return;
     }
     if (["prepared", "unknown", "file_published"].includes(receipt.stage)) {
-      session.setState({ edit: { phase: "uncertain", draft: pending.draft, operation: next } });
+      session.setState({
+        edit: {
+          phase: "uncertain",
+          draft: pending.draft,
+          operation: next,
+          requestId: next.receipt.requestId,
+        },
+      });
+      setError("");
       setNotice(
         "Save is not confirmed. Check its receipt or leave its outcome unknown; no automatic retry will publish again.",
       );
       return;
     }
     if (receipt.publication === "proved") {
+      const activeEl = document.activeElement;
+      const focusMovedAway =
+        activeEl instanceof HTMLElement &&
+        activeEl !== document.body &&
+        activeEl !== document.documentElement &&
+        activeEl !== heading.current &&
+        !editor.current?.contains(activeEl);
+      const target: RestoreTarget | null = focusMovedAway
+        ? null
+        : pending.draft.action === "create"
+          ? {
+              kind: "add",
+              list: pending.draft.kind.startsWith("github_") ? "repositories" : "origins",
+            }
+          : pending.draft.action === "edit" && pending.draft.rule
+            ? { kind: "edit", ruleId: pending.draft.rule.id }
+            : { kind: "heading" };
       setNotice(
         `Publication proved. ${receipt.enforcement === "enforced" ? "Future admissions updated." : "Runtime enforcement unavailable."} Current rule: ${receipt.currentRule}. Historical events are unchanged.`,
       );
-      close();
+      finishEdit(target, target !== null);
       setRead(null);
       await load();
     } else if (receipt.stage === "refused") {
       session.setState({ edit: draftEdit(pending.draft) });
+      setNotice("");
       setError(
         `Nothing saved: ${receipt.reason ?? "refused"}. Refresh the base and review again; your draft is kept.`,
       );
     } else {
-      session.setState({ edit: { phase: "uncertain", draft: pending.draft, operation: next } });
+      session.setState({
+        edit: {
+          phase: "uncertain",
+          draft: pending.draft,
+          operation: next,
+          requestId: next.receipt.requestId,
+        },
+      });
+      setNotice("");
       setError(`Change not confirmed: ${receipt.reason ?? receipt.stage}. Your draft is kept.`);
     }
   }
@@ -472,7 +589,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     if (
       pending.operation.receipt.stage === "prepared" &&
       pending.operation.receipt.publication === "not_published" &&
-      pending.operation.review.expiresAt < Date.now()
+      pending.operation.review.expired === true
     ) {
       expiredReview(pending.draft);
       return;
@@ -498,25 +615,24 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
   }
   async function check() {
     const pending = session.getState().edit;
-    if (!pending?.operation || busy) return;
+    if (!pending?.requestId || busy || !canCheckReceipt) return;
     const token = generation.current;
     setChecking(true);
     try {
-      const next = await api.trustReceipt(
-        pending.operation.receipt.requestId,
-        controller.current.signal,
-      );
+      const next = await api.trustReceipt(pending.requestId, controller.current.signal);
       if (current(token)) await settle(next);
     } catch (err) {
       if (current(token) && !ownerRefused(err)) {
         session.setState({
           edit: {
-            ...pending,
-            operation: pending.operation,
             phase:
               err instanceof ApiRequestError && err.status === 404 ? "receipt-lost" : "uncertain",
+            draft: pending.draft,
+            operation: pending.operation,
+            requestId: pending.requestId,
           },
         });
+        setNotice("");
         setError(
           "Receipt unavailable. Save outcome remains unknown. You can leave without replaying or confirming it.",
         );
@@ -526,12 +642,15 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
     }
   }
   const canMutate = !!read && read.mutationAllowed === true && !read.error;
+  const canCheckReceipt = !!read && read.mutationAllowed === true;
+  const dispatched = uncertain || edit?.phase === "committing";
+  const lockedInputs = busy || edit?.phase !== "draft";
   const canWrite = canMutate && !!draft && !!read && capabilitiesAllow(draft, read);
   const conflict =
     "Selected rule changed or cannot be verified. Your draft is kept; cancel and select the current rule before reviewing again.";
-  const selectedChanged = !!draft && !!read && !selectionMatches(draft, read);
+  const selectedChanged = !!draft && !!read && !dispatched && !selectionMatches(draft, read);
   const capabilityError =
-    canMutate && draft && !canWrite
+    canMutate && draft && !dispatched && !canWrite
       ? "Required enforcement capability is unavailable. Your draft is kept; review and Save are disabled."
       : "";
   const message = currentFrame
@@ -657,6 +776,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                       <Button
                         label="Edit"
                         ariaLabel={`Edit ${trustTarget(rule.selector)}`}
+                        buttonRef={(node) => {
+                          if (node) editButtons.current.set(rule.id, node);
+                          else editButtons.current.delete(rule.id);
+                        }}
                         reach
                         block={false}
                         disabled={
@@ -685,6 +808,10 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                 label={
                   title === "Trusted origins" ? "Add origin" : "Add repository or organization"
                 }
+                buttonRef={(node) => {
+                  addButtons.current[title === "Trusted origins" ? "origins" : "repositories"] =
+                    node;
+                }}
                 reach
                 block={false}
                 disabled={
@@ -732,7 +859,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                   data-trust-focus="label"
                   value={draft.label}
-                  disabled={busy || !!operation}
+                  disabled={lockedInputs}
                   onChange={(e) => setDraft({ ...draft, label: e.target.value })}
                 />
               </label>
@@ -749,7 +876,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                       className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                       data-trust-focus="type"
                       value={draft.kind}
-                      disabled={busy || !!operation}
+                      disabled={lockedInputs}
                       onChange={(e) =>
                         setDraft({ ...draft, kind: e.target.value as Draft["kind"] })
                       }
@@ -779,7 +906,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                       className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                       data-trust-focus="target"
                       value={draft.target}
-                      disabled={busy || !!operation}
+                      disabled={lockedInputs}
                       onChange={(e) => setDraft({ ...draft, target: e.target.value })}
                     />
                   </label>
@@ -790,7 +917,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                         className="mt-1 min-h-11 w-full rounded border border-border bg-surface p-2 text-sm"
                         data-trust-focus="provider"
                         value={draft.providerId}
-                        disabled={busy || !!operation}
+                        disabled={lockedInputs}
                         onChange={(e) => setDraft({ ...draft, providerId: e.target.value })}
                       />
                     </label>
@@ -813,7 +940,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   multiple
                   title="Trust future incoming content"
                   selected={draft.incoming}
-                  disabled={busy || !!operation || draft.kind.startsWith("github_")}
+                  disabled={lockedInputs || draft.kind.startsWith("github_")}
                   onClick={() => setDraft({ ...draft, incoming: !draft.incoming })}
                 />
                 <ChoiceOption
@@ -822,8 +949,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   subtitle="Allows data to be sent to this destination even when another input restricts the chat. Independent deny rules, byte limits and credential checks still apply."
                   selected={draft.recipient}
                   disabled={
-                    busy ||
-                    !!operation ||
+                    lockedInputs ||
                     draft.kind.startsWith("github_") ||
                     !read?.capabilities.recipientRules
                   }
@@ -857,7 +983,15 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
               disabled={busy || uncertain}
               onClick={close}
             />
-            {!operation ? (
+            {uncertain ? (
+              <Button
+                label="Check save receipt"
+                reach
+                block={false}
+                disabled={busy || !canCheckReceipt}
+                onClick={() => void check()}
+              />
+            ) : !operation ? (
               <>
                 <Button
                   label="Review change"
@@ -872,16 +1006,6 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
                   block={false}
                   disabled={busy}
                   onClick={() => void refreshBase()}
-                />
-              </>
-            ) : uncertain ? (
-              <>
-                <Button
-                  label="Check save receipt"
-                  reach
-                  block={false}
-                  disabled={busy}
-                  onClick={() => void check()}
                 />
               </>
             ) : (
