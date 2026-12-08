@@ -15,7 +15,13 @@ import { join, resolve } from "path";
 
 import { hygieneCommand } from "../src/cli/commands/hygiene";
 import { generateBriefing } from "../src/cli/commands/briefing";
-import { auditWithModules, findRepeatedText, REPEATED_TEXT_MIN_CHARS, REPEATED_TEXT_MIN_DOCS, type AuditDoc } from "../src/lib/auditor";
+import {
+  auditWithModules,
+  findRepeatedText,
+  REPEATED_TEXT_MIN_CHARS,
+  REPEATED_TEXT_MIN_DOCS,
+  type AuditDoc,
+} from "../src/lib/auditor";
 import { initContext, type BrainContext } from "../src/lib/context";
 import { openDatabase } from "../src/lib/db";
 import { detectCandidates } from "../src/lib/hygiene";
@@ -35,13 +41,20 @@ afterEach(() => {
 /** Count executions of the corpus load on every connection while `body` runs. */
 async function countLoads(body: () => Promise<unknown>): Promise<number> {
   let loads = 0;
-  const proto = Database.prototype as unknown as Record<"prepare" | "query", (this: Database, sql: string, ...rest: unknown[]) => unknown>;
+  const proto = Database.prototype as unknown as Record<
+    "prepare" | "query",
+    (this: Database, sql: string, ...rest: unknown[]) => unknown
+  >;
   const descriptors = {
     prepare: Object.getOwnPropertyDescriptor(proto, "prepare")!,
     query: Object.getOwnPropertyDescriptor(proto, "query")!,
   };
   for (const name of ["prepare", "query"] as const) {
-    const real = descriptors[name].value as (this: Database, sql: string, ...rest: unknown[]) => { all: (...a: unknown[]) => unknown };
+    const real = descriptors[name].value as (
+      this: Database,
+      sql: string,
+      ...rest: unknown[]
+    ) => { all: (...a: unknown[]) => unknown };
     Object.defineProperty(proto, name, {
       ...descriptors[name],
       value: function (this: Database, sql: string, ...rest: unknown[]) {
@@ -77,13 +90,17 @@ describe("one corpus load per command", () => {
   });
 
   test("the diagrams module is not enabled, so the diagrams check runs", () => {
-    expect(brain.modules.some((mod) => mod.state !== "dormant" && mod.manifest.name === "diagrams")).toBe(false);
+    expect(
+      brain.modules.some((mod) => mod.state !== "dormant" && mod.manifest.name === "diagrams"),
+    ).toBe(false);
   });
 
   test("detection followed by the reconcile's document map loads once", async () => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     spies.push(log);
-    const loads = await countLoads(() => hygieneCommand.run(["reconcile", "--dry-run"], { json: true, brain }));
+    const loads = await countLoads(() =>
+      hygieneCommand.run(["reconcile", "--dry-run"], { json: true, brain }),
+    );
     expect(log.mock.calls).toHaveLength(1);
     expect(loads).toBe(1);
   });
@@ -106,12 +123,16 @@ describe("one corpus load per command", () => {
     const real = fs.readFileSync;
     spies.push(
       spyOn(fs, "readFileSync").mockImplementation(((path: unknown, ...rest: unknown[]) => {
-        if (typeof path === "string" && path.endsWith("_index.md") && /planRegistry/.test(new Error().stack ?? "")) {
+        if (
+          typeof path === "string" &&
+          path.endsWith("_index.md") &&
+          /planRegistry/.test(new Error().stack ?? "")
+        ) {
           const key = resolve(path);
           reads.set(key, (reads.get(key) ?? 0) + 1);
         }
         return (real as (...a: unknown[]) => unknown)(path, ...rest);
-      }) as typeof fs.readFileSync)
+      }) as typeof fs.readFileSync),
     );
     const db = openDatabase(brain.dbPath, { readonly: true });
     try {
@@ -141,11 +162,16 @@ describe("the diagrams check keeps reading the file", () => {
     return initContext({ root });
   }
 
-  async function audited(brain: BrainContext): Promise<{ issues: { path: string; category: string }[]; failed: string[] }> {
+  async function audited(
+    brain: BrainContext,
+  ): Promise<{ issues: { path: string; category: string }[]; failed: string[] }> {
     const failed: string[] = [];
     const db = openDatabase(brain.dbPath, { readonly: true });
     try {
-      const issues = await auditWithModules(db, brain, { now: NOW, onCheckFailed: (check) => failed.push(check) });
+      const issues = await auditWithModules(db, brain, {
+        now: NOW,
+        onCheckFailed: (check) => failed.push(check),
+      });
       return { issues: issues.filter((i) => i.category.startsWith("diagram-")), failed };
     } finally {
       db.close();
@@ -176,17 +202,30 @@ describe("the diagrams check keeps reading the file", () => {
 });
 
 describe("repeated text", () => {
-  const paragraph = (n: number) => `Odysseus tells the Phaeacians of voyage ${n}. `.repeat(Math.ceil(REPEATED_TEXT_MIN_CHARS / 40));
+  const paragraph = (n: number) =>
+    `Odysseus tells the Phaeacians of voyage ${n}. `.repeat(
+      Math.ceil(REPEATED_TEXT_MIN_CHARS / 40),
+    );
   const doc = (i: number, body: string): AuditDoc => ({
-    id: i, path: `notes/n${String(i).padStart(2, "0")}.md`, title: `N${i}`, type: "note", status: "active", relevance: "secondary",
-    updated: "2026-07-12", next_review: null, content: body, generated_from: null, verification: null,
+    id: i,
+    path: `notes/n${String(i).padStart(2, "0")}.md`,
+    title: `N${i}`,
+    type: "note",
+    status: "active",
+    relevance: "secondary",
+    updated: "2026-07-12",
+    next_review: null,
+    content: body,
+    generated_from: null,
+    verification: null,
   });
 
   test("a paragraph shared by exactly the minimum is found; one shared by one fewer is not", () => {
-    const shared = paragraph(1), almost = paragraph(2);
+    const shared = paragraph(1),
+      almost = paragraph(2);
     expect(shared.trim().length).toBeGreaterThanOrEqual(REPEATED_TEXT_MIN_CHARS);
     const docs = Array.from({ length: REPEATED_TEXT_MIN_DOCS }, (_, i) =>
-      doc(i, `${shared}\n\n${i < REPEATED_TEXT_MIN_DOCS - 1 ? almost : "Ithaca at last."}\n`)
+      doc(i, `${shared}\n\n${i < REPEATED_TEXT_MIN_DOCS - 1 ? almost : "Ithaca at last."}\n`),
     );
     const found = findRepeatedText(docs);
     expect(found).toHaveLength(1);

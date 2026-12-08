@@ -150,7 +150,11 @@ export const OneTabStop = meta.story({
  */
 export const ActivationFollowsTheElementNotTheIndex = meta.story({
   args: {
-    items: [{ label: "all 9" }, { label: "ready 3", onClick: fn() }, { label: "blocked 1", onClick: fn() }],
+    items: [
+      { label: "all 9" },
+      { label: "ready 3", onClick: fn() },
+      { label: "blocked 1", onClick: fn() },
+    ],
     active: 1,
   },
   play: async ({ canvas, userEvent, args }) => {

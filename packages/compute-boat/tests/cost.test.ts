@@ -14,7 +14,10 @@ async function run(secondsPerDollar: number) {
   let t = Date.parse("2026-07-12T09:00:00Z");
   const fake = fakeBoat({ apiKey: KEY, readyAfterGets: 0, secondsPerDollar, now: () => t });
   const { provider, now } = instantProvider(t);
-  const allocated = await provider.allocate({ key: "job-circe", leaseSeconds: 3600, retain: true }, contextFor(fake, { now }));
+  const allocated = await provider.allocate(
+    { key: "job-circe", leaseSeconds: 3600, retain: true },
+    contextFor(fake, { now }),
+  );
   if (allocated.kind !== "ok") throw new Error(allocated.kind);
   t += 1000 * 1000;
   return { fake, provider, now, sandbox: allocated.sandbox, advance: (ms: number) => (t += ms) };
@@ -23,9 +26,17 @@ async function run(secondsPerDollar: number) {
 describe("cost", () => {
   test("usd is the dollars Boat reports, partial while it runs and complete once stopped", async () => {
     const { fake, provider, now, sandbox } = await run(100_000);
-    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({ usd: 0.01, seconds: 1000, coverage: "partial" });
+    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({
+      usd: 0.01,
+      seconds: 1000,
+      coverage: "partial",
+    });
     await provider.release(sandbox, "retain", contextFor(fake, { now }));
-    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({ usd: 0.01, seconds: 1000, coverage: "complete" });
+    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({
+      usd: 0.01,
+      seconds: 1000,
+      coverage: "complete",
+    });
   });
 
   test("a different list price changes the figure: nothing is computed from a built-in rate", async () => {
@@ -35,21 +46,41 @@ describe("cost", () => {
 
   test("a deleted sandbox reports the reading taken before deletion as partial", async () => {
     const { fake, provider, now, sandbox } = await run(100_000);
-    expect((await provider.release(sandbox, "discard", contextFor(fake, { now }))).kind).toBe("released");
-    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({ usd: 0.01, seconds: 1000, coverage: "partial" });
+    expect((await provider.release(sandbox, "discard", contextFor(fake, { now }))).kind).toBe(
+      "released",
+    );
+    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({
+      usd: 0.01,
+      seconds: 1000,
+      coverage: "partial",
+    });
   });
 
   test("no report is null with unknown coverage, never zero", async () => {
     const { fake, provider, now, sandbox } = await run(100_000);
     fake.failNext("usage", { status: 500, code: "http_500" }, 3);
-    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({ usd: null, seconds: null, coverage: "unknown" });
+    expect(await provider.usage!(sandbox, contextFor(fake, { now }))).toEqual({
+      usd: null,
+      seconds: null,
+      coverage: "unknown",
+    });
     fake.failNext("usage", { status: 404, code: "not_found" });
-    expect(await provider.usage!({ id: "bx_unknown2" }, contextFor(fake, { now }))).toEqual({ usd: null, seconds: null, coverage: "unknown" });
+    expect(await provider.usage!({ id: "bx_unknown2" }, contextFor(fake, { now }))).toEqual({
+      usd: null,
+      seconds: null,
+      coverage: "unknown",
+    });
   });
 
   test("the adapter source carries no price or rate", () => {
     const src = resolve(import.meta.dir, "..", "src");
-    const text = readdirSync(src).map((f) => readFileSync(join(src, f), "utf8")).join("\n");
-    expect(text.match(/secondsPerDollar|vmHourDollars|overagePrices|\$\s?\d+(\.\d+)?\s*\/\s*(h|hour|month)/g)).toBeNull();
+    const text = readdirSync(src)
+      .map((f) => readFileSync(join(src, f), "utf8"))
+      .join("\n");
+    expect(
+      text.match(
+        /secondsPerDollar|vmHourDollars|overagePrices|\$\s?\d+(\.\d+)?\s*\/\s*(h|hour|month)/g,
+      ),
+    ).toBeNull();
   });
 });

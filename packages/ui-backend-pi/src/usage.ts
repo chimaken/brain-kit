@@ -20,10 +20,7 @@ export function snapshotCost(session: PiSessionLike): number | null {
  * snapshot is unavailable: the protocol defines 0 as "actually free", so an
  * unknown cost must not be reported as zero.
  */
-export function turnCost(
-  before: number | null,
-  after: number | null
-): number | undefined {
+export function turnCost(before: number | null, after: number | null): number | undefined {
   if (before === null || after === null) return undefined;
   return Math.max(0, after - before);
 }
@@ -66,8 +63,7 @@ export function createUsageAccumulator(): TurnUsageAccumulator {
       entry.inputTokens = (entry.inputTokens ?? 0) + (usage.input ?? 0);
       entry.outputTokens = (entry.outputTokens ?? 0) + (usage.output ?? 0);
       entry.cacheReadTokens = (entry.cacheReadTokens ?? 0) + (usage.cacheRead ?? 0);
-      entry.cacheCreationTokens =
-        (entry.cacheCreationTokens ?? 0) + (usage.cacheWrite ?? 0);
+      entry.cacheCreationTokens = (entry.cacheCreationTokens ?? 0) + (usage.cacheWrite ?? 0);
       if (typeof usage.cost?.total === "number") {
         entry.costUsd = (entry.costUsd ?? 0) + usage.cost.total;
       }

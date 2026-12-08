@@ -16,13 +16,13 @@ import { lazyChunk } from "./lib/lazy-chunk.js";
  * spinner that flashes for one frame reads as a glitch rather than as progress.
  */
 const GraphPageLazy = lazyChunk(() =>
-  import("./components/graph/graph-page.js").then((m) => ({ default: m.GraphPage }))
+  import("./components/graph/graph-page.js").then((m) => ({ default: m.GraphPage })),
 );
 
 const ActivityPageLazy = lazyChunk(() =>
   import("./components/activity/activity-page.js").then((m) => ({
     default: m.ActivityPage,
-  }))
+  })),
 );
 
 export function GraphPage() {

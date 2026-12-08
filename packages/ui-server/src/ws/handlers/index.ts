@@ -15,7 +15,11 @@ import {
   handleConversationStop,
 } from "./conversation.js";
 import { handleDialogueRead } from "./dialogue-read.js";
-import { handleHandoffPrepare, handleHandoffPrepareCancel, handleHandoffStatus } from "./handoff.js";
+import {
+  handleHandoffPrepare,
+  handleHandoffPrepareCancel,
+  handleHandoffStatus,
+} from "./handoff.js";
 import { handleInboxDecision, handleInboxSubscribe, handleInboxUnsubscribe } from "./inbox.js";
 import { handleLocalExchange } from "./local-exchange.js";
 import { handleLocationError, handleLocationResponse } from "./location.js";
@@ -32,7 +36,9 @@ import { handleToolApproval, handleToolDenial } from "./tool-permission.js";
  * kind added to `ClientMessage` without a handler here fails typecheck.
  */
 export const CLIENT_MESSAGE_HANDLERS: ClientMessageHandlers = {
-  safety_read: handleSafetyRead, safety_subscribe: handleSafetySubscribe, safety_unsubscribe: handleSafetyUnsubscribe,
+  safety_read: handleSafetyRead,
+  safety_subscribe: handleSafetySubscribe,
+  safety_unsubscribe: handleSafetyUnsubscribe,
   client_hello: handleClientHello,
   client_turn_receipt: handleClientTurnReceipt,
   chat_message: handleChatMessageFrame,

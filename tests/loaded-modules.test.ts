@@ -17,7 +17,8 @@ const env = { PATH: process.env.PATH ?? "" };
 
 const run = (...args: string[]) => runLoadedModules([ENTRY, ...args], { cwd, env });
 const tempDir = tempDirs();
-const zodPaths = (modules: string[]) => modules.filter((path) => path.includes("node_modules/zod/"));
+const zodPaths = (modules: string[]) =>
+  modules.filter((path) => path.includes("node_modules/zod/"));
 
 describe("runLoadedModules", () => {
   test("lists a static dependency and the entry of a run that returns", async () => {
@@ -63,10 +64,13 @@ describe("runLoadedModules", () => {
   });
 
   test("passes only the environment the caller gives", async () => {
-    const result = await runLoadedModules(["-e", "console.log(JSON.stringify(Object.keys(process.env).sort()))"], {
-      cwd,
-      env: { PATH: env.PATH, TZ: "UTC" },
-    });
+    const result = await runLoadedModules(
+      ["-e", "console.log(JSON.stringify(Object.keys(process.env).sort()))"],
+      {
+        cwd,
+        env: { PATH: env.PATH, TZ: "UTC" },
+      },
+    );
     expect(result.code).toBe(0);
     // The test preload adds its own keys to every child it sees spawned; the
     // parent's own home must not reach the child.
@@ -77,7 +81,11 @@ describe("runLoadedModules", () => {
   });
 
   test("writes stdin content to the child", async () => {
-    const result = await runLoadedModules(["-e", "process.stdout.write(await Bun.stdin.text())"], { cwd, env, stdin: "hello" });
+    const result = await runLoadedModules(["-e", "process.stdout.write(await Bun.stdin.text())"], {
+      cwd,
+      env,
+      stdin: "hello",
+    });
     expect(result.code).toBe(0);
     expect(result.stdout).toBe("hello");
   });
@@ -96,11 +104,19 @@ describe("runLoadedModules", () => {
   });
   test("kills a child that never reads a stdin larger than the pipe buffer, within the watchdog", async () => {
     // Several pipe buffers of input to a child that never reads its stdin.
-    const run = runLoadedModules([ENTRY, "hang"], { cwd, env, watchdog: 1_000, stdin: "Ithaca ".repeat(1 << 20) }).then(
+    const run = runLoadedModules([ENTRY, "hang"], {
+      cwd,
+      env,
+      watchdog: 1_000,
+      stdin: "Ithaca ".repeat(1 << 20),
+    }).then(
       () => null,
       (error: unknown) => error,
     );
-    const failure = await Promise.race([run, Bun.sleep(watchdogMs(15_000)).then(() => "still waiting on the stdin write")]);
+    const failure = await Promise.race([
+      run,
+      Bun.sleep(watchdogMs(15_000)).then(() => "still waiting on the stdin write"),
+    ]);
     expect(failure).toBeInstanceOf(Error);
     const message = (failure as Error).message;
     expect(message).toContain(`bun ${ENTRY} hang`);
@@ -121,7 +137,10 @@ describe("runLoadedModules", () => {
     );
     let descendant: number | undefined;
     try {
-      const failure = await Promise.race([run, Bun.sleep(watchdogMs(15_000)).then(() => "still waiting on the held output")]);
+      const failure = await Promise.race([
+        run,
+        Bun.sleep(watchdogMs(15_000)).then(() => "still waiting on the held output"),
+      ]);
       descendant = Number(readFileSync(pidFile, "utf8"));
       expect(failure).toBeInstanceOf(Error);
       const message = (failure as Error).message;

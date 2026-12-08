@@ -16,7 +16,10 @@
  */
 
 import type { LiveDefault } from "@schlessera/brain-ui-sdk/protocol";
-import { assertLiveConversationProvider, type LiveConversationProvider } from "@schlessera/brain-ui-sdk/server";
+import {
+  assertLiveConversationProvider,
+  type LiveConversationProvider,
+} from "@schlessera/brain-ui-sdk/server";
 
 interface LiveProviderOptions {
   conversationProvider?: LiveConversationProvider;
@@ -42,19 +45,28 @@ export function createLiveProviderRegistry(options: LiveProviderOptions): LivePr
   if (options.conversationProvider !== undefined && options.conversationProviders !== undefined) {
     throw new Error("Pass either conversationProvider or conversationProviders, not both.");
   }
-  if (options.conversationProviders !== undefined && !Array.isArray(options.conversationProviders)) {
+  if (
+    options.conversationProviders !== undefined &&
+    !Array.isArray(options.conversationProviders)
+  ) {
     throw new Error("conversationProviders must be an array of LiveConversationProvider.");
   }
-  const providers = Object.freeze([...(options.conversationProviders ?? (options.conversationProvider ? [options.conversationProvider] : []))]);
+  const providers = Object.freeze([
+    ...(options.conversationProviders ??
+      (options.conversationProvider ? [options.conversationProvider] : [])),
+  ]);
   const byId = new Map<string, LiveConversationProvider>();
   for (const provider of providers) {
     assertLiveConversationProvider(provider);
-    if (byId.has(provider.id)) throw new Error(`Duplicate live conversation provider id "${provider.id}".`);
+    if (byId.has(provider.id))
+      throw new Error(`Duplicate live conversation provider id "${provider.id}".`);
     byId.set(provider.id, provider);
   }
   const hostDefault = options.defaultConversationProviderId ?? null;
   if (hostDefault !== null && !byId.has(hostDefault)) {
-    throw new Error(`defaultConversationProviderId "${hostDefault}" is not a registered live conversation provider.`);
+    throw new Error(
+      `defaultConversationProviderId "${hostDefault}" is not a registered live conversation provider.`,
+    );
   }
   return {
     providers,
@@ -63,10 +75,17 @@ export function createLiveProviderRegistry(options: LiveProviderOptions): LivePr
     resolve(saved) {
       if (saved !== null) {
         const usable = byId.has(saved);
-        return { saved, savedUsable: usable, effective: usable ? saved : null, source: usable ? "saved" : "none" };
+        return {
+          saved,
+          savedUsable: usable,
+          effective: usable ? saved : null,
+          source: usable ? "saved" : "none",
+        };
       }
-      if (hostDefault !== null) return { saved: null, savedUsable: false, effective: hostDefault, source: "host" };
-      if (providers.length === 1) return { saved: null, savedUsable: false, effective: providers[0]!.id, source: "only" };
+      if (hostDefault !== null)
+        return { saved: null, savedUsable: false, effective: hostDefault, source: "host" };
+      if (providers.length === 1)
+        return { saved: null, savedUsable: false, effective: providers[0]!.id, source: "only" };
       return { saved: null, savedUsable: false, effective: null, source: "none" };
     },
   };

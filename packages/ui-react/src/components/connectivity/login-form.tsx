@@ -58,8 +58,12 @@ export function LoginForm(p: LoginFormProps) {
           <BrandMark size={32} />
         </div>
         <div>
-          <h1 className="font-[family-name:var(--font-display)] text-2xl text-foreground">{p.title ?? p.appName}</h1>
-          {p.notice && <div className="mt-2 space-y-2 text-sm text-muted-foreground">{p.notice}</div>}
+          <h1 className="font-[family-name:var(--font-display)] text-2xl text-foreground">
+            {p.title ?? p.appName}
+          </h1>
+          {p.notice && (
+            <div className="mt-2 space-y-2 text-sm text-muted-foreground">{p.notice}</div>
+          )}
           <p className="mt-1 text-sm text-muted-foreground">
             {!passwordAvailable
               ? "Sign in with your passkey."

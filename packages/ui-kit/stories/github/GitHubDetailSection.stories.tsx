@@ -4,17 +4,31 @@ import { expect, fn, waitFor } from "storybook/test";
 
 import { commits } from "../../fixtures/github.js";
 import { GitHubCommitRow } from "../../src/github/GitHubCommitRow.js";
-import { GitHubDetailSection, type GitHubDetailSectionProps, type GitHubDetailState } from "../../src/github/GitHubDetailSection.js";
+import {
+  GitHubDetailSection,
+  type GitHubDetailSectionProps,
+  type GitHubDetailState,
+} from "../../src/github/GitHubDetailSection.js";
 import { stage } from "../_stage.js";
 import { desktop, narrow } from "./_github.js";
 
 const rows = (n: number) =>
   Array.from({ length: n }, (_, i) => {
     const commit = commits[i % commits.length]!;
-    return <GitHubCommitRow key={i} {...commit} sha={`${commit.sha.slice(0, 5)}${String(i).padStart(2, "0")}`} />;
+    return (
+      <GitHubCommitRow
+        key={i}
+        {...commit}
+        sha={`${commit.sha.slice(0, 5)}${String(i).padStart(2, "0")}`}
+      />
+    );
   });
 
-const BASE = { noun: "commits", object: "pull request", idleLabel: "Show commits · 4 of 112 in result" };
+const BASE = {
+  noun: "commits",
+  object: "pull request",
+  idleLabel: "Show commits · 4 of 112 in result",
+};
 
 /**
  * A part of a GitHub object loaded only when the reader asks (#3800, design
@@ -28,14 +42,18 @@ const meta = preview.meta({
   args: { state: "idle", ...BASE, onLoad: fn(), onLoadMore: fn(), onRetry: fn() },
 });
 
-const state = (s: GitHubDetailState, extra: Partial<GitHubDetailSectionProps> = {}) => ({ args: { ...BASE, ...extra, state: s } satisfies GitHubDetailSectionProps });
+const state = (s: GitHubDetailState, extra: Partial<GitHubDetailSectionProps> = {}) => ({
+  args: { ...BASE, ...extra, state: s } satisfies GitHubDetailSectionProps,
+});
 
 /** S0: nothing loaded yet. */
 export const Idle = meta.story({
   ...state("idle"),
   ...desktop,
   play: async ({ canvas, userEvent, args }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Show commits · 4 of 112 in result" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Show commits · 4 of 112 in result" }),
+    );
     await expect(args.onLoad).toHaveBeenCalled();
   },
 });
@@ -70,14 +88,21 @@ export const LoadMoreFocus = meta.story({
   render: function LoadMoreFocusStory(args) {
     const [count, setCount] = useState(2);
     return (
-      <GitHubDetailSection {...args} state="loaded" moreLabel={count < 4 ? "Load 2 more · 2 of 4 shown" : undefined} onLoadMore={() => setCount(4)}>
+      <GitHubDetailSection
+        {...args}
+        state="loaded"
+        moreLabel={count < 4 ? "Load 2 more · 2 of 4 shown" : undefined}
+        onLoadMore={() => setCount(4)}
+      >
         {rows(count)}
       </GitHubDetailSection>
     );
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Load 2 more · 2 of 4 shown" }));
-    await waitFor(() => expect(document.activeElement?.textContent).toContain("Re-cut the upper nock"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toContain("Re-cut the upper nock"),
+    );
   },
 });
 
@@ -90,7 +115,9 @@ export const Failed = meta.story({
   ...state("error", { errorStatus: 502 }),
   ...desktop,
   play: async ({ canvas, userEvent, args }) => {
-    await expect(canvas.getByRole("status")).toHaveTextContent("Couldn't load commits. GitHub answered 502.");
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Couldn't load commits. GitHub answered 502.",
+    );
     await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
     await expect(args.onRetry).toHaveBeenCalled();
   },

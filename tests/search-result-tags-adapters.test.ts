@@ -4,7 +4,13 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { Hono } from "hono";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { BRAIN_BIN, cleanup, keylessEnv, makeTempBrain, runCli } from "../packages/core/tests/cli-harness";
+import {
+  BRAIN_BIN,
+  cleanup,
+  keylessEnv,
+  makeTempBrain,
+  runCli,
+} from "../packages/core/tests/cli-harness";
 import { createBrainClient } from "../packages/ui-server/src/brain/client";
 import { createBrainRoutes } from "../packages/ui-server/src/routes/brain";
 import { createHostBoundary } from "../packages/ui-server/src/brain/host-boundary.js";
@@ -33,26 +39,47 @@ beforeAll(async () => {
   // Replacing only the fixture's symlink never modifies workspace node_modules.
   rmSync(join(root, "node_modules"));
   mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
-  symlinkSync(resolve(import.meta.dir, "../node_modules/@schlessera"), join(root, "node_modules/@schlessera"));
+  symlinkSync(
+    resolve(import.meta.dir, "../node_modules/@schlessera"),
+    join(root, "node_modules/@schlessera"),
+  );
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
-  writeFileSync(join(root, "node_modules/.bin/brain"),
-    `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(BRAIN_BIN)} "$@"\n`, { mode: 0o755 });
+  writeFileSync(
+    join(root, "node_modules/.bin/brain"),
+    `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(BRAIN_BIN)} "$@"\n`,
+    { mode: 0o755 },
+  );
   for (const [i, path] of paths.entries()) {
-    writeFileSync(join(root, path), `---\ntitle: Nullable control ${i}\ntype: note\nstatus: active\nrelevance: medium\nupdated: 2026-01-01\n${i ? "tags: [voyage, navigation]\n" : ""}---\n\nnullableprobe\n`);
+    writeFileSync(
+      join(root, path),
+      `---\ntitle: Nullable control ${i}\ntype: note\nstatus: active\nrelevance: medium\nupdated: 2026-01-01\n${i ? "tags: [voyage, navigation]\n" : ""}---\n\nnullableprobe\n`,
+    );
   }
   const indexed = await runCli(root, ["index", "--json"]);
   expect(indexed.code).toBe(0);
   client = new Client({ name: "nullable-tags-test", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({
-    command: process.execPath, args: [BRAIN_BIN, "mcp"], env: keylessEnv(root),
-  }));
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [BRAIN_BIN, "mcp"],
+      env: keylessEnv(root),
+    }),
+  );
   native = createNativeAppFixture(root);
-  const boundary = createHostBoundary({ brainPath: root, dbPath: join(dirname(native.nativeBrain.leasePath), "ui.db"), nativeManager: createNativeBrainManagerClient(native.nativeBrain) });
-  app = new Hono().route("/api", createBrainRoutes({
-    brain: createBrainClient({ brainPath: root, boundary }), brainPath: root,
-    keyterms: { brainPath: root, cacheDir: root, limit: 10 },
-    exec: {},
-  }));
+  const boundary = createHostBoundary({
+    brainPath: root,
+    dbPath: join(dirname(native.nativeBrain.leasePath), "ui.db"),
+    nativeManager: createNativeBrainManagerClient(native.nativeBrain),
+  });
+  app = new Hono().route(
+    "/api",
+    createBrainRoutes({
+      brain: createBrainClient({ brainPath: root, boundary }),
+      brainPath: root,
+      keyterms: { brainPath: root, cacheDir: root, limit: 10 },
+      exec: {},
+    }),
+  );
 });
 
 afterAll(async () => {
@@ -62,7 +89,15 @@ afterAll(async () => {
 });
 
 test("real CLI search preserves nullable tag strings", async () => {
-  const search = await runCli(root, ["search", "--mode", "fts", "--rerank", "none", "--json", "nullableprobe"]);
+  const search = await runCli(root, [
+    "search",
+    "--mode",
+    "fts",
+    "--rerank",
+    "none",
+    "--json",
+    "nullableprobe",
+  ]);
   expect(search.code).toBe(0);
   assertTags(JSON.parse(search.stdout).results);
 });
@@ -83,13 +118,19 @@ test("real CLI list preserves nullable tag strings and metadata", async () => {
 });
 
 test("real stdio MCP search preserves nullable tag strings", async () => {
-  const search = await client.callTool({ name: "brain_search", arguments: { query: "nullableprobe", mode: "fts", rerank: "none" } });
+  const search = await client.callTool({
+    name: "brain_search",
+    arguments: { query: "nullableprobe", mode: "fts", rerank: "none" },
+  });
   expect(search.isError).toBeFalsy();
   assertTags((search.structuredContent as { results: Array<Record<string, unknown>> }).results);
 });
 
 test("real stdio MCP list preserves nullable tag strings", async () => {
-  const list = await client.callTool({ name: "brain_list", arguments: { type: "note", limit: 100 } });
+  const list = await client.callTool({
+    name: "brain_list",
+    arguments: { type: "note", limit: 100 },
+  });
   expect(list.isError).toBeFalsy();
   assertTags((list.structuredContent as { documents: Array<Record<string, unknown>> }).documents);
 });

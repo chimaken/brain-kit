@@ -96,8 +96,10 @@ const FALLBACK_FACTS: ContactFact[] = [
 ];
 
 export function ContactCard(p: ContactCardProps) {
-  if (p.facts && !Array.isArray(p.facts)) warnOnce("ContactCard: `facts` is not an array; no facts will render.");
-  if (p.actions && !Array.isArray(p.actions)) warnOnce("ContactCard: `actions` is not an array; no actions will render.");
+  if (p.facts && !Array.isArray(p.facts))
+    warnOnce("ContactCard: `facts` is not an array; no facts will render.");
+  if (p.actions && !Array.isArray(p.actions))
+    warnOnce("ContactCard: `actions` is not an array; no actions will render.");
 
   const kind = p.kind || "person";
   const tone = p.tone || (kind === "company" ? "blue" : kind === "project" ? "purple" : "teal");
@@ -113,8 +115,10 @@ export function ContactCard(p: ContactCardProps) {
       .join("")
       .toUpperCase();
   const facts = p.facts || FALLBACK_FACTS;
-  const keyFloor = typeof p.keyWidth === "number" && Number.isFinite(p.keyWidth) && p.keyWidth > 0
-    ? p.keyWidth : 84;
+  const keyFloor =
+    typeof p.keyWidth === "number" && Number.isFinite(p.keyWidth) && p.keyWidth > 0
+      ? p.keyWidth
+      : 84;
   // 288px card - 26px border/padding - 10px gutter - 160px value track.
   const keyCap = Math.max(92, keyFloor);
   // `actions` is genuinely optional: an entity card with nothing to do about it
@@ -201,10 +205,18 @@ export function ContactCard(p: ContactCardProps) {
             return (
               <div key={i} style={{ display: "contents" }}>
                 <span
-                  style={{ maxWidth: keyCap, minWidth: 0, overflowWrap: "anywhere", color: accent.neutral.ink }}
+                  style={{
+                    maxWidth: keyCap,
+                    minWidth: 0,
+                    overflowWrap: "anywhere",
+                    color: accent.neutral.ink,
+                  }}
                 >
                   {f.k.split(/(?<=[_\-./])/).map((part, index) => (
-                    <Fragment key={index}>{part}<wbr /></Fragment>
+                    <Fragment key={index}>
+                      {part}
+                      <wbr />
+                    </Fragment>
                   ))}
                 </span>
                 <span
@@ -241,7 +253,21 @@ export function ContactCard(p: ContactCardProps) {
                 ariaDescribedBy={a.ariaDescribedBy}
                 style={a.loading ? { padding: "6px 12px 6px 30px" } : undefined}
               />
-              {a.loading ? <span aria-hidden="true" className="bk-action-spinner" style={{ position: "absolute", left: 8, top: "50%", marginTop: -7, pointerEvents: "none" }}><Icon icon="loading" size={14} /></span> : null}
+              {a.loading ? (
+                <span
+                  aria-hidden="true"
+                  className="bk-action-spinner"
+                  style={{
+                    position: "absolute",
+                    left: 8,
+                    top: "50%",
+                    marginTop: -7,
+                    pointerEvents: "none",
+                  }}
+                >
+                  <Icon icon="loading" size={14} />
+                </span>
+              ) : null}
             </div>
           ))}
         </div>

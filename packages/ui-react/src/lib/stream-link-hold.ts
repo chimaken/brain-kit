@@ -91,7 +91,8 @@ function holdStart(line: string): number {
   const bracket = starts.length ? withBang(line, Math.min(...starts)) : -1;
   if (ADDRESS_END.test(line)) return bracket;
   const bare = BARE_ADDRESS.exec(line);
-  if (!bare || code.some(([from, to]) => bare.index < to && bare.index + bare[0].length > from)) return bracket;
+  if (!bare || code.some(([from, to]) => bare.index < to && bare.index + bare[0].length > from))
+    return bracket;
   return bracket === -1 ? bare.index : Math.min(bracket, bare.index);
 }
 

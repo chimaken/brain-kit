@@ -1,5 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import type { ClientMessage, InboxActionItem, InboxDismissReason, InboxQueueItem, InboxThread } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import type {
+  ClientMessage,
+  InboxActionItem,
+  InboxDismissReason,
+  InboxQueueItem,
+  InboxThread,
+} from "@schlessera/brain-ui-sdk/protocol";
 import {
   ActionCard,
   Button,
@@ -15,7 +29,11 @@ import {
 } from "@schlessera/brain-ui-kit";
 
 import { useBrainUiRoot } from "../../root-context.js";
-import { useInboxStore, type InFlightDecision, type InboxOutcome } from "../../stores/inbox-store.js";
+import {
+  useInboxStore,
+  type InFlightDecision,
+  type InboxOutcome,
+} from "../../stores/inbox-store.js";
 import { singleKey } from "../../lib/single-key.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
@@ -67,23 +85,45 @@ function provenance(thread: InboxThread | undefined): string | undefined {
 /** Send one decision frame and record it, or do nothing at all. */
 function useSendDecision() {
   const root = useBrainUiRoot();
-  return (item: InboxActionItem, decision: Omit<InFlightDecision, "state" | "sentVersion">): boolean => {
+  return (
+    item: InboxActionItem,
+    decision: Omit<InFlightDecision, "state" | "sentVersion">,
+  ): boolean => {
     const inbox = root.stores.inbox.getState();
     if (!inbox.online || inbox.inFlight[item.id]) return false;
-    const frame: ClientMessage = decision.kind === "later"
-      ? { type: "inbox_snooze", itemId: item.id }
-      : { type: "inbox_resolve", itemId: item.id, optionId: decision.optionId!, ...(decision.reason ? { reason: decision.reason } : {}) };
+    const frame: ClientMessage =
+      decision.kind === "later"
+        ? { type: "inbox_snooze", itemId: item.id }
+        : {
+            type: "inbox_resolve",
+            itemId: item.id,
+            optionId: decision.optionId!,
+            ...(decision.reason ? { reason: decision.reason } : {}),
+          };
     if (!root.connection.send(frame)) return false;
     return inbox.beginDecision(item.id, decision);
   };
 }
 
 /** The receipt row that replaces a decided card in place. */
-export function OutcomeRow({ item, outcome, onQueue }: { item: InboxActionItem; outcome: InboxOutcome; onQueue?: () => void }) {
+export function OutcomeRow({
+  item,
+  outcome,
+  onQueue,
+}: {
+  item: InboxActionItem;
+  outcome: InboxOutcome;
+  onQueue?: () => void;
+}) {
   let text: string;
   let tone: "teal" | "amber" | "red" | "neutral" = "teal";
   if (outcome.kind === "receipt") {
-    const verb = outcome.status === "dismissed" ? "Dismissed" : outcome.status === "snoozed" ? "Snoozed" : "Resolved";
+    const verb =
+      outcome.status === "dismissed"
+        ? "Dismissed"
+        : outcome.status === "snoozed"
+          ? "Snoozed"
+          : "Resolved";
     const until = outcome.waitUntil !== undefined ? ` until ${formatWhen(outcome.waitUntil)}` : "";
     if (outcome.lost) {
       tone = "amber";
@@ -96,14 +136,33 @@ export function OutcomeRow({ item, outcome, onQueue }: { item: InboxActionItem; 
     }
   } else if (outcome.kind === "gone") {
     tone = "neutral";
-    text = outcome.status === "dropped" ? `Dropped at the cap (60) · ${item.payload.title}`
-      : outcome.status === "expired" ? `Expired · ${item.payload.title}` : `No longer listed · ${item.payload.title}`;
+    text =
+      outcome.status === "dropped"
+        ? `Dropped at the cap (60) · ${item.payload.title}`
+        : outcome.status === "expired"
+          ? `Expired · ${item.payload.title}`
+          : `No longer listed · ${item.payload.title}`;
   } else {
     return null;
   }
   return (
-    <div data-decision-receipt={item.id} tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-[12px] border border-border-subtle bg-surface px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary/50" role="status">
-      <span className={tone === "amber" ? "text-primary" : tone === "neutral" ? "text-muted-foreground" : "text-foreground"}>{text}</span>
+    <div
+      data-decision-receipt={item.id}
+      tabIndex={-1}
+      className="flex flex-wrap items-center gap-2 rounded-[12px] border border-border-subtle bg-surface px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+      role="status"
+    >
+      <span
+        className={
+          tone === "amber"
+            ? "text-primary"
+            : tone === "neutral"
+              ? "text-muted-foreground"
+              : "text-foreground"
+        }
+      >
+        {text}
+      </span>
       {onQueue && outcome.kind === "receipt" && outcome.status === "resolved" && !outcome.lost && (
         <TextButton tone="meta" label="Queue ▸" style={{ marginLeft: "auto" }} onClick={onQueue} />
       )}
@@ -113,7 +172,8 @@ export function OutcomeRow({ item, outcome, onQueue }: { item: InboxActionItem; 
 
 /** What this device knows about an answer it sent. */
 function FlightCallout({ flight }: { flight: InFlightDecision }) {
-  if (flight.state === "unconfirmed") return <Callout tone="neutral" text="Sent, not confirmed — reconnecting." />;
+  if (flight.state === "unconfirmed")
+    return <Callout tone="neutral" text="Sent, not confirmed — reconnecting." />;
   if (flight.state === "refused") return <Callout tone="neutral" text="Checking what happened…" />;
   return null;
 }
@@ -164,7 +224,10 @@ export function DecisionCard({
   const change = useInboxStore((s) => s.changes[item.id]);
   const reviewChanges = useInboxStore((s) => s.reviewChanges);
   const send = useSendDecision();
-  const view = useMemo<DecisionView>(() => viewDecision(item, context.blocked ? queueSubject(context.blocked) : null), [item, context.blocked]);
+  const view = useMemo<DecisionView>(
+    () => viewDecision(item, context.blocked ? queueSubject(context.blocked) : null),
+    [item, context.blocked],
+  );
   const [mode, setMode] = useState<Mode>("idle");
   const [picked, setPicked] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Record<string, true>>({});
@@ -172,45 +235,70 @@ export function DecisionCard({
   const snoozed = item.status === "snoozed";
   const changed = change !== undefined && !change.reviewed;
   const busy = flight !== undefined;
-  const lockReason = !online ? "needs the host" : changed ? "Review the changes before answering." : undefined;
+  const lockReason = !online
+    ? "needs the host"
+    : changed
+      ? "Review the changes before answering."
+      : undefined;
 
   // A new version re-opens nothing half-answered: a confirmation shown for
   // the old version would otherwise commit against the new one.
-  useEffect(() => { setMode("idle"); setReason(null); }, [item.version]);
+  useEffect(() => {
+    setMode("idle");
+    setReason(null);
+  }, [item.version]);
 
-  const commitView = item.type === "choose"
-    ? view.commits.find((c) => c.option.id === picked) ?? null
-    : view.commits[0] ?? null;
-  const gated = commitView?.effect.input !== undefined
-    && effectLineCount(commitView.effect.input) > 12 && !revealed[commitView.option.id];
+  const commitView =
+    item.type === "choose"
+      ? (view.commits.find((c) => c.option.id === picked) ?? null)
+      : (view.commits[0] ?? null);
+  const gated =
+    commitView?.effect.input !== undefined &&
+    effectLineCount(commitView.effect.input) > 12 &&
+    !revealed[commitView.option.id];
 
   function sendCommit() {
     if (!commitView) return;
     const verb = item.type === "choose" ? "Applied" : "Approved";
-    const target = commitView.effect.path ? `${commitView.tool} → ${commitView.effect.path}` : commitView.option.label;
+    const target = commitView.effect.path
+      ? `${commitView.tool} → ${commitView.effect.path}`
+      : commitView.option.label;
     const sent = send(item, {
       kind: "commit",
       optionId: commitView.option.id,
       ...(view.commits.length > 1 ? { ambiguous: true } : {}),
       label: item.type === "choose" ? `Apply: ${commitView.option.label}` : "Approve",
-      receipt: commitView.effect.variant === "cancel" ? `${verb} · cancelled ${commitView.target}` : `${verb} · queued ${target}`,
+      receipt:
+        commitView.effect.variant === "cancel"
+          ? `${verb} · cancelled ${commitView.target}`
+          : `${verb} · queued ${target}`,
     });
     if (sent) onDecided?.(item.id);
   }
   function sendDismiss() {
     if (!view.dismiss) return;
     const sent = send(item, {
-      kind: "dismiss", optionId: view.dismiss.option.id, label: "Dismiss", receipt: "Dismissed",
+      kind: "dismiss",
+      optionId: view.dismiss.option.id,
+      label: "Dismiss",
+      receipt: "Dismissed",
       ...(reason ? { reason } : {}),
     });
-    if (sent) { setMode("idle"); onDecided?.(item.id); }
+    if (sent) {
+      setMode("idle");
+      onDecided?.(item.id);
+    }
   }
   function sendLater() {
     const sent = send(item, { kind: "later", label: "Later", receipt: "Snoozed" });
-    if (sent) { setMode("idle"); onDecided?.(item.id); }
+    if (sent) {
+      setMode("idle");
+      onDecided?.(item.id);
+    }
   }
 
-  const commitControl: DispositionControl | undefined = context.compact ? undefined
+  const commitControl: DispositionControl | undefined = context.compact
+    ? undefined
     : gated && commitView
       ? {
           label: `Review ${effectLineCount(commitView.effect.input)} lines to approve`,
@@ -221,7 +309,9 @@ export function DecisionCard({
       : item.type === "choose"
         ? {
             label: commitView ? `Apply: ${commitView.option.label}` : "Apply choice",
-            name: commitView ? `Apply: ${commitView.target}` : "Apply choice (pick an option first)",
+            name: commitView
+              ? `Apply: ${commitView.target}`
+              : "Apply choice (pick an option first)",
             effect: commitView?.effect.effect,
             disabled: !commitView || lockReason !== undefined,
             onClick: sendCommit,
@@ -235,23 +325,33 @@ export function DecisionCard({
               onClick: sendCommit,
             }
           : view.malformed.length > 0
-            ? { label: "Approve", name: "Approve (unavailable: the effect can't be shown)", disabled: true, onClick: () => {} }
+            ? {
+                label: "Approve",
+                name: "Approve (unavailable: the effect can't be shown)",
+                disabled: true,
+                onClick: () => {},
+              }
             : undefined;
-  const laterControl: DispositionControl | undefined = snoozed ? undefined : {
-    label: "Later",
-    name: `Later: ${item.payload.title}`,
-    disabled: lockReason !== undefined,
-    onClick: () => setMode("later"),
-  };
+  const laterControl: DispositionControl | undefined = snoozed
+    ? undefined
+    : {
+        label: "Later",
+        name: `Later: ${item.payload.title}`,
+        disabled: lockReason !== undefined,
+        onClick: () => setMode("later"),
+      };
   const dismissControl: DispositionControl = {
     label: "Dismiss",
     name: `Dismiss: ${item.payload.title}`,
     disabled: !view.dismiss || lockReason !== undefined,
     onClick: () => setMode("dismiss"),
   };
-  const reasonText = lockReason
-    ?? (view.malformed.length > 0 && view.commits.length === 0 ? "Can't approve what can't be shown." : undefined)
-    ?? (!view.dismiss ? "This decision has no dismiss option." : undefined);
+  const reasonText =
+    lockReason ??
+    (view.malformed.length > 0 && view.commits.length === 0
+      ? "Can't approve what can't be shown."
+      : undefined) ??
+    (!view.dismiss ? "This decision has no dismiss option." : undefined);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     // ⏎ on the card itself (not on a control inside it) opens its details.
@@ -294,18 +394,42 @@ export function DecisionCard({
         title={item.payload.title}
         {...(!context.compact && item.payload.detail ? { body: item.payload.detail } : {})}
         {...(context.compact ? { body: effectSummary(view) } : {})}
-        {...(provenance(context.thread) ? { rightChip: provenance(context.thread), rightChipTone: context.thread?.trustClass === "untrusted" ? "amber" as const : "teal" as const } : {})}
+        {...(provenance(context.thread)
+          ? {
+              rightChip: provenance(context.thread),
+              rightChipTone:
+                context.thread?.trustClass === "untrusted" ? ("amber" as const) : ("teal" as const),
+            }
+          : {})}
         footMeta={`parked ${formatRelativeTime(item.createdAt)}${snoozed && item.waitUntil !== undefined ? ` · already snoozed until ${formatWhen(item.waitUntil)}` : ""}`}
         footDot="neutral"
         chevron={false}
-        {...(context.blocked && onQueue ? { footLink: { label: "blocks queue item ▸", name: `Open the queue item blocked on: ${item.payload.title}`, onClick: () => onQueue(context.blocked!.id) } } : {})}
+        {...(context.blocked && onQueue
+          ? {
+              footLink: {
+                label: "blocks queue item ▸",
+                name: `Open the queue item blocked on: ${item.payload.title}`,
+                onClick: () => onQueue(context.blocked!.id),
+              },
+            }
+          : {})}
       >
         <div className="flex flex-col gap-2">
           {change && (
             <div data-decision-changed="" className="flex flex-col gap-2">
-              <Callout tone="gold" text={`This decision changed while you were reading it. Changed: ${change.fields.join(" · ")}`} />
+              <Callout
+                tone="gold"
+                text={`This decision changed while you were reading it. Changed: ${change.fields.join(" · ")}`}
+              />
               {!change.reviewed ? (
-                <Button label="Review changes" tone="ghost" size="sm" block={false} reach onClick={() => reviewChanges(item.id)} />
+                <Button
+                  label="Review changes"
+                  tone="ghost"
+                  size="sm"
+                  block={false}
+                  reach
+                  onClick={() => reviewChanges(item.id)}
+                />
               ) : (
                 <ChangeReview before={change.before} after={item} fields={change.fields} />
               )}
@@ -326,7 +450,8 @@ export function DecisionCard({
           )}
           {snoozed && (
             <p className="font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground">
-              Already snoozed until {item.waitUntil !== undefined ? formatWhen(item.waitUntil) : "its scheduled time"}
+              Already snoozed until{" "}
+              {item.waitUntil !== undefined ? formatWhen(item.waitUntil) : "its scheduled time"}
             </p>
           )}
           {mode === "dismiss" ? (
@@ -334,11 +459,18 @@ export function DecisionCard({
               reason={reason}
               onReason={setReason}
               onConfirm={sendDismiss}
-              onKeep={() => { setMode("idle"); setReason(null); }}
+              onKeep={() => {
+                setMode("idle");
+                setReason(null);
+              }}
               disabled={busy || lockReason !== undefined}
             />
           ) : mode === "later" ? (
-            <LaterConfirm onConfirm={sendLater} onCancel={() => setMode("idle")} disabled={busy || lockReason !== undefined} />
+            <LaterConfirm
+              onConfirm={sendLater}
+              onCancel={() => setMode("idle")}
+              disabled={busy || lockReason !== undefined}
+            />
           ) : (
             <DispositionBar
               commit={commitControl}
@@ -350,7 +482,12 @@ export function DecisionCard({
             />
           )}
           <div className="flex justify-end">
-            <TextButton tone="meta" label="Details ▸" ariaLabel={`Details: ${item.payload.title}`} onClick={onDetails} />
+            <TextButton
+              tone="meta"
+              label="Details ▸"
+              ariaLabel={`Details: ${item.payload.title}`}
+              onClick={onDetails}
+            />
           </div>
         </div>
       </ActionCard>
@@ -359,7 +496,13 @@ export function DecisionCard({
 }
 
 function EffectBody({
-  item, view, picked, onPick, revealed, onReveal, disabled,
+  item,
+  view,
+  picked,
+  onPick,
+  revealed,
+  onReveal,
+  disabled,
 }: {
   item: InboxActionItem;
   view: DecisionView;
@@ -376,7 +519,11 @@ function EffectBody({
     const stop = Math.min(caret, Math.max(choices.length - 1, 0));
     return (
       <div className="flex flex-col gap-2">
-        <div role="radiogroup" aria-label={`Options: ${item.payload.title}`} className="flex flex-col gap-2">
+        <div
+          role="radiogroup"
+          aria-label={`Options: ${item.payload.title}`}
+          className="flex flex-col gap-2"
+        >
           {choices.map((choice, i) => (
             <div key={choice.option.id} className="flex flex-col gap-1.5">
               <ChoiceOption
@@ -387,7 +534,12 @@ function EffectBody({
                 onFocus={() => setCaret(i)}
                 onClick={disabled ? undefined : () => onPick(choice.option.id)}
               />
-              <EffectPreview {...choice.effect} heading="If you choose this" revealed={revealed[choice.option.id] === true} onReveal={() => onReveal(choice.option.id)} />
+              <EffectPreview
+                {...choice.effect}
+                heading="If you choose this"
+                revealed={revealed[choice.option.id] === true}
+                onReveal={() => onReveal(choice.option.id)}
+              />
             </div>
           ))}
         </div>
@@ -398,7 +550,12 @@ function EffectBody({
   return (
     <div className="flex flex-col gap-2">
       {view.commits.map((commit) => (
-        <EffectPreview key={commit.option.id} {...commit.effect} revealed={revealed[commit.option.id] === true} onReveal={() => onReveal(commit.option.id)} />
+        <EffectPreview
+          key={commit.option.id}
+          {...commit.effect}
+          revealed={revealed[commit.option.id] === true}
+          onReveal={() => onReveal(commit.option.id)}
+        />
       ))}
       <ExtraEffects view={view} />
     </div>
@@ -409,21 +566,50 @@ function EffectBody({
 function ExtraEffects({ view }: { view: DecisionView }) {
   return (
     <>
-      {view.malformed.map((m) => <EffectPreview key={m.option.id} {...m.effect} />)}
+      {view.malformed.map((m) => (
+        <EffectPreview key={m.option.id} {...m.effect} />
+      ))}
       {view.unavailable.map((u) => (
         <div key={u.option.id} className="flex flex-col gap-1.5">
           <EffectPreview {...u.effect} />
-          <Button label={u.option.label} subtitle="Not available in this version" tone="ghost" size="sm" block={false} disabled onClick={() => {}} />
+          <Button
+            label={u.option.label}
+            subtitle="Not available in this version"
+            tone="ghost"
+            size="sm"
+            block={false}
+            disabled
+            onClick={() => {}}
+          />
         </div>
       ))}
     </>
   );
 }
 
-function ChangeReview({ before, after, fields }: { before: InboxActionItem; after: InboxActionItem; fields: string[] }) {
+function ChangeReview({
+  before,
+  after,
+  fields,
+}: {
+  before: InboxActionItem;
+  after: InboxActionItem;
+  fields: string[];
+}) {
   const rows: ReactNode[] = [];
-  if (fields.includes("title")) rows.push(<Pair key="title" label="title" before={before.payload.title} after={after.payload.title} />);
-  if (fields.includes("detail")) rows.push(<Pair key="detail" label="detail" before={before.payload.detail} after={after.payload.detail} />);
+  if (fields.includes("title"))
+    rows.push(
+      <Pair key="title" label="title" before={before.payload.title} after={after.payload.title} />,
+    );
+  if (fields.includes("detail"))
+    rows.push(
+      <Pair
+        key="detail"
+        label="detail"
+        before={before.payload.detail}
+        after={after.payload.detail}
+      />,
+    );
   if (fields.includes("effect") || fields.includes("options")) {
     rows.push(
       <Pair
@@ -434,15 +620,29 @@ function ChangeReview({ before, after, fields }: { before: InboxActionItem; afte
       />,
     );
   }
-  if (fields.includes("expiry")) rows.push(<Pair key="expiry" label="expiry" before={formatWhen(before.expiresAt)} after={formatWhen(after.expiresAt)} />);
-  return <div data-decision-review="" className="flex flex-col gap-1.5">{rows}</div>;
+  if (fields.includes("expiry"))
+    rows.push(
+      <Pair
+        key="expiry"
+        label="expiry"
+        before={formatWhen(before.expiresAt)}
+        after={formatWhen(after.expiresAt)}
+      />,
+    );
+  return (
+    <div data-decision-review="" className="flex flex-col gap-1.5">
+      {rows}
+    </div>
+  );
 }
 
 function Pair({ label, before, after }: { label: string; before: string; after: string }) {
   return (
     <div className="grid grid-cols-[56px_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px]">
       <span className="font-[family-name:var(--font-mono)] text-muted-foreground">{label}</span>
-      <span className="whitespace-pre-wrap break-words text-muted-foreground line-through">{before}</span>
+      <span className="whitespace-pre-wrap break-words text-muted-foreground line-through">
+        {before}
+      </span>
       <span />
       <span className="whitespace-pre-wrap break-words text-foreground">{after}</span>
     </div>
@@ -451,7 +651,11 @@ function Pair({ label, before, after }: { label: string; before: string; after: 
 
 /** The dismiss confirmation: an optional reason, then one frame. */
 function DismissConfirm({
-  reason, onReason, onConfirm, onKeep, disabled,
+  reason,
+  onReason,
+  onConfirm,
+  onKeep,
+  disabled,
 }: {
   reason: InboxDismissReason | null;
   onReason: (reason: InboxDismissReason | null) => void;
@@ -464,7 +668,11 @@ function DismissConfirm({
       <p className="text-xs text-foreground">Dismiss this decision?</p>
       {/* #4086: the reasons reach 7.25px past their 29.5px kit pill, so a wrapped
           row needs 16px between rows under a coarse pointer. */}
-      <div role="group" aria-label="Dismissal reason (optional · changes no permission)" className="flex flex-wrap gap-2 any-pointer-coarse:gap-y-4">
+      <div
+        role="group"
+        aria-label="Dismissal reason (optional · changes no permission)"
+        className="flex flex-wrap gap-2 any-pointer-coarse:gap-y-4"
+      >
         {DISMISS_REASONS.map((r) => (
           <button
             // raw-button: select — pressed dismissal chips; kit Chip is non-interactive
@@ -480,16 +688,25 @@ function DismissConfirm({
               // The kit pill geometry (`Chip variant="pill"`): 6px 12px, 11.5px/1.35,
               // 29.5px tall; `.bk-hit` reaches 44px under a coarse pointer (#4086).
               "bk-control bk-hit rounded-full border px-3 py-1.5 text-[11.5px] leading-[1.35] transition-colors " +
-              (reason === r.id ? "border-primary bg-primary/10 text-foreground" : "border-border-subtle text-muted-foreground hover:text-foreground")
+              (reason === r.id
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border-subtle text-muted-foreground hover:text-foreground")
             }
           >
             {r.label}
           </button>
         ))}
       </div>
-      <p className="text-[10px] text-muted-foreground">Optional feedback. A reason never grants or stops anything.</p>
+      <p className="text-[10px] text-muted-foreground">
+        Optional feedback. A reason never grants or stops anything.
+      </p>
       <DispositionBar
-        commit={{ label: "Dismiss", name: reason ? `Dismiss with reason: ${reasonLabel(reason)}` : "Dismiss with no reason", disabled, onClick: onConfirm }}
+        commit={{
+          label: "Dismiss",
+          name: reason ? `Dismiss with reason: ${reasonLabel(reason)}` : "Dismiss with no reason",
+          disabled,
+          onClick: onConfirm,
+        }}
         dismiss={{ label: "Keep", name: "Keep this decision", onClick: onKeep }}
       />
     </div>
@@ -501,12 +718,25 @@ function DismissConfirm({
  * not exported to clients, so the preview says when in words and the receipt
  * prints the server's actual time (ruling R1).
  */
-function LaterConfirm({ onConfirm, onCancel, disabled }: { onConfirm: () => void; onCancel: () => void; disabled: boolean }) {
+function LaterConfirm({
+  onConfirm,
+  onCancel,
+  disabled,
+}: {
+  onConfirm: () => void;
+  onCancel: () => void;
+  disabled: boolean;
+}) {
   return (
     <div data-later-confirm="" className="flex flex-col gap-2">
       <Callout tone="neutral" text="Later → back at the next scheduled time" />
       <DispositionBar
-        commit={{ label: "Snooze", name: "Snooze until the next scheduled time", disabled, onClick: onConfirm }}
+        commit={{
+          label: "Snooze",
+          name: "Snooze until the next scheduled time",
+          disabled,
+          onClick: onConfirm,
+        }}
         dismiss={{ label: "Cancel", name: "Cancel snooze", onClick: onCancel }}
       />
     </div>
@@ -517,7 +747,13 @@ function LaterConfirm({ onConfirm, onCancel, disabled }: { onConfirm: () => void
 export function NoteCard({ item }: { item: InboxActionItem }) {
   return (
     <div data-note-card="">
-      <ActionCard kind="fyi" title={item.payload.title} body={item.payload.detail} footMeta={formatRelativeTime(item.createdAt)} chevron={false} />
+      <ActionCard
+        kind="fyi"
+        title={item.payload.title}
+        body={item.payload.detail}
+        footMeta={formatRelativeTime(item.createdAt)}
+        chevron={false}
+      />
     </div>
   );
 }
@@ -526,7 +762,11 @@ export function NoteCard({ item }: { item: InboxActionItem }) {
  * Keep the order still while an answer is in flight: deltas update cards in
  * place, and new arrivals wait behind a "n new · show" row (design §3).
  */
-export function useStableOrder(open: string[], keep: string[], busy: boolean): { order: string[]; fresh: number; show: () => void } {
+export function useStableOrder(
+  open: string[],
+  keep: string[],
+  busy: boolean,
+): { order: string[]; fresh: number; show: () => void } {
   const frozen = useRef<string[]>(open);
   const [, force] = useState(0);
   const release = useRef(false);
@@ -555,18 +795,37 @@ export function useStableOrder(open: string[], keep: string[], busy: boolean): {
 }
 
 /** Thread header: the thread's provenance and how many open decisions it holds. */
-export function ThreadHeader({ thread, count }: { thread: InboxThread | undefined; count: number }) {
-  const label = thread?.stateMd.split("\n").find((line) => line.trim().length > 0)?.replace(/^#+\s*/, "").trim();
+export function ThreadHeader({
+  thread,
+  count,
+}: {
+  thread: InboxThread | undefined;
+  count: number;
+}) {
+  const label = thread?.stateMd
+    .split("\n")
+    .find((line) => line.trim().length > 0)
+    ?.replace(/^#+\s*/, "")
+    .trim();
   return (
-    <p className="mt-1 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground" data-thread-header="">
-      ▸ {label || "Thread"}{thread ? ` · ${thread.trustClass} · ${thread.source}` : ""} · {count}
+    <p
+      className="mt-1 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground"
+      data-thread-header=""
+    >
+      ▸ {label || "Thread"}
+      {thread ? ` · ${thread.trustClass} · ${thread.source}` : ""} · {count}
     </p>
   );
 }
 
 /** The decision a reader opened, with the evidence behind its rank. */
 export function DecisionDetail({
-  item, context, why, onBack, onQueue, onDecided,
+  item,
+  context,
+  why,
+  onBack,
+  onQueue,
+  onDecided,
 }: {
   item: InboxActionItem | undefined;
   context: DecisionContext | null;
@@ -585,29 +844,58 @@ export function DecisionDetail({
         <span className="laptop:hidden">
           <IconButton size="md" name="Back to Actions" icon="back" onClick={onBack} />
         </span>
-        <h1 className="min-w-0 flex-1 break-words text-sm font-medium" tabIndex={-1} data-destination-heading="">{item?.payload.title ?? "Decision"}</h1>
+        <h1
+          className="min-w-0 flex-1 break-words text-sm font-medium"
+          tabIndex={-1}
+          data-destination-heading=""
+        >
+          {item?.payload.title ?? "Decision"}
+        </h1>
       </div>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
         {item && !open && outcome && <OutcomeRow item={item} outcome={outcome} />}
         {!item || !open ? (
-          <p className="text-xs text-muted-foreground outline-none" role="status" tabIndex={-1} data-decision-detail-status="">
-            {item?.status === "dropped" || outcome?.kind === "gone" && outcome.status === "dropped"
+          <p
+            className="text-xs text-muted-foreground outline-none"
+            role="status"
+            tabIndex={-1}
+            data-decision-detail-status=""
+          >
+            {item?.status === "dropped" ||
+            (outcome?.kind === "gone" && outcome.status === "dropped")
               ? "Dropped at the cap (60) · lower priority than every open decision"
-              : item?.status === "expired" ? "Expired · no longer answerable"
-              : item ? `This decision is ${item.status}.` : "This decision is no longer listed."}
+              : item?.status === "expired"
+                ? "Expired · no longer answerable"
+                : item
+                  ? `This decision is ${item.status}.`
+                  : "This decision is no longer listed."}
           </p>
         ) : context ? (
-          <DecisionCard key={item.id} item={item} context={{ ...context, compact: false }} onDetails={() => {}} onQueue={onQueue} onDecided={onDecided} keys={keys} />
+          <DecisionCard
+            key={item.id}
+            item={item}
+            context={{ ...context, compact: false }}
+            onDetails={() => {}}
+            onQueue={onQueue}
+            onDecided={onDecided}
+            keys={keys}
+          />
         ) : null}
         {item && (
           <section className="flex flex-col gap-1.5">
-            <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Why this one</h2>
+            <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Why this one
+            </h2>
             <p className="font-[family-name:var(--font-mono)] text-[11px] text-foreground">{why}</p>
           </section>
         )}
         {thread && thread.stateMd.trim() && (
-          <Disclosure label={`Agent's notes (${thread.trustClass} source, plain text) · ${thread.stateMd.split("\n").length} lines`}>
-            <pre className="whitespace-pre-wrap break-words text-[11px] text-foreground">{thread.stateMd}</pre>
+          <Disclosure
+            label={`Agent's notes (${thread.trustClass} source, plain text) · ${thread.stateMd.split("\n").length} lines`}
+          >
+            <pre className="whitespace-pre-wrap break-words text-[11px] text-foreground">
+              {thread.stateMd}
+            </pre>
           </Disclosure>
         )}
       </div>

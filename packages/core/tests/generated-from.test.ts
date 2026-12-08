@@ -26,7 +26,10 @@ describe("over a temp brain", () => {
     mkdirSync(join(root, "notes"), { recursive: true });
     // Same body, title length and date: only generated_from differs.
     writeFileSync(join(root, "notes/written.md"), doc("Lantern A"));
-    writeFileSync(join(root, "notes/generated.md"), doc("Lantern B", "generated_from: notes/written.md\n"));
+    writeFileSync(
+      join(root, "notes/generated.md"),
+      doc("Lantern B", "generated_from: notes/written.md\n"),
+    );
     expect((await runCli(root, ["index", "--json"])).code).toBe(0);
   });
 
@@ -47,12 +50,23 @@ describe("over a temp brain", () => {
 
   test("search results carry it, and the reranker puts the generated document second", async () => {
     const search = async (rerank: string) => {
-      const { stdout, code } = await runCli(root, ["search", "lantern", "--mode", "fts", "--rerank", rerank, "--json"]);
+      const { stdout, code } = await runCli(root, [
+        "search",
+        "lantern",
+        "--mode",
+        "fts",
+        "--rerank",
+        rerank,
+        "--json",
+      ]);
       expect(code).toBe(0);
       return JSON.parse(stdout).results as { path: string; generatedFrom: string | null }[];
     };
     // The premise: without reranking, the generated document comes first.
-    expect((await search("none")).map((r) => r.path)).toEqual(["notes/generated.md", "notes/written.md"]);
+    expect((await search("none")).map((r) => r.path)).toEqual([
+      "notes/generated.md",
+      "notes/written.md",
+    ]);
     const ranked = await search("heuristic");
     expect(ranked.map((r) => [r.path, r.generatedFrom])).toEqual([
       ["notes/written.md", null],
@@ -63,16 +77,28 @@ describe("over a temp brain", () => {
   test("validate reports a cyclic generated_from and goes on to the next document", async () => {
     // Valid YAML: an anchored list that contains itself.
     writeFileSync(join(root, "notes/cyclic.md"), doc("Cyclic", "generated_from: &self [*self]\n"));
-    writeFileSync(join(root, "notes/untagged.md"), "---\ntype: note\ntitle: Untagged\ncreated: 2026-01-01\nupdated: 2026-06-01\n---\n\nbody\n");
+    writeFileSync(
+      join(root, "notes/untagged.md"),
+      "---\ntype: note\ntitle: Untagged\ncreated: 2026-01-01\nupdated: 2026-06-01\n---\n\nbody\n",
+    );
     try {
       const { stdout, code } = await runCli(root, ["validate", "--json"]);
       expect(code).not.toBe(2);
-      const issues = JSON.parse(stdout).issues as { file: string; level: string; message: string }[];
-      expect(issues.filter((i) => i.file === "notes/cyclic.md" && i.message.includes("generated_from"))).toEqual([{
-        file: "notes/cyclic.md",
-        level: "error",
-        message: "Invalid generated_from: a list. It must be a non-empty string: a repo-relative path or a tool name",
-      }]);
+      const issues = JSON.parse(stdout).issues as {
+        file: string;
+        level: string;
+        message: string;
+      }[];
+      expect(
+        issues.filter((i) => i.file === "notes/cyclic.md" && i.message.includes("generated_from")),
+      ).toEqual([
+        {
+          file: "notes/cyclic.md",
+          level: "error",
+          message:
+            "Invalid generated_from: a list. It must be a non-empty string: a repo-relative path or a tool name",
+        },
+      ]);
       // The document after it was still checked.
       expect(issues.map((i) => i.file)).toContain("notes/untagged.md");
     } finally {
@@ -85,13 +111,17 @@ describe("over a temp brain", () => {
     writeFileSync(join(root, "notes/bad.md"), doc("Bad", "generated_from: []\n"));
     try {
       const { stdout } = await runCli(root, ["validate", "--json"]);
-      const issues = (JSON.parse(stdout).issues as { file: string; level: string; message: string }[])
-        .filter((i) => i.file === "notes/bad.md" && i.message.includes("generated_from"));
-      expect(issues).toEqual([{
-        file: "notes/bad.md",
-        level: "error",
-        message: "Invalid generated_from: a list. It must be a non-empty string: a repo-relative path or a tool name",
-      }]);
+      const issues = (
+        JSON.parse(stdout).issues as { file: string; level: string; message: string }[]
+      ).filter((i) => i.file === "notes/bad.md" && i.message.includes("generated_from"));
+      expect(issues).toEqual([
+        {
+          file: "notes/bad.md",
+          level: "error",
+          message:
+            "Invalid generated_from: a list. It must be a non-empty string: a repo-relative path or a tool name",
+        },
+      ]);
     } finally {
       rmSync(join(root, "notes/bad.md"));
     }
@@ -105,16 +135,24 @@ test("opening a schema 10 database adds the column and makes the next index re-r
     // A current database taken back to what schema 10 looked like.
     const db = openDatabase(path);
     db.run("ALTER TABLE documents DROP COLUMN generated_from");
-    db.run("INSERT INTO documents(path,title,type,status,created,updated,content,content_hash,asset_type,indexed_at) VALUES ('notes/a.md','A','note','active','2026-01-01','2026-01-01','x','hash-a','markdown','2026-01-01')");
+    db.run(
+      "INSERT INTO documents(path,title,type,status,created,updated,content,content_hash,asset_type,indexed_at) VALUES ('notes/a.md','A','note','active','2026-01-01','2026-01-01','x','hash-a','markdown','2026-01-01')",
+    );
     db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('schema_version', '10')");
     db.close();
 
     const reopened = openDatabase(path);
     try {
-      const columns = (reopened.prepare("PRAGMA table_info(documents)").all() as { name: string }[]).map((c) => c.name);
+      const columns = (
+        reopened.prepare("PRAGMA table_info(documents)").all() as { name: string }[]
+      ).map((c) => c.name);
       expect(columns).toContain("generated_from");
-      expect(reopened.prepare("SELECT content_hash FROM documents WHERE path = 'notes/a.md'").get()).toEqual({ content_hash: null });
-      expect(reopened.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get()).toEqual({ value: String(SCHEMA_VERSION) });
+      expect(
+        reopened.prepare("SELECT content_hash FROM documents WHERE path = 'notes/a.md'").get(),
+      ).toEqual({ content_hash: null });
+      expect(
+        reopened.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get(),
+      ).toEqual({ value: String(SCHEMA_VERSION) });
     } finally {
       reopened.close();
     }
@@ -140,7 +178,9 @@ test("a schema 10 index serves search, audit and stats read-only before anything
     expect(search.code).toBe(0);
     const out = JSON.parse(search.stdout);
     expect(out.warnings).toEqual([]);
-    expect(out.results.map((r: { path: string; generatedFrom: unknown }) => [r.path, r.generatedFrom])).toEqual([["notes/lamp.md", null]]);
+    expect(
+      out.results.map((r: { path: string; generatedFrom: unknown }) => [r.path, r.generatedFrom]),
+    ).toEqual([["notes/lamp.md", null]]);
     const filter = await runCli(root, ["search", "--type", "note", "--json"]);
     expect(filter.code).toBe(0);
     expect(JSON.parse(filter.stdout).results).toHaveLength(1);
@@ -150,7 +190,9 @@ test("a schema 10 index serves search, audit and stats read-only before anything
     // Nothing above migrated it.
     const check = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
     try {
-      expect(check.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get()).toEqual({ value: "10" });
+      expect(
+        check.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get(),
+      ).toEqual({ value: "10" });
     } finally {
       check.close();
     }

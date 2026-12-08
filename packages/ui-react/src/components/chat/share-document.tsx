@@ -36,7 +36,9 @@ type ShareSegment = { kind: "markdown"; text: string } | { kind: "block"; block:
  * suggestions, which are an offer to the reader in the app rather than part
  * of the answer (D50).
  */
-export function shareSegments(message: Pick<ChatMessage, "parts" | "toolCalls" | "blocks">): ShareSegment[] {
+export function shareSegments(
+  message: Pick<ChatMessage, "parts" | "toolCalls" | "blocks">,
+): ShareSegment[] {
   const segments: ShareSegment[] = [];
   const markdown = (text: string) => {
     if (text.trim()) segments.push({ kind: "markdown", text });
@@ -49,7 +51,8 @@ export function shareSegments(message: Pick<ChatMessage, "parts" | "toolCalls" |
       const tool = message.toolCalls[part.toolIndex];
       if (!tool || !isShowBlockTool(tool.name)) continue;
       const payload = parseToolPayload(SHOW_BLOCK_CONTRACT, tool.output);
-      if (payload && payload.block.kind !== "suggestions") segments.push({ kind: "block", block: payload.block });
+      if (payload && payload.block.kind !== "suggestions")
+        segments.push({ kind: "block", block: payload.block });
       continue;
     }
     if (part.kind !== "text") continue;
@@ -73,10 +76,13 @@ export function shareSegments(message: Pick<ChatMessage, "parts" | "toolCalls" |
  * one) becomes the equivalent character reference.
  */
 export async function renderBlockHtml(block: Block, trackDisplay?: TrackDisplay): Promise<string> {
-  if (block.kind === "track" && !trackDisplay) throw Error("Resolve the original track before export.");
+  if (block.kind === "track" && !trackDisplay)
+    throw Error("Resolve the original track before export.");
   // Loaded on share, not with the chat: it is only ever needed here.
   const { renderToStaticMarkup } = await import("react-dom/server");
-  return renderToStaticMarkup(<BlockCard block={block} isStatic trackDisplay={trackDisplay} />).replace(/\r\n?|\n/g, "&#10;");
+  return renderToStaticMarkup(
+    <BlockCard block={block} isStatic trackDisplay={trackDisplay} />,
+  ).replace(/\r\n?|\n/g, "&#10;");
 }
 
 /** The print tokens, and the layout a block needs on a page. */
@@ -105,10 +111,13 @@ export async function shareMarkdown(
   deps: ShareDeps,
 ): Promise<string> {
   const segments = shareSegments(message);
-  if (!segments.some((segment) => segment.kind === "block")) return deps.inlineMermaid(message.content);
+  if (!segments.some((segment) => segment.kind === "block"))
+    return deps.inlineMermaid(message.content);
   const pieces = await Promise.all(
     segments.map((segment) =>
-      segment.kind === "markdown" ? deps.inlineMermaid(segment.text) : deps.renderBlock(segment.block),
+      segment.kind === "markdown"
+        ? deps.inlineMermaid(segment.text)
+        : deps.renderBlock(segment.block),
     ),
   );
   return [shareStyle(), ...pieces].join("\n\n");

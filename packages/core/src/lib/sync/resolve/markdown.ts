@@ -140,7 +140,9 @@ function span(node: MdNode): [number, number] | null {
  * line ending stay as two: that is a hard line break, which a reader sees.
  */
 export function normalizeText(text: string): string {
-  return text.replace(/[ \t]+$/gm, (blanks) => (/ {2}$/.test(blanks) ? "  " : "")).replace(/\s+$/, "");
+  return text
+    .replace(/[ \t]+$/gm, (blanks) => (/ {2}$/.test(blanks) ? "  " : ""))
+    .replace(/\s+$/, "");
 }
 
 /** A heading or cell as a reader sees it: markup resolved, wiki-links read as their label. */
@@ -158,14 +160,23 @@ function visibleText(node: MdNode): string {
  * trimmed and case-folded.
  */
 function rowKey(cell: MdNode): string {
-  const text = mdastToString(cell, { includeHtml: false }).replace(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, "$1");
+  const text = mdastToString(cell, { includeHtml: false }).replace(
+    /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g,
+    "$1",
+  );
   return nameKey(text);
 }
 
 /** A cell's source without its pipes: `| [a](b) |` is `[a](b)`. */
 function cellSource(body: string, cell: MdNode): string {
   const r = span(cell);
-  return r ? body.slice(r[0], r[1]).replace(/^\|/, "").replace(/(?<!\\)\|$/, "").trim() : "";
+  return r
+    ? body
+        .slice(r[0], r[1])
+        .replace(/^\|/, "")
+        .replace(/(?<!\\)\|$/, "")
+        .trim()
+    : "";
 }
 
 function listMarker(body: string, item: MdNode, ordered: boolean): string {
@@ -189,7 +200,16 @@ function piecesOf(body: string, node: MdNode, tables: ParseOptions["tables"]): P
   if (node.type === "list") {
     return (node.children ?? []).flatMap((item) => {
       const r = span(item);
-      return r ? [{ kind: "item" as const, start: lineStart(body, r[0]), end: r[1], extra: { marker: listMarker(body, item, !!node.ordered) } }] : [];
+      return r
+        ? [
+            {
+              kind: "item" as const,
+              start: lineStart(body, r[0]),
+              end: r[1],
+              extra: { marker: listMarker(body, item, !!node.ordered) },
+            },
+          ]
+        : [];
     });
   }
   if (node.type === "table") {
@@ -222,12 +242,21 @@ function piecesOf(body: string, node: MdNode, tables: ParseOptions["tables"]): P
     if (tables === "whole") {
       return [{ kind: "table", start: headStart, end, extra: { table: shape, rows: bodyRows } }];
     }
-    return [{ kind: "head", start: headStart, end: delimiterEnd, extra: { table: shape } }, ...rowPieces];
+    return [
+      { kind: "head", start: headStart, end: delimiterEnd, extra: { table: shape } },
+      ...rowPieces,
+    ];
   }
   return [{ kind: "block", start: lineStart(body, start), end }];
 }
 
-function unitsOf(body: string, pieces: Piece[], sectionEnd: number, side: Side, section: number): Unit[] {
+function unitsOf(
+  body: string,
+  pieces: Piece[],
+  sectionEnd: number,
+  side: Side,
+  section: number,
+): Unit[] {
   return pieces.map((piece, index) => {
     const end = trimEndOffset(body, piece.start, piece.end);
     const next = index + 1 < pieces.length ? pieces[index + 1]!.start : sectionEnd;
@@ -292,8 +321,10 @@ function checkBodyDepth(body: string, label: string): void {
   // Treating any other `<` as kind 7 overcounts safely, without a tag lexer.
   const htmlKinds = [
     [/<(?:pre|script|style|textarea)(?=[ \t/>]|$)/i, /<\/(?:pre|script|style|textarea)>/i],
-    [/<!--/, /-->/], [/<\?/, /\?>/],
-    [/<!\[CDATA\[/, /\]\]>/], [/<![a-z]/i, />/],
+    [/<!--/, /-->/],
+    [/<\?/, /\?>/],
+    [/<!\[CDATA\[/, /\]\]>/],
+    [/<![a-z]/i, />/],
   ] as const;
   const possibleLongHtml = new Set<number>();
   let possibleHtml = false;
@@ -303,7 +334,8 @@ function checkBodyDepth(body: string, label: string): void {
       if (close && close[1]![0] === fence.marker && close[1]!.length >= fence.size) {
         // A different indentation can close a container or merely look like
         // a closer. Stop skipping thereafter rather than guessing fence parity.
-        if (line.slice(0, line.length - line.trimStart().length) !== " ".repeat(fence.indent)) scanFenceContent = true;
+        if (line.slice(0, line.length - line.trimStart().length) !== " ".repeat(fence.indent))
+          scanFenceContent = true;
         fence = undefined;
         continue;
       }
@@ -328,8 +360,17 @@ function checkBodyDepth(body: string, label: string): void {
     // Suppressed openers make later fence parity ambiguous. This is sticky:
     // a later apparent closer must never become an opaque scanner opener.
     if (suppressFence && opening) scanFenceContent = true;
-    if (!scanFenceContent && !suppressFence && opening && !(opening[1]![0] === "`" && opening[2]!.includes("`"))) {
-      fence = { marker: opening[1]![0]!, size: opening[1]!.length, indent: line.length - line.trimStart().length };
+    if (
+      !scanFenceContent &&
+      !suppressFence &&
+      opening &&
+      !(opening[1]![0] === "`" && opening[2]!.includes("`"))
+    ) {
+      fence = {
+        marker: opening[1]![0]!,
+        size: opening[1]!.length,
+        indent: line.length - line.trimStart().length,
+      };
       continue;
     }
     const thematic = /^(?:(?:[ \t]*-){3,}|(?:[ \t]*\*){3,}|(?:[ \t]*_){3,})[ \t]*$/.test(line);
@@ -339,7 +380,7 @@ function checkBodyDepth(body: string, label: string): void {
     while (i < line.length) {
       const c = line[i]!;
       if (c === " " || c === "\t") {
-        columns += c === "\t" ? 4 - columns % 4 : 1;
+        columns += c === "\t" ? 4 - (columns % 4) : 1;
         i++;
       } else if (c === ">") {
         columns++;
@@ -366,7 +407,8 @@ function checkBodyDepth(body: string, label: string): void {
     // Fences after a container prefix (or deep indentation) are deliberately
     // not parsed here. Count the rest of the body once their parity is unknown.
     if ((container || i > 3) && /^(?:`{3,}|~{3,})/.test(line.slice(i))) scanFenceContent = true;
-    if (container && columns > MAX_BODY_DEPTH) throw new UnparseableError(`${label}: the body nests too deeply to parse`);
+    if (container && columns > MAX_BODY_DEPTH)
+      throw new UnparseableError(`${label}: the body nests too deeply to parse`);
   }
 }
 
@@ -380,7 +422,8 @@ function withinDepth<T>(label: string, body: string, read: () => T): T {
   try {
     return read();
   } catch (e) {
-    if (e instanceof RangeError) throw new UnparseableError(`${label}: the body nests too deeply to parse`);
+    if (e instanceof RangeError)
+      throw new UnparseableError(`${label}: the body nests too deeply to parse`);
     throw e;
   }
 }
@@ -394,7 +437,7 @@ export function headingTexts(text: string): string[] {
   return withinDepth("text", body, () =>
     topNodes(body)
       .filter((node) => node.type === "heading")
-      .map(visibleText)
+      .map(visibleText),
   );
 }
 
@@ -420,10 +463,12 @@ function unsupportedStructure(data: Record<string, unknown>): string | null {
       open.delete(value);
       continue;
     }
-    if (++values > MAX_FRONTMATTER_VALUES) return `frontmatter expands to more than ${MAX_FRONTMATTER_VALUES} values through YAML aliases`;
+    if (++values > MAX_FRONTMATTER_VALUES)
+      return `frontmatter expands to more than ${MAX_FRONTMATTER_VALUES} values through YAML aliases`;
     if (!value || typeof value !== "object" || value instanceof Date) continue;
     if (open.has(value)) return "frontmatter refers to itself through a YAML alias";
-    if (depth > MAX_FRONTMATTER_DEPTH) return `frontmatter nests deeper than ${MAX_FRONTMATTER_DEPTH} levels`;
+    if (depth > MAX_FRONTMATTER_DEPTH)
+      return `frontmatter nests deeper than ${MAX_FRONTMATTER_DEPTH} levels`;
     open.add(value);
     stack.push({ value, depth, exit: true });
     for (const child of Object.values(value)) stack.push({ value: child, depth: depth + 1 });
@@ -437,10 +482,15 @@ export function isTimelineHeading(text: string): boolean {
 }
 
 function sectionize(body: string, side: Side, opts: ParseOptions): Section[] {
-  interface Open { heading: MdNode | null; start: number; nodes: MdNode[] }
+  interface Open {
+    heading: MdNode | null;
+    start: number;
+    nodes: MdNode[];
+  }
   const groups: Open[] = [{ heading: null, start: 0, nodes: [] }];
   for (const node of topNodes(body)) {
-    if (node.type === "heading") groups.push({ heading: node, start: lineStart(body, span(node)![0]), nodes: [] });
+    if (node.type === "heading")
+      groups.push({ heading: node, start: lineStart(body, span(node)![0]), nodes: [] });
     else groups[groups.length - 1]!.nodes.push(node);
   }
 
@@ -493,7 +543,8 @@ function foldTimelines(sections: Section[]): Section[] {
   for (let i = 0; i < sections.length; i++) {
     const section = sections[i]!;
     out.push(section);
-    if (section.level === 0 || !isTimelineHeading(section.path[section.path.length - 1] ?? "")) continue;
+    if (section.level === 0 || !isTimelineHeading(section.path[section.path.length - 1] ?? ""))
+      continue;
     const units = [...section.units];
     let text = section.text;
     while (i + 1 < sections.length && sections[i + 1]!.level > section.level) {
@@ -526,7 +577,9 @@ export function parseDoc(raw: string, side: Side, opts: ParseOptions): Doc {
     try {
       parsed = parseFrontmatter(raw, { dataOnly: true }).data;
     } catch (e) {
-      throw new UnparseableError(`${side}: frontmatter is not valid YAML (${(e as Error).message.split("\n")[0]})`);
+      throw new UnparseableError(
+        `${side}: frontmatter is not valid YAML (${(e as Error).message.split("\n")[0]})`,
+      );
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new UnparseableError(`${side}: frontmatter is not a map of fields`);
@@ -538,9 +591,12 @@ export function parseDoc(raw: string, side: Side, opts: ParseOptions): Doc {
   const body = raw.slice(length);
   const sections = withinDepth(side, body, () => sectionize(body, side, opts));
   for (const section of sections) {
-    const rebuilt = section.heading + section.lead + section.units.map((unit) => unit.text + unit.sep).join("");
+    const rebuilt =
+      section.heading + section.lead + section.units.map((unit) => unit.text + unit.sep).join("");
     if (rebuilt !== section.text) {
-      throw new UnparseableError(`${side}: section "${section.path.join(" > ")}" does not split into blocks cleanly`);
+      throw new UnparseableError(
+        `${side}: section "${section.path.join(" > ")}" does not split into blocks cleanly`,
+      );
     }
   }
   return { raw, frontmatter: raw.slice(0, length), data, body, sections };
@@ -549,7 +605,11 @@ export function parseDoc(raw: string, side: Side, opts: ParseOptions): Doc {
 /** The whitespace between two units that were not neighbours in any source. */
 function joinWith(prev: Unit, next: Unit): string {
   if (prev.kind === "item" && next.kind === "item" && prev.marker === next.marker) return "\n";
-  if ((prev.kind === "head" || prev.kind === "row") && next.kind === "row" && prev.table?.key === next.table?.key) {
+  if (
+    (prev.kind === "head" || prev.kind === "row") &&
+    next.kind === "row" &&
+    prev.table?.key === next.table?.key
+  ) {
     return "\n";
   }
   return "\n\n";
@@ -572,7 +632,14 @@ export function emitUnits(units: Unit[]): string {
   let out = "";
   let prev: Unit | null = null;
   for (const unit of units) {
-    if (unit.kind === "row" && !(prev && (prev.kind === "head" || prev.kind === "row") && prev.table?.key === unit.table?.key)) {
+    if (
+      unit.kind === "row" &&
+      !(
+        prev &&
+        (prev.kind === "head" || prev.kind === "row") &&
+        prev.table?.key === unit.table?.key
+      )
+    ) {
       const head: Unit = {
         kind: "head",
         text: unit.table!.head,

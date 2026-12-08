@@ -18,7 +18,9 @@ for (const { timezone, instant, expected } of [
     const dir = mkdtempSync(join(tmpdir(), "brain-calendar-"));
     try {
       const clock = join(dir, "clock.ts");
-      writeFileSync(clock, `
+      writeFileSync(
+        clock,
+        `
         import { writeSync } from "node:fs";
         const NativeDate = Date;
         const instant = NativeDate.parse(${JSON.stringify(instant)});
@@ -30,14 +32,20 @@ for (const { timezone, instant, expected } of [
           keys: ${JSON.stringify(PROVIDER_KEYS)}.filter(key => process.env[key] !== undefined),
           guarded: globalThis.fetch.name === "offlineFetch"
         }) + "\\n"));
-      `);
+      `,
+      );
       // Simulate a non-UTC machine's default without relying on the CI host.
       // The harness's explicit TZ must win; no fetch destination is rewritten.
       const bun = join(dir, "bun");
-      writeFileSync(bun, `#!/bin/sh\nif [ -z "\${TZ+x}" ]; then export TZ=Etc/GMT-2; fi\nexec ${shellQuote(process.execPath)} --preload ${shellQuote(clock)} "$@"\n`);
+      writeFileSync(
+        bun,
+        `#!/bin/sh\nif [ -z "\${TZ+x}" ]; then export TZ=Etc/GMT-2; fi\nexec ${shellQuote(process.execPath)} --preload ${shellQuote(clock)} "$@"\n`,
+      );
       chmodSync(bun, 0o755);
       const file = join(dir, "calendar.test.ts");
-      writeFileSync(file, `
+      writeFileSync(
+        file,
+        `
         import { test, expect, setSystemTime } from "bun:test";
         import { readFileSync, writeFileSync } from "node:fs";
         import { join } from "node:path";
@@ -65,15 +73,25 @@ for (const { timezone, instant, expected } of [
             expect(receipt.guarded).toBe(true);
           } finally { setSystemTime(); cleanupFixtures(); }
         });
-      `);
+      `,
+      );
       const env: Record<string, string> = { PATH: process.env.PATH! };
       if (timezone !== undefined) env.TZ = timezone;
-      const proc = Bun.spawn([process.execPath, "run", "test", file], { cwd: ROOT, env, stdout: "pipe", stderr: "pipe" });
+      const proc = Bun.spawn([process.execPath, "run", "test", file], {
+        cwd: ROOT,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
       const [stdout, stderr, code] = await Promise.all([
-        new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
       ]);
       expect(code, stdout + stderr).toBe(0);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 }
 
@@ -84,8 +102,16 @@ test("production localDate keeps each user's calendar across both sides of UTC m
     ["America/Los_Angeles", "2026-10-01T00:35:00Z", "2026-09-30"],
   ]) {
     const program = `import {localDate} from ${JSON.stringify(join(ROOT, "packages/core/src/lib/sync/run.ts"))}; console.log(localDate(new Date(${JSON.stringify(instant)})));`;
-    const proc = Bun.spawn([process.execPath, "-e", program], { env: { PATH: process.env.PATH!, TZ: timezone! }, stdout: "pipe", stderr: "pipe" });
-    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    const proc = Bun.spawn([process.execPath, "-e", program], {
+      env: { PATH: process.env.PATH!, TZ: timezone! },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
     expect(code, stderr).toBe(0);
     expect(stdout.trim()).toBe(expected!);
   }

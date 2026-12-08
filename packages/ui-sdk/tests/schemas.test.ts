@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  clientMessageSchema,
-  parseClientMessage,
-} from "../src/schemas";
+import { clientMessageSchema, parseClientMessage } from "../src/schemas";
 
 describe("clientMessageSchema", () => {
   test("accepts every legitimate frame kind", () => {
@@ -19,11 +16,35 @@ describe("clientMessageSchema", () => {
       { type: "tool_approval", toolUseId: "t1", updatedInput: { a: 1 }, turnId: "turn-1" },
       { type: "tool_denial", toolUseId: "t1", message: "no" },
       { type: "tool_approval", toolUseId: "t1", channel: "card" },
-      { type: "tool_approval", toolUseId: "t1", channel: "card", revision: "rev-ithaca", networkScope: "once" },
-      { type: "tool_approval", toolUseId: "t1", channel: "card", revision: "rev-ithaca", networkScope: "origin" },
-      { type: "tool_approval", toolUseId: "t1", channel: "card", revision: "rev-ithaca", networkScope: "session" },
+      {
+        type: "tool_approval",
+        toolUseId: "t1",
+        channel: "card",
+        revision: "rev-ithaca",
+        networkScope: "once",
+      },
+      {
+        type: "tool_approval",
+        toolUseId: "t1",
+        channel: "card",
+        revision: "rev-ithaca",
+        networkScope: "origin",
+      },
+      {
+        type: "tool_approval",
+        toolUseId: "t1",
+        channel: "card",
+        revision: "rev-ithaca",
+        networkScope: "session",
+      },
       { type: "tool_denial", toolUseId: "t1", message: "no", channel: "voice" },
-      { type: "tool_denial", toolUseId: "t1", message: "no", channel: "card", revision: "rev-ithaca" },
+      {
+        type: "tool_denial",
+        toolUseId: "t1",
+        message: "no",
+        channel: "card",
+        revision: "rev-ithaca",
+      },
       { type: "cancel" },
       { type: "cancel", sessionId: "s1" },
       { type: "session_resume", sessionId: "s1" },
@@ -31,7 +52,12 @@ describe("clientMessageSchema", () => {
       { type: "ask_user_cancel", requestId: "r1" },
       { type: "ask_user_form_response", requestId: "r1", answers: { n: "Reason" } },
       { type: "ask_user_rank_response", requestId: "r1", order: ["b", "a"], unchanged: false },
-      { type: "ask_user_list_response", requestId: "r1", answers: { a: "loved" }, notes: { b: "later" } },
+      {
+        type: "ask_user_list_response",
+        requestId: "r1",
+        answers: { a: "loved" },
+        notes: { b: "later" },
+      },
       {
         type: "location_response",
         requestId: "r1",
@@ -41,7 +67,13 @@ describe("clientMessageSchema", () => {
       { type: "location_error", requestId: "r1", code: 1, message: "denied" },
       { type: "mask_response", requestId: "r1", maskPng: "iVBORw0KGgo=" },
       { type: "mask_error", requestId: "r1", code: "cancelled", message: "closed" },
-      { type: "markup_error", requestId: "markup-r1", code: "cancelled", message: "The user closed the markup editor", turnId: "t1" },
+      {
+        type: "markup_error",
+        requestId: "markup-r1",
+        code: "cancelled",
+        message: "The user closed the markup editor",
+        turnId: "t1",
+      },
     ];
     for (const f of frames) {
       expect(clientMessageSchema.safeParse(f).success).toBe(true);
@@ -50,7 +82,7 @@ describe("clientMessageSchema", () => {
 
   test("tolerates unknown keys (additive protocol), rejects unknown types", () => {
     expect(
-      clientMessageSchema.safeParse({ type: "chat_message", text: "hi", futureField: 1 }).success
+      clientMessageSchema.safeParse({ type: "chat_message", text: "hi", futureField: 1 }).success,
     ).toBe(true);
     expect(clientMessageSchema.safeParse({ type: "future_frame" }).success).toBe(false);
   });
@@ -59,7 +91,11 @@ describe("clientMessageSchema", () => {
     const bad = [
       { type: "chat_message" }, // no text
       { type: "chat_message", text: "x".repeat(200_001) },
-      { type: "chat_message", text: "x", attachments: [{ data: "aGk=", mediaType: "image/svg+xml" }] },
+      {
+        type: "chat_message",
+        text: "x",
+        attachments: [{ data: "aGk=", mediaType: "image/svg+xml" }],
+      },
       { type: "tool_approval" }, // no toolUseId
       { type: "session_resume" }, // no sessionId
       { type: "session_resume", sessionId: "" },
@@ -124,7 +160,7 @@ describe("additive-protocol + limit invariants", () => {
     const big = "A".repeat(raw - (raw % 4));
     const four = Array.from({ length: 4 }, () => ({ data: big, mediaType: "image/png" }));
     expect(
-      clientMessageSchema.safeParse({ type: "chat_message", text: "x", attachments: four }).success
+      clientMessageSchema.safeParse({ type: "chat_message", text: "x", attachments: four }).success,
     ).toBe(false);
     // One image of the same size is fine (under both caps).
     expect(
@@ -132,7 +168,7 @@ describe("additive-protocol + limit invariants", () => {
         type: "chat_message",
         text: "x",
         attachments: [four[0]],
-      }).success
+      }).success,
     ).toBe(true);
   });
 
@@ -140,7 +176,7 @@ describe("additive-protocol + limit invariants", () => {
     const answers: Record<string, string> = {};
     for (let i = 0; i < 500; i++) answers[`q${i}`] = "a";
     expect(
-      clientMessageSchema.safeParse({ type: "ask_user_response", requestId: "r", answers }).success
+      clientMessageSchema.safeParse({ type: "ask_user_response", requestId: "r", answers }).success,
     ).toBe(false);
   });
 
@@ -192,7 +228,8 @@ describe("mask frames", () => {
   test("a plausible mask passes", () => {
     const png = Buffer.alloc(4096, 7).toString("base64");
     expect(
-      clientMessageSchema.safeParse({ type: "mask_response", requestId: "r1", maskPng: png }).success
+      clientMessageSchema.safeParse({ type: "mask_response", requestId: "r1", maskPng: png })
+        .success,
     ).toBe(true);
   });
 });

@@ -1,4 +1,10 @@
-import type { ClientMessage, ConsumerServerMessage, InboxView, ServerMessage, ServerLocationRequest } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ClientMessage,
+  ConsumerServerMessage,
+  InboxView,
+  ServerMessage,
+  ServerLocationRequest,
+} from "@schlessera/brain-ui-sdk/protocol";
 import type { BrainUiServices } from "../root.js";
 import { restorationOf, type ChatState, type ChatKey } from "../stores/chat-state.js";
 import type { SessionChat } from "../stores/chat-store.js";
@@ -14,7 +20,10 @@ import { refusalReason } from "../lib/turn-failure.js";
 import type { AccountServices } from "./account.js";
 import type { createConversationClient } from "../voice/conversation-client.js";
 
-type InboundConversation = Pick<ReturnType<typeof createConversationClient>, "frame" | "receive" | "historyOwnerFor" | "state">;
+type InboundConversation = Pick<
+  ReturnType<typeof createConversationClient>,
+  "frame" | "receive" | "historyOwnerFor" | "state"
+>;
 
 interface InboundDeps {
   disposed: () => boolean;
@@ -110,7 +119,13 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
     deps.send({ type: "inbox_subscribe", view });
   }
 
-  function context(state: ChatState, key: ChatKey, frameSessionId: string | undefined, frameTurnId: string | undefined, buffer: () => SessionChat | null | undefined): DispatchContext {
+  function context(
+    state: ChatState,
+    key: ChatKey,
+    frameSessionId: string | undefined,
+    frameTurnId: string | undefined,
+    buffer: () => SessionChat | null | undefined,
+  ): DispatchContext {
     return {
       stores: root.stores,
       state,
@@ -136,7 +151,12 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
   function dispatchConnectionWide(msg: ConsumerServerMessage): void {
     const state = root.stores.chat.getState();
     const key = state.activeSessionId;
-    dispatchServerMessage(msg, context(state, key, undefined, undefined, () => (key === null ? state.draft : state.buffers[key])));
+    dispatchServerMessage(
+      msg,
+      context(state, key, undefined, undefined, () =>
+        key === null ? state.draft : state.buffers[key],
+      ),
+    );
   }
 
   /**
@@ -177,37 +197,67 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
    */
   function prefilter(msg: ServerMessage): boolean {
     const { sessionId, turnId } = msg as { sessionId?: string; turnId?: string };
-    if (msg.type === "error" && msg.code === "SESSION_NOT_FOUND" && sessionId
-      && !msg.requestId && !turnId && !msg.failure) {
+    if (
+      msg.type === "error" &&
+      msg.code === "SESSION_NOT_FOUND" &&
+      sessionId &&
+      !msg.requestId &&
+      !turnId &&
+      !msg.failure
+    ) {
       deps.deltas.flush();
       if (sessionId === deps.healing.reattaching()) deps.healing.endReattach();
-      root.stores.chat.getState().failRestore(sessionId, { reason: "missing", message: msg.message });
+      root.stores.chat
+        .getState()
+        .failRestore(sessionId, { reason: "missing", message: msg.message });
       return false;
     }
     // A history read failing does not cancel a turn or disprove drawn content.
-    if (msg.type === "error" && msg.code === "SESSION_LOAD_ERROR" && sessionId
-      && !msg.requestId && !turnId && !msg.failure) {
+    if (
+      msg.type === "error" &&
+      msg.code === "SESSION_LOAD_ERROR" &&
+      sessionId &&
+      !msg.requestId &&
+      !turnId &&
+      !msg.failure
+    ) {
       deps.deltas.flush();
       root.stores.connection.getState().reportError(msg.code, msg.message);
       if (sessionId === deps.healing.reattaching()) deps.healing.endReattach();
       // The selected session stays selected, and sending into it stays
       // blocked: the view says it could not be restored instead (#1328).
       if (restorationOf(root.stores.chat.getState())?.sessionId === sessionId) {
-        root.stores.chat.getState().failRestore(sessionId, { reason: "error", message: msg.message });
+        root.stores.chat
+          .getState()
+          .failRestore(sessionId, { reason: "error", message: msg.message });
       }
       return false;
     }
     if (msg.type === "status") {
       deps.deltas.flush();
-      const live = sessionId ? root.stores.chat.getState().buffers[sessionId]?.messages.at(-1) : undefined;
+      const live = sessionId
+        ? root.stores.chat.getState().buffers[sessionId]?.messages.at(-1)
+        : undefined;
       const currentTurn = live?.streamTurnId ?? live?.turnId;
-      if (live?.isStreaming && currentTurn && sessionId && turnId
-        && turnId !== currentTurn && endedTurns.get(sessionId)?.has(turnId)) return false;
+      if (
+        live?.isStreaming &&
+        currentTurn &&
+        sessionId &&
+        turnId &&
+        turnId !== currentTurn &&
+        endedTurns.get(sessionId)?.has(turnId)
+      )
+        return false;
     }
-    if (sessionId && turnId && (msg.type === "result"
-      || (msg.type === "status" && (msg.status === "idle" || msg.status === "cancelled")))) {
+    if (
+      sessionId &&
+      turnId &&
+      (msg.type === "result" ||
+        (msg.type === "status" && (msg.status === "idle" || msg.status === "cancelled")))
+    ) {
       const ended = endedTurns.get(sessionId) ?? new Set<string>();
-      ended.add(turnId); endedTurns.set(sessionId, ended);
+      ended.add(turnId);
+      endedTurns.set(sessionId, ended);
     }
     return true;
   }
@@ -222,27 +272,38 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
     const routed = deps.conversation.frame(msg);
     if (!routed) return;
     msg = routed;
-    if (CONVERSATION_OWNED.has(msg.type)) { dispatchConnectionWide(msg); return; }
+    if (CONVERSATION_OWNED.has(msg.type)) {
+      dispatchConnectionWide(msg);
+      return;
+    }
     if (deps.services.safety.frame(msg)) return;
     if (!prefilter(msg)) return;
     handleFrame(msg);
     // After the demux, so a draft that just became this session is already
     // the session in view and is not mistaken for unwatched work.
     if (msg.type === "server_hello") {
-      deps.services.trackers.hello(msg); deps.services.drafts.hello(msg); deps.services.attachmentReads.hello(msg);
+      deps.services.trackers.hello(msg);
+      deps.services.drafts.hello(msg);
+      deps.services.attachmentReads.hello(msg);
       // Resume reports even an empty queue. Revalidate retained background
       // pills too; the selected session already reattaches on connection.
       for (const sessionId of Object.keys(root.stores.followUp.getState().pending)) {
-        if (sessionId !== root.stores.chat.getState().activeSessionId) deps.send({ type: "session_resume", sessionId });
+        if (sessionId !== root.stores.chat.getState().activeSessionId)
+          deps.send({ type: "session_resume", sessionId });
       }
+    } else {
+      deps.services.trackers.frame(msg);
+      deps.services.attachmentReads.frame(msg);
     }
-    else { deps.services.trackers.frame(msg); deps.services.attachmentReads.frame(msg); }
     deps.services.frameSeen();
   }
 
   /** Request receipts: a send accepted, refused or failed after it ran. */
   function trackRequest(msg: ServerMessage, state: ChatState): void {
-    if ((msg.type === "session_info" || (msg.type === "status" && msg.status === "queued")) && msg.requestId) {
+    if (
+      (msg.type === "session_info" || (msg.type === "status" && msg.status === "queued")) &&
+      msg.requestId
+    ) {
       state.setChatReceipt(msg.requestId, "accepted", msg.sessionId);
       if (msg.type === "status") root.stores.followUp.getState().markAccepted(msg.requestId);
       // Before the demux below: a new conversation's draft must already be
@@ -250,15 +311,23 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
       if (msg.type === "session_info") {
         const pending = root.stores.drafts.getState().sends[msg.requestId];
         if (pending?.sessionId && deps.conversation.historyOwnerFor(pending.sessionId))
-          root.stores.drafts.getState().associateVoice(pending.draftId,msg.sessionId,msg.requestId,pending.sessionId);
+          root.stores.drafts
+            .getState()
+            .associateVoice(pending.draftId, msg.sessionId, msg.requestId, pending.sessionId);
       }
-      if (deps.services.drafts.receipt(msg.requestId, "accepted", msg.sessionId)) state.clearChatReceipt(msg.requestId);
+      if (deps.services.drafts.receipt(msg.requestId, "accepted", msg.sessionId))
+        state.clearChatReceipt(msg.requestId);
       // A follow-up sent as the session went idle runs at once, never queued:
       // its turn is starting now, so it is the agent's (#1002).
       if (msg.type === "session_info") {
         const started = root.stores.followUp.getState().takeLocal(msg.requestId);
         const turnId = (msg as { turnId?: string }).turnId;
-        if (started) deps.followUps.place({ ...started, sessionId: msg.sessionId, ...(turnId ? { turnId } : {}) });
+        if (started)
+          deps.followUps.place({
+            ...started,
+            sessionId: msg.sessionId,
+            ...(turnId ? { turnId } : {}),
+          });
       }
     } else if (msg.type === "error" && !msg.requestId) {
       deps.services.drafts.error(msg);
@@ -268,26 +337,48 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
       // A turn-scoped error in a session means the request ran there: it was
       // accepted, then failed. One with no session left nothing to return to,
       // so its words come back to the draft, as a refusal's do.
-      if (deps.services.drafts.receipt(msg.requestId, msg.turnId && msg.sessionId ? "accepted" : "refused", msg.sessionId, refusalReason(msg))) state.clearChatReceipt(msg.requestId);
+      if (
+        deps.services.drafts.receipt(
+          msg.requestId,
+          msg.turnId && msg.sessionId ? "accepted" : "refused",
+          msg.sessionId,
+          refusalReason(msg),
+        )
+      )
+        state.clearChatReceipt(msg.requestId);
       root.stores.handoff.getState().noteRefusal(msg.requestId, msg.message);
       // A refused follow-up was never pending; the composer keeps its draft.
       // A turn-scoped error is not a refusal: the follow-up's turn started
       // and failed before it named itself, so the message is the agent's and
       // belongs above that failure.
-      const ran = msg.turnId && msg.sessionId ? root.stores.followUp.getState().takeLocal(msg.requestId) : null;
+      const ran =
+        msg.turnId && msg.sessionId
+          ? root.stores.followUp.getState().takeLocal(msg.requestId)
+          : null;
       if (ran) deps.followUps.place({ ...ran, sessionId: msg.sessionId!, turnId: msg.turnId! });
       else root.stores.followUp.getState().dropLocal(msg.requestId);
     }
   }
 
   /** The run state and reattach bookkeeping of a scoped frame. Returns false to drop the frame. */
-  function noteRunState(msg: ServerMessage, state: ChatState, frameSessionId: string | undefined): boolean {
-    if (msg.type === "status" && frameSessionId && msg.status !== "queued" && msg.status !== "idle" && msg.status !== "cancelled") {
+  function noteRunState(
+    msg: ServerMessage,
+    state: ChatState,
+    frameSessionId: string | undefined,
+  ): boolean {
+    if (
+      msg.type === "status" &&
+      frameSessionId &&
+      msg.status !== "queued" &&
+      msg.status !== "idle" &&
+      msg.status !== "cancelled"
+    ) {
       // Any resumed buffer may have missed an old turn ending, including a
       // background session reopened after reconnect. New turns get new answers.
       const live = state.buffers[frameSessionId]?.messages.at(-1);
       const oldTurn = live?.streamTurnId ?? live?.turnId;
-      if (msg.turnId && live?.isStreaming && oldTurn && oldTurn !== msg.turnId) state.finishAssistantMessage(frameSessionId);
+      if (msg.turnId && live?.isStreaming && oldTurn && oldTurn !== msg.turnId)
+        state.finishAssistantMessage(frameSessionId);
     }
     const reattachSessionId = deps.healing.reattaching();
     if (msg.type === "status" && reattachSessionId !== null) {
@@ -305,13 +396,18 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
     if (frameSessionId) {
       // `detail` on a queued status is the host's queue-pressure note; it rides
       // along so the session's badge can show WHY it is queued deep.
-      const queueNote =
-        msg.type === "status" && msg.status === "queued" ? msg.detail : undefined;
+      const queueNote = msg.type === "status" && msg.status === "queued" ? msg.detail : undefined;
       // `message_blocks` arrives AFTER the turn's result (D42), and
       // `message_links` may (#1698); neither may reopen a finished session
       // or touch a queued follow-up that may already be running, so they
       // take no part in run state.
-      if (msg.type !== "message_blocks" && msg.type !== "message_links" && msg.type !== "turn_journal" && msg.type !== "usage" && !(msg.type === "error" && msg.requestId && !msg.turnId)) {
+      if (
+        msg.type !== "message_blocks" &&
+        msg.type !== "message_links" &&
+        msg.type !== "turn_journal" &&
+        msg.type !== "usage" &&
+        !(msg.type === "error" && msg.requestId && !msg.turnId)
+      ) {
         state.setRunState(frameSessionId, runStateForFrame(msg), queueNote);
       }
     }
@@ -319,17 +415,27 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
   }
 
   /** The buffer a scoped frame lands in, or undefined when it has none. */
-  function bufferKeyFor(msg: ServerMessage, state: ChatState, frameSessionId: string | undefined): ChatKey | undefined {
+  function bufferKeyFor(
+    msg: ServerMessage,
+    state: ChatState,
+    frameSessionId: string | undefined,
+  ): ChatKey | undefined {
     if (!frameSessionId) return state.activeSessionId; // null = the draft view
     if (state.buffers[frameSessionId]) return frameSessionId;
-    if (msg.type === "session_info" && msg.draftId && root.stores.handoff.getState().pendingSend?.draftId === msg.draftId) {
+    if (
+      msg.type === "session_info" &&
+      msg.draftId &&
+      root.stores.handoff.getState().pendingSend?.draftId === msg.draftId
+    ) {
       // A handoff destination (#61) just got its identity. It has no draft
       // buffer to adopt, so open one holding the reviewed text the host was
       // sent, and let the turn's frames stream into it like any session.
       const handoff = root.stores.handoff.getState();
       const sent = handoff.pendingSend!;
       state.setMessages(frameSessionId, []);
-      state.addUserMessage(frameSessionId, sent.text, "handoff", undefined, { requestId: sent.requestId });
+      state.addUserMessage(frameSessionId, sent.text, "handoff", undefined, {
+        requestId: sent.requestId,
+      });
       state.startAssistantMessage(frameSessionId, undefined, sent.requestId);
       handoff.noteCreated(sent.handoffId, frameSessionId, true);
       return frameSessionId;
@@ -367,7 +473,10 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
     // arrival order, so a tool call landing ahead of buffered text would reorder
     // the message.
     if (msg.type !== "text_delta" && msg.type !== "thinking_delta") deps.deltas.flush();
-    if (CONNECTION_WIDE.has(msg.type)) { dispatchConnectionWide(msg); return; }
+    if (CONNECTION_WIDE.has(msg.type)) {
+      dispatchConnectionWide(msg);
+      return;
+    }
     const state = root.stores.chat.getState();
     trackRequest(msg, state);
 
@@ -380,21 +489,35 @@ export function createInbound(root: BrainUiServices, deps: InboundDeps) {
     if (!noteRunState(msg, state, frameSessionId)) return;
     // A permission outcome is the voice client's, whether or not its session
     // has a buffer here; only its run state belongs to the demux.
-    if (msg.type === "tool_resolution") { dispatchConnectionWide(msg); return; }
+    if (msg.type === "tool_resolution") {
+      dispatchConnectionWide(msg);
+      return;
+    }
     const key = bufferKeyFor(msg, state, frameSessionId);
     if (key === undefined) return;
-    if ((msg.type === "session_info" || msg.type === "status") && msg.requestId && msg.thinkingLevel !== undefined) {
-      root.stores.chat.getState().setMessageEffort(key, msg.requestId, msg.thinkingLevel, msg.effectiveThinkingLevel);
+    if (
+      (msg.type === "session_info" || msg.type === "status") &&
+      msg.requestId &&
+      msg.thinkingLevel !== undefined
+    ) {
+      root.stores.chat
+        .getState()
+        .setMessageEffort(key, msg.requestId, msg.thinkingLevel, msg.effectiveThinkingLevel);
     }
-    dispatchServerMessage(msg, context(state, key, frameSessionId, (msg as { turnId?: string }).turnId, () => {
-      const s = root.stores.chat.getState();
-      return key === null ? s.draft : s.buffers[key];
-    }));
+    dispatchServerMessage(
+      msg,
+      context(state, key, frameSessionId, (msg as { turnId?: string }).turnId, () => {
+        const s = root.stores.chat.getState();
+        return key === null ? s.draft : s.buffers[key];
+      }),
+    );
   }
 
   return {
     handleServerMessage,
     /** A new socket: turns ended on the previous one no longer filter its frames. */
-    resetTurns(): void { endedTurns.clear(); },
+    resetTurns(): void {
+      endedTurns.clear();
+    },
   };
 }

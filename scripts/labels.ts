@@ -144,9 +144,15 @@ export const NEEDS_LABELS: LabelSpec[] = [
   needs("decision", "Blocked on a maintainer or designer ruling, not on code."),
   needs("design", "Blocked on a design drop or a visual answer."),
   needs("repro", "Blocked on a reproduction."),
-  needs("human", "Waiting on an action only a human can perform. State the required action in the issue."),
+  needs(
+    "human",
+    "Waiting on an action only a human can perform. State the required action in the issue.",
+  ),
   needs("use-case", "Deliberately parked until something real drives it."),
-  needs("release", "Waiting on a published release or artifact. State the required version and publication evidence."),
+  needs(
+    "release",
+    "Waiting on a published release or artifact. State the required version and publication evidence.",
+  ),
 ];
 
 /** Everything that is not a namespace. */
@@ -154,7 +160,8 @@ export const META_LABELS: LabelSpec[] = [
   {
     name: "epic",
     color: "3e4b9e",
-    description: "A tracking issue. The work lives in its sub-issues; this one is never coded directly.",
+    description:
+      "A tracking issue. The work lives in its sub-issues; this one is never coded directly.",
   },
   {
     name: "agent-ready",
@@ -225,7 +232,10 @@ const crossRepo = (other: string, description: string): LabelSpec => ({
  * repositories").
  */
 export const KIT_CROSS_REPO_LABELS: LabelSpec[] = [
-  crossRepo("brain-template", "Has a counterpart in brain-template, which owns what a generated brain contains."),
+  crossRepo(
+    "brain-template",
+    "Has a counterpart in brain-template, which owns what a generated brain contains.",
+  ),
   crossRepo(
     "brain-hosting-template",
     "Has a counterpart in brain-hosting-template, which owns what a generated host contains.",
@@ -233,7 +243,10 @@ export const KIT_CROSS_REPO_LABELS: LabelSpec[] = [
 ];
 
 export const TEMPLATE_CROSS_REPO_LABELS: LabelSpec[] = [
-  crossRepo("brain-kit", "Has a counterpart in the public brain-kit repo, which owns the behaviour."),
+  crossRepo(
+    "brain-kit",
+    "Has a counterpart in the public brain-kit repo, which owns the behaviour.",
+  ),
 ];
 
 /**

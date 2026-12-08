@@ -22,7 +22,10 @@
 
 /** A body that was refused because it grew past its byte limit. */
 export class BodyTooLargeError extends Error {
-  constructor(readonly what: string, readonly maxBytes: number) {
+  constructor(
+    readonly what: string,
+    readonly maxBytes: number,
+  ) {
     super(`${what} exceeds ${maxBytes} bytes`);
     this.name = "BodyTooLargeError";
   }
@@ -30,7 +33,10 @@ export class BodyTooLargeError extends Error {
 
 /** An exchange that did not finish, headers and body, within its deadline. */
 export class DeadlineExceededError extends Error {
-  constructor(readonly what: string, readonly timeoutMs: number) {
+  constructor(
+    readonly what: string,
+    readonly timeoutMs: number,
+  ) {
     super(`${what} not complete within ${timeoutMs} ms`);
     this.name = "DeadlineExceededError";
   }
@@ -51,13 +57,15 @@ export function checkMaxBytes(maxBytes: number, option: string): void {
 export async function readBoundedBody(
   response: Response,
   maxBytes: number,
-  options: { signal?: AbortSignal; what?: string } = {}
+  options: { signal?: AbortSignal; what?: string } = {},
 ): Promise<Uint8Array> {
   const { signal, what = "response body" } = options;
   signal?.throwIfAborted();
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array(0);
-  const stop = () => { void reader.cancel(signal?.reason).catch(() => {}); };
+  const stop = () => {
+    void reader.cancel(signal?.reason).catch(() => {});
+  };
   signal?.addEventListener("abort", stop, { once: true });
   const chunks: Uint8Array[] = [];
   let bytes = 0;
@@ -87,7 +95,7 @@ export async function readBoundedBody(
 export async function readBoundedText(
   response: Response,
   maxBytes: number,
-  options: { signal?: AbortSignal; what?: string } = {}
+  options: { signal?: AbortSignal; what?: string } = {},
 ): Promise<string> {
   return new TextDecoder().decode(await readBoundedBody(response, maxBytes, options));
 }
@@ -123,7 +131,7 @@ export interface BoundedResponse {
 export async function fetchBounded(
   url: string | URL,
   init: RequestInit,
-  options: BoundedFetchOptions
+  options: BoundedFetchOptions,
 ): Promise<BoundedResponse> {
   const { timeoutMs, maxBytes, what = "response" } = options;
   checkMaxBytes(maxBytes, "maxBytes");
@@ -131,7 +139,10 @@ export async function fetchBounded(
     throw new RangeError(`timeoutMs must be a positive number of milliseconds; got ${timeoutMs}`);
   }
   const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(new DeadlineExceededError(what, timeoutMs)), timeoutMs);
+  const timer = setTimeout(
+    () => deadline.abort(new DeadlineExceededError(what, timeoutMs)),
+    timeoutMs,
+  );
   const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
   try {
     const response = await (options.fetch ?? fetch)(url, { ...init, signal });

@@ -13,11 +13,18 @@ const KERNEL_DEFAULT_FLOOR = 32768;
 export function belowEphemeral<T>(bind: (port: number) => T): T {
   // The caller's range need not be the worker's: a fresh network namespace
   // starts at the kernel default floor whatever the host configures.
-  const low = Math.min(KERNEL_DEFAULT_FLOOR,
-    Number(readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/)[0]));
-  if (!(low > 10_000)) throw new Error(`No port range lies below the ephemeral range starting at ${low}`);
+  const low = Math.min(
+    KERNEL_DEFAULT_FLOOR,
+    Number(readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/)[0]),
+  );
+  if (!(low > 10_000))
+    throw new Error(`No port range lies below the ephemeral range starting at ${low}`);
   for (let attempt = 0; ; attempt++) {
     const port = 10_000 + Math.floor(Math.random() * (low - 10_000));
-    try { return bind(port); } catch (error) { if (attempt >= 64) throw error; }
+    try {
+      return bind(port);
+    } catch (error) {
+      if (attempt >= 64) throw error;
+    }
   }
 }

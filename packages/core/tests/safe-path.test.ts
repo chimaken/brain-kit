@@ -5,7 +5,13 @@ import { join, posix, win32 } from "path";
 
 import * as fs from "fs";
 import { getMarkdownFiles } from "../src/lib/indexer";
-import { resolveWritable, safeResolve, slashPath, WriteRefusedError, writeFileSafely } from "../src/lib/safe-path";
+import {
+  resolveWritable,
+  safeResolve,
+  slashPath,
+  WriteRefusedError,
+  writeFileSafely,
+} from "../src/lib/safe-path";
 import { buildTaxonomy } from "../src/lib/taxonomy";
 
 const fixtures: string[] = [];
@@ -126,7 +132,9 @@ describe("resolveWritable", () => {
   });
 
   test("the scratch area is inside the repo, so it resolves", () => {
-    expect(resolveWritable(root, ".brain/scratch/x.pdf")).toBe(join(realpathSync(root), ".brain/scratch/x.pdf"));
+    expect(resolveWritable(root, ".brain/scratch/x.pdf")).toBe(
+      join(realpathSync(root), ".brain/scratch/x.pdf"),
+    );
   });
 
   test("a path under the system temp directory but outside the brain is refused (#310)", () => {
@@ -167,21 +175,34 @@ describe("writeFileSafely", () => {
   });
 
   test("a write that fails part way leaves the target whole and no temporary sibling (#1355)", () => {
-    const directory = makeRoot(), target = join(directory, "ithaca.md");
+    const directory = makeRoot(),
+      target = join(directory, "ithaca.md");
     fs.writeFileSync(target, "Odysseus's original log");
     const original = fs.writeSync;
     let partial = false;
     // The first chunk lands, then the disk fills: the way a full disk fails a write.
     // writeExclusive calls the (fd, buffer, offset, length) form.
-    const spy = spyOn(fs, "writeSync").mockImplementation(((fd: number, buffer: Uint8Array, offset: number, length: number) => {
-      if (partial) throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    const spy = spyOn(fs, "writeSync").mockImplementation(((
+      fd: number,
+      buffer: Uint8Array,
+      offset: number,
+      length: number,
+    ) => {
+      if (partial)
+        throw Object.assign(new Error("ENOSPC: no space left on device, write"), {
+          code: "ENOSPC",
+        });
       partial = true;
       return original(fd, buffer, offset, Math.min(length, 4));
     }) as typeof fs.writeSync);
     let error: unknown;
-    try { writeFileSafely(target, "a replacement longer than four bytes"); }
-    catch (caught) { error = caught; }
-    finally { spy.mockRestore(); }
+    try {
+      writeFileSafely(target, "a replacement longer than four bytes");
+    } catch (caught) {
+      error = caught;
+    } finally {
+      spy.mockRestore();
+    }
     expect(partial).toBe(true);
     expect((error as NodeJS.ErrnoException).code).toBe("ENOSPC");
     expect(fs.readFileSync(target, "utf8")).toBe("Odysseus's original log");
@@ -189,33 +210,42 @@ describe("writeFileSafely", () => {
   });
 
   test("beforePublish runs after staging and a throw from it abandons the write", () => {
-    const directory = makeRoot(), target = join(directory, "ithaca.md");
+    const directory = makeRoot(),
+      target = join(directory, "ithaca.md");
     fs.writeFileSync(target, "before");
     let staged: string[] = [];
-    expect(() => writeFileSafely(target, "after", {
-      beforePublish: () => {
-        staged = fs.readdirSync(directory).filter((f) => f.endsWith(".tmp"));
-        throw new Error("changed meanwhile");
-      },
-    })).toThrow("changed meanwhile");
+    expect(() =>
+      writeFileSafely(target, "after", {
+        beforePublish: () => {
+          staged = fs.readdirSync(directory).filter((f) => f.endsWith(".tmp"));
+          throw new Error("changed meanwhile");
+        },
+      }),
+    ).toThrow("changed meanwhile");
     expect(fs.readFileSync(target, "utf8")).toBe("before");
     expect(fs.readdirSync(directory)).toEqual(["ithaca.md"]);
     expect(staged.length).toBe(1);
   });
 
   test("mode sets the written file's exact bits, past the umask", () => {
-    const directory = makeRoot(), target = join(directory, "archive.md");
-    const bits = 0o666 & ~process.umask() ^ 0o020; // differs from the default either way
+    const directory = makeRoot(),
+      target = join(directory, "archive.md");
+    const bits = (0o666 & ~process.umask()) ^ 0o020; // differs from the default either way
     writeFileSafely(target, "archived", { replace: false, mode: bits });
     expect(mode(target)).toBe(bits);
     expect(mode(target)).not.toBe(0o666 & ~process.umask());
   });
 
   test("an existing name under replace:false is refused with code EEXIST", () => {
-    const directory = makeRoot(), target = join(directory, "ithaca.md");
+    const directory = makeRoot(),
+      target = join(directory, "ithaca.md");
     fs.writeFileSync(target, "taken");
     let error: unknown;
-    try { writeFileSafely(target, "x", { replace: false }); } catch (caught) { error = caught; }
+    try {
+      writeFileSafely(target, "x", { replace: false });
+    } catch (caught) {
+      error = caught;
+    }
     expect(error).toBeInstanceOf(WriteRefusedError);
     expect((error as WriteRefusedError).code).toBe("EEXIST");
   });
@@ -228,11 +258,17 @@ describe("writeFileSafely", () => {
   });
 
   test("replace:false preserves a file arriving after the final absence check and refuses publication", () => {
-    const directory = makeRoot(), target = join(directory, "ithaca.md");
+    const directory = makeRoot(),
+      target = join(directory, "ithaca.md");
     const arriving = Buffer.from("Odysseus keeps the concurrent writer's bytes");
     const original = fs.lstatSync;
-    let checks = 0, injected = false, error: unknown;
-    const spy = spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: { throwIfNoEntry?: boolean }) => {
+    let checks = 0,
+      injected = false,
+      error: unknown;
+    const spy = spyOn(fs, "lstatSync").mockImplementation(((
+      path: fs.PathLike,
+      options?: { throwIfNoEntry?: boolean },
+    ) => {
       const entry = original(path, options);
       if (String(path) === target && !entry && ++checks === 2) {
         fs.writeFileSync(target, arriving, { mode: 0o600 });
@@ -240,9 +276,13 @@ describe("writeFileSafely", () => {
       }
       return entry;
     }) as typeof fs.lstatSync);
-    try { writeFileSafely(target, "replacement bytes", { replace: false }); }
-    catch (caught) { error = caught; }
-    finally { spy.mockRestore(); }
+    try {
+      writeFileSafely(target, "replacement bytes", { replace: false });
+    } catch (caught) {
+      error = caught;
+    } finally {
+      spy.mockRestore();
+    }
     // Inspect the competing writer's real bytes before any refusal assertion.
     expect(fs.readFileSync(target)).toEqual(arriving);
     expect(injected).toBe(true);
@@ -254,7 +294,8 @@ describe("writeFileSafely", () => {
   });
 
   test("replace:false publishes complete binary bytes with the default mode and no temporary sibling", () => {
-    const directory = makeRoot(), target = join(directory, "ithaca.bin");
+    const directory = makeRoot(),
+      target = join(directory, "ithaca.bin");
     const bytes = new Uint8Array([0, 1, 127, 128, 255]);
     writeFileSafely(target, bytes, { replace: false });
     expect(fs.readFileSync(target)).toEqual(Buffer.from(bytes));
@@ -267,20 +308,28 @@ describe("writeFileSafely", () => {
     for (const kind of ["file", "symlink", "dangling symlink", "directory"] as const) {
       if (replace && kind === "file") continue;
       test(`replace:${replace} refuses an existing ${kind} without altering its entry`, () => {
-        const directory = makeRoot(), target = join(directory, "ithaca.md"), other = join(directory, "odysseus.md");
+        const directory = makeRoot(),
+          target = join(directory, "ithaca.md"),
+          other = join(directory, "odysseus.md");
         fs.writeFileSync(other, "Odysseus keeps these bytes");
         if (kind === "file") fs.writeFileSync(target, "existing bytes");
         else if (kind === "directory") fs.mkdirSync(target);
         else fs.symlinkSync(kind === "symlink" ? other : join(directory, "absent.md"), target);
         const before = fs.lstatSync(target);
         let error: unknown;
-        try { writeFileSafely(target, "replacement bytes", { replace }); }
-        catch (caught) { error = caught; }
+        try {
+          writeFileSafely(target, "replacement bytes", { replace });
+        } catch (caught) {
+          error = caught;
+        }
         expect(fs.lstatSync(target).ino).toBe(before.ino);
         expect(fs.readFileSync(other, "utf8")).toBe("Odysseus keeps these bytes");
         if (kind === "file") expect(fs.readFileSync(target, "utf8")).toBe("existing bytes");
         if (kind === "directory") expect(fs.readdirSync(target)).toEqual([]);
-        if (kind.includes("symlink")) expect(fs.readlinkSync(target)).toBe(kind === "symlink" ? other : join(directory, "absent.md"));
+        if (kind.includes("symlink"))
+          expect(fs.readlinkSync(target)).toBe(
+            kind === "symlink" ? other : join(directory, "absent.md"),
+          );
         expect(error).toBeInstanceOf(WriteRefusedError);
         expect(fs.readdirSync(directory).sort()).toEqual(["ithaca.md", "odysseus.md"]);
       });
@@ -288,7 +337,9 @@ describe("writeFileSafely", () => {
   }
 
   test("replace:true replaces the entry atomically without changing another hard link's bytes or mode", () => {
-    const directory = makeRoot(), target = join(directory, "ithaca.md"), other = join(directory, "odysseus.md");
+    const directory = makeRoot(),
+      target = join(directory, "ithaca.md"),
+      other = join(directory, "odysseus.md");
     fs.writeFileSync(other, "original bytes", { mode: 0o600 });
     fs.chmodSync(other, 0o600);
     fs.linkSync(other, target);
@@ -303,14 +354,20 @@ describe("writeFileSafely", () => {
     expect(fs.readdirSync(directory).sort()).toEqual(["ithaca.md", "odysseus.md"]);
   });
 
-
   for (const kind of ["symlink", "dangling symlink", "directory"] as const) {
     test(`replace:false preserves an arriving ${kind} and cleans only its temporary sibling`, () => {
-      const directory = makeRoot(), target = join(directory, "ithaca.md"), other = join(directory, "odysseus.md");
+      const directory = makeRoot(),
+        target = join(directory, "ithaca.md"),
+        other = join(directory, "odysseus.md");
       fs.writeFileSync(other, "Odysseus keeps these bytes");
       const original = fs.lstatSync;
-      let checks = 0, injected = false, error: unknown;
-      const spy = spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: { throwIfNoEntry?: boolean }) => {
+      let checks = 0,
+        injected = false,
+        error: unknown;
+      const spy = spyOn(fs, "lstatSync").mockImplementation(((
+        path: fs.PathLike,
+        options?: { throwIfNoEntry?: boolean },
+      ) => {
         const entry = original(path, options);
         if (String(path) === target && !entry && ++checks === 2) {
           if (kind === "directory") fs.mkdirSync(target);
@@ -319,12 +376,19 @@ describe("writeFileSafely", () => {
         }
         return entry;
       }) as typeof fs.lstatSync);
-      try { writeFileSafely(target, "replacement bytes", { replace: false }); }
-      catch (caught) { error = caught; }
-      finally { spy.mockRestore(); }
+      try {
+        writeFileSafely(target, "replacement bytes", { replace: false });
+      } catch (caught) {
+        error = caught;
+      } finally {
+        spy.mockRestore();
+      }
       expect(fs.readFileSync(other, "utf8")).toBe("Odysseus keeps these bytes");
       if (kind === "directory") expect(fs.lstatSync(target).isDirectory()).toBe(true);
-      else expect(fs.readlinkSync(target)).toBe(kind === "symlink" ? other : join(directory, "absent.md"));
+      else
+        expect(fs.readlinkSync(target)).toBe(
+          kind === "symlink" ? other : join(directory, "absent.md"),
+        );
       expect(injected).toBe(true);
       expect(checks).toBe(2);
       expect(error).toBeInstanceOf(WriteRefusedError);
@@ -335,19 +399,25 @@ describe("writeFileSafely", () => {
 
   for (const code of ["EACCES", "EPERM"]) {
     test(`an ${code} publication failure propagates and removes only this writer's temporary sibling`, () => {
-      const directory = makeRoot(), target = join(directory, "ithaca.md");
+      const directory = makeRoot(),
+        target = join(directory, "ithaca.md");
       const arriving = Buffer.from("Odysseus keeps the concurrent writer's bytes");
       const failure = Object.assign(new Error(`fixture ${code}`), { code });
-      let temporary = "", error: unknown;
+      let temporary = "",
+        error: unknown;
       const spy = spyOn(fs, "linkSync").mockImplementation((from, to) => {
         temporary = String(from);
         if (String(to) !== target) throw new Error("unexpected publication target");
         fs.writeFileSync(target, arriving);
         throw failure;
       });
-      try { writeFileSafely(target, "replacement bytes", { replace: false }); }
-      catch (caught) { error = caught; }
-      finally { spy.mockRestore(); }
+      try {
+        writeFileSafely(target, "replacement bytes", { replace: false });
+      } catch (caught) {
+        error = caught;
+      } finally {
+        spy.mockRestore();
+      }
       expect(fs.readFileSync(target)).toEqual(arriving);
       expect(error).toBe(failure);
       expect(error).not.toBeInstanceOf(WriteRefusedError);
@@ -356,19 +426,29 @@ describe("writeFileSafely", () => {
       expect(fs.readdirSync(directory)).toEqual(["ithaca.md"]);
     });
   }
-
 });
 
 describe("slashPath (#4887)", () => {
   test("a nested path relative to the root is the key discovery gives it, whatever the separator", () => {
     const root = makeRoot();
     mkdirSync(join(root, "projects/archive/sail-repairs"), { recursive: true });
-    writeFileSync(join(root, "projects/archive/sail-repairs/materials.md"), "---\ntitle: Materials\ntype: note\n---\nPitch and canvas.\n");
+    writeFileSync(
+      join(root, "projects/archive/sail-repairs/materials.md"),
+      "---\ntitle: Materials\ntype: note\n---\nPitch and canvas.\n",
+    );
     const discovered = getMarkdownFiles(root, buildTaxonomy({ user: null }));
     expect(discovered).toEqual(["projects/archive/sail-repairs/materials.md"]);
-    const windows = win32.relative("C:\\brain", "C:\\brain\\projects\\archive\\sail-repairs\\materials.md");
+    const windows = win32.relative(
+      "C:\\brain",
+      "C:\\brain\\projects\\archive\\sail-repairs\\materials.md",
+    );
     expect(windows).toBe("projects\\archive\\sail-repairs\\materials.md");
     expect(slashPath(windows, win32.sep)).toBe(discovered[0]);
-    expect(slashPath(posix.relative("/brain", "/brain/projects/archive/sail-repairs/materials.md"), posix.sep)).toBe(discovered[0]);
+    expect(
+      slashPath(
+        posix.relative("/brain", "/brain/projects/archive/sail-repairs/materials.md"),
+        posix.sep,
+      ),
+    ).toBe(discovered[0]);
   });
 });

@@ -7,7 +7,8 @@ import type { ChatState, SessionChat } from "../chat-state.js";
 import type { ChatSliceContext } from "./buffers.js";
 import { appendPart, withoutRetry } from "./buffers.js";
 
-type MessagesSliceSlice = Pick<ChatState,
+type MessagesSliceSlice = Pick<
+  ChatState,
   | "setMessageEffort"
   | "setRetryHandle"
   | "addUserMessage"
@@ -27,11 +28,21 @@ export function createMessagesSlice(ctx: ChatSliceContext): MessagesSliceSlice {
   const { set, nextId, mutateBuffer, mutateToolHolder, mutateLastAssistant } = ctx;
   return {
     setMessageEffort(key, requestId, thinkingLevel, effectiveThinkingLevel) {
-      mutateBuffer(key, (chat) => ({ messages: chat.messages.map((message) => message.role === "user" && message.requestId === requestId
-        ? { ...message, thinkingLevel, ...(effectiveThinkingLevel !== undefined ? { effectiveThinkingLevel } : {}) } : message) }));
+      mutateBuffer(key, (chat) => ({
+        messages: chat.messages.map((message) =>
+          message.role === "user" && message.requestId === requestId
+            ? {
+                ...message,
+                thinkingLevel,
+                ...(effectiveThinkingLevel !== undefined ? { effectiveThinkingLevel } : {}),
+              }
+            : message,
+        ),
+      }));
     },
 
-    setRetryHandle: (key, retryOfTurnId) => mutateLastAssistant(key, last => ({ ...last, retryOfTurnId })),
+    setRetryHandle: (key, retryOfTurnId) =>
+      mutateLastAssistant(key, (last) => ({ ...last, retryOfTurnId })),
 
     // createIfMissing: a user-initiated send must never be dropped, even when
     // the active session's buffer hasn't been materialized yet (cold start
@@ -60,7 +71,7 @@ export function createMessagesSlice(ctx: ChatSliceContext): MessagesSliceSlice {
             },
           ],
         }),
-        true
+        true,
       ),
 
     startAssistantMessage: (key, turnId, requestId) =>
@@ -161,14 +172,14 @@ export function createMessagesSlice(ctx: ChatSliceContext): MessagesSliceSlice {
         toolCalls: last.toolCalls.map((t) =>
           t.id === toolUseId || (t.name === toolName && t.status === "streaming")
             ? {
-              ...t,
-              id: toolUseId,
-              input,
-              status: "complete" as const,
-              // Input finished streaming — execution starts about now
-              startedAt: Date.now(),
-            }
-            : t
+                ...t,
+                id: toolUseId,
+                input,
+                status: "complete" as const,
+                // Input finished streaming — execution starts about now
+                startedAt: Date.now(),
+              }
+            : t,
         ),
       })),
 
@@ -178,15 +189,15 @@ export function createMessagesSlice(ctx: ChatSliceContext): MessagesSliceSlice {
         toolCalls: last.toolCalls.map((t) =>
           t.id === toolUseId
             ? {
-              ...t,
-              output,
-              isError,
-              ...(policyChange ? { policyChange } : {}),
-              ...(hostStop ? { hostStop } : {}),
-              status: "complete" as const,
-              endedAt: Date.now(),
-            }
-            : t
+                ...t,
+                output,
+                isError,
+                ...(policyChange ? { policyChange } : {}),
+                ...(hostStop ? { hostStop } : {}),
+                status: "complete" as const,
+                endedAt: Date.now(),
+              }
+            : t,
         ),
       })),
   };

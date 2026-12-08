@@ -35,17 +35,25 @@ export interface Directory {
   at(name: string): string;
 }
 
-async function openDirectory(path: string, display: string, refuse: RefuseChain): Promise<Directory> {
+async function openDirectory(
+  path: string,
+  display: string,
+  refuse: RefuseChain,
+): Promise<Directory> {
   let handle: FileHandle;
-  try { handle = await open(path, DIRECTORY_FLAGS); }
-  catch (error) {
+  try {
+    handle = await open(path, DIRECTORY_FLAGS);
+  } catch (error) {
     if (errno(error) === "ELOOP" || errno(error) === "ENOTDIR") throw refuse("not-contained");
     throw error;
   }
   const info = await handle.stat();
   return {
-    handle, path: display, dev: info.dev, ino: info.ino,
-    at: (name) => ANCHORED ? `/proc/self/fd/${handle.fd}/${name}` : join(display, name),
+    handle,
+    path: display,
+    dev: info.dev,
+    ino: info.ino,
+    at: (name) => (ANCHORED ? `/proc/self/fd/${handle.fd}/${name}` : join(display, name)),
   };
 }
 
@@ -55,18 +63,34 @@ async function openDirectory(path: string, display: string, refuse: RefuseChain)
  * component is missing and `create` is off. Every handle it opened is closed
  * before it returns `null` or throws.
  */
-export async function directoryChain(root: string, relative: string, create: boolean, refuse: RefuseChain): Promise<Directory[] | null> {
+export async function directoryChain(
+  root: string,
+  relative: string,
+  create: boolean,
+  refuse: RefuseChain,
+): Promise<Directory[] | null> {
   const chain: Directory[] = [];
   try {
     chain.push(await openDirectory(root, root, refuse));
     for (const segment of relative.split("/")) {
       const parent = chain.at(-1)!;
-      const target = parent.at(segment), display = join(parent.path, segment);
-      try { chain.push(await openDirectory(target, display, refuse)); continue; }
-      catch (error) { if (errno(error) !== "ENOENT") throw error; }
-      if (!create) { await closeChain(chain); return null; }
-      try { await mkdir(target, { mode: 0o755 }); }
-      catch (error) { if (errno(error) !== "EEXIST") throw error; }
+      const target = parent.at(segment),
+        display = join(parent.path, segment);
+      try {
+        chain.push(await openDirectory(target, display, refuse));
+        continue;
+      } catch (error) {
+        if (errno(error) !== "ENOENT") throw error;
+      }
+      if (!create) {
+        await closeChain(chain);
+        return null;
+      }
+      try {
+        await mkdir(target, { mode: 0o755 });
+      } catch (error) {
+        if (errno(error) !== "EEXIST") throw error;
+      }
       chain.push(await openDirectory(target, display, refuse));
     }
     return chain;
@@ -85,7 +109,12 @@ export async function assertChain(chain: Directory[], refuse: RefuseChain): Prom
   if (ANCHORED) return;
   for (const entry of chain) {
     const info = await lstat(entry.path);
-    if (info.isSymbolicLink() || !info.isDirectory() || info.dev !== entry.dev || info.ino !== entry.ino)
+    if (
+      info.isSymbolicLink() ||
+      !info.isDirectory() ||
+      info.dev !== entry.dev ||
+      info.ino !== entry.ino
+    )
       throw refuse("changed");
   }
 }

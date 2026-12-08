@@ -66,7 +66,9 @@ describe("ask_user_list: ten items, six options, one call", () => {
     expect(payload.skipped).toEqual(["film-3", "film-5", "film-6", "film-8", "film-9", "film-10"]);
     expect(payload.notes).toBeUndefined();
     // The payload is what the tool returns as JSON, and it parses back.
-    expect(parseToolPayload(ASK_USER_LIST_CONTRACT, JSON.stringify(payload))).toEqual(payload as never);
+    expect(parseToolPayload(ASK_USER_LIST_CONTRACT, JSON.stringify(payload))).toEqual(
+      payload as never,
+    );
   });
 
   test("a skipped item is absent from answers, never an empty string", async () => {
@@ -93,7 +95,11 @@ describe("ask_user_list: ten items, six options, one call", () => {
       answers: { "film-1": "loved" },
       notes: { "film-1": "  rewatch  ", "film-2": "never heard of it", "film-3": "   ", nope: "x" },
     };
-    const on = await handleAskUserList({ ...TEN_FILMS, notes: true }, recordingBridge(result).bridge, "n1");
+    const on = await handleAskUserList(
+      { ...TEN_FILMS, notes: true },
+      recordingBridge(result).bridge,
+      "n1",
+    );
     expect(on.notes).toEqual({ "film-1": "rewatch", "film-2": "never heard of it" });
     expect(on.skipped).toContain("film-2");
 
@@ -104,7 +110,7 @@ describe("ask_user_list: ten items, six options, one call", () => {
     const capped = await handleAskUserList(
       { ...TEN_FILMS, notes: true },
       recordingBridge({ answers: {}, notes: { "film-1": long } }).bridge,
-      "n3"
+      "n3",
     );
     expect(capped.notes?.["film-1"]).toHaveLength(280);
   });
@@ -114,18 +120,18 @@ describe("ask_user_list: ten items, six options, one call", () => {
     await expect(
       handleAskUserList(
         { ...TEN_FILMS, items: [TEN_FILMS.items[0]!, { ...TEN_FILMS.items[1]!, id: "film-1" }] },
-        bridge
-      )
+        bridge,
+      ),
     ).rejects.toThrow('item id "film-1" is used twice');
     await expect(
-      handleAskUserList({ ...TEN_FILMS, scale: [{ label: "a" }, { label: "a" }] }, bridge)
+      handleAskUserList({ ...TEN_FILMS, scale: [{ label: "a" }, { label: "a" }] }, bridge),
     ).rejects.toThrow('scale option "a" is listed twice');
     expect(asked).toHaveLength(0);
   });
 
   test("a host without the bridge method says so", async () => {
     await expect(handleAskUserList(TEN_FILMS, {} as BackendBridge)).rejects.toThrow(
-      "does not support ask_user_list"
+      "does not support ask_user_list",
     );
   });
 
@@ -164,14 +170,14 @@ describe("ask_user_list protocol frames", () => {
         requestId: "r",
         answers: { a: "loved" },
         notes: { b: "later" },
-      })
+      }),
     );
     expect(parsed.ok).toBe(true);
   });
 
   test("a response with a non-string answer is refused", () => {
     const parsed = parseClientMessage(
-      JSON.stringify({ type: "ask_user_list_response", requestId: "r", answers: { a: 1 } })
+      JSON.stringify({ type: "ask_user_list_response", requestId: "r", answers: { a: 1 } }),
     );
     expect(parsed.ok).toBe(false);
   });

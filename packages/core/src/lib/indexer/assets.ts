@@ -43,14 +43,14 @@ function prepareStatements(run: IndexRun) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     insertChunk: db.prepare(
       `INSERT INTO chunks (document_id, chunk_index, heading, content, token_estimate)
-       VALUES (?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?)`,
     ),
     updateChunkContent: db.prepare(
-      "UPDATE chunks SET content = ? WHERE document_id = ? AND chunk_index = 0"
+      "UPDATE chunks SET content = ? WHERE document_id = ? AND chunk_index = 0",
     ),
     updateDocContent: db.prepare("UPDATE documents SET content = ? WHERE id = ?"),
     insertFts: db.prepare(
-      "INSERT INTO documents_fts(rowid, title, summary, content, tags) VALUES (?, ?, '', ?, '')"
+      "INSERT INTO documents_fts(rowid, title, summary, content, tags) VALUES (?, ?, '', ?, '')",
     ),
     deleteFts: db.prepare("DELETE FROM documents_fts WHERE rowid = ?"),
     deleteChunks: db.prepare("DELETE FROM chunks WHERE document_id = ?"),
@@ -78,9 +78,14 @@ function persistChangedAssets(
   run: IndexRun,
   st: Statements,
   assets: Asset[],
-  existingDocs: Map<string, ExistingDoc>
+  existingDocs: Map<string, ExistingDoc>,
 ): AssetTask[] {
-  const decided: Array<{ asset: Asset; existing: ExistingDoc | undefined; fingerprint: string; hash: string }> = [];
+  const decided: Array<{
+    asset: Asset;
+    existing: ExistingDoc | undefined;
+    fingerprint: string;
+    hash: string;
+  }> = [];
   for (const asset of assets) {
     const fullPath = resolve(run.root, asset.path);
     const existing = existingDocs.get(asset.path);
@@ -100,7 +105,12 @@ function persistChangedAssets(
     } catch {
       continue;
     }
-    decided.push({ asset, existing, fingerprint, hash: createHash("sha256").update(raw).digest("hex") });
+    decided.push({
+      asset,
+      existing,
+      fingerprint,
+      hash: createHash("sha256").update(raw).digest("hex"),
+    });
   }
 
   const changed: AssetTask[] = [];
@@ -136,7 +146,7 @@ function persistChangedAssets(
         hash,
         asset.mimeType,
         fingerprint,
-        run.now
+        run.now,
       );
 
       const docRow = st.getDocId.get(asset.path) as { id: number } | null;
@@ -164,7 +174,7 @@ function persistChangedAssets(
 function queuePlaceholderRetries(
   run: IndexRun,
   queued: AssetTask[],
-  assetsOnDisk: Set<string>
+  assetsOnDisk: Set<string>,
 ): AssetTask[] {
   const already = new Set(queued.map((t) => t.docId));
   const rows = run.db
@@ -173,7 +183,7 @@ function queuePlaceholderRetries(
               d.asset_type AS mimeType, d.content_hash AS hash
        FROM documents d
        WHERE d.asset_type != 'markdown'
-         AND (d.content LIKE '[Image:%' OR d.content LIKE '[PDF:%')`
+         AND (d.content LIKE '[Image:%' OR d.content LIKE '[PDF:%')`,
     )
     .all() as {
     docId: number;
@@ -250,7 +260,7 @@ async function describeAssets(
   run: IndexRun,
   st: Statements,
   tasks: AssetTask[],
-  embedQueue: AssetEmbedTask[]
+  embedQueue: AssetEmbedTask[],
 ): Promise<void> {
   if (tasks.length === 0) return;
 
@@ -272,7 +282,7 @@ async function describeAssets(
   if (!run.enrichment) {
     if (needsDescription.length > 0) {
       run.report(
-        `  ${needsDescription.length} asset(s) left undescribed — configure a completion provider to describe them`
+        `  ${needsDescription.length} asset(s) left undescribed — configure a completion provider to describe them`,
       );
     }
     return;
@@ -280,8 +290,12 @@ async function describeAssets(
 
   // Asset descriptions use a distinct completion provider; embedding identity
   // alone never authorizes that route. Keep keyword placeholders/cache reads.
-  needsDescription = needsDescription.filter(task => !run.embeddingRouting
-    || (unaliasedEmbeddingSource(run.root, task.asset.path) && providerAllows(run.embeddingRouting.rules, task.asset.path, task.asset.type, undefined)));
+  needsDescription = needsDescription.filter(
+    (task) =>
+      !run.embeddingRouting ||
+      (unaliasedEmbeddingSource(run.root, task.asset.path) &&
+        providerAllows(run.embeddingRouting.rules, task.asset.path, task.asset.type, undefined)),
+  );
   const byHash = new Map<string, AssetTask[]>();
   for (const task of needsDescription) {
     const same = byHash.get(task.hash);
@@ -298,7 +312,7 @@ async function describeAssets(
         const buffer = Buffer.from(await Bun.file(resolve(run.root, asset.path)).arrayBuffer());
         if (createHash("sha256").update(buffer).digest("hex") !== hash) return CHANGED_SINCE_HASHED;
         return enrichment.describeAsset(buffer, asset.mimeType, asset.title);
-      })
+      }),
     );
 
     const done: Array<[AssetTask, string]> = [];
@@ -307,16 +321,20 @@ async function describeAssets(
       for (const task of batch[j]) {
         if (result.status === "fulfilled") {
           if (result.value === CHANGED_SINCE_HASHED) {
-            run.report(`  Left undescribed: ${task.asset.path} — its bytes changed during the run; retry on the next embeddings run`);
+            run.report(
+              `  Left undescribed: ${task.asset.path} — its bytes changed during the run; retry on the next embeddings run`,
+            );
           } else if (result.value === null) {
-            run.report(`  Left undescribed: ${task.asset.path} — no description returned; retry on the next embeddings run`);
+            run.report(
+              `  Left undescribed: ${task.asset.path} — no description returned; retry on the next embeddings run`,
+            );
           } else {
             done.push([task, result.value]);
             run.report(`  Described: ${task.asset.path}`);
           }
         } else {
           run.warn(
-            `  SKIP description: ${task.asset.path} — ${(result.reason as Error)?.message || result.reason}`
+            `  SKIP description: ${task.asset.path} — ${(result.reason as Error)?.message || result.reason}`,
           );
         }
       }
@@ -335,7 +353,7 @@ export async function indexAssets(
   run: IndexRun,
   assets: Asset[],
   existingDocs: Map<string, ExistingDoc>,
-  assetsOnDisk: Set<string>
+  assetsOnDisk: Set<string>,
 ): Promise<AssetEmbedTask[]> {
   const embedQueue: AssetEmbedTask[] = [];
   if (assets.length > 0) {
@@ -370,7 +388,7 @@ export function indexCoversAssets(run: IndexRun, assets: Asset[]): boolean {
   const rows = run.db
     .prepare(
       `SELECT path, stat_fingerprint FROM documents
-       WHERE asset_type != 'markdown' AND content_hash IS NOT NULL`
+       WHERE asset_type != 'markdown' AND content_hash IS NOT NULL`,
     )
     .all() as { path: string; stat_fingerprint: string | null }[];
   const indexed = new Map(rows.map((r) => [r.path, r.stat_fingerprint]));
@@ -398,7 +416,7 @@ export function indexCoversAssets(run: IndexRun, assets: Asset[]): boolean {
 export function queueAssetsMissingVectors(
   run: IndexRun,
   queued: AssetEmbedTask[],
-  assetsOnDisk: Set<string>
+  assetsOnDisk: Set<string>,
 ): AssetEmbedTask[] {
   const already = new Set(queued.map((a) => a.docId));
   const rows = run.db
@@ -410,7 +428,7 @@ export function queueAssetsMissingVectors(
        WHERE d.asset_type != 'markdown'
          AND c.content NOT LIKE '[Image:%' AND c.content NOT LIKE '[PDF:%'
          AND c.id NOT IN (SELECT chunk_id FROM vec_chunks)
-       ORDER BY d.id`
+       ORDER BY d.id`,
     )
     .all() as {
     docId: number;

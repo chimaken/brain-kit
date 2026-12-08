@@ -7,7 +7,10 @@ const modals = new WeakMap<Document, Set<HTMLElement>>();
 export function keepModalLive(modal: HTMLElement): () => void {
   const doc = modal.ownerDocument;
   let live = modals.get(doc);
-  if (!live) { live = new Set(); modals.set(doc, live); }
+  if (!live) {
+    live = new Set();
+    modals.set(doc, live);
+  }
   live.add(modal);
   for (const refresh of walkers.get(doc) ?? []) refresh();
   return () => {
@@ -23,7 +26,10 @@ export function inertOutside(panel: HTMLElement, keepLive = "[data-bk-keep-live]
   function unmark(element: HTMLElement) {
     const count = counts.get(element)! - 1;
     if (count > 0) counts.set(element, count);
-    else { counts.delete(element); element.inert = false; }
+    else {
+      counts.delete(element);
+      element.inert = false;
+    }
     marked.delete(element);
   }
   function refresh() {
@@ -32,7 +38,7 @@ export function inertOutside(panel: HTMLElement, keepLive = "[data-bk-keep-live]
     observer.disconnect();
     function walk(element: HTMLElement) {
       if (element.matches(keepLive) || modals.get(doc)?.has(element)) return;
-      const containsModal = [...modals.get(doc) ?? []].some(modal => element.contains(modal));
+      const containsModal = [...(modals.get(doc) ?? [])].some((modal) => element.contains(modal));
       if (element.querySelector(keepLive) || containsModal) {
         observer.observe(element, { childList: true });
         for (const child of element.children) walk(child as HTMLElement);
@@ -58,7 +64,10 @@ export function inertOutside(panel: HTMLElement, keepLive = "[data-bk-keep-live]
   }
   const observer = new doc.defaultView!.MutationObserver(refresh);
   let active = walkers.get(doc);
-  if (!active) { active = new Set(); walkers.set(doc, active); }
+  if (!active) {
+    active = new Set();
+    walkers.set(doc, active);
+  }
   active.add(refresh);
   refresh();
   return () => {

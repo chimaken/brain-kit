@@ -9,7 +9,14 @@ import { join } from "node:path";
 
 import { createComputeService } from "../src/lib/compute/service";
 import type { ComputeCaller } from "../src/lib/compute/types";
-import { HOSTED, PENELOPE, TELEMACHUS, sandbox, service, type Sandbox } from "./helpers/compute/fixture";
+import {
+  HOSTED,
+  PENELOPE,
+  TELEMACHUS,
+  sandbox,
+  service,
+  type Sandbox,
+} from "./helpers/compute/fixture";
 import { memoryCompute } from "./helpers/compute/memory-provider";
 
 let box: Sandbox | undefined;
@@ -18,7 +25,11 @@ afterEach(() => box?.dispose());
 function setup() {
   box = sandbox();
   const memory = memoryCompute();
-  const config = { providers: { ithaca: { provider: memory.provider, lease: { maxSeconds: 600 }, maxConcurrent: 4 } } };
+  const config = {
+    providers: {
+      ithaca: { provider: memory.provider, lease: { maxSeconds: 600 }, maxConcurrent: 4 },
+    },
+  };
   return { memory, config, svc: service(box, config), box };
 }
 
@@ -68,7 +79,12 @@ test("a job of another brain sharing the state directory is unknown here", async
   const otherRoot = join(box.base, "other-brain");
   mkdirSync(otherRoot);
   writeFileSync(join(otherRoot, "README.md"), "# Aeaea\n");
-  const other = createComputeService({ root: otherRoot, stateDir: box.state, config: { compute: config }, env: {} });
+  const other = createComputeService({
+    root: otherRoot,
+    stateDir: box.state,
+    config: { compute: config },
+    env: {},
+  });
   const result = await other.status(PENELOPE, run.job.id);
   expect(result.ok ? "found" : result.code).toBe("job_unknown");
   const report = await other.reconcile();

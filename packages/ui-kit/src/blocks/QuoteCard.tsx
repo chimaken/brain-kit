@@ -99,10 +99,18 @@ export function QuoteCard(p: QuoteCardProps) {
         >
           {source}
         </span>
-        {locator ? <span style={{ flex: "none", color: accent.neutral.ink }}>{locator}</span> : null}
+        {locator ? (
+          <span style={{ flex: "none", color: accent.neutral.ink }}>{locator}</span>
+        ) : null}
       </div>
       {note ? (
-        <div style={{ font: `400 11px/1.6 ${font.body}`, color: accent.neutral.ink, overflowWrap: "anywhere" }}>
+        <div
+          style={{
+            font: `400 11px/1.6 ${font.body}`,
+            color: accent.neutral.ink,
+            overflowWrap: "anywhere",
+          }}
+        >
           {note}
         </div>
       ) : null}

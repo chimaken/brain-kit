@@ -27,7 +27,11 @@ function Field({ label, value, error }: { label: string; value: string; error?: 
           font: `400 13px ${font.body}`,
         }}
       />
-      {error ? <span role="alert" style={{ font: `400 12px/1.4 ${font.body}`, color: accent.red.ink }}>{error}</span> : null}
+      {error ? (
+        <span role="alert" style={{ font: `400 12px/1.4 ${font.body}`, color: accent.red.ink }}>
+          {error}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -69,13 +73,16 @@ const meta = preview.meta({
 /** One record, closed. Its title, summary and actions menu stay visible. */
 export const Collapsed = meta.story({
   play: async ({ canvas, canvasElement }) => {
-    const toggle = await canvas.findByRole("button", { name: "Ithaca, Vathy harbor every 6 h · notices + weather" });
+    const toggle = await canvas.findByRole("button", {
+      name: "Ithaca, Vathy harbor every 6 h · notices + weather",
+    });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     // The menu is its own target, never part of the expansion toggle.
     const menu = canvas.getByRole("button", { name: "Actions for Ithaca, Vathy harbor" });
     await expect(toggle.contains(menu)).toBe(false);
-    const a = toggle.getBoundingClientRect(), b = menu.getBoundingClientRect();
+    const a = toggle.getBoundingClientRect(),
+      b = menu.getBoundingClientRect();
     await expect(b.width).toBeGreaterThanOrEqual(44);
     await expect(b.height).toBeGreaterThanOrEqual(44);
     await expect(b.left - a.right).toBeGreaterThanOrEqual(8);
@@ -106,8 +113,12 @@ export const ErrorCollapsed = meta.story({
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(canvasElement.querySelector("[data-item-card]")).toHaveAttribute("data-invalid");
     const red = resolved(canvasElement, "var(--bk-red-ink)");
-    await expect(getComputedStyle(toggle.querySelector("[data-item-card-status]")!).color).toBe(red);
-    await expect(getComputedStyle(canvasElement.querySelector("[data-item-card]")!).borderTopColor).toBe(red);
+    await expect(getComputedStyle(toggle.querySelector("[data-item-card-status]")!).color).toBe(
+      red,
+    );
+    await expect(
+      getComputedStyle(canvasElement.querySelector("[data-item-card]")!).borderTopColor,
+    ).toBe(red);
   },
 });
 
@@ -129,7 +140,8 @@ export const ErrorOpenWide = ErrorOpen.extend({ parameters: wide });
 /** Titles wrap to two lines, then ellipsis; the full title is on hover. */
 export const LongTitle = meta.story({
   args: {
-    title: "Aeaea, Circe's island, the western anchorage below the oak wood where the crew drew the ship up the beach",
+    title:
+      "Aeaea, Circe's island, the western anchorage below the oak wood where the crew drew the ship up the beach",
     meta: "daily · weather",
   },
   play: async ({ canvasElement }) => {
@@ -231,7 +243,11 @@ export const ListFocus = meta.story({
     const toggles = useRef(new Map<number, HTMLDivElement | null>());
     const add = useRef<HTMLDivElement>(null);
     const firstField = useRef(new Map<number, HTMLInputElement | null>());
-    const [focusAfter, setFocusAfter] = useState<{ id?: number; field?: number; add?: true } | null>(null);
+    const [focusAfter, setFocusAfter] = useState<{
+      id?: number;
+      field?: number;
+      add?: true;
+    } | null>(null);
     useEffect(() => {
       if (!focusAfter) return;
       if (focusAfter.field !== undefined) firstField.current.get(focusAfter.field)?.focus();
@@ -239,56 +255,101 @@ export const ListFocus = meta.story({
       else add.current?.querySelector<HTMLElement>("[role=button]")?.focus();
       setFocusAfter(null);
     }, [focusAfter]);
-    const move = (at: number, by: number) => setItems((list) => {
-      const copy = [...list];
-      [copy[at], copy[at + by]] = [copy[at + by]!, copy[at]!];
-      return copy;
-    });
+    const move = (at: number, by: number) =>
+      setItems((list) => {
+        const copy = [...list];
+        [copy[at], copy[at + by]] = [copy[at + by]!, copy[at]!];
+        return copy;
+      });
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
         {items.map((item, at) => (
           <ItemCard
             key={item.id}
-            ref={(node) => { toggles.current.set(item.id, node); }}
+            ref={(node) => {
+              toggles.current.set(item.id, node);
+            }}
             title={item.title}
             meta={`record ${item.id}`}
             open={open.has(item.id)}
-            onOpenChange={(value) => setOpen((set) => {
-              const copy = new Set(set);
-              if (value) copy.add(item.id); else copy.delete(item.id);
-              return copy;
-            })}
+            onOpenChange={(value) =>
+              setOpen((set) => {
+                const copy = new Set(set);
+                if (value) copy.add(item.id);
+                else copy.delete(item.id);
+                return copy;
+              })
+            }
             actions={[
               { label: "Move up", disabled: at === 0, onSelect: () => move(at, -1) },
-              { label: "Move down", disabled: at === items.length - 1, onSelect: () => move(at, 1) },
+              {
+                label: "Move down",
+                disabled: at === items.length - 1,
+                onSelect: () => move(at, 1),
+              },
               { label: "Remove…", danger: true, onSelect: () => setRemoving(item.id) },
             ]}
-            notice={removing === item.id ? (
-              <div role="alert" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, font: `400 12px ${font.body}`, color: color.ink }}>
-                Remove {item.title}?
-                <Button label="Remove" tone="quiet" block={false} onClick={() => {
-                  const target = items[at + 1]?.id ?? items[at - 1]?.id;
-                  setItems((list) => list.filter((row) => row.id !== item.id));
-                  setRemoving(null);
-                  setFocusAfter(target === undefined ? { add: true } : { id: target });
-                }} />
-                <Button label="Keep" tone="quiet" block={false} onClick={() => setRemoving(null)} />
-              </div>
-            ) : undefined}
+            notice={
+              removing === item.id ? (
+                <div
+                  role="alert"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 8,
+                    font: `400 12px ${font.body}`,
+                    color: color.ink,
+                  }}
+                >
+                  Remove {item.title}?
+                  <Button
+                    label="Remove"
+                    tone="quiet"
+                    block={false}
+                    onClick={() => {
+                      const target = items[at + 1]?.id ?? items[at - 1]?.id;
+                      setItems((list) => list.filter((row) => row.id !== item.id));
+                      setRemoving(null);
+                      setFocusAfter(target === undefined ? { add: true } : { id: target });
+                    }}
+                  />
+                  <Button
+                    label="Keep"
+                    tone="quiet"
+                    block={false}
+                    onClick={() => setRemoving(null)}
+                  />
+                </div>
+              ) : undefined
+            }
           >
-            <label style={{ display: "grid", gap: 4, font: `600 13px ${font.body}`, color: color.ink }}>
+            <label
+              style={{ display: "grid", gap: 4, font: `600 13px ${font.body}`, color: color.ink }}
+            >
               Port
-              <input ref={(node) => { firstField.current.set(item.id, node); }} defaultValue={item.title} style={{ minHeight: 44 }} />
+              <input
+                ref={(node) => {
+                  firstField.current.set(item.id, node);
+                }}
+                defaultValue={item.title}
+                style={{ minHeight: 44 }}
+              />
             </label>
           </ItemCard>
         ))}
         <div ref={add} style={{ display: "contents" }}>
-          <Button label="Add port" icon="add" tone="quiet" onClick={() => {
-            const id = next.current++;
-            setItems((list) => [...list, { id, title: `Untitled port ${list.length + 1}` }]);
-            setOpen((set) => new Set(set).add(id));
-            setFocusAfter({ field: id });
-          }} />
+          <Button
+            label="Add port"
+            icon="add"
+            tone="quiet"
+            onClick={() => {
+              const id = next.current++;
+              setItems((list) => [...list, { id, title: `Untitled port ${list.length + 1}` }]);
+              setOpen((set) => new Set(set).add(id));
+              setFocusAfter({ field: id });
+            }}
+          />
         </div>
       </div>
     );
@@ -297,29 +358,44 @@ export const ListFocus = meta.story({
     // Add opens the new record and focuses its first field.
     await userEvent.click(canvas.getByRole("button", { name: "Add port" }));
     await waitFor(() => expect(canvas.getByDisplayValue("Untitled port 3")).toHaveFocus());
-    await expect(canvas.getByRole("button", { name: /^Untitled port 3/ })).toHaveAttribute("aria-expanded", "true");
+    await expect(canvas.getByRole("button", { name: /^Untitled port 3/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
 
     // Expansion follows the record across a move.
     await userEvent.click(canvas.getByRole("button", { name: /^Ithaca/ }));
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Ithaca, Vathy harbor" }));
     await userEvent.click(canvas.getByRole("menuitem", { name: "Move down" }));
-    await expect(canvas.getByRole("button", { name: /^Ithaca/ })).toHaveAttribute("aria-expanded", "true");
-    await expect(canvas.getByRole("button", { name: /^Aeaea/ })).toHaveAttribute("aria-expanded", "false");
-    const order = canvas.getAllByRole("button", { name: /^(Ithaca|Aeaea|Untitled)/ }).map((b) => b.textContent);
+    await expect(canvas.getByRole("button", { name: /^Ithaca/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(canvas.getByRole("button", { name: /^Aeaea/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    const order = canvas
+      .getAllByRole("button", { name: /^(Ithaca|Aeaea|Untitled)/ })
+      .map((b) => b.textContent);
     await expect(order[0]).toMatch(/^Aeaea/);
 
     // A confirmed Remove sends focus to the next header…
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Ithaca, Vathy harbor" }));
     await userEvent.click(canvas.getByRole("menuitem", { name: "Remove…" }));
     await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(canvas.getByRole("button", { name: /^Untitled port 3/ })).toHaveFocus());
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: /^Untitled port 3/ })).toHaveFocus(),
+    );
     // …the previous one when it was last…
     await userEvent.click(canvas.getByRole("button", { name: "Actions for Untitled port 3" }));
     await userEvent.click(canvas.getByRole("menuitem", { name: "Remove…" }));
     await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(canvas.getByRole("button", { name: /^Aeaea/ })).toHaveFocus());
     // …and Add when nothing is left.
-    await userEvent.click(canvas.getByRole("button", { name: "Actions for Aeaea, Circe's island" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Actions for Aeaea, Circe's island" }),
+    );
     await userEvent.click(canvas.getByRole("menuitem", { name: "Remove…" }));
     await userEvent.click(canvas.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(canvas.getByRole("button", { name: "Add port" })).toHaveFocus());
@@ -333,7 +409,10 @@ export const ListFocus = meta.story({
  */
 export const InsideDisabledFieldset = meta.story({
   render: (args) => (
-    <fieldset disabled style={{ margin: 0, padding: 0, border: "none", minWidth: 0, width: "100%" }}>
+    <fieldset
+      disabled
+      style={{ margin: 0, padding: 0, border: "none", minWidth: 0, width: "100%" }}
+    >
       <ItemCard {...args} />
     </fieldset>
   ),
@@ -345,8 +424,12 @@ export const InsideDisabledFieldset = meta.story({
     await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"));
     toggle.focus();
     await expect(toggle).toHaveFocus();
-    toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    toggle.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
     await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"));
-    await expect(canvas.getByRole("button", { name: "Actions for Ithaca, Vathy harbor" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: "Actions for Ithaca, Vathy harbor" }),
+    ).toBeDisabled();
   },
 });

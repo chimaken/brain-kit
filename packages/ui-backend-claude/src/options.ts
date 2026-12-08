@@ -3,7 +3,11 @@ import {
   listSessions as sdkListSessions,
   query,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { BackendVersionRequirements, ConfirmPatternSource, KeyedLock } from "@schlessera/brain-ui-sdk/server";
+import type {
+  BackendVersionRequirements,
+  ConfirmPatternSource,
+  KeyedLock,
+} from "@schlessera/brain-ui-sdk/server";
 
 import { DEFAULT_PROFILES, type InferenceProfile } from "./profiles.js";
 
@@ -15,7 +19,7 @@ import { DEFAULT_PROFILES, type InferenceProfile } from "./profiles.js";
 export type BackendLogFn = (
   level: "debug" | "info" | "warn" | "error",
   message: string,
-  attrs?: Record<string, string | number | boolean>
+  attrs?: Record<string, string | number | boolean>,
 ) => void;
 
 export interface ClaudeBackendOptions {

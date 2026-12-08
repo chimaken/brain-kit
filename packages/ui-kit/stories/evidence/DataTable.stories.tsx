@@ -27,9 +27,24 @@ export const TwoColumns = Default.extend({
   args: {
     columns: [{ label: "Landfall" }, { label: "Day", w: 54, align: "right" }],
     rows: [
-      { cells: [{ v: "Ismarus", bold: true }, { v: "9", mono: true }] },
-      { cells: [{ v: "Aeaea", bold: true }, { v: "611", mono: true }] },
-      { cells: [{ v: "Thrinacia", bold: true }, { v: "1,047", mono: true, tone: "red" }] },
+      {
+        cells: [
+          { v: "Ismarus", bold: true },
+          { v: "9", mono: true },
+        ],
+      },
+      {
+        cells: [
+          { v: "Aeaea", bold: true },
+          { v: "611", mono: true },
+        ],
+      },
+      {
+        cells: [
+          { v: "Thrinacia", bold: true },
+          { v: "1,047", mono: true, tone: "red" },
+        ],
+      },
     ],
   },
 });
@@ -41,7 +56,9 @@ export const SingleRow = Default.extend({ args: { rows: crewTable.rows.slice(0, 
 /** Untoned cells take ink, not the neutral accent: `ink` is the absence of a
  * judgement, and the neutral accent is a judgement that something is idle. */
 export const Untoned = Default.extend({
-  args: { rows: crewTable.rows.map((r) => ({ cells: r.cells.map((c) => ({ ...c, tone: undefined })) })) },
+  args: {
+    rows: crewTable.rows.map((r) => ({ cells: r.cells.map((c) => ({ ...c, tone: undefined })) })),
+  },
 });
 
 export const Wide = Default.extend({ parameters: wide });

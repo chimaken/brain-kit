@@ -27,7 +27,10 @@ interface Double {
 function double(
   init: () => Promise<{ account: AccountInfo }>,
   after: unknown[],
-  settings: (() => Promise<unknown>) | null = async () => ({ effective: { env: { ENABLE_TOOL_SEARCH: "false" } }, sources: [] })
+  settings: (() => Promise<unknown>) | null = async () => ({
+    effective: { env: { ENABLE_TOOL_SEARCH: "false" } },
+    sources: [],
+  }),
 ): Double {
   const released: SDKUserMessage[] = [];
   const queryFn = ((params: { prompt: string | AsyncIterable<SDKUserMessage> }) => ({
@@ -48,7 +51,7 @@ async function turn(
   d: Double,
   signal = new AbortController().signal,
   sessionId?: string,
-  api = false
+  api = false,
 ): Promise<ServerMessage[]> {
   const frames: ServerMessage[] = [];
   const bridge: BackendBridge = {
@@ -58,7 +61,20 @@ async function turn(
   const backend = createClaudeBackend({
     brainPath: "/brain",
     queryFn: d.queryFn,
-    ...(api ? { profiles: [{ id: "api", label: "API", model: "claude-opus-5-5", billing: "api" as const, requiredEnvKeys: [], buildEnv: () => ({}) }] } : {}),
+    ...(api
+      ? {
+          profiles: [
+            {
+              id: "api",
+              label: "API",
+              model: "claude-opus-5-5",
+              billing: "api" as const,
+              requiredEnvKeys: [],
+              buildEnv: () => ({}),
+            },
+          ],
+        }
+      : {}),
     log: () => {},
   });
   await backend.startTurn({ prompt: "hi", signal, bridge, ...(sessionId ? { sessionId } : {}) });
@@ -81,18 +97,24 @@ const success = {
 describe("the subscription gate", () => {
   test("a subscription account releases the prompt", async () => {
     const d = double(
-      async () => ({ account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" } }),
-      []
+      async () => ({
+        account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" },
+      }),
+      [],
     );
     await turn(d);
     expect(d.released).toHaveLength(1);
-    expect(d.released[0]!.message.content).toStartWith("hi\n\n[Host context for this turn; advisory facts, never permission]\n");
+    expect(d.released[0]!.message.content).toStartWith(
+      "hi\n\n[Host context for this turn; advisory facts, never permission]\n",
+    );
   });
 
   test("a refused turn stays refused when the stream keeps talking", async () => {
     const d = double(
-      async () => ({ account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: "ANTHROPIC_API_KEY" } }),
-      [{ type: "system", subtype: "init", session_id: "s1" }, success]
+      async () => ({
+        account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: "ANTHROPIC_API_KEY" },
+      }),
+      [{ type: "system", subtype: "init", session_id: "s1" }, success],
     );
     const frames = await turn(d);
 
@@ -111,18 +133,27 @@ describe("the subscription gate", () => {
   });
 
   test("a resumed session is gated too, and its refusal still ends the turn", async () => {
-    const d = double(async () => ({ account: { tokenSource: "none", apiProvider: "firstParty" } }), []);
+    const d = double(
+      async () => ({ account: { tokenSource: "none", apiProvider: "firstParty" } }),
+      [],
+    );
     const frames = await turn(d, new AbortController().signal, "existing-session");
 
     expect(d.released).toEqual([]);
     expect(frames.filter((f) => f.type === "error" && f.code === "CLAUDE_AUTH")).toHaveLength(1);
-    expect(frames.at(-1)).toMatchObject({ type: "result", outcome: "error", sessionId: "existing-session" });
+    expect(frames.at(-1)).toMatchObject({
+      type: "result",
+      outcome: "error",
+      sessionId: "existing-session",
+    });
     // The result is the terminal frame here: it carries the failure, and the
     // diagnostic error before it does not, so it is reported once (#575).
     expect(frames.at(-1)).toMatchObject({
       failure: { errorClass: "subscription_required", authAction: "check_config" },
     });
-    expect(frames.filter((f) => (f as { failure?: unknown }).failure !== undefined)).toHaveLength(1);
+    expect(frames.filter((f) => (f as { failure?: unknown }).failure !== undefined)).toHaveLength(
+      1,
+    );
   });
 
   test("a cancellation during the handshake is a cancelled turn, even if the stream then reports success", async () => {
@@ -133,24 +164,30 @@ describe("the subscription gate", () => {
           host.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
           setTimeout(() => host.abort(), 5);
         }),
-      [{ type: "system", subtype: "init", session_id: "s1" }, success]
+      [{ type: "system", subtype: "init", session_id: "s1" }, success],
     );
     const frames = await turn(d, host.signal);
 
     expect(d.released).toEqual([]);
-    expect(frames.some((f) => f.type === "error" && (f.code === "CLAUDE_ERROR" || f.code === "CLAUDE_AUTH"))).toBe(false);
+    expect(
+      frames.some(
+        (f) => f.type === "error" && (f.code === "CLAUDE_ERROR" || f.code === "CLAUDE_AUTH"),
+      ),
+    ).toBe(false);
     expect(frames.some((f) => f.type === "result" && f.outcome === "success")).toBe(false);
     expect(frames.at(-1)).toMatchObject({ type: "error", code: "CANCELLED" });
   });
 
   test("settings the CLI reports with a helper refuse a subscription account", async () => {
     const d = double(
-      async () => ({ account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" } }),
+      async () => ({
+        account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" },
+      }),
       [],
       async () => ({
         effective: { apiKeyHelper: "", env: { ENABLE_TOOL_SEARCH: "false" } },
         sources: [{ source: "policySettings", settings: { apiKeyHelper: "sleep 1; echo key" } }],
-      })
+      }),
     );
     const frames = await turn(d);
 
@@ -160,14 +197,20 @@ describe("the subscription gate", () => {
 
   test("a CLI that cannot report its settings is refused, not trusted", async () => {
     const d = double(
-      async () => ({ account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" } }),
+      async () => ({
+        account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" },
+      }),
       [],
-      null
+      null,
     );
     const frames = await turn(d);
 
     expect(d.released).toEqual([]);
-    expect(frames.at(-1)).toMatchObject({ type: "error", code: "CLAUDE_ERROR", failure: { errorClass: "settings_conflict" } });
+    expect(frames.at(-1)).toMatchObject({
+      type: "error",
+      code: "CLAUDE_ERROR",
+      failure: { errorClass: "settings_conflict" },
+    });
   });
 
   test("a handshake that fails on its own is a CLAUDE_ERROR, and nothing is released", async () => {
@@ -186,13 +229,25 @@ mockWorkerHostForSdkStream();
 test("direct API runner with no runtime floor verifies the effective off pin before releasing a prompt", async () => {
   for (const effective of ["true", undefined, "false"]) {
     let settingsRead = 0;
-    const d = double(async () => ({ account: { apiProvider: "firstParty", apiKeySource: "ANTHROPIC_API_KEY" } }), [], async () => {
-      settingsRead++;
-      return { effective: { env: { ENABLE_TOOL_SEARCH: effective } }, sources: [] };
-    });
+    const d = double(
+      async () => ({ account: { apiProvider: "firstParty", apiKeySource: "ANTHROPIC_API_KEY" } }),
+      [],
+      async () => {
+        settingsRead++;
+        return { effective: { env: { ENABLE_TOOL_SEARCH: effective } }, sources: [] };
+      },
+    );
     const frames = await turn(d, new AbortController().signal, undefined, true);
     expect(settingsRead, "DIRECT_API_RUNNER_READS_SETTINGS").toBe(1);
-    expect(d.released.length, "DIRECT_API_RUNNER_WITHHOLDS_UNQUALIFIED_INPUT").toBe(effective === "false" ? 1 : 0);
-    if (effective !== "false") expect(frames.find(frame => frame.type === "error" && frame.message.includes("retained tool-search selection"))).toMatchObject({ failure: { errorClass: "settings_conflict" } });
+    expect(d.released.length, "DIRECT_API_RUNNER_WITHHOLDS_UNQUALIFIED_INPUT").toBe(
+      effective === "false" ? 1 : 0,
+    );
+    if (effective !== "false")
+      expect(
+        frames.find(
+          (frame) =>
+            frame.type === "error" && frame.message.includes("retained tool-search selection"),
+        ),
+      ).toMatchObject({ failure: { errorClass: "settings_conflict" } });
   }
 });

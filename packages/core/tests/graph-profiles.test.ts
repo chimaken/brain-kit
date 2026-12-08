@@ -12,7 +12,12 @@ import {
   getGraphStats,
   getMaintenanceFindings,
 } from "../src/lib/graph/queries";
-import { CLI_GRAPH_PROFILE, GraphReader, UI_GRAPH_PROFILE, type GraphProfile } from "../src/lib/graph/reader";
+import {
+  CLI_GRAPH_PROFILE,
+  GraphReader,
+  UI_GRAPH_PROFILE,
+  type GraphProfile,
+} from "../src/lib/graph/reader";
 import * as queries from "../src/queries/index";
 import type { QueryCode, QueryResult } from "../src/queries/index";
 
@@ -102,14 +107,70 @@ interface Doc {
  * Precomputed analytics cover only the CLI's node set, as the precompute does.
  */
 const VOYAGE: Doc[] = [
-  { id: 1, path: "crew/odysseus.md", title: "Odysseus", type: "person", updated: "2026-07-12", asset: "markdown" },
-  { id: 2, path: "places/ithaca.md", title: "Ithaca", type: "place", updated: "2026-07-10", asset: "markdown" },
-  { id: 3, path: "crew/penelope.md", title: "Penelope", type: "person", updated: "2026-07-11", asset: "markdown" },
-  { id: 4, path: "crew/telemachus.md", title: "Telemachus", type: "person", updated: "2026-07-01", asset: "markdown" },
-  { id: 5, path: "places/troy.md", title: "Troy", type: "place", updated: "2016-07-12", asset: "markdown" },
-  { id: 6, path: "crew/eurylochus.md", title: "Eurylochus", type: "person", updated: "2026-03-01", asset: "markdown" },
-  { id: 7, path: "maps/aegean.pdf", title: "Aegean chart", type: "asset", updated: "2026-07-12", asset: "pdf" },
-  { id: 8, path: "logs/raft-build.md", title: "Raft build", type: "log", updated: "2026-07-08", asset: null },
+  {
+    id: 1,
+    path: "crew/odysseus.md",
+    title: "Odysseus",
+    type: "person",
+    updated: "2026-07-12",
+    asset: "markdown",
+  },
+  {
+    id: 2,
+    path: "places/ithaca.md",
+    title: "Ithaca",
+    type: "place",
+    updated: "2026-07-10",
+    asset: "markdown",
+  },
+  {
+    id: 3,
+    path: "crew/penelope.md",
+    title: "Penelope",
+    type: "person",
+    updated: "2026-07-11",
+    asset: "markdown",
+  },
+  {
+    id: 4,
+    path: "crew/telemachus.md",
+    title: "Telemachus",
+    type: "person",
+    updated: "2026-07-01",
+    asset: "markdown",
+  },
+  {
+    id: 5,
+    path: "places/troy.md",
+    title: "Troy",
+    type: "place",
+    updated: "2016-07-12",
+    asset: "markdown",
+  },
+  {
+    id: 6,
+    path: "crew/eurylochus.md",
+    title: "Eurylochus",
+    type: "person",
+    updated: "2026-03-01",
+    asset: "markdown",
+  },
+  {
+    id: 7,
+    path: "maps/aegean.pdf",
+    title: "Aegean chart",
+    type: "asset",
+    updated: "2026-07-12",
+    asset: "pdf",
+  },
+  {
+    id: 8,
+    path: "logs/raft-build.md",
+    title: "Raft build",
+    type: "log",
+    updated: "2026-07-08",
+    asset: null,
+  },
 ];
 
 const LINKS: [number, string, number | null][] = [
@@ -139,9 +200,10 @@ const METRICS: [number, number, number, number, number | null][] = [
 function insertDocs(db: Database, docs: Doc[]): void {
   const insert = db.query(
     `INSERT INTO documents (id, path, title, type, status, created, updated, content, indexed_at, asset_type)
-     VALUES (?, ?, ?, ?, 'active', '2026-01-01', ?, 'Ithaca', ?, ?)`
+     VALUES (?, ?, ?, ?, 'active', '2026-01-01', ?, 'Ithaca', ?, ?)`,
   );
-  for (const doc of docs) insert.run(doc.id, doc.path, doc.title, doc.type, doc.updated, INDEXED_AT, doc.asset);
+  for (const doc of docs)
+    insert.run(doc.id, doc.path, doc.title, doc.type, doc.updated, INDEXED_AT, doc.asset);
 }
 
 function seedVoyage(db: Database): void {
@@ -149,13 +211,20 @@ function seedVoyage(db: Database): void {
   const link = db.query("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)");
   for (const [source, target, targetId] of LINKS) link.run(source, target, targetId);
   const metric = db.query(
-    "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, 1, ?, ?)"
+    "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, 1, ?, ?)",
   );
-  for (const [id, inDegree, outDegree, pagerank, community] of METRICS) metric.run(id, inDegree, outDegree, pagerank, community);
-  const layout = db.query("INSERT INTO graph_layouts (mode, document_id, x, y) VALUES ('clusters', ?, ?, ?)");
+  for (const [id, inDegree, outDegree, pagerank, community] of METRICS)
+    metric.run(id, inDegree, outDegree, pagerank, community);
+  const layout = db.query(
+    "INSERT INTO graph_layouts (mode, document_id, x, y) VALUES ('clusters', ?, ?, ?)",
+  );
   for (const [id] of METRICS) layout.run(id, id * 10, -id * 10);
-  db.run("INSERT INTO graph_communities (community, size, label, top_terms) VALUES (0, 4, 'Ithaca', '[\"ithaca\"]'), (1, 1, 'Troy', '[]')");
-  const distance = db.query("INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (?, ?, ?)");
+  db.run(
+    "INSERT INTO graph_communities (community, size, label, top_terms) VALUES (0, 4, 'Ithaca', '[\"ithaca\"]'), (1, 1, 'Troy', '[]')",
+  );
+  const distance = db.query(
+    "INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (?, ?, ?)",
+  );
   distance.run(1, 1, null);
   distance.run(2, 2, 1);
   distance.run(3, 2, 1);
@@ -252,7 +321,9 @@ describe("clusters: isolate defaults, ordering and node shape", () => {
 
 describe("neighborhood: ordering, missing centers and path handling", () => {
   test("UI loads the reached ids in row order with layout; CLI keeps BFS order without layout", () => {
-    const ui = ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/telemachus.md" }));
+    const ui = ok(
+      queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/telemachus.md" }),
+    );
     expect(ui.nodes.map((n) => [n.id, n.distance])).toEqual([
       [1, 1],
       [3, 1],
@@ -284,7 +355,14 @@ describe("neighborhood: ordering, missing centers and path handling", () => {
   });
 
   test("depth defaults to 1 and clamps to 3 in both; the walk follows each profile's edge scope", () => {
-    const uiDeep = ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/odysseus.md", depth: 9, direction: "out" }));
+    const uiDeep = ok(
+      queries.readGraphNeighborhood({
+        brainPath: voyage,
+        center: "crew/odysseus.md",
+        depth: 9,
+        direction: "out",
+      }),
+    );
     expect(uiDeep.nodes.map((n) => [n.id, n.distance])).toEqual([
       [1, 0],
       [2, 1],
@@ -292,28 +370,51 @@ describe("neighborhood: ordering, missing centers and path handling", () => {
       [4, 2],
       [8, 2],
     ]);
-    const cliDeep = cli(voyage, (db) => getEgoGraph(db, { center: "crew/odysseus.md", depth: 9, direction: "out" }));
+    const cliDeep = cli(voyage, (db) =>
+      getEgoGraph(db, { center: "crew/odysseus.md", depth: 9, direction: "out" }),
+    );
     expect(cliDeep.nodes.map((n) => [n.id, n.distance])).toEqual([
       [1, 0],
       [2, 1],
       [3, 1],
       [4, 2],
     ]);
-    expect(ids(ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/odysseus.md" })).nodes)).toEqual([1, 2, 3, 4, 5]);
-    expect(ids(cli(voyage, (db) => getEgoGraph(db, { center: "crew/odysseus.md" })).nodes)).toEqual([1, 2, 3, 4, 5]);
+    expect(
+      ids(
+        ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/odysseus.md" })).nodes,
+      ),
+    ).toEqual([1, 2, 3, 4, 5]);
+    expect(ids(cli(voyage, (db) => getEgoGraph(db, { center: "crew/odysseus.md" })).nodes)).toEqual(
+      [1, 2, 3, 4, 5],
+    );
   });
 
   test("a missing center is not_found for the UI and an empty subgraph for the CLI", () => {
-    failed(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/argos.md" }), "not_found");
-    failed(queries.readGraphNeighborhood({ brainPath: voyage, center: "maps/aegean.pdf" }), "not_found");
+    failed(
+      queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/argos.md" }),
+      "not_found",
+    );
+    failed(
+      queries.readGraphNeighborhood({ brainPath: voyage, center: "maps/aegean.pdf" }),
+      "not_found",
+    );
     const empty = { nodes: [], edges: [], truncated: false };
     expect(cli(voyage, (db) => getEgoGraph(db, { center: "crew/argos.md" }))).toEqual(empty);
     expect(cli(voyage, (db) => getEgoGraph(db, { center: "maps/aegean.pdf" }))).toEqual(empty);
     // The NULL-asset log is a UI node and no CLI node.
-    expect(ids(ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "logs/raft-build.md" })).nodes)).toEqual([2, 8]);
+    expect(
+      ids(
+        ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "logs/raft-build.md" }))
+          .nodes,
+      ),
+    ).toEqual([2, 8]);
     expect(cli(voyage, (db) => getEgoGraph(db, { center: "logs/raft-build.md" }))).toEqual(empty);
     // The UI normalizes a leading "./"; the CLI matches the stored path exactly.
-    expect(ids(ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "./places/troy.md" })).nodes)).toEqual([1, 5]);
+    expect(
+      ids(
+        ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "./places/troy.md" })).nodes,
+      ),
+    ).toEqual([1, 5]);
     expect(cli(voyage, (db) => getEgoGraph(db, { center: "./places/troy.md" }))).toEqual(empty);
   });
 });
@@ -366,14 +467,21 @@ describe("discovery: virtual root, explicit roots and counts", () => {
     expect(cliGraph).not.toHaveProperty("reachableCount");
     expect(cliGraph).not.toHaveProperty("unreachableCount");
 
-    expect(ids(ok(queries.readGraphDiscovery({ brainPath: voyage, maxDepth: 2 })).nodes)).toEqual([0, 1, 2, 3]);
-    expect(ids(cli(voyage, (db) => getDiscoveryGraph(db, { maxDepth: 2 })).nodes)).toEqual([0, 1, 2, 3]);
+    expect(ids(ok(queries.readGraphDiscovery({ brainPath: voyage, maxDepth: 2 })).nodes)).toEqual([
+      0, 1, 2, 3,
+    ]);
+    expect(ids(cli(voyage, (db) => getDiscoveryGraph(db, { maxDepth: 2 })).nodes)).toEqual([
+      0, 1, 2, 3,
+    ]);
   });
 
   test("root link ids: the UI keeps finite numbers, the CLI coerces to integers", () => {
     const dir = brain(seedVoyage);
-    edit(dir, `UPDATE index_metadata SET value = '[1, "5", 2.5]' WHERE key = 'graph_root_links';
-      INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (5, 1, NULL);`);
+    edit(
+      dir,
+      `UPDATE index_metadata SET value = '[1, "5", 2.5]' WHERE key = 'graph_root_links';
+      INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (5, 1, NULL);`,
+    );
     const ui = ok(queries.readGraphDiscovery({ brainPath: dir }));
     expect(ui.edges.filter((e) => e.source === 0)).toEqual([{ source: 0, target: 1 }]);
     const cliGraph = cli(dir, (db) => getDiscoveryGraph(db));
@@ -403,13 +511,30 @@ describe("discovery: virtual root, explicit roots and counts", () => {
     ]);
     expect(cliGraph).not.toHaveProperty("reachableCount");
     // Only the CLI walks inbound from a discovery root.
-    failed(queries.readGraphDiscovery({ brainPath: voyage, root: "crew/odysseus.md", direction: "in" as "out" }), "invalid_input");
-    expect(ids(cli(voyage, (db) => getDiscoveryGraph(db, { root: "crew/odysseus.md", direction: "in", maxDepth: 1 })).nodes)).toEqual([1, 4, 5]);
+    failed(
+      queries.readGraphDiscovery({
+        brainPath: voyage,
+        root: "crew/odysseus.md",
+        direction: "in" as "out",
+      }),
+      "invalid_input",
+    );
+    expect(
+      ids(
+        cli(voyage, (db) =>
+          getDiscoveryGraph(db, { root: "crew/odysseus.md", direction: "in", maxDepth: 1 }),
+        ).nodes,
+      ),
+    ).toEqual([1, 4, 5]);
   });
 
   test("a missing root is not_found for the UI and an empty subgraph for the CLI", () => {
     failed(queries.readGraphDiscovery({ brainPath: voyage, root: "crew/argos.md" }), "not_found");
-    expect(cli(voyage, (db) => getDiscoveryGraph(db, { root: "crew/argos.md" }))).toEqual({ nodes: [], edges: [], truncated: false });
+    expect(cli(voyage, (db) => getDiscoveryGraph(db, { root: "crew/argos.md" }))).toEqual({
+      nodes: [],
+      edges: [],
+      truncated: false,
+    });
   });
 });
 
@@ -460,7 +585,10 @@ describe("absent, uncomputed and older graph data", () => {
     edit(dir, UNCOMPUTE);
     failed(queries.readGraphClusters({ brainPath: dir }), "not_computed");
     failed(queries.readGraphDiscovery({ brainPath: dir }), "not_computed");
-    failed(queries.readGraphDiscovery({ brainPath: dir, root: "crew/odysseus.md" }), "not_computed");
+    failed(
+      queries.readGraphDiscovery({ brainPath: dir, root: "crew/odysseus.md" }),
+      "not_computed",
+    );
     failed(queries.readGraphMaintenance({ brainPath: dir }), "not_computed");
     const hood = ok(queries.readGraphNeighborhood({ brainPath: dir, center: "crew/odysseus.md" }));
     // Without metrics the UI reports zero degrees; the CLI counts adjacency.
@@ -486,34 +614,67 @@ describe("absent, uncomputed and older graph data", () => {
     const clusters = cli(dir, (db) => getClusterGraph(db));
     expect(ids(clusters.nodes)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(clusters.nodes.filter((n) => n.pagerank !== undefined || n.x !== undefined)).toEqual([]);
-    expect(cli(dir, (db) => getDiscoveryGraph(db))).toEqual({ nodes: [], edges: [], truncated: false });
-    expect(ids(cli(dir, (db) => getDiscoveryGraph(db, { root: "crew/odysseus.md", maxDepth: 1 })).nodes)).toEqual([1, 2, 3]);
+    expect(cli(dir, (db) => getDiscoveryGraph(db))).toEqual({
+      nodes: [],
+      edges: [],
+      truncated: false,
+    });
+    expect(
+      ids(cli(dir, (db) => getDiscoveryGraph(db, { root: "crew/odysseus.md", maxDepth: 1 })).nodes),
+    ).toEqual([1, 2, 3]);
     const findings = cli(dir, (db) => getMaintenanceFindings(db));
     expect(findings.root).toBeNull();
     expect(findings.unreachable).toEqual([]);
     expect(ids(findings.orphans)).toEqual([6]);
-    expect(cli(dir, (db) => getGraphStats(db))).toMatchObject({ computedAt: null, root: null, nodes: 0, edges: 5, reachable: 0 });
+    expect(cli(dir, (db) => getGraphStats(db))).toMatchObject({
+      computedAt: null,
+      root: null,
+      nodes: 0,
+      edges: 5,
+      reachable: 0,
+    });
   });
 
   test("older layout: the UI keeps only the neighborhood; the CLI reads links without the derived tables", () => {
     const dir = brain(seedVoyage);
     edit(dir, DOWNGRADE);
-    expect(ok(queries.readGraphMeta({ brainPath: dir }))).toMatchObject({ available: false, reason: "schema", schemaVersion: 7 });
+    expect(ok(queries.readGraphMeta({ brainPath: dir }))).toMatchObject({
+      available: false,
+      reason: "schema",
+      schemaVersion: 7,
+    });
     failed(queries.readGraphClusters({ brainPath: dir }), "incompatible_index");
     failed(queries.readGraphDiscovery({ brainPath: dir }), "incompatible_index");
     failed(queries.readGraphMaintenance({ brainPath: dir }), "incompatible_index");
-    expect(ids(ok(queries.readGraphNeighborhood({ brainPath: dir, center: "crew/odysseus.md" })).nodes)).toEqual([1, 2, 3, 4, 5]);
+    expect(
+      ids(ok(queries.readGraphNeighborhood({ brainPath: dir, center: "crew/odysseus.md" })).nodes),
+    ).toEqual([1, 2, 3, 4, 5]);
     expect(ids(cli(dir, (db) => getClusterGraph(db)).nodes)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(cli(dir, (db) => getDiscoveryGraph(db))).toEqual({ nodes: [], edges: [], truncated: false });
-    expect(ids(cli(dir, (db) => getEgoGraph(db, { center: "crew/odysseus.md" })).nodes)).toEqual([1, 2, 3, 4, 5]);
+    expect(cli(dir, (db) => getDiscoveryGraph(db))).toEqual({
+      nodes: [],
+      edges: [],
+      truncated: false,
+    });
+    expect(ids(cli(dir, (db) => getEgoGraph(db, { center: "crew/odysseus.md" })).nodes)).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
     expect(ids(cli(dir, (db) => getMaintenanceFindings(db)).orphans)).toEqual([6]);
-    expect(cli(dir, (db) => getGraphStats(db))).toMatchObject({ computedAt: null, nodes: 0, edges: 5, components: 0, communities: [] });
+    expect(cli(dir, (db) => getGraphStats(db))).toMatchObject({
+      computedAt: null,
+      nodes: 0,
+      edges: 5,
+      components: 0,
+      communities: [],
+    });
   });
 
   test("an absent index is a typed UI failure", () => {
     const dir = mkdtempSync(join(tmpdir(), "brain-graph-profiles-absent-"));
     temporary.push(dir);
-    failed(queries.readGraphNeighborhood({ brainPath: dir, center: "crew/odysseus.md" }), "missing_index");
+    failed(
+      queries.readGraphNeighborhood({ brainPath: dir, center: "crew/odysseus.md" }),
+      "missing_index",
+    );
   });
 });
 
@@ -525,17 +686,26 @@ function fleetBrain(): string {
   fleetPath ??= brain((db) => {
     const entries: Doc[] = [];
     for (let i = 0; i < ENTRIES; i++) {
-      entries.push({ id: 100 + i, path: `ledger/entry-${String(i).padStart(4, "0")}.md`, title: `Ledger ${i}`, type: "note", updated: "2015-07-12", asset: "markdown" });
+      entries.push({
+        id: 100 + i,
+        path: `ledger/entry-${String(i).padStart(4, "0")}.md`,
+        title: `Ledger ${i}`,
+        type: "note",
+        updated: "2015-07-12",
+        asset: "markdown",
+      });
     }
     insertDocs(db, [VOYAGE[0], ...entries]);
     const link = db.query("INSERT INTO links (source_id, target, target_id) VALUES (1, ?, ?)");
     for (const entry of entries) link.run(entry.path, entry.id);
     const metric = db.query(
-      "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, 1, ?, 0)"
+      "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, 1, ?, 0)",
     );
     metric.run(1, 0, ENTRIES, 1);
     for (const entry of entries) metric.run(entry.id, 1, 0, entry.id / 1e6);
-    db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('graph_computed_at', ?)", [COMPUTED_AT]);
+    db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('graph_computed_at', ?)", [
+      COMPUTED_AT,
+    ]);
   });
   return fleetPath;
 }
@@ -587,33 +757,57 @@ describe("caps and truncation on a fleet-sized ledger", () => {
     const CREW = 150;
     const rowers = Array.from({ length: CREW }, (_, i) => 200 + i);
     const crew = brain((db) => {
-      insertDocs(db, rowers.map((id, i) => ({ id, path: `crew/rower-${String(CREW - 1 - i).padStart(3, "0")}.md`, title: `Rower ${i}`, type: "person", updated: "2026-07-01", asset: "markdown" })));
+      insertDocs(
+        db,
+        rowers.map((id, i) => ({
+          id,
+          path: `crew/rower-${String(CREW - 1 - i).padStart(3, "0")}.md`,
+          title: `Rower ${i}`,
+          type: "person",
+          updated: "2026-07-01",
+          asset: "markdown",
+        })),
+      );
       const link = db.query("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)");
       for (const source of [...rowers].reverse()) {
-        for (const target of rowers) if (target !== source) link.run(source, `crew/rower-${String(CREW - 1 - (target - 200)).padStart(3, "0")}.md`, target);
+        for (const target of rowers)
+          if (target !== source)
+            link.run(
+              source,
+              `crew/rower-${String(CREW - 1 - (target - 200)).padStart(3, "0")}.md`,
+              target,
+            );
       }
       const metric = db.query(
-        "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, 1, 0.01, 0)"
+        "INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community) VALUES (?, ?, ?, 1, 0.01, 0)",
       );
       for (const id of rowers) metric.run(id, CREW - 1, CREW - 1);
-      db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('graph_computed_at', ?)", [COMPUTED_AT]);
+      db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('graph_computed_at', ?)", [
+        COMPUTED_AT,
+      ]);
     });
     const pairs: string[] = [];
-    for (const source of rowers) for (const target of rowers) if (target !== source) pairs.push(`${source}>${target}`);
+    for (const source of rowers)
+      for (const target of rowers) if (target !== source) pairs.push(`${source}>${target}`);
     const kept = pairs.slice(0, 20000);
-    const inOrder = (edges: { source: number; target: number }[]) => edges.map((edge) => `${edge.source}>${edge.target}`);
+    const inOrder = (edges: { source: number; target: number }[]) =>
+      edges.map((edge) => `${edge.source}>${edge.target}`);
 
     const clusters = ok(queries.readGraphClusters({ brainPath: crew }));
     expect(clusters.truncated).toBe(true);
     expect(clusters.nodes).toHaveLength(CREW);
     expect(inOrder(clusters.edges)).toEqual(kept);
 
-    const neighborhood = ok(queries.readGraphNeighborhood({ brainPath: crew, center: "crew/rower-149.md" }));
+    const neighborhood = ok(
+      queries.readGraphNeighborhood({ brainPath: crew, center: "crew/rower-149.md" }),
+    );
     expect(neighborhood.truncated).toBe(true);
     expect(neighborhood.nodes).toHaveLength(CREW);
     expect(inOrder(neighborhood.edges)).toEqual(kept);
 
-    const discovery = ok(queries.readGraphDiscovery({ brainPath: crew, root: "crew/rower-149.md" }));
+    const discovery = ok(
+      queries.readGraphDiscovery({ brainPath: crew, root: "crew/rower-149.md" }),
+    );
     expect(discovery.truncated).toBe(true);
     expect(inOrder(discovery.edges)).toEqual(kept);
   });
@@ -629,10 +823,15 @@ describe("caps and truncation on a fleet-sized ledger", () => {
 });
 
 describe("local graph and graph meta cost (#4789)", () => {
-  const PROFILES: [string, GraphProfile][] = [["UI", UI_GRAPH_PROFILE], ["CLI", CLI_GRAPH_PROFILE]];
+  const PROFILES: [string, GraphProfile][] = [
+    ["UI", UI_GRAPH_PROFILE],
+    ["CLI", CLI_GRAPH_PROFILE],
+  ];
 
   /** The joined edge query the reader ran before #4789, as the oracle for the edge set. */
-  const joinedEdges = (profile: GraphProfile) => `SELECT DISTINCT l.source_id AS source, l.target_id AS target
+  const joinedEdges = (
+    profile: GraphProfile,
+  ) => `SELECT DISTINCT l.source_id AS source, l.target_id AS target
     FROM links l
     JOIN documents d ON d.id = l.source_id AND ${profile.nodeScope("d")}
     JOIN documents t ON t.id = l.target_id AND ${profile.nodeScope("t")}
@@ -646,13 +845,20 @@ describe("local graph and graph meta cost (#4789)", () => {
   /** Every SQL text prepared on any connection while `body` runs. */
   function statementsDuring(body: () => void): string[] {
     const seen: string[] = [];
-    const proto = Database.prototype as unknown as Record<"prepare" | "query", (this: Database, sql: string, ...rest: unknown[]) => unknown>;
+    const proto = Database.prototype as unknown as Record<
+      "prepare" | "query",
+      (this: Database, sql: string, ...rest: unknown[]) => unknown
+    >;
     const descriptors = {
       prepare: Object.getOwnPropertyDescriptor(proto, "prepare")!,
       query: Object.getOwnPropertyDescriptor(proto, "query")!,
     };
     for (const name of ["prepare", "query"] as const) {
-      const real = descriptors[name].value as (this: Database, sql: string, ...rest: unknown[]) => unknown;
+      const real = descriptors[name].value as (
+        this: Database,
+        sql: string,
+        ...rest: unknown[]
+      ) => unknown;
       Object.defineProperty(proto, name, {
         ...descriptors[name],
         value: function (this: Database, sql: string, ...rest: unknown[]) {
@@ -673,11 +879,20 @@ describe("local graph and graph meta cost (#4789)", () => {
   test("a neighborhood reads links only through a source, target or id-list bound", () => {
     for (const direction of ["both", "in", "out"] as const) {
       const statements = statementsDuring(() => {
-        ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/odysseus.md", depth: 3, direction }));
+        ok(
+          queries.readGraphNeighborhood({
+            brainPath: voyage,
+            center: "crew/odysseus.md",
+            depth: 3,
+            direction,
+          }),
+        );
       });
       const linkReads = statements.filter((sql) => /\b(FROM|JOIN) links\b/.test(sql));
       expect(linkReads.length).toBeGreaterThan(0);
-      const unbounded = linkReads.filter((sql) => !/l\.source_id = \?|l\.target_id = \?|l\.source_id IN \(\?/.test(sql));
+      const unbounded = linkReads.filter(
+        (sql) => !/l\.source_id = \?|l\.target_id = \?|l\.source_id IN \(\?/.test(sql),
+      );
       expect(unbounded, direction).toEqual([]);
     }
   });
@@ -688,8 +903,14 @@ describe("local graph and graph meta cost (#4789)", () => {
         const graph = new GraphReader(db, profile);
         const out = plan(db, graph.outNeighborSql, 1).map((r) => r.detail);
         const inbound = plan(db, graph.inNeighborSql, 1).map((r) => r.detail);
-        expect(out.filter((d) => /^SCAN l\b/.test(d)), name).toEqual([]);
-        expect(inbound.filter((d) => /^SCAN l\b/.test(d)), name).toEqual([]);
+        expect(
+          out.filter((d) => /^SCAN l\b/.test(d)),
+          name,
+        ).toEqual([]);
+        expect(
+          inbound.filter((d) => /^SCAN l\b/.test(d)),
+          name,
+        ).toEqual([]);
         expect(out[0], name).toBe("SEARCH l USING INDEX sqlite_autoindex_links_1 (source_id=?)");
         expect(inbound[0], name).toBe("SEARCH l USING INDEX idx_links_target_id (target_id=?)");
       }
@@ -700,7 +921,9 @@ describe("local graph and graph meta cost (#4789)", () => {
     const statements = statementsDuring(() => {
       ok(queries.readGraphMeta({ brainPath: voyage }));
     });
-    const uiCount = statements.filter((sql) => /COUNT\(\*\) AS c FROM \(SELECT DISTINCT l\.source_id/.test(sql));
+    const uiCount = statements.filter((sql) =>
+      /COUNT\(\*\) AS c FROM \(SELECT DISTINCT l\.source_id/.test(sql),
+    );
     expect(uiCount).toHaveLength(1);
     cli(voyage, (db) => {
       const counts: [string, string][] = [
@@ -711,10 +934,14 @@ describe("local graph and graph meta cost (#4789)", () => {
         const rows = plan(db, sql);
         const byId = new Map(rows.map((row) => [row.id, row]));
         const text = `${name}\n${rows.map((r) => r.detail).join("\n")}`;
-        expect(rows.filter((r) => /^SEARCH \w+ USING INTEGER PRIMARY KEY/.test(r.detail)), text).toEqual([]);
+        expect(
+          rows.filter((r) => /^SEARCH \w+ USING INTEGER PRIMARY KEY/.test(r.detail)),
+          text,
+        ).toEqual([]);
         const documentReads = rows.filter((r) => /^(SCAN|SEARCH) (d|t)\b/.test(r.detail));
         expect(documentReads.length, text).toBe(2);
-        for (const read of documentReads) expect(byId.get(read.parent)?.detail ?? "", text).toMatch(/^LIST SUBQUERY/);
+        for (const read of documentReads)
+          expect(byId.get(read.parent)?.detail ?? "", text).toMatch(/^LIST SUBQUERY/);
       }
     });
   });
@@ -723,15 +950,23 @@ describe("local graph and graph meta cost (#4789)", () => {
     for (const brainPath of [voyage, fleetBrain()]) {
       cli(brainPath, (db) => {
         for (const [name, profile] of PROFILES) {
-          const oracle = sortedEdges(db.query<{ source: number; target: number }, []>(joinedEdges(profile)).all());
+          const oracle = sortedEdges(
+            db.query<{ source: number; target: number }, []>(joinedEdges(profile)).all(),
+          );
           expect(sortedEdges(new GraphReader(db, profile).links().edges), name).toEqual(oracle);
         }
       });
-      const uiOracle = cli(brainPath, (db) => sortedEdges(db.query<{ source: number; target: number }, []>(joinedEdges(UI_GRAPH_PROFILE)).all()));
+      const uiOracle = cli(brainPath, (db) =>
+        sortedEdges(
+          db.query<{ source: number; target: number }, []>(joinedEdges(UI_GRAPH_PROFILE)).all(),
+        ),
+      );
       const meta = ok(queries.readGraphMeta({ brainPath }));
       expect(meta.edgeCount).toBe(uiOracle.length);
       const cliStats = cli(brainPath, (db) => getGraphStats(db));
-      const cliOracle = cli(brainPath, (db) => db.query<{ source: number; target: number }, []>(joinedEdges(CLI_GRAPH_PROFILE)).all());
+      const cliOracle = cli(brainPath, (db) =>
+        db.query<{ source: number; target: number }, []>(joinedEdges(CLI_GRAPH_PROFILE)).all(),
+      );
       expect(cliStats.edges).toBe(cliOracle.length);
     }
     // The voyage covers a link to an asset, a self-link and two links from one
@@ -741,13 +976,17 @@ describe("local graph and graph meta cost (#4789)", () => {
     expect([meta.nodeCount, meta.edgeCount]).toEqual([7, 6]);
     const clusters = ok(queries.readGraphClusters({ brainPath: voyage, includeIsolates: true }));
     expect(sortedEdges(clusters.edges)).toEqual(["1>2", "1>3", "2>8", "3>4", "4>1", "5>1"]);
-    const discovery = ok(queries.readGraphDiscovery({ brainPath: voyage, root: "crew/odysseus.md" }));
+    const discovery = ok(
+      queries.readGraphDiscovery({ brainPath: voyage, root: "crew/odysseus.md" }),
+    );
     expect(sortedEdges(discovery.edges)).toEqual(["1>2", "1>3", "2>8", "3>4", "4>1"]);
   });
 
   test("on the fleet ledger, capped cluster and discovery scenes keep the same nodes and exactly the edges between them", () => {
     const fleet = fleetBrain();
-    const oracle = cli(fleet, (db) => db.query<{ source: number; target: number }, []>(joinedEdges(UI_GRAPH_PROFILE)).all());
+    const oracle = cli(fleet, (db) =>
+      db.query<{ source: number; target: number }, []>(joinedEdges(UI_GRAPH_PROFILE)).all(),
+    );
     const between = (nodes: { id: number }[]) => {
       const kept = new Set(ids(nodes));
       return sortedEdges(oracle.filter((e) => kept.has(e.source) && kept.has(e.target)));
@@ -760,9 +999,14 @@ describe("local graph and graph meta cost (#4789)", () => {
     expect(sortedEdges(clusters.edges)).toEqual(between(clusters.nodes));
     expect(clusters.edges).toHaveLength(4999);
     // Discovery from the hub walks its out-links in link order until the cap.
-    const discovery = ok(queries.readGraphDiscovery({ brainPath: fleet, root: "crew/odysseus.md" }));
+    const discovery = ok(
+      queries.readGraphDiscovery({ brainPath: fleet, root: "crew/odysseus.md" }),
+    );
     expect(discovery.truncated).toBe(true);
-    expect(ids(discovery.nodes).sort((a, b) => a - b)).toEqual([1, ...Array.from({ length: 4999 }, (_, i) => 100 + i)]);
+    expect(ids(discovery.nodes).sort((a, b) => a - b)).toEqual([
+      1,
+      ...Array.from({ length: 4999 }, (_, i) => 100 + i),
+    ]);
     expect(sortedEdges(discovery.edges)).toEqual(between(discovery.nodes));
     expect(discovery.edges).toHaveLength(4999);
   });
@@ -770,15 +1014,22 @@ describe("local graph and graph meta cost (#4789)", () => {
   test("a neighborhood scene holds exactly the edges between its nodes", () => {
     for (const direction of ["both", "in", "out"] as const) {
       for (const depth of [1, 2, 3]) {
-        const scene = ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/penelope.md", depth, direction }));
+        const scene = ok(
+          queries.readGraphNeighborhood({
+            brainPath: voyage,
+            center: "crew/penelope.md",
+            depth,
+            direction,
+          }),
+        );
         const kept = new Set(ids(scene.nodes));
         const oracle = cli(voyage, (db) =>
           sortedEdges(
             db
               .query<{ source: number; target: number }, []>(joinedEdges(UI_GRAPH_PROFILE))
               .all()
-              .filter((e) => kept.has(e.source) && kept.has(e.target))
-          )
+              .filter((e) => kept.has(e.source) && kept.has(e.target)),
+          ),
         );
         expect(sortedEdges(scene.edges), `${direction} ${depth}`).toEqual(oracle);
       }
@@ -788,10 +1039,20 @@ describe("local graph and graph meta cost (#4789)", () => {
   test("each direction reaches the same nodes in both profiles", () => {
     const expected = { out: [1, 2, 3], in: [1, 4, 5], both: [1, 2, 3, 4, 5] };
     for (const direction of ["out", "in", "both"] as const) {
-      const ui = ok(queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/odysseus.md", direction }));
-      const cliGraph = cli(voyage, (db) => getEgoGraph(db, { center: "crew/odysseus.md", direction }));
-      expect(ids(ui.nodes).sort((a, b) => a - b), direction).toEqual(expected[direction]);
-      expect(ids(cliGraph.nodes).sort((a, b) => a - b), direction).toEqual(expected[direction]);
+      const ui = ok(
+        queries.readGraphNeighborhood({ brainPath: voyage, center: "crew/odysseus.md", direction }),
+      );
+      const cliGraph = cli(voyage, (db) =>
+        getEgoGraph(db, { center: "crew/odysseus.md", direction }),
+      );
+      expect(
+        ids(ui.nodes).sort((a, b) => a - b),
+        direction,
+      ).toEqual(expected[direction]);
+      expect(
+        ids(cliGraph.nodes).sort((a, b) => a - b),
+        direction,
+      ).toEqual(expected[direction]);
     }
   });
 
@@ -802,7 +1063,14 @@ describe("local graph and graph meta cost (#4789)", () => {
   function seedReversedLedger(db: Database): void {
     const entries: Doc[] = [];
     for (let i = 0; i < LEDGER; i++) {
-      entries.push({ id: 100 + i, path: `ledger/entry-${String(LEDGER - 1 - i).padStart(4, "0")}.md`, title: `Ledger ${i}`, type: "note", updated: "2015-07-12", asset: "markdown" });
+      entries.push({
+        id: 100 + i,
+        path: `ledger/entry-${String(LEDGER - 1 - i).padStart(4, "0")}.md`,
+        title: `Ledger ${i}`,
+        type: "note",
+        updated: "2015-07-12",
+        asset: "markdown",
+      });
     }
     insertDocs(db, [VOYAGE[0], VOYAGE[2], ...entries]);
     const link = db.query("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)");
@@ -812,16 +1080,35 @@ describe("local graph and graph meta cost (#4789)", () => {
 
   test("neighbours are visited in id order even where link text and row order disagree with it", () => {
     const reversed = brain(seedReversedLedger);
-    const out = ok(queries.readGraphNeighborhood({ brainPath: reversed, center: "crew/odysseus.md", direction: "out" }));
+    const out = ok(
+      queries.readGraphNeighborhood({
+        brainPath: reversed,
+        center: "crew/odysseus.md",
+        direction: "out",
+      }),
+    );
     expect(out.truncated).toBe(true);
-    expect(ids(out.nodes).sort((a, b) => a - b)).toEqual([1, ...Array.from({ length: 1499 }, (_, i) => 100 + i)]);
-    const inbound = ok(queries.readGraphNeighborhood({ brainPath: reversed, center: "crew/penelope.md", direction: "in" }));
+    expect(ids(out.nodes).sort((a, b) => a - b)).toEqual([
+      1,
+      ...Array.from({ length: 1499 }, (_, i) => 100 + i),
+    ]);
+    const inbound = ok(
+      queries.readGraphNeighborhood({
+        brainPath: reversed,
+        center: "crew/penelope.md",
+        direction: "in",
+      }),
+    );
     expect(inbound.truncated).toBe(true);
-    expect(ids(inbound.nodes).sort((a, b) => a - b)).toEqual([3, ...Array.from({ length: 1499 }, (_, i) => 100 + i)]);
+    expect(ids(inbound.nodes).sort((a, b) => a - b)).toEqual([
+      3,
+      ...Array.from({ length: 1499 }, (_, i) => 100 + i),
+    ]);
   });
 
   /** A supported schema 8 layout: the graph tables, but no idx_links_target_id. */
-  const BEFORE_V9 = "DROP INDEX idx_links_target_id; UPDATE index_metadata SET value = '8' WHERE key = 'schema_version';";
+  const BEFORE_V9 =
+    "DROP INDEX idx_links_target_id; UPDATE index_metadata SET value = '8' WHERE key = 'schema_version';";
 
   test("without idx_links_target_id a neighborhood loads links once instead of looking up each node's in-links (#4878)", () => {
     const cases: [string, (db: Database) => void, string][] = [
@@ -839,25 +1126,43 @@ describe("local graph and graph meta cost (#4789)", () => {
           const label = `${name} ${direction} ${depth}`;
           let scene: unknown;
           const statements = statementsDuring(() => {
-            scene = ok(queries.readGraphNeighborhood({ brainPath: before, center, depth, direction }));
+            scene = ok(
+              queries.readGraphNeighborhood({ brainPath: before, center, depth, direction }),
+            );
           });
           if (direction === "out") {
             // No in-links to follow: the walk keeps its primary-key lookups.
-            expect(statements.filter((sql) => sql === edgeSql), label).toEqual([]);
+            expect(
+              statements.filter((sql) => sql === edgeSql),
+              label,
+            ).toEqual([]);
           } else {
-            expect(statements.filter((sql) => /l\.target_id = \?/.test(sql)), label).toEqual([]);
-            expect(statements.filter((sql) => sql === edgeSql), label).toHaveLength(1);
+            expect(
+              statements.filter((sql) => /l\.target_id = \?/.test(sql)),
+              label,
+            ).toEqual([]);
+            expect(
+              statements.filter((sql) => sql === edgeSql),
+              label,
+            ).toHaveLength(1);
           }
-          expect(scene, label).toEqual(ok(queries.readGraphNeighborhood({ brainPath: current, center, depth, direction })));
+          expect(scene, label).toEqual(
+            ok(queries.readGraphNeighborhood({ brainPath: current, center, depth, direction })),
+          );
         }
       }
     }
   });
 
   test("a truncated UI neighborhood keeps the first nodes in the pinned visiting order", () => {
-    const ui = ok(queries.readGraphNeighborhood({ brainPath: fleetBrain(), center: "crew/odysseus.md" }));
+    const ui = ok(
+      queries.readGraphNeighborhood({ brainPath: fleetBrain(), center: "crew/odysseus.md" }),
+    );
     expect(ui.truncated).toBe(true);
     // Out-neighbours ascending by id: the centre, then ledger ids 100..1598.
-    expect(ids(ui.nodes).sort((a, b) => a - b)).toEqual([1, ...Array.from({ length: 1499 }, (_, i) => 100 + i)]);
+    expect(ids(ui.nodes).sort((a, b) => a - b)).toEqual([
+      1,
+      ...Array.from({ length: 1499 }, (_, i) => 100 + i),
+    ]);
   });
 });

@@ -60,8 +60,14 @@ export function parseTokensCss(css: string): { tokens: ParsedToken[]; skipped: s
   for (const source of css.split("\n")) {
     const line = source.trim();
     // D54's numeric layer scale has its own reader and is not colour data.
-    if (line === "/* @layers:start */") { inLayers = true; continue; }
-    if (line === "/* @layers:end */") { inLayers = false; continue; }
+    if (line === "/* @layers:start */") {
+      inLayers = true;
+      continue;
+    }
+    if (line === "/* @layers:end */") {
+      inLayers = false;
+      continue;
+    }
     if (inLayers) continue;
     if (!inComment && line.startsWith("/*")) {
       inComment = !line.includes("*/");
@@ -75,7 +81,8 @@ export function parseTokensCss(css: string): { tokens: ParsedToken[]; skipped: s
     }
     if (depth === 0 && line.endsWith("{")) {
       const selector = line.slice(0, -1).trim();
-      block = selector === ":root" ? "root" : selector === '[data-theme="print"]' ? "print" : "other";
+      block =
+        selector === ":root" ? "root" : selector === '[data-theme="print"]' ? "print" : "other";
     }
     for (const c of line) {
       if (c === "{") depth++;
@@ -124,14 +131,18 @@ const MEANS: Record<string, string> = {
 };
 
 const FOUNDATION: Record<string, string> = {
-  "bk-color-canvas": "Page ground behind everything; the darkest step. Also the ink on amber and teal lift hovers.",
+  "bk-color-canvas":
+    "Page ground behind everything; the darkest step. Also the ink on amber and teal lift hovers.",
   "bk-color-surface": "Cards, sheets and panels on canvas: one step up.",
   "bk-color-raised": "Hover lift, insets, wells and selected filter tabs: two steps up.",
   "bk-color-line": "Inert hairlines: dividers and card rules that are not tappable.",
   "bk-color-edge": "Rails and control borders; the hairline a tappable thing carries.",
-  "bk-color-ink": "Primary text on canvas, surface and raised, and the 2px focus ring. Never `neutral`.",
-  "bk-color-ink-dim": "Secondary text on canvas, surface and raised; the fallback for an unlisted tone.",
-  "bk-color-ink-mute": "Machine meta (the floor of the ink ramp): mono states, timestamps, counts. 4.8:1 on the worst tint.",
+  "bk-color-ink":
+    "Primary text on canvas, surface and raised, and the 2px focus ring. Never `neutral`.",
+  "bk-color-ink-dim":
+    "Secondary text on canvas, surface and raised; the fallback for an unlisted tone.",
+  "bk-color-ink-mute":
+    "Machine meta (the floor of the ink ramp): mono states, timestamps, counts. 4.8:1 on the worst tint.",
   "bk-color-amber": "Amber text and icons: the agent. Paper darkens it to pass.",
   "bk-color-gold": "Gold text and icons: caution, staleness, retries.",
   "bk-color-teal": "Teal text and icons: your turn, safe outcomes.",
@@ -140,8 +151,10 @@ const FOUNDATION: Record<string, string> = {
   "bk-color-red": "Red text and icons: failure, danger, overdue.",
   "bk-color-amber-lift": "Primary button hover: amber one step up. Not gold, though equal today.",
   "bk-color-teal-lift": "Affirm button hover: teal one step up.",
-  "bk-on-fill": "Text and icons ON any solid `*-fill` (buttons, badges, the send disc), weight 500+. Never white.",
-  "bk-on-ink-solid": "Text on a small disc filled with an accent INK (selected choice mark, done step bubble).",
+  "bk-on-fill":
+    "Text and icons ON any solid `*-fill` (buttons, badges, the send disc), weight 500+. Never white.",
+  "bk-on-ink-solid":
+    "Text on a small disc filled with an accent INK (selected choice mark, done step bubble).",
 };
 
 /** A usage note for every token: written for the foundations, derived from the name for component tokens. */
@@ -150,15 +163,25 @@ function usageFor(token: ParsedToken): string {
   const n = token.name.replace(/^bk-/, "");
   const accent = /^(amber|gold|teal|purple|blue|red|neutral)-(ink|fill|mark)$/.exec(n);
   if (accent) {
-    const role = { ink: "Text, icons and borders", fill: "Solid surfaces that take `bk-on-fill` text", mark: "6–8px marks such as status dots" }[
-      accent[2] as "ink" | "fill" | "mark"
-    ];
+    const role = {
+      ink: "Text, icons and borders",
+      fill: "Solid surfaces that take `bk-on-fill` text",
+      mark: "6–8px marks such as status dots",
+    }[accent[2] as "ink" | "fill" | "mark"];
     return `${role} in ${accent[1]}: ${MEANS[accent[1]]}.`;
   }
   const tone = Object.keys(MEANS).find((t) => n.endsWith(`-${t}`));
   const base = tone ? n.slice(0, -(tone.length + 1)) : n;
   const part = base.split("-").join(" ");
-  const kind = /tint/.test(base) ? "background tint" : /border|ring/.test(base) ? "border" : /fg|ink|text/.test(base) ? "text" : /bg|fill/.test(base) ? "fill" : "colour";
+  const kind = /tint/.test(base)
+    ? "background tint"
+    : /border|ring/.test(base)
+      ? "border"
+      : /fg|ink|text/.test(base)
+        ? "text"
+        : /bg|fill/.test(base)
+          ? "fill"
+          : "colour";
   const where = token.section.replace(/^Wave \d[a-z]?: /, "");
   return `${part[0].toUpperCase()}${part.slice(1)} (${kind})${tone ? `, ${tone} tone` : ""}. Component token from "${where}"; use the component, not the value.`;
 }
@@ -175,7 +198,11 @@ export function buildTokensJson(tokens: ParsedToken[], ref: string, synced: stri
       package: "packages/ui-kit",
       paths: {
         tokens: ["packages/ui-kit/src/tokens.css", "packages/ui-kit/src/theme.css"],
-        docs: ["packages/ui-kit/README.md", "packages/ui-kit/src (doc comments)", "scripts/design-system/content/README.md"],
+        docs: [
+          "packages/ui-kit/README.md",
+          "packages/ui-kit/src (doc comments)",
+          "scripts/design-system/content/README.md",
+        ],
       },
       synced,
     },
@@ -199,34 +226,142 @@ export function buildTokensJson(tokens: ParsedToken[], ref: string, synced: stri
           name: "Titles",
           family: "display",
           styles: [
-            { name: "title-2xl", fontSize: "29px", fontWeight: 400, usage: "Largest screen title.", sample: "Morning, Odysseus" },
-            { name: "title-xl", fontSize: "26px", fontWeight: 400, usage: "Screen title.", sample: "Weekly review" },
-            { name: "title-lg", fontSize: "24px", fontWeight: 400, usage: "Sheet title.", sample: "Pass Scylla" },
-            { name: "title-md", fontSize: "22px", fontWeight: 400, usage: "Stat values and large card titles.", sample: "12 of 14" },
-            { name: "title", fontSize: "19px", fontWeight: 400, usage: "Card title.", sample: "Raft manifest" },
-            { name: "title-sm", fontSize: "17px", fontWeight: 400, usage: "Smallest serif; never below this, and never serif for anything but a title.", sample: "Ithaca" },
+            {
+              name: "title-2xl",
+              fontSize: "29px",
+              fontWeight: 400,
+              usage: "Largest screen title.",
+              sample: "Morning, Odysseus",
+            },
+            {
+              name: "title-xl",
+              fontSize: "26px",
+              fontWeight: 400,
+              usage: "Screen title.",
+              sample: "Weekly review",
+            },
+            {
+              name: "title-lg",
+              fontSize: "24px",
+              fontWeight: 400,
+              usage: "Sheet title.",
+              sample: "Pass Scylla",
+            },
+            {
+              name: "title-md",
+              fontSize: "22px",
+              fontWeight: 400,
+              usage: "Stat values and large card titles.",
+              sample: "12 of 14",
+            },
+            {
+              name: "title",
+              fontSize: "19px",
+              fontWeight: 400,
+              usage: "Card title.",
+              sample: "Raft manifest",
+            },
+            {
+              name: "title-sm",
+              fontSize: "17px",
+              fontWeight: 400,
+              usage: "Smallest serif; never below this, and never serif for anything but a title.",
+              sample: "Ithaca",
+            },
           ],
         },
         {
           name: "Body",
           family: "body",
           styles: [
-            { name: "prose", fontSize: "13.5px", lineHeight: 1.7, fontWeight: 400, usage: "Long-form answer prose.", sample: "Tie me to the mast before the Sirens." },
-            { name: "body", fontSize: "13px", lineHeight: 1.55, fontWeight: 400, usage: "Default body copy.", sample: "Circe warned of the strait." },
-            { name: "row-title", fontSize: "12.5px", lineHeight: 1.35, fontWeight: 600, usage: "Row and card titles; the most-used body style.", sample: "Raft manifest" },
-            { name: "label", fontSize: "12px", lineHeight: 1, fontWeight: 500, usage: "Control labels and buttons.", sample: "Approve" },
-            { name: "body-sm", fontSize: "11.5px", lineHeight: 1.55, fontWeight: 400, usage: "Secondary copy under a title.", sample: "Six of the crew, and the ship survives" },
-            { name: "caption", fontSize: "11px", lineHeight: 1.5, fontWeight: 400, usage: "Captions and footnotes.", sample: "From the log, day 1042" },
+            {
+              name: "prose",
+              fontSize: "13.5px",
+              lineHeight: 1.7,
+              fontWeight: 400,
+              usage: "Long-form answer prose.",
+              sample: "Tie me to the mast before the Sirens.",
+            },
+            {
+              name: "body",
+              fontSize: "13px",
+              lineHeight: 1.55,
+              fontWeight: 400,
+              usage: "Default body copy.",
+              sample: "Circe warned of the strait.",
+            },
+            {
+              name: "row-title",
+              fontSize: "12.5px",
+              lineHeight: 1.35,
+              fontWeight: 600,
+              usage: "Row and card titles; the most-used body style.",
+              sample: "Raft manifest",
+            },
+            {
+              name: "label",
+              fontSize: "12px",
+              lineHeight: 1,
+              fontWeight: 500,
+              usage: "Control labels and buttons.",
+              sample: "Approve",
+            },
+            {
+              name: "body-sm",
+              fontSize: "11.5px",
+              lineHeight: 1.55,
+              fontWeight: 400,
+              usage: "Secondary copy under a title.",
+              sample: "Six of the crew, and the ship survives",
+            },
+            {
+              name: "caption",
+              fontSize: "11px",
+              lineHeight: 1.5,
+              fontWeight: 400,
+              usage: "Captions and footnotes.",
+              sample: "From the log, day 1042",
+            },
           ],
         },
         {
           name: "Mono",
           family: "mono",
           styles: [
-            { name: "mono", fontSize: "11px", lineHeight: 1.5, fontWeight: 500, usage: "Paths, hashes, money. Machine fact only.", sample: "notes/voyage/sirens.md" },
-            { name: "meta", fontSize: "10px", lineHeight: 1.4, fontWeight: 500, usage: "Meta lines and effect chips in `bk-color-ink-mute`.", sample: "queued 09:41 · stops after 24 h" },
-            { name: "section-label", fontSize: "9.5px", lineHeight: 1, fontWeight: 600, letterSpacing: "0.09em", usage: "Uppercase section label in `bk-color-ink-mute`; the Label component's default.", sample: "NEEDS YOUR INPUT" },
-            { name: "mono-xs", fontSize: "9px", lineHeight: 1.3, fontWeight: 600, usage: "The floor: nothing renders below 9px.", sample: "T1" },
+            {
+              name: "mono",
+              fontSize: "11px",
+              lineHeight: 1.5,
+              fontWeight: 500,
+              usage: "Paths, hashes, money. Machine fact only.",
+              sample: "notes/voyage/sirens.md",
+            },
+            {
+              name: "meta",
+              fontSize: "10px",
+              lineHeight: 1.4,
+              fontWeight: 500,
+              usage: "Meta lines and effect chips in `bk-color-ink-mute`.",
+              sample: "queued 09:41 · stops after 24 h",
+            },
+            {
+              name: "section-label",
+              fontSize: "9.5px",
+              lineHeight: 1,
+              fontWeight: 600,
+              letterSpacing: "0.09em",
+              usage:
+                "Uppercase section label in `bk-color-ink-mute`; the Label component's default.",
+              sample: "NEEDS YOUR INPUT",
+            },
+            {
+              name: "mono-xs",
+              fontSize: "9px",
+              lineHeight: 1.3,
+              fontWeight: 600,
+              usage: "The floor: nothing renders below 9px.",
+              sample: "T1",
+            },
           ],
         },
       ],

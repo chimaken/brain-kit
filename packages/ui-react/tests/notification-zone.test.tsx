@@ -20,7 +20,8 @@ if (!process.env[CHILD_MARKER]) {
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (exitCode !== 0) throw new Error(`Isolated notification zone tests failed (${exitCode})\n${stdout}${stderr}`);
+    if (exitCode !== 0)
+      throw new Error(`Isolated notification zone tests failed (${exitCode})\n${stdout}${stderr}`);
     // A child that registered no tests also exits 0.
     expect(`${stdout}${stderr}`).toMatch(/\b11 pass\b/);
   });
@@ -36,7 +37,9 @@ if (!process.env[CHILD_MARKER]) {
 
   let zone = "Europe/Athens";
   const resolved = Intl.DateTimeFormat.prototype.resolvedOptions;
-  spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (this: Intl.DateTimeFormat) {
+  spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
+    this: Intl.DateTimeFormat,
+  ) {
     return { ...resolved.call(this), timeZone: zone };
   });
 
@@ -45,7 +48,11 @@ if (!process.env[CHILD_MARKER]) {
     const subscribes: Array<{ label?: string; timeZone?: string }> = [];
     const api = {
       pushZone: async (timeZone: string, endpoint?: string, clientId?: string) => {
-        zones.push({ timeZone, ...(endpoint !== undefined ? { endpoint } : {}), ...(clientId ? { clientId } : {}) });
+        zones.push({
+          timeZone,
+          ...(endpoint !== undefined ? { endpoint } : {}),
+          ...(clientId ? { clientId } : {}),
+        });
         return { ok: true as const, timeZone };
       },
       pushSubscribe: async (_subscription: unknown, label?: string, timeZone?: string) => {
@@ -59,8 +66,14 @@ if (!process.env[CHILD_MARKER]) {
 
   function grantPush(endpoint: string | null) {
     (globalThis as { Notification?: unknown }).Notification = { permission: "granted" };
-    const subscription = endpoint && { endpoint, options: { applicationServerKey: null }, toJSON: () => ({ endpoint }) };
-    const registration = endpoint ? { pushManager: { getSubscription: async () => subscription } } : undefined;
+    const subscription = endpoint && {
+      endpoint,
+      options: { applicationServerKey: null },
+      toJSON: () => ({ endpoint }),
+    };
+    const registration = endpoint
+      ? { pushManager: { getSubscription: async () => subscription } }
+      : undefined;
     Object.defineProperty(navigator, "serviceWorker", {
       configurable: true,
       value: {
@@ -100,7 +113,9 @@ if (!process.env[CHILD_MARKER]) {
     zone = "Europe/Athens";
     (globalThis as { Notification?: unknown }).Notification = undefined;
     let reported = 0;
-    const stop = registration.onNotificationZoneReported(api, () => { reported++; });
+    const stop = registration.onNotificationZoneReported(api, () => {
+      reported++;
+    });
     await registration.reportNotificationZone(api);
     grantPush("https://push.example.test/odysseus-phone");
     await registration.reportNotificationZone(api);
@@ -122,7 +137,10 @@ if (!process.env[CHILD_MARKER]) {
     const { api, zones } = fakeApi();
     grantPush(null);
     const done = registration.reportNotificationZone(api);
-    const outcome = await Promise.race([done.then(() => "reported"), new Promise((resolve) => setTimeout(() => resolve("hung"), 500))]);
+    const outcome = await Promise.race([
+      done.then(() => "reported"),
+      new Promise((resolve) => setTimeout(() => resolve("hung"), 500)),
+    ]);
     expect(outcome).toBe("reported");
     expect(zones.map((z) => z.timeZone)).toEqual(["Europe/Athens"]);
   });
@@ -140,10 +158,14 @@ if (!process.env[CHILD_MARKER]) {
     const { api, zones } = fakeApi();
     (globalThis as { Notification?: unknown }).Notification = undefined;
     zone = "Europe/Athens";
-    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
     const { rerender, unmount } = renderHook(
-      (signals: { successfulProbeCount: number; connected: boolean; socketOpens: number }) => useNotificationZoneRefresh(api, signals),
-      { initialProps: { successfulProbeCount: 0, connected: false, socketOpens: 0 } }
+      (signals: { successfulProbeCount: number; connected: boolean; socketOpens: number }) =>
+        useNotificationZoneRefresh(api, signals),
+      { initialProps: { successfulProbeCount: 0, connected: false, socketOpens: 0 } },
     );
     await settle();
     expect(zones).toHaveLength(0);
@@ -167,7 +189,9 @@ if (!process.env[CHILD_MARKER]) {
     expect(zones).toHaveLength(3);
     // Foreground return.
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     await settle();
     expect(zones).toHaveLength(4);
     // A replacement socket.
@@ -185,8 +209,13 @@ if (process.env[CHILD_MARKER]) {
   const { createBrainUiRoot } = await import("../src/root.js");
   const { DigestCard, msUntilNextSlot } = await import("../src/components/activity/digest-card.js");
   const registration = await import("../src/lib/push-registration.js");
-  const summaryOf = (title: string, generatedAt: number) => ({ generatedAt, slotAt: generatedAt, timeZone: "Europe/Athens", updates: [],
-    waiting: [{ episodeId: `${title}#1`, itemId: title, threadId: "ogygia", title }] });
+  const summaryOf = (title: string, generatedAt: number) => ({
+    generatedAt,
+    slotAt: generatedAt,
+    timeZone: "Europe/Athens",
+    updates: [],
+    waiting: [{ episodeId: `${title}#1`, itemId: title, threadId: "ogygia", title }],
+  });
   function cardApi(next: () => unknown) {
     return {
       activityDigest: async () => ({ digest: null, dismissedAt: 0, actions: next() }),
@@ -194,7 +223,10 @@ if (process.env[CHILD_MARKER]) {
       pushZone: async () => ({ ok: true, timeZone: "Europe/Athens" }),
     } as unknown as Parameters<typeof registration.reportNotificationZone>[0];
   }
-  const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const flush = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
   // The slot-timer tests below recognise the card's slot timer by its long
   // delay, so they pin the clock away from a slot: in the last half minute
   // before a local 09:00 or 17:00 the timer is a minute or less, and a test
@@ -205,11 +237,19 @@ if (process.env[CHILD_MARKER]) {
   test("a read in flight when the card is dismissed cannot bring it back; a zone report re-arms the slot timer", async () => {
     let release: (() => void) | undefined;
     let reads = 0;
-    const ready = { status: "ready", timeZone: "Europe/Athens", latest: summaryOf("Answer the Cyclops", 5), dismissedAt: null };
+    const ready = {
+      status: "ready",
+      timeZone: "Europe/Athens",
+      latest: summaryOf("Answer the Cyclops", 5),
+      dismissedAt: null,
+    };
     const api = {
       activityDigest: async () => {
         reads++;
-        if (reads === 2) await new Promise<void>((resolve) => { release = resolve; });
+        if (reads === 2)
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
         return { digest: null, dismissedAt: 0, actions: ready };
       },
       activityDigestDismiss: async () => ({ ok: true }),
@@ -218,37 +258,76 @@ if (process.env[CHILD_MARKER]) {
     const timers: number[] = [];
     const real = globalThis.setTimeout;
     const clock = pinClock();
-    const spy = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
-      if ((delay ?? 0) > 60_000) { timers.push(delay!); return 0 as unknown as ReturnType<typeof setTimeout>; }
+    const spy = spyOn(globalThis, "setTimeout").mockImplementation(((
+      run: () => void,
+      delay?: number,
+    ) => {
+      if ((delay ?? 0) > 60_000) {
+        timers.push(delay!);
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }
       return real(run, delay);
     }) as typeof setTimeout);
     try {
       (globalThis as { Notification?: unknown }).Notification = undefined;
-      const view = render(<BrainUiProvider root={createBrainUiRoot({ api, storage: null })}><DigestCard /></BrainUiProvider>);
+      const view = render(
+        <BrainUiProvider root={createBrainUiRoot({ api, storage: null })}>
+          <DigestCard />
+        </BrainUiProvider>,
+      );
       await flush();
       expect(view.container.textContent).toContain("Answer the Cyclops");
       // A zone report starts a second read (held open) and re-arms the timer.
-      await act(async () => { await registration.reportNotificationZone(api); });
+      await act(async () => {
+        await registration.reportNotificationZone(api);
+      });
       expect(timers).toHaveLength(2);
-      const dismissButton = [...view.container.querySelectorAll("[role=button]")].find((b) => b.textContent?.includes("Dismiss")) as HTMLElement;
-      await act(async () => { dismissButton.click(); });
+      const dismissButton = [...view.container.querySelectorAll("[role=button]")].find((b) =>
+        b.textContent?.includes("Dismiss"),
+      ) as HTMLElement;
+      await act(async () => {
+        dismissButton.click();
+      });
       expect(view.container.textContent).not.toContain("Answer the Cyclops");
-      await act(async () => { release!(); });
+      await act(async () => {
+        release!();
+      });
       await flush();
       expect(view.container.textContent).not.toContain("Answer the Cyclops");
       cleanup();
-    } finally { spy.mockRestore(); clock.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   test("a dismissal on one root does not hide another root's older summary", async () => {
-    const make = (title: string, at: number) => cardApi(() => ({ status: "ready", timeZone: "Europe/Athens", latest: summaryOf(title, at), dismissedAt: null }));
+    const make = (title: string, at: number) =>
+      cardApi(() => ({
+        status: "ready",
+        timeZone: "Europe/Athens",
+        latest: summaryOf(title, at),
+        dismissedAt: null,
+      }));
     const first = createBrainUiRoot({ api: make("Answer the Cyclops", 20), storage: null });
     const second = createBrainUiRoot({ api: make("Pass Scylla", 10), storage: null });
-    const view = render(<BrainUiProvider root={first}><DigestCard /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={first}>
+        <DigestCard />
+      </BrainUiProvider>,
+    );
     await flush();
-    const dismiss = [...view.container.querySelectorAll("[role=button]")].find((b) => b.textContent?.includes("Dismiss")) as HTMLElement;
-    await act(async () => { dismiss.click(); });
-    view.rerender(<BrainUiProvider root={second}><DigestCard /></BrainUiProvider>);
+    const dismiss = [...view.container.querySelectorAll("[role=button]")].find((b) =>
+      b.textContent?.includes("Dismiss"),
+    ) as HTMLElement;
+    await act(async () => {
+      dismiss.click();
+    });
+    view.rerender(
+      <BrainUiProvider root={second}>
+        <DigestCard />
+      </BrainUiProvider>,
+    );
     await flush();
     expect(view.container.textContent).toContain("Pass Scylla");
     cleanup();
@@ -257,7 +336,13 @@ if (process.env[CHILD_MARKER]) {
   test("dismissing names the displayed Actions summary, or zero when only activity was shown", async () => {
     const { createBrainApi } = await import("../src/lib/api-client.js");
     const urls: string[] = [];
-    const wire = createBrainApi(() => "/api", async (url: string) => { urls.push(url); return new Response("{}", { headers: { "content-type": "application/json" } }); });
+    const wire = createBrainApi(
+      () => "/api",
+      async (url: string) => {
+        urls.push(url);
+        return new Response("{}", { headers: { "content-type": "application/json" } });
+      },
+    );
     await wire.activityDigestDismiss("", 42);
     await wire.activityDigestDismiss("hall-tablet", 7);
     expect(urls.map((u) => u.slice(u.indexOf("/activity")))).toEqual([
@@ -266,78 +351,161 @@ if (process.env[CHILD_MARKER]) {
     ]);
     const throughs: Array<number | undefined> = [];
     const api = {
-      activityDigest: async () => ({ dismissedAt: 0, actions: { status: "ready", timeZone: "Europe/Athens", latest: null, dismissedAt: null },
-        digest: { generatedAt: 3, windowStart: 1, windowEnd: 3, runs: 2, failures: 0, costUsd: 0, inputTokens: 0, outputTokens: 0, notable: [] } }),
-      activityDigestDismiss: async (_client?: string, through?: number) => { throughs.push(through); return { ok: true }; },
+      activityDigest: async () => ({
+        dismissedAt: 0,
+        actions: { status: "ready", timeZone: "Europe/Athens", latest: null, dismissedAt: null },
+        digest: {
+          generatedAt: 3,
+          windowStart: 1,
+          windowEnd: 3,
+          runs: 2,
+          failures: 0,
+          costUsd: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          notable: [],
+        },
+      }),
+      activityDigestDismiss: async (_client?: string, through?: number) => {
+        throughs.push(through);
+        return { ok: true };
+      },
     } as unknown as Parameters<typeof registration.reportNotificationZone>[0];
-    const view = render(<BrainUiProvider root={createBrainUiRoot({ api, storage: null })}><DigestCard /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={createBrainUiRoot({ api, storage: null })}>
+        <DigestCard />
+      </BrainUiProvider>,
+    );
     await flush();
-    const dismiss = [...view.container.querySelectorAll("[role=button]")].find((b) => b.textContent?.includes("Dismiss")) as HTMLElement;
-    await act(async () => { dismiss.click(); });
+    const dismiss = [...view.container.querySelectorAll("[role=button]")].find((b) =>
+      b.textContent?.includes("Dismiss"),
+    ) as HTMLElement;
+    await act(async () => {
+      dismiss.click();
+    });
     expect(throughs).toEqual([0]);
     cleanup();
   });
 
   test("the next local slot is 09:00 or 17:00 in this runtime's zone", () => {
-    const athens = (day: number, hour: number, minute = 0) => Date.UTC(2026, 9, 3 + day, hour - 3, minute);
+    const athens = (day: number, hour: number, minute = 0) =>
+      Date.UTC(2026, 9, 3 + day, hour - 3, minute);
     expect(msUntilNextSlot(athens(0, 8, 59))).toBe(60_000);
     expect(msUntilNextSlot(athens(0, 9))).toBe(8 * 3_600_000);
     expect(msUntilNextSlot(athens(0, 17, 30))).toBe(15.5 * 3_600_000);
   });
 
   test("an open card reads again after the local slot and hides when nothing is fresh", async () => {
-    let response: unknown = { status: "ready", timeZone: "Europe/Athens", latest: summaryOf("Answer the Cyclops", 5), dismissedAt: null };
+    let response: unknown = {
+      status: "ready",
+      timeZone: "Europe/Athens",
+      latest: summaryOf("Answer the Cyclops", 5),
+      dismissedAt: null,
+    };
     const api = cardApi(() => response);
     const timers: Array<{ run: () => void; delay: number }> = [];
     const real = globalThis.setTimeout;
     const clock = pinClock();
-    const spy = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
-      if ((delay ?? 0) > 60_000) { timers.push({ run, delay: delay! }); return 0 as unknown as ReturnType<typeof setTimeout>; }
+    const spy = spyOn(globalThis, "setTimeout").mockImplementation(((
+      run: () => void,
+      delay?: number,
+    ) => {
+      if ((delay ?? 0) > 60_000) {
+        timers.push({ run, delay: delay! });
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }
       return real(run, delay);
     }) as typeof setTimeout);
     try {
-      const view = render(<BrainUiProvider root={createBrainUiRoot({ api, storage: null })}><DigestCard /></BrainUiProvider>);
+      const view = render(
+        <BrainUiProvider root={createBrainUiRoot({ api, storage: null })}>
+          <DigestCard />
+        </BrainUiProvider>,
+      );
       await flush();
       expect(view.container.textContent).toContain("Answer the Cyclops");
       expect(timers).toHaveLength(1);
       // The 17:00 summary has nothing new: the stale card goes away.
-      response = { status: "ready", timeZone: "Europe/Athens", latest: { ...summaryOf("x", 9), waiting: [] }, dismissedAt: null };
-      await act(async () => { timers[0]!.run(); });
+      response = {
+        status: "ready",
+        timeZone: "Europe/Athens",
+        latest: { ...summaryOf("x", 9), waiting: [] },
+        dismissedAt: null,
+      };
+      await act(async () => {
+        timers[0]!.run();
+      });
       await flush();
       expect(view.container.textContent).not.toContain("Answer the Cyclops");
       expect(timers).toHaveLength(2);
       // The next slot brings a new decision onto the still-open screen.
-      response = { status: "ready", timeZone: "Europe/Athens", latest: summaryOf("Pass Scylla", 12), dismissedAt: null };
-      await act(async () => { timers[1]!.run(); });
+      response = {
+        status: "ready",
+        timeZone: "Europe/Athens",
+        latest: summaryOf("Pass Scylla", 12),
+        dismissedAt: null,
+      };
+      await act(async () => {
+        timers[1]!.run();
+      });
       await flush();
       expect(view.container.textContent).toContain("Pass Scylla");
       cleanup();
-    } finally { spy.mockRestore(); clock.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+      clock.mockRestore();
+    }
   });
 
   test("the digest card refetches after a first zone report and shows this client's new Actions", async () => {
-    const summary = { generatedAt: 2, slotAt: 1, timeZone: "Europe/Athens", updates: [],
-      waiting: [{ episodeId: "raft#1", itemId: "raft", threadId: "ogygia", title: "Build the raft before the swell?" }] };
+    const summary = {
+      generatedAt: 2,
+      slotAt: 1,
+      timeZone: "Europe/Athens",
+      updates: [],
+      waiting: [
+        {
+          episodeId: "raft#1",
+          itemId: "raft",
+          threadId: "ogygia",
+          title: "Build the raft before the swell?",
+        },
+      ],
+    };
     let zoneKnown = false;
     const requests: string[] = [];
     const api = {
       activityDigest: async (clientId?: string) => {
         requests.push(clientId ?? "");
-        return { digest: null, dismissedAt: 0, actions: zoneKnown
-          ? { status: "ready", timeZone: "Europe/Athens", latest: summary, dismissedAt: null }
-          : { status: "zone_required" } };
+        return {
+          digest: null,
+          dismissedAt: 0,
+          actions: zoneKnown
+            ? { status: "ready", timeZone: "Europe/Athens", latest: summary, dismissedAt: null }
+            : { status: "zone_required" },
+        };
       },
       activityDigestDismiss: async () => ({ ok: true }),
       pushZone: async () => ({ ok: true, timeZone: "Europe/Athens" }),
     } as unknown as Parameters<typeof registration.reportNotificationZone>[0];
     const root = createBrainUiRoot({ api, storage: null });
     (globalThis as { Notification?: unknown }).Notification = undefined;
-    const view = render(<BrainUiProvider root={root}><DigestCard /></BrainUiProvider>);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const view = render(
+      <BrainUiProvider root={root}>
+        <DigestCard />
+      </BrainUiProvider>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(view.container.textContent).not.toContain("Waiting on you");
     zoneKnown = true;
-    await act(async () => { await registration.reportNotificationZone(api); });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => {
+      await registration.reportNotificationZone(api);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(view.container.textContent).toContain("Build the raft before the swell?");
     // Both reads name this browser's persisted context.
     expect(requests).toHaveLength(2);

@@ -26,7 +26,8 @@ function staged(stage: Staged) {
     resolve(specifier) {
       calls.push(`resolve ${specifier}`);
       if (specifier.endsWith("/package.json")) {
-        if (stage.manifest === undefined) throw Object.assign(new Error("Cannot find package"), { code: "MODULE_NOT_FOUND" });
+        if (stage.manifest === undefined)
+          throw Object.assign(new Error("Cannot find package"), { code: "MODULE_NOT_FOUND" });
         return stage.manifestPath ?? "/opt/odysseus/node_modules/@schlessera/brain/package.json";
       }
       if (stage.entryPath instanceof Error) throw stage.entryPath;
@@ -74,21 +75,62 @@ describe("core query capability resolution", () => {
     expect(graph.ok).toBe(true);
     if (!graph.ok) return;
     expect(Object.keys(graph.queries).sort()).toEqual([
-      "readGraphClusters", "readGraphDiscovery", "readGraphMaintenance", "readGraphMeta", "readGraphNeighborhood",
+      "readGraphClusters",
+      "readGraphDiscovery",
+      "readGraphMaintenance",
+      "readGraphMeta",
+      "readGraphNeighborhood",
     ]);
   });
 
   const refusals: [string, Staged, string][] = [
     ["absent package", {}, "not_installed"],
-    ["package without the ./queries entry", { manifest: OK_MANIFEST, entryPath: Object.assign(new Error("not exported"), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }) }, "not_installed"],
-    ["another package's manifest", { manifest: { name: "@odysseus/brain", version: "0.40.0" }, entry: COMPLETE }, "identity_mismatch"],
-    ["an entry outside the manifest's package", { manifest: OK_MANIFEST, entryPath: "/opt/ithaca/queries/index.ts", entry: COMPLETE }, "identity_mismatch"],
-    ["a release before the query entry", { manifest: { ...OK_MANIFEST, version: "0.39.0" }, entry: COMPLETE }, "version_unsupported"],
-    ["an unchecked major line", { manifest: { ...OK_MANIFEST, version: "1.0.0" }, entry: COMPLETE }, "version_unsupported"],
-    ["a manifest without a version", { manifest: { name: "@schlessera/brain" }, entry: COMPLETE }, "version_unsupported"],
+    [
+      "package without the ./queries entry",
+      {
+        manifest: OK_MANIFEST,
+        entryPath: Object.assign(new Error("not exported"), {
+          code: "ERR_PACKAGE_PATH_NOT_EXPORTED",
+        }),
+      },
+      "not_installed",
+    ],
+    [
+      "another package's manifest",
+      { manifest: { name: "@odysseus/brain", version: "0.40.0" }, entry: COMPLETE },
+      "identity_mismatch",
+    ],
+    [
+      "an entry outside the manifest's package",
+      { manifest: OK_MANIFEST, entryPath: "/opt/ithaca/queries/index.ts", entry: COMPLETE },
+      "identity_mismatch",
+    ],
+    [
+      "a release before the query entry",
+      { manifest: { ...OK_MANIFEST, version: "0.39.0" }, entry: COMPLETE },
+      "version_unsupported",
+    ],
+    [
+      "an unchecked major line",
+      { manifest: { ...OK_MANIFEST, version: "1.0.0" }, entry: COMPLETE },
+      "version_unsupported",
+    ],
+    [
+      "a manifest without a version",
+      { manifest: { name: "@schlessera/brain" }, entry: COMPLETE },
+      "version_unsupported",
+    ],
     ["an unreadable manifest", { manifest: new Error("EACCES /opt/odysseus") }, "load_failed"],
-    ["an entry that throws while loading", { manifest: OK_MANIFEST, entry: new Error("SyntaxError at /opt/odysseus") }, "load_failed"],
-    ["an entry lacking a graph operation", { manifest: OK_MANIFEST, entry: { ...COMPLETE, readGraphDiscovery: undefined } }, "operation_missing"],
+    [
+      "an entry that throws while loading",
+      { manifest: OK_MANIFEST, entry: new Error("SyntaxError at /opt/odysseus") },
+      "load_failed",
+    ],
+    [
+      "an entry lacking a graph operation",
+      { manifest: OK_MANIFEST, entry: { ...COMPLETE, readGraphDiscovery: undefined } },
+      "operation_missing",
+    ],
   ];
   for (const [name, stage, reason] of refusals) {
     test(`refuses ${name} as ${reason}`, () => {
@@ -98,13 +140,20 @@ describe("core query capability resolution", () => {
   }
 
   test("each feature checks only the operations it calls", () => {
-    const { access: a } = access({ manifest: OK_MANIFEST, entry: { ...COMPLETE, readVoiceVocabulary: undefined } });
+    const { access: a } = access({
+      manifest: OK_MANIFEST,
+      entry: { ...COMPLETE, readVoiceVocabulary: undefined },
+    });
     expect(a.graph().ok).toBe(true);
     expect(a.voice()).toEqual({ ok: false, reason: "operation_missing" });
   });
 
   test("resolution is lazy, happens once per access, and reports each feature once without paths", () => {
-    const { access: a, calls, observability } = access({ manifest: { ...OK_MANIFEST, version: "0.39.0" }, entry: COMPLETE });
+    const {
+      access: a,
+      calls,
+      observability,
+    } = access({ manifest: { ...OK_MANIFEST, version: "0.39.0" }, entry: COMPLETE });
     expect(calls).toEqual([]);
     for (let i = 0; i < 3; i++) {
       expect(a.graph().ok).toBe(false);
@@ -118,7 +167,11 @@ describe("core query capability resolution", () => {
     const warnings = observability.logs.find({ severity: "WARN" });
     expect(warnings).toHaveLength(2);
     for (const warning of warnings) {
-      expect(warning.attributes).toEqual({ "core.reason": "version_unsupported", "core.required": CORE_QUERIES_RANGE, "core.version": "0.39.0" });
+      expect(warning.attributes).toEqual({
+        "core.reason": "version_unsupported",
+        "core.required": CORE_QUERIES_RANGE,
+        "core.version": "0.39.0",
+      });
       expect(JSON.stringify(warning)).not.toContain("/opt/");
     }
   });
@@ -137,6 +190,11 @@ describe("core query capability resolution", () => {
     expect(manifest.peerDependenciesMeta["@schlessera/brain"]).toEqual({ optional: true });
     expect(CORE_QUERIES_RANGE).toBe(">=0.40.0 <1.0.0");
     // The workspace's own core is inside the range it is shipped with.
-    expect(Bun.semver.satisfies((real("@schlessera/brain/package.json") as { version: string }).version, CORE_QUERIES_RANGE)).toBe(true);
+    expect(
+      Bun.semver.satisfies(
+        (real("@schlessera/brain/package.json") as { version: string }).version,
+        CORE_QUERIES_RANGE,
+      ),
+    ).toBe(true);
   });
 });

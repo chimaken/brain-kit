@@ -37,7 +37,7 @@ export function linkToolView<View extends ToolCallView>(view: View, source: Tool
 /** `parseToolPayload` for a tool-call object, parsed once per object, contract and output. */
 export function cachedToolPayload<Contract extends ToolComponentContract>(
   contract: Contract,
-  tool: ToolCallView
+  tool: ToolCallView,
 ): ToolPayload<Contract> | null {
   const key = sources.get(tool) ?? tool;
   let byContract = entries.get(key);

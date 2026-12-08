@@ -40,7 +40,9 @@ interface ComposedStory {
   run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
 }
 
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 const before = { width: window.innerWidth, height: window.innerHeight };
 
@@ -66,11 +68,15 @@ async function render(story: unknown, theme: "dark" | "light", width: number, he
  * (one level line), no sweep, nothing turning or blinking, no easing.
  */
 function reducedByTheMediaQuery() {
-  const style = (selector: string) => [...document.querySelectorAll(selector)].map((el) => getComputedStyle(el));
-  for (const s of style(".bk-voice-bars, .bk-voice-sweep")) expect(s.display, "moving meter hidden").toBe("none");
+  const style = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((el) => getComputedStyle(el));
+  for (const s of style(".bk-voice-bars, .bk-voice-sweep"))
+    expect(s.display, "moving meter hidden").toBe("none");
   for (const s of style(".bk-voice-level")) expect(s.display, "static level line").toBe("block");
-  for (const s of style(".bk-voice-spin, .bk-voice-ctl-spin, .bk-voice-cursor")) expect(s.animationName, "nothing turns or blinks").toBe("none");
-  for (const s of style(".bk-voice-ring-fill, .bk-voice-field")) expect(s.transitionDuration, "no easing").toBe("0s");
+  for (const s of style(".bk-voice-spin, .bk-voice-ctl-spin, .bk-voice-cursor"))
+    expect(s.animationName, "nothing turns or blinks").toBe("none");
+  for (const s of style(".bk-voice-ring-fill, .bk-voice-field"))
+    expect(s.transitionDuration, "no easing").toBe("0s");
 }
 
 const GROUPS = [
@@ -80,7 +86,10 @@ const GROUPS = [
   [live.TallFieldEnlargedText, "voice-live-enlarged", 5],
 ] as const;
 
-const WIDTHS = [[320, "320"], [1280, "desktop"]] as const;
+const WIDTHS = [
+  [320, "320"],
+  [1280, "desktop"],
+] as const;
 
 for (const theme of ["dark", "light"] as const) {
   for (const [width, size] of WIDTHS) {
@@ -90,7 +99,8 @@ for (const theme of ["dark", "light"] as const) {
         const cells = [...document.querySelectorAll<HTMLElement>("[data-state]")];
         expect(cells).toHaveLength(count);
         // Under 200% text the tall field holds its body at both widths (#3773).
-        if (group === "voice-live-enlarged") expect(await enlargedTallFieldHolds(document.body)).toBe(4);
+        if (group === "voice-live-enlarged")
+          expect(await enlargedTallFieldHolds(document.body)).toBe(4);
         for (const cell of cells) {
           const id = cell.dataset.state!.replace("+", "-several").toLowerCase();
           expect(cell.getBoundingClientRect().height, `${id} fits the viewport`).toBeLessThan(720);
@@ -98,7 +108,11 @@ for (const theme of ["dark", "light"] as const) {
         }
       });
     }
-    for (const [story, name] of [[marks.AllMarks, "voice-chat-marks"], [controls.ControlButtons, "voice-controls"], [controls.MicPhases, "voice-mic"]] as const) {
+    for (const [story, name] of [
+      [marks.AllMarks, "voice-chat-marks"],
+      [controls.ControlButtons, "voice-controls"],
+      [controls.MicPhases, "voice-mic"],
+    ] as const) {
       test(`${name}, ${size}, ${theme}`, async () => {
         await render(story, theme, width);
         await expect(document.body).toMatchScreenshot(`${name}-${size}-${theme}`, TOLERANCE);
@@ -107,7 +121,11 @@ for (const theme of ["dark", "light"] as const) {
   }
   // The phone screens are taller than the runner's frame, as every assembled
   // screen's baseline is; they are compared at that one scale.
-  for (const [story, name] of [[screens.Dictating, "voice-screen-dictating"], [screens.Starting, "voice-screen-starting"], [screens.LiveSpeaking, "voice-screen-live"]] as const) {
+  for (const [story, name] of [
+    [screens.Dictating, "voice-screen-dictating"],
+    [screens.Starting, "voice-screen-starting"],
+    [screens.LiveSpeaking, "voice-screen-live"],
+  ] as const) {
     test(`${name}, ${theme}`, async () => {
       await render(story, theme, 900, 1000);
       await expect(document.body).toMatchScreenshot(`${name}-${theme}`, TOLERANCE);

@@ -61,7 +61,9 @@ export function Toggle(p: ToggleProps) {
   const named = Boolean(p.labelledBy || p.label);
 
   if (interactive && !named) {
-    warnOnce("Toggle: an operable switch needs `label` or `labelledBy` — role=\"switch\" with no accessible name is unusable and axe fails it.");
+    warnOnce(
+      'Toggle: an operable switch needs `label` or `labelledBy` — role="switch" with no accessible name is unusable and axe fails it.',
+    );
   }
 
   const track: CSSProperties = {

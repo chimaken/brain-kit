@@ -22,14 +22,27 @@ let errors: unknown[][] = [];
 let realError: typeof console.error;
 beforeAll(() => {
   win = new Window();
-  for (const [key, value] of Object.entries({ window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) {
+  for (const [key, value] of Object.entries({
+    window: win,
+    document: win.document,
+    navigator: win.navigator,
+    HTMLElement: win.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
   realError = console.error;
-  console.error = (...args: unknown[]) => { errors.push(args); };
+  console.error = (...args: unknown[]) => {
+    errors.push(args);
+  };
 });
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; win.document.body.innerHTML = ""; errors = []; });
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+  win.document.body.innerHTML = "";
+  errors = [];
+});
 afterAll(() => {
   console.error = realError;
   for (const [key, descriptor] of saved) {
@@ -40,16 +53,43 @@ afterAll(() => {
 
 const noop = () => {};
 const mic = <MicButton name="Dictate" onClick={noop} onTalkLive={noop} />;
-const margins = (el: HTMLElement) => ["marginTop", "marginRight", "marginBottom", "marginLeft"].map((key) => el.style[key as "marginTop"] || "unset").join(" ");
+const margins = (el: HTMLElement) =>
+  ["marginTop", "marginRight", "marginBottom", "marginLeft"]
+    .map((key) => el.style[key as "marginTop"] || "unset")
+    .join(" ");
 const textarea = () => margins(host.querySelector("textarea")!);
 
 function render(props: ComposerProps) {
-  if (!root) { host = document.createElement("div"); document.body.append(host); root = createRoot(host); }
-  act(() => root!.render(<Composer onAttach={noop} onMic={noop} onSend={noop} onChange={noop} value={"two\nlines"} {...props} />));
+  if (!root) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
+  act(() =>
+    root!.render(
+      <Composer
+        onAttach={noop}
+        onMic={noop}
+        onSend={noop}
+        onChange={noop}
+        value={"two\nlines"}
+        {...props}
+      />,
+    ),
+  );
 }
 const fresh = (props: ComposerProps) => {
   const div = document.createElement("div");
-  div.innerHTML = renderToStaticMarkup(<Composer onAttach={noop} onMic={noop} onSend={noop} onChange={noop} value={"two\nlines"} {...props} />);
+  div.innerHTML = renderToStaticMarkup(
+    <Composer
+      onAttach={noop}
+      onMic={noop}
+      onSend={noop}
+      onChange={noop}
+      value={"two\nlines"}
+      {...props}
+    />,
+  );
   return margins(div.querySelector("textarea")!);
 };
 
@@ -63,5 +103,8 @@ test("switching the caller's mic on and off warns about no style and ends where 
     render({ state: "dictating", micControl: undefined });
     render({ state, micControl: mic });
   }
-  expect(errors.map((args) => String(args[0])), "no React style warnings").toEqual([]);
+  expect(
+    errors.map((args) => String(args[0])),
+    "no React style warnings",
+  ).toEqual([]);
 });

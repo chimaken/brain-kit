@@ -4,7 +4,20 @@
 // write tests stub `fetch` with a Gemini-shaped reply, so no request leaves
 // either.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { buildTaxonomy, SCRATCH_DIR } from "@schlessera/brain/module";
@@ -15,7 +28,13 @@ import { imageCommand } from "../src/cli";
 import { configSchema } from "../src/module";
 
 let root: string;
-const saved = { key: process.env.GEMINI_API_KEY, openAiKey: process.env.OPENAI_API_KEY, log: console.log, error: console.error, fetch: globalThis.fetch };
+const saved = {
+  key: process.env.GEMINI_API_KEY,
+  openAiKey: process.env.OPENAI_API_KEY,
+  log: console.log,
+  error: console.error,
+  fetch: globalThis.fetch,
+};
 let out: string[];
 /** Directories outside the brain, removed in teardown even when the test fails. */
 const outsides: string[] = [];
@@ -48,7 +67,12 @@ afterEach(() => {
 });
 
 const run = (argv: string[]) =>
-  imageCommand.run(argv, { root, json: true, config: configSchema.parse({}), taxonomy: buildTaxonomy({}) } as never);
+  imageCommand.run(argv, {
+    root,
+    json: true,
+    config: configSchema.parse({}),
+    taxonomy: buildTaxonomy({}),
+  } as never);
 
 const PNG_BYTES = "fake-png-bytes";
 
@@ -69,7 +93,8 @@ function stubProvider(before: () => void = () => {}): { calls: number } {
   return state;
 }
 
-const scratchFiles = () => (existsSync(join(root, SCRATCH_DIR)) ? readdirSync(join(root, SCRATCH_DIR)) : []);
+const scratchFiles = () =>
+  existsSync(join(root, SCRATCH_DIR)) ? readdirSync(join(root, SCRATCH_DIR)) : [];
 
 describe("brain image --scratch", () => {
   test("refuses while scratch is not gitignored, naming the fix", async () => {
@@ -81,7 +106,9 @@ describe("brain image --scratch", () => {
     ignoreScratch(root);
     expect(await run(["a lighthouse", "--draft", "--scratch", "--dry-run"])).toBe(0);
     const payload = JSON.parse(out.join("\n")) as { output: string };
-    expect(payload.output).toMatch(/^\.brain\/scratch\/a-lighthouse-\d{8}T\d{9}Z-[0-9a-f]{6}\.[a-z]+$/);
+    expect(payload.output).toMatch(
+      /^\.brain\/scratch\/a-lighthouse-\d{8}T\d{9}Z-[0-9a-f]{6}\.[a-z]+$/,
+    );
   });
 
   test("--out and --scratch together are refused", async () => {
@@ -111,15 +138,23 @@ describe("brain image --scratch", () => {
   test("retained pins over the cap do not let its own prune delete the image it reports (#1691)", async () => {
     ignoreScratch(root);
     const pinned = join(root, SCRATCH_DIR, "voyage-log.bin");
-    mkdirSync(join(root, SCRATCH_DIR), { recursive: true }); writeFileSync(pinned, "");
+    mkdirSync(join(root, SCRATCH_DIR), { recursive: true });
+    writeFileSync(pinned, "");
     truncateSync(pinned, SCRATCH_MAX_BYTES + 1); // sparse
     mkdirSync(join(root, ".brain/scratch-pins"), { recursive: true });
-    writeFileSync(join(root, ".brain/scratch-pins/pins.json"),
-      JSON.stringify({ version: 1, ready: true, sessions: { "claude:odysseus": [`${SCRATCH_DIR}/voyage-log.bin`] } }));
+    writeFileSync(
+      join(root, ".brain/scratch-pins/pins.json"),
+      JSON.stringify({
+        version: 1,
+        ready: true,
+        sessions: { "claude:odysseus": [`${SCRATCH_DIR}/voyage-log.bin`] },
+      }),
+    );
     stubProvider();
     expect(await run(["a lighthouse", "--draft", "--scratch"])).toBe(0);
     const payload = JSON.parse(out.join("\n")) as { output: string; outputs: string[] };
-    for (const path of payload.outputs) expect(readFileSync(join(root, path), "utf8")).toBe(PNG_BYTES);
+    for (const path of payload.outputs)
+      expect(readFileSync(join(root, path), "utf8")).toBe(PNG_BYTES);
     expect(existsSync(join(root, payload.output))).toBe(true);
     expect(statSync(pinned).size).toBe(SCRATCH_MAX_BYTES + 1);
   });
@@ -157,7 +192,9 @@ describe("brain image --scratch", () => {
       rmSync(nested, { recursive: true, force: true });
       symlinkSync(outside, nested);
     });
-    expect(await run(["a lighthouse", "--draft", "--out", `${SCRATCH_DIR}/nested/draft.png`])).toBe(1);
+    expect(await run(["a lighthouse", "--draft", "--out", `${SCRATCH_DIR}/nested/draft.png`])).toBe(
+      1,
+    );
     // The request went out: the refusal is the write's, not the pre-flight's.
     expect(provider.calls).toBe(1);
     expect(readdirSync(outside)).toEqual([]);
@@ -202,7 +239,12 @@ describe("brain image --scratch", () => {
     process.env.OPENAI_API_KEY = "placeholder-never-sent";
     globalThis.fetch = (async () =>
       new Response(
-        JSON.stringify({ data: [{ b64_json: Buffer.from(PNG_BYTES).toString("base64") }, { b64_json: Buffer.from("second").toString("base64") }] }),
+        JSON.stringify({
+          data: [
+            { b64_json: Buffer.from(PNG_BYTES).toString("base64") },
+            { b64_json: Buffer.from("second").toString("base64") },
+          ],
+        }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       )) as unknown as typeof fetch;
     expect(await run(["a lighthouse", "--provider", "openai", "--out", "assets/pair.png"])).toBe(1);
@@ -213,7 +255,9 @@ describe("brain image --scratch", () => {
 
   test("an absolute --out inside the brain is reported repo-relative after generation, as in the dry run", async () => {
     stubProvider();
-    expect(await run(["a lighthouse", "--draft", "--out", join(root, "assets", "draft.png")])).toBe(0);
+    expect(await run(["a lighthouse", "--draft", "--out", join(root, "assets", "draft.png")])).toBe(
+      0,
+    );
     const payload = JSON.parse(out.join("\n")) as { output: string; outputs: string[] };
     expect(payload.output).toBe("assets/draft.png");
     expect(payload.outputs).toEqual(["assets/draft.png"]);
@@ -225,7 +269,10 @@ describe("brain image --scratch", () => {
     mkdirSync(join(root, "assets"), { recursive: true });
     symlinkSync(outside, join(root, "assets", "link-out"));
     stubProvider();
-    for (const target of [join(outside, "draft.png"), join(root, "assets", "link-out", "draft.png")]) {
+    for (const target of [
+      join(outside, "draft.png"),
+      join(root, "assets", "link-out", "draft.png"),
+    ]) {
       out.length = 0;
       expect(await run(["a lighthouse", "--draft", "--out", target])).toBe(1);
       expect(out.join("\n")).toContain("Output path is not inside the brain");

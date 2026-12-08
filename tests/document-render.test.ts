@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import puppeteer, { type Browser } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { buildHtmlDocument } from "@schlessera/brain-render-template";
 import { DOCUMENT_KINDS, readSkeleton } from "@schlessera/brain-render-template/kinds";
 
@@ -42,7 +43,9 @@ async function pageRules(browser: Browser, html: string): Promise<string[]> {
           if (rule instanceof CSSPageRule) {
             for (const box of Array.from(rule.cssRules)) {
               const margin = box as CSSRule & { name: string; style: CSSStyleDeclaration };
-              out.push(`${rule.selectorText || "*"} @${margin.name} ${margin.style.getPropertyValue("content")}`);
+              out.push(
+                `${rule.selectorText || "*"} @${margin.name} ${margin.style.getPropertyValue("content")}`,
+              );
             }
           } else if ("cssRules" in rule) {
             walk((rule as CSSGroupingRule).cssRules);
@@ -72,7 +75,10 @@ function pdfPages(pdf: Buffer): { box: number[]; content: string }[] {
   const stream = (n: string): string => {
     const body = object(n);
     const start = body.indexOf("stream") + "stream".length;
-    const raw = body.slice(body[start] === "\r" ? start + 2 : start + 1, body.lastIndexOf("endstream"));
+    const raw = body.slice(
+      body[start] === "\r" ? start + 2 : start + 1,
+      body.lastIndexOf("endstream"),
+    );
     const bytes = Buffer.from(raw, "latin1");
     return /\/FlateDecode/.test(body) ? inflateSync(bytes).toString("latin1") : raw;
   };
@@ -80,7 +86,8 @@ function pdfPages(pdf: Buffer): { box: number[]; content: string }[] {
   const walk = (n: string) => {
     const node = object(n);
     if (/\/Type\s*\/Pages\b/.test(node)) {
-      for (const [, kid] of (/\/Kids\s*\[([^\]]*)\]/.exec(node)?.[1] ?? "").matchAll(/(\d+) 0 R/g)) walk(kid);
+      for (const [, kid] of (/\/Kids\s*\[([^\]]*)\]/.exec(node)?.[1] ?? "").matchAll(/(\d+) 0 R/g))
+        walk(kid);
       return;
     }
     const box = /\/MediaBox\s*\[([^\]]*)\]/.exec(node)![1].trim().split(/\s+/).map(Number);
@@ -100,7 +107,7 @@ describe.skipIf(!chromePath)("the document shell in real Chrome", () => {
   let renderer: Renderer;
 
   beforeAll(async () => {
-    browser = await puppeteer.launch({ executablePath: chromePath!, headless: true });
+    browser = await launchTestPuppeteer(puppeteer, { executablePath: chromePath!, headless: true });
     renderer = createRenderer({ executablePath: chromePath!, maxConcurrent: 1 });
   });
 
@@ -136,9 +143,16 @@ describe.skipIf(!chromePath)("the document shell in real Chrome", () => {
   test("markdown's column alignment survives the shell's cell rule", async () => {
     const page = await browser.newPage();
     try {
-      await page.setContent(buildHtmlDocument({ content: "| a | b | c |\n|---|:-:|--:|\n| 1 | 2 | 3 |", contentType: "markdown" }));
+      await page.setContent(
+        buildHtmlDocument({
+          content: "| a | b | c |\n|---|:-:|--:|\n| 1 | 2 | 3 |",
+          contentType: "markdown",
+        }),
+      );
       const aligns = await page.evaluate(() =>
-        Array.from(document.querySelectorAll("tbody td")).map((td) => getComputedStyle(td).textAlign)
+        Array.from(document.querySelectorAll("tbody td")).map(
+          (td) => getComputedStyle(td).textAlign,
+        ),
       );
       expect(aligns).toEqual(["left", "center", "right"]);
     } finally {
@@ -147,7 +161,10 @@ describe.skipIf(!chromePath)("the document shell in real Chrome", () => {
   }, 60_000);
 
   test("the footer's margin rules parse as written: title and count, none on page 1 or a cover", async () => {
-    const rules = await pageRules(browser, buildHtmlDocument({ content: "# x", contentType: "markdown", title: "Launch day" }));
+    const rules = await pageRules(
+      browser,
+      buildHtmlDocument({ content: "# x", contentType: "markdown", title: "Launch day" }),
+    );
     expect(rules).toEqual([
       '* @bottom-left "Launch day"',
       '* @bottom-right counter(page) " / " counter(pages)',
@@ -159,9 +176,19 @@ describe.skipIf(!chromePath)("the document shell in real Chrome", () => {
   }, 60_000);
 
   test("the footer prints: a running title changes page 2 onwards and leaves page 1 alone", async () => {
-    const long = Array.from({ length: 40 }, (_, i) => `## Section ${i}\n\nA paragraph of text.`).join("\n\n");
+    const long = Array.from(
+      { length: 40 },
+      (_, i) => `## Section ${i}\n\nA paragraph of text.`,
+    ).join("\n\n");
     const render = (runningTitle: string | false) =>
-      renderer.renderPdf({ html: buildHtmlDocument({ content: long, contentType: "markdown", title: "T", runningTitle }) });
+      renderer.renderPdf({
+        html: buildHtmlDocument({
+          content: long,
+          contentType: "markdown",
+          title: "T",
+          runningTitle,
+        }),
+      });
     const titled = pdfPages(await render("Zeta footer"));
     const bare = pdfPages(await render(false));
     expect(titled.length).toBeGreaterThan(1);

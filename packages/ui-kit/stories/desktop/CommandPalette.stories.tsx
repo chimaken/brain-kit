@@ -13,11 +13,19 @@ const GROUPS: PaletteGroup[] = [
       { icon: "thread", label: "Route home · thread", tone: "blue" },
     ],
   },
-  { label: "Ask", items: [{ icon: "ask", label: "What did I promise Penelope?", tone: "neutral" }] },
+  {
+    label: "Ask",
+    items: [{ icon: "ask", label: "What did I promise Penelope?", tone: "neutral" }],
+  },
   {
     label: "Run",
     items: [
-      { icon: "edit", label: "Fix the crew count in day-1043-strait", tone: "amber", effect: "enqueue" },
+      {
+        icon: "edit",
+        label: "Fix the crew count in day-1043-strait",
+        tone: "amber",
+        effect: "enqueue",
+      },
       { icon: "retry", label: "Re-index knowledge/", tone: "neutral", effect: "reindex" },
     ],
   },
@@ -51,8 +59,20 @@ const HOST_DOWN: PaletteGroup[] = [
   {
     label: "Run",
     items: [
-      { icon: "retry", label: "Sync the brain", tone: "amber", effect: "sync", why: "needs the host" },
-      { icon: "digest", label: "Daily briefing", tone: "gold", cost: "~$0.12", why: "needs the host" },
+      {
+        icon: "retry",
+        label: "Sync the brain",
+        tone: "amber",
+        effect: "sync",
+        why: "needs the host",
+      },
+      {
+        icon: "digest",
+        label: "Daily briefing",
+        tone: "gold",
+        cost: "~$0.12",
+        why: "needs the host",
+      },
       { icon: "edit", label: "Add a note", tone: "neutral" },
     ],
   },
@@ -233,7 +253,9 @@ export const LongLabelsClip = meta.story({
     ],
   },
   play: async ({ canvasElement }) => {
-    const box = canvasElement.querySelector<HTMLElement>('[role="group"][aria-label="Command palette"]')!;
+    const box = canvasElement.querySelector<HTMLElement>(
+      '[role="group"][aria-label="Command palette"]',
+    )!;
     await expect(overflowing(box)).toEqual([]);
   },
 });
@@ -383,7 +405,9 @@ export const CostChip = meta.story({
     await expect(getComputedStyle(chip).fontFamily).toContain("JetBrains Mono");
     const [briefing, note] = await canvas.findAllByRole("option");
     await expect(briefing).toHaveAccessibleName("Daily briefing, ~$0.12");
-    await expect(getComputedStyle(await canvas.findByText("Daily briefing")).fontFamily).toContain("JetBrains Mono");
+    await expect(getComputedStyle(await canvas.findByText("Daily briefing")).fontFamily).toContain(
+      "JetBrains Mono",
+    );
     // Opening a form is not an effect: the bare row carries no chip.
     await expect(note.textContent).toBe("Add a note");
   },
@@ -401,16 +425,49 @@ const REASONS: PaletteGroup[] = [
     label: "Jump to",
     items: [
       { icon: "thread", label: "New chat", tone: "amber", shortcut: "⌘N", onClick: fn() },
-      { icon: "activity", label: "Brain statistics", tone: "neutral", why: "a turn is running", onClick: fn() },
+      {
+        icon: "activity",
+        label: "Brain statistics",
+        tone: "neutral",
+        why: "a turn is running",
+        onClick: fn(),
+      },
     ],
   },
   {
     label: "Run",
     items: [
-      { icon: "share", label: "Continue on another backend", tone: "teal", cost: "spends", why: THREE_NEED_CREDENTIALS, onClick: fn() },
-      { icon: "retry", label: "Sync the brain", tone: "amber", effect: "sync", why: "needs the host", onClick: fn() },
-      { icon: "digest", label: "Daily briefing", tone: "gold", cost: "~$0.12", why: "needs the host", onClick: fn() },
-      { icon: "graph", label: "The graph around Ithaca", tone: "purple", why: THREE_NEED_CREDENTIALS, onClick: fn() },
+      {
+        icon: "share",
+        label: "Continue on another backend",
+        tone: "teal",
+        cost: "spends",
+        why: THREE_NEED_CREDENTIALS,
+        onClick: fn(),
+      },
+      {
+        icon: "retry",
+        label: "Sync the brain",
+        tone: "amber",
+        effect: "sync",
+        why: "needs the host",
+        onClick: fn(),
+      },
+      {
+        icon: "digest",
+        label: "Daily briefing",
+        tone: "gold",
+        cost: "~$0.12",
+        why: "needs the host",
+        onClick: fn(),
+      },
+      {
+        icon: "graph",
+        label: "The graph around Ithaca",
+        tone: "purple",
+        why: THREE_NEED_CREDENTIALS,
+        onClick: fn(),
+      },
       { icon: "edit", label: "Add a note", tone: "neutral", onClick: fn() },
     ],
   },
@@ -426,35 +483,69 @@ const REASONS: PaletteGroup[] = [
 export const LongReasonDropsUnderLabel = meta.story({
   args: { groups: REASONS, query: "", selected: 0, maxHeight: 440 },
   play: async ({ canvas, canvasElement }) => {
-    const dialog = canvasElement.querySelector<HTMLElement>('[role="group"][aria-label="Command palette"]')!;
+    const dialog = canvasElement.querySelector<HTMLElement>(
+      '[role="group"][aria-label="Command palette"]',
+    )!;
     await expect(overflowing(dialog)).toEqual([]);
-    const off = (await canvas.findAllByRole("option")).filter((o) => o.getAttribute("aria-disabled") === "true");
+    const off = (await canvas.findAllByRole("option")).filter(
+      (o) => o.getAttribute("aria-disabled") === "true",
+    );
     await expect(off).toHaveLength(5);
     for (const row of off) {
-      const item = REASONS.flatMap((g) => g.items).find((it) => row.textContent?.startsWith(it.label))!;
-      const label = [...row.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === item.label)!;
-      const why = [...row.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === item.why)!;
+      const item = REASONS.flatMap((g) => g.items).find((it) =>
+        row.textContent?.startsWith(it.label),
+      )!;
+      const label = [...row.querySelectorAll<HTMLElement>("span")].find(
+        (s) => s.textContent === item.label,
+      )!;
+      const why = [...row.querySelectorAll<HTMLElement>("span")].find(
+        (s) => s.textContent === item.why,
+      )!;
       const icon = row.querySelector("svg")!;
       const at = label.getBoundingClientRect();
       const reason = why.getBoundingClientRect();
       const glyph = icon.getBoundingClientRect();
       const box = row.getBoundingClientRect();
       // Both whole: neither the label nor the reason is cut to an ellipsis.
-      await expect(label.scrollWidth, `${item.label}: the label is whole`).toBeLessThanOrEqual(label.clientWidth);
-      await expect(why.scrollWidth, `${item.label}: the reason is whole`).toBeLessThanOrEqual(why.clientWidth);
-      await expect(reason.right, `${item.label}: the reason ends inside the row`).toBeLessThanOrEqual(box.right);
+      await expect(label.scrollWidth, `${item.label}: the label is whole`).toBeLessThanOrEqual(
+        label.clientWidth,
+      );
+      await expect(why.scrollWidth, `${item.label}: the reason is whole`).toBeLessThanOrEqual(
+        why.clientWidth,
+      );
+      await expect(
+        reason.right,
+        `${item.label}: the reason ends inside the row`,
+      ).toBeLessThanOrEqual(box.right);
       // The icon is centred on the label's line, however many lines follow.
-      await expect(Math.abs((glyph.top + glyph.bottom) / 2 - (at.top + at.bottom) / 2), `${item.label}: the icon sits on the label's line`).toBeLessThanOrEqual(0.5);
+      await expect(
+        Math.abs((glyph.top + glyph.bottom) / 2 - (at.top + at.bottom) / 2),
+        `${item.label}: the icon sits on the label's line`,
+      ).toBeLessThanOrEqual(0.5);
       if (item.why === THREE_NEED_CREDENTIALS) {
         // Under the label, from the label's left edge, wrapping there.
-        await expect(reason.top, `${item.label}: the reason is under the label`).toBeGreaterThanOrEqual(at.bottom);
-        await expect(Math.abs(reason.left - at.left), `${item.label}: the reason starts at the label's edge`).toBeLessThanOrEqual(0.5);
+        await expect(
+          reason.top,
+          `${item.label}: the reason is under the label`,
+        ).toBeGreaterThanOrEqual(at.bottom);
+        await expect(
+          Math.abs(reason.left - at.left),
+          `${item.label}: the reason starts at the label's edge`,
+        ).toBeLessThanOrEqual(0.5);
       } else {
         // Beside the label, on its line, at the row's right end.
         const middle = (reason.top + reason.bottom) / 2;
-        await expect(middle > at.top && middle < at.bottom, `${item.label}: the reason is on the label's line`).toBe(true);
-        await expect(reason.left, `${item.label}: the reason follows the label`).toBeGreaterThan(at.right);
-        await expect(box.right - parseFloat(getComputedStyle(row).paddingRight) - reason.right, `${item.label}: the reason is right-aligned`).toBeLessThanOrEqual(0.5);
+        await expect(
+          middle > at.top && middle < at.bottom,
+          `${item.label}: the reason is on the label's line`,
+        ).toBe(true);
+        await expect(reason.left, `${item.label}: the reason follows the label`).toBeGreaterThan(
+          at.right,
+        );
+        await expect(
+          box.right - parseFloat(getComputedStyle(row).paddingRight) - reason.right,
+          `${item.label}: the reason is right-aligned`,
+        ).toBeLessThanOrEqual(0.5);
       }
     }
   },
@@ -488,7 +579,9 @@ export const Scrolls = meta.story({
 export const Fallback = meta.story({
   args: { groups: undefined, query: "scylla", selected: 1, maxHeight: 440 },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText("↑↓ move · ⏎ run · home/end ends · esc closes")).toBeTruthy();
+    await expect(
+      await canvas.findByText("↑↓ move · ⏎ run · home/end ends · esc closes"),
+    ).toBeTruthy();
     await expect(await canvas.findByText("⌘N")).toBeTruthy();
     await expect(await canvas.findByText("sync")).toBeTruthy();
     await expect(await canvas.findByText("~$0.12")).toBeTruthy();

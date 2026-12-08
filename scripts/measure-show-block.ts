@@ -86,7 +86,12 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import type { Options, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
-import { MeasurementResults, knownCounter, knownPrice, priceCoverage } from "./measurement-results.ts";
+import {
+  MeasurementResults,
+  knownCounter,
+  knownPrice,
+  priceCoverage,
+} from "./measurement-results.ts";
 import {
   BRIDGE_TOOL_CONTRACTS,
   buildSystemPromptAppend,
@@ -118,13 +123,23 @@ import {
   type SchemaArm,
 } from "./show-block-schema-forms.ts";
 import {
-  SUGGESTION_ARMS, SUGGESTION_PROMPTS, observeSuggestions, suggestionDescription,
-  suggestionReport, suggestionSchemaCost, type SuggestionArm, type SuggestionTurn,
+  SUGGESTION_ARMS,
+  SUGGESTION_PROMPTS,
+  observeSuggestions,
+  suggestionDescription,
+  suggestionReport,
+  suggestionSchemaCost,
+  type SuggestionArm,
+  type SuggestionTurn,
 } from "./measure-suggestions.ts";
 import { listedTool } from "./show-block-schema-forms.ts";
 import type { JsonObject } from "./attribute-show-block-schema.ts";
 import { kvRunColumns, kvRunRows, type KvRunColumns } from "./measure-kv-runs.ts";
-import { disableMeasurementMemory, measurementIsolationHook, type MeasurementToolAccess } from "./measurement-isolation.ts";
+import {
+  disableMeasurementMemory,
+  measurementIsolationHook,
+  type MeasurementToolAccess,
+} from "./measurement-isolation.ts";
 
 /**
  * Pinned to the maintainer's 2026-10-07 model ruling. Earlier D43/D44
@@ -148,19 +163,22 @@ function stageBrain(): string {
   const dir = join(scratch, "brain");
   // This cached module shares its cwd across turns and test files (#1330).
   process.once("exit", () => rmSync(scratch, { recursive: true, force: true }));
-  cpSync(
-    new URL("../packages/core/fixtures/corpus/", import.meta.url).pathname,
-    dir,
-    { recursive: true }
-  );
+  cpSync(new URL("../packages/core/fixtures/corpus/", import.meta.url).pathname, dir, {
+    recursive: true,
+  });
   disableMeasurementMemory(dir);
   return dir;
 }
 
 // The SDK the BACKEND loads, imported from the entry whose version the report
 // names, so a hoisted second copy cannot be measured under the other's name.
-const SDK_ENTRY = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", join(import.meta.dir, "../packages/ui-backend-claude/src"));
-const { createSdkMcpServer, query } = (await import(SDK_ENTRY)) as typeof import("@anthropic-ai/claude-agent-sdk");
+const SDK_ENTRY = Bun.resolveSync(
+  "@anthropic-ai/claude-agent-sdk",
+  join(import.meta.dir, "../packages/ui-backend-claude/src"),
+);
+const { createSdkMcpServer, query } = (await import(
+  SDK_ENTRY
+)) as typeof import("@anthropic-ai/claude-agent-sdk");
 
 const BRAIN_PATH = stageBrain();
 
@@ -285,7 +303,11 @@ const SUGGESTIONS = process.argv.includes("--suggestions");
 /** `--schema-forms` (#336): the arms are schema forms, not brief/no-brief. */
 const SCHEMA_FORMS = process.argv.includes("--schema-forms");
 
-const ARMS: readonly ArmName[] = SUGGESTIONS ? SUGGESTION_ARMS : SCHEMA_FORMS ? SCHEMA_ARM_NAMES : ["brief", "no-brief"];
+const ARMS: readonly ArmName[] = SUGGESTIONS
+  ? SUGGESTION_ARMS
+  : SCHEMA_FORMS
+    ? SCHEMA_ARM_NAMES
+    : ["brief", "no-brief"];
 
 function isSchemaArm(arm: ArmName): arm is SchemaArm {
   return arm in SCHEMA_ARMS;
@@ -395,11 +417,16 @@ function measurementTool(arm: ArmName) {
   return tool;
 }
 
-export function optionsFor(arm: ArmName, abortController: AbortController, alwaysLoad: boolean, isolation: MeasurementToolAccess[]): Options {
+export function optionsFor(
+  arm: ArmName,
+  abortController: AbortController,
+  alwaysLoad: boolean,
+  isolation: MeasurementToolAccess[],
+): Options {
   return {
     cwd: BRAIN_PATH,
     // Production aborts a turn at this budget rather than letting it run on
-    // (`timeoutHandle = setTimeout`, `packages/ui-server/src/ws/session-run/admission.ts:47`). Without it the harness
+    // (`timeoutHandle = setTimeout`, `packages/ui-server/src/ws/session-run/admission.ts`). Without it the harness
     // would score an answer no reader could ever have received: five turns of
     // an earlier run took 190-306 s. `maxTurns` bounds the conversation, not
     // the clock.
@@ -439,10 +466,12 @@ export function optionsFor(arm: ArmName, abortController: AbortController, alway
     // Keep the roster fixed but deny execution outside the staged fixture.
     // Agent is denied too: inherited read guards have not been proven in a
     // subagent runtime. The production rewrite hook cannot grant it back.
-    hooks: { PreToolUse: [
-      { matcher: ".*", hooks: [measurementIsolationHook(BRAIN_PATH, BLOCK_TOOL, isolation)] },
-      { matcher: "^Agent$", hooks: [createAgentHook({ mayGrant: false })] },
-    ] },
+    hooks: {
+      PreToolUse: [
+        { matcher: ".*", hooks: [measurementIsolationHook(BRAIN_PATH, BLOCK_TOOL, isolation)] },
+        { matcher: "^Agent$", hooks: [createAgentHook({ mayGrant: false })] },
+      ],
+    },
     // One answer, not an investigation: enough turns to read the corpus and
     // reply, few enough that a wandering run cannot stall the measurement.
     maxTurns: 14,
@@ -482,7 +511,9 @@ function assertNoServerLevelAlwaysLoad(): void {
     alwaysLoad: true,
   });
   if ("alwaysLoad" in config) {
-    throw new Error("createSdkMcpServer now puts alwaysLoad on the server config: D44's startup-latency reading no longer holds");
+    throw new Error(
+      "createSdkMcpServer now puts alwaysLoad on the server config: D44's startup-latency reading no longer holds",
+    );
   }
 }
 
@@ -491,7 +522,7 @@ export async function runTurn(
   arm: ArmName,
   rep: number,
   alwaysLoad: boolean = ALWAYS_LOAD,
-  queryFn: typeof query = query
+  queryFn: typeof query = query,
 ): Promise<TurnResult> {
   const isolation: MeasurementToolAccess[] = [];
   const started = Date.now();
@@ -520,7 +551,10 @@ export async function runTurn(
   try {
     stream = queryFn({
       prompt: prompt.text,
-      options: { ...optionsFor(arm, abortController, alwaysLoad, isolation), spawnClaudeCodeProcess: native.spawn },
+      options: {
+        ...optionsFor(arm, abortController, alwaysLoad, isolation),
+        spawnClaudeCodeProcess: native.spawn,
+      },
     });
     for await (const message of stream) {
       if (message.type === "system" && message.subtype === "init") {
@@ -547,8 +581,7 @@ export async function runTurn(
             kinds.push(parsed.data.block.kind);
             const observation = observeSuggestions(part.input, prompt.text);
             if (observation) suggestions.push(observation);
-          }
-          else rejectedCalls += 1;
+          } else rejectedCalls += 1;
         }
       }
       if (message.type === "result") {
@@ -565,8 +598,12 @@ export async function runTurn(
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   } finally {
-    try { stream?.close?.(); } catch (err) { error ??= String(err); }
-    if (!await native.drain()) error ??= "native_receipt_not_drained";
+    try {
+      stream?.close?.();
+    } catch (err) {
+      error ??= String(err);
+    }
+    if (!(await native.drain())) error ??= "native_receipt_not_drained";
     clearTimeout(deadline);
   }
   const receipt = native.results.at(-1) ?? yieldedResult;
@@ -612,19 +649,24 @@ export async function runTurn(
     ...(claudeCode ? { claudeCode } : {}),
     ...(apiKeySource ? { apiKeySource } : {}),
     ...(error ? { error } : {}),
-    ...(arm === "rule" || arm === "no-rule" ? { suggestionTurn: {
-      arm, prompt: prompt.text,
-      group: SUGGESTION_PROMPTS.find((entry) => entry.id === prompt.id)!.group,
-      answerParts: textParts, suggestions, completed: succeeded && !error,
-    } } : {}),
+    ...(arm === "rule" || arm === "no-rule"
+      ? {
+          suggestionTurn: {
+            arm,
+            prompt: prompt.text,
+            group: SUGGESTION_PROMPTS.find((entry) => entry.id === prompt.id)!.group,
+            answerParts: textParts,
+            suggestions,
+            completed: succeeded && !error,
+          },
+        }
+      : {}),
   };
 }
 
 function arg(name: string, fallback: string): string {
   const index = process.argv.indexOf(`--${name}`);
-  return index >= 0 && process.argv[index + 1] !== undefined
-    ? process.argv[index + 1]!
-    : fallback;
+  return index >= 0 && process.argv[index + 1] !== undefined ? process.argv[index + 1]! : fallback;
 }
 
 /**
@@ -634,7 +676,10 @@ function arg(name: string, fallback: string): string {
  * so, and each live turn's `usage.input_tokens` is the fallback, a count
  * rather than an estimate.
  */
-async function countTokens(credential: LiveCredential, body: Record<string, unknown>): Promise<number> {
+async function countTokens(
+  credential: LiveCredential,
+  body: Record<string, unknown>,
+): Promise<number> {
   const res = await fetch("https://api.anthropic.com/v1/messages/count_tokens", {
     method: "POST",
     headers: credential.headers,
@@ -681,9 +726,8 @@ async function schemaCost(credential: LiveCredential): Promise<{
   // an MCP client, and a `--tokens` run should not pay for a staged brain.
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
-  const { createBrainUiMcpServer } = await import(
-    "../packages/ui-backend-claude/src/ask-user-tool.js"
-  );
+  const { createBrainUiMcpServer } =
+    await import("../packages/ui-backend-claude/src/ask-user-tool.js");
 
   // Every handler supplied, because a handler the host does not pass means a
   // tool that is never registered: the roster this prices is the one a fully
@@ -736,9 +780,7 @@ async function schemaCost(credential: LiveCredential): Promise<{
   for (const tool of tools) {
     const contract = BRIDGE_TOOL_CONTRACTS.find((entry) => entry.name === tool.name);
     const brief = contract
-      ? contract.brief(
-          BRIDGE_TOOL_POSTURE.visibleName(contract.name as BridgeToolName, "claude")
-        )
+      ? contract.brief(BRIDGE_TOOL_POSTURE.visibleName(contract.name as BridgeToolName, "claude"))
       : "";
     rows.push({
       name: tool.name,
@@ -752,14 +794,20 @@ async function schemaCost(credential: LiveCredential): Promise<{
   const forms: { arm: SchemaArm; chars: number; definitions: number; loaded: number }[] = [];
   for (const arm of SCHEMA_ARM_NAMES) {
     const listed = await listedShowBlock(arm);
-    const definitions = (listed.inputSchema as { definitions?: Record<string, unknown> }).definitions;
+    const definitions = (listed.inputSchema as { definitions?: Record<string, unknown> })
+      .definitions;
     forms.push({
       arm,
       chars: JSON.stringify(listed.inputSchema).length,
       definitions: definitions ? Object.keys(definitions).length : 0,
       loaded:
-        (await count({ tools: [search, anchor, asApi({ name: "show_block", ...listed } as (typeof tools)[number], false)] })) -
-        baseline,
+        (await count({
+          tools: [
+            search,
+            anchor,
+            asApi({ name: "show_block", ...listed } as (typeof tools)[number], false),
+          ],
+        })) - baseline,
     });
   }
   return {
@@ -767,11 +815,9 @@ async function schemaCost(credential: LiveCredential): Promise<{
     forms,
     baseline,
     deferredAll:
-      (await count({ tools: [search, anchor, ...tools.map((t) => asApi(t, true))] })) -
-      baseline,
+      (await count({ tools: [search, anchor, ...tools.map((t) => asApi(t, true))] })) - baseline,
     loadedAll:
-      (await count({ tools: [search, anchor, ...tools.map((t) => asApi(t, false))] })) -
-      baseline,
+      (await count({ tools: [search, anchor, ...tools.map((t) => asApi(t, false))] })) - baseline,
   };
 }
 
@@ -802,7 +848,7 @@ async function briefCost(credential: LiveCredential): Promise<{
 async function pool<T>(
   tasks: readonly (() => Promise<T>)[],
   limit: number,
-  onDone: (result: T, index: number) => void
+  onDone: (result: T, index: number) => void,
 ): Promise<T[]> {
   const results = new Array<T>(tasks.length);
   let next = 0;
@@ -835,13 +881,16 @@ function completed(runs: readonly TurnResult[]): TurnResult[] {
 }
 
 function armRows(runs: readonly TurnResult[]): string[] {
-  const rows = ["| arm | turns | turns with a `show_block` call | rate | no call, but a candidate the pass would see |", "| --- | --- | --- | --- | --- |"];
+  const rows = [
+    "| arm | turns | turns with a `show_block` call | rate | no call, but a candidate the pass would see |",
+    "| --- | --- | --- | --- | --- |",
+  ];
   for (const arm of ARMS) {
     const mine = completed(runs).filter((run) => run.arm === arm);
     const called = mine.filter((run) => run.calls > 0);
     const missed = mine.filter((run) => run.calls === 0 && run.candidates.length > 0);
     rows.push(
-      `| ${arm} | ${mine.length} | ${called.length} | ${pct(called.length, mine.length)} | ${missed.length} (${pct(missed.length, mine.length)}) |`
+      `| ${arm} | ${mine.length} | ${called.length} | ${pct(called.length, mine.length)} | ${missed.length} (${pct(missed.length, mine.length)}) |`,
     );
   }
   return rows;
@@ -854,33 +903,28 @@ function promptRows(runs: readonly TurnResult[]): string[] {
   ];
   for (const prompt of PROMPTS) {
     const cell = (arm: ArmName): string => {
-      const mine = completed(runs).filter(
-        (run) => run.prompt === prompt.id && run.arm === arm
-      );
+      const mine = completed(runs).filter((run) => run.prompt === prompt.id && run.arm === arm);
       const called = mine.filter((run) => run.calls > 0);
       const kinds = [...new Set(called.flatMap((run) => run.kinds))];
       return `${called.length}/${mine.length}${kinds.length ? ` (${kinds.join(", ")})` : ""}`;
     };
     rows.push(
-      `| \`${prompt.id}\` | ${prompt.invites} | ${prompt.classifiable ? "yes" : "no"} | ${ARMS.map(cell).join(" | ")} |`
+      `| \`${prompt.id}\` | ${prompt.invites} | ${prompt.classifiable ? "yes" : "no"} | ${ARMS.map(cell).join(" | ")} |`,
     );
   }
   return rows;
 }
 
 function splitRows(runs: readonly TurnResult[]): string[] {
-  const rows = [
-    "| kinds the pass can reach | turns | calls | rate |",
-    "| --- | --- | --- | --- |",
-  ];
+  const rows = ["| kinds the pass can reach | turns | calls | rate |", "| --- | --- | --- | --- |"];
   for (const arm of ARMS) {
     for (const classifiable of [true, false]) {
       const mine = completed(runs).filter(
-        (run) => run.arm === arm && run.classifiable === classifiable
+        (run) => run.arm === arm && run.classifiable === classifiable,
       );
       const called = mine.filter((run) => run.calls > 0);
       rows.push(
-        `| ${classifiable ? "yes" : "no"} — ${arm} | ${mine.length} | ${called.length} | ${pct(called.length, mine.length)} |`
+        `| ${classifiable ? "yes" : "no"} — ${arm} | ${mine.length} | ${called.length} | ${pct(called.length, mine.length)} |`,
       );
     }
   }
@@ -903,7 +947,7 @@ function parseRows(runs: readonly TurnResult[]): string[] {
     const parsed = mine.reduce((sum, run) => sum + run.calls, 0);
     const rejected = mine.reduce((sum, run) => sum + run.rejectedCalls, 0);
     rows.push(
-      `| ${arm} | ${mine.length} | ${parsed + rejected} | ${parsed} | ${rejected} | ${parsed + rejected ? pct(parsed, parsed + rejected) : "—"} |`
+      `| ${arm} | ${mine.length} | ${parsed + rejected} | ${parsed} | ${rejected} | ${parsed + rejected ? pct(parsed, parsed + rejected) : "—"} |`,
     );
   }
   return rows;
@@ -931,15 +975,27 @@ export function costRows(runs: readonly TurnResult[]): string[] {
     const mine = completed(runs).filter((run) => run.arm === arm);
     const averaged = (pick: (r: TurnResult) => number | null) => {
       const values = mine.map(pick);
-      return values.length && values.every(v => v !== null) ? String(Math.round(values.reduce((sum, value) => sum + value!, 0) / values.length)) : "—";
+      return values.length && values.every((v) => v !== null)
+        ? String(Math.round(values.reduce((sum, value) => sum + value!, 0) / values.length))
+        : "—";
     };
-    const perTrip = averaged(run => run.modelTurns !== null && run.modelTurns > 0 && run.inputTokens !== null && run.cacheCreationTokens !== null && run.cacheReadTokens !== null
-      ? (run.inputTokens + run.cacheCreationTokens + run.cacheReadTokens) / run.modelTurns : null);
+    const perTrip = averaged((run) =>
+      run.modelTurns !== null &&
+      run.modelTurns > 0 &&
+      run.inputTokens !== null &&
+      run.cacheCreationTokens !== null &&
+      run.cacheReadTokens !== null
+        ? (run.inputTokens + run.cacheCreationTokens + run.cacheReadTokens) / run.modelTurns
+        : null,
+    );
     const withTtft = mine.filter((run) => run.ttftMs !== undefined);
     const coverage = priceCoverage(mine);
-    const averageCost = mine.length && coverage.totalUsd !== null ? `$${(coverage.totalUsd / mine.length).toFixed(3)}` : "unknown/not measured";
+    const averageCost =
+      mine.length && coverage.totalUsd !== null
+        ? `$${(coverage.totalUsd / mine.length).toFixed(3)}`
+        : "unknown/not measured";
     rows.push(
-      `| ${arm} | ${mine.length} | ${averaged(r => r.modelTurns)} | ${averaged(r => r.inputTokens)} | ${averaged(r => r.cacheCreationTokens)} | ${averaged(r => r.cacheReadTokens)} | ${perTrip} | ${mean(mine, (r) => r.firstFrameMs)} ms | ${withTtft.length ? `${mean(withTtft, (r) => r.ttftMs ?? 0)} ms` : "—"} | ${averageCost} |`
+      `| ${arm} | ${mine.length} | ${averaged((r) => r.modelTurns)} | ${averaged((r) => r.inputTokens)} | ${averaged((r) => r.cacheCreationTokens)} | ${averaged((r) => r.cacheReadTokens)} | ${perTrip} | ${mean(mine, (r) => r.firstFrameMs)} ms | ${withTtft.length ? `${mean(withTtft, (r) => r.ttftMs ?? 0)} ms` : "—"} | ${averageCost} |`,
     );
   }
   return rows;
@@ -966,7 +1022,11 @@ function loadModeRows(runs: readonly TurnResult[]): string[] {
 
 /** The SDK copy the backend loads, and so the one this harness measured. */
 function installedSdkVersion(): string {
-  return (JSON.parse(readFileSync(join(dirname(SDK_ENTRY), "package.json"), "utf8")) as { version: string }).version;
+  return (
+    JSON.parse(readFileSync(join(dirname(SDK_ENTRY), "package.json"), "utf8")) as {
+      version: string;
+    }
+  ).version;
 }
 
 export function report(
@@ -974,12 +1034,14 @@ export function report(
   cost: { lines: number; chars: number; tokens: number } | null,
   reps: number,
   credential: LiveCredential,
-  forms: readonly { arm: SchemaArm; chars: number }[]
+  forms: readonly { arm: SchemaArm; chars: number }[],
 ): string {
   const errors = runs.filter((run) => run.error);
   const coverage = priceCoverage(runs);
   return [
-    SCHEMA_FORMS ? "# `show_block` rate by schema form (#336)" : "# `show_block` rate with the classification pass on",
+    SCHEMA_FORMS
+      ? "# `show_block` rate by schema form (#336)"
+      : "# `show_block` rate with the classification pass on",
     "",
     `Model \`${MODEL}\`, ${new Set(runs.map((run) => run.prompt)).size} prompts x ${ARMS.length} arms x ${new Set(runs.map((run) => run.alwaysLoad)).size} load mode(s) x ${reps} reps = ${runs.length} attempted turns. SDK-reported price receipts: ${coverage.known}/${runs.length}; known subtotal $${coverage.knownSubtotalUsd.toFixed(2)}; total ${coverage.totalUsd === null ? "unknown" : `$${coverage.totalUsd.toFixed(2)}`}. These are SDK estimates with SDK price provenance, not invoices or independently verified API-price equivalents. Error attempts remain in accounting and excluded from answer rates.`,
     `Credential: \`${credential.source}\`${credential.source === "CLAUDE_CODE_OAUTH_TOKEN" ? " (subscription; SDK dollar estimates do not establish additional billed charges)" : ""}. \`apiKeySource\` in each turn's \`init\`: ${[...new Set(runs.map((run) => run.apiKeySource ?? "unreported"))].join(", ")}.`,
@@ -987,10 +1049,15 @@ export function report(
       ? [
           "",
           "Arms are schema forms, each with the brief on and the bridge server loaded, so the schema is the only difference: " +
-            forms.map((form) => `\`${form.arm}\` lists ${form.chars} schema characters`).join(", ") +
+            forms
+              .map((form) => `\`${form.arm}\` lists ${form.chars} schema characters`)
+              .join(", ") +
             ". The listing is the Agent SDK's own `tools/list`; the `flat` arm is checked byte for byte against the production factory before any turn.",
           `API acceptance: ${SCHEMA_ARM_NAMES.filter((arm) => arm !== "flat")
-            .map((arm) => `${runs.filter((run) => run.arm === arm && !run.error).length} completed turn(s) carried \`${arm}\``)
+            .map(
+              (arm) =>
+                `${runs.filter((run) => run.arm === arm && !run.error).length} completed turn(s) carried \`${arm}\``,
+            )
             .join("; ")}. A schema the API refused would error every turn in its arm.`,
         ]
       : []),
@@ -1056,7 +1123,7 @@ export function report(
         turns: completed(runs)
           .filter((run) => run.arm === arm)
           .map((run) => run.kvRuns),
-      }))
+      })),
     ),
     "",
     "## What a turn billed, and how fast it started",
@@ -1076,21 +1143,31 @@ export function report(
 
 async function main(): Promise<void> {
   if (SUGGESTIONS && (SCHEMA_FORMS || process.argv.includes("--both-arms"))) {
-    throw new Error("--suggestions holds the schema, brief and loaded configuration fixed; omit --schema-forms/--both-arms.");
+    throw new Error(
+      "--suggestions holds the schema, brief and loaded configuration fixed; omit --schema-forms/--both-arms.",
+    );
   }
   if (SUGGESTIONS && process.argv.includes("--schema-cost")) {
-    console.log(JSON.stringify(suggestionSchemaCost((await listedTool(createShowBlockTool())).inputSchema as JsonObject), null, 2));
+    console.log(
+      JSON.stringify(
+        suggestionSchemaCost((await listedTool(createShowBlockTool())).inputSchema as JsonObject),
+        null,
+        2,
+      ),
+    );
     return;
   }
   const credential = liveCredential();
   if (!credential) {
     console.error(
-      `${basename(import.meta.path)}: needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN — this is a live measurement, not a test.`
+      `${basename(import.meta.path)}: needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN — this is a live measurement, not a test.`,
     );
     process.exit(1);
   }
   if (SCHEMA_FORMS && process.argv.includes("--both-arms")) {
-    console.error(`${basename(import.meta.path)}: --schema-forms runs the loaded configuration only; drop --both-arms.`);
+    console.error(
+      `${basename(import.meta.path)}: --schema-forms runs the loaded configuration only; drop --both-arms.`,
+    );
     process.exit(1);
   }
   if (SUGGESTIONS && process.argv.includes("--tokens")) {
@@ -1098,17 +1175,29 @@ async function main(): Promise<void> {
     const withVariant = tool.inputSchema as JsonObject;
     const withoutVariant = structuredClone(withVariant);
     const block = (withoutVariant.properties as JsonObject).block as JsonObject;
-    block.oneOf = (block.oneOf as JsonObject[]).filter((variant) =>
-      ((variant.properties as JsonObject).kind as JsonObject).const !== "suggestions");
-    const count = (description: string, input_schema: JsonObject) => countTokens(credential, {
-      tools: [{ name: BLOCK_TOOL, description, input_schema }],
-    });
+    block.oneOf = (block.oneOf as JsonObject[]).filter(
+      (variant) => ((variant.properties as JsonObject).kind as JsonObject).const !== "suggestions",
+    );
+    const count = (description: string, input_schema: JsonObject) =>
+      countTokens(credential, {
+        tools: [{ name: BLOCK_TOOL, description, input_schema }],
+      });
     const full = await count(suggestionDescription("rule"), withVariant);
     const noRule = await count(suggestionDescription("no-rule"), withVariant);
     const noVariant = await count(suggestionDescription("no-rule"), withoutVariant);
-    console.log(JSON.stringify({ model: MODEL, credential: credential.source,
-      descriptionTokensPerRoundTrip: full - noRule, variantTokensPerRoundTrip: noRule - noVariant,
-      ...suggestionSchemaCost(withVariant) }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          model: MODEL,
+          credential: credential.source,
+          descriptionTokensPerRoundTrip: full - noRule,
+          variantTokensPerRoundTrip: noRule - noVariant,
+          ...suggestionSchemaCost(withVariant),
+        },
+        null,
+        2,
+      ),
+    );
     return;
   }
   // `--tokens` answers #148's arithmetic half. It runs no live turn, so it
@@ -1127,8 +1216,7 @@ async function main(): Promise<void> {
         "| bridge tool | always loaded | its brief | brief lines |",
         "| --- | --- | --- | --- |",
         ...schema.rows.map(
-          (row) =>
-            `| \`${row.name}\` | ${row.loaded} | ${row.briefTokens} | ${row.briefLines} |`
+          (row) => `| \`${row.name}\` | ${row.loaded} | ${row.briefTokens} | ${row.briefLines} |`,
         ),
         `| **all ${schema.rows.length}** | **${schema.loadedAll}** | **${schema.rows.reduce((sum, row) => sum + row.briefTokens, 0)}** | ${schema.rows.reduce((sum, row) => sum + row.briefLines, 0)} |`,
         "",
@@ -1144,10 +1232,10 @@ async function main(): Promise<void> {
         "| --- | --- | --- | --- | --- |",
         ...schema.forms.map(
           (form) =>
-            `| \`${form.arm}\` | ${form.chars} | ${form.definitions} | ${form.loaded} | ${form.loaded - schema.forms[0]!.loaded} |`
+            `| \`${form.arm}\` | ${form.chars} | ${form.definitions} | ${form.loaded} | ${form.loaded - schema.forms[0]!.loaded} |`,
         ),
         "",
-      ].join("\n")
+      ].join("\n"),
     );
     return;
   }
@@ -1157,11 +1245,22 @@ async function main(): Promise<void> {
   const only = arg("only", "");
   const out = arg("out", "");
   const md = arg("md", "");
-  const promptSet = SUGGESTIONS ? SUGGESTION_PROMPTS.map((prompt) => ({
-    id: prompt.id, invites: "suggestions", classifiable: false, text: prompt.text,
-  })) : PROMPTS;
+  const promptSet = SUGGESTIONS
+    ? SUGGESTION_PROMPTS.map((prompt) => ({
+        id: prompt.id,
+        invites: "suggestions",
+        classifiable: false,
+        text: prompt.text,
+      }))
+    : PROMPTS;
   const prompts = only ? promptSet.filter((p) => only.split(",").includes(p.id)) : promptSet;
-  if (!prompts.length || !Number.isInteger(reps) || reps < 1 || !Number.isInteger(concurrency) || concurrency < 1) {
+  if (
+    !prompts.length ||
+    !Number.isInteger(reps) ||
+    reps < 1 ||
+    !Number.isInteger(concurrency) ||
+    concurrency < 1
+  ) {
     throw new Error("Select at least one prompt and positive integer --reps/--concurrency.");
   }
 
@@ -1172,7 +1271,7 @@ async function main(): Promise<void> {
         SCHEMA_ARM_NAMES.map(async (arm) => ({
           arm,
           chars: JSON.stringify((await listedShowBlock(arm)).inputSchema).length,
-        }))
+        })),
       )
     : [];
   for (const form of forms) console.log(`${form.arm}: ${form.chars} schema characters`);
@@ -1196,7 +1295,7 @@ async function main(): Promise<void> {
   const runs = await pool(tasks, concurrency, (result) => {
     done.push(result);
     console.log(
-      `[${done.length}/${tasks.length}] ${result.arm}\trep${result.rep}\t${result.prompt}\tcalls=${result.calls}${result.kinds.length ? `(${result.kinds.join(",")})` : ""}${result.rejectedCalls ? `\trejected=${result.rejectedCalls}` : ""}\tcandidates=${result.candidates.join(",") || "-"}\t${result.durationMs}ms${result.error ? `\tERROR ${result.error}` : ""}`
+      `[${done.length}/${tasks.length}] ${result.arm}\trep${result.rep}\t${result.prompt}\tcalls=${result.calls}${result.kinds.length ? `(${result.kinds.join(",")})` : ""}${result.rejectedCalls ? `\trejected=${result.rejectedCalls}` : ""}\tcandidates=${result.candidates.join(",") || "-"}\t${result.durationMs}ms${result.error ? `\tERROR ${result.error}` : ""}`,
     );
     if (out) void Bun.write(out, JSON.stringify(done, null, 2));
   });
@@ -1204,7 +1303,8 @@ async function main(): Promise<void> {
   if (out) await Bun.write(out, JSON.stringify(runs, null, 2));
   if (SUGGESTIONS) {
     const sdk = JSON.parse(readFileSync(join(dirname(SDK_ENTRY), "package.json"), "utf8")).version;
-    const text = `Bun ${Bun.version}; Claude Agent SDK ${sdk}; model ${MODEL}; credential ${credential.source}\n` +
+    const text =
+      `Bun ${Bun.version}; Claude Agent SDK ${sdk}; model ${MODEL}; credential ${credential.source}\n` +
       `Claude Code versions: ${[...new Set(runs.map((run) => run.claudeCode ?? "not reported"))].join(", ")}\n\n` +
       suggestionReport(runs.map((run) => run.suggestionTurn!));
     if (md) await Bun.write(md, text);

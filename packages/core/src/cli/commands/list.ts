@@ -1,6 +1,11 @@
 import type { SearchOptions } from "../../lib/types.js";
 import { filterSearch } from "../../lib/search-engine.js";
-import { DEFAULT_LIST_LIMIT, listLimitSchema, MAX_LIST_LIMIT, pageDocuments } from "../../lib/ops/read.js";
+import {
+  DEFAULT_LIST_LIMIT,
+  listLimitSchema,
+  MAX_LIST_LIMIT,
+  pageDocuments,
+} from "../../lib/ops/read.js";
 import { indexStaleness, staleWarning } from "../../lib/ops/staleness.js";
 import type { CoreCommand } from "../types.js";
 import { stringFlag } from "../flags.js";
@@ -30,7 +35,10 @@ const HELP = `brain list — list/browse documents
  */
 export function parseListLimit(raw: Flags[string] | undefined): number {
   if (raw === undefined) return DEFAULT_LIST_LIMIT;
-  const parsed = typeof raw === "string" && /^-?\d+$/.test(raw) ? listLimitSchema.safeParse(Number(raw)) : undefined;
+  const parsed =
+    typeof raw === "string" && /^-?\d+$/.test(raw)
+      ? listLimitSchema.safeParse(Number(raw))
+      : undefined;
   if (!parsed?.success) {
     throw new UsageError(`--limit must be a whole number from 1 to ${MAX_LIST_LIMIT}`);
   }
@@ -91,10 +99,13 @@ export const listCommand: CoreCommand = {
               cursor,
               overview: flags.overview === true,
             },
-            warnings
+            warnings,
           );
         } catch (e) {
-          if (e instanceof DocumentPageError) throw new UsageError(`${e.code === "invalid_prefix" ? "--path-prefix" : "--cursor"}: ${e.message}`);
+          if (e instanceof DocumentPageError)
+            throw new UsageError(
+              `${e.code === "invalid_prefix" ? "--path-prefix" : "--cursor"}: ${e.message}`,
+            );
           throw e;
         }
         emit(cli.json, page, () => {
@@ -105,7 +116,13 @@ export const listCommand: CoreCommand = {
           }
           console.log(`${page.documents.length} of ${page.total} document(s):\n`);
           for (const r of page.documents) {
-            const meta = [r.type, r.relevance, r.status || "active", ...(r.updated ? [`updated ${r.updated}`] : []), ...(r.deadline ? [`due ${r.deadline}`] : [])].join(" | ");
+            const meta = [
+              r.type,
+              r.relevance,
+              r.status || "active",
+              ...(r.updated ? [`updated ${r.updated}`] : []),
+              ...(r.deadline ? [`due ${r.deadline}`] : []),
+            ].join(" | ");
             console.log(`  ${r.path}`);
             console.log(`    ${r.title} (${meta})`);
             if (r.summary) console.log(`    ${r.summary}`);

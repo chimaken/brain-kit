@@ -66,7 +66,9 @@ const NAV: { label: string; icon: IconName }[] = [
  */
 export const TheWholeTable = meta.story({
   render: () => (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, width: "100%", maxWidth: 420 }}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 14, width: "100%", maxWidth: 420 }}
+    >
       {/* Button — role=button, ⏎ / space */}
       <Button label="Approve this edit" effect="enqueue" tone="affirm" onClick={fn()} />
 
@@ -83,7 +85,11 @@ export const TheWholeTable = meta.story({
       </div>
 
       {/* FilterRow — role=tab in a tablist, ←→ */}
-      <FilterRow items={["All", "Waiting", "Failed"].map((label) => ({ label, onClick: fn() }))} active={0} mono />
+      <FilterRow
+        items={["All", "Waiting", "Failed"].map((label) => ({ label, onClick: fn() }))}
+        active={0}
+        mono
+      />
 
       {/* ListRow — role=button, ⏎ */}
       <ListRow title="First light tomorrow" value="05:30" variant="card" onClick={fn()} />
@@ -94,7 +100,12 @@ export const TheWholeTable = meta.story({
       </div>
 
       {/* ActionCard — role=button */}
-      <ActionCard kind="approval" title="Rename the eagle note" body="It is filed under the wrong day." onClick={fn()} />
+      <ActionCard
+        kind="approval"
+        title="Rename the eagle note"
+        body="It is filed under the wrong day."
+        onClick={fn()}
+      />
 
       {/* Disclosure — role=button, ⏎ toggles */}
       <Disclosure label="Why this answer">
@@ -103,7 +114,12 @@ export const TheWholeTable = meta.story({
 
       {/* SideRail — role=tab, ↑↓ */}
       <div style={{ display: "flex", height: 200 }}>
-        <SideRail items={NAV.map((item) => ({ ...item, onClick: fn() }))} active={1} expanded status="connected" />
+        <SideRail
+          items={NAV.map((item) => ({ ...item, onClick: fn() }))}
+          active={1}
+          expanded
+          status="connected"
+        />
       </div>
 
       {/* TabBar — role=tab, ←→ */}
@@ -164,7 +180,9 @@ export const TheWholeTable = meta.story({
     // Nothing in the kit may set a positive tabIndex: one would reorder the
     // whole page rather than just itself, and the failure would look like a
     // bug in whatever component happened to come after it.
-    await expect(canvasElement.querySelectorAll('[tabindex]:not([tabindex="0"]):not([tabindex="-1"])')).toHaveLength(0);
+    await expect(
+      canvasElement.querySelectorAll('[tabindex]:not([tabindex="0"]):not([tabindex="-1"])'),
+    ).toHaveLength(0);
 
     for (let i = 1; i < stops.length; i += 1) {
       const order = stops[i - 1]!.compareDocumentPosition(stops[i]!);
@@ -191,9 +209,16 @@ export const TheWholeTable = meta.story({
       // Clipped control strips use the inside offset while keeping control
       // hover/pressed behavior. Their corner pixels are covered by focus frames.
       if (stop.classList.contains("bk-control-inset")) {
-        await expect({ el: shape(stop), ...ring(stop) }).toEqual({ el: shape(stop), ...CONTROL_RING, offset: "-2px" });
+        await expect({ el: shape(stop), ...ring(stop) }).toEqual({
+          el: shape(stop),
+          ...CONTROL_RING,
+          offset: "-2px",
+        });
       } else if (classes.includes("bk-control") || classes.includes("bk-switch")) {
-        await expect({ el: shape(stop), ...ring(stop) }).toEqual({ el: shape(stop), ...CONTROL_RING });
+        await expect({ el: shape(stop), ...ring(stop) }).toEqual({
+          el: shape(stop),
+          ...CONTROL_RING,
+        });
       } else if (classes.includes("bk-row")) {
         await expect({ el: shape(stop), ...ring(stop) }).toEqual({ el: shape(stop), ...ROW_RING });
       } else if (stop.tagName === "TEXTAREA") {
@@ -202,7 +227,9 @@ export const TheWholeTable = meta.story({
       } else {
         // A stop that carries neither class has no ring rule at all, which is
         // the one outcome this walk exists to make impossible.
-        await expect(`${shape(stop)} has no .bk-control / .bk-row / .bk-field class`).toBe("unreachable");
+        await expect(`${shape(stop)} has no .bk-control / .bk-row / .bk-field class`).toBe(
+          "unreachable",
+        );
       }
     }
   },
@@ -219,20 +246,28 @@ export const TheWholeTable = meta.story({
  */
 export const NothingIsReachableWithoutAHandler = meta.story({
   render: () => (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, width: "100%", maxWidth: 420 }}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 14, width: "100%", maxWidth: 420 }}
+    >
       <Button label="Approve this edit" effect="enqueue" tone="affirm" />
       <Toggle />
       <ChoiceOption title="omens/day-3651-eagle.md" selected mono mark />
       <FilterRow items={["All", "Waiting"].map((label) => ({ label }))} active={0} mono />
       <ListRow title="First light tomorrow" value="05:30" variant="card" />
       <FileRow label="omens" kind="open" meta="86" />
-      <ActionCard kind="fyi" title="Rename the eagle note" body="It is filed under the wrong day." />
+      <ActionCard
+        kind="fyi"
+        title="Rename the eagle note"
+        body="It is filed under the wrong day."
+      />
       <TabBar items={NAV} active={1} />
     </div>
   ),
   play: async ({ canvasElement, userEvent }) => {
     await expect(canvasElement.querySelectorAll("[tabindex]")).toHaveLength(0);
-    await expect(canvasElement.querySelectorAll(".bk-control, .bk-row, .bk-switch")).toHaveLength(0);
+    await expect(canvasElement.querySelectorAll(".bk-control, .bk-row, .bk-switch")).toHaveLength(
+      0,
+    );
 
     await userEvent.tab();
     await expect(canvasElement.contains(document.activeElement)).toBe(false);

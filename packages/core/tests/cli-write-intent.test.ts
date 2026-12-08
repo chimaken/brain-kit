@@ -65,8 +65,17 @@ async function indexedCorpus(): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "odysseus-ro-intent-"));
   cpSync(resolve("packages/core/fixtures/corpus"), dir, { recursive: true });
   const config = join(dir, "brain.config.ts");
-  writeFileSync(config, readFileSync(config, "utf8").replace('"@schlessera/brain"', JSON.stringify(resolve("packages/core/src/index.ts"))));
-  const indexed = await runCli(dir, ["index", "--force", "--json"], { ...keylessEnv(dir), BRAIN_ROOT: dir });
+  writeFileSync(
+    config,
+    readFileSync(config, "utf8").replace(
+      '"@schlessera/brain"',
+      JSON.stringify(resolve("packages/core/src/index.ts")),
+    ),
+  );
+  const indexed = await runCli(dir, ["index", "--force", "--json"], {
+    ...keylessEnv(dir),
+    BRAIN_ROOT: dir,
+  });
   expect(indexed.code, indexed.stderr).toBe(0);
   return dir;
 }
@@ -82,20 +91,52 @@ const BWRAP = Bun.which("bwrap") ?? "bwrap";
 async function readOnly(root: string, args: string[], writableIndex = false) {
   const index = join(root, ".brain-index");
   const child = Bun.spawn(
-    [BWRAP, "--unshare-net", "--die-with-parent", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
-      "--ro-bind", root, root, ...(writableIndex ? ["--bind", index, index] : []),
-      process.execPath, resolve("packages/core/src/cli/brain.ts"), ...args],
-    { cwd: process.cwd(), env: { ...keylessEnv(root), BRAIN_ROOT: root }, stdout: "pipe", stderr: "pipe" },
+    [
+      BWRAP,
+      "--unshare-net",
+      "--die-with-parent",
+      "--ro-bind",
+      "/",
+      "/",
+      "--proc",
+      "/proc",
+      "--dev",
+      "/dev",
+      "--ro-bind",
+      root,
+      root,
+      ...(writableIndex ? ["--bind", index, index] : []),
+      process.execPath,
+      resolve("packages/core/src/cli/brain.ts"),
+      ...args,
+    ],
+    {
+      cwd: process.cwd(),
+      env: { ...keylessEnv(root), BRAIN_ROOT: root },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
   );
-  const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  const [stdout, stderr, exit] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
   return { stdout, stderr, exit };
 }
 
 function refusedReadOnly(label: string, result: { stdout: string; stderr: string; exit: number }) {
   expect(result.exit, `${label}: exit (stdout=${result.stdout}, stderr=${result.stderr})`).toBe(2);
   let envelope: { ok?: boolean; error?: { code?: string } } = {};
-  try { envelope = JSON.parse(result.stdout); } catch { /* not the envelope */ }
-  expect(envelope.error?.code, `READ_ONLY_REFUSAL ${label}: ${result.stdout} ${result.stderr}`).toBe("read_only_brain");
+  try {
+    envelope = JSON.parse(result.stdout);
+  } catch {
+    /* not the envelope */
+  }
+  expect(
+    envelope.error?.code,
+    `READ_ONLY_REFUSAL ${label}: ${result.stdout} ${result.stderr}`,
+  ).toBe("read_only_brain");
 }
 
 describe("uninitialized directory (#1460)", () => {
@@ -104,11 +145,29 @@ describe("uninitialized directory (#1460)", () => {
     // Flags before the subcommand.
     ["hygiene --json reconcile", ["hygiene", "--json", "reconcile"]],
     ["hygiene --json dismiss", ["hygiene", "--json", "dismiss", "fact-drift-ithaca-0000", ...FP]],
-    ["hygiene --json snooze", ["hygiene", "--json", "snooze", "fact-drift-ithaca-0000", ...FP, "--until", "2026-07-20"]],
+    [
+      "hygiene --json snooze",
+      ["hygiene", "--json", "snooze", "fact-drift-ithaca-0000", ...FP, "--until", "2026-07-20"],
+    ],
     // Valid options before `--`, the positional subcommand after it.
     ["hygiene --json -- reconcile", ["hygiene", "--json", "--", "reconcile"]],
-    ["hygiene <options> -- dismiss", ["hygiene", ...FP, "--json", "--", "dismiss", "fact-drift-ithaca-0000"]],
-    ["hygiene <options> -- snooze", ["hygiene", ...FP, "--until", "2026-07-20", "--json", "--", "snooze", "fact-drift-ithaca-0000"]],
+    [
+      "hygiene <options> -- dismiss",
+      ["hygiene", ...FP, "--json", "--", "dismiss", "fact-drift-ithaca-0000"],
+    ],
+    [
+      "hygiene <options> -- snooze",
+      [
+        "hygiene",
+        ...FP,
+        "--until",
+        "2026-07-20",
+        "--json",
+        "--",
+        "snooze",
+        "fact-drift-ithaca-0000",
+      ],
+    ],
     // The other raw-position rows of the old classifier.
     ["geo --json map", ["geo", "--json", "map"]],
     ["geo -- map", ["geo", "--json", "--", "map"]],
@@ -124,8 +183,14 @@ describe("uninitialized directory (#1460)", () => {
   for (const [label, args] of refused) {
     test(`${label} refuses with the no-config diagnostic and leaves the tree unchanged`, async () => {
       const result = await inUninitialized(args);
-      expect(result.unchanged, `TREE_UNCHANGED ${label}: exit ${result.code}, stderr=${result.stderr}`).toBe(true);
-      expect(result.stderr, `NO_CONFIG_REFUSAL ${label}: exit ${result.code}, stdout=${result.stdout}`).toContain(NO_CONFIG);
+      expect(
+        result.unchanged,
+        `TREE_UNCHANGED ${label}: exit ${result.code}, stderr=${result.stderr}`,
+      ).toBe(true);
+      expect(
+        result.stderr,
+        `NO_CONFIG_REFUSAL ${label}: exit ${result.code}, stdout=${result.stdout}`,
+      ).toContain(NO_CONFIG);
       expect(result.code, label).toBe(1);
     }, 60_000);
   }
@@ -146,8 +211,12 @@ describe("uninitialized directory (#1460)", () => {
 
 describe("read-only mount (#4933)", () => {
   let root = "";
-  beforeAll(async () => { root = await indexedCorpus(); }, 120_000);
-  afterAll(() => { if (root) cleanup(root); });
+  beforeAll(async () => {
+    root = await indexedCorpus();
+  }, 120_000);
+  afterAll(() => {
+    if (root) cleanup(root);
+  });
 
   const writers: Array<[string, string[]]> = [
     ["process --all --dry-run", ["process", "--all", "--dry-run", "--json"]],
@@ -164,7 +233,13 @@ describe("read-only mount (#4933)", () => {
   ];
   for (const [label, args] of writers) {
     test(`${label} returns the structured refusal, exactly as without the flag`, async () => {
-      refusedReadOnly(`${label} (without the flag)`, await readOnly(root, args.filter((arg) => arg !== "--dry-run")));
+      refusedReadOnly(
+        `${label} (without the flag)`,
+        await readOnly(
+          root,
+          args.filter((arg) => arg !== "--dry-run"),
+        ),
+      );
       refusedReadOnly(label, await readOnly(root, args));
     }, 60_000);
   }
@@ -202,21 +277,37 @@ describe("the classification itself", () => {
 
   test("--dry-run changes the answer only for a command with a real preview", () => {
     const forms: Record<string, string[]> = {
-      config: ["media"], doctor: ["--fix"], geo: ["map"], graph: ["compute"], hygiene: ["reconcile"],
-      skills: ["sync"], storage: ["pack"], sync: ["stash"], tags: ["--apply"],
+      config: ["media"],
+      doctor: ["--fix"],
+      geo: ["map"],
+      graph: ["compute"],
+      hygiene: ["reconcile"],
+      skills: ["sync"],
+      storage: ["pack"],
+      sync: ["stash"],
+      tags: ["--apply"],
     };
     for (const command of Object.keys(WRITE_INTENT)) {
       const args = forms[command] ?? [];
       expect(writesBrain(command, args), `WRITES ${command} ${args.join(" ")}`).toBe(true);
-      expect(writesBrain(command, [...args, "--dry-run"]), `DRY_RUN ${command}`).toBe(!PREVIEWS.has(command));
+      expect(writesBrain(command, [...args, "--dry-run"]), `DRY_RUN ${command}`).toBe(
+        !PREVIEWS.has(command),
+      );
       // storage's own parser has no `--`: `storage pack -- --dry-run` is its usage error, not a write.
-      if (command !== "storage") expect(writesBrain(command, [...args, "--", "--dry-run"]), `LITERAL_DRY_RUN ${command}`).toBe(true);
+      if (command !== "storage")
+        expect(
+          writesBrain(command, [...args, "--", "--dry-run"]),
+          `LITERAL_DRY_RUN ${command}`,
+        ).toBe(true);
     }
   });
 
   test("hygiene next is a preview under --dry-run, like reconcile", () => {
     expect(writesBrain("hygiene", ["next"]), "NEXT_WRITES").toBe(true);
-    expect(writesBrain("hygiene", ["next", "--finding", "fact-drift-ithaca-0000", "--dry-run"]), "NEXT_DRY_RUN_PREVIEW").toBe(false);
+    expect(
+      writesBrain("hygiene", ["next", "--finding", "fact-drift-ithaca-0000", "--dry-run"]),
+      "NEXT_DRY_RUN_PREVIEW",
+    ).toBe(false);
     expect(writesBrain("hygiene", ["next", "--", "--dry-run"]), "NEXT_LITERAL_DRY_RUN").toBe(true);
   });
 });

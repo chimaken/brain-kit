@@ -30,18 +30,46 @@ const run: ReportRun = {
 
 function span(over: Partial<ActivitySpan>): ActivitySpan {
   return {
-    spanId: "s-root", runId: "run-odysseus-7f3c", name: "cron:Penelope loom ledger", kind: "cron", origin: "cron",
-    sessionId: "session-telemachus", jobName: "Penelope loom ledger", startedAt: Date.parse("2026-07-12T06:00:00Z"),
+    spanId: "s-root",
+    runId: "run-odysseus-7f3c",
+    name: "cron:Penelope loom ledger",
+    kind: "cron",
+    origin: "cron",
+    sessionId: "session-telemachus",
+    jobName: "Penelope loom ledger",
+    startedAt: Date.parse("2026-07-12T06:00:00Z"),
     ...over,
   } as ActivitySpan;
 }
 
 const spans: ActivitySpan[] = [
   span({ outcome: "timeout", outcomeReason: `root reason ${SECRET}` }),
-  span({ spanId: "s-1", parentSpanId: "s-root", kind: "tool", toolName: "Read", name: `Read ${PATH}`, outcome: "success" }),
-  span({ spanId: "s-2", parentSpanId: "s-root", kind: "tool", toolName: "Bash", name: `Bash cat ${PATH}`, outcome: "timeout",
-    outcomeReason: PROSE, attrs: { command: `curl https://${HOST}/?key=${SECRET}` } }),
-  span({ spanId: "s-3", parentSpanId: "s-root", kind: "tool", toolName: "mcp__penelope_private__weave", name: "weave", outcome: "error" }),
+  span({
+    spanId: "s-1",
+    parentSpanId: "s-root",
+    kind: "tool",
+    toolName: "Read",
+    name: `Read ${PATH}`,
+    outcome: "success",
+  }),
+  span({
+    spanId: "s-2",
+    parentSpanId: "s-root",
+    kind: "tool",
+    toolName: "Bash",
+    name: `Bash cat ${PATH}`,
+    outcome: "timeout",
+    outcomeReason: PROSE,
+    attrs: { command: `curl https://${HOST}/?key=${SECRET}` },
+  }),
+  span({
+    spanId: "s-3",
+    parentSpanId: "s-root",
+    kind: "tool",
+    toolName: "mcp__penelope_private__weave",
+    name: "weave",
+    outcome: "error",
+  }),
 ];
 
 const ctx = { client: "0.41.2", server: { release: "0.41.2", sourceCommit: "a1b2c3d" } };
@@ -65,20 +93,39 @@ describe("the default body is an allowlist", () => {
       "failed steps: Bash, other tool",
       "billing: subscription",
     ]);
-    expect(body).toStartWith("## What were you doing?\n\n## Steps to reproduce\n1.\n\n## Expected\n\n## Actual\n");
+    expect(body).toStartWith(
+      "## What were you doing?\n\n## Steps to reproduce\n1.\n\n## Expected\n\n## Actual\n",
+    );
   });
 
   test("secrets, paths, hosts, private prose, job names, IDs and payloads are absent by default", () => {
-    const body = activityReportBody(run, { state: "retained", spans }, ctx) + activityReportTitle(run);
+    const body =
+      activityReportBody(run, { state: "retained", spans }, ctx) + activityReportTitle(run);
     expect(body.length).toBeGreaterThan(100);
-    for (const leak of [SECRET, PATH, HOST, PROSE, "Penelope", "loom", "run-odysseus-7f3c", "session-telemachus",
-      "s-root", "weave", "curl", "root reason"]) {
+    for (const leak of [
+      SECRET,
+      PATH,
+      HOST,
+      PROSE,
+      "Penelope",
+      "loom",
+      "run-odysseus-7f3c",
+      "session-telemachus",
+      "s-root",
+      "weave",
+      "curl",
+      "root reason",
+    ]) {
       expect(body).not.toContain(leak);
     }
   });
 
   test("untrusted outcome and origin values never print as given", () => {
-    const hostile = { ...run, origin: "<img src=x onerror=alert(1)>" as ReportRun["origin"], outcome: "success" as const };
+    const hostile = {
+      ...run,
+      origin: "<img src=x onerror=alert(1)>" as ReportRun["origin"],
+      outcome: "success" as const,
+    };
     const body = activityReportBody(hostile, { state: "pruned" }, ctx);
     expect(body).toContain("origin: other");
     expect(body).not.toContain("<img");
@@ -89,11 +136,31 @@ describe("the default body is an allowlist", () => {
 test("pi's built-in file and shell tools keep their names; its other tools do not", () => {
   const pi = [
     span({}),
-    span({ spanId: "p-1", parentSpanId: "s-root", kind: "tool", toolName: "bash", outcome: "error" }),
-    span({ spanId: "p-2", parentSpanId: "s-root", kind: "tool", toolName: "edit_file", outcome: "timeout" }),
-    span({ spanId: "p-3", parentSpanId: "s-root", kind: "tool", toolName: "brain_penelope_private", outcome: "error" }),
+    span({
+      spanId: "p-1",
+      parentSpanId: "s-root",
+      kind: "tool",
+      toolName: "bash",
+      outcome: "error",
+    }),
+    span({
+      spanId: "p-2",
+      parentSpanId: "s-root",
+      kind: "tool",
+      toolName: "edit_file",
+      outcome: "timeout",
+    }),
+    span({
+      spanId: "p-3",
+      parentSpanId: "s-root",
+      kind: "tool",
+      toolName: "brain_penelope_private",
+      outcome: "error",
+    }),
   ];
-  expect(activityReportBody(run, { state: "retained", spans: pi }, ctx)).toContain("\nfailed steps: bash, edit_file, other tool\n");
+  expect(activityReportBody(run, { state: "retained", spans: pi }, ctx)).toContain(
+    "\nfailed steps: bash, edit_file, other tool\n",
+  );
 });
 
 describe("limited records are honest", () => {
@@ -105,7 +172,9 @@ describe("limited records are honest", () => {
   });
 
   test("a row's pruned summary says so before anything is read", () => {
-    expect(activityReportBody({ ...run, detailPruned: true }, { state: "loading" }, ctx)).toContain("record: rollup only (detail pruned)");
+    expect(activityReportBody({ ...run, detailPruned: true }, { state: "loading" }, ctx)).toContain(
+      "record: rollup only (detail pruned)",
+    );
   });
 
   test("not found: says so, and claims no steps", () => {
@@ -115,8 +184,12 @@ describe("limited records are honest", () => {
   });
 
   test("offline: the steps are not loaded, in words", () => {
-    expect(activityReportBody(run, { state: "unloaded", offline: true }, ctx)).toContain("failed steps: not loaded (offline)");
-    expect(activityReportBody(run, { state: "unloaded", offline: false }, ctx)).toContain("failed steps: not loaded\n");
+    expect(activityReportBody(run, { state: "unloaded", offline: true }, ctx)).toContain(
+      "failed steps: not loaded (offline)",
+    );
+    expect(activityReportBody(run, { state: "unloaded", offline: false }, ctx)).toContain(
+      "failed steps: not loaded\n",
+    );
   });
 
   test("while loading nothing is claimed about the record", () => {
@@ -126,7 +199,11 @@ describe("limited records are honest", () => {
   });
 
   test("unknown duration and billing are omitted", () => {
-    const body = activityReportBody({ ...run, durationMs: null, billingMode: undefined }, { state: "pruned" }, ctx);
+    const body = activityReportBody(
+      { ...run, durationMs: null, billingMode: undefined },
+      { state: "pruned" },
+      ctx,
+    );
     expect(body).not.toContain("duration:");
     expect(body).not.toContain("billing:");
   });
@@ -145,7 +222,11 @@ describe("version lines (acceptance check 11, amended)", () => {
   });
 
   test("a source commit is never presented as a release", () => {
-    const body = activityReportBody(run, { state: "pruned" }, { client: null, server: { release: "dev", sourceCommit: "a1b2c3d" } });
+    const body = activityReportBody(
+      run,
+      { state: "pruned" },
+      { client: null, server: { release: "dev", sourceCommit: "a1b2c3d" } },
+    );
     expect(body).not.toMatch(/^server: /m);
     expect(body).toContain("server commit: a1b2c3d");
     expect(body).not.toContain("client:");
@@ -167,11 +248,15 @@ describe("opt-in inclusions", () => {
     const shown = block.split("\n")[1]!;
     expect(long.failureReason.length).toBeGreaterThan(4000);
     expect(shown.length).toBe(INCLUDED_TEXT_CAP);
-    expect(block).toContain(`[${long.failureReason.length - INCLUDED_TEXT_CAP} characters not included]`);
+    expect(block).toContain(
+      `[${long.failureReason.length - INCLUDED_TEXT_CAP} characters not included]`,
+    );
   });
 
   test("falls back to the failed root span's reason, else offers nothing", () => {
-    expect(failureReasonInclusion({ ...run, failureReason: null }, spans)).toContain("root reason [redacted credential]");
+    expect(failureReasonInclusion({ ...run, failureReason: null }, spans)).toContain(
+      "root reason [redacted credential]",
+    );
     expect(failureReasonInclusion({ ...run, failureReason: null }, null)).toBeNull();
   });
 
@@ -182,7 +267,10 @@ describe("opt-in inclusions", () => {
   });
 
   test("a job name is operator text: redacted and visibly capped like the reason", () => {
-    const named = jobNameInclusion({ ...run, jobName: `sync ${PATH} via ${HOST} token=${SECRET}` })!;
+    const named = jobNameInclusion({
+      ...run,
+      jobName: `sync ${PATH} via ${HOST} token=${SECRET}`,
+    })!;
     expect(named).toStartWith("job: sync [redacted path]");
     for (const leak of [PATH, HOST, SECRET]) expect(named).not.toContain(leak);
     const long = jobNameInclusion({ ...run, jobName: "Scylla ".repeat(600).trim() })!;

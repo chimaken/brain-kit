@@ -41,11 +41,7 @@ const SELECTORS: SiteSelectors = {
 
 describe("extractCards", () => {
   test("reads each card, absolutizes hrefs, and skips optional fields", () => {
-    const records = extractCards(
-      parseHtml(LISTING),
-      SELECTORS,
-      "https://jobs.example.com/list"
-    );
+    const records = extractCards(parseHtml(LISTING), SELECTORS, "https://jobs.example.com/list");
 
     expect(records.length).toBe(2);
     expect(records[0]).toEqual({
@@ -64,7 +60,10 @@ describe("extractCards", () => {
     // downstream is worse than a missing one, because it looks like data.
     const records = extractCards(parseHtml(LISTING), SELECTORS, "https://jobs.example.com/list");
     expect(records).toHaveLength(2);
-    expect(records.map((r) => r.company)).toEqual(["Ithaca Shipwrights GmbH", "Phaeacian Fleet AG"]);
+    expect(records.map((r) => r.company)).toEqual([
+      "Ithaca Shipwrights GmbH",
+      "Phaeacian Fleet AG",
+    ]);
   });
 
   test("fallbacks cover a site that uses two layouts", () => {
@@ -82,7 +81,7 @@ describe("extractCards", () => {
         },
         required: ["title"],
       },
-      "https://example.com/"
+      "https://example.com/",
     );
     expect(records.map((r) => r.title)).toEqual(["Modern", "Legacy"]);
   });
@@ -211,15 +210,23 @@ describe("explicit adapter outcomes", () => {
     try {
       outcomes = await runAdapters({
         adapters: [probe("bad-options", false, seen), probe("later", false, seen)],
-        client: new ScrapeClient({ respectRobots: false }), browser: false,
+        client: new ScrapeClient({ respectRobots: false }),
+        browser: false,
         optionsFor(adapter) {
           if (adapter.id === "bad-options") throw new Error("fixture option failure");
           return {};
         },
       });
-    } catch (error) { thrown = error; }
+    } catch (error) {
+      thrown = error;
+    }
     expect(thrown).toBeUndefined();
-    expect(outcomes[0]).toMatchObject({ id: "bad-options", items: [], status: "not_run", errors: ["fixture option failure"] });
+    expect(outcomes[0]).toMatchObject({
+      id: "bad-options",
+      items: [],
+      status: "not_run",
+      errors: ["fixture option failure"],
+    });
     expect(outcomes[1]).toMatchObject({ id: "later", items: ["later-item"], status: "ok" });
     expect(seen).toEqual(["later:http"]);
   });
@@ -229,28 +236,54 @@ describe("explicit adapter outcomes", () => {
       const http = new ScrapeClient({ respectRobots: false });
       const seen: string[] = [];
       let closes = 0;
-      const browser = { async load<T>() { return undefined as T; }, async close() { closes++; } };
+      const browser = {
+        async load<T>() {
+          return undefined as T;
+        },
+        async close() {
+          closes++;
+        },
+      };
       const create = spyOn(browserFactory, "createBrowserSession").mockReturnValue(browser);
       try {
         const outcomes = await runAdapters({
-          adapters: [probe("browser", true, seen), probe("http", false, seen)], client: http,
+          adapters: [probe("browser", true, seen), probe("http", false, seen)],
+          client: http,
           optionsFor(adapter) {
             if (failOptions && adapter.id === "browser") throw new Error("fixture options failed");
             return {};
           },
         });
-        expect(outcomes.map((outcome) => outcome.status)).toEqual(failOptions ? ["not_run", "ok"] : ["ok", "ok"]);
+        expect(outcomes.map((outcome) => outcome.status)).toEqual(
+          failOptions ? ["not_run", "ok"] : ["ok", "ok"],
+        );
         expect(closes).toBe(1);
         expect(create).toHaveBeenCalledTimes(1);
-        expect(create.mock.calls[0][0]).toMatchObject({ robots: http.robots, rateLimiter: http.rateLimiter, userAgent: http.userAgent });
-      } finally { create.mockRestore(); }
+        expect(create.mock.calls[0][0]).toMatchObject({
+          robots: http.robots,
+          rateLimiter: http.rateLimiter,
+          userAgent: http.userAgent,
+        });
+      } finally {
+        create.mockRestore();
+      }
     });
   }
 
   test("needsBrowser limits browser context to the requesting adapter", async () => {
     const seen: string[] = [];
-    const browser = { async load<T>() { return undefined as T; }, async close() { throw new Error("caller-owned browser must stay open"); } };
-    await runAdapters({ adapters: [probe("browser", true, seen), probe("http", false, seen)], browser });
+    const browser = {
+      async load<T>() {
+        return undefined as T;
+      },
+      async close() {
+        throw new Error("caller-owned browser must stay open");
+      },
+    };
+    await runAdapters({
+      adapters: [probe("browser", true, seen), probe("http", false, seen)],
+      browser,
+    });
     expect(seen).toEqual(["browser:browser", "http:http"]);
   });
 });

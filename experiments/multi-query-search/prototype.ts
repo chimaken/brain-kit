@@ -6,7 +6,7 @@
  *
  * Every query runs through the same ranking `brain_search` uses: the
  * reranker selection and option mapping of (`searchDocuments`,
- * `packages/core/src/lib/ops/read.ts:59-106`) over `hybridSearch`. The only
+ * `packages/core/src/lib/ops/read.ts`) over `hybridSearch`. The only
  * addition is a #3644 path scope, pushed into the candidate pool through
  * `SearchOptions.paths` exactly as `assembleContext` pushes it, so a scoped
  * query ranks the scope's documents rather than filtering a cut list.
@@ -55,12 +55,19 @@ export interface DocumentFields {
 }
 
 /** One hit of one query: its own rank and its own score, never another query's. */
-export interface Hit { rank: number; path: string; score: number | null; snippet: string | null }
+export interface Hit {
+  rank: number;
+  path: string;
+  score: number | null;
+  snippet: string | null;
+}
 export type FullHit = Hit & DocumentFields;
 
 export type QueryItem =
   | {
-      index: number; id: string; status: "ok";
+      index: number;
+      id: string;
+      status: "ok";
       hits: Array<Hit | FullHit>;
       returned: number;
       /** Hits the search ranked but the call's budget left out. */
@@ -71,7 +78,13 @@ export type QueryItem =
       warnings?: number[];
     }
   | { index: number; id: string; status: "duplicate"; of: number }
-  | { index: number; id: string; status: "error"; code: "invalid_query" | "search_failed"; message: string };
+  | {
+      index: number;
+      id: string;
+      status: "error";
+      code: "invalid_query" | "search_failed";
+      message: string;
+    };
 
 export interface SearchManyResult {
   queries: QueryItem[];
@@ -102,51 +115,97 @@ export interface SearchManyOptions {
   between?: (index: number) => void;
 }
 
-const intIn = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+const intIn = (v: unknown, lo: number, hi: number) =>
+  typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
 
 /** Structural checks: a failure rejects the whole call, never clamps it. */
 function validate(input: SearchManyInput): void {
   const q = input.queries;
-  if (!Array.isArray(q) || q.length < 1 || q.length > MAX_QUERIES) throw new SearchManyRequestError(`queries must hold 1 to ${MAX_QUERIES} entries`);
+  if (!Array.isArray(q) || q.length < 1 || q.length > MAX_QUERIES)
+    throw new SearchManyRequestError(`queries must hold 1 to ${MAX_QUERIES} entries`);
   const ids = new Set<string>();
   for (const [i, entry] of q.entries()) {
-    if (typeof entry.id !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(entry.id)) throw new SearchManyRequestError(`queries[${i}].id must be 1 to ${MAX_ID_CHARS} of A-Z a-z 0-9 _ . -`);
-    if (ids.has(entry.id)) throw new SearchManyRequestError(`queries[${i}].id ${JSON.stringify(entry.id)} repeats an earlier id`);
+    if (typeof entry.id !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(entry.id))
+      throw new SearchManyRequestError(
+        `queries[${i}].id must be 1 to ${MAX_ID_CHARS} of A-Z a-z 0-9 _ . -`,
+      );
+    if (ids.has(entry.id))
+      throw new SearchManyRequestError(
+        `queries[${i}].id ${JSON.stringify(entry.id)} repeats an earlier id`,
+      );
     ids.add(entry.id);
-    if (typeof entry.query !== "string" || entry.query.length > 1_024) throw new SearchManyRequestError(`queries[${i}].query must be a string of at most 1024 chars`);
-    if (entry.limit !== undefined && !intIn(entry.limit, 1, MAX_QUERY_LIMIT)) throw new SearchManyRequestError(`queries[${i}].limit must be an integer from 1 to ${MAX_QUERY_LIMIT}`);
+    if (typeof entry.query !== "string" || entry.query.length > 1_024)
+      throw new SearchManyRequestError(
+        `queries[${i}].query must be a string of at most 1024 chars`,
+      );
+    if (entry.limit !== undefined && !intIn(entry.limit, 1, MAX_QUERY_LIMIT))
+      throw new SearchManyRequestError(
+        `queries[${i}].limit must be an integer from 1 to ${MAX_QUERY_LIMIT}`,
+      );
   }
-  if (input.max_total_results !== undefined && !intIn(input.max_total_results, 1, MAX_TOTAL_RESULTS)) throw new SearchManyRequestError(`max_total_results must be an integer from 1 to ${MAX_TOTAL_RESULTS}`);
-  if (input.max_total_chars !== undefined && !intIn(input.max_total_chars, MIN_TOTAL_CHARS, MAX_TOTAL_CHARS)) throw new SearchManyRequestError(`max_total_chars must be an integer from ${MIN_TOTAL_CHARS} to ${MAX_TOTAL_CHARS}`);
+  if (
+    input.max_total_results !== undefined &&
+    !intIn(input.max_total_results, 1, MAX_TOTAL_RESULTS)
+  )
+    throw new SearchManyRequestError(
+      `max_total_results must be an integer from 1 to ${MAX_TOTAL_RESULTS}`,
+    );
+  if (
+    input.max_total_chars !== undefined &&
+    !intIn(input.max_total_chars, MIN_TOTAL_CHARS, MAX_TOTAL_CHARS)
+  )
+    throw new SearchManyRequestError(
+      `max_total_chars must be an integer from ${MIN_TOTAL_CHARS} to ${MAX_TOTAL_CHARS}`,
+    );
 }
 
 /** The fields that decide a query's answer; equal keys are duplicates whatever their ids. */
 function queryKey(q: NamedQuery): string {
   const { id: _id, ...rest } = q;
-  const norm: Record<string, unknown> = { ...rest, limit: rest.limit ?? DEFAULT_QUERY_LIMIT, mode: rest.mode ?? "hybrid" };
+  const norm: Record<string, unknown> = {
+    ...rest,
+    limit: rest.limit ?? DEFAULT_QUERY_LIMIT,
+    mode: rest.mode ?? "hybrid",
+  };
   if (norm.include_archived === false) delete norm.include_archived;
-  return JSON.stringify(Object.keys(norm).sort().map(k => [k, norm[k]]));
+  return JSON.stringify(
+    Object.keys(norm)
+      .sort()
+      .map((k) => [k, norm[k]]),
+  );
 }
 
 /** The indexed paths a scoped query may return, as `assembleContext`'s `scopedPaths` draws them. */
 function scopedPaths(db: Database, scope: ContextScope): NonNullable<SearchOptions["paths"]> {
-  const paths = (db.prepare("SELECT path FROM documents").all() as Array<{ path: string }>).map(r => r.path);
-  return scope.include ? { allow: paths.filter(p => scope.allows(p)) } : { deny: paths.filter(p => scope.excludes(p)) };
+  const paths = (db.prepare("SELECT path FROM documents").all() as Array<{ path: string }>).map(
+    (r) => r.path,
+  );
+  return scope.include
+    ? { allow: paths.filter((p) => scope.allows(p)) }
+    : { deny: paths.filter((p) => scope.excludes(p)) };
 }
 
 /** One query as `brain_search` runs it, plus an optional pushed-down scope. */
-async function runQuery(deps: ReadDeps, q: NamedQuery, scope: ContextScope | null): Promise<{ hits: FullHit[]; warnings: string[] }> {
+async function runQuery(
+  deps: ReadDeps,
+  q: NamedQuery,
+  scope: ContextScope | null,
+): Promise<{ hits: FullHit[]; warnings: string[] }> {
   const setup = rerankSetup(deps.brain.config?.reranker, undefined);
   const opts: SearchOptions = {
     query: q.query,
     mode: q.mode ?? "hybrid",
     rerank: setup.rerank,
-    type: q.type, tag: q.tag, relevance: q.relevance,
+    type: q.type,
+    tag: q.tag,
+    relevance: q.relevance,
     includeArchived: q.include_archived ?? false,
     assetsOnly: false,
     limit: q.limit ?? DEFAULT_QUERY_LIMIT,
-    updatedSince: q.updated_since, updatedBefore: q.updated_before,
-    deadlineFrom: q.deadline_from, deadlineTo: q.deadline_to,
+    updatedSince: q.updated_since,
+    updatedBefore: q.updated_before,
+    deadlineFrom: q.deadline_from,
+    deadlineTo: q.deadline_to,
     sort: q.sort,
     ...(scope ? { paths: scopedPaths(deps.db, scope) } : {}),
   };
@@ -158,9 +217,18 @@ async function runQuery(deps: ReadDeps, q: NamedQuery, scope: ContextScope | nul
   if (setup.warning) warnings.unshift(setup.warning);
   return {
     hits: results.map((r, i) => ({
-      rank: i + 1, path: r.path, score: r.score ?? null, snippet: r.snippet ?? null,
-      title: r.title, type: r.type, relevance: r.relevance ?? null, status: r.status ?? null, summary: r.summary ?? null,
-      updated: r.updated ?? null, deadline: r.deadline ?? null, tags: r.tags ?? null,
+      rank: i + 1,
+      path: r.path,
+      score: r.score ?? null,
+      snippet: r.snippet ?? null,
+      title: r.title,
+      type: r.type,
+      relevance: r.relevance ?? null,
+      status: r.status ?? null,
+      summary: r.summary ?? null,
+      updated: r.updated ?? null,
+      deadline: r.deadline ?? null,
+      tags: r.tags ?? null,
       ...(r.supersededBy ? { supersededBy: r.supersededBy } : {}),
     })),
     warnings,
@@ -173,9 +241,16 @@ const splitHit = (h: FullHit): { hit: Hit; doc: DocumentFields } => {
 };
 
 /** Messages never carry a host path: the core error text names only the input. */
-const safeMessage = (e: unknown, root: string) => String((e as Error)?.message ?? e).split(root).join("<brain-root>");
+const safeMessage = (e: unknown, root: string) =>
+  String((e as Error)?.message ?? e)
+    .split(root)
+    .join("<brain-root>");
 
-export async function searchManyPrototype(deps: ReadDeps, input: SearchManyInput, opts: SearchManyOptions = {}): Promise<SearchManyResult> {
+export async function searchManyPrototype(
+  deps: ReadDeps,
+  input: SearchManyInput,
+  opts: SearchManyOptions = {},
+): Promise<SearchManyResult> {
   validate(input);
   const maxChars = input.max_total_chars ?? DEFAULT_TOTAL_CHARS;
   const maxResults = input.max_total_results ?? DEFAULT_TOTAL_RESULTS;
@@ -184,9 +259,18 @@ export async function searchManyPrototype(deps: ReadDeps, input: SearchManyInput
   const signal = opts.signal;
 
   const warnings: string[] = [];
-  const warningIndex = (w: string) => { let i = warnings.indexOf(w); if (i < 0) { warnings.push(w); i = warnings.length - 1; } return i; };
+  const warningIndex = (w: string) => {
+    let i = warnings.indexOf(w);
+    if (i < 0) {
+      warnings.push(w);
+      i = warnings.length - 1;
+    }
+    return i;
+  };
   const seen = new Map<string, number>();
-  type Pending = { kind: "ok"; index: number; id: string; all: FullHit[]; limit: number; warnings: number[] } | Exclude<QueryItem, { status: "ok" }>;
+  type Pending =
+    | { kind: "ok"; index: number; id: string; all: FullHit[]; limit: number; warnings: number[] }
+    | Exclude<QueryItem, { status: "ok" }>;
   const pending: Pending[] = [];
 
   const snapshot = opts.snapshot ?? true;
@@ -196,23 +280,47 @@ export async function searchManyPrototype(deps: ReadDeps, input: SearchManyInput
       signal?.throwIfAborted();
       const key = queryKey(q);
       const first = seen.get(key);
-      if (first !== undefined) { pending.push({ index, id: q.id, status: "duplicate", of: first }); continue; }
+      if (first !== undefined) {
+        pending.push({ index, id: q.id, status: "duplicate", of: first });
+        continue;
+      }
       seen.set(key, index);
       let scope: ContextScope | null;
-      try { scope = parseContextScope({ include: q.include, exclude: q.exclude }); } catch (e) {
-        pending.push({ index, id: q.id, status: "error", code: "invalid_query", message: safeMessage(e, deps.brain.root) });
+      try {
+        scope = parseContextScope({ include: q.include, exclude: q.exclude });
+      } catch (e) {
+        pending.push({
+          index,
+          id: q.id,
+          status: "error",
+          code: "invalid_query",
+          message: safeMessage(e, deps.brain.root),
+        });
         continue;
       }
       work.searches++;
       if ((q.mode ?? "hybrid") !== "fts") work.vectorLaneRequested++;
       try {
         const { hits, warnings: w } = await runQuery(deps, q, scope);
-        pending.push({ kind: "ok", index, id: q.id, all: hits, limit: q.limit ?? DEFAULT_QUERY_LIMIT, warnings: w.map(warningIndex) });
+        pending.push({
+          kind: "ok",
+          index,
+          id: q.id,
+          all: hits,
+          limit: q.limit ?? DEFAULT_QUERY_LIMIT,
+          warnings: w.map(warningIndex),
+        });
       } catch (e) {
         // assertSearchOptions throws on an invalid date or sort before any lane runs.
         const message = safeMessage(e, deps.brain.root);
         const invalid = /must be|invalid|unknown sort|YYYY-MM-DD/i.test(message);
-        pending.push({ index, id: q.id, status: "error", code: invalid ? "invalid_query" : "search_failed", message });
+        pending.push({
+          index,
+          id: q.id,
+          status: "error",
+          code: invalid ? "invalid_query" : "search_failed",
+          message,
+        });
       }
       opts.between?.(index);
     }
@@ -222,22 +330,46 @@ export async function searchManyPrototype(deps: ReadDeps, input: SearchManyInput
   }
 
   // The answer, empty, with every count at its widest: the reserve the fill never eats into.
-  const items: QueryItem[] = pending.map(p => "kind" in p
-    ? { index: p.index, id: p.id, status: "ok" as const, hits: [], returned: 0, omitted: 0, limit_reached: p.all.length >= p.limit, ...(p.warnings.length ? { warnings: p.warnings } : {}) }
-    : p);
+  const items: QueryItem[] = pending.map((p) =>
+    "kind" in p
+      ? {
+          index: p.index,
+          id: p.id,
+          status: "ok" as const,
+          hits: [],
+          returned: 0,
+          omitted: 0,
+          limit_reached: p.all.length >= p.limit,
+          ...(p.warnings.length ? { warnings: p.warnings } : {}),
+        }
+      : p,
+  );
   const documents: Record<string, DocumentFields> = {};
   const result: SearchManyResult = {
-    queries: items, ...(dedupe === "documents" ? { documents } : {}),
-    truncated: true, max_total_results: maxResults, max_total_chars: maxChars, warnings,
+    queries: items,
+    ...(dedupe === "documents" ? { documents } : {}),
+    truncated: true,
+    max_total_results: maxResults,
+    max_total_chars: maxChars,
+    warnings,
   };
-  const widest = JSON.stringify({ ...result, queries: items.map((it, i) => {
-    const p = pending[i]!;
-    return "kind" in p && it.status === "ok" ? { ...it, returned: p.all.length, omitted: p.all.length } : it;
-  }) }).length;
-  if (widest > maxChars) throw new SearchManyRequestError(`max_total_chars ${maxChars} cannot hold the answer's envelope (${widest} chars)`);
+  const widest = JSON.stringify({
+    ...result,
+    queries: items.map((it, i) => {
+      const p = pending[i]!;
+      return "kind" in p && it.status === "ok"
+        ? { ...it, returned: p.all.length, omitted: p.all.length }
+        : it;
+    }),
+  }).length;
+  if (widest > maxChars)
+    throw new SearchManyRequestError(
+      `max_total_chars ${maxChars} cannot hold the answer's envelope (${widest} chars)`,
+    );
 
-  let size = widest, total = 0;
-  const live = pending.map(p => ("kind" in p ? { p, next: 0, stopped: false } : null));
+  let size = widest,
+    total = 0;
+  const live = pending.map((p) => ("kind" in p ? { p, next: 0, stopped: false } : null));
   const tryAdd = (slot: NonNullable<(typeof live)[number]>): boolean => {
     const item = items[slot.p.index] as Extract<QueryItem, { status: "ok" }>;
     const full = (slot.p as Extract<Pending, { kind: "ok" }>).all[slot.next]!;
@@ -245,19 +377,31 @@ export async function searchManyPrototype(deps: ReadDeps, input: SearchManyInput
     const entry = dedupe === "documents" ? hit : full;
     let cost = JSON.stringify(entry).length + (item.hits.length > 0 ? 1 : 0);
     const newDoc = dedupe === "documents" && !(full.path in documents);
-    if (newDoc) cost += JSON.stringify(full.path).length + 1 + JSON.stringify(doc).length + (Object.keys(documents).length > 0 ? 1 : 0);
+    if (newDoc)
+      cost +=
+        JSON.stringify(full.path).length +
+        1 +
+        JSON.stringify(doc).length +
+        (Object.keys(documents).length > 0 ? 1 : 0);
     if (total >= maxResults || size + cost > maxChars) return false;
     item.hits.push(entry);
     if (newDoc) documents[full.path] = doc;
-    size += cost; total++; slot.next++;
+    size += cost;
+    total++;
+    slot.next++;
     return true;
   };
-  const remaining = (s: NonNullable<(typeof live)[number]>) => !s.stopped && s.next < (s.p as Extract<Pending, { kind: "ok" }>).all.length;
+  const remaining = (s: NonNullable<(typeof live)[number]>) =>
+    !s.stopped && s.next < (s.p as Extract<Pending, { kind: "ok" }>).all.length;
   if ((opts.strategy ?? "fair") === "fair") {
     // Rank 1 of every query, then rank 2, ...; a query stops at its first hit that does not fit, so it returns a prefix.
     for (let progressed = true; progressed;) {
       progressed = false;
-      for (const s of live) if (s && remaining(s)) { if (tryAdd(s)) progressed = true; else s.stopped = true; }
+      for (const s of live)
+        if (s && remaining(s)) {
+          if (tryAdd(s)) progressed = true;
+          else s.stopped = true;
+        }
     }
   } else {
     for (const s of live) if (s) while (remaining(s)) if (!tryAdd(s)) s.stopped = true;
@@ -268,7 +412,7 @@ export async function searchManyPrototype(deps: ReadDeps, input: SearchManyInput
     item.returned = item.hits.length;
     item.omitted = (s.p as Extract<Pending, { kind: "ok" }>).all.length - item.returned;
   }
-  result.truncated = items.some(it => it.status === "ok" && it.omitted > 0);
+  result.truncated = items.some((it) => it.status === "ok" && it.omitted > 0);
   return result;
 }
 
@@ -293,17 +437,28 @@ export const PROPOSED_TOOL = {
     type: "object",
     properties: {
       queries: {
-        type: "array", minItems: 1, maxItems: MAX_QUERIES,
+        type: "array",
+        minItems: 1,
+        maxItems: MAX_QUERIES,
         items: {
-          type: "object", required: ["id", "query"],
+          type: "object",
+          required: ["id", "query"],
           properties: {
-            id: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,64}$" }, query: { type: "string" },
-            type: { type: "string" }, tag: { type: "string" }, relevance: { type: "string" },
-            mode: { enum: ["fts", "vector", "hybrid"] }, include_archived: { type: "boolean" },
+            id: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,64}$" },
+            query: { type: "string" },
+            type: { type: "string" },
+            tag: { type: "string" },
+            relevance: { type: "string" },
+            mode: { enum: ["fts", "vector", "hybrid"] },
+            include_archived: { type: "boolean" },
             limit: { type: "integer", minimum: 1, maximum: MAX_QUERY_LIMIT },
-            updated_since: { type: "string" }, updated_before: { type: "string" }, deadline_from: { type: "string" }, deadline_to: { type: "string" },
+            updated_since: { type: "string" },
+            updated_before: { type: "string" },
+            deadline_from: { type: "string" },
+            deadline_to: { type: "string" },
             sort: { enum: ["score", "updated", "deadline"] },
-            include: { type: "array", items: { type: "string" } }, exclude: { type: "array", items: { type: "string" } },
+            include: { type: "array", items: { type: "string" } },
+            exclude: { type: "array", items: { type: "string" } },
           },
         },
       },

@@ -7,11 +7,17 @@ export const handleHandoffStatus: ClientMessageHandler<"handoff_status"> = ({ ho
   handoffStatus(host, ws, msg.handoffId);
 };
 
-export const handleHandoffPrepare: ClientMessageHandler<"handoff_prepare"> = async ({ host, ws, connection }, msg) => {
+export const handleHandoffPrepare: ClientMessageHandler<"handoff_prepare"> = async (
+  { host, ws, connection },
+  msg,
+) => {
   if (connection.closed) return;
   await prepareHandoff(host, ws, msg, connection);
 };
 
-export const handleHandoffPrepareCancel: ClientMessageHandler<"handoff_prepare_cancel"> = ({ host, connection }, msg) => {
+export const handleHandoffPrepareCancel: ClientMessageHandler<"handoff_prepare_cancel"> = (
+  { host, connection },
+  msg,
+) => {
   cancelHandoffPreparation(host, msg.handoffId, connection);
 };

@@ -1,4 +1,10 @@
-import { ATTACHMENT_MAX_FILE_BYTES, ATTACHMENT_MAX_FILES, ATTACHMENT_MAX_TOTAL_BYTES, type AttachmentFile, type AttachmentLimits } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  ATTACHMENT_MAX_FILE_BYTES,
+  ATTACHMENT_MAX_FILES,
+  ATTACHMENT_MAX_TOTAL_BYTES,
+  type AttachmentFile,
+  type AttachmentLimits,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { attachmentFileSchema } from "@schlessera/brain-ui-sdk/schemas";
 import type { BrainUiRoot } from "../root.js";
 import { trackBytes, trackStatus } from "./track-uploads.js";
@@ -56,75 +62,161 @@ export interface QueuedFile {
 }
 
 /** Pending items hold Send; failed and refused ones block it until removed or retried. */
-export const queuedPending = (item: QueuedFile) => item.state === "waiting" || item.state === "uploading" || item.state === "paused" || item.state === "unknown";
-export const queuedBlocking = (item: QueuedFile) => item.state === "failed" || item.state === "refused";
+export const queuedPending = (item: QueuedFile) =>
+  item.state === "waiting" ||
+  item.state === "uploading" ||
+  item.state === "paused" ||
+  item.state === "unknown";
+export const queuedBlocking = (item: QueuedFile) =>
+  item.state === "failed" || item.state === "refused";
 
 function fileDisplayName(name: string): string {
-  return Array.from(name.replace(/[\p{Cc}\p{Cf}]/gu, "")).slice(0, 100).join("") || "Unnamed file";
+  return (
+    Array.from(name.replace(/[\p{Cc}\p{Cf}]/gu, ""))
+      .slice(0, 100)
+      .join("") || "Unnamed file"
+  );
 }
 
 /** `X-File-Name`: percent-encoded UTF-8, at most 1,024 bytes encoded (§6.1). */
 export function fileNameHeader(name: string): string {
   const chars = Array.from(name);
   let encoded = encodeURIComponent(name);
-  while (encoded.length > 1024 && chars.length > 0) { chars.pop(); encoded = encodeURIComponent(chars.join("")); }
+  while (encoded.length > 1024 && chars.length > 0) {
+    chars.pop();
+    encoded = encodeURIComponent(chars.join(""));
+  }
   return encoded;
 }
 
-const KIND_LABEL: Record<AttachmentFile["kind"], string> = { pdf: "PDF", text: "Text", track: "Track", image: "Image", archive: "Archive", binary: "File" };
+const KIND_LABEL: Record<AttachmentFile["kind"], string> = {
+  pdf: "PDF",
+  text: "Text",
+  track: "Track",
+  image: "Image",
+  archive: "Archive",
+  binary: "File",
+};
 
 /** A stored original's kind, as the chip and the sent row name it. */
-export const fileKindLabel = (file: Pick<AttachmentFile, "kind">): string => KIND_LABEL[file.kind] ?? "File";
+export const fileKindLabel = (file: Pick<AttachmentFile, "kind">): string =>
+  KIND_LABEL[file.kind] ?? "File";
 
 /**
  * What a stored original's chip says, and why (design §8.4). Stored is never
  * read. `frame` places an image original: inline with the message, past the
  * frame budget (or with no frame to show), or with its frame still being made.
  */
-export function storedFileCopy(file: AttachmentFile, frame?: "inline" | "not_inline" | "pending"): { status: string; detail?: string } {
+export function storedFileCopy(
+  file: AttachmentFile,
+  frame?: "inline" | "not_inline" | "pending",
+): { status: string; detail?: string } {
   const size = trackBytes(file.bytes);
-  if (file.trackRejected) return { status: "Text · not a usable track", detail: "Stored as text. Track tools won't use it." };
+  if (file.trackRejected)
+    return {
+      status: "Text · not a usable track",
+      detail: "Stored as text. Track tools won't use it.",
+    };
   if (file.kind === "track" && file.track) {
-    return { status: `Track · ${size} · ${trackStatus({ id: "", file: new File([], ""), name: "", state: "ready", meta: file.track })}` };
+    return {
+      status: `Track · ${size} · ${trackStatus({ id: "", file: new File([], ""), name: "", state: "ready", meta: file.track })}`,
+    };
   }
   if (file.reader === "pdf" || file.reader === "text") {
-    return { status: `${fileKindLabel(file)} · ${size} · not read yet`, detail: "Your agent opens it when it needs the contents." };
+    return {
+      status: `${fileKindLabel(file)} · ${size} · not read yet`,
+      detail: "Your agent opens it when it needs the contents.",
+    };
   }
   if (file.reader === "image") {
-    if (frame === "not_inline") return { status: `${fileKindLabel(file)} · ${size} · not shown inline`, detail: "Your agent gets the file but not a preview." };
-    if (frame === "pending") return { status: `${fileKindLabel(file)} · ${size} · preparing preview…` };
+    if (frame === "not_inline")
+      return {
+        status: `${fileKindLabel(file)} · ${size} · not shown inline`,
+        detail: "Your agent gets the file but not a preview.",
+      };
+    if (frame === "pending")
+      return { status: `${fileKindLabel(file)} · ${size} · preparing preview…` };
     return { status: `${fileKindLabel(file)} · ${size}` };
   }
-  return { status: `${size} · no reader here`, detail: "Your agent has the file and can refer to it, but can't read this kind of file here." };
+  return {
+    status: `${size} · no reader here`,
+    detail: "Your agent has the file and can refer to it, but can't read this kind of file here.",
+  };
 }
 
 /** What a queued file's chip says, and why (design §8.4). */
 export function queuedFileCopy(item: QueuedFile): { status: string; detail?: string } {
   switch (item.state) {
-    case "waiting": return { status: "waiting to upload" };
+    case "waiting":
+      return { status: "waiting to upload" };
     // `fetch` reports no upload progress, so no percentage is invented.
-    case "uploading": return { status: "uploading…" };
-    case "paused": return { status: "waiting for connection" };
-    case "unknown": return { status: "checking upload…", detail: "The host didn't answer yet. Upload again sends the same file under the same key, so it can't store a second copy." };
-    case "failed": return { status: item.status ?? "upload failed", detail: item.detail ?? "Retrying is safe: it won't store a second copy." };
-    case "refused": return { status: item.status ?? "not stored", detail: item.detail };
+    case "uploading":
+      return { status: "uploading…" };
+    case "paused":
+      return { status: "waiting for connection" };
+    case "unknown":
+      return {
+        status: "checking upload…",
+        detail:
+          "The host didn't answer yet. Upload again sends the same file under the same key, so it can't store a second copy.",
+      };
+    case "failed":
+      return {
+        status: item.status ?? "upload failed",
+        detail: item.detail ?? "Retrying is safe: it won't store a second copy.",
+      };
+    case "refused":
+      return { status: item.status ?? "not stored", detail: item.detail };
   }
 }
 
 /** A limit as the design states it: decimal megabytes for the round ones (25 MB, 50 MB). */
 // Not the shared `formatBytes` rule (#4735) for round limits: they are set in decimal megabytes.
-const limitBytes = (n: number): string => (n >= 1_000_000 && n % 1_000_000 === 0 ? `${n / 1_000_000} MB` : trackBytes(n));
+const limitBytes = (n: number): string =>
+  n >= 1_000_000 && n % 1_000_000 === 0 ? `${n / 1_000_000} MB` : trackBytes(n);
 
 /** A refusal's copy: the host answered with a 4xx, so the file is known not stored. */
-function refusal(status: number, body: { bound?: string; limit?: number; error?: string }): { status: string; detail: string; refusal: NonNullable<QueuedFile["refusal"]> } | null {
+function refusal(
+  status: number,
+  body: { bound?: string; limit?: number; error?: string },
+): { status: string; detail: string; refusal: NonNullable<QueuedFile["refusal"]> } | null {
   if (status === 413) {
-    if (body.bound === "draftCount") return { status: "not stored · too many files", detail: `Up to ${body.limit ?? ATTACHMENT_MAX_FILES} files per message.`, refusal: "count" };
-    if (body.bound === "draftFiles") return { status: "not stored · message too large", detail: `Files can be up to ${limitBytes(body.limit ?? ATTACHMENT_MAX_TOTAL_BYTES)} together.`, refusal: "size" };
-    return { status: "too large", detail: `Files can be up to ${limitBytes(body.limit ?? ATTACHMENT_MAX_FILE_BYTES)} each.`, refusal: "size" };
+    if (body.bound === "draftCount")
+      return {
+        status: "not stored · too many files",
+        detail: `Up to ${body.limit ?? ATTACHMENT_MAX_FILES} files per message.`,
+        refusal: "count",
+      };
+    if (body.bound === "draftFiles")
+      return {
+        status: "not stored · message too large",
+        detail: `Files can be up to ${limitBytes(body.limit ?? ATTACHMENT_MAX_TOTAL_BYTES)} together.`,
+        refusal: "size",
+      };
+    return {
+      status: "too large",
+      detail: `Files can be up to ${limitBytes(body.limit ?? ATTACHMENT_MAX_FILE_BYTES)} each.`,
+      refusal: "size",
+    };
   }
-  if (status === 507) return { status: "not stored · no space", detail: "This host's attachment space is full. Nothing was removed to make room.", refusal: "space" };
-  if (status === 410) return { status: "not stored · draft gone", detail: "The draft it was for was deleted. Choose the file again to attach it.", refusal: "gone" };
-  if (status === 400) return { status: "not stored", detail: "The host refused this file. Empty files can't be attached.", refusal: "invalid" };
+  if (status === 507)
+    return {
+      status: "not stored · no space",
+      detail: "This host's attachment space is full. Nothing was removed to make room.",
+      refusal: "space",
+    };
+  if (status === 410)
+    return {
+      status: "not stored · draft gone",
+      detail: "The draft it was for was deleted. Choose the file again to attach it.",
+      refusal: "gone",
+    };
+  if (status === 400)
+    return {
+      status: "not stored",
+      detail: "The host refused this file. Empty files can't be attached.",
+      refusal: "invalid",
+    };
   return null;
 }
 
@@ -155,19 +247,28 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
   let disposed = false;
   const running = new Map<string, AbortController>();
   const busyTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const notify = () => { if (!disposed) options.changed(); };
+  const notify = () => {
+    if (!disposed) options.changed();
+  };
   const has = (id: string) => items.some((item) => item.id === id);
   function update(id: string, patch: Partial<QueuedFile>) {
     items = items.map((item) => (item.id === id ? { ...item, ...patch } : item));
     const now = items.find((item) => item.id === id);
-    if (now && (now.state === "failed" || now.state === "refused") && options.settled?.(now)) items = items.filter((item) => item.id !== id);
+    if (now && (now.state === "failed" || now.state === "refused") && options.settled?.(now))
+      items = items.filter((item) => item.id !== id);
     notify();
   }
 
   async function upload(item: QueuedFile, controller: AbortController) {
     // A rotated draft's successor is where the binding goes; the host checks lineage.
     const draftId = options.resolveDraft?.(item.draftId) ?? item.draftId;
-    update(item.id, { state: "uploading", draftId, status: undefined, detail: undefined, refusal: undefined });
+    update(item.id, {
+      state: "uploading",
+      draftId,
+      status: undefined,
+      detail: undefined,
+      refusal: undefined,
+    });
     let answered = false;
     try {
       const response = await request(`${apiBase}/drafts/${encodeURIComponent(draftId)}/files`, {
@@ -182,15 +283,26 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
       });
       answered = true;
       if (controller.signal.aborted || !has(item.id)) return;
-      const body = await response.json().catch(() => undefined) as Record<string, unknown> | undefined;
+      const body = (await response.json().catch(() => undefined)) as
+        | Record<string, unknown>
+        | undefined;
       if (controller.signal.aborted || !has(item.id)) return;
       if (response.status === 503) {
         update(item.id, { state: "waiting" });
-        busyTimers.set(item.id, setTimeout(() => { busyTimers.delete(item.id); pump(); }, BUSY_RETRY_MS));
+        busyTimers.set(
+          item.id,
+          setTimeout(() => {
+            busyTimers.delete(item.id);
+            pump();
+          }, BUSY_RETRY_MS),
+        );
         return;
       }
       if (!response.ok) {
-        const refused = refusal(response.status, (body ?? {}) as { bound?: string; limit?: number });
+        const refused = refusal(
+          response.status,
+          (body ?? {}) as { bound?: string; limit?: number },
+        );
         if (refused) update(item.id, { state: "refused", ...refused });
         else update(item.id, { state: "failed", status: "upload failed" });
         return;
@@ -198,7 +310,10 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
       const parsed = attachmentFileSchema.safeParse(body);
       // A 2xx this client cannot read is not a stored file it knows: asking
       // again with the same key returns it, so it is a retryable failure.
-      if (!parsed.success) { update(item.id, { state: "failed", status: "upload failed" }); return; }
+      if (!parsed.success) {
+        update(item.id, { state: "failed", status: "upload failed" });
+        return;
+      }
       // As it is now: Send may have moved it into a held snapshot meanwhile.
       const current = items.find((other) => other.id === item.id) ?? item;
       items = items.filter((other) => other.id !== item.id);
@@ -227,13 +342,20 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
   }
 
   return {
-    get files(): readonly QueuedFile[] { return items; },
+    get files(): readonly QueuedFile[] {
+      return items;
+    },
     /**
      * Queue files for the draft `draftId`. `existing` is what that draft
      * already holds (images and stored originals); `limits` the host's
      * envelope. Files over it are not queued, and come back as one notice.
      */
-    add(incoming: readonly File[], draftId: string, existing: { count: number; bytes: number }, limits: AttachmentLimits | null): string[] {
+    add(
+      incoming: readonly File[],
+      draftId: string,
+      existing: { count: number; bytes: number },
+      limits: AttachmentLimits | null,
+    ): string[] {
       const maxFiles = limits?.maxFiles ?? ATTACHMENT_MAX_FILES;
       const maxFileBytes = limits?.maxFileBytes ?? ATTACHMENT_MAX_FILE_BYTES;
       const maxTotal = limits?.maxTotalBytes ?? ATTACHMENT_MAX_TOTAL_BYTES;
@@ -245,18 +367,47 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
       let overBytes = 0;
       const tooLarge: string[] = [];
       for (const file of incoming) {
-        if (file.size > maxFileBytes) { tooLarge.push(fileDisplayName(file.name)); continue; }
-        if (count >= maxFiles) { overCount++; continue; }
-        if (bytes + file.size > maxTotal) { overBytes++; continue; }
-        items = [...items, { id: crypto.randomUUID(), file, name: fileDisplayName(file.name), draftId, idempotencyKey: crypto.randomUUID(), state: online ? "waiting" : "paused" }];
+        if (file.size > maxFileBytes) {
+          tooLarge.push(fileDisplayName(file.name));
+          continue;
+        }
+        if (count >= maxFiles) {
+          overCount++;
+          continue;
+        }
+        if (bytes + file.size > maxTotal) {
+          overBytes++;
+          continue;
+        }
+        items = [
+          ...items,
+          {
+            id: crypto.randomUUID(),
+            file,
+            name: fileDisplayName(file.name),
+            draftId,
+            idempotencyKey: crypto.randomUUID(),
+            state: online ? "waiting" : "paused",
+          },
+        ];
         count++;
         bytes += file.size;
       }
       const notices: string[] = [];
-      if (tooLarge.length) notices.push(`${tooLarge.join(", ")}: too large. Files can be up to ${limitBytes(maxFileBytes)} each.`);
-      if (overCount) notices.push(`Up to ${maxFiles} files per message. ${overCount} ${overCount === 1 ? "wasn't" : "weren't"} added.`);
-      if (overBytes) notices.push(`Files can be up to ${limitBytes(maxTotal)} together. ${overBytes} ${overBytes === 1 ? "wasn't" : "weren't"} added.`);
-      notify(); pump();
+      if (tooLarge.length)
+        notices.push(
+          `${tooLarge.join(", ")}: too large. Files can be up to ${limitBytes(maxFileBytes)} each.`,
+        );
+      if (overCount)
+        notices.push(
+          `Up to ${maxFiles} files per message. ${overCount} ${overCount === 1 ? "wasn't" : "weren't"} added.`,
+        );
+      if (overBytes)
+        notices.push(
+          `Files can be up to ${limitBytes(maxTotal)} together. ${overBytes} ${overBytes === 1 ? "wasn't" : "weren't"} added.`,
+        );
+      notify();
+      pump();
       return notices;
     },
     /** Send moved these items into a held snapshot: their results are its. */
@@ -266,9 +417,15 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
     },
     /** A held snapshot was cancelled: its uploads stop, and nothing is claimed about what the host keeps. */
     dropSnapshot(snapshotId: string) {
-      for (const item of items) if (item.snapshotId === snapshotId) { running.get(item.id)?.abort(); clearTimeout(busyTimers.get(item.id)); busyTimers.delete(item.id); }
+      for (const item of items)
+        if (item.snapshotId === snapshotId) {
+          running.get(item.id)?.abort();
+          clearTimeout(busyTimers.get(item.id));
+          busyTimers.delete(item.id);
+        }
       items = items.filter((item) => item.snapshotId !== snapshotId);
-      notify(); pump();
+      notify();
+      pump();
     },
     /** Remove from the composer only. Nothing is claimed about what the host keeps. */
     remove(id: string) {
@@ -276,13 +433,19 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
       clearTimeout(busyTimers.get(id));
       busyTimers.delete(id);
       items = items.filter((item) => item.id !== id);
-      notify(); pump();
+      notify();
+      pump();
     },
     /** Retry a failure, or Upload again after no answer: the same bytes under the same key. */
     retry(id: string) {
       const item = items.find((other) => other.id === id);
       if (!item || !(item.state === "failed" || item.state === "unknown")) return;
-      update(id, { state: online ? "waiting" : "paused", status: undefined, detail: undefined, refusal: undefined });
+      update(id, {
+        state: online ? "waiting" : "paused",
+        status: undefined,
+        detail: undefined,
+        refusal: undefined,
+      });
       pump();
     },
     setOnline(value: boolean) {
@@ -292,11 +455,18 @@ export function createAttachmentQueue(options: AttachmentQueueOptions) {
         // A request that got no answer a moment before the page saw the drop
         // was the drop's (#1013): it waits with the others, and each reconnect
         // uploads it again once, under its same key (rev 5 §1).
-        items = items.map((item) => (item.state === "waiting" || item.state === "uploading" || item.state === "unknown" ? { ...item, state: "paused" } : item));
+        items = items.map((item) =>
+          item.state === "waiting" || item.state === "uploading" || item.state === "unknown"
+            ? { ...item, state: "paused" }
+            : item,
+        );
       } else {
-        items = items.map((item) => (item.state === "paused" ? { ...item, state: "waiting" } : item));
+        items = items.map((item) =>
+          item.state === "paused" ? { ...item, state: "waiting" } : item,
+        );
       }
-      notify(); pump();
+      notify();
+      pump();
     },
     dispose() {
       disposed = true;

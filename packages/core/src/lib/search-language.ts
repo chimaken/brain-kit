@@ -29,10 +29,13 @@ export const FTS_TOKENIZER_META = "fts_tokenizer";
  * created with, read from its definition in `sqlite_master`; null when the
  * table does not exist.
  */
-export function builtFtsTokenizer(db: Database, table: "documents_fts" | "chunks_fts" = "documents_fts"): string | null {
-  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) as
-    | { sql: string }
-    | null;
+export function builtFtsTokenizer(
+  db: Database,
+  table: "documents_fts" | "chunks_fts" = "documents_fts",
+): string | null {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(table) as { sql: string } | null;
   if (!row) return null;
   return row.sql.match(/tokenize\s*=\s*'([^']*)'/i)?.[1] ?? "unicode61";
 }

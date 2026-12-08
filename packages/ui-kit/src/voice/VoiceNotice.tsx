@@ -34,19 +34,32 @@ export function VoiceNotice(p: VoiceNoticeProps) {
   const actions = (p.actions ?? []).slice(0, 2);
   return (
     <VoiceField shape="card" tone={p.tone ?? "idle"} name={p.title} motion={p.motion}>
-      <div className="bk-voice-notice-head" role={p.live ? (p.live === "assertive" ? "alert" : "status") : undefined} aria-labelledby={titleId}>
+      <div
+        className="bk-voice-notice-head"
+        role={p.live ? (p.live === "assertive" ? "alert" : "status") : undefined}
+        aria-labelledby={titleId}
+      >
         <span className="bk-voice-notice-icon" aria-hidden="true">
           <Icon icon={p.icon} size={14} strokeWidth={2.5} />
         </span>
         <div style={{ minWidth: 0 }}>
-          <p className="bk-voice-notice-title" id={titleId}>{p.title}</p>
+          <p className="bk-voice-notice-title" id={titleId}>
+            {p.title}
+          </p>
           {p.body ? <p className="bk-voice-notice-body">{p.body}</p> : null}
         </div>
       </div>
       {actions.length ? (
         <div className="bk-voice-actions">
           {actions.map((a) => (
-            <button key={a.label} type="button" className="bk-voice-action" data-voice-action="" data-tone={a.tone} onClick={a.onClick}>
+            <button
+              key={a.label}
+              type="button"
+              className="bk-voice-action"
+              data-voice-action=""
+              data-tone={a.tone}
+              onClick={a.onClick}
+            >
               {a.label}
             </button>
           ))}

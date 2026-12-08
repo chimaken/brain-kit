@@ -31,7 +31,7 @@ describe("imageFilenameFromSrc", () => {
   test("a segment with no extension is not a filename", () => {
     expect(imageFilenameFromSrc("https://example.com/images/latest")).toBe("image");
     expect(imageFilenameFromSrc("https://example.com/images/latest", "image/webp")).toBe(
-      "image.webp"
+      "image.webp",
     );
   });
 

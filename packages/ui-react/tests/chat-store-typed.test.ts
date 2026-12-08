@@ -23,7 +23,12 @@ const Q: AskUserQuestion[] = [
 ];
 const Q2: AskUserQuestion[] = [
   Q[0],
-  { question: "And the name?", header: "Name", multiSelect: false, options: [{ label: "Keep", description: "" }] },
+  {
+    question: "And the name?",
+    header: "Name",
+    multiSelect: false,
+    options: [{ label: "Keep", description: "" }],
+  },
 ];
 
 beforeEach(() => {
@@ -75,7 +80,12 @@ describe("takeComposerTextAsAnswer", () => {
     store.setAskUserRequest(null, "req-3", Q);
     expect(isPendingExchange(draft().askUser)).toBe(true);
 
-    const taken = takeComposerTextAsAnswer(useChatStore.getState(), null, "  neither, do both  ", (m) => sent.push(m));
+    const taken = takeComposerTextAsAnswer(
+      useChatStore.getState(),
+      null,
+      "  neither, do both  ",
+      (m) => sent.push(m),
+    );
     expect(taken).toBe(true);
     // The answer goes to the queue (#910), typed, bound to the session, and
     // leaves the composer focused.
@@ -83,12 +93,24 @@ describe("takeComposerTextAsAnswer", () => {
       {
         requestId: "req-3",
         sessionId: null,
-        payload: { kind: "ask_user", answers: { "Which approach?": "neither, do both" }, typed: true },
+        payload: {
+          kind: "ask_user",
+          answers: { "Which approach?": "neither, do both" },
+          typed: true,
+        },
         focus: false,
       },
     ]);
     // What the queue does once the answer is saved on this device.
-    useChatStore.getState().submitAskUserAnswers(null, "req-3", sent[0]!.payload.kind === "ask_user" ? sent[0]!.payload.answers : {}, undefined, true);
+    useChatStore
+      .getState()
+      .submitAskUserAnswers(
+        null,
+        "req-3",
+        sent[0]!.payload.kind === "ask_user" ? sent[0]!.payload.answers : {},
+        undefined,
+        true,
+      );
     const ex = draft().messages.at(-1)!.askUserExchanges![0];
     expect(ex.answers).toEqual({ "Which approach?": "neither, do both" });
     expect(ex.typed).toBe(true);
@@ -96,7 +118,9 @@ describe("takeComposerTextAsAnswer", () => {
     expect(draft().messages.filter((m) => m.role === "user")).toHaveLength(0);
 
     // Answered now: the next send is a message again.
-    expect(takeComposerTextAsAnswer(useChatStore.getState(), null, "next", (m) => sent.push(m))).toBe(false);
+    expect(
+      takeComposerTextAsAnswer(useChatStore.getState(), null, "next", (m) => sent.push(m)),
+    ).toBe(false);
     expect(sent).toHaveLength(1);
   });
 
@@ -106,7 +130,9 @@ describe("takeComposerTextAsAnswer", () => {
     store.startAssistantMessage(null);
     store.setAskUserRequest(null, "req-4", Q);
     store.cancelAskUser(null, "req-4");
-    expect(takeComposerTextAsAnswer(useChatStore.getState(), null, "hi", (m) => sent.push(m))).toBe(false);
+    expect(takeComposerTextAsAnswer(useChatStore.getState(), null, "hi", (m) => sent.push(m))).toBe(
+      false,
+    );
     expect(sent).toEqual([]);
   });
 
@@ -127,7 +153,9 @@ describe("takeComposerTextAsAnswer", () => {
     const store = useChatStore.getState();
     store.startAssistantMessage(null);
     store.setAskUserRequest(null, "req-6", Q2);
-    expect(takeComposerTextAsAnswer(useChatStore.getState(), null, "keep it", (m) => sent.push(m))).toBe(false);
+    expect(
+      takeComposerTextAsAnswer(useChatStore.getState(), null, "keep it", (m) => sent.push(m)),
+    ).toBe(false);
     expect(sent).toEqual([]);
     expect(draft().askUser?.answers).toBeUndefined();
   });
@@ -135,10 +163,20 @@ describe("takeComposerTextAsAnswer", () => {
   test("ranking keeps composer text ordinary and a completed order is no longer pending", () => {
     const store = useChatStore.getState();
     store.startAssistantMessage(null);
-    store.setAskUserRankRequest(null, "rank-1", { prompt: "Which first?", items: [{ id: "a", label: "A" }, { id: "b", label: "B" }] });
+    store.setAskUserRankRequest(null, "rank-1", {
+      prompt: "Which first?",
+      items: [
+        { id: "a", label: "A" },
+        { id: "b", label: "B" },
+      ],
+    });
     const sent: SubmitAnswer[] = [];
     expect(draft().askUser?.rank?.items).toHaveLength(2);
-    expect(takeComposerTextAsAnswer(useChatStore.getState(), null, "B first", (message) => sent.push(message))).toBe(false);
+    expect(
+      takeComposerTextAsAnswer(useChatStore.getState(), null, "B first", (message) =>
+        sent.push(message),
+      ),
+    ).toBe(false);
     expect(sent).toEqual([]);
     expect(draft().askUser?.order).toBeUndefined();
     store.submitAskUserRankOrder(null, "rank-1", ["b", "a"], false);
@@ -160,9 +198,16 @@ describe("takeComposerTextAsAnswer", () => {
     store.setMessages("s1", []);
     store.startAssistantMessage("s1");
     store.setAskUserRequest("s1", "req-7", Q);
-    expect(takeComposerTextAsAnswer(useChatStore.getState(), "s1", "modal", (m) => sent.push(m))).toBe(true);
+    expect(
+      takeComposerTextAsAnswer(useChatStore.getState(), "s1", "modal", (m) => sent.push(m)),
+    ).toBe(true);
     expect(sent).toEqual([
-      { requestId: "req-7", sessionId: "s1", payload: { kind: "ask_user", answers: { "Which approach?": "modal" }, typed: true }, focus: false },
+      {
+        requestId: "req-7",
+        sessionId: "s1",
+        payload: { kind: "ask_user", answers: { "Which approach?": "modal" }, typed: true },
+        focus: false,
+      },
     ]);
   });
 });

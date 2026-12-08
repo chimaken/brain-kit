@@ -12,7 +12,17 @@ export const NOW = Date.UTC(2026, 8, 22, 12);
 export function corpusStats(over: Partial<CorpusStats> = {}): CorpusStats {
   return {
     documents: 412,
-    byType: { concept: 142, person: 88, project: 61, meeting: 44, source: 31, recipe: 20, trip: 14, book: 8, talk: 4 },
+    byType: {
+      concept: 142,
+      person: 88,
+      project: 61,
+      meeting: 44,
+      source: 31,
+      recipe: 20,
+      trip: 14,
+      book: 8,
+      talk: 4,
+    },
     byStatus: { active: 301, draft: 88, archived: 23 },
     byRelevance: { high: 96, medium: 250, low: 66 },
     tags: 38,
@@ -30,17 +40,23 @@ export function corpusStats(over: Partial<CorpusStats> = {}): CorpusStats {
     },
     size: {
       corpus: { bytes: 22_231, files: 29 },
-      db: { bytes: 453_208, tables: { documents: 412, links: 1000 }, vectorSlots: { live: 2557, allocated: 4096 } },
+      db: {
+        bytes: 453_208,
+        tables: { documents: 412, links: 1000 },
+        vectorSlots: { live: 2557, allocated: 4096 },
+      },
       freeBytes: 643_825_672_192,
     },
     ...over,
   };
 }
 
-export function runtimeStats(over: {
-  window?: Partial<ActivityRuntimeStats["window"]>;
-  lifetime?: Partial<ActivityRuntimeStats["lifetime"]>;
-} = {}): ActivityRuntimeStats {
+export function runtimeStats(
+  over: {
+    window?: Partial<ActivityRuntimeStats["window"]>;
+    lifetime?: Partial<ActivityRuntimeStats["lifetime"]>;
+  } = {},
+): ActivityRuntimeStats {
   return {
     generatedAt: NOW,
     lifetime: {
@@ -51,7 +67,12 @@ export function runtimeStats(over: {
       firstActivityAt: Date.UTC(2026, 1, 3, 9),
       lastActivityAt: NOW - 3_600_000,
       elapsedDays: 231,
-      averages: { costUsdPerSession: 0.626, turnsPerSession: 19.7, costUsdPerDay: 0.165, costUsdPerMonth: 5.03 },
+      averages: {
+        costUsdPerSession: 0.626,
+        turnsPerSession: 19.7,
+        costUsdPerDay: 0.165,
+        costUsdPerMonth: 5.03,
+      },
       ...over.lifetime,
     },
     window: {
@@ -96,7 +117,12 @@ export function emptyRuntime(): ActivityRuntimeStats {
       firstActivityAt: null,
       lastActivityAt: null,
       elapsedDays: 0,
-      averages: { costUsdPerSession: null, turnsPerSession: null, costUsdPerDay: null, costUsdPerMonth: null },
+      averages: {
+        costUsdPerSession: null,
+        turnsPerSession: null,
+        costUsdPerDay: null,
+        costUsdPerMonth: null,
+      },
     },
     window: {
       recordedSince: null,
@@ -150,9 +176,22 @@ import { evaluateStatsTrends } from "../../core/src/lib/stats-trends.js";
 export function actionableTrends() {
   const rows = Array.from({ length: 14 }, (_, i) => {
     const date = new Date(Date.UTC(2026, 8, 17 + i)).toISOString().slice(0, 10);
-    return { date, at: `${date}T12:00:00.000Z`, version: "0.40.0", links: 100, brokenLinks: i < 7 ? 0 : 10,
-      health: { embeddingCoverage: i < 7 ? 1 : 0.7, brokenLinkRate: i < 7 ? 0 : 0.1, orphans: i < 7 ? 10 : 15 } };
+    return {
+      date,
+      at: `${date}T12:00:00.000Z`,
+      version: "0.40.0",
+      links: 100,
+      brokenLinks: i < 7 ? 0 : 10,
+      health: {
+        embeddingCoverage: i < 7 ? 1 : 0.7,
+        brokenLinkRate: i < 7 ? 0 : 0.1,
+        orphans: i < 7 ? 10 : 15,
+      },
+    };
   });
-  return evaluateStatsTrends(historySeries(parseHistory(rows.map(r => JSON.stringify(r)).join("\n"))),
-    { coverageFloor: 0.9, brokenLinkCeiling: 0.05 }, new Date("2026-09-30T12:00:00Z"));
+  return evaluateStatsTrends(
+    historySeries(parseHistory(rows.map((r) => JSON.stringify(r)).join("\n"))),
+    { coverageFloor: 0.9, brokenLinkCeiling: 0.05 },
+    new Date("2026-09-30T12:00:00Z"),
+  );
 }

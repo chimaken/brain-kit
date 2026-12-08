@@ -13,7 +13,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, query } from "@anthropic-ai/claude-agent-sdk";
-import type { BackendBridge, ServerMessage, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
+import type {
+  BackendBridge,
+  ServerMessage,
+  StartTurnRequest,
+} from "@schlessera/brain-ui-sdk/server";
 
 import { createClaudeBackend } from "../src/backend";
 
@@ -32,18 +36,50 @@ const CALLS: [id: string, name: string, input: Record<string, unknown>][] = [
 function* scripted(sessionId: string) {
   yield { type: "system", subtype: "init", session_id: sessionId };
   for (const [id, name, input] of CALLS) {
-    yield { type: "stream_event", session_id: sessionId, event: { type: "content_block_start", content_block: { type: "tool_use", id, name } } };
-    yield { type: "assistant", session_id: sessionId, message: { content: [{ type: "tool_use", id, name, input }] } };
-    yield { type: "user", session_id: sessionId, message: { content: [{ type: "tool_result", tool_use_id: id, content: "Penelope weaves by day." }] } };
+    yield {
+      type: "stream_event",
+      session_id: sessionId,
+      event: { type: "content_block_start", content_block: { type: "tool_use", id, name } },
+    };
+    yield {
+      type: "assistant",
+      session_id: sessionId,
+      message: { content: [{ type: "tool_use", id, name, input }] },
+    };
+    yield {
+      type: "user",
+      session_id: sessionId,
+      message: {
+        content: [{ type: "tool_result", tool_use_id: id, content: "Penelope weaves by day." }],
+      },
+    };
   }
-  yield { type: "result", subtype: "success", session_id: sessionId, is_error: false, result: "done", num_turns: CALLS.length, duration_ms: 1,
-    total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } };
+  yield {
+    type: "result",
+    subtype: "success",
+    session_id: sessionId,
+    is_error: false,
+    result: "done",
+    num_turns: CALLS.length,
+    duration_ms: 1,
+    total_cost_usd: 0,
+    usage: {
+      input_tokens: 1,
+      output_tokens: 1,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+    },
+  };
 }
 
 describe("Claude tool execution evidence (#2875)", () => {
   let root: string;
-  beforeEach(() => { root = mkdtempSync(join(tmpdir(), "odysseus-claude-evidence-")); });
-  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "odysseus-claude-evidence-"));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
 
   function brain(name: string, configure: (dir: string) => void): string {
     const dir = join(root, name);
@@ -54,25 +90,52 @@ describe("Claude tool execution evidence (#2875)", () => {
   }
 
   async function run(brainPath: string) {
-    const frames: ServerMessage[] = [], evidence: [string, string][] = [];
+    const frames: ServerMessage[] = [],
+      evidence: [string, string][] = [];
     let options: Options | undefined;
-    const bridge: BackendBridge = { emit: frame => frames.push(frame), requestPermission: async () => ({ behavior: "allow" }) };
+    const bridge: BackendBridge = {
+      emit: (frame) => frames.push(frame),
+      requestPermission: async () => ({ behavior: "allow" }),
+    };
     const queryFn = ((params: { options?: Options }) => {
       options = params.options;
-      return (async function* () { yield* scripted("ithaca-evidence"); })();
+      return (async function* () {
+        yield* scripted("ithaca-evidence");
+      })();
     }) as unknown as typeof query;
-    const req: StartTurnRequest = { prompt: "Read the loom note.", signal: new AbortController().signal, bridge,
-      toolExecution: (toolUseId, path) => { evidence.push([toolUseId, path]); } };
+    const req: StartTurnRequest = {
+      prompt: "Read the loom note.",
+      signal: new AbortController().signal,
+      bridge,
+      toolExecution: (toolUseId, path) => {
+        evidence.push([toolUseId, path]);
+      },
+    };
     await createClaudeBackend({ brainPath, queryFn }).startTurn(req);
     return { frames, evidence, options: options! };
   }
 
   const ithacaHooked = (dir: string) => {
     mkdirSync(join(dir, ".claude"), { recursive: true });
-    writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify({
-      hooks: { PostToolUse: [{ matcher: "Read", hooks: [{ type: "command", command: "node .claude/hooks/tally-suitors.mjs" }] }] },
-    }));
-    writeFileSync(join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } }));
+    writeFileSync(
+      join(dir, ".claude", "settings.json"),
+      JSON.stringify({
+        hooks: {
+          PostToolUse: [
+            {
+              matcher: "Read",
+              hooks: [{ type: "command", command: "node .claude/hooks/tally-suitors.mjs" }],
+            },
+          ],
+        },
+      }),
+    );
+    writeFileSync(
+      join(dir, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+      }),
+    );
   };
 
   for (const [label, configure] of [
@@ -83,10 +146,17 @@ describe("Claude tool execution evidence (#2875)", () => {
       const dir = brain(label.includes("hook") ? "hooked" : "bare", configure);
       const { frames, evidence, options } = await run(dir);
       // The turn really loads the brain's project settings and .mcp.json, which the CLI watches for the session.
-      expect([options.cwd, options.settingSources, options.strictMcpConfig ?? false], "CLAUDE_LOADS_PROJECT_SETTINGS").toEqual([dir, ["project"], false]);
+      expect(
+        [options.cwd, options.settingSources, options.strictMcpConfig ?? false],
+        "CLAUDE_LOADS_PROJECT_SETTINGS",
+      ).toEqual([dir, ["project"], false]);
       // Every call ran to its result, so evidence had every chance to be reported.
-      expect(frames.filter(frame => frame.type === "tool_result").map(frame => frame.type === "tool_result" ? frame.toolUseId : null), "CLAUDE_EVERY_RESULT_EMITTED")
-        .toEqual(CALLS.map(([id]) => id));
+      expect(
+        frames
+          .filter((frame) => frame.type === "tool_result")
+          .map((frame) => (frame.type === "tool_result" ? frame.toolUseId : null)),
+        "CLAUDE_EVERY_RESULT_EMITTED",
+      ).toEqual(CALLS.map(([id]) => id));
       expect(evidence, "CLAUDE_REPORTS_NO_TOOL_EXECUTION_EVIDENCE").toEqual([]);
     });
   }

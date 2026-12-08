@@ -13,7 +13,7 @@ import { askRequestId } from "./tool-use-id.js";
 /** Bridges the tool to the host's list provider (`BackendBridge.askUserList`). */
 export type AskUserListHandler = (
   requestId: string,
-  request: AskUserListSpec
+  request: AskUserListSpec,
 ) => Promise<AskUserListResult>;
 
 /**
@@ -34,7 +34,7 @@ export function createAskUserListTool(handler: AskUserListHandler) {
         const payload = await handleAskUserList(
           parsed,
           { askUserList: handler } as BackendBridge,
-          requestId
+          requestId,
         );
         return {
           content: [{ type: "text" as const, text: JSON.stringify(payload) }],
@@ -50,14 +50,11 @@ export function createAskUserListTool(handler: AskUserListHandler) {
           isError: true,
         };
       }
-    }
+    },
   );
 }
 
 export { ASK_USER_LIST_DESCRIPTION, ASK_USER_LIST_INPUT_SCHEMA };
 
 /** The exact MCP-prefixed tool name Claude sees in the stream. */
-export const ASK_USER_LIST_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(
-  SHARED_TOOL_NAME,
-  "claude"
-);
+export const ASK_USER_LIST_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(SHARED_TOOL_NAME, "claude");

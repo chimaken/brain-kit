@@ -10,14 +10,28 @@
 
 import { withoutSigningForEach } from "./git-fixture";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { needsAgent, syncCommand, type SyncResult } from "../src/cli/commands/sync";
 import { initContext } from "../src/lib/context";
 import type { AgentRunner } from "../src/lib/seams";
 import { conclude } from "../src/lib/sync/merge-state";
-import { MAX_PULLS, resolveConflicts, runSync, type AssessFixEnvelope, type PostSyncResult, type RunEnvelope } from "../src/lib/sync/run";
+import {
+  MAX_PULLS,
+  resolveConflicts,
+  runSync,
+  type AssessFixEnvelope,
+  type PostSyncResult,
+  type RunEnvelope,
+} from "../src/lib/sync/run";
 import {
   brainWithRemote,
   cleanupFixtures,
@@ -68,7 +82,11 @@ describe("runSync", () => {
     const brain = brainWithRemote();
     sameNote(brain);
     write(brain.root, "exports/visits.csv", "date,visitors\n2026-09-01,41\n");
-    const jev = fakeJev((id) => (id.endsWith(".kind") ? { choice: "artifact", confidence: 0.95 } : { choice: "same-fact", confidence: 0.95 }));
+    const jev = fakeJev((id) =>
+      id.endsWith(".kind")
+        ? { choice: "artifact", confidence: 0.95 }
+        : { choice: "same-fact", confidence: 0.95 },
+    );
     const env = await envFor(brain.root, judgeWith(jev));
 
     const run = await runSync(env);
@@ -78,7 +96,11 @@ describe("runSync", () => {
     expect((run.steps.assess[0] as { fixed: { judged: unknown[] } }).fixed.judged).toEqual([
       { path: "exports/visits.csv", decision: "artifact", confidence: 0.95 },
     ]);
-    expect(run.steps.resolve[0]!.resolved[0]).toMatchObject({ path: FIELD_NOTE, strategy: "synthesize", decisions: { jev: 1, default: 0 } });
+    expect(run.steps.resolve[0]!.resolved[0]).toMatchObject({
+      path: FIELD_NOTE,
+      strategy: "synthesize",
+      decisions: { jev: 1, default: 0 },
+    });
     expect(remoteHead(brain)).toBe(head(brain.root));
     const pushed = git(brain.remote, "show", `main:${FIELD_NOTE}`);
     expect(pushed).toContain(OURS_RIDGE);
@@ -95,7 +117,11 @@ describe("runSync", () => {
     const run = await runSync(env);
     expect(run.status).toBe("needs-judgment");
     expect(run.leftovers.unresolved).toEqual([
-      { path: "scripts/backup.sh", strategy: "code-merge", reason: expect.stringContaining("code-merge") },
+      {
+        path: "scripts/backup.sh",
+        strategy: "code-merge",
+        reason: expect.stringContaining("code-merge"),
+      },
     ]);
     expect(run.steps.push).toEqual([]);
     expect(env.postSyncCalls).toBe(0);
@@ -119,7 +145,11 @@ describe("runSync", () => {
 
   test(`a push rejected every time fails after ${MAX_PULLS} pulls`, async () => {
     const brain = brainWithRemote();
-    write(brain.root, "notes/eagle-count.md", "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles.\n");
+    write(
+      brain.root,
+      "notes/eagle-count.md",
+      "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles.\n",
+    );
     prePushHook(brain.root, "exit 1");
     const env = await envFor(brain.root, judgeWith(null));
 
@@ -132,7 +162,11 @@ describe("runSync", () => {
 
   test("a merge of origin/main left uncommitted with nothing unmerged is concluded once, then pulled over", async () => {
     const brain = brainWithRemote();
-    commitAndPush(otherClone(brain), { "notes/eagle-count.md": "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles.\n" }, "side");
+    commitAndPush(
+      otherClone(brain),
+      { "notes/eagle-count.md": "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles.\n" },
+      "side",
+    );
     write(brain.root, "notes/elk-sighting.md", "# Elk sighting\n\nA bull elk at the ford.\n");
     git(brain.root, "add", "-A");
     git(brain.root, "commit", "-qm", "local");
@@ -150,7 +184,11 @@ describe("runSync", () => {
   test("a merge sync did not start (a local branch origin/main lacks) is not finished: failed, nothing moves", async () => {
     const brain = brainWithRemote();
     git(brain.root, "switch", "-q", "-c", "side");
-    write(brain.root, "notes/eagle-count.md", "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles.\n");
+    write(
+      brain.root,
+      "notes/eagle-count.md",
+      "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles.\n",
+    );
     git(brain.root, "add", "-A");
     git(brain.root, "commit", "-qm", "side");
     git(brain.root, "switch", "-q", "main");
@@ -160,7 +198,13 @@ describe("runSync", () => {
     const env = await envFor(brain.root, judgeWith(null));
 
     const run = await runSync(env);
-    expect(run.steps.conclude).toEqual([{ outcome: "blocked", kind: "merge", detail: expect.stringContaining("which is not in origin/main") }]);
+    expect(run.steps.conclude).toEqual([
+      {
+        outcome: "blocked",
+        kind: "merge",
+        detail: expect.stringContaining("which is not in origin/main"),
+      },
+    ]);
     expect(run.status).toBe("failed");
     expect(run.reason).toContain("could not finish the pending merge");
     expect(head(brain.root)).toBe(before);
@@ -171,7 +215,14 @@ describe("runSync", () => {
   test("a stash leftover resolved while the remote moved on is pulled again before the push, not pushed and rejected", async () => {
     const brain = brainWithRemote();
     SCENARIO_SETUPS.stashPopLeftover(brain);
-    commitAndPush(otherClone(brain, "third"), { "notes/elk-sighting.md": "---\ntitle: Elk sighting\ntype: note\n---\n\nA bull elk at the ford.\n" }, "later");
+    commitAndPush(
+      otherClone(brain, "third"),
+      {
+        "notes/elk-sighting.md":
+          "---\ntitle: Elk sighting\ntype: note\n---\n\nA bull elk at the ford.\n",
+      },
+      "later",
+    );
     const env = await envFor(brain.root, judgeWith(null));
 
     const run = await runSync(env);
@@ -191,26 +242,40 @@ describe("runSync", () => {
 
     const run = await runSync(env);
     const fixed = (run.steps.assess[0] as AssessFixEnvelope).fixed;
-    expect(fixed.ignored).toEqual([{ line: "/.env.local", reason: "sensitive", paths: [".env.local"] }]);
+    expect(fixed.ignored).toEqual([
+      { line: "/.env.local", reason: "sensitive", paths: [".env.local"] },
+    ]);
     expect(fixed.heldBack).toEqual([{ path: NOTE, reason: expect.stringContaining("*_token*") }]);
     // Not ignored, not committed, and handed on as unknown.
     expect(gitMayFail(brain.root, "check-ignore", "-q", NOTE)).toBe(1);
     expect(git(brain.root, "status", "--porcelain", "--", NOTE)).toBe(`?? ${NOTE}`);
     expect(run.leftovers.unknown).toEqual([NOTE]);
     expect(needsAgent(run)).toBe(true);
-    expect(run.report).toContain(`unknown: ${NOTE} — its name matches *_token*, so it may be a secret: not ignored, not committed`);
+    expect(run.report).toContain(
+      `unknown: ${NOTE} — its name matches *_token*, so it may be a secret: not ignored, not committed`,
+    );
     expect(run.report).toContain("Ignored:\n  .env.local (a secret; .gitignore: /.env.local)");
   });
 
   test("a keep-both conflict completes: the sync's own `-remote` copy is committed with the merge and both are pushed", async () => {
     const brain = brainWithRemote();
     commitAndPush(brain.root, { [EAGLE_NOTE]: EAGLE_TEXT }, "eagle count");
-    commitAndPush(otherClone(brain), { [EAGLE_NOTE]: EAGLE_TEXT.replace("Three", "Four") }, "theirs");
+    commitAndPush(
+      otherClone(brain),
+      { [EAGLE_NOTE]: EAGLE_TEXT.replace("Three", "Four") },
+      "theirs",
+    );
     write(brain.root, EAGLE_NOTE, EAGLE_TEXT.replace("Three", "Five"));
     const env = await envFor(brain.root, judgeWith(null));
 
     const run = await runSync(env);
-    expect(run.steps.resolve[0]!.resolved).toEqual([expect.objectContaining({ path: EAGLE_NOTE, strategy: "keep-both", extraFiles: [EAGLE_REMOTE] })]);
+    expect(run.steps.resolve[0]!.resolved).toEqual([
+      expect.objectContaining({
+        path: EAGLE_NOTE,
+        strategy: "keep-both",
+        extraFiles: [EAGLE_REMOTE],
+      }),
+    ]);
     expect(run.steps.conclude.map((done) => done.outcome)).toEqual(["committed"]);
     expect(run.status).toBe("complete");
     expect(remoteHead(brain)).toBe(head(brain.root));
@@ -221,7 +286,11 @@ describe("runSync", () => {
   test("a keep-both copy `resolve` staged is the sync's own for a later `conclude`, and nothing staged beside it is", async () => {
     const brain = brainWithRemote();
     commitAndPush(brain.root, { [EAGLE_NOTE]: EAGLE_TEXT }, "eagle count");
-    commitAndPush(otherClone(brain), { [EAGLE_NOTE]: EAGLE_TEXT.replace("Three", "Four") }, "theirs");
+    commitAndPush(
+      otherClone(brain),
+      { [EAGLE_NOTE]: EAGLE_TEXT.replace("Three", "Four") },
+      "theirs",
+    );
     write(brain.root, EAGLE_NOTE, EAGLE_TEXT.replace("Three", "Five"));
     git(brain.root, "commit", "-qam", "ours");
     git(brain.root, "fetch", "-q", "origin");
@@ -269,7 +338,8 @@ const EAGLE_NOTE = "notes/eagle-count.md";
 const EAGLE_TEXT = "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles.\n";
 const EAGLE_REMOTE = "notes/eagle-count-remote.md";
 const MARKED = "notes/ridge-plan.md";
-const MARKED_TEXT = "# Ridge plan\n\n<<<<<<< HEAD\nGo at dawn.\n=======\nGo at dusk.\n>>>>>>> origin/main\n";
+const MARKED_TEXT =
+  "# Ridge plan\n\n<<<<<<< HEAD\nGo at dawn.\n=======\nGo at dusk.\n>>>>>>> origin/main\n";
 
 describe("runSync: what it refuses to commit or push", () => {
   test("a TRACK file holding conflict markers is left uncommitted; the rest is pushed; needs-judgment", async () => {
@@ -287,8 +357,12 @@ describe("runSync: what it refuses to commit or push", () => {
     expect(git(brain.remote, "show", `main:${EAGLE_NOTE}`)).toContain("Three eagles.");
     expect(git(brain.remote, "show", "main:notes/heading.md")).toContain("=======");
     expect(run.status).toBe("needs-judgment");
-    expect(run.leftovers.unresolved).toEqual([{ path: MARKED, strategy: "keep-both", reason: "holds conflict markers; left uncommitted" }]);
-    expect(run.report).toContain(`unresolved: ${MARKED} — holds conflict markers; left uncommitted`);
+    expect(run.leftovers.unresolved).toEqual([
+      { path: MARKED, strategy: "keep-both", reason: "holds conflict markers; left uncommitted" },
+    ]);
+    expect(run.report).toContain(
+      `unresolved: ${MARKED} — holds conflict markers; left uncommitted`,
+    );
   });
 
   test("HEAD carrying a committed file with conflict markers is not pushed", async () => {
@@ -304,14 +378,23 @@ describe("runSync: what it refuses to commit or push", () => {
     expect(remoteHead(brain)).toBe(theirs);
     expect(run.status).toBe("needs-judgment");
     expect(run.leftovers.unresolved).toEqual([
-      { path: MARKED, strategy: "keep-both", reason: "committed with conflict markers; nothing is pushed until it is fixed" },
+      {
+        path: MARKED,
+        strategy: "keep-both",
+        reason: "committed with conflict markers; nothing is pushed until it is fixed",
+      },
     ]);
     expect(env.postSyncCalls).toBe(0);
   });
 
   // `* conflict-marker-size=10` in .gitattributes makes git write these.
   const WIDE = "notes/wide-plan.md";
-  const WIDE_TEXT = mergeFileMarkers("# Ridge plan\n\nGo.\n", "# Ridge plan\n\nGo at dawn.\n", "# Ridge plan\n\nGo at dusk.\n", 10);
+  const WIDE_TEXT = mergeFileMarkers(
+    "# Ridge plan\n\nGo.\n",
+    "# Ridge plan\n\nGo at dawn.\n",
+    "# Ridge plan\n\nGo at dusk.\n",
+    10,
+  );
 
   test("markers of another size (conflict-marker-size=10) are conflict markers too: left uncommitted", async () => {
     expect(WIDE_TEXT).toContain(`${"<".repeat(10)} HEAD\n`);
@@ -339,23 +422,31 @@ describe("runSync: what it refuses to commit or push", () => {
     expect(run.steps.push).toEqual([]);
     expect(remoteHead(brain)).toBe(theirs);
     expect(run.leftovers.unresolved).toEqual([
-      { path: WIDE, strategy: "keep-both", reason: "committed with conflict markers; nothing is pushed until it is fixed" },
+      {
+        path: WIDE,
+        strategy: "keep-both",
+        reason: "committed with conflict markers; nothing is pushed until it is fixed",
+      },
     ]);
     expect(run.status).toBe("needs-judgment");
   });
 
   test("an index still holding an unmerged path is not pushed", async () => {
     const brain = brainWithRemote();
-    commitAndPush(otherClone(brain), { "notes/elk-sighting.md": "# Elk sighting\n\nA bull elk at the ford.\n" }, "later");
+    commitAndPush(
+      otherClone(brain),
+      { "notes/elk-sighting.md": "# Elk sighting\n\nA bull elk at the ford.\n" },
+      "later",
+    );
     write(brain.root, EAGLE_NOTE, EAGLE_TEXT);
     // After pull merges, something leaves the index with an unmerged path.
     hook(
       brain.root,
       "post-merge",
       [
-        'b=$(echo base | git hash-object -w --stdin); o=$(echo ours | git hash-object -w --stdin); t=$(echo theirs | git hash-object -w --stdin)',
+        "b=$(echo base | git hash-object -w --stdin); o=$(echo ours | git hash-object -w --stdin); t=$(echo theirs | git hash-object -w --stdin)",
         'printf "100644 $b 1\\tnotes/split.md\\n100644 $o 2\\tnotes/split.md\\n100644 $t 3\\tnotes/split.md\\n" | git update-index --index-info',
-      ].join("\n")
+      ].join("\n"),
     );
     const theirs = remoteHead(brain);
     const env = await envFor(brain.root, judgeWith(null));
@@ -366,7 +457,9 @@ describe("runSync: what it refuses to commit or push", () => {
     expect(run.steps.push).toEqual([]);
     expect(remoteHead(brain)).toBe(theirs);
     expect(run.status).toBe("needs-judgment");
-    expect(run.leftovers.unresolved).toEqual([{ path: "notes/split.md", strategy: "keep-both", reason: "still unmerged in the index" }]);
+    expect(run.leftovers.unresolved).toEqual([
+      { path: "notes/split.md", strategy: "keep-both", reason: "still unmerged in the index" },
+    ]);
   });
 });
 
@@ -401,10 +494,26 @@ describe("runSync: a failed step fails the run", () => {
   const post = (result: Partial<PostSyncResult>) => ({ ...POST_SYNC_STUB, ...result });
   const cases: [string, PostSyncResult, string][] = [
     ["the reindex failed", post({ index: "FAILED — disk full" }), "index FAILED — disk full"],
-    ["the cache commit failed", post({ cacheCommit: "FAILED to commit — hook said no", sync: "dirty" }), "caches FAILED to commit"],
-    ["the skill sync failed", post({ skills: "FAILED — bad module" }), "skills FAILED — bad module"],
-    ["heads diverged", post({ sync: "diverged", localHead: "aaaaaaa", remoteHead: "bbbbbbb" }), "local aaaaaaa and remote bbbbbbb diverged"],
-    ["dirt nothing lists", post({ sync: "dirty", treeDirty: ["notes/stray.md"] }), "left uncommitted: notes/stray.md"],
+    [
+      "the cache commit failed",
+      post({ cacheCommit: "FAILED to commit — hook said no", sync: "dirty" }),
+      "caches FAILED to commit",
+    ],
+    [
+      "the skill sync failed",
+      post({ skills: "FAILED — bad module" }),
+      "skills FAILED — bad module",
+    ],
+    [
+      "heads diverged",
+      post({ sync: "diverged", localHead: "aaaaaaa", remoteHead: "bbbbbbb" }),
+      "local aaaaaaa and remote bbbbbbb diverged",
+    ],
+    [
+      "dirt nothing lists",
+      post({ sync: "dirty", treeDirty: ["notes/stray.md"] }),
+      "left uncommitted: notes/stray.md",
+    ],
   ];
   for (const [name, result, reason] of cases) {
     test(`post-sync: ${name} → failed`, async () => {
@@ -436,14 +545,23 @@ describe("runSync: a failed step fails the run", () => {
     // Only strategyFor asks this; assess and commit do not.
     env.taxonomy = new Proxy(env.taxonomy, {
       get(target, key, receiver) {
-        if (key === "isValidType") return () => { throw new Error("taxonomy exploded"); };
+        if (key === "isValidType")
+          return () => {
+            throw new Error("taxonomy exploded");
+          };
         return Reflect.get(target, key, receiver);
       },
     });
 
     const run = await runSync(env);
     expect(run.status).toBe("needs-judgment");
-    expect(run.leftovers.unresolved).toEqual([{ path: FIELD_NOTE, strategy: "code-merge", reason: expect.stringContaining("taxonomy exploded") }]);
+    expect(run.leftovers.unresolved).toEqual([
+      {
+        path: FIELD_NOTE,
+        strategy: "code-merge",
+        reason: expect.stringContaining("taxonomy exploded"),
+      },
+    ]);
     expect(run.steps.push).toEqual([]);
   });
 
@@ -483,12 +601,18 @@ describe("runSync: a failed step fails the run", () => {
 
   test("a stash drop git refuses (refs/stash locked) fails the run instead of counting as kept", async () => {
     const brain = brainWithRemote();
-    const edited = readFileSync(join(brain.root, FIELD_NOTE), "utf-8").replace("Sandals repaired in March.", "Sandals repaired in April.");
+    const edited = readFileSync(join(brain.root, FIELD_NOTE), "utf-8").replace(
+      "Sandals repaired in March.",
+      "Sandals repaired in April.",
+    );
     write(brain.root, FIELD_NOTE, edited);
     git(brain.root, "stash", "-q");
     // The tree holds the entry's change again, so the entry is dropped.
     write(brain.root, FIELD_NOTE, edited);
-    writeFileSync(git(brain.root, "rev-parse", "--path-format=absolute", "--git-path", "refs/stash.lock"), "");
+    writeFileSync(
+      git(brain.root, "rev-parse", "--path-format=absolute", "--git-path", "refs/stash.lock"),
+      "",
+    );
     const theirs = remoteHead(brain);
     const env = await envFor(brain.root, judgeWith(null));
 
@@ -512,13 +636,18 @@ describe("runSync: a failed step fails the run", () => {
     git(brain.root, "checkout", "--", LOG);
     // A local edit keeps the first reconcile from touching the entry.
     write(brain.root, LOG, [...lines.slice(0, 11), "Day 12: an elk."].join("\n") + "\n");
-    writeFileSync(git(brain.root, "rev-parse", "--path-format=absolute", "--git-path", "refs/stash.lock"), "");
+    writeFileSync(
+      git(brain.root, "rev-parse", "--path-format=absolute", "--git-path", "refs/stash.lock"),
+      "",
+    );
     const theirs = remoteHead(brain);
     const env = await envFor(brain.root, judgeWith(null));
 
     const run = await runSync(env);
     expect(run.steps.stash[0]!.failed).toEqual([]);
-    expect(run.steps.stash[1]!.failed.map((entry) => entry.reason.split(":")[0])).toEqual(["pop failed"]);
+    expect(run.steps.stash[1]!.failed.map((entry) => entry.reason.split(":")[0])).toEqual([
+      "pop failed",
+    ]);
     expect(run.status).toBe("failed");
     expect(run.reason).toContain("pop failed");
     expect(run.steps.push).toEqual([]);
@@ -549,7 +678,9 @@ describe("runSync: a failed step fails the run", () => {
     expect(fixed.failed).toContain("git check-ignore failed");
     expect(fixed.failed).toContain("beyond a symbolic link");
     expect(run.status).toBe("failed");
-    expect(run.reason).toStartWith("the .gitignore lines could not be checked: git check-ignore failed");
+    expect(run.reason).toStartWith(
+      "the .gitignore lines could not be checked: git check-ignore failed",
+    );
     expect(readFileSync(join(brain.root, ".gitignore"), "utf-8")).not.toContain("debug.log");
   });
 
@@ -567,7 +698,10 @@ describe("runSync: a failed step fails the run", () => {
 
 describe("needsAgent", () => {
   const run = (status: RunEnvelope["status"], leftovers: Partial<RunEnvelope["leftovers"]> = {}) =>
-    ({ status, leftovers: { unresolved: [], unknown: [], media: [], ...leftovers } }) as RunEnvelope;
+    ({
+      status,
+      leftovers: { unresolved: [], unknown: [], media: [], ...leftovers },
+    }) as RunEnvelope;
 
   test("a blocked push or an unknown file goes to the agent; media never does (#2780)", () => {
     expect(needsAgent(run("complete"))).toBe(false);
@@ -575,7 +709,11 @@ describe("needsAgent", () => {
     expect(needsAgent(run("needs-judgment"))).toBe(true);
     expect(needsAgent(run("complete", { unknown: ["misc/blob.dat"] }))).toBe(true);
     // Media awaits hygiene review, at a terminal or not.
-    expect(needsAgent(run("complete", { media: [{ path: "photos/eagle.jpg", bytes: 2048 }], mediaPending: 1 }))).toBe(false);
+    expect(
+      needsAgent(
+        run("complete", { media: [{ path: "photos/eagle.jpg", bytes: 2048 }], mediaPending: 1 }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -590,12 +728,15 @@ describe("bare `brain sync`", () => {
     if (saved !== undefined) process.env.TYPESAFE_API_KEY = saved;
   });
 
-  type Runner = "none" | "plain" | ((opts: { onRuntime?: (r: { name: string; version?: string }) => void }) => Promise<string>);
+  type Runner =
+    | "none"
+    | "plain"
+    | ((opts: { onRuntime?: (r: { name: string; version?: string }) => void }) => Promise<string>);
 
   async function bare(
     root: string,
     agent: Runner,
-    json = false
+    json = false,
   ): Promise<{ code: number | void; prompts: string[]; lines: string[]; errors: string[] }> {
     const prompts: string[] = [];
     const agentRunner: AgentRunner = {
@@ -606,7 +747,11 @@ describe("bare `brain sync`", () => {
         return typeof agent === "function" ? agent(opts) : "agent finished the merge";
       },
     };
-    const cli = { brain: await initContext({ root }), json, ...(agent !== "none" ? { agentRunner } : {}) };
+    const cli = {
+      brain: await initContext({ root }),
+      json,
+      ...(agent !== "none" ? { agentRunner } : {}),
+    };
     const lines: string[] = [];
     const errors: string[] = [];
     const log = console.log;
@@ -662,7 +807,11 @@ describe("bare `brain sync --json`: one result for the whole workflow (#290)", (
   });
 
   async function bareJson(root: string, runner: AgentRunner | undefined) {
-    const cli = { brain: await initContext({ root }), json: true, ...(runner ? { agentRunner: runner } : {}) };
+    const cli = {
+      brain: await initContext({ root }),
+      json: true,
+      ...(runner ? { agentRunner: runner } : {}),
+    };
     const lines: string[] = [];
     const errors: string[] = [];
     const log = console.log;
@@ -737,8 +886,16 @@ describe("bare `brain sync --json`: one result for the whole workflow (#290)", (
   test("an agent that reports nothing: invoked, runtime unknown, nothing borrowed", async () => {
     const brain = brainWithRemote();
     codeConflict(brain);
-    const { body } = await bareJson(brain.root, stub(async () => "merged"));
-    expect(body.agent).toMatchObject({ invoked: true, outcome: "success", runtime: null, text: "merged" });
+    const { body } = await bareJson(
+      brain.root,
+      stub(async () => "merged"),
+    );
+    expect(body.agent).toMatchObject({
+      invoked: true,
+      outcome: "success",
+      runtime: null,
+      text: "merged",
+    });
   });
 
   test("an agent that names itself without a version: version null", async () => {
@@ -749,9 +906,12 @@ describe("bare `brain sync --json`: one result for the whole workflow (#290)", (
       stub(async (_prompt, opts) => {
         opts.onRuntime?.({ name: "claude-code" });
         return "merged";
-      })
+      }),
     );
-    expect(body.agent).toMatchObject({ invoked: true, runtime: { name: "claude-code", version: null } });
+    expect(body.agent).toMatchObject({
+      invoked: true,
+      runtime: { name: "claude-code", version: null },
+    });
   });
 
   test("an agent that fails after reporting: exit 2, the error on stderr, and the runtime kept", async () => {
@@ -762,7 +922,7 @@ describe("bare `brain sync --json`: one result for the whole workflow (#290)", (
       stub(async (_prompt, opts) => {
         opts.onRuntime?.({ name: "claude-code", version: "9.8.7-fake" });
         throw new Error("claude CLI failed (exit 1): boom");
-      })
+      }),
     );
     expect(code).toBe(2);
     expect(errors).toEqual(["claude CLI failed (exit 1): boom"]);

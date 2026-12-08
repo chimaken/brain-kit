@@ -320,10 +320,14 @@ skill's "Keeping an issue true" has the procedure.
 ## Merging to main
 
 Every main merge goes through `.github/workflows/merge.yml`
-([decision](../decisions/server-side-merge.md)). Runs queue one at a time in
-its `merge-main` concurrency group, run main's own gate code and merge with a
-GitHub App token, so each squash gets its main-push run. The client-side lease
-(`integrate.ts confirm`, `acquire`, `merge`) retired with #5259
+([decision](../decisions/server-side-merge.md),
+[queue amendment](../decisions/merge-queue.md)). Real merges serialize FIFO in
+its `merge-main` concurrency group (`queue: max` retains up to 100 pending runs
+without cancelling waiting runs), run main's own gate code and merge with a
+GitHub App token, so each squash gets its main-push run. Read-only dry runs use
+a per-run concurrency group so they run immediately without waiting behind or
+displacing a real merge. The client-side lease (`integrate.ts confirm`,
+`acquire`, `merge`) retired with #5259
 ([record](../decisions/lease-retirement.md)). Dispatch the workflow with the PR,
 its exact head and every delivered or advanced issue:
 
@@ -332,12 +336,18 @@ gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,...
 gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... -f dry_run=false
 ```
 
-Each run checks the exact candidate on main's tip, red main, milestones, the
-`check:pr` receipt, the recorded independent review, the proof-system lane and
-the hosted evidence. A PR outside the core packages takes the fast lane. A
-core-package PR needs exact-head ready confirmation: add `-f confirm=true` and
-the workflow requests that confirmation and waits for it in the queue. While
-main is red, `-f fixes_main_run=<run-id>` takes a declared fix through the
+Each run checks the exact candidate against main's tip, red main, milestones,
+the `check:pr` receipt, the recorded independent review, the proof-system lane
+and the hosted evidence. If `main` moved while a real merge waited in the queue,
+the workflow evaluates the non-base gates and `git merge-tree` before writing,
+refreshes the PR branch with a clean two-parent merge of `main` pinned to
+`expected_head_sha`, verifies its parents and tree, and waits for fresh hosted
+checks before landing; a conflict or moved head refuses without writing. A PR
+outside the core packages takes the fast lane. A core-package PR needs
+exact-head ready confirmation: add `-f confirm=true` (also requested
+automatically after a server-side branch refresh) and the workflow requests that
+confirmation and waits for it in the queue. While main is red,
+`-f fixes_main_run=<run-id>` takes a declared fix through the
 [expedited fix proof](../decisions/merge-workflow-expedited-fixes.md). Squash is
 the rule; `-f merge_method=merge` lands a merge commit and is for the
 test-health-push epic landing only, so each batch stays one revertable commit.

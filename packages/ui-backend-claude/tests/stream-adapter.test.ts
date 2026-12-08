@@ -16,11 +16,9 @@ describe("StreamAdapter", () => {
           type: "content_block_start",
           content_block: { type: "tool_use", id: "tool-1", name: "Read" },
         },
-      })
+      }),
     );
-    expect(out).toEqual([
-      { type: "tool_use_start", toolUseId: "tool-1", toolName: "Read" },
-    ]);
+    expect(out).toEqual([{ type: "tool_use_start", toolUseId: "tool-1", toolName: "Read" }]);
   });
 
   test("text/thinking/input_json deltas map to their frames", () => {
@@ -33,7 +31,7 @@ describe("StreamAdapter", () => {
           type: "content_block_start",
           content_block: { type: "tool_use", id: "tool-9", name: "Bash" },
         },
-      })
+      }),
     );
 
     expect(
@@ -44,8 +42,8 @@ describe("StreamAdapter", () => {
             type: "content_block_delta",
             delta: { type: "text_delta", text: "hello" },
           },
-        })
-      )
+        }),
+      ),
     ).toEqual([{ type: "text_delta", text: "hello" }]);
 
     expect(
@@ -56,8 +54,8 @@ describe("StreamAdapter", () => {
             type: "content_block_delta",
             delta: { type: "thinking_delta", thinking: "hmm" },
           },
-        })
-      )
+        }),
+      ),
     ).toEqual([{ type: "thinking_delta", text: "hmm" }]);
 
     expect(
@@ -68,11 +66,9 @@ describe("StreamAdapter", () => {
             type: "content_block_delta",
             delta: { type: "input_json_delta", partial_json: '{"a":' },
           },
-        })
-      )
-    ).toEqual([
-      { type: "tool_input_delta", toolUseId: "tool-9", partialJson: '{"a":' },
-    ]);
+        }),
+      ),
+    ).toEqual([{ type: "tool_input_delta", toolUseId: "tool-9", partialJson: '{"a":' }]);
   });
 
   test("assistant tool_use block → tool_use_complete + thinking status", () => {
@@ -86,7 +82,7 @@ describe("StreamAdapter", () => {
             { type: "tool_use", id: "tool-2", name: "Grep", input: { q: "x" } },
           ],
         },
-      })
+      }),
     );
     expect(out).toEqual([
       {
@@ -115,8 +111,8 @@ describe("StreamAdapter", () => {
               },
             ],
           },
-        })
-      )
+        }),
+      ),
     ).toEqual([
       { type: "tool_result", toolUseId: "tool-3", output: "plain output", isError: false },
     ]);
@@ -138,8 +134,8 @@ describe("StreamAdapter", () => {
               },
             ],
           },
-        })
-      )
+        }),
+      ),
     ).toEqual([
       { type: "tool_result", toolUseId: "tool-4", output: "line1\nline2", isError: true },
     ]);
@@ -156,8 +152,8 @@ describe("StreamAdapter", () => {
           total_cost_usd: 0.42,
           duration_ms: 1234,
           num_turns: 3,
-        })
-      )
+        }),
+      ),
     ).toEqual([
       { type: "status", status: "idle" },
       {
@@ -176,8 +172,8 @@ describe("StreamAdapter", () => {
           type: "result",
           subtype: "error_max_turns",
           session_id: "sess-2",
-        })
-      )
+        }),
+      ),
     ).toEqual([
       { type: "status", status: "idle" },
       {
@@ -194,9 +190,7 @@ describe("StreamAdapter", () => {
 
   test("system init → thinking status; tool_progress → tool_executing", () => {
     const adapter = new StreamAdapter();
-    expect(
-      adapter.adapt(asMsg({ type: "system", subtype: "init" }))
-    ).toEqual([
+    expect(adapter.adapt(asMsg({ type: "system", subtype: "init" }))).toEqual([
       { type: "status", status: "thinking", detail: "Session initialized" },
     ]);
 
@@ -206,11 +200,9 @@ describe("StreamAdapter", () => {
           type: "tool_progress",
           tool_name: "Bash",
           elapsed_time_seconds: 2.6,
-        })
-      )
-    ).toEqual([
-      { type: "status", status: "tool_executing", detail: "Bash... (3s)" },
-    ]);
+        }),
+      ),
+    ).toEqual([{ type: "status", status: "tool_executing", detail: "Bash... (3s)" }]);
   });
 });
 
@@ -224,7 +216,7 @@ describe("StreamAdapter: subagent handling", () => {
         message: {
           content: [{ type: "tool_use", id: "sub-tool-1", name: "Read", input: { file: "x" } }],
         },
-      })
+      }),
     );
     expect(out).toEqual([
       {
@@ -251,7 +243,7 @@ describe("StreamAdapter: subagent handling", () => {
         type: "assistant",
         parent_tool_use_id: "agent-call-1",
         message: { content: [{ type: "text", text: "subagent prose" }] },
-      })
+      }),
     );
     expect(out).toEqual([]);
     expect(events).toEqual([
@@ -271,7 +263,7 @@ describe("StreamAdapter: subagent handling", () => {
         type: "stream_event",
         parent_tool_use_id: "agent-call-1",
         event: { type: "content_block_delta", delta: { type: "text_delta", text: "spam" } },
-      })
+      }),
     );
     expect(out).toEqual([]);
   });
@@ -289,7 +281,7 @@ describe("StreamAdapter: subagent handling", () => {
         subagent_type: "general-purpose",
         is_backgrounded: false,
         spawn_depth: 1,
-      })
+      }),
     );
     adapter.adapt(
       asMsg({
@@ -300,7 +292,7 @@ describe("StreamAdapter: subagent handling", () => {
         status: "completed",
         summary: "42.",
         usage: { total_tokens: 20339, tool_uses: 0, duration_ms: 6561 },
-      })
+      }),
     );
     adapter.adapt(
       asMsg({
@@ -308,7 +300,7 @@ describe("StreamAdapter: subagent handling", () => {
         subtype: "task_updated",
         task_id: "task-1",
         patch: { status: "completed" },
-      })
+      }),
     );
     expect(events).toEqual([
       {
@@ -340,8 +332,8 @@ describe("StreamAdapter: subagent handling", () => {
           type: "assistant",
           parent_tool_use_id: "p1",
           message: { content: [{ type: "text", text: "x" }] },
-        })
-      )
+        }),
+      ),
     ).not.toThrow();
   });
 });
@@ -367,7 +359,7 @@ describe("StreamAdapter: result usage", () => {
             costUSD: 1.02,
           },
         },
-      })
+      }),
     );
     const result = out.find((m) => m.type === "result") as any;
     expect(result.usage).toEqual({
@@ -398,7 +390,7 @@ describe("StreamAdapter: result usage", () => {
         duration_ms: 5000,
         num_turns: 1,
         modelUsage: { "claude-fable-5": { inputTokens: 10, outputTokens: 5 } },
-      })
+      }),
     );
     const result = out.find((m) => m.type === "result") as any;
     expect(result.outcome).toBe("error");
@@ -411,34 +403,41 @@ describe("StreamAdapter: result usage", () => {
   test("tool_progress validates fields and degrades cleanly without undefined or NaN (#5141)", () => {
     const adapter = new StreamAdapter();
     expect(
-      adapter.adapt(asMsg({ type: "tool_progress", tool_name: "Bash", elapsed_time_seconds: 2.6 }))
+      adapter.adapt(asMsg({ type: "tool_progress", tool_name: "Bash", elapsed_time_seconds: 2.6 })),
     ).toEqual([{ type: "status", status: "tool_executing", detail: "Bash... (3s)" }]);
 
     // Subagent tool progress stays off the main status line.
     expect(
       adapter.adapt(
-        asMsg({ type: "tool_progress", parent_tool_use_id: "sub-1", tool_name: "Bash", elapsed_time_seconds: 4 })
-      )
+        asMsg({
+          type: "tool_progress",
+          parent_tool_use_id: "sub-1",
+          tool_name: "Bash",
+          elapsed_time_seconds: 4,
+        }),
+      ),
     ).toEqual([]);
 
     // Missing or non-string tool_name is ignored cleanly instead of emitting "undefined...".
     expect(
       adapter.adapt(asMsg({ type: "tool_progress", elapsed_time_seconds: 3 })),
-      "MISSING_TOOL_NAME_IGNORED"
+      "MISSING_TOOL_NAME_IGNORED",
     ).toEqual([]);
     expect(
       adapter.adapt(asMsg({ type: "tool_progress", tool_name: 42, elapsed_time_seconds: 3 })),
-      "NON_STRING_TOOL_NAME_IGNORED"
+      "NON_STRING_TOOL_NAME_IGNORED",
     ).toEqual([]);
 
     // Missing or non-numeric elapsed_time_seconds degrades cleanly without "(NaNs)".
     expect(
       adapter.adapt(asMsg({ type: "tool_progress", tool_name: "Read" })),
-      "MISSING_ELAPSED_DEGRADES_WITHOUT_NAN"
+      "MISSING_ELAPSED_DEGRADES_WITHOUT_NAN",
     ).toEqual([{ type: "status", status: "tool_executing", detail: "Read..." }]);
     expect(
-      adapter.adapt(asMsg({ type: "tool_progress", tool_name: "Read", elapsed_time_seconds: "slow" })),
-      "NON_NUMERIC_ELAPSED_DEGRADES_WITHOUT_NAN"
+      adapter.adapt(
+        asMsg({ type: "tool_progress", tool_name: "Read", elapsed_time_seconds: "slow" }),
+      ),
+      "NON_NUMERIC_ELAPSED_DEGRADES_WITHOUT_NAN",
     ).toEqual([{ type: "status", status: "tool_executing", detail: "Read..." }]);
   });
 });

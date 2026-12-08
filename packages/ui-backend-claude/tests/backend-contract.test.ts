@@ -62,11 +62,9 @@ function claudeHangingQuery(): typeof query {
       await new Promise<void>((_resolve, reject) => {
         const sig = params.options?.abortController?.signal;
         if (sig?.aborted) return reject(new DOMException("Aborted", "AbortError"));
-        sig?.addEventListener(
-          "abort",
-          () => reject(new DOMException("Aborted", "AbortError")),
-          { once: true }
-        );
+        sig?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), {
+          once: true,
+        });
       });
     })()) as unknown as typeof query;
 }
@@ -146,15 +144,42 @@ function claudeRetryingQuery(script: TurnScript): typeof query {
 
 /** Two observed retries followed by a provider failure, through the real runner. */
 function claudeRetriedFailureQuery(script: TurnScript): typeof query {
-  return (() => (async function* () {
-    yield { type: "system", subtype: "init", session_id: script.sessionId };
-    for (const attempt of [1, 2]) yield { type: "system", subtype: "api_retry", session_id: script.sessionId,
-      attempt, max_retries: 10, retry_delay_ms: 1000, error_status: 429, error: "rate_limit" };
-    yield { type: "assistant", session_id: script.sessionId, parent_tool_use_id: null, error: "rate_limit",
-      message: { model: "<synthetic>", content: [{ type: "text", text: "API Error: 429 Rate limited." }] } };
-    yield { type: "result", subtype: "success", session_id: script.sessionId, is_error: true,
-      api_error_status: 429, result: "API Error: 429 Rate limited.", total_cost_usd: 0, duration_ms: 5, num_turns: 1 };
-  })()) as unknown as typeof query;
+  return (() =>
+    (async function* () {
+      yield { type: "system", subtype: "init", session_id: script.sessionId };
+      for (const attempt of [1, 2])
+        yield {
+          type: "system",
+          subtype: "api_retry",
+          session_id: script.sessionId,
+          attempt,
+          max_retries: 10,
+          retry_delay_ms: 1000,
+          error_status: 429,
+          error: "rate_limit",
+        };
+      yield {
+        type: "assistant",
+        session_id: script.sessionId,
+        parent_tool_use_id: null,
+        error: "rate_limit",
+        message: {
+          model: "<synthetic>",
+          content: [{ type: "text", text: "API Error: 429 Rate limited." }],
+        },
+      };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: script.sessionId,
+        is_error: true,
+        api_error_status: 429,
+        result: "API Error: 429 Rate limited.",
+        total_cost_usd: 0,
+        duration_ms: 5,
+        num_turns: 1,
+      };
+    })()) as unknown as typeof query;
 }
 
 /**
@@ -162,16 +187,21 @@ function claudeRetriedFailureQuery(script: TurnScript): typeof query {
  * turn needs a credential its relay can hold (#676). Interactive turns are
  * unchanged by it.
  */
-const CONTRACT_PROFILES = DEFAULT_PROFILES.map(profile => ({ ...profile,
-  buildEnv: () => ({ ...profile.buildEnv(), CLAUDE_CODE_OAUTH_TOKEN: "offline-contract-token" }) }));
+const CONTRACT_PROFILES = DEFAULT_PROFILES.map((profile) => ({
+  ...profile,
+  buildEnv: () => ({ ...profile.buildEnv(), CLAUDE_CODE_OAUTH_TOKEN: "offline-contract-token" }),
+}));
 
 const harness: BackendContractHarness = {
   name: "claude",
   permission: claudePermissionProbe,
   scripted: (script) =>
-    createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeScriptedQuery(script), profiles: CONTRACT_PROFILES }),
-  hanging: () =>
-    createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeHangingQuery() }),
+    createClaudeBackend({
+      brainPath: tempBrain(),
+      queryFn: claudeScriptedQuery(script),
+      profiles: CONTRACT_PROFILES,
+    }),
+  hanging: () => createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeHangingQuery() }),
   failing: (script) =>
     createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeFailingQuery(script) }),
   truncated: (script) =>
@@ -180,7 +210,8 @@ const harness: BackendContractHarness = {
     createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeApiFailureQuery(script) }),
   retrying: (script) =>
     createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeRetryingQuery(script) }),
-  retriedFailure: (script) => createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeRetriedFailureQuery(script) }),
+  retriedFailure: (script) =>
+    createClaudeBackend({ brainPath: tempBrain(), queryFn: claudeRetriedFailureQuery(script) }),
   unknownProfileId: "no-such-profile",
 };
 
@@ -190,9 +221,10 @@ function claudePermissionProbe(scenario: PermissionScenario): PermissionProbe {
   const brainPath = tempBrain();
   const witness = join(brainPath, "tool-body-ran");
   const toolName = scenario === "mutation" ? "Write" : "Bash";
-  const input = scenario === "mutation"
-    ? { file_path: join(brainPath, "note.md"), content: "fixture" }
-    : { command: scenario === "command" ? "rm -rf notes/old" : "echo contract" };
+  const input =
+    scenario === "mutation"
+      ? { file_path: join(brainPath, "note.md"), content: "fixture" }
+      : { command: scenario === "command" ? "rm -rf notes/old" : "echo contract" };
   let starts = 0;
   let attempts = 0;
   const queryFn = ((params: { options: Options }) => {
@@ -202,27 +234,70 @@ function claudePermissionProbe(scenario: PermissionScenario): PermissionProbe {
       attempts++;
       // Use the adapter's actual SDK options/hooks, including the runtime
       // shortcut that would skip canUseTool without the enforcement hook.
-      const outcome = await runToolCall(params.options, toolName, input, "probe-tool", scenario === "shortcut");
+      const outcome = await runToolCall(
+        params.options,
+        toolName,
+        input,
+        "probe-tool",
+        scenario === "shortcut",
+      );
       if (outcome.executed) writeFileSync(witness, "tool body executed");
       yield {
-        type: "user", session_id: "permission-probe",
-        message: { content: [{ type: "tool_result", tool_use_id: "probe-tool", is_error: !outcome.executed, content: outcome.message ?? "tool body executed" }] },
+        type: "user",
+        session_id: "permission-probe",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "probe-tool",
+              is_error: !outcome.executed,
+              content: outcome.message ?? "tool body executed",
+            },
+          ],
+        },
       };
-      yield { type: "result", subtype: "success", session_id: "permission-probe", total_cost_usd: 0, duration_ms: 1, num_turns: 1 };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "permission-probe",
+        total_cost_usd: 0,
+        duration_ms: 1,
+        num_turns: 1,
+      };
     })();
   }) as unknown as typeof query;
-  const backend = createClaudeBackend({ brainPath, queryFn, allowedTools: scenario === "command" ? [toolName] : [], log: () => {} });
+  const backend = createClaudeBackend({
+    brainPath,
+    queryFn,
+    allowedTools: scenario === "command" ? [toolName] : [],
+    log: () => {},
+  });
   return {
     // Exercise native permission decisions on a turn where writes are permitted;
     // strict refusal is independently covered by the real runtime controls.
-    backend: { ...backend, startTurn: req => backend.startTurn({ ...req, ...(scenario === "mutation" ? {
-      workerSandbox: { brain: brainPath, profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [] },
-    } : {}) }) },
+    backend: {
+      ...backend,
+      startTurn: (req) =>
+        backend.startTurn({
+          ...req,
+          ...(scenario === "mutation"
+            ? {
+                workerSandbox: {
+                  brain: brainPath,
+                  profile: "governed",
+                  restricted: false,
+                  areas: [],
+                  scratchAliasesRemoved: [],
+                },
+              }
+            : {}),
+        }),
+    },
     toolName,
     toolUseId: "probe-tool",
     starts: () => starts,
     attempts: () => attempts,
-    effects: () => existsSync(witness) ? 1 : 0,
+    effects: () => (existsSync(witness) ? 1 : 0),
   };
 }
 
@@ -230,26 +305,51 @@ function claudePermissionProbe(scenario: PermissionScenario): PermissionProbe {
 // the shared suite's permitted pre-runtime rejection for unsupported callers.
 test("Claude executes approved restricted turns instead of rejecting them", async () => {
   const probe = claudePermissionProbe("mutation");
-  await probe.backend.startTurn({ prompt: "write", signal: new AbortController().signal, enforceAllowedTools: true,
-    bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "allow" }) } });
+  await probe.backend.startTurn({
+    prompt: "write",
+    signal: new AbortController().signal,
+    enforceAllowedTools: true,
+    bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "allow" }) },
+  });
   expect(probe.starts()).toBe(1);
   expect(probe.effects()).toBe(1);
 });
 
-runBackendModuleContract({
-  name: "claude", module: backendModule,
-  validProfilesJson: JSON.stringify([{ id: "contract-profile", label: "Contract profile", model: "contract-model" }]),
-  profileIds: ["contract-profile"],
-  context: () => ({ brainPath: tempBrain(), config: {}, confirmBashPatterns: null, settings: {} }),
-}, { describe, test, expect });
+runBackendModuleContract(
+  {
+    name: "claude",
+    module: backendModule,
+    validProfilesJson: JSON.stringify([
+      { id: "contract-profile", label: "Contract profile", model: "contract-model" },
+    ]),
+    profileIds: ["contract-profile"],
+    context: () => ({
+      brainPath: tempBrain(),
+      config: {},
+      confirmBashPatterns: null,
+      settings: {},
+    }),
+  },
+  { describe, test, expect },
+);
 
 for (const scenario of ["mutation", "shortcut", "command"] as const) {
   test("claude: no-grant " + scenario + " is enforced rather than rejected", async () => {
     const probe = claudePermissionProbe(scenario);
     let cards = 0;
-    await probe.backend.startTurn({ prompt: "exercise tool", signal: new AbortController().signal,
-      enforceAllowedTools: true, noGrantSurface: true,
-      bridge: { emit: () => {}, requestPermission: async () => { cards++; return { behavior: "allow" }; } } });
+    await probe.backend.startTurn({
+      prompt: "exercise tool",
+      signal: new AbortController().signal,
+      enforceAllowedTools: true,
+      noGrantSurface: true,
+      bridge: {
+        emit: () => {},
+        requestPermission: async () => {
+          cards++;
+          return { behavior: "allow" };
+        },
+      },
+    });
     expect(probe.starts()).toBe(1);
     expect(probe.attempts()).toBe(1);
     expect(probe.effects()).toBe(0);

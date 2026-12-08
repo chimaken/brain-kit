@@ -10,9 +10,7 @@ import { parseClientMessage, parseServerMessage } from "../src/schemas.js";
 describe("activity client frames", () => {
   test("subscribe/unsubscribe round-trip through parseClientMessage", () => {
     for (const type of ["activity_subscribe", "activity_unsubscribe"] as const) {
-      const res = parseClientMessage(
-        JSON.stringify({ type, view: "run", runId: "run-1" })
-      );
+      const res = parseClientMessage(JSON.stringify({ type, view: "run", runId: "run-1" }));
       expect(res.ok).toBe(true);
       if (res.ok) {
         expect(res.message.type).toBe(type);
@@ -23,14 +21,14 @@ describe("activity client frames", () => {
 
   test("unknown view value is rejected with the standard error path", () => {
     const res = parseClientMessage(
-      JSON.stringify({ type: "activity_subscribe", view: "everything" })
+      JSON.stringify({ type: "activity_subscribe", view: "everything" }),
     );
     expect(res.ok).toBe(false);
   });
 
   test("unknown keys are preserved (additive contract)", () => {
     const res = parseClientMessage(
-      JSON.stringify({ type: "activity_subscribe", view: "index", futureFlag: true })
+      JSON.stringify({ type: "activity_subscribe", view: "index", futureFlag: true }),
     );
     expect(res.ok).toBe(true);
     if (res.ok) expect((res.message as any).futureFlag).toBe(true);
@@ -51,10 +49,13 @@ describe("activity server frames", () => {
 
   test("autonomous origin round-trips alongside ordinary and cron runs", () => {
     for (const origin of ["session", "cron", "autonomous"] as const) {
-      const res = parseServerMessage(JSON.stringify({ type: "activity_delta", runId: "r1", seq: 1, span: { ...span, origin } }));
+      const res = parseServerMessage(
+        JSON.stringify({ type: "activity_delta", runId: "r1", seq: 1, span: { ...span, origin } }),
+      );
       expect(res.ok).toBe(true);
       expect(res.ok && res.message.type).toBe("activity_delta");
-      if (res.ok && res.message.type === "activity_delta") expect(res.message.span!.origin).toBe(origin);
+      if (res.ok && res.message.type === "activity_delta")
+        expect(res.message.span!.origin).toBe(origin);
     }
   });
 
@@ -67,7 +68,7 @@ describe("activity server frames", () => {
         spans: [{ ...span, principalId: "principal-a" }],
         events: [{ spanId: "s1", eventIndex: 0, ts: 2, eventType: "text", payload: "hi" }],
         highWaterSeq: { r1: 4 },
-      })
+      }),
     );
     expect(res.ok).toBe(true);
     expect(res.ok && res.message.type).toBe("activity_snapshot");
@@ -81,7 +82,7 @@ describe("activity server frames", () => {
 
   test("a pre-attribution span without principalId still parses", () => {
     const res = parseServerMessage(
-      JSON.stringify({ type: "activity_delta", runId: "r1", seq: 1, span })
+      JSON.stringify({ type: "activity_delta", runId: "r1", seq: 1, span }),
     );
     expect(res.ok).toBe(true);
     expect(res.ok && res.message.type).toBe("activity_delta");
@@ -97,7 +98,7 @@ describe("activity server frames", () => {
         runId: "r1",
         seq: 1,
         span: { ...span, principalId: 42 },
-      })
+      }),
     );
     expect(res.ok).toBe(false);
   });
@@ -111,14 +112,12 @@ describe("activity server frames", () => {
       origin: z.enum(["session", "cron"]),
       startedAt: z.number(),
     });
-    expect(
-      legacySpanSchema.safeParse({ ...span, principalId: "principal-a" }).success
-    ).toBe(true);
+    expect(legacySpanSchema.safeParse({ ...span, principalId: "principal-a" }).success).toBe(true);
   });
 
   test("delta carries span or event with seq", () => {
     const res = parseServerMessage(
-      JSON.stringify({ type: "activity_delta", runId: "r1", seq: 5, span })
+      JSON.stringify({ type: "activity_delta", runId: "r1", seq: 5, span }),
     );
     expect(res.ok).toBe(true);
     expect(res.ok && res.message.type).toBe("activity_delta");
@@ -143,7 +142,7 @@ describe("activity server frames", () => {
           perModel: { "claude-fable-5": { inputTokens: 1200, costUsd: 1.02 } },
         },
         outcomeDetail: "timeout",
-      })
+      }),
     );
     expect(res.ok).toBe(true);
     expect(res.ok && res.message.type).toBe("result");
@@ -161,7 +160,7 @@ describe("activity server frames", () => {
         toolName: "Read",
         parentToolUseId: "agent-call-1",
         sessionId: "sess",
-      })
+      }),
     );
     expect(res.ok).toBe(true);
     expect(res.ok && res.message.type).toBe("tool_use_start");

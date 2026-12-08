@@ -47,7 +47,9 @@ describe("brand masters", () => {
     expect(Object.keys(ACCEPTED).length).toBe(13);
     expect([...BRAND_MASTERS].sort() as string[]).toEqual(Object.keys(ACCEPTED).sort());
     for (const [file, sha] of Object.entries(ACCEPTED)) {
-      const got = createHash("sha256").update(readFileSync(join(ASSETS, file))).digest("hex");
+      const got = createHash("sha256")
+        .update(readFileSync(join(ASSETS, file)))
+        .digest("hex");
       expect(got, file).toBe(sha);
     }
   });
@@ -55,7 +57,9 @@ describe("brand masters", () => {
   test("the social cards are exactly the accepted raster masters", () => {
     expect(Object.keys(ACCEPTED_SOCIAL_CARDS).length).toBe(2);
     for (const [file, sha] of Object.entries(ACCEPTED_SOCIAL_CARDS)) {
-      const got = createHash("sha256").update(readFileSync(join(ASSETS, file))).digest("hex");
+      const got = createHash("sha256")
+        .update(readFileSync(join(ASSETS, file)))
+        .digest("hex");
       expect(got, file).toBe(sha);
     }
   });

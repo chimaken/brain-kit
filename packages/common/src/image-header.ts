@@ -24,7 +24,8 @@ export interface ImageHeader {
 }
 
 const u16be = (d: Uint8Array, i: number) => (d[i] << 8) | d[i + 1];
-const u32be = (d: Uint8Array, i: number) => ((d[i] << 24) >>> 0) + (d[i + 1] << 16) + (d[i + 2] << 8) + d[i + 3];
+const u32be = (d: Uint8Array, i: number) =>
+  ((d[i] << 24) >>> 0) + (d[i + 1] << 16) + (d[i + 2] << 8) + d[i + 3];
 const u16le = (d: Uint8Array, i: number) => d[i] | (d[i + 1] << 8);
 const u24le = (d: Uint8Array, i: number) => d[i] | (d[i + 1] << 8) | (d[i + 2] << 16);
 const ascii = (d: Uint8Array, i: number, n: number) => String.fromCharCode(...d.subarray(i, i + n));
@@ -39,7 +40,7 @@ function pngHeader(d: Uint8Array): ImageHeader | null {
   let alpha = colorType === 4 || colorType === 6;
   // A tRNS chunk gives palette or truecolour images transparency; it must
   // come before the first IDAT.
-  for (let i = 8; !alpha && i + 8 <= d.length; ) {
+  for (let i = 8; !alpha && i + 8 <= d.length;) {
     const len = u32be(d, i);
     const type = ascii(d, i + 4, 4);
     if (type === "tRNS") alpha = true;
@@ -70,7 +71,7 @@ function exifOrientation(d: Uint8Array, start: number, end: number): number {
 
 function jpegHeader(d: Uint8Array): ImageHeader | null {
   let orientation = 1;
-  for (let i = 2; i + 4 <= d.length; ) {
+  for (let i = 2; i + 4 <= d.length;) {
     if (d[i] !== 0xff) return null;
     const marker = d[i + 1];
     if (marker === 0xff) {
@@ -96,7 +97,8 @@ function jpegHeader(d: Uint8Array): ImageHeader | null {
 function webpHeader(d: Uint8Array): ImageHeader | null {
   if (d.length < 30) return null;
   const chunk = ascii(d, 12, 4);
-  if (chunk === "VP8X") return { format: "webp", width: u24le(d, 24) + 1, height: u24le(d, 27) + 1 };
+  if (chunk === "VP8X")
+    return { format: "webp", width: u24le(d, 24) + 1, height: u24le(d, 27) + 1 };
   if (chunk === "VP8L" && d[20] === 0x2f) {
     const bits = d[21] | (d[22] << 8) | (d[23] << 16) | (d[24] << 24);
     return { format: "webp", width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
@@ -110,7 +112,9 @@ function webpHeader(d: Uint8Array): ImageHeader | null {
 /** Width and height from a PNG, JPEG or WebP header, by signature, not by file name. */
 export function imageHeader(data: Uint8Array): ImageHeader | null {
   if (isPng(data)) return pngHeader(data);
-  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return jpegHeader(data);
-  if (data.length >= 12 && ascii(data, 0, 4) === "RIFF" && ascii(data, 8, 4) === "WEBP") return webpHeader(data);
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff)
+    return jpegHeader(data);
+  if (data.length >= 12 && ascii(data, 0, 4) === "RIFF" && ascii(data, 8, 4) === "WEBP")
+    return webpHeader(data);
   return null;
 }

@@ -26,7 +26,20 @@
  * Bun and Node 22+ all provide. State belongs to the consumer; this owns the
  * socket.
  */
-import { ACTIVITY_COMPUTE_CAPABILITY, APPROVAL_UPDATES_CAPABILITY, ASK_RECEIPTS_CAPABILITY, ATTACHMENT_READS_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, IMAGE_MARKUP_CAPABILITY, NETWORK_APPROVAL_SCOPES_CAPABILITY, NETWORK_GRANTS_CAPABILITY, SESSION_SAFETY_CAPABILITY, LIVENESS_CAPABILITY, PROTOCOL_REV, PROTOCOL_REV_CLIENT_ECHO } from "../protocol.js";
+import {
+  ACTIVITY_COMPUTE_CAPABILITY,
+  APPROVAL_UPDATES_CAPABILITY,
+  ASK_RECEIPTS_CAPABILITY,
+  ATTACHMENT_READS_CAPABILITY,
+  FOLLOW_UP_QUEUE_CAPABILITY,
+  IMAGE_MARKUP_CAPABILITY,
+  NETWORK_APPROVAL_SCOPES_CAPABILITY,
+  NETWORK_GRANTS_CAPABILITY,
+  SESSION_SAFETY_CAPABILITY,
+  LIVENESS_CAPABILITY,
+  PROTOCOL_REV,
+  PROTOCOL_REV_CLIENT_ECHO,
+} from "../protocol.js";
 import type { ClientMessage, ConsumerServerMessage } from "../protocol.js";
 import { parseServerMessage } from "../schemas.js";
 
@@ -77,7 +90,9 @@ export type HelloState = "pending" | "received" | "absent";
  * liveness, so it is not part of {@link ConsumerServerMessage} (#3389).
  */
 export type ServerFrameHandlers = {
-  [K in ConsumerServerMessage["type"]]?: (frame: Extract<ConsumerServerMessage, { type: K }>) => void;
+  [K in ConsumerServerMessage["type"]]?: (
+    frame: Extract<ConsumerServerMessage, { type: K }>,
+  ) => void;
 } & {
   /** Called for every valid frame, before the per-type handler. */
   onAny?: (frame: ConsumerServerMessage) => void;
@@ -115,7 +130,11 @@ export interface BrainUiClientOptions {
   /** Called for every socket close, before the disconnected status is reported. */
   onClose?: (close: WebSocketClose) => void;
   /** Called once per connection, when the server's hello arrives. */
-  onHello?: (hello: { protocolRev: number; capabilities: Record<string, boolean>; principalKey?: string }) => void;
+  onHello?: (hello: {
+    protocolRev: number;
+    capabilities: Record<string, boolean>;
+    principalKey?: string;
+  }) => void;
   /** Injected for tests; defaults to the platform WebSocket. */
   socketFactory?: (url: string) => WebSocket;
   /** Liveness timings; defaults to {@link LIVENESS_IDLE_MS}/{@link LIVENESS_RESPONSE_MS}. */
@@ -202,7 +221,9 @@ function closedRequest(frame: ConsumerServerMessage): { id: string; turnId?: str
   }
   if (frame.type === "tool_result") return { id: frame.toolUseId, turnId: frame.turnId };
   if (frame.type === "ask_answer_receipt") {
-    return frame.state === "pending" || frame.reason === "refused" ? null : { id: frame.requestId, turnId: frame.turnId };
+    return frame.state === "pending" || frame.reason === "refused"
+      ? null
+      : { id: frame.requestId, turnId: frame.turnId };
   }
   return null;
 }
@@ -286,7 +307,8 @@ export class BrainUiClient {
       if (this.connectTimer) clearTimeout(this.connectTimer);
       this.connectTimer = setTimeout(() => {
         this.connectTimer = null;
-        if (current() && this.ws === ws && ws.readyState === 0) this.abandon(ws, "Connection attempt timed out", false);
+        if (current() && this.ws === ws && ws.readyState === 0)
+          this.abandon(ws, "Connection attempt timed out", false);
       }, this.options.liveness?.connectMs ?? CONNECT_TIMEOUT_MS);
 
       ws.onopen = () => {
@@ -300,7 +322,8 @@ export class BrainUiClient {
           // Through the backoff, like an attempt that never opened: a host
           // that accepts sockets and says nothing must not be retried at a
           // fixed ten-second rate forever.
-          if (current() && this.ws === ws && this.hello === "pending") this.abandon(ws, "No frame after open", true, true);
+          if (current() && this.ws === ws && this.hello === "pending")
+            this.abandon(ws, "No frame after open", true, true);
         }, this.options.liveness?.connectMs ?? CONNECT_TIMEOUT_MS);
         opened = true;
         // The backoff resets on the first valid frame (see receive), not
@@ -315,8 +338,20 @@ export class BrainUiClient {
             JSON.stringify({
               type: "client_hello",
               protocolRev: PROTOCOL_REV,
-              capabilities: { [SESSION_SAFETY_CAPABILITY]: true, [ASK_RECEIPTS_CAPABILITY]: true, [FOLLOW_UP_QUEUE_CAPABILITY]: true, toolResolution: true, sessionDialogue: true, [ACTIVITY_COMPUTE_CAPABILITY]: true, [ATTACHMENT_READS_CAPABILITY]: true, [IMAGE_MARKUP_CAPABILITY]: true, [APPROVAL_UPDATES_CAPABILITY]: true, [NETWORK_APPROVAL_SCOPES_CAPABILITY]: true, [NETWORK_GRANTS_CAPABILITY]: true },
-            })
+              capabilities: {
+                [SESSION_SAFETY_CAPABILITY]: true,
+                [ASK_RECEIPTS_CAPABILITY]: true,
+                [FOLLOW_UP_QUEUE_CAPABILITY]: true,
+                toolResolution: true,
+                sessionDialogue: true,
+                [ACTIVITY_COMPUTE_CAPABILITY]: true,
+                [ATTACHMENT_READS_CAPABILITY]: true,
+                [IMAGE_MARKUP_CAPABILITY]: true,
+                [APPROVAL_UPDATES_CAPABILITY]: true,
+                [NETWORK_APPROVAL_SCOPES_CAPABILITY]: true,
+                [NETWORK_GRANTS_CAPABILITY]: true,
+              },
+            }),
           );
         } catch {
           // A socket that cannot take the hello will surface via onclose.
@@ -370,7 +405,11 @@ export class BrainUiClient {
       // Liveness is this client's own business, never the consumer's.
       if (this.probe && this.probe.id === frame.probeId) {
         clearTimeout(this.probe.timer);
-        this.options.onLiveness?.({ type: "pong", probeId: frame.probeId, latencyMs: Date.now() - this.probe.sentAt });
+        this.options.onLiveness?.({
+          type: "pong",
+          probeId: frame.probeId,
+          latencyMs: Date.now() - this.probe.sentAt,
+        });
         this.probe = null;
       }
       return;
@@ -398,7 +437,10 @@ export class BrainUiClient {
     // Only its own turn's close counts: a frame naming another turn says
     // nothing about this one (#5436).
     const closed = closedRequest(frame);
-    if (closed && (closed.turnId === undefined || this.turnByRequest.get(closed.id) === closed.turnId)) {
+    if (
+      closed &&
+      (closed.turnId === undefined || this.turnByRequest.get(closed.id) === closed.turnId)
+    ) {
       this.turnByRequest.delete(closed.id);
     }
 
@@ -470,7 +512,11 @@ export class BrainUiClient {
    * marks a reply that names no turn because this client knows none for its
    * request.
    */
-  private withTurnId(msg: ClientMessage): { frame: ClientMessage; settles?: string; unbound?: true } {
+  private withTurnId(msg: ClientMessage): {
+    frame: ClientMessage;
+    settles?: string;
+    unbound?: true;
+  } {
     const replyKey = REPLY_KEYS[msg.type];
     const id = replyKey ? (msg as unknown as Record<string, unknown>)[replyKey] : undefined;
     const known = typeof id === "string" && id ? this.turnByRequest.get(id) : undefined;

@@ -36,11 +36,13 @@ type Status = "idle" | "busy" | "done" | "error";
 
 /** The horizontal span the menu may paint in: the viewport, narrowed by every clipping ancestor. */
 function visibleSpan(element: HTMLElement): { left: number; right: number } {
-  let left = 0, right = document.documentElement.clientWidth;
+  let left = 0,
+    right = document.documentElement.clientWidth;
   for (let node = element.parentElement; node; node = node.parentElement) {
     if (getComputedStyle(node).overflowX === "visible") continue;
     const rect = node.getBoundingClientRect();
-    left = Math.max(left, rect.left); right = Math.min(right, rect.right);
+    left = Math.max(left, rect.left);
+    right = Math.min(right, rect.right);
   }
   return { left, right };
 }
@@ -58,7 +60,10 @@ export function ShareMenu({ options, title = "Share", className, renderTrigger }
   // narrow or clipped lane opens it from its left edge instead, so no option is cut off.
   const [align, setAlign] = useState<"end" | "start">("end");
   useLayoutEffect(() => {
-    if (!open) { setAlign("end"); return; }
+    if (!open) {
+      setAlign("end");
+      return;
+    }
     const menu = menuRef.current;
     if (!menu || align !== "end") return;
     if (menu.getBoundingClientRect().left < visibleSpan(menu).left - 0.5) setAlign("start");
@@ -66,8 +71,13 @@ export function ShareMenu({ options, title = "Share", className, renderTrigger }
 
   useEffect(() => {
     lifetime.current++;
-    setOpen(false); setStatus("idle"); setError(null);
-    const invalidate = () => { lifetime.current++; clearTimeout(timer.current); };
+    setOpen(false);
+    setStatus("idle");
+    setError(null);
+    const invalidate = () => {
+      lifetime.current++;
+      clearTimeout(timer.current);
+    };
     return invalidate;
   }, [root]);
 
@@ -108,13 +118,17 @@ export function ShareMenu({ options, title = "Share", className, renderTrigger }
       const shared = await opt.run();
       if (token !== lifetime.current) return;
       setStatus(shared ? "done" : "idle");
-      timer.current = setTimeout(() => { if (token === lifetime.current) setStatus("idle"); }, 1200);
+      timer.current = setTimeout(() => {
+        if (token === lifetime.current) setStatus("idle");
+      }, 1200);
     } catch (err) {
       if (token !== lifetime.current) return;
       console.error("[share-menu]", err);
       setError(err instanceof Error ? err.message : "Share failed");
       setStatus("error");
-      timer.current = setTimeout(() => { if (token === lifetime.current) setStatus("idle"); }, 3000);
+      timer.current = setTimeout(() => {
+        if (token === lifetime.current) setStatus("idle");
+      }, 3000);
     }
   };
 
@@ -139,18 +153,34 @@ export function ShareMenu({ options, title = "Share", className, renderTrigger }
     );
 
   return (
-    <div ref={wrapperRef} className={cn("relative inline-flex", className)} title={error ?? undefined}>
+    <div
+      ref={wrapperRef}
+      className={cn("relative inline-flex", className)}
+      title={error ?? undefined}
+    >
       {renderTrigger ? (
         renderTrigger({ onClick: handleTrigger, busy: status === "busy", status, icon })
       ) : (
-        <IconButton size="sm" name={title} glyph={icon} haspopup="menu" expanded={open} disabled={status === "busy"} onClick={handleTrigger} />
+        <IconButton
+          size="sm"
+          name={title}
+          glyph={icon}
+          haspopup="menu"
+          expanded={open}
+          disabled={status === "busy"}
+          onClick={handleTrigger}
+        />
       )}
       {open && !single && (
         <div
           ref={menuRef}
           role="menu"
           data-align={align}
-          className={cn("bk-focus-clip absolute top-full", align === "end" ? "right-0" : "left-0", "z-popover mt-1 min-w-[12rem] overflow-hidden rounded-lg border border-border bg-background py-1 shadow-lg")}
+          className={cn(
+            "bk-focus-clip absolute top-full",
+            align === "end" ? "right-0" : "left-0",
+            "z-popover mt-1 min-w-[12rem] overflow-hidden rounded-lg border border-border bg-background py-1 shadow-lg",
+          )}
         >
           {options.map((opt) => (
             <button

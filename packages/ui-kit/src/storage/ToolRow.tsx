@@ -79,24 +79,50 @@ export function ToolRow(p: ToolRowProps) {
   }
   const available = p.available !== false;
   const cancelling = p.cancelling === true || cancelPressed;
-  const line = toolStateLine({ state: p.state, at: p.at, available, unavailableReason: p.unavailableReason, cancelling });
-  const results = toolResultLines({ state: p.state, available, reason: p.reason, change: p.change, counts: p.counts });
+  const line = toolStateLine({
+    state: p.state,
+    at: p.at,
+    available,
+    unavailableReason: p.unavailableReason,
+    cancelling,
+  });
+  const results = toolResultLines({
+    state: p.state,
+    available,
+    reason: p.reason,
+    change: p.change,
+    counts: p.counts,
+  });
   const action = toolAction({ state: p.state, available, cancelling });
   const running = available && p.state === "running";
-  const headroom = available && p.state !== "running" ? toolHeadroomView(p.headroom) : ({ kind: "hidden" } as const);
-  const handler = action.kind === "cancel" ? p.onCancel : action.kind === "none" ? undefined : p.onRun;
+  const headroom =
+    available && p.state !== "running"
+      ? toolHeadroomView(p.headroom)
+      : ({ kind: "hidden" } as const);
+  const handler =
+    action.kind === "cancel" ? p.onCancel : action.kind === "none" ? undefined : p.onRun;
 
   return (
     <div className="bk-tool-row" data-tool-row="" data-state={available ? p.state : "unavailable"}>
       <div className="bk-tool-row-grid">
-        <span className="bk-tool-name" id={`${id}-name`}>{p.name}</span>
+        <span className="bk-tool-name" id={`${id}-name`}>
+          {p.name}
+        </span>
         <span className="bk-tool-chip">
           <Chip variant="effect" label={p.effect ?? "maintain"} />
         </span>
-        <span className="bk-tool-desc" title={p.description}>{p.description}</span>
+        <span className="bk-tool-desc" title={p.description}>
+          {p.description}
+        </span>
         <div className="bk-tool-result">
           <span className="bk-tool-state" data-tool-state="">
-            <span className="bk-tool-glyph" aria-hidden="true" style={{ color: accent[line.tone].ink }}>{line.glyph}</span>
+            <span
+              className="bk-tool-glyph"
+              aria-hidden="true"
+              style={{ color: accent[line.tone].ink }}
+            >
+              {line.glyph}
+            </span>
             <span>{line.word}</span>
             {line.detail ? <span className="bk-tool-detail"> · {line.detail}</span> : null}
           </span>
@@ -106,9 +132,13 @@ export function ToolRow(p: ToolRowProps) {
               <span>{TOOL_WORKING}</span>
             </span>
           ) : null}
-          {running ? <span className="bk-tool-line bk-tool-wide-only">Result shown when it finishes</span> : null}
+          {running ? (
+            <span className="bk-tool-line bk-tool-wide-only">Result shown when it finishes</span>
+          ) : null}
           {results.map((text) => (
-            <span key={text} className="bk-tool-line" data-tool-result="">{text}</span>
+            <span key={text} className="bk-tool-line" data-tool-result="">
+              {text}
+            </span>
           ))}
           {headroom.kind === "text" ? (
             <span className="bk-tool-headroom" data-tool-headroom={headroom.evidence}>
@@ -116,7 +146,10 @@ export function ToolRow(p: ToolRowProps) {
             </span>
           ) : null}
           {headroom.kind === "meter" ? (
-            <span className="bk-tool-headroom" data-tool-headroom={headroom.short ? "short" : "enough"}>
+            <span
+              className="bk-tool-headroom"
+              data-tool-headroom={headroom.short ? "short" : "enough"}
+            >
               <span className="bk-tool-label">Headroom</span>
               <span
                 className="bk-tool-meter"
@@ -128,18 +161,27 @@ export function ToolRow(p: ToolRowProps) {
                 aria-valuetext={headroom.valueText}
                 data-short={headroom.short ? "" : undefined}
               >
-                <span className="bk-tool-meter-fill" data-tool-meter-fill="" style={{ width: `${headroom.availablePercent}%` }} />
+                <span
+                  className="bk-tool-meter-fill"
+                  data-tool-meter-fill=""
+                  style={{ width: `${headroom.availablePercent}%` }}
+                />
                 {headroom.short ? (
                   <span
                     className="bk-tool-meter-short"
                     data-tool-meter-short=""
-                    style={{ left: `${headroom.availablePercent}%`, width: `${headroom.requiredPercent - headroom.availablePercent}%` }}
+                    style={{
+                      left: `${headroom.availablePercent}%`,
+                      width: `${headroom.requiredPercent - headroom.availablePercent}%`,
+                    }}
                   />
                 ) : null}
                 <span
                   className="bk-tool-meter-mark"
                   data-tool-meter-mark=""
-                  style={{ left: `clamp(0px, calc(${headroom.requiredPercent}% - 1px), calc(100% - 2px))` }}
+                  style={{
+                    left: `clamp(0px, calc(${headroom.requiredPercent}% - 1px), calc(100% - 2px))`,
+                  }}
                 />
               </span>
               <span className="bk-tool-caption">{headroom.caption}</span>
@@ -195,7 +237,9 @@ export function ToolList(p: ToolListProps) {
   const Heading = `h${p.headingLevel ?? 2}` as "h2" | "h3" | "h4";
   return (
     <section className="bk-tool-list" aria-labelledby={`${id}-heading`} data-tool-list="">
-      <Heading id={`${id}-heading`} className="bk-tool-list-heading">{p.heading ?? "Free up space"}</Heading>
+      <Heading id={`${id}-heading`} className="bk-tool-list-heading">
+        {p.heading ?? "Free up space"}
+      </Heading>
       <ul className="bk-tool-list-rows">
         {Children.toArray(p.children).map((child, index) => (
           <li key={index}>{child}</li>
@@ -203,10 +247,16 @@ export function ToolList(p: ToolListProps) {
       </ul>
       <p className="bk-tool-footnote" data-tool-footnote="">
         {FOOTNOTE_LEAD}
-        {p.onFindLargeFiles ? <TextButton inline label="Find large files" onClick={() => p.onFindLargeFiles?.()} /> : "Find large files"}
+        {p.onFindLargeFiles ? (
+          <TextButton inline label="Find large files" onClick={() => p.onFindLargeFiles?.()} />
+        ) : (
+          "Find large files"
+        )}
         {FOOTNOTE_TAIL}
       </p>
-      <span className="bk-sr-only" role="status" aria-live="polite" data-tool-live="">{p.announcement ?? ""}</span>
+      <span className="bk-sr-only" role="status" aria-live="polite" data-tool-live="">
+        {p.announcement ?? ""}
+      </span>
     </section>
   );
 }

@@ -23,7 +23,12 @@ afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-const section = (word: string, text = `${word} `.repeat(120).trim()) => [`## About ${word}`, "", text, ""];
+const section = (word: string, text = `${word} `.repeat(120).trim()) => [
+  `## About ${word}`,
+  "",
+  text,
+  "",
+];
 function doc(blimpText?: string): string {
   return [
     "---",
@@ -54,7 +59,8 @@ function brain(config: object | null): string {
 /** The fake provider, counting provider calls and the texts in them. */
 function countingProvider(): { provider: EmbeddingProvider; calls: string[][] } {
   const calls: string[][] = [];
-  const vector = (seed: number) => new Float32Array(DIM).map((_, i) => ((seed * 31 + i * 7) % 97) / 97);
+  const vector = (seed: number) =>
+    new Float32Array(DIM).map((_, i) => ((seed * 31 + i * 7) % 97) / 97);
   return {
     calls,
     provider: {
@@ -72,7 +78,11 @@ function countingProvider(): { provider: EmbeddingProvider; calls: string[][] } 
 }
 
 /** Run `brain index <args>` in-process, the way the CLI would, with `embeddings` as the configured provider. */
-async function index(root: string, args: string[], embeddings?: EmbeddingProvider): Promise<{ errors: string; stdout: string }> {
+async function index(
+  root: string,
+  args: string[],
+  embeddings?: EmbeddingProvider,
+): Promise<{ errors: string; stdout: string }> {
   const brainCtx = await initContext({ root });
   const cli: CliContext = { brain: brainCtx, json: true, embeddings };
   const out: string[] = [];
@@ -96,98 +106,140 @@ async function index(root: string, args: string[], embeddings?: EmbeddingProvide
 const HOOK_ARGS = ["--incremental", "--quiet", "--on-commit"];
 
 describe("brain index --on-commit", () => {
-  test.if(vecAvailable)("with hooks.embedOnCommit on, a commit that changes one chunk embeds that chunk alone", async () => {
-    const root = brain({ hooks: { embedOnCommit: true } });
-    const seed = countingProvider();
-    await index(root, ["--embeddings"], seed.provider);
-    expect(seed.calls.flat().length).toBe(3);
+  test.if(vecAvailable)(
+    "with hooks.embedOnCommit on, a commit that changes one chunk embeds that chunk alone",
+    async () => {
+      const root = brain({ hooks: { embedOnCommit: true } });
+      const seed = countingProvider();
+      await index(root, ["--embeddings"], seed.provider);
+      expect(seed.calls.flat().length).toBe(3);
 
-    writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
-    const counting = countingProvider();
-    await index(root, HOOK_ARGS, counting.provider);
-    expect(counting.calls.length).toBe(1);
-    expect(counting.calls[0].length).toBe(1);
-    expect(counting.calls[0][0]).toContain("airship");
-  });
-
-  for (const config of [null, { hooks: {} }, { hooks: { embedOnCommit: false } }]) {
-    test.if(vecAvailable)(`with the option ${config ? JSON.stringify(config.hooks) : "absent"}, it makes no provider call`, async () => {
-      const root = brain(config);
+      writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
       const counting = countingProvider();
       await index(root, HOOK_ARGS, counting.provider);
-      writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
-      await index(root, HOOK_ARGS, counting.provider);
-      expect(counting.calls).toEqual([]);
-    });
+      expect(counting.calls.length).toBe(1);
+      expect(counting.calls[0].length).toBe(1);
+      expect(counting.calls[0][0]).toContain("airship");
+    },
+  );
+
+  for (const config of [null, { hooks: {} }, { hooks: { embedOnCommit: false } }]) {
+    test.if(vecAvailable)(
+      `with the option ${config ? JSON.stringify(config.hooks) : "absent"}, it makes no provider call`,
+      async () => {
+        const root = brain(config);
+        const counting = countingProvider();
+        await index(root, HOOK_ARGS, counting.provider);
+        writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
+        await index(root, HOOK_ARGS, counting.provider);
+        expect(counting.calls).toEqual([]);
+      },
+    );
   }
 
-  test.if(vecAvailable)("a commit while an earlier commit's run is still embedding is still indexed by keyword", async () => {
-    const root = brain({ hooks: { embedOnCommit: true } });
-    await index(root, ["--embeddings"], countingProvider().provider);
+  test.if(vecAvailable)(
+    "a commit while an earlier commit's run is still embedding is still indexed by keyword",
+    async () => {
+      const root = brain({ hooks: { embedOnCommit: true } });
+      await index(root, ["--embeddings"], countingProvider().provider);
 
-    // Commit A: its run is held inside the provider call, lock taken.
-    writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let entered!: () => void;
-    const inside = new Promise<void>((resolve) => (entered = resolve));
-    const slow = countingProvider();
-    const paused: EmbeddingProvider = {
-      ...slow.provider,
-      async embed(texts) {
-        entered();
-        await gate;
-        return slow.provider.embed(texts);
-      },
-    };
-    const runA = index(root, HOOK_ARGS, paused);
-    await inside;
+      // Commit A: its run is held inside the provider call, lock taken.
+      writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let entered!: () => void;
+      const inside = new Promise<void>((resolve) => (entered = resolve));
+      const slow = countingProvider();
+      const paused: EmbeddingProvider = {
+        ...slow.provider,
+        async embed(texts) {
+          entered();
+          await gate;
+          return slow.provider.embed(texts);
+        },
+      };
+      const runA = index(root, HOOK_ARGS, paused);
+      await inside;
 
-    // Commit B lands while A is still embedding.
-    writeFileSync(
-      join(root, "notes/gondola.md"),
-      ["---", "type: note", "title: Gondola", 'created: "2026-01-01"', 'updated: "2026-01-02"', "---", "", "The quixotic gondola log."].join("\n")
-    );
-    const b = countingProvider();
-    const resultB = await index(root, HOOK_ARGS, b.provider).catch((e: Error) => ({ errors: e.message, stdout: "" }));
-    expect(resultB.errors).toBe("");
-    expect(b.calls).toEqual([]);
-    const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
-    const found = db
-      .prepare("SELECT d.path FROM documents_fts f JOIN documents d ON d.id = f.rowid WHERE documents_fts MATCH 'quixotic'")
-      .all();
-    db.close();
-    expect(found).toEqual([{ path: "notes/gondola.md" }]);
+      // Commit B lands while A is still embedding.
+      writeFileSync(
+        join(root, "notes/gondola.md"),
+        [
+          "---",
+          "type: note",
+          "title: Gondola",
+          'created: "2026-01-01"',
+          'updated: "2026-01-02"',
+          "---",
+          "",
+          "The quixotic gondola log.",
+        ].join("\n"),
+      );
+      const b = countingProvider();
+      const resultB = await index(root, HOOK_ARGS, b.provider).catch((e: Error) => ({
+        errors: e.message,
+        stdout: "",
+      }));
+      expect(resultB.errors).toBe("");
+      expect(b.calls).toEqual([]);
+      const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
+      const found = db
+        .prepare(
+          "SELECT d.path FROM documents_fts f JOIN documents d ON d.id = f.rowid WHERE documents_fts MATCH 'quixotic'",
+        )
+        .all();
+      db.close();
+      expect(found).toEqual([{ path: "notes/gondola.md" }]);
 
-    release();
-    await runA;
-  });
+      release();
+      await runA;
+    },
+  );
 
-  test.if(vecAvailable)("opting in on a brain indexed without vectors embeds the whole backlog on the first commit", async () => {
-    const root = brain(null);
-    // A second document the commit does not touch, two chunks long.
-    writeFileSync(
-      join(root, "notes/hangar.md"),
-      ["---", "type: note", "title: Hangar", 'created: "2026-01-01"', 'updated: "2026-01-02"', "---", "", ...section("mast"), ...section("winch")].join("\n")
-    );
-    await index(root, HOOK_ARGS, countingProvider().provider); // keyword only: the option is off
-    writeFileSync(join(root, "brain.config.json"), JSON.stringify({ hooks: { embedOnCommit: true } }));
+  test.if(vecAvailable)(
+    "opting in on a brain indexed without vectors embeds the whole backlog on the first commit",
+    async () => {
+      const root = brain(null);
+      // A second document the commit does not touch, two chunks long.
+      writeFileSync(
+        join(root, "notes/hangar.md"),
+        [
+          "---",
+          "type: note",
+          "title: Hangar",
+          'created: "2026-01-01"',
+          'updated: "2026-01-02"',
+          "---",
+          "",
+          ...section("mast"),
+          ...section("winch"),
+        ].join("\n"),
+      );
+      await index(root, HOOK_ARGS, countingProvider().provider); // keyword only: the option is off
+      writeFileSync(
+        join(root, "brain.config.json"),
+        JSON.stringify({ hooks: { embedOnCommit: true } }),
+      );
 
-    writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
-    const counting = countingProvider();
-    await index(root, HOOK_ARGS, counting.provider);
-    // Not just the one changed chunk: every chunk without a vector, the
-    // untouched document's included.
-    const embedded = counting.calls.flat();
-    expect(embedded.length).toBe(5);
-    expect(embedded.filter((text) => text.startsWith("[Hangar]")).length).toBe(2);
-  });
+      writeFileSync(join(root, "notes/airships.md"), doc(`${"blimp ".repeat(119)}airship`));
+      const counting = countingProvider();
+      await index(root, HOOK_ARGS, counting.provider);
+      // Not just the one changed chunk: every chunk without a vector, the
+      // untouched document's included.
+      const embedded = counting.calls.flat();
+      expect(embedded.length).toBe(5);
+      expect(embedded.filter((text) => text.startsWith("[Hangar]")).length).toBe(2);
+    },
+  );
 
   test("with the option on and no provider configured, it is the plain pass, silently", async () => {
     const root = brain({ hooks: { embedOnCommit: true } });
     // Assets are registered only by an embeddings pass, so one tells the two apart.
     mkdirSync(join(root, "assets"));
-    writeFileSync(join(root, "assets/logo.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    writeFileSync(
+      join(root, "assets/logo.png"),
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
     const { errors, stdout } = await index(root, HOOK_ARGS);
     expect(errors).toBe("");
     const stats = JSON.parse(stdout) as { added: number; assets: number };
@@ -209,6 +261,6 @@ describe("the installed post-commit hook", () => {
     const result = installGitHooks(root);
     expect(result.installed).toBe(true);
     const hook = readFileSync(join(root, result.hooksPath!, "post-commit"), "utf8");
-    expect(hook).toContain('index --incremental --quiet --on-commit >/dev/null 2>&1 &');
+    expect(hook).toContain("index --incremental --quiet --on-commit >/dev/null 2>&1 &");
   });
 });

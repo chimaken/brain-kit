@@ -140,8 +140,20 @@ const FALLBACK: PaletteGroup[] = [
   {
     label: "Run",
     items: [
-      { icon: "retry", label: "Sync the brain", tone: "amber", effect: "sync", why: "needs the host" },
-      { icon: "digest", label: "Daily briefing", tone: "gold", cost: "~$0.12", why: "needs the host" },
+      {
+        icon: "retry",
+        label: "Sync the brain",
+        tone: "amber",
+        effect: "sync",
+        why: "needs the host",
+      },
+      {
+        icon: "digest",
+        label: "Daily briefing",
+        tone: "gold",
+        cost: "~$0.12",
+        why: "needs the host",
+      },
       { icon: "edit", label: "Add a note", tone: "neutral" },
     ],
   },
@@ -156,7 +168,8 @@ const FIRST_LINE = 18;
 const ENABLED_OPTION = '[role="option"]:not([aria-disabled="true"])';
 
 export function CommandPalette(p: CommandPaletteProps) {
-  if (p.groups && !Array.isArray(p.groups)) warnOnce("CommandPalette: `groups` is not an array; no rows will render.");
+  if (p.groups && !Array.isArray(p.groups))
+    warnOnce("CommandPalette: `groups` is not an array; no rows will render.");
   const src = p.groups || FALLBACK;
   const root = useRef<HTMLDivElement>(null);
   const baseId = useId();
@@ -213,7 +226,12 @@ export function CommandPalette(p: CommandPaletteProps) {
     const here = rows.indexOf(event.currentTarget);
     if (here === -1 || rows.length < 2) return;
     // Home / End land on the edges (design-feedback §11, answered).
-    const next = edge === "first" ? 0 : edge === "last" ? rows.length - 1 : (here + delta + rows.length) % rows.length;
+    const next =
+      edge === "first"
+        ? 0
+        : edge === "last"
+          ? rows.length - 1
+          : (here + delta + rows.length) % rows.length;
     // The tab stop is the SELECTED row, so it has to move before focus does.
     p.onSelect?.(Number(rows[next].dataset.index));
     rows[next].tabIndex = 0;
@@ -255,7 +273,11 @@ export function CommandPalette(p: CommandPaletteProps) {
     flex: "none",
     height: chipped ? 9 * 1.3 + 2 * 3 + 2 * 1 : FIRST_LINE,
   });
-  const mono10: CSSProperties = { flex: "none", font: `500 10px/1 ${font.mono}`, color: color.inkMute };
+  const mono10: CSSProperties = {
+    flex: "none",
+    font: `500 10px/1 ${font.mono}`,
+    color: color.inkMute,
+  };
   const footText: CSSProperties = { font: `400 9.5px/1.4 ${font.mono}`, color: color.inkMute };
 
   const groupOffsets: number[] = [];
@@ -266,7 +288,13 @@ export function CommandPalette(p: CommandPaletteProps) {
   }
 
   return (
-    <div ref={root} style={box} role="group" aria-label="Command palette" onKeyDown={onDialogKeyDown}>
+    <div
+      ref={root}
+      style={box}
+      role="group"
+      aria-label="Command palette"
+      onKeyDown={onDialogKeyDown}
+    >
       <div
         style={{
           display: "flex",
@@ -302,12 +330,26 @@ export function CommandPalette(p: CommandPaletteProps) {
           placeholder={p.placeholder ?? DEFAULT_PLACEHOLDER}
           value={p.query ?? ""}
           readOnly={!editable}
-          onChange={editable ? (e: ChangeEvent<HTMLInputElement>) => p.onQueryChange?.(e.target.value) : undefined}
+          onChange={
+            editable
+              ? (e: ChangeEvent<HTMLInputElement>) => p.onQueryChange?.(e.target.value)
+              : undefined
+          }
         />
-        <span className="bk-keyboard-hint" style={keyCap}>esc</span>
-        {p.onClose ? <span className="bk-touch-command">
-          <IconButton name="Close commands" glyph={<Icon icon="dismiss" size={16} />} tone="mute" size="md" onClick={p.onClose} />
-        </span> : null}
+        <span className="bk-keyboard-hint" style={keyCap}>
+          esc
+        </span>
+        {p.onClose ? (
+          <span className="bk-touch-command">
+            <IconButton
+              name="Close commands"
+              glyph={<Icon icon="dismiss" size={16} />}
+              tone="mute"
+              size="md"
+              onClick={p.onClose}
+            />
+          </span>
+        ) : null}
       </div>
 
       <div
@@ -435,7 +477,9 @@ export function CommandPalette(p: CommandPaletteProps) {
                           maxWidth: "100%",
                           // A row that WRITES or SPENDS is set in mono, because
                           // what it will do is a command rather than a phrase.
-                          font: chipped ? `500 12px/1.3 ${font.mono}` : `500 12.5px/1.3 ${font.body}`,
+                          font: chipped
+                            ? `500 12px/1.3 ${font.mono}`
+                            : `500 12.5px/1.3 ${font.body}`,
                           // Padded out to the line's full height, so the line
                           // is never shorter than the icon's box and the text
                           // sits exactly where a one-line row always drew it.
@@ -449,10 +493,21 @@ export function CommandPalette(p: CommandPaletteProps) {
                       >
                         {it.label}
                       </span>
-                      {it.cost ? <span style={{ ...chip, color: accent.gold.ink }}>{it.cost}</span> : null}
-                      {it.effect ? <span style={{ ...chip, color: accent.amber.ink }}>{it.effect}</span> : null}
+                      {it.cost ? (
+                        <span style={{ ...chip, color: accent.gold.ink }}>{it.cost}</span>
+                      ) : null}
+                      {it.effect ? (
+                        <span style={{ ...chip, color: accent.amber.ink }}>{it.effect}</span>
+                      ) : null}
                       {it.why ? (
-                        <span style={{ flex: "0 1 auto", minWidth: 0, font: `500 9.5px/1.4 ${font.mono}`, color: color.inkMute }}>
+                        <span
+                          style={{
+                            flex: "0 1 auto",
+                            minWidth: 0,
+                            font: `500 9.5px/1.4 ${font.mono}`,
+                            color: color.inkMute,
+                          }}
+                        >
                           {it.why}
                         </span>
                       ) : null}
@@ -480,8 +535,12 @@ export function CommandPalette(p: CommandPaletteProps) {
           background: token("palette-foot-bg"),
         }}
       >
-        <span className="bk-keyboard-hint" style={{ ...footText, flex: 1, minWidth: 0 }}>{p.footHint ?? DEFAULT_FOOT_HINT}</span>
-        <span style={{ ...footText, flex: "none", marginLeft: "auto" }}>{p.footMeta ?? "4,812 docs · 0.2s"}</span>
+        <span className="bk-keyboard-hint" style={{ ...footText, flex: 1, minWidth: 0 }}>
+          {p.footHint ?? DEFAULT_FOOT_HINT}
+        </span>
+        <span style={{ ...footText, flex: "none", marginLeft: "auto" }}>
+          {p.footMeta ?? "4,812 docs · 0.2s"}
+        </span>
       </div>
     </div>
   );

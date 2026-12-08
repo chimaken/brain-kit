@@ -69,7 +69,7 @@ function shape(vector: unknown): { float32: boolean; width: number | null } {
 /** Register the EmbeddingProvider contract suite for one provider harness. */
 export function runEmbeddingProviderContract(
   harness: EmbeddingProviderContractHarness,
-  primitives: ContractTestPrimitives
+  primitives: ContractTestPrimitives,
 ): void {
   const { describe, expect, test } = primitives;
 
@@ -107,7 +107,7 @@ export function runEmbeddingProviderContract(
 
       const outcome = await settleWithin(
         provider.embedQuery("a search query", { signal: controller.signal }),
-        SETTLE_MS
+        SETTLE_MS,
       );
       expect(outcome.state === "pending" ? "hung" : "settled").toBe("settled");
       if (outcome.state === "resolved") {
@@ -135,7 +135,8 @@ export function runEmbeddingProviderContract(
           const query = provider.embedQuery("a search query", { signal: controller.signal });
           const before = await settleWithin(query, after);
           controller.abort(new Error("search deadline"));
-          const outcome = before.state === "pending" ? await settleWithin(query, REJECT_WITHIN_MS) : before;
+          const outcome =
+            before.state === "pending" ? await settleWithin(query, REJECT_WITHIN_MS) : before;
           outcomes.push(`abort at ${after}ms: ${outcome.state}`);
         }
         expect(outcomes).toEqual(ABORT_AFTER_MS.map((after) => `abort at ${after}ms: rejected`));
@@ -147,7 +148,7 @@ export function runEmbeddingProviderContract(
       for (const method of ["embedImage", "embedPdf"] as const) {
         const kind = typeof provider[method];
         expect(`${method}: ${kind === "function" || kind === "undefined" ? "ok" : kind}`).toBe(
-          `${method}: ok`
+          `${method}: ok`,
         );
       }
     });

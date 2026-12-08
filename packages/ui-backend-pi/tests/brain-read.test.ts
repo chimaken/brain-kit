@@ -12,7 +12,10 @@ import { makeIndexedBrain, resultText, type TempBrain } from "./helpers";
 
 const CTX = {} as never;
 // The core fixture's identity note, the document the MCP tool's tests read.
-const IDENTITY = readFileSync(join(import.meta.dir, "../../core/fixtures/corpus/me/identity.md"), "utf-8");
+const IDENTITY = readFileSync(
+  join(import.meta.dir, "../../core/fixtures/corpus/me/identity.md"),
+  "utf-8",
+);
 
 let brain: TempBrain;
 
@@ -51,8 +54,14 @@ describe("brain_read wrapper", () => {
   test("max_tokens over the file's size returns the outline with every ## heading, and no body", async () => {
     const text = await read({ path: "me/identity.md", max_tokens: 50 });
     const headings = IDENTITY.split("\n").filter((l) => l.startsWith("## "));
-    expect(headings).toEqual(["## Current Identity", "## How to Work With Odysseus", "## Reaching Odysseus"]);
-    expect(text).toContain("- ## Current Identity (~173 tokens)\n- ## How to Work With Odysseus (~51 tokens)\n");
+    expect(headings).toEqual([
+      "## Current Identity",
+      "## How to Work With Odysseus",
+      "## Reaching Odysseus",
+    ]);
+    expect(text).toContain(
+      "- ## Current Identity (~173 tokens)\n- ## How to Work With Odysseus (~51 tokens)\n",
+    );
     expect(text).toContain('section: "<heading>"');
     expect(IDENTITY).toContain("Name the cost and the next action.");
     expect(text).not.toContain("Name the cost and the next action.");
@@ -60,7 +69,7 @@ describe("brain_read wrapper", () => {
 
   test("an unknown section is an error naming the headings", async () => {
     await expect(read({ path: "me/identity.md", section: "No Such Heading" })).rejects.toThrow(
-      'available headings: "Current Identity", "How to Work With Odysseus"'
+      'available headings: "Current Identity", "How to Work With Odysseus"',
     );
   });
 
@@ -113,7 +122,7 @@ describe("brain_read wrapper on a document over the output limit", () => {
   test("a section past the clip boundary is found: the clip applies to the selected text", async () => {
     expect(LONG.indexOf("## Late")).toBeGreaterThan(LIMIT);
     await expect(readBig({ path: "notes/long.md", section: "Late" })).resolves.toBe(
-      "## Late\n\nThe section after the clip boundary.\n"
+      "## Late\n\nThe section after the clip boundary.\n",
     );
   });
 });

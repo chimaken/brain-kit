@@ -22,7 +22,12 @@ import { join, resolve } from "path";
 import { planMerge } from "../src/lib/sync/resolve/plan";
 import { strategyFor } from "../src/lib/sync/resolve/strategy";
 import { buildTaxonomy } from "../src/lib/taxonomy";
-import { MERGE_STRATEGIES, PAIR_DECISIONS, type MergeStrategy, type PairDecision } from "../src/lib/sync/types";
+import {
+  MERGE_STRATEGIES,
+  PAIR_DECISIONS,
+  type MergeStrategy,
+  type PairDecision,
+} from "../src/lib/sync/types";
 
 const ROOT = resolve(import.meta.dir, "../fixtures/sync-merge");
 const taxonomy = buildTaxonomy({});
@@ -39,7 +44,8 @@ interface CaseSpec {
   unresolved?: string;
 }
 
-const read = (dir: string, name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
+const read = (dir: string, name: string) =>
+  existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null;
 
 const cases = MERGE_STRATEGIES.flatMap((strategy) => {
   const dir = join(ROOT, strategy);
@@ -53,14 +59,20 @@ const cases = MERGE_STRATEGIES.flatMap((strategy) => {
 describe("sync merge goldens", () => {
   test("every strategy has at least four cases", () => {
     for (const strategy of MERGE_STRATEGIES) {
-      expect({ strategy, cases: cases.filter((c) => c.strategy === strategy).length >= 4 }).toEqual({ strategy, cases: true });
+      expect({ strategy, cases: cases.filter((c) => c.strategy === strategy).length >= 4 }).toEqual(
+        { strategy, cases: true },
+      );
     }
   });
 
   for (const c of cases) {
     test(`${c.strategy}/${c.name}`, () => {
       const spec = JSON.parse(readFileSync(join(c.dir, "case.json"), "utf8")) as CaseSpec;
-      const sides = { base: read(c.dir, "base.md"), ours: read(c.dir, "ours.md"), theirs: read(c.dir, "theirs.md") };
+      const sides = {
+        base: read(c.dir, "base.md"),
+        ours: read(c.dir, "ours.md"),
+        theirs: read(c.dir, "theirs.md"),
+      };
       if (!spec.strategy) expect(strategyFor(spec.path, taxonomy, sides)).toBe(c.strategy);
       const strategy = spec.strategy ?? c.strategy;
       const taken = new Set(spec.exists ?? []);
@@ -86,7 +98,8 @@ describe("sync merge goldens", () => {
       expect(outcome.content).toBe(read(c.dir, "expected.md"));
       const remote = read(c.dir, "expected-remote.md");
       expect(outcome.extraFiles.map((f) => f.content)).toEqual(remote === null ? [] : [remote]);
-      if (spec.remote !== undefined) expect(outcome.extraFiles.map((f) => f.path)).toEqual([spec.remote]);
+      if (spec.remote !== undefined)
+        expect(outcome.extraFiles.map((f) => f.path)).toEqual([spec.remote]);
       for (const note of spec.notes ?? []) expect(outcome.notes.join("\n")).toContain(note);
     });
   }

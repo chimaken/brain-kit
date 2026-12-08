@@ -49,11 +49,22 @@ export function ViewerToolbar(p: ViewerToolbarProps) {
     // today, which 12px already clears, so the gap is for a reaching control
     // put there later (an `sm` Button reaches 7.8px down).
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 any-pointer-coarse:gap-y-5 border-b border-border bg-surface px-4 py-3">
-      <IconButton size="md" name="Reveal in tree" glyph={<FolderOpen className="h-3.5 w-3.5" />} onClick={p.onReveal} />
+      <IconButton
+        size="md"
+        name="Reveal in tree"
+        glyph={<FolderOpen className="h-3.5 w-3.5" />}
+        onClick={p.onReveal}
+      />
       <div className="min-w-0 flex-1 basis-[140px]">
         {/* The reading pane's title: where a press of Files puts focus while
             the drawer's tree is hidden (D52 N3). A script-only stop. */}
-        <h3 className="truncate text-sm font-medium text-foreground" title={p.fullPath} tabIndex={-1} data-destination-heading="" data-file-title="">
+        <h3
+          className="truncate text-sm font-medium text-foreground"
+          title={p.fullPath}
+          tabIndex={-1}
+          data-destination-heading=""
+          data-file-title=""
+        >
           {p.fileName}
         </h3>
         <div className="truncate text-[10px] text-muted-foreground" title={p.fullPath}>
@@ -62,7 +73,12 @@ export function ViewerToolbar(p: ViewerToolbarProps) {
         </div>
         {p.untrustedCue}
       </div>
-      <IconButton size="md" name="Copy path" glyph={p.copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} onClick={p.onCopyPath} />
+      <IconButton
+        size="md"
+        name="Copy path"
+        glyph={p.copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+        onClick={p.onCopyPath}
+      />
       {p.untrusted}
       {p.openInTab && (
         <a
@@ -102,22 +118,47 @@ export function ViewerLoading() {
 }
 
 /** Neutral recovery copy from the accepted artifact matrix (#1734). */
-export function ViewerFailure({ failure, onRetry }: { failure: FileLoadFailure; onRetry: () => void }) {
-  const title = failure.kind === "unreachable" ? "Can't reach your brain right now."
-    : failure.kind === "forbidden" ? "This file isn't available with your current access."
-    : failure.kind === "unauthenticated" ? "Sign in to open this file."
-    : failure.kind === "not-found" ? "File not found"
-    : failure.kind === "too-large" ? "Too large to preview here."
-    : "Couldn't open this file.";
-  const body = failure.kind === "unreachable" ? "The file may still be there."
-    : failure.kind === "unknown" ? "Try again in a moment."
-    : failure.kind === "too-large" && failure.size !== undefined ? formatSize(failure.size) : "";
+export function ViewerFailure({
+  failure,
+  onRetry,
+}: {
+  failure: FileLoadFailure;
+  onRetry: () => void;
+}) {
+  const title =
+    failure.kind === "unreachable"
+      ? "Can't reach your brain right now."
+      : failure.kind === "forbidden"
+        ? "This file isn't available with your current access."
+        : failure.kind === "unauthenticated"
+          ? "Sign in to open this file."
+          : failure.kind === "not-found"
+            ? "File not found"
+            : failure.kind === "too-large"
+              ? "Too large to preview here."
+              : "Couldn't open this file.";
+  const body =
+    failure.kind === "unreachable"
+      ? "The file may still be there."
+      : failure.kind === "unknown"
+        ? "Try again in a moment."
+        : failure.kind === "too-large" && failure.size !== undefined
+          ? formatSize(failure.size)
+          : "";
   const retry = failure.kind === "unreachable" || failure.kind === "unknown";
-  return <div className="px-6 py-6">
-    <h3 className="text-base font-medium text-foreground [overflow-wrap:anywhere]">{title}</h3>
-    {body && <p className="mt-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{body}</p>}
-    {retry && <div className="mt-5 w-full laptop:w-fit"><Button label="Try again" tone="ghost" size="md" block={false} reach onClick={onRetry} /></div>}
-  </div>;
+  return (
+    <div className="px-6 py-6">
+      <h3 className="text-base font-medium text-foreground [overflow-wrap:anywhere]">{title}</h3>
+      {body && (
+        <p className="mt-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{body}</p>
+      )}
+      {retry && (
+        <div className="mt-5 w-full laptop:w-fit">
+          <Button label="Try again" tone="ghost" size="md" block={false} reach onClick={onRetry} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**

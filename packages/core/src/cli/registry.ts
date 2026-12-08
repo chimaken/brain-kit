@@ -16,7 +16,11 @@ import type { CommandModule } from "../lib/module-types.js";
 import { CORE_COMMANDS } from "./commands/index.js";
 import type { CliContext } from "./types.js";
 import { UsageError } from "./io.js";
-import { isReadOnlyFileSystemError, moduleStateDir, readOnlyBoundaryMessage } from "../lib/module-state.js";
+import {
+  isReadOnlyFileSystemError,
+  moduleStateDir,
+  readOnlyBoundaryMessage,
+} from "../lib/module-state.js";
 import { realpathSync } from "fs";
 import { maintenanceConfigRoots } from "../config/env.js";
 import { sep } from "path";
@@ -37,7 +41,11 @@ export class ModuleReadOnlyPathError extends Error {
 function outsideBrain(root: string, path: string | undefined): boolean {
   if (!path) return true;
   let brain = root;
-  try { brain = realpathSync(root); } catch { /* compare lexically */ }
+  try {
+    brain = realpathSync(root);
+  } catch {
+    /* compare lexically */
+  }
   return !(isWithin(brain, path, { separator: sep }) || isWithin(root, path, { separator: sep }));
 }
 
@@ -87,14 +95,16 @@ export function buildRegistry(brain: BrainContext): Registry {
   }
 
   for (const mod of brain.modules) {
-    const dormantMessage = mod.state === "dormant"
-      ? `module ${mod.manifest.name} is dormant — brain module enable ${mod.manifest.name}` : undefined;
+    const dormantMessage =
+      mod.state === "dormant"
+        ? `module ${mod.manifest.name} is dormant — brain module enable ${mod.manifest.name}`
+        : undefined;
     for (const [word, loader] of Object.entries(mod.manifest.commands ?? {})) {
       const existing = commands.get(word);
       if (existing) {
         errors.push(
           `module "${mod.manifest.name}" command "${word}" collides with ` +
-            (existing.source === "core" ? "a core command" : `module command "${existing.name}"`)
+            (existing.source === "core" ? "a core command" : `module command "${existing.name}"`),
         );
         continue;
       }
@@ -124,8 +134,15 @@ export function buildRegistry(brain: BrainContext): Registry {
             });
           } catch (error) {
             if (!isReadOnlyFileSystemError(error) || !outsideBrain(root, error.path)) throw error;
-            throw new ModuleReadOnlyPathError(readOnlyBoundaryMessage({ moduleName, command: [word, ...args].join(" "), path: error.path,
-              worker: Boolean(maintenanceConfigRoots().data) }), { cause: error });
+            throw new ModuleReadOnlyPathError(
+              readOnlyBoundaryMessage({
+                moduleName,
+                command: [word, ...args].join(" "),
+                path: error.path,
+                worker: Boolean(maintenanceConfigRoots().data),
+              }),
+              { cause: error },
+            );
           }
         },
         async describe() {

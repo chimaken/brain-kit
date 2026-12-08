@@ -1,6 +1,16 @@
 import { expect, test } from "vitest";
 import { openOwnedScene } from "./harness.js";
-import { ORIGINAL, INCOMING, SCENE, view, rows, divergent, newChatDivergence, type Row, type View } from "./draft-branches-tabs.js";
+import {
+  ORIGINAL,
+  INCOMING,
+  SCENE,
+  view,
+  rows,
+  divergent,
+  newChatDivergence,
+  type Row,
+  type View,
+} from "./draft-branches-tabs.js";
 
 // Cold restore, repeated native forks and collision restoration of retained
 // draft branches, split from draft-branches.offline.tsx (#5266).
@@ -20,7 +30,7 @@ test("review: typing during cold restore stays visible instead of selecting the 
   await b.call("restored");
   expect(
     await view(b),
-    "late restore cannot hide the reader's newly typed text and images"
+    "late restore cannot hide the reader's newly typed text and images",
   ).toMatchObject({
     text: typed,
     images,
@@ -29,11 +39,9 @@ test("review: typing during cold restore stays visible instead of selecting the 
   });
   expect((await view(b)).id).not.toBe(branch);
   await b.call("save");
-  expect(
-    (await rows(b)).some(
-      (r) => r.value.draftId === branch && r.value.text === INCOMING
-    )
-  ).toBe(true);
+  expect((await rows(b)).some((r) => r.value.draftId === branch && r.value.text === INCOMING)).toBe(
+    true,
+  );
   await b.reload();
   await b.call("ready", 320, "dark");
   expect((await view(b)).text).toBe(typed);
@@ -52,16 +60,11 @@ test("review: repeated native forks keep the incoming session view past thirty-t
     await b.call("save");
     expect(
       await view(b),
-      "every native fork keeps the newest incoming text, selection and session visible"
+      "every native fork keeps the newest incoming text, selection and session visible",
     ).toMatchObject({ text: incoming, selection: [3, 9], session: "ithaca" });
   }
-  expect(
-    (await rows(b)).find((r) => r.value.draftId === original)?.value.text
-  ).toBe(ORIGINAL);
-  expect(
-    await rows(b),
-    "each separate divergence creates exactly one branch"
-  ).toHaveLength(37);
+  expect((await rows(b)).find((r) => r.value.draftId === original)?.value.text).toBe(ORIGINAL);
+  expect(await rows(b), "each separate divergence creates exactly one branch").toHaveLength(37);
   await b.reload();
   await b.call("ready", 320, "dark");
   expect((await view(b)).text).toBe("Telemachus keeps harbour revision 35.");
@@ -86,11 +89,9 @@ test("review: explicitly adopting a skipped cold-restore original lets it be cle
   await b.call("save");
   expect(
     (await rows(b)).find((r) => r.value.draftId === original)?.value.text,
-    "an adopted original's intentional clearing is committed instead of treated as unadopted work"
+    "an adopted original's intentional clearing is committed instead of treated as unadopted work",
   ).toBe("");
-  expect(
-    (await rows(b)).find((r) => r.value.draftId === branch)?.value.text
-  ).toBe(incoming);
+  expect((await rows(b)).find((r) => r.value.draftId === branch)?.value.text).toBe(incoming);
   await b.reload();
   await b.call("ready", 320, "dark");
   expect((await view(b)).text).toBe("");
@@ -137,7 +138,7 @@ test("review: a stale source and a colliding session owner both survive continue
   const kept = await rows(b);
   expect(
     kept.find((r) => r.value.draftId === original)?.value.text,
-    "the omitted committed source survives the follow-up native snapshot"
+    "the omitted committed source survives the follow-up native snapshot",
   ).toBe(ORIGINAL);
   expect(kept.find((r) => r.value.draftId === original)?.value).toMatchObject({
     sessionId: "pylos",
@@ -180,8 +181,7 @@ for (const mode of ["owned", "foreign", "clean", "metadata"] as const)
     await b.call("edit", INCOMING, true);
     const incomingImages = (await view(b)).images;
     await b.call("navigate", "pylos");
-    if (mode === "owned")
-      await b.call("edit", "Penelope adds a pre-commit correction.", true);
+    if (mode === "owned") await b.call("edit", "Penelope adds a pre-commit correction.", true);
     await b.call("acceptIn", "pylos");
     await b.call("hold");
     await b.call("startSave");
@@ -203,7 +203,7 @@ for (const mode of ["owned", "foreign", "clean", "metadata"] as const)
     await expect.poll(() => b.call("snapshot")).toEqual({ done: true });
     expect(
       (await view(b)).text,
-      "collision restoration preserves a late edit or refreshes the clean other version"
+      "collision restoration preserves a late edit or refreshes the clean other version",
     ).toBe(clean ? INCOMING : late);
     if (clean) {
       const memory = await b.call<{
@@ -211,7 +211,7 @@ for (const mode of ["owned", "foreign", "clean", "metadata"] as const)
       }>("view");
       expect(
         memory.drafts.find((d) => d.id === original)?.text,
-        "a clean collision owner adopts the actual committed version"
+        "a clean collision owner adopts the actual committed version",
       ).toBe(foreign);
     }
     await b.call("save");
@@ -219,7 +219,7 @@ for (const mode of ["owned", "foreign", "clean", "metadata"] as const)
     if (mode === "foreign") {
       expect(
         kept.find((r) => r.value.draftId === original)?.value,
-        "an unadopted foreign baseline cannot be overwritten by the next dirty snapshot"
+        "an unadopted foreign baseline cannot be overwritten by the next dirty snapshot",
       ).toMatchObject({
         text: foreign,
         sessionId: "pylos",
@@ -230,9 +230,7 @@ for (const mode of ["owned", "foreign", "clean", "metadata"] as const)
         attachments: lateImages,
       });
     } else
-      expect(
-        kept.find((r) => r.value.draftId === original)?.value
-      ).toMatchObject({
+      expect(kept.find((r) => r.value.draftId === original)?.value).toMatchObject({
         text: clean ? foreign : late,
         sessionId: "pylos",
         attachments: clean ? committedImages : lateImages,
@@ -298,21 +296,19 @@ for (const mode of ["rebound", "empty"] as const)
     let kept = await rows(b);
     expect(
       kept.find((r) => r.value.draftId === d)?.value,
-      "an additional owner keeps foreign committed text and image bytes after follow-up snapshots"
+      "an additional owner keeps foreign committed text and image bytes after follow-up snapshots",
     ).toMatchObject({
       text: dForeign,
       sessionId: "ithaca",
       attachments: foreignImages,
     });
     expect(
-      kept.find((r) => r.value.draftId !== u && r.value.text === INCOMING)
-        ?.value
+      kept.find((r) => r.value.draftId !== u && r.value.text === INCOMING)?.value,
     ).toMatchObject({ sessionId: null, attachments: uImages });
     if (mode === "empty")
       expect(
-        kept.find((r) => r.value.draftId !== d && r.value.text === dIncoming)
-          ?.value,
-        "a later native fork keeps its captured incoming text and images"
+        kept.find((r) => r.value.draftId !== d && r.value.text === dIncoming)?.value,
+        "a later native fork keeps its captured incoming text and images",
       ).toMatchObject({ sessionId: null, attachments: dImages });
     else
       expect(kept.find((r) => r.value.draftId === u)?.value).toMatchObject({
@@ -362,26 +358,25 @@ test("review: a collision keeps a non-stale owner correction written later in th
   await expect.poll(() => b.call("snapshot")).toEqual({ done: true });
   expect(
     await b.call("draftContent", d),
-    "a later ordinary native put keeps its corrected text and images in memory"
+    "a later ordinary native put keeps its corrected text and images in memory",
   ).toEqual(corrected);
-  expect(
-    (await rows(b)).find((r) => r.value.draftId === d)?.value
-  ).toMatchObject(corrected as object);
+  expect((await rows(b)).find((r) => r.value.draftId === d)?.value).toMatchObject(
+    corrected as object,
+  );
   const count = (await rows(b)).length;
   await b.call("save");
-  expect(
-    (await rows(b)).find((r) => r.value.draftId === d)?.value
-  ).toMatchObject(corrected as object);
-  expect(
-    await rows(b),
-    "an adopted final native value needs no duplicate branch"
-  ).toHaveLength(count);
+  expect((await rows(b)).find((r) => r.value.draftId === d)?.value).toMatchObject(
+    corrected as object,
+  );
+  expect(await rows(b), "an adopted final native value needs no duplicate branch").toHaveLength(
+    count,
+  );
   await b.reload();
   await b.call("ready", 320, "dark");
   await b.call("openStored", d);
   expect((await view(b)).text).toBe(correction);
   expect((await view(b)).images).toEqual(
-    (corrected as { attachments: Row["value"]["attachments"] }).attachments
+    (corrected as { attachments: Row["value"]["attachments"] }).attachments,
   );
 }, 60000);
 
@@ -406,11 +401,9 @@ test("review: an automatically adopted cold-restore original can be cleared thro
   await b.call("save");
   expect(
     (await rows(b)).find((r) => r.value.draftId === original)?.value.text,
-    "automatic adoption releases protection so clearing is durable"
+    "automatic adoption releases protection so clearing is durable",
   ).toBe("");
-  expect(
-    (await rows(b)).find((r) => r.value.draftId === branch)?.value.text
-  ).toBe(incoming);
+  expect((await rows(b)).find((r) => r.value.draftId === branch)?.value.text).toBe(incoming);
   await b.reload();
   await b.call("ready", 320, "dark");
   expect((await view(b)).text).toBe("");
@@ -433,7 +426,7 @@ test("review: host save metadata during a native read does not cancel other-vers
   await expect.poll(() => b.call("snapshot")).toEqual({ done: true });
   expect(
     (await view(b)).text,
-    "background save metadata cannot block opening the actual stored version"
+    "background save metadata cannot block opening the actual stored version",
   ).toBe(latest);
   expect((await view(b)).images).toEqual(images);
   await b.call("save");
@@ -446,10 +439,7 @@ for (const destination of ["bound", "unbound"] as const)
   for (const phase of ["read", "snapshot"] as const)
     for (const navigation of ["session", "new-chat", "actions"] as const)
       test(`review: pending other-version ${phase} respects later ${navigation} navigation (${destination})`, async () => {
-        const { b } =
-          destination === "bound"
-            ? await divergent()
-            : await newChatDivergence();
+        const { b } = destination === "bound" ? await divergent() : await newChatDivergence();
         await b.call("save");
         if (phase === "read") await b.call("delayVersionRead");
         else await b.call("pauseSnapshot");
@@ -458,18 +448,10 @@ for (const destination of ["bound", "unbound"] as const)
         else await expect.poll(() => b.call("snapshotWaiting")).toBe(true);
         if (navigation === "session") {
           await b.call("navigate", "pylos");
-          await b.call(
-            "edit",
-            "Odysseus keeps the newly selected Pylos chart.",
-            true
-          );
+          await b.call("edit", "Odysseus keeps the newly selected Pylos chart.", true);
         } else if (navigation === "new-chat") {
           await b.call("newConversation");
-          await b.call(
-            "edit",
-            "Penelope starts a separate new conversation.",
-            true
-          );
+          await b.call("edit", "Penelope starts a separate new conversation.", true);
         } else await b.call("actionsView");
         const selected = await view(b);
         if (phase === "read") await b.call("releaseRead");
@@ -484,7 +466,7 @@ for (const destination of ["bound", "unbound"] as const)
             images: after.images,
             activeView: (after as View & { activeView: string }).activeView,
           },
-          "an older version open cannot override newer explicit navigation or hide its dirty composer"
+          "an older version open cannot override newer explicit navigation or hide its dirty composer",
         ).toEqual({
           id: selected.id,
           session: selected.session,
@@ -494,6 +476,6 @@ for (const destination of ["bound", "unbound"] as const)
         });
         expect(
           await b.call("resumes"),
-          "a cancelled open does not resume its old conversation"
+          "a cancelled open does not resume its old conversation",
         ).toEqual([]);
       }, 60000);

@@ -27,16 +27,25 @@ export interface RecordHead {
 }
 export const UNCONFIRMED_RECORD: RecordHead = { head: "Your answer", icon: "send" };
 
-export function withSubmittedAnswer(exchange: AskUserExchange, delivery: AnswerDelivery): AskUserExchange {
+export function withSubmittedAnswer(
+  exchange: AskUserExchange,
+  delivery: AnswerDelivery,
+): AskUserExchange {
   // Once the host confirmed it, the transcript's own record is that answer.
   // Before then, and when another answer closed the question, the card shows
   // what THIS user submitted: the footer says it is kept, and Copy copies it.
-  if (delivery.state === "answered" && isSettledExchange(exchange) && !exchange.cancelled) return exchange;
+  if (delivery.state === "answered" && isSettledExchange(exchange) && !exchange.cancelled)
+    return exchange;
   const p = delivery.payload;
   const base = { ...exchange, cancelled: undefined };
   switch (p.kind) {
     case "ask_user":
-      return { ...base, answers: p.answers, annotations: p.annotations, ...(p.typed ? { typed: true } : {}) };
+      return {
+        ...base,
+        answers: p.answers,
+        annotations: p.annotations,
+        ...(p.typed ? { typed: true } : {}),
+      };
     case "ask_user_list":
       return { ...base, answers: p.answers, ...(p.notes ? { notes: p.notes } : {}) };
     case "ask_user_rank":
@@ -51,9 +60,13 @@ export function answerAsMessage(exchange: AskUserExchange, payload: AnswerPayloa
     case "ask_user":
       return reaskMessage(exchange.questions, payload.answers);
     case "ask_user_list":
-      return exchange.list ? listReaskMessage(exchange.list, payload.answers, payload.notes) : JSON.stringify(payload.answers);
+      return exchange.list
+        ? listReaskMessage(exchange.list, payload.answers, payload.notes)
+        : JSON.stringify(payload.answers);
     case "ask_user_rank":
-      return exchange.rank ? rankReaskMessage(exchange.rank, payload.order) : payload.order.join(", ");
+      return exchange.rank
+        ? rankReaskMessage(exchange.rank, payload.order)
+        : payload.order.join(", ");
     case "ask_user_form": {
       if (!exchange.form) return JSON.stringify(payload.answers);
       let result: unknown = { answers: payload.answers, visibleNodes: payload.visibleNodes };

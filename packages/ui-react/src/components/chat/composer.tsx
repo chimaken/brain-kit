@@ -4,9 +4,23 @@ import { ConversationUnassigned } from "../voice/conversation-unassigned.js";
 import { ConversationField } from "../voice/conversation-field.js";
 import { Button, Callout, InlineToast, VoiceNotice } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
-import { memo, useState, useRef, useEffect, useLayoutEffect, useImperativeHandle, useReducer, type Ref } from "react";
+import {
+  memo,
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useImperativeHandle,
+  useReducer,
+  type Ref,
+} from "react";
 import { resolveThinkingLevel } from "@schlessera/brain-ui-sdk/internal/client";
-import { SHARE_MAX_FILES, SHARE_MAX_TOTAL_BYTES, type ClientMessage, type ThinkingLevel } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  SHARE_MAX_FILES,
+  SHARE_MAX_TOTAL_BYTES,
+  type ClientMessage,
+  type ThinkingLevel,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { useChatStore, activeChat, restorationOf } from "../../stores/chat-store.js";
 import { useConnectionStore } from "../../stores/connection-store.js";
 import { deriveConnectionIssue } from "../../lib/connection-issue.js";
@@ -22,9 +36,17 @@ import { ComposerView } from "./composer-view.js";
 import { ComposerMic } from "./composer-mic.js";
 import { RecordingsTray } from "../voice/recordings-tray.js";
 import { LocalRecordingSheet } from "../voice/local-recording-sheet.js";
-import { DictationCapture, DictationNotices, useDictationCapturing } from "../voice/dictation-field.js";
+import {
+  DictationCapture,
+  DictationNotices,
+  useDictationCapturing,
+} from "../voice/dictation-field.js";
 import { useDictation } from "../../voice/use-dictation.js";
-import { dictationTarget, loadDiscovery, providerShortLabel } from "../../voice/dictation-providers.js";
+import {
+  dictationTarget,
+  loadDiscovery,
+  providerShortLabel,
+} from "../../voice/dictation-providers.js";
 import { useLocalCapture, useLocalCaptureSupport } from "../../voice/use-local-capture.js";
 import { useVoiceStore } from "../../voice/voice-store.js";
 import { detectClientEnvironment } from "../../lib/client-environment.js";
@@ -34,10 +56,24 @@ import { takeComposerTextAsAnswer } from "./ask-user-typed.js";
 import { trackPending, trackReady } from "../../lib/track-uploads.js";
 import { trackKey, tracksFor } from "../../lib/draft-tracks.js";
 import { filesFor } from "../../lib/draft-files.js";
-import { ensureFrame, frameOf, framesFor, isFramedImage, placeFrames, subscribeFrames } from "../../lib/image-frames.js";
+import {
+  ensureFrame,
+  frameOf,
+  framesFor,
+  isFramedImage,
+  placeFrames,
+  subscribeFrames,
+} from "../../lib/image-frames.js";
 import { queuedBlocking, queuedPending } from "../../lib/attachment-queue.js";
 import { sendHold, type SendHoldDraft } from "../../lib/send-hold.js";
-import { bindableFiles, draftFiles as draftFilesOf, draftSnapshots, type ComposerDraft, type ComposerSnapshot, type DraftFile } from "../../stores/draft-state.js";
+import {
+  bindableFiles,
+  draftFiles as draftFilesOf,
+  draftSnapshots,
+  type ComposerDraft,
+  type ComposerSnapshot,
+  type DraftFile,
+} from "../../stores/draft-state.js";
 import { focusOldestSnapshot } from "./outgoing-snapshots.js";
 import { insertSuggestion } from "../../lib/answer-suggestions.js";
 import { HANDOFF_ENTRY_LABEL, useHandoffEntry } from "../../hooks/use-handoff-entry.js";
@@ -86,7 +122,8 @@ const NO_FILES: DraftFile[] = [];
 
 /** The reload notice (rev 5 §1): a fact about the binding, never about what the host stored. */
 function uploadNoticeCopy(names: readonly string[]): string {
-  if (names.length === 1) return `${names[0]} was still uploading when the page closed. It isn't attached. Choose it again to attach it.`;
+  if (names.length === 1)
+    return `${names[0]} was still uploading when the page closed. It isn't attached. Choose it again to attach it.`;
   const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `${list} were still uploading when the page closed. They aren't attached. Choose them again to attach them.`;
 }
@@ -107,7 +144,13 @@ const MIC = '[data-composer-mic]:is([role="button"], button), [data-composer-mic
  * Memoized: its parent re-renders with the transcript, and its own props are
  * stable (#4750), so a frame reaches it only through what it selects.
  */
-export const Composer = memo(function Composer({ send, handle }: { send: (msg: ClientMessage) => void | boolean; handle?: Ref<ComposerHandle> }) {
+export const Composer = memo(function Composer({
+  send,
+  handle,
+}: {
+  send: (msg: ClientMessage) => void | boolean;
+  handle?: Ref<ComposerHandle>;
+}) {
   const root = useBrainUiRoot();
   // Two flags of the live-conversation store, never the whole store: its
   // fragments and outputs change continuously during a conversation (#4750).
@@ -125,7 +168,8 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const attachments = draft?.attachments ?? NO_ATTACHMENTS;
   const draftFiles = draft?.files ?? NO_FILES;
   // The draft's content is the revision the host acknowledged, file bindings included.
-  const draftClean = !!draft && draft.host !== null && draft.host.edit === draft.edit && draft.conflict === null;
+  const draftClean =
+    !!draft && draft.host !== null && draft.host.edit === draft.edit && draft.conflict === null;
   const draftFailure = draft?.failure ?? null;
   // Typing while a Send's snapshot is unacknowledged goes into the draft as
   // always (#4567): a refusal gives the snapshot's text back ahead of it, on
@@ -137,7 +181,13 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     store.edit(draftId, sessionId, { text: typeof value === "function" ? value(current) : value });
   };
   // Open other version landed on a version with no live chat (#4567): it is open on its own, and says so.
-  const unattachedVersion = useRootStore("drafts", (s) => sessionId === null && s.versionSwitch?.outcome === "unattached" && s.versionSwitch.draftId === draftId);
+  const unattachedVersion = useRootStore(
+    "drafts",
+    (s) =>
+      sessionId === null &&
+      s.versionSwitch?.outcome === "unattached" &&
+      s.versionSwitch.draftId === draftId,
+  );
   // The work context kept on this device (#1014): where the caret was goes
   // into each snapshot, and a restore after reload puts it back once the
   // restored text is in the field.
@@ -146,12 +196,19 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const restoreFocus = useWorkRestore((s) => s.focusId);
   // Files that were still uploading when the page closed (#3155, rev 5 §1).
   // A session's view matches by its session too: its draft id may be new after the reload.
-  const closedUploadsFor = (u: { draftId: string; sessionId: string | null }) => u.draftId === draftId || (sessionId !== null && u.sessionId === sessionId);
+  const closedUploadsFor = (u: { draftId: string; sessionId: string | null }) =>
+    u.draftId === draftId || (sessionId !== null && u.sessionId === sessionId);
   const closedUploads = useWorkRestore((s) => s.uploads?.find(closedUploadsFor)?.names ?? null);
-  useEffect(() => root.localWork?.register(() => {
-    const field = frameRef.current?.querySelector("textarea");
-    return field ? { selectionStart: field.selectionStart, selectionEnd: field.selectionEnd } : {};
-  }), [root]);
+  useEffect(
+    () =>
+      root.localWork?.register(() => {
+        const field = frameRef.current?.querySelector("textarea");
+        return field
+          ? { selectionStart: field.selectionStart, selectionEnd: field.selectionEnd }
+          : {};
+      }),
+    [root],
+  );
   useLayoutEffect(() => {
     const work = root.localWork;
     if (!work || !restoreSelection || restoreSelection.draftId !== draftId) return;
@@ -162,7 +219,10 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
       if (restoreFocus === "composer") field.focus({ preventScroll: true });
       field.setSelectionRange(start, end);
     }
-    work.restore.setState({ selection: null, ...(restoreFocus === "composer" ? { focusId: null } : {}) });
+    work.restore.setState({
+      selection: null,
+      ...(restoreFocus === "composer" ? { focusId: null } : {}),
+    });
   }, [root, restoreSelection, restoreFocus, draftId, input]);
   const [lastPrompt, setLastPrompt] = useState("");
   const [effort, setEffort] = useState<DraftEffort>({ key: null });
@@ -171,16 +231,20 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   /** The kit owns the textarea; the frame finds it when a recall or a voice edit needs focus. */
   const focusField = () => frameRef.current?.querySelector("textarea")?.focus();
-  useImperativeHandle(handle, () => ({
-    focusEnd: () => {
-      const field = frameRef.current?.querySelector("textarea");
-      if (!field || field.disabled || field.getClientRects().length === 0) return false;
-      field.focus({ preventScroll: true });
-      if (document.activeElement !== field) return false;
-      field.setSelectionRange(field.value.length, field.value.length);
-      return true;
-    },
-  }), []);
+  useImperativeHandle(
+    handle,
+    () => ({
+      focusEnd: () => {
+        const field = frameRef.current?.querySelector("textarea");
+        if (!field || field.disabled || field.getClientRects().length === 0) return false;
+        field.focus({ preventScroll: true });
+        if (document.activeElement !== field) return false;
+        field.setSelectionRange(field.value.length, field.value.length);
+        return true;
+      },
+    }),
+    [],
+  );
 
   // Image attachments live in the draft; the store owns their preview URLs.
   // Async add/merge logic reads the draft's current set from the store, for
@@ -203,7 +267,9 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const trackUploads = trackEntry.uploads;
   useEffect(() => {
     trackEntry.listeners.add(updateTrackView);
-    return () => { trackEntry.listeners.delete(updateTrackView); };
+    return () => {
+      trackEntry.listeners.delete(updateTrackView);
+    };
   }, [trackEntry]);
   const tracks = trackUploads.files;
   // Composer originals (#3155): offered only when the host keeps them.
@@ -215,13 +281,21 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const fileQueue = fileEntry.queue;
   useEffect(() => {
     fileEntry.listeners.add(updateFileView);
-    return () => { fileEntry.listeners.delete(updateFileView); };
+    return () => {
+      fileEntry.listeners.delete(updateFileView);
+    };
   }, [fileEntry]);
   // A held snapshot's uploads are that message's (#3155): the composer neither shows nor waits for them.
   const queuedFiles = fileQueue.files.filter((item) => !item.snapshotId);
   // The host keeps outgoing snapshots: Send is one durable snapshot (rev 5 §2).
   const snapshotsOn = useRootStore("drafts", (s) => s.snapshotsOn);
-  const outgoingFull = useRootStore("drafts", (s) => s.outgoingFull !== null && (s.outgoingFull.draftId === draftId || (sessionId !== null && s.outgoingFull.sessionId === sessionId)) ? s.outgoingFull : null);
+  const outgoingFull = useRootStore("drafts", (s) =>
+    s.outgoingFull !== null &&
+    (s.outgoingFull.draftId === draftId ||
+      (sessionId !== null && s.outgoingFull.sessionId === sessionId))
+      ? s.outgoingFull
+      : null,
+  );
   // Terminal transitions only, once each (§8.4): progress is never announced.
   const [fileAnnouncement, setFileAnnouncement] = useState("");
   const lastFileStates = useRef(new Map<string, string>());
@@ -230,11 +304,15 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     const before = lastFileStates.current;
     for (const item of queuedFiles) {
       if (before.get(item.id) === item.state) continue;
-      if (item.state === "failed" || item.state === "refused") setFileAnnouncement(`${item.name}: ${item.status ?? "upload failed"}.`);
+      if (item.state === "failed" || item.state === "refused")
+        setFileAnnouncement(`${item.name}: ${item.status ?? "upload failed"}.`);
     }
     lastFileStates.current = new Map(queuedFiles.map((item) => [item.id, item.state] as const));
   }, [queuedFiles]);
-  useEffect(() => { lastStoredIds.current = null; setFileAnnouncement(""); }, [draftId]);
+  useEffect(() => {
+    lastStoredIds.current = null;
+    setFileAnnouncement("");
+  }, [draftId]);
   useEffect(() => {
     const ids = new Set(draftFiles.map((f) => f.file.fileId));
     // The first look at a draft (a switch, a restore) announces nothing.
@@ -242,7 +320,10 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     lastStoredIds.current = ids;
     if (!before) return;
     const added = draftFiles.filter((f) => !before.has(f.file.fileId) && f.lineage === draftId);
-    if (added.length) setFileAnnouncement(`${added.map((f) => f.file.incomingName || f.file.name).join(", ")} uploaded.`);
+    if (added.length)
+      setFileAnnouncement(
+        `${added.map((f) => f.file.incomingName || f.file.name).join(", ")} uploaded.`,
+      );
   }, [draftFiles, draftId]);
   // A send pressed while tracks upload is held for the draft it was pressed
   // in, by id: another draft opened meanwhile is never sent for it (#951).
@@ -257,7 +338,9 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
 
   const isStreaming = useChatStore((s) => activeChat(s).isStreaming);
   // A conversation with a settled reply can be continued on another backend (#61).
-  const hasSettledTurn = useChatStore((s) => activeChat(s).messages.some((m) => m.role === "assistant" && !m.isStreaming));
+  const hasSettledTurn = useChatStore((s) =>
+    activeChat(s).messages.some((m) => m.role === "assistant" && !m.isStreaming),
+  );
   const handoffEntry = useHandoffEntry(sessionId, hasSettledTurn);
   const wsStatus = useConnectionStore((s) => s.wsStatus);
   // Image originals' frames (#3155): page state the chips and Send read.
@@ -269,9 +352,15 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     if (wsStatus !== "connected") return;
     for (const f of draftFiles) if (f.lineage === draftId) ensureFrame(root, f.file);
   }, [root, draftFiles, draftId, wsStatus]);
-  const framePlacement = placeFrames(draftFiles.filter((f) => f.lineage === draftId).map((f) => f.file), (id) => frameOf(root, id), attachments);
+  const framePlacement = placeFrames(
+    draftFiles.filter((f) => f.lineage === draftId).map((f) => f.file),
+    (id) => frameOf(root, id),
+    attachments,
+  );
   // The browser's own word on the network, for the draft indicator's offline state (#3155).
-  const [browserOnline, setBrowserOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  const [browserOnline, setBrowserOnline] = useState(
+    () => typeof navigator === "undefined" || navigator.onLine !== false,
+  );
   useEffect(() => {
     const changed = () => {
       setBrowserOnline(navigator.onLine !== false);
@@ -282,11 +371,21 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     changed();
     window.addEventListener("online", changed);
     window.addEventListener("offline", changed);
-    return () => { window.removeEventListener("online", changed); window.removeEventListener("offline", changed); };
+    return () => {
+      window.removeEventListener("online", changed);
+      window.removeEventListener("offline", changed);
+    };
   }, [wsStatus, trackUploads, fileQueue]);
-  const profilesSupported = useConnectionStore(s => s.sessionProfiles);
-  const profileEpoch = useConnectionStore(s => s.profileEpoch);
-  const sessionProfile = useSessionProfile(sessionId, draftId, wsStatus === "connected", isStreaming, profilesSupported, profileEpoch);
+  const profilesSupported = useConnectionStore((s) => s.sessionProfiles);
+  const profileEpoch = useConnectionStore((s) => s.profileEpoch);
+  const sessionProfile = useSessionProfile(
+    sessionId,
+    draftId,
+    wsStatus === "connected",
+    isStreaming,
+    profilesSupported,
+    profileEpoch,
+  );
   // The chat policy panel draws these facts (D59 P5) from this one instance:
   // no second read and no second save path.
   const profileSlot = useChatProfileSlot();
@@ -298,7 +397,13 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   useEffect(() => {
     if (!publishProfile) return;
     const facts = JSON.parse(profileKey) as Omit<typeof sessionProfile.chat, "onProfile">;
-    publishProfile({ chat: { ...facts, onProfile: preference => profileActions.current.chat.onProfile?.(preference) }, refresh: () => profileActions.current.refresh() });
+    publishProfile({
+      chat: {
+        ...facts,
+        onProfile: (preference) => profileActions.current.chat.onProfile?.(preference),
+      },
+      refresh: () => profileActions.current.refresh(),
+    });
   }, [publishProfile, profileKey]);
   useEffect(() => () => publishProfile?.(null), [publishProfile]);
   const chatRequestAck = useConnectionStore((s) => s.chatRequestAck);
@@ -319,19 +424,35 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const loadProviders = useProviderStore((s) => s.loadProviders);
   const backends = useProviderStore((s) => s.backends);
   // Followed by the id it was first sent under: Send again re-keys it.
-  const sendState = useRootStore("drafts", (s) => pendingSend ? Object.values(s.sends).find((x) => (x.origin ?? x.requestId) === pendingSend.requestId) : undefined);
+  const sendState = useRootStore("drafts", (s) =>
+    pendingSend
+      ? Object.values(s.sends).find((x) => (x.origin ?? x.requestId) === pendingSend.requestId)
+      : undefined,
+  );
   // A send of this view still unanswered: another would start a second
   // conversation, or repeat this one, so it waits (#942).
   // A new chat's first message held for review waits too: another send
   // from the same new chat could start a second conversation beside it.
-  const waiting = useRootStore("drafts", (s) => Object.values(s.sends).some((x) => x.sessionId === sessionId
-    && (x.state === "pending" || (sessionId === null && x.state === "unconfirmed"))
-    && (sessionId !== null || s.sendDraftId(x.requestId) === draftId)));
+  const waiting = useRootStore("drafts", (s) =>
+    Object.values(s.sends).some(
+      (x) =>
+        x.sessionId === sessionId &&
+        (x.state === "pending" || (sessionId === null && x.state === "unconfirmed")) &&
+        (sessionId !== null || s.sendDraftId(x.requestId) === draftId),
+    ),
+  );
   useEffect(() => {
     // Naming our accepted new conversation is not a conversation switch.
     // Carry a newer choice to its identity; consume only the sent choice.
-    const namedDraft = pendingSend?.key === null && sendState?.state === "accepted" && sendState.acceptedSessionId === sessionId;
-    setEffort((current) => namedDraft && current !== pendingSend.effort ? { ...current, key: sessionId } : { key: sessionId });
+    const namedDraft =
+      pendingSend?.key === null &&
+      sendState?.state === "accepted" &&
+      sendState.acceptedSessionId === sessionId;
+    setEffort((current) =>
+      namedDraft && current !== pendingSend.effort
+        ? { ...current, key: sessionId }
+        : { key: sessionId },
+    );
     setEffortNotice("");
     setHeldSend(false);
     // Settled sends consume a choice below; this runs only when identity changes.
@@ -340,26 +461,41 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   // Another draft in view (a Draft entry, or a send's content moved to a new
   // id): its errors are not this one's. Effort follows the session, not the id.
   // A send held for its tracks belongs to the draft it was pressed in.
-  useEffect(() => { setAttachErrors([]); }, [draftId]);
+  useEffect(() => {
+    setAttachErrors([]);
+  }, [draftId]);
   const draftStore = root.stores.drafts;
   useEffect(() => {
     if (!pendingSend) return;
     // A snapshot still held, or not yet sent: the choice waits with it.
-    if (!sendState && Object.values(draftStore.getState().drafts).some((d) => draftSnapshots(d).some((x) => x.requestId === pendingSend.requestId && x.state !== "returned"))) return;
+    if (
+      !sendState &&
+      Object.values(draftStore.getState().drafts).some((d) =>
+        draftSnapshots(d).some(
+          (x) => x.requestId === pendingSend.requestId && x.state !== "returned",
+        ),
+      )
+    )
+      return;
     // Taken back by Edit: nothing was sent, so nothing is consumed.
-    if (!sendState) { setPendingSend(null); return; }
+    if (!sendState) {
+      setPendingSend(null);
+      return;
+    }
     // Still waiting, or held for review: the choice stays until the host answers.
     if (sendState.state === "pending" || sendState.state === "unconfirmed") return;
-    const visible = sessionId === pendingSend.key || (pendingSend.key === null && sessionId === sendState.acceptedSessionId);
+    const visible =
+      sessionId === pendingSend.key ||
+      (pendingSend.key === null && sessionId === sendState.acceptedSessionId);
     if (sendState.state === "accepted" && visible) {
       setEffortNotice("");
-      setEffort((current) => current === pendingSend.effort ? { key: sessionId } : current);
+      setEffort((current) => (current === pendingSend.effort ? { key: sessionId } : current));
     }
     setPendingSend(null);
   }, [sendState, pendingSend, sessionId, draftStore]);
 
-  const voiceDraft = useStore(root.connection.conversation.state, s => s.voiceDraft);
-  const knownVoiceDraft = useStore(root.stores.drafts, s => {
+  const voiceDraft = useStore(root.connection.conversation.state, (s) => s.voiceDraft);
+  const knownVoiceDraft = useStore(root.stores.drafts, (s) => {
     if (!voiceDraft) return false;
     const id = s.resolveId(voiceDraft.id);
     const draft = s.drafts[id];
@@ -385,21 +521,32 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     if (!heard) return;
     const drafts = root.stores.drafts.getState();
     const current = drafts.drafts[draftId]?.text ?? "";
-    drafts.edit(draftId, sessionId, { text: current === "" ? heard : /\s$/.test(current) ? `${current}${heard}` : `${current} ${heard}` });
+    drafts.edit(draftId, sessionId, {
+      text:
+        current === "" ? heard : /\s$/.test(current) ? `${current}${heard}` : `${current} ${heard}`,
+    });
     setDictatedDraft(draftId);
     heardTake.current = true;
   }, [root, reviewText, draftId, sessionId]);
   /** The dictated draft was sent: its review, and any notice about its take, are over. */
-  const endReview = () => { clearReview(); setDictatedDraft(null); };
+  const endReview = () => {
+    clearReview();
+    setDictatedDraft(null);
+  };
   // The mic names the service the next take goes to (D4), from the read-only
   // discovery snapshot. Reading it mints nothing and opens no microphone.
   // A stale snapshot may no longer be the server's, so it names nothing.
-  const discovery = useVoiceStore((s) => s.discovery && !s.discovery.stale ? s.discovery.snapshot : null);
+  const discovery = useVoiceStore((s) =>
+    s.discovery && !s.discovery.stale ? s.discovery.snapshot : null,
+  );
   const discoveryStale = useVoiceStore((s) => s.discovery?.stale === true);
   // Before the microphone opens (the acknowledgement or a blocked take), nothing is being dictated yet.
   const gated = useVoiceStore((s) => s.dictationGate !== null);
   const nextTarget = discovery ? dictationTarget(discovery) : null;
-  const dictateLabel = nextTarget?.kind === "ready" ? `Dictate · ${providerShortLabel(nextTarget.provider)}` : undefined;
+  const dictateLabel =
+    nextTarget?.kind === "ready"
+      ? `Dictate · ${providerShortLabel(nextTarget.provider)}`
+      : undefined;
   const localCapture = useLocalCapture();
   const localSupported = useLocalCaptureSupport();
   const localPhase = useVoiceStore((s) => s.local);
@@ -409,53 +556,81 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   // back, and a dictation never turns into one when the host goes away.
   // Without local recording on this root, the mic dictates as it always has.
   const micMode: "dictate" | "local" | "unsupported" | "pending" =
-    voiceMode === "dictate" ? "dictate"
-      : localPhase !== "idle" ? "local"
-      : wsStatus === "connected" || root.localCapture === null ? "dictate"
-      : localSupported === null ? "pending"
-      : localSupported ? "local" : "unsupported";
+    voiceMode === "dictate"
+      ? "dictate"
+      : localPhase !== "idle"
+        ? "local"
+        : wsStatus === "connected" || root.localCapture === null
+          ? "dictate"
+          : localSupported === null
+            ? "pending"
+            : localSupported
+              ? "local"
+              : "unsupported";
 
   useEffect(() => {
     if (micMode === "dictate") void loadDiscovery(root).catch(() => {});
   }, [root, micMode, discoveryStale]);
   // Plan §7: with no dictation service registered, the mic is disabled and
   // says why. Recording on the device does not depend on one.
-  const dictationUnavailable = micMode === "dictate" && voiceMode !== "dictate" && discovery?.providers.length === 0
-    ? "Dictation isn\u0027t set up on this host." : undefined;
+  const dictationUnavailable =
+    micMode === "dictate" && voiceMode !== "dictate" && discovery?.providers.length === 0
+      ? "Dictation isn\u0027t set up on this host."
+      : undefined;
 
   // D6's mic is "Dictate more" (#3694); like the resting mic it names the
   // next take's service when one is known (D4, #3709).
-  const dictateMore = dictateLabel ? dictateLabel.replace(/^Dictate/, "Dictate more") : "Dictate more";
-  const micLabel = micMode !== "local" ? dictated ? dictateMore : voiceMode === "dictate" && !gated ? undefined : dictateLabel : localPhase === "idle" || localPhase === "opening" ? "Record on this device" : "Stop and save";
+  const dictateMore = dictateLabel
+    ? dictateLabel.replace(/^Dictate/, "Dictate more")
+    : "Dictate more";
+  const micLabel =
+    micMode !== "local"
+      ? dictated
+        ? dictateMore
+        : voiceMode === "dictate" && !gated
+          ? undefined
+          : dictateLabel
+      : localPhase === "idle" || localPhase === "opening"
+        ? "Record on this device"
+        : "Stop and save";
   // The hold-to-talk mic at rest (#3693, drawn as signed off on #3727): it
   // dictates, or records on the device with no hold (M1). Dictating, a
   // recording in progress and a mic still deciding keep the kit's own mic.
   // With neither dictation nor live conversation here, the kit's disabled
   // mic still says why, since a hold would have nothing to offer.
   // D0 and Dx keep it drawn beside them: the take has not started (#3694).
-  const restingMic = (micMode === "dictate" && (voiceMode !== "dictate" || gated) && !(dictationUnavailable && !conversationAvailable))
-    || (micMode === "local" && (localPhase === "idle" || localPhase === "opening"));
+  const restingMic =
+    (micMode === "dictate" &&
+      (voiceMode !== "dictate" || gated) &&
+      !(dictationUnavailable && !conversationAvailable)) ||
+    (micMode === "local" && (localPhase === "idle" || localPhase === "opening"));
   // A capture that ends hands focus to the mic, found by its data hook
   // whichever mic is drawn (#4828), but not to the stop of a recording still
   // in progress: the field takes it then.
   const recordingRef = useRef(false);
   recordingRef.current = micMode === "local" && localPhase !== "idle" && localPhase !== "opening";
-  const micUnlessRecording = () => recordingRef.current ? null : frameRef.current?.querySelector<HTMLElement>(MIC) ?? null;
+  const micUnlessRecording = () =>
+    recordingRef.current ? null : (frameRef.current?.querySelector<HTMLElement>(MIC) ?? null);
   const [dismissedLocalNotice, setDismissedLocalNotice] = useState<string | null>(null);
-  const captureNotice = micMode === "unsupported"
-    ? "This browser can't save recordings on the device. You can type a note and send it when you're back online."
-    : localNotice === "denied" && micMode === "local"
-      ? "Brain can't use the microphone. Allow it in your browser's site settings, then tap Record again."
-      : undefined;
-  useEffect(() => { setDismissedLocalNotice(null); }, [captureNotice]);
+  const captureNotice =
+    micMode === "unsupported"
+      ? "This browser can't save recordings on the device. You can type a note and send it when you're back online."
+      : localNotice === "denied" && micMode === "local"
+        ? "Brain can't use the microphone. Allow it in your browser's site settings, then tap Record again."
+        : undefined;
+  useEffect(() => {
+    setDismissedLocalNotice(null);
+  }, [captureNotice]);
   function dismissLocalNotice() {
     const frame = frameRef.current;
-    const heldFocus = frame?.querySelector("[data-capture-dismiss] [data-bk-button]") === document.activeElement;
+    const heldFocus =
+      frame?.querySelector("[data-capture-dismiss] [data-bk-button]") === document.activeElement;
     setDismissedLocalNotice(captureNotice ?? null);
     root.stores.voice.getState().setLocalNotice(null);
     if (heldFocus) {
       const mic = micUnlessRecording();
-      if (mic) mic.focus(); else focusField();
+      if (mic) mic.focus();
+      else focusField();
     }
   }
 
@@ -472,7 +647,8 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const paletteMatches = showCommandPalette ? matchCommands(input.slice(1)) : [];
   const paletteActive = Math.min(paletteIndex, Math.max(paletteMatches.length - 1, 0));
   /** What Enter runs instead of sending: the active row, or a command typed in full. */
-  const commandForEnter = (): string | null => paletteMatches[paletteActive]?.name ?? exactCommand(input);
+  const commandForEnter = (): string | null =>
+    paletteMatches[paletteActive]?.name ?? exactCommand(input);
 
   // An answer suggestion the reader took (#40, D50): merged into the draft,
   // never sent. The draft is kept byte for byte, the suggestion lands on its
@@ -512,8 +688,16 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   useEffect(() => {
     if (!providerMenuOpen && !attachMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (!providerMenuRef.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.("[data-model-trigger]")) setProviderMenuOpen(false);
-      if (window.matchMedia("(min-width: 900px)").matches && !(e.target as HTMLElement).closest?.('[role="menu"][aria-label="Attach"]')) setAttachMenuOpen(false);
+      if (
+        !providerMenuRef.current?.contains(e.target as Node) &&
+        !(e.target as HTMLElement).closest?.("[data-model-trigger]")
+      )
+        setProviderMenuOpen(false);
+      if (
+        window.matchMedia("(min-width: 900px)").matches &&
+        !(e.target as HTMLElement).closest?.('[role="menu"][aria-label="Attach"]')
+      )
+        setAttachMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -546,27 +730,48 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     // gets its inline frame once the host has stored it as one. Legacy inline
     // images of a saved draft still count toward the envelope.
     if (filesOn) {
-      setAttachErrors(fileQueue.add(incoming, target, {
-        count: attachmentsOf(target).length + heldFiles.length,
-        bytes: attachmentsOf(target).reduce((sum, image) => sum + image.bytes, 0) + heldFiles.reduce((sum, f) => sum + f.file.bytes, 0),
-      }, fileLimits));
+      setAttachErrors(
+        fileQueue.add(
+          incoming,
+          target,
+          {
+            count: attachmentsOf(target).length + heldFiles.length,
+            bytes:
+              attachmentsOf(target).reduce((sum, image) => sum + image.bytes, 0) +
+              heldFiles.reduce((sum, f) => sum + f.file.bytes, 0),
+          },
+          fileLimits,
+        ),
+      );
       return;
     }
     // An older host: images become inline frames only, and the rest the tab-only track queue.
-    const list = incoming.filter(file => file.type.startsWith("image/"));
-    const others = incoming.filter(file => !file.type.startsWith("image/"));
-    const trackErrors = trackUploads.add(others, attachmentsOf(target).length + list.length,
-      attachmentsOf(target).reduce((sum, image) => sum + image.bytes, 0));
-    if (list.length === 0) { setAttachErrors(trackErrors); return; }
+    const list = incoming.filter((file) => file.type.startsWith("image/"));
+    const others = incoming.filter((file) => !file.type.startsWith("image/"));
+    const trackErrors = trackUploads.add(
+      others,
+      attachmentsOf(target).length + list.length,
+      attachmentsOf(target).reduce((sum, image) => sum + image.bytes, 0),
+    );
+    if (list.length === 0) {
+      setAttachErrors(trackErrors);
+      return;
+    }
 
     const authEpoch = root.authLock.epoch();
     // Keep the operation's ownership when opening the other version removes
     // a navigation redirect. The subscription sees each committed fork first.
-    const unwatch = root.stores.drafts.subscribe(state => { target = state.resolveId(target); });
+    const unwatch = root.stores.drafts.subscribe((state) => {
+      target = state.resolveId(target);
+    });
     try {
       const results = await Promise.all(list.map((f) => fileToAttachment(f)));
-      if (authEpoch !== root.authLock.epoch() || root.authLock.state.getState().phase !== "active") {
-        for (const result of results) if (!("error" in result)) URL.revokeObjectURL(result.previewUrl);
+      if (
+        authEpoch !== root.authLock.epoch() ||
+        root.authLock.state.getState().phase !== "active"
+      ) {
+        for (const result of results)
+          if (!("error" in result)) URL.revokeObjectURL(result.previewUrl);
         return;
       }
       const fresh: PendingAttachment[] = [];
@@ -580,13 +785,13 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
       });
 
       const current = attachmentsOf(target);
-      const { accepted: imageAccepted } = validateAttachments([
-        ...current,
-        ...fresh,
-      ]);
+      const { accepted: imageAccepted } = validateAttachments([...current, ...fresh]);
       // Only an older host reaches here: no composer files, so the tab's tracks are the rest of the envelope.
       const otherCount = trackUploads.files.length;
-      let combinedBytes = trackUploads.files.reduce((sum, track) => sum + (track.meta?.bytes ?? track.file.size), 0);
+      let combinedBytes = trackUploads.files.reduce(
+        (sum, track) => sum + (track.meta?.bytes ?? track.file.size),
+        0,
+      );
       const maxFiles = SHARE_MAX_FILES;
       const accepted = imageAccepted.filter((image, index) => {
         combinedBytes += image.bytes;
@@ -601,12 +806,18 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
       }
       setAttachmentsOf(target, owner, accepted);
       if (target === draftIdRef.current) setAttachErrors(errors);
-    } finally { unwatch(); }
+    } finally {
+      unwatch();
+    }
   }
 
   /** One chip removes only that image, in the draft's next revision (D52 §5). */
   function removeAttachment(index: number) {
-    setAttachmentsOf(draftId, sessionId, attachmentsOf(draftId).filter((_, i) => i !== index));
+    setAttachmentsOf(
+      draftId,
+      sessionId,
+      attachmentsOf(draftId).filter((_, i) => i !== index),
+    );
   }
 
   async function onFilePick(e: React.ChangeEvent<HTMLInputElement>) {
@@ -620,15 +831,29 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   draftIdRef.current = draftId;
 
   function handleSubmit() {
-    const sentAt = heldSend && heldSendOrigin.current?.draftId === draftId ? heldSendOrigin.current.at : performance.now();
+    const sentAt =
+      heldSend && heldSendOrigin.current?.draftId === draftId
+        ? heldSendOrigin.current.at
+        : performance.now();
     // Dictated words are in the field by now (D6), so the field is the draft.
     const text = input.trim();
     const currentTracks = trackUploads.files;
     const currentQueued = fileQueue.files;
     const currentDraft = root.stores.drafts.getState().drafts[draftId];
     const currentFiles = currentDraft ? bindableFiles(currentDraft) : [];
-    const hasAttachments = attachments.length > 0 || currentTracks.length > 0 || currentQueued.length > 0 || draftFilesOf(currentDraft).length > 0;
-    if ((!text && !hasAttachments) || wsStatus !== "connected" || waiting || sessionProfile.saving || sessionProfile.awaitingDraftFacts) return;
+    const hasAttachments =
+      attachments.length > 0 ||
+      currentTracks.length > 0 ||
+      currentQueued.length > 0 ||
+      draftFilesOf(currentDraft).length > 0;
+    if (
+      (!text && !hasAttachments) ||
+      wsStatus !== "connected" ||
+      waiting ||
+      sessionProfile.saving ||
+      sessionProfile.awaitingDraftFacts
+    )
+      return;
     if (restorationOf(root.stores.chat.getState())) return;
 
     // A host that keeps outgoing snapshots (#3155): Send writes one, durably,
@@ -639,24 +864,44 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
       return;
     }
 
-    const hold = sendHold({ path: "direct", tracks: { failed: currentTracks.some(track => track.state === "failed"), pending: currentTracks.some(trackPending) },
-      queued: queuedHold(), draft: draftHold(currentDraft), answer: answersQuestion(text, hasAttachments) });
-    if (hold.kind === "pending") { heldSendOrigin.current = { draftId, at: sentAt }; setHeldSend(true); return; }
+    const hold = sendHold({
+      path: "direct",
+      tracks: {
+        failed: currentTracks.some((track) => track.state === "failed"),
+        pending: currentTracks.some(trackPending),
+      },
+      queued: queuedHold(),
+      draft: draftHold(currentDraft),
+      answer: answersQuestion(text, hasAttachments),
+    });
+    if (hold.kind === "pending") {
+      heldSendOrigin.current = { draftId, at: sentAt };
+      setHeldSend(true);
+      return;
+    }
     // The direct path too (#4567): its message must not reach the chat ahead of one still being saved.
-    if (hold.kind === "blocked") { setHeldSend(false); setEffortNotice(hold.sentence); return; }
-    const readyFiles = currentTracks.filter(trackReady).map(track => track.meta!);
+    if (hold.kind === "blocked") {
+      setHeldSend(false);
+      setEffortNotice(hold.sentence);
+      return;
+    }
+    const readyFiles = currentTracks.filter(trackReady).map((track) => track.meta!);
 
     // A send while a question is pending is the ANSWER to it, not a new
     // message (D38 §1): the text binds to the question, the card quotes it,
     // and nothing goes out as `chat_message`. Attachments are not an answer
     // to a question, so a send that carries one stays a message.
     if (hold.kind === "answer") {
-      takeComposerTextAsAnswer(root.stores.chat.getState(), sessionId, text, (answer) =>
-        // An answer the queue could not admit lived only in the composer:
-        // put it back there rather than let it vanish with the draft.
-        void root.answers.submit(answer).then((result) => {
-          if (result === "refused") root.stores.chat.getState().requestComposerInsert(text);
-        })
+      takeComposerTextAsAnswer(
+        root.stores.chat.getState(),
+        sessionId,
+        text,
+        (answer) =>
+          // An answer the queue could not admit lived only in the composer:
+          // put it back there rather than let it vanish with the draft.
+          void root.answers.submit(answer).then((result) => {
+            if (result === "refused") root.stores.chat.getState().requestComposerInsert(text);
+          }),
       );
       setInput("");
       endReview();
@@ -664,11 +909,18 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     }
     if (text) setLastPrompt(text);
     // Image originals travel with their frames, after any legacy inline image (#3155).
-    const frames = framesFor(root, currentFiles.map((f) => f.file), attachments) ?? { attachments: [], previews: [] };
-    const messageAttachments = [...attachments.map((a) => ({
-      previewUrl: a.previewUrl,
-      mediaType: a.attachment.mediaType,
-    })), ...frames.previews];
+    const frames = framesFor(
+      root,
+      currentFiles.map((f) => f.file),
+      attachments,
+    ) ?? { attachments: [], previews: [] };
+    const messageAttachments = [
+      ...attachments.map((a) => ({
+        previewUrl: a.previewUrl,
+        mediaType: a.attachment.mediaType,
+      })),
+      ...frames.previews,
+    ];
     const chat = root.stores.chat.getState();
     const source = dictated ? "voice-dictate" : "typed";
     const requestId = chatRequestAck ? crypto.randomUUID() : undefined;
@@ -676,7 +928,8 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     // A send while the session is busy is a follow-up the host queues. On a
     // host that reports its queue it waits as a pending pill, not in the
     // chat, and enters the transcript when its own turn starts (#1002).
-    const pendingFollowUp = isStreaming && sessionId !== null && requestId !== undefined && followUpQueue;
+    const pendingFollowUp =
+      isStreaming && sessionId !== null && requestId !== undefined && followUpQueue;
     if (pendingFollowUp) {
       root.stores.followUp.getState().addLocal(sessionId, {
         requestId,
@@ -695,7 +948,7 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
         messageAttachments.length > 0 ? messageAttachments : undefined,
         requestId ? { requestId, thinkingLevel: selectedEffort } : undefined,
         readyFiles.length ? readyFiles : undefined,
-        currentFiles.length ? currentFiles.map((f) => f.file) : undefined
+        currentFiles.length ? currentFiles.map((f) => f.file) : undefined,
       );
     }
     // A send while the session is already streaming is a follow-up — the server
@@ -722,13 +975,23 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
         sessionId || !providers.some((p) => p.id === selectedProviderId)
           ? undefined
           : selectedProviderId,
-      ...(readyFiles.length ? { files: readyFiles.map(file => ({ kind: "file" as const, path: file.path })) } : {}),
+      ...(readyFiles.length
+        ? { files: readyFiles.map((file) => ({ kind: "file" as const, path: file.path })) }
+        : {}),
       // The originals the saved revision binds; the host resolves each against
       // that revision (`draftRef`), so they are sent only with one (#3153).
-      ...(currentFiles.length ? { attachmentRefs: currentFiles.map((f) => ({ kind: "attachment" as const, fileId: f.file.fileId })) } : {}),
-      attachments: attachments.length + frames.attachments.length > 0
-        ? [...attachments.map((a) => a.attachment), ...frames.attachments]
-        : undefined,
+      ...(currentFiles.length
+        ? {
+            attachmentRefs: currentFiles.map((f) => ({
+              kind: "attachment" as const,
+              fileId: f.file.fileId,
+            })),
+          }
+        : {}),
+      attachments:
+        attachments.length + frames.attachments.length > 0
+          ? [...attachments.map((a) => a.attachment), ...frames.attachments]
+          : undefined,
       // Measured per send, not once per session: the same tab can rotate,
       // move to an external display, or be installed as a PWA mid-conversation.
       client: detectClientEnvironment(),
@@ -742,14 +1005,28 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
       // now; the host keeps the revision the message names until it accepts
       // the message, and edits made from here on are the next revision.
       const { draftId: _correlation, ...snapshot } = message;
-      const draftRef = drafts.beginSend({
-        requestId, draftId, sessionId, text, attachments: [...attachments],
-        ...(readyFiles.length ? { files: readyFiles } : {}),
-        ...(currentFiles.length ? { attachmentFiles: currentFiles } : {}),
-        // Staged tracks stay in the field until the host accepts the message.
-        ...(currentTracks.length ? { tracks: { key: trackKey(sessionId, trackOwner), ids: currentTracks.map((t) => t.id) } } : {}),
-        message: snapshot,
-      }, input);
+      const draftRef = drafts.beginSend(
+        {
+          requestId,
+          draftId,
+          sessionId,
+          text,
+          attachments: [...attachments],
+          ...(readyFiles.length ? { files: readyFiles } : {}),
+          ...(currentFiles.length ? { attachmentFiles: currentFiles } : {}),
+          // Staged tracks stay in the field until the host accepts the message.
+          ...(currentTracks.length
+            ? {
+                tracks: {
+                  key: trackKey(sessionId, trackOwner),
+                  ids: currentTracks.map((t) => t.id),
+                },
+              }
+            : {}),
+          message: snapshot,
+        },
+        input,
+      );
       if (draftRef) message.draftRef = draftRef;
       setPendingSend({ requestId, key: sessionId, effort });
     }
@@ -762,7 +1039,9 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
         drafts.sendFailed(requestId);
         chat.withdrawSend(sessionId, requestId);
         if (pendingFollowUp) root.stores.followUp.getState().dropLocal(requestId);
-        root.stores.connection.getState().reportError("CHAT_NOT_SENT", "The message could not be sent. Your draft is kept.");
+        root.stores.connection
+          .getState()
+          .reportError("CHAT_NOT_SENT", "The message could not be sent. Your draft is kept.");
         return;
       }
       endReview();
@@ -791,8 +1070,10 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
    * delete of the draft still out: the next message waits, whichever path would send it (#4567).
    */
   function waitsForLastMessage(d: ComposerDraft): boolean {
-    return root.stores.drafts.getState().deletingDrafts[d.draftId] === true
-      || draftSnapshots(d).some((x) => !d.host?.snapshots?.some((h) => h.snapshotId === x.snapshotId));
+    return (
+      root.stores.drafts.getState().deletingDrafts[d.draftId] === true ||
+      draftSnapshots(d).some((x) => !d.host?.snapshots?.some((h) => h.snapshotId === x.snapshotId))
+    );
   }
 
   function submitSnapshot(text: string, hasAttachments: boolean, sentAt: number) {
@@ -808,14 +1089,31 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     // one's save is out stays here until the host has it, then sends.
     // Whatever the last save's answer, a second snapshot never goes out beside it (#4567).
     // A Send again replacement counts too, and so does a delete of the draft still out.
-    const hold = sendHold({ path: "snapshot", tracks: { failed: false, pending: false }, queued: queuedHold(),
-      draft: draftHold(current), answer: answersQuestion(text, hasAttachments) });
-    if (hold.kind === "blocked") { setEffortNotice(hold.sentence); return; }
+    const hold = sendHold({
+      path: "snapshot",
+      tracks: { failed: false, pending: false },
+      queued: queuedHold(),
+      draft: draftHold(current),
+      answer: answersQuestion(text, hasAttachments),
+    });
+    if (hold.kind === "blocked") {
+      setEffortNotice(hold.sentence);
+      return;
+    }
     // A typed answer to a pending question is still an answer, never a message (D38 §1).
     if (hold.kind === "answer") {
-      takeComposerTextAsAnswer(root.stores.chat.getState(), sessionId, text, (answer) =>
-        void root.answers.submit(answer).then((result) => { if (result === "refused") root.stores.chat.getState().requestComposerInsert(text); }));
-      setInput(""); endReview(); return;
+      takeComposerTextAsAnswer(
+        root.stores.chat.getState(),
+        sessionId,
+        text,
+        (answer) =>
+          void root.answers.submit(answer).then((result) => {
+            if (result === "refused") root.stores.chat.getState().requestComposerInsert(text);
+          }),
+      );
+      setInput("");
+      endReview();
+      return;
     }
     if (text) setLastPrompt(text);
     const requestId = crypto.randomUUID();
@@ -823,22 +1121,36 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     const pending = own.filter(queuedPending);
     const files = current ? bindableFiles(current) : [];
     const message: Extract<ClientMessage, { type: "chat_message" }> = {
-      type: "chat_message", text,
+      type: "chat_message",
+      text,
       ...(sessionId ? { sessionId } : {}),
       ...(sessionProfile.profileDraftId ? { profileDraftId: sessionProfile.profileDraftId } : {}),
       requestId,
       ...(selectedEffort !== undefined ? { thinkingLevel: selectedEffort } : {}),
-      providerId: sessionId || !providers.some((p) => p.id === selectedProviderId) ? undefined : selectedProviderId,
+      providerId:
+        sessionId || !providers.some((p) => p.id === selectedProviderId)
+          ? undefined
+          : selectedProviderId,
       client: detectClientEnvironment(),
       source: dictated ? "voice-dictate" : "typed",
     };
     const snapshot: ComposerSnapshot = {
-      snapshotId: crypto.randomUUID(), requestId, text,
+      snapshotId: crypto.randomUUID(),
+      requestId,
+      text,
       files: files.map((f) => ({ fileId: f.file.fileId, file: f.file })),
-      state: pending.length > 0 ? "held" : "dispatched", createdAt: null, message,
-      ...(pending.length > 0 ? { uploads: pending.map((item) => item.id) } : { dispatch: "due" as const }),
+      state: pending.length > 0 ? "held" : "dispatched",
+      createdAt: null,
+      message,
+      ...(pending.length > 0
+        ? { uploads: pending.map((item) => item.id) }
+        : { dispatch: "due" as const }),
     };
-    if (pending.length > 0) fileQueue.assign(pending.map((item) => item.id), snapshot.snapshotId);
+    if (pending.length > 0)
+      fileQueue.assign(
+        pending.map((item) => item.id),
+        snapshot.snapshotId,
+      );
     store.createSnapshot(draftId, sessionId, snapshot, input);
     setPendingSend({ requestId, key: sessionId, effort });
     endReview();
@@ -867,25 +1179,44 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
       saveFailed: !!d.failure && d.failure.kind !== "unsaved" && d.failure.kind !== "refused",
       conflict: !!d.conflict,
       acknowledged: d.host !== null && d.host.edit === d.edit,
-      framesReady: () => framesFor(root, bindableFiles(d).map((f) => f.file), d.attachments) !== null,
+      framesReady: () =>
+        framesFor(
+          root,
+          bindableFiles(d).map((f) => f.file),
+          d.attachments,
+        ) !== null,
       waitsForLastMessage: waitsForLastMessage(d),
     };
   }
 
   /** Whether the text alone answers a waiting question; a dry run of `takeComposerTextAsAnswer`, which submits nothing here. */
   function answersQuestion(text: string, hasAttachments: boolean): boolean {
-    return !!text && !hasAttachments && takeComposerTextAsAnswer(root.stores.chat.getState(), sessionId, text, () => {});
+    return (
+      !!text &&
+      !hasAttachments &&
+      takeComposerTextAsAnswer(root.stores.chat.getState(), sessionId, text, () => {})
+    );
   }
 
   const submitHeldDraft = useRef(handleSubmit);
-  useEffect(() => { submitHeldDraft.current = handleSubmit; });
+  useEffect(() => {
+    submitHeldDraft.current = handleSubmit;
+  });
 
   // The visible draft remains editable while waiting. Submit its current text,
   // once, only after every remaining file has a validated ready result.
   useEffect(() => {
     if (!heldSend) return;
-    const hold = sendHold({ path: "held", tracks: { failed: tracks.some(track => track.state === "failed"), pending: tracks.some(trackPending) },
-      queued: queuedHold(), draft: draftHold(root.stores.drafts.getState().drafts[draftIdRef.current]), answer: false });
+    const hold = sendHold({
+      path: "held",
+      tracks: {
+        failed: tracks.some((track) => track.state === "failed"),
+        pending: tracks.some(trackPending),
+      },
+      queued: queuedHold(),
+      draft: draftHold(root.stores.drafts.getState().drafts[draftIdRef.current]),
+      answer: false,
+    });
     if (hold.kind === "blocked") {
       setHeldSend(false);
       setEffortNotice(hold.sentence);
@@ -900,7 +1231,8 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   function heldHint(): string {
     const files = tracks.filter(trackPending).length + queuedFiles.filter(queuedPending).length;
     if (files > 0) return `sends when ${files} file${files === 1 ? " finishes" : "s finish"}`;
-    if ([...framePlacement.values()].includes("pending")) return "sends when its image previews are ready";
+    if ([...framePlacement.values()].includes("pending"))
+      return "sends when its image previews are ready";
     return "sends when the draft with its files is saved";
   }
 
@@ -912,28 +1244,53 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   }
 
   const [recordingNotice, setRecordingNotice] = useState("");
-  useEffect(() => root.recordings?.onEvent(event => { if (event.message) setRecordingNotice(event.message); }), [root]);
-  const focusMic = () => setTimeout(() => frameRef.current?.querySelector<HTMLElement>(MIC)?.focus({ preventScroll: true }), 0);
+  useEffect(
+    () =>
+      root.recordings?.onEvent((event) => {
+        if (event.message) setRecordingNotice(event.message);
+      }),
+    [root],
+  );
+  const focusMic = () =>
+    setTimeout(
+      () => frameRef.current?.querySelector<HTMLElement>(MIC)?.focus({ preventScroll: true }),
+      0,
+    );
   // A live conversation that ends hands focus back to the mic that started it (#3701).
-  const focusMicOrField = () => setTimeout(() => {
-    const mic = micUnlessRecording();
-    if (mic) mic.focus({ preventScroll: true }); else focusField();
-  }, 0);
+  const focusMicOrField = () =>
+    setTimeout(() => {
+      const mic = micUnlessRecording();
+      if (mic) mic.focus({ preventScroll: true });
+      else focusField();
+    }, 0);
   // A take that ends while focus is in the voice field (Finish, V3's
   // silence stop, a provider end) hands focus back to the composer: the
   // field with the caret after the dictated words (D6), or the mic (D1).
   const refocusTake = useRef(false);
   const heardTake = useRef(false);
-  useEffect(() => root.stores.voice.subscribe((state, previous) => {
-    // Observe the end before React removes the sheet's focused control.
-    // Automatic limits and track interruptions share this idle transition.
-    if (state.local === "idle" && previous.local !== "idle" &&
-      frameRef.current?.querySelector("[data-local-recording-sheet]")?.contains(document.activeElement)) focusMic();
-    if (state.mode === "idle" && previous.mode === "dictate") {
-      const active = document.activeElement;
-      refocusTake.current = !active || active === document.body || Boolean(frameRef.current?.querySelector("[data-dictation-field]")?.contains(active));
-    }
-  }), [root]);
+  useEffect(
+    () =>
+      root.stores.voice.subscribe((state, previous) => {
+        // Observe the end before React removes the sheet's focused control.
+        // Automatic limits and track interruptions share this idle transition.
+        if (
+          state.local === "idle" &&
+          previous.local !== "idle" &&
+          frameRef.current
+            ?.querySelector("[data-local-recording-sheet]")
+            ?.contains(document.activeElement)
+        )
+          focusMic();
+        if (state.mode === "idle" && previous.mode === "dictate") {
+          const active = document.activeElement;
+          refocusTake.current =
+            !active ||
+            active === document.body ||
+            Boolean(frameRef.current?.querySelector("[data-dictation-field]")?.contains(active));
+        }
+      }),
+    [root],
+  );
   useEffect(() => {
     if (voiceMode !== "idle" || !refocusTake.current) return;
     refocusTake.current = false;
@@ -941,12 +1298,18 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     heardTake.current = false;
     setTimeout(() => {
       const field = frameRef.current?.querySelector("textarea");
-      if (!heard || !field) { focusMic(); return; }
+      if (!heard || !field) {
+        focusMic();
+        return;
+      }
       field.focus({ preventScroll: true });
       field.setSelectionRange(field.value.length, field.value.length);
     }, 0);
   }, [voiceMode]);
-  const stopLocal = async () => { await localCapture.stop("user"); focusMic(); };
+  const stopLocal = async () => {
+    await localCapture.stop("user");
+    focusMic();
+  };
   const discardLocal = async () => {
     const active = localCapture.recording();
     try {
@@ -955,9 +1318,13 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
       await root.recordings.discard(active.partition, active.id);
       setRecordingNotice("Recording discarded from this device.");
     } catch (error) {
-      setRecordingNotice("Couldn\u0027t discard this recording on this device. The recording is kept.");
+      setRecordingNotice(
+        "Couldn\u0027t discard this recording on this device. The recording is kept.",
+      );
       throw error;
-    } finally { focusMic(); }
+    } finally {
+      focusMic();
+    }
   };
 
   function handleMicTap() {
@@ -1006,7 +1373,8 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     root.stores.voice.getState().dismissDictationNotice();
     setTimeout(() => {
       const mic = micUnlessRecording();
-      if (mic) mic.focus({ preventScroll: true }); else focusField();
+      if (mic) mic.focus({ preventScroll: true });
+      else focusField();
     }, 0);
   }
 
@@ -1018,18 +1386,24 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
     setProviderMenuOpen(false);
     const voice = root.stores.voice.getState();
     if (voice.mode !== "idle" || voice.local !== "idle") return;
-    if (root.connection.conversation.state.getState().available) { setLiveNotice(false); root.connection.conversation.enter(); }
-    else setLiveNotice(true);
+    if (root.connection.conversation.state.getState().available) {
+      setLiveNotice(false);
+      root.connection.conversation.enter();
+    } else setLiveNotice(true);
   }
   function dismissLiveNotice() {
     setLiveNotice(false);
     focusMic();
   }
   // The notice answers one hold; it goes once the mic does something else.
-  useEffect(() => { if (voiceMode !== "idle" || conversationActive) setLiveNotice(false); }, [voiceMode, conversationActive]);
+  useEffect(() => {
+    if (voiceMode !== "idle" || conversationActive) setLiveNotice(false);
+  }, [voiceMode, conversationActive]);
   useEffect(() => {
     if (!liveNotice) return;
-    const ok = frameRef.current?.querySelector<HTMLElement>("[data-live-notice] [data-voice-action]");
+    const ok = frameRef.current?.querySelector<HTMLElement>(
+      "[data-live-notice] [data-voice-action]",
+    );
     ok?.focus({ preventScroll: true });
   }, [liveNotice]);
 
@@ -1052,244 +1426,478 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   }
 
   const hasDraft = Boolean(
-    input.trim() || attachments.length > 0 || tracks.length > 0 || queuedFiles.length > 0 || draftFiles.length > 0
+    input.trim() ||
+    attachments.length > 0 ||
+    tracks.length > 0 ||
+    queuedFiles.length > 0 ||
+    draftFiles.length > 0,
   );
   // A send while a session is running is a follow-up (not blocked by streaming).
-  const canSend = hasDraft && wsStatus === "connected" && !waiting && restorePhase === null && !sessionProfile.saving && !sessionProfile.awaitingDraftFacts && !outgoingFull;
+  const canSend =
+    hasDraft &&
+    wsStatus === "connected" &&
+    !waiting &&
+    restorePhase === null &&
+    !sessionProfile.saving &&
+    !sessionProfile.awaitingDraftFacts &&
+    !outgoingFull;
 
   // Provider picker: locked to the pinned combo once a session is live.
   // Lock while streaming too: the first send of a new conversation pins the
   // provider server-side before session_info delivers the sessionId.
   const providerLocked = sessionId != null || isStreaming || waiting;
   const displayProviderId = providerLocked
-    ? pinnedProviderId ?? selectedProviderId
+    ? (pinnedProviderId ?? selectedProviderId)
     : selectedProviderId;
   const displayProvider = providers.find((p) => p.id === displayProviderId);
   const effortLevels = chatRequestAck ? displayProvider?.supportedThinkingLevels : undefined;
-  const selectedEffort = effort.key === sessionId && effort.level !== undefined && effortLevels?.includes(effort.level) ? effort.level : undefined;
+  const selectedEffort =
+    effort.key === sessionId && effort.level !== undefined && effortLevels?.includes(effort.level)
+      ? effort.level
+      : undefined;
   // A session can be pinned to a profile the user has since hidden — it is gone
   // from the picker but still running the turn. Show its id rather than
   // claiming "Default model", which would name a different model than the one
   // actually answering.
-  const displayProviderLabel =
-    displayProvider?.label ?? displayProviderId ?? "Default model";
+  const displayProviderLabel = displayProvider?.label ?? displayProviderId ?? "Default model";
   // A pinned conversation's way to another backend lives in the locked
   // picker (#61), so the chip stays even with one profile: the entry is then
   // disabled with its reason, never hidden.
   const showProviderPicker = true;
   // What happens if the user sends into the currently-running session.
   const displayBackendId = displayProvider?.backendId;
-  const followUpLive = !chatRequestAck && (displayBackendId ? backends[displayBackendId]?.capabilities.followUp ?? false : false);
+  const followUpLive =
+    !chatRequestAck &&
+    (displayBackendId ? (backends[displayBackendId]?.capabilities.followUp ?? false) : false);
   const followUpHint =
-    isStreaming && sessionId
-      ? followUpLive
-        ? "Follows up live"
-        : "Will queue"
-      : null;
+    isStreaming && sessionId ? (followUpLive ? "Follows up live" : "Will queue") : null;
 
   return (
     <>
-      {conversationActive ? <div className="px-2 md:px-6"><ConversationField backend={[displayProviderLabel, displayProvider?.backendId, displayProvider?.vendor].filter(Boolean).join(" · ")} onLeave={focusMicOrField} /></div> : <div className="px-4 pt-2 pb-4 md:px-6 md:pb-6">
-        {/* Says where a taken suggestion went, since focus moves with it. */}
-        <div className="sr-only" aria-live="polite" data-composer-notice="">
-          {insertNotice}
+      {conversationActive ? (
+        <div className="px-2 md:px-6">
+          <ConversationField
+            backend={[displayProviderLabel, displayProvider?.backendId, displayProvider?.vendor]
+              .filter(Boolean)
+              .join(" · ")}
+            onLeave={focusMicOrField}
+          />
         </div>
-        <div className="mx-auto max-w-3xl">
-          {/* While the host cannot run agent turns (#1632): says so before a
+      ) : (
+        <div className="px-4 pt-2 pb-4 md:px-6 md:pb-6">
+          {/* Says where a taken suggestion went, since focus moves with it. */}
+          <div className="sr-only" aria-live="polite" data-composer-notice="">
+            {insertNotice}
+          </div>
+          <div className="mx-auto max-w-3xl">
+            {/* While the host cannot run agent turns (#1632): says so before a
               send, without blocking one. */}
-          <WorkerHostNotice />
-          {effortNotice && <div className="mb-2"><InlineToast text={effortNotice} target="" effect="" undoLabel="" tone="amber" /></div>}
-          {/* The chat holds its limit of outgoing snapshots (rev 5 §2): drafting
+            <WorkerHostNotice />
+            {effortNotice && (
+              <div className="mb-2">
+                <InlineToast text={effortNotice} target="" effect="" undoLabel="" tone="amber" />
+              </div>
+            )}
+            {/* The chat holds its limit of outgoing snapshots (rev 5 §2): drafting
               and every bubble action stay available; only Send waits. */}
-          {outgoingFull && <div className="mb-2 flex items-start gap-2" data-outgoing-full="">
-            <div className="min-w-0 flex-1" role="status" key={fullNotice}>
-              <Callout tone="amber" variant="boxed" icon="attention" text={`${outgoingFull.limit} messages in this chat are waiting or need recovery. Send, cancel or delete one, then send this. Your text stays here.`} />
-            </div>
-            <Button label="Show" tone="ghost" size="md" block={false} reach onClick={() => { focusOldestSnapshot(); }} />
-          </div>}
-          {/* Anything shared from the OS waits here for a tap. Above the
+            {outgoingFull && (
+              <div className="mb-2 flex items-start gap-2" data-outgoing-full="">
+                <div className="min-w-0 flex-1" role="status" key={fullNotice}>
+                  <Callout
+                    tone="amber"
+                    variant="boxed"
+                    icon="attention"
+                    text={`${outgoingFull.limit} messages in this chat are waiting or need recovery. Send, cancel or delete one, then send this. Your text stays here.`}
+                  />
+                </div>
+                <Button
+                  label="Show"
+                  tone="ghost"
+                  size="md"
+                  block={false}
+                  reach
+                  onClick={() => {
+                    focusOldestSnapshot();
+                  }}
+                />
+              </div>
+            )}
+            {/* Anything shared from the OS waits here for a tap. Above the
               composer, so it reads as something to act on rather than a
               notification that has already happened. */}
-          <ShareIntake />
+            <ShareIntake />
 
-          <RecordingsTray composerRef={frameRef} onAccepted={() => setPaletteDismissed(true)} />
-          {recordingNotice && <p role="status" className="mb-2 text-xs text-muted-foreground">{recordingNotice}</p>}
-        </div>
+            <RecordingsTray composerRef={frameRef} onAccepted={() => setPaletteDismissed(true)} />
+            {recordingNotice && (
+              <p role="status" className="mb-2 text-xs text-muted-foreground">
+                {recordingNotice}
+              </p>
+            )}
+          </div>
 
-        {/* Hidden file inputs for the paperclip / camera buttons */}
-        <input ref={libraryInputRef} type="file" accept="image/*" multiple hidden onChange={onFilePick} />
-        <input ref={trackInputRef} type="file" accept=".gpx,application/gpx+xml,.kml,application/vnd.google-earth.kml+xml,.geojson,application/geo+json,.json,application/json" multiple hidden onChange={onFilePick} />
-        <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" hidden onChange={onFilePick} />
-        {/* Files: no accept filter. The host decides what each file is (#3155). */}
-        {filesOn && <input ref={fileInputRef} type="file" multiple hidden onChange={onFilePick} data-files-input="" />}
+          {/* Hidden file inputs for the paperclip / camera buttons */}
+          <input
+            ref={libraryInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={onFilePick}
+          />
+          <input
+            ref={trackInputRef}
+            type="file"
+            accept=".gpx,application/gpx+xml,.kml,application/vnd.google-earth.kml+xml,.geojson,application/geo+json,.json,application/json"
+            multiple
+            hidden
+            onChange={onFilePick}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={onFilePick}
+          />
+          {/* Files: no accept filter. The host decides what each file is (#3155). */}
+          {filesOn && (
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={onFilePick}
+              data-files-input=""
+            />
+          )}
 
-        <ComposerView
-          // D6 is the review (#3694, M2 on #3727): the mic is "Dictate more", with no hold.
-          micControl={restingMic ? <ComposerMic name={micLabel} onTap={handleMicTap} onTalkLive={micMode === "dictate" && !dictated ? handleTalkLive : undefined} /> : undefined}
-          voiceField={capturing ? <DictationCapture onFinish={stopDictation} onCancel={cancelDictation} /> : undefined}
-          dictation={<>{liveNotice && <div className="mb-2" data-live-notice="">
-            <VoiceNotice tone="idle" icon="fyi" title="Live conversation isn’t set up here" body="Whoever runs this brain can add a live service. Dictation still works." actions={[{ label: "OK", onClick: dismissLiveNotice }]} />
-          </div>}<DictationNotices onConfirm={dictation.confirm} onCancel={cancelDictation} onRetry={retryDictation} onDismiss={dismissDictationNotice}
-            onOpenSettings={() => { dictation.cancel(); root.stores.ui.getState().openSettings("voice"); }} />
-            {root.localCapture?.durable && <LocalRecordingSheet open={localPhase === "recording" || localPhase === "stopping"} onStop={stopLocal} onDiscard={discardLocal} />}</>}
-          captureNotice={captureNotice !== dismissedLocalNotice ? captureNotice : undefined}
-          onDismissCaptureNotice={dismissLocalNotice}
-          mic={micMode !== "unsupported"}
-          micLabel={micLabel}
-          micTip={micMode === "dictate" && voiceMode !== "dictate" && dictateLabel !== undefined}
-          micUnavailable={dictationUnavailable}
-          value={input}
-          // The kit's `state` drives placeholder, hint and the trailing control
-          // together (D37): streaming shows the stop, reconnecting keeps send
-          // live, offline disables it and keeps the draft. While dictation
-          // captures, the voice field stands in for all of it.
-          state={
-            wsStatus === "connected" && (restorePhase !== null || sessionProfile.saving || sessionProfile.awaitingDraftFacts || (outgoingFull !== null && !isStreaming))
-              // The kit's disabled send, with its own reason (#1328).
-              ? "offline"
-              : wsStatus === "connected"
-              ? isStreaming
-                ? "streaming"
-                : "ready"
-              : wsStatus === "connecting" && connectionIssue === null
-                ? "reconnecting"
-                : "offline"
-          }
-          placeholder={
-            wsStatus === "connected" && restorePhase !== null
-              ? "Sending waits until this conversation is restored"
-              : wsStatus !== "connected"
-              ? connectionIssue === "capacity"
-                ? "Server connection limit reached"
-                : connectionIssue === "refused"
-                  ? "Server refused the connection"
-                  : "Connecting..."
-              : root.config.composerPlaceholder
-          }
-          hint={localPhase === "recording" ? "Recording on this device" : heldSend ? heldHint() : localSaveFailed ? LOCAL_SAVE_FAILED : unattachedVersion ? UNATTACHED_HINT : followUpHint ? `${followUpHint} · ${finePointer ? "esc or " : ""}the stop button ends the run` : undefined}
-          blockedWhy={
-            wsStatus === "connected" && outgoingFull !== null && restorePhase === null && !sessionProfile.saving && !sessionProfile.awaitingDraftFacts ? `${outgoingFull.limit} messages waiting · your text stays here`
-              : wsStatus === "connected" && sessionProfile.saving ? "saving this chat profile · your draft is kept"
-              : wsStatus === "connected" && sessionProfile.awaitingDraftFacts ? "waiting for this chat profile · open chat policy to retry"
-              : wsStatus === "connected" && restorePhase !== null
-              ? `${restorePhase === "failed" ? "this conversation could not be restored" : "restoring this conversation"} · your draft is kept`
-              : wsStatus === "connected" ? undefined : `${connectionIssue === "capacity" ? "the host is full" : connectionIssue === "refused" ? "the host refused the connection" : "needs the host"} · your draft is kept`
-          }
-          paletteOpen={showCommandPalette}
-          palette={showCommandPalette ? <CommandPalette filter={input.slice(1)} activeIndex={paletteActive} onSelect={handleCommand} /> : null}
-          onPaletteMove={paletteMatches.length ? (step) => setPaletteIndex((paletteActive + step + paletteMatches.length) % paletteMatches.length) : undefined}
-          attachMenuOpen={attachMenuOpen}
-          attachments={attachments.map((a) => ({ previewUrl: a.previewUrl, name: a.name }))}
-          tracks={tracks}
-          onRemoveTrack={id => {
-            trackUploads.remove(id);
-            // The last of the view's content (#1112): it is an empty chat now,
-            // out of Drafts, and the field is where the reader goes on.
-            const current = root.stores.drafts.getState().drafts[draftId];
-            if (trackUploads.files.length === 0 && !current?.text && !current?.attachments.length) focusField();
-          }}
-          onRetryTrack={id => trackUploads.retry(id)}
-          files={filesOn ? { queued: queuedFiles, stored: draftFiles.map((f) => {
-            const frame = frameOf(root, f.file.fileId);
-            const placement = f.lineage === draftId && isFramedImage(f.file) ? framePlacement.get(f.file.fileId) : undefined;
-            return { file: f.file, detached: f.lineage !== draftId,
-              ...(placement ? { image: { placement, ...(frame?.state === "ready" ? { previewUrl: frame.previewUrl } : {}) } } : {}) };
-          }) } : undefined}
-          onRemoveQueuedFile={(id) => fileQueue.remove(id)}
-          onRetryQueuedFile={(id) => fileQueue.retry(id)}
-          onRemoveStoredFile={(fileId) => {
-            const current = root.stores.drafts.getState().drafts[draftId];
-            if (current) root.stores.drafts.getState().edit(draftId, sessionId, { files: draftFilesOf(current).filter((f) => f.file.fileId !== fileId) });
-          }}
-          fileAnnouncement={fileAnnouncement}
-          status={<DraftIndicator draftId={draftId} queued={queuedFiles} online={browserOnline && wsStatus === "connected"} />}
-          uploadNotice={closedUploads?.length ? uploadNoticeCopy(closedUploads) : undefined}
-          onDismissUploadNotice={() => root.localWork?.restore.setState((s) => ({ uploads: (s.uploads ?? []).filter((u) => !closedUploadsFor(u)) }))}
-          attachErrors={attachErrors}
-          provider={
-            showProviderPicker
-              ? {
-                  label: displayProviderLabel,
-                  locked: providerLocked,
-                  menuOpen: providerMenuOpen,
-                  options: providers.map((p) => ({ id: p.id, label: p.label })),
-                  selectedId: displayProviderId,
-                  defaultEffort: displayProvider?.thinkingLevel,
-                  effortLevels,
-                  selectedEffort,
-                  effortExplanation: selectedEffort && effort.requested && !effortLevels?.includes(effort.requested)
-                    ? `${effort.requested} not supported` : undefined,
-                  ...(providerLocked && handoffEntry.shown ? {
-                    lockedAction: {
-                      label: HANDOFF_ENTRY_LABEL,
-                      detail: "starts a new linked chat; this one stays",
-                      ...(handoffEntry.why ? { why: handoffEntry.why } : {}),
-                      onSelect: () => { setProviderMenuOpen(false); handoffEntry.open(); },
-                    },
-                  } : {}),
-                }
-              : null
-          }
-          frameRef={frameRef}
-          providerMenuRef={providerMenuRef}
-          onChange={(value) => {
-            if (capturing) return;
-            setInput(value);
-            setPaletteDismissed(false);
-            setPaletteIndex(0);
-          }}
-          onSend={() => {
-            if (capturing) return;
-            // A slash command runs as clicking its row does; it is never sent.
-            const command = commandForEnter();
-            if (command) handleCommand(command);
-            else if (canSend) handleSubmit();
-          }}
-          onStop={handleCancel}
-          onMic={micMode === "pending" ? undefined : handleMicTap}
-          onAttachToggle={() => setAttachMenuOpen((v) => !v)}
-          onPickLibrary={() => {
-            setAttachMenuOpen(false);
-            libraryInputRef.current?.click();
-          }}
-          onPickTracks={() => { setAttachMenuOpen(false); trackInputRef.current?.click(); }}
-          onPickFiles={filesOn ? () => { setAttachMenuOpen(false); fileInputRef.current?.click(); } : undefined}
-          onPickCamera={() => {
-            setAttachMenuOpen(false);
-            cameraInputRef.current?.click();
-          }}
-          onPasteFiles={(files) => void addFiles(files)}
-          onRecall={handleRecall}
-          onEscape={() => setPaletteDismissed(true)}
-          onRemoveAttachment={removeAttachment}
-          onDismissErrors={() => setAttachErrors([])}
-          onProviderToggle={() => setProviderMenuOpen((v) => !v)}
-          onProviderSelect={(id) => {
-            if (providerLocked) return;
-            setSelectedProvider(id);
-            const next = providers.find((profile) => profile.id === id);
-            if (selectedEffort !== undefined) {
-              const resolved = resolveThinkingLevel(selectedEffort, next?.supportedThinkingLevels ?? []);
-              setEffort({ key: sessionId, level: resolved, requested: resolved ? effort.requested ?? selectedEffort : undefined });
-              if (resolved !== selectedEffort) {
-                setEffortNotice(resolved ? `Effort changed from ${selectedEffort} to ${resolved} for this model` : "This model has no effort setting; the next message uses its default");
-              }
+          <ComposerView
+            // D6 is the review (#3694, M2 on #3727): the mic is "Dictate more", with no hold.
+            micControl={
+              restingMic ? (
+                <ComposerMic
+                  name={micLabel}
+                  onTap={handleMicTap}
+                  onTalkLive={micMode === "dictate" && !dictated ? handleTalkLive : undefined}
+                />
+              ) : undefined
             }
-          }}
-          onProviderDismiss={() => {
-            setProviderMenuOpen(false);
-            setTimeout(() => frameRef.current?.querySelector<HTMLElement>("[data-model-trigger]")?.focus(), 0);
-          }}
-          onEffortSelect={(level) => {
-            setEffortNotice("");
-            setEffort({ key: sessionId, level: level ?? undefined });
-            setInsertNotice(level ? `Effort ${level} for the next message` : `Default effort${displayProvider?.thinkingLevel ? ` ${displayProvider.thinkingLevel}` : ""} for the next message`);
-            setProviderMenuOpen(false);
-            setTimeout(focusField, 0);
-          }}
-        />
-        {knownVoiceDraft && <p className="px-2 text-xs text-muted-foreground" data-voice-draft-explanation="">Voice draft · not submitted as a Brain task. The voice service already received audio. These words remain a draft for a separate Brain task. A voice reply does not submit this draft.</p>}
-      </div>}
+            voiceField={
+              capturing ? (
+                <DictationCapture onFinish={stopDictation} onCancel={cancelDictation} />
+              ) : undefined
+            }
+            dictation={
+              <>
+                {liveNotice && (
+                  <div className="mb-2" data-live-notice="">
+                    <VoiceNotice
+                      tone="idle"
+                      icon="fyi"
+                      title="Live conversation isn’t set up here"
+                      body="Whoever runs this brain can add a live service. Dictation still works."
+                      actions={[{ label: "OK", onClick: dismissLiveNotice }]}
+                    />
+                  </div>
+                )}
+                <DictationNotices
+                  onConfirm={dictation.confirm}
+                  onCancel={cancelDictation}
+                  onRetry={retryDictation}
+                  onDismiss={dismissDictationNotice}
+                  onOpenSettings={() => {
+                    dictation.cancel();
+                    root.stores.ui.getState().openSettings("voice");
+                  }}
+                />
+                {root.localCapture?.durable && (
+                  <LocalRecordingSheet
+                    open={localPhase === "recording" || localPhase === "stopping"}
+                    onStop={stopLocal}
+                    onDiscard={discardLocal}
+                  />
+                )}
+              </>
+            }
+            captureNotice={captureNotice !== dismissedLocalNotice ? captureNotice : undefined}
+            onDismissCaptureNotice={dismissLocalNotice}
+            mic={micMode !== "unsupported"}
+            micLabel={micLabel}
+            micTip={micMode === "dictate" && voiceMode !== "dictate" && dictateLabel !== undefined}
+            micUnavailable={dictationUnavailable}
+            value={input}
+            // The kit's `state` drives placeholder, hint and the trailing control
+            // together (D37): streaming shows the stop, reconnecting keeps send
+            // live, offline disables it and keeps the draft. While dictation
+            // captures, the voice field stands in for all of it.
+            state={
+              wsStatus === "connected" &&
+              (restorePhase !== null ||
+                sessionProfile.saving ||
+                sessionProfile.awaitingDraftFacts ||
+                (outgoingFull !== null && !isStreaming))
+                ? // The kit's disabled send, with its own reason (#1328).
+                  "offline"
+                : wsStatus === "connected"
+                  ? isStreaming
+                    ? "streaming"
+                    : "ready"
+                  : wsStatus === "connecting" && connectionIssue === null
+                    ? "reconnecting"
+                    : "offline"
+            }
+            placeholder={
+              wsStatus === "connected" && restorePhase !== null
+                ? "Sending waits until this conversation is restored"
+                : wsStatus !== "connected"
+                  ? connectionIssue === "capacity"
+                    ? "Server connection limit reached"
+                    : connectionIssue === "refused"
+                      ? "Server refused the connection"
+                      : "Connecting..."
+                  : root.config.composerPlaceholder
+            }
+            hint={
+              localPhase === "recording"
+                ? "Recording on this device"
+                : heldSend
+                  ? heldHint()
+                  : localSaveFailed
+                    ? LOCAL_SAVE_FAILED
+                    : unattachedVersion
+                      ? UNATTACHED_HINT
+                      : followUpHint
+                        ? `${followUpHint} · ${finePointer ? "esc or " : ""}the stop button ends the run`
+                        : undefined
+            }
+            blockedWhy={
+              wsStatus === "connected" &&
+              outgoingFull !== null &&
+              restorePhase === null &&
+              !sessionProfile.saving &&
+              !sessionProfile.awaitingDraftFacts
+                ? `${outgoingFull.limit} messages waiting · your text stays here`
+                : wsStatus === "connected" && sessionProfile.saving
+                  ? "saving this chat profile · your draft is kept"
+                  : wsStatus === "connected" && sessionProfile.awaitingDraftFacts
+                    ? "waiting for this chat profile · open chat policy to retry"
+                    : wsStatus === "connected" && restorePhase !== null
+                      ? `${restorePhase === "failed" ? "this conversation could not be restored" : "restoring this conversation"} · your draft is kept`
+                      : wsStatus === "connected"
+                        ? undefined
+                        : `${connectionIssue === "capacity" ? "the host is full" : connectionIssue === "refused" ? "the host refused the connection" : "needs the host"} · your draft is kept`
+            }
+            paletteOpen={showCommandPalette}
+            palette={
+              showCommandPalette ? (
+                <CommandPalette
+                  filter={input.slice(1)}
+                  activeIndex={paletteActive}
+                  onSelect={handleCommand}
+                />
+              ) : null
+            }
+            onPaletteMove={
+              paletteMatches.length
+                ? (step) =>
+                    setPaletteIndex(
+                      (paletteActive + step + paletteMatches.length) % paletteMatches.length,
+                    )
+                : undefined
+            }
+            attachMenuOpen={attachMenuOpen}
+            attachments={attachments.map((a) => ({ previewUrl: a.previewUrl, name: a.name }))}
+            tracks={tracks}
+            onRemoveTrack={(id) => {
+              trackUploads.remove(id);
+              // The last of the view's content (#1112): it is an empty chat now,
+              // out of Drafts, and the field is where the reader goes on.
+              const current = root.stores.drafts.getState().drafts[draftId];
+              if (trackUploads.files.length === 0 && !current?.text && !current?.attachments.length)
+                focusField();
+            }}
+            onRetryTrack={(id) => trackUploads.retry(id)}
+            files={
+              filesOn
+                ? {
+                    queued: queuedFiles,
+                    stored: draftFiles.map((f) => {
+                      const frame = frameOf(root, f.file.fileId);
+                      const placement =
+                        f.lineage === draftId && isFramedImage(f.file)
+                          ? framePlacement.get(f.file.fileId)
+                          : undefined;
+                      return {
+                        file: f.file,
+                        detached: f.lineage !== draftId,
+                        ...(placement
+                          ? {
+                              image: {
+                                placement,
+                                ...(frame?.state === "ready"
+                                  ? { previewUrl: frame.previewUrl }
+                                  : {}),
+                              },
+                            }
+                          : {}),
+                      };
+                    }),
+                  }
+                : undefined
+            }
+            onRemoveQueuedFile={(id) => fileQueue.remove(id)}
+            onRetryQueuedFile={(id) => fileQueue.retry(id)}
+            onRemoveStoredFile={(fileId) => {
+              const current = root.stores.drafts.getState().drafts[draftId];
+              if (current)
+                root.stores.drafts.getState().edit(draftId, sessionId, {
+                  files: draftFilesOf(current).filter((f) => f.file.fileId !== fileId),
+                });
+            }}
+            fileAnnouncement={fileAnnouncement}
+            status={
+              <DraftIndicator
+                draftId={draftId}
+                queued={queuedFiles}
+                online={browserOnline && wsStatus === "connected"}
+              />
+            }
+            uploadNotice={closedUploads?.length ? uploadNoticeCopy(closedUploads) : undefined}
+            onDismissUploadNotice={() =>
+              root.localWork?.restore.setState((s) => ({
+                uploads: (s.uploads ?? []).filter((u) => !closedUploadsFor(u)),
+              }))
+            }
+            attachErrors={attachErrors}
+            provider={
+              showProviderPicker
+                ? {
+                    label: displayProviderLabel,
+                    locked: providerLocked,
+                    menuOpen: providerMenuOpen,
+                    options: providers.map((p) => ({ id: p.id, label: p.label })),
+                    selectedId: displayProviderId,
+                    defaultEffort: displayProvider?.thinkingLevel,
+                    effortLevels,
+                    selectedEffort,
+                    effortExplanation:
+                      selectedEffort &&
+                      effort.requested &&
+                      !effortLevels?.includes(effort.requested)
+                        ? `${effort.requested} not supported`
+                        : undefined,
+                    ...(providerLocked && handoffEntry.shown
+                      ? {
+                          lockedAction: {
+                            label: HANDOFF_ENTRY_LABEL,
+                            detail: "starts a new linked chat; this one stays",
+                            ...(handoffEntry.why ? { why: handoffEntry.why } : {}),
+                            onSelect: () => {
+                              setProviderMenuOpen(false);
+                              handoffEntry.open();
+                            },
+                          },
+                        }
+                      : {}),
+                  }
+                : null
+            }
+            frameRef={frameRef}
+            providerMenuRef={providerMenuRef}
+            onChange={(value) => {
+              if (capturing) return;
+              setInput(value);
+              setPaletteDismissed(false);
+              setPaletteIndex(0);
+            }}
+            onSend={() => {
+              if (capturing) return;
+              // A slash command runs as clicking its row does; it is never sent.
+              const command = commandForEnter();
+              if (command) handleCommand(command);
+              else if (canSend) handleSubmit();
+            }}
+            onStop={handleCancel}
+            onMic={micMode === "pending" ? undefined : handleMicTap}
+            onAttachToggle={() => setAttachMenuOpen((v) => !v)}
+            onPickLibrary={() => {
+              setAttachMenuOpen(false);
+              libraryInputRef.current?.click();
+            }}
+            onPickTracks={() => {
+              setAttachMenuOpen(false);
+              trackInputRef.current?.click();
+            }}
+            onPickFiles={
+              filesOn
+                ? () => {
+                    setAttachMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }
+                : undefined
+            }
+            onPickCamera={() => {
+              setAttachMenuOpen(false);
+              cameraInputRef.current?.click();
+            }}
+            onPasteFiles={(files) => void addFiles(files)}
+            onRecall={handleRecall}
+            onEscape={() => setPaletteDismissed(true)}
+            onRemoveAttachment={removeAttachment}
+            onDismissErrors={() => setAttachErrors([])}
+            onProviderToggle={() => setProviderMenuOpen((v) => !v)}
+            onProviderSelect={(id) => {
+              if (providerLocked) return;
+              setSelectedProvider(id);
+              const next = providers.find((profile) => profile.id === id);
+              if (selectedEffort !== undefined) {
+                const resolved = resolveThinkingLevel(
+                  selectedEffort,
+                  next?.supportedThinkingLevels ?? [],
+                );
+                setEffort({
+                  key: sessionId,
+                  level: resolved,
+                  requested: resolved ? (effort.requested ?? selectedEffort) : undefined,
+                });
+                if (resolved !== selectedEffort) {
+                  setEffortNotice(
+                    resolved
+                      ? `Effort changed from ${selectedEffort} to ${resolved} for this model`
+                      : "This model has no effort setting; the next message uses its default",
+                  );
+                }
+              }
+            }}
+            onProviderDismiss={() => {
+              setProviderMenuOpen(false);
+              setTimeout(
+                () => frameRef.current?.querySelector<HTMLElement>("[data-model-trigger]")?.focus(),
+                0,
+              );
+            }}
+            onEffortSelect={(level) => {
+              setEffortNotice("");
+              setEffort({ key: sessionId, level: level ?? undefined });
+              setInsertNotice(
+                level
+                  ? `Effort ${level} for the next message`
+                  : `Default effort${displayProvider?.thinkingLevel ? ` ${displayProvider.thinkingLevel}` : ""} for the next message`,
+              );
+              setProviderMenuOpen(false);
+              setTimeout(focusField, 0);
+            }}
+          />
+          {knownVoiceDraft && (
+            <p className="px-2 text-xs text-muted-foreground" data-voice-draft-explanation="">
+              Voice draft · not submitted as a Brain task. The voice service already received audio.
+              These words remain a draft for a separate Brain task. A voice reply does not submit
+              this draft.
+            </p>
+          )}
+        </div>
+      )}
       <ConversationUnassigned onReview={() => queueMicrotask(focusField)} />
     </>
   );

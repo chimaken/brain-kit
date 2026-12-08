@@ -86,12 +86,10 @@ function modelEnv(model: string): Record<string, string> {
  * Each profile's `buildEnv()` reads the named env vars at call time so tokens
  * are never captured at config time.
  */
-export function defineProfiles(
-  inputs: InferenceProfileInput[]
-): InferenceProfile[] {
+export function defineProfiles(inputs: InferenceProfileInput[]): InferenceProfile[] {
   return inputs.map((input) => {
     const requiredEnvKeys = [input.authTokenEnv, input.apiKeyEnv].filter(
-      (key): key is string => typeof key === "string" && key.length > 0
+      (key): key is string => typeof key === "string" && key.length > 0,
     );
     // Same test as the module's billing classification, so the two agree.
     const billing = input.authTokenEnv || input.apiKeyEnv ? "api" : "subscription";
@@ -137,13 +135,16 @@ export function defineProfiles(
  * ambient credentials. Always available (no env keys required).
  */
 export const DEFAULT_PROFILES: InferenceProfile[] = defineProfiles([
-  { id: "claude", label: "Claude", vendor: "anthropic", model: "claude-opus-5-5", thinkingLevel: "medium" },
+  {
+    id: "claude",
+    label: "Claude",
+    vendor: "anthropic",
+    model: "claude-opus-5-5",
+    thinkingLevel: "medium",
+  },
 ]);
 
-export function getProfile(
-  profiles: InferenceProfile[],
-  id: string
-): InferenceProfile | undefined {
+export function getProfile(profiles: InferenceProfile[], id: string): InferenceProfile | undefined {
   return profiles.find((profile) => profile.id === id);
 }
 
@@ -156,20 +157,20 @@ export function isAvailable(profile: InferenceProfile): boolean {
 
 /** Safe metadata for the AVAILABLE profiles only — never keys or env. */
 export function listProfiles(profiles: InferenceProfile[]): ProviderInfo[] {
-  return profiles
-    .filter(isAvailable)
-    .map((profile) => {
-      const levels = supportedClaudeEffort(profile);
-      return {
-        ...(levels.length ? { thinkingLevel: claudeEffort(profile), supportedThinkingLevels: levels } : {}),
-        id: profile.id,
-        ...(profile.model ? { model: profile.model } : {}),
-        label: profile.label,
-        ...(profile.vendor !== undefined ? { vendor: profile.vendor } : {}),
-        ...(profile.contextWindow !== undefined ? { contextWindow: profile.contextWindow } : {}),
-        ...(profile.source !== undefined ? { source: profile.source } : {}),
-      };
-    });
+  return profiles.filter(isAvailable).map((profile) => {
+    const levels = supportedClaudeEffort(profile);
+    return {
+      ...(levels.length
+        ? { thinkingLevel: claudeEffort(profile), supportedThinkingLevels: levels }
+        : {}),
+      id: profile.id,
+      ...(profile.model ? { model: profile.model } : {}),
+      label: profile.label,
+      ...(profile.vendor !== undefined ? { vendor: profile.vendor } : {}),
+      ...(profile.contextWindow !== undefined ? { contextWindow: profile.contextWindow } : {}),
+      ...(profile.source !== undefined ? { source: profile.source } : {}),
+    };
+  });
 }
 
 /**

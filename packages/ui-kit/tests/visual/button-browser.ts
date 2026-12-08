@@ -13,7 +13,9 @@ export const buttonPointer: BrowserCommand<["down" | "up"], void> = async (ctx, 
 export const buttonCapture: BrowserCommand<[string], void> = async (ctx, name) => {
   const directory = resolve(".vitest-attachments/button-hover");
   await mkdir(directory, { recursive: true });
-  await ctx.iframe.locator("[data-button-gallery]").screenshot({ path: resolve(directory, `${name}.png`) });
+  await ctx.iframe
+    .locator("[data-button-gallery]")
+    .screenshot({ path: resolve(directory, `${name}.png`) });
 };
 
 declare module "vitest/browser" {

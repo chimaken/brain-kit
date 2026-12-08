@@ -20,10 +20,25 @@
  * same value from the same file.
  */
 import type { Database } from "bun:sqlite";
-import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "fs";
 import { createHash, randomBytes } from "crypto";
 import { basename, resolve } from "path";
-import { ASSET_CACHE_PATH, CACHE_DIR, CONTEXT_CACHE_PATH, LEGACY_SIDECAR_CACHES } from "@schlessera/brain-common/internal/cache-location";
+import {
+  ASSET_CACHE_PATH,
+  CACHE_DIR,
+  CONTEXT_CACHE_PATH,
+  LEGACY_SIDECAR_CACHES,
+} from "@schlessera/brain-common/internal/cache-location";
 
 // Committed sidecar cache of LLM-generated chunk contexts, keyed by content
 // hash. brain.db is gitignored, so without this a fresh clone (or db loss)
@@ -34,9 +49,7 @@ function contextCachePath(root: string): string {
 }
 
 export function chunkContextKey(title: string, heading: string, content: string): string {
-  return createHash("sha256")
-    .update(`${title}\u0000${heading}\u0000${content}`)
-    .digest("hex");
+  return createHash("sha256").update(`${title}\u0000${heading}\u0000${content}`).digest("hex");
 }
 
 /** One sidecar file: each key's winning line and value, and every other line. */
@@ -75,7 +88,9 @@ function readSidecar(...paths: string[]): Sidecar {
 /** A cache file's non-blank lines; none when it does not exist. */
 function cacheLines(path: string): string[] {
   try {
-    return readFileSync(path, "utf-8").split("\n").filter((l) => l.trim());
+    return readFileSync(path, "utf-8")
+      .split("\n")
+      .filter((l) => l.trim());
   } catch {
     return []; // no cache yet
   }
@@ -149,7 +164,8 @@ export function migrateSidecarCaches(root: string): string[] {
         }
         const kept = new Set(lines);
         if (strictCacheLines(from).every((line) => kept.has(line))) break;
-        if (pass === 2) throw new Error(`${legacy} kept changing while it was moved into ${CACHE_DIR}/`);
+        if (pass === 2)
+          throw new Error(`${legacy} kept changing while it was moved into ${CACHE_DIR}/`);
       }
       unlinkSync(from);
       moved.push(legacy);
@@ -164,7 +180,8 @@ export function migrateSidecarCaches(root: string): string[] {
 /** Refuse a `.brain-cache` that is not a directory of its own: a link would send reads and writes into another tree. */
 function requireCacheDir(root: string): void {
   const info = lstatSync(resolve(root, CACHE_DIR), { throwIfNoEntry: false });
-  if (info && (info.isSymbolicLink() || !info.isDirectory())) throw new Error(`${CACHE_DIR} in the brain root is not a directory`);
+  if (info && (info.isSymbolicLink() || !info.isDirectory()))
+    throw new Error(`${CACHE_DIR} in the brain root is not a directory`);
 }
 
 /**
@@ -174,7 +191,11 @@ function requireCacheDir(root: string): void {
  */
 function writeCache(root: string, path: string, text: string): void {
   ensureCacheDir(root);
-  const staged = resolve(root, CACHE_DIR, `.${basename(path)}.${randomBytes(4).toString("hex")}.tmp`);
+  const staged = resolve(
+    root,
+    CACHE_DIR,
+    `.${basename(path)}.${randomBytes(4).toString("hex")}.tmp`,
+  );
   try {
     writeFileSync(staged, text, { encoding: "utf-8", flag: "wx" });
     // A replaced cache keeps its mode, as an in-place write would.
@@ -205,7 +226,8 @@ function ensureCacheDir(root: string): void {
     }
     info = lstatSync(dir);
   }
-  if (info.isSymbolicLink() || !info.isDirectory()) throw new Error(`${CACHE_DIR} in the brain root is not a directory`);
+  if (info.isSymbolicLink() || !info.isDirectory())
+    throw new Error(`${CACHE_DIR} in the brain root is not a directory`);
 }
 
 /**
@@ -227,7 +249,11 @@ function appendSidecar(root: string, path: string, fresh: Array<{ k: string; v: 
     if (!sidecar.entries.has(k) && !added.has(k)) added.set(k, line);
   }
   if (added.size === 0) return;
-  const out = [...[...sidecar.entries.values()].map((e) => e.line), ...added.values(), ...sidecar.other];
+  const out = [
+    ...[...sidecar.entries.values()].map((e) => e.line),
+    ...added.values(),
+    ...sidecar.other,
+  ];
   out.sort(); // stable ordering keeps git diffs minimal
   writeCache(root, path, out.join("\n") + "\n");
 }
@@ -266,7 +292,7 @@ export function loadAssetCache(root: string): Map<string, string> {
  * is not. Among several titles for one hash, the first in sorted order wins.
  */
 export function assetDescriptionLookup(
-  cache: Map<string, string>
+  cache: Map<string, string>,
 ): (contentHash: string, title: string) => string | undefined {
   let byHash: Map<string, string> | undefined;
   return (contentHash, title) => {
@@ -290,26 +316,29 @@ export function saveAssetCache(db: Database, root: string): void {
        FROM documents
        WHERE asset_type != 'markdown'
          AND content_hash IS NOT NULL
-         AND content NOT LIKE '[Image:%' AND content NOT LIKE '[PDF:%'`
+         AND content NOT LIKE '[Image:%' AND content NOT LIKE '[PDF:%'`,
     )
     .all() as { content_hash: string; title: string; content: string }[];
 
   appendSidecar(
     root,
     assetCachePath(root),
-    rows.map((r) => ({ k: assetCacheKey(r.content_hash, r.title), v: r.content }))
+    rows.map((r) => ({ k: assetCacheKey(r.content_hash, r.title), v: r.content })),
   );
 }
 
 /** A cache file's non-blank lines, each with its key when it has one. */
 function keyedLines(raw: string): Array<{ line: string; k: string | undefined }> {
-  return raw.split("\n").filter((l) => l.trim()).map((line) => {
-    try {
-      return { line, k: (JSON.parse(line) as { k?: string }).k };
-    } catch {
-      return { line, k: undefined }; // leave malformed lines alone; not ours to discard
-    }
-  });
+  return raw
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((line) => {
+      try {
+        return { line, k: (JSON.parse(line) as { k?: string }).k };
+      } catch {
+        return { line, k: undefined }; // leave malformed lines alone; not ours to discard
+      }
+    });
 }
 
 /**
@@ -328,7 +357,7 @@ function keyedLines(raw: string): Array<{ line: string; k: string | undefined }>
 function removeSidecarLines(
   root: string,
   path: string,
-  drop: (keys: ReadonlySet<string>) => (key: string) => boolean
+  drop: (keys: ReadonlySet<string>) => (key: string) => boolean,
 ): number {
   migrateSidecarCaches(root);
   requireCacheDir(root);
@@ -349,13 +378,15 @@ function removeSidecarLines(
     return 0; // removed meanwhile: nothing left to prune
   }
   const lines = keyedLines(current);
-  const kept = lines.filter(({ k }) => {
-    try {
-      return !k || !keys.has(k) || !dropKey(k);
-    } catch {
-      return true; // a key of another shape (a number, say) is malformed too
-    }
-  }).map(({ line }) => line);
+  const kept = lines
+    .filter(({ k }) => {
+      try {
+        return !k || !keys.has(k) || !dropKey(k);
+      } catch {
+        return true; // a key of another shape (a number, say) is malformed too
+      }
+    })
+    .map(({ line }) => line);
   if (kept.length === lines.length) return 0;
   writeCache(root, path, kept.length ? kept.join("\n") + "\n" : "");
   return lines.length - kept.length;
@@ -368,7 +399,11 @@ export function forgetContextEntries(root: string, keys: ReadonlySet<string>): n
 
 /** Remove every description of these bytes, under any title; returns the lines removed. */
 export function forgetAssetEntries(root: string, contentHash: string): number {
-  return removeSidecarLines(root, assetCachePath(root), () => (k) => assetKeyHash(k) === contentHash);
+  return removeSidecarLines(
+    root,
+    assetCachePath(root),
+    () => (k) => assetKeyHash(k) === contentHash,
+  );
 }
 
 /**
@@ -406,7 +441,7 @@ export function pruneSidecarCaches(
   db: Database,
   root: string,
   warn: (message: string) => void,
-  options: { assets: boolean; contexts?: boolean } = { assets: true }
+  options: { assets: boolean; contexts?: boolean } = { assets: true },
 ): { assets: number; contexts: number } {
   const removed = { assets: 0, contexts: 0 };
 
@@ -415,11 +450,15 @@ export function pruneSidecarCaches(
       const assetRows = db
         .prepare(
           `SELECT content_hash FROM documents
-           WHERE asset_type != 'markdown' AND content_hash IS NOT NULL`
+           WHERE asset_type != 'markdown' AND content_hash IS NOT NULL`,
         )
         .all() as { content_hash: string }[];
       const liveHashes = new Set(assetRows.map((r) => r.content_hash));
-      removed.assets = removeSidecarLines(root, assetCachePath(root), () => (k) => !liveHashes.has(assetKeyHash(k)));
+      removed.assets = removeSidecarLines(
+        root,
+        assetCachePath(root),
+        () => (k) => !liveHashes.has(assetKeyHash(k)),
+      );
     }
 
     if (options.contexts === false) return removed;
@@ -430,7 +469,7 @@ export function pruneSidecarCaches(
       const chunks = db.prepare<{ heading: string; content: string; title: string }, []>(
         `SELECT c.heading, c.content, d.title
          FROM chunks c JOIN documents d ON d.id = c.document_id
-         WHERE d.asset_type = 'markdown'`
+         WHERE d.asset_type = 'markdown'`,
       );
       for (const r of chunks.iterate()) {
         const key = chunkContextKey(r.title, r.heading, r.content);
@@ -451,14 +490,13 @@ export function saveContextCache(db: Database, root: string): void {
       `SELECT c.heading, c.content, c.context, d.title
        FROM chunks c
        JOIN documents d ON d.id = c.document_id
-       WHERE d.asset_type = 'markdown' AND c.context IS NOT NULL AND c.context != ''`
+       WHERE d.asset_type = 'markdown' AND c.context IS NOT NULL AND c.context != ''`,
     )
     .all() as { heading: string; content: string; context: string; title: string }[];
 
   appendSidecar(
     root,
     contextCachePath(root),
-    rows.map((r) => ({ k: chunkContextKey(r.title, r.heading, r.content), v: r.context }))
+    rows.map((r) => ({ k: chunkContextKey(r.title, r.heading, r.content), v: r.context })),
   );
 }
-

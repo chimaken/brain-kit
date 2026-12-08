@@ -47,7 +47,7 @@ export function ingestSpanSink(
   store: ActivityStore,
   path: string,
   context: SpanSinkContext,
-  offset = 0
+  offset = 0,
 ): SpanSinkResult {
   let text: string;
   try {

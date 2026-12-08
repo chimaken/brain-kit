@@ -31,13 +31,26 @@ const { createFixtureBrainClient: createBrainClient } = installNativeBrainClient
  * the worker's own launcher names the same path.
  */
 function hostPidsRunning(marker: string): number[] {
-  return readdirSync("/proc").filter(name => /^\d+$/.test(name)).flatMap(name => {
-    try { return readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0")[1] === marker ? [Number(name)] : []; } catch { return []; }
-  });
+  return readdirSync("/proc")
+    .filter((name) => /^\d+$/.test(name))
+    .flatMap((name) => {
+      try {
+        return readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0")[1] === marker
+          ? [Number(name)]
+          : [];
+      } catch {
+        return [];
+      }
+    });
 }
 /** Whether `pid` still answers signal 0, which a zombie does until it is reaped. */
 function answers(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch { return false; }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 type Step = "ok" | Error | "hang";
@@ -107,9 +120,13 @@ describe("startScratchPrune", () => {
   });
 
   test("a failed pass is logged at WARN and the timer keeps going", async () => {
-    const { calls, scheduled, observability, pruner } = harness([new Error("brain scratch prune failed (exit 1): unknown command")]);
+    const { calls, scheduled, observability, pruner } = harness([
+      new Error("brain scratch prune failed (exit 1): unknown command"),
+    ]);
     await settle();
-    expect(observability.logs.count({ scope: "cron", severity: "WARN", body: "scratch prune failed" })).toBe(1);
+    expect(
+      observability.logs.count({ scope: "cron", severity: "WARN", body: "scratch prune failed" }),
+    ).toBe(1);
     scheduled[0].check();
     await settle();
     expect(calls).toHaveLength(2);
@@ -140,7 +157,9 @@ describe("startScratchPrune", () => {
     expect(calls).toHaveLength(1);
     await settle(60);
     expect(aborted).toEqual(["scratch prune exceeded 20ms and was killed"]);
-    expect(observability.logs.count({ scope: "cron", severity: "WARN", body: "scratch prune failed" })).toBe(1);
+    expect(
+      observability.logs.count({ scope: "cron", severity: "WARN", body: "scratch prune failed" }),
+    ).toBe(1);
     scheduled[0].check();
     await settle();
     expect(calls).toHaveLength(2);
@@ -170,7 +189,12 @@ describe("BrainClient.scratchPrune", () => {
   function pruneBrain(source: string): { root: string; capture: string; bin: string } {
     const root = mkdtempSync(join(tmpdir(), "brain-scratch-prune-"));
     const capture = join(root, "capture.txt");
-    const bin = installFakeBrain(root, { body: source.replaceAll("CAPTURE", `(process.env.BRAIN_WORKER_DATA_ROOT ? process.env.BRAIN_WORKER_DATA_ROOT + "/capture.txt" : ${JSON.stringify(capture)})`) });
+    const bin = installFakeBrain(root, {
+      body: source.replaceAll(
+        "CAPTURE",
+        `(process.env.BRAIN_WORKER_DATA_ROOT ? process.env.BRAIN_WORKER_DATA_ROOT + "/capture.txt" : ${JSON.stringify(capture)})`,
+      ),
+    });
     return { root, capture, bin };
   }
 
@@ -179,7 +203,7 @@ describe("BrainClient.scratchPrune", () => {
       `import { writeFileSync } from "fs";\n` +
         `writeFileSync(CAPTURE, JSON.stringify(process.argv.slice(2)));\n` +
         `if (process.argv.includes("prune")) { console.log("Pruned .brain/scratch/: removed 0 file(s)"); process.exit(0); }\n` +
-        `console.error("unknown command"); process.exit(1);\n`
+        `console.error("unknown command"); process.exit(1);\n`,
     );
     try {
       const brain = createBrainClient({ brainPath: root });
@@ -187,7 +211,9 @@ describe("BrainClient.scratchPrune", () => {
       expect(JSON.parse(readFileSync(capture, "utf8"))).toEqual(["scratch", "prune"]);
 
       installFakeBrain(root, { body: `console.error("unknown command"); process.exit(1);` });
-      await expect(brain.scratchPrune()).rejects.toThrow(/brain scratch prune failed \(exit 1\): unknown command/);
+      await expect(brain.scratchPrune()).rejects.toThrow(
+        /brain scratch prune failed \(exit 1\): unknown command/,
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -196,15 +222,21 @@ describe("BrainClient.scratchPrune", () => {
   test("a pass that left a file it could not remove (exit 2, report printed) rejects with the report, so the pruner warns", async () => {
     const { root } = pruneBrain(
       `console.log(JSON.stringify({ action: "prune", removed: [], failed: [{ path: ".brain/scratch/stuck.pdf", reason: "EPERM" }], bytes: 5, files: 1 }));\n` +
-        `process.exit(2);\n`
+        `process.exit(2);\n`,
     );
     try {
       const brain = createBrainClient({ brainPath: root });
       await expect(brain.scratchPrune()).rejects.toThrow(/exit 2.*stuck\.pdf/s);
       const observability = createRecordingObservability();
-      const pruner = startScratchPrune({ brain, log: observability.logger("cron"), every: () => () => {} });
+      const pruner = startScratchPrune({
+        brain,
+        log: observability.logger("cron"),
+        every: () => () => {},
+      });
       await pruner.tick();
-      expect(observability.logs.count({ scope: "cron", severity: "WARN", body: "scratch prune failed" })).toBe(1);
+      expect(
+        observability.logs.count({ scope: "cron", severity: "WARN", body: "scratch prune failed" }),
+      ).toBe(1);
       await pruner.close();
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -212,9 +244,7 @@ describe("BrainClient.scratchPrune", () => {
   });
 
   test("an aborted signal kills the child, and the call rejects only once it is gone", async () => {
-    const { root, bin } = pruneBrain(
-      `await Bun.sleep(60_000);\n`
-    );
+    const { root, bin } = pruneBrain(`await Bun.sleep(60_000);\n`);
     const controller = new AbortController();
     let call: Promise<string> | undefined;
     try {
@@ -222,11 +252,15 @@ describe("BrainClient.scratchPrune", () => {
       call = brain.scratchPrune({ signal: controller.signal });
       // Observe an early refusal rather than polling until the outer timeout.
       let outcome: unknown;
-      void call.catch(error => { outcome = error; });
-      const pids = await observeBootPrune(bin, createRecordingObservability(), { pids: marker => {
-        if (outcome) throw outcome;
-        return hostPidsRunning(marker);
-      } });
+      void call.catch((error) => {
+        outcome = error;
+      });
+      const pids = await observeBootPrune(bin, createRecordingObservability(), {
+        pids: (marker) => {
+          if (outcome) throw outcome;
+          return hostPidsRunning(marker);
+        },
+      });
       expect(pids.length).toBeGreaterThan(0);
       controller.abort(new Error("deadline"));
       await expect(call).rejects.toThrow("deadline");
@@ -240,8 +274,11 @@ describe("BrainClient.scratchPrune", () => {
       expect(alive).toBe(false);
     } finally {
       controller.abort(new Error("fixture teardown"));
-      try { await call?.catch(() => {}); }
-      finally { rmSync(root, { recursive: true, force: true }); }
+      try {
+        await call?.catch(() => {});
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     }
   });
 });
@@ -250,40 +287,69 @@ describe("BrainClient.scratchPrune", () => {
 // the rest of the unchanged 30-second test budget for owned app/child teardown.
 const BOOT_CHILD_OBSERVATION_MS = 5_000;
 
-async function observeBootPrune(bin: string, observability: ReturnType<typeof createRecordingObservability>, options: {
-  pids?: typeof hostPidsRunning;
-  deadline?: number;
-} = {}) {
-  const started = Date.now(), deadline = options.deadline ?? started + BOOT_CHILD_OBSERVATION_MS;
+async function observeBootPrune(
+  bin: string,
+  observability: ReturnType<typeof createRecordingObservability>,
+  options: {
+    pids?: typeof hostPidsRunning;
+    deadline?: number;
+  } = {},
+) {
+  const started = Date.now(),
+    deadline = options.deadline ?? started + BOOT_CHILD_OBSERVATION_MS;
   let iterations = 0;
   for (;;) {
     iterations++;
     let pids: number[];
-    try { pids = (options.pids ?? hostPidsRunning)(bin); }
-    catch (cause) { throw new Error(`BOOT_PRUNE_OBSERVATION_FAILED phase=observe-child command=${bin} iterations=${iterations}`, { cause }); }
+    try {
+      pids = (options.pids ?? hostPidsRunning)(bin);
+    } catch (cause) {
+      throw new Error(
+        `BOOT_PRUNE_OBSERVATION_FAILED phase=observe-child command=${bin} iterations=${iterations}`,
+        { cause },
+      );
+    }
     // The path alone also matches the worker launcher: require the actual
     // owned scratch-prune command, rather than a version probe or another CLI.
-    pids = pids.filter(pid => {
-      try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(2, 4).join(" ") === "scratch prune"; }
-      catch { return false; }
+    pids = pids.filter((pid) => {
+      try {
+        return (
+          readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(2, 4).join(" ") ===
+          "scratch prune"
+        );
+      } catch {
+        return false;
+      }
     });
     if (pids.length) return pids;
-    const failed = observability.logs.count({ scope: "cron", severity: "WARN", body: "scratch prune failed" });
+    const failed = observability.logs.count({
+      scope: "cron",
+      severity: "WARN",
+      body: "scratch prune failed",
+    });
     if (failed || Date.now() >= deadline) {
       // The outcome alone cannot distinguish admission/setup refusal from a
       // CLI failure. Retain the real pruner's already-recorded error on failure.
-      const pruneErrors = observability.logs.find({ scope: "cron", severity: "WARN", body: "scratch prune failed" })
-        .map(record => record.attributes.error);
-      throw new Error(`BOOT_PRUNE_CHILD_NOT_OBSERVED phase=observe-child command=${bin} outcome=${failed ? "prune-failed" : "observation-deadline"} elapsedMs=${Date.now() - started} iterations=${iterations} pruneErrors=${JSON.stringify(pruneErrors)}`);
+      const pruneErrors = observability.logs
+        .find({ scope: "cron", severity: "WARN", body: "scratch prune failed" })
+        .map((record) => record.attributes.error);
+      throw new Error(
+        `BOOT_PRUNE_CHILD_NOT_OBSERVED phase=observe-child command=${bin} outcome=${failed ? "prune-failed" : "observation-deadline"} elapsedMs=${Date.now() - started} iterations=${iterations} pruneErrors=${JSON.stringify(pruneErrors)}`,
+      );
     }
     await settle(10);
   }
 }
 
-async function withBootPruneApp(source: string, action: (fixture: {
-  app: Awaited<ReturnType<typeof createApp>>; root: string; bin: string;
-  observability: ReturnType<typeof createRecordingObservability>;
-}) => Promise<void>) {
+async function withBootPruneApp(
+  source: string,
+  action: (fixture: {
+    app: Awaited<ReturnType<typeof createApp>>;
+    root: string;
+    bin: string;
+    observability: ReturnType<typeof createRecordingObservability>;
+  }) => Promise<void>,
+) {
   const root = mkdtempSync(join(tmpdir(), "brain-app-close-"));
   const bin = join(root, "node_modules", ".bin", "brain");
   let app: Awaited<ReturnType<typeof createApp>> | undefined;
@@ -297,12 +363,21 @@ async function withBootPruneApp(source: string, action: (fixture: {
       registry: createStaticBackendRegistry([makeFakeBackend({ id: "fake" })]),
     });
     await action({ app, root, bin, observability });
-  } catch (error) { failures.push(error); }
-  finally {
+  } catch (error) {
+    failures.push(error);
+  } finally {
     // Close even when observing the boot child failed, and attempt state
     // removal even when close rejects. Preserve the original failure as well.
-    try { await app?.close(); } catch (error) { failures.push(error); }
-    try { rmSync(root, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+    try {
+      await app?.close();
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      rmSync(root, { recursive: true, force: true });
+    } catch (error) {
+      failures.push(error);
+    }
   }
   if (failures.length === 1) throw failures[0];
   if (failures.length) throw new AggregateError(failures, "BOOT_PRUNE_FIXTURE_TEARDOWN_FAILED");
@@ -320,17 +395,23 @@ describe("BrainUiApp.close", () => {
   });
 
   test("boot-prune refusal reports a named outcome and removes owned app state", async () => {
-    let ownedRoot = "", ownedApp: Awaited<ReturnType<typeof createApp>> | undefined;
+    let ownedRoot = "",
+      ownedApp: Awaited<ReturnType<typeof createApp>> | undefined;
     let failure: unknown;
     try {
       await withBootPruneApp(`process.exit(23);\n`, async ({ app, root, bin, observability }) => {
-        ownedRoot = root; ownedApp = app;
+        ownedRoot = root;
+        ownedApp = app;
         // Deliberately hide the short-lived child: observe the actual pruner's
         // refusal log rather than winning a race with its process exit.
         await observeBootPrune(bin, observability, { pids: () => [] });
       });
-    } catch (error) { failure = error; }
-    expect(String(failure), "BOOT_REFUSAL_HAS_NAMED_FAILURE").toContain("BOOT_PRUNE_CHILD_NOT_OBSERVED");
+    } catch (error) {
+      failure = error;
+    }
+    expect(String(failure), "BOOT_REFUSAL_HAS_NAMED_FAILURE").toContain(
+      "BOOT_PRUNE_CHILD_NOT_OBSERVED",
+    );
     expect(String(failure)).toContain("outcome=prune-failed");
     expect(String(failure), "BOOT_REFUSAL_RETAINS_PRUNE_ERROR").toContain("exit 23");
     expect(ownedApp).toBeDefined();
@@ -340,21 +421,35 @@ describe("BrainUiApp.close", () => {
 
   for (const mode of ["deadline", "observer-error"] as const) {
     test(`boot-prune ${mode} reports a named failure and reaps its real owned child`, async () => {
-      let ownedRoot = "", pids: number[] = [], ownedApp: Awaited<ReturnType<typeof createApp>> | undefined;
+      let ownedRoot = "",
+        pids: number[] = [],
+        ownedApp: Awaited<ReturnType<typeof createApp>> | undefined;
       let failure: unknown;
       try {
-        await withBootPruneApp(`await Bun.sleep(60_000);\n`, async ({ app, root, bin, observability }) => {
-          ownedRoot = root; ownedApp = app;
-          pids = await observeBootPrune(bin, observability);
-          expect(pids.length).toBeGreaterThan(0);
-          // Fault the observation after proving that a real owned child runs.
-          await observeBootPrune(bin, observability, { deadline: Date.now(), pids: () => {
-            if (mode === "observer-error") throw new Error("controlled /proc observation refusal");
-            return [];
-          } });
-        });
-      } catch (error) { failure = error; }
-      expect(String(failure), "BOOT_OBSERVATION_HAS_NAMED_FAILURE").toContain(mode === "deadline" ? "BOOT_PRUNE_CHILD_NOT_OBSERVED" : "BOOT_PRUNE_OBSERVATION_FAILED");
+        await withBootPruneApp(
+          `await Bun.sleep(60_000);\n`,
+          async ({ app, root, bin, observability }) => {
+            ownedRoot = root;
+            ownedApp = app;
+            pids = await observeBootPrune(bin, observability);
+            expect(pids.length).toBeGreaterThan(0);
+            // Fault the observation after proving that a real owned child runs.
+            await observeBootPrune(bin, observability, {
+              deadline: Date.now(),
+              pids: () => {
+                if (mode === "observer-error")
+                  throw new Error("controlled /proc observation refusal");
+                return [];
+              },
+            });
+          },
+        );
+      } catch (error) {
+        failure = error;
+      }
+      expect(String(failure), "BOOT_OBSERVATION_HAS_NAMED_FAILURE").toContain(
+        mode === "deadline" ? "BOOT_PRUNE_CHILD_NOT_OBSERVED" : "BOOT_PRUNE_OBSERVATION_FAILED",
+      );
       expect(pids.filter(answers), "BOOT_FAILURE_REAPED_CHILD").toEqual([]);
       expect(ownedApp).toBeDefined();
       expect(() => ownedApp!.db.query("SELECT 1").get(), "BOOT_FAILURE_CLOSED_DB").toThrow();
@@ -373,11 +468,16 @@ describe("the shared test-app helper", () => {
       },
     });
     try {
-      const pids = await observeBootPrune(join(harness.brainPath, "node_modules", ".bin", "brain"), observability);
+      const pids = await observeBootPrune(
+        join(harness.brainPath, "node_modules", ".bin", "brain"),
+        observability,
+      );
       expect(pids.length).toBeGreaterThan(0);
       await harness.teardown();
       expect(pids.filter(answers)).toEqual([]);
       expect(existsSync(harness.brainPath)).toBe(false);
-    } finally { await harness.teardown(); }
+    } finally {
+      await harness.teardown();
+    }
   });
 });

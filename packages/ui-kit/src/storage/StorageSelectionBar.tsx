@@ -24,17 +24,38 @@ export interface StorageSelectionBarProps {
  * The polite status line is always mounted, so the count is announced when it
  * changes; the bar itself shows only once something is selected.
  */
-export function StorageSelectionBar({ count, size, basis, unknown, onClear, onReview, reviewLabel = "Review removal" }: StorageSelectionBarProps) {
+export function StorageSelectionBar({
+  count,
+  size,
+  basis,
+  unknown,
+  onClear,
+  onReview,
+  reviewLabel = "Review removal",
+}: StorageSelectionBarProps) {
   const copy = count > 0 ? selectionCopy(count, size, basis, unknown) : "";
   return (
     <div className="bk-storage-selection" data-open={count > 0 ? "true" : "false"}>
-      <span role="status" aria-live="polite" className="bk-storage-selection-status" style={{ font: `600 12px/1.35 ${font.body}`, color: color.ink }}>
+      <span
+        role="status"
+        aria-live="polite"
+        className="bk-storage-selection-status"
+        style={{ font: `600 12px/1.35 ${font.body}`, color: color.ink }}
+      >
         {copy}
       </span>
       {count > 0 ? (
         <span className="bk-storage-selection-actions">
           <Button label="Clear" tone="quiet" size="md" block={false} reach onClick={onClear} />
-          <Button label={`${reviewLabel} ›`} ariaLabel={reviewLabel} tone="primary" size="md" block={false} reach onClick={onReview} />
+          <Button
+            label={`${reviewLabel} ›`}
+            ariaLabel={reviewLabel}
+            tone="primary"
+            size="md"
+            block={false}
+            reach
+            onClick={onReview}
+          />
         </span>
       ) : null}
     </div>

@@ -51,7 +51,7 @@ const parts = (at: number, timeZone?: string) =>
       timeZone,
     })
       .formatToParts(at)
-      .map((part) => [part.type, part.value])
+      .map((part) => [part.type, part.value]),
   );
 /** The pane's formats; `timeZone` exists for deterministic tests. */
 export function storageFormat(timeZone?: string): StorageFormat {
@@ -85,9 +85,7 @@ export const STORAGE_GAUGE_THRESHOLDS: CapacityThresholds = Object.freeze({
 });
 
 /** The same thresholds in bytes of one volume's total; `null` when the total is unknown. */
-export function thresholdBytes(
-  total: number | null
-): { low: number; veryLow: number } | null {
+export function thresholdBytes(total: number | null): { low: number; veryLow: number } | null {
   if (total === null || !Number.isFinite(total) || total <= 0) return null;
   return {
     low: (total * STORAGE_PRESSURE_LOW_PERCENT) / 100,
@@ -97,7 +95,7 @@ export function thresholdBytes(
 
 /** The newest inventory, chosen as the server's guidance chooses it. */
 export function latestInventory(
-  status: Pick<StorageStatus, "snapshot" | "previous"> | null
+  status: Pick<StorageStatus, "snapshot" | "previous"> | null,
 ): StorageSnapshot | null {
   if (!status) return null;
   return (
@@ -119,16 +117,24 @@ interface VolumeContents {
   roots: ReadonlyArray<Pick<StorageRoot, "owner" | "category">>;
 }
 
-type ContentName = "Brain disk" | "App data disk" | "Backups" | "Memory (tmpfs)" | "Unidentified volume" | "Disk";
+type ContentName =
+  | "Brain disk"
+  | "App data disk"
+  | "Backups"
+  | "Memory (tmpfs)"
+  | "Unidentified volume"
+  | "Disk";
 function contentName(contents: VolumeContents): ContentName {
   if (!contents.identified) return "Unidentified volume";
   if (contents.kind === "tmpfs") return "Memory (tmpfs)";
   // Never after its loudest store: one brain, Git or index root names the disk.
   if (contents.roots.some((root) => root.owner === "brain" || BRAIN_CATEGORIES.has(root.category)))
     return "Brain disk";
-  if (contents.roots.length && contents.roots.every((root) => root.owner === "app")) return "App data disk";
+  if (contents.roots.length && contents.roots.every((root) => root.owner === "app"))
+    return "App data disk";
   // Only Operator backups on it (#4549 decision, 2026-11-25).
-  if (contents.roots.length && contents.roots.every((root) => root.owner === "operator")) return "Backups";
+  if (contents.roots.length && contents.roots.every((root) => root.owner === "operator"))
+    return "Backups";
   return "Disk";
 }
 
@@ -141,7 +147,9 @@ function contentName(contents: VolumeContents): ContentName {
 export function volumeNames(volumes: readonly VolumeContents[]): string[] {
   const base = volumes.map(contentName);
   const named =
-    base.length === 1 && base[0] !== "Unidentified volume" && base[0] !== "Memory (tmpfs)" ? ["Disk"] : base;
+    base.length === 1 && base[0] !== "Unidentified volume" && base[0] !== "Memory (tmpfs)"
+      ? ["Disk"]
+      : base;
   const seen = new Map<string, number>();
   return named.map((name) => {
     const count = (seen.get(name) ?? 0) + 1;
@@ -165,7 +173,10 @@ export interface StorageVolume extends VolumeGroupItem {
 }
 
 /** What an owner refusal ran out of, in words. */
-export const REFUSAL_RESOURCE: Record<StoragePressureView["causes"]["refusals"][number]["resource"], string> = {
+export const REFUSAL_RESOURCE: Record<
+  StoragePressureView["causes"]["refusals"][number]["resource"],
+  string
+> = {
   bytes: "no space",
   quota: "quota reached",
   inodes: "no file slots",
@@ -207,10 +218,17 @@ function figures(value: {
   return capacityDrawable(result) ? result : undefined;
 }
 
-function latestHistoryFigures(history: StorageHistoryResponse | null | undefined, identity: string) {
+function latestHistoryFigures(
+  history: StorageHistoryResponse | null | undefined,
+  identity: string,
+) {
   const rows = (history?.observations ?? [])
     .filter((row) => !row.gap)
-    .flatMap((row) => row.capacities.filter((value) => value.identity === identity).map((value) => ({ at: row.at, value })))
+    .flatMap((row) =>
+      row.capacities
+        .filter((value) => value.identity === identity)
+        .map((value) => ({ at: row.at, value })),
+    )
     .sort((a, b) => b.at - a.at);
   return rows[0] ?? null;
 }
@@ -240,10 +258,13 @@ function runwayText(pressure: StoragePressureView | null): string {
   // The runway names the window it comes from, as the chart does (#4549
   // decision, 2026-11-25): the 7-day rate when it is depleting, else the 30-day.
   if (finite) {
-    const days = new Intl.NumberFormat("en", { maximumFractionDigits: 0 }).format(pressure.evidence[finite].days!);
+    const days = new Intl.NumberFormat("en", { maximumFractionDigits: 0 }).format(
+      pressure.evidence[finite].days!,
+    );
     return `~${days} days · ${scenarioWindowName(finite, pressure.evidence[finite])} rate`;
   }
-  if (short.state === "non-depleting" || long.state === "non-depleting") return "not projected · not running out";
+  if (short.state === "non-depleting" || long.state === "non-depleting")
+    return "not projected · not running out";
   const reason = short.reason ?? long.reason;
   return `not projected · ${reason ? projectionReasonText(reason) : "no projection"}`;
 }
@@ -258,10 +279,16 @@ export function storageVolumes(input: StorageVolumeInput): StorageVolume[] {
   const pressures = input.guidance?.capacities ?? [];
   // One volume per capacity id: a repeated id is the same observation (bind
   // aliases), never a second volume to add.
-  const capacities = [...new Map((inventory?.capacities ?? []).map((capacity) => [capacity.id, capacity])).values()];
+  const capacities = [
+    ...new Map((inventory?.capacities ?? []).map((capacity) => [capacity.id, capacity])).values(),
+  ];
   const guidanceCurrent =
     !!input.guidance && input.guidance.state === "current" && !input.guidance.pending;
-  const entries: Array<{ id: string; capacity: StorageCapacityView | null; pressure: StoragePressureView | null }> = [
+  const entries: Array<{
+    id: string;
+    capacity: StorageCapacityView | null;
+    pressure: StoragePressureView | null;
+  }> = [
     ...capacities.map((capacity) => ({
       id: capacity.id,
       capacity,
@@ -287,18 +314,20 @@ export function storageVolumes(input: StorageVolumeInput): StorageVolume[] {
     const figuresFrom = capacity ?? fromHistory?.value ?? null;
     const capacityFigures = identified && figuresFrom ? figures(figuresFrom) : undefined;
     const total = figuresFrom?.total ?? null;
-    const measuredAt = pressure?.evidence?.at ?? (capacity ? inventory?.observedAt ?? null : fromHistory?.at ?? null);
+    const measuredAt =
+      pressure?.evidence?.at ??
+      (capacity ? (inventory?.observedAt ?? null) : (fromHistory?.at ?? null));
     const refusal = pressure?.causes.refusals.slice().sort((a, b) => b.at - a.at)[0];
     const status: StorageVolume["status"] =
       !identified || !pressure
         ? "not-measured"
         : severity === "critical"
-        ? "very-low"
-        : severity === "low"
-        ? "low"
-        : capacityFigures
-        ? "ok"
-        : "not-measured";
+          ? "very-low"
+          : severity === "low"
+            ? "low"
+            : capacityFigures
+              ? "ok"
+              : "not-measured";
     const labels = rootsOf(capacity).map((root) => root.label);
     const volume: StorageVolume = {
       id,
@@ -310,14 +339,20 @@ export function storageVolumes(input: StorageVolumeInput): StorageVolume[] {
       stale,
       thresholdBytes: identified ? thresholdBytes(total) : null,
       measuredAt,
-      stores: foldSidecarLabels(labels.length ? labels : pressure?.stores.map((store) => store.label) ?? []),
+      stores: foldSidecarLabels(
+        labels.length ? labels : (pressure?.stores.map((store) => store.label) ?? []),
+      ),
     };
     if (capacityFigures) volume.capacity = capacityFigures;
     else if (identified)
       volume.unknownReason =
-        capacity?.kind === "unknown" && capacity.reason ? humanReason(capacity.reason) : "capacity not reported";
+        capacity?.kind === "unknown" && capacity.reason
+          ? humanReason(capacity.reason)
+          : "capacity not reported";
     if (!identified)
-      volume.unidentified = refusal ? `Write refused ${format.time(refusal.at)}` : "Volume not identified";
+      volume.unidentified = refusal
+        ? `Write refused ${format.time(refusal.at)}`
+        : "Volume not identified";
     else {
       volume.trend = trendText(pressure, format);
       volume.runway = runwayText(pressure);

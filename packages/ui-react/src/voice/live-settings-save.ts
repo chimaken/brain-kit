@@ -10,7 +10,10 @@ import type { VoiceLiveSettings } from "@schlessera/brain-ui-sdk/protocol";
 import { ApiRequestError } from "../lib/api-client.js";
 import type { BrainUiRoot } from "../root.js";
 
-type LiveSettingsStatus = { kind: "saving" } | { kind: "stale" } | { kind: "failed"; text: string; retry: string | null };
+type LiveSettingsStatus =
+  | { kind: "saving" }
+  | { kind: "stale" }
+  | { kind: "failed"; text: string; retry: string | null };
 
 interface LiveSettingsState {
   settings: VoiceLiveSettings | null;
@@ -21,13 +24,25 @@ interface LiveSettingsState {
   status: LiveSettingsStatus | null;
 }
 
-interface Queue { desired: string | null | undefined; running: Promise<void> | null; epoch: number }
+interface Queue {
+  desired: string | null | undefined;
+  running: Promise<void> | null;
+  epoch: number;
+}
 const stores = new WeakMap<object, { store: StoreApi<LiveSettingsState>; queue: Queue }>();
 
 function entry(root: BrainUiRoot) {
   let found = stores.get(root.stores);
   if (!found) {
-    found = { store: createStore<LiveSettingsState>(() => ({ settings: null, load: "idle", pending: undefined, status: null })), queue: { desired: undefined, running: null, epoch: root.authLock.epoch() } };
+    found = {
+      store: createStore<LiveSettingsState>(() => ({
+        settings: null,
+        load: "idle",
+        pending: undefined,
+        status: null,
+      })),
+      queue: { desired: undefined, running: null, epoch: root.authLock.epoch() },
+    };
     stores.set(root.stores, found);
   }
   // A new auth generation ends what the last one read or queued.
@@ -52,7 +67,9 @@ export async function loadLiveSettings(root: BrainUiRoot): Promise<void> {
     store.setState({ settings, load: "loaded" });
   } catch (error) {
     if (queue !== entry(root).queue) return;
-    store.setState({ load: error instanceof ApiRequestError && error.status === 403 ? "forbidden" : "failed" });
+    store.setState({
+      load: error instanceof ApiRequestError && error.status === 403 ? "forbidden" : "failed",
+    });
   }
 }
 
@@ -61,7 +78,9 @@ export function saveLiveDefault(root: BrainUiRoot, defaultProvider: string | nul
   const { store, queue } = entry(root);
   queue.desired = defaultProvider;
   store.setState({ pending: defaultProvider, status: { kind: "saving" } });
-  return queue.running ??= drain(root, queue).finally(() => { queue.running = null; });
+  return (queue.running ??= drain(root, queue).finally(() => {
+    queue.running = null;
+  }));
 }
 
 async function drain(root: BrainUiRoot, queue: Queue): Promise<void> {
@@ -72,11 +91,21 @@ async function drain(root: BrainUiRoot, queue: Queue): Promise<void> {
     const base = store.getState().settings;
     if (!base) {
       queue.desired = undefined;
-      store.setState({ pending: undefined, status: { kind: "failed", text: "Couldn't save. Your live service is unchanged.", retry: want } });
+      store.setState({
+        pending: undefined,
+        status: {
+          kind: "failed",
+          text: "Couldn't save. Your live service is unchanged.",
+          retry: want,
+        },
+      });
       return;
     }
     try {
-      const saved = await root.api.saveLiveSettings({ defaultProvider: want, revision: base.revision });
+      const saved = await root.api.saveLiveSettings({
+        defaultProvider: want,
+        revision: base.revision,
+      });
       if (over()) return;
       store.setState({ settings: saved });
       if (queue.desired === want) queue.desired = undefined;
@@ -101,7 +130,16 @@ async function drain(root: BrainUiRoot, queue: Queue): Promise<void> {
       if (queue.desired !== want) continue;
       queue.desired = undefined;
       const unknown = code === "LIVE_PROVIDER_UNKNOWN";
-      store.setState({ pending: undefined, status: { kind: "failed", text: unknown ? "That live service isn't available on this host." : "Couldn't save. Your live service is unchanged.", retry: want } });
+      store.setState({
+        pending: undefined,
+        status: {
+          kind: "failed",
+          text: unknown
+            ? "That live service isn't available on this host."
+            : "Couldn't save. Your live service is unchanged.",
+          retry: want,
+        },
+      });
       if (unknown) await loadLiveSettings(root);
       return;
     }

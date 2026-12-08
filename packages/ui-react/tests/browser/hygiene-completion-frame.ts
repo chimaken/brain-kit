@@ -25,7 +25,8 @@ export async function holdCompletionFrames(page: Page) {
       else Reflect.deleteProperty(window, key);
     };
     Object.defineProperty(window, "requestAnimationFrame", {
-      configurable: true, writable: true,
+      configurable: true,
+      writable: true,
       value: (callback: FrameRequestCallback) => {
         // Finding entry and native input keep their ordinary frames. Only the
         // mounted completion can be visible while its focus frame is held.
@@ -36,27 +37,34 @@ export async function holdCompletionFrames(page: Page) {
       },
     });
     Object.defineProperty(window, "cancelAnimationFrame", {
-      configurable: true, writable: true,
-      value: (id: number) => { if (!pending.delete(id)) cancel(id); },
+      configurable: true,
+      writable: true,
+      value: (id: number) => {
+        if (!pending.delete(id)) cancel(id);
+      },
     });
     Object.defineProperty(window, "__hygieneCompletionFrames", {
-      configurable: true, writable: true,
+      configurable: true,
+      writable: true,
       value: {
         pending,
         release: async () => {
-          await new Promise<void>(resolve => request(time => {
-            // Keep cancellation live until the actual frame starts: React may
-            // replace the first completion effect with a newer focus signal.
-            const callbacks = [...pending.values()];
-            pending.clear();
-            restore("requestAnimationFrame", frameDescriptor);
-            restore("cancelAnimationFrame", cancelDescriptor);
-            try { for (const callback of callbacks) callback(time); }
-            finally {
-              restore("__hygieneCompletionFrames", gateDescriptor);
-              resolve();
-            }
-          }));
+          await new Promise<void>((resolve) =>
+            request((time) => {
+              // Keep cancellation live until the actual frame starts: React may
+              // replace the first completion effect with a newer focus signal.
+              const callbacks = [...pending.values()];
+              pending.clear();
+              restore("requestAnimationFrame", frameDescriptor);
+              restore("cancelAnimationFrame", cancelDescriptor);
+              try {
+                for (const callback of callbacks) callback(time);
+              } finally {
+                restore("__hygieneCompletionFrames", gateDescriptor);
+                resolve();
+              }
+            }),
+          );
         },
       } satisfies CompletionFrameGate,
     });

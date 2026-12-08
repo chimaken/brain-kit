@@ -39,7 +39,7 @@ describe("scoreJob (criteria-driven)", () => {
         location: "Remote, Europe",
         remote_type: "fully_remote",
       }),
-      config
+      config,
     );
     expect(breakdown["distributed-systems"]).toBe(25); // strong tier
     expect(breakdown.seniority).toBe(15); // "staff" in title
@@ -54,7 +54,7 @@ describe("scoreJob (criteria-driven)", () => {
         description_text: "Work on microservices and scalability.",
         location: "Remote",
       }),
-      config
+      config,
     );
     expect(breakdown["distributed-systems"]).toBe(15); // weak tier only
     expect(breakdown.seniority).toBe(0);
@@ -69,7 +69,7 @@ describe("scoreJob (criteria-driven)", () => {
         location: "Remote, Europe",
         salary_max: 20_000_000,
       }),
-      config
+      config,
     );
     expect(breakdown["distributed-systems"]).toBe(0);
     expect(breakdown.seniority).toBe(0);
@@ -84,7 +84,7 @@ describe("scoreJob (criteria-driven)", () => {
         description_text: "Distributed systems and consensus. This role is US only.",
         location: "Remote",
       }),
-      config
+      config,
     );
     expect(breakdown.location).toBe(0);
     expect(breakdown["distributed-systems"]).toBe(25);
@@ -93,14 +93,18 @@ describe("scoreJob (criteria-driven)", () => {
 
   test("word-boundary location markers: 'Milwaukee' does not match 'uk'", () => {
     const notEu = scoreJob(
-      makeJob({ title: "Backend Engineer", description_text: "A role.", location: "Milwaukee, WI" }),
-      config
+      makeJob({
+        title: "Backend Engineer",
+        description_text: "A role.",
+        location: "Milwaukee, WI",
+      }),
+      config,
     );
     expect(notEu.location).toBe(0);
 
     const realUk = scoreJob(
       makeJob({ title: "Backend Engineer", description_text: "A role.", location: "London, UK" }),
-      config
+      config,
     );
     expect(realUk.location).toBe(20);
   });

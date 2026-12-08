@@ -84,7 +84,7 @@ function publishablePackages(): { dir: string; manifest: Manifest }[] {
     .map((e) => ({
       dir: e.name,
       manifest: JSON.parse(
-        readFileSync(join(PACKAGES_DIR, e.name, "package.json"), "utf8")
+        readFileSync(join(PACKAGES_DIR, e.name, "package.json"), "utf8"),
       ) as Manifest,
     }))
     .filter((p) => !p.manifest.private);
@@ -99,12 +99,14 @@ const allNames = packages.map((p) => p.manifest.name).sort();
 
 // The pack table's Node column: imported under Node, or bun-only.
 const nodeNames = new Set(
-  Object.values(PACK_TABLE).flatMap((row) => (row.node === "bun-only" ? [] : row.node)).map(packageNameOf)
+  Object.values(PACK_TABLE)
+    .flatMap((row) => (row.node === "bun-only" ? [] : row.node))
+    .map(packageNameOf),
 );
 const bunNames = new Set(
   Object.entries(PACK_TABLE)
     .filter(([, row]) => row.node === "bun-only")
-    .map(([dir]) => packages.find((p) => p.dir === dir)?.manifest.name ?? `packages/${dir}`)
+    .map(([dir]) => packages.find((p) => p.dir === dir)?.manifest.name ?? `packages/${dir}`),
 );
 
 // Same guarantee tests/release-manifest.test.ts gives the smoke tests: the
@@ -113,13 +115,15 @@ const bunNames = new Set(
 const union = [...new Set([...nodeNames, ...bunNames])].sort();
 const overlap = [...nodeNames].filter((n) => bunNames.has(n));
 if (overlap.length > 0) {
-  console.error(`The pack table lists packages as both node and bun consumers: ${overlap.join(", ")}`);
+  console.error(
+    `The pack table lists packages as both node and bun consumers: ${overlap.join(", ")}`,
+  );
   process.exit(1);
 }
 if (JSON.stringify(union) !== JSON.stringify(allNames)) {
   console.error(
     "The pack table's node/bun-only partition does not cover packages/* exactly.\n" +
-      `  listed:   ${union.join(", ")}\n  expected: ${allNames.join(", ")}`
+      `  listed:   ${union.join(", ")}\n  expected: ${allNames.join(", ")}`,
   );
   process.exit(1);
 }
@@ -170,12 +174,15 @@ function probeSource(dir: string, manifest: Manifest): string {
     const keys = values.length > 0 ? values.map((v) => JSON.stringify(v)).join(" | ") : "never";
     // Aliased, so subpaths re-exporting the same type do not collide; an
     // import of a name the declarations lack fails with TS2305.
-    const typeImport = types.length > 0
-      ? `import type { ${types.map((t) => `${t} as Probe${i}_${t}`).join(", ")} } from "${specifier}";\n`
-      : "";
-    return `import * as probe${i} from "${specifier}";\nprobe${i};\n` +
+    const typeImport =
+      types.length > 0
+        ? `import type { ${types.map((t) => `${t} as Probe${i}_${t}`).join(", ")} } from "${specifier}";\n`
+        : "";
+    return (
+      `import * as probe${i} from "${specifier}";\nprobe${i};\n` +
       `type ProbeKeys${i} = BoundaryAssert<BoundaryEqual<keyof typeof probe${i}, ${keys}>>;\n` +
-      typeImport;
+      typeImport
+    );
   });
   lines.unshift(`type BoundaryEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type BoundaryAssert<T extends true> = T;`);
@@ -204,7 +211,7 @@ type CandidateTags = Assert<Equal<RerankCandidate["tags"], string | null | undef
 
 function writeProbeProject(
   name: "node-consumers" | "bun-consumers",
-  members: { dir: string; manifest: Manifest }[]
+  members: { dir: string; manifest: Manifest }[],
 ): string {
   const dir = join(PROBE_ROOT, name);
   mkdirSync(dir, { recursive: true });
@@ -234,8 +241,8 @@ function writeProbeProject(
         include: ["*.probe.ts"],
       },
       null,
-      2
-    ) + "\n"
+      2,
+    ) + "\n",
   );
   return dir;
 }
@@ -285,7 +292,7 @@ for (const flavor of ["node-consumers", "bun-consumers"] as const) {
 
   console.log(
     `Typechecking dist for ${flavor} against ${RESOLVE_ROOT} ` +
-      `(${members.map((m) => m.dir).join(", ")})...`
+      `(${members.map((m) => m.dir).join(", ")})...`,
   );
   const tsc = Bun.spawn([bun, "run", "tsc", "-p", dir, "--pretty", "false"], {
     cwd: ROOT,
@@ -304,7 +311,7 @@ for (const flavor of ["node-consumers", "bun-consumers"] as const) {
     failed = true;
   } else {
     console.log(
-      `  (tsc exited ${exitCode}, but every error is inside third-party .d.ts — ignored)`
+      `  (tsc exited ${exitCode}, but every error is inside third-party .d.ts — ignored)`,
     );
   }
 }
@@ -314,7 +321,7 @@ if (failed) {
     "\ncheck-dist-types failed: the published type surface breaks for consumers. " +
       "Fix the declaration (usually a dependency missing from the offending " +
       "package's manifest, or bun-only types leaking into a node-clean package) " +
-      "rather than loosening the probe."
+      "rather than loosening the probe.",
   );
   process.exit(1);
 }

@@ -15,17 +15,29 @@ import { LIGHT_TOKENS, TOKENS } from "../src/tokens.js";
 import { contrast, over, parse } from "./_contrast.js";
 
 const TONES = ["you", "brain", "idle", "fail"] as const;
-const STATE_INK = { you: "amber-ink", brain: "teal-ink", idle: "color-ink-dim", fail: "red-ink" } as const;
+const STATE_INK = {
+  you: "amber-ink",
+  brain: "teal-ink",
+  idle: "color-ink-dim",
+  fail: "red-ink",
+} as const;
 const TEXT_INKS = ["color-ink", "color-ink-dim", "color-ink-mute"] as const;
 
-for (const [theme, T] of [["dark", TOKENS], ["light", LIGHT_TOKENS]] as const) {
+for (const [theme, T] of [
+  ["dark", TOKENS],
+  ["light", LIGHT_TOKENS],
+] as const) {
   const value = (name: string) => parse((T as Record<string, string>)[name]!).rgb;
   describe(`voice contrast, ${theme}`, () => {
     test("each opaque ground is its tint over the canvas, within one level per channel", () => {
       for (const tone of TONES) {
-        const composited = over(parse((T as Record<string, string>)[`voice-tint-${tone}`]!), value("color-canvas"));
+        const composited = over(
+          parse((T as Record<string, string>)[`voice-tint-${tone}`]!),
+          value("color-canvas"),
+        );
         const ground = value(`voice-ground-${tone}`);
-        for (const [i, channel] of ground.entries()) expect(Math.abs(channel - composited[i]!), `${tone} channel ${i}`).toBeLessThanOrEqual(1);
+        for (const [i, channel] of ground.entries())
+          expect(Math.abs(channel - composited[i]!), `${tone} channel ${i}`).toBeLessThanOrEqual(1);
       }
     });
 
@@ -41,9 +53,13 @@ for (const [theme, T] of [["dark", TOKENS], ["light", LIGHT_TOKENS]] as const) {
     });
 
     test("text on the solid controls clears 4.5:1", () => {
-      for (const fill of ["amber-fill", "teal-fill", "red-fill"]) expect(contrast(value("on-fill"), value(fill)), fill).toBeGreaterThanOrEqual(4.5);
+      for (const fill of ["amber-fill", "teal-fill", "red-fill"])
+        expect(contrast(value("on-fill"), value(fill)), fill).toBeGreaterThanOrEqual(4.5);
       expect(contrast(value("color-ink"), value("color-raised"))).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(value("color-canvas"), value("color-ink")), "pressed control").toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(value("color-canvas"), value("color-ink")),
+        "pressed control",
+      ).toBeGreaterThanOrEqual(4.5);
     });
   });
 }

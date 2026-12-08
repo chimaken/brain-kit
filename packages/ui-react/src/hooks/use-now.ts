@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 
 /** Every subscribed setter, with the cadence it asked for, when it ticks next and the reading it shows. */
-interface Cadence { intervalMs: number; next: number; shown: number }
+interface Cadence {
+  intervalMs: number;
+  next: number;
+  shown: number;
+}
 const listeners = new Map<(now: number) => void, Cadence>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -12,7 +16,8 @@ let timer: ReturnType<typeof setTimeout> | null = null;
  * on whole multiples of a consumer's cadence, so consumers of one cadence
  * tick together in one wake-up, whenever each mounted.
  */
-const nextBeat = (intervalMs: number, after: number) => (Math.floor(after / intervalMs) + 1) * intervalMs;
+const nextBeat = (intervalMs: number, after: number) =>
+  (Math.floor(after / intervalMs) + 1) * intervalMs;
 /**
  * When a consumer is due: at its next beat, or at once when the clock reads
  * earlier than the time it shows. The wall clock stepped back (#5475), and

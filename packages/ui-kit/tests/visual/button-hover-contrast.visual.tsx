@@ -24,7 +24,9 @@ import { contrast, over, parse, type Rgb } from "../_contrast.js";
 import "../../src/styles.css";
 
 declare module "vitest" {
-  interface ProvidedContext { railPointer: "fine" | "coarse" | "mixed"; }
+  interface ProvidedContext {
+    railPointer: "fine" | "coarse" | "mixed";
+  }
 }
 
 const tones: ButtonTone[] = ["primary", "affirm", "ghost", "quiet", "danger", "suggest"];
@@ -66,11 +68,17 @@ async function mount(theme: "light" | "dark", tone: ButtonTone, ground: keyof ty
   host.style.cssText = `padding:24px;width:320px;background:${GROUNDS[ground]}`;
   document.body.append(host);
   root = createRoot(host);
-  flushSync(() => root!.render(createElement(Button, { label: "Approve this edit", size: "sm", tone, onClick: vi.fn() })));
+  flushSync(() =>
+    root!.render(
+      createElement(Button, { label: "Approve this edit", size: "sm", tone, onClick: vi.fn() }),
+    ),
+  );
   const button = host.firstElementChild as HTMLElement;
   expect(button.textContent).toBe("Approve this edit");
   expect(button.getBoundingClientRect().width).toBeGreaterThan(0);
-  expect(getComputedStyle(button).fontSize, "the 11.5px small size the issue measured").toBe("11.5px");
+  expect(getComputedStyle(button).fontSize, "the 11.5px small size the issue measured").toBe(
+    "11.5px",
+  );
   return button;
 }
 
@@ -82,12 +90,19 @@ function measure(button: HTMLElement) {
   const background: Rgb = over(parse(css.backgroundColor), ground.rgb);
   const foreground = parse(css.color);
   expect(foreground.alpha, "button text is opaque").toBe(1);
-  return { foreground: css.color, background: css.backgroundColor, ratio: contrast(foreground.rgb, background) };
+  return {
+    foreground: css.color,
+    background: css.backgroundColor,
+    ratio: contrast(foreground.rgb, background),
+  };
 }
 
 for (const theme of ["light", "dark"] as const) {
   for (const tone of ["primary", "affirm"] as const) {
-    const name = theme === "light" ? "paper hover foreground meets 4.5:1" : "dark hover foreground is unchanged and meets 4.5:1";
+    const name =
+      theme === "light"
+        ? "paper hover foreground meets 4.5:1"
+        : "dark hover foreground is unchanged and meets 4.5:1";
     test(`${name}: ${tone}`, async () => {
       premise();
       const button = await mount(theme, tone, "surface");
@@ -108,7 +123,17 @@ for (const theme of ["light", "dark"] as const) {
   test(`caller-owned colour and background win over the hover foreground: ${theme}`, async () => {
     premise();
     const button = await mount(theme, "primary", "surface");
-    flushSync(() => root!.render(createElement(Button, { label: "Approve this edit", size: "sm", tone: "primary", onClick: vi.fn(), style: { color: color.inkDim, background: color.raised } })));
+    flushSync(() =>
+      root!.render(
+        createElement(Button, {
+          label: "Approve this edit",
+          size: "sm",
+          tone: "primary",
+          onClick: vi.fn(),
+          style: { color: color.inkDim, background: color.raised },
+        }),
+      ),
+    );
     const rest = measure(button);
     expect(rest.foreground, "caller colour differs from on-fill").not.toBe(ON_FILL[theme]);
     await userEvent.hover(button);
@@ -125,7 +150,10 @@ for (const theme of ["light", "dark"] as const) {
         const button = await mount(theme, tone, ground);
         await userEvent.hover(button);
         expect(button.matches(":hover")).toBe(true);
-        expect(measure(button).ratio, `${theme} ${tone} hover text over ${ground}`).toBeGreaterThanOrEqual(4.5);
+        expect(
+          measure(button).ratio,
+          `${theme} ${tone} hover text over ${ground}`,
+        ).toBeGreaterThanOrEqual(4.5);
       });
     }
   }
@@ -143,12 +171,28 @@ for (const theme of ["light", "dark"] as const) {
       document.body.append(host);
       root = createRoot(host);
       // All tones are exercised on surface; token contrast tests cover arbitrary media extremes.
-      const cases = kind === "icon" ? ["mute", "danger", "overlay"] as const : ["link", "meta", "inherit"] as const;
+      const cases =
+        kind === "icon"
+          ? (["mute", "danger", "overlay"] as const)
+          : (["link", "meta", "inherit"] as const);
       for (const tone of cases) {
         host.style.color = "var(--bk-color-ink)";
-        flushSync(() => root!.render(kind === "icon"
-          ? createElement(IconButton, { name: "Refresh manifest", icon: "retry", tone: tone as "mute" | "danger" | "overlay", onClick: vi.fn() })
-          : createElement(TextButton, { label: "Open manifest", tone: tone as "link" | "meta" | "inherit", onClick: vi.fn() })));
+        flushSync(() =>
+          root!.render(
+            kind === "icon"
+              ? createElement(IconButton, {
+                  name: "Refresh manifest",
+                  icon: "retry",
+                  tone: tone as "mute" | "danger" | "overlay",
+                  onClick: vi.fn(),
+                })
+              : createElement(TextButton, {
+                  label: "Open manifest",
+                  tone: tone as "link" | "meta" | "inherit",
+                  onClick: vi.fn(),
+                }),
+          ),
+        );
         const button = host.firstElementChild as HTMLButtonElement;
         await userEvent.hover(host, { position: { x: 1, y: 1 } });
         expect(measure(button).ratio, `${theme} ${kind} ${tone} rest`).toBeGreaterThanOrEqual(4.5);

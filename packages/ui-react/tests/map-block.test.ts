@@ -14,7 +14,12 @@ describe("the plan's frame is the box the kit draws", () => {
   // is too small leaves the edge of the drawing without a coastline. These
   // cases cover one pin, a span minimum, a set wider than it, a tall set that
   // the aspect correction widens, a stated accuracy and a high latitude.
-  const cases: { name: string; pins: { lat: number; lon: number }[]; spanKm?: number; accuracyM?: number }[] = [
+  const cases: {
+    name: string;
+    pins: { lat: number; lon: number }[];
+    spanKm?: number;
+    accuracyM?: number;
+  }[] = [
     { name: "one pin", pins: [{ lat: 38.3647, lon: 20.7202 }] },
     { name: "one pin with a ring", pins: [{ lat: 38.3647, lon: 20.7202 }], accuracyM: 900 },
     {
@@ -47,8 +52,18 @@ describe("the plan's frame is the box the kit draws", () => {
     for (const width of [238, 330, 420]) {
       for (const height of [170, 200, 260]) {
         test(`${c.name} at ${width}×${height}`, () => {
-          const kit = mapViewBounds(c.pins, { width, height, spanKm: c.spanKm, accuracyM: c.accuracyM });
-          const sdk = drawnBounds(c.pins, { width, height, spanKm: c.spanKm, accuracyM: c.accuracyM });
+          const kit = mapViewBounds(c.pins, {
+            width,
+            height,
+            spanKm: c.spanKm,
+            accuracyM: c.accuracyM,
+          });
+          const sdk = drawnBounds(c.pins, {
+            width,
+            height,
+            spanKm: c.spanKm,
+            accuracyM: c.accuracyM,
+          });
           expect(sdk[0]).toBeCloseTo(kit.mw, 9);
           expect(sdk[1]).toBeCloseTo(kit.latBot, 9);
           expect(sdk[2]).toBeCloseTo(kit.me, 9);
@@ -68,7 +83,11 @@ describe("the plan's frame is the box the kit draws", () => {
     const [frame] = plan.frames;
     expect(frame).toBeDefined();
     for (let width = 238; width <= 420; width += 13) {
-      const kit = mapViewBounds(frame!.pins, { width, height: frame!.height, spanKm: frame!.spanKm });
+      const kit = mapViewBounds(frame!.pins, {
+        width,
+        height: frame!.height,
+        spanKm: frame!.spanKm,
+      });
       expect(kit.mw).toBeGreaterThanOrEqual(frame!.bbox[0] - 1e-9);
       expect(kit.latBot).toBeGreaterThanOrEqual(frame!.bbox[1] - 1e-9);
       expect(kit.me).toBeLessThanOrEqual(frame!.bbox[2] + 1e-9);

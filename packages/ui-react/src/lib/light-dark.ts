@@ -25,7 +25,8 @@ function halves(inner: string): [string, string] | null {
     const ch = inner[i];
     if (ch === "(") depth++;
     else if (ch === ")") depth--;
-    else if (ch === "," && depth === 0) return [inner.slice(0, i).trim(), inner.slice(i + 1).trim()];
+    else if (ch === "," && depth === 0)
+      return [inner.slice(0, i).trim(), inner.slice(i + 1).trim()];
   }
   return null;
 }

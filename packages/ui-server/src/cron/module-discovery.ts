@@ -75,27 +75,49 @@ function oneLine(text: string): string {
  */
 export async function readModuleList(
   env: Record<string, string | undefined>,
-  boundary: HostBoundary
+  boundary: HostBoundary,
 ): Promise<DiscoveryAttempt> {
   let result: Awaited<ReturnType<HostBoundary["run"]>>;
   try {
-    result = await boundary.run({ argv: ["brain", "module", "list", "--json"], env,
-      ...brainCommandClass(["module", "list"]), purpose: "brain module list" });
+    result = await boundary.run({
+      argv: ["brain", "module", "list", "--json"],
+      env,
+      ...brainCommandClass(["module", "list"]),
+      purpose: "brain module list",
+    });
   } catch (error) {
-    return { modules: null, cause: `brain module list could not run: ${oneLine(messageOf(error))}`, retryable: true };
+    return {
+      modules: null,
+      cause: `brain module list could not run: ${oneLine(messageOf(error))}`,
+      retryable: true,
+    };
   }
   const stderrTail = oneLine(tail(result.stderr ?? "", DISCOVERY_STDERR_TAIL_CHARS));
   const withStderr = (cause: string) => (stderrTail ? `${cause}; stderr: ${stderrTail}` : cause);
-  if (result.timedOut) return { modules: null, cause: withStderr("brain module list timed out"), retryable: true };
+  if (result.timedOut)
+    return { modules: null, cause: withStderr("brain module list timed out"), retryable: true };
   if (result.exitCode !== 0) {
-    return { modules: null, cause: withStderr(`brain module list exited ${result.exitCode}`), retryable: true };
+    return {
+      modules: null,
+      cause: withStderr(`brain module list exited ${result.exitCode}`),
+      retryable: true,
+    };
   }
-  if (result.stdout.trim() === "") return { modules: null, cause: withStderr("brain module list printed nothing"), retryable: true };
+  if (result.stdout.trim() === "")
+    return {
+      modules: null,
+      cause: withStderr("brain module list printed nothing"),
+      retryable: true,
+    };
   let parsed: unknown;
   try {
     parsed = JSON.parse(result.stdout);
   } catch {
-    return { modules: null, cause: withStderr("brain module list printed output that is not JSON"), retryable: true };
+    return {
+      modules: null,
+      cause: withStderr("brain module list printed output that is not JSON"),
+      retryable: true,
+    };
   }
   if (
     !parsed ||
@@ -103,7 +125,11 @@ export async function readModuleList(
     !Array.isArray((parsed as Partial<BrainModuleListPayload>).enabled) ||
     !Array.isArray((parsed as Partial<BrainModuleListPayload>).available)
   ) {
-    return { modules: null, cause: "brain module list printed JSON without enabled and available lists", retryable: true };
+    return {
+      modules: null,
+      cause: "brain module list printed JSON without enabled and available lists",
+      retryable: true,
+    };
   }
   return { modules: parsed as BrainModuleListPayload };
 }
@@ -139,11 +165,15 @@ export async function discoverModules(options: DiscoverModulesOptions): Promise<
     cause = outcome.cause;
     const last = attempt === limit || !outcome.retryable;
     if (last) {
-      options.report(`module discovery unavailable; emitting core jobs only (module cron skipped after ${attempt} attempt${attempt === 1 ? "" : "s"}). ${cause}`);
+      options.report(
+        `module discovery unavailable; emitting core jobs only (module cron skipped after ${attempt} attempt${attempt === 1 ? "" : "s"}). ${cause}`,
+      );
       return { modules: null, attempts: attempt, cause };
     }
     const delay = delays[attempt - 1];
-    options.report(`module discovery attempt ${attempt} of ${limit} failed; retrying in ${Math.round(delay / 1000)}s. ${cause}`);
+    options.report(
+      `module discovery attempt ${attempt} of ${limit} failed; retrying in ${Math.round(delay / 1000)}s. ${cause}`,
+    );
     await sleep(delay);
   }
   return { modules: null, attempts: limit, cause };
@@ -156,7 +186,10 @@ export async function discoverModules(options: DiscoverModulesOptions): Promise<
  * tracking is: the crontab is emitted whether or not this write lands.
  */
 function recordModuleDiscovery(db: Database, outcome: DiscoveryOutcome): void {
-  const error = outcome.modules === null ? `module cron skipped: ${outcome.cause ?? "module discovery unavailable"}` : undefined;
+  const error =
+    outcome.modules === null
+      ? `module cron skipped: ${outcome.cause ?? "module discovery unavailable"}`
+      : undefined;
   const run = recordCronRun(db, MODULE_DISCOVERY_JOB_NAME);
   const store = createActivityStore(db, { writer: `cron:${process.pid}` });
   const { runId, rootSpanId } = startCronSpan(db, store, MODULE_DISCOVERY_JOB_NAME);
@@ -197,7 +230,11 @@ export function persistModuleDiscovery(options: PersistModuleDiscoveryOptions): 
   if (!dbPath || dbPath === ":memory:") return false;
   let db: Database | undefined;
   try {
-    assertOperationalStateOutsideBrain({ brainPath, dbPath, ...(privateStatePaths ? { privateStatePaths } : {}) });
+    assertOperationalStateOutsideBrain({
+      brainPath,
+      dbPath,
+      ...(privateStatePaths ? { privateStatePaths } : {}),
+    });
     if (!hostQualified && !existsSync(dbPath)) return false;
     db = openSharedUiDb(dbPath);
     recordModuleDiscovery(db, outcome);
@@ -206,6 +243,10 @@ export function persistModuleDiscovery(options: PersistModuleDiscoveryOptions): 
     report(`module discovery outcome not recorded: ${oneLine(messageOf(error))}`);
     return false;
   } finally {
-    try { db?.close(); } catch { /* Closing tracking cannot fail the crontab. */ }
+    try {
+      db?.close();
+    } catch {
+      /* Closing tracking cannot fail the crontab. */
+    }
   }
 }

@@ -56,7 +56,9 @@ function grantJson(grant: ReferenceGrant) {
     principal_id: grant.principalId,
     repository_prefix: grant.repositoryPrefix,
     credential: grant.credential,
-    ...(grant.metadataCredentialRecipient ? { metadata_credential_recipient: grant.metadataCredentialRecipient } : {}),
+    ...(grant.metadataCredentialRecipient
+      ? { metadata_credential_recipient: grant.metadataCredentialRecipient }
+      : {}),
     created_by: grant.createdBy,
     created_at: grant.createdAt,
   };
@@ -68,20 +70,14 @@ function notEnabled(c: Context) {
 
 function sanitizeLabel(value: unknown): string {
   return typeof value === "string"
-    ? value
-        .replace(CONTROL_CHARACTERS, "")
-        .trim()
-        .slice(0, MAX_LABEL_LENGTH)
-        .trim()
+    ? value.replace(CONTROL_CHARACTERS, "").trim().slice(0, MAX_LABEL_LENGTH).trim()
     : "";
 }
 
 function cookieValue(serialized: string): string {
   const valueStart = serialized.indexOf("=") + 1;
   const valueEnd = serialized.indexOf(";", valueStart);
-  return decodeURIComponent(
-    serialized.slice(valueStart, valueEnd === -1 ? undefined : valueEnd)
-  );
+  return decodeURIComponent(serialized.slice(valueStart, valueEnd === -1 ? undefined : valueEnd));
 }
 
 /**
@@ -92,7 +88,7 @@ function cookieValue(serialized: string): string {
 export function principalManagementRoutes(
   mode: AuthMode,
   auth: AuthRuntime,
-  ctx: PrincipalManagementContext
+  ctx: PrincipalManagementContext,
 ): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -133,8 +129,7 @@ export function principalManagementRoutes(
     const label = sanitizeLabel(body.label);
     if (!label) return c.json({ error: "label must be a non-empty string" }, 400);
 
-    const ttlDays =
-      body.ttlDays === undefined ? DEFAULT_AGENT_TTL_DAYS : body.ttlDays;
+    const ttlDays = body.ttlDays === undefined ? DEFAULT_AGENT_TTL_DAYS : body.ttlDays;
     if (
       typeof ttlDays !== "number" ||
       !Number.isInteger(ttlDays) ||
@@ -143,7 +138,7 @@ export function principalManagementRoutes(
     ) {
       return c.json(
         { error: `ttlDays must be an integer between 1 and ${MAX_AGENT_TTL_DAYS}` },
-        400
+        400,
       );
     }
 
@@ -163,14 +158,14 @@ export function principalManagementRoutes(
       if (!(error instanceof PrincipalLimitError)) throw error;
       return c.json(
         { error: "Principal capacity reached. Revoke another principal and try again." },
-        503
+        503,
       );
     }
 
     const serialized = await generateSignedCookie(
       COOKIE_NAME,
       principal.id,
-      auth.cookieSecret ?? ""
+      auth.cookieSecret ?? "",
     );
     const cookie = cookieValue(serialized);
 
@@ -226,7 +221,11 @@ export function principalManagementRoutes(
   });
 
   app.post("/auth/principals/:id/reference-grants", requireJson(), async (c) => {
-    let body: { repositoryPrefix?: unknown; credential?: unknown; metadataCredentialRecipient?: unknown };
+    let body: {
+      repositoryPrefix?: unknown;
+      credential?: unknown;
+      metadataCredentialRecipient?: unknown;
+    };
     try {
       const result = await readJsonBody<typeof body>(c);
       if (result instanceof Response) return result;
@@ -252,10 +251,15 @@ export function principalManagementRoutes(
       });
     } catch (error) {
       if (error instanceof ReferenceRepositoryError) return c.json({ error: error.message }, 400);
-      if (error instanceof ReferenceGrantPrincipalError) return c.json({ error: "Unknown principal" }, 404);
-      if (error instanceof ReferenceGrantDuplicateError) return c.json({ error: "An identical live grant exists" }, 409);
+      if (error instanceof ReferenceGrantPrincipalError)
+        return c.json({ error: "Unknown principal" }, 404);
+      if (error instanceof ReferenceGrantDuplicateError)
+        return c.json({ error: "An identical live grant exists" }, 409);
       if (error instanceof ReferenceGrantLimitError) {
-        return c.json({ error: "Reference grant capacity reached. Revoke another grant and try again." }, 503);
+        return c.json(
+          { error: "Reference grant capacity reached. Revoke another grant and try again." },
+          503,
+        );
       }
       throw error;
     }
@@ -299,5 +303,7 @@ export function principalManagementRoutes(
 
 function isGrantablePrincipal(db: Database, id: string, now: number): boolean {
   const principal = resolvePrincipal(db, id);
-  return Boolean(principal && isCookieBearingPrincipal(principal) && isUsablePrincipal(principal, now));
+  return Boolean(
+    principal && isCookieBearingPrincipal(principal) && isUsablePrincipal(principal, now),
+  );
 }

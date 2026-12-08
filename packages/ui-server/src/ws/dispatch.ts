@@ -2,7 +2,12 @@ import { PROTOCOL_REV_CLIENT_ECHO } from "@schlessera/brain-ui-sdk/protocol";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { WSContext } from "./clients.js";
 import type { WsHost } from "./host.js";
-import type { ClientMessageHandler, ClientMessageType, ConnectionState, HandlerContext } from "./handlers/context.js";
+import type {
+  ClientMessageHandler,
+  ClientMessageType,
+  ConnectionState,
+  HandlerContext,
+} from "./handlers/context.js";
 import { CLIENT_MESSAGE_HANDLERS } from "./handlers/index.js";
 
 export type { ConnectionState } from "./handlers/context.js";
@@ -17,15 +22,12 @@ export async function handleClientMessage(
   host: WsHost,
   ws: WSContext,
   msg: ClientMessage,
-  connection: ConnectionState
+  connection: ConnectionState,
 ): Promise<void> {
   // The socket callback schedules dispatch on a microtask. Revocation may land
   // after parsing but before this function begins, so repeat the in-memory
   // check at the actual dispatch boundary.
-  if (
-    connection.authorization.valid &&
-    connection.authorization.expiresAt <= Date.now()
-  ) {
+  if (connection.authorization.valid && connection.authorization.expiresAt <= Date.now()) {
     host.expireAuthorizationContexts();
   }
   if (!connection.authorization.valid) {

@@ -9,7 +9,10 @@
  */
 import { Database } from "bun:sqlite";
 
-export function openSqlite(path: string, options?: ConstructorParameters<typeof Database>[1]): Database {
+export function openSqlite(
+  path: string,
+  options?: ConstructorParameters<typeof Database>[1],
+): Database {
   return new Database(path, options);
 }
 

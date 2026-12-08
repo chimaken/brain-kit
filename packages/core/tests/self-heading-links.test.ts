@@ -27,7 +27,9 @@ describe("same-document heading links over a real indexed corpus", () => {
     expect(before.code).toBe(0);
     baseline = JSON.parse(before.stdout);
 
-    writeFileSync(join(root, SOURCE), `---
+    writeFileSync(
+      join(root, SOURCE),
+      `---
 title: Anchor test
 type: note
 status: active
@@ -41,7 +43,8 @@ See [[#Section one]] above and [[#Section two|the next section]] below.
 
 Heading existence is not checked for [[#Missing heading]].
 The broken-link control is [[${BROKEN}]].
-`);
+`,
+    );
     expect((await runCli(root, ["index", "--json"])).code).toBe(0);
     const audited = await runCli(root, ["audit", "--json"]);
     const validated = await runCli(root, ["validate", "--json"]);
@@ -55,13 +58,15 @@ The broken-link control is [[${BROKEN}]].
 
     const db = openDatabase(join(root, ".brain-index", "brain.db"), { readonly: true });
     try {
-      links = db.prepare(`
+      links = db
+        .prepare(`
         SELECT l.target, target.path AS targetPath
         FROM links l
         JOIN documents source ON source.id = l.source_id
         LEFT JOIN documents target ON target.id = l.target_id
         WHERE source.path = ? ORDER BY l.target
-      `).all(SOURCE) as typeof links;
+      `)
+        .all(SOURCE) as typeof links;
     } finally {
       db.close();
     }
@@ -81,19 +86,25 @@ The broken-link control is [[${BROKEN}]].
   });
 
   test("index records self-heading targets as the source document, including a pipe label", () => {
-    expect(links.filter((l) => l.target === BROKEN)).toEqual([{ target: BROKEN, targetPath: null }]);
+    expect(links.filter((l) => l.target === BROKEN)).toEqual([
+      { target: BROKEN, targetPath: null },
+    ]);
     expect(links.filter((l) => SELF_TARGETS.includes(l.target))).toEqual(
-      [...SELF_TARGETS].sort().map((target) => ({ target, targetPath: SOURCE }))
+      [...SELF_TARGETS].sort().map((target) => ({ target, targetPath: SOURCE })),
     );
     expect(links).toHaveLength(4);
   });
 
   test("validate reports the real broken link without self-heading findings", () => {
-    const unresolved = validation.filter((i) => i.file === SOURCE && i.message.includes("wiki-link:"));
+    const unresolved = validation.filter(
+      (i) => i.file === SOURCE && i.message.includes("wiki-link:"),
+    );
     expect(unresolved.filter((i) => i.message.includes(`[[${BROKEN}]]`))).toEqual([
       expect.objectContaining({ level: "warning", message: `Unresolved wiki-link: [[${BROKEN}]]` }),
     ]);
-    expect(unresolved.filter((i) => SELF_TARGETS.some((target) => i.message.includes(`[[${target}]]`)))).toEqual([]);
+    expect(
+      unresolved.filter((i) => SELF_TARGETS.some((target) => i.message.includes(`[[${target}]]`))),
+    ).toEqual([]);
     expect(unresolved).toHaveLength(1);
   });
 
@@ -102,6 +113,9 @@ The broken-link control is [[${BROKEN}]].
     expect(links.some((l) => l.target === BROKEN && l.targetPath === null)).toBe(true);
     expect(stats.brokenLinks).toBe(baseline.brokenLinks + 1);
     expect(stats.links).toBe(baseline.links + 4);
-    expect(stats.health.brokenLinkRate).toBeCloseTo((baseline.brokenLinks + 1) / (baseline.links + 4), 10);
+    expect(stats.health.brokenLinkRate).toBeCloseTo(
+      (baseline.brokenLinks + 1) / (baseline.links + 4),
+      10,
+    );
   });
 });

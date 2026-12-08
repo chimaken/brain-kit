@@ -6,7 +6,7 @@ const anchors = (body: string) => [...markdownAnchors(body)];
 describe("markdownLinks", () => {
   test("reads every title form and an angle-bracket destination", () => {
     const body = [
-      "[a](#double \"title\")",
+      '[a](#double "title")',
       "[b](#single 'title')",
       "[c](#paren (title))",
       "[d](<docs/a b.md#setup>)",
@@ -68,7 +68,10 @@ describe("splitLink", () => {
   });
 
   test("a second # belongs to the fragment", () => {
-    expect(splitLink("README.md#part#suffix")).toEqual({ path: "README.md", fragment: "part#suffix" });
+    expect(splitLink("README.md#part#suffix")).toEqual({
+      path: "README.md",
+      fragment: "part#suffix",
+    });
   });
 
   test("a malformed escape is a diagnostic, not a throw", () => {
@@ -79,7 +82,9 @@ describe("splitLink", () => {
 
 describe("markdownAnchors: heading slugs", () => {
   test("drops punctuation and keeps letters, digits, spaces, - and _", () => {
-    expect(anchors("# What's new? (v2.0) — notes_and-more!")).toEqual(["whats-new-v20--notes_and-more"]);
+    expect(anchors("# What's new? (v2.0) — notes_and-more!")).toEqual([
+      "whats-new-v20--notes_and-more",
+    ]);
   });
 
   test("removes inline code backticks but keeps their text", () => {
@@ -106,10 +111,9 @@ describe("markdownAnchors: heading slugs", () => {
   });
 
   test("leaves image alt text out of the slug", () => {
-    expect(anchors("# ![Status](status.svg) Setup\n\n# ![Badge][b] Usage\n\n[b]: badge.svg\n")).toEqual([
-      "-setup",
-      "-usage",
-    ]);
+    expect(
+      anchors("# ![Status](status.svg) Setup\n\n# ![Badge][b] Usage\n\n[b]: badge.svg\n"),
+    ).toEqual(["-setup", "-usage"]);
   });
 
   test("keeps combining marks and non-Latin scripts", () => {
@@ -162,7 +166,9 @@ describe("markdownAnchors: which headings count", () => {
   });
 
   test("a heading or anchor inside a footnote definition is not a target", () => {
-    expect(anchors('# Real\n\n[^unused]:\n    # Ghost\n\n[^note]: <a id="in-note"></a>\n')).toEqual(["real"]);
+    expect(anchors('# Real\n\n[^unused]:\n    # Ghost\n\n[^note]: <a id="in-note"></a>\n')).toEqual(
+      ["real"],
+    );
   });
 
   test("ignores a heading inside an HTML comment", () => {
@@ -200,7 +206,10 @@ describe("markdownAnchors: which headings count", () => {
 
 describe("markdownAnchors: explicit anchors", () => {
   test("counts id and name on an <a> tag", () => {
-    expect(anchors('<a id="by-id"></a>\n\nText <a name="by-name"></a>\n')).toEqual(["by-id", "by-name"]);
+    expect(anchors('<a id="by-id"></a>\n\nText <a name="by-name"></a>\n')).toEqual([
+      "by-id",
+      "by-name",
+    ]);
   });
 
   test("an anchor in code or a comment, or a data-id, is not a target", () => {

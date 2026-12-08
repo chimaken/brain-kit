@@ -43,10 +43,22 @@ function outlinedNodeProgram(background: () => string) {
       const definition = super.getDefinition();
       return {
         ...definition,
-        ATTRIBUTES: [...definition.ATTRIBUTES, { name: "a_outline", size: 4, type: WebGLRenderingContext.UNSIGNED_BYTE, normalized: true }],
-        VERTEX_SHADER_SOURCE: definition.VERTEX_SHADER_SOURCE
-          .replace("varying vec4 v_color;", "varying vec4 v_color;\nattribute vec4 a_outline;\nvarying vec4 v_outline;")
-          .replace("v_color.a *= bias;", "v_color.a *= bias;\nv_outline = a_outline;\nv_outline.a *= bias;"),
+        ATTRIBUTES: [
+          ...definition.ATTRIBUTES,
+          {
+            name: "a_outline",
+            size: 4,
+            type: WebGLRenderingContext.UNSIGNED_BYTE,
+            normalized: true,
+          },
+        ],
+        VERTEX_SHADER_SOURCE: definition.VERTEX_SHADER_SOURCE.replace(
+          "varying vec4 v_color;",
+          "varying vec4 v_color;\nattribute vec4 a_outline;\nvarying vec4 v_outline;",
+        ).replace(
+          "v_color.a *= bias;",
+          "v_color.a *= bias;\nv_outline = a_outline;\nv_outline.a *= bias;",
+        ),
         FRAGMENT_SHADER_SOURCE: `
 precision highp float;
 varying vec4 v_color;
@@ -67,12 +79,19 @@ void main() {
 }`,
       };
     }
-    override processVisibleItem(nodeIndex: number, startIndex: number, data: NodeDisplayData): void {
+    override processVisibleItem(
+      nodeIndex: number,
+      startIndex: number,
+      data: NodeDisplayData,
+    ): void {
       super.processVisibleItem(nodeIndex, startIndex, data);
-      const opacity = (data as NodeDisplayData & { expansionOpacity?: number }).expansionOpacity ?? 1;
+      const opacity =
+        (data as NodeDisplayData & { expansionOpacity?: number }).expansionOpacity ?? 1;
       const color = background();
       const [r, g, b, a] = colorToArray(color);
-      this.array[startIndex + 5] = floatColor(opacity < 1 ? `rgba(${r},${g},${b},${(a / 254) * opacity})` : color);
+      this.array[startIndex + 5] = floatColor(
+        opacity < 1 ? `rgba(${r},${g},${b},${(a / 254) * opacity})` : color,
+      );
     }
   };
 }
@@ -107,20 +126,32 @@ function forceIterations(nodeCount: number): number {
   return 60;
 }
 
-function displayNodeSize(node: GraphNodePayload, sizes: ReadonlyMap<number, number>, count: number, width: number, height: number): number {
-  const scale = Math.min(1, Math.max(0.35, (Math.min(width, height) - 80) / Math.sqrt(Math.max(1, count) * 600)));
+function displayNodeSize(
+  node: GraphNodePayload,
+  sizes: ReadonlyMap<number, number>,
+  count: number,
+  width: number,
+  height: number,
+): number {
+  const scale = Math.min(
+    1,
+    Math.max(0.35, (Math.min(width, height) - 80) / Math.sqrt(Math.max(1, count) * 600)),
+  );
   return (sizes.get(node.id) ?? 4) * scale;
 }
 
 function separateDisplayedNodes(renderer: Sigma, attractLinked = true): void {
   const graph = renderer.getGraph();
-  const positioned = graph.nodes().map(id => ({
-    id, x: graph.getNodeAttribute(id, "x") as number,
+  const positioned = graph.nodes().map((id) => ({
+    id,
+    x: graph.getNodeAttribute(id, "x") as number,
     y: graph.getNodeAttribute(id, "y") as number,
     size: graph.getNodeAttribute(id, "size") as number,
     community: graph.getNodeAttribute(id, "community") as number | undefined,
   }));
-  const links = graph.edges().map(edge => ({ source: graph.source(edge), target: graph.target(edge) }));
+  const links = graph
+    .edges()
+    .map((edge) => ({ source: graph.source(edge), target: graph.target(edge) }));
   const { width, height } = renderer.getDimensions();
   for (const node of separateNodes(positioned, width, height, 0.5, links, attractLinked)) {
     graph.mergeNodeAttributes(node.id, { x: node.x, y: node.y });
@@ -160,10 +191,30 @@ function makeDrawNodeLabel(
         { x: data.x - width / 2, y: data.y - data.size - 5 },
         { x: data.x - width / 2, y: data.y + data.size + size + 5 },
       ];
-      const placement = placements.find(position => {
-        const box = { left: position.x - 3, top: position.y - size - 3, right: position.x + width + 3, bottom: position.y + 4 };
-        if (box.left < 4 || box.right > viewportWidth - 4 || box.top < 4 || box.bottom > context.canvas.clientHeight - 4) return false;
-        if (boxes.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) return false;
+      const placement = placements.find((position) => {
+        const box = {
+          left: position.x - 3,
+          top: position.y - size - 3,
+          right: position.x + width + 3,
+          bottom: position.y + 4,
+        };
+        if (
+          box.left < 4 ||
+          box.right > viewportWidth - 4 ||
+          box.top < 4 ||
+          box.bottom > context.canvas.clientHeight - 4
+        )
+          return false;
+        if (
+          boxes.some(
+            (other) =>
+              box.left < other.right &&
+              box.right > other.left &&
+              box.top < other.bottom &&
+              box.bottom > other.top,
+          )
+        )
+          return false;
         boxes.push(box);
         return true;
       });
@@ -338,8 +389,7 @@ export default function GraphCanvas({
           const g = sigmaRef.current?.getGraph();
           if (g) {
             const activeKey = String(active);
-            const touchesActive =
-              g.source(edge) === activeKey || g.target(edge) === activeKey;
+            const touchesActive = g.source(edge) === activeKey || g.target(edge) === activeKey;
             if (touchesActive) {
               out.color = theme.edgeHighlight;
               out.size = ((attrs.size as number | undefined) ?? 1) * 1.5;
@@ -351,7 +401,9 @@ export default function GraphCanvas({
         return out;
       },
     });
-    renderer.on("beforeRender", () => { labelBoxes.current.length = 0; });
+    renderer.on("beforeRender", () => {
+      labelBoxes.current.length = 0;
+    });
 
     // Camera gestures (mouse-drag pan, touch pan/pinch/rotate) sweep nodes
     // under a pointer that isn't "pointing" at them, and sigma re-derives
@@ -417,13 +469,18 @@ export default function GraphCanvas({
     const graph = renderer.getGraph();
     const identity = JSON.stringify([sceneKey ?? null, discoveryRootIdentity(data.nodes)]);
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
-    const animate = layout === "radial" && expansionTransition !== null && expansionTransition !== undefined &&
-      radialRoot.current === identity && graph.order > 0 && !motion.matches;
+    const animate =
+      layout === "radial" &&
+      expansionTransition !== null &&
+      expansionTransition !== undefined &&
+      radialRoot.current === identity &&
+      graph.order > 0 &&
+      !motion.matches;
 
     // Keep positions of survivors so expansion merges don't reshuffle the scene.
     const previous = new Map<string, { x: number; y: number }>();
     graph.forEachNode((node, attrs) =>
-      previous.set(node, { x: attrs.x as number, y: attrs.y as number })
+      previous.set(node, { x: attrs.x as number, y: attrs.y as number }),
     );
     graph.clear();
 
@@ -459,7 +516,13 @@ export default function GraphCanvas({
         expansionOpacity: animate && !survivor ? 0 : 1,
         // Size and color are (re)applied by the restyle effect below; seeding
         // them here just avoids a one-frame flash of defaults.
-        size: displayNodeSize(node, sizes, data.nodes.length, containerRef.current!.clientWidth, containerRef.current!.clientHeight),
+        size: displayNodeSize(
+          node,
+          sizes,
+          data.nodes.length,
+          containerRef.current!.clientWidth,
+          containerRef.current!.clientHeight,
+        ),
         color: nodeColor(node),
         label: node.title || node.path,
         community: node.community,
@@ -479,7 +542,8 @@ export default function GraphCanvas({
     // Both directed records keep their arrows; reciprocal pairs share a
     // doubled stroke width, including under the interaction reducer.
     graph.forEachEdge((edge, _attrs, source, target) => {
-      if (source !== target && graph.hasEdge(target, source)) graph.setEdgeAttribute(edge, "size", 2);
+      if (source !== target && graph.hasEdge(target, source))
+        graph.setEdgeAttribute(edge, "size", 2);
     });
 
     if (layout === "force" && graph.order > 2) {
@@ -497,7 +561,8 @@ export default function GraphCanvas({
 
     if (layout !== "radial" || radialRoot.current !== identity) {
       // Discovery scene changes cut; same-root refetches preserve the camera.
-      if (layout === "radial") renderer.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
+      if (layout === "radial")
+        renderer.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
       else renderer.getCamera().animatedReset({ duration: 250 });
     }
     radialRoot.current = layout === "radial" ? identity : null;
@@ -511,16 +576,21 @@ export default function GraphCanvas({
         graph.updateEachNodeAttributes((key, attrs) => {
           const target = targets.get(key)!;
           const source = previous.get(key);
-          return { ...attrs, x: source && progress < 1 ? source.x + (target.x - source.x) * eased : target.x,
+          return {
+            ...attrs,
+            x: source && progress < 1 ? source.x + (target.x - source.x) * eased : target.x,
             y: source && progress < 1 ? source.y + (target.y - source.y) * eased : target.y,
-            expansionOpacity: source ? 1 : progress };
+            expansionOpacity: source ? 1 : progress,
+          };
         });
         renderer.refresh();
         if (progress < 1) frame = requestAnimationFrame(tick);
       };
       frame = requestAnimationFrame(tick);
     }
-    return () => { if (frame !== undefined) cancelAnimationFrame(frame); };
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
     // Styling props (nodeColor/edgeColor/sizeBy) are deliberately NOT deps:
     // the restyle effect below reapplies them in place, so a display-only
     // change never re-runs layout or resets the camera. The transition belongs
@@ -541,13 +611,22 @@ export default function GraphCanvas({
       const key = String(node.id);
       if (!graph.hasNode(key)) continue;
       graph.setNodeAttribute(key, "color", nodeColor(node));
-      graph.setNodeAttribute(key, "size", displayNodeSize(node, sizes, data.nodes.length, width, height));
+      graph.setNodeAttribute(
+        key,
+        "size",
+        displayNodeSize(node, sizes, data.nodes.length, width, height),
+      );
     }
     for (const edge of data.edges) {
       const source = String(edge.source);
       const target = String(edge.target);
       if (!graph.hasEdge(source, target)) continue;
-      graph.setEdgeAttribute(source, target, "color", edgeColor?.(edge) ?? mixColors(theme.edge, theme.background, 0.5));
+      graph.setEdgeAttribute(
+        source,
+        target,
+        "color",
+        edgeColor?.(edge) ?? mixColors(theme.edge, theme.background, 0.5),
+      );
     }
     // Larger marks need fresh separation and picking coordinates, but no
     // force-layout rerun or camera reset. Color-only changes stay in place.
@@ -579,17 +658,26 @@ export default function GraphCanvas({
     const recomputeLabels = (skipIndexation = true) => {
       const viewport = renderer.getDimensions();
       const labelSize = graphLabelSize(viewport.width, viewport.height);
-      if (renderer.getSetting("labelSize") !== labelSize) renderer.setSetting("labelSize", labelSize);
+      if (renderer.getSetting("labelSize") !== labelSize)
+        renderer.setSetting("labelSize", labelSize);
       const graph = renderer.getGraph();
-      const visible = data.nodes.filter(node => {
+      const visible = data.nodes.filter((node) => {
         const key = String(node.id);
         if (active !== null && !state.neighborsOfActive.has(key)) return false;
         if (!graph.hasNode(key)) return false;
-        const position = renderer.graphToViewport({
-          x: graph.getNodeAttribute(key, "x") as number,
-          y: graph.getNodeAttribute(key, "y") as number,
-        }, { viewportDimensions: viewport });
-        return position.x >= 0 && position.x <= viewport.width && position.y >= 0 && position.y <= viewport.height;
+        const position = renderer.graphToViewport(
+          {
+            x: graph.getNodeAttribute(key, "x") as number,
+            y: graph.getNodeAttribute(key, "y") as number,
+          },
+          { viewportDimensions: viewport },
+        );
+        return (
+          position.x >= 0 &&
+          position.x <= viewport.width &&
+          position.y >= 0 &&
+          position.y <= viewport.height
+        );
       });
       // Focus spends label space exclusively on its neighborhood and tries
       // every visible neighbor; collision filtering determines what fits.
@@ -684,7 +772,7 @@ export default function GraphCanvas({
           ctx.fillText(label, center.x, y);
         }
       }
-      const missing = packing.wedges.find(w => w.id === null);
+      const missing = packing.wedges.find((w) => w.id === null);
       if (missing) {
         ctx.globalAlpha = 0.5;
         ctx.setLineDash([4, 4]);

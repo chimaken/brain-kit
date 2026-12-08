@@ -29,10 +29,14 @@ beforeAll(async () => {
   const config = readFileSync(configPath, "utf8");
   const anchor = "  taxonomy: {";
   expect(config).toContain(anchor);
-  writeFileSync(configPath, config.replace(anchor, `  exclude: { dirs: ["skipme/"] },\n\n${anchor}`));
+  writeFileSync(
+    configPath,
+    config.replace(anchor, `  exclude: { dirs: ["skipme/"] },\n\n${anchor}`),
+  );
 
   mkdirSync(join(root, "skipme/sub"), { recursive: true });
-  const note = (title: string) => `---\ntitle: ${title}\ntype: note\n---\n\nA note the config excludes.\n`;
+  const note = (title: string) =>
+    `---\ntitle: ${title}\ntype: note\n---\n\nA note the config excludes.\n`;
   writeFileSync(join(root, "skipme/a.md"), note("Skipped A"));
   writeFileSync(join(root, "skipme/sub/b.md"), note("Skipped B"));
 
@@ -69,10 +73,12 @@ describe("an existing brain that adds a trailing-slash exclude", () => {
       mkdirSync(join(existing, "skipme"), { recursive: true });
       writeFileSync(
         join(existing, "skipme/a.md"),
-        "---\ntitle: Indexed Before\ntype: note\n---\n\nIndexed before the exclude existed.\n"
+        "---\ntitle: Indexed Before\ntype: note\n---\n\nIndexed before the exclude existed.\n",
       );
       expect((await runCli(existing, ["index", "--json"])).code).toBe(0);
-      const before = JSON.parse((await runCli(existing, ["stats", "--json"])).stdout) as { documents: number };
+      const before = JSON.parse((await runCli(existing, ["stats", "--json"])).stdout) as {
+        documents: number;
+      };
       expect(before.documents).toBe(CORPUS_DOCUMENTS + 1);
       const found = async () =>
         (
@@ -86,10 +92,15 @@ describe("an existing brain that adds a trailing-slash exclude", () => {
       const anchor = "  taxonomy: {";
       const config = readFileSync(configPath, "utf8");
       expect(config).toContain(anchor);
-      writeFileSync(configPath, config.replace(anchor, `  exclude: { dirs: ["skipme/"] },\n\n${anchor}`));
+      writeFileSync(
+        configPath,
+        config.replace(anchor, `  exclude: { dirs: ["skipme/"] },\n\n${anchor}`),
+      );
 
       expect((await runCli(existing, ["index", "--json"])).code).toBe(0);
-      const after = JSON.parse((await runCli(existing, ["stats", "--json"])).stdout) as { documents: number };
+      const after = JSON.parse((await runCli(existing, ["stats", "--json"])).stdout) as {
+        documents: number;
+      };
       expect(after.documents).toBe(CORPUS_DOCUMENTS);
       // And the one that left is the excluded note, not some other document.
       expect(await found()).not.toContain("skipme/a.md");

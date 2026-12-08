@@ -26,7 +26,7 @@ export function handoffWhy(
   backendId: string | undefined,
   connected: boolean,
   unavailable: readonly { backendId?: string; reason: string }[] = [],
-  name: (backendId: string) => string = (id) => id
+  name: (backendId: string) => string = (id) => id,
 ): string | undefined {
   const other = providers.some((p) => p.backendId && p.backendId !== backendId);
   if (other) return connected ? undefined : "needs the host";
@@ -35,7 +35,9 @@ export function handoffWhy(
   const backends = [...new Set(blocked.map((p) => p.backendId!))];
   const reason = !blocked.every((p) => p.reason === "needs-credentials")
     ? "can't run now"
-    : backends.length > 1 ? "need credentials" : "needs credentials";
+    : backends.length > 1
+      ? "need credentials"
+      : "needs credentials";
   return `${backends.map(name).join(", ")} ${reason}`;
 }
 

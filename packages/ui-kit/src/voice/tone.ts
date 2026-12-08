@@ -27,10 +27,30 @@ export interface VoiceSkin {
 }
 
 export const VOICE_SKINS: Readonly<Record<VoiceTone, VoiceSkin>> = {
-  you: { ink: accent.amber.ink, tint: token("voice-tint-you"), border: token("voice-border-you"), bar: token("voice-bar-you") },
-  brain: { ink: accent.teal.ink, tint: token("voice-tint-brain"), border: token("voice-border-brain"), bar: token("voice-bar-brain") },
-  idle: { ink: token("color-ink-dim"), tint: token("voice-tint-idle"), border: token("voice-border-idle"), bar: token("voice-bar-idle") },
-  fail: { ink: accent.red.ink, tint: token("voice-tint-fail"), border: token("voice-border-fail"), bar: token("voice-border-fail") },
+  you: {
+    ink: accent.amber.ink,
+    tint: token("voice-tint-you"),
+    border: token("voice-border-you"),
+    bar: token("voice-bar-you"),
+  },
+  brain: {
+    ink: accent.teal.ink,
+    tint: token("voice-tint-brain"),
+    border: token("voice-border-brain"),
+    bar: token("voice-bar-brain"),
+  },
+  idle: {
+    ink: token("color-ink-dim"),
+    tint: token("voice-tint-idle"),
+    border: token("voice-border-idle"),
+    bar: token("voice-bar-idle"),
+  },
+  fail: {
+    ink: accent.red.ink,
+    tint: token("voice-tint-fail"),
+    border: token("voice-border-fail"),
+    bar: token("voice-border-fail"),
+  },
 };
 
 /** `auto` follows `prefers-reduced-motion`; `reduce` forces the static form. */

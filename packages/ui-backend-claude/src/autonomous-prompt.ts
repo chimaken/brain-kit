@@ -12,7 +12,10 @@ Use only approved operations; stage findings in scratch and escalate when author
 Do not write brain content or policies, load project instructions, or seek alternate credentials or egress.
 Respect the server's budget and attempt limits. A completed-call receipt forbids replay; it never grants a capability.`;
 
-export function autonomousSystemPrompt(allowedTools: readonly string[], sandboxNote?: string): string[] {
+export function autonomousSystemPrompt(
+  allowedTools: readonly string[],
+  sandboxNote?: string,
+): string[] {
   // Canonical membership, not caller ordering. Names describe server authority;
   // enforcement remains the shared permission/worker boundary, never this text.
   const membership = JSON.stringify([...new Set(allowedTools)].sort());

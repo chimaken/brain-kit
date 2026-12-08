@@ -31,7 +31,10 @@ export type EvalMode = "fts" | "vector" | "hybrid";
 /** A calendar date or a full ISO timestamp that `Date` can read. */
 const isoDateSchema: z.ZodType<string> = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/, "an ISO date (YYYY-MM-DD) or timestamp")
+  .regex(
+    /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/,
+    "an ISO date (YYYY-MM-DD) or timestamp",
+  )
   .refine((v) => isCalendarDate(v) && !Number.isNaN(Date.parse(v)), "not a real date");
 
 /**
@@ -46,7 +49,9 @@ export function isCalendarDate(value: string): boolean {
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const date = new Date(Date.UTC(year, month - 1, day));
   date.setUTCFullYear(year); // Date.UTC maps years 0-99 to 1900-1999
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
 }
 
 /**
@@ -94,9 +99,12 @@ const querySchema = z
     }
     if (query.class === NO_ANSWER_CLASS) {
       if (query.expect) issue(`a "${NO_ANSWER_CLASS}" query cannot select its answers`);
-      else if (query.expected!.length > 0) issue(`a "${NO_ANSWER_CLASS}" query must have an empty "expected"`);
-      if (query.stale) issue(`a "${NO_ANSWER_CLASS}" query has no current answer for "stale" to rank below`);
-      if (query.answer !== undefined) issue(`a "${NO_ANSWER_CLASS}" query has no "answer" to look for`);
+      else if (query.expected!.length > 0)
+        issue(`a "${NO_ANSWER_CLASS}" query must have an empty "expected"`);
+      if (query.stale)
+        issue(`a "${NO_ANSWER_CLASS}" query has no current answer for "stale" to rank below`);
+      if (query.answer !== undefined)
+        issue(`a "${NO_ANSWER_CLASS}" query has no "answer" to look for`);
     } else if (query.expected?.length === 0) {
       issue(`an empty "expected" requires class "${NO_ANSWER_CLASS}"`);
     }
@@ -115,7 +123,10 @@ export type SetHeader = z.infer<typeof headerSchema>;
 /** A malformed set: a usage error that names the line. */
 /** A malformed set or flag value. `line` is the set's line, when it has one. */
 export class EvalSetError extends Error {
-  constructor(message: string, readonly line?: number) {
+  constructor(
+    message: string,
+    readonly line?: number,
+  ) {
     super(message);
   }
 }
@@ -127,7 +138,9 @@ export interface ParsedSet {
 
 function describeIssues(error: z.ZodError): string {
   return error.issues
-    .map((issue) => (issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message))
+    .map((issue) =>
+      issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message,
+    )
     .join("; ");
 }
 
@@ -162,7 +175,10 @@ export function parseEvalSet(text: string): ParsedSet {
     if (isFirst && !("id" in value) && !("q" in value)) {
       const parsedHeader = headerSchema.safeParse(value);
       if (!parsedHeader.success) {
-        throw new EvalSetError(`line ${lineNo}: header: ${describeIssues(parsedHeader.error)}`, lineNo);
+        throw new EvalSetError(
+          `line ${lineNo}: header: ${describeIssues(parsedHeader.error)}`,
+          lineNo,
+        );
       }
       header = parsedHeader.data;
       continue;
@@ -174,7 +190,10 @@ export function parseEvalSet(text: string): ParsedSet {
     }
     const earlier = seen.get(parsed.data.id);
     if (earlier !== undefined) {
-      throw new EvalSetError(`line ${lineNo}: duplicate id "${parsed.data.id}" (first on line ${earlier})`, lineNo);
+      throw new EvalSetError(
+        `line ${lineNo}: duplicate id "${parsed.data.id}" (first on line ${earlier})`,
+        lineNo,
+      );
     }
     seen.set(parsed.data.id, lineNo);
     queries.push(parsed.data);
@@ -196,7 +215,9 @@ export function parseKs(raw: string): number[] {
     }
     const value = Number(k);
     if (!Number.isSafeInteger(value) || value > MAX_K) {
-      throw new EvalSetError(`--k cutoffs go up to ${MAX_K}, got ${k.length > 12 ? `${k.slice(0, 12)}…` : k}`);
+      throw new EvalSetError(
+        `--k cutoffs go up to ${MAX_K}, got ${k.length > 12 ? `${k.slice(0, 12)}…` : k}`,
+      );
     }
     values.add(value);
   }
@@ -237,7 +258,7 @@ export function scoreQuery(
   mode: EvalMode,
   query: ResolvedQuery,
   results: SearchResult[],
-  ks: number[]
+  ks: number[],
 ): QueryOutcome {
   const expected = new Set(query.expected);
   const index = results.findIndex((r) => expected.has(r.path));
@@ -251,7 +272,8 @@ export function scoreQuery(
     const stale = new Set(query.stale);
     const staleIndex = results.findIndex((r) => stale.has(r.path));
     const staleRank = staleIndex === -1 ? null : staleIndex + 1;
-    currentFirst = staleRank === null || staleRank > Math.max(...ks) || (rank !== null && rank < staleRank);
+    currentFirst =
+      staleRank === null || staleRank > Math.max(...ks) || (rank !== null && rank < staleRank);
   }
 
   return {
@@ -300,11 +322,19 @@ function row(mode: EvalMode, cls: string | null, outcomes: QueryOutcome[], ks: n
   const top1 = median(outcomes.flatMap((o) => (o.top1_score === null ? [] : [o.top1_score])));
   if (cls === NO_ANSWER_CLASS) {
     return {
-      mode, class: cls, n: outcomes.length, hit_at: null, mrr_at_10: null, oracle: null,
-      top1_score_median: top1, current_first: null,
+      mode,
+      class: cls,
+      n: outcomes.length,
+      hit_at: null,
+      mrr_at_10: null,
+      oracle: null,
+      top1_score_median: top1,
+      current_first: null,
     };
   }
-  const judged = outcomes.flatMap((o) => (o.current_first === null ? [] : [o.current_first ? 1 : 0]));
+  const judged = outcomes.flatMap((o) =>
+    o.current_first === null ? [] : [o.current_first ? 1 : 0],
+  );
   const hitAt: Record<string, number> = {};
   for (const k of ks) hitAt[String(k)] = mean(outcomes.map((o) => (o.hit_at![String(k)] ? 1 : 0)));
   return {
@@ -367,7 +397,12 @@ function escapeRegExp(text: string): string {
  * without holding the corpus.
  */
 export class ContaminationScanner {
-  private readonly needles: { id: string; pattern: RegExp; long: boolean; answers: ReadonlySet<string> }[];
+  private readonly needles: {
+    id: string;
+    pattern: RegExp;
+    long: boolean;
+    answers: ReadonlySet<string>;
+  }[];
   private readonly found: string[] = [];
 
   /** Queries with their resolved `expected` paths (selectors already applied). */
@@ -392,7 +427,9 @@ export class ContaminationScanner {
     const hits = this.needles.filter((n) => !n.answers.has(path) && n.pattern.test(haystack));
     if (hits.length >= CONTAMINATION_MIN_QUERIES || hits.some((n) => n.long)) {
       const ids = hits.map((n) => n.id).join(", ");
-      this.found.push(`contamination: ${path} contains the text of ${hits.length} of the set's queries (${ids})`);
+      this.found.push(
+        `contamination: ${path} contains the text of ${hits.length} of the set's queries (${ids})`,
+      );
     }
   }
 
@@ -416,8 +453,12 @@ function dateValue(doc: FrontmatterDocument, field: string): number | null {
   if (value instanceof Date) {
     // YAML already rolled an impossible day over (`deadline: 2026-02-30` is
     // March 2 by now), so check the scalar as written when it can be found.
-    const written = doc.raw
-      ?.match(new RegExp(`^${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*["']?(\\d{4}-\\d{2}-\\d{2})`, "m"))?.[1];
+    const written = doc.raw?.match(
+      new RegExp(
+        `^${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*["']?(\\d{4}-\\d{2}-\\d{2})`,
+        "m",
+      ),
+    )?.[1];
     if (written !== undefined && !isCalendarDate(written)) return null;
     return Number.isNaN(value.getTime()) ? null : value.getTime();
   }
@@ -434,7 +475,11 @@ function dateValue(doc: FrontmatterDocument, field: string): number | null {
  * (no `title` or `type`, `parseMarkdownFiles` in lib/indexer/parse.ts): it
  * could never be a search result, so it must not take a `take` slot.
  */
-export function selectPaths(select: Selector, documents: FrontmatterDocument[], now: Date): string[] {
+export function selectPaths(
+  select: Selector,
+  documents: FrontmatterDocument[],
+  now: Date,
+): string[] {
   const bound = (b: string) => (b === "now" ? now.getTime() : Date.parse(b));
   const after = select.after === undefined ? null : bound(select.after);
   const before = select.before === undefined ? null : bound(select.before);
@@ -448,7 +493,9 @@ export function selectPaths(select: Selector, documents: FrontmatterDocument[], 
     return [{ path: doc.path, at }];
   });
   const sign = select.order === "asc" ? 1 : -1;
-  candidates.sort((a, b) => sign * (a.at - b.at) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  candidates.sort(
+    (a, b) => sign * (a.at - b.at) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+  );
   return candidates.slice(0, select.take).map((c) => c.path);
 }
 
@@ -464,7 +511,9 @@ export function parseBudgets(raw: string): number[] {
     }
     const value = Number(part);
     if (!Number.isSafeInteger(value) || value > MAX_BUDGET) {
-      throw new EvalSetError(`--budgets values go up to ${MAX_BUDGET}, got ${part.length > 12 ? `${part.slice(0, 12)}…` : part}`);
+      throw new EvalSetError(
+        `--budgets values go up to ${MAX_BUDGET}, got ${part.length > 12 ? `${part.slice(0, 12)}…` : part}`,
+      );
     }
     values.add(value);
   }
@@ -505,14 +554,14 @@ export function contextSections(report: AssembleReport): ContextSections {
 export function answerPresent(
   output: string,
   report: AssembleReport,
-  query: { expected: string[]; answer?: string }
+  query: { expected: string[]; answer?: string },
 ): boolean {
   if (query.answer !== undefined) {
     const squash = (t: string) => t.toLowerCase().replace(/\s+/g, " ");
     return squash(output).includes(squash(query.answer).trim());
   }
   return query.expected.some(
-    (path) => report.results.includes(path) || path === report.identity || path === report.focus
+    (path) => report.results.includes(path) || path === report.identity || path === report.focus,
   );
 }
 
@@ -552,7 +601,10 @@ function contentWords(text: string): Map<string, string> {
  * `expected` paths are checked; a selector resolves only at run time.
  * `titleOf` returns null for a path it cannot read, which is not a finding.
  */
-export function titleLeaks(queries: EvalQuery[], titleOf: (path: string) => string | null): string[] {
+export function titleLeaks(
+  queries: EvalQuery[],
+  titleOf: (path: string) => string | null,
+): string[] {
   const findings: string[] = [];
   for (const query of queries) {
     if (query.class !== PARAPHRASE_CLASS || !query.expected) continue;
@@ -562,7 +614,9 @@ export function titleLeaks(queries: EvalQuery[], titleOf: (path: string) => stri
       if (title === null) continue;
       const shared = [...contentWords(title).keys()].filter((key) => words.has(key));
       if (shared.length > 0) {
-        findings.push(`${query.id}: shares ${shared.map((key) => `"${words.get(key)}"`).join(", ")} with the title of ${path}`);
+        findings.push(
+          `${query.id}: shares ${shared.map((key) => `"${words.get(key)}"`).join(", ")} with the title of ${path}`,
+        );
       }
     }
   }

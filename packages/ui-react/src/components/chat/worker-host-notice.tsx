@@ -29,13 +29,23 @@ function WorkerHostNoticeView({ requirement, checking, onCheck }: WorkerHostNoti
     <div className="mb-2 flex items-start gap-2" role="status" data-worker-host-notice="">
       <div className="min-w-0 flex-1">
         <Callout tone="amber" variant="boxed" icon="attention">
-          <strong className="font-semibold text-foreground">This server can't run agent turns.</strong>{" "}
-          Its host lacks what the agent sandbox needs: <span data-worker-host-requirement="">{requirement}</span>.{" "}
+          <strong className="font-semibold text-foreground">
+            This server can't run agent turns.
+          </strong>{" "}
+          Its host lacks what the agent sandbox needs:{" "}
+          <span data-worker-host-requirement="">{requirement}</span>.{" "}
           <ProseLink href={WORKER_HOST_DOCS_URL}>Fix the host</ProseLink>
         </Callout>
       </div>
-      <Button label={checking ? "Checking…" : "Check again"} tone="quiet" size="sm" block={false} disabled={checking}
-        reach onClick={onCheck} />
+      <Button
+        label={checking ? "Checking…" : "Check again"}
+        tone="quiet"
+        size="sm"
+        block={false}
+        disabled={checking}
+        reach
+        onClick={onCheck}
+      />
     </div>
   );
 }
@@ -49,9 +59,9 @@ function RootServerNoticeView() {
   return (
     <div className="mb-2" role="status" data-root-server-notice="">
       <Callout tone="amber" variant="boxed" icon="attention">
-        <strong className="font-semibold text-foreground">This server runs as root.</strong>{" "}
-        Agent turns can read root-owned files and connect to root-owned and abstract Unix sockets on its host.{" "}
-        <ProseLink href={ROOT_SERVER_DOCS_URL}>Run it as a non-root user</ProseLink>
+        <strong className="font-semibold text-foreground">This server runs as root.</strong> Agent
+        turns can read root-owned files and connect to root-owned and abstract Unix sockets on its
+        host. <ProseLink href={ROOT_SERVER_DOCS_URL}>Run it as a non-root user</ProseLink>
       </Callout>
     </div>
   );
@@ -66,8 +76,13 @@ export function WorkerHostNotice() {
   const ordinary = status?.ordinary;
   return (
     <>
-      {ordinary && !ordinary.available
-        && <WorkerHostNoticeView requirement={ordinary.requirement} checking={checking} onCheck={check} />}
+      {ordinary && !ordinary.available && (
+        <WorkerHostNoticeView
+          requirement={ordinary.requirement}
+          checking={checking}
+          onCheck={check}
+        />
+      )}
       {status?.rootServer && <RootServerNoticeView />}
     </>
   );

@@ -8,7 +8,17 @@
 import { registerSmokeSettingsDom, unregisterSmokeSettingsDom } from "./smoke-settings-dom.js";
 registerSmokeSettingsDom();
 
-import { installSmokeHarness, changeControlledInput, deferred, flushPromises, policyFactsResponse, principalResponse, render, usePrincipalStore, useUIStore } from "./smoke-harness.js";
+import {
+  installSmokeHarness,
+  changeControlledInput,
+  deferred,
+  flushPromises,
+  policyFactsResponse,
+  principalResponse,
+  render,
+  usePrincipalStore,
+  useUIStore,
+} from "./smoke-harness.js";
 import { PushSwitch } from "../../src/components/activity/push-switch.js";
 import { LoginForm } from "../../src/components/connectivity/login-form.js";
 import { PasskeyList } from "../../src/components/settings/passkey-list.js";
@@ -26,7 +36,10 @@ import { AccountsList } from "../../src/components/settings/pi-accounts-list.js"
 import { ToolPermissionsList } from "../../src/components/settings/tool-permissions-list.js";
 import { ModelsCatalogView } from "../../src/components/settings/models-list.js";
 import { AddForm } from "../../src/components/quick-actions/add-form.js";
-import { BriefingOutput, StreamingOutput } from "../../src/components/quick-actions/streaming-output.js";
+import {
+  BriefingOutput,
+  StreamingOutput,
+} from "../../src/components/quick-actions/streaming-output.js";
 import { DevicesAgentsTab } from "../../src/components/settings/devices-agents-tab.js";
 import { SettingsPanel } from "../../src/components/settings/settings-panel.js";
 import { AppShell } from "../../src/components/layout/app-shell.js";
@@ -58,7 +71,8 @@ function withPolicyFacts(request: typeof fetch): typeof fetch {
   return ((input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     return new URL(url, "https://ithaca.example").pathname === "/api/agent-policy"
-      ? Promise.resolve(policyFactsResponse()) : request(input, init);
+      ? Promise.resolve(policyFactsResponse())
+      : request(input, init);
   }) as typeof fetch;
 }
 
@@ -93,7 +107,7 @@ describe("DevicesAgentsTab", () => {
     const page = render(
       <AppShell>
         <DevicesAgentsTab active />
-      </AppShell>
+      </AppShell>,
     );
     await act(flushPromises);
 
@@ -156,7 +170,7 @@ describe("DevicesAgentsTab", () => {
                 last_seen_at: null,
                 is_own: false,
               },
-            ]
+            ],
       );
     }) as typeof fetch);
     const copied: string[] = [];
@@ -168,7 +182,7 @@ describe("DevicesAgentsTab", () => {
     const page = render(
       <AppShell>
         <DevicesAgentsTab active />
-      </AppShell>
+      </AppShell>,
     );
     await act(flushPromises);
     changeControlledInput(page.getByLabelText("Label") as HTMLInputElement, "Release helper");
@@ -199,16 +213,20 @@ describe("DevicesAgentsTab", () => {
     page.rerender(
       <AppShell>
         <DevicesAgentsTab active={false} />
-      </AppShell>
+      </AppShell>,
     );
     page.rerender(
       <AppShell>
         <DevicesAgentsTab active />
-      </AppShell>
+      </AppShell>,
     );
     await act(flushPromises);
     expect(page.queryByText("one-time-secret-value")).toBeNull();
-    expect(requests.some(({ init }) => init?.body === JSON.stringify({ label: "Release helper", ttlDays: 7 }))).toBe(true);
+    expect(
+      requests.some(
+        ({ init }) => init?.body === JSON.stringify({ label: "Release helper", ttlDays: 7 }),
+      ),
+    ).toBe(true);
   });
 
   test("mounts the one-time value at the shell, which outlives the panel's own close control", async () => {
@@ -233,7 +251,10 @@ describe("DevicesAgentsTab", () => {
 
     const dialog = page.getByRole("alertdialog");
     expect(page.container.contains(dialog), "credential belongs to the app shell").toBe(true);
-    expect(dialog.closest('[data-panel="Settings"], section[aria-label="Settings"]'), "credential outlives the Settings subtree").toBeNull();
+    expect(
+      dialog.closest('[data-panel="Settings"], section[aria-label="Settings"]'),
+      "credential outlives the Settings subtree",
+    ).toBeNull();
     expect(page.getByText("protected-one-time-value")).toBeTruthy();
     // The test DOM takes the desktop pane (its window is 1024px wide), whose
     // Close control is live even while the credential is unacknowledged: the
@@ -286,7 +307,7 @@ describe("DevicesAgentsTab", () => {
           label: "Delayed agent",
           expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
           cookie: "delayed-one-time-value",
-        })
+        }),
       );
       await flushPromises();
     });
@@ -313,7 +334,9 @@ describe("DevicesAgentsTab", () => {
 
     // Rail Settings is the current destination and never closes (D52 N3), so
     // the panel is left through another destination.
-    const rail = page.container.querySelector<HTMLElement>('nav[aria-label="Primary"].tablet\\:flex')!;
+    const rail = page.container.querySelector<HTMLElement>(
+      'nav[aria-label="Primary"].tablet\\:flex',
+    )!;
     const chatButton = within(rail).getByRole("tab", { name: /^Chat/ });
     chatButton.focus();
     expect(document.activeElement).toBe(chatButton);
@@ -331,7 +354,7 @@ describe("DevicesAgentsTab", () => {
           label: "Sidebar agent",
           expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
           cookie: "sidebar-one-time-value",
-        })
+        }),
       );
       await flushPromises();
     });
@@ -393,7 +416,7 @@ describe("DevicesAgentsTab", () => {
     const deletesBeforeOwn = requests.filter(({ method }) => method === "DELETE").length;
     fireEvent.click(page.getByRole("button", { name: "Revoke Current laptop" }));
     expect(confirmations[1]).toContain(
-      "This device will be signed out immediately, and you will return to sign in"
+      "This device will be signed out immediately, and you will return to sign in",
     );
     expect(requests.filter(({ method }) => method === "DELETE")).toHaveLength(deletesBeforeOwn);
   });
@@ -424,14 +447,17 @@ describe("DevicesAgentsTab", () => {
 
   test("explains ambient auth instead of showing a broken or empty list", async () => {
     globalThis.fetch = withPolicyFacts((async (_input: RequestInfo | URL) =>
-      Response.json({ error: "Principal management is not enabled" }, { status: 400 })) as typeof fetch);
+      Response.json(
+        { error: "Principal management is not enabled" },
+        { status: 400 },
+      )) as typeof fetch);
 
     const page = render(<DevicesAgentsTab active />);
     await act(flushPromises);
     expect(
       page.getByText(
-        "Devices and agents can only be managed when password authentication is enabled."
-      )
+        "Devices and agents can only be managed when password authentication is enabled.",
+      ),
     ).toBeTruthy();
     expect(page.queryByText("No active devices or agents.")).toBeNull();
   });
@@ -481,15 +507,27 @@ describe("PushSwitch", () => {
 
 describe("LoginForm", () => {
   test("renders the methods it is given and reports every intent through props", () => {
-    const onPassword = mock(() => {}); const onPasskey = mock(() => {}); const onPasswordChange = mock(() => {});
+    const onPassword = mock(() => {});
+    const onPasskey = mock(() => {});
+    const onPasswordChange = mock(() => {});
     const both = render(
-      <LoginForm appName="Example brain" methods={{ password: true, passkey: true }} password="" busy={false} error={null}
-        onPasswordChange={onPasswordChange} onPassword={onPassword} onPasskey={onPasskey} />,
+      <LoginForm
+        appName="Example brain"
+        methods={{ password: true, passkey: true }}
+        password=""
+        busy={false}
+        error={null}
+        onPasswordChange={onPasswordChange}
+        onPassword={onPassword}
+        onPasskey={onPasskey}
+      />,
     );
     expect(both.getByRole("heading", { name: "Example brain" })).toBeTruthy();
     expect(both.getByText("Use your passkey or enter the password.")).toBeTruthy();
     // No password typed: sign-in is dimmed and inert, the passkey route is live.
-    expect(both.getByRole("button", { name: "Sign in" }).getAttribute("aria-disabled")).toBe("true");
+    expect(both.getByRole("button", { name: "Sign in" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     fireEvent.click(both.getByRole("button", { name: "Sign in" }));
     expect(onPassword).not.toHaveBeenCalled();
     fireEvent.click(both.getByRole("button", { name: "Sign in with a passkey" }));
@@ -499,8 +537,16 @@ describe("LoginForm", () => {
     both.unmount();
 
     const typed = render(
-      <LoginForm appName="Example brain" methods={{ password: true, passkey: false }} password="secret" busy={false} error="Wrong password"
-        onPasswordChange={onPasswordChange} onPassword={onPassword} onPasskey={onPasskey} />,
+      <LoginForm
+        appName="Example brain"
+        methods={{ password: true, passkey: false }}
+        password="secret"
+        busy={false}
+        error="Wrong password"
+        onPasswordChange={onPasswordChange}
+        onPassword={onPassword}
+        onPasskey={onPasskey}
+      />,
     );
     expect(typed.queryByRole("button", { name: "Sign in with a passkey" })).toBeNull();
     expect(typed.getByRole("alert").textContent).toContain("Wrong password");
@@ -512,17 +558,35 @@ describe("LoginForm", () => {
     typed.unmount();
 
     const only = render(
-      <LoginForm appName="Example brain" methods={{ password: false, passkey: true }} password="" busy={true} error={null}
-        onPasswordChange={onPasswordChange} onPassword={onPassword} onPasskey={onPasskey} />,
+      <LoginForm
+        appName="Example brain"
+        methods={{ password: false, passkey: true }}
+        password=""
+        busy={true}
+        error={null}
+        onPasswordChange={onPasswordChange}
+        onPassword={onPassword}
+        onPasskey={onPasskey}
+      />,
     );
     expect(only.queryByPlaceholderText("Password")).toBeNull();
     expect(only.getByText("Sign in with your passkey.")).toBeTruthy();
-    expect(only.getByRole("button", { name: "Sign in with a passkey" }).getAttribute("aria-disabled")).toBe("true");
+    expect(
+      only.getByRole("button", { name: "Sign in with a passkey" }).getAttribute("aria-disabled"),
+    ).toBe("true");
     only.unmount();
 
     const none = render(
-      <LoginForm appName="Example brain" methods={{ password: false, passkey: false }} password="" busy={false} error={null}
-        onPasswordChange={onPasswordChange} onPassword={onPassword} onPasskey={onPasskey} />,
+      <LoginForm
+        appName="Example brain"
+        methods={{ password: false, passkey: false }}
+        password=""
+        busy={false}
+        error={null}
+        onPasswordChange={onPasswordChange}
+        onPassword={onPassword}
+        onPasskey={onPasskey}
+      />,
     );
     expect(none.getByText(/Password login is disabled/)).toBeTruthy();
     none.unmount();
@@ -533,22 +597,50 @@ describe("LoginForm", () => {
 
 describe("WebSearchChain", () => {
   const provider = (over: Record<string, unknown>) => ({
-    id: "search", label: "Search", enabled: false, hasKeyField: true, keyConfigured: false, keyFromEnv: false,
-    keyless: false, costNote: "Free", blurb: "Search provider", ...over,
+    id: "search",
+    label: "Search",
+    enabled: false,
+    hasKeyField: true,
+    keyConfigured: false,
+    keyFromEnv: false,
+    keyless: false,
+    costNote: "Free",
+    blurb: "Search provider",
+    ...over,
   });
   const handlers = () => ({
-    onToggle: mock((_id: string) => {}), onToggleKey: mock((_id: string) => {}), onKeyDraft: mock((_v: string) => {}),
-    onSaveKey: mock((_id: string) => {}), onClearKey: mock((_id: string) => {}), onClearOverride: mock(() => {}),
+    onToggle: mock((_id: string) => {}),
+    onToggleKey: mock((_id: string) => {}),
+    onKeyDraft: mock((_v: string) => {}),
+    onSaveKey: mock((_id: string) => {}),
+    onClearKey: mock((_id: string) => {}),
+    onClearOverride: mock(() => {}),
   });
 
   test("keyless providers can enable, configured providers can disable, and missing keys block enable", () => {
     const h = handlers();
-    const config = { configured: true, order: ["paid"], overriddenBy: null, appliesTo: ["pi-1"], providers: [
-      provider({ id: "free", label: "Free search", keyless: true }),
-      provider({ id: "paid", label: "Paid search", enabled: true, costNote: "Paid" }),
-      provider({ id: "bare", label: "Bare search" }),
-    ] };
-    const view = render(<WebSearchChain config={config} busy={false} error={null} openKey={null} keyDraft="" savedFlash={false} {...h} />);
+    const config = {
+      configured: true,
+      order: ["paid"],
+      overriddenBy: null,
+      appliesTo: ["pi-1"],
+      providers: [
+        provider({ id: "free", label: "Free search", keyless: true }),
+        provider({ id: "paid", label: "Paid search", enabled: true, costNote: "Paid" }),
+        provider({ id: "bare", label: "Bare search" }),
+      ],
+    };
+    const view = render(
+      <WebSearchChain
+        config={config}
+        busy={false}
+        error={null}
+        openKey={null}
+        keyDraft=""
+        savedFlash={false}
+        {...h}
+      />,
+    );
     expect(view.getByText(/Applies to/).textContent).toContain("pi-1");
     expect(view.getByText("Order:").parentElement?.textContent).toContain("Paid search");
     const free = view.getByRole("switch", { name: "Enable Free search for web search" });
@@ -571,12 +663,28 @@ describe("WebSearchChain", () => {
 
   test("the open key editor saves and clears by provider, and the override warning clears the pin", () => {
     const h = handlers();
-    const config = { configured: true, order: [], overriddenBy: "pinned-search", appliesTo: [], providers: [
-      provider({ keyConfigured: true, enabled: true }),
-    ] };
-    const view = render(<WebSearchChain config={config} busy={false} error="Could not save" openKey="search" keyDraft="new-key" savedFlash={false} {...h} />);
+    const config = {
+      configured: true,
+      order: [],
+      overriddenBy: "pinned-search",
+      appliesTo: [],
+      providers: [provider({ keyConfigured: true, enabled: true })],
+    };
+    const view = render(
+      <WebSearchChain
+        config={config}
+        busy={false}
+        error="Could not save"
+        openKey="search"
+        keyDraft="new-key"
+        savedFlash={false}
+        {...h}
+      />,
+    );
     expect(view.getByText("Could not save")).toBeTruthy();
-    expect(view.getByRole("button", { name: "Key stored" }).getAttribute("aria-expanded")).toBe("true");
+    expect(view.getByRole("button", { name: "Key stored" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
     fireEvent.click(view.getByRole("button", { name: "Save" }));
     expect(h.onSaveKey).toHaveBeenCalledWith("search");
     fireEvent.click(view.getByRole("button", { name: "Clear" }));
@@ -587,10 +695,22 @@ describe("WebSearchChain", () => {
     expect(h.onKeyDraft).toHaveBeenCalledWith("typed");
     view.unmount();
 
-    const busy = render(<WebSearchChain config={config} busy={true} error={null} openKey="search" keyDraft="new-key" savedFlash={false} {...h} />);
+    const busy = render(
+      <WebSearchChain
+        config={config}
+        busy={true}
+        error={null}
+        openKey="search"
+        keyDraft="new-key"
+        savedFlash={false}
+        {...h}
+      />,
+    );
     expect(busy.getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
     expect(busy.getByRole("button", { name: "Clear" }).getAttribute("aria-disabled")).toBe("true");
-    expect(busy.getByRole("button", { name: "Use the chain instead" }).getAttribute("aria-disabled")).toBe("true");
+    expect(
+      busy.getByRole("button", { name: "Use the chain instead" }).getAttribute("aria-disabled"),
+    ).toBe("true");
     busy.unmount();
   });
 });
@@ -599,18 +719,51 @@ describe("WebSearchChain", () => {
 
 describe("PasskeyList", () => {
   const cred = (over: Partial<PasskeySummary>): PasskeySummary => ({
-    id: "k1", label: "Laptop", rpId: "brain.local", createdAt: 1, lastUsedAt: null, backedUp: false,
-    deviceType: "singleDevice", transports: [], aaguid: null, ...over,
+    id: "k1",
+    label: "Laptop",
+    rpId: "brain.local",
+    createdAt: 1,
+    lastUsedAt: null,
+    backedUp: false,
+    deviceType: "singleDevice",
+    transports: [],
+    aaguid: null,
+    ...over,
   });
-  const handlers = () => ({ onAdd: mock(() => {}), onRename: mock((_id: string, _l: string) => {}), onDelete: mock((_id: string) => {}), onSignOut: mock(() => {}) });
+  const handlers = () => ({
+    onAdd: mock(() => {}),
+    onRename: mock((_id: string, _l: string) => {}),
+    onDelete: mock((_id: string) => {}),
+    onSignOut: mock(() => {}),
+  });
 
   test("status decides the list, the empty state and whether Add is offered", () => {
     const h = handlers();
-    const loading = render(<PasskeyList credentials={[]} status="loading" busy={false} error={null} supported hostname="brain.local" {...h} />);
+    const loading = render(
+      <PasskeyList
+        credentials={[]}
+        status="loading"
+        busy={false}
+        error={null}
+        supported
+        hostname="brain.local"
+        {...h}
+      />,
+    );
     expect(loading.queryByText("No passkeys yet.")).toBeNull();
     loading.unmount();
 
-    const empty = render(<PasskeyList credentials={[]} status="ready" busy={false} error={null} supported hostname="brain.local" {...h} />);
+    const empty = render(
+      <PasskeyList
+        credentials={[]}
+        status="ready"
+        busy={false}
+        error={null}
+        supported
+        hostname="brain.local"
+        {...h}
+      />,
+    );
     expect(empty.getByText("No passkeys yet.")).toBeTruthy();
     fireEvent.click(empty.getByRole("button", { name: "Add a passkey" }));
     expect(h.onAdd).toHaveBeenCalledTimes(1);
@@ -618,13 +771,33 @@ describe("PasskeyList", () => {
     expect(h.onSignOut).toHaveBeenCalledTimes(1);
     empty.unmount();
 
-    const off = render(<PasskeyList credentials={[]} status="unavailable" busy={false} error="boom" supported hostname="brain.local" {...h} />);
+    const off = render(
+      <PasskeyList
+        credentials={[]}
+        status="unavailable"
+        busy={false}
+        error="boom"
+        supported
+        hostname="brain.local"
+        {...h}
+      />,
+    );
     expect(off.queryByRole("button", { name: "Add a passkey" })).toBeNull();
     expect(off.getByText(/password auth mode/)).toBeTruthy();
     expect(off.getByRole("alert").textContent).toBe("boom");
     off.unmount();
 
-    const noWebAuthn = render(<PasskeyList credentials={[]} status="ready" busy={false} error={null} supported={false} hostname="brain.local" {...h} />);
+    const noWebAuthn = render(
+      <PasskeyList
+        credentials={[]}
+        status="ready"
+        busy={false}
+        error={null}
+        supported={false}
+        hostname="brain.local"
+        {...h}
+      />,
+    );
     expect(noWebAuthn.getByText(/does not support passkeys/)).toBeTruthy();
     noWebAuthn.unmount();
   });
@@ -632,9 +805,22 @@ describe("PasskeyList", () => {
   test("rows rename by id, remove by id, and badge a credential from another host", () => {
     const h = handlers();
     const view = render(
-      <PasskeyList credentials={[cred({}), cred({ id: "k2", label: "Phone", rpId: "other.example", backedUp: true })]} status="ready" busy={true} error={null} supported hostname="brain.local" {...h} />,
+      <PasskeyList
+        credentials={[
+          cred({}),
+          cred({ id: "k2", label: "Phone", rpId: "other.example", backedUp: true }),
+        ]}
+        status="ready"
+        busy={true}
+        error={null}
+        supported
+        hostname="brain.local"
+        {...h}
+      />,
     );
-    expect(view.getByRole("button", { name: "Adding a passkey…" }).getAttribute("aria-disabled")).toBe("true");
+    expect(
+      view.getByRole("button", { name: "Adding a passkey…" }).getAttribute("aria-disabled"),
+    ).toBe("true");
     expect(view.getByText("other.example")).toBeTruthy();
     expect(view.getByText("synced")).toBeTruthy();
     expect(view.queryByText("brain.local")).toBeNull();
@@ -651,18 +837,48 @@ describe("PasskeyList", () => {
 /* ── S6: the skills list and editor render from props alone ─────────────── */
 
 describe("SkillsList and SkillEditor", () => {
-  const entry = (name: string, over: Partial<SkillEntry> = {}): SkillEntry => ({ name, description: `${name} description`, source: "custom", enabled: true, ...over });
+  const entry = (name: string, over: Partial<SkillEntry> = {}): SkillEntry => ({
+    name,
+    description: `${name} description`,
+    source: "custom",
+    enabled: true,
+    ...over,
+  });
   const handlers = () => ({
-    onNewName: mock((_v: string) => {}), onCreate: mock(() => {}), onGithubSource: mock((_v: string) => {}), onOverwrite: mock((_v: boolean) => {}),
-    onInstallZip: mock((_f: File) => {}), onInstallGitHub: mock(() => {}), onOpen: mock((_s: SkillEntry) => {}), onToggle: mock((_s: SkillEntry) => {}), onRemove: mock((_s: SkillEntry) => {}),
+    onNewName: mock((_v: string) => {}),
+    onCreate: mock(() => {}),
+    onGithubSource: mock((_v: string) => {}),
+    onOverwrite: mock((_v: boolean) => {}),
+    onInstallZip: mock((_f: File) => {}),
+    onInstallGitHub: mock(() => {}),
+    onOpen: mock((_s: SkillEntry) => {}),
+    onToggle: mock((_s: SkillEntry) => {}),
+    onRemove: mock((_s: SkillEntry) => {}),
   });
 
   test("the list names the skill every row control is about, and gates on busy", () => {
     const h = handlers();
-    const skills = [entry("alpha"), entry("beta", { enabled: false, warning: "no description" }), entry("shipped", { source: "builtin" })];
+    const skills = [
+      entry("alpha"),
+      entry("beta", { enabled: false, warning: "no description" }),
+      entry("shipped", { source: "builtin" }),
+    ];
     const view = render(
-      <SkillsList skills={skills} busy={null} installing={false} error={null} warning={null} outcomes={[{ name: "x", status: "installed", files: 2 }, { name: "y", status: "skipped", reason: "exists" }]}
-        newName="new-one" githubSource="" overwrite={false} {...h} />,
+      <SkillsList
+        skills={skills}
+        busy={null}
+        installing={false}
+        error={null}
+        warning={null}
+        outcomes={[
+          { name: "x", status: "installed", files: 2 },
+          { name: "y", status: "skipped", reason: "exists" },
+        ]}
+        newName="new-one"
+        githubSource=""
+        overwrite={false}
+        {...h}
+      />,
     );
     expect(view.getByText("disabled")).toBeTruthy();
     expect(view.getByText("⚠ no description")).toBeTruthy();
@@ -671,7 +887,9 @@ describe("SkillsList and SkillEditor", () => {
     fireEvent.click(view.getByRole("button", { name: "Create" }));
     expect(h.onCreate).toHaveBeenCalledTimes(1);
     // Install needs a source: the button is inert until one is typed.
-    expect(view.getByRole("button", { name: "Install" }).getAttribute("aria-disabled")).toBe("true");
+    expect(view.getByRole("button", { name: "Install" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     fireEvent.click(view.getByRole("button", { name: "Edit beta SKILL.md" }));
     expect(h.onOpen).toHaveBeenLastCalledWith(skills[1]);
     fireEvent.click(view.getByRole("switch", { name: "Enable beta on all backends" }));
@@ -683,17 +901,44 @@ describe("SkillsList and SkillEditor", () => {
     view.unmount();
 
     const busy = render(
-      <SkillsList skills={[entry("alpha")]} busy="alpha" installing={true} error="failed" warning="careful" outcomes={null}
-        newName="" githubSource="example/skills" overwrite={true} {...h} />,
+      <SkillsList
+        skills={[entry("alpha")]}
+        busy="alpha"
+        installing={true}
+        error="failed"
+        warning="careful"
+        outcomes={null}
+        newName=""
+        githubSource="example/skills"
+        overwrite={true}
+        {...h}
+      />,
     );
     expect(busy.getByText("failed")).toBeTruthy();
     expect(busy.getByText("careful")).toBeTruthy();
-    expect((busy.getByRole("button", { name: "Edit alpha SKILL.md" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(busy.getByRole("button", { name: "Install" }).getAttribute("aria-disabled")).toBe("true");
+    expect(
+      (busy.getByRole("button", { name: "Edit alpha SKILL.md" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(busy.getByRole("button", { name: "Install" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     expect(busy.getByRole("button", { name: "Create" }).getAttribute("aria-disabled")).toBe("true");
     busy.unmount();
 
-    const empty = render(<SkillsList skills={[]} busy={null} installing={false} error={null} warning={null} outcomes={null} newName="" githubSource="a/b" overwrite={false} {...h} />);
+    const empty = render(
+      <SkillsList
+        skills={[]}
+        busy={null}
+        installing={false}
+        error={null}
+        warning={null}
+        outcomes={null}
+        newName=""
+        githubSource="a/b"
+        overwrite={false}
+        {...h}
+      />,
+    );
     expect(empty.getByText("No custom skills yet.")).toBeTruthy();
     fireEvent.click(empty.getByRole("button", { name: "Install" }));
     expect(h.onInstallGitHub).toHaveBeenCalledTimes(1);
@@ -701,8 +946,22 @@ describe("SkillsList and SkillEditor", () => {
   });
 
   test("the editor edits, saves and closes; a built-in is read-only with no Save", () => {
-    const onChange = mock((_c: string) => {}); const onSave = mock(() => {}); const onClose = mock(() => {});
-    const view = render(<SkillEditor name="alpha" content="# alpha" isNew={false} readOnly={false} saving={false} error={null} onChange={onChange} onSave={onSave} onClose={onClose} />);
+    const onChange = mock((_c: string) => {});
+    const onSave = mock(() => {});
+    const onClose = mock(() => {});
+    const view = render(
+      <SkillEditor
+        name="alpha"
+        content="# alpha"
+        isNew={false}
+        readOnly={false}
+        saving={false}
+        error={null}
+        onChange={onChange}
+        onSave={onSave}
+        onClose={onClose}
+      />,
+    );
     changeControlledInput(view.getByLabelText("SKILL.md") as HTMLInputElement, "# alpha\nmore");
     expect(onChange).toHaveBeenCalledWith("# alpha\nmore");
     fireEvent.click(view.getByRole("button", { name: "Save" }));
@@ -711,16 +970,42 @@ describe("SkillsList and SkillEditor", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     view.unmount();
 
-    const ro = render(<SkillEditor name="shipped" content="# shipped" isNew={false} readOnly saving={false} error="nope" onChange={onChange} onSave={onSave} onClose={onClose} />);
+    const ro = render(
+      <SkillEditor
+        name="shipped"
+        content="# shipped"
+        isNew={false}
+        readOnly
+        saving={false}
+        error="nope"
+        onChange={onChange}
+        onSave={onSave}
+        onClose={onClose}
+      />,
+    );
     expect(ro.queryByRole("button", { name: "Save" })).toBeNull();
     expect(ro.getByText("built-in · read-only")).toBeTruthy();
     expect((ro.getByLabelText("SKILL.md") as HTMLTextAreaElement).readOnly).toBe(true);
     expect(ro.getByText("nope")).toBeTruthy();
     ro.unmount();
 
-    const saving = render(<SkillEditor name="new" content="" isNew readOnly={false} saving error={null} onChange={onChange} onSave={onSave} onClose={onClose} />);
+    const saving = render(
+      <SkillEditor
+        name="new"
+        content=""
+        isNew
+        readOnly={false}
+        saving
+        error={null}
+        onChange={onChange}
+        onSave={onSave}
+        onClose={onClose}
+      />,
+    );
     expect(saving.getByText("New skill")).toBeTruthy();
-    expect(saving.getByRole("button", { name: "Saving…" }).getAttribute("aria-disabled")).toBe("true");
+    expect(saving.getByRole("button", { name: "Saving…" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     saving.unmount();
   });
 });
@@ -729,21 +1014,54 @@ describe("SkillsList and SkillEditor", () => {
 
 describe("AddForm", () => {
   const draft = { content: "", title: "", type: "", tags: "" };
-  const handlers = () => ({ onDraft: mock((_p: Partial<typeof draft>) => {}), onSave: mock(() => {}), onRetryIndex: mock(() => {}), onAddAnother: mock(() => {}), onClose: mock(() => {}) });
+  const handlers = () => ({
+    onDraft: mock((_p: Partial<typeof draft>) => {}),
+    onSave: mock(() => {}),
+    onRetryIndex: mock(() => {}),
+    onAddAnother: mock(() => {}),
+    onClose: mock(() => {}),
+  });
   const ref = { current: null };
 
   test("the form gates Add on content, saves on Ctrl+Enter, and shows the error banner", () => {
     const h = handlers();
-    const empty = render(<AddForm state="editing" draft={draft} knownTypes={["note", "talk"]} error="" savedPath="" indexed={undefined} indexing={false} contentRef={ref} {...h} />);
+    const empty = render(
+      <AddForm
+        state="editing"
+        draft={draft}
+        knownTypes={["note", "talk"]}
+        error=""
+        savedPath=""
+        indexed={undefined}
+        indexing={false}
+        contentRef={ref}
+        {...h}
+      />,
+    );
     expect(empty.getByRole("button", { name: "Add" }).getAttribute("aria-disabled")).toBe("true");
     expect(empty.container.querySelector('option[value="talk"]')).not.toBeNull();
-    changeControlledInput(empty.getByPlaceholderText("What do you want to remember?") as HTMLTextAreaElement, "Remember");
+    changeControlledInput(
+      empty.getByPlaceholderText("What do you want to remember?") as HTMLTextAreaElement,
+      "Remember",
+    );
     expect(h.onDraft).toHaveBeenCalledWith({ content: "Remember" });
     fireEvent.click(empty.getByRole("button", { name: "Cancel" }));
     expect(h.onClose).toHaveBeenCalledTimes(1);
     empty.unmount();
 
-    const typed = render(<AddForm state="error" draft={{ ...draft, content: "Remember" }} knownTypes={[]} error="disk full" savedPath="" indexed={undefined} indexing={false} contentRef={ref} {...h} />);
+    const typed = render(
+      <AddForm
+        state="error"
+        draft={{ ...draft, content: "Remember" }}
+        knownTypes={[]}
+        error="disk full"
+        savedPath=""
+        indexed={undefined}
+        indexing={false}
+        contentRef={ref}
+        {...h}
+      />,
+    );
     expect(typed.getByRole("alert").textContent).toContain("disk full");
     fireEvent.click(typed.getByRole("button", { name: "Add" }));
     expect(h.onSave).toHaveBeenCalledTimes(1);
@@ -751,14 +1069,40 @@ describe("AddForm", () => {
     expect(h.onSave).toHaveBeenCalledTimes(2);
     typed.unmount();
 
-    const saving = render(<AddForm state="saving" draft={{ ...draft, content: "Remember" }} knownTypes={[]} error="" savedPath="" indexed={undefined} indexing={false} contentRef={ref} {...h} />);
-    expect(saving.getByRole("button", { name: "Saving…" }).getAttribute("aria-disabled")).toBe("true");
+    const saving = render(
+      <AddForm
+        state="saving"
+        draft={{ ...draft, content: "Remember" }}
+        knownTypes={[]}
+        error=""
+        savedPath=""
+        indexed={undefined}
+        indexing={false}
+        contentRef={ref}
+        {...h}
+      />,
+    );
+    expect(saving.getByRole("button", { name: "Saving…" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     saving.unmount();
   });
 
   test("the receipt reads the three-valued indexed flag and offers the retry only when it is false", () => {
     const h = handlers();
-    const unindexed = render(<AddForm state="saved" draft={draft} knownTypes={[]} error="locked" savedPath="notes/x.md" indexed={false} indexing={false} contentRef={ref} {...h} />);
+    const unindexed = render(
+      <AddForm
+        state="saved"
+        draft={draft}
+        knownTypes={[]}
+        error="locked"
+        savedPath="notes/x.md"
+        indexed={false}
+        indexing={false}
+        contentRef={ref}
+        {...h}
+      />,
+    );
     expect(unindexed.getByText(/Saved, but not indexed/)).toBeTruthy();
     expect(unindexed.getByText("notes/x.md")).toBeTruthy();
     expect(unindexed.getByRole("status").textContent).toContain("locked");
@@ -770,16 +1114,54 @@ describe("AddForm", () => {
     expect(h.onClose).toHaveBeenCalledTimes(1);
     unindexed.unmount();
 
-    const indexing = render(<AddForm state="saved" draft={draft} knownTypes={[]} error="" savedPath="" indexed={false} indexing contentRef={ref} {...h} />);
-    expect(indexing.getByRole("button", { name: "Indexing…" }).getAttribute("aria-disabled")).toBe("true");
+    const indexing = render(
+      <AddForm
+        state="saved"
+        draft={draft}
+        knownTypes={[]}
+        error=""
+        savedPath=""
+        indexed={false}
+        indexing
+        contentRef={ref}
+        {...h}
+      />,
+    );
+    expect(indexing.getByRole("button", { name: "Indexing…" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     indexing.unmount();
 
-    const indexed = render(<AddForm state="saved" draft={draft} knownTypes={[]} error="" savedPath="" indexed contentRef={ref} indexing={false} {...h} />);
+    const indexed = render(
+      <AddForm
+        state="saved"
+        draft={draft}
+        knownTypes={[]}
+        error=""
+        savedPath=""
+        indexed
+        contentRef={ref}
+        indexing={false}
+        {...h}
+      />,
+    );
     expect(indexed.getByText(/Saved and indexed/)).toBeTruthy();
     expect(indexed.queryByRole("button", { name: "Retry indexing" })).toBeNull();
     indexed.unmount();
 
-    const unknown = render(<AddForm state="saved" draft={draft} knownTypes={[]} error="" savedPath="" indexed={undefined} contentRef={ref} indexing={false} {...h} />);
+    const unknown = render(
+      <AddForm
+        state="saved"
+        draft={draft}
+        knownTypes={[]}
+        error=""
+        savedPath=""
+        indexed={undefined}
+        contentRef={ref}
+        indexing={false}
+        {...h}
+      />,
+    );
     expect(unknown.getByText(/did not report/)).toBeTruthy();
     unknown.unmount();
   });
@@ -787,8 +1169,11 @@ describe("AddForm", () => {
 
 describe("StreamingOutput and BriefingOutput", () => {
   test("the stream view names its state, offers Cancel only while running, and lists the lines", () => {
-    const onCancel = mock(() => {}); const onClose = mock(() => {});
-    const running = render(<StreamingOutput state="running" lines={[]} onCancel={onCancel} onClose={onClose} />);
+    const onCancel = mock(() => {});
+    const onClose = mock(() => {});
+    const running = render(
+      <StreamingOutput state="running" lines={[]} onCancel={onCancel} onClose={onClose} />,
+    );
     expect(running.getByText("Running...")).toBeTruthy();
     expect(running.getByText("Starting...")).toBeTruthy();
     expect(running.queryByRole("button", { name: "Close" })).toBeNull();
@@ -796,7 +1181,14 @@ describe("StreamingOutput and BriefingOutput", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     running.unmount();
 
-    const done = render(<StreamingOutput state="success" lines={["one", "two"]} onCancel={onCancel} onClose={onClose} />);
+    const done = render(
+      <StreamingOutput
+        state="success"
+        lines={["one", "two"]}
+        onCancel={onCancel}
+        onClose={onClose}
+      />,
+    );
     expect(done.getByText("Complete")).toBeTruthy();
     expect(done.getByText("two")).toBeTruthy();
     expect(done.queryByText("Starting...")).toBeNull();
@@ -804,15 +1196,23 @@ describe("StreamingOutput and BriefingOutput", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     done.unmount();
 
-    for (const [state, text] of [["error", "Failed"], ["cancelled", "Cancelled"], ["idle", "Ready"]] as const) {
-      const v = render(<StreamingOutput state={state} lines={[]} onCancel={onCancel} onClose={onClose} />);
+    for (const [state, text] of [
+      ["error", "Failed"],
+      ["cancelled", "Cancelled"],
+      ["idle", "Ready"],
+    ] as const) {
+      const v = render(
+        <StreamingOutput state={state} lines={[]} onCancel={onCancel} onClose={onClose} />,
+      );
       expect(v.getByText(text)).toBeTruthy();
       v.unmount();
     }
   });
 
   test("the briefing loads behind a skeleton, then shows the content, an empty briefing or a failure with Retry", () => {
-    const onCancel = mock(() => {}); const onClose = mock(() => {}); const onRetry = mock(() => {});
+    const onCancel = mock(() => {});
+    const onClose = mock(() => {});
+    const onRetry = mock(() => {});
     const props = { onCancel, onClose, onRetry };
     const loading = render(<BriefingOutput state="loading" content={<p>never</p>} {...props} />);
     expect(loading.getByText("Reading the briefing...")).toBeTruthy();
@@ -821,7 +1221,9 @@ describe("StreamingOutput and BriefingOutput", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     loading.unmount();
 
-    const done = render(<BriefingOutput state="done" content={<p>Ithaca by Thursday</p>} {...props} />);
+    const done = render(
+      <BriefingOutput state="done" content={<p>Ithaca by Thursday</p>} {...props} />,
+    );
     expect(done.getByText("Ithaca by Thursday")).toBeTruthy();
     expect(done.queryByRole("button", { name: "Retry" })).toBeNull();
     done.unmount();
@@ -831,7 +1233,14 @@ describe("StreamingOutput and BriefingOutput", () => {
     expect(empty.queryByText("never")).toBeNull();
     empty.unmount();
 
-    const failed = render(<BriefingOutput state="error" error="brain briefing failed" content={<p>never</p>} {...props} />);
+    const failed = render(
+      <BriefingOutput
+        state="error"
+        error="brain briefing failed"
+        content={<p>never</p>}
+        {...props}
+      />,
+    );
     expect(failed.getByText("Briefing unavailable")).toBeTruthy();
     expect(failed.getByText("brain briefing failed")).toBeTruthy();
     fireEvent.click(failed.getByRole("button", { name: "Retry" }));
@@ -846,41 +1255,101 @@ describe("StreamingOutput and BriefingOutput", () => {
 
 describe("settings views", () => {
   test("the principal list: states, the mint form gated on a label, revoke by id", () => {
-    const h = { onLabel: mock((_v: string) => {}), onTtlDays: mock((_d: number) => {}), onMint: mock(() => {}), onRevoke: mock((_id: string) => {}) };
+    const h = {
+      onLabel: mock((_v: string) => {}),
+      onTtlDays: mock((_d: number) => {}),
+      onMint: mock(() => {}),
+      onRevoke: mock((_id: string) => {}),
+    };
     const rows = [
-      { id: "own", label: "Laptop", kind: "owner", isOwn: true, created: "2h ago", lastSeen: "5m ago", expires: "in 6d" },
-      { id: "agent", label: "Build agent", kind: "agent", isOwn: false, created: "1m ago", lastSeen: "Never", expires: "in 1d" },
+      {
+        id: "own",
+        label: "Laptop",
+        kind: "owner",
+        isOwn: true,
+        created: "2h ago",
+        lastSeen: "5m ago",
+        expires: "in 6d",
+      },
+      {
+        id: "agent",
+        label: "Build agent",
+        kind: "agent",
+        isOwn: false,
+        created: "1m ago",
+        lastSeen: "Never",
+        expires: "in 1d",
+      },
     ];
-    const view = render(<PrincipalList state="ready" principals={rows} error={null} label="" ttlDays={7} minting={false} {...h} />);
+    const view = render(
+      <PrincipalList
+        state="ready"
+        principals={rows}
+        error={null}
+        label=""
+        ttlDays={7}
+        minting={false}
+        {...h}
+      />,
+    );
     expect(view.getByText("This device")).toBeTruthy();
     expect(view.getByText("Agent")).toBeTruthy();
-    expect(view.getByRole("button", { name: "Create agent credential" }).getAttribute("aria-disabled")).toBe("true");
+    expect(
+      view.getByRole("button", { name: "Create agent credential" }).getAttribute("aria-disabled"),
+    ).toBe("true");
     fireEvent.click(view.getByRole("button", { name: "Revoke Build agent" }));
     expect(h.onRevoke).toHaveBeenCalledWith("agent");
     changeControlledInput(view.getByLabelText("Label") as HTMLInputElement, "Deploy agent");
     expect(h.onLabel).toHaveBeenCalledWith("Deploy agent");
     view.unmount();
 
-    const ready = render(<PrincipalList state="ready" principals={[]} error="mint failed" label="Deploy agent" ttlDays={7} minting={false} {...h} />);
+    const ready = render(
+      <PrincipalList
+        state="ready"
+        principals={[]}
+        error="mint failed"
+        label="Deploy agent"
+        ttlDays={7}
+        minting={false}
+        {...h}
+      />,
+    );
     expect(ready.getByText("No active devices or agents.")).toBeTruthy();
     expect(ready.getByRole("alert").textContent).toContain("mint failed");
     fireEvent.click(ready.getByRole("button", { name: "Create agent credential" }));
     expect(h.onMint).toHaveBeenCalledTimes(1);
     ready.unmount();
 
-    const off = render(<PrincipalList state="unavailable" principals={[]} error={null} label="" ttlDays={7} minting={false} {...h} />);
+    const off = render(
+      <PrincipalList
+        state="unavailable"
+        principals={[]}
+        error={null}
+        label=""
+        ttlDays={7}
+        minting={false}
+        {...h}
+      />,
+    );
     expect(off.getByText(/password authentication is enabled/)).toBeTruthy();
     expect(off.queryByRole("button", { name: "Create agent credential" })).toBeNull();
     off.unmount();
   });
 
   test("the accounts list: connect, disconnect, the device code, and a settled flow", () => {
-    const h = { onConnect: mock((_id: string) => {}), onDisconnect: mock((_id: string) => {}), onCancelFlow: mock(() => {}), onDismissFlow: mock(() => {}) };
+    const h = {
+      onConnect: mock((_id: string) => {}),
+      onDisconnect: mock((_id: string) => {}),
+      onCancelFlow: mock(() => {}),
+      onDismissFlow: mock(() => {}),
+    };
     const providers = [
       { providerId: "vendor", name: "Vendor", configured: false, oauth: true, source: null },
       { providerId: "other", name: "Other", configured: true, oauth: true, source: "stored" },
     ] as unknown as Parameters<typeof AccountsList>[0]["providers"];
-    const view = render(<AccountsList providers={providers} busy={null} flow={null} error={null} {...h} />);
+    const view = render(
+      <AccountsList providers={providers} busy={null} flow={null} error={null} {...h} />,
+    );
     expect(view.getByText("Not connected")).toBeTruthy();
     expect(view.getByText("Connected · stored")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Connect" }));
@@ -889,16 +1358,37 @@ describe("settings views", () => {
     expect(h.onDisconnect).toHaveBeenCalledWith("other");
     view.unmount();
 
-    const pending = { id: "f", providerId: "vendor", status: "pending", userCode: "ABCD-1234", verificationUri: "https://example.invalid/device", intervalSeconds: 5 } as unknown as NonNullable<Parameters<typeof AccountsList>[0]["flow"]>;
-    const waiting = render(<AccountsList providers={providers} busy={null} flow={pending} error={null} {...h} />);
+    const pending = {
+      id: "f",
+      providerId: "vendor",
+      status: "pending",
+      userCode: "ABCD-1234",
+      verificationUri: "https://example.invalid/device",
+      intervalSeconds: 5,
+    } as unknown as NonNullable<Parameters<typeof AccountsList>[0]["flow"]>;
+    const waiting = render(
+      <AccountsList providers={providers} busy={null} flow={pending} error={null} {...h} />,
+    );
     expect(waiting.getByText("ABCD-1234")).toBeTruthy();
-    expect(waiting.getByRole("link", { name: /Open verification page/ }).getAttribute("href")).toBe("https://example.invalid/device");
-    expect(waiting.getByRole("button", { name: "Connect" }).getAttribute("aria-disabled")).toBe("true");
+    expect(waiting.getByRole("link", { name: /Open verification page/ }).getAttribute("href")).toBe(
+      "https://example.invalid/device",
+    );
+    expect(waiting.getByRole("button", { name: "Connect" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     fireEvent.click(waiting.getByRole("button", { name: "Cancel" }));
     expect(h.onCancelFlow).toHaveBeenCalledTimes(1);
     waiting.unmount();
 
-    const failed = render(<AccountsList providers={providers} busy={null} flow={{ ...pending, status: "error", error: "denied" } as typeof pending} error={null} {...h} />);
+    const failed = render(
+      <AccountsList
+        providers={providers}
+        busy={null}
+        flow={{ ...pending, status: "error", error: "denied" } as typeof pending}
+        error={null}
+        {...h}
+      />,
+    );
     expect(failed.getByText("denied")).toBeTruthy();
     fireEvent.click(failed.getByRole("button", { name: "Dismiss" }));
     expect(h.onDismissFlow).toHaveBeenCalledTimes(1);
@@ -907,7 +1397,9 @@ describe("settings views", () => {
 
   test("the grants are kit rows: tapping one revokes, a busy one is inert", () => {
     const onRevoke = mock((_t: string) => {});
-    const view = render(<ToolPermissionsList tools={["Read", "Bash"]} busy="Bash" error={null} onRevoke={onRevoke} />);
+    const view = render(
+      <ToolPermissionsList tools={["Read", "Bash"]} busy="Bash" error={null} onRevoke={onRevoke} />,
+    );
     fireEvent.click(view.getByRole("button", { name: /Read/ }));
     expect(onRevoke).toHaveBeenCalledWith("Read");
     expect(view.queryByRole("button", { name: /Bash/ })).toBeNull();
@@ -919,38 +1411,112 @@ describe("settings views", () => {
 describe("ModelsCatalogView", () => {
   test("effort choices come from capabilities; unsupported saved levels stay visible and can be cleared", () => {
     const onThinking = mock(() => {});
-    const catalog = { models: [
-      { id: "limited", label: "Limited", hidden: false, thinkingLevel: "high", thinkingOverride: "max", supportedThinkingLevels: ["low", "high"] },
-      { id: "removed", label: "Removed support", hidden: false, thinkingOverride: "high", supportedThinkingLevels: [] },
-      { id: "unknown", label: "Unknown support", hidden: false, thinkingLevel: "low" },
-    ], refreshedAt: null, stale: false, discovery: { enabled: true } } as NonNullable<Parameters<typeof ModelsCatalogView>[0]["catalog"]>;
-    const view = render(<ModelsCatalogView catalog={catalog} loading={false} refreshing={false} error={null} sections={null} onThinking={onThinking} onToggleHidden={() => {}} onBilling={() => {}} onDefault={() => {}} onCustomModels={() => {}} onRefresh={() => {}} />);
+    const catalog = {
+      models: [
+        {
+          id: "limited",
+          label: "Limited",
+          hidden: false,
+          thinkingLevel: "high",
+          thinkingOverride: "max",
+          supportedThinkingLevels: ["low", "high"],
+        },
+        {
+          id: "removed",
+          label: "Removed support",
+          hidden: false,
+          thinkingOverride: "high",
+          supportedThinkingLevels: [],
+        },
+        { id: "unknown", label: "Unknown support", hidden: false, thinkingLevel: "low" },
+      ],
+      refreshedAt: null,
+      stale: false,
+      discovery: { enabled: true },
+    } as NonNullable<Parameters<typeof ModelsCatalogView>[0]["catalog"]>;
+    const view = render(
+      <ModelsCatalogView
+        catalog={catalog}
+        loading={false}
+        refreshing={false}
+        error={null}
+        sections={null}
+        onThinking={onThinking}
+        onToggleHidden={() => {}}
+        onBilling={() => {}}
+        onDefault={() => {}}
+        onCustomModels={() => {}}
+        onRefresh={() => {}}
+      />,
+    );
     try {
       const limited = view.getByLabelText("Reasoning effort for Limited") as HTMLSelectElement;
-      expect([...limited.options].map((option) => option.value)).toEqual(["auto", "max", "low", "high"]);
+      expect([...limited.options].map((option) => option.value)).toEqual([
+        "auto",
+        "max",
+        "low",
+        "high",
+      ]);
       expect(limited.selectedOptions[0].textContent).toBe("max (runs as high)");
-      const removed = view.getByLabelText("Reasoning effort for Removed support") as HTMLSelectElement;
+      const removed = view.getByLabelText(
+        "Reasoning effort for Removed support",
+      ) as HTMLSelectElement;
       expect([...removed.options].map((option) => option.value)).toEqual(["auto", "high"]);
       expect(removed.selectedOptions[0].textContent).toBe("high (uses model default)");
       fireEvent.change(removed, { target: { value: "auto" } });
       expect(onThinking).toHaveBeenCalledWith(catalog.models[1], "auto");
-      const unknown = view.getByLabelText("Reasoning effort for Unknown support") as HTMLSelectElement;
+      const unknown = view.getByLabelText(
+        "Reasoning effort for Unknown support",
+      ) as HTMLSelectElement;
       expect([...unknown.options].map((option) => option.value)).toEqual(["auto"]);
-      expect(view.getByText("Effort set here is the default for every new message; the model picker can change it for one message.")).toBeTruthy();
-    } finally { view.unmount(); }
+      expect(
+        view.getByText(
+          "Effort set here is the default for every new message; the model picker can change it for one message.",
+        ),
+      ).toBeTruthy();
+    } finally {
+      view.unmount();
+    }
   });
 
   test("the roster: hidden rows say so without opacity dimming, selects keep their names, refresh and add are kit buttons", () => {
-    const h = { onToggleHidden: mock(() => {}), onBilling: mock(() => {}), onThinking: mock(() => {}), onDefault: mock(() => {}), onCustomModels: mock((_m: string[]) => {}), onRefresh: mock(() => {}) };
+    const h = {
+      onToggleHidden: mock(() => {}),
+      onBilling: mock(() => {}),
+      onThinking: mock(() => {}),
+      onDefault: mock(() => {}),
+      onCustomModels: mock((_m: string[]) => {}),
+      onRefresh: mock(() => {}),
+    };
     const catalog = {
       models: [
-        { id: "one", label: "Model one", hidden: false, source: "discovered", billingMode: "api", thinkingLevel: "medium", contextWindow: 200000 },
+        {
+          id: "one",
+          label: "Model one",
+          hidden: false,
+          source: "discovered",
+          billingMode: "api",
+          thinkingLevel: "medium",
+          contextWindow: 200000,
+        },
         { id: "two", label: "Model two", hidden: true, source: "declared" },
       ],
-      defaultModelId: null, resolvedDefaultId: "one", customModels: ["vendor/custom"], refreshedAt: null,
+      defaultModelId: null,
+      resolvedDefaultId: "one",
+      customModels: ["vendor/custom"],
+      refreshedAt: null,
       discovery: { enabled: true, error: "rate limited" },
     } as unknown as Parameters<typeof ModelsCatalogView>[0]["catalog"];
-    const view = render(<ModelsCatalogView catalog={catalog} loading={false} refreshing={false} error={null} sections={<p>sections here</p>} {...h} />);
+    const view = render(
+      <ModelsCatalogView
+        catalog={catalog}
+        loading={false}
+        refreshing={false}
+        error={null}
+        sections={<p>sections here</p>}
+        {...h}
+      />,
+    );
     const hiddenRow = view.getByText("Model two").closest("li")!;
     expect(hiddenRow).toBeTruthy();
     expect(Number(getComputedStyle(hiddenRow).opacity || "1")).toBe(1);
@@ -967,16 +1533,30 @@ describe("ModelsCatalogView", () => {
     expect(h.onRefresh).toHaveBeenCalledTimes(1);
     fireEvent.click(view.getByRole("button", { name: "Remove vendor/custom" }));
     expect(h.onCustomModels).toHaveBeenCalledWith([]);
-    changeControlledInput(view.getByLabelText("OpenRouter model id") as HTMLInputElement, "vendor/new");
+    changeControlledInput(
+      view.getByLabelText("OpenRouter model id") as HTMLInputElement,
+      "vendor/new",
+    );
     fireEvent.click(view.getByRole("button", { name: "Add" }));
     expect(h.onCustomModels).toHaveBeenLastCalledWith(["vendor/custom", "vendor/new"]);
     view.unmount();
 
-    const empty = render(<ModelsCatalogView catalog={{ ...catalog!, models: [], discovery: { enabled: false, error: undefined } }} loading={false} refreshing error="save failed" sections={null} {...h} />);
+    const empty = render(
+      <ModelsCatalogView
+        catalog={{ ...catalog!, models: [], discovery: { enabled: false, error: undefined } }}
+        loading={false}
+        refreshing
+        error="save failed"
+        sections={null}
+        {...h}
+      />,
+    );
     expect(empty.getByText("No models available.")).toBeTruthy();
     expect(empty.getByText(/Discovery is disabled/)).toBeTruthy();
     expect(empty.getByRole("alert").textContent).toContain("save failed");
-    expect(empty.getByRole("button", { name: "Refreshing…" }).getAttribute("aria-disabled")).toBe("true");
+    expect(empty.getByRole("button", { name: "Refreshing…" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     empty.unmount();
   });
 });
@@ -984,19 +1564,66 @@ describe("ModelsCatalogView", () => {
 test("Apify settings show scoped Actor approvals, revoke the selected Actor and describe estimated overhead", () => {
   const revoke = mock((_id: string) => {});
   const read: ApifySettingsRead = {
-    state: "configured", reason: null, account: { id: "IthacaHousehold01", username: "penelope" }, pending_account: null,
+    state: "configured",
+    reason: null,
+    account: { id: "IthacaHousehold01", username: "penelope" },
+    pending_account: null,
     checked_at: "2026-07-12T09:00:00Z",
     actor_approvals: [{ actor_id: "SeaCharts01", actor: "odysseus/sea-charts", approved_at: 0 }],
-    policy: { path: "context/policies/governance.md", hash: null, valid: true, enabled: true, discovery: "ask", actors: "ask",
-      grants: [], limits: null, budgets: { turn_usd: 4, session_usd: 20, day_usd: 40 } },
-    spend: { ledger: "read", observed_at: "2026-07-12T09:00:00Z", coverage: "Observed charges plus estimated platform requests, transfer and storage.",
-      day: { scope: "day", liability_usd: 0.04, charged_usd: 0.004, reserved_usd: 0.026, residual_usd: 0.01,
-        unknown_runs: 0, open_runs: 1, operator_resolved: 0, runs: 1, limit_usd: 4 }, brain_day: null, unresolved: [] },
+    policy: {
+      path: "context/policies/governance.md",
+      hash: null,
+      valid: true,
+      enabled: true,
+      discovery: "ask",
+      actors: "ask",
+      grants: [],
+      limits: null,
+      budgets: { turn_usd: 4, session_usd: 20, day_usd: 40 },
+    },
+    spend: {
+      ledger: "read",
+      observed_at: "2026-07-12T09:00:00Z",
+      coverage: "Observed charges plus estimated platform requests, transfer and storage.",
+      day: {
+        scope: "day",
+        liability_usd: 0.04,
+        charged_usd: 0.004,
+        reserved_usd: 0.026,
+        residual_usd: 0.01,
+        unknown_runs: 0,
+        open_runs: 1,
+        operator_resolved: 0,
+        runs: 1,
+        limit_usd: 4,
+      },
+      brain_day: null,
+      unresolved: [],
+    },
   };
   const noop = () => {};
-  const view = render(<ApifyView read={read} edit={null} announcement="" stale={false} checking={false} headings={{}}
-    onRevokeActor={revoke} onTurn={noop} onMode={noop} onRevoke={noop} onCheck={noop} onConfirmAccount={noop}
-    onReview={noop} onOpenPolicy={noop} onOpenActivity={noop} onApprove={noop} onDecline={noop} onCheckProposal={noop} />);
+  const view = render(
+    <ApifyView
+      read={read}
+      edit={null}
+      announcement=""
+      stale={false}
+      checking={false}
+      headings={{}}
+      onRevokeActor={revoke}
+      onTurn={noop}
+      onMode={noop}
+      onRevoke={noop}
+      onCheck={noop}
+      onConfirmAccount={noop}
+      onReview={noop}
+      onOpenPolicy={noop}
+      onOpenActivity={noop}
+      onApprove={noop}
+      onDecline={noop}
+      onCheckProposal={noop}
+    />,
+  );
   expect(view.getByText("Approved Actors · 1")).toBeTruthy();
   expect(view.container.textContent).toContain("estimated platform overhead held");
   expect(view.container.textContent).toContain("across sessions for this account");

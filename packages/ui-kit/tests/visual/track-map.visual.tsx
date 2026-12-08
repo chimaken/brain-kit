@@ -3,9 +3,17 @@ import { page, commands } from "vitest/browser";
 import { expect, test } from "vitest";
 import * as track from "../../stories/blocks/TrackMap.stories.js";
 
-interface Story { run: (context?: { globals?: Record<string, unknown> }) => Promise<void> }
+interface Story {
+  run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
+}
 for (const theme of ["dark", "light"]) {
-  for (const [name, story] of [["phone-loop", track.Phone], ["desktop-loop", track.Wide], ["wide-plain", track.WidePlain], ["partial", track.Partial], ["polar", track.UnsupportedProjection]] as const) {
+  for (const [name, story] of [
+    ["phone-loop", track.Phone],
+    ["desktop-loop", track.Wide],
+    ["wide-plain", track.WidePlain],
+    ["partial", track.Partial],
+    ["polar", track.UnsupportedProjection],
+  ] as const) {
     test(`${name} ${theme}: complete file evidence and endpoints`, async () => {
       const before = { width: innerWidth, height: innerHeight };
       const width = name === "desktop-loop" ? 1440 : 390;
@@ -26,8 +34,10 @@ for (const theme of ["dark", "light"]) {
           const box = line!.ownerSVGElement!.viewBox.baseVal;
           for (let i = 0; i < line!.points.numberOfItems; i++) {
             const point = line!.points.getItem(i);
-            expect(point.x).toBeGreaterThan(0); expect(point.x).toBeLessThan(box.width);
-            expect(point.y).toBeGreaterThan(0); expect(point.y).toBeLessThan(box.height);
+            expect(point.x).toBeGreaterThan(0);
+            expect(point.x).toBeLessThan(box.width);
+            expect(point.y).toBeGreaterThan(0);
+            expect(point.y).toBeLessThan(box.height);
           }
         }
         if (name !== "polar") {
@@ -41,11 +51,19 @@ for (const theme of ["dark", "light"]) {
           expect(markers.length).toBeGreaterThan(0);
           for (const marker of markers) {
             const endpoint = marker.dataset.trackMarker === "end" ? last : first;
-            const point = svg.createSVGPoint(); point.x = endpoint.x; point.y = endpoint.y;
+            const point = svg.createSVGPoint();
+            point.x = endpoint.x;
+            point.y = endpoint.y;
             const expected = point.matrixTransform(svg.getScreenCTM()!);
             const actual = marker.getBoundingClientRect();
-            expect(Math.abs(actual.left + actual.width / 2 - expected.x), "endpoint x stays on the route").toBeLessThan(0.1);
-            expect(Math.abs(actual.top + actual.height / 2 - expected.y), "endpoint y stays on the route").toBeLessThan(0.1);
+            expect(
+              Math.abs(actual.left + actual.width / 2 - expected.x),
+              "endpoint x stays on the route",
+            ).toBeLessThan(0.1);
+            expect(
+              Math.abs(actual.top + actual.height / 2 - expected.y),
+              "endpoint y stays on the route",
+            ).toBeLessThan(0.1);
           }
         }
         await expect(page.elementLocator(card!)).toMatchScreenshot(`track-${name}-${theme}`);

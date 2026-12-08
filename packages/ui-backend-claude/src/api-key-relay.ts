@@ -16,16 +16,27 @@ export interface ApiKeyRelayCredential {
   placeholders: Readonly<Record<string, string>>;
 }
 
-export function apiKeyRelayCredential(profileId: string,
-  environment: Readonly<Record<string, string | undefined>>): ApiKeyRelayCredential {
+export function apiKeyRelayCredential(
+  profileId: string,
+  environment: Readonly<Record<string, string | undefined>>,
+): ApiKeyRelayCredential {
   const headers: Record<string, string> = {};
   // A host login must not ride along in an API-billed worker either.
   const placeholders: Record<string, string> = { CLAUDE_CODE_OAUTH_TOKEN: "" };
-  const key = environment.ANTHROPIC_API_KEY, token = environment.ANTHROPIC_AUTH_TOKEN;
-  if (key?.trim()) { headers["x-api-key"] = key; placeholders.ANTHROPIC_API_KEY = INFERENCE_PLACEHOLDER; }
-  if (token?.trim()) { headers.authorization = `Bearer ${token}`; placeholders.ANTHROPIC_AUTH_TOKEN = INFERENCE_PLACEHOLDER; }
+  const key = environment.ANTHROPIC_API_KEY,
+    token = environment.ANTHROPIC_AUTH_TOKEN;
+  if (key?.trim()) {
+    headers["x-api-key"] = key;
+    placeholders.ANTHROPIC_API_KEY = INFERENCE_PLACEHOLDER;
+  }
+  if (token?.trim()) {
+    headers.authorization = `Bearer ${token}`;
+    placeholders.ANTHROPIC_AUTH_TOKEN = INFERENCE_PLACEHOLDER;
+  }
   if (!Object.keys(headers).length) {
-    throw new BackendRequestError(`Claude profile ${profileId} has no API credential for the host inference relay.`);
+    throw new BackendRequestError(
+      `Claude profile ${profileId} has no API credential for the host inference relay.`,
+    );
   }
   return { headers, placeholders };
 }

@@ -22,9 +22,8 @@ export function ToolPermissionsList(p: ToolPermissionsListProps) {
     <div className="mt-6 flex flex-col gap-2">
       <Label text="Always-allowed tools" icon="capability" />
       <p className="text-xs text-muted-foreground">
-        These run without an approval card ("Always allow" on a past approval).
-        Destructive command confirmations still ask every time. Tap one to ask
-        for approval again.
+        These run without an approval card ("Always allow" on a past approval). Destructive command
+        confirmations still ask every time. Tap one to ask for approval again.
       </p>
       {p.tools.length > 0 && (
         <Surface pad={0}>

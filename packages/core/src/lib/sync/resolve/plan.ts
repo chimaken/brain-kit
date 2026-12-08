@@ -71,11 +71,18 @@ export interface MergePlan {
 
 /** Stable across runs: the same passage pair in the same place of the same file. */
 export function pairId(path: string, context: string, ours: string, theirs: string): string {
-  return createHash("sha256").update([path, context, ours, theirs].join("\u0000")).digest("hex").slice(0, 16);
+  return createHash("sha256")
+    .update([path, context, ours, theirs].join("\u0000"))
+    .digest("hex")
+    .slice(0, 16);
 }
 
 const fixed = (outcome: MergeOutcome): MergePlan => ({ pairs: [], render: () => outcome });
-const resolved = (content: string | null, notes: string[] = [], extraFiles: { path: string; content: string }[] = []): MergeOutcome => ({
+const resolved = (
+  content: string | null,
+  notes: string[] = [],
+  extraFiles: { path: string; content: string }[] = [],
+): MergeOutcome => ({
   status: "resolved",
   content,
   extraFiles,
@@ -101,8 +108,12 @@ export function remotePath(path: string, exists: (path: string) => boolean = () 
  */
 export function planMerge(input: MergeInput, strategy: MergeStrategy): MergePlan {
   const lf = (side: string | null) => (side === null ? null : side.replace(/\r\n/g, "\n"));
-  const crlf = input.ours !== null ? input.ours.includes("\r\n") : (input.theirs ?? "").includes("\r\n");
-  const plan = planMergeLF({ ...input, base: lf(input.base), ours: lf(input.ours), theirs: lf(input.theirs) }, strategy);
+  const crlf =
+    input.ours !== null ? input.ours.includes("\r\n") : (input.theirs ?? "").includes("\r\n");
+  const plan = planMergeLF(
+    { ...input, base: lf(input.base), ours: lf(input.ours), theirs: lf(input.theirs) },
+    strategy,
+  );
   if (!crlf) return plan;
   const back = (text: string) => text.replace(/\n/g, "\r\n");
   return {
@@ -121,36 +132,71 @@ export function planMerge(input: MergeInput, strategy: MergeStrategy): MergePlan
 
 function planMergeLF(input: MergeInput, strategy: MergeStrategy): MergePlan {
   const { base, ours, theirs } = input;
-  if (strategy === "code-merge") return fixed({ status: "unresolved", reason: "code-merge: needs an agent to combine the edits" });
-  if (strategy === "cache-union") return fixed({ status: "unresolved", reason: "cache-union: handled by pull" });
+  if (strategy === "code-merge")
+    return fixed({
+      status: "unresolved",
+      reason: "code-merge: needs an agent to combine the edits",
+    });
+  if (strategy === "cache-union")
+    return fixed({ status: "unresolved", reason: "cache-union: handled by pull" });
   const present = [base, ours, theirs].filter((side): side is string => side !== null);
-  if (present.some((side) => side.includes("\u0000"))) return fixed({ status: "unresolved", reason: "binary: a side contains a NUL byte" });
+  if (present.some((side) => side.includes("\u0000")))
+    return fixed({ status: "unresolved", reason: "binary: a side contains a NUL byte" });
   if (present.some((side) => Buffer.byteLength(side, "utf8") > MAX_MERGE_BYTES)) {
-    return fixed({ status: "unresolved", reason: `too large: a side is over ${MAX_MERGE_BYTES / 1024} KB` });
+    return fixed({
+      status: "unresolved",
+      reason: `too large: a side is over ${MAX_MERGE_BYTES / 1024} KB`,
+    });
   }
 
   // One side changed (a deletion included): that side.
   if (ours === theirs) return fixed(resolved(ours));
-  if (ours === base) return fixed(resolved(theirs, theirs === null ? ["deleted on their side, unchanged on ours"] : []));
-  if (theirs === base) return fixed(resolved(ours, ours === null ? ["deleted on our side, unchanged on theirs"] : []));
+  if (ours === base)
+    return fixed(
+      resolved(theirs, theirs === null ? ["deleted on their side, unchanged on ours"] : []),
+    );
+  if (theirs === base)
+    return fixed(resolved(ours, ours === null ? ["deleted on our side, unchanged on theirs"] : []));
   // Deleted on one side, changed on the other: content wins.
-  if (ours === null) return fixed(resolved(theirs, ["deleted on our side but changed on theirs; kept theirs"]));
-  if (theirs === null) return fixed(resolved(ours, ["deleted on their side but changed on ours; kept ours"]));
+  if (ours === null)
+    return fixed(resolved(theirs, ["deleted on our side but changed on theirs; kept theirs"]));
+  if (theirs === null)
+    return fixed(resolved(ours, ["deleted on their side but changed on ours; kept ours"]));
 
   if (strategy === "keep-both") {
     const remote = remotePath(input.path, input.exists);
-    return fixed(resolved(ours, [`both sides changed it; kept ours in place and theirs as ${remote}`], [{ path: remote, content: theirs }]));
+    return fixed(
+      resolved(
+        ours,
+        [`both sides changed it; kept ours in place and theirs as ${remote}`],
+        [{ path: remote, content: theirs }],
+      ),
+    );
   }
   return planMarkdown(input.path, base, ours, theirs, strategy);
 }
 
-function planMarkdown(path: string, baseText: string | null, oursText: string, theirsText: string, strategy: MergeStrategy): MergePlan {
-  const opts: ParseOptions = { tables: strategy === "table-union" ? "whole" : "rows", timeline: strategy === "timeline-append" };
+function planMarkdown(
+  path: string,
+  baseText: string | null,
+  oursText: string,
+  theirsText: string,
+  strategy: MergeStrategy,
+): MergePlan {
+  const opts: ParseOptions = {
+    tables: strategy === "table-union" ? "whole" : "rows",
+    timeline: strategy === "timeline-append",
+  };
   let docs: [Doc, Doc, Doc];
   try {
-    docs = [parseDoc(baseText ?? "", "base", opts), parseDoc(oursText, "ours", opts), parseDoc(theirsText, "theirs", opts)];
+    docs = [
+      parseDoc(baseText ?? "", "base", opts),
+      parseDoc(oursText, "ours", opts),
+      parseDoc(theirsText, "theirs", opts),
+    ];
   } catch (e) {
-    if (e instanceof UnparseableError) return fixed({ status: "unresolved", reason: `unparseable: ${e.message}` });
+    if (e instanceof UnparseableError)
+      return fixed({ status: "unresolved", reason: `unparseable: ${e.message}` });
     throw e;
   }
   const [base, ours, theirs] = docs;
@@ -171,7 +217,8 @@ function planMarkdown(path: string, baseText: string | null, oursText: string, t
       try {
         parseDoc(content, "ours", opts);
       } catch (e) {
-        if (e instanceof UnparseableError) return { status: "unresolved", reason: `the merged text does not parse: ${e.message}` };
+        if (e instanceof UnparseableError)
+          return { status: "unresolved", reason: `the merged text does not parse: ${e.message}` };
         throw e;
       }
       return resolved(content, merge.notes);
@@ -196,7 +243,10 @@ const otherSide = (side: "ours" | "theirs") => (side === "ours" ? "their" : "our
 
 /** The date a timeline entry leads with: `- 2026-05-01 …`, `### 2026-05-01`, `**2026-05-01**`. */
 export function entryDate(text: string): string | null {
-  const match = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?(?:#{1,6}[ \t]+)?[*_]{0,2}\[{0,2}(\d{4}-\d{2}-\d{2})(?!\d)/.exec(text);
+  const match =
+    /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?(?:#{1,6}[ \t]+)?[*_]{0,2}\[{0,2}(\d{4}-\d{2}-\d{2})(?!\d)/.exec(
+      text,
+    );
   return match ? match[1]! : null;
 }
 
@@ -209,7 +259,7 @@ class Merge {
     private readonly path: string,
     private readonly strategy: MergeStrategy,
     private readonly decide: (id: string) => PairDecision | undefined,
-    private readonly theirsNewer: boolean
+    private readonly theirsNewer: boolean,
   ) {}
 
   documents(base: Doc, ours: Doc, theirs: Doc): string {
@@ -236,10 +286,21 @@ class Merge {
       // both sides wrote, merged against nothing; different headings are two.
       pair: (a, t) => (a.key === t.key ? [this.section(null, a.section, t.section)] : [a, t]),
       keptOverRemoval: (unit, by) =>
-        this.notes.push(`section "${sectionName(unit.section)}": removed on ${otherSide(by)} side but changed on ${sideName(by)}s; kept`),
-      removed: (unit, by) => this.notes.push(`section "${sectionName(unit.section)}": removed, as ${sideName(by)} side deleted it`),
+        this.notes.push(
+          `section "${sectionName(unit.section)}": removed on ${otherSide(by)} side but changed on ${sideName(by)}s; kept`,
+        ),
+      removed: (unit, by) =>
+        this.notes.push(
+          `section "${sectionName(unit.section)}": removed, as ${sideName(by)} side deleted it`,
+        ),
     });
-    return assembleBody(merged.map((unit) => ({ key: unit.key, text: unit.text, verbatim: unit.next === undefined ? undefined : { next: unit.next } })));
+    return assembleBody(
+      merged.map((unit) => ({
+        key: unit.key,
+        text: unit.text,
+        verbatim: unit.next === undefined ? undefined : { next: unit.next },
+      })),
+    );
   }
 
   /** A section both sides changed (or both added under one heading). */
@@ -248,13 +309,23 @@ class Merge {
     if (this.strategy === "latest-wins-additive") {
       const pick = this.theirsNewer ? theirs : ours;
       this.notes.push(
-        `section "${context}": both sides changed it; kept ${this.theirsNewer ? "theirs (later `updated`)" : "ours (`updated` not later on theirs)"} and dropped the other version`
+        `section "${context}": both sides changed it; kept ${this.theirsNewer ? "theirs (later `updated`)" : "ours (`updated` not later on theirs)"} and dropped the other version`,
       );
       return { key: ours.key, norm: normalizeText(pick.text), text: pick.text, section: pick };
     }
-    const timeline = this.strategy === "timeline-append" && isTimelineHeading(ours.path[ours.path.length - 1] ?? "");
-    const units = timeline ? this.timeline(base, ours, theirs, context) : this.blocks(base, ours, theirs, context);
-    const heading = this.written(`section "${context}"`, "heading", base?.heading ?? null, ours.heading, theirs.heading);
+    const timeline =
+      this.strategy === "timeline-append" &&
+      isTimelineHeading(ours.path[ours.path.length - 1] ?? "");
+    const units = timeline
+      ? this.timeline(base, ours, theirs, context)
+      : this.blocks(base, ours, theirs, context);
+    const heading = this.written(
+      `section "${context}"`,
+      "heading",
+      base?.heading ?? null,
+      ours.heading,
+      theirs.heading,
+    );
     const text = emitSection(heading, ours.lead, units);
     return { key: ours.key, norm: normalizeText(text), text, section: ours };
   }
@@ -265,21 +336,37 @@ class Merge {
    * markup leaves it aligned but is still a change. Three-way by the bytes;
    * both changed, or both wrote it differently with no base, keeps OURS.
    */
-  private written(context: string, what: string, base: string | null, ours: string, theirs: string): string {
+  private written(
+    context: string,
+    what: string,
+    base: string | null,
+    ours: string,
+    theirs: string,
+  ): string {
     if (ours === theirs || theirs === base) return ours;
     if (ours === base) return theirs;
-    this.notes.push(`${context}: both sides wrote the ${what} differently; kept ours: "${snippet(ours)}" / "${snippet(theirs)}"`);
+    this.notes.push(
+      `${context}: both sides wrote the ${what} differently; kept ours: "${snippet(ours)}" / "${snippet(theirs)}"`,
+    );
     return ours;
   }
 
   private blocks(base: Section | null, ours: Section, theirs: Section, context: string): Unit[] {
-    const sameTable = (x: Unit, y: Unit) => x.kind === "table" && y.kind === "table" && x.key === y.key;
+    const sameTable = (x: Unit, y: Unit) =>
+      x.kind === "table" && y.kind === "table" && x.key === y.key;
     return mergeUnits(base?.units ?? [], ours.units, theirs.units, {
-      pair: (x, y) => (sameTable(x, y) ? [this.table(null, x, y, context)] : this.pair(x, y, context)),
-      both: (b, x, y) => (sameTable(x, y) ? [this.table(b, x, y, context)] : this.pair(x, y, context)),
+      pair: (x, y) =>
+        sameTable(x, y) ? [this.table(null, x, y, context)] : this.pair(x, y, context),
+      both: (b, x, y) =>
+        sameTable(x, y) ? [this.table(b, x, y, context)] : this.pair(x, y, context),
       keptOverRemoval: (unit, by) =>
-        this.notes.push(`${context}: kept a block ${otherSide(by)} side removed, because ${sideName(by)} side changed it: "${snippet(unit.text)}"`),
-      removed: (unit, by) => this.notes.push(`${context}: removed a block ${sideName(by)} side deleted: "${snippet(unit.text)}"`),
+        this.notes.push(
+          `${context}: kept a block ${otherSide(by)} side removed, because ${sideName(by)} side changed it: "${snippet(unit.text)}"`,
+        ),
+      removed: (unit, by) =>
+        this.notes.push(
+          `${context}: removed a block ${sideName(by)} side deleted: "${snippet(unit.text)}"`,
+        ),
     });
   }
 
@@ -288,23 +375,35 @@ class Merge {
    * decided keeps both, the newer side first.
    */
   private judge(context: string, ours: string, theirs: string): ("ours" | "theirs")[] {
-    const pair: JudgmentPair = { id: pairId(this.path, context, ours, theirs), path: this.path, context, ours, theirs };
+    const pair: JudgmentPair = {
+      id: pairId(this.path, context, ours, theirs),
+      path: this.path,
+      context,
+      ours,
+      theirs,
+    };
     this.pairs.set(pair.id, pair);
     const decision = this.decide(pair.id);
     const what = `"${snippet(ours)}" / "${snippet(theirs)}"`;
     switch (decision) {
       case "same-fact":
-        this.notes.push(`${context}: both sides changed a passage; judged the same fact, kept ours: ${what}`);
+        this.notes.push(
+          `${context}: both sides changed a passage; judged the same fact, kept ours: ${what}`,
+        );
         return ["ours"];
       case "ours-supersedes":
-        this.notes.push(`${context}: both sides changed a passage; ours supersedes theirs, kept ours: ${what}`);
+        this.notes.push(
+          `${context}: both sides changed a passage; ours supersedes theirs, kept ours: ${what}`,
+        );
         return ["ours"];
       case "theirs-supersedes":
-        this.notes.push(`${context}: both sides changed a passage; theirs supersedes ours, kept theirs: ${what}`);
+        this.notes.push(
+          `${context}: both sides changed a passage; theirs supersedes ours, kept theirs: ${what}`,
+        );
         return ["theirs"];
       default:
         this.notes.push(
-          `${context}: both sides changed a passage; ${decision ? "judged distinct" : "not judged"}, kept both, ${this.theirsNewer ? "theirs" : "ours"} first: ${what}`
+          `${context}: both sides changed a passage; ${decision ? "judged distinct" : "not judged"}, kept both, ${this.theirsNewer ? "theirs" : "ours"} first: ${what}`,
         );
         return this.theirsNewer ? ["theirs", "ours"] : ["ours", "theirs"];
     }
@@ -339,7 +438,8 @@ class Merge {
     const O = keyed(ours.rows);
     const T = keyed(theirs.rows);
     // Cells as written: a new link target changes a row even where its text does not.
-    const same = (a?: TableRow, b?: TableRow) => (a && b ? JSON.stringify(a.source) === JSON.stringify(b.source) : a === b);
+    const same = (a?: TableRow, b?: TableRow) =>
+      a && b ? JSON.stringify(a.source) === JSON.stringify(b.source) : a === b;
 
     const resolveRow = (key: string): TableRow[] => {
       const b = B.get(key);
@@ -352,7 +452,9 @@ class Merge {
         const od = updatedColumn >= 0 ? dateValue(o.cells[updatedColumn]) : null;
         const td = updatedColumn >= 0 ? dateValue(t.cells[updatedColumn]) : null;
         if (od !== null && td !== null && od !== td) {
-          this.notes.push(`${label}: both sides changed the row; kept ${td > od ? "theirs" : "ours"} (later Updated)`);
+          this.notes.push(
+            `${label}: both sides changed the row; kept ${td > od ? "theirs" : "ours"} (later Updated)`,
+          );
           return [td > od ? t : o];
         }
         return this.judge(label, o.text, t.text).map((side) => (side === "ours" ? o : t));
@@ -365,13 +467,21 @@ class Merge {
         this.notes.push(`${label}: removed the row, as ${otherSide(side)} side deleted it`);
         return [];
       }
-      this.notes.push(`${label}: kept the row ${otherSide(side)} side removed, because ${sideName(side)} side changed it`);
+      this.notes.push(
+        `${label}: kept the row ${otherSide(side)} side removed, because ${sideName(side)} side changed it`,
+      );
       return [only];
     };
 
     const rows = [...O.keys()].flatMap(resolveRow);
     for (const key of T.keys()) if (!O.has(key)) rows.push(...resolveRow(key));
-    const head = this.written(`${context} > ${header.join(" | ")}`, "table header", base?.table?.head ?? null, ours.table!.head, theirs.table!.head);
+    const head = this.written(
+      `${context} > ${header.join(" | ")}`,
+      "table header",
+      base?.table?.head ?? null,
+      ours.table!.head,
+      theirs.table!.head,
+    );
     const text = [head, ...rows.map((row) => row.text)].join("\n");
     return { ...ours, text, norm: normalizeText(text), origin: null, rows };
   }
@@ -386,14 +496,21 @@ class Merge {
     const merged = mergeUnits(base?.units ?? [], ours.units, theirs.units, {
       pair: (x, y) => {
         if (entryDate(x.text) && entryDate(y.text)) {
-          this.notes.push(`${context}: both sides added an entry in one place; kept both: "${snippet(x.text)}" / "${snippet(y.text)}"`);
+          this.notes.push(
+            `${context}: both sides added an entry in one place; kept both: "${snippet(x.text)}" / "${snippet(y.text)}"`,
+          );
           return [x, y];
         }
         return this.pair(x, y, context);
       },
       keptOverRemoval: (unit, by) =>
-        this.notes.push(`${context}: kept an entry ${otherSide(by)} side removed, because ${sideName(by)} side changed it: "${snippet(unit.text)}"`),
-      removed: (unit, by) => this.notes.push(`${context}: removed an entry ${sideName(by)} side deleted: "${snippet(unit.text)}"`),
+        this.notes.push(
+          `${context}: kept an entry ${otherSide(by)} side removed, because ${sideName(by)} side changed it: "${snippet(unit.text)}"`,
+        ),
+      removed: (unit, by) =>
+        this.notes.push(
+          `${context}: removed an entry ${sideName(by)} side deleted: "${snippet(unit.text)}"`,
+        ),
     });
 
     const seen = new Set<string>();
@@ -405,7 +522,9 @@ class Merge {
     });
 
     const direction = (section: Section | null): boolean | null => {
-      const dates = (section?.units ?? []).map((unit) => entryDate(unit.text)).filter((d): d is string => d !== null);
+      const dates = (section?.units ?? [])
+        .map((unit) => entryDate(unit.text))
+        .filter((d): d is string => d !== null);
       if (new Set(dates).size < 2) return null;
       return dates[0]! > dates[dates.length - 1]!;
     };
@@ -421,7 +540,7 @@ class Merge {
       else if (groups.length > 0) groups[groups.length - 1]!.units.push(unit);
       else lead.push(unit);
     }
-    groups.sort((a, b) => (a.date === b.date ? 0 : (a.date < b.date) !== descending ? -1 : 1));
+    groups.sort((a, b) => (a.date === b.date ? 0 : a.date < b.date !== descending ? -1 : 1));
     return [...lead, ...groups.flatMap((group) => group.units)];
   }
 }

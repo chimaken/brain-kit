@@ -20,10 +20,21 @@ describe("smoke harness afterEach teardown (#5378)", () => {
   for (const label of ["first", "second"] as const) {
     test(`${label} test starts with empty PageSocket.instances and restored global descriptors`, () => {
       expect(PageSocket.instances, "PageSocket.instances is reset before each test").toEqual([]);
-      expect(Object.getOwnPropertyDescriptor(globalThis, "fetch"), "fetch descriptor restored").toEqual(initialFetch);
-      expect(Object.getOwnPropertyDescriptor(globalThis, "WebSocket"), "WebSocket descriptor restored").toEqual(initialWebSocket);
-      expect(Object.getOwnPropertyDescriptor(window, "confirm"), "window.confirm descriptor restored").toEqual(initialConfirm);
-      expect(Object.getOwnPropertyDescriptor(Date, "now"), "Date.now descriptor restored").toEqual(initialDateNow);
+      expect(
+        Object.getOwnPropertyDescriptor(globalThis, "fetch"),
+        "fetch descriptor restored",
+      ).toEqual(initialFetch);
+      expect(
+        Object.getOwnPropertyDescriptor(globalThis, "WebSocket"),
+        "WebSocket descriptor restored",
+      ).toEqual(initialWebSocket);
+      expect(
+        Object.getOwnPropertyDescriptor(window, "confirm"),
+        "window.confirm descriptor restored",
+      ).toEqual(initialConfirm);
+      expect(Object.getOwnPropertyDescriptor(Date, "now"), "Date.now descriptor restored").toEqual(
+        initialDateNow,
+      );
 
       const socket = new PageSocket(`ws://${label}.example/ws`);
       expect(PageSocket.instances).toEqual([socket]);

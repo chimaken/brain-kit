@@ -53,18 +53,37 @@ export function useDesktopRoutes() {
   // Lands in Chat, then runs. Both wait for unsaved Settings to be left, so
   // a guarded leave never opens a panel over Settings or starts a job early.
   function inChat(fn: () => void) {
-    return () => afterLeavingSettings(() => {
-      setActiveView("chat");
-      fn();
-    });
+    return () =>
+      afterLeavingSettings(() => {
+        setActiveView("chat");
+        fn();
+      });
   }
 
   const destinations: DesktopDestination[] = [
     { icon: "brain", label: "Chat", tone: "amber", key: "⌘1", go: (how) => press("chat", how) },
-    { icon: "history", label: "Sessions", tone: "blue", key: "⌘2", go: (how) => press("sessions", how) },
-    { icon: "resolved", label: "Actions", tone: "amber", key: "⌘3", go: (how) => press("activity", how) },
+    {
+      icon: "history",
+      label: "Sessions",
+      tone: "blue",
+      key: "⌘2",
+      go: (how) => press("sessions", how),
+    },
+    {
+      icon: "resolved",
+      label: "Actions",
+      tone: "amber",
+      key: "⌘3",
+      go: (how) => press("activity", how),
+    },
     { icon: "files", label: "Files", tone: "teal", key: "⌘4", go: (how) => press("files", how) },
-    { icon: "settings", label: "Settings", tone: "neutral", key: "⌘5", go: (how) => press("settings", how) },
+    {
+      icon: "settings",
+      label: "Settings",
+      tone: "neutral",
+      key: "⌘5",
+      go: (how) => press("settings", how),
+    },
   ];
 
   // The reason a socket-bound command cannot run right now, printed beside it

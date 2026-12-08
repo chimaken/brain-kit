@@ -50,9 +50,14 @@ export function isEnvName(path: string): boolean {
  * what the policy releases (tier B only), plus what it adds. `.env*` names are
  * matched by prefix and are not in this list; see {@link isEnvName}.
  */
-export function protectedPaths(policy: { protect?: readonly string[]; release?: readonly string[] } = {}): string[] {
+export function protectedPaths(
+  policy: { protect?: readonly string[]; release?: readonly string[] } = {},
+): string[] {
   const release = new Set(policy.release ?? []);
-  const paths = new Set<string>([...PROTECTED_TIER_A, ...PROTECTED_TIER_B.filter(path => !release.has(path))]);
+  const paths = new Set<string>([
+    ...PROTECTED_TIER_A,
+    ...PROTECTED_TIER_B.filter((path) => !release.has(path)),
+  ]);
   for (const path of policy.protect ?? []) paths.add(path);
   return [...paths];
 }

@@ -6,9 +6,9 @@
 /** A 1x1 transparent PNG. */
 export const PNG_1X1: Uint8Array = Uint8Array.from(
   atob(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   ),
-  (c) => c.charCodeAt(0)
+  (c) => c.charCodeAt(0),
 );
 
 /** A one-page, empty PDF with a correct cross-reference table. */

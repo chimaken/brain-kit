@@ -12,25 +12,47 @@
  * - no published ui-server declaration names `@schlessera/brain`, so a
  *   consumer that does not install the optional peer can still typecheck it.
  */
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { cleanTestEnvironment } from "./offline-command";
 
 const flag = process.argv.indexOf("--root");
-if (flag === -1 || !process.argv[flag + 1]) throw new Error("check-ui-server-query-package requires --root <consumer install>");
+if (flag === -1 || !process.argv[flag + 1])
+  throw new Error("check-ui-server-query-package requires --root <consumer install>");
 const consumer = resolve(process.argv[flag + 1]);
 const server = join(consumer, "node_modules/@schlessera/brain-ui-server");
 const probeDir = mkdtempSync(join(consumer, ".ui-server-query-package-probe-"));
 const brainPath = mkdtempSync(join(tmpdir(), "ui-server-query-package-"));
 // The canonical credential rule (scripts/test-credential-names.json), and no
 // rerank mode switch: the probe reads with the default ranking.
-const env: Record<string, string | undefined> = { ...cleanTestEnvironment(process.env), BRAIN_ROOT: brainPath };
+const env: Record<string, string | undefined> = {
+  ...cleanTestEnvironment(process.env),
+  BRAIN_ROOT: brainPath,
+};
 delete env.BRAIN_RERANK_MODE;
 
 async function run(args: string[]): Promise<void> {
-  const child = Bun.spawn([process.execPath, ...args], { cwd: consumer, env, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  const child = Bun.spawn([process.execPath, ...args], {
+    cwd: consumer,
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+    stdin: "ignore",
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
   if (code !== 0) throw new Error(`Packed ui-server query probe failed: ${err}`);
   if (out.trim()) console.log(out.trim());
 }
@@ -50,7 +72,9 @@ try {
   const corePeer = join(consumer, "node_modules/@schlessera/brain");
   const heldCorePeer = join(probeDir, "held-core-peer");
   const policyProbe = join(probeDir, "policy-without-core.ts");
-  await Bun.write(policyProbe, `
+  await Bun.write(
+    policyProbe,
+    `
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 let peerPresent = false;
@@ -70,9 +94,12 @@ for (const path of ${JSON.stringify([join(server, "src/brain/governance-policy.t
   if (invalid.source !== "last_valid" || invalid.hash !== valid.hash || !invalid.errors.length || invalid.policy.profiles.interactive !== "strict") throw new Error("POLICY_OPTIONAL_CORE_LAST_VALID");
 }
 console.log("packed ui-server: source/default policy reads and last-valid fallback work without core");
-`);
+`,
+  );
   const storageProbe = join(probeDir, "storage-peer.ts");
-  await Bun.write(storageProbe, `
+  await Bun.write(
+    storageProbe,
+    `
 import { createRequire } from "node:module";
 let peerPresent = false;
 try { createRequire(import.meta.url).resolve("@schlessera/brain/package.json"); peerPresent = true; } catch {}
@@ -100,32 +127,56 @@ for (const variant of ["src", "dist"]) {
   } finally { await removal.close(); db.close(); }
 }
 console.log("packed ui-server: source/default Storage removal capability with core " + (expectedPeer ? "present" : "absent"));
-`);
+`,
+  );
   renameSync(corePeer, heldCorePeer);
-  try { await run([policyProbe]); await run([storageProbe, "absent"]); }
-  finally { renameSync(heldCorePeer, corePeer); }
+  try {
+    await run([policyProbe]);
+    await run([storageProbe, "absent"]);
+  } finally {
+    renameSync(heldCorePeer, corePeer);
+  }
   await run([storageProbe, "present"]);
 
   // 1. Declarations: no reference to the optional peer, value or type.
   // A module reference — import/export from, import(), require() or a types
   // reference — not a string constant naming the package.
-  const reference = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|<reference\s+types\s*=\s*|^\s*import\s+)["']@schlessera\/brain(?:\/[^"']*)?["']/m;
-  const leaks = declarations(join(server, "dist")).filter((path) => reference.test(readFileSync(path, "utf8")));
-  if (!reference.test('import type { GraphMeta } from "@schlessera/brain/queries";')) throw new Error("declaration reference pattern is broken");
-  if (leaks.length) throw new Error(`Published ui-server declarations reference the optional core peer: ${leaks.join(", ")}`);
+  const reference =
+    /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|<reference\s+types\s*=\s*|^\s*import\s+)["']@schlessera\/brain(?:\/[^"']*)?["']/m;
+  const leaks = declarations(join(server, "dist")).filter((path) =>
+    reference.test(readFileSync(path, "utf8")),
+  );
+  if (!reference.test('import type { GraphMeta } from "@schlessera/brain/queries";'))
+    throw new Error("declaration reference pattern is broken");
+  if (leaks.length)
+    throw new Error(
+      `Published ui-server declarations reference the optional core peer: ${leaks.join(", ")}`,
+    );
   console.log("ui-server declarations: no optional-peer reference");
 
   // 2. A CLI-produced Odysseus index.
   mkdirSync(join(brainPath, "notes"));
-  await Bun.write(join(brainPath, "brain.config.json"), JSON.stringify({ profile: { name: "Odysseus" } }));
-  for (const [name, body] of [["odysseus", "Sails for [[ithaca]] and [[Unknown Harbour]]."], ["ithaca", "Home; [[odysseus]] returns."]]) {
-    await Bun.write(join(brainPath, `notes/${name}.md`), `---\ntitle: ${name === "odysseus" ? "Odysseus" : "Ithaca"}\ntype: note\nstatus: active\nrelevance: primary\ncreated: 2026-07-01\nupdated: 2026-07-12\ntags: [Ithaca]\n---\n${body}\n`);
+  await Bun.write(
+    join(brainPath, "brain.config.json"),
+    JSON.stringify({ profile: { name: "Odysseus" } }),
+  );
+  for (const [name, body] of [
+    ["odysseus", "Sails for [[ithaca]] and [[Unknown Harbour]]."],
+    ["ithaca", "Home; [[odysseus]] returns."],
+  ]) {
+    await Bun.write(
+      join(brainPath, `notes/${name}.md`),
+      `---\ntitle: ${name === "odysseus" ? "Odysseus" : "Ithaca"}\ntype: note\nstatus: active\nrelevance: primary\ncreated: 2026-07-01\nupdated: 2026-07-12\ntags: [Ithaca]\n---\n${body}\n`,
+    );
   }
   await run([join(consumer, "node_modules/.bin/brain"), "index", "--force", "--json"]);
 
   const probe = join(probeDir, "probe.ts");
-  const routesFor = (variant: "src" | "dist") => join(server, variant, "routes", variant === "src" ? "graph.ts" : "graph.js");
-  await Bun.write(probe, `
+  const routesFor = (variant: "src" | "dist") =>
+    join(server, variant, "routes", variant === "src" ? "graph.ts" : "graph.js");
+  await Bun.write(
+    probe,
+    `
 import { buildKeyterms } from "@schlessera/brain-ui-server/internal";
 const brainPath = ${JSON.stringify(brainPath)};
 const cache = buildKeyterms({ brainPath, cacheDir: brainPath + "/.brain-ui", limit: 50 });
@@ -142,7 +193,8 @@ for (const variant of ["src", "dist"]) {
   if (!broken.brokenLinks.some((l) => l.target === "Unknown Harbour")) throw new Error(variant + " packed maintenance: " + JSON.stringify(broken));
 }
 console.log("packed ui-server: keyterms and source/default graph routes read through the core peer");
-`);
+`,
+  );
   await run([probe]);
 } finally {
   rmSync(probeDir, { recursive: true, force: true });

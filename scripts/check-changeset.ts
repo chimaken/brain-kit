@@ -37,9 +37,10 @@ interface ChangesetVerdict {
 
 /** The tarball-visible directories of one package, `dist` excluded. */
 export function shippedRoots(packageDir: string): string[] {
-  const manifest = JSON.parse(
-    readFileSync(join(packageDir, "package.json"), "utf8")
-  ) as { files?: string[]; private?: boolean };
+  const manifest = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
+    files?: string[];
+    private?: boolean;
+  };
   if (manifest.private) return [];
   return (manifest.files ?? []).filter((entry) => entry !== "dist");
 }
@@ -57,7 +58,7 @@ function shippedRootsByPackage(root: string): Map<string, string[]> {
 export function judge(
   changed: string[],
   addedChangesets: string[],
-  shippedByPackage: Map<string, string[]>
+  shippedByPackage: Map<string, string[]>,
 ): ChangesetVerdict {
   const shipped: string[] = [];
   for (const file of changed) {
@@ -101,7 +102,7 @@ export function judge(
  */
 export function contributedChangesets(
   runGit: (args: string[]) => string[],
-  base: string
+  base: string,
 ): string[] {
   const endpointAdds = runGit([
     "diff",
@@ -122,7 +123,7 @@ export function contributedChangesets(
     ".changeset",
   ]);
   return [...new Set([...endpointAdds, ...everAdded])].filter(
-    (file) => file.endsWith(".md") && !file.endsWith("README.md")
+    (file) => file.endsWith(".md") && !file.endsWith("README.md"),
   );
 }
 
@@ -159,7 +160,9 @@ if (import.meta.main) {
   const verdict = judge(changed, addedChangesets, shippedRootsByPackage(ROOT));
 
   if (verdict.release) {
-    console.log("Release PR (changesets consumed, CHANGELOGs written) — no new changeset required.");
+    console.log(
+      "Release PR (changesets consumed, CHANGELOGs written) — no new changeset required.",
+    );
     process.exit(0);
   }
   if (verdict.shipped.length === 0) {
@@ -179,7 +182,7 @@ if (import.meta.main) {
   console.error(
     "\nRun `bun run changeset` and say what was added, changed or removed." +
       "\nEditing an existing changeset from the base branch does not count — the" +
-      "\ngate requires one this change contributes."
+      "\ngate requires one this change contributes.",
   );
   process.exit(1);
 }

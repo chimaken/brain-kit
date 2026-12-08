@@ -11,7 +11,14 @@ export interface ExtractRequest {
 }
 
 export type ExtractResponse =
-  | { outcome: "text"; pageCount: number; pages: [number, number]; text: string; pagesWithoutText: number[]; next?: { page: number; offset: number } }
+  | {
+      outcome: "text";
+      pageCount: number;
+      pages: [number, number];
+      text: string;
+      pagesWithoutText: number[];
+      next?: { page: number; offset: number };
+    }
   | { outcome: "out_of_range"; pageCount: number }
   | { outcome: "encrypted" }
   | { outcome: "malformed" }

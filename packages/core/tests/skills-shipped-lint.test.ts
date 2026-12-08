@@ -32,7 +32,7 @@ afterAll(() => rmSync(emptyRoot, { recursive: true, force: true }));
 function shippedSkills() {
   const { skills, warnings } = discoverSkills(
     { root: emptyRoot, modules: [] },
-    { coreSkillsDir: CORE_SKILLS_DIR }
+    { coreSkillsDir: CORE_SKILLS_DIR },
   );
   return { skills, warnings };
 }
@@ -48,16 +48,22 @@ describe("shipped core skills", () => {
   test("include external-compute, which skills sync emits for Claude (#3107)", () => {
     const found = shippedSkills().skills.find((s) => s.name === "external-compute");
     expect(found?.source).toBe("core");
-    expect(found?.description).toStartWith("Use when a command should run on an external compute provider");
+    expect(found?.description).toStartWith(
+      "Use when a command should run on an external compute provider",
+    );
     const root = mkdtempSync(join(tmpdir(), "brain-skills-emit-"));
     try {
       const result = syncSkills({ root, modules: [] }, { coreSkillsDir: CORE_SKILLS_DIR });
       expect(result.warnings).toEqual([]);
       expect(result.materialized).toContain("external-compute");
-      expect(result.emitters.find((e) => e.agent === "claude")?.written).toContain(".claude/skills/external-compute");
+      expect(result.emitters.find((e) => e.agent === "claude")?.written).toContain(
+        ".claude/skills/external-compute",
+      );
       expect(lstatSync(join(root, ".claude/skills/external-compute")).isSymbolicLink()).toBe(true);
       expect(existsSync(join(root, ".claude/skills/external-compute/SKILL.md"))).toBe(true);
-      expect(readFileSync(join(root, ".agents/skills/external-compute/SKILL.md"), "utf8")).toContain("name: external-compute");
+      expect(
+        readFileSync(join(root, ".agents/skills/external-compute/SKILL.md"), "utf8"),
+      ).toContain("name: external-compute");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -76,9 +82,7 @@ describe("shipped core skills", () => {
     // it works; the body is where mechanism belongs. Leading with "Use ..."
     // is a crude but effective proxy for having written it from that angle.
     const { skills } = shippedSkills();
-    const offenders = skills
-      .filter((s) => !s.description.startsWith("Use "))
-      .map((s) => s.name);
+    const offenders = skills.filter((s) => !s.description.startsWith("Use ")).map((s) => s.name);
     expect(offenders).toEqual([]);
   });
 

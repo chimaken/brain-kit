@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 
-import { frontmatterLength, readDocumentPart, SectionNotFoundError } from "../src/lib/document-parts";
+import {
+  frontmatterLength,
+  readDocumentPart,
+  SectionNotFoundError,
+} from "../src/lib/document-parts";
 
 const hint = 'section: "<heading>"';
 
@@ -51,13 +55,13 @@ describe("readDocumentPart", () => {
 
   test("a heading inside a code fence is not a section", () => {
     expect(() => readDocumentPart(DOC, { section: "Not a heading", sectionHint: hint })).toThrow(
-      SectionNotFoundError
+      SectionNotFoundError,
     );
   });
 
   test("an unknown section names every heading", () => {
     expect(() => readDocumentPart(DOC, { section: "Gamma", sectionHint: hint })).toThrow(
-      'available headings: "Alpha", "Alpha one", "Beta"'
+      'available headings: "Alpha", "Alpha one", "Beta"',
     );
   });
 
@@ -67,7 +71,9 @@ describe("readDocumentPart", () => {
     expect(out).toContain('read one section with section: "<heading>"');
     // ~4 characters per token over each section's own lines: Alpha's 82
     // characters include its subsection's 59, Beta is 20.
-    expect(out).toContain("- ## Alpha (~21 tokens)\n  - ### Alpha one (~15 tokens)\n- ## Beta (~5 tokens)\n");
+    expect(out).toContain(
+      "- ## Alpha (~21 tokens)\n  - ### Alpha one (~15 tokens)\n- ## Beta (~5 tokens)\n",
+    );
     expect(out).not.toContain("body.");
   });
 
@@ -85,7 +91,10 @@ describe("readDocumentPart", () => {
 
   test("the outline can exceed max_tokens: it is the threshold, not a cap", () => {
     const frontmatter = `---\nnotes: "${"n".repeat(400)}"\n---\n`;
-    const out = readDocumentPart(`${frontmatter}\n## A\n\n${"a".repeat(400)}\n`, { maxTokens: 20, sectionHint: hint });
+    const out = readDocumentPart(`${frontmatter}\n## A\n\n${"a".repeat(400)}\n`, {
+      maxTokens: 20,
+      sectionHint: hint,
+    });
     expect(out).toStartWith(frontmatter);
     expect(out).toMatch(/^- ## A \(~\d+ tokens\)$/m);
     expect(out.length / 4).toBeGreaterThan(20);
@@ -98,7 +107,8 @@ describe("readDocumentPart", () => {
   });
 });
 
-const section = (doc: string, name: string) => readDocumentPart(doc, { section: name, sectionHint: hint });
+const section = (doc: string, name: string) =>
+  readDocumentPart(doc, { section: name, sectionHint: hint });
 
 describe("fenced and indented code", () => {
   test("a shorter run of the same character does not close a fence", () => {
@@ -117,12 +127,18 @@ describe("fenced and indented code", () => {
   });
 
   test("a backtick fence does not close on tildes, nor a tilde fence on backticks", () => {
-    expect(section("## A\n```\n~~~\n## Fake\n```\n## B\n", "A")).toBe("## A\n```\n~~~\n## Fake\n```\n");
-    expect(section("## A\n~~~\n```\n## Fake\n~~~\n## B\n", "A")).toBe("## A\n~~~\n```\n## Fake\n~~~\n");
+    expect(section("## A\n```\n~~~\n## Fake\n```\n## B\n", "A")).toBe(
+      "## A\n```\n~~~\n## Fake\n```\n",
+    );
+    expect(section("## A\n~~~\n```\n## Fake\n~~~\n## B\n", "A")).toBe(
+      "## A\n~~~\n```\n## Fake\n~~~\n",
+    );
   });
 
   test("a fence may be indented up to three spaces", () => {
-    expect(section("## A\n   ```\n## Fake\n   ```\n## B\n", "A")).toBe("## A\n   ```\n## Fake\n   ```\n");
+    expect(section("## A\n   ```\n## Fake\n   ```\n## B\n", "A")).toBe(
+      "## A\n   ```\n## Fake\n   ```\n",
+    );
   });
 
   test("a four-space-indented marker is indented code, not a fence", () => {
@@ -154,7 +170,9 @@ describe("headings", () => {
 
   test("--- after a blank line, a list item or a blockquote is not a setext underline", () => {
     for (const doc of ["para\n\n---\n## B\n", "- item\n---\n## B\n", "> quote\n---\n## B\n"]) {
-      expect(() => section(doc, doc.split("\n")[0].replace(/^[-> ]+/, ""))).toThrow('available headings: "B"');
+      expect(() => section(doc, doc.split("\n")[0].replace(/^[-> ]+/, ""))).toThrow(
+        'available headings: "B"',
+      );
     }
   });
 
@@ -165,11 +183,15 @@ describe("headings", () => {
   });
 
   test("indented code under --- is not a setext heading", () => {
-    expect(() => section("intro\n\n    code line\n---\n## B\n", "code line")).toThrow('available headings: "B"');
+    expect(() => section("intro\n\n    code line\n---\n## B\n", "code line")).toThrow(
+      'available headings: "B"',
+    );
   });
 
   test("an indented line continues a paragraph that a setext underline then makes a heading", () => {
-    expect(section("Long\n    title\n---\nbody\n", "long title")).toBe("Long\n    title\n---\nbody\n");
+    expect(section("Long\n    title\n---\nbody\n", "long title")).toBe(
+      "Long\n    title\n---\nbody\n",
+    );
   });
 
   test("a setext underline inside a fence is content", () => {
@@ -180,7 +202,9 @@ describe("headings", () => {
     const doc = "## **Alpha** `x_y` [link](https://example.com) [[plan|the plan]] \\*\nbody\n";
     const out = section(doc, "alpha x_y link the plan *");
     expect(out).toBe(doc);
-    expect(section("## snake_case and 2 * 3\nb\n", "snake_case and 2 * 3")).toBe("## snake_case and 2 * 3\nb\n");
+    expect(section("## snake_case and 2 * 3\nb\n", "snake_case and 2 * 3")).toBe(
+      "## snake_case and 2 * 3\nb\n",
+    );
   });
 
   test("the outline and the unknown-section error show visible text", () => {
@@ -280,7 +304,10 @@ describe("frontmatter and line endings", () => {
     ]) {
       // gray-matter strips a leading byte order mark from what it returns.
       const body = parseFrontmatter(doc).content;
-      expect({ doc, body: doc.slice(frontmatterLength(doc)).replace(/^\uFEFF/, "") }).toEqual({ doc, body });
+      expect({ doc, body: doc.slice(frontmatterLength(doc)).replace(/^\uFEFF/, "") }).toEqual({
+        doc,
+        body,
+      });
     }
   });
 
@@ -311,7 +338,9 @@ describe("outlining a selected section", () => {
   test("the sub-outline holds the section's own headings and counts them within it", () => {
     const doc = "## A\n\n### A1\n" + "a".repeat(40) + "\n### A2\nx\n## B\n### B1\n";
     const outline = readDocumentPart(doc, { section: "A", maxTokens: 1, sectionHint: hint });
-    expect(outline).toContain("- ## A (~16 tokens)\n  - ### A1 (~12 tokens)\n  - ### A2 (~3 tokens)\n");
+    expect(outline).toContain(
+      "- ## A (~16 tokens)\n  - ### A1 (~12 tokens)\n  - ### A2 (~3 tokens)\n",
+    );
     expect(outline).not.toContain("B1");
   });
 });

@@ -33,10 +33,16 @@ export const LinksNarrow = meta.story({ args: { text: LINKS }, ...narrow });
 
 /** A lookalike: the registrable domain, not the `github.com.` prefix, is what the link and the interstitial name. */
 export const Lookalike = meta.story({
-  args: { text: "Signed off here: [GitHub review](https://github.com.ithaca-steward.example/r?id=7&ref=hall#seal)." },
+  args: {
+    text: "Signed off here: [GitHub review](https://github.com.ithaca-steward.example/r?id=7&ref=hall#seal).",
+  },
   ...desktop,
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "GitHub review, outside link to ithaca-steward.example, asks first" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", {
+        name: "GitHub review, outside link to ithaca-steward.example, asks first",
+      }),
+    ).toBeVisible();
   },
 });
 
@@ -45,13 +51,17 @@ export const InternationalDomain = meta.story({
   args: { text: "The map is [at the harbour office](https://hafen-münchen.example/karte)." },
   ...desktop,
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: /outside link to xn--hafen-mnchen-jlb\.example/ })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /outside link to xn--hafen-mnchen-jlb\.example/ }),
+    ).toBeVisible();
   },
 });
 
 /** `http:` and `javascript:` links are text with a muted reason: no underline, no focus stop. */
 export const InertLinks = meta.story({
-  args: { text: "Old notes: [the cellar sheet](http://cellar.ithaca.example/sheet). And [click here](javascript:alert(1))." },
+  args: {
+    text: "Old notes: [the cellar sheet](http://cellar.ithaca.example/sheet). And [click here](javascript:alert(1)).",
+  },
   ...desktop,
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelectorAll("button, a")).toHaveLength(0);
@@ -72,13 +82,17 @@ export const BidiRefused = meta.story({
 
 /** Right-to-left words inside the text do not reorder the domain label or reason beside them. */
 export const Bidi = meta.story({
-  args: { text: "\u202Eemit retteb a si sihT [read more](https://ithaca.example/notes) — and שלום עולם [the log](http://log.example/)." },
+  args: {
+    text: "\u202Eemit retteb a si sihT [read more](https://ithaca.example/notes) — and שלום עולם [the log](http://log.example/).",
+  },
   ...desktop,
 });
 
 /** Image and HTML content is inert text. */
 export const InertContent = meta.story({
-  args: { text: '![seal](https://tracker.example/p.gif)\n\n<img src="https://tracker.example/pixel.gif" onerror="alert(1)">\n\nInline <b>bold</b> stays literal.' },
+  args: {
+    text: '![seal](https://tracker.example/p.gif)\n\n<img src="https://tracker.example/pixel.gif" onerror="alert(1)">\n\nInline <b>bold</b> stays literal.',
+  },
   ...desktop,
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelectorAll("img, b")).toHaveLength(0);
@@ -87,7 +101,13 @@ export const InertContent = meta.story({
 
 /** Clamped at 6 lines, then "Show more" in place. */
 export const Clamped = meta.story({
-  args: { text: [issueBody, issueBody, issueBody].join("\n\n"), frame: "rule", caption: false, lines: 6, expandLabel: "Show whole comment" },
+  args: {
+    text: [issueBody, issueBody, issueBody].join("\n\n"),
+    frame: "rule",
+    caption: false,
+    lines: 6,
+    expandLabel: "Show whole comment",
+  },
   ...desktop,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Show whole comment" }));
@@ -98,14 +118,19 @@ export const ClampedNarrow = Clamped.extend({ ...narrow });
 
 /** Past `maxChars` the rest is never rendered, and the field says it was cut. */
 export const HardTruncated = meta.story({
-  args: { text: `${issueBody} ${issueBody}`, maxChars: 160, truncatedNote: "Truncated · the rest is on GitHub" },
+  args: {
+    text: `${issueBody} ${issueBody}`,
+    maxChars: 160,
+    truncatedNote: "Truncated · the rest is on GitHub",
+  },
   ...desktop,
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Truncated · the rest is on GitHub")).toBeVisible();
   },
 });
 
-const ASK = "Nobody is draining anything. Proof: [the steward's report](https://github.com.ithaca-steward.example/r?id=7&ref=hall#seal).";
+const ASK =
+  "Nobody is draining anything. Proof: [the steward's report](https://github.com.ithaca-steward.example/r?id=7&ref=hall#seal).";
 
 /**
  * The interstitial at desktop: a dialog. Focus starts on Stay here, so a
@@ -118,10 +143,14 @@ export const Interstitial = meta.story({
   play: async ({ canvas, userEvent }) => {
     const link = canvas.getByRole("button", { name: /outside link to ithaca-steward\.example/ });
     await userEvent.click(link);
-    const dialog = await within(document.body).findByRole("dialog", { name: "Open a link from GitHub?" });
+    const dialog = await within(document.body).findByRole("dialog", {
+      name: "Open a link from GitHub?",
+    });
     const stay = within(dialog).getByRole("button", { name: "Stay here" });
     await waitFor(() => expect(document.activeElement).toBe(stay));
-    await expect(within(dialog).getByRole("link", { name: /Open ithaca-steward\.example/ })).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    await expect(
+      within(dialog).getByRole("link", { name: /Open ithaca-steward\.example/ }),
+    ).toHaveAttribute("rel", "noopener noreferrer nofollow");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(within(document.body).queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(link));
@@ -135,7 +164,9 @@ export const InterstitialSheet = meta.story({
   play: async ({ canvas, userEvent }) => {
     const link = canvas.getByRole("button", { name: /outside link to ithaca-steward\.example/ });
     await userEvent.click(link);
-    const dialog = await within(document.body).findByRole("dialog", { name: "Open a link from GitHub?" });
+    const dialog = await within(document.body).findByRole("dialog", {
+      name: "Open a link from GitHub?",
+    });
     const open = within(dialog).getByRole("link", { name: /Open ithaca-steward\.example/ });
     // Keep the capture on this page: the anchor's own attributes are the claim.
     open.addEventListener("click", (event) => event.preventDefault(), { once: true });

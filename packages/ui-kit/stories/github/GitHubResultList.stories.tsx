@@ -23,8 +23,12 @@ const meta = preview.meta({
 export const Mixed = meta.story({
   ...desktop,
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("GitHub has 123 more. Ask Brain to narrow the search.")).toBeVisible();
-    await expect(canvas.getByRole("link", { name: "This search on GitHub, opens in a new tab" })).toHaveAttribute("href", SEARCH_URL);
+    await expect(
+      canvas.getByText("GitHub has 123 more. Ask Brain to narrow the search."),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: "This search on GitHub, opens in a new tab" }),
+    ).toHaveAttribute("href", SEARCH_URL);
   },
 });
 export const MixedNarrow = Mixed.extend({ ...narrow });
@@ -55,15 +59,25 @@ export const RowExpanded = meta.story({
   ...desktop,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: /Bow string frays/ }));
-    await expect(canvas.getByRole("button", { name: /outside link to ithaca\.example/ })).toBeVisible();
-    await expect(canvas.getByRole("link", { name: "Issue #409 on GitHub, opens in a new tab" })).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /outside link to ithaca\.example/ }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: "Issue #409 on GitHub, opens in a new tab" }),
+    ).toBeVisible();
   },
 });
 export const RowExpandedNarrow = RowExpanded.extend({ ...narrow });
 
-export const Empty = meta.story({ args: { results: [], total: 0, query: "crossbow is:open" }, ...desktop });
+export const Empty = meta.story({
+  args: { results: [], total: 0, query: "crossbow is:open" },
+  ...desktop,
+});
 export const EmptyNarrow = Empty.extend({ ...narrow });
 
 /** GitHub flagged the search as possibly incomplete. */
-export const Incomplete = meta.story({ args: { incomplete: true, results: results.slice(0, 5), total: 5 }, ...desktop });
+export const Incomplete = meta.story({
+  args: { incomplete: true, results: results.slice(0, 5), total: 5 },
+  ...desktop,
+});
 export const IncompleteNarrow = Incomplete.extend({ ...narrow });

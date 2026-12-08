@@ -23,21 +23,30 @@ export async function withContractClock<T>(run: () => T | Promise<T>): Promise<T
     Object.defineProperty(owner, key, { configurable: true, writable: true, value });
 
   try {
-    replace(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
-      const id = ++serial;
-      pending.set(id, { at: now + Math.max(0, ms), callback: () => callback(...args) });
-      return id;
-    });
+    replace(
+      globalThis,
+      "setTimeout",
+      (callback: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+        const id = ++serial;
+        pending.set(id, { at: now + Math.max(0, ms), callback: () => callback(...args) });
+        return id;
+      },
+    );
     replace(globalThis, "clearTimeout", (id: number) => pending.delete(id));
     replace(performance, "now", () => now);
 
     let settled = false;
     // Observe rejection immediately and preserve its original error, including
     // assertions thrown by the caller. Driver failures below remain distinct.
-    const result = Promise.resolve().then(run).then(
-      (value) => ({ value }),
-      (error: unknown) => ({ error })
-    ).finally(() => { settled = true; });
+    const result = Promise.resolve()
+      .then(run)
+      .then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      )
+      .finally(() => {
+        settled = true;
+      });
     for (let deliveries = 0; ; deliveries++) {
       await nextTurn();
       if (settled) {

@@ -47,10 +47,7 @@ export interface DynamicEnvReadSpec {
  * `DYNAMIC_ENV_READS`) or whose presence gates a feature. Never cache the
  * result at module scope.
  */
-export function readEnvVar(
-  name: string,
-  env: NodeJS.ProcessEnv = process.env
-): string | undefined {
+export function readEnvVar(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env[name];
 }
 

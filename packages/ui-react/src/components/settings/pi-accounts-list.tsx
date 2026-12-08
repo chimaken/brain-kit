@@ -46,7 +46,11 @@ export function AccountsList(p: AccountsListProps) {
                   icon="model"
                   iconTone={provider.configured ? "teal" : "neutral"}
                   title={provider.name}
-                  subtitle={provider.configured ? `Connected${provider.source ? ` · ${provider.source}` : ""}` : "Not connected"}
+                  subtitle={
+                    provider.configured
+                      ? `Connected${provider.source ? ` · ${provider.source}` : ""}`
+                      : "Not connected"
+                  }
                   value={provider.configured ? "connected" : undefined}
                   valueTone="teal"
                 />
@@ -64,7 +68,15 @@ export function AccountsList(p: AccountsListProps) {
               )}
               {provider.configured && provider.source === "stored" && (
                 <span title="Disconnect" className="flex">
-                  <Button label="Disconnect" icon="hand" tone="quiet" size="sm" block={false} disabled={p.busy !== null} onClick={() => p.onDisconnect(provider.providerId)} />
+                  <Button
+                    label="Disconnect"
+                    icon="hand"
+                    tone="quiet"
+                    size="sm"
+                    block={false}
+                    disabled={p.busy !== null}
+                    onClick={() => p.onDisconnect(provider.providerId)}
+                  />
                 </span>
               )}
             </div>
@@ -83,7 +95,15 @@ export function AccountsList(p: AccountsListProps) {
   );
 }
 
-function LoginFlowCard({ flow, onCancel, onDismiss }: { flow: PiLoginFlow; onCancel: () => void; onDismiss: () => void }) {
+function LoginFlowCard({
+  flow,
+  onCancel,
+  onDismiss,
+}: {
+  flow: PiLoginFlow;
+  onCancel: () => void;
+  onDismiss: () => void;
+}) {
   if (flow.status === "pending") {
     return (
       <Callout tone="amber" variant="boxed" icon="passkey">
@@ -105,9 +125,19 @@ function LoginFlowCard({ flow, onCancel, onDismiss }: { flow: PiLoginFlow; onCan
                 Open verification page ↗
               </a>
             )}
-            <Button label="Cancel" icon="cancel" tone="quiet" size="sm" block={false} onClick={onCancel} />
+            <Button
+              label="Cancel"
+              icon="cancel"
+              tone="quiet"
+              size="sm"
+              block={false}
+              onClick={onCancel}
+            />
           </div>
-          <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground" aria-live="polite">
+          <p
+            className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground"
+            aria-live="polite"
+          >
             <StatusDot tone="amber" pulse size={6} />
             Waiting for approval…
           </p>
@@ -116,11 +146,21 @@ function LoginFlowCard({ flow, onCancel, onDismiss }: { flow: PiLoginFlow; onCan
     );
   }
   const ok = flow.status === "success";
-  const message = ok ? "Connected." : flow.status === "cancelled" ? "Login cancelled." : flow.error ?? "Login failed.";
+  const message = ok
+    ? "Connected."
+    : flow.status === "cancelled"
+      ? "Login cancelled."
+      : (flow.error ?? "Login failed.");
   return (
     <div className="flex items-center gap-2">
       <div className="min-w-0 flex-1">
-        <Callout tone={ok ? "teal" : "red"} variant="banner" icon={ok ? "confirm" : "failed"} mono text={message} />
+        <Callout
+          tone={ok ? "teal" : "red"}
+          variant="banner"
+          icon={ok ? "confirm" : "failed"}
+          mono
+          text={message}
+        />
       </div>
       <Button label="Dismiss" tone="quiet" size="sm" block={false} onClick={onDismiss} />
     </div>

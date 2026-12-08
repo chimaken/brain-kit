@@ -65,7 +65,9 @@ describe("light theme", () => {
     // Fill-as-text is illegible and ink-as-fill turns the primary button to
     // mud, so the fills exist to carry `on-fill` and do not darken.
     for (const tone of ["amber", "gold", "teal", "purple", "blue", "red"]) {
-      expect(LIGHT_TOKENS[`${tone}-fill` as keyof typeof TOKENS]).toBe(TOKENS[`${tone}-fill` as keyof typeof TOKENS]);
+      expect(LIGHT_TOKENS[`${tone}-fill` as keyof typeof TOKENS]).toBe(
+        TOKENS[`${tone}-fill` as keyof typeof TOKENS],
+      );
     }
   });
 
@@ -73,16 +75,27 @@ describe("light theme", () => {
     // "Tints use the fill hue at 8-14%, never the ink hue, which reads as
     // dirt." A tint whose rgb is a darkened ink would be that mistake.
     const fills: Record<string, string> = {
-      amber: "224,159,62", gold: "234,179,84", teal: "91,181,162",
-      purple: "177,151,212", blue: "103,184,227", red: "248,113,113",
+      amber: "224,159,62",
+      gold: "234,179,84",
+      teal: "91,181,162",
+      purple: "177,151,212",
+      blue: "103,184,227",
+      red: "248,113,113",
     };
     const inks: Record<string, string> = {
-      amber: "127,76,8", gold: "111,84,12", teal: "21,89,76",
-      purple: "93,68,137", blue: "26,92,127", red: "156,42,36",
+      amber: "127,76,8",
+      gold: "111,84,12",
+      teal: "21,89,76",
+      purple: "93,68,137",
+      blue: "26,92,127",
+      red: "156,42,36",
     };
     let checked = 0;
     for (const [name, value] of Object.entries(LIGHT_TOKENS)) {
-      const m = /^(chip|surface|callout|action|toast|quote|avatar|medallion)-(tint|border)-(amber|gold|teal|purple|blue|red)$/.exec(name);
+      const m =
+        /^(chip|surface|callout|action|toast|quote|avatar|medallion)-(tint|border)-(amber|gold|teal|purple|blue|red)$/.exec(
+          name,
+        );
       if (!m) continue;
       checked++;
       const [, , kind, tone] = m;
@@ -92,7 +105,12 @@ describe("light theme", () => {
   });
 
   test("the hover veils invert to ink at the same alpha", () => {
-    for (const name of ["hover-veil-soft", "hover-veil", "hover-veil-firm", "hover-veil-strong"] as const) {
+    for (const name of [
+      "hover-veil-soft",
+      "hover-veil",
+      "hover-veil-firm",
+      "hover-veil-strong",
+    ] as const) {
       const alpha = /,([\d.]+)\)$/.exec(TOKENS[name])![1];
       expect(LIGHT_TOKENS[name]).toBe(`rgba(35,31,26,${alpha})`);
     }
@@ -101,13 +119,32 @@ describe("light theme", () => {
   test("no light value is a dark-theme literal left behind", () => {
     // The near-blacks and the dark ink: a light theme has no business with
     // any of them except as `on-fill`, which the design names.
-    const darkOnly = ["#0c0e12", "#141619", "#1a1d22", "#1f2229", "#2a2d35", "#e8e4df", "#c0bcb5", "#8a8691", "#9a96a1"];
+    const darkOnly = [
+      "#0c0e12",
+      "#141619",
+      "#1a1d22",
+      "#1f2229",
+      "#2a2d35",
+      "#e8e4df",
+      "#c0bcb5",
+      "#8a8691",
+      "#9a96a1",
+    ];
     // ...and the first light drop's inks, superseded the same day (§19), and
     // the second drop's teal, red and amber dot, superseded by the fourth
     // (§20: stacked tints; every dot now stated). The second drop's purple
     // dot, #6b4f9e, is not listed: the seventh drop states it again as the
     // paper canvas slot 4 (§L6), a categorical mark judged at 3:1.
-    darkOnly.push("#6e6659", "#94580a", "#795c0d", "#1f6d96", "#b8362f", "#1a6b5b", "#a52e28", "#c07d12");
+    darkOnly.push(
+      "#6e6659",
+      "#94580a",
+      "#795c0d",
+      "#1f6d96",
+      "#b8362f",
+      "#1a6b5b",
+      "#a52e28",
+      "#c07d12",
+    );
     for (const [name, value] of Object.entries(LIGHT_TOKENS)) {
       for (const hex of darkOnly) expect(`${name}: ${value}`).not.toContain(hex);
     }

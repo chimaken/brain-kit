@@ -46,16 +46,16 @@ export interface DictationSaveState {
 
 export interface VoiceState {
   mode: VoiceMode;
-  connecting: boolean;      // session fetch / mic open in progress (mic not yet live)
+  connecting: boolean; // session fetch / mic open in progress (mic not yet live)
   /** The browser is asking for the microphone while it opens (D2, #3694). */
   micPrompt: boolean;
   /** Capturing, with no speech heard for a moment (D4, #3694). */
   quiet: boolean;
-  draining: boolean;        // post-Done flush in progress
+  draining: boolean; // post-Done flush in progress
   partial: string;
-  finalText: string;        // accumulated final transcript for current capture
-  audioLevel: number;       // 0..1 RMS level for waveform
-  reviewText: string;       // what a take heard, until the composer moves it into the draft (D6)
+  finalText: string; // accumulated final transcript for current capture
+  audioLevel: number; // 0..1 RMS level for waveform
+  reviewText: string; // what a take heard, until the composer moves it into the draft (D6)
   providerId: string | null; // active speech provider (from the session response)
   /** The provider this take disclosed and was sent to; frozen for the take. */
   dictationTarget: DiscoveredProvider | null;
@@ -93,7 +93,19 @@ export interface VoiceState {
   setLocal: (local: LocalCapturePhase) => void;
   setLocalNotice: (notice: "denied" | null) => void;
   /** A take's gate, target and startup flags, changed together. */
-  setDictationFlow: (patch: Partial<Pick<VoiceState, "dictationGate" | "dictationTarget" | "dictationNotice" | "connecting" | "micPrompt" | "quiet">>) => void;
+  setDictationFlow: (
+    patch: Partial<
+      Pick<
+        VoiceState,
+        | "dictationGate"
+        | "dictationTarget"
+        | "dictationNotice"
+        | "connecting"
+        | "micPrompt"
+        | "quiet"
+      >
+    >,
+  ) => void;
   setDiscovery: (discovery: VoiceState["discovery"]) => void;
   /** Merge into where the dictation choice's writes stand. */
   patchDictationSave: (patch: Partial<DictationSaveState>) => void;
@@ -124,15 +136,19 @@ export function createVoiceStore(env?: Pick<StoreEnvironment, "storage" | "stora
     readAcknowledgement: (key) => {
       try {
         const storage = env?.storage() ?? null;
-        return storage === null ? memory.get(key) ?? null : storage.getItem(env!.storageKey(key));
-      } catch { return null; }
+        return storage === null ? (memory.get(key) ?? null) : storage.getItem(env!.storageKey(key));
+      } catch {
+        return null;
+      }
     },
     writeAcknowledgement: (key, value) => {
       try {
         const storage = env?.storage() ?? null;
         if (storage === null) memory.set(key, value);
         else storage.setItem(env!.storageKey(key), value);
-      } catch { /* Not stored: the next take asks again. */ }
+      } catch {
+        /* Not stored: the next take asks again. */
+      }
     },
     error: null,
     dictationNotice: null,
@@ -155,11 +171,20 @@ export function createVoiceStore(env?: Pick<StoreEnvironment, "storage" | "stora
     setProviderId: (providerId) => set({ providerId }),
     setError: (error) => set({ error }),
     resetCapture: () =>
-      set({ partial: "", finalText: "", audioLevel: 0, quiet: false, micPrompt: false, error: null, dictationNotice: null }),
+      set({
+        partial: "",
+        finalText: "",
+        audioLevel: 0,
+        quiet: false,
+        micPrompt: false,
+        error: null,
+        dictationNotice: null,
+      }),
     setLocal: (local) => set({ local }),
     setLocalNotice: (localNotice) => set({ localNotice }),
     setDictationFlow: (patch) => set(patch),
     setDiscovery: (discovery) => set({ discovery }),
-    patchDictationSave: (patch) => set((s) => ({ dictationSave: { ...s.dictationSave, ...patch } })),
+    patchDictationSave: (patch) =>
+      set((s) => ({ dictationSave: { ...s.dictationSave, ...patch } })),
   }));
 }

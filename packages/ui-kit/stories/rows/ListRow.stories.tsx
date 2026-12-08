@@ -129,7 +129,13 @@ export const WithAction = Default.extend({
 
 /** A path as a title reads in mono, and the subtitle can follow it. */
 export const Mono = Default.extend({
-  args: { mono: true, title: "voyage/_index.md", subMono: true, subtitle: "index lag 9d", value: "612" },
+  args: {
+    mono: true,
+    title: "voyage/_index.md",
+    subMono: true,
+    subtitle: "index lag 9d",
+    value: "612",
+  },
 });
 
 export const Wide = Default.extend({ parameters: wide });

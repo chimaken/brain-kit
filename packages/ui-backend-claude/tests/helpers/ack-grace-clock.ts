@@ -1,6 +1,12 @@
 /** Test-local ownership of the runner's acknowledgement timer, never the native CLI. */
 type Handle = ReturnType<typeof setTimeout>;
-type Registration = { delay: number; due: number; fired: boolean; cleared: boolean; callback: () => void };
+type Registration = {
+  delay: number;
+  due: number;
+  fired: boolean;
+  cleared: boolean;
+  callback: () => void;
+};
 
 // Preserve real task/microtask delivery around every logical deadline.
 export const nativeTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -15,11 +21,22 @@ export function ackGraceClock() {
   const registrations: Registration[] = [];
   const handles = new Map<Handle, Registration>();
   let now = 0;
-  const schedule = ((callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+  const schedule = ((
+    callback: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ) => {
     // Select the importing owner, not the expected duration: a wrong interval
     // must still be controlled and fail the boundary/registration assertions.
-    if (!new Error().stack?.split("\n")[2]?.includes("/src/turn-stream.ts:")) return nativeSet(callback, delay, ...args);
-    const registration = { delay: delay ?? 0, due: now + (delay ?? 0), fired: false, cleared: false, callback: () => callback(...args) };
+    if (!new Error().stack?.split("\n")[2]?.includes("/src/turn-stream.ts:"))
+      return nativeSet(callback, delay, ...args);
+    const registration = {
+      delay: delay ?? 0,
+      due: now + (delay ?? 0),
+      fired: false,
+      cleared: false,
+      callback: () => callback(...args),
+    };
     const handle = {} as Handle;
     registrations.push(registration);
     handles.set(handle, registration);
@@ -39,7 +56,8 @@ export function ackGraceClock() {
       await nativeTurn();
       const target = now + ms;
       while (true) {
-        const next = registrations.filter((entry) => !entry.fired && !entry.cleared && entry.due <= target)
+        const next = registrations
+          .filter((entry) => !entry.fired && !entry.cleared && entry.due <= target)
           .sort((a, b) => a.due - b.due)[0];
         if (!next) break;
         now = next.due;

@@ -48,7 +48,8 @@ export const WRITE_INTENT: Readonly<Record<string, (call: Invocation) => boolean
   // graph compute rebuilds the derived tables through a writable open; export and stats read.
   graph: ({ raw }) => raw[0] === "compute",
   hygiene: ({ args, flags }) =>
-    (["reconcile", "next", "media", "resolve", "undo", "propagation"].includes(args[0]!) && flags["dry-run"] !== true) ||
+    (["reconcile", "next", "media", "resolve", "undo", "propagation"].includes(args[0]!) &&
+      flags["dry-run"] !== true) ||
     ["dismiss", "snooze", "keep-copy", "unkeep"].includes(args[0]!) ||
     (args[0] === "check" && !(args[1] === "configuration-blocker")),
   import: () => true,

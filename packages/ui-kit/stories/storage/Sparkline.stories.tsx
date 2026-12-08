@@ -21,7 +21,11 @@ const meta = preview.meta({
   },
 });
 
-type Ctx = { canvasElement: HTMLElement; globals: { viewport?: unknown }; parameters: { viewportWidth?: number } };
+type Ctx = {
+  canvasElement: HTMLElement;
+  globals: { viewport?: unknown };
+  parameters: { viewportWidth?: number };
+};
 
 const img = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-part="sparkline"]')!;
 
@@ -31,7 +35,9 @@ async function open(ctx: Ctx) {
   await expect(el.getAttribute("role")).toBe("img");
   await expect(el.querySelector("svg")!.getBoundingClientRect().width).toBe(120);
   await expect(el.querySelector("svg")!.getBoundingClientRect().height).toBe(24);
-  await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+  await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+    document.documentElement.clientWidth,
+  );
   return el;
 }
 
@@ -57,7 +63,9 @@ export const WithGap = meta.story({
     await expect(lines).toHaveLength(2);
     const [a, b] = lines.map((l) => l.getBoundingClientRect());
     await expect(a!.right).toBeLessThan(b!.left);
-    await expect(el.getAttribute("aria-label")).toBe("App added 3.4 GB on Data volume in 7 days, 1 gap");
+    await expect(el.getAttribute("aria-label")).toBe(
+      "App added 3.4 GB on Data volume in 7 days, 1 gap",
+    );
   },
 });
 export const WithGapDesktop = WithGap.extend({ ...desktop });
@@ -88,7 +96,9 @@ export const Greyscale = meta.story({
   play: async ({ canvasElement, globals }) => {
     await openAt(320, globals);
     const all = [...canvasElement.querySelectorAll('[data-part="sparkline"]')];
-    await expect(all.map((el) => el.querySelectorAll('[data-part="line"]').length)).toEqual([1, 2, 0]);
+    await expect(all.map((el) => el.querySelectorAll('[data-part="line"]').length)).toEqual([
+      1, 2, 0,
+    ]);
     await expect(all[2]!.textContent).toBe("?");
   },
 });

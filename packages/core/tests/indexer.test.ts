@@ -16,8 +16,19 @@ import {
 import { tmpdir } from "os";
 import { dirname, join } from "path";
 
-import { chunkContextKey, forgetCachedEnrichment, getAssetFiles, indexAll, type IndexStats } from "../src/lib/indexer";
-import { forgetAssetEntries, loadAssetCache, loadContextCache, pruneSidecarCaches } from "../src/lib/indexer/caches";
+import {
+  chunkContextKey,
+  forgetCachedEnrichment,
+  getAssetFiles,
+  indexAll,
+  type IndexStats,
+} from "../src/lib/indexer";
+import {
+  forgetAssetEntries,
+  loadAssetCache,
+  loadContextCache,
+  pruneSidecarCaches,
+} from "../src/lib/indexer/caches";
 import { JOURNAL_SIZE_LIMIT_BYTES, openDatabase, migrateVecSchema } from "../src/lib/db";
 import { indexStaleness } from "../src/lib/ops/staleness";
 import * as nodeFs from "fs";
@@ -189,8 +200,22 @@ function readContextCache(root: string): Array<{ k: string; v: string }> {
  * summary of a single-chunk document.
  */
 function mdSections(title: string, words: string[]): string {
-  const sections = words.flatMap((word) => [`## About ${word}`, "", `${word} `.repeat(120).trim(), ""]);
-  return ["---", "type: note", `title: ${title}`, 'created: "2026-01-01"', 'updated: "2026-01-02"', "---", "", ...sections].join("\n");
+  const sections = words.flatMap((word) => [
+    `## About ${word}`,
+    "",
+    `${word} `.repeat(120).trim(),
+    "",
+  ]);
+  return [
+    "---",
+    "type: note",
+    `title: ${title}`,
+    'created: "2026-01-01"',
+    'updated: "2026-01-02"',
+    "---",
+    "",
+    ...sections,
+  ].join("\n");
 }
 
 /** The fake enrichment, counting its vision calls. */
@@ -280,8 +305,16 @@ describe("the run stamp (#4870)", () => {
   function controlledClock() {
     let clock = START;
     setSystemTime(new Date(clock));
-    const sleep = spyOn(Bun, "sleepSync").mockImplementation((ms) => { clock += Number(ms); setSystemTime(new Date(clock)); });
-    return { restore: () => { sleep.mockRestore(); setSystemTime(); } };
+    const sleep = spyOn(Bun, "sleepSync").mockImplementation((ms) => {
+      clock += Number(ms);
+      setSystemTime(new Date(clock));
+    });
+    return {
+      restore: () => {
+        sleep.mockRestore();
+        setSystemTime();
+      },
+    };
   }
   const setMtime = (path: string, ms: number) => utimesSync(path, ms / 1000, ms / 1000);
 
@@ -298,7 +331,9 @@ describe("the run stamp (#4870)", () => {
     try {
       expect(indexStaleness(db, root, taxonomy)).toEqual({ stale: 0, indexed: 1 });
       // Any write after the run read the file lands after the stamp: see below.
-      const { indexed_at } = db.prepare("SELECT indexed_at FROM documents").get() as { indexed_at: string };
+      const { indexed_at } = db.prepare("SELECT indexed_at FROM documents").get() as {
+        indexed_at: string;
+      };
       setMtime(join(root, "notes/raft.md"), Date.parse(indexed_at) + 0.5);
       expect(indexStaleness(db, root, taxonomy)).toEqual({ stale: 1, indexed: 1 });
     } finally {
@@ -313,12 +348,18 @@ describe("the run stamp (#4870)", () => {
     let clock = START;
     setSystemTime(new Date(clock));
     const waits: number[] = [];
-    const sleep = spyOn(Bun, "sleepSync").mockImplementation((ms) => { waits.push(Number(ms)); clock += Number(ms); setSystemTime(new Date(clock)); });
+    const sleep = spyOn(Bun, "sleepSync").mockImplementation((ms) => {
+      waits.push(Number(ms));
+      clock += Number(ms);
+      setSystemTime(new Date(clock));
+    });
     // The clock steps back an hour while the run reads its provider policy,
     // whose first step resolves the brain root.
     const realpath = nodeFs.realpathSync;
     let stepped = false;
-    const policy = spyOn(nodeFs, "realpathSync").mockImplementation(((...args: Parameters<typeof realpath>) => {
+    const policy = spyOn(nodeFs, "realpathSync").mockImplementation(((
+      ...args: Parameters<typeof realpath>
+    ) => {
       if (!stepped && args[0] === root) {
         stepped = true;
         clock = STEPPED;
@@ -336,7 +377,9 @@ describe("the run stamp (#4870)", () => {
     try {
       expect(stepped).toBe(true);
       expect(Math.max(0, ...waits)).toBeLessThanOrEqual(1);
-      const { indexed_at } = db.prepare("SELECT indexed_at FROM documents").get() as { indexed_at: string };
+      const { indexed_at } = db.prepare("SELECT indexed_at FROM documents").get() as {
+        indexed_at: string;
+      };
       expect(Date.parse(indexed_at)).toBe(STEPPED + 1);
     } finally {
       db.close();
@@ -347,9 +390,13 @@ describe("the run stamp (#4870)", () => {
     const root = makeCorpus({ "notes/raft.md": md("Raft", "Built on Ogygia.") });
     const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
     let readings = 0;
-    const now = spyOn(Date, "now").mockImplementation(() => (readings++ === 0 ? START : START - 3_600_000));
+    const now = spyOn(Date, "now").mockImplementation(() =>
+      readings++ === 0 ? START : START - 3_600_000,
+    );
     const waits: number[] = [];
-    const sleep = spyOn(Bun, "sleepSync").mockImplementation((ms) => { waits.push(Number(ms)); });
+    const sleep = spyOn(Bun, "sleepSync").mockImplementation((ms) => {
+      waits.push(Number(ms));
+    });
     try {
       await indexAll(db, { root, taxonomy, quiet: true });
     } finally {
@@ -367,7 +414,11 @@ describe("the run stamp (#4870)", () => {
     const prepare = db.prepare;
     const firstRead: number[] = [];
     db.prepare = ((...args: Parameters<typeof prepare>) => {
-      if (String(args[0]).startsWith("SELECT id, path, asset_type, content_hash") && !firstRead.length) firstRead.push(Date.now());
+      if (
+        String(args[0]).startsWith("SELECT id, path, asset_type, content_hash") &&
+        !firstRead.length
+      )
+        firstRead.push(Date.now());
       return prepare.apply(db, args);
     }) as typeof prepare;
     const clock = controlledClock();
@@ -378,7 +429,9 @@ describe("the run stamp (#4870)", () => {
       db.prepare = prepare;
     }
     try {
-      const { indexed_at } = db.prepare("SELECT indexed_at FROM documents").get() as { indexed_at: string };
+      const { indexed_at } = db.prepare("SELECT indexed_at FROM documents").get() as {
+        indexed_at: string;
+      };
       expect(Date.parse(indexed_at)).toBe(START + 1);
       expect(firstRead).toHaveLength(1);
       expect(firstRead[0]).toBeGreaterThanOrEqual(Date.parse(indexed_at));
@@ -448,7 +501,7 @@ describe("deletion sweep", () => {
     const db1 = await openRead(root);
     const doomed = db1
       .prepare(
-        "SELECT id, path FROM documents WHERE path IN ('notes/beta.md', 'assets/logo.png') ORDER BY path"
+        "SELECT id, path FROM documents WHERE path IN ('notes/beta.md', 'assets/logo.png') ORDER BY path",
       )
       .all() as { id: number; path: string }[];
     expect(doomed.length).toBe(2);
@@ -473,9 +526,7 @@ describe("deletion sweep", () => {
         .get(id) as { n: number };
       expect(fts.n).toBe(0);
     }
-    const alpha = db2
-      .prepare("SELECT id FROM documents WHERE path = 'notes/alpha.md'")
-      .get();
+    const alpha = db2.prepare("SELECT id FROM documents WHERE path = 'notes/alpha.md'").get();
     expect(alpha).not.toBeNull();
     db2.close();
   });
@@ -520,7 +571,10 @@ describe("embedding provider change (mismatch requires --force)", () => {
       });
 
       // Seed vectors with provider A.
-      const seed = await runIndex(root, { embeddings: true, provider: makeProvider("ok", "fake:A") });
+      const seed = await runIndex(root, {
+        embeddings: true,
+        provider: makeProvider("ok", "fake:A"),
+      });
       expect(seed.embeddings).toBeGreaterThan(0);
 
       const db1 = await openRead(root);
@@ -534,7 +588,10 @@ describe("embedding provider change (mismatch requires --force)", () => {
 
       // Provider B without --force: refuse silently re-embedding. Stored
       // vectors + metadata stay intact so search-engine reports the mismatch.
-      const noForce = await runIndex(root, { embeddings: true, provider: makeProvider("ok", "fake:B") });
+      const noForce = await runIndex(root, {
+        embeddings: true,
+        provider: makeProvider("ok", "fake:B"),
+      });
       expect(noForce.embeddings).toBe(0);
 
       const db2 = await openRead(root);
@@ -562,7 +619,7 @@ describe("embedding provider change (mismatch requires --force)", () => {
       expect(vecsB.n).toBe(1);
       expect(modelB.value).toBe("fake:B");
       db3.close();
-    }
+    },
   );
 
   test.if(vecAvailable)(
@@ -578,7 +635,7 @@ describe("embedding provider change (mismatch requires --force)", () => {
       // an older version carries. Same vectors, same model, unnamespaced name.
       const rewind = await openRead(root);
       rewind.run(
-        "INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('embedding_model', 'A')"
+        "INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('embedding_model', 'A')",
       );
       rewind.close();
 
@@ -601,7 +658,7 @@ describe("embedding provider change (mismatch requires --force)", () => {
       expect(vecs.n).toBe(1); // vectors kept, not dropped
       expect(model.value).toBe("fake:A"); // metadata upgraded to the namespaced id
       after.close();
-    }
+    },
   );
 
   test.if(vecAvailable)(
@@ -633,7 +690,7 @@ describe("embedding provider change (mismatch requires --force)", () => {
       const cached = readAssetCache(root);
       expect(cached.length).toBe(1);
       expect(cached[0].v).toContain("Fake description of");
-    }
+    },
   );
 
   test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
@@ -645,203 +702,317 @@ describe("asset cache non-poisoning", () => {
       ["png", "image/png", FAKE_PNG, "Image"],
       ["pdf", "application/pdf", Buffer.from("%PDF-1.4\n%%EOF\n"), "PDF"],
     ] as const) {
-      test.if(vecAvailable)(`${failure} keeps the ${kind} placeholder and retries unchanged bytes`, async () => {
-        const path = `assets/harbour.${extension}`;
-        const root = makeCorpus({ [path]: bytes });
-        const embedded: string[] = [];
-        const { embedImage: _image, embedPdf: _pdf, ...base } = makeProvider();
-        const provider: EmbeddingProvider = {
-          ...base,
-          async embed(texts) { embedded.push(...texts); return base.embed(texts); },
-        };
-        let completed = 0;
-        const enrichment = createEnrichment({
-          id: "fake:completions",
-          capabilities: { vision: failure !== "no vision" },
-          async complete() { completed++; return failure === "empty reply" ? "" : " \n\t "; },
-        });
-        const reports: string[] = [];
-        const log = console.log;
-        console.log = (...args: unknown[]) => reports.push(args.join(" "));
-        let first: IndexStats;
-        try {
-          first = await runIndex(root, { embeddings: true, quiet: false, provider, enrichment });
-        } finally {
-          console.log = log;
-        }
-        const db1 = await openRead(root);
-        let asset: { id: number; content: string; stat_fingerprint: string; content_hash: string };
-        try {
-          asset = db1.prepare("SELECT id, content, stat_fingerprint, content_hash FROM documents WHERE path = ?")
-            .get(path) as typeof asset;
-          // First assertion: the old title fallback must fail on stored content.
-          expect(asset.content).toBe(`[${kind}: ${path}]`);
-          expect(db1.prepare("SELECT content FROM chunks WHERE document_id = ?").get(asset.id))
-            .toEqual({ content: asset.content });
-          expect(db1.prepare("SELECT content FROM documents_fts WHERE rowid = ?").get(asset.id))
-            .toEqual({ content: asset.content });
-          expect(db1.prepare("SELECT rowid FROM documents_fts WHERE documents_fts MATCH 'title:harbour'").all())
-            .toEqual([{ rowid: asset.id }]);
-          expect(db1.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 0 });
-        } finally { db1.close(); }
-        expect(first.assets).toBe(1);
-        expect(first.embeddings).toBe(0);
-        expect(embedded).toEqual([]);
-        expect(readAssetCache(root)).toEqual([]);
-        expect(completed).toBe(failure === "no vision" ? 0 : 1);
-        expect(reports.some((line) => line.includes(path) && line.includes("undescribed"))).toBe(true);
-        expect(reports.some((line) => /no vision|lacks vision|Described:/.test(line))).toBe(false);
+      test.if(vecAvailable)(
+        `${failure} keeps the ${kind} placeholder and retries unchanged bytes`,
+        async () => {
+          const path = `assets/harbour.${extension}`;
+          const root = makeCorpus({ [path]: bytes });
+          const embedded: string[] = [];
+          const { embedImage: _image, embedPdf: _pdf, ...base } = makeProvider();
+          const provider: EmbeddingProvider = {
+            ...base,
+            async embed(texts) {
+              embedded.push(...texts);
+              return base.embed(texts);
+            },
+          };
+          let completed = 0;
+          const enrichment = createEnrichment({
+            id: "fake:completions",
+            capabilities: { vision: failure !== "no vision" },
+            async complete() {
+              completed++;
+              return failure === "empty reply" ? "" : " \n\t ";
+            },
+          });
+          const reports: string[] = [];
+          const log = console.log;
+          console.log = (...args: unknown[]) => reports.push(args.join(" "));
+          let first: IndexStats;
+          try {
+            first = await runIndex(root, { embeddings: true, quiet: false, provider, enrichment });
+          } finally {
+            console.log = log;
+          }
+          const db1 = await openRead(root);
+          let asset: {
+            id: number;
+            content: string;
+            stat_fingerprint: string;
+            content_hash: string;
+          };
+          try {
+            asset = db1
+              .prepare(
+                "SELECT id, content, stat_fingerprint, content_hash FROM documents WHERE path = ?",
+              )
+              .get(path) as typeof asset;
+            // First assertion: the old title fallback must fail on stored content.
+            expect(asset.content).toBe(`[${kind}: ${path}]`);
+            expect(
+              db1.prepare("SELECT content FROM chunks WHERE document_id = ?").get(asset.id),
+            ).toEqual({ content: asset.content });
+            expect(
+              db1.prepare("SELECT content FROM documents_fts WHERE rowid = ?").get(asset.id),
+            ).toEqual({ content: asset.content });
+            expect(
+              db1
+                .prepare(
+                  "SELECT rowid FROM documents_fts WHERE documents_fts MATCH 'title:harbour'",
+                )
+                .all(),
+            ).toEqual([{ rowid: asset.id }]);
+            expect(db1.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 0 });
+          } finally {
+            db1.close();
+          }
+          expect(first.assets).toBe(1);
+          expect(first.embeddings).toBe(0);
+          expect(embedded).toEqual([]);
+          expect(readAssetCache(root)).toEqual([]);
+          expect(completed).toBe(failure === "no vision" ? 0 : 1);
+          expect(reports.some((line) => line.includes(path) && line.includes("undescribed"))).toBe(
+            true,
+          );
+          expect(reports.some((line) => /no vision|lacks vision|Described:/.test(line))).toBe(
+            false,
+          );
 
-        const description = "A lighthouse beside the harbour entrance.";
-        const retried: string[] = [];
-        const second = await runIndex(root, {
-          embeddings: true, provider,
-          enrichment: createEnrichment({
-            id: "fake:completions", capabilities: { vision: true },
-            async complete(req) { retried.push(req.parts![0].kind); return `  ${description}  `; },
-          }),
-        });
-        expect(retried).toEqual([mimeType === "application/pdf" ? "pdf" : "image"]);
-        expect(second.assets).toBe(0);
-        expect(second.embeddings).toBe(1);
-        expect(embedded).toEqual([description]);
-        const db2 = await openRead(root);
-        try {
-          expect(db2.prepare("SELECT id, content, stat_fingerprint, content_hash FROM documents WHERE path = ?").get(path))
-            .toEqual({ ...asset, content: description });
-          expect(db2.prepare("SELECT content FROM chunks WHERE document_id = ?").get(asset.id))
-            .toEqual({ content: description });
-          expect(db2.prepare("SELECT content FROM documents_fts WHERE rowid = ?").get(asset.id))
-            .toEqual({ content: description });
-          expect(db2.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 1 });
-        } finally { db2.close(); }
-        expect(readAssetCache(root)).toEqual([{ k: `${asset.content_hash}:assets: harbour`, v: description }]);
-      });
+          const description = "A lighthouse beside the harbour entrance.";
+          const retried: string[] = [];
+          const second = await runIndex(root, {
+            embeddings: true,
+            provider,
+            enrichment: createEnrichment({
+              id: "fake:completions",
+              capabilities: { vision: true },
+              async complete(req) {
+                retried.push(req.parts![0].kind);
+                return `  ${description}  `;
+              },
+            }),
+          });
+          expect(retried).toEqual([mimeType === "application/pdf" ? "pdf" : "image"]);
+          expect(second.assets).toBe(0);
+          expect(second.embeddings).toBe(1);
+          expect(embedded).toEqual([description]);
+          const db2 = await openRead(root);
+          try {
+            expect(
+              db2
+                .prepare(
+                  "SELECT id, content, stat_fingerprint, content_hash FROM documents WHERE path = ?",
+                )
+                .get(path),
+            ).toEqual({ ...asset, content: description });
+            expect(
+              db2.prepare("SELECT content FROM chunks WHERE document_id = ?").get(asset.id),
+            ).toEqual({ content: description });
+            expect(
+              db2.prepare("SELECT content FROM documents_fts WHERE rowid = ?").get(asset.id),
+            ).toEqual({ content: description });
+            expect(db2.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 1 });
+          } finally {
+            db2.close();
+          }
+          expect(readAssetCache(root)).toEqual([
+            { k: `${asset.content_hash}:assets: harbour`, v: description },
+          ]);
+        },
+      );
     }
   }
 
-  test.if(vecAvailable)("mixed nulls, errors and real descriptions deduplicate by bytes without cache poisoning", async () => {
-    const absent = Buffer.concat([FAKE_PNG, Buffer.from([1])]);
-    const failed = Buffer.from("%PDF-1.4\nfailed\n%%EOF\n");
-    const described = Buffer.concat([FAKE_PNG, Buffer.from([2])]);
-    const itinerary = Buffer.from("%PDF-1.4\nitinerary\n%%EOF\n");
-    const root = makeCorpus({
-      "assets/logo.png": absent, "assets/twin.png": absent,
-      "assets/report.pdf": failed, "assets/copy.pdf": failed,
-      "assets/shore.png": described, "assets/itinerary.pdf": itinerary,
-    });
-    const called: string[] = [];
-    const keyOf = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
-    const successful = new Map([
-      [keyOf(described), "A diagram of the rocky shoreline."],
-      [keyOf(itinerary), "assets: itinerary"], // A genuine description may equal its title.
-    ]);
-    const warnings: string[] = [];
-    const warn = console.warn;
-    console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
-    let first: IndexStats;
-    try {
-      first = await runIndex(root, {
-        embeddings: true, provider: makeProvider(),
+  test.if(vecAvailable)(
+    "mixed nulls, errors and real descriptions deduplicate by bytes without cache poisoning",
+    async () => {
+      const absent = Buffer.concat([FAKE_PNG, Buffer.from([1])]);
+      const failed = Buffer.from("%PDF-1.4\nfailed\n%%EOF\n");
+      const described = Buffer.concat([FAKE_PNG, Buffer.from([2])]);
+      const itinerary = Buffer.from("%PDF-1.4\nitinerary\n%%EOF\n");
+      const root = makeCorpus({
+        "assets/logo.png": absent,
+        "assets/twin.png": absent,
+        "assets/report.pdf": failed,
+        "assets/copy.pdf": failed,
+        "assets/shore.png": described,
+        "assets/itinerary.pdf": itinerary,
+      });
+      const called: string[] = [];
+      const keyOf = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
+      const successful = new Map([
+        [keyOf(described), "A diagram of the rocky shoreline."],
+        [keyOf(itinerary), "assets: itinerary"], // A genuine description may equal its title.
+      ]);
+      const warnings: string[] = [];
+      const warn = console.warn;
+      console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
+      let first: IndexStats;
+      try {
+        first = await runIndex(root, {
+          embeddings: true,
+          provider: makeProvider(),
+          enrichment: createEnrichment({
+            id: "fake:mixed",
+            capabilities: { vision: true },
+            async complete(req) {
+              const part = req.parts![0];
+              if (part.kind !== "image" && part.kind !== "pdf")
+                throw new Error("expected image/PDF part");
+              const key = keyOf(part.data);
+              called.push(key);
+              if (key === keyOf(failed)) throw new Error("fake describe failure");
+              return successful.get(key) ?? " \t ";
+            },
+          }),
+        });
+      } finally {
+        console.warn = warn;
+      }
+      expect(first.assets).toBe(6);
+      expect(first.embeddings).toBe(2);
+      expect(called.sort()).toEqual([absent, failed, described, itinerary].map(keyOf).sort());
+      expect(warnings.filter((line) => line.includes("fake describe failure")).length).toBe(2);
+      expect(
+        readAssetCache(root)
+          .map((e) => e.v)
+          .sort(),
+      ).toEqual([...successful.values()].sort());
+      const db1 = await openRead(root);
+      try {
+        for (const path of [
+          "assets/logo.png",
+          "assets/twin.png",
+          "assets/report.pdf",
+          "assets/copy.pdf",
+        ]) {
+          expect(db1.prepare("SELECT content FROM documents WHERE path = ?").get(path)).toEqual({
+            content: `[${path.endsWith("pdf") ? "PDF" : "Image"}: ${path}]`,
+          });
+        }
+        expect(
+          db1.prepare("SELECT content FROM documents WHERE path = 'assets/itinerary.pdf'").get(),
+        ).toEqual({ content: "assets: itinerary" });
+      } finally {
+        db1.close();
+      }
+
+      const retried: string[] = [];
+      const second = await runIndex(root, {
+        embeddings: true,
+        provider: makeProvider(),
         enrichment: createEnrichment({
-          id: "fake:mixed", capabilities: { vision: true },
+          id: "fake:mixed",
+          capabilities: { vision: true },
           async complete(req) {
             const part = req.parts![0];
-            if (part.kind !== "image" && part.kind !== "pdf") throw new Error("expected image/PDF part");
+            if (part.kind !== "image" && part.kind !== "pdf")
+              throw new Error("expected image/PDF part");
             const key = keyOf(part.data);
-            called.push(key);
-            if (key === keyOf(failed)) throw new Error("fake describe failure");
-            return successful.get(key) ?? " \t ";
+            retried.push(key);
+            return key === keyOf(absent) ? "A harbour logo." : "A voyage report.";
           },
         }),
       });
-    } finally { console.warn = warn; }
-    expect(first.assets).toBe(6);
-    expect(first.embeddings).toBe(2);
-    expect(called.sort()).toEqual([absent, failed, described, itinerary].map(keyOf).sort());
-    expect(warnings.filter((line) => line.includes("fake describe failure")).length).toBe(2);
-    expect(readAssetCache(root).map((e) => e.v).sort()).toEqual([...successful.values()].sort());
-    const db1 = await openRead(root);
-    try {
-      for (const path of ["assets/logo.png", "assets/twin.png", "assets/report.pdf", "assets/copy.pdf"]) {
-        expect(db1.prepare("SELECT content FROM documents WHERE path = ?").get(path))
-          .toEqual({ content: `[${path.endsWith("pdf") ? "PDF" : "Image"}: ${path}]` });
+      expect(second.assets).toBe(0);
+      expect(second.embeddings).toBe(4);
+      expect(retried.sort()).toEqual([absent, failed].map(keyOf).sort());
+      expect(
+        readAssetCache(root)
+          .map((e) => e.v)
+          .sort(),
+      ).toEqual(
+        [
+          "A harbour logo.",
+          "A harbour logo.",
+          "A voyage report.",
+          "A voyage report.",
+          ...successful.values(),
+        ].sort(),
+      );
+      const db2 = await openRead(root);
+      try {
+        expect(db2.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 6 });
+        expect(
+          db2.prepare("SELECT content FROM documents WHERE path = 'assets/shore.png'").get(),
+        ).toEqual({ content: successful.get(keyOf(described))! });
+      } finally {
+        db2.close();
       }
-      expect(db1.prepare("SELECT content FROM documents WHERE path = 'assets/itinerary.pdf'").get())
-        .toEqual({ content: "assets: itinerary" });
-    } finally { db1.close(); }
+    },
+  );
 
-    const retried: string[] = [];
-    const second = await runIndex(root, {
-      embeddings: true, provider: makeProvider(),
-      enrichment: createEnrichment({
-        id: "fake:mixed", capabilities: { vision: true },
-        async complete(req) {
-          const part = req.parts![0];
-          if (part.kind !== "image" && part.kind !== "pdf") throw new Error("expected image/PDF part");
-          const key = keyOf(part.data);
-          retried.push(key);
-          return key === keyOf(absent) ? "A harbour logo." : "A voyage report.";
-        },
-      }),
-    });
-    expect(second.assets).toBe(0);
-    expect(second.embeddings).toBe(4);
-    expect(retried.sort()).toEqual([absent, failed].map(keyOf).sort());
-    expect(readAssetCache(root).map((e) => e.v).sort())
-      .toEqual(["A harbour logo.", "A harbour logo.", "A voyage report.", "A voyage report.", ...successful.values()].sort());
-    const db2 = await openRead(root);
-    try {
-      expect(db2.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 6 });
-      expect(db2.prepare("SELECT content FROM documents WHERE path = 'assets/shore.png'").get())
-        .toEqual({ content: successful.get(keyOf(described))! });
-    } finally { db2.close(); }
-  });
+  test.if(vecAvailable)(
+    "historical title-only caches remain until targeted forgetting resets twins and regenerates",
+    async () => {
+      const root = makeCorpus({
+        "assets/logo.png": FAKE_PNG,
+        "assets/twin.png": FAKE_PNG,
+        "assets/shore.png": Buffer.concat([FAKE_PNG, Buffer.from([3])]),
+      });
+      await runIndex(root, { embeddings: true });
+      const seed = await openRead(root);
+      const rows = seed
+        .prepare("SELECT path, content_hash, title FROM documents ORDER BY path")
+        .all() as { path: string; content_hash: string; title: string }[];
+      seed.close();
+      const historic = rows.map((r) => ({ k: `${r.content_hash}:${r.title}`, v: r.title }));
+      writeCacheFile(
+        join(root, ".brain-cache/assets.jsonl"),
+        historic
+          .map((e) => JSON.stringify(e))
+          .sort()
+          .join("\n") + "\n",
+      );
+      const before = readFileSync(join(root, ".brain-cache/assets.jsonl"), "utf8");
+      const { enrichment, described } = countingEnrichment();
+      const first = await runIndex(root, {
+        embeddings: true,
+        provider: makeProvider(),
+        enrichment,
+      });
+      expect(first.embeddings).toBe(3);
+      expect(described).toEqual([]); // Stored strings are not classified by title equality.
+      expect(readFileSync(join(root, ".brain-cache/assets.jsonl"), "utf8")).toBe(before);
 
-  test.if(vecAvailable)("historical title-only caches remain until targeted forgetting resets twins and regenerates", async () => {
-    const root = makeCorpus({
-      "assets/logo.png": FAKE_PNG, "assets/twin.png": FAKE_PNG,
-      "assets/shore.png": Buffer.concat([FAKE_PNG, Buffer.from([3])]),
-    });
-    await runIndex(root, { embeddings: true });
-    const seed = await openRead(root);
-    const rows = seed.prepare("SELECT path, content_hash, title FROM documents ORDER BY path").all() as { path: string; content_hash: string; title: string }[];
-    seed.close();
-    const historic = rows.map((r) => ({ k: `${r.content_hash}:${r.title}`, v: r.title }));
-    writeCacheFile(join(root, ".brain-cache/assets.jsonl"), historic.map((e) => JSON.stringify(e)).sort().join("\n") + "\n");
-    const before = readFileSync(join(root, ".brain-cache/assets.jsonl"), "utf8");
-    const { enrichment, described } = countingEnrichment();
-    const first = await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment });
-    expect(first.embeddings).toBe(3);
-    expect(described).toEqual([]); // Stored strings are not classified by title equality.
-    expect(readFileSync(join(root, ".brain-cache/assets.jsonl"), "utf8")).toBe(before);
-
-    const db = await openRead(root);
-    try {
-      expect(await forgetCachedEnrichment(db, root, "assets/logo.png")).toBe(2);
-      for (const path of ["assets/logo.png", "assets/twin.png"]) {
-        expect(db.prepare("SELECT content FROM documents WHERE path = ?").get(path))
-          .toEqual({ content: `[Image: ${path}]` });
+      const db = await openRead(root);
+      try {
+        expect(await forgetCachedEnrichment(db, root, "assets/logo.png")).toBe(2);
+        for (const path of ["assets/logo.png", "assets/twin.png"]) {
+          expect(db.prepare("SELECT content FROM documents WHERE path = ?").get(path)).toEqual({
+            content: `[Image: ${path}]`,
+          });
+        }
+        expect(db.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 1 });
+      } finally {
+        db.close();
       }
-      expect(db.prepare("SELECT COUNT(*) AS n FROM vec_chunks").get()).toEqual({ n: 1 });
-    } finally { db.close(); }
-    const retained = historic.filter((e) => e.v === "assets: shore");
-    expect(retained.length).toBe(1);
-    expect(readAssetCache(root)).toEqual(retained);
-    const second = await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment });
-    expect(second.embeddings).toBe(2);
-    expect(described.length).toBe(1); // Twins share the regeneration call.
-    const regenerated = `Fake description of ${described[0]}`;
-    expect(readAssetCache(root).filter((e) => e.v === regenerated).length).toBe(2);
-    expect(readAssetCache(root)).toContainEqual(retained[0]);
-    const after = await openRead(root);
-    try {
-      expect(after.prepare("SELECT content FROM documents WHERE path = 'assets/logo.png'").get())
-        .toEqual({ content: regenerated });
-      expect(after.prepare("SELECT content FROM documents WHERE path = 'assets/twin.png'").get())
-        .toEqual({ content: regenerated });
-    } finally { after.close(); }
-  });
+      const retained = historic.filter((e) => e.v === "assets: shore");
+      expect(retained.length).toBe(1);
+      expect(readAssetCache(root)).toEqual(retained);
+      const second = await runIndex(root, {
+        embeddings: true,
+        provider: makeProvider(),
+        enrichment,
+      });
+      expect(second.embeddings).toBe(2);
+      expect(described.length).toBe(1); // Twins share the regeneration call.
+      const regenerated = `Fake description of ${described[0]}`;
+      expect(readAssetCache(root).filter((e) => e.v === regenerated).length).toBe(2);
+      expect(readAssetCache(root)).toContainEqual(retained[0]);
+      const after = await openRead(root);
+      try {
+        expect(
+          after.prepare("SELECT content FROM documents WHERE path = 'assets/logo.png'").get(),
+        ).toEqual({ content: regenerated });
+        expect(
+          after.prepare("SELECT content FROM documents WHERE path = 'assets/twin.png'").get(),
+        ).toEqual({ content: regenerated });
+      } finally {
+        after.close();
+      }
+    },
+  );
 
   test("a no-enrichment --embeddings run leaves no placeholder in .brain-cache/assets.jsonl", async () => {
     const root = makeCorpus({
@@ -936,7 +1107,7 @@ describe("stat-fingerprint fast path", () => {
     const db1 = await openRead(root);
     const before = db1
       .prepare(
-        "SELECT id, stat_fingerprint, indexed_at, content_hash FROM documents WHERE path = 'assets/logo.png'"
+        "SELECT id, stat_fingerprint, indexed_at, content_hash FROM documents WHERE path = 'assets/logo.png'",
       )
       .get() as { id: number; stat_fingerprint: string; indexed_at: string; content_hash: string };
     expect(before.stat_fingerprint).not.toBeNull();
@@ -952,7 +1123,7 @@ describe("stat-fingerprint fast path", () => {
     const db2 = await openRead(root);
     const after = db2
       .prepare(
-        "SELECT id, stat_fingerprint, indexed_at, content_hash FROM documents WHERE path = 'assets/logo.png'"
+        "SELECT id, stat_fingerprint, indexed_at, content_hash FROM documents WHERE path = 'assets/logo.png'",
       )
       .get() as { id: number; stat_fingerprint: string; indexed_at: string; content_hash: string };
     expect(after.id).toBe(before.id);
@@ -1046,7 +1217,7 @@ describe("provider failure semantics (fake provider)", () => {
 
       const values = readAssetCache(root).map((e) => e.v);
       expect(values).toContain("Fake description of assets: logo");
-    }
+    },
   );
 
   test.if(vecAvailable)(
@@ -1092,7 +1263,7 @@ describe("provider failure semantics (fake provider)", () => {
       expect(vecs2.n).toBe(chunks.n);
       expect(second.embeddings).toBe(chunks.n);
       db2.close();
-    }
+    },
   );
 
   test.if(vecAvailable)(
@@ -1136,17 +1307,16 @@ describe("provider failure semantics (fake provider)", () => {
           `SELECT COUNT(*) AS n FROM vec_chunks v
              JOIN chunks c ON c.id = v.chunk_id
              JOIN documents d ON d.id = c.document_id
-            WHERE d.asset_type != 'markdown'`
+            WHERE d.asset_type != 'markdown'`,
         )
         .get() as { n: number };
       db.close();
       expect(assetVectors.n).toBe(2);
-    }
+    },
   );
 
   test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
 });
-
 
 describe("sidecar cache pruning", () => {
   test("an entry whose asset is gone is dropped, and live ones are kept", async () => {
@@ -1154,7 +1324,11 @@ describe("sidecar cache pruning", () => {
       "note.md": md("Note", "Body text."),
       "assets/logo.png": FAKE_PNG,
     });
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: makeEnrichment() });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: makeEnrichment(),
+    });
 
     const cachePath = join(root, ".brain-cache/assets.jsonl");
     const before = readFileSync(cachePath, "utf-8").split("\n").filter(Boolean);
@@ -1162,7 +1336,9 @@ describe("sidecar cache pruning", () => {
     // which is the only property being tested.
     writeFileSync(
       cachePath,
-      [...before, JSON.stringify({ k: "deadbeef:Gone", v: "a description of nothing" })].join("\n") + "\n"
+      [...before, JSON.stringify({ k: "deadbeef:Gone", v: "a description of nothing" })].join(
+        "\n",
+      ) + "\n",
     );
 
     await runIndex(root);
@@ -1178,7 +1354,11 @@ describe("sidecar cache pruning", () => {
       "note.md": md("Note", "Body text."),
       "assets/logo.png": FAKE_PNG,
     });
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: makeEnrichment() });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: makeEnrichment(),
+    });
     expect(readFileSync(join(root, ".brain-cache/assets.jsonl"), "utf-8").trim()).not.toBe("");
 
     unlinkSync(join(root, "assets/logo.png"));
@@ -1218,7 +1398,11 @@ describe("sidecar cache pruning", () => {
 
     // The recovery path: an embeddings run reuses every line without a call.
     const counting = countingEnrichment();
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: counting.enrichment });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: counting.enrichment,
+    });
     expect(counting.described).toEqual([]);
     expect(sidecarLines(root, ".brain-cache/assets.jsonl")).toEqual(described);
   });
@@ -1231,7 +1415,10 @@ describe("sidecar cache pruning", () => {
     await runIndex(root, withEnrichment());
     const cachePath = join(root, ".brain-cache/assets.jsonl");
     const stray = JSON.stringify({ k: "deadbeef:Gone", v: "a description of nothing" });
-    writeFileSync(cachePath, [...sidecarLines(root, ".brain-cache/assets.jsonl"), stray].join("\n") + "\n");
+    writeFileSync(
+      cachePath,
+      [...sidecarLines(root, ".brain-cache/assets.jsonl"), stray].join("\n") + "\n",
+    );
 
     // A new image arrives without an embeddings run: its hash is unknown, so
     // no line can be called unreachable yet.
@@ -1246,7 +1433,11 @@ describe("sidecar cache pruning", () => {
   test("a run with nothing to prune leaves the file byte-identical", async () => {
     // content-hygiene relies on a no-op index producing no git diff.
     const root = makeCorpus({ "note.md": mdSections("Note", ["zeppelin", "blimp"]) });
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: makeEnrichment() });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: makeEnrichment(),
+    });
 
     const cachePath = join(root, ".brain-cache/contexts.jsonl");
     const before = readFileSync(cachePath, "utf-8");
@@ -1286,7 +1477,10 @@ describe("sidecar cache pruning", () => {
       for (const text of [null, "\n"]) {
         if (text !== null) writeCacheFile(join(root, ".brain-cache/contexts.jsonl"), text);
         statements.length = 0;
-        expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({ assets: 0, contexts: 0 });
+        expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({
+          assets: 0,
+          contexts: 0,
+        });
         chunkScans.push(statements.filter((sql) => /\bfrom\s+chunks\b/i.test(sql)));
       }
     } finally {
@@ -1306,12 +1500,18 @@ describe("sidecar cache pruning", () => {
     db.prepare = ((...args: Parameters<typeof prepare>) => {
       const statement = prepare.apply(db, args);
       const sql = String(args[0]);
-      if (!sql.includes("SELECT c.heading, c.content, d.title") || sql.includes("c.context")) return statement;
+      if (!sql.includes("SELECT c.heading, c.content, d.title") || sql.includes("c.context"))
+        return statement;
       const iterate = statement.iterate.bind(statement);
-      statement.iterate = ((...params: Parameters<typeof iterate>) => { run(); return iterate(...params); }) as typeof statement.iterate;
+      statement.iterate = ((...params: Parameters<typeof iterate>) => {
+        run();
+        return iterate(...params);
+      }) as typeof statement.iterate;
       return statement;
     }) as typeof prepare;
-    return () => { db.prepare = prepare; };
+    return () => {
+      db.prepare = prepare;
+    };
   }
 
   test("a context line another run publishes during the chunk scan survives the prune (#4874)", async () => {
@@ -1325,10 +1525,15 @@ describe("sidecar cache pruning", () => {
     writeCacheFile(path, [...early, stale].sort().join("\n") + "\n");
     const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
     // An embeddings run banks `late`, publishing the whole file as saveContextCache does.
-    const restore = duringChunkScan(db, () => writeCacheFile(path, [...early, stale, late].sort().join("\n") + "\n"));
+    const restore = duringChunkScan(db, () =>
+      writeCacheFile(path, [...early, stale, late].sort().join("\n") + "\n"),
+    );
     const warnings: string[] = [];
     try {
-      expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({ assets: 0, contexts: 1 });
+      expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({
+        assets: 0,
+        contexts: 1,
+      });
     } finally {
       restore();
       db.close();
@@ -1348,10 +1553,15 @@ describe("sidecar cache pruning", () => {
     const [forgotten, ...rest] = live;
     const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
     // `--forget-cache` removes `forgotten` meanwhile; the stale line makes the prune write.
-    const restore = duringChunkScan(db, () => writeCacheFile(path, [...rest, stale].sort().join("\n") + "\n"));
+    const restore = duringChunkScan(db, () =>
+      writeCacheFile(path, [...rest, stale].sort().join("\n") + "\n"),
+    );
     const warnings: string[] = [];
     try {
-      expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({ assets: 0, contexts: 1 });
+      expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({
+        assets: 0,
+        contexts: 1,
+      });
     } finally {
       restore();
       db.close();
@@ -1371,7 +1581,9 @@ describe("sidecar cache pruning", () => {
     await runIndex(root, withEnrichment());
     const db = await openRead(root);
     const keys = db
-      .prepare("SELECT d.path, d.title, c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id ORDER BY d.path, c.heading")
+      .prepare(
+        "SELECT d.path, d.title, c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id ORDER BY d.path, c.heading",
+      )
       .all() as { path: string; title: string; heading: string; content: string }[];
     db.close();
     const keyOf = (path: string, heading: string) => {
@@ -1381,14 +1593,19 @@ describe("sidecar cache pruning", () => {
     const before = readContextCache(root);
     expect(before.length).toBe(8);
     const dropped = new Set([
-      keyOf("notes/gone.md", "About zeppelin"), keyOf("notes/gone.md", "About airship"), keyOf("notes/edited.md", "About kite"),
+      keyOf("notes/gone.md", "About zeppelin"),
+      keyOf("notes/gone.md", "About airship"),
+      keyOf("notes/edited.md", "About kite"),
     ]);
 
     unlinkSync(join(root, "notes/gone.md"));
     renameSync(join(root, "notes/moved.md"), join(root, "notes/relocated.md"));
     writeFileSync(
       join(root, "notes/edited.md"),
-      mdSections("Edited", ["glider", "kite"]).replace("kite ".repeat(120).trim(), "kite ".repeat(119) + "string")
+      mdSections("Edited", ["glider", "kite"]).replace(
+        "kite ".repeat(120).trim(),
+        "kite ".repeat(119) + "string",
+      ),
     );
     const stats = await runIndex(root);
     expect(stats.deleted).toBe(2);
@@ -1396,19 +1613,33 @@ describe("sidecar cache pruning", () => {
   });
 
   test("a line whose key is not a string is left alone and does not stop the prune", async () => {
-    const root = makeCorpus({ "note.md": mdSections("Note", ["oar", "mast"]), "assets/logo.png": FAKE_PNG });
+    const root = makeCorpus({
+      "note.md": mdSections("Note", ["oar", "mast"]),
+      "assets/logo.png": FAKE_PNG,
+    });
     await runIndex(root, withEnrichment());
     const assets = join(root, ".brain-cache/assets.jsonl");
     const contexts = join(root, ".brain-cache/contexts.jsonl");
     const odd = JSON.stringify({ k: 7, v: "a key that is a number" });
     const liveAssets = sidecarLines(root, ".brain-cache/assets.jsonl");
     const liveContexts = sidecarLines(root, ".brain-cache/contexts.jsonl");
-    writeCacheFile(assets, [...liveAssets, odd, JSON.stringify({ k: "deadbeef:Gone", v: "stale" })].sort().join("\n") + "\n");
-    writeCacheFile(contexts, [...liveContexts, JSON.stringify({ k: "stale-context", v: "stale" })].sort().join("\n") + "\n");
+    writeCacheFile(
+      assets,
+      [...liveAssets, odd, JSON.stringify({ k: "deadbeef:Gone", v: "stale" })].sort().join("\n") +
+        "\n",
+    );
+    writeCacheFile(
+      contexts,
+      [...liveContexts, JSON.stringify({ k: "stale-context", v: "stale" })].sort().join("\n") +
+        "\n",
+    );
     const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
     const warnings: string[] = [];
     try {
-      expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({ assets: 1, contexts: 1 });
+      expect(pruneSidecarCaches(db, root, (m) => warnings.push(m))).toEqual({
+        assets: 1,
+        contexts: 1,
+      });
     } finally {
       db.close();
     }
@@ -1433,7 +1664,9 @@ describe("sidecar cache pruning", () => {
     } finally {
       db.close();
     }
-    expect(warnings).toEqual(["  Could not prune sidecar caches: .brain-cache in the brain root is not a directory"]);
+    expect(warnings).toEqual([
+      "  Could not prune sidecar caches: .brain-cache in the brain root is not a directory",
+    ]);
   });
 });
 
@@ -1450,7 +1683,7 @@ describe("sidecar caches are appended, never rebuilt (#408)", () => {
     const committed = generated.map((e) => (e.k === key ? { k: key, v: "A" } : e));
     writeCacheFile(
       join(root, ".brain-cache/contexts.jsonl"),
-      committed.map((e) => JSON.stringify(e)).join("\n") + "\n"
+      committed.map((e) => JSON.stringify(e)).join("\n") + "\n",
     );
     const db = await openRead(root);
     const stored = db.prepare("SELECT context FROM chunks WHERE context = ?").get(generated[0].v);
@@ -1470,7 +1703,9 @@ describe("sidecar caches are appended, never rebuilt (#408)", () => {
     });
     await runIndex(root, withEnrichment());
 
-    const files = [".brain-cache/contexts.jsonl", ".brain-cache/assets.jsonl"].map((f) => join(root, f));
+    const files = [".brain-cache/contexts.jsonl", ".brain-cache/assets.jsonl"].map((f) =>
+      join(root, f),
+    );
     const past = new Date("2026-01-01T00:00:00Z");
     const before = files.map((f) => {
       utimesSync(f, past, past);
@@ -1480,43 +1715,56 @@ describe("sidecar caches are appended, never rebuilt (#408)", () => {
 
     await runIndex(root, withEnrichment());
 
-    const after = files.map((f) => ({ bytes: readFileSync(f, "utf-8"), mtime: statSync(f).mtimeMs }));
+    const after = files.map((f) => ({
+      bytes: readFileSync(f, "utf-8"),
+      mtime: statSync(f).mtimeMs,
+    }));
     expect(after).toEqual(before);
   });
 
-  test.if(vecAvailable)("an embeddings run refused for a provider mismatch removes no line", async () => {
-    const root = makeCorpus({
-      "notes/airships.md": mdSections("Airships", ["zeppelin", "blimp"]),
-      "assets/logo.png": FAKE_PNG,
-    });
-    await runIndex(root, { embeddings: true, provider: makeProvider("ok", "fake:A"), enrichment: makeEnrichment() });
+  test.if(vecAvailable)(
+    "an embeddings run refused for a provider mismatch removes no line",
+    async () => {
+      const root = makeCorpus({
+        "notes/airships.md": mdSections("Airships", ["zeppelin", "blimp"]),
+        "assets/logo.png": FAKE_PNG,
+      });
+      await runIndex(root, {
+        embeddings: true,
+        provider: makeProvider("ok", "fake:A"),
+        enrichment: makeEnrichment(),
+      });
 
-    // Another clone indexed a document this one has not generated contexts
-    // for yet, and committed its lines.
-    const doc = mdSections("Railways", ["locomotive", "tender"]);
-    const other = makeCorpus({ "notes/railways.md": doc });
-    await runIndex(other, withEnrichment());
-    const theirs = sidecarLines(other, ".brain-cache/contexts.jsonl");
-    expect(theirs.length).toBe(2);
-    const ours = sidecarLines(root, ".brain-cache/contexts.jsonl");
-    writeCacheFile(join(root, ".brain-cache/contexts.jsonl"), [...ours, ...theirs].sort().join("\n") + "\n");
-    writeFileSync(join(root, "notes/railways.md"), doc);
-    const before = {
-      contexts: sidecarLines(root, ".brain-cache/contexts.jsonl"),
-      assets: sidecarLines(root, ".brain-cache/assets.jsonl"),
-    };
-    expect(before.assets.length).toBe(1);
+      // Another clone indexed a document this one has not generated contexts
+      // for yet, and committed its lines.
+      const doc = mdSections("Railways", ["locomotive", "tender"]);
+      const other = makeCorpus({ "notes/railways.md": doc });
+      await runIndex(other, withEnrichment());
+      const theirs = sidecarLines(other, ".brain-cache/contexts.jsonl");
+      expect(theirs.length).toBe(2);
+      const ours = sidecarLines(root, ".brain-cache/contexts.jsonl");
+      writeCacheFile(
+        join(root, ".brain-cache/contexts.jsonl"),
+        [...ours, ...theirs].sort().join("\n") + "\n",
+      );
+      writeFileSync(join(root, "notes/railways.md"), doc);
+      const before = {
+        contexts: sidecarLines(root, ".brain-cache/contexts.jsonl"),
+        assets: sidecarLines(root, ".brain-cache/assets.jsonl"),
+      };
+      expect(before.assets.length).toBe(1);
 
-    const refused = await runIndex(root, {
-      embeddings: true,
-      provider: makeProvider("ok", "fake:B"),
-      enrichment: makeEnrichment(),
-    });
-    expect(refused.embeddings).toBe(0);
+      const refused = await runIndex(root, {
+        embeddings: true,
+        provider: makeProvider("ok", "fake:B"),
+        enrichment: makeEnrichment(),
+      });
+      expect(refused.embeddings).toBe(0);
 
-    expect(sidecarLines(root, ".brain-cache/contexts.jsonl")).toEqual(before.contexts);
-    expect(sidecarLines(root, ".brain-cache/assets.jsonl")).toEqual(before.assets);
-  });
+      expect(sidecarLines(root, ".brain-cache/contexts.jsonl")).toEqual(before.contexts);
+      expect(sidecarLines(root, ".brain-cache/assets.jsonl")).toEqual(before.assets);
+    },
+  );
 
   test("byte-identical assets under two titles in one run are described once", async () => {
     const root = makeCorpus({
@@ -1524,7 +1772,11 @@ describe("sidecar caches are appended, never rebuilt (#408)", () => {
       "assets/logo-copy.png": FAKE_PNG,
     });
     const counting = countingEnrichment();
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: counting.enrichment });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: counting.enrichment,
+    });
 
     expect(counting.described.length).toBe(1);
     const db = await openRead(root);
@@ -1541,15 +1793,25 @@ describe("sidecar caches are appended, never rebuilt (#408)", () => {
   test("a second copy of an asset is described from the first one's cache entry", async () => {
     const root = makeCorpus({ "assets/logo.png": FAKE_PNG });
     const counting = countingEnrichment();
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: counting.enrichment });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: counting.enrichment,
+    });
     expect(counting.described).toEqual(["assets: logo"]);
 
     writeFileSync(join(root, "assets/emblem.png"), FAKE_PNG);
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: counting.enrichment });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: counting.enrichment,
+    });
 
     expect(counting.described).toEqual(["assets: logo"]);
     const db = await openRead(root);
-    const emblem = db.prepare("SELECT content FROM documents WHERE path = 'assets/emblem.png'").get() as {
+    const emblem = db
+      .prepare("SELECT content FROM documents WHERE path = 'assets/emblem.png'")
+      .get() as {
       content: string;
     };
     db.close();
@@ -1585,7 +1847,10 @@ describe("sidecar caches are appended, never rebuilt (#408)", () => {
     const loaded: string[] = [];
     for (const { file, key, load } of loaders) {
       for (const order of orders) {
-        writeCacheFile(join(root, file), order.map((v) => JSON.stringify({ k: key, v })).join("\n") + "\n");
+        writeCacheFile(
+          join(root, file),
+          order.map((v) => JSON.stringify({ k: key, v })).join("\n") + "\n",
+        );
         loaded.push(`${file} ${order.join("")}: ${load(root).get(key)}`);
       }
     }
@@ -1607,11 +1872,13 @@ describe("sidecar caches are appended, never rebuilt (#408)", () => {
     const key = first.k;
     writeCacheFile(
       join(root, ".brain-cache/contexts.jsonl"),
-      [JSON.stringify({ k: key, v: "Z" }), JSON.stringify({ k: key, v: "A" })].join("\n") + "\n"
+      [JSON.stringify({ k: key, v: "Z" }), JSON.stringify({ k: key, v: "A" })].join("\n") + "\n",
     );
 
     await runIndex(root, withEnrichment());
-    expect(readContextCache(root)).toEqual([{ k: key, v: "A" }, second].sort((a, b) => (a.k < b.k ? -1 : 1)));
+    expect(readContextCache(root)).toEqual(
+      [{ k: key, v: "A" }, second].sort((a, b) => (a.k < b.k ? -1 : 1)),
+    );
   });
 });
 
@@ -1626,7 +1893,7 @@ describe("brain index --forget-cache (#408)", () => {
     const db = await openRead(root);
     const chunks = db
       .prepare(
-        "SELECT c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ?"
+        "SELECT c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ?",
       )
       .all(doc) as { heading: string; content: string }[];
     db.close();
@@ -1643,7 +1910,11 @@ describe("brain index --forget-cache (#408)", () => {
     expect(after).toEqual(before.filter((e) => !ours.has(e.k)));
 
     const counting = countingEnrichment();
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: counting.enrichment });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: counting.enrichment,
+    });
     expect(counting.contexts.sort()).toEqual(["About blimp", "About dirigible", "About zeppelin"]);
     expect(readContextCache(root)).toEqual(before);
   }, 60_000);
@@ -1661,11 +1932,17 @@ describe("brain index --forget-cache (#408)", () => {
     const twin = mdSections("Airships", ["zeppelin", "blimp"]);
     const root = makeCorpus({ "notes/airships.md": twin, "me/airships.md": twin });
     await runIndex(root, withEnrichment());
-    expect(readContextCache(root).map((e) => e.v).sort()).toEqual(["Context for About blimp", "Context for About zeppelin"]);
+    expect(
+      readContextCache(root)
+        .map((e) => e.v)
+        .sort(),
+    ).toEqual(["Context for About blimp", "Context for About zeppelin"]);
 
     const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
     const withContext = db
-      .prepare("SELECT d.path FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.context IS NOT NULL ORDER BY d.path")
+      .prepare(
+        "SELECT d.path FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.context IS NOT NULL ORDER BY d.path",
+      )
       .all();
     expect(withContext).toEqual([
       { path: "me/airships.md" },
@@ -1675,7 +1952,9 @@ describe("brain index --forget-cache (#408)", () => {
     ]);
     expect(await forgetCachedEnrichment(db, root, "notes/airships.md")).toBe(2);
     const stale = db
-      .prepare("SELECT d.path, c.context FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.context IS NOT NULL")
+      .prepare(
+        "SELECT d.path, c.context FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.context IS NOT NULL",
+      )
       .all();
     db.close();
     expect(stale).toEqual([]);
@@ -1687,10 +1966,11 @@ describe("brain index --forget-cache (#408)", () => {
       },
     };
     await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: fresh });
-    expect(readContextCache(root).map((e) => e.v).sort()).toEqual([
-      "Regenerated for About blimp",
-      "Regenerated for About zeppelin",
-    ]);
+    expect(
+      readContextCache(root)
+        .map((e) => e.v)
+        .sort(),
+    ).toEqual(["Regenerated for About blimp", "Regenerated for About zeppelin"]);
   });
 
   test("forgetting an asset resets every copy of its bytes and the next run describes them once", async () => {
@@ -1718,7 +1998,11 @@ describe("brain index --forget-cache (#408)", () => {
     ]);
 
     const counting = countingEnrichment();
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: counting.enrichment });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: counting.enrichment,
+    });
     expect(counting.described.length).toBe(1);
     expect(readAssetCache(root).length).toBe(2);
   });
@@ -1729,7 +2013,10 @@ describe("the WAL after an index run (#423)", () => {
   function bulkyCorpus(): string {
     const files: Record<string, string> = {};
     for (let i = 0; i < 120; i++) {
-      const words = Array.from({ length: 3000 }, (_, j) => `word${(i * 7919 + j * 104729) % 50021}`);
+      const words = Array.from(
+        { length: 3000 },
+        (_, j) => `word${(i * 7919 + j * 104729) % 50021}`,
+      );
       files[`notes/bulk-${i}.md`] = md(`Bulk ${i}`, words.join(" "));
     }
     return makeCorpus(files);
@@ -1743,7 +2030,9 @@ describe("the WAL after an index run (#423)", () => {
   test("a writable connection caps the journal at JOURNAL_SIZE_LIMIT_BYTES", () => {
     const root = makeCorpus({});
     const db = openDatabase(join(root, ".brain-index", "brain.db"));
-    const { journal_size_limit } = db.prepare("PRAGMA journal_size_limit").get() as { journal_size_limit: number };
+    const { journal_size_limit } = db.prepare("PRAGMA journal_size_limit").get() as {
+      journal_size_limit: number;
+    };
     db.close();
     expect(journal_size_limit).toBe(JOURNAL_SIZE_LIMIT_BYTES);
   });
@@ -1763,34 +2052,39 @@ describe("the WAL after an index run (#423)", () => {
     }
   });
 
-  test.if(vecAvailable)("a run that fails after committing markdown still truncates the WAL, and rethrows its own error", async () => {
-    const root = bulkyCorpus();
-    const dbPath = join(root, ".brain-index", "brain.db");
-    const idle = openDatabase(dbPath);
-    const db = openDatabase(dbPath, { embeddingDimensions: DIM });
-    try {
-      await migrateVecSchema(db, DIM);
-      db.run("PRAGMA busy_timeout=1234");
-      // The embedding phase reads the provider's id after markdown is
-      // persisted; this one fails there, as a broken provider would.
-      const provider = {
-        ...makeProvider(),
-        get id(): string {
-          throw new Error("injected failure after the markdown commit");
-        },
-      } as EmbeddingProvider;
-      await expect(
-        indexAll(db, { root, taxonomy, quiet: true, embeddings: true, provider })
-      ).rejects.toThrow("injected failure after the markdown commit");
+  test.if(vecAvailable)(
+    "a run that fails after committing markdown still truncates the WAL, and rethrows its own error",
+    async () => {
+      const root = bulkyCorpus();
+      const dbPath = join(root, ".brain-index", "brain.db");
+      const idle = openDatabase(dbPath);
+      const db = openDatabase(dbPath, { embeddingDimensions: DIM });
+      try {
+        await migrateVecSchema(db, DIM);
+        db.run("PRAGMA busy_timeout=1234");
+        // The embedding phase reads the provider's id after markdown is
+        // persisted; this one fails there, as a broken provider would.
+        const provider = {
+          ...makeProvider(),
+          get id(): string {
+            throw new Error("injected failure after the markdown commit");
+          },
+        } as EmbeddingProvider;
+        await expect(
+          indexAll(db, { root, taxonomy, quiet: true, embeddings: true, provider }),
+        ).rejects.toThrow("injected failure after the markdown commit");
 
-      expect((idle.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n).toBe(120);
-      expect(walBytes(root)).toBe(0);
-      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
-    } finally {
-      db.close();
-      idle.close();
-    }
-  });
+        expect((idle.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n).toBe(
+          120,
+        );
+        expect(walBytes(root)).toBe(0);
+        expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+      } finally {
+        db.close();
+        idle.close();
+      }
+    },
+  );
 
   test("a reader holding a transaction open makes the checkpoint busy, not the run", async () => {
     // A read snapshot makes the checkpoint busy regardless of corpus size.
@@ -1849,7 +2143,10 @@ describe("an unchanged chunk keeps its vector (#417)", () => {
 
   async function chunkIds(root: string): Promise<Record<string, number>> {
     const db = await openRead(root);
-    const rows = db.prepare("SELECT id, heading FROM chunks ORDER BY chunk_index").all() as { id: number; heading: string }[];
+    const rows = db.prepare("SELECT id, heading FROM chunks ORDER BY chunk_index").all() as {
+      id: number;
+      heading: string;
+    }[];
     db.close();
     return Object.fromEntries(rows.map((r) => [r.heading, r.id]));
   }
@@ -1871,7 +2168,11 @@ describe("an unchanged chunk keeps its vector (#417)", () => {
 
     writeFileSync(join(root, "notes/airships.md"), edited);
     const counting = countingProvider();
-    const stats = await runIndex(root, { embeddings: true, provider: counting.provider, enrichment: makeEnrichment() });
+    const stats = await runIndex(root, {
+      embeddings: true,
+      provider: counting.provider,
+      enrichment: makeEnrichment(),
+    });
 
     expect(counting.embedded.length).toBe(1);
     expect(counting.embedded[0]).toContain("airship");
@@ -1884,107 +2185,152 @@ describe("an unchanged chunk keeps its vector (#417)", () => {
     expect(await vectorCount(root)).toBe(3);
   });
 
-  test.if(vecAvailable)("an edit that archives a document updates its kept vectors' filter columns", async () => {
-    const root = makeCorpus({ "notes/airships.md": doc });
-    await runIndex(root, withEnrichment());
-    writeFileSync(join(root, "notes/airships.md"), doc.replace("type: note", "type: note\nstatus: archived"));
-    const counting = countingProvider();
-    await runIndex(root, { embeddings: true, provider: counting.provider, enrichment: makeEnrichment() });
+  test.if(vecAvailable)(
+    "an edit that archives a document updates its kept vectors' filter columns",
+    async () => {
+      const root = makeCorpus({ "notes/airships.md": doc });
+      await runIndex(root, withEnrichment());
+      writeFileSync(
+        join(root, "notes/airships.md"),
+        doc.replace("type: note", "type: note\nstatus: archived"),
+      );
+      const counting = countingProvider();
+      await runIndex(root, {
+        embeddings: true,
+        provider: counting.provider,
+        enrichment: makeEnrichment(),
+      });
 
-    expect(counting.embedded).toEqual([]);
-    const db = await openRead(root);
-    const flags = db.prepare("SELECT is_archived FROM vec_chunks ORDER BY chunk_id").all();
-    db.close();
-    expect(flags).toEqual([{ is_archived: 1 }, { is_archived: 1 }, { is_archived: 1 }]);
-  });
-
-  test.if(vecAvailable)("a title-only edit re-embeds every chunk, incrementally and under --force", async () => {
-    const root = makeCorpus({ "notes/airships.md": doc });
-    await runIndex(root, withEnrichment());
-    const before = await chunkIds(root);
-
-    // The title is part of every chunk's embedding text.
-    writeFileSync(join(root, "notes/airships.md"), doc.replace("title: Airships", "title: Lighter than air"));
-    const incremental = countingProvider();
-    await runIndex(root, { embeddings: true, provider: incremental.provider, enrichment: makeEnrichment() });
-    expect(incremental.embedded.length).toBe(3);
-    expect(incremental.embedded.every((text) => text.startsWith("[Lighter than air]"))).toBe(true);
-    const after = await chunkIds(root);
-    for (const heading of Object.keys(before)) expect(after[heading]).not.toBe(before[heading]);
-
-    // A later --force carries only vectors embedded under the current title.
-    const forced = countingProvider();
-    await runIndex(root, { embeddings: true, force: true, provider: forced.provider, enrichment: makeEnrichment() });
-    expect(forced.embedded).toEqual([]);
-  });
-
-  test.if(vecAvailable)("an edit indexed while sqlite-vec was unavailable has its vectors' filters repaired later", async () => {
-    const root = makeCorpus({ "notes/airships.md": doc });
-    await runIndex(root, withEnrichment());
-
-    // Archived and retyped, text unchanged, indexed on a connection that
-    // never loaded the extension: the kept vectors cannot be touched then.
-    writeFileSync(
-      join(root, "notes/airships.md"),
-      doc.replace("type: note", "type: context\nstatus: archived")
-    );
-    const bare = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
-    const stats = await indexAll(bare, { root, taxonomy, quiet: true });
-    bare.close();
-    expect(stats.updated).toBe(1);
-
-    const filters = async () => {
+      expect(counting.embedded).toEqual([]);
       const db = await openRead(root);
-      const rows = db.prepare("SELECT is_archived, doc_type FROM vec_chunks ORDER BY chunk_id").all();
+      const flags = db.prepare("SELECT is_archived FROM vec_chunks ORDER BY chunk_id").all();
       db.close();
-      return rows;
-    };
-    const stale = { is_archived: 0, doc_type: "note" };
-    expect(await filters()).toEqual([stale, stale, stale]);
+      expect(flags).toEqual([{ is_archived: 1 }, { is_archived: 1 }, { is_archived: 1 }]);
+    },
+  );
 
-    // The next run that can load it, embeddings or not, repairs them.
-    await runIndex(root);
-    const fresh = { is_archived: 1, doc_type: "context" };
-    expect(await filters()).toEqual([fresh, fresh, fresh]);
-  });
+  test.if(vecAvailable)(
+    "a title-only edit re-embeds every chunk, incrementally and under --force",
+    async () => {
+      const root = makeCorpus({ "notes/airships.md": doc });
+      await runIndex(root, withEnrichment());
+      const before = await chunkIds(root);
 
-  test.if(vecAvailable)("a brain with the extension loaded and no vector table indexes an edit", async () => {
-    const root = makeCorpus({ "notes/airships.md": doc });
-    const index = async () => {
-      const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
-      try {
-        const { load } = await import("sqlite-vec");
-        load(db);
-        return await indexAll(db, { root, taxonomy, quiet: true });
-      } finally {
+      // The title is part of every chunk's embedding text.
+      writeFileSync(
+        join(root, "notes/airships.md"),
+        doc.replace("title: Airships", "title: Lighter than air"),
+      );
+      const incremental = countingProvider();
+      await runIndex(root, {
+        embeddings: true,
+        provider: incremental.provider,
+        enrichment: makeEnrichment(),
+      });
+      expect(incremental.embedded.length).toBe(3);
+      expect(incremental.embedded.every((text) => text.startsWith("[Lighter than air]"))).toBe(
+        true,
+      );
+      const after = await chunkIds(root);
+      for (const heading of Object.keys(before)) expect(after[heading]).not.toBe(before[heading]);
+
+      // A later --force carries only vectors embedded under the current title.
+      const forced = countingProvider();
+      await runIndex(root, {
+        embeddings: true,
+        force: true,
+        provider: forced.provider,
+        enrichment: makeEnrichment(),
+      });
+      expect(forced.embedded).toEqual([]);
+    },
+  );
+
+  test.if(vecAvailable)(
+    "an edit indexed while sqlite-vec was unavailable has its vectors' filters repaired later",
+    async () => {
+      const root = makeCorpus({ "notes/airships.md": doc });
+      await runIndex(root, withEnrichment());
+
+      // Archived and retyped, text unchanged, indexed on a connection that
+      // never loaded the extension: the kept vectors cannot be touched then.
+      writeFileSync(
+        join(root, "notes/airships.md"),
+        doc.replace("type: note", "type: context\nstatus: archived"),
+      );
+      const bare = openDatabase(join(root, ".brain-index", "brain.db"), {
+        embeddingDimensions: DIM,
+      });
+      const stats = await indexAll(bare, { root, taxonomy, quiet: true });
+      bare.close();
+      expect(stats.updated).toBe(1);
+
+      const filters = async () => {
+        const db = await openRead(root);
+        const rows = db
+          .prepare("SELECT is_archived, doc_type FROM vec_chunks ORDER BY chunk_id")
+          .all();
         db.close();
-      }
-    };
-    expect((await index()).added).toBe(1);
-    writeFileSync(join(root, "notes/airships.md"), edited.replace("type: note", "type: note\nstatus: archived"));
-    expect((await index()).updated).toBe(1);
-    const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
-    const table = db.prepare("SELECT name FROM sqlite_master WHERE name = 'vec_chunks'").get();
-    db.close();
-    expect(table).toBeNull();
-  });
+        return rows;
+      };
+      const stale = { is_archived: 0, doc_type: "note" };
+      expect(await filters()).toEqual([stale, stale, stale]);
 
-  test.if(vecAvailable)("--force with the same provider reuses every unchanged vector", async () => {
-    const root = makeCorpus({ "notes/airships.md": doc });
-    await runIndex(root, withEnrichment());
+      // The next run that can load it, embeddings or not, repairs them.
+      await runIndex(root);
+      const fresh = { is_archived: 1, doc_type: "context" };
+      expect(await filters()).toEqual([fresh, fresh, fresh]);
+    },
+  );
 
-    const counting = countingProvider();
-    const stats = await runIndex(root, {
-      embeddings: true,
-      force: true,
-      provider: counting.provider,
-      enrichment: makeEnrichment(),
-    });
+  test.if(vecAvailable)(
+    "a brain with the extension loaded and no vector table indexes an edit",
+    async () => {
+      const root = makeCorpus({ "notes/airships.md": doc });
+      const index = async () => {
+        const db = openDatabase(join(root, ".brain-index", "brain.db"), {
+          embeddingDimensions: DIM,
+        });
+        try {
+          const { load } = await import("sqlite-vec");
+          load(db);
+          return await indexAll(db, { root, taxonomy, quiet: true });
+        } finally {
+          db.close();
+        }
+      };
+      expect((await index()).added).toBe(1);
+      writeFileSync(
+        join(root, "notes/airships.md"),
+        edited.replace("type: note", "type: note\nstatus: archived"),
+      );
+      expect((await index()).updated).toBe(1);
+      const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
+      const table = db.prepare("SELECT name FROM sqlite_master WHERE name = 'vec_chunks'").get();
+      db.close();
+      expect(table).toBeNull();
+    },
+  );
 
-    expect(counting.embedded).toEqual([]);
-    expect(stats.embeddings).toBe(3); // written back from the carried vectors
-    expect(await vectorCount(root)).toBe(3);
-  });
+  test.if(vecAvailable)(
+    "--force with the same provider reuses every unchanged vector",
+    async () => {
+      const root = makeCorpus({ "notes/airships.md": doc });
+      await runIndex(root, withEnrichment());
+
+      const counting = countingProvider();
+      const stats = await runIndex(root, {
+        embeddings: true,
+        force: true,
+        provider: counting.provider,
+        enrichment: makeEnrichment(),
+      });
+
+      expect(counting.embedded).toEqual([]);
+      expect(stats.embeddings).toBe(3); // written back from the carried vectors
+      expect(await vectorCount(root)).toBe(3);
+    },
+  );
 
   test.if(vecAvailable)("--force with a different provider re-embeds everything", async () => {
     const root = makeCorpus({ "notes/airships.md": doc });
@@ -2006,31 +2352,42 @@ describe("an unchanged chunk keeps its vector (#417)", () => {
 });
 
 describe("chunk contexts get the document's summary (#427)", () => {
-  test.if(vecAvailable)("the index passes the frontmatter summary to generateChunkContext", async () => {
-    const body = ["zeppelin", "blimp"].flatMap((word) => [`## About ${word}`, "", `${word} `.repeat(120).trim(), ""]);
-    const doc = [
-      "---",
-      "type: note",
-      "title: Airships",
-      "summary: Lighter-than-air craft, compared",
-      'created: "2026-01-01"',
-      'updated: "2026-01-02"',
-      "---",
-      "",
-      ...body,
-    ].join("\n");
-    const root = makeCorpus({ "notes/airships.md": doc });
-    const summaries: Array<string | null | undefined> = [];
-    const enrichment: Enrichment = {
-      ...makeEnrichment(),
-      async generateChunkContext(_title, _text, heading, _content, summary) {
-        summaries.push(summary);
-        return `Context for ${heading}`;
-      },
-    };
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment });
-    expect(summaries).toEqual(["Lighter-than-air craft, compared", "Lighter-than-air craft, compared"]);
-  });
+  test.if(vecAvailable)(
+    "the index passes the frontmatter summary to generateChunkContext",
+    async () => {
+      const body = ["zeppelin", "blimp"].flatMap((word) => [
+        `## About ${word}`,
+        "",
+        `${word} `.repeat(120).trim(),
+        "",
+      ]);
+      const doc = [
+        "---",
+        "type: note",
+        "title: Airships",
+        "summary: Lighter-than-air craft, compared",
+        'created: "2026-01-01"',
+        'updated: "2026-01-02"',
+        "---",
+        "",
+        ...body,
+      ].join("\n");
+      const root = makeCorpus({ "notes/airships.md": doc });
+      const summaries: Array<string | null | undefined> = [];
+      const enrichment: Enrichment = {
+        ...makeEnrichment(),
+        async generateChunkContext(_title, _text, heading, _content, summary) {
+          summaries.push(summary);
+          return `Context for ${heading}`;
+        },
+      };
+      await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment });
+      expect(summaries).toEqual([
+        "Lighter-than-air craft, compared",
+        "Lighter-than-air craft, compared",
+      ]);
+    },
+  );
 
   test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
 });
@@ -2078,10 +2435,18 @@ describe("assets git ignores are not indexed (#433)", () => {
   test("an ignored PNG is neither indexed nor described; ignored markdown still is", async () => {
     const root = gitCorpus(FILES, "hidden/\n");
     const counting = countingDescriber();
-    await runIndex(root, { embeddings: true, provider: makeProvider(), enrichment: counting.enrichment });
+    await runIndex(root, {
+      embeddings: true,
+      provider: makeProvider(),
+      enrichment: counting.enrichment,
+    });
 
     expect(counting.described).toEqual(["assets: logo"]);
-    expect(await indexedPaths(root)).toEqual(["assets/logo.png", "hidden/local.md", "notes/alpha.md"]);
+    expect(await indexedPaths(root)).toEqual([
+      "assets/logo.png",
+      "hidden/local.md",
+      "notes/alpha.md",
+    ]);
   });
 
   test("an indexed PNG that becomes ignored is removed on the next run", async () => {
@@ -2092,7 +2457,11 @@ describe("assets git ignores are not indexed (#433)", () => {
     writeFileSync(join(root, ".gitignore"), "*.png\n!assets/*.png\n");
     const stats = await runIndex(root);
     expect(stats.deleted).toBe(1);
-    expect(await indexedPaths(root)).toEqual(["assets/logo.png", "hidden/local.md", "notes/alpha.md"]);
+    expect(await indexedPaths(root)).toEqual([
+      "assets/logo.png",
+      "hidden/local.md",
+      "notes/alpha.md",
+    ]);
   });
 
   test("brain stats leaves the ignored PNG out of the corpus, as the index does", async () => {
@@ -2101,7 +2470,14 @@ describe("assets git ignores are not indexed (#433)", () => {
     const corpus = async () => {
       const db = openDatabase(join(root, ".brain-index", "brain.db"));
       try {
-        return (await collectStats(db, { root, dbPath: join(root, ".brain-index", "brain.db"), taxonomy, config: null })).size.corpus;
+        return (
+          await collectStats(db, {
+            root,
+            dbPath: join(root, ".brain-index", "brain.db"),
+            taxonomy,
+            config: null,
+          })
+        ).size.corpus;
       } finally {
         db.close();
       }
@@ -2116,7 +2492,9 @@ describe("assets git ignores are not indexed (#433)", () => {
 
   test("outside a git work tree the PNG is indexed as before", async () => {
     const root = makeCorpus(FILES);
-    expect(Bun.spawnSync(["git", "-C", root, "rev-parse", "--is-inside-work-tree"]).exitCode).not.toBe(0);
+    expect(
+      Bun.spawnSync(["git", "-C", root, "rev-parse", "--is-inside-work-tree"]).exitCode,
+    ).not.toBe(0);
     await runIndex(root, withEnrichment());
     expect(await indexedPaths(root)).toContain("hidden/photo.png");
   });
@@ -2124,19 +2502,32 @@ describe("assets git ignores are not indexed (#433)", () => {
   // Git lists ignored paths sorted, so each case is the only ignored one: its
   // U+FEFF opens the output, where a default decoder drops it as a BOM.
   test("a leading U+FEFF in an ignored file name is part of the name", () => {
-    const file = gitCorpus({ "\uFEFFphoto.png": FAKE_PNG, "photo.png": FAKE_PNG }, "/\uFEFFphoto.png\n");
+    const file = gitCorpus(
+      { "\uFEFFphoto.png": FAKE_PNG, "photo.png": FAKE_PNG },
+      "/\uFEFFphoto.png\n",
+    );
     const ignoredFile = gitIgnoredMatcher(file);
     expect([ignoredFile("\uFEFFphoto.png"), ignoredFile("photo.png")]).toEqual([true, false]);
   });
 
   test("a leading U+FEFF in an ignored directory name is part of the name", () => {
-    const dir = gitCorpus({ "\uFEFFmedia/a.png": FAKE_PNG, "media/a.png": FAKE_PNG }, "/\uFEFFmedia/\n");
+    const dir = gitCorpus(
+      { "\uFEFFmedia/a.png": FAKE_PNG, "media/a.png": FAKE_PNG },
+      "/\uFEFFmedia/\n",
+    );
     const ignoredDir = gitIgnoredMatcher(dir);
     expect([ignoredDir("\uFEFFmedia/a.png"), ignoredDir("media/a.png")]).toEqual([true, false]);
   });
 
   test("assets a submodule ignores are left out too", () => {
-    const identity = ["-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.test", "-c", "commit.gpgsign=false"];
+    const identity = [
+      "-c",
+      "user.name=Odysseus",
+      "-c",
+      "user.email=odysseus@example.test",
+      "-c",
+      "commit.gpgsign=false",
+    ];
     const sub = makeCorpus({ ".gitignore": "hidden.png\n", "README.txt": "photo archive\n" });
     git(sub, "init", "-q");
     git(sub, "add", "-A");
@@ -2145,22 +2536,28 @@ describe("assets git ignores are not indexed (#433)", () => {
     const root = gitCorpus({ "notes/alpha.md": md("Alpha", "alpha content") }, "");
     git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendor/photos");
     writeFileSync(join(root, "vendor/photos/hidden.png"), FAKE_PNG);
-    writeFileSync(join(root, "vendor/photos/kept.png"), Buffer.concat([FAKE_PNG, Buffer.from([0x02])]));
+    writeFileSync(
+      join(root, "vendor/photos/kept.png"),
+      Buffer.concat([FAKE_PNG, Buffer.from([0x02])]),
+    );
 
     const ignored = gitIgnoredMatcher(root);
-    expect([ignored("vendor/photos/hidden.png"), ignored("vendor/photos/kept.png")]).toEqual([true, false]);
+    expect([ignored("vendor/photos/hidden.png"), ignored("vendor/photos/kept.png")]).toEqual([
+      true,
+      false,
+    ]);
     expect(getAssetFiles(root, taxonomy).map((a) => a.path)).toEqual(["vendor/photos/kept.png"]);
   });
 
   test("the matcher answers for files, for everything under an ignored directory, and nothing else", () => {
     const root = gitCorpus(
       { "a/b/c.png": FAKE_PNG, "a/keep.png": FAKE_PNG, "x.png": FAKE_PNG, "y.png": FAKE_PNG },
-      "a/b/\nx.png\n"
+      "a/b/\nx.png\n",
     );
     const ignored = gitIgnoredMatcher(root);
-    expect(["a/b/c.png", "a/b/deeper/d.png", "x.png", "a/keep.png", "y.png", "a/bb/c.png"].map(ignored)).toEqual([
-      true, true, true, false, false, false,
-    ]);
+    expect(
+      ["a/b/c.png", "a/b/deeper/d.png", "x.png", "a/keep.png", "y.png", "a/bb/c.png"].map(ignored),
+    ).toEqual([true, true, true, false, false, false]);
   });
 });
 
@@ -2168,14 +2565,32 @@ describe("each document remembers its chunker version (#426)", () => {
   /** A body long enough to be its own chunk, then a two-line closing section. */
   const withStub = (title: string) =>
     [
-      "---", "type: note", `title: ${title}`, 'created: "2026-01-01"', 'updated: "2026-01-02"', "---", "",
-      "## Body", "", "word ".repeat(600).trim(), "",
-      "## Related", "", "- [[one]]", "- [[two]]", "",
+      "---",
+      "type: note",
+      `title: ${title}`,
+      'created: "2026-01-01"',
+      'updated: "2026-01-02"',
+      "---",
+      "",
+      "## Body",
+      "",
+      "word ".repeat(600).trim(),
+      "",
+      "## Related",
+      "",
+      "- [[one]]",
+      "- [[two]]",
+      "",
     ].join("\n");
 
-  function rows(root: string, path: string): { version: number | null; chunks: Array<{ id: number; heading: string }> } {
+  function rows(
+    root: string,
+    path: string,
+  ): { version: number | null; chunks: Array<{ id: number; heading: string }> } {
     const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
-    const doc = db.prepare("SELECT id, chunker_version FROM documents WHERE path = ?").get(path) as {
+    const doc = db
+      .prepare("SELECT id, chunker_version FROM documents WHERE path = ?")
+      .get(path) as {
       id: number;
       chunker_version: number | null;
     };
@@ -2189,11 +2604,13 @@ describe("each document remembers its chunker version (#426)", () => {
   /** Put a document back the way the previous chunker left it: version 1, the stub as its own chunk. */
   function downgrade(root: string, path: string): void {
     const db = new Database(join(root, ".brain-index", "brain.db"));
-    const { id } = db.prepare("SELECT id FROM documents WHERE path = ?").get(path) as { id: number };
+    const { id } = db.prepare("SELECT id FROM documents WHERE path = ?").get(path) as {
+      id: number;
+    };
     db.run("UPDATE documents SET chunker_version = 1 WHERE id = ?", [id]);
     db.run("DELETE FROM chunks WHERE document_id = ?", [id]);
     const insert = db.prepare(
-      "INSERT INTO chunks (document_id, chunk_index, heading, content, token_estimate) VALUES (?, ?, ?, ?, ?)"
+      "INSERT INTO chunks (document_id, chunk_index, heading, content, token_estimate) VALUES (?, ?, ?, ?, ?)",
     );
     insert.run(id, 0, "Body", "word ".repeat(600).trim(), 600);
     insert.run(id, 1, "Related", "- [[one]]\n- [[two]]", 5);
@@ -2223,7 +2640,9 @@ describe("each document remembers its chunker version (#426)", () => {
     await runIndex(root);
     downgrade(root, "notes/alpha.md");
     const db = new Database(join(root, ".brain-index", "brain.db"));
-    db.run("UPDATE documents SET chunker_version = ? WHERE path = 'notes/alpha.md'", [CHUNKER_VERSION + 1]);
+    db.run("UPDATE documents SET chunker_version = ? WHERE path = 'notes/alpha.md'", [
+      CHUNKER_VERSION + 1,
+    ]);
     db.close();
 
     expect(await runIndex(root)).toMatchObject({ updated: 1, unchanged: 0 });

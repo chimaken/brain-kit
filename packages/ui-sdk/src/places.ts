@@ -27,7 +27,10 @@
 import type { MapPlace } from "./tool-contracts/blocks.js";
 
 /** Why a place has no pin. Shown in its row, so a missing pin is never silent. */
-export type UnpinnedReason = "no position" | "0, 0 is usually a missing value" | "beyond the map's ±85°";
+export type UnpinnedReason =
+  | "no position"
+  | "0, 0 is usually a missing value"
+  | "beyond the map's ±85°";
 
 /** One place, as the list shows it. Every input place yields exactly one. */
 export interface PlaceRow {
@@ -124,7 +127,7 @@ function unmercY(y: number): number {
  */
 export function drawnBounds(
   pins: ReadonlyArray<{ lat: number; lon: number }>,
-  opts: { width: number; height: number; spanKm?: number; accuracyM?: number }
+  opts: { width: number; height: number; spanKm?: number; accuracyM?: number },
 ): [number, number, number, number] {
   const lats = pins.map((p) => p.lat);
   const lons = pins.map((p) => p.lon);
@@ -164,7 +167,7 @@ export function drawnBounds(
 /** Every box `MapView` can draw for these pins at this height, clamped to the world. */
 export function frameEnvelope(
   pins: ReadonlyArray<{ lat: number; lon: number }>,
-  opts: { height: number; spanKm?: number; accuracyM?: number }
+  opts: { height: number; spanKm?: number; accuracyM?: number },
 ): [number, number, number, number] {
   const boxes = FRAME_WIDTHS.map((width) => drawnBounds(pins, { ...opts, width }));
   return [
@@ -180,11 +183,15 @@ function fits(bbox: [number, number, number, number]): boolean {
 }
 
 /** Great-circle distance in kilometres, from the coordinates as given. */
-export function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+export function haversineKm(
+  a: { lat: number; lon: number },
+  b: { lat: number; lon: number },
+): number {
   const dLat = (b.lat - a.lat) * DEG;
   const dLon = (b.lon - a.lon) * DEG;
   const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * DEG) * Math.cos(b.lat * DEG) * Math.sin(dLon / 2) ** 2;
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * DEG) * Math.cos(b.lat * DEG) * Math.sin(dLon / 2) ** 2;
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
@@ -246,7 +253,7 @@ function heightFor(count: number): PlaceFrameHeight {
 export function numberRuns(ns: number[]): string {
   const sorted = [...ns].sort((a, b) => a - b);
   const runs: string[] = [];
-  for (let i = 0; i < sorted.length; ) {
+  for (let i = 0; i < sorted.length;) {
     let j = i;
     while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
     runs.push(i === j ? `${sorted[i]}` : `${sorted[i]}–${sorted[j]}`);
@@ -259,7 +266,8 @@ export function numberRuns(ns: number[]): string {
 function acrossKm(pins: PlaceFramePin[], spanKm: number): number {
   const lons = pins.map((p) => p.lon);
   const midLat = (Math.min(...pins.map((p) => p.lat)) + Math.max(...pins.map((p) => p.lat))) / 2;
-  const extent = (Math.max(...lons) - Math.min(...lons)) * 111 * Math.max(0.2, Math.cos(midLat * DEG));
+  const extent =
+    (Math.max(...lons) - Math.min(...lons)) * 111 * Math.max(0.2, Math.cos(midLat * DEG));
   return Math.max(extent, spanKm) * 1.24;
 }
 
@@ -277,11 +285,15 @@ function crossesDateLine(lons: number[]): boolean {
 
 function frame(pins: PlaceFramePin[], accuracyM?: number): PlaceFrame | null {
   const height = heightFor(pins.length);
-  const withRing = accuracyM !== undefined ? frameEnvelope(pins, { height, spanKm: MIN_SPAN_KM, accuracyM }) : null;
+  const withRing =
+    accuracyM !== undefined
+      ? frameEnvelope(pins, { height, spanKm: MIN_SPAN_KM, accuracyM })
+      : null;
   // A ring too wide for one fetchable frame is stated in the row and not
   // drawn: the pin is still a pin, and the frame falls back to the span rule.
   const ring = withRing && fits(withRing) ? accuracyM : undefined;
-  const bbox = ring !== undefined ? withRing! : frameEnvelope(pins, { height, spanKm: MIN_SPAN_KM });
+  const bbox =
+    ring !== undefined ? withRing! : frameEnvelope(pins, { height, spanKm: MIN_SPAN_KM });
   if (!fits(bbox)) return null;
   const spanKm = Math.max(MIN_SPAN_KM, ((ring ?? 0) * 6) / 1000);
   const out: PlaceFrame = { bbox, pins, height, spanKm, acrossKm: acrossKm(pins, spanKm) };
@@ -314,7 +326,8 @@ function groups(pins: PlaceFramePin[]): PlaceFramePin[][] {
 function largestDistance(pins: PlaceFramePin[]): number {
   let most = 0;
   for (let i = 0; i < pins.length; i++) {
-    for (let j = i + 1; j < pins.length; j++) most = Math.max(most, haversineKm(pins[i]!, pins[j]!));
+    for (let j = i + 1; j < pins.length; j++)
+      most = Math.max(most, haversineKm(pins[i]!, pins[j]!));
   }
   return most;
 }
@@ -348,10 +361,13 @@ export function planPlaces(places: ReadonlyArray<MapPlace>): PlacePlan {
     pins.length <= 3 &&
     pins.every((pin) => places[pin.n - 1]!.label.length <= ON_MAP_LABEL_MAX);
   const plan = (mode: PlaceMode, frames: PlaceFrame[], reason?: string): PlacePlan =>
-    reason === undefined ? { rows, mode, frames, onMapLabels } : { rows, mode, reason, frames, onMapLabels };
+    reason === undefined
+      ? { rows, mode, frames, onMapLabels }
+      : { rows, mode, reason, frames, onMapLabels };
 
   if (pins.length === 0) return plan("list", [], "No positions given");
-  if (crossesDateLine(pins.map((p) => p.lon))) return plan("list", [], "Spans the date line; not drawn");
+  if (crossesDateLine(pins.map((p) => p.lon)))
+    return plan("list", [], "Spans the date line; not drawn");
 
   // The ring is drawn for a lone pin only: the kit draws it round the first
   // pin, and a ring the model sized beside other pins is the model drawing.
@@ -369,9 +385,13 @@ export function planPlaces(places: ReadonlyArray<MapPlace>): PlacePlan {
       return plan(
         "pair",
         frames,
-        `Too far apart for one map · ${formatDistance(nearestDistance(parts[0]!, parts[1]!))} between them`
+        `Too far apart for one map · ${formatDistance(nearestDistance(parts[0]!, parts[1]!))} between them`,
       );
     }
   }
-  return plan("list", [], `Too spread out to draw · ${formatDistance(largestDistance(pins))} across`);
+  return plan(
+    "list",
+    [],
+    `Too spread out to draw · ${formatDistance(largestDistance(pins))} across`,
+  );
 }

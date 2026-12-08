@@ -28,7 +28,9 @@ interface ComposedStory {
   run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
 }
 
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 const before = { width: window.innerWidth, height: window.innerHeight };
 
@@ -37,7 +39,10 @@ afterEach(async () => {
   await page.viewport(before.width, before.height);
 });
 
-const WIDTHS = [[320, "320"], [1280, "desktop"]] as const;
+const WIDTHS = [
+  [320, "320"],
+  [1280, "desktop"],
+] as const;
 
 for (const theme of ["dark", "light"] as const) {
   for (const [width, size] of WIDTHS) {
@@ -47,8 +52,11 @@ for (const theme of ["dark", "light"] as const) {
       await (composerMic.AllStates as unknown as ComposedStory).run({ globals: { theme } });
       expect(document.documentElement.dataset.theme).toBe(theme);
       expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
-      expect(document.documentElement.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(width);
-      for (const ring of document.querySelectorAll(".bk-voice-ring-fill")) expect(getComputedStyle(ring).transitionDuration, "no easing").toBe("0s");
+      expect(document.documentElement.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(
+        width,
+      );
+      for (const ring of document.querySelectorAll(".bk-voice-ring-fill"))
+        expect(getComputedStyle(ring).transitionDuration, "no easing").toBe("0s");
 
       const cells = [...document.querySelectorAll<HTMLElement>("[data-state]")];
       expect(cells).toHaveLength(6);

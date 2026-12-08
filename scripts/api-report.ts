@@ -54,8 +54,28 @@ export function isInternalSubpath(subpath: string): boolean {
  */
 export const SEAMS: Record<string, Record<string, string[]>> = {
   core: {
-    ".": ["AgentRunner", "CompletionProvider", "EmbeddingProvider", "SkillEmitter", "SearchResult", "RerankCandidate", "ComputeProvider"],
-    "./queries": ["readGraphMeta", "readGraphClusters", "readGraphNeighborhood", "readGraphDiscovery", "readGraphMaintenance", "readLinkWalk", "readVoiceVocabulary", "listIndexDocuments", "findIndexDocuments", "pageIndexDocuments", "ContentIndexQueries"],
+    ".": [
+      "AgentRunner",
+      "CompletionProvider",
+      "EmbeddingProvider",
+      "SkillEmitter",
+      "SearchResult",
+      "RerankCandidate",
+      "ComputeProvider",
+    ],
+    "./queries": [
+      "readGraphMeta",
+      "readGraphClusters",
+      "readGraphNeighborhood",
+      "readGraphDiscovery",
+      "readGraphMaintenance",
+      "readLinkWalk",
+      "readVoiceVocabulary",
+      "listIndexDocuments",
+      "findIndexDocuments",
+      "pageIndexDocuments",
+      "ContentIndexQueries",
+    ],
   },
   scrape: { ".": ["SiteAdapter", "runAdapters", "ok", "partial"] },
   "module-jobs": { ".": ["JobAdapter"] },
@@ -63,9 +83,14 @@ export const SEAMS: Record<string, Record<string, string[]>> = {
   "ui-sdk": {
     "./client": ["AsrClient", "AsrClientFactory", "AsrClientRegistry", "ToolRenderer"],
     "./server": [
-      "AgentBackend", "BackendModule", "SpeechProvider",
-      "decideToolPermission", "createToolPermissionRequest", "requestToolPermission",
-      "checkEditedApproval", "compileConfirmPatterns",
+      "AgentBackend",
+      "BackendModule",
+      "SpeechProvider",
+      "decideToolPermission",
+      "createToolPermissionRequest",
+      "requestToolPermission",
+      "checkEditedApproval",
+      "compileConfirmPatterns",
     ],
   },
 };
@@ -91,7 +116,7 @@ function publishablePackages(): { dir: string; manifest: Manifest }[] {
     .map((e) => ({
       dir: e.name,
       manifest: JSON.parse(
-        readFileSync(join(PACKAGES_DIR, e.name, "package.json"), "utf8")
+        readFileSync(join(PACKAGES_DIR, e.name, "package.json"), "utf8"),
       ) as Manifest,
     }))
     .filter((p) => !p.manifest.private);
@@ -102,7 +127,7 @@ function publishablePackages(): { dir: string; manifest: Manifest }[] {
 function entriesOf(dir: string, manifest: Manifest): Entry[] {
   const entries: Entry[] = [];
   for (const [subpath, value] of Object.entries(manifest.exports ?? {}).sort()) {
-    const target = typeof value === "string" ? value : value.bun ?? value.default;
+    const target = typeof value === "string" ? value : (value.bun ?? value.default);
     const isSource = /\.(ts|tsx)$/.test(target ?? "");
     entries.push({
       subpath,
@@ -124,8 +149,7 @@ function compilerOptions(): ts.CompilerOptions {
  * declaration has one. */
 function isTypeOnlyExport(symbol: ts.Symbol): boolean {
   return (symbol.declarations ?? []).some(
-    (decl) =>
-      ts.isExportSpecifier(decl) && (decl.isTypeOnly || decl.parent.parent.isTypeOnly)
+    (decl) => ts.isExportSpecifier(decl) && (decl.isTypeOnly || decl.parent.parent.isTypeOnly),
   );
 }
 
@@ -145,8 +169,7 @@ function classify(checker: ts.TypeChecker, symbol: ts.Symbol): "value" | "type" 
 
 /** Starts the signature section of a report; tests/api-surface.test.ts splits
  * on it so a retype fails its own test. */
-export const SIGNATURES_HEADING =
-  "signatures (every public export and the types it is made of)";
+export const SIGNATURES_HEADING = "signatures (every public export and the types it is made of)";
 
 type Declaration =
   | ts.InterfaceDeclaration
@@ -168,7 +191,11 @@ function isRecordable(node: ts.Node): node is Declaration {
 }
 
 /** Declarations of a symbol that live in this repo's package sources. */
-function ownDeclarations(checker: ts.TypeChecker, symbol: ts.Symbol, within: string): Declaration[] {
+function ownDeclarations(
+  checker: ts.TypeChecker,
+  symbol: ts.Symbol,
+  within: string,
+): Declaration[] {
   let resolved = symbol;
   if (resolved.flags & ts.SymbolFlags.Alias) resolved = checker.getAliasedSymbol(resolved);
   if (resolved.flags & ts.SymbolFlags.TypeParameter) return [];
@@ -176,7 +203,7 @@ function ownDeclarations(checker: ts.TypeChecker, symbol: ts.Symbol, within: str
     (decl): decl is Declaration =>
       isRecordable(decl) &&
       decl.getSourceFile().fileName.startsWith(within + "/") &&
-      !decl.getSourceFile().fileName.includes("/node_modules/")
+      !decl.getSourceFile().fileName.includes("/node_modules/"),
   );
 }
 
@@ -197,20 +224,27 @@ function canonicalUnions<T extends ts.Node | undefined>(node: T): T {
   const canonical = (context: ts.TransformationContext) => {
     const visit = (n: ts.Node): ts.Node => {
       const updated = ts.visitEachChild(n, visit, context);
-    const byText = <N extends ts.Node>(list: readonly N[]) =>
-      [...list].sort((a, b) => {
-        const x = text(a), y = text(b);
-        return x < y ? -1 : x > y ? 1 : 0;
-      });
-    if (ts.isUnionTypeNode(updated)) {
-      return ts.factory.updateUnionTypeNode(updated, ts.factory.createNodeArray(byText(updated.types)));
-    }
-    // A mapped type over a union (a zod enum's record) lists its keys in the
-    // same creation order; member order carries no meaning in a type.
-    if (ts.isTypeLiteralNode(updated)) {
-      return ts.factory.updateTypeLiteralNode(updated, ts.factory.createNodeArray(byText(updated.members)));
-    }
-    return updated;
+      const byText = <N extends ts.Node>(list: readonly N[]) =>
+        [...list].sort((a, b) => {
+          const x = text(a),
+            y = text(b);
+          return x < y ? -1 : x > y ? 1 : 0;
+        });
+      if (ts.isUnionTypeNode(updated)) {
+        return ts.factory.updateUnionTypeNode(
+          updated,
+          ts.factory.createNodeArray(byText(updated.types)),
+        );
+      }
+      // A mapped type over a union (a zod enum's record) lists its keys in the
+      // same creation order; member order carries no meaning in a type.
+      if (ts.isTypeLiteralNode(updated)) {
+        return ts.factory.updateTypeLiteralNode(
+          updated,
+          ts.factory.createNodeArray(byText(updated.members)),
+        );
+      }
+      return updated;
     };
     return (root: ts.Node) => visit(root);
   };
@@ -248,7 +282,7 @@ function isInternalMember(member: ts.Node): boolean {
  */
 function publicSurface(
   checker: ts.TypeChecker,
-  decl: Declaration
+  decl: Declaration,
 ): { node: ts.Node; walk: boolean; inferred: ts.Type[] } {
   const f = ts.factory;
   const inferred: ts.Type[] = [];
@@ -268,15 +302,26 @@ function publicSurface(
     list.map((p) =>
       p.initializer
         ? f.updateParameterDeclaration(
-            p, p.modifiers, p.dotDotDotToken, p.name,
-            p.questionToken ?? f.createToken(ts.SyntaxKind.QuestionToken), p.type, undefined
+            p,
+            p.modifiers,
+            p.dotDotDotToken,
+            p.name,
+            p.questionToken ?? f.createToken(ts.SyntaxKind.QuestionToken),
+            p.type,
+            undefined,
           )
-        : p
+        : p,
     );
   if (ts.isFunctionDeclaration(decl)) {
     const node = f.updateFunctionDeclaration(
-      decl, modifiers(decl.modifiers), decl.asteriskToken, decl.name, decl.typeParameters,
-      params(decl.parameters), returnType(decl), undefined
+      decl,
+      modifiers(decl.modifiers),
+      decl.asteriskToken,
+      decl.name,
+      decl.typeParameters,
+      params(decl.parameters),
+      returnType(decl),
+      undefined,
     );
     return { node, walk: true, inferred };
   }
@@ -293,33 +338,69 @@ function publicSurface(
           !ts.isClassStaticBlockDeclaration(m) &&
           !(ts.getCombinedModifierFlags(m as ts.Declaration) & ts.ModifierFlags.Private) &&
           !(m.name && ts.isPrivateIdentifier(m.name)) &&
-          !isInternalMember(m)
+          !isInternalMember(m),
       )
       .map((m) => {
         if (ts.isMethodDeclaration(m))
           return f.updateMethodDeclaration(
-            m, modifiers(m.modifiers), m.asteriskToken, m.name, m.questionToken, m.typeParameters,
-            params(m.parameters), returnType(m), undefined
+            m,
+            modifiers(m.modifiers),
+            m.asteriskToken,
+            m.name,
+            m.questionToken,
+            m.typeParameters,
+            params(m.parameters),
+            returnType(m),
+            undefined,
           );
         if (ts.isConstructorDeclaration(m))
           return f.updateConstructorDeclaration(m, m.modifiers, params(m.parameters), undefined);
         if (ts.isGetAccessorDeclaration(m))
-          return f.updateGetAccessorDeclaration(m, m.modifiers, m.name, [], returnType(m), undefined);
+          return f.updateGetAccessorDeclaration(
+            m,
+            m.modifiers,
+            m.name,
+            [],
+            returnType(m),
+            undefined,
+          );
         if (ts.isSetAccessorDeclaration(m))
-          return f.updateSetAccessorDeclaration(m, m.modifiers, m.name, params(m.parameters), undefined);
+          return f.updateSetAccessorDeclaration(
+            m,
+            m.modifiers,
+            m.name,
+            params(m.parameters),
+            undefined,
+          );
         if (ts.isPropertyDeclaration(m))
-          return f.updatePropertyDeclaration(m, m.modifiers, m.name, m.questionToken, m.type, undefined);
+          return f.updatePropertyDeclaration(
+            m,
+            m.modifiers,
+            m.name,
+            m.questionToken,
+            m.type,
+            undefined,
+          );
         return m;
       });
     const node = f.updateClassDeclaration(
-      decl, decl.modifiers, decl.name, decl.typeParameters, decl.heritageClauses, members
+      decl,
+      decl.modifiers,
+      decl.name,
+      decl.typeParameters,
+      decl.heritageClauses,
+      members,
     );
     return { node, walk: true, inferred };
   }
   if (ts.isInterfaceDeclaration(decl) && decl.members.some(isInternalMember)) {
     const node = f.updateInterfaceDeclaration(
-      decl, decl.modifiers, decl.name, decl.typeParameters, decl.heritageClauses,
-      decl.members.filter((m) => !isInternalMember(m))
+      decl,
+      decl.modifiers,
+      decl.name,
+      decl.typeParameters,
+      decl.heritageClauses,
+      decl.members.filter((m) => !isInternalMember(m)),
     );
     return { node, walk: true, inferred };
   }
@@ -338,7 +419,11 @@ function referencedSymbols(checker: ts.TypeChecker, surface: ts.Node): ts.Symbol
     else if (ts.isTypeQueryNode(node)) name = node.exprName;
     if (name) {
       const symbol = checker.getSymbolAtLocation(
-        ts.isQualifiedName(name) ? name.right : ts.isPropertyAccessExpression(name) ? name.name : name
+        ts.isQualifiedName(name)
+          ? name.right
+          : ts.isPropertyAccessExpression(name)
+            ? name.name
+            : name,
       );
       if (symbol) found.push(symbol);
     }
@@ -366,8 +451,7 @@ function unseeable(checker: ts.TypeChecker, decl: Declaration, surface: ts.Node)
     return `${relative(ROOT, source.fileName)}:${line + 1}`;
   };
   const name = decl.name!.getText();
-  const refuse = (node: ts.Node, what: string) =>
-    problems.push(`${where(node)} ${name}: ${what}`);
+  const refuse = (node: ts.Node, what: string) => problems.push(`${where(node)} ${name}: ${what}`);
 
   const visit = (node: ts.Node): void => {
     // A type node the checker printed for an inferred return type has no
@@ -388,13 +472,20 @@ function unseeable(checker: ts.TypeChecker, decl: Declaration, surface: ts.Node)
       refuse(node, `\`${node.getText()}\` is a whole module; name the export it uses instead`);
     } else if (ts.isTypeQueryNode(node)) {
       let symbol = checker.getSymbolAtLocation(
-        ts.isQualifiedName(node.exprName) ? node.exprName.right : node.exprName
+        ts.isQualifiedName(node.exprName) ? node.exprName.right : node.exprName,
       );
       if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
       // A value that also merges with a namespace (`typeof fetch`) is a
       // value query, not a module one.
-      if (symbol && symbol.flags & ts.SymbolFlags.Module && !(symbol.flags & ts.SymbolFlags.Value & ~ts.SymbolFlags.ValueModule)) {
-        refuse(node, `\`typeof ${node.exprName.getText()}\` is a whole module; name the export it uses instead`);
+      if (
+        symbol &&
+        symbol.flags & ts.SymbolFlags.Module &&
+        !(symbol.flags & ts.SymbolFlags.Value & ~ts.SymbolFlags.ValueModule)
+      ) {
+        refuse(
+          node,
+          `\`typeof ${node.exprName.getText()}\` is a whole module; name the export it uses instead`,
+        );
       }
     }
     ts.forEachChild(node, visit);
@@ -454,7 +545,9 @@ function printSignature(checker: ts.TypeChecker, decl: Declaration): string {
   const source = decl.getSourceFile();
   const { node } = publicSurface(checker, decl);
   const printed = printer.printNode(ts.EmitHint.Unspecified, node, source);
-  return ts.isVariableDeclaration(decl) ? `const ${decl.name.getText(source)}: ${printed};` : printed;
+  return ts.isVariableDeclaration(decl)
+    ? `const ${decl.name.getText(source)}: ${printed};`
+    : printed;
 }
 
 /** The npm package an export resolves to, when it is declared only there. */
@@ -483,7 +576,7 @@ function signatureLines(
   program: ts.Program,
   seeds: { file: string; names: string[] }[],
   within: string,
-  elsewhere: RecordedElsewhere = () => undefined
+  elsewhere: RecordedElsewhere = () => undefined,
 ): string[] {
   const seen = new Set<Declaration>();
   const queue: Declaration[] = [];
@@ -515,7 +608,7 @@ function signatureLines(
       if (decls.length === 0) {
         throw new Error(
           `${name} (exported by ${relative(ROOT, file)}) has no declaration the report can ` +
-            `print under ${relative(ROOT, within)}; export a named, annotated declaration instead`
+            `print under ${relative(ROOT, within)}; export a named, annotated declaration instead`,
         );
       }
       for (const decl of decls) {
@@ -524,13 +617,17 @@ function signatureLines(
         if (declName !== name) {
           // `export { x as y }`, `export default x`: the block below is
           // printed under the declaration's name, so say which one it is.
-          references.set(`${name} ${declFile}`, [`  ${name} (${declFile}) exported name of ${declName}`]);
+          references.set(`${name} ${declFile}`, [
+            `  ${name} (${declFile}) exported name of ${declName}`,
+          ]);
         }
         const owner = elsewhere(decl);
         if (!owner) continue;
         // A re-export of another package's public declaration: name where it
         // is recorded, so a re-export that switches its source still shows.
-        references.set(`${declName} ${declFile}`, [`  ${declName} (${declFile}) recorded in api-report/${owner}.txt`]);
+        references.set(`${declName} ${declFile}`, [
+          `  ${declName} (${declFile}) recorded in api-report/${owner}.txt`,
+        ]);
       }
       enqueue(decls);
     }
@@ -554,7 +651,7 @@ function signatureLines(
     throw new Error(
       "api-report cannot record these public-reachable types, so a change to them " +
         "would pass unseen. Write the type down:\n  " +
-        problems.join("\n  ")
+        problems.join("\n  "),
     );
   }
 
@@ -562,8 +659,12 @@ function signatureLines(
     const file = relative(ROOT, decl.getSourceFile().fileName);
     return {
       key: `${decl.name!.getText()} ${file}`,
-      lines: [`  ${decl.name!.getText()} (${file})`,
-        ...printSignature(checker, decl).split("\n").map((l) => `    ${l}`)],
+      lines: [
+        `  ${decl.name!.getText()} (${file})`,
+        ...printSignature(checker, decl)
+          .split("\n")
+          .map((l) => `    ${l}`),
+      ],
     };
   });
   for (const [key, lines] of references) {
@@ -578,11 +679,11 @@ function signatureLines(
  * itself; the reports go through `generateReports`. */
 export function seamSignatures(
   seeds: { file: string; names: string[] }[],
-  within: string
+  within: string,
 ): string[] {
   const program = ts.createProgram(
     seeds.map((s) => s.file),
-    compilerOptions()
+    compilerOptions(),
   );
   return signatureLines(program.getTypeChecker(), program, seeds, within);
 }
@@ -600,7 +701,8 @@ export function generateReports(): Map<string, string> {
   const checker = program.getTypeChecker();
 
   for (const dir of Object.keys(SEAMS)) {
-    if (!allEntries.has(dir)) throw new Error(`SEAMS names packages/${dir}, which is not published`);
+    if (!allEntries.has(dir))
+      throw new Error(`SEAMS names packages/${dir}, which is not published`);
   }
 
   // Every public entry point's exported names, and the package whose report
@@ -654,11 +756,14 @@ export function generateReports(): Map<string, string> {
     for (const [subpath, names] of Object.entries(SEAMS[dir] ?? {})) {
       const entry = allEntries.get(dir)!.find((e) => e.subpath === subpath);
       if (!entry?.file || isInternalSubpath(subpath)) {
-        throw new Error(`SEAMS names export "${subpath}" of packages/${dir}, which is not a public source entry`);
+        throw new Error(
+          `SEAMS names export "${subpath}" of packages/${dir}, which is not a public source entry`,
+        );
       }
       const seed = seeds.find((s) => s.file === entry.file)!;
       for (const name of names) {
-        if (!seed.names.includes(name)) throw new Error(`SEAMS names ${name}, which ${entry.target} does not export`);
+        if (!seed.names.includes(name))
+          throw new Error(`SEAMS names ${name}, which ${entry.target} does not export`);
       }
     }
     if (seeds.some((seed) => seed.names.length > 0)) {

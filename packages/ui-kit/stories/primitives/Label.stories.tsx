@@ -25,7 +25,9 @@ export const Default = meta.story({});
  * container and not a span. */
 export const WithMeta = Default.extend({ args: { text: "Open loops", meta: "4 unresolved" } });
 
-export const WithIcon = Default.extend({ args: { text: "Route home", icon: "graph", tone: "teal" } });
+export const WithIcon = Default.extend({
+  args: { text: "Route home", icon: "graph", tone: "teal" },
+});
 
 /** `caps: false` drops the tracking and the uppercase together. */
 export const Sentence = Default.extend({

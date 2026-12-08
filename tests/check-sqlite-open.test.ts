@@ -32,15 +32,24 @@ describe("the refused shapes", () => {
       'const { Database } = globalThis.require("bun:sqlite");',
     ]) {
       const text = `// The harbour's ledger.\n${binding}\nexport const open = (path: string) => path;\n`;
-      expect({ binding, findings: run(text).map(f => ({ file: f.file, line: f.line })) }).toEqual({ binding, findings: [{ file: FILE, line: 2 }] });
+      expect({ binding, findings: run(text).map((f) => ({ file: f.file, line: f.line })) }).toEqual(
+        { binding, findings: [{ file: FILE, line: 2 }] },
+      );
     }
-    expect(run('import { Database } from "bun:sqlite";\n')[0]!.message).toContain("packages/ui-server/src/db/");
+    expect(run('import { Database } from "bun:sqlite";\n')[0]!.message).toContain(
+      "packages/ui-server/src/db/",
+    );
   });
 });
 
 describe("what the gate leaves alone", () => {
   test("src/db/ itself, type-only bindings, other values of the module and other classes", () => {
-    expect(run('import { Database } from "bun:sqlite";\nexport const open = (path: string) => new Database(path);\n', "packages/ui-server/src/db/open.ts")).toEqual([]);
+    expect(
+      run(
+        'import { Database } from "bun:sqlite";\nexport const open = (path: string) => new Database(path);\n',
+        "packages/ui-server/src/db/open.ts",
+      ),
+    ).toEqual([]);
     for (const text of [
       'import type { Database } from "bun:sqlite";\nexport type Handle = Database;\n',
       'import { type Database, constants } from "bun:sqlite";\nexport const flag = constants.SQLITE_OPEN_READONLY;\nexport type Handle = Database;\n',
@@ -49,7 +58,8 @@ describe("what the gate leaves alone", () => {
       'export type { Database } from "bun:sqlite";\n',
       'import { Database } from "./ledger";\nexport const ledger = new Database();\n',
       '// new Database("bun:sqlite")\nexport const note = "import(\\"bun:sqlite\\")";\n',
-    ]) expect({ text, findings: run(text) }).toEqual({ text, findings: [] });
+    ])
+      expect({ text, findings: run(text) }).toEqual({ text, findings: [] });
   });
 });
 

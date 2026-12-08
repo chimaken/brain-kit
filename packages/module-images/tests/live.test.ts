@@ -41,8 +41,11 @@ function pngSize(b: Uint8Array): { w: number; h: number } {
   return { w: view.getUint32(16), h: view.getUint32(20) };
 }
 function jpegSize(b: Uint8Array): { w: number; h: number } {
-  for (let i = 2; i < b.length - 9; ) {
-    if (b[i] !== 0xff) { i++; continue; }
+  for (let i = 2; i < b.length - 9;) {
+    if (b[i] !== 0xff) {
+      i++;
+      continue;
+    }
     const marker = b[i + 1];
     const len = (b[i + 2] << 8) | b[i + 3];
     // SOF0..SOF15, excluding the non-frame markers in that range.
@@ -83,7 +86,11 @@ function pngHasAlpha(b: Uint8Array): boolean {
 function pngAlphaCounts(b: Uint8Array): { transparent: number; visible: number } {
   const buf = Buffer.from(b);
   let pos = 8;
-  let width = 0, height = 0, depth = 0, colourType = 0, interlace = 0;
+  let width = 0,
+    height = 0,
+    depth = 0,
+    colourType = 0,
+    interlace = 0;
   const idat: Buffer[] = [];
   while (pos < buf.length) {
     const len = buf.readUInt32BE(pos);
@@ -101,12 +108,15 @@ function pngAlphaCounts(b: Uint8Array): { transparent: number; visible: number }
   }
   const channels = colourType === 6 ? 4 : colourType === 4 ? 2 : 0;
   if (depth !== 8 || channels === 0 || interlace !== 0) {
-    throw new Error(`unsupported PNG layout: depth ${depth}, colour type ${colourType}, interlace ${interlace}`);
+    throw new Error(
+      `unsupported PNG layout: depth ${depth}, colour type ${colourType}, interlace ${interlace}`,
+    );
   }
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * channels;
   let prev = Buffer.alloc(stride);
-  let transparent = 0, visible = 0;
+  let transparent = 0,
+    visible = 0;
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
     const line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
@@ -143,7 +153,8 @@ function pngAlphaCounts(b: Uint8Array): { transparent: number; visible: number }
  */
 function webpDeclaresAlpha(b: Uint8Array): boolean {
   const buf = Buffer.from(b);
-  if (buf.toString("latin1", 0, 4) !== "RIFF" || buf.toString("latin1", 8, 12) !== "WEBP") return false;
+  if (buf.toString("latin1", 0, 4) !== "RIFF" || buf.toString("latin1", 8, 12) !== "WEBP")
+    return false;
   const first = buf.toString("latin1", 12, 16);
   if (first === "VP8X") {
     const alphaFlag = (buf[20] & 0x10) !== 0;
@@ -207,7 +218,7 @@ function maskPng(side: number): Uint8Array {
       chunk("IHDR", new Uint8Array(ihdr)),
       chunk("IDAT", new Uint8Array(deflateSync(raw))),
       chunk("IEND", new Uint8Array(0)),
-    ])
+    ]),
   );
 }
 
@@ -220,14 +231,18 @@ describe("live: gemini image models", () => {
     live(
       `${model} generates a JPEG`,
       async () => {
-        const result = await geminiProvider.generate(model, { prompt: PROMPT, resolution: "1K" }, GEMINI_KEY);
+        const result = await geminiProvider.generate(
+          model,
+          { prompt: PROMPT, resolution: "1K" },
+          GEMINI_KEY,
+        );
         expect(result.images).toHaveLength(1);
         // Every Gemini image model serves JPEG regardless of what is asked for.
         expect(result.images[0].mime).toBe("image/jpeg");
         expect(isJpeg(result.images[0].data)).toBe(true);
         expect(result.images[0].data.byteLength).toBeGreaterThan(10_000);
       },
-      TIMEOUT
+      TIMEOUT,
     );
 
     live(
@@ -235,10 +250,10 @@ describe("live: gemini image models", () => {
       async () => {
         // Free: the API refuses before generating anything.
         await expect(
-          geminiProvider.generate(model, { prompt: "x", format: "png" }, GEMINI_KEY)
+          geminiProvider.generate(model, { prompt: "x", format: "png" }, GEMINI_KEY),
         ).rejects.toThrow(/not supported.*mime_type|image\/png/i);
       },
-      TIMEOUT
+      TIMEOUT,
     );
   }
 
@@ -248,12 +263,12 @@ describe("live: gemini image models", () => {
       const result = await geminiProvider.generate(
         "gemini-3.1-flash-lite-image",
         { prompt: PROMPT, aspect: "16:9", resolution: "1K" },
-        GEMINI_KEY
+        GEMINI_KEY,
       );
       expect(isJpeg(result.images[0].data)).toBe(true);
       expect(ratio(jpegSize(result.images[0].data))).toBeCloseTo(16 / 9, 0);
     },
-    TIMEOUT
+    TIMEOUT,
   );
 
   live(
@@ -262,13 +277,13 @@ describe("live: gemini image models", () => {
       const twoK = await geminiProvider.generate(
         "gemini-3.1-flash-image",
         { prompt: PROMPT, aspect: "1:1", resolution: "2K" },
-        GEMINI_KEY
+        GEMINI_KEY,
       );
       const size = jpegSize(twoK.images[0].data);
       expect(Math.max(size.w, size.h)).toBeGreaterThan(1500);
       expect(ratio(size)).toBeCloseTo(1, 1);
     },
-    TIMEOUT
+    TIMEOUT,
   );
 
   live(
@@ -277,35 +292,42 @@ describe("live: gemini image models", () => {
       const base = await geminiProvider.generate(
         "gemini-3.1-flash-lite-image",
         { prompt: PROMPT, resolution: "1K" },
-        GEMINI_KEY
+        GEMINI_KEY,
       );
       const ref: ImageInput = { data: base.images[0].data, mime: "image/jpeg", label: "base.jpg" };
       const edited = await geminiProvider.generate(
         "gemini-3.1-flash-lite-image",
         { prompt: "make the background deep blue", references: [ref], resolution: "1K" },
-        GEMINI_KEY
+        GEMINI_KEY,
       );
       expect(isJpeg(edited.images[0].data)).toBe(true);
-      expect(Buffer.from(edited.images[0].data).equals(Buffer.from(base.images[0].data))).toBe(false);
+      expect(Buffer.from(edited.images[0].data).equals(Buffer.from(base.images[0].data))).toBe(
+        false,
+      );
     },
-    TIMEOUT * 2
+    TIMEOUT * 2,
   );
 });
 
 describe("live: openai image models", () => {
-  for (const model of ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]) {
+  for (const model of [
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+  ]) {
     live(
       `${model} generates a PNG at the requested size`,
       async () => {
         const result = await openaiProvider.generate(
           model,
           { prompt: PROMPT, quality: "low", size: "1024x1024", format: "png" },
-          OPENAI_KEY
+          OPENAI_KEY,
         );
         expect(isPng(result.images[0].data)).toBe(true);
         expect(pngSize(result.images[0].data)).toEqual({ w: 1024, h: 1024 });
       },
-      TIMEOUT
+      TIMEOUT,
     );
 
     live(
@@ -315,31 +337,37 @@ describe("live: openai image models", () => {
         const result = await openaiProvider.generate(
           model,
           { prompt: PROMPT, aspect: "16:9", quality: "low", format: "png" },
-          OPENAI_KEY
+          OPENAI_KEY,
         );
         const size = pngSize(result.images[0].data);
         expect(ratio(size)).toBeCloseTo(16 / 9, 0);
         expect(size.w % 16).toBe(0);
         expect(size.h % 16).toBe(0);
       },
-      TIMEOUT
+      TIMEOUT,
     );
   }
 
-  for (const model of ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]) {
+  for (const model of [
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+  ]) {
     live(
       `${model} returns a PNG with real alpha for a transparent background`,
       async () => {
         const result = await openaiProvider.generate(
           model,
           {
-            prompt: "a single red circle with transparent margins, no shadow, no text, no checkerboard",
+            prompt:
+              "a single red circle with transparent margins, no shadow, no text, no checkerboard",
             transparent: true,
             quality: "low",
             size: "1024x1024",
             format: "png",
           },
-          OPENAI_KEY
+          OPENAI_KEY,
         );
         expect(result.model).toBe(model);
         const bytes = result.images[0].data;
@@ -351,7 +379,7 @@ describe("live: openai image models", () => {
         expect(transparent).toBeGreaterThan(0);
         expect(visible).toBeGreaterThan(0);
       },
-      TIMEOUT
+      TIMEOUT,
     );
 
     live(
@@ -360,17 +388,18 @@ describe("live: openai image models", () => {
         const result = await openaiProvider.generate(
           model,
           {
-            prompt: "a single red circle with transparent margins, no shadow, no text, no checkerboard",
+            prompt:
+              "a single red circle with transparent margins, no shadow, no text, no checkerboard",
             transparent: true,
             quality: "low",
             size: "1024x1024",
             format: "webp",
           },
-          OPENAI_KEY
+          OPENAI_KEY,
         );
         expect(webpDeclaresAlpha(result.images[0].data)).toBe(true);
       },
-      TIMEOUT
+      TIMEOUT,
     );
   }
 
@@ -380,7 +409,7 @@ describe("live: openai image models", () => {
       const base = await openaiProvider.generate(
         "gpt-image-2.6-sunburst",
         { prompt: PROMPT, quality: "low", size: "1024x1024", format: "png" },
-        OPENAI_KEY
+        OPENAI_KEY,
       );
       const edited = await openaiProvider.generate(
         "gpt-image-2.6-flare",
@@ -390,12 +419,14 @@ describe("live: openai image models", () => {
           size: "1024x1024",
           references: [{ data: base.images[0].data, mime: "image/png", label: "base.png" }],
         },
-        OPENAI_KEY
+        OPENAI_KEY,
       );
       expect(isPng(edited.images[0].data)).toBe(true);
-      expect(Buffer.from(edited.images[0].data).equals(Buffer.from(base.images[0].data))).toBe(false);
+      expect(Buffer.from(edited.images[0].data).equals(Buffer.from(base.images[0].data))).toBe(
+        false,
+      );
     },
-    TIMEOUT * 2
+    TIMEOUT * 2,
   );
 
   live(
@@ -404,7 +435,7 @@ describe("live: openai image models", () => {
       const base = await openaiProvider.generate(
         "gpt-image-2.6-sunburst",
         { prompt: PROMPT, quality: "low", size: "1024x1024", format: "png" },
-        OPENAI_KEY
+        OPENAI_KEY,
       );
       const edited = await openaiProvider.generate(
         "gpt-image-2.6-flare",
@@ -415,12 +446,14 @@ describe("live: openai image models", () => {
           references: [{ data: base.images[0].data, mime: "image/png", label: "base.png" }],
           mask: { data: maskPng(1024), mime: "image/png", label: "mask.png" },
         },
-        OPENAI_KEY
+        OPENAI_KEY,
       );
       expect(isPng(edited.images[0].data)).toBe(true);
-      expect(Buffer.from(edited.images[0].data).equals(Buffer.from(base.images[0].data))).toBe(false);
+      expect(Buffer.from(edited.images[0].data).equals(Buffer.from(base.images[0].data))).toBe(
+        false,
+      );
     },
-    TIMEOUT * 2
+    TIMEOUT * 2,
   );
 });
 
@@ -435,7 +468,7 @@ async function baseImage() {
     const r = await geminiProvider.generate(
       "gemini-3.1-flash-lite-image",
       { prompt: PROMPT, resolution: "1K" },
-      GEMINI_KEY
+      GEMINI_KEY,
     );
     sharedBase = r.images[0];
   }
@@ -469,9 +502,13 @@ describe("live: reference images on every model", () => {
             ? await openaiProvider.generate(
                 model,
                 { ...req, quality: "low" as const, size: "1024x1024", format: "png" as const },
-                OPENAI_KEY
+                OPENAI_KEY,
               )
-            : await geminiProvider.generate(model, { ...req, resolution: "1K" as const }, GEMINI_KEY);
+            : await geminiProvider.generate(
+                model,
+                { ...req, resolution: "1K" as const },
+                GEMINI_KEY,
+              );
 
         expect(edited.images).toHaveLength(1);
         const bytes = edited.images[0].data;
@@ -480,7 +517,7 @@ describe("live: reference images on every model", () => {
         // An edit that returns its input unchanged is a silent failure.
         expect(Buffer.from(bytes).equals(Buffer.from(base.data))).toBe(false);
       },
-      TIMEOUT * 2
+      TIMEOUT * 2,
     );
   }
 });
@@ -505,6 +542,9 @@ describe("live suite wiring", () => {
     for (let y = 0; y < side; y++)
       for (let x = 0; x < side; x++)
         if (x > side * 0.3 && x < side * 0.7 && y > side * 0.3 && y < side * 0.7) hole++;
-    expect(pngAlphaCounts(maskPng(side))).toEqual({ transparent: hole, visible: side * side - hole });
+    expect(pngAlphaCounts(maskPng(side))).toEqual({
+      transparent: hole,
+      visible: side * side - hole,
+    });
   });
 });

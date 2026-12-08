@@ -5,7 +5,16 @@
  */
 
 import { afterEach, expect, test } from "bun:test";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
@@ -24,7 +33,8 @@ test("doctor --fix links brain under the harness's XDG_BIN_HOME, not ~/.local/bi
   rmSync(join(root, "node_modules"));
   mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
   for (const entry of readdirSync(REPO_NODE_MODULES)) {
-    if (entry !== ".bin") symlinkSync(join(REPO_NODE_MODULES, entry), join(root, "node_modules", entry));
+    if (entry !== ".bin")
+      symlinkSync(join(REPO_NODE_MODULES, entry), join(root, "node_modules", entry));
   }
   const target = join(root, "node_modules", ".bin", "brain");
   writeFileSync(target, "#!/bin/sh\n");
@@ -32,7 +42,9 @@ test("doctor --fix links brain under the harness's XDG_BIN_HOME, not ~/.local/bi
   // never registers with) a host `claude`.
   writeFileSync(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
   );
   // A broken skill link fails the symlinks check, which is what makes --fix link the bin.
   mkdirSync(join(root, ".claude", "skills"), { recursive: true });

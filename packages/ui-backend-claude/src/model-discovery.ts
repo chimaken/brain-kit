@@ -76,7 +76,7 @@ export class ModelDiscoveryAuthError extends Error {
   constructor(
     readonly status: number,
     /** Which credential was refused. */
-    readonly credential: DiscoveryCredential = "oauth"
+    readonly credential: DiscoveryCredential = "oauth",
   ) {
     super(`Anthropic Models API refused the credential (HTTP ${status}): authentication failed`);
     this.name = "ModelDiscoveryAuthError";
@@ -108,7 +108,10 @@ export interface DiscoverResult {
  * turns follow (subscription.ts): a host that holds both runs its chat on the
  * subscription, so it discovers the models the subscription can reach.
  */
-function authHeaders(): { headers: Record<string, string>; credential: DiscoveryCredential } | null {
+function authHeaders(): {
+  headers: Record<string, string>;
+  credential: DiscoveryCredential;
+} | null {
   const base = {
     "anthropic-version": ANTHROPIC_VERSION,
     accept: "application/json",
@@ -136,7 +139,7 @@ function authHeaders(): { headers: Record<string, string>; credential: Discovery
 async function getJson(
   url: string,
   headers: Record<string, string>,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
 ): Promise<{ status: number; body: unknown }> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -163,7 +166,7 @@ async function getJson(
  * roster.
  */
 export async function discoverAnthropicModels(
-  options: DiscoverOptions = {}
+  options: DiscoverOptions = {},
 ): Promise<DiscoverResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const aliasChecks: AliasChecks = { ...(options.aliasChecks ?? {}) };
@@ -219,11 +222,13 @@ export async function discoverAnthropicModels(
       model: id,
       source: "discovered",
       ...(row.capabilities && typeof row.capabilities === "object" && "effort" in row.capabilities
-        ? { supportedThinkingLevels: THINKING_LEVELS.filter((level) => row.capabilities?.effort?.[level]?.supported === true) }
+        ? {
+            supportedThinkingLevels: THINKING_LEVELS.filter(
+              (level) => row.capabilities?.effort?.[level]?.supported === true,
+            ),
+          }
         : {}),
-      ...(typeof row.max_input_tokens === "number"
-        ? { contextWindow: row.max_input_tokens }
-        : {}),
+      ...(typeof row.max_input_tokens === "number" ? { contextWindow: row.max_input_tokens } : {}),
     });
   }
 
@@ -238,7 +243,7 @@ async function aliasResolves(
   alias: string,
   headers: Record<string, string>,
   fetchImpl: typeof fetch,
-  credential: DiscoveryCredential
+  credential: DiscoveryCredential,
 ): Promise<boolean> {
   let status: number;
   try {
@@ -264,12 +269,28 @@ export function modelCachePath(brainPath: string): string {
  */
 function cachedModel(entry: unknown): InferenceProfileInput[] {
   if (!entry || typeof entry !== "object") return [];
-  const { id, label, model, supportedThinkingLevels, contextWindow } = entry as Record<string, unknown>;
+  const { id, label, model, supportedThinkingLevels, contextWindow } = entry as Record<
+    string,
+    unknown
+  >;
   if (typeof id !== "string" || !id) return [];
-  return [{ id, label: typeof label === "string" && label ? label : id, vendor: "anthropic",
-    ...(typeof model === "string" ? { model } : {}), source: "discovered",
-    ...(Array.isArray(supportedThinkingLevels) ? { supportedThinkingLevels: THINKING_LEVELS.filter(level => supportedThinkingLevels.includes(level)) } : {}),
-    ...(typeof contextWindow === "number" ? { contextWindow } : {}) }];
+  return [
+    {
+      id,
+      label: typeof label === "string" && label ? label : id,
+      vendor: "anthropic",
+      ...(typeof model === "string" ? { model } : {}),
+      source: "discovered",
+      ...(Array.isArray(supportedThinkingLevels)
+        ? {
+            supportedThinkingLevels: THINKING_LEVELS.filter((level) =>
+              supportedThinkingLevels.includes(level),
+            ),
+          }
+        : {}),
+      ...(typeof contextWindow === "number" ? { contextWindow } : {}),
+    },
+  ];
 }
 
 function readCache(path: string): ModelCacheFile | null {
@@ -292,9 +313,7 @@ function writeCache(path: string, cache: ModelCacheFile): void {
     writeFileSync(path, JSON.stringify(cache, null, 2), "utf-8");
   } catch (err) {
     console.warn(
-      `[models] Could not write model cache: ${
-        err instanceof Error ? err.message : String(err)
-      }`
+      `[models] Could not write model cache: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -365,8 +384,7 @@ export function createModelSource(options: ModelSourceOptions): ModelSource {
   let subscriptionRefused: { status: number; at: number } | undefined;
   let inFlight: Promise<void> | null = null;
 
-  const isStale = () =>
-    refreshedAt === null || now() - refreshedAt > ttlMs;
+  const isStale = () => refreshedAt === null || now() - refreshedAt > ttlMs;
 
   async function doRefresh(): Promise<void> {
     try {
@@ -399,7 +417,7 @@ export function createModelSource(options: ModelSourceOptions): ModelSource {
             "http.status": err.status,
             "failure.class": "authentication_failed",
             ...(err.credential === "oauth" ? { "auth.action": "relogin" } : {}),
-          }
+          },
         );
       }
       throw err;

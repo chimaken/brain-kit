@@ -8,13 +8,14 @@
 
 import type { Database } from "bun:sqlite";
 
-import { CLI_GRAPH_PROFILE, GraphReader, VIRTUAL_ROOT_ID, parseGraphRootKey, type Walk } from "./reader.js";
-import type {
-  GraphDirection,
-  GraphEdgeRecord,
-  GraphQueryNode,
-  GraphSubgraph,
-} from "./types.js";
+import {
+  CLI_GRAPH_PROFILE,
+  GraphReader,
+  VIRTUAL_ROOT_ID,
+  parseGraphRootKey,
+  type Walk,
+} from "./reader.js";
+import type { GraphDirection, GraphEdgeRecord, GraphQueryNode, GraphSubgraph } from "./types.js";
 
 export {
   DEFAULT_STALE_DAYS,
@@ -65,7 +66,7 @@ function openGraph(db: Database): CliGraph {
   const rows = db
     .prepare(
       `SELECT d.id AS id, d.path AS path, d.title AS title, d.type AS type, d.updated AS updated
-       FROM documents d WHERE ${reader.scope} ORDER BY d.id`
+       FROM documents d WHERE ${reader.scope} ORDER BY d.id`,
     )
     .all() as DocumentRow[];
   for (const row of rows) docs.set(row.id, row);
@@ -85,7 +86,7 @@ function loadLayout(graph: CliGraph, mode = "clusters"): Map<number, { x: number
   const layout = new Map<number, { x: number; y: number }>();
   const rows = graph.reader.derived<{ id: number; x: number; y: number }>(
     "SELECT document_id AS id, x, y FROM graph_layouts WHERE mode = ?",
-    [mode]
+    [mode],
   );
   for (const row of rows) layout.set(row.id, { x: row.x, y: row.y });
   return layout;
@@ -96,7 +97,7 @@ function toNode(
   doc: DocumentRow,
   graph: CliGraph,
   metrics?: MetricsRow,
-  extra: Partial<GraphQueryNode> = {}
+  extra: Partial<GraphQueryNode> = {},
 ): GraphQueryNode {
   const node: GraphQueryNode = {
     id: doc.id,
@@ -123,7 +124,7 @@ const EMPTY: () => GraphSubgraph = () => ({ nodes: [], edges: [], truncated: fal
 function walkScene(graph: CliGraph, walk: Walk, cap: number): GraphSubgraph {
   const metrics = loadMetrics(graph);
   const nodes = [...walk.distances.entries()].map(([id, distance]) =>
-    toNode(graph.docs.get(id)!, graph, metrics.get(id), { distance })
+    toNode(graph.docs.get(id)!, graph, metrics.get(id), { distance }),
   );
   return graph.reader.scene(nodes, graph.edges, cap, walk.truncated);
 }
@@ -193,7 +194,7 @@ export interface DiscoveryGraphOptions {
  */
 export function getDiscoveryGraph(
   db: Database,
-  options: DiscoveryGraphOptions = {}
+  options: DiscoveryGraphOptions = {},
 ): GraphSubgraph {
   const graph = openGraph(db);
   const maxDepth = graph.reader.discoveryDepth(options.maxDepth);
@@ -263,7 +264,7 @@ export interface MaintenanceFindings {
  */
 export function getMaintenanceFindings(
   db: Database,
-  options: MaintenanceOptions = {}
+  options: MaintenanceOptions = {},
 ): MaintenanceFindings {
   const graph = openGraph(db);
   const metrics = loadMetrics(graph);
@@ -310,19 +311,21 @@ export interface GraphStats {
 /** Everything `brain graph stats` reports, straight out of the derived tables. */
 export function getGraphStats(db: Database): GraphStats {
   const reader = cliReader(db);
-  const communities = reader.derived<{
-    community: number;
-    size: number;
-    label: string | null;
-    topTerms: string | null;
-  }>(
-    "SELECT community, size, label, top_terms AS topTerms FROM graph_communities ORDER BY size DESC, community ASC"
-  ).map((row) => ({
-    community: row.community,
-    size: row.size,
-    label: row.label,
-    topTerms: parseJsonArray(row.topTerms),
-  }));
+  const communities = reader
+    .derived<{
+      community: number;
+      size: number;
+      label: string | null;
+      topTerms: string | null;
+    }>(
+      "SELECT community, size, label, top_terms AS topTerms FROM graph_communities ORDER BY size DESC, community ASC",
+    )
+    .map((row) => ({
+      community: row.community,
+      size: row.size,
+      label: row.label,
+      topTerms: parseJsonArray(row.topTerms),
+    }));
 
   const count = (sql: string): number => reader.derived<{ n: number }>(sql)[0]?.n ?? 0;
 
@@ -363,8 +366,8 @@ function parseJsonArray(raw: string | null): string[] {
 }
 
 function getGraphMetaValue(db: Database, key: string): string | null {
-  const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as
-    | { value: string }
-    | null;
+  const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as {
+    value: string;
+  } | null;
   return row?.value ?? null;
 }

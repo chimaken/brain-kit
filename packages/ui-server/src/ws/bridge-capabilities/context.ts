@@ -1,9 +1,23 @@
 import type { BackendBridge, BrainApplicationPolicy } from "@schlessera/brain-ui-sdk/server";
-import type { BillingMode, PricingRoute, TurnFailure, TurnUsage } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  BillingMode,
+  PricingRoute,
+  TurnFailure,
+  TurnUsage,
+} from "@schlessera/brain-ui-sdk/protocol";
 import type { TurnGovernancePolicy } from "../../brain/governance-policy.js";
 import type { TurnDataTree } from "../../brain/turn-data-tree.js";
-import { createProviderMaskGuard, type ProviderMaskGuard } from "../../brain/provider-mask-refusal.js";
-import { AUTHORITY_HOLD_WAIT_MS, EVIDENCE_HOLD_MS, waitForAuthority, waitWhile, type AuthorityHold } from "../../brain/authority-hold.js";
+import {
+  createProviderMaskGuard,
+  type ProviderMaskGuard,
+} from "../../brain/provider-mask-refusal.js";
+import {
+  AUTHORITY_HOLD_WAIT_MS,
+  EVIDENCE_HOLD_MS,
+  waitForAuthority,
+  waitWhile,
+  type AuthorityHold,
+} from "../../brain/authority-hold.js";
 import type { TurnRecorder } from "../../activity/recorder.js";
 import type { RunningTurn } from "../turns.js";
 import type { WsHost } from "../host.js";
@@ -32,10 +46,19 @@ export interface MakeBridgeOptions {
   workspaceReadOnly?: boolean;
   workerProfile?: WorkerProfileBinding | undefined;
   onUsage?: ((usage: TurnUsage, backstop?: boolean) => TurnUsage | void) | undefined;
-  pricingContext?: { billingMode?: BillingMode; pricingRoute?: PricingRoute; outputSpeed?: "fast" } | undefined;
+  pricingContext?:
+    | { billingMode?: BillingMode; pricingRoute?: PricingRoute; outputSpeed?: "fast" }
+    | undefined;
   mainModel?: MainModelBinding | undefined;
   /** The admitted turn's masked provider folders (`sandbox.providerMasks.folders`) and the policy that named them. */
-  providerMasks?: { folders: readonly string[]; policy: TurnGovernancePolicy; typeFolders?: Readonly<Record<string, readonly string[]>>; recipient?: string } | undefined;
+  providerMasks?:
+    | {
+        folders: readonly string[];
+        policy: TurnGovernancePolicy;
+        typeFolders?: Readonly<Record<string, readonly string[]>>;
+        recipient?: string;
+      }
+    | undefined;
   /**
    * The admitted turn's data tree (#2848, #2846) and, for a worker on the
    * startup view, that view's root: where its `Read` of a brain path resolves.
@@ -46,11 +69,21 @@ export interface MakeBridgeOptions {
    * only under it (#3108). `typeFolders` translates its type selectors to
    * folders for tool data routing (G2, #4029).
    */
-  governance?: { policy: TurnGovernancePolicy; typeFolders?: Readonly<Record<string, readonly string[]>> } | undefined;
+  governance?:
+    | { policy: TurnGovernancePolicy; typeFolders?: Readonly<Record<string, readonly string[]>> }
+    | undefined;
 }
 
-interface WorkerProfileBinding { origin: "interactive" | "voice"; actualProfile: "governed" | "strict"; draftId?: string; preference?: "governed" | "strict" }
-interface MainModelBinding { current(): string | null; bind(model: string): void }
+interface WorkerProfileBinding {
+  origin: "interactive" | "voice";
+  actualProfile: "governed" | "strict";
+  draftId?: string;
+  preference?: "governed" | "strict";
+}
+interface MainModelBinding {
+  current(): string | null;
+  bind(model: string): void;
+}
 
 /**
  * The turn identity and authority checks every capability shares, captured
@@ -101,22 +134,41 @@ export interface BridgeContext {
   readonly maskGuard: ProviderMaskGuard | undefined;
 }
 
-export function createBridgeContext(host: WsHost, turn: RunningTurn, options: MakeBridgeOptions): BridgeContext {
+export function createBridgeContext(
+  host: WsHost,
+  turn: RunningTurn,
+  options: MakeBridgeOptions,
+): BridgeContext {
   const { backendId, recorder, mainModel, workerProfile, providerMasks } = options;
   const turnId = turn.turnId;
   const principalId = turn.principalId;
   const authorization = turn.authorization;
   const signal = turn.abortController.signal;
   const work = turn.work;
-  const principalIsAuthorized = () => turn.turnId === turnId && turn.startedAt !== undefined && authorization.valid &&
-    authorization.expiresAt > Date.now() && !turn.cancelled && host.isPrincipalAuthorized(principalId);
-  const safety = host.activity?.governanceDb ? createEffectiveSafety(host.activity.governanceDb, {
-    brain: host.brainPath, turnId, sessionId: () => turn.sessionId ?? null, policyHash: null,
-    writes: host.activity.governanceWrites, trust: host.safetyTrust,
-    authority: () => ({ current: principalIsAuthorized(), epoch: "0" }),
-  }) : undefined;
+  const principalIsAuthorized = () =>
+    turn.turnId === turnId &&
+    turn.startedAt !== undefined &&
+    authorization.valid &&
+    authorization.expiresAt > Date.now() &&
+    !turn.cancelled &&
+    host.isPrincipalAuthorized(principalId);
+  const safety = host.activity?.governanceDb
+    ? createEffectiveSafety(host.activity.governanceDb, {
+        brain: host.brainPath,
+        turnId,
+        sessionId: () => turn.sessionId ?? null,
+        policyHash: null,
+        writes: host.activity.governanceWrites,
+        trust: host.safetyTrust,
+        authority: () => ({ current: principalIsAuthorized(), epoch: "0" }),
+      })
+    : undefined;
   const recordingAvailable = () => {
-    try { return safety?.read().recordingAvailable ?? true; } catch { return false; }
+    try {
+      return safety?.read().recordingAvailable ?? true;
+    } catch {
+      return false;
+    }
   };
   // A healthy sibling's evidence write pending in this turn's scope stops its
   // host effects for a while and revokes nothing (#4578), as at tool
@@ -127,28 +179,44 @@ export function createBridgeContext(host: WsHost, turn: RunningTurn, options: Ma
   let evidenceHeld: { revision: string; since: number } | undefined;
   const evidencePending = () => {
     let now;
-    try { now = safety?.read(); } catch { now = undefined; }
-    if (!now?.recordingPending || now.recordingAvailable || now.operationRecordingAvailable !== true || !now.authorityCurrent) {
+    try {
+      now = safety?.read();
+    } catch {
+      now = undefined;
+    }
+    if (
+      !now?.recordingPending ||
+      now.recordingAvailable ||
+      now.operationRecordingAvailable !== true ||
+      !now.authorityCurrent
+    ) {
       evidenceHeld = undefined;
       return false;
     }
-    if (evidenceHeld?.revision !== now.evidenceRevision) evidenceHeld = { revision: now.evidenceRevision, since: performance.now() };
+    if (evidenceHeld?.revision !== now.evidenceRevision)
+      evidenceHeld = { revision: now.evidenceRevision, since: performance.now() };
     return performance.now() - evidenceHeld.since < EVIDENCE_HOLD_MS;
   };
   // A journal observation or a scope pause stops host effects for a while but
   // revokes nothing (#2853). An effect waits for one, bounded, and checks again;
   // `isAuthorized` stays false while one is active, so nothing commits under it.
   const scopePaused = () => !!host.scope?.isPaused(turnId);
-  const isAuthorized = () => principalIsAuthorized() && recordingAvailable() && !host.journal?.isHeld() && !scopePaused();
+  const isAuthorized = () =>
+    principalIsAuthorized() && recordingAvailable() && !host.journal?.isHeld() && !scopePaused();
   // A pause ends with the user's answer, and a pending write with its commit,
   // neither of which has an event here; the wait rechecks them.
-  const holdOf = (held: () => boolean, evidence = true): AuthorityHold => ({ waitMs: AUTHORITY_HOLD_WAIT_MS,
-    active: () => !signal.aborted && principalIsAuthorized() && (held() || evidence && evidencePending()),
-    settled: () => host.journal?.isHeld() ? host.journal.idle() : new Promise(() => {}) });
+  const holdOf = (held: () => boolean, evidence = true): AuthorityHold => ({
+    waitMs: AUTHORITY_HOLD_WAIT_MS,
+    active: () =>
+      !signal.aborted && principalIsAuthorized() && (held() || (evidence && evidencePending())),
+    settled: () => (host.journal?.isHeld() ? host.journal.idle() : new Promise(() => {})),
+  });
   const paused = () => !!host.journal?.isHeld() || scopePaused();
-  const hold = holdOf(paused), pauseHold = holdOf(paused, false);
+  const hold = holdOf(paused),
+    pauseHold = holdOf(paused, false);
   const assertAuthority = () => {
-    if (signal.aborted || !isAuthorized()) throw new Error("This turn no longer has current principal authority.");
+    if (signal.aborted || !isAuthorized())
+      throw new Error("This turn no longer has current principal authority.");
   };
   /**
    * Starts `effect` after earlier journal work and, with `holds` (`hold`, or
@@ -158,29 +226,77 @@ export function createBridgeContext(host: WsHost, turn: RunningTurn, options: Ma
    * authority. Revocation or cancellation ends either wait at once; `effect`
    * still makes its own final check.
    */
-  const afterHolds = async <T>(effect: () => T, holds: boolean | AuthorityHold = true): Promise<Awaited<T>> => {
+  const afterHolds = async <T>(
+    effect: () => T,
+    holds: boolean | AuthorityHold = true,
+  ): Promise<Awaited<T>> => {
     const deadline = Date.now() + hold.waitMs;
     let idle = !host.journal;
-    const idled = host.journal?.idle().then(() => { idle = true; });
-    await waitWhile(() => !idle && !signal.aborted && principalIsAuthorized(), () => idled!, signal, deadline);
+    const idled = host.journal?.idle().then(() => {
+      idle = true;
+    });
+    await waitWhile(
+      () => !idle && !signal.aborted && principalIsAuthorized(),
+      () => idled!,
+      signal,
+      deadline,
+    );
     if (holds) {
       const waited = holds === true ? hold : holds;
-      while (waited.active() && await waitForAuthority(waited, signal, deadline)) { /* Recheck in this tick. */ }
-      if (waited.active()) throw new Error("This turn's host effect stayed held by a journal observation or a scope pause past the wait bound; nothing was applied.");
+      while (waited.active() && (await waitForAuthority(waited, signal, deadline))) {
+        /* Recheck in this tick. */
+      }
+      if (waited.active())
+        throw new Error(
+          "This turn's host effect stayed held by a journal observation or a scope pause past the wait bound; nothing was applied.",
+        );
     }
     return await effect();
   };
-  const maskGuard = providerMasks?.folders.length ? createProviderMaskGuard({ folders: providerMasks.folders, policy: providerMasks.policy.policy,
-    ...(providerMasks.typeFolders ? { typeFolders: providerMasks.typeFolders } : {}), ...(providerMasks.recipient ? { recipient: providerMasks.recipient } : {}),
-    record: refusal => host.catalog.recordGovernanceEvent?.({ kind: "provider_mask_refusal", turnId, sessionId: turn.sessionId,
-      actor: work?.posture === "voice" ? "voice" : "interactive", model: mainModel?.current() ?? null, profile: workerProfile?.actualProfile ?? null,
-      payload: { ...refusal, policyHash: providerMasks.policy.hash } }) }) : undefined;
+  const maskGuard = providerMasks?.folders.length
+    ? createProviderMaskGuard({
+        folders: providerMasks.folders,
+        policy: providerMasks.policy.policy,
+        ...(providerMasks.typeFolders ? { typeFolders: providerMasks.typeFolders } : {}),
+        ...(providerMasks.recipient ? { recipient: providerMasks.recipient } : {}),
+        record: (refusal) =>
+          host.catalog.recordGovernanceEvent?.({
+            kind: "provider_mask_refusal",
+            turnId,
+            sessionId: turn.sessionId,
+            actor: work?.posture === "voice" ? "voice" : "interactive",
+            model: mainModel?.current() ?? null,
+            profile: workerProfile?.actualProfile ?? null,
+            payload: { ...refusal, policyHash: providerMasks.policy.hash },
+          }),
+      })
+    : undefined;
   return {
-    host, turn, backendId, turnId, requestId: turn.requestId, principalId, authorization, signal, work,
-    recorder, mainModel, workerProfile, queryActivity: host.activity?.query, sessionBinding: { failed: false },
-    principalIsAuthorized, recordingAvailable, scopePaused, isAuthorized, holdOf, hold, pauseHold, assertAuthority, afterHolds,
+    host,
+    turn,
+    backendId,
+    turnId,
+    requestId: turn.requestId,
+    principalId,
+    authorization,
+    signal,
+    work,
+    recorder,
+    mainModel,
+    workerProfile,
+    queryActivity: host.activity?.query,
+    sessionBinding: { failed: false },
+    principalIsAuthorized,
+    recordingAvailable,
+    scopePaused,
+    isAuthorized,
+    holdOf,
+    hold,
+    pauseHold,
+    assertAuthority,
+    afterHolds,
     current: () => !signal.aborted && principalIsAuthorized(),
-    toolName: (name: string) => backendId === "claude" ? `mcp__brain-ui__${name}` : name,
+    toolName: (name: string) => (backendId === "claude" ? `mcp__brain-ui__${name}` : name),
     maskGuard,
   };
 }

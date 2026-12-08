@@ -19,9 +19,12 @@ export const TOOL_USE_ID_META_KEY = "claudecode/toolUseId";
 
 /** Runtime-issued correlation only; callers needing proof must not mint a replacement. */
 export function modelToolUseId(extra: unknown): string | undefined {
-  const meta = extra && typeof extra === "object" ? (extra as { _meta?: unknown })._meta : undefined;
+  const meta =
+    extra && typeof extra === "object" ? (extra as { _meta?: unknown })._meta : undefined;
   const id =
-    meta && typeof meta === "object" ? (meta as Record<string, unknown>)[TOOL_USE_ID_META_KEY] : undefined;
+    meta && typeof meta === "object"
+      ? (meta as Record<string, unknown>)[TOOL_USE_ID_META_KEY]
+      : undefined;
   return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 

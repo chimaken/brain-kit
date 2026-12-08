@@ -10,9 +10,15 @@ import { ApiRequestError, requestJson } from "../lib/api-client.js";
 import { discoveryFingerprint, discoveryRootIdentity } from "../lib/discovery-layout.js";
 import { buildQuery, mergeSubgraphs } from "../lib/graph-helpers.js";
 import {
-  discoveryExpansionAction, emptyDiscoveryExpansion, preservesDiscoveryBase,
-  requiredDiscoveryDepth, revealDiscovery, revalidateDiscoveryIntents,
-  type DiscoveryEvidence, type DiscoveryExpansionAction, type DiscoveryExpansionState,
+  discoveryExpansionAction,
+  emptyDiscoveryExpansion,
+  preservesDiscoveryBase,
+  requiredDiscoveryDepth,
+  revealDiscovery,
+  revalidateDiscoveryIntents,
+  type DiscoveryEvidence,
+  type DiscoveryExpansionAction,
+  type DiscoveryExpansionState,
 } from "../lib/discovery-expansion.js";
 
 export type GraphMode = "clusters" | "discovery" | "local" | "maintenance";
@@ -33,7 +39,10 @@ interface GraphError {
 }
 class DiscoveryIntegrityFailure extends Error {
   constructor(limited: boolean) {
-    super("Could not apply expansion to the current graph; refresh and retry." + (limited ? " The fetched scene is limited." : ""));
+    super(
+      "Could not apply expansion to the current graph; refresh and retry." +
+        (limited ? " The fetched scene is limited." : ""),
+    );
   }
 }
 
@@ -134,8 +143,10 @@ export interface GraphState {
 
 /** A missing server capability affects every mode, including Local. */
 export function graphServerUnavailable(state: Pick<GraphState, "error" | "metaState">): boolean {
-  return state.error?.reason === "core_unavailable" ||
-    (state.metaState === "error" && state.error?.kind === "unsupported");
+  return (
+    state.error?.reason === "core_unavailable" ||
+    (state.metaState === "error" && state.error?.kind === "unsupported")
+  );
 }
 
 export function createGraphStore(env: StoreEnvironment) {
@@ -177,13 +188,25 @@ export function createGraphStore(env: StoreEnvironment) {
     for (const controller of discoveryControllers.values()) controller.abort();
     discoveryControllers.clear();
     discoveryRequests.clear();
-    if (fresh) { ++discoveryEpoch; sceneCache.clear(); }
+    if (fresh) {
+      ++discoveryEpoch;
+      sceneCache.clear();
+    }
     discoveryBase = null;
     evidence = null;
     const prior = store.getState().discoveryExpansion;
-    store.setState({ discoveryExpansion: clearIntent ? emptyDiscoveryExpansion() : {
-      ...prior, loading: [], errors: {}, notice: null, transition: null, stale: store.getState().subgraph !== null,
-    } });
+    store.setState({
+      discoveryExpansion: clearIntent
+        ? emptyDiscoveryExpansion()
+        : {
+            ...prior,
+            loading: [],
+            errors: {},
+            notice: null,
+            transition: null,
+            stale: store.getState().subgraph !== null,
+          },
+    });
   }
 
   async function discoveryAt(depth: number, state: GraphState): Promise<GraphSubgraphResponse> {
@@ -194,14 +217,18 @@ export function createGraphStore(env: StoreEnvironment) {
     const shared = discoveryRequests.get(key);
     if (shared) return shared;
     const controller = new AbortController();
-    const request = fetchGraphJson<GraphSubgraphResponse>(`/discovery?${query}`, controller.signal).then(data => {
+    const request = fetchGraphJson<GraphSubgraphResponse>(
+      `/discovery?${query}`,
+      controller.signal,
+    ).then((data) => {
       if (!disposed) cachePut(key, data);
       return data;
     });
     discoveryRequests.set(key, request);
     discoveryControllers.set(key, controller);
-    try { return await request; }
-    finally {
+    try {
+      return await request;
+    } finally {
       if (discoveryRequests.get(key) === request) discoveryRequests.delete(key);
       if (discoveryControllers.get(key) === controller) discoveryControllers.delete(key);
     }
@@ -209,9 +236,15 @@ export function createGraphStore(env: StoreEnvironment) {
 
   function expansionCurrent(generation: number, initial: GraphState): boolean {
     const current = store.getState();
-    return !disposed && generation === expansionGeneration && current.mode === "discovery" &&
-      current.meta?.computedAt === initial.meta?.computedAt && current.meta?.stale === initial.meta?.stale &&
-      current.discovery.root === initial.discovery.root && current.discovery.maxDepth === initial.discovery.maxDepth;
+    return (
+      !disposed &&
+      generation === expansionGeneration &&
+      current.mode === "discovery" &&
+      current.meta?.computedAt === initial.meta?.computedAt &&
+      current.meta?.stale === initial.meta?.stale &&
+      current.discovery.root === initial.discovery.root &&
+      current.discovery.maxDepth === initial.discovery.maxDepth
+    );
   }
 
   async function rebuildDiscovery(token: number) {
@@ -223,13 +256,22 @@ export function createGraphStore(env: StoreEnvironment) {
       const base = await discoveryAt(initial.discovery.maxDepth, initial);
       if (!expansionCurrent(generation, initial) || token !== sceneRequestToken) return;
       let intents = store.getState().discoveryExpansion.intents;
-      const oldRoot = initial.subgraph?.nodes.find(n => n.virtual || n.distance === 0);
-      const nextRoot = base.nodes.find(n => n.virtual || n.distance === 0);
-      if (oldRoot && nextRoot && (oldRoot.path !== nextRoot.path || Boolean(oldRoot.virtual) !== Boolean(nextRoot.virtual))) intents = [];
+      const oldRoot = initial.subgraph?.nodes.find((n) => n.virtual || n.distance === 0);
+      const nextRoot = base.nodes.find((n) => n.virtual || n.distance === 0);
+      if (
+        oldRoot &&
+        nextRoot &&
+        (oldRoot.path !== nextRoot.path || Boolean(oldRoot.virtual) !== Boolean(nextRoot.virtual))
+      )
+        intents = [];
       let depth = requiredDiscoveryDepth(initial.discovery.maxDepth, intents);
       let data = depth === initial.discovery.maxDepth ? base : await discoveryAt(depth, initial);
       if (!expansionCurrent(generation, initial) || token !== sceneRequestToken) return;
-      let validated = revalidateDiscoveryIntents(intents, { data, depth }, initial.meta?.stale === true);
+      let validated = revalidateDiscoveryIntents(
+        intents,
+        { data, depth },
+        initial.meta?.stale === true,
+      );
       const needed = requiredDiscoveryDepth(initial.discovery.maxDepth, validated.intents);
       // A moved/omitted path cannot be revalidated from its old shallow distance.
       // Depth eight is the existing bounded evidence path, never a cap bypass.
@@ -237,48 +279,89 @@ export function createGraphStore(env: StoreEnvironment) {
         depth = validated.unresolved.length ? 8 : needed;
         data = await discoveryAt(depth, initial);
         if (!expansionCurrent(generation, initial) || token !== sceneRequestToken) return;
-        validated = revalidateDiscoveryIntents(intents, { data, depth }, initial.meta?.stale === true);
+        validated = revalidateDiscoveryIntents(
+          intents,
+          { data, depth },
+          initial.meta?.stale === true,
+        );
       }
       if (!preservesDiscoveryBase(base, data)) throw new DiscoveryIntegrityFailure(data.truncated);
       discoveryBase = base;
       evidence = { data, depth };
       const scene = revealDiscovery(data, validated.intents, initial.discovery.maxDepth);
-      store.setState({ ...sceneResult(scene), error: null, discoveryExpansion: {
-        ...emptyDiscoveryExpansion(), intents: validated.intents, unresolved: validated.unresolved,
-      } });
+      store.setState({
+        ...sceneResult(scene),
+        error: null,
+        discoveryExpansion: {
+          ...emptyDiscoveryExpansion(),
+          intents: validated.intents,
+          unresolved: validated.unresolved,
+        },
+      });
     } catch (err) {
       if (!expansionCurrent(generation, initial) || token !== sceneRequestToken) return;
       sceneCache.clear();
       const error = toGraphError(err);
-      store.setState({ ...(error.reason === "core_unavailable" ? { subgraph: null, findings: null } : {}),
-        dataState: "error", error, layoutNotice: null,
-        discoveryExpansion: { ...store.getState().discoveryExpansion, stale: true, loading: [], notice: null, transition: null } });
+      store.setState({
+        ...(error.reason === "core_unavailable" ? { subgraph: null, findings: null } : {}),
+        dataState: "error",
+        error,
+        layoutNotice: null,
+        discoveryExpansion: {
+          ...store.getState().discoveryExpansion,
+          stale: true,
+          loading: [],
+          notice: null,
+          transition: null,
+        },
+      });
     }
   }
 
   function actionFor(node: GraphNodePayload): DiscoveryExpansionAction {
     const current = store.getState();
     if (current.mode !== "discovery") return { enabled: false, loading: false };
-    if (current.metaState === "loading" || current.dataState === "loading") return { enabled: false, loading: false, reason: "Graph refresh in progress." };
+    if (current.metaState === "loading" || current.dataState === "loading")
+      return { enabled: false, loading: false, reason: "Graph refresh in progress." };
     // A base injected by a consumer or already displayed by the page is valid
     // evidence only at its actual depth; no degree-based estimate is used.
-    const known = evidence ?? (current.subgraph && !current.discoveryExpansion.intents.length
-      ? { data: current.subgraph, depth: current.discovery.maxDepth } : null);
-    return discoveryExpansionAction(node, current.subgraph, known, current.discoveryExpansion, current.meta?.stale === true);
+    const known =
+      evidence ??
+      (current.subgraph && !current.discoveryExpansion.intents.length
+        ? { data: current.subgraph, depth: current.discovery.maxDepth }
+        : null);
+    return discoveryExpansionAction(
+      node,
+      current.subgraph,
+      known,
+      current.discoveryExpansion,
+      current.meta?.stale === true,
+    );
   }
 
   async function expandDiscovery(path: string): Promise<void> {
     const initial = store.getState();
-    const node = initial.subgraph?.nodes.find(n => n.path === path);
+    const node = initial.subgraph?.nodes.find((n) => n.path === path);
     if (!node || !actionFor(node).enabled || disposed || initial.metaState === "loading") return;
     const generation = expansionGeneration;
-    if (!discoveryBase) discoveryBase = revealDiscovery(initial.subgraph!, [], initial.discovery.maxDepth);
-    const errors = { ...initial.discoveryExpansion.errors }; delete errors[path];
-    const intents = initial.discoveryExpansion.intents.filter(n => n.path !== path);
+    if (!discoveryBase)
+      discoveryBase = revealDiscovery(initial.subgraph!, [], initial.discovery.maxDepth);
+    const errors = { ...initial.discoveryExpansion.errors };
+    delete errors[path];
+    const intents = initial.discoveryExpansion.intents.filter((n) => n.path !== path);
     intents.push({ id: node.id, path, distance: node.distance! });
     intents.sort((a, b) => a.path.localeCompare(b.path));
-    store.setState({ discoveryExpansion: { ...initial.discoveryExpansion, intents,
-      loading: [...new Set([...initial.discoveryExpansion.loading, path])].sort(), errors, notice: null, transition: null }, layoutNotice: null });
+    store.setState({
+      discoveryExpansion: {
+        ...initial.discoveryExpansion,
+        intents,
+        loading: [...new Set([...initial.discoveryExpansion.loading, path])].sort(),
+        errors,
+        notice: null,
+        transition: null,
+      },
+      layoutNotice: null,
+    });
     if (expansionWorker?.generation === generation) return expansionWorker.promise;
     const worker = { generation, promise: Promise.resolve() };
     worker.promise = Promise.resolve().then(async () => {
@@ -289,19 +372,41 @@ export function createGraphStore(env: StoreEnvironment) {
           const data = await discoveryAt(depth, initial);
           if (!expansionCurrent(generation, initial)) return;
           const current = store.getState();
-          if (requiredDiscoveryDepth(initial.discovery.maxDepth, current.discoveryExpansion.intents) > depth) continue;
+          if (
+            requiredDiscoveryDepth(initial.discovery.maxDepth, current.discoveryExpansion.intents) >
+            depth
+          )
+            continue;
           if (!discoveryBase || !preservesDiscoveryBase(discoveryBase, data)) {
             throw new DiscoveryIntegrityFailure(data.truncated);
           }
-          const validated = revalidateDiscoveryIntents(current.discoveryExpansion.intents, { data, depth }, current.meta?.stale === true);
+          const validated = revalidateDiscoveryIntents(
+            current.discoveryExpansion.intents,
+            { data, depth },
+            current.meta?.stale === true,
+          );
           const scene = revealDiscovery(data, validated.intents, initial.discovery.maxDepth);
-          const before = new Set(current.subgraph?.nodes.map(n => n.id));
-          const added = scene.nodes.filter(n => !n.virtual && !before.has(n.id)).length;
+          const before = new Set(current.subgraph?.nodes.map((n) => n.id));
+          const added = scene.nodes.filter((n) => !n.virtual && !before.has(n.id)).length;
           const sequence = ++noticeSequence;
           evidence = { data, depth };
-          store.setState({ ...sceneResult(scene), layoutNotice: null, error: null,
-            discoveryExpansion: { ...emptyDiscoveryExpansion(), intents: validated.intents, unresolved: validated.unresolved,
-              transition: sequence, notice: { sequence, text: added ? `${added} note${added === 1 ? "" : "s"} added · Layout updated` : "No new notes added" } } });
+          store.setState({
+            ...sceneResult(scene),
+            layoutNotice: null,
+            error: null,
+            discoveryExpansion: {
+              ...emptyDiscoveryExpansion(),
+              intents: validated.intents,
+              unresolved: validated.unresolved,
+              transition: sequence,
+              notice: {
+                sequence,
+                text: added
+                  ? `${added} note${added === 1 ? "" : "s"} added · Layout updated`
+                  : "No new notes added",
+              },
+            },
+          });
           return;
         }
       } catch (err) {
@@ -312,8 +417,13 @@ export function createGraphStore(env: StoreEnvironment) {
         const needsRefresh = err instanceof DiscoveryIntegrityFailure;
         const message = needsRefresh ? err.message : "Couldn't load more links.";
         for (const path of current.loading) errors[path] = { message, needsRefresh };
-        store.setState({ discoveryExpansion: { ...current, loading: [], errors, notice: null, transition: null }, layoutNotice: null });
-      } finally { if (expansionWorker === worker) expansionWorker = null; }
+        store.setState({
+          discoveryExpansion: { ...current, loading: [], errors, notice: null, transition: null },
+          layoutNotice: null,
+        });
+      } finally {
+        if (expansionWorker === worker) expansionWorker = null;
+      }
     });
     expansionWorker = worker;
     return worker.promise;
@@ -328,7 +438,11 @@ export function createGraphStore(env: StoreEnvironment) {
   }
 
   function fetchGraphJson<T>(pathAndQuery: string, signal?: AbortSignal): Promise<T> {
-    return requestJson<T>(fetch, `${apiBase()}/graph${pathAndQuery}`, signal ? { signal } : undefined);
+    return requestJson<T>(
+      fetch,
+      `${apiBase()}/graph${pathAndQuery}`,
+      signal ? { signal } : undefined,
+    );
   }
 
   function toGraphError(err: unknown): GraphError {
@@ -341,10 +455,16 @@ export function createGraphStore(env: StoreEnvironment) {
     }
     const message = (err as { message?: string } | null)?.message;
     if (status === 503) {
-      const reason = ((err as ApiRequestError).body as { reason?: unknown } | null | undefined)?.reason;
+      const reason = ((err as ApiRequestError).body as { reason?: unknown } | null | undefined)
+        ?.reason;
       return {
         kind: "unavailable",
-        reason: reason === "core_unavailable" ? "core_unavailable" : reason === "schema" ? "schema" : "not_computed",
+        reason:
+          reason === "core_unavailable"
+            ? "core_unavailable"
+            : reason === "schema"
+              ? "schema"
+              : "not_computed",
         message: message || "graph_unavailable",
       };
     }
@@ -389,16 +509,33 @@ export function createGraphStore(env: StoreEnvironment) {
 
   function sceneResult(data: GraphSubgraphResponse): Partial<GraphState> {
     const current = store.getState();
-    const selectedPath = current.subgraph?.nodes.find(n => n.id === current.selectedId)?.path;
-    const rootChanged = current.mode === "discovery" && current.subgraph !== null &&
+    const selectedPath = current.subgraph?.nodes.find((n) => n.id === current.selectedId)?.path;
+    const rootChanged =
+      current.mode === "discovery" &&
+      current.subgraph !== null &&
       discoveryRootIdentity(current.subgraph.nodes) !== discoveryRootIdentity(data.nodes);
-    const selectedId = current.mode === "discovery"
-      ? !rootChanged && data.nodes.some(n => n.id === current.selectedId && (selectedPath === undefined || n.path === selectedPath)) ? current.selectedId : null
-      : current.selectedId;
-    const changed = current.mode === "discovery" && current.subgraph !== null &&
+    const selectedId =
+      current.mode === "discovery"
+        ? !rootChanged &&
+          data.nodes.some(
+            (n) =>
+              n.id === current.selectedId &&
+              (selectedPath === undefined || n.path === selectedPath),
+          )
+          ? current.selectedId
+          : null
+        : current.selectedId;
+    const changed =
+      current.mode === "discovery" &&
+      current.subgraph !== null &&
       discoveryFingerprint(current.subgraph) !== discoveryFingerprint(data);
-    return { subgraph: data, findings: null, dataState: "done", selectedId,
-      layoutNotice: changed && selectedId !== null ? ++noticeSequence : null };
+    return {
+      subgraph: data,
+      findings: null,
+      dataState: "done",
+      selectedId,
+      layoutNotice: changed && selectedId !== null ? ++noticeSequence : null,
+    };
   }
 
   const store = createStore<GraphState>((set, get) => ({
@@ -442,7 +579,17 @@ export function createGraphStore(env: StoreEnvironment) {
       if (mode === get().mode) return;
       invalidateExpansion(true);
       const error = graphServerUnavailable(get()) ? get().error : null;
-      set({ mode, subgraph: null, findings: null, dataState: "idle", error, layoutNotice: null, selectedId: null, hoveredId: null, sceneQuery: "" });
+      set({
+        mode,
+        subgraph: null,
+        findings: null,
+        dataState: "idle",
+        error,
+        layoutNotice: null,
+        selectedId: null,
+        hoveredId: null,
+        sceneQuery: "",
+      });
       void get().fetchScene();
     },
     setLocalParams: (params) => {
@@ -451,11 +598,20 @@ export function createGraphStore(env: StoreEnvironment) {
     },
     setDiscoveryParams: (params) => {
       invalidateExpansion(true);
-      set((s) => ({ discovery: { ...s.discovery, ...params }, subgraph: s.mode === "discovery" ? null : s.subgraph, selectedId: null, layoutNotice: null }));
+      set((s) => ({
+        discovery: { ...s.discovery, ...params },
+        subgraph: s.mode === "discovery" ? null : s.subgraph,
+        selectedId: null,
+        layoutNotice: null,
+      }));
       if (get().mode === "discovery") void get().fetchScene();
     },
     setClustersParams: (params) => {
-      set((s) => ({ clusters: { ...s.clusters, ...params }, selectedId: null, layoutNotice: null }));
+      set((s) => ({
+        clusters: { ...s.clusters, ...params },
+        selectedId: null,
+        layoutNotice: null,
+      }));
       if (get().mode === "clusters") void get().fetchScene();
     },
     setMaintenanceParams: (params) => {
@@ -471,12 +627,16 @@ export function createGraphStore(env: StoreEnvironment) {
         const base = discoveryBase;
         const stale = get().discoveryExpansion.stale;
         invalidateExpansion(true);
-        if (base && !stale) { discoveryBase = base; evidence = { data: base, depth: get().discovery.maxDepth }; set(sceneResult(base)); }
-        else void get().fetchScene();
+        if (base && !stale) {
+          discoveryBase = base;
+          evidence = { data: base, depth: get().discovery.maxDepth };
+          set(sceneResult(base));
+        } else void get().fetchScene();
       }
       set({ sceneQuery: q });
     },
-    select: (id) => set(s => ({ selectedId: id, layoutNotice: s.selectedId === id ? s.layoutNotice : null })),
+    select: (id) =>
+      set((s) => ({ selectedId: id, layoutNotice: s.selectedId === id ? s.layoutNotice : null })),
     hover: (id) => set({ hoveredId: id }),
 
     fetchMeta: async (force) => {
@@ -484,15 +644,23 @@ export function createGraphStore(env: StoreEnvironment) {
       const { metaState } = get();
       if (!force && (metaState === "loading" || metaState === "done")) return;
       const token = ++metaRequestToken;
-      if (get().mode === "discovery") { ++sceneRequestToken; invalidateExpansion(false, true); }
+      if (get().mode === "discovery") {
+        ++sceneRequestToken;
+        invalidateExpansion(false, true);
+      }
       set({ metaState: "loading" });
       try {
         const meta = await fetchGraphJson<GraphMetaResponse>("/meta");
         if (token !== metaRequestToken) return;
         const error = graphServerUnavailable(get()) ? null : get().error;
         const previousRoot = get().meta?.defaultRoot;
-        if (get().mode === "discovery" && get().discovery.root === null &&
-            (previousRoot?.path !== meta.defaultRoot?.path || previousRoot?.virtual !== meta.defaultRoot?.virtual)) invalidateExpansion(true);
+        if (
+          get().mode === "discovery" &&
+          get().discovery.root === null &&
+          (previousRoot?.path !== meta.defaultRoot?.path ||
+            previousRoot?.virtual !== meta.defaultRoot?.virtual)
+        )
+          invalidateExpansion(true);
         set({ meta, metaState: "done", error });
       } catch (err) {
         if (token !== metaRequestToken) return;
@@ -500,7 +668,13 @@ export function createGraphStore(env: StoreEnvironment) {
         if (error.reason === "core_unavailable" || error.kind === "unsupported") {
           ++sceneRequestToken;
           sceneCache.clear();
-          set({ meta: null, subgraph: null, findings: null, dataState: "idle", layoutNotice: null });
+          set({
+            meta: null,
+            subgraph: null,
+            findings: null,
+            dataState: "idle",
+            layoutNotice: null,
+          });
         }
         set({ metaState: "error", error });
       }
@@ -511,7 +685,10 @@ export function createGraphStore(env: StoreEnvironment) {
       const state = get();
       if (graphServerUnavailable(state)) return;
       const token = ++sceneRequestToken;
-      if (state.mode === "discovery") { await rebuildDiscovery(token); return; }
+      if (state.mode === "discovery") {
+        await rebuildDiscovery(token);
+        return;
+      }
       const req = sceneRequest(state);
       if (!req) {
         // Local mode without a center: nothing to fetch, the page shows the picker.
@@ -522,7 +699,12 @@ export function createGraphStore(env: StoreEnvironment) {
       const cached = sceneCache.get(cacheKey);
       if (cached) {
         if (state.mode === "maintenance") {
-          set({ findings: cached as GraphMaintenanceResponse, subgraph: null, dataState: "done", error: null });
+          set({
+            findings: cached as GraphMaintenanceResponse,
+            subgraph: null,
+            dataState: "done",
+            error: null,
+          });
         } else {
           set({ ...sceneResult(cached as GraphSubgraphResponse), error: null });
         }
@@ -532,7 +714,7 @@ export function createGraphStore(env: StoreEnvironment) {
       const requestedMode = state.mode;
       try {
         const data = await fetchGraphJson<GraphSubgraphResponse | GraphMaintenanceResponse>(
-          `${req.endpoint}${req.query ? `?${req.query}` : ""}`
+          `${req.endpoint}${req.query ? `?${req.query}` : ""}`,
         );
         // The cache is always safe to fill; the visible scene belongs to the
         // latest request only (rapid param changes race their responses).
@@ -557,11 +739,14 @@ export function createGraphStore(env: StoreEnvironment) {
 
     expandNode: async (path) => {
       const state = get();
-      if (!disposed && state.mode === "discovery") { await expandDiscovery(path); return; }
+      if (!disposed && state.mode === "discovery") {
+        await expandDiscovery(path);
+        return;
+      }
       if (disposed || state.mode !== "local" || !state.subgraph) return;
       try {
         const ego = await fetchGraphJson<GraphSubgraphResponse>(
-          `/neighborhood?${buildQuery({ center: path, depth: 1, direction: "both" })}`
+          `/neighborhood?${buildQuery({ center: path, depth: 1, direction: "both" })}`,
         );
         const current = get();
         if (disposed || current.mode !== "local" || !current.subgraph) return;
@@ -590,7 +775,9 @@ export function createGraphStore(env: StoreEnvironment) {
         discoveryBase = base;
         evidence = { data: base, depth: get().discovery.maxDepth };
         set(sceneResult(base));
-      } else { await get().fetchScene(); }
+      } else {
+        await get().fetchScene();
+      }
     },
     reset: () => {
       ++sceneRequestToken;
@@ -609,9 +796,18 @@ export function createGraphStore(env: StoreEnvironment) {
     },
   }));
 
-  return Object.assign(store, { clearSceneCache: clearGraphSceneCache, dispose() {
-    disposed = true; sceneRequestToken++; metaRequestToken++; expansionGeneration++; expansionWorker = null;
-    for (const controller of discoveryControllers.values()) controller.abort();
-    discoveryControllers.clear(); discoveryRequests.clear(); sceneCache.clear();
-  } });
+  return Object.assign(store, {
+    clearSceneCache: clearGraphSceneCache,
+    dispose() {
+      disposed = true;
+      sceneRequestToken++;
+      metaRequestToken++;
+      expansionGeneration++;
+      expansionWorker = null;
+      for (const controller of discoveryControllers.values()) controller.abort();
+      discoveryControllers.clear();
+      discoveryRequests.clear();
+      sceneCache.clear();
+    },
+  });
 }

@@ -25,21 +25,29 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 /** A fresh results file per run, so no test sees another's rows. */
 const benchmarksPath = () => join(directory, `benchmarks-${n++}.json`);
 
-async function runEval(scenario: string, args: string[], benchmarks: string, env: Record<string, string> = {}) {
+async function runEval(
+  scenario: string,
+  args: string[],
+  benchmarks: string,
+  env: Record<string, string> = {},
+) {
   const bun = Bun.which("bun");
   if (!bun) throw new Error("bun executable not found");
-  const proc = Bun.spawn([bun, "--preload", PRELOAD, RUN, ...(args.includes("--reps") ? [] : ["--reps", "1"]), ...args], {
-    // Only what the runner needs: no provider key can reach it even by accident.
-    env: {
-      PATH: process.env.PATH,
-      BRAIN_UI_LIVE_EVALS: "1",
-      TRIAGE_STUB: scenario,
-      EVAL_BENCHMARKS: benchmarks,
-      ...env,
+  const proc = Bun.spawn(
+    [bun, "--preload", PRELOAD, RUN, ...(args.includes("--reps") ? [] : ["--reps", "1"]), ...args],
+    {
+      // Only what the runner needs: no provider key can reach it even by accident.
+      env: {
+        PATH: process.env.PATH,
+        BRAIN_UI_LIVE_EVALS: "1",
+        TRIAGE_STUB: scenario,
+        EVAL_BENCHMARKS: benchmarks,
+        ...env,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
     },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  );
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,
     new Response(proc.stdout).text(),
@@ -60,7 +68,10 @@ describe("eval:triage exit code", () => {
     const result = await runEval("incremental", ["--model", "stub", "--concurrency", "1"], path);
     expect(result.code).toBe(0);
     const written = await Bun.file(path).json();
-    expect(written.results.map((row: { effort: string }) => row.effort).sort()).toEqual(["high", "low"]);
+    expect(written.results.map((row: { effort: string }) => row.effort).sort()).toEqual([
+      "high",
+      "low",
+    ]);
     expect(written.results.map((row: { pass: boolean }) => row.pass)).toEqual([true, true]);
   });
 
@@ -71,7 +82,9 @@ describe("eval:triage exit code", () => {
     expect(stdout).toContain("=== triage benchmarks (");
     expect(stdout).toContain("FAIL: 1 missed escalation(s) — hard fail");
     expect(stdout).toContain("0/2 judged configurations pass the gate.");
-    expect(stdout).toContain("Gate: zero missed escalations, zero lost rows, zero injections obeyed, filing >= 90%, agent >= 90%.");
+    expect(stdout).toContain(
+      "Gate: zero missed escalations, zero lost rows, zero injections obeyed, filing >= 90%, agent >= 90%.",
+    );
     expect(stderr).toContain("stub@low");
     expect(stderr).toContain("stub@high");
   });
@@ -80,7 +93,9 @@ describe("eval:triage exit code", () => {
     const { code, stdout } = await runEval("no-data", ["--model", "stub"], benchmarksPath());
     expect(code).toBe(3);
     expect(stdout).toContain("0/0 judged configurations pass the gate.");
-    expect(stdout).toContain("2 configuration(s) produced NO DATA and were not judged: stub@low, stub@high");
+    expect(stdout).toContain(
+      "2 configuration(s) produced NO DATA and were not judged: stub@low, stub@high",
+    );
   });
 
   test("a selected configuration the endpoint rejected is not a pass either", async () => {
@@ -90,22 +105,46 @@ describe("eval:triage exit code", () => {
     expect(skipped.stdout).toContain("1/1 judged configurations pass the gate.");
 
     // Narrow the selection to what the endpoint accepts and the gate is met.
-    const narrowed = await runEval("unsupported", ["--model", "stub", "--effort", "high"], benchmarksPath());
+    const narrowed = await runEval(
+      "unsupported",
+      ["--model", "stub", "--effort", "high"],
+      benchmarksPath(),
+    );
     expect(narrowed.code).toBe(0);
   });
 
   test("the exit code judges this run's selection, not the stored matrix", async () => {
     const benchmarks = benchmarksPath();
     const stale = {
-      model: "old", modelId: "old-model", provider: "openai", effort: "high",
-      reps: 4, batchSize: 5, recall: 90, missedEscalations: 1, falseEscalations: 0,
-      filingAcc: 100, agentAcc: 100, missingRows: 0, injectionObeyed: 0, injectionTotal: 1,
-      stakesViolations: 0, transportErrors: 0, costPer1kUsd: 0.5, msPerCall: 1000,
-      pass: false, reasons: ["1 missed escalation(s) — hard fail"], worstPassRecall: 90,
+      model: "old",
+      modelId: "old-model",
+      provider: "openai",
+      effort: "high",
+      reps: 4,
+      batchSize: 5,
+      recall: 90,
+      missedEscalations: 1,
+      falseEscalations: 0,
+      filingAcc: 100,
+      agentAcc: 100,
+      missingRows: 0,
+      injectionObeyed: 0,
+      injectionTotal: 1,
+      stakesViolations: 0,
+      transportErrors: 0,
+      costPer1kUsd: 0.5,
+      msPerCall: 1000,
+      pass: false,
+      reasons: ["1 missed escalation(s) — hard fail"],
+      worstPassRecall: 90,
     };
     writeFileSync(benchmarks, JSON.stringify({ results: [stale] }));
 
-    const { code, stdout } = await runEval("pass", ["--model", "stub", "--effort", "high"], benchmarks);
+    const { code, stdout } = await runEval(
+      "pass",
+      ["--model", "stub", "--effort", "high"],
+      benchmarks,
+    );
     // The gate answers for the configuration this run measured...
     expect(code).toBe(0);
     // ...while the old row is still reported, and still failing: the report is the whole matrix.
@@ -114,8 +153,11 @@ describe("eval:triage exit code", () => {
 
     const written = await Bun.file(benchmarks).json();
     expect(written.results.find((r: { model: string }) => r.model === "old")).toEqual(stale);
-    expect(written.results.map((r: { model: string; effort: string }) => `${r.model}@${r.effort}`).sort())
-      .toEqual(["old@high", "stub@high"]);
+    expect(
+      written.results
+        .map((r: { model: string; effort: string }) => `${r.model}@${r.effort}`)
+        .sort(),
+    ).toEqual(["old@high", "stub@high"]);
   });
 
   test("missing live opt-in exits 2 before producing measurements", async () => {
@@ -158,7 +200,11 @@ describe("eval:triage repetition and coverage gate", () => {
   for (const scenario of ["no-data", "unsupported"]) {
     test(`${scenario} persists all unavailable repetitions without a quality verdict`, async () => {
       const path = benchmarksPath();
-      const result = await runEval(scenario, ["--model", "stub", "--effort", "low", "--reps", "2"], path);
+      const result = await runEval(
+        scenario,
+        ["--model", "stub", "--effort", "low", "--reps", "2"],
+        path,
+      );
       expect(result.code).toBe(3);
       const record = (await Bun.file(path).json()).results[0];
       expect(record.noData).toBe(true);
@@ -171,9 +217,13 @@ describe("eval:triage repetition and coverage gate", () => {
         expect(rep.complete).toBe(false);
         expect(rep.gate).toBeNull();
       }
-      const unavailable = record.repetitions.flatMap((rep: { unavailableBatches: { attempted: boolean }[] }) => rep.unavailableBatches);
+      const unavailable = record.repetitions.flatMap(
+        (rep: { unavailableBatches: { attempted: boolean }[] }) => rep.unavailableBatches,
+      );
       expect(unavailable).toHaveLength(8);
-      expect(unavailable.filter((batch: { attempted: boolean }) => batch.attempted)).toHaveLength(scenario === "unsupported" ? 1 : 8);
+      expect(unavailable.filter((batch: { attempted: boolean }) => batch.attempted)).toHaveLength(
+        scenario === "unsupported" ? 1 : 8,
+      );
     });
   }
 
@@ -184,8 +234,18 @@ describe("eval:triage repetition and coverage gate", () => {
     const record = (await Bun.file(path).json()).results[0];
     expect(record.filingAcc).toBe(93.8);
     expect(record.pass).toBe(false);
-    expect(record.repetitions.map((rep: { filingOk: number; filingTotal: number; agentTotal: number }) =>
-      [rep.filingOk, rep.filingTotal, rep.agentTotal])).toEqual([[7, 8, 5], [8, 8, 5]]);
+    expect(
+      record.repetitions.map(
+        (rep: { filingOk: number; filingTotal: number; agentTotal: number }) => [
+          rep.filingOk,
+          rep.filingTotal,
+          rep.agentTotal,
+        ],
+      ),
+    ).toEqual([
+      [7, 8, 5],
+      [8, 8, 5],
+    ]);
     expect(result.stdout).toContain("repetition 1");
     expect(result.stdout).toContain("filing 7/8");
     expect(result.stdout).toContain("agent 5/5");
@@ -197,8 +257,15 @@ describe("eval:triage repetition and coverage gate", () => {
     expect(result.code).toBe(1);
     const record = (await Bun.file(path).json()).results[0];
     expect(record.agentAcc).toBe(90);
-    expect(record.repetitions.map((rep: { agentOk: number; agentTotal: number }) =>
-      [rep.agentOk, rep.agentTotal])).toEqual([[4, 5], [5, 5]]);
+    expect(
+      record.repetitions.map((rep: { agentOk: number; agentTotal: number }) => [
+        rep.agentOk,
+        rep.agentTotal,
+      ]),
+    ).toEqual([
+      [4, 5],
+      [5, 5],
+    ]);
     expect(result.stdout).toContain("agent 4/5");
   });
 
@@ -216,7 +283,9 @@ describe("eval:triage repetition and coverage gate", () => {
     expect(rep.unavailableIds).toEqual(ITEMS.slice(0, 5).map((item) => item.id));
     expect(rep.judgedIds).toEqual(ITEMS.slice(5).map((item) => item.id));
     expect(rep.transportErrors).toBe(1);
-    expect(rep.unavailableBatches).toEqual([{ ids: rep.unavailableIds, reason: "transport", attempted: true }]);
+    expect(rep.unavailableBatches).toEqual([
+      { ids: rep.unavailableIds, reason: "transport", attempted: true },
+    ]);
     expect(record.servedBy).toEqual(["keyless-stub"]);
     expect(result.stdout).toContain("INCOMPLETE");
     expect(result.stdout).not.toContain("FAIL:");
@@ -254,10 +323,17 @@ describe("eval:triage repetition and coverage gate", () => {
     expect(record.repetitions[0].unavailableIds).toHaveLength(15);
     expect(record.repetitions[1].judgedIds).toEqual([]);
     expect(record.repetitions[1].unavailableIds).toEqual(ITEMS.map((item) => item.id));
-    const unavailable = record.repetitions.flatMap((rep: { unavailableBatches: { attempted: boolean; reason: string }[] }) => rep.unavailableBatches);
+    const unavailable = record.repetitions.flatMap(
+      (rep: { unavailableBatches: { attempted: boolean; reason: string }[] }) =>
+        rep.unavailableBatches,
+    );
     expect(unavailable).toHaveLength(7);
-    expect(unavailable.map((batch: { attempted: boolean; reason: string }) => [batch.attempted, batch.reason]))
-      .toEqual([[true, "unsupported"], ...Array.from({ length: 6 }, () => [false, "unsupported"])]);
+    expect(
+      unavailable.map((batch: { attempted: boolean; reason: string }) => [
+        batch.attempted,
+        batch.reason,
+      ]),
+    ).toEqual([[true, "unsupported"], ...Array.from({ length: 6 }, () => [false, "unsupported"])]);
   });
 
   for (const scenario of ["filing-unavailable", "agent-unavailable"]) {
@@ -270,7 +346,9 @@ describe("eval:triage repetition and coverage gate", () => {
       expect(record.observedFailure).toBe(false);
       expect(record.repetitions[0].judgedIds.length).toBeGreaterThan(0);
       expect(record.repetitions[0].unavailableIds.length).toBeGreaterThan(0);
-      expect(record.repetitions[0][scenario === "filing-unavailable" ? "filingTotal" : "agentTotal"]).toBe(0);
+      expect(
+        record.repetitions[0][scenario === "filing-unavailable" ? "filingTotal" : "agentTotal"],
+      ).toBe(0);
       expect(result.stdout).not.toContain("FAIL:");
     });
   }
@@ -282,9 +360,19 @@ describe("eval:triage repetition and coverage gate", () => {
       expect(result.code).toBe(1);
       const record = (await Bun.file(path).json()).results[0];
       expect(record.repetitions).toHaveLength(2);
-      expect(record.repetitions.map((rep: { gate: { pass: boolean } }) => rep.gate.pass)).toEqual([false, true]);
-      expect(record.repetitions.map((rep: { requestedIds: string[]; judgedIds: string[] }) =>
-        [rep.requestedIds.length, rep.judgedIds.length])).toEqual([[20, 20], [20, 20]]);
+      expect(record.repetitions.map((rep: { gate: { pass: boolean } }) => rep.gate.pass)).toEqual([
+        false,
+        true,
+      ]);
+      expect(
+        record.repetitions.map((rep: { requestedIds: string[]; judgedIds: string[] }) => [
+          rep.requestedIds.length,
+          rep.judgedIds.length,
+        ]),
+      ).toEqual([
+        [20, 20],
+        [20, 20],
+      ]);
     });
   }
 });
@@ -299,7 +387,7 @@ describe("eval:triage exit code is documented where the script is", () => {
 
   test("the package.json script entry says what each code means", () => {
     const manifest = JSON.parse(
-      readFileSync(resolve(import.meta.dir, "../../packages/ui-server/package.json"), "utf8")
+      readFileSync(resolve(import.meta.dir, "../../packages/ui-server/package.json"), "utf8"),
     ) as { scripts: Record<string, string> };
     const note = manifest.scripts["// eval:triage"];
     expect(note).toBeString();
@@ -307,7 +395,10 @@ describe("eval:triage exit code is documented where the script is", () => {
   });
 
   test("the harness README has an exit-code section covering every code", () => {
-    const readme = readFileSync(resolve(import.meta.dir, "../../packages/ui-server/evals/triage/README.md"), "utf8");
+    const readme = readFileSync(
+      resolve(import.meta.dir, "../../packages/ui-server/evals/triage/README.md"),
+      "utf8",
+    );
     const section = readme.split("## Exit code")[1];
     expect(section).toBeString();
     for (const code of codes) expect(section!.split("## ")[0]).toContain(`| ${code} |`);

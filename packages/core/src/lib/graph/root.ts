@@ -37,10 +37,7 @@ export interface ResolveGraphRootOptions {
  * seed. Both `brain index` and `brain graph compute` therefore see the same
  * seed set, which matters more here than catching the last few links.
  */
-export function resolveGraphRoot(
-  db: Database,
-  options: ResolveGraphRootOptions
-): GraphRoot | null {
+export function resolveGraphRoot(db: Database, options: ResolveGraphRootOptions): GraphRoot | null {
   // A named root (--root, or graph.root in brain.config) is honoured as given.
   // The built-in entry files are only guesses, so they have to earn it.
   const named = options.override ?? options.taxonomy.graphRoot;
@@ -48,9 +45,7 @@ export function resolveGraphRoot(
     ? [{ path: named, named: true }]
     : DEFAULT_ROOT_CANDIDATES.map((path) => ({ path, named: false }));
 
-  const findDoc = db.prepare(
-    "SELECT id FROM documents WHERE path = ? AND asset_type = 'markdown'"
-  );
+  const findDoc = db.prepare("SELECT id FROM documents WHERE path = ? AND asset_type = 'markdown'");
 
   for (const candidate of candidates) {
     const row = findDoc.get(candidate.path) as { id: number } | null;
@@ -78,7 +73,7 @@ export function resolveGraphRoot(
 function resolveEntryFileLinks(
   db: Database,
   candidate: string,
-  options: ResolveGraphRootOptions
+  options: ResolveGraphRootOptions,
 ): number[] | null {
   const fullPath = safeResolve(options.root, candidate);
   if (!fullPath || !existsSync(fullPath)) return null;

@@ -108,7 +108,8 @@ const FALLBACK_LEGEND: GraphLegendItem[] = [
 ];
 
 export function GraphView(p: GraphViewProps) {
-  if (p.nodes && !Array.isArray(p.nodes)) warnOnce("GraphView: `nodes` is not an array; no nodes will render.");
+  if (p.nodes && !Array.isArray(p.nodes))
+    warnOnce("GraphView: `nodes` is not an array; no nodes will render.");
   const src = p.nodes || FALLBACK;
   const focus = src.find((n) => n.focus) || src[0];
 
@@ -234,7 +235,8 @@ export function GraphView(p: GraphViewProps) {
         >
           {legend.map((l, i) => (
             <span key={`${l.label}-${i}`}>
-              <span style={{ color: (accent[l.tone || "neutral"] ?? accent.neutral).ink }}>●</span> {l.label}
+              <span style={{ color: (accent[l.tone || "neutral"] ?? accent.neutral).ink }}>●</span>{" "}
+              {l.label}
             </span>
           ))}
           {meta ? <span style={{ marginLeft: "auto" }}>{meta}</span> : null}

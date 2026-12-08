@@ -12,10 +12,7 @@ const servers = new Map<
   { process: ChildProcess; url: string; diagnostics: () => string }
 >();
 /** Storage byte witnesses come from a real loopback server inside the pinned offline container. */
-export const storageServer: BrowserCommand<[Op], unknown> = async (
-  _ctx,
-  input
-) => {
+export const storageServer: BrowserCommand<[Op], unknown> = async (_ctx, input) => {
   if (input.op === "start") {
     const child = spawn(
       process.env.BUN_BIN ?? "bun",
@@ -28,7 +25,7 @@ export const storageServer: BrowserCommand<[Op], unknown> = async (
         cwd: resolve("../.."),
         env: process.env,
         stdio: ["ignore", "pipe", "pipe"],
-      }
+      },
     );
     let stdout = "",
       stderr = "";
@@ -46,9 +43,7 @@ export const storageServer: BrowserCommand<[Op], unknown> = async (
       });
       child.once("exit", (code, signal) => {
         clearTimeout(timer);
-        reject(
-          new Error(`Storage fixture exited ${code}/${signal}: ${stderr}`)
-        );
+        reject(new Error(`Storage fixture exited ${code}/${signal}: ${stderr}`));
       });
       child.stdout!.on("data", (bytes) => {
         stdout += String(bytes);
@@ -75,9 +70,7 @@ export const storageServer: BrowserCommand<[Op], unknown> = async (
       body: JSON.stringify(input.patch),
     });
     if (!response.ok)
-      throw new Error(
-        `Storage fixture failed: ${response.status} ${server.diagnostics()}`
-      );
+      throw new Error(`Storage fixture failed: ${response.status} ${server.diagnostics()}`);
     return response.json();
   }
   const ended = once(server.process, "exit");
@@ -85,9 +78,7 @@ export const storageServer: BrowserCommand<[Op], unknown> = async (
   const [code, signal] = await ended;
   servers.delete(input.id);
   if (code !== 0 || signal !== null)
-    throw new Error(
-      `Storage fixture cleanup failed ${code}/${signal}: ${server.diagnostics()}`
-    );
+    throw new Error(`Storage fixture cleanup failed ${code}/${signal}: ${server.diagnostics()}`);
 };
 declare module "vitest/browser" {
   interface BrowserCommands {

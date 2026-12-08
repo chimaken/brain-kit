@@ -24,9 +24,11 @@ interface StorageIndicatorView {
 export function storageIndicator(
   volumes: readonly StorageVolume[],
   guidance: StorageGuidanceResponse,
-  error: string | null = null
+  error: string | null = null,
 ): StorageIndicatorView {
-  const warned = volumes.find((volume) => volume.severity === "critical" || volume.severity === "low");
+  const warned = volumes.find(
+    (volume) => volume.severity === "critical" || volume.severity === "low",
+  );
   const uncertain = error !== null || guidance.state !== "current" || guidance.pending;
   if (!warned) {
     // No volume is Low or Very low: the existing neutral wording.
@@ -34,10 +36,10 @@ export function storageIndicator(
       guidance.severity === "critical"
         ? "Very low space"
         : guidance.severity === "low"
-        ? "Low space"
-        : uncertain
-        ? "Capacity unknown"
-        : "Capacity observed";
+          ? "Low space"
+          : uncertain
+            ? "Capacity unknown"
+            : "Capacity observed";
     const warning = guidance.severity === "critical" || guidance.severity === "low";
     return {
       text: `Storage · ${words}`,
@@ -51,7 +53,11 @@ export function storageIndicator(
   const level = severity === "critical" ? "very low" : "low";
   // The generic fallback still says how bad it is; it never guesses a name.
   const base = warned.identified ? `${warned.name} ${level}` : `Storage warning \u00b7 ${level}`;
-  const qualifier = warned.stale ? "out of date" : uncertain || warned.uncertain ? "evidence unknown" : null;
+  const qualifier = warned.stale
+    ? "out of date"
+    : uncertain || warned.uncertain
+      ? "evidence unknown"
+      : null;
   return {
     text: qualifier ? `${base} · ${qualifier}` : base,
     ariaLabel: `Open Storage: ${qualifier ? `${base}, ${qualifier}` : base}`,

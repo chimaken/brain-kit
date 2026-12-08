@@ -21,10 +21,7 @@ import { join, resolve } from "path";
 // The descriptor contract every package's chokepoint shares through
 // @schlessera/brain-common. This is a root script, not published code, so it
 // imports the file directly instead of carrying its own redeclaration.
-import type {
-  DynamicEnvReadSpec,
-  EnvVarSpec,
-} from "../packages/common/src/env-core.ts";
+import type { DynamicEnvReadSpec, EnvVarSpec } from "../packages/common/src/env-core.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PACKAGES_DIR = join(ROOT, "packages");
@@ -83,10 +80,7 @@ export function renderBlock(pkg: PackageEnv): string {
   if (pkg.vars.length === 0) {
     lines.push("This package reads no environment variables directly.", "");
   } else {
-    lines.push(
-      "| Variable | What it controls | Unset |",
-      "| --- | --- | --- |"
-    );
+    lines.push("| Variable | What it controls | Unset |", "| --- | --- | --- |");
     for (const spec of [...pkg.vars].sort((a, b) => a.name.localeCompare(b.name))) {
       const unset =
         typeof spec.required === "string"
@@ -105,7 +99,7 @@ export function renderBlock(pkg: PackageEnv): string {
       "Reads whose variable *name* is configuration rather than code:",
       "",
       "| Name comes from | What the value is used for |",
-      "| --- | --- |"
+      "| --- | --- |",
     );
     for (const spec of [...pkg.dynamic].sort((a, b) => a.source.localeCompare(b.source))) {
       // `source` is prose that may carry its own code spans, so it is not wrapped.
@@ -116,7 +110,7 @@ export function renderBlock(pkg: PackageEnv): string {
   lines.push(
     `Generated from \`packages/${pkg.dir}/src/config/env.ts\` by ` +
       "`bun run env-docs`. Edit the descriptor, not this table.",
-    END
+    END,
   );
   return lines.join("\n");
 }
@@ -147,7 +141,7 @@ if (import.meta.main) {
     if (updated === null) {
       problems.push(
         `packages/${dir}/README.md has no ${BEGIN} … ${END} block — ` +
-          "add one under its Environment heading"
+          "add one under its Environment heading",
       );
       continue;
     }
@@ -169,6 +163,6 @@ if (import.meta.main) {
   console.log(
     check
       ? "Environment documentation is in sync."
-      : `Environment documentation regenerated (${rewritten} file(s) changed).`
+      : `Environment documentation regenerated (${rewritten} file(s) changed).`,
   );
 }

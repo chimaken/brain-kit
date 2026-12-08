@@ -14,7 +14,17 @@ export interface ModuleSettingsOption {
 
 export interface ModuleSettingsField {
   key: string;
-  kind?: "text" | "number" | "toggle" | "choice" | "multichoice" | "tags" | "weights" | "record" | "list" | "variant";
+  kind?:
+    | "text"
+    | "number"
+    | "toggle"
+    | "choice"
+    | "multichoice"
+    | "tags"
+    | "weights"
+    | "record"
+    | "list"
+    | "variant";
   label: string;
   help?: string;
   group?: string;

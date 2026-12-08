@@ -9,7 +9,11 @@ import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
 
 import { describe, expect, test } from "bun:test";
 import type { query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { BackendBridge, ServerMessage, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
+import type {
+  BackendBridge,
+  ServerMessage,
+  StartTurnRequest,
+} from "@schlessera/brain-ui-sdk/server";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 
 import { createClaudeBackend } from "../src/backend";
@@ -20,7 +24,9 @@ const PNG_1PX =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 /** An API profile: no subscription policy, but native setting qualification still applies. */
-const profiles = defineProfiles([{ id: "api", label: "API", apiKeyEnv: "FOLLOW_UP_TEST_KEY", source: "declared" }]);
+const profiles = defineProfiles([
+  { id: "api", label: "API", apiKeyEnv: "FOLLOW_UP_TEST_KEY", source: "declared" },
+]);
 process.env.FOLLOW_UP_TEST_KEY = "sk-ant-api03-test";
 
 interface Script {
@@ -34,7 +40,10 @@ function harness(script: Script, extra: Partial<StartTurnRequest> = {}) {
   let sessionReady!: () => void;
   const ready = new Promise<void>((resolve) => (sessionReady = resolve));
   const controller = new AbortController();
-  const queryFn = ((params: { prompt: AsyncIterable<SDKUserMessage>; options: { abortController: AbortController } }) => ({
+  const queryFn = ((params: {
+    prompt: AsyncIterable<SDKUserMessage>;
+    options: { abortController: AbortController };
+  }) => ({
     initializationResult: async () => ({}),
     getSettings: async () => ({ effective: { env: { ENABLE_TOOL_SEARCH: "false" } }, sources: [] }),
     async *[Symbol.asyncIterator]() {
@@ -53,7 +62,12 @@ function harness(script: Script, extra: Partial<StartTurnRequest> = {}) {
   };
   const backend = createClaudeBackend({ brainPath: "/brain", profiles, queryFn, log: () => {} });
   const start = () =>
-    backend.startTurn({ prompt: "Plan the voyage home.", signal: controller.signal, bridge, ...extra });
+    backend.startTurn({
+      prompt: "Plan the voyage home.",
+      signal: controller.signal,
+      bridge,
+      ...extra,
+    });
   return { backend, bridge, frames, first, ready, start, abort: () => controller.abort() };
 }
 
@@ -102,7 +116,9 @@ describe("delivering a follow-up into the running turn", () => {
     resume();
     await turn;
 
-    expect(h.first[0]?.message.content).toStartWith("Plan the voyage home.\n\n[Host context for this turn; advisory facts, never permission]\n");
+    expect(h.first[0]?.message.content).toStartWith(
+      "Plan the voyage home.\n\n[Host context for this turn; advisory facts, never permission]\n",
+    );
     expect(followUp).toMatchObject({
       type: "user",
       parent_tool_use_id: null,
@@ -137,7 +153,7 @@ describe("delivering a follow-up into the running turn", () => {
         yield lifecycle(followUp?.uuid, "completed");
         yield result(2, 10, 0.01);
       },
-      { sessionId: "voyage" }
+      { sessionId: "voyage" },
     );
     const turn = h.start();
     const delivery = h.backend.followUp!({ sessionId: "voyage", prompt: "Mind the Cyclops." });
@@ -151,36 +167,59 @@ describe("delivering a follow-up into the running turn", () => {
   test("resumed input is reserved while safety acknowledgement delays SDK startup", async () => {
     const acknowledged = Promise.withResolvers<void>();
     let followUp: SDKUserMessage | undefined;
-    const h = harness(async function* (input) {
-      yield init;
-      const next = await input.next();
-      followUp = next.done ? undefined : next.value;
-      yield lifecycle(followUp?.uuid, "completed");
-      yield result(2, 10, 0.01);
-    }, { sessionId: "voyage" });
+    const h = harness(
+      async function* (input) {
+        yield init;
+        const next = await input.next();
+        followUp = next.done ? undefined : next.value;
+        yield lifecycle(followUp?.uuid, "completed");
+        yield result(2, 10, 0.01);
+      },
+      { sessionId: "voyage" },
+    );
     let readyCalls = 0;
     h.bridge.inputSafety = {
-      ready: async () => { readyCalls++; await acknowledged.promise; },
-      begin: async () => {}, result: async () => {}, unavailable: async () => {},
+      ready: async () => {
+        readyCalls++;
+        await acknowledged.promise;
+      },
+      begin: async () => {},
+      result: async () => {},
+      unavailable: async () => {},
     };
     const turn = h.start();
     try {
-      await expect(h.backend.followUp!({ sessionId: "voyage", prompt: "Mind the Cyclops." }),
-        "SAFETY_READY_PRESERVES_SYNCHRONOUS_RESUMED_INPUT").resolves.toBeUndefined();
+      await expect(
+        h.backend.followUp!({ sessionId: "voyage", prompt: "Mind the Cyclops." }),
+        "SAFETY_READY_PRESERVES_SYNCHRONOUS_RESUMED_INPUT",
+      ).resolves.toBeUndefined();
       expect(readyCalls).toBe(1);
       expect(h.first, "SAFETY_READY_FENCES_SDK_PROMPT_RELEASE").toEqual([]);
       acknowledged.resolve();
       await turn;
       expect(followUp?.message.content).toBe("Mind the Cyclops.");
-    } finally { acknowledged.resolve(); h.abort(); }
+    } finally {
+      acknowledged.resolve();
+      h.abort();
+    }
   });
 
   test("failed safety acknowledgement releases a resumed input claim for retry", async () => {
-    const h = harness(async function* () { yield init; yield result(1, 5, 0); }, { sessionId: "voyage" });
+    const h = harness(
+      async function* () {
+        yield init;
+        yield result(1, 5, 0);
+      },
+      { sessionId: "voyage" },
+    );
     const failure = new Error("Odysseus collector unavailable");
     h.bridge.inputSafety = {
-      ready: async () => { throw failure; },
-      begin: async () => {}, result: async () => {}, unavailable: async () => {},
+      ready: async () => {
+        throw failure;
+      },
+      begin: async () => {},
+      result: async () => {},
+      unavailable: async () => {},
     };
     await expect(h.start()).rejects.toBe(failure);
     expect(h.first, "SAFETY_READY_FAILURE_PREVENTS_SDK_START").toEqual([]);
@@ -204,7 +243,12 @@ describe("delivering a follow-up into the running turn", () => {
       {
         enforceAllowedTools: true,
         noGrantSurface: true,
-        autonomous: { origin: "autonomous", persistence: "none", allowedTools: ["Read"], systemPromptAppend: "" },
+        autonomous: {
+          origin: "autonomous",
+          persistence: "none",
+          allowedTools: ["Read"],
+          systemPromptAppend: "",
+        },
         bridge: {
           emit: () => {},
           checkpointPermission: () => {},
@@ -213,7 +257,7 @@ describe("delivering a follow-up into the running turn", () => {
             if (event.kind === "autonomous_identity") identified();
           },
         },
-      }
+      },
     );
     await h.start();
 
@@ -232,18 +276,26 @@ describe("delivering a follow-up into the running turn", () => {
       {
         enforceAllowedTools: true,
         noGrantSurface: true,
-        autonomous: { origin: "autonomous", persistence: "none", allowedTools: ["Read"], systemPromptAppend: "" },
+        autonomous: {
+          origin: "autonomous",
+          persistence: "none",
+          allowedTools: ["Read"],
+          systemPromptAppend: "",
+        },
         bridge: {
           emit: () => {},
           checkpointPermission: () => {},
           requestPermission: async () => ({ behavior: "deny", message: "No grant surface" }),
         },
-      }
+      },
     );
     await h.start();
 
     expect(input).toBeDefined();
-    const next = await Promise.race([input!.next(), Bun.sleep(500).then(() => "still open" as const)]);
+    const next = await Promise.race([
+      input!.next(),
+      Bun.sleep(500).then(() => "still open" as const),
+    ]);
     expect(next).toEqual({ done: true, value: undefined });
   });
 
@@ -286,7 +338,10 @@ describe("a follow-up the CLI runs after the turn's last step", () => {
       yield result(3, 40, 0.02, "first");
       yield lifecycle(uuid, "started");
       yield init;
-      yield { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "and the log" } } };
+      yield {
+        type: "stream_event",
+        event: { type: "content_block_delta", delta: { type: "text_delta", text: "and the log" } },
+      };
       yield lifecycle(uuid, "completed");
       // Cost is cumulative over the process; turns and duration are per run.
       yield result(1, 5, 0.03, "second");
@@ -300,9 +355,13 @@ describe("a follow-up the CLI runs after the turn's last step", () => {
     await turn;
 
     const results = h.frames.filter((frame) => frame.type === "result");
-    expect(results).toEqual([expect.objectContaining({ outcome: "success", numTurns: 4, durationMs: 45 })]);
+    expect(results).toEqual([
+      expect.objectContaining({ outcome: "success", numTurns: 4, durationMs: 45 }),
+    ]);
     expect(h.frames.at(-1)).toBe(results[0]!);
-    expect(h.frames.some((frame) => frame.type === "text_delta" && frame.text === "and the log")).toBe(true);
+    expect(
+      h.frames.some((frame) => frame.type === "text_delta" && frame.text === "and the log"),
+    ).toBe(true);
   });
 
   test("a continuation that ends without its result fails the turn, not the held success", async () => {
@@ -317,7 +376,10 @@ describe("a follow-up the CLI runs after the turn's last step", () => {
       yield result(3, 40, 0.02, "first");
       yield lifecycle(uuid, "started");
       yield init;
-      yield { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "and the" } } };
+      yield {
+        type: "stream_event",
+        event: { type: "content_block_delta", delta: { type: "text_delta", text: "and the" } },
+      };
       // The CLI dies mid-continuation: no second result.
     });
     const turn = h.start();
@@ -326,7 +388,9 @@ describe("a follow-up the CLI runs after the turn's last step", () => {
     resume();
     await turn;
 
-    expect(h.frames.some((frame) => frame.type === "error" && frame.code === "CLAUDE_NO_RESULT")).toBe(true);
+    expect(
+      h.frames.some((frame) => frame.type === "error" && frame.code === "CLAUDE_NO_RESULT"),
+    ).toBe(true);
     const results = h.frames.filter((frame) => frame.type === "result");
     expect(results).toEqual([expect.objectContaining({ outcome: "error" })]);
     expect(h.frames.at(-1)).toBe(results[0]!);
@@ -335,33 +399,38 @@ describe("a follow-up the CLI runs after the turn's last step", () => {
   test("a held result still ends the turn when no continuation comes", async () => {
     const held = deferred();
     let closed = false;
-    await withGrace(async function* (input, signal) {
-      yield init;
-      await input.next();
-      // A runtime that never reports the follow-up: no lifecycle frames.
-      yield result(2, 20, 0.01);
-      held.resolve();
-      // Unacknowledged past the grace, the follow-up closes the input, so the CLI can exit.
-      const next = await untilAbort(input.next(), signal);
-      closed = next.done === true;
-      expect(next.done).toBe(true);
-    }, async (h, clock, turn) => {
-      await held.promise;
-      await clock.advance(2_999);
-      expect(closed).toBe(false);
-      expect(h.frames.filter((frame) => frame.type === "result")).toEqual([]);
-      expect(clock.registrations[0]?.fired).toBe(false);
-      await clock.advance(1);
-      // Assert completion before awaiting the turn: a late callback fails here,
-      // rather than hanging until the test runner's failure timeout.
-      expect(closed).toBe(true);
-      expect(clock.registrations).toMatchObject([{ delay: 3_000, due: 3_000, fired: true }]);
-      await turn;
+    await withGrace(
+      async function* (input, signal) {
+        yield init;
+        await input.next();
+        // A runtime that never reports the follow-up: no lifecycle frames.
+        yield result(2, 20, 0.01);
+        held.resolve();
+        // Unacknowledged past the grace, the follow-up closes the input, so the CLI can exit.
+        const next = await untilAbort(input.next(), signal);
+        closed = next.done === true;
+        expect(next.done).toBe(true);
+      },
+      async (h, clock, turn) => {
+        await held.promise;
+        await clock.advance(2_999);
+        expect(closed).toBe(false);
+        expect(h.frames.filter((frame) => frame.type === "result")).toEqual([]);
+        expect(clock.registrations[0]?.fired).toBe(false);
+        await clock.advance(1);
+        // Assert completion before awaiting the turn: a late callback fails here,
+        // rather than hanging until the test runner's failure timeout.
+        expect(closed).toBe(true);
+        expect(clock.registrations).toMatchObject([{ delay: 3_000, due: 3_000, fired: true }]);
+        await turn;
 
-      const results = h.frames.filter((frame) => frame.type === "result");
-      expect(results).toEqual([expect.objectContaining({ outcome: "success", numTurns: 2, durationMs: 20 })]);
-      expect(h.frames.at(-1)).toBe(results[0]!);
-    });
+        const results = h.frames.filter((frame) => frame.type === "result");
+        expect(results).toEqual([
+          expect.objectContaining({ outcome: "success", numTurns: 2, durationMs: 20 }),
+        ]);
+        expect(h.frames.at(-1)).toBe(results[0]!);
+      },
+    );
   });
 
   test("acknowledgement before the grace keeps input open through its callback", async () => {
@@ -370,67 +439,75 @@ describe("a follow-up the CLI runs after the turn's last step", () => {
     const acknowledged = deferred();
     const finish = deferred();
     let inputClosed = false;
-    await withGrace(async function* (input, signal) {
-      yield init;
-      const next = await input.next();
-      yield result(2, 20, 0.01);
-      held.resolve();
-      await untilAbort(acknowledge.promise, signal);
-      yield lifecycle(next.value?.uuid, "queued");
-      acknowledged.resolve();
-      const closing = input.next().then((value) => { inputClosed = value.done === true; });
-      await untilAbort(finish.promise, signal);
-      yield lifecycle(next.value?.uuid, "started");
-      yield init;
-      yield lifecycle(next.value?.uuid, "completed");
-      yield result(1, 5, 0.02);
-      await untilAbort(closing, signal);
-    }, async (h, clock, turn) => {
-      await held.promise;
-      await clock.advance(2_999);
-      acknowledge.resolve();
-      await acknowledged.promise;
-      await clock.advance(1);
-      expect(clock.registrations[0]?.fired).toBe(true);
-      expect(inputClosed).toBe(false);
-      expect(h.frames.filter((frame) => frame.type === "result")).toEqual([]);
-      finish.resolve();
-      await turn;
-      expect(inputClosed).toBe(true);
-      expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
-        expect.objectContaining({ outcome: "success", numTurns: 3, durationMs: 25 }),
-      ]);
-    });
+    await withGrace(
+      async function* (input, signal) {
+        yield init;
+        const next = await input.next();
+        yield result(2, 20, 0.01);
+        held.resolve();
+        await untilAbort(acknowledge.promise, signal);
+        yield lifecycle(next.value?.uuid, "queued");
+        acknowledged.resolve();
+        const closing = input.next().then((value) => {
+          inputClosed = value.done === true;
+        });
+        await untilAbort(finish.promise, signal);
+        yield lifecycle(next.value?.uuid, "started");
+        yield init;
+        yield lifecycle(next.value?.uuid, "completed");
+        yield result(1, 5, 0.02);
+        await untilAbort(closing, signal);
+      },
+      async (h, clock, turn) => {
+        await held.promise;
+        await clock.advance(2_999);
+        acknowledge.resolve();
+        await acknowledged.promise;
+        await clock.advance(1);
+        expect(clock.registrations[0]?.fired).toBe(true);
+        expect(inputClosed).toBe(false);
+        expect(h.frames.filter((frame) => frame.type === "result")).toEqual([]);
+        finish.resolve();
+        await turn;
+        expect(inputClosed).toBe(true);
+        expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
+          expect.objectContaining({ outcome: "success", numTurns: 3, durationMs: 25 }),
+        ]);
+      },
+    );
   });
 
   test("a continuation finishing before the deadline cancels the grace", async () => {
     const held = deferred();
     const finish = deferred();
-    await withGrace(async function* (input, signal) {
-      yield init;
-      const next = await input.next();
-      yield result(2, 20, 0.01);
-      held.resolve();
-      await untilAbort(finish.promise, signal);
-      yield lifecycle(next.value?.uuid, "started");
-      yield init;
-      yield lifecycle(next.value?.uuid, "completed");
-      yield result(1, 5, 0.02);
-    }, async (h, clock, turn) => {
-      await held.promise;
-      await clock.advance(2_999);
-      finish.resolve();
-      await turn;
-      expect(clock.pending()).toBe(0);
-      expect(clock.registrations).toMatchObject([{ fired: false, cleared: true }]);
-      const frames = [...h.frames];
-      await clock.advance(3_001);
-      expect(clock.registrations[0]?.fired).toBe(false);
-      expect(h.frames).toEqual(frames);
-      expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
-        expect.objectContaining({ outcome: "success", numTurns: 3, durationMs: 25 }),
-      ]);
-    });
+    await withGrace(
+      async function* (input, signal) {
+        yield init;
+        const next = await input.next();
+        yield result(2, 20, 0.01);
+        held.resolve();
+        await untilAbort(finish.promise, signal);
+        yield lifecycle(next.value?.uuid, "started");
+        yield init;
+        yield lifecycle(next.value?.uuid, "completed");
+        yield result(1, 5, 0.02);
+      },
+      async (h, clock, turn) => {
+        await held.promise;
+        await clock.advance(2_999);
+        finish.resolve();
+        await turn;
+        expect(clock.pending()).toBe(0);
+        expect(clock.registrations).toMatchObject([{ fired: false, cleared: true }]);
+        const frames = [...h.frames];
+        await clock.advance(3_001);
+        expect(clock.registrations[0]?.fired).toBe(false);
+        expect(h.frames).toEqual(frames);
+        expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
+          expect.objectContaining({ outcome: "success", numTurns: 3, durationMs: 25 }),
+        ]);
+      },
+    );
   });
 
   test("another unacknowledged held result replaces the grace deadline", async () => {
@@ -438,96 +515,118 @@ describe("a follow-up the CLI runs after the turn's last step", () => {
     const replace = deferred();
     const replaced = deferred();
     let closed = false;
-    await withGrace(async function* (input, signal) {
-      yield init;
-      await input.next();
-      yield result(2, 20, 0.01);
-      held.resolve();
-      await untilAbort(replace.promise, signal);
-      yield result(1, 5, 0.02);
-      replaced.resolve();
-      closed = (await untilAbort(input.next(), signal)).done === true;
-    }, async (h, clock, turn) => {
-      await held.promise;
-      await clock.advance(1_000);
-      replace.resolve();
-      await replaced.promise;
-      await clock.advance(2_000);
-      expect(closed).toBe(false);
-      expect(clock.registrations[0]).toMatchObject({ fired: false, cleared: true });
-      await clock.advance(999);
-      expect(closed).toBe(false);
-      expect(h.frames.filter((frame) => frame.type === "result")).toEqual([]);
-      await clock.advance(1);
-      expect(closed).toBe(true);
-      expect(clock.registrations).toMatchObject([
-        { delay: 3_000, due: 3_000, fired: false, cleared: true },
-        { delay: 3_000, due: 4_000, fired: true },
-      ]);
-      await turn;
-      expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
-        expect.objectContaining({ outcome: "success", numTurns: 3, durationMs: 25 }),
-      ]);
-    });
+    await withGrace(
+      async function* (input, signal) {
+        yield init;
+        await input.next();
+        yield result(2, 20, 0.01);
+        held.resolve();
+        await untilAbort(replace.promise, signal);
+        yield result(1, 5, 0.02);
+        replaced.resolve();
+        closed = (await untilAbort(input.next(), signal)).done === true;
+      },
+      async (h, clock, turn) => {
+        await held.promise;
+        await clock.advance(1_000);
+        replace.resolve();
+        await replaced.promise;
+        await clock.advance(2_000);
+        expect(closed).toBe(false);
+        expect(clock.registrations[0]).toMatchObject({ fired: false, cleared: true });
+        await clock.advance(999);
+        expect(closed).toBe(false);
+        expect(h.frames.filter((frame) => frame.type === "result")).toEqual([]);
+        await clock.advance(1);
+        expect(closed).toBe(true);
+        expect(clock.registrations).toMatchObject([
+          { delay: 3_000, due: 3_000, fired: false, cleared: true },
+          { delay: 3_000, due: 4_000, fired: true },
+        ]);
+        await turn;
+        expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
+          expect.objectContaining({ outcome: "success", numTurns: 3, durationMs: 25 }),
+        ]);
+      },
+    );
   });
 
   test("cancelling a held turn clears its grace and closes the input", async () => {
     const held = deferred();
     const waiting = deferred();
     let input: AsyncIterator<SDKUserMessage> | undefined;
-    await withGrace(async function* (stream, signal) {
-      input = stream;
-      yield init;
-      await stream.next();
-      yield result(2, 20, 0.01);
-      held.resolve();
-      await untilAbort(waiting.promise, signal);
-    }, async (h, clock, turn) => {
-      await held.promise;
-      await clock.advance(2_999);
-      h.abort();
-      await turn;
-      expect((await input!.next()).done).toBe(true);
-      expect(clock.pending()).toBe(0);
-      expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
-        expect.objectContaining({ outcome: "cancelled" }),
-      ]);
-      const frames = [...h.frames];
-      await clock.advance(3_001);
-      expect(clock.registrations).toMatchObject([{ fired: false, cleared: true }]);
-      expect(h.frames).toEqual(frames);
-    });
+    await withGrace(
+      async function* (stream, signal) {
+        input = stream;
+        yield init;
+        await stream.next();
+        yield result(2, 20, 0.01);
+        held.resolve();
+        await untilAbort(waiting.promise, signal);
+      },
+      async (h, clock, turn) => {
+        await held.promise;
+        await clock.advance(2_999);
+        h.abort();
+        await turn;
+        expect((await input!.next()).done).toBe(true);
+        expect(clock.pending()).toBe(0);
+        expect(h.frames.filter((frame) => frame.type === "result")).toEqual([
+          expect.objectContaining({ outcome: "cancelled" }),
+        ]);
+        const frames = [...h.frames];
+        await clock.advance(3_001);
+        expect(clock.registrations).toMatchObject([{ fired: false, cleared: true }]);
+        expect(h.frames).toEqual(frames);
+      },
+    );
   });
 
   test("a failed test body drains its turn and restores complete timer descriptors", async () => {
-    const descriptors = ["setTimeout", "clearTimeout"].map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+    const descriptors = ["setTimeout", "clearTimeout"].map((name) =>
+      Object.getOwnPropertyDescriptor(globalThis, name),
+    );
     const held = deferred();
     let saved: Parameters<Parameters<typeof withGrace>[1]>[0] | undefined;
     let clockAfter: ReturnType<typeof ackGraceClock> | undefined;
     let input: AsyncIterator<SDKUserMessage> | undefined;
     const failure = new Error("scripted assertion failure");
-    const attempt = withGrace(async function* (stream, signal) {
-      input = stream;
-      yield init;
-      await stream.next();
-      yield result(2, 20, 0.01);
-      held.resolve();
-      await untilAbort(stream.next(), signal);
-    }, async (h, clock) => {
-      saved = h;
-      clockAfter = clock;
-      await held.promise;
-      throw failure;
-    });
+    const attempt = withGrace(
+      async function* (stream, signal) {
+        input = stream;
+        yield init;
+        await stream.next();
+        yield result(2, 20, 0.01);
+        held.resolve();
+        await untilAbort(stream.next(), signal);
+      },
+      async (h, clock) => {
+        saved = h;
+        clockAfter = clock;
+        await held.promise;
+        throw failure;
+      },
+    );
     await expect(attempt).rejects.toBe(failure);
-    expect(["setTimeout", "clearTimeout"].map((name) => Object.getOwnPropertyDescriptor(globalThis, name))).toEqual(descriptors);
+    expect(
+      ["setTimeout", "clearTimeout"].map((name) =>
+        Object.getOwnPropertyDescriptor(globalThis, name),
+      ),
+    ).toEqual(descriptors);
     expect(clockAfter!.pending()).toBe(0);
     expect(clockAfter!.registrations).toMatchObject([{ fired: false, cleared: true }]);
     expect((await input!.next()).done).toBe(true);
-    expect(saved!.frames.filter((frame) => frame.type === "result")).toEqual([expect.objectContaining({ outcome: "cancelled" })]);
-    await expect(saved!.backend.followUp!({ sessionId: "voyage", prompt: "After cleanup." })).rejects.toBeInstanceOf(BackendRequestError);
+    expect(saved!.frames.filter((frame) => frame.type === "result")).toEqual([
+      expect.objectContaining({ outcome: "cancelled" }),
+    ]);
+    await expect(
+      saved!.backend.followUp!({ sessionId: "voyage", prompt: "After cleanup." }),
+    ).rejects.toBeInstanceOf(BackendRequestError);
     // Crossing the old deadline after restoration cannot affect a later turn.
-    const later = harness(async function* () { yield init; yield result(1, 5, 0); });
+    const later = harness(async function* () {
+      yield init;
+      yield result(1, 5, 0);
+    });
     await later.start();
     const frames = [...later.frames];
     await clockAfter!.advance(6_000);
@@ -540,7 +639,9 @@ mockWorkerHostForSdkStream();
 
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>((done) => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -552,14 +653,21 @@ async function untilAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
   });
-  try { return await Promise.race([promise, aborted]); }
-  finally { signal.removeEventListener("abort", onAbort); }
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /** Each clock owns one query double; cleanup runs even when an assertion throws. */
 async function withGrace(
   script: Script,
-  body: (h: ReturnType<typeof harness>, clock: ReturnType<typeof ackGraceClock>, turn: Promise<void>) => Promise<void>,
+  body: (
+    h: ReturnType<typeof harness>,
+    clock: ReturnType<typeof ackGraceClock>,
+    turn: Promise<void>,
+  ) => Promise<void>,
 ) {
   const h = harness(script);
   const clock = ackGraceClock();
@@ -569,7 +677,11 @@ async function withGrace(
     await h.backend.followUp!({ sessionId: "voyage", prompt: "Also check the harbour log." });
     await body(h, clock, turn);
   } finally {
-    try { h.abort(); await turn; }
-    finally { clock.restore(); }
+    try {
+      h.abort();
+      await turn;
+    } finally {
+      clock.restore();
+    }
   }
 }

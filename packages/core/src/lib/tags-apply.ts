@@ -82,7 +82,7 @@ export function planRenames(
   docs: TaggedDocument[],
   config: TagsConfig | null,
   groups: boolean,
-  redundant = false
+  redundant = false,
 ): RenamePlan {
   const aliases = new Map<string, string>(Object.entries(config?.aliases ?? {}));
   const aliasTargets = new Set(aliases.values());
@@ -127,7 +127,8 @@ export function planRenames(
       if (!groups && !vocabulary.has(group.canonical)) continue;
       if (cycles.has(group.canonical)) continue;
       for (const { tag } of group.members) {
-        if (tag === group.canonical || aliases.has(tag) || aliasTargets.has(tag) || cycles.has(tag)) continue;
+        if (tag === group.canonical || aliases.has(tag) || aliasTargets.has(tag) || cycles.has(tag))
+          continue;
         if (renames.has(tag)) continue;
         renames.set(tag, group.canonical);
         for (const [from, to] of renames) if (to === tag) renames.set(from, group.canonical);
@@ -152,7 +153,9 @@ export function isRedundant(doc: { path: string; type: string | null }, tag: str
 function yamlScalar(tag: string): string {
   const plain =
     /^[\p{L}\p{N}][\p{L}\p{N}_.\-/]*$/u.test(tag) &&
-    !/^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|0x[\da-f]+|0o[0-7]+)$/i.test(tag);
+    !/^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|0x[\da-f]+|0o[0-7]+)$/i.test(
+      tag,
+    );
   return plain ? tag : JSON.stringify(tag);
 }
 
@@ -179,12 +182,14 @@ function locateTags(block: string): Located | null {
         return { kind: "unsupported", reason: "the tags flow sequence spans more than one line" };
       }
       const token = readScalar(block, i, ",]");
-      if (!token) return { kind: "unsupported", reason: "a tags entry is not a scalar the rewrite can read" };
+      if (!token)
+        return { kind: "unsupported", reason: "a tags entry is not a scalar the rewrite can read" };
       items.push(token);
       i = token.end;
       while (block[i] === " " || block[i] === "\t") i++;
       if (block[i] === ",") i++;
-      else if (block[i] !== "]") return { kind: "unsupported", reason: "a tags entry is not a scalar the rewrite can read" };
+      else if (block[i] !== "]")
+        return { kind: "unsupported", reason: "a tags entry is not a scalar the rewrite can read" };
     }
   }
 
@@ -256,7 +261,7 @@ function flowCuts(items: Token[], drop: boolean[]): [number, number][] {
  */
 export function rewriteTags(
   text: string,
-  plan: EntryPlan
+  plan: EntryPlan,
 ): { text: string; from: string[]; to: string[] } | { skip: string } | null {
   let data: Record<string, unknown>;
   try {
@@ -292,7 +297,8 @@ export function rewriteTags(
     } else {
       for (const [a, b] of flowCuts(located.items, drop)) edits.push([a, b, ""]);
       located.items.forEach((token, i) => {
-        if (!drop[i] && entries[i] !== from[i]) edits.push([token.start, token.end, yamlScalar(entries[i]!)]);
+        if (!drop[i] && entries[i] !== from[i])
+          edits.push([token.start, token.end, yamlScalar(entries[i]!)]);
       });
     }
   } else {
@@ -352,7 +358,7 @@ function commitIfUnchanged(
   fullPath: string,
   expectedHash: string,
   text: string,
-  beforeRename?: () => void
+  beforeRename?: () => void,
 ): boolean {
   let changed = false;
   try {
@@ -378,14 +384,22 @@ function commitIfUnchanged(
  * cannot be read or written is reported and the run goes on, so the files
  * already rewritten still get indexed and accepted by the caller.
  */
-export function applyTagChanges(root: string, taxonomy: Taxonomy, opts: TagApplyOptions): TagApplyResult {
+export function applyTagChanges(
+  root: string,
+  taxonomy: Taxonomy,
+  opts: TagApplyOptions,
+): TagApplyResult {
   const { renames, cycles } = planRenames(
     collectTaggedDocuments(root, taxonomy),
     taxonomy.tags,
     opts.groups ?? false,
-    opts.redundant ?? false
+    opts.redundant ?? false,
   );
-  const result: TagApplyResult = { report: { files: [], skipped: [] }, written: new Map(), failed: false };
+  const result: TagApplyResult = {
+    report: { files: [], skipped: [] },
+    written: new Map(),
+    failed: false,
+  };
   const { report } = result;
 
   for (const path of getMarkdownFiles(root, taxonomy).sort()) {
@@ -411,7 +425,9 @@ export function applyTagChanges(root: string, taxonomy: Taxonomy, opts: TagApply
         });
         // Merge only what the plan produced: a renamed entry that meets its
         // canonical keeps the first of them. Unrelated duplicates stay.
-        const produced = new Set(entries.filter((e, i): e is string => e !== null && e !== tags[i]));
+        const produced = new Set(
+          entries.filter((e, i): e is string => e !== null && e !== tags[i]),
+        );
         const seen = new Set<string>();
         return entries.map((e) => {
           if (e === null || !produced.has(e)) return e;
@@ -427,7 +443,11 @@ export function applyTagChanges(root: string, taxonomy: Taxonomy, opts: TagApply
         continue;
       }
       if (!opts.dryRun) {
-        if (!commitIfUnchanged(fullPath, contentHash(text), outcome.text, () => opts.beforeCommit?.(path))) {
+        if (
+          !commitIfUnchanged(fullPath, contentHash(text), outcome.text, () =>
+            opts.beforeCommit?.(path),
+          )
+        ) {
           report.skipped.push({ path, reason: "changed during apply" });
           continue;
         }
@@ -452,11 +472,11 @@ export async function indexAndAccept(
   db: Database,
   root: string,
   taxonomy: Taxonomy,
-  written: Map<string, string>
+  written: Map<string, string>,
 ): Promise<string[]> {
   await indexAll(db, { root, taxonomy, force: false, quiet: true });
   const accept = db.prepare(
-    "UPDATE documents SET accepted_mtime = file_mtime WHERE path = ? AND content_hash = ? AND file_mtime IS NOT NULL"
+    "UPDATE documents SET accepted_mtime = file_mtime WHERE path = ? AND content_hash = ? AND file_mtime IS NOT NULL",
   );
   const warnings: string[] = [];
   for (const [path, hash] of written) {

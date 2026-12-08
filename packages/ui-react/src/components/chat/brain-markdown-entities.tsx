@@ -22,7 +22,7 @@ export function renderEntityTags(md: string): string {
   //   START tag SEP content END  (START/SEP/END are ZWSP runs, see above)
   let result = md.replace(
     /<(co|p|proj|ev|d|st|f)>([\s\S]*?)<\/\1>/g,
-    (_match, tag, content) => `${ENTITY_START}${tag}${ENTITY_SEP}${content}${ENTITY_END}`
+    (_match, tag, content) => `${ENTITY_START}${tag}${ENTITY_SEP}${content}${ENTITY_END}`,
   );
   // Clean up any orphaned/unmatched entity tags
   result = result.replace(/<\/?(?:co|p|proj|ev|d|st|f)>/g, "");
@@ -30,11 +30,38 @@ export function renderEntityTags(md: string): string {
   // Log and strip any remaining non-standard HTML-like tags the LLM may have output
   result = result.replace(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi, (match, tag) => {
     const allowed = [
-      "span", "strong", "em", "b", "i", "a", "br", "hr", "p",
-      "h1", "h2", "h3", "h4", "h5", "h6",
-      "ul", "ol", "li", "code", "pre", "blockquote",
-      "table", "thead", "tbody", "tr", "th", "td",
-      "div", "img", "del", "sup", "sub",
+      "span",
+      "strong",
+      "em",
+      "b",
+      "i",
+      "a",
+      "br",
+      "hr",
+      "p",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "ul",
+      "ol",
+      "li",
+      "code",
+      "pre",
+      "blockquote",
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td",
+      "div",
+      "img",
+      "del",
+      "sup",
+      "sub",
     ];
     if (allowed.includes(tag.toLowerCase())) return match;
     console.warn("[entity-tags] Stripping unrecognized tag:", match);
@@ -51,11 +78,11 @@ export function renderEntityTags(md: string): string {
  */
 export function renderEntitiesInText(
   text: string,
-  innerTransform: (s: string) => React.ReactNode = (s) => s
+  innerTransform: (s: string) => React.ReactNode = (s) => s,
 ): React.ReactNode[] {
   const pattern = new RegExp(
     `${ENTITY_START}(co|p|proj|ev|d|st|f)${ENTITY_SEP}(.*?)${ENTITY_END}`,
-    "g"
+    "g",
   );
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -70,7 +97,7 @@ export function renderEntitiesInText(
     nodes.push(
       <span key={key++} className={cls}>
         {innerTransform(match[2])}
-      </span>
+      </span>,
     );
     lastIndex = pattern.lastIndex;
   }
@@ -82,7 +109,7 @@ export function renderEntitiesInText(
 /** Process a text string for entity markers and/or bare file paths. */
 function transformTextString(
   text: string,
-  opts: { entityTags: boolean; fileLinks: boolean }
+  opts: { entityTags: boolean; fileLinks: boolean },
 ): React.ReactNode {
   const linkify = opts.fileLinks
     ? (s: string): React.ReactNode => {
@@ -101,15 +128,20 @@ function transformTextString(
 }
 
 /** Recursively process React children to expand entity markers / file paths in text nodes */
-export function processChildText(children: React.ReactNode, opts: { entityTags: boolean; fileLinks: boolean }): React.ReactNode {
+export function processChildText(
+  children: React.ReactNode,
+  opts: { entityTags: boolean; fileLinks: boolean },
+): React.ReactNode {
   if (typeof children === "string") {
     return transformTextString(children, opts);
   }
   if (Array.isArray(children)) {
     return children.map((child, i) =>
-      typeof child === "string"
-        ? <React.Fragment key={i}>{transformTextString(child, opts)}</React.Fragment>
-        : child
+      typeof child === "string" ? (
+        <React.Fragment key={i}>{transformTextString(child, opts)}</React.Fragment>
+      ) : (
+        child
+      ),
     );
   }
   return children;

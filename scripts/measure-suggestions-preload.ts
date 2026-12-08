@@ -15,7 +15,8 @@ plugin({
       const source = await Bun.file(path).text();
       const lines = source.split("\n");
       const matches = lines.filter((line) => /^\s*"suggestions:/.test(line));
-      if (matches.length !== 1) throw new Error("Expected exactly one suggestions description source line.");
+      if (matches.length !== 1)
+        throw new Error("Expected exactly one suggestions description source line.");
       return {
         contents: arm === "rule" ? source : lines.filter((line) => line !== matches[0]).join("\n"),
         loader: "ts",

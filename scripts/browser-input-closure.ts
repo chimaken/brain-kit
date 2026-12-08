@@ -3,13 +3,21 @@
  * closure unresolved, and `closureSelects` then keeps the planner's broad rule.
  * Nothing here pins source bytes: the audited bindings that resolved such
  * edges for proof retention were retired with it (#4107). */
-import {resolveRuntimeModule} from "./runtime-module-resolution";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { resolveRuntimeModule } from "./runtime-module-resolution";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { cssInputs } from "./css-inputs";
-import { normalizeInventory, type Spec } from "./proof-inputs";
+import { defaultBrowserProjects, normalizeInventory, type Spec } from "./proof-inputs";
 import { watchdogMs } from "./test-deadlines";
 
 export interface ContentView {
@@ -26,11 +34,46 @@ interface IndirectInput {
   /** Only literal, bounded kernel identity observations; never repository data. */
   observation?: "linux-proc-self-identity";
 }
-export interface InputDeclaration { owner: string; inputs: IndirectInput[]; }
-interface InputClosure { files: string[]; directories?: string[]; unresolved: string[]; }
-const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
+export interface InputDeclaration {
+  owner: string;
+  inputs: IndirectInput[];
+}
+interface InputClosure {
+  files: string[];
+  directories?: string[];
+  unresolved: string[];
+}
+const builtins = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]));
 const sourceExtension = /\.[cm]?[jt]sx?$/;
-const readOperations = new Set(["readFile", "readFileSync", "readdir", "readdirSync", "readlink", "readlinkSync", "createReadStream", "open", "openSync", "opendir", "opendirSync", "access", "accessSync", "existsSync", "stat", "statSync", "lstat", "lstatSync", "watch", "watchFile", "spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]);
+const readOperations = new Set([
+  "readFile",
+  "readFileSync",
+  "readdir",
+  "readdirSync",
+  "readlink",
+  "readlinkSync",
+  "createReadStream",
+  "open",
+  "openSync",
+  "opendir",
+  "opendirSync",
+  "access",
+  "accessSync",
+  "existsSync",
+  "stat",
+  "statSync",
+  "lstat",
+  "lstatSync",
+  "watch",
+  "watchFile",
+  "spawn",
+  "spawnSync",
+  "exec",
+  "execSync",
+  "execFile",
+  "execFileSync",
+  "fork",
+]);
 
 function inside(root: string, file: string): string | undefined {
   const path = relative(root, file).replaceAll("\\", "/");
@@ -49,126 +92,259 @@ export function discoverInputClosure(
     const raw = view.content(relPath);
     return typeof raw === "string" ? raw : raw.toString("utf8");
   };
-  const unresolved = new Set<string>(), files = new Set<string>(), directories = new Set<string>();
+  const unresolved = new Set<string>(),
+    files = new Set<string>(),
+    directories = new Set<string>();
   const declared = new Map<string, Map<string, IndirectInput>>();
-  const inputKey = (input: IndirectInput) => input.scope ? `${input.scope}\0${input.expression}` : input.expression;
+  const inputKey = (input: IndirectInput) =>
+    input.scope ? `${input.scope}\0${input.expression}` : input.expression;
   for (const declaration of declarations) {
-    if (!declaration || typeof declaration.owner !== "string" || !/\.(?:[cm]?[jt]sx?|css)$/.test(declaration.owner) || !Array.isArray(declaration.inputs) || declared.has(declaration.owner) || !inside(root, resolve(root, declaration.owner)) || !existsSync(join(root, declaration.owner))) {
-      unresolved.add(`Invalid declaration owner: ${declaration?.owner}`); continue;
+    if (
+      !declaration ||
+      typeof declaration.owner !== "string" ||
+      !/\.(?:[cm]?[jt]sx?|css)$/.test(declaration.owner) ||
+      !Array.isArray(declaration.inputs) ||
+      declared.has(declaration.owner) ||
+      !inside(root, resolve(root, declaration.owner)) ||
+      !existsSync(join(root, declaration.owner))
+    ) {
+      unresolved.add(`Invalid declaration owner: ${declaration?.owner}`);
+      continue;
     }
     const inputs = new Map<string, IndirectInput>();
     for (const input of declaration.inputs) {
-      if (!input || typeof input.expression !== "string" || !Array.isArray(input.targets) || (!input.targets.length && !input.observation) || (input.observation !== undefined && (input.observation !== "linux-proc-self-identity" || input.targets.length !== 0)) || (input.scope !== undefined && (typeof input.scope !== "string" || !/^[A-Za-z_$][\w$]*(?:\/[A-Za-z_$][\w$]*)*$/.test(input.scope))) || input.targets.some(target => typeof target !== "string" || resolve(root, target) === resolve(root, declaration.owner)) || new Set(input.targets).size !== input.targets.length || inputs.has(inputKey(input)))  { unresolved.add(`Invalid declaration: ${declaration.owner}`); continue; }
+      if (
+        !input ||
+        typeof input.expression !== "string" ||
+        !Array.isArray(input.targets) ||
+        (!input.targets.length && !input.observation) ||
+        (input.observation !== undefined &&
+          (input.observation !== "linux-proc-self-identity" || input.targets.length !== 0)) ||
+        (input.scope !== undefined &&
+          (typeof input.scope !== "string" ||
+            !/^[A-Za-z_$][\w$]*(?:\/[A-Za-z_$][\w$]*)*$/.test(input.scope))) ||
+        input.targets.some(
+          (target) =>
+            typeof target !== "string" ||
+            resolve(root, target) === resolve(root, declaration.owner),
+        ) ||
+        new Set(input.targets).size !== input.targets.length ||
+        inputs.has(inputKey(input))
+      ) {
+        unresolved.add(`Invalid declaration: ${declaration.owner}`);
+        continue;
+      }
       inputs.set(inputKey(input), input);
     }
     declared.set(declaration.owner, inputs);
   }
-  const options: ts.CompilerOptions = { moduleResolution: ts.ModuleResolutionKind.Bundler,
-    module: ts.ModuleKind.ESNext, customConditions: ["bun"], resolveJsonModule: true, allowImportingTsExtensions: true, jsx: ts.JsxEmit.ReactJSX };
+  const options: ts.CompilerOptions = {
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    module: ts.ModuleKind.ESNext,
+    customConditions: ["bun"],
+    resolveJsonModule: true,
+    allowImportingTsExtensions: true,
+    jsx: ts.JsxEmit.ReactJSX,
+  };
   const visited = new Set<string>();
   const visit = (file: string, scanOnly = false) => {
-    const absolute = resolve(root, file), normalized = inside(root, absolute);
-    if (normalized === undefined || normalized.startsWith("node_modules/") || normalized === "node_modules") { unresolved.add(`Input escapes repository: ${file}`); return; }
+    const absolute = resolve(root, file),
+      normalized = inside(root, absolute);
+    if (
+      normalized === undefined ||
+      normalized.startsWith("node_modules/") ||
+      normalized === "node_modules"
+    ) {
+      unresolved.add(`Input escapes repository: ${file}`);
+      return;
+    }
     const key = `${scanOnly}:${normalized}`;
     if (visited.has(key)) return;
     visited.add(key);
-    if (!existsSync(absolute)) { unresolved.add(`Missing input: ${normalized}`); return; }
+    if (!existsSync(absolute)) {
+      unresolved.add(`Missing input: ${normalized}`);
+      return;
+    }
     const real = inside(root, realpathSync(absolute));
-    if (real !== normalized) { unresolved.add(`Unsupported symbolic input: ${normalized}`); return; }
+    if (real !== normalized) {
+      unresolved.add(`Unsupported symbolic input: ${normalized}`);
+      return;
+    }
     let entryStat;
-    try { entryStat = lstatSync(absolute); } catch { unresolved.add(`Unreadable input: ${normalized}`); return; }
-    if (!(entryStat.mode & 0o444)) { unresolved.add(`Unreadable input: ${normalized}`); return; }
+    try {
+      entryStat = lstatSync(absolute);
+    } catch {
+      unresolved.add(`Unreadable input: ${normalized}`);
+      return;
+    }
+    if (!(entryStat.mode & 0o444)) {
+      unresolved.add(`Unreadable input: ${normalized}`);
+      return;
+    }
     if (normalized) files.add(normalized);
     const stat = ts.sys.directoryExists(absolute);
     if (stat) {
       directories.add(normalized || ".");
-      for (const entry of readdirSync(absolute).sort()) visit(normalized ? `${normalized}/${entry}` : entry, scanOnly);
+      for (const entry of readdirSync(absolute).sort())
+        visit(normalized ? `${normalized}/${entry}` : entry, scanOnly);
       return;
     }
     if (scanOnly) return; // Byte inventories: Tailwind text or exact mount-bound inputs.
     if (file.endsWith(".css")) {
       let cssText: string;
-      try { cssText = readText(normalized); } catch { unresolved.add(`Unreadable input: ${normalized}`); return; }
+      try {
+        cssText = readText(normalized);
+      } catch {
+        unresolved.add(`Unreadable input: ${normalized}`);
+        return;
+      }
       const css = cssInputs(cssText);
       const uses = new Set<string>();
       if (css.unsupported) unresolved.add(`Unsupported CSS/build inputs: ${normalized}`);
       for (const input of css.inputs) {
-        const declaration = input.kind === "import" && !input.value?.startsWith(".") ? declared.get(normalized)?.get(input.expression) : undefined;
+        const declaration =
+          input.kind === "import" && !input.value?.startsWith(".")
+            ? declared.get(normalized)?.get(input.expression)
+            : undefined;
         if (declaration) {
-          if (declaration.observation || declaration.scope) unresolved.add(`Invalid CSS input declaration ${normalized}: ${input.expression}`);
-          if (uses.has(input.expression)) unresolved.add(`Ambiguous declaration site ${normalized}: ${input.expression}`);
+          if (declaration.observation || declaration.scope)
+            unresolved.add(`Invalid CSS input declaration ${normalized}: ${input.expression}`);
+          if (uses.has(input.expression))
+            unresolved.add(`Ambiguous declaration site ${normalized}: ${input.expression}`);
           uses.add(input.expression);
           for (const target of declaration.targets) visit(target);
         } else if (input.value?.startsWith(".")) {
           const target = relative(root, resolve(dirname(absolute), input.value));
-          if (input.kind === "source" && !ts.sys.directoryExists(resolve(root, target))) unresolved.add(`Missing CSS scan directory ${normalized}: ${input.value}`);
+          if (input.kind === "source" && !ts.sys.directoryExists(resolve(root, target)))
+            unresolved.add(`Missing CSS scan directory ${normalized}: ${input.value}`);
           else visit(target, input.kind === "source");
         } else unresolved.add(`Undeclared CSS input ${normalized}: ${input.expression}`);
       }
-      for (const [key, declaration] of declared.get(normalized) ?? []) if (!uses.has(key)) unresolved.add(`Stale declaration ${normalized}: ${declaration.expression}`);
+      for (const [key, declaration] of declared.get(normalized) ?? [])
+        if (!uses.has(key))
+          unresolved.add(`Stale declaration ${normalized}: ${declaration.expression}`);
       return;
     }
     if (!sourceExtension.test(file)) return;
     let source: string;
-    try { source = readText(normalized); } catch { unresolved.add(`Unreadable input: ${normalized}`); return; }
+    try {
+      source = readText(normalized);
+    } catch {
+      unresolved.add(`Unreadable input: ${normalized}`);
+      return;
+    }
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-    if ((ast as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics.length) unresolved.add(`Invalid source: ${normalized}`);
-    const uses = new Set<string>(), sites = new Set<string>();
-    const aliases = new Map<string, string>(), namespaces = new Set<string>(), filesystemAliases = new Set<string>(), shadowedBindings = new Set<string>();
-    for (const statement of ast.statements) if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
-      const specifier = statement.moduleSpecifier.text.replace(/^node:/, "");
-      if (["fs", "fs/promises", "child_process"].includes(specifier)) {
-        if (statement.importClause?.name) namespaces.add(statement.importClause.name.text);
-        const bindings = statement.importClause?.namedBindings;
-        if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
-        if (bindings && ts.isNamedImports(bindings)) for (const element of bindings.elements) {
-          aliases.set(element.name.text, element.propertyName?.text ?? element.name.text);
-          if (specifier === "fs" || specifier === "fs/promises") filesystemAliases.add(element.name.text);
+    if (
+      (ast as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics
+        .length
+    )
+      unresolved.add(`Invalid source: ${normalized}`);
+    const uses = new Set<string>(),
+      sites = new Set<string>();
+    const aliases = new Map<string, string>(),
+      namespaces = new Set<string>(),
+      filesystemAliases = new Set<string>(),
+      shadowedBindings = new Set<string>();
+    for (const statement of ast.statements)
+      if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+        const specifier = statement.moduleSpecifier.text.replace(/^node:/, "");
+        if (["fs", "fs/promises", "child_process"].includes(specifier)) {
+          if (statement.importClause?.name) namespaces.add(statement.importClause.name.text);
+          const bindings = statement.importClause?.namedBindings;
+          if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+          if (bindings && ts.isNamedImports(bindings))
+            for (const element of bindings.elements) {
+              aliases.set(element.name.text, element.propertyName?.text ?? element.name.text);
+              if (specifier === "fs" || specifier === "fs/promises")
+                filesystemAliases.add(element.name.text);
+            }
         }
       }
-    }
     const edge = (specifier: string, typeOnly = false) => {
       if (builtins.has(specifier) || specifier.startsWith("bun:")) return;
-      const result = typeOnly ? ts.resolveModuleName(specifier, absolute, options, ts.sys).resolvedModule : resolveRuntimeModule(specifier, absolute, options);
+      const result = typeOnly
+        ? ts.resolveModuleName(specifier, absolute, options, ts.sys).resolvedModule
+        : resolveRuntimeModule(specifier, absolute, options);
       if (!result) {
         // Bundler-owned assets are still repository inputs, even when TypeScript has no declaration.
-        const asset = specifier.startsWith(".") ? resolve(dirname(absolute), specifier.split("?")[0]!) : "";
-        if (asset && existsSync(asset)) { visit(relative(root, asset), typeOnly); return; }
-        unresolved.add(`Unresolved import ${normalized}: ${specifier}`); return;
+        const asset = specifier.startsWith(".")
+          ? resolve(dirname(absolute), specifier.split("?")[0]!)
+          : "";
+        if (asset && existsSync(asset)) {
+          visit(relative(root, asset), typeOnly);
+          return;
+        }
+        unresolved.add(`Unresolved import ${normalized}: ${specifier}`);
+        return;
       }
       const target = inside(root, result.resolvedFileName);
-      if (target?.startsWith("node_modules/") || result.isExternalLibraryImport && !specifier.startsWith("@schlessera/")) return;
-      if (!target) { unresolved.add(`External workspace input ${normalized}: ${specifier}`); return; }
+      if (
+        target?.startsWith("node_modules/") ||
+        (result.isExternalLibraryImport && !specifier.startsWith("@schlessera/"))
+      )
+        return;
+      if (!target) {
+        unresolved.add(`External workspace input ${normalized}: ${specifier}`);
+        return;
+      }
       visit(target, typeOnly);
     };
     const lexicalScope = (node: ts.Node): string => {
       const names: string[] = [];
       for (let parent = node.parent; parent && !ts.isSourceFile(parent); parent = parent.parent) {
         if (ts.isFunctionDeclaration(parent) && parent.name) names.unshift(parent.name.text);
-        else if ((ts.isArrowFunction(parent) || ts.isFunctionExpression(parent)) && ts.isVariableDeclaration(parent.parent) && ts.isIdentifier(parent.parent.name)) names.unshift(parent.parent.name.text);
+        else if (
+          (ts.isArrowFunction(parent) || ts.isFunctionExpression(parent)) &&
+          ts.isVariableDeclaration(parent.parent) &&
+          ts.isIdentifier(parent.parent.name)
+        )
+          names.unshift(parent.parent.name.text);
       }
       return names.join("/");
     };
     const declarationAt = (node: ts.Node): IndirectInput | undefined => {
-      const expression = node.getText(ast), candidates = declared.get(normalized);
-      const general = candidates?.get(expression), scoped = candidates?.get(`${lexicalScope(node)}\0${expression}`);
-      if (general && scoped) { unresolved.add(`Ambiguous declaration scope ${normalized}: ${expression}`); return undefined; }
+      const expression = node.getText(ast),
+        candidates = declared.get(normalized);
+      const general = candidates?.get(expression),
+        scoped = candidates?.get(`${lexicalScope(node)}\0${expression}`);
+      if (general && scoped) {
+        unresolved.add(`Ambiguous declaration scope ${normalized}: ${expression}`);
+        return undefined;
+      }
       return scoped ?? general;
     };
     const collectBindings = (node: ts.Node) => {
-      if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node) || ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) && node.name && ts.isIdentifier(node.name)) shadowedBindings.add(node.name.text);
+      if (
+        (ts.isVariableDeclaration(node) ||
+          ts.isParameter(node) ||
+          ts.isBindingElement(node) ||
+          ts.isFunctionDeclaration(node) ||
+          ts.isFunctionExpression(node)) &&
+        node.name &&
+        ts.isIdentifier(node.name)
+      )
+        shadowedBindings.add(node.name.text);
       ts.forEachChild(node, collectBindings);
     };
     collectBindings(ast);
     const kernelObservation = (node: ts.Node, declaration: IndirectInput): boolean => {
       if (!declaration.observation) return false;
-      if (!ts.isCallExpression(node) || !node.arguments.length || !ts.isStringLiteral(node.arguments[0]!)) return false;
+      if (
+        !ts.isCallExpression(node) ||
+        !node.arguments.length ||
+        !ts.isStringLiteral(node.arguments[0]!)
+      )
+        return false;
       const name = node.expression.getText(ast);
       if (!filesystemAliases.has(name) || shadowedBindings.has(name)) return false;
       const callee = aliases.get(name);
       const path = node.arguments[0]!.text;
-      return (callee === "readFileSync" || callee === "readFile") && ["/proc/sys/kernel/random/boot_id", "/proc/self/status"].includes(path) ||
-        ["readlinkSync", "readlink", "statSync", "stat"].includes(callee ?? "") && path === "/proc/self/ns/pid";
+      return (
+        ((callee === "readFileSync" || callee === "readFile") &&
+          ["/proc/sys/kernel/random/boot_id", "/proc/self/status"].includes(path)) ||
+        (["readlinkSync", "readlink", "statSync", "stat"].includes(callee ?? "") &&
+          path === "/proc/self/ns/pid")
+      );
     };
     // Result transformations can be declared exactly, but only along the
     // direct receiver chain of a recognised input call. An arbitrary outer
@@ -180,81 +356,186 @@ export function discoverInputClosure(
         const declaration = declarationAt(current);
         if (declaration) matches.push(declaration);
         const property = current.parent;
-        if (!property || !ts.isPropertyAccessExpression(property) || property.expression !== current ||
-            !ts.isCallExpression(property.parent) || property.parent.expression !== property) break;
+        if (
+          !property ||
+          !ts.isPropertyAccessExpression(property) ||
+          property.expression !== current ||
+          !ts.isCallExpression(property.parent) ||
+          property.parent.expression !== property
+        )
+          break;
         current = property.parent;
       }
       return matches;
     };
     const walk = (node: ts.Node) => {
-      if (ts.isPropertyAccessExpression(node) && /^(?:process|Bun)\.env$/.test(node.getText(ast)) &&
-          !((ts.isPropertyAccessExpression(node.parent) || ts.isElementAccessExpression(node.parent)) && node.parent.expression === node))
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        /^(?:process|Bun)\.env$/.test(node.getText(ast)) &&
+        !(
+          (ts.isPropertyAccessExpression(node.parent) ||
+            ts.isElementAccessExpression(node.parent)) &&
+          node.parent.expression === node
+        )
+      )
         unresolved.add(`Git-dependent execution input: ${normalized}`);
-      if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && /^(?:process|Bun)\.env$/.test(node.expression.getText(ast))) {
-        const name = ts.isPropertyAccessExpression(node) ? node.name.text : node.argumentExpression && ts.isStringLiteral(node.argumentExpression) ? node.argumentExpression.text : undefined;
-        if (!name || name.startsWith("GITHUB_")) unresolved.add(`Git-dependent execution input: ${normalized}`);
+      if (
+        (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+        /^(?:process|Bun)\.env$/.test(node.expression.getText(ast))
+      ) {
+        const name = ts.isPropertyAccessExpression(node)
+          ? node.name.text
+          : node.argumentExpression && ts.isStringLiteral(node.argumentExpression)
+            ? node.argumentExpression.text
+            : undefined;
+        if (!name || name.startsWith("GITHUB_"))
+          unresolved.add(`Git-dependent execution input: ${normalized}`);
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const expression = node.getText(ast);
         const matching = declarationAt(node);
         if (matching) {
           const key = inputKey(matching);
-          if (sites.has(key)) unresolved.add(`Ambiguous declaration site ${normalized}: ${expression}`);
+          if (sites.has(key))
+            unresolved.add(`Ambiguous declaration site ${normalized}: ${expression}`);
           sites.add(key);
         }
       }
-      if (ts.isIdentifier(node) && aliases.has(node.text) && readOperations.has(aliases.get(node.text)!)) {
+      if (
+        ts.isIdentifier(node) &&
+        aliases.has(node.text) &&
+        readOperations.has(aliases.get(node.text)!)
+      ) {
         const parent = node.parent;
-        if (!ts.isImportSpecifier(parent) && !(ts.isCallExpression(parent) && parent.expression === node)) unresolved.add(`Unsupported input alias ${normalized}: ${node.text}`);
+        if (
+          !ts.isImportSpecifier(parent) &&
+          !(ts.isCallExpression(parent) && parent.expression === node)
+        )
+          unresolved.add(`Unsupported input alias ${normalized}: ${node.text}`);
       }
       if (ts.isIdentifier(node) && namespaces.has(node.text)) {
         const parent = node.parent;
-        if (!ts.isImportClause(parent) && !ts.isNamespaceImport(parent) && !(ts.isPropertyAccessExpression(parent) && parent.expression === node) && !(ts.isElementAccessExpression(parent) && parent.expression === node)) unresolved.add(`Unsupported input namespace alias ${normalized}: ${node.text}`);
+        if (
+          !ts.isImportClause(parent) &&
+          !ts.isNamespaceImport(parent) &&
+          !(ts.isPropertyAccessExpression(parent) && parent.expression === node) &&
+          !(ts.isElementAccessExpression(parent) && parent.expression === node)
+        )
+          unresolved.add(`Unsupported input namespace alias ${normalized}: ${node.text}`);
       }
-      if (ts.isIdentifier(node) && node.text === "require" && !(ts.isCallExpression(node.parent) && node.parent.expression === node)) unresolved.add(`Unsupported require alias ${normalized}`);
-      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier))
-        edge(node.moduleSpecifier.text, ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly);
+      if (
+        ts.isIdentifier(node) &&
+        node.text === "require" &&
+        !(ts.isCallExpression(node.parent) && node.parent.expression === node)
+      )
+        unresolved.add(`Unsupported require alias ${normalized}`);
+      if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier &&
+        ts.isStringLiteral(node.moduleSpecifier)
+      )
+        edge(
+          node.moduleSpecifier.text,
+          ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly,
+        );
       if (ts.isCallExpression(node)) {
-        const originalCallee = node.expression.getText(ast), callee = aliases.get(originalCallee) ?? originalCallee, expression = node.getText(ast);
+        const originalCallee = node.expression.getText(ast),
+          callee = aliases.get(originalCallee) ?? originalCallee,
+          expression = node.getText(ast);
         if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-          if (node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!)) edge(node.arguments[0]!.text);
+          if (node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!))
+            edge(node.arguments[0]!.text);
           else {
             const declaration = declared.get(normalized)?.get(expression);
-            if (declaration?.observation) unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
+            if (declaration?.observation)
+              unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
             if (!declaration) unresolved.add(`Computed import ${normalized}: ${expression}`);
-            else { uses.add(expression); for (const target of declaration.targets) visit(target); }
+            else {
+              uses.add(expression);
+              for (const target of declaration.targets) visit(target);
+            }
           }
-        } else if (aliases.has(originalCallee) && readOperations.has(callee) ||
-          [...namespaces].some(name => originalCallee.startsWith(name + ".") && readOperations.has(originalCallee.split(".").at(-1)!)) ||
-          /^(?:require|Bun\.(?:file|spawn|spawnSync|build|resolveSync)|import\.meta\.glob)$/.test(originalCallee) || ts.isElementAccessExpression(node.expression) || /\.(?:fulfill|setContent)$/.test(originalCallee)) {
+        } else if (
+          (aliases.has(originalCallee) && readOperations.has(callee)) ||
+          [...namespaces].some(
+            (name) =>
+              originalCallee.startsWith(name + ".") &&
+              readOperations.has(originalCallee.split(".").at(-1)!),
+          ) ||
+          /^(?:require|Bun\.(?:file|spawn|spawnSync|build|resolveSync)|import\.meta\.glob)$/.test(
+            originalCallee,
+          ) ||
+          ts.isElementAccessExpression(node.expression) ||
+          /\.(?:fulfill|setContent)$/.test(originalCallee)
+        ) {
           const matching = inputDeclarations(node);
-          if (matching.some(declaration => declaration.observation && !kernelObservation(node, declaration))) unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
+          if (
+            matching.some(
+              (declaration) => declaration.observation && !kernelObservation(node, declaration),
+            )
+          )
+            unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
           if (!matching.length) unresolved.add(`Undeclared input ${normalized}: ${expression}`);
-          else for (const declaration of matching) { uses.add(inputKey(declaration)); for (const target of declaration.targets) visit(target); }
+          else
+            for (const declaration of matching) {
+              uses.add(inputKey(declaration));
+              for (const target of declaration.targets) visit(target);
+            }
         }
       }
-      if (ts.isNewExpression(node) && /^(?:Worker|SharedWorker|Bun\.Glob)$/.test(node.expression.getText(ast))) {
-        const expression = node.getText(ast), declaration = declared.get(normalized)?.get(expression);
-        if (declaration?.observation) unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
-        if (!declaration) unresolved.add(`Undeclared constructed input ${normalized}: ${expression}`);
-        else { uses.add(expression); for (const target of declaration.targets) visit(target); }
+      if (
+        ts.isNewExpression(node) &&
+        /^(?:Worker|SharedWorker|Bun\.Glob)$/.test(node.expression.getText(ast))
+      ) {
+        const expression = node.getText(ast),
+          declaration = declared.get(normalized)?.get(expression);
+        if (declaration?.observation)
+          unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
+        if (!declaration)
+          unresolved.add(`Undeclared constructed input ${normalized}: ${expression}`);
+        else {
+          uses.add(expression);
+          for (const target of declaration.targets) visit(target);
+        }
       }
       ts.forEachChild(node, walk);
     };
     walk(ast);
-    for (const [key, declaration] of declared.get(normalized) ?? []) if (!uses.has(key)) unresolved.add(`Stale declaration ${normalized}: ${declaration.expression}`);
+    for (const [key, declaration] of declared.get(normalized) ?? [])
+      if (!uses.has(key))
+        unresolved.add(`Stale declaration ${normalized}: ${declaration.expression}`);
   };
   for (const file of entrypoints) visit(file);
-  for (const owner of declared.keys()) if (!files.has(owner)) unresolved.add(`Unused declaration owner: ${owner}`);
-  return { files: [...files].sort(), directories: [...directories].sort(), unresolved: [...unresolved].sort() };
+  for (const owner of declared.keys())
+    if (!files.has(owner)) unresolved.add(`Unused declaration owner: ${owner}`);
+  return {
+    files: [...files].sort(),
+    directories: [...directories].sort(),
+    unresolved: [...unresolved].sort(),
+  };
 }
-export function closureSelects(changed: readonly string[], closure: InputClosure, broad: boolean): boolean {
+export function closureSelects(
+  changed: readonly string[],
+  closure: InputClosure,
+  broad: boolean,
+): boolean {
   const inputs = new Set(closure.files);
-  return changed.some(file => inputs.has(file) || closure.directories?.some(dir => dir === "." || file.startsWith(dir + "/"))) || (closure.unresolved.length > 0 && broad);
+  return (
+    changed.some(
+      (file) =>
+        inputs.has(file) ||
+        closure.directories?.some((dir) => dir === "." || file.startsWith(dir + "/")),
+    ) ||
+    (closure.unresolved.length > 0 && broad)
+  );
 }
 
 export type BrowserClosures = Record<BrowserCategory, InputClosure>;
-const LISTING_FAILURES = ["Installed Vitest discovery failed", "Unknown browser project selection", "Incomplete browser project discovery"];
+const LISTING_FAILURES = [
+  "Installed Vitest discovery failed",
+  "Unknown browser project selection",
+  "Incomplete browser project discovery",
+];
 /**
  * The installed runner's own file listing as project/file pairs, complete over
  * every project `scripts/visual.mjs` runs. Throws when it cannot be
@@ -268,18 +549,33 @@ export function listBrowserSpecs(root: string): Spec[] {
   try {
     // File discovery must not retain the child for unawaited Storybook telemetry retries.
     // The timeout stops a hung listing; a loaded run (the determinism gate) scales it.
-    const command = Bun.spawnSync(["node", "../../node_modules/vitest/vitest.mjs", "list", "--filesOnly", `--json=${output}`], {
-      cwd: join(root, "packages/ui-kit"), env: { ...process.env, CI: "true", STORYBOOK_DISABLE_TELEMETRY: "1" }, stdout: "pipe", stderr: "pipe", timeout: watchdogMs(15000),
-    });
+    const command = Bun.spawnSync(
+      ["node", "../../node_modules/vitest/vitest.mjs", "list", "--filesOnly", `--json=${output}`],
+      {
+        cwd: join(root, "packages/ui-kit"),
+        env: { ...process.env, CI: "true", STORYBOOK_DISABLE_TELEMETRY: "1" },
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: watchdogMs(15000),
+      },
+    );
     if (command.exitCode !== 0) throw new Error(LISTING_FAILURES[0]);
     const specs = normalizeInventory(JSON.parse(readFileSync(output, "utf8")), root);
-    const declaration = /const projects = projectArgs\.length \?[^\n]+ : (\[[^\n]+\]);/.exec(readFileSync(join(root, "scripts/visual.mjs"), "utf8"));
-    if (!declaration) throw new Error(LISTING_FAILURES[1]);
-    const expected = [...JSON.parse(declaration[1]!), "ui-react-layout", "ui-react-endurance"].sort();
-    const actual = [...new Set(specs.map(spec => spec.project))].sort();
-    if (new Set(expected).size !== expected.length || JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(LISTING_FAILURES[2]);
+    const expected = [
+      ...defaultBrowserProjects(root),
+      "ui-react-layout",
+      "ui-react-endurance",
+    ].sort();
+    const actual = [...new Set(specs.map((spec) => spec.project))].sort();
+    if (
+      new Set(expected).size !== expected.length ||
+      JSON.stringify(actual) !== JSON.stringify(expected)
+    )
+      throw new Error(LISTING_FAILURES[2]);
     return specs;
-  } finally { rmSync(output, { force: true }); }
+  } finally {
+    rmSync(output, { force: true });
+  }
 }
 /** Use the installed runner's actual file discovery; a failure leaves every category broad. */
 export function discoverBrowserClosures(
@@ -308,23 +604,72 @@ export function discoverBrowserClosures(
     if (!Array.isArray(data)) throw new Error("Invalid indirect-input declarations");
     return data;
   };
-  const cssConfig = ["scripts/css-proof-inputs.json", "packages/ui-kit/src/styles.css", "packages/ui-react/src/styles.css"];
+  const cssConfig = [
+    "scripts/css-proof-inputs.json",
+    "packages/ui-kit/src/styles.css",
+    "packages/ui-react/src/styles.css",
+  ];
   const cssDeclarations = () => declarations("scripts/css-proof-inputs.json");
   let captures: InputClosure;
-  try { captures = discoverInputClosure(root, ["scripts/capture.ts", "scripts/captures", "docs/process/feature-captures.md", ...cssConfig], [...declarations("scripts/captures/proof-inputs.json"), ...cssDeclarations()], sharedView); }
-  catch { captures = { files: [], unresolved: ["Cannot establish capture input ownership"] }; }
-  const failed = (message: string): BrowserClosures => Object.fromEntries(
-    ["browser", "layout", "endurance", "captures"].map(category => [category, category === "captures" ? captures : { files: [], unresolved: [message] }])) as unknown as BrowserClosures;
-  let specs: Spec[];
-  try { specs = list(root); }
-  catch (error) { return failed(error instanceof Error && LISTING_FAILURES.includes(error.message) ? error.message : "Installed Vitest discovery unavailable"); }
   try {
-    const visualDeclarations = [...declarations("packages/ui-kit/tests/proof-inputs.json"), ...cssDeclarations()];
-    const config = [...cssConfig, "packages/ui-kit/tests/proof-inputs.json", "packages/ui-kit/vitest.config.ts", "packages/ui-kit/vite.config.ts", "packages/ui-kit/.storybook/main.ts", "packages/ui-kit/.storybook/preview.ts"];
-    const entries = (category: BrowserCategory) => [...config, ...specs.filter(spec => category === "layout" ? spec.project === "ui-react-layout" : category === "endurance" ? spec.project === "ui-react-endurance" : !["ui-react-layout", "ui-react-endurance"].includes(spec.project)).map(spec => spec.file)];
-    return { browser: discoverInputClosure(root, entries("browser"), visualDeclarations, sharedView),
+    captures = discoverInputClosure(
+      root,
+      ["scripts/capture.ts", "scripts/captures", "docs/process/feature-captures.md", ...cssConfig],
+      [...declarations("scripts/captures/proof-inputs.json"), ...cssDeclarations()],
+      sharedView,
+    );
+  } catch {
+    captures = { files: [], unresolved: ["Cannot establish capture input ownership"] };
+  }
+  const failed = (message: string): BrowserClosures =>
+    Object.fromEntries(
+      ["browser", "layout", "endurance", "captures"].map((category) => [
+        category,
+        category === "captures" ? captures : { files: [], unresolved: [message] },
+      ]),
+    ) as unknown as BrowserClosures;
+  let specs: Spec[];
+  try {
+    specs = list(root);
+  } catch (error) {
+    return failed(
+      error instanceof Error && LISTING_FAILURES.includes(error.message)
+        ? error.message
+        : "Installed Vitest discovery unavailable",
+    );
+  }
+  try {
+    const visualDeclarations = [
+      ...declarations("packages/ui-kit/tests/proof-inputs.json"),
+      ...cssDeclarations(),
+    ];
+    const config = [
+      ...cssConfig,
+      "packages/ui-kit/tests/proof-inputs.json",
+      "packages/ui-kit/vitest.config.ts",
+      "packages/ui-kit/vite.config.ts",
+      "packages/ui-kit/.storybook/main.ts",
+      "packages/ui-kit/.storybook/preview.ts",
+    ];
+    const entries = (category: BrowserCategory) => [
+      ...config,
+      ...specs
+        .filter((spec) =>
+          category === "layout"
+            ? spec.project === "ui-react-layout"
+            : category === "endurance"
+              ? spec.project === "ui-react-endurance"
+              : !["ui-react-layout", "ui-react-endurance"].includes(spec.project),
+        )
+        .map((spec) => spec.file),
+    ];
+    return {
+      browser: discoverInputClosure(root, entries("browser"), visualDeclarations, sharedView),
       layout: discoverInputClosure(root, entries("layout"), visualDeclarations, sharedView),
       endurance: discoverInputClosure(root, entries("endurance"), visualDeclarations, sharedView),
-      captures };
-  } catch (error) { return failed(`Cannot establish indirect input ownership: ${String(error)}`); }
+      captures,
+    };
+  } catch (error) {
+    return failed(`Cannot establish indirect input ownership: ${String(error)}`);
+  }
 }

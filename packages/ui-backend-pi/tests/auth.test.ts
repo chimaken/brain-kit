@@ -21,9 +21,7 @@ function makeRuntime(opts: { ignoreAbort?: boolean } = {}) {
         resolveLogin = resolve;
         rejectLogin = reject;
         if (!opts.ignoreAbort) {
-          i.signal?.addEventListener("abort", () =>
-            reject(new Error("Login cancelled"))
-          );
+          i.signal?.addEventListener("abort", () => reject(new Error("Login cancelled")));
         }
       });
     },
@@ -94,7 +92,7 @@ describe("createPiAuth", () => {
           { id: "browser", label: "Browser" },
           { id: "device_code", label: "Device code" },
         ],
-      })
+      }),
     ).resolves.toBe("device_code");
 
     rt.announceCode();
@@ -125,7 +123,7 @@ describe("createPiAuth", () => {
     void service.startLogin("openai-codex");
     await Bun.sleep(0);
     await expect(
-      rt.interaction.prompt({ type: "manual_code", message: "Paste the code" })
+      rt.interaction.prompt({ type: "manual_code", message: "Paste the code" }),
     ).rejects.toThrow("Use `pi login` on the host instead");
   });
 
@@ -167,7 +165,7 @@ describe("createPiAuth", () => {
     const statuses = await auth(rt).status(["github-copilot"]);
     expect(statuses[0]?.oauth).toBe(false);
     await expect(auth(rt).startLogin("github-copilot")).rejects.toThrow(
-      "cannot be signed in from the web UI"
+      "cannot be signed in from the web UI",
     );
   });
 

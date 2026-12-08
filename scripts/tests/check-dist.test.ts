@@ -30,7 +30,11 @@ function fixture(exports: Record<string, unknown>, built: string[]): string {
 
 const internalOnly = {
   "./package.json": "./package.json",
-  "./internal/env": { bun: "./src/env-core.ts", types: "./dist/env-core.d.ts", default: "./dist/env-core.js" },
+  "./internal/env": {
+    bun: "./src/env-core.ts",
+    types: "./dist/env-core.d.ts",
+    default: "./dist/env-core.js",
+  },
   "./internal/frontmatter": {
     bun: "./src/frontmatter-parse.ts",
     types: "./dist/frontmatter-parse.d.ts",
@@ -41,16 +45,19 @@ const internalOnly = {
 describe("publish artifacts follow the manifest's exports", () => {
   test("a package with only internal subpaths passes when both are built", () => {
     const dir = fixture(internalOnly, ["dist/env-core.js", "dist/frontmatter-parse.js"]);
-    expect(exportedDistFiles(dir).map((file) => file.slice(dir.length + 1)).sort()).toEqual([
-      "dist/env-core.js",
-      "dist/frontmatter-parse.js",
-    ]);
+    expect(
+      exportedDistFiles(dir)
+        .map((file) => file.slice(dir.length + 1))
+        .sort(),
+    ).toEqual(["dist/env-core.js", "dist/frontmatter-parse.js"]);
     expect(() => assertPublishArtifacts(dir, "@odysseus/ithaca")).not.toThrow();
   });
 
   test("a missing subpath build is refused, by name", () => {
     const dir = fixture(internalOnly, ["dist/env-core.js"]);
-    expect(() => assertPublishArtifacts(dir, "@odysseus/ithaca")).toThrow(/dist\/frontmatter-parse\.js/);
+    expect(() => assertPublishArtifacts(dir, "@odysseus/ithaca")).toThrow(
+      /dist\/frontmatter-parse\.js/,
+    );
   });
 
   test("a root entry is required when the manifest exports one", () => {
@@ -60,6 +67,8 @@ describe("publish artifacts follow the manifest's exports", () => {
 
   test("a manifest that exports no built entry is refused", () => {
     const dir = fixture({ "./package.json": "./package.json" }, []);
-    expect(() => assertPublishArtifacts(dir, "@odysseus/ithaca")).toThrow(/exports no built dist\/ entry/);
+    expect(() => assertPublishArtifacts(dir, "@odysseus/ithaca")).toThrow(
+      /exports no built dist\/ entry/,
+    );
   });
 });

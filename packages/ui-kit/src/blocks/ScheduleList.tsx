@@ -115,7 +115,8 @@ const FALLBACK: ScheduleGroup[] = [
 ];
 
 export function ScheduleList(p: ScheduleListProps) {
-  if (p.groups && !Array.isArray(p.groups)) warnOnce("ScheduleList: `groups` is not an array; no days will render.");
+  if (p.groups && !Array.isArray(p.groups))
+    warnOnce("ScheduleList: `groups` is not an array; no days will render.");
   const tw = Number(p.timeWidth) || 48;
   const src = p.groups || FALLBACK;
 
@@ -190,9 +191,7 @@ export function ScheduleList(p: ScheduleListProps) {
             return (
               <div key={i} style={row}>
                 <span style={timeStyle}>{it.time}</span>
-                <span
-                  style={{ width: 2, flex: "none", borderRadius: 99, background: rail }}
-                />
+                <span style={{ width: 2, flex: "none", borderRadius: 99, background: rail }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={titleRow}>
                     <span data-tone={tone} style={titleStyle}>

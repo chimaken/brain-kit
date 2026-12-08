@@ -10,7 +10,15 @@ import { writeFileSync } from "fs";
 import { join } from "path";
 
 import { cleanup, makeTempBrain, runCli } from "./cli-harness";
-import { expectBlobsIntact, git, initRepo, looseCount, reflogs, refs, writeLooseBlobs } from "./git-fixture";
+import {
+  expectBlobsIntact,
+  git,
+  initRepo,
+  looseCount,
+  reflogs,
+  refs,
+  writeLooseBlobs,
+} from "./git-fixture";
 
 const temps: string[] = [];
 afterEach(() => {
@@ -23,7 +31,9 @@ function tempBrain(): string {
   temps.push(root);
   writeFileSync(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
   );
   return root;
 }
@@ -69,7 +79,9 @@ test("a repository git cannot read warns with git's message instead of passing",
   git(root, "config", "core.bare", "maybe");
   const check = await gitStorage(root);
   expect(check.status).toBe("warn");
-  expect(check.detail).toBe("could not read git storage: fatal: bad boolean config value 'maybe' for 'core.bare'");
+  expect(check.detail).toBe(
+    "could not read git storage: fatal: bad boolean config value 'maybe' for 'core.bare'",
+  );
 });
 
 test("a repository with no backup ref and few loose objects passes", async () => {

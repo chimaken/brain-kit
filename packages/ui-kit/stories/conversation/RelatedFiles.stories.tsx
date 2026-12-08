@@ -27,7 +27,11 @@ export const Default = meta.story({});
 /** The same component pointed at people rather than notes. Read-only either
  * way: opening a file is navigation, never an effect. */
 export const People = Default.extend({
-  args: { label: "Who this is about", meta: "4 of 31", items: relatedPeople.map((f) => ({ ...f })) },
+  args: {
+    label: "Who this is about",
+    meta: "4 of 31",
+    items: relatedPeople.map((f) => ({ ...f })),
+  },
 });
 
 /** No heading, for a list already introduced by a `Disclosure` summary. */

@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
 import { Button, IconButton, Callout, Label, ListRow, Placeholder } from "@schlessera/brain-ui-kit";
 import type { IconName, Tone } from "@schlessera/brain-ui-kit";
 
@@ -111,7 +119,8 @@ export interface SessionListProps {
   onHandoff?: (sessionId: string) => void;
 }
 
-const ITEM = '[data-session-item] > [role="button"], [data-session-item] [data-session-main] > [role="button"]';
+const ITEM =
+  '[data-session-item] > [role="button"], [data-session-item] [data-session-main] > [role="button"]';
 
 export function SessionList(p: SessionListProps) {
   const working = p.working ?? [];
@@ -121,11 +130,18 @@ export function SessionList(p: SessionListProps) {
     .filter((g) => g.sessions.length > 0);
   const drafts = p.drafts ?? [];
   const empty = groups.length === 0 && working.length === 0 && drafts.length === 0;
-  const ids = [...working.map((w) => w.id), ...drafts.map((d) => d.id), ...groups.flatMap((g) => g.sessions.map((s) => s.id))];
+  const ids = [
+    ...working.map((w) => w.id),
+    ...drafts.map((d) => d.id),
+    ...groups.flatMap((g) => g.sessions.map((s) => s.id)),
+  ];
   const [stop, setStop] = useState<string | null>(null);
-  const tabStop = stop && ids.includes(stop) ? stop
-    : p.currentSessionId && ids.includes(p.currentSessionId) ? p.currentSessionId
-    : ids[0] ?? null;
+  const tabStop =
+    stop && ids.includes(stop)
+      ? stop
+      : p.currentSessionId && ids.includes(p.currentSessionId)
+        ? p.currentSessionId
+        : (ids[0] ?? null);
 
   // A focused row can be replaced as it moves: a tracker that clears leaves
   // Working for its date group, and a new one leaves its date group. While
@@ -137,7 +153,9 @@ export function SessionList(p: SessionListProps) {
     const list = listRef.current;
     if (!inList.current || !list || document.activeElement !== document.body) return;
     const id = typeof CSS !== "undefined" && tabStop ? CSS.escape(tabStop) : null;
-    const target = (id ? list.querySelector<HTMLElement>(`[data-session="${id}"] [role="button"]`) : null) ?? list.querySelector<HTMLElement>(ITEM);
+    const target =
+      (id ? list.querySelector<HTMLElement>(`[data-session="${id}"] [role="button"]`) : null) ??
+      list.querySelector<HTMLElement>(ITEM);
     target?.focus({ preventScroll: true });
   });
 
@@ -149,8 +167,12 @@ export function SessionList(p: SessionListProps) {
     const here = items.indexOf(from);
     if (here === -1) return;
     e.preventDefault();
-    const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
-      : Math.min(items.length - 1, Math.max(0, here + (e.key === "ArrowDown" ? 1 : -1)));
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? items.length - 1
+          : Math.min(items.length - 1, Math.max(0, here + (e.key === "ArrowDown" ? 1 : -1)));
     items[next]?.focus();
   }
 
@@ -167,7 +189,9 @@ export function SessionList(p: SessionListProps) {
           // Reaches 44px past its paint under a coarse pointer (#951, #3252).
           reach
           subtitle={p.newWhy}
-          onClick={() => { if (p.newWhy === undefined) p.onNew(); }}
+          onClick={() => {
+            if (p.newWhy === undefined) p.onNew();
+          }}
         />
       </div>
 
@@ -176,20 +200,31 @@ export function SessionList(p: SessionListProps) {
         className="flex flex-1 flex-col gap-2 overflow-y-auto px-3 pb-4"
         data-session-scroll=""
         onKeyDown={rove}
-        onFocus={() => { inList.current = true; }}
+        onFocus={() => {
+          inList.current = true;
+        }}
         onBlur={(e) => {
           if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
           // A row removed while focused blurs on its way out: that is the
           // case the effect above repairs, so it does not count as leaving.
           const from = e.target;
-          queueMicrotask(() => { if (from.isConnected) inList.current = false; });
+          queueMicrotask(() => {
+            if (from.isConnected) inList.current = false;
+          });
         }}
       >
         {p.warning && (
           <div role="status" className="flex flex-col gap-2">
             <Callout tone="gold" variant="boxed" icon="unverified" text={p.warning} />
             <div className="flex justify-end">
-              <Button label="Retry" icon="retry" tone="ghost" size="sm" block={false} onClick={p.onRetry} />
+              <Button
+                label="Retry"
+                icon="retry"
+                tone="ghost"
+                size="sm"
+                block={false}
+                onClick={p.onRetry}
+              />
             </div>
           </div>
         )}
@@ -249,7 +284,11 @@ export function SessionList(p: SessionListProps) {
         {p.loading && empty ? (
           <Placeholder variant="loading" lines={3} bordered={false} pad={4} />
         ) : empty ? (
-          <Placeholder variant="empty" message={p.warning ? "No sessions available" : "No sessions yet"} icon="chat" />
+          <Placeholder
+            variant="empty"
+            message={p.warning ? "No sessions available" : "No sessions yet"}
+            icon="chat"
+          />
         ) : (
           groups.map((group) => (
             <section key={group.label} className="flex flex-col gap-1.5">
@@ -258,12 +297,39 @@ export function SessionList(p: SessionListProps) {
               </div>
               {group.sessions.map((session) => {
                 const tone: Tone | undefined =
-                  session.run === "streaming" ? "amber" : session.run === "queued" ? (session.note ? "red" : "amber") : undefined;
-                const subtitle = [session.from ? `from: ${session.from}` : null, session.when, session.cost].filter(Boolean).join(" · ");
-                const value = session.run === "streaming" ? "running" : session.run === "queued" ? "queued" : session.unseen ? "unseen"
-                  : session.draft !== undefined ? `draft · ${session.draft}` : undefined;
+                  session.run === "streaming"
+                    ? "amber"
+                    : session.run === "queued"
+                      ? session.note
+                        ? "red"
+                        : "amber"
+                      : undefined;
+                const subtitle = [
+                  session.from ? `from: ${session.from}` : null,
+                  session.when,
+                  session.cost,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                const value =
+                  session.run === "streaming"
+                    ? "running"
+                    : session.run === "queued"
+                      ? "queued"
+                      : session.unseen
+                        ? "unseen"
+                        : session.draft !== undefined
+                          ? `draft · ${session.draft}`
+                          : undefined;
                 return (
-                  <span key={session.id} title={session.note} className="flex items-stretch gap-1" data-session-row="" data-session-item="" data-session={session.id}>
+                  <span
+                    key={session.id}
+                    title={session.note}
+                    className="flex items-stretch gap-1"
+                    data-session-row=""
+                    data-session-item=""
+                    data-session={session.id}
+                  >
                     <span className="flex min-w-0 flex-1" data-session-main="">
                       <ListRow
                         variant="card"
@@ -271,7 +337,9 @@ export function SessionList(p: SessionListProps) {
                         iconTone={session.id === p.currentSessionId ? "teal" : "neutral"}
                         title={session.title || "Untitled"}
                         subtitle={subtitle}
-                        {...(session.draft !== undefined ? { name: `${session.title || "Untitled"}, has a draft. Open session.` } : {})}
+                        {...(session.draft !== undefined
+                          ? { name: `${session.title || "Untitled"}, has a draft. Open session.` }
+                          : {})}
                         value={value}
                         valueTone={tone ?? (session.unseen ? "teal" : undefined)}
                         selected={session.id === p.currentSessionId}
@@ -304,28 +372,60 @@ export function SessionList(p: SessionListProps) {
  * backend. Without another backend the item stays, announced as dimmed,
  * with its reason printed.
  */
-function SessionOverflow({ title, why, tabStop, onHandoff }: { title: string; why?: string; tabStop: boolean; onHandoff: () => void }) {
+function SessionOverflow({
+  title,
+  why,
+  tabStop,
+  onHandoff,
+}: {
+  title: string;
+  why?: string;
+  tabStop: boolean;
+  onHandoff: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const item = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (open) item.current?.focus(); }, [open]);
+  useEffect(() => {
+    if (open) item.current?.focus();
+  }, [open]);
   function close() {
     setOpen(false);
     trigger.current?.focus();
   }
   return (
     <span className="relative flex">
-      <IconButton ref={trigger} size="md" name={`More for ${title}`} icon="more"
-        haspopup="menu" expanded={open} controls={open ? menuId : undefined}
-        tabIndex={tabStop || open ? 0 : -1} onClick={() => setOpen((v) => !v)} />
+      <IconButton
+        ref={trigger}
+        size="md"
+        name={`More for ${title}`}
+        icon="more"
+        haspopup="menu"
+        expanded={open}
+        controls={open ? menuId : undefined}
+        tabIndex={tabStop || open ? 0 : -1}
+        onClick={() => setOpen((v) => !v)}
+      />
       {open ? (
         <div
           id={menuId}
           role="menu"
           aria-label={`Actions for ${title}`}
-          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); close(); } }}
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null) && e.relatedTarget !== trigger.current) setOpen(false); }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape" || e.key === "Tab") {
+              e.preventDefault();
+              close();
+            }
+          }}
+          onBlur={(e) => {
+            if (
+              !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+              e.relatedTarget !== trigger.current
+            )
+              setOpen(false);
+          }}
           className="bk-focus-clip absolute right-0 top-full z-popover mt-1 w-64 overflow-hidden rounded-xl border border-border bg-surface-raised shadow-2xl"
         >
           <button
@@ -334,12 +434,20 @@ function SessionOverflow({ title, why, tabStop, onHandoff }: { title: string; wh
             type="button"
             role="menuitem"
             aria-disabled={why ? true : undefined}
-            onClick={() => { if (why) return; setOpen(false); onHandoff(); }}
+            onClick={() => {
+              if (why) return;
+              setOpen(false);
+              onHandoff();
+            }}
             className="bk-row flex min-h-11 w-full flex-col items-start justify-center px-3 py-2 text-left text-sm text-foreground aria-disabled:text-muted-foreground"
-            style={{ "--hv-bg": why ? "transparent" : "var(--bk-hover-veil-strong)" } as CSSProperties}
+            style={
+              { "--hv-bg": why ? "transparent" : "var(--bk-hover-veil-strong)" } as CSSProperties
+            }
           >
             <span>Continue on another backend…</span>
-            {why ? <span className="font-mono text-[11px] text-muted-foreground">{why}</span> : null}
+            {why ? (
+              <span className="font-mono text-[11px] text-muted-foreground">{why}</span>
+            ) : null}
           </button>
         </div>
       ) : null}

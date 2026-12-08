@@ -38,7 +38,10 @@ const settle = () => new Promise((r) => setTimeout(r, 15));
 /** Wait until each session's turn has reached its prompt: it has acquired, subscribed and emitted session_info. */
 async function prompted(...controls: Array<{ promptCalls: unknown[] }>) {
   for (let spins = 0; controls.some((c) => c.promptCalls.length === 0); spins++) {
-    if (spins === 5_000) throw new Error(`${controls.filter((c) => c.promptCalls.length === 0).length} session(s) never reached their prompt`);
+    if (spins === 5_000)
+      throw new Error(
+        `${controls.filter((c) => c.promptCalls.length === 0).length} session(s) never reached their prompt`,
+      );
     await new Promise((r) => setTimeout(r, 1));
   }
   expect(controls.map((c) => c.promptCalls.length)).toEqual(controls.map(() => 1));
@@ -156,7 +159,9 @@ describe("pi backend — parallel sessions", () => {
       expect(combined).toEqual(["A:a1", "B:b1", "A:a2", "B:b2"]);
 
       for (const id of ["A", "B"]) {
-        expect(frames.filter((f) => f.type === "session_info").map((f) => f.sessionId)).toContain(id);
+        expect(frames.filter((f) => f.type === "session_info").map((f) => f.sessionId)).toContain(
+          id,
+        );
         expect(frames.filter((f) => f.type === "result").map((f) => f.sessionId)).toContain(id);
       }
     } finally {
@@ -190,7 +195,7 @@ describe("pi backend — parallel sessions", () => {
           sessionId: "S",
           signal: new AbortController().signal,
           bridge: mock2.bridge,
-        })
+        }),
       ).rejects.toBeInstanceOf(BackendBusyError);
       expect(mock2.emitted).toHaveLength(0);
 
@@ -207,7 +212,9 @@ describe("pi backend — parallel sessions", () => {
         signal: new AbortController().signal,
         bridge: mock3.bridge,
       });
-      expect(mock3.emitted.filter((f) => f.type === "result").map((f) => f.sessionId)).toEqual(["S"]);
+      expect(mock3.emitted.filter((f) => f.type === "result").map((f) => f.sessionId)).toEqual([
+        "S",
+      ]);
     } finally {
       brain.cleanup();
     }
@@ -239,17 +246,17 @@ describe("pi backend — parallel sessions", () => {
       expect(followCall?.opts?.streamingBehavior).toBe("followUp");
 
       // Unknown session → BackendRequestError, nothing delivered.
-      await expect(
-        backend.followUp!({ sessionId: "nope", prompt: "x" })
-      ).rejects.toBeInstanceOf(BackendRequestError);
+      await expect(backend.followUp!({ sessionId: "nope", prompt: "x" })).rejects.toBeInstanceOf(
+        BackendRequestError,
+      );
 
       // Drain the turn, then a follow-up on the now-idle session rejects too.
       f.control.setHang(false);
       c.abort();
       await turn;
-      await expect(
-        backend.followUp!({ sessionId: "F", prompt: "y" })
-      ).rejects.toBeInstanceOf(BackendRequestError);
+      await expect(backend.followUp!({ sessionId: "F", prompt: "y" })).rejects.toBeInstanceOf(
+        BackendRequestError,
+      );
     } finally {
       brain.cleanup();
     }
@@ -268,12 +275,12 @@ describe("pi backend — shared working-tree safety", () => {
       const turnA = createTurnContext();
       turnA.bridge = makeMockBridge().bridge; // allow
       const toolsA = Object.fromEntries(
-        createBrainTools({ brain: access, turn: turnA, lock }).map((t) => [t.name, t])
+        createBrainTools({ brain: access, turn: turnA, lock }).map((t) => [t.name, t]),
       );
       const turnB = createTurnContext();
       turnB.bridge = makeMockBridge().bridge; // allow
       const toolsB = Object.fromEntries(
-        createBrainTools({ brain: access, turn: turnB, lock }).map((t) => [t.name, t])
+        createBrainTools({ brain: access, turn: turnB, lock }).map((t) => [t.name, t]),
       );
 
       // Hold the CONTESTED file's key so writes targeting it park.
@@ -284,7 +291,7 @@ describe("pi backend — shared working-tree safety", () => {
         { path: "same.md", content: "A" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       await settle();
       // Blocked on the held key — the file does not exist yet.
@@ -296,7 +303,7 @@ describe("pi backend — shared working-tree safety", () => {
         { path: "other.md", content: "B" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(readFileSync(join(brain.root, "other.md"), "utf-8")).toBe("B");
 
@@ -306,7 +313,7 @@ describe("pi backend — shared working-tree safety", () => {
         { path: "seed.md" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(resultText(readRes)).toContain("hello read");
 
@@ -316,7 +323,7 @@ describe("pi backend — shared working-tree safety", () => {
         { command: "echo parallel-ok" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(resultText(bashRes)).toContain("parallel-ok");
 
@@ -338,7 +345,7 @@ describe("pi backend — shared working-tree safety", () => {
       const turn = createTurnContext();
       turn.bridge = makeMockBridge().bridge;
       const tools = Object.fromEntries(
-        createBrainTools({ brain: access, turn, lock }).map((t) => [t.name, t])
+        createBrainTools({ brain: access, turn, lock }).map((t) => [t.name, t]),
       );
 
       const release = await keyed.acquire(GIT_LOCK_KEY);
@@ -347,7 +354,7 @@ describe("pi backend — shared working-tree safety", () => {
         { command: "git add -A; touch git-ran" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       await settle();
       // Parked on the repo-git key: nothing has run.
@@ -359,7 +366,7 @@ describe("pi backend — shared working-tree safety", () => {
         { command: "echo free" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(resultText(echo)).toContain("free");
 
@@ -387,7 +394,7 @@ describe("pi backend — shared working-tree safety", () => {
 
       function makeToolSession(
         spec: { id: string; path: string; content: string },
-        toolkit: SessionToolkit
+        toolkit: SessionToolkit,
       ): PiSessionLike {
         const writeTool = toolkit.tools.find((t) => t.name === "write_file")!;
         const askTool = toolkit.tools.find((t) => t.name === "ask_user")!;
@@ -417,14 +424,14 @@ describe("pi backend — shared working-tree safety", () => {
               },
               undefined,
               undefined,
-              CTX
+              CTX,
             );
             await writeTool.execute(
               spec.id,
               { path: spec.path, content: spec.content },
               undefined,
               undefined,
-              CTX
+              CTX,
             );
           },
           async abort() {},

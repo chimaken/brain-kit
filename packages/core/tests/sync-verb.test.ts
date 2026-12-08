@@ -18,7 +18,9 @@ describe("sync verb selection", () => {
       const body = JSON.parse(result.stdout);
       expect(body.branch).toBe("main");
       expect(body.files.length).toBeGreaterThan(0);
-    } finally { cleanup(root); }
+    } finally {
+      cleanup(root);
+    }
   });
 
   test("`brain sync --json` with no verb is the bare sync, not a verb", async () => {
@@ -28,9 +30,16 @@ describe("sync verb selection", () => {
     const agentRunner: AgentRunner = {
       id: "stub",
       capabilities: { streaming: false, skills: true },
-      async run(prompt) { prompts.push(prompt); return ""; },
+      async run(prompt) {
+        prompts.push(prompt);
+        return "";
+      },
     };
-    const cli = { brain: { root: "/nonexistent-brain", config: null }, json: true, agentRunner } as never;
+    const cli = {
+      brain: { root: "/nonexistent-brain", config: null },
+      json: true,
+      agentRunner,
+    } as never;
     const lines: string[] = [];
     const log = console.log;
     console.log = (line: string) => lines.push(line);

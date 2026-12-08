@@ -26,7 +26,13 @@ export const Title = meta.story({});
  * `nav` and to nothing else — a rule under a destination title would say
  * something is scrolling beneath it when nothing is. */
 export const Nav = Title.extend({
-  args: { variant: "nav", title: "run #4c1", subtitle: "researcher · stalled", subTone: "red", meta: undefined },
+  args: {
+    variant: "nav",
+    title: "run #4c1",
+    subtitle: "researcher · stalled",
+    subTone: "red",
+    meta: undefined,
+  },
 });
 
 /** A decision screen opens with a sentence, which is what `hero` is for. */
@@ -34,7 +40,8 @@ export const Hero = Title.extend({
   args: {
     variant: "hero",
     title: "Four things need you",
-    description: "Two are edits, one is a fetch outside the envelope, and one is a question only you can answer.",
+    description:
+      "Two are edits, one is a fetch outside the envelope, and one is a question only you can answer.",
     meta: undefined,
   },
 });
@@ -42,12 +49,24 @@ export const Hero = Title.extend({
 /** The subtitle's dot breathes when something is live. It is a 5px `mark`, the
  * smallest in the kit. */
 export const LiveSubtitle = Title.extend({
-  args: { title: "Activity", subtitle: activityFooter, subDot: "amber", subPulse: true, meta: undefined },
+  args: {
+    title: "Activity",
+    subtitle: activityFooter,
+    subDot: "amber",
+    subPulse: true,
+    meta: undefined,
+  },
 });
 
 /** An avatar identifies a thread by who it is with. */
 export const WithAvatar = Title.extend({
-  args: { variant: "nav", avatarIcon: "agent", title: "Penelope", subtitle: "last spoke: 10 years ago", meta: undefined },
+  args: {
+    variant: "nav",
+    avatarIcon: "agent",
+    title: "Penelope",
+    subtitle: "last spoke: 10 years ago",
+    meta: undefined,
+  },
 });
 
 /**
@@ -55,7 +74,13 @@ export const WithAvatar = Title.extend({
  * the whole kit, spent on saying "this screen is a conversation".
  */
 export const Filament = Title.extend({
-  args: { title: "Brain", subtitle: "connected · 4,812 docs", subTone: "teal", filament: true, meta: undefined },
+  args: {
+    title: "Brain",
+    subtitle: "connected · 4,812 docs",
+    subTone: "teal",
+    filament: true,
+    meta: undefined,
+  },
 });
 
 /** Both trailing slots at once, which is where the meta/auto margin switch
@@ -72,7 +97,10 @@ export const Wide = Title.extend({ parameters: wide });
 export const DividerBelongsToNav = meta.story({
   args: { variant: "nav", title: "run #4c1" },
   render: (args) => (
-    <div data-testid="headers" style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
+    <div
+      data-testid="headers"
+      style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}
+    >
       <ScreenHeader {...args} />
       <ScreenHeader {...args} variant="title" />
       <ScreenHeader {...args} variant="hero" />
@@ -80,8 +108,15 @@ export const DividerBelongsToNav = meta.story({
     </div>
   ),
   play: async ({ canvas }) => {
-    const rules = [...canvas.getByTestId("headers").children].map((header) => getComputedStyle(header).borderBottomStyle);
-    await expect(rules, "nav ruled; title, hero and nav with divider: false not").toEqual(["solid", "none", "none", "none"]);
+    const rules = [...canvas.getByTestId("headers").children].map(
+      (header) => getComputedStyle(header).borderBottomStyle,
+    );
+    await expect(rules, "nav ruled; title, hero and nav with divider: false not").toEqual([
+      "solid",
+      "none",
+      "none",
+      "none",
+    ]);
   },
 });
 

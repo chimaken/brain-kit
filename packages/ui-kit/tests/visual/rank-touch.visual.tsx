@@ -9,7 +9,12 @@ import { AskUserRankCard } from "../../src/decisions/AskUserRankCard.js";
 import { rankingJourneys } from "../../fixtures/ranking.js";
 
 declare module "vitest/browser" {
-  interface BrowserCommands { rankTouch: (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", points: { x: number; y: number; id?: number }[]) => Promise<void>; }
+  interface BrowserCommands {
+    rankTouch: (
+      type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+      points: { x: number; y: number; id?: number }[],
+    ) => Promise<void>;
+  }
 }
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
@@ -20,15 +25,33 @@ async function mount(count = 5, cutoff?: number) {
   host.style.cssText = "width:288px;height:500px;overflow-y:auto;margin:16px";
   document.body.append(host);
   root = createRoot(host);
-  flushSync(() => root!.render(createElement("div", null,
-    createElement("div", { style: { height: 80 } }),
-    createElement(AskUserRankCard, { question: "Which crossing first?", items: rankingJourneys.slice(0, count), cutoff }),
-    createElement("div", { style: { height: 80 } }))));
+  flushSync(() =>
+    root!.render(
+      createElement(
+        "div",
+        null,
+        createElement("div", { style: { height: 80 } }),
+        createElement(AskUserRankCard, {
+          question: "Which crossing first?",
+          items: rankingJourneys.slice(0, count),
+          cutoff,
+        }),
+        createElement("div", { style: { height: 80 } }),
+      ),
+    ),
+  );
   await document.fonts.ready;
   return host;
 }
-afterEach(async () => { await commands.rankTouch("touchCancel", []); root?.unmount(); host?.remove(); root = undefined; host = undefined; });
-const order = () => [...host!.querySelectorAll<HTMLElement>("[data-rank-row]")].map((node) => node.dataset.rankRow);
+afterEach(async () => {
+  await commands.rankTouch("touchCancel", []);
+  root?.unmount();
+  host?.remove();
+  root = undefined;
+  host = undefined;
+});
+const order = () =>
+  [...host!.querySelectorAll<HTMLElement>("[data-rank-row]")].map((node) => node.dataset.rankRow);
 const ids = (count = 5) => rankingJourneys.slice(0, count).map((item) => item.id);
 function point(index: number) {
   const handle = host!.querySelectorAll<HTMLElement>("[data-rank-handle]")[index]!;

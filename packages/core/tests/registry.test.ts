@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import type { AgentRunner, CompletionProvider, EmbeddingProvider, Reranker } from "../src/lib/seams";
+import type {
+  AgentRunner,
+  CompletionProvider,
+  EmbeddingProvider,
+  Reranker,
+} from "../src/lib/seams";
 import {
   RERANKERS,
   rerankerKeyEnv,
@@ -25,7 +30,11 @@ describe("resolveEmbeddingProvider", () => {
   });
 
   test("model/dimensions overrides flow through to id + dimensions", () => {
-    const p = resolveEmbeddingProvider({ provider: "gemini", model: "custom-embed", dimensions: 768 });
+    const p = resolveEmbeddingProvider({
+      provider: "gemini",
+      model: "custom-embed",
+      dimensions: 768,
+    });
     expect(p.id).toBe("gemini:custom-embed");
     expect(p.dimensions).toBe(768);
   });
@@ -41,7 +50,9 @@ describe("resolveEmbeddingProvider", () => {
   });
 
   test("unknown built-in throws listing available names", () => {
-    expect(() => resolveEmbeddingProvider({ provider: "nope" })).toThrow(/Unknown embedding provider "nope"/);
+    expect(() => resolveEmbeddingProvider({ provider: "nope" })).toThrow(
+      /Unknown embedding provider "nope"/,
+    );
     expect(() => resolveEmbeddingProvider({ provider: "nope" })).toThrow(/gemini/);
   });
 });
@@ -95,9 +106,11 @@ describe("resolveCompletionProvider", () => {
 
   test("unknown built-in throws listing available names", () => {
     expect(() => resolveCompletionProvider({ provider: "nope" })).toThrow(
-      /Unknown completion provider "nope"/
+      /Unknown completion provider "nope"/,
     );
-    expect(() => resolveCompletionProvider({ provider: "nope" })).toThrow(/anthropic-haiku, gemini-flash/);
+    expect(() => resolveCompletionProvider({ provider: "nope" })).toThrow(
+      /anthropic-haiku, gemini-flash/,
+    );
   });
 });
 
@@ -131,7 +144,11 @@ describe("resolveAgentRunner", () => {
 
 describe("rerankers", () => {
   const KEY_ENV = "BRAIN_TEST_JEV_KEY_REGISTRY";
-  const custom: Reranker = { id: "custom:r", capabilities: { modes: ["fts"], network: false }, rerank: async () => [] };
+  const custom: Reranker = {
+    id: "custom:r",
+    capabilities: { modes: ["fts"], network: false },
+    rerank: async () => [],
+  };
   function withEnv<T>(vars: Record<string, string | undefined>, fn: () => T): T {
     const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
     const apply = (entries: Record<string, string | undefined>) => {
@@ -148,7 +165,8 @@ describe("rerankers", () => {
     }
   }
   const keyed = <T>(fn: () => T) => withEnv({ [KEY_ENV]: "k", BRAIN_RERANK_MODE: undefined }, fn);
-  const keyless = <T>(fn: () => T) => withEnv({ [KEY_ENV]: undefined, BRAIN_RERANK_MODE: undefined }, fn);
+  const keyless = <T>(fn: () => T) =>
+    withEnv({ [KEY_ENV]: undefined, BRAIN_RERANK_MODE: undefined }, fn);
   const cfg = { enabled: true, provider: "jev", apiKeyEnv: KEY_ENV };
 
   test("jev is the one built-in judgment reranker", () => {
@@ -181,12 +199,16 @@ describe("rerankers", () => {
     withEnv({ [KEY_ENV]: "k", BRAIN_RERANK_MODE: "none" }, () => {
       expect(selectReranker(cfg).rerank).toBe("none");
       expect(selectReranker(cfg, "heuristic").rerank).toBe("heuristic");
-      expect(selectReranker({ enabled: true, provider: "heuristic", apiKeyEnv: KEY_ENV }, "jev").rerank).toBe("jev");
+      expect(
+        selectReranker({ enabled: true, provider: "heuristic", apiKeyEnv: KEY_ENV }, "jev").rerank,
+      ).toBe("jev");
     });
   });
 
   test("an invalid BRAIN_RERANK_MODE is reported and ignored; an unknown request throws", () => {
-    const s = withEnv({ [KEY_ENV]: undefined, BRAIN_RERANK_MODE: "title" }, () => selectReranker({ provider: "heuristic" }));
+    const s = withEnv({ [KEY_ENV]: undefined, BRAIN_RERANK_MODE: "title" }, () =>
+      selectReranker({ provider: "heuristic" }),
+    );
     expect(s.rerank).toBe("heuristic");
     expect(s.warning).toMatch(/BRAIN_RERANK_MODE="title" is not one of none, heuristic, jev/);
     expect(() => selectReranker(cfg, "title")).toThrow(/Unknown rerank mode "title"/);
@@ -194,8 +216,14 @@ describe("rerankers", () => {
 
   test("a custom value is the default and needs no key; named modes still override it", () => {
     keyless(() => {
-      expect(selectReranker({ enabled: true, provider: custom })).toEqual({ rerank: "jev", reranker: custom, warning: undefined });
-      expect(selectReranker({ enabled: true, provider: custom }, "heuristic").rerank).toBe("heuristic");
+      expect(selectReranker({ enabled: true, provider: custom })).toEqual({
+        rerank: "jev",
+        reranker: custom,
+        warning: undefined,
+      });
+      expect(selectReranker({ enabled: true, provider: custom }, "heuristic").rerank).toBe(
+        "heuristic",
+      );
     });
   });
 
@@ -239,4 +267,3 @@ describe("rerankers", () => {
     expect(rerankerKeyEnv({ provider: "jev", apiKeyEnv: "X" })).toBe("X");
   });
 });
-

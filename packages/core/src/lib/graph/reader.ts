@@ -158,7 +158,7 @@ export class GraphReader {
 
   constructor(
     private readonly db: Database,
-    readonly profile: GraphProfile
+    readonly profile: GraphProfile,
   ) {}
 
   /** The node predicate over `documents d`. */
@@ -221,7 +221,9 @@ export class GraphReader {
   lookup(path: string): number | null {
     const key = this.profile.normalizePaths ? path.replace(/^\.?\//, "") : path;
     const row = this.db
-      .query<{ id: number }, [string]>(`SELECT d.id AS id FROM documents d WHERE ${this.scope} AND d.path = ?`)
+      .query<{ id: number }, [string]>(
+        `SELECT d.id AS id FROM documents d WHERE ${this.scope} AND d.path = ?`,
+      )
       .get(key);
     return row?.id ?? null;
   }
@@ -241,7 +243,7 @@ export class GraphReader {
           `SELECT DISTINCT l.source_id AS source, l.target_id AS target
   FROM links l
    WHERE l.source_id IN (${chunk.map(() => "?").join(", ")}) AND l.target_id IS NOT NULL AND l.target_id <> l.source_id
-   ORDER BY l.source_id, l.target_id`
+   ORDER BY l.source_id, l.target_id`,
         )
         .all(...chunk);
       for (const edge of rows) if (kept.has(edge.target)) edges.push(edge);
@@ -292,7 +294,11 @@ export class GraphReader {
 
   /** Whether `links` has the index `inNeighborSql` searches (schema 9 and later). */
   private hasInboundIndex(): boolean {
-    return this.db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_links_target_id'").get() !== null;
+    return (
+      this.db
+        .query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_links_target_id'")
+        .get() !== null
+    );
   }
 
   /** Depth 1..8, default 8. */
@@ -324,11 +330,11 @@ export class GraphReader {
     const rows =
       maxDepth === undefined
         ? this.derived<{ id: number; distance: number }>(
-            "SELECT document_id AS id, distance FROM graph_root_distances"
+            "SELECT document_id AS id, distance FROM graph_root_distances",
           )
         : this.derived<{ id: number; distance: number }>(
             "SELECT document_id AS id, distance FROM graph_root_distances WHERE distance <= ?",
-            [maxDepth]
+            [maxDepth],
           );
     return new Map(rows.map((row) => [row.id, row.distance]));
   }
@@ -366,13 +372,22 @@ export class GraphReader {
    * nonsense); over the edge cap, the edges whose weaker end ranks highest,
    * ties broken by (source, target).
    */
-  scene<N extends RankedNode>(nodes: N[], edges: GraphEdgeRecord[], nodeCap: number, walkTruncated = false): Scene<N> {
+  scene<N extends RankedNode>(
+    nodes: N[],
+    edges: GraphEdgeRecord[],
+    nodeCap: number,
+    walkTruncated = false,
+  ): Scene<N> {
     let truncated = false;
     let keptNodes = nodes;
     if (nodes.length > nodeCap) {
       truncated = true;
       keptNodes = [...nodes]
-        .sort((a, b) => Number(b.virtual ?? false) - Number(a.virtual ?? false) || (b.pagerank ?? 0) - (a.pagerank ?? 0))
+        .sort(
+          (a, b) =>
+            Number(b.virtual ?? false) - Number(a.virtual ?? false) ||
+            (b.pagerank ?? 0) - (a.pagerank ?? 0),
+        )
         .slice(0, nodeCap);
     }
     const ids = new Set(keptNodes.map((n) => n.id));
@@ -381,8 +396,14 @@ export class GraphReader {
       truncated = true;
       const rank = new Map(keptNodes.map((n) => [n.id, n.pagerank ?? 0]));
       keptEdges = keptEdges
-        .map((edge) => ({ edge, weight: Math.min(rank.get(edge.source) ?? 0, rank.get(edge.target) ?? 0) }))
-        .sort((a, b) => b.weight - a.weight || a.edge.source - b.edge.source || a.edge.target - b.edge.target)
+        .map((edge) => ({
+          edge,
+          weight: Math.min(rank.get(edge.source) ?? 0, rank.get(edge.target) ?? 0),
+        }))
+        .sort(
+          (a, b) =>
+            b.weight - a.weight || a.edge.source - b.edge.source || a.edge.target - b.edge.target,
+        )
         .slice(0, this.profile.sceneEdges)
         .map((entry) => entry.edge);
     }
@@ -395,7 +416,8 @@ export class GraphReader {
    * as no rows.
    */
   derived<T>(sql: string, params: (string | number)[] = []): T[] {
-    if (!this.profile.degradeDerived) return this.db.query<T, (string | number)[]>(sql).all(...params);
+    if (!this.profile.degradeDerived)
+      return this.db.query<T, (string | number)[]>(sql).all(...params);
     try {
       return this.db.prepare<T, (string | number)[]>(sql).all(...params);
     } catch {
@@ -407,12 +429,18 @@ export class GraphReader {
 /** `graph_root` metadata: an indexed path, or `virtual:<entry file>`. */
 export function parseGraphRootKey(raw: string | null | undefined): GraphRootKey | null {
   if (!raw) return null;
-  if (raw.startsWith(VIRTUAL_ROOT_PREFIX)) return { path: raw.slice(VIRTUAL_ROOT_PREFIX.length), virtual: true };
+  if (raw.startsWith(VIRTUAL_ROOT_PREFIX))
+    return { path: raw.slice(VIRTUAL_ROOT_PREFIX.length), virtual: true };
   return { path: raw, virtual: false };
 }
 
 /** Level by level from `start`, stopping at `maxDepth` hops or `budget` nodes. */
-function breadthFirst(start: number, maxDepth: number, budget: number, neighborsOf: (id: number) => number[]): Walk {
+function breadthFirst(
+  start: number,
+  maxDepth: number,
+  budget: number,
+  neighborsOf: (id: number) => number[],
+): Walk {
   const distances = new Map<number, number>([[start, 0]]);
   let frontier = [start];
   let depth = 0;

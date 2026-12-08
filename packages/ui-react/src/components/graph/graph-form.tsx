@@ -37,7 +37,10 @@ export function Segmented({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const active = Math.max(0, options.findIndex((o) => o.value === value));
+  const active = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
   return (
     <FilterRow
       items={options.map((o) => ({ label: o.label, onClick: () => onChange(o.value) }))}
@@ -131,7 +134,7 @@ export function DisabledToggleRow({
     <div
       className={cn(
         "flex min-h-14 w-full items-center justify-between gap-3 px-3.5 py-2.5",
-        !last && "border-b border-border"
+        !last && "border-b border-border",
       )}
       data-disabled-row=""
     >
@@ -139,7 +142,9 @@ export function DisabledToggleRow({
         <span id={id} className="text-[13px] text-foreground">
           {label}
         </span>
-        <span className="font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground">{reason}</span>
+        <span className="font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground">
+          {reason}
+        </span>
       </div>
       <Toggle on={false} tone={tone} labelledBy={id} disabled onClick={noop} />
     </div>

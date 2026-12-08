@@ -65,12 +65,10 @@ describe("alreadyWithinTarget", () => {
   });
 
   test("boundary values count as within", () => {
-    expect(
-      alreadyWithinTarget(SHARE_OPTIMIZED.maxBytes, SHARE_OPTIMIZED.maxEdge, 10)
-    ).toBe(true);
-    expect(
-      alreadyWithinTarget(SHARE_OPTIMIZED.maxBytes + 1, SHARE_OPTIMIZED.maxEdge, 10)
-    ).toBe(false);
+    expect(alreadyWithinTarget(SHARE_OPTIMIZED.maxBytes, SHARE_OPTIMIZED.maxEdge, 10)).toBe(true);
+    expect(alreadyWithinTarget(SHARE_OPTIMIZED.maxBytes + 1, SHARE_OPTIMIZED.maxEdge, 10)).toBe(
+      false,
+    );
   });
 });
 

@@ -25,9 +25,16 @@ export const MAX_DEADLINE_FACTOR = 100;
 
 /** A factor as the owner, the command line or the environment gives it. Anything else is refused, never read as one. */
 export function parseDeadlineFactor(value: unknown): number {
-  const factor = typeof value === "number" ? value : typeof value === "string" && /^[1-9]\d{0,2}$/.test(value) ? Number(value) : NaN;
+  const factor =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^[1-9]\d{0,2}$/.test(value)
+        ? Number(value)
+        : NaN;
   if (!Number.isSafeInteger(factor) || factor < 1 || factor > MAX_DEADLINE_FACTOR)
-    throw new Error(`The test deadline factor is a whole number from 1 to ${MAX_DEADLINE_FACTOR}: ${JSON.stringify(value)}`);
+    throw new Error(
+      `The test deadline factor is a whole number from 1 to ${MAX_DEADLINE_FACTOR}: ${JSON.stringify(value)}`,
+    );
   return factor;
 }
 
@@ -39,14 +46,20 @@ const runEnvironment = (): Readonly<Record<string, string | undefined>> =>
   import.meta.env ?? (typeof process === "undefined" ? {} : process.env);
 
 /** The factor of this process's run: one unless a loaded run set it. */
-export function deadlineFactor(env: Readonly<Record<string, string | undefined>> = runEnvironment()): number {
+export function deadlineFactor(
+  env: Readonly<Record<string, string | undefined>> = runEnvironment(),
+): number {
   const raw = env[DEADLINE_FACTOR_ENV];
   return raw === undefined || raw === "" ? 1 : parseDeadlineFactor(raw);
 }
 
 /** A watchdog's duration for this run: the written milliseconds times the run's factor. */
-export function watchdogMs(milliseconds: number, env: Readonly<Record<string, string | undefined>> = runEnvironment()): number {
-  if (!Number.isFinite(milliseconds) || milliseconds <= 0) throw new Error("A watchdog is a positive, finite number of milliseconds");
+export function watchdogMs(
+  milliseconds: number,
+  env: Readonly<Record<string, string | undefined>> = runEnvironment(),
+): number {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0)
+    throw new Error("A watchdog is a positive, finite number of milliseconds");
   return milliseconds * deadlineFactor(env);
 }
 
@@ -54,7 +67,11 @@ type Registrar = (...args: unknown[]) => unknown;
 
 const scaledOption = (value: unknown, factor: number): unknown => {
   if (typeof value === "number") return Number.isFinite(value) ? value * factor : value;
-  if (value !== null && typeof value === "object" && typeof (value as { timeout?: unknown }).timeout === "number") {
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    typeof (value as { timeout?: unknown }).timeout === "number"
+  ) {
     const timeout = (value as { timeout: number }).timeout;
     return { ...value, timeout: Number.isFinite(timeout) ? timeout * factor : timeout };
   }
@@ -72,16 +89,28 @@ const scaledOption = (value: unknown, factor: number): unknown => {
  * is every function-valued property (`test.only`, `test.skip.each`).
  */
 export function scaledRegistrar<T extends object>(target: T, factor: number, bodyFrom: number): T {
-  const targets = new WeakMap<object, object>(), proxies = new WeakMap<object, object>();
+  const targets = new WeakMap<object, object>(),
+    proxies = new WeakMap<object, object>();
   const wrap = (registrar: object): object => {
     const known = proxies.get(registrar);
     if (known) return known;
     const proxy = new Proxy(registrar, {
       apply(fn, self, args: unknown[]) {
         const body = args.findIndex((arg, index) => index >= bodyFrom && typeof arg === "function");
-        const scaled = body < 0 ? args : args.map((arg, index) => index >= bodyFrom && index !== body ? scaledOption(arg, factor) : arg);
+        const scaled =
+          body < 0
+            ? args
+            : args.map((arg, index) =>
+                index >= bodyFrom && index !== body ? scaledOption(arg, factor) : arg,
+              );
         // Bun checks the receiver's class, so a chained call needs the registrar itself, not its proxy.
-        const result = Reflect.apply(fn as Registrar, (self !== null && typeof self === "object" || typeof self === "function") ? targets.get(self) ?? self : self, scaled);
+        const result = Reflect.apply(
+          fn as Registrar,
+          (self !== null && typeof self === "object") || typeof self === "function"
+            ? (targets.get(self) ?? self)
+            : self,
+          scaled,
+        );
         return typeof result === "function" ? wrap(result) : result;
       },
       get(fn, key) {
@@ -92,13 +121,15 @@ export function scaledRegistrar<T extends object>(target: T, factor: number, bod
         return own && "value" in own && !own.configurable && !own.writable ? value : wrap(value);
       },
     });
-    targets.set(proxy, registrar); proxies.set(registrar, proxy);
+    targets.set(proxy, registrar);
+    proxies.set(registrar, proxy);
     return proxy;
   };
   return wrap(target) as T;
 }
 
-const TESTS = ["test", "it"] as const, HOOKS = ["beforeAll", "beforeEach", "afterAll", "afterEach"] as const;
+const TESTS = ["test", "it"] as const,
+  HOOKS = ["beforeAll", "beforeEach", "afterAll", "afterEach"] as const;
 
 /**
  * A copy of a `bun:test` module whose registrars multiply explicit timeouts by
@@ -107,13 +138,17 @@ const TESTS = ["test", "it"] as const, HOOKS = ["beforeAll", "beforeEach", "afte
  * before the copy replaces the module: afterwards the module's own bindings
  * are the scaled ones, and a wrapper that looked itself up would never return.
  */
-export function scaledTestModule(real: Readonly<Record<string, unknown>>, factor: number): Record<string, unknown> {
+export function scaledTestModule(
+  real: Readonly<Record<string, unknown>>,
+  factor: number,
+): Record<string, unknown> {
   parseDeadlineFactor(factor);
   const scaled: Record<string, unknown> = { ...real };
   for (const name of TESTS) scaled[name] = scaledRegistrar(real[name] as object, factor, 1);
   for (const name of HOOKS) scaled[name] = scaledRegistrar(real[name] as object, factor, 0);
   const setDefault = real.setDefaultTimeout as (milliseconds: number) => void;
-  scaled.setDefaultTimeout = (milliseconds: number) => setDefault(Number.isFinite(milliseconds) ? milliseconds * factor : milliseconds);
+  scaled.setDefaultTimeout = (milliseconds: number) =>
+    setDefault(Number.isFinite(milliseconds) ? milliseconds * factor : milliseconds);
   if ("default" in real) scaled.default = scaled;
   return scaled;
 }

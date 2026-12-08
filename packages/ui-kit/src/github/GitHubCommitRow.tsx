@@ -43,11 +43,23 @@ export function GitHubCommitRow(p: GitHubCommitRowProps) {
   // the whole message when the subject itself was cut.
   const rest = subject !== first ? message : newline === -1 ? "" : message.slice(newline).trim();
   const expandable = rest !== "";
-  const who = p.author === null ? "unknown author" : p.author.login === null ? "@ghost" : `@${p.author.login}`;
+  const who =
+    p.author === null
+      ? "unknown author"
+      : p.author.login === null
+        ? "@ghost"
+        : `@${p.author.login}`;
 
   const lines = (
     <>
-      <span style={{ display: "block", font: `500 12.5px/1.4 ${font.body}`, color: color.ink, overflowWrap: "anywhere" }}>
+      <span
+        style={{
+          display: "block",
+          font: `500 12.5px/1.4 ${font.body}`,
+          color: color.ink,
+          overflowWrap: "anywhere",
+        }}
+      >
         <Field>{subject}</Field>
       </span>
       <span style={{ ...META, display: "block" }}>
@@ -58,7 +70,10 @@ export function GitHubCommitRow(p: GitHubCommitRowProps) {
   );
 
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }} data-github-commit="">
+    <div
+      style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}
+      data-github-commit=""
+    >
       <div style={{ flex: 1, minWidth: 0 }}>
         {expandable ? (
           <button
@@ -67,7 +82,17 @@ export function GitHubCommitRow(p: GitHubCommitRowProps) {
             aria-expanded={open}
             aria-controls={panel}
             onClick={() => setOpen(!open)}
-            style={{ display: "block", width: "100%", minHeight: 44, padding: "4px 0", textAlign: "start", background: "transparent", border: "none", cursor: "pointer", borderRadius: 6 }}
+            style={{
+              display: "block",
+              width: "100%",
+              minHeight: 44,
+              padding: "4px 0",
+              textAlign: "start",
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              borderRadius: 6,
+            }}
           >
             {lines}
           </button>
@@ -75,7 +100,16 @@ export function GitHubCommitRow(p: GitHubCommitRowProps) {
           <div style={{ padding: "4px 0" }}>{lines}</div>
         )}
         {expandable && open ? (
-          <pre id={panel} style={{ margin: "4px 0 6px", whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: `400 11.5px/1.55 ${font.mono}`, color: color.inkDim }}>
+          <pre
+            id={panel}
+            style={{
+              margin: "4px 0 6px",
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              font: `400 11.5px/1.55 ${font.mono}`,
+              color: color.inkDim,
+            }}
+          >
             <bdi>{bound(rest, COMMIT_MESSAGE_MAX)}</bdi>
           </pre>
         ) : null}

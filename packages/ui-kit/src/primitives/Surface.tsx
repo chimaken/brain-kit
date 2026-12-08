@@ -57,13 +57,37 @@ interface ToneSkin {
  * colour and its border is the in-card hairline, not the card edge. Both
  * deliberate, and both resolved in `theme.css` rather than here. */
 const TONES: Record<Tone, ToneSkin> = {
-  amber: { fg: accent.amber.ink, border: token("surface-border-amber"), tint: token("surface-tint-amber") },
-  gold: { fg: accent.gold.ink, border: token("surface-border-gold"), tint: token("surface-tint-gold") },
-  teal: { fg: accent.teal.ink, border: token("surface-border-teal"), tint: token("surface-tint-teal") },
-  purple: { fg: accent.purple.ink, border: token("surface-border-purple"), tint: token("surface-tint-purple") },
-  blue: { fg: accent.blue.ink, border: token("surface-border-blue"), tint: token("surface-tint-blue") },
+  amber: {
+    fg: accent.amber.ink,
+    border: token("surface-border-amber"),
+    tint: token("surface-tint-amber"),
+  },
+  gold: {
+    fg: accent.gold.ink,
+    border: token("surface-border-gold"),
+    tint: token("surface-tint-gold"),
+  },
+  teal: {
+    fg: accent.teal.ink,
+    border: token("surface-border-teal"),
+    tint: token("surface-tint-teal"),
+  },
+  purple: {
+    fg: accent.purple.ink,
+    border: token("surface-border-purple"),
+    tint: token("surface-tint-purple"),
+  },
+  blue: {
+    fg: accent.blue.ink,
+    border: token("surface-border-blue"),
+    tint: token("surface-tint-blue"),
+  },
   red: { fg: accent.red.ink, border: token("surface-border-red"), tint: token("surface-tint-red") },
-  neutral: { fg: accent.neutral.ink, border: token("surface-border-neutral"), tint: token("surface-tint-neutral") },
+  neutral: {
+    fg: accent.neutral.ink,
+    border: token("surface-border-neutral"),
+    tint: token("surface-tint-neutral"),
+  },
 };
 
 /** Hover only. Same seven names as `TONES`, one step up, resolved in
@@ -107,7 +131,9 @@ export function Surface(p: SurfaceProps) {
     cursor: p.onClick ? "pointer" : "default",
     // The tone's tint one step up. Neutral resolves to `raised`, which is
     // D20's literal "surface one step up".
-    ...({ "--hv-bg": p.onClick ? HOVER_TINTS[p.tone || "neutral"] || HOVER_TINTS.neutral : undefined } as CSSProperties),
+    ...({
+      "--hv-bg": p.onClick ? HOVER_TINTS[p.tone || "neutral"] || HOVER_TINTS.neutral : undefined,
+    } as CSSProperties),
   };
   const head: CSSProperties = {
     display: "flex",
@@ -126,7 +152,11 @@ export function Surface(p: SurfaceProps) {
     color: color.inkMute,
     fontWeight: 500,
   };
-  const body: CSSProperties = { padding: pad, paddingTop: p.label ? 9 : pad, ...(pad === 0 ? { borderRadius: "inherit" } : {}) };
+  const body: CSSProperties = {
+    padding: pad,
+    paddingTop: p.label ? 9 : pad,
+    ...(pad === 0 ? { borderRadius: "inherit" } : {}),
+  };
 
   const act = Boolean(p.onClick);
 
@@ -147,12 +177,16 @@ export function Surface(p: SurfaceProps) {
     >
       {p.label ? (
         <div style={head}>
-          {p.labelIcon ? <Icon icon={p.labelIcon} size={12} color={toned ? t.fg : color.inkMute} /> : null}
+          {p.labelIcon ? (
+            <Icon icon={p.labelIcon} size={12} color={toned ? t.fg : color.inkMute} />
+          ) : null}
           {p.label}
           {p.meta ? <span style={metaStyle}>{p.meta}</span> : null}
         </div>
       ) : null}
-      <div style={body} className={pad === 0 ? "bk-focus-clip" : undefined}>{p.children ?? null}</div>
+      <div style={body} className={pad === 0 ? "bk-focus-clip" : undefined}>
+        {p.children ?? null}
+      </div>
     </div>
   );
 }
