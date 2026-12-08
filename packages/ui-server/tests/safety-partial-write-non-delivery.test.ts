@@ -920,18 +920,23 @@ test("governed Pi worker RPC settles sole-admission partial-write fetch denial a
       relayed: false,
       agentDir: f.root,
       agentFiles: {},
-      live: () => controller.signal.throwIfAborted(),
+      live: () => {
+        if (controller.signal.aborted)
+          throw new Error("Pi worker RPC refused: turn is inactive, cancelled or revoked.");
+      },
     } as never);
 
-    const answer = await dispatch({
+    const rejected = await dispatch({
       type: "rpc",
       id: 1,
       method: "permission",
       toolCallId: "fetch",
       toolName: "WebFetch",
       input: { url: "https://ithaca.example/harbour" },
-    });
-    expect(answer, "PI_WORKER_RPC_RETURNS_DENY_DESPITE_ABORT").toMatchObject({ behavior: "deny" });
+    }).catch((error: Error) => error);
+    expect((rejected as Error).message, "PI_WORKER_RPC_REJECTS_AFTER_STOP_ABORT").toContain(
+      "inactive, cancelled or revoked",
+    );
     expect(controller.signal.aborted).toBe(true);
 
     clearObligationFailure(f);

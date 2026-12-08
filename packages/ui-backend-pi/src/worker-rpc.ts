@@ -220,6 +220,11 @@ async function syncAuth(
   return { ok: true };
 }
 
+/** Marks a permission RPC that the host explicitly denied before `live()` rejected it. */
+class DeniedBeforeLiveError {
+  constructor(readonly cause: unknown) {}
+}
+
 /** Decides one tool call: application tools defer to the server route, every other tool to the gate. */
 async function permission(
   msg: PiWorkerRpc,
@@ -265,7 +270,14 @@ async function permission(
     msg.input,
     msg.toolCallId,
   );
-  if (decision.behavior !== "allow") return decision;
+  if (decision.behavior !== "allow") {
+    try {
+      live();
+    } catch (error) {
+      throw new DeniedBeforeLiveError(error);
+    }
+    return decision;
+  }
   live();
   const input = decision.updatedInput ?? msg.input;
   return permit(
@@ -620,7 +632,9 @@ export function createPiWorkerRpcDispatcher(
     const done = permission?.trackHook?.(msg.toolCallId);
     const refuse = <T>(outcome: Promise<T>): Promise<T> =>
       (!permission
-        ? outcome
+        ? outcome.catch((error) => {
+            throw error instanceof DeniedBeforeLiveError ? error.cause : error;
+          })
         : outcome.then(
             async (answer) => {
               if ((answer as { behavior?: string } | null)?.behavior !== "allow")
@@ -628,8 +642,10 @@ export function createPiWorkerRpcDispatcher(
               return answer;
             },
             async (error) => {
-              await permission.refused!(msg.toolCallId);
-              throw error;
+              const denied = error instanceof DeniedBeforeLiveError;
+              if (denied) await permission.refused!(msg.toolCallId, true);
+              else await permission.refused!(msg.toolCallId);
+              throw denied ? error.cause : error;
             },
           )
       ).finally(() => done?.());
