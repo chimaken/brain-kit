@@ -215,11 +215,13 @@ a person or an agent rather than about labels, so the script reads them and
 leaves them alone. `.github/workflows/project-sync.yml` runs it with `--apply`:
 
 - When a brain-kit issue is opened, edited, labelled, unlabelled, closed or
-  reopened, it syncs that issue (`--issue`). When the issue is closed, it also
-  syncs the open issues that name it in a `Blocked by` line, so they unblock
-  straight away.
-- When a same-repository PR is opened, edited, closed or reopened, it syncs the
-  issues the PR says it closes (`--pr`).
+  reopened, or a same-repository PR is opened, edited, closed or reopened, it
+  catches up (`--catch-up`): it syncs every brain-kit issue updated since the
+  last successful run, and the issues each PR updated since then says it
+  closes. A closed issue among them also syncs the open issues that name it in
+  a `Blocked by` line, so they unblock straight away. More than 100 changed
+  targets, no earlier successful run, or a sweep cancelled since then makes it
+  the full sweep instead.
 - Once a day, and on `gh workflow run project-sync`, it runs the full sweep.
   That covers the two template repositories, whose events do not reach this
   workflow, and anything an event run missed.
@@ -239,9 +241,11 @@ An event run costs a few GraphQL points. The full sweep costs about 520 of the
 account's 5,000 per hour, so it is not run per event. A label change reaches
 the board through event runs without anyone running anything. Issue events,
 PR events and sweeps share one concurrency group, so
-only one apply runs at a time across the board. `queue: max` retains up to 100
-pending runs; excess runs are cancelled and the daily or on-demand sweep
-recovers their changes. Each run reads current issue state when it executes.
+only one apply runs at a time across the board, and at most one run waits
+behind it: a newer event cancels the waiting run. That loses nothing, because
+the run that replaced it catches up on everything since the last successful
+run, and does the full sweep if the cancelled run was a sweep. Each run reads
+current issue state when it executes.
 Do not run `--apply` from a terminal while the workflow exists: that bypasses
 its serialization and can post a duplicate notice. The dry run is safe from
 anywhere.

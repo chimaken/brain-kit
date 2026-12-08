@@ -75,7 +75,7 @@ const MAY_NAME_THE_PRIVATE_REPO = [
  */
 const RECORDED: Record<string, string> = {
   "scripts/check-citations.ts": "5148c78e4bb471b5",
-  "scripts/sync-project.ts": "4b5aaec7ab747855",
+  "scripts/sync-project.ts": "df9e3f2bafde3e6b",
   "tests/decision-citations.test.ts": "4ea2789ecbc826e6",
   "scripts/tests/project-blockers.test.ts": "bdc7678bbe3254d8",
   "tests/labels.test.ts": "57c4450b60b9bd93",

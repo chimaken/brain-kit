@@ -5,7 +5,16 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { OPEN_ISSUE_LIMIT, REPOS, isOwnNotice, main, runtime } from "../sync-project.ts";
+import {
+  CANCELLED_SWEEPS_JQ,
+  CATCH_UP_LIMIT,
+  OPEN_ISSUE_LIMIT,
+  REPOS,
+  UPDATED_JQ,
+  isOwnNotice,
+  main,
+  runtime,
+} from "../sync-project.ts";
 
 interface FakeIssue {
   repo: string;
@@ -18,6 +27,21 @@ interface FakeIssue {
   /** For a pull request: whether a closed one merged. */
   merged?: boolean;
   parent?: { repo: string; number: number };
+  /** When the issue last changed; defaults to after every run. */
+  updatedAt?: string;
+}
+interface FakePr {
+  repo: string;
+  number: number;
+  body: string;
+  updatedAt?: string;
+}
+/** A project-sync workflow run, as the Actions API lists it. */
+interface FakeRun {
+  id: number;
+  event: string;
+  createdAt: string;
+  conclusion?: "success" | "failure" | "cancelled";
 }
 interface FakeItem {
   id: string;
@@ -66,6 +90,9 @@ const STATE_JQ =
 const COMMENTS_JQ = ".[].body | @json";
 const DEPENDANTS_JQ = ".[] | select(.pull_request | not) | {number, body} | @json";
 const PR_BODY_JQ = '.body // ""';
+const LAST_SUCCESS_JQ = '.workflow_runs[0].created_at // ""';
+const RECENTLY = "2026-07-12T09:00:00Z";
+const RUNS = `repos/schlessera/brain-kit/actions/workflows/project-sync.yml/runs`;
 
 /** A board and a tracker behind the exact `gh` calls the script makes. */
 class FakeGitHub {
@@ -73,10 +100,14 @@ class FakeGitHub {
   calls: string[][] = [];
   writes: string[] = [];
   comments = new Map<string, string[]>();
+  /** Earlier runs of the workflow; by default one success before every change. */
+  runs: FakeRun[] = [
+    { id: 1, event: "issues", createdAt: "2026-07-12T08:00:00Z", conclusion: "success" },
+  ];
   constructor(
     public issues: FakeIssue[],
     public items: FakeItem[] = [],
-    public prs: { repo: string; number: number; body: string }[] = [],
+    public prs: FakePr[] = [],
   ) {}
 
   private issue(repo: string, n: number) {
@@ -251,6 +282,31 @@ class FakeGitHub {
     }
     if (a === "api" && b === "--paginate") {
       const path = args[2]!;
+      const cancelled = /^(.+)\?status=cancelled&created=%3E%3D([^&]+)&per_page=100$/.exec(path);
+      if (cancelled?.[1] === RUNS) {
+        need("--jq", CANCELLED_SWEEPS_JQ);
+        return this.runs
+          .filter((r) => r.conclusion === "cancelled" && r.createdAt >= cancelled[2]!)
+          .filter((r) => r.event === "schedule" || r.event === "workflow_dispatch")
+          .map((r) => String(r.id))
+          .join("\n");
+      }
+      const since = /^repos\/(.+)\/issues\?state=all&since=([^&]+)&per_page=100$/.exec(path);
+      if (since) {
+        need("--jq", UPDATED_JQ);
+        const [, repo, from] = since as unknown as [string, string, string];
+        const changed = (at?: string) => (at ?? RECENTLY) >= from;
+        return [
+          ...this.issues
+            .filter((i) => i.repo === repo && changed(i.updatedAt))
+            .map((i) => ({ number: i.number, pr: i.pr === true, body: i.body ?? "" })),
+          ...this.prs
+            .filter((p) => p.repo === repo && changed(p.updatedAt))
+            .map((p) => ({ number: p.number, pr: true, body: p.body })),
+        ]
+          .map((x) => JSON.stringify(x))
+          .join("\n");
+      }
       const sub = /^repos\/(.+)\/issues\/(\d+)\/sub_issues$/.exec(path);
       if (sub) {
         need("--jq", ".[].html_url");
@@ -273,6 +329,11 @@ class FakeGitHub {
         return (this.comments.get(`${comments[1]}#${comments[2]}`) ?? [])
           .map((c) => JSON.stringify(c))
           .join("\n");
+    }
+    if (a === "api" && b === `${RUNS}?status=success&per_page=1`) {
+      need("--jq", LAST_SUCCESS_JQ);
+      const done = this.runs.filter((r) => r.conclusion === "success");
+      return `${done.sort((x, y) => y.id - x.id)[0]?.createdAt ?? ""}\n`;
     }
     if (a === "api" && b) {
       const sub = /^repos\/(.+)\/issues\/(\d+)\/sub_issues$/.exec(b);
@@ -785,6 +846,130 @@ describe("the per-event path", () => {
   });
 });
 
+describe("the catch-up path", () => {
+  const sweptBoard = (fake: FakeGitHub) =>
+    fake.calls.some((c) => c[0] === "project" && c[1] === "list");
+
+  test("syncs what changed since the last successful run, and nothing older", async () => {
+    const fake = new FakeGitHub(
+      [
+        { repo: KIT, number: 1, labels: ["agent-ready"] },
+        { repo: KIT, number: 2, labels: ["agent-ready"], updatedAt: "2026-07-12T07:00:00Z" },
+        { repo: KIT, number: 3, labels: ["agent-ready"], updatedAt: "2026-07-12T07:00:00Z" },
+        // Inside the clock-skew margin before the last success.
+        { repo: KIT, number: 4, labels: ["agent-ready"], updatedAt: "2026-07-12T07:59:00Z" },
+      ],
+      [
+        { id: "i1", url: url(KIT, 1), Status: "Backlog" },
+        { id: "i2", url: url(KIT, 2), Status: "Backlog" },
+        { id: "i3", url: url(KIT, 3), Status: "Ready" },
+        { id: "i4", url: url(KIT, 4), Status: "Backlog" },
+      ],
+      [
+        { repo: KIT, number: 40, body: "Closes #3" },
+        { repo: KIT, number: 41, body: "Closes #2", updatedAt: "2026-07-12T07:00:00Z" },
+      ],
+    );
+    const { code, out } = await run(fake, ["--apply", "--catch-up", KIT]);
+    expect(code).toBe(0);
+    expect(out).toContain("catching up 3 target(s) updated since 2026-07-12T07:58:00Z");
+    expect(fake.writes.sort()).toEqual([
+      `set ${url(KIT, 1)} Status=Ready`,
+      `set ${url(KIT, 3)} Status=In review`,
+      `set ${url(KIT, 4)} Status=Ready`,
+    ]);
+    expect(sweptBoard(fake)).toBe(false);
+  });
+
+  test("a closed issue among the changes unblocks what it was blocking", async () => {
+    const fake = new FakeGitHub(
+      [
+        { repo: KIT, number: 566, state: "closed" },
+        {
+          repo: KIT,
+          number: 567,
+          labels: ["agent-ready", "blocked"],
+          body: "Blocked by #566",
+          updatedAt: "2026-07-12T07:00:00Z",
+        },
+      ],
+      [{ id: "dependent", url: url(KIT, 567), Status: "Backlog" }],
+    );
+    expect((await run(fake, ["--apply", "--catch-up", KIT])).code).toBe(0);
+    expect(fake.items[0]!.Status).toBe("Ready");
+    expect(fake.issues[1]!.labels).not.toContain("blocked");
+  });
+
+  test("a sweep cancelled since the last success makes it a full sweep", async () => {
+    const fake = new FakeGitHub(
+      [{ repo: "schlessera/brain-template", number: 1, labels: ["agent-ready"] }],
+      [{ id: "t1", url: url("schlessera/brain-template", 1), Status: "Backlog" }],
+    );
+    fake.runs.push({
+      id: 2,
+      event: "schedule",
+      createdAt: "2026-07-12T08:30:00Z",
+      conclusion: "cancelled",
+    });
+    const { code, out } = await run(fake, ["--apply", "--catch-up", KIT]);
+    expect(code).toBe(0);
+    expect(out).toContain("full sweep: a sweep since 2026-07-12T07:58:00Z was cancelled");
+    expect(sweptBoard(fake)).toBe(true);
+    expect(fake.items[0]!.Status).toBe("Ready");
+  });
+
+  test("a cancelled event run, or a sweep cancelled before the last success, is no sweep", async () => {
+    const fake = new FakeGitHub([]);
+    fake.runs.push(
+      {
+        id: 0,
+        event: "workflow_dispatch",
+        createdAt: "2026-07-12T07:00:00Z",
+        conclusion: "cancelled",
+      },
+      { id: 2, event: "issues", createdAt: "2026-07-12T08:30:00Z", conclusion: "cancelled" },
+      { id: 3, event: "schedule", createdAt: "2026-07-12T08:40:00Z", conclusion: "failure" },
+    );
+    const { code, out } = await run(fake, ["--apply", "--catch-up", KIT]);
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("nothing to sync");
+    expect(sweptBoard(fake)).toBe(false);
+    // Nothing changed, so not even the epics' membership is read.
+    expect(fake.calls.some((c) => c.join(" ").includes("sub_issues"))).toBe(false);
+  });
+
+  test("with no successful run to start from, it is a full sweep", async () => {
+    const fake = new FakeGitHub([]);
+    fake.runs = [
+      { id: 1, event: "issues", createdAt: "2026-07-12T08:00:00Z", conclusion: "failure" },
+    ];
+    const { code, out } = await run(fake, ["--apply", "--catch-up", KIT]);
+    expect(code).toBe(0);
+    expect(out).toContain("full sweep: no earlier successful run");
+    expect(sweptBoard(fake)).toBe(true);
+  });
+
+  test("more changed targets than the limit make it a full sweep", async () => {
+    const many = Array.from({ length: CATCH_UP_LIMIT + 1 }, (_, k) => ({
+      repo: KIT,
+      number: k + 1,
+    }));
+    const fake = new FakeGitHub(many);
+    const { code, out } = await run(fake, ["--catch-up", KIT]);
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain(`full sweep: ${CATCH_UP_LIMIT + 1} targets changed since`);
+    expect(sweptBoard(fake)).toBe(true);
+  });
+
+  test("refuses a repository outside the board without reading it", async () => {
+    const fake = new FakeGitHub([]);
+    const { code, err } = await run(fake, ["--apply", "--catch-up", "someone/elsewhere"]);
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain("not one of the board's repositories");
+    expect(fake.calls.some((c) => c.join(" ").includes("elsewhere"))).toBe(false);
+  });
+});
+
 interface SyncWorkflow {
   concurrency: { group: string; queue?: "single" | "max"; "cancel-in-progress": boolean };
   on: Record<string, unknown>;
@@ -817,8 +1002,12 @@ function workflowGroup(group: string, event: SyncEvent, target: number): string 
 /** One running task per resolved group. Default single-pending replacement
  * and max's bounded queue follow the provider's documented behavior.
  */
-function workflowQueue(config: SyncWorkflow["concurrency"]) {
+function workflowQueue(
+  config: SyncWorkflow["concurrency"],
+  onCancel: (event: SyncEvent) => void = () => {},
+) {
   type Task = {
+    event: SyncEvent;
     work: () => Promise<number>;
     resolve: (value: number | "cancelled") => void;
     reject: (error: unknown) => void;
@@ -830,13 +1019,16 @@ function workflowQueue(config: SyncWorkflow["concurrency"]) {
       const group = groups.get(key) ?? { busy: false, pending: [] };
       groups.set(key, group);
       if (group.busy && config.queue !== "max") {
-        for (const replaced of group.pending.splice(0)) replaced.resolve("cancelled");
+        for (const replaced of group.pending.splice(0)) {
+          onCancel(replaced.event);
+          replaced.resolve("cancelled");
+        }
       }
       if (group.pending.length >= 100) {
         resolve("cancelled");
         return;
       }
-      group.pending.push({ work, resolve, reject });
+      group.pending.push({ event, work, resolve, reject });
       const next = () => {
         const task = group.pending.shift();
         if (!task) {
@@ -861,7 +1053,7 @@ function workflowArgs(
 ): string[] {
   const step = workflow.jobs.sync.steps.find((s) => s.run && s.if?.includes(`'${event}'`));
   if (!step?.run) throw new Error(`no sync step for ${event}`);
-  const command = step.run.replace('"$TARGET"', `${KIT}#${target}`);
+  const command = step.run.replace('"$TARGET"', `${KIT}#${target}`).replace('"$REPO"', KIT);
   const argv = command.split(/\s+/).slice(2);
   return apply ? argv : argv.filter((arg) => arg !== "--apply");
 }
@@ -955,42 +1147,84 @@ describe("project-sync workflow publication", () => {
     },
   );
 
-  test("queued issue, PR and both sweep paths retain unrelated pending work", async () => {
-    const workflow = await syncWorkflow();
-    const fake = dependentFixture();
-    fake.issues.push({ repo: KIT, number: 568, labels: ["agent-ready"] });
-    fake.items.push({ id: "unrelated", url: url(KIT, 568), Status: "Backlog" });
-    connect(fake);
-    const started = latch();
+  /** Holds the first run just after it listed what changed, so a test can
+   * change the tracker and queue events while that run is in progress. */
+  function holdAfterListing(fake: FakeGitHub) {
+    const listed = latch();
     const release = latch();
     let held = false;
     runtime.gh = async (args) => {
-      if (!held) {
+      const answer = await fake.gh(args);
+      if (!held && args[2]?.startsWith(`repos/${KIT}/issues?state=all&since=`)) {
         held = true;
-        started.release();
+        listed.release();
         await release.promise;
       }
-      return fake.gh(args);
+      return answer;
     };
-    const enqueue = workflowQueue(workflow.concurrency);
+    return { listed: listed.promise, release: release.release };
+  }
+  const recordCancel = (fake: FakeGitHub) => (event: SyncEvent) =>
+    fake.runs.push({
+      id: fake.runs.length + 1,
+      event,
+      createdAt: RECENTLY,
+      conclusion: "cancelled",
+    });
+
+  test("keeps one run pending, and it catches up the events it replaced", async () => {
+    const workflow = await syncWorkflow();
+    expect(workflow.concurrency.queue).toBeUndefined();
+    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+    const fake = dependentFixture();
+    connect(fake);
+    const hold = holdAfterListing(fake);
+    const enqueue = workflowQueue(workflow.concurrency, recordCancel(fake));
     const first = enqueue("issues", 566, () => main(workflowArgs(workflow, "issues", 566)));
-    await started.promise;
+    await hold.listed;
+    // Labelled while the first run is past its listing: only a later run sees it.
+    fake.issues.push({ repo: KIT, number: 568, labels: ["agent-ready"] });
+    fake.items.push({ id: "unrelated", url: url(KIT, 568), Status: "Backlog" });
     const pending = [
       enqueue("issues", 568, () => main(workflowArgs(workflow, "issues", 568))),
-      ...EVENTS.slice(1).map((event) =>
-        enqueue(event, targetFor(event), () =>
-          main(workflowArgs(workflow, event, targetFor(event))),
-        ),
-      ),
+      enqueue("pull_request", 716, () => main(workflowArgs(workflow, "pull_request", 716))),
+      enqueue("issues", 567, () => main(workflowArgs(workflow, "issues", 567))),
     ];
-    release.release();
-    expect(await Promise.all([first, ...pending])).toEqual([0, 0, 0, 0, 0]);
+    hold.release();
+    expect(await Promise.all([first, ...pending])).toEqual([0, "cancelled", "cancelled", 0]);
     expect(fake.items.find((i) => i.id === "unrelated")!.Status).toBe("Ready");
+    expect(fake.calls.some((c) => c[0] === "project" && c[1] === "list")).toBe(false);
     expect(
       fake.comments.get(`${KIT}#567`)!.filter((body) => isOwnNotice(body, NOTICE_MARKER)),
     ).toHaveLength(1);
-    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
   });
+
+  test.each(["schedule", "workflow_dispatch"] as const)(
+    "a replaced %s sweep is done in full by the event run that replaced it",
+    async (sweepEvent) => {
+      const workflow = await syncWorkflow();
+      const fake = dependentFixture();
+      // Only the full sweep reaches a template repository's issue.
+      fake.issues.push({ repo: "schlessera/brain-template", number: 1, labels: ["agent-ready"] });
+      fake.items.push({
+        id: "template",
+        url: url("schlessera/brain-template", 1),
+        Status: "Backlog",
+      });
+      connect(fake);
+      const hold = holdAfterListing(fake);
+      const enqueue = workflowQueue(workflow.concurrency, recordCancel(fake));
+      const first = enqueue("issues", 566, () => main(workflowArgs(workflow, "issues", 566)));
+      await hold.listed;
+      const pending = [
+        enqueue(sweepEvent, 0, () => main(workflowArgs(workflow, sweepEvent, 0))),
+        enqueue("issues", 567, () => main(workflowArgs(workflow, "issues", 567))),
+      ];
+      hold.release();
+      expect(await Promise.all([first, ...pending])).toEqual([0, "cancelled", 0]);
+      expect(fake.items.find((i) => i.id === "template")!.Status).toBe("Ready");
+    },
+  );
 
   test.each(EVENTS)("%s retries a failed label removal without another notice", async (event) => {
     const workflow = await syncWorkflow();

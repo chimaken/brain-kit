@@ -160,8 +160,8 @@ Counting works, reading does not.
 GitHub documents this under [fine-grained PAT limitations](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations).
 If the current token cannot access the board, file the issue with its labels
 and milestone. The `project-sync` workflow adds it and derives its Status
-within seconds: an issue event syncs that issue, and a PR event syncs the
-issues the PR closes. A full sweep runs daily and covers the template
+within minutes: an issue or PR event syncs every issue changed since the last
+successful run, including the issues a changed PR closes. A full sweep runs daily and covers the template
 repositories. To run the sweep now, trigger it:
 
 ```sh
@@ -344,8 +344,8 @@ below exists because the tracker drifted without it.
   that name it as a blocker straight away, and the daily sweep catches the
   rest. One workflow concurrency group serializes all issue, PR and sweep paths,
   including events that reach the same dependant through different targets.
-  `queue: max` retains up to 100 pending runs; the daily or on-demand sweep
-  recovers changes from excess runs cancelled when the queue is full. The
+  At most one run waits; a newer event cancels it, and the run that replaced
+  it catches up on everything since the last successful run. The
   marker makes retries idempotent within that serialization; it is not a
   concurrent write lock, and terminal applies bypass the workflow group.
   A manual sync is a `gh workflow run`, not a terminal `--apply`, which would

@@ -3,11 +3,12 @@
 //   bun scripts/sync-project.ts                       # dry run, whole board
 //   bun scripts/sync-project.ts --issue owner/repo#N  # dry run, one issue
 //   bun scripts/sync-project.ts --pr owner/repo#N     # dry run, what a PR closes
+//   bun scripts/sync-project.ts --catch-up owner/repo # dry run, what changed since the last run
 //   gh workflow run project-sync --repo schlessera/brain-kit   # apply the sweep
 //
-// `--apply` is what `.github/workflows/project-sync.yml` runs: `--issue` or
-// `--pr` per event (a few GraphQL points), and the full sweep daily (about
-// 520 of the account's 5,000 points per hour, measured 2026-09-24). Run
+// `--apply` is what `.github/workflows/project-sync.yml` runs: `--catch-up`
+// per event (a few GraphQL points per changed issue), and the full sweep daily
+// (about 520 of the account's 5,000 points per hour, measured 2026-09-24). Run
 // `--apply` through the workflow only: its shared concurrency group serializes
 // all event and sweep paths. A terminal apply bypasses that group and can
 // post a duplicate unblock notice.
@@ -1110,14 +1111,84 @@ export async function dependantsOf(ref: string): Promise<string[]> {
   return found;
 }
 
+/** The workflow whose runs `--catch-up` reads to find where to start. */
+const WORKFLOW = "project-sync.yml";
+/** How far before the last successful run a catch-up starts reading, for
+ * clock skew between Actions and the issues API. Re-syncing is idempotent. */
+const CATCH_UP_MARGIN_MS = 2 * 60_000;
+/** More changed targets than this and the full sweep is the cheaper run. */
+export const CATCH_UP_LIMIT = 100;
+export const CANCELLED_SWEEPS_JQ =
+  '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .id';
+export const UPDATED_JQ = ".[] | {number, pr: (.pull_request != null), body} | @json";
+
 /**
- * Sync the issues one event touched: an issue itself, or the issues a PR
- * says it closes. Costs a few GraphQL points per issue instead of the full
- * sweep's hundreds, which is what lets it run on every event.
+ * What an event run owes the board, worked out from GitHub instead of from
+ * the event that started it. The workflow keeps one run pending and cancels
+ * the one it replaces, so a run must cover every event since the last run
+ * that succeeded: each issue updated since then, and the issues each PR
+ * updated since then says it closes. A sweep the concurrency group cancelled
+ * since then is owed in full. A run's `created_at` is never later than the
+ * moment it read anything, so starting from it misses nothing.
+ */
+async function catchUpPlan(
+  repo: string,
+): Promise<{ sweep: string } | { refs: string[]; since: string }> {
+  const runs = `repos/${repo}/actions/workflows/${WORKFLOW}/runs`;
+  const last = (
+    await gh([
+      "api",
+      `${runs}?status=success&per_page=1`,
+      "--jq",
+      '.workflow_runs[0].created_at // ""',
+    ])
+  ).trim();
+  if (!last) return { sweep: "no earlier successful run" };
+  const lastMs = Date.parse(last);
+  if (Number.isNaN(lastMs)) throw new Error(`unreadable run time ${JSON.stringify(last)}`);
+  const since = new Date(lastMs - CATCH_UP_MARGIN_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const cancelled = await gh([
+    "api",
+    "--paginate",
+    `${runs}?status=cancelled&created=%3E%3D${since}&per_page=100`,
+    "--jq",
+    CANCELLED_SWEEPS_JQ,
+  ]);
+  if (cancelled.trim()) return { sweep: `a sweep since ${since} was cancelled` };
+  const refs = new Set<string>();
+  const raw = await gh([
+    "api",
+    "--paginate",
+    `repos/${repo}/issues?state=all&since=${since}&per_page=100`,
+    "--jq",
+    UPDATED_JQ,
+  ]);
+  for (const line of raw.split("\n").filter(Boolean)) {
+    const { number, pr, body } = JSON.parse(line) as {
+      number: number;
+      pr: boolean;
+      body: string | null;
+    };
+    if (pr) for (const ref of closingRefs(body ?? "", repo)) refs.add(ref);
+    else refs.add(`${repo}#${number}`);
+  }
+  if (refs.size > CATCH_UP_LIMIT) return { sweep: `${refs.size} targets changed since ${since}` };
+  return { refs: [...refs], since };
+}
+
+/**
+ * Sync the issues events touched: an issue itself, or the issues a PR says
+ * it closes. Costs a few GraphQL points per issue instead of the full sweep's
+ * hundreds, which is what lets it run on every event.
  */
 async function syncTargets(refs: string[], apply: boolean): Promise<void> {
-  const membership = await buildMembership();
   const counts: Counts = { added: 0, edited: 0 };
+  if (refs.length === 0) {
+    runtime.log(`nothing to sync\n\n${summaryLine(apply, counts)}`);
+    return;
+  }
+  const membership = await buildMembership();
+  const underReview = new Map<string, Set<string>>();
   const queue = [...refs];
   for (let i = 0; i < queue.length; i++) {
     const ref = queue[i];
@@ -1146,6 +1217,11 @@ async function syncTargets(refs: string[], apply: boolean): Promise<void> {
       continue;
     }
     const board = await boardForIssue(issue.nodeId);
+    let reviewing = underReview.get(repo);
+    if (!reviewing) {
+      reviewing = await issuesUnderReview([repo]);
+      underReview.set(repo, reviewing);
+    }
     await sweep([issue], {
       apply,
       tracker: trackerIO,
@@ -1154,7 +1230,7 @@ async function syncTargets(refs: string[], apply: boolean): Promise<void> {
       fields: new Map(board.fields.map((field) => [field.name, field])),
       membership,
       // `Closes #N` names the issue's own repository, so only its PRs matter.
-      underReview: await issuesUnderReview([repo]),
+      underReview: reviewing,
       counts,
     });
   }
@@ -1189,14 +1265,31 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   // `--issue owner/repo#N` syncs one issue; `--pr owner/repo#N` syncs the
-  // issues that PR says it closes. Without either, the full sweep runs.
+  // issues that PR says it closes; `--catch-up owner/repo` syncs what changed
+  // in that repository since the last successful run. Without any, the full
+  // sweep runs.
   const flag = (name: string) => {
     const index = argv.indexOf(name);
     return index === -1 ? undefined : argv[index + 1];
   };
+  const catchUpRef = flag("--catch-up");
+  if (catchUpRef !== undefined) {
+    const repo = boardRepo(catchUpRef);
+    if (!repo) {
+      runtime.error(`--catch-up ${catchUpRef}: not one of the board's repositories`);
+      return 1;
+    }
+    const plan = await catchUpPlan(repo);
+    if ("refs" in plan) {
+      runtime.log(`catching up ${plan.refs.length} target(s) updated since ${plan.since}`);
+      await syncTargets(plan.refs, apply);
+      return 0;
+    }
+    runtime.log(`full sweep: ${plan.sweep}`);
+  }
   const issueRef = flag("--issue");
   const prRef = flag("--pr");
-  if (issueRef !== undefined || prRef !== undefined) {
+  if (catchUpRef === undefined && (issueRef !== undefined || prRef !== undefined)) {
     let refs = issueRef !== undefined ? [issueRef] : [];
     if (prRef !== undefined) {
       const pr = parseTarget(prRef);
