@@ -594,3 +594,18 @@ for (const cancel of [false, true])
       await f.close();
     }
   });
+
+test("cancelFuture discards a prepared future review so a later revision adds no progress entry (#4436)", async () => {
+  const f = await fixture(true);
+  try {
+    await f.reviewer.prepareFuture(f.a.id, false);
+    const countAfterPrepare = f.progress.length;
+    f.reviewer.cancelFuture();
+    f.safety.setState({ revision: String(Number(f.safety.getState().revision) + 1) });
+    expect(f.progress, "CANCEL_FUTURE_PREVENTS_STALE_REVISION_PROGRESS").toHaveLength(
+      countAfterPrepare,
+    );
+  } finally {
+    await f.close();
+  }
+});

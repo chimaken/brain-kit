@@ -65,6 +65,7 @@ export async function trustScene(
   let prepareReplies = 0,
     commitEnforced = true;
   let releasePrepare: (() => void) | undefined;
+  let rawRead: { value: unknown } | null = null;
   const s = await mount(
     ctx,
     width,
@@ -156,7 +157,7 @@ export async function trustScene(
       if (listWait) await listWait;
       return listFailure
         ? Response.json({ reason: "read_unavailable" }, { status: listFailure })
-        : Response.json(read);
+        : Response.json(rawRead ? rawRead.value : read);
     },
     options,
   );
@@ -168,6 +169,7 @@ export async function trustScene(
     ...s,
     calls,
     setRead(next: Partial<TrustSettingsRead>) {
+      rawRead = null;
       read = {
         ...read,
         ...next,
@@ -178,6 +180,12 @@ export async function trustScene(
             }
           : {}),
       };
+    },
+    setRawRead(value: unknown) {
+      rawRead = { value };
+    },
+    clearRawRead() {
+      rawRead = null;
     },
     holdReceipt() {
       receiptWait = new Promise<void>((resolve) => {

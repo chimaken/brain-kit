@@ -18,6 +18,7 @@ import {
 import { useBrainUiRoot } from "../../root-context.js";
 import { ApiRequestError } from "../../lib/api-client.js";
 import {
+  parseTrustSettingsRead,
   trustTarget,
   type TrustChange,
   type TrustOperation,
@@ -169,17 +170,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       request = ++readRequest.current;
     try {
       const data = await api.trustSettings(controller.current.signal);
-      // Mixed-version hosts may omit enforcement advertisements; only true supports a capability.
-      const next = {
-        ...data,
-        capabilities: {
-          originRules: data.capabilities?.originRules === true,
-          recipientRules: data.capabilities?.recipientRules === true,
-          repositoryRules: data.capabilities?.repositoryRules === true,
-          repositoryIdentity: data.capabilities?.repositoryIdentity === true,
-          readOnlyReason: data.capabilities?.readOnlyReason ?? null,
-        },
-      };
+      const next = parseTrustSettingsRead(data);
       if (current(token) && request === readRequest.current) {
         const pending = session.getState().edit;
         if (next.mutationAllowed !== true) invalidatePrivate(false);
