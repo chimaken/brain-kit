@@ -9,7 +9,7 @@ import {
   type ObservedWorkerFile,
 } from "@schlessera/brain-host-runtime/internal";
 import type { HookCallback, Options, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { outwardAdmissionRefusal, safetySnapshotRefusal } from "@schlessera/brain-ui-sdk/internal";
+import { outwardAdmissionRefusal } from "@schlessera/brain-ui-sdk/internal";
 import {
   type CompiledWorkerCommandPolicy,
   compileWorkerCommandPolicy,
@@ -660,10 +660,9 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
       if (signal.aborted)
         return { behavior: "deny", message: "Turn cancelled before tool admission." };
       if (waited || (snapshot && !snapshot.recordingAvailable)) {
-        const settled = safety?.read();
-        const refusal = safetySnapshotRefusal(settled, snapshot);
+        const refusal = safetyAdmissionRefusal(safety, snapshot);
         if (refusal) return { behavior: "deny", message: refusal };
-        snapshot = settled;
+        snapshot = safety?.read();
       }
     }
     const outwardPlan = outward(toolName, input, safety);
@@ -1357,10 +1356,9 @@ export function createPermissionWiring(
         }
         if (signal.aborted) throw new Error("Turn cancelled before tool admission.");
         if (waited || (before && !before.recordingAvailable)) {
-          const settled = safety?.read();
-          const refusal = safetySnapshotRefusal(settled, before);
+          const refusal = safetyAdmissionRefusal(safety, before);
           if (refusal) throw new Error(refusal);
-          before = settled;
+          before = safety?.read();
         }
       }
       const result = await decideToolUse(toolName, input, opts);
@@ -1470,11 +1468,10 @@ export function createPermissionWiring(
         await pending;
       }
       if (waited || (snapshot && !snapshot.recordingAvailable)) {
-        const settled = safety?.read();
-        const refusal = safetySnapshotRefusal(settled, snapshot);
+        const refusal = safetyAdmissionRefusal(safety, snapshot);
         if (refusal || signal.aborted)
           throw new Error(refusal ?? "Turn cancelled before tool admission.");
-        snapshot = settled;
+        snapshot = safety?.read();
       }
 
       output = await hook(...args);
