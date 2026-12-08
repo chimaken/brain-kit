@@ -48,3 +48,21 @@ test("descriptor replacement and hostile URL conversion cannot hide boundary fai
   boundary.restore();
   expect(() => installWorkerBoundary({})).toThrow("Unsupported browser Worker descriptor");
 });
+test("nested Worker attempts report their own resources", () => {
+  const target = { Worker: class {} as new (url: unknown) => unknown };
+  const reportAttempt = mock();
+  const boundary = installWorkerBoundary(target, reportAttempt);
+  expect(
+    () =>
+      new target.Worker({
+        toString() {
+          expect(() => new target.Worker("odysseus-inner.js")).toThrow(
+            "Selected browser proof forbids Worker resource loads",
+          );
+          return "odysseus-outer.js";
+        },
+      }),
+  ).toThrow("Selected browser proof forbids Worker resource loads");
+  expect(reportAttempt.mock.calls).toEqual([["odysseus-inner.js"], ["odysseus-outer.js"]]);
+  expect(() => boundary.assert("after cleanup")).toThrow("odysseus-outer.js, odysseus-inner.js");
+});

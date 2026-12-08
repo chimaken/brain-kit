@@ -138,7 +138,10 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     failureCapture ??= (async () => {
       if (page && !page.isClosed()) {
         try {
-          await page.screenshot({ path: failurePath, timeout: watchdogMs(1_000) });
+          await page.screenshot({
+            path: failurePath,
+            timeout: watchdogMs(1_000, ctx.project.config.env),
+          });
           return;
         } catch (error) {
           console.error("Could not capture the live keyboard hints failure", error);
