@@ -36,6 +36,7 @@ export async function closeHttpMountFixture(fixture: HttpContractApp) {
   // entries have completed that event. Subscribe synchronously before yielding.
   joinOwnedSockets();
   try {
+    const socketCloseTimeoutMs = 5_000;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -43,8 +44,12 @@ export async function closeHttpMountFixture(fixture: HttpContractApp) {
         new Promise<never>((_, reject) => {
           deadline = setTimeout(
             () =>
-              reject(new Error("HTTP mount fixture native sockets did not close within 5 seconds")),
-            5_000,
+              reject(
+                new Error(
+                  `HTTP mount fixture native sockets did not close within ${socketCloseTimeoutMs / 1_000} seconds`,
+                ),
+              ),
+            socketCloseTimeoutMs,
           );
         }),
       ]);
