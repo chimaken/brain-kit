@@ -59,12 +59,15 @@ export function createApplication(
     isAuthorized,
     recordingAvailable,
     hold,
+    holdOf,
     afterHolds,
     current,
   } = ctx;
   const { protectedPaths, turnData } = options;
   const operationTools = operationToolNames(backendId);
   const effectCurrent = () => current() && recordingAvailable();
+  // A sibling's pending evidence write alone (#4578).
+  const evidenceHold = holdOf(() => false);
   const apply = createBrainApplication({
     root,
     principalId,
@@ -126,20 +129,27 @@ export function createApplication(
         );
       },
       // The application waits for holds itself, so its refusals are recorded.
+      // A share reserves its receipt first: it waits out a sibling's pending
+      // evidence write, bounded, and reserves only for an application that can
+      // commit now or after a hold, which then checks recording itself before
+      // it commits. Any other application refuses, and records why (#4578).
       applyBrain: (input) =>
-        afterHolds(() => {
-          const execute = () => apply({ principalId, turnId, input });
-          return host.inboxTools?.shares
-            ? host.inboxTools.shares.apply(
-                principalId,
-                turnId,
-                turn.sessionId ?? undefined,
-                effectCurrent,
-                input,
-                execute,
-              )
-            : execute();
-        }, false),
+        afterHolds(
+          () => {
+            const execute = () => apply({ principalId, turnId, input });
+            return host.inboxTools?.shares && (effectCurrent() || hold.active())
+              ? host.inboxTools.shares.apply(
+                  principalId,
+                  turnId,
+                  turn.sessionId ?? undefined,
+                  current,
+                  input,
+                  execute,
+                )
+              : execute();
+          },
+          host.inboxTools?.shares ? evidenceHold : false,
+        ),
     };
   if (host.inboxTools?.shares && work?.posture !== "voice")
     slice.completeShare = (input) =>
