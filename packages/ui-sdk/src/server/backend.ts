@@ -353,6 +353,7 @@ export interface BackendBridge {
       toolUseId: string,
       toolName: string,
       input: Readonly<Record<string, unknown>>,
+      context?: { readonly cwd?: string },
     ): Promise<void>;
     /** `outputStatus.complete:false` retains an unknown search remainder even when
      * known rows were delivered. Omission grants no success exemption;
@@ -365,6 +366,7 @@ export interface BackendBridge {
       finalized: boolean,
       segments?: readonly string[],
       outputStatus?: InputSafetyOutputStatus,
+      context?: { readonly cwd?: string },
     ): Promise<void>;
     /** @internal A tool ran, but its result report was refused before `result`
      * could record it: the turn's chat keeps a permanent gap. Resolves once
