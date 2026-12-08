@@ -104,9 +104,18 @@ describe("pi-auth routes", () => {
 
   test("a pi backend excluded at boot loads no auth service (#3817)", async () => {
     const { importer, calls } = makeFakeModule();
-    const routes = createPiAuthRoutes({ agent: agentFor({ BRAIN_UI_PI_PROFILES: PROFILES }), excluded: () => true, importer });
+    const routes = createPiAuthRoutes({
+      agent: agentFor({ BRAIN_UI_PI_PROFILES: PROFILES }),
+      excluded: () => true,
+      importer,
+    });
     expect(await (await routes.request("/pi-auth/providers")).json()).toEqual({ providers: [] });
-    const post = (path: string) => routes.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ providerId: "openai-codex" }) });
+    const post = (path: string) =>
+      routes.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ providerId: "openai-codex" }),
+      });
     expect((await post("/pi-auth/login")).status).toBe(409);
     expect((await post("/pi-auth/logout")).status).toBe(409);
     expect((await routes.request("/pi-auth/login/flow-1")).status).toBe(409);
@@ -124,7 +133,7 @@ describe("pi-auth routes", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ providerId: "openai-codex" }),
         })
-      ).status
+      ).status,
     ).toBe(409);
 
     const configured = createPiAuthRoutes({
@@ -138,7 +147,7 @@ describe("pi-auth routes", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ providerId: "anthropic" }),
         })
-      ).status
+      ).status,
     ).toBe(400);
   });
 
@@ -174,7 +183,7 @@ describe("pi-auth routes", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ providerId: "nope" }),
         })
-      ).status
+      ).status,
     ).toBe(400);
 
     const ok = await routes.request("/pi-auth/logout", {

@@ -4,11 +4,7 @@
  * logged once per item.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  createLabeller,
-  normaliseLabel,
-  type LabelCompletionProvider,
-} from "../src/labels/index";
+import { createLabeller, normaliseLabel, type LabelCompletionProvider } from "../src/labels/index";
 import { createPillLabels } from "../src/labels/pill-labels";
 import { createRecordingObservability } from "../src/observability/index";
 import type { SessionCatalog } from "../src/ws/session-catalog";
@@ -17,7 +13,7 @@ import { TurnCoordinator } from "../src/ws/turns";
 describe("normaliseLabel", () => {
   test.each([
     ["Return to Ithaca", "Return to Ithaca"],
-    ["\"Return to Ithaca.\"", "Return to Ithaca"],
+    ['"Return to Ithaca."', "Return to Ithaca"],
     ["“Wine for the Cyclops!”", "Wine for the Cyclops"],
     ["Label: Suitor guest list", "Suitor guest list"],
     ["**Bag of winds**", "Bag of winds"],
@@ -31,7 +27,9 @@ describe("normaliseLabel", () => {
 
   test("keeps at most four words, then cuts on a word boundary to fit", () => {
     expect(normaliseLabel("Plan the long voyage home to Ithaca")).toBe("Plan the long voyage");
-    const label = normaliseLabel("Provisioning Phaeacian shipbuilders' extraordinary celebrations")!;
+    const label = normaliseLabel(
+      "Provisioning Phaeacian shipbuilders' extraordinary celebrations",
+    )!;
     expect(label.length).toBeLessThanOrEqual(32);
     expect(label).toBe("Provisioning Phaeacian");
   });
@@ -42,7 +40,8 @@ describe("normaliseLabel", () => {
   });
 
   test("nothing usable is null", () => {
-    for (const raw of ["", "   ", "\"\"", "...", "Label:", "**"]) expect(normaliseLabel(raw)).toBeNull();
+    for (const raw of ["", "   ", '""', "...", "Label:", "**"])
+      expect(normaliseLabel(raw)).toBeNull();
   });
 });
 
@@ -74,7 +73,9 @@ describe("createLabeller", () => {
       labeller.label("session:s", "Ask Aeolus about the winds"),
     ]);
     expect([first, second]).toEqual(["Asking Aeolus", "Asking Aeolus"]);
-    expect(await labeller.label("follow-up:b", "  Ask Aeolus   about the winds ")).toBe("Asking Aeolus");
+    expect(await labeller.label("follow-up:b", "  Ask Aeolus   about the winds ")).toBe(
+      "Asking Aeolus",
+    );
     expect(calls).toHaveLength(1);
     expect(calls[0]!.prompt).toBe("Ask Aeolus about the winds");
     expect(calls[0]!.system).toContain("two to four plain words");
@@ -103,16 +104,28 @@ describe("createLabeller", () => {
     expect(await labeller.label("follow-up:a", "Ask Aeolus about the winds")).toBeNull();
     expect(await labeller.label("follow-up:b", "Keep the bag of winds shut")).toBeNull();
     const warnings = observability.logs.find({ scope: "labels", body: "pill label unavailable" });
-    expect(warnings.map((w) => [w.attributes["label.item"], w.attributes["label.outcome"]])).toEqual([
+    expect(
+      warnings.map((w) => [w.attributes["label.item"], w.attributes["label.outcome"]]),
+    ).toEqual([
       ["follow-up:a", "error"],
       ["follow-up:b", "error"],
     ]);
-    expect(observability.metrics.value("brain.labeller.calls", { outcome: "error", provider: "fixture-small" })).toBe(3);
+    expect(
+      observability.metrics.value("brain.labeller.calls", {
+        outcome: "error",
+        provider: "fixture-small",
+      }),
+    ).toBe(3);
     // A failure is not cached: once the vendor is back, the same text is labelled.
     fail = false;
     expect(await labeller.label("follow-up:a", "Ask Aeolus about the winds")).toBe("Winds report");
     expect(calls).toHaveLength(4);
-    expect(observability.metrics.value("brain.labeller.calls", { outcome: "labelled", provider: "fixture-small" })).toBe(1);
+    expect(
+      observability.metrics.value("brain.labeller.calls", {
+        outcome: "labelled",
+        provider: "fixture-small",
+      }),
+    ).toBe(1);
   });
 
   test("a provider that never answers times out to null", async () => {
@@ -123,11 +136,13 @@ describe("createLabeller", () => {
       log: observability.logger("labels"),
     });
     expect(await labeller.label("session:s", "Chart the way home")).toBeNull();
-    expect(observability.logs.find({ scope: "labels" })[0]!.attributes["label.outcome"]).toBe("timeout");
+    expect(observability.logs.find({ scope: "labels" })[0]!.attributes["label.outcome"]).toBe(
+      "timeout",
+    );
   });
 
   test("an answer with nothing usable is kept as no label, not asked again", async () => {
-    const { provider, calls } = scripted(() => "\"\"");
+    const { provider, calls } = scripted(() => '""');
     const labeller = createLabeller({ options: { provider } });
     expect(await labeller.label("follow-up:a", "Ask Aeolus about the winds")).toBeNull();
     expect(await labeller.label("follow-up:a", "Ask Aeolus about the winds")).toBeNull();
@@ -146,12 +161,20 @@ describe("createLabeller", () => {
       return `Label ${prompt.slice(-1)}`;
     });
     const labeller = createLabeller({ options: { provider } });
-    const answers = ["1", "2", "3", "4", "5"].map((n) => labeller.label(`follow-up:${n}`, `Message ${n}`));
+    const answers = ["1", "2", "3", "4", "5"].map((n) =>
+      labeller.label(`follow-up:${n}`, `Message ${n}`),
+    );
     while (release.length || running) {
       await new Promise((r) => setTimeout(r, 1));
       release.shift()?.();
     }
-    expect(await Promise.all(answers)).toEqual(["Label 1", "Label 2", "Label 3", "Label 4", "Label 5"]);
+    expect(await Promise.all(answers)).toEqual([
+      "Label 1",
+      "Label 2",
+      "Label 3",
+      "Label 4",
+      "Label 5",
+    ]);
     expect(peak).toBe(2);
   });
 
@@ -167,7 +190,9 @@ describe("createLabeller", () => {
       return `Late ${prompt.slice(-1)}`;
     });
     const labeller = createLabeller({ options: { provider, timeoutMs: 10 } });
-    const answers = await Promise.all(["1", "2", "3", "4"].map((n) => labeller.label(`follow-up:${n}`, `Message ${n}`)));
+    const answers = await Promise.all(
+      ["1", "2", "3", "4"].map((n) => labeller.label(`follow-up:${n}`, `Message ${n}`)),
+    );
     // The first two timed out while running; the other two timed out
     // waiting for a slot, and are never started.
     expect(answers).toEqual([null, null, null, null]);
@@ -186,7 +211,9 @@ describe("createLabeller", () => {
 
 test("asking again for a text whose call outlived its deadline joins that call", async () => {
   const settle: Array<(label: string) => void> = [];
-  const { provider, calls } = scripted(() => new Promise<string>((resolve) => settle.push(resolve)));
+  const { provider, calls } = scripted(
+    () => new Promise<string>((resolve) => settle.push(resolve)),
+  );
   const labeller = createLabeller({ options: { provider, timeoutMs: 10 } });
   expect(await labeller.label("follow-up:a", "Ask Aeolus about the winds")).toBeNull();
   // The follow-up starts and its session asks for the same request.
@@ -200,27 +227,50 @@ test("the call count is the provider's calls; asks that gave up are counted apar
   const observability = createRecordingObservability();
   const settle: Array<(label: string) => void> = [];
   const { provider } = scripted(() => new Promise<string>((resolve) => settle.push(resolve)));
-  const labeller = createLabeller({ options: { provider, timeoutMs: 10 }, meter: observability.meter("labels") });
+  const labeller = createLabeller({
+    options: { provider, timeoutMs: 10 },
+    meter: observability.meter("labels"),
+  });
   // Two asks share one slow call and both give up.
-  expect(await Promise.all([
-    labeller.label("follow-up:a", "Ask Aeolus about the winds"),
-    labeller.label("session:s", "Ask Aeolus about the winds"),
-  ])).toEqual([null, null]);
+  expect(
+    await Promise.all([
+      labeller.label("follow-up:a", "Ask Aeolus about the winds"),
+      labeller.label("session:s", "Ask Aeolus about the winds"),
+    ]),
+  ).toEqual([null, null]);
   settle.shift()!("Asking Aeolus");
   await new Promise((r) => setTimeout(r, 1));
   expect(observability.metrics.total("brain.labeller.calls")).toBe(1);
-  expect(observability.metrics.value("brain.labeller.calls", { outcome: "labelled", provider: "fixture-small" })).toBe(1);
-  expect(observability.metrics.value("brain.labeller.fallbacks", { outcome: "timeout", provider: "fixture-small" })).toBe(2);
+  expect(
+    observability.metrics.value("brain.labeller.calls", {
+      outcome: "labelled",
+      provider: "fixture-small",
+    }),
+  ).toBe(1);
+  expect(
+    observability.metrics.value("brain.labeller.fallbacks", {
+      outcome: "timeout",
+      provider: "fixture-small",
+    }),
+  ).toBe(2);
 });
 
 describe("createPillLabels", () => {
   test("a started follow-up's label becomes its session's without asking again", () => {
     const asked: string[] = [];
-    const labeller = { enabled: true, label: async (_item: string, text: string) => { asked.push(text); return "Asked"; } };
+    const labeller = {
+      enabled: true,
+      label: async (_item: string, text: string) => {
+        asked.push(text);
+        return "Asked";
+      },
+    };
     const stored = new Map<string, { label: string; source: string }>();
     const catalog = {
       sessionLabel: (id: string) => stored.get(id) ?? null,
-      saveSessionLabel: (id: string, label: string, source: string) => { stored.set(id, { label, source }); },
+      saveSessionLabel: (id: string, label: string, source: string) => {
+        stored.set(id, { label, source });
+      },
     } as unknown as SessionCatalog;
     const labels = createPillLabels({ labeller, catalog, coordinator: new TurnCoordinator() });
     labels.turnStarted("s", "Ask Aeolus about the winds", "Asking Aeolus");
@@ -232,12 +282,15 @@ describe("createPillLabels", () => {
     const pending = new Map<string, (label: string) => void>();
     const labeller = {
       enabled: true,
-      label: (_item: string, text: string) => new Promise<string | null>((resolve) => pending.set(text, resolve)),
+      label: (_item: string, text: string) =>
+        new Promise<string | null>((resolve) => pending.set(text, resolve)),
     };
     const stored = new Map<string, { label: string; source: string }>();
     const catalog = {
       sessionLabel: (id: string) => stored.get(id) ?? null,
-      saveSessionLabel: (id: string, label: string, source: string) => { stored.set(id, { label, source }); },
+      saveSessionLabel: (id: string, label: string, source: string) => {
+        stored.set(id, { label, source });
+      },
     } as unknown as SessionCatalog;
     const labels = createPillLabels({ labeller, catalog, coordinator: new TurnCoordinator() });
 

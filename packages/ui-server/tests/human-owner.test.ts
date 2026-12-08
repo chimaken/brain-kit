@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { isHumanOwner, type Principal, type PrincipalAuthMethod, type PrincipalKind } from "../src/db/principals";
+import {
+  isHumanOwner,
+  type Principal,
+  type PrincipalAuthMethod,
+  type PrincipalKind,
+} from "../src/db/principals";
 
 const NOW = 1_783_814_400_000;
 

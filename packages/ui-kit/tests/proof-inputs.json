@@ -1,5 +1,14 @@
 [
   {
+    "owner": "packages/ui-react/tests/browser/keyboard-hints-live-command.ts",
+    "inputs": [
+      {
+        "expression": "route.fulfill({ contentType: \"text/html\", body: html })",
+        "targets": ["packages/ui-react/tests/browser/keyboard-hints-scene.tsx"]
+      }
+    ]
+  },
+  {
     "owner": "packages/ui-react/tests/browser/dispatch-actions-command.ts",
     "inputs": [
       {

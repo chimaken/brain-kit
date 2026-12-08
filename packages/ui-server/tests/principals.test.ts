@@ -50,31 +50,22 @@ function seedCredential(id: string): void {
   db.prepare(
     `INSERT INTO passkey_credentials
        (id, public_key, counter, rp_id, backed_up, label, created_at)
-     VALUES (?, ?, 0, 'example.test', 0, 'Test key', ?)`
+     VALUES (?, ?, 0, 'example.test', 0, 'Test key', ?)`,
   ).run(id, new Uint8Array([1, 2, 3]), BASE_NOW);
 }
 
 function setTimes(
   id: string,
-  values: { expiresAt?: number; revokedAt?: number | null; lastSeenAt?: number | null }
+  values: { expiresAt?: number; revokedAt?: number | null; lastSeenAt?: number | null },
 ): void {
   if (values.expiresAt !== undefined) {
-    db.prepare("UPDATE principals SET expires_at = ? WHERE id = ?").run(
-      values.expiresAt,
-      id
-    );
+    db.prepare("UPDATE principals SET expires_at = ? WHERE id = ?").run(values.expiresAt, id);
   }
   if (values.revokedAt !== undefined) {
-    db.prepare("UPDATE principals SET revoked_at = ? WHERE id = ?").run(
-      values.revokedAt,
-      id
-    );
+    db.prepare("UPDATE principals SET revoked_at = ? WHERE id = ?").run(values.revokedAt, id);
   }
   if (values.lastSeenAt !== undefined) {
-    db.prepare("UPDATE principals SET last_seen_at = ? WHERE id = ?").run(
-      values.lastSeenAt,
-      id
-    );
+    db.prepare("UPDATE principals SET last_seen_at = ? WHERE id = ?").run(values.lastSeenAt, id);
   }
 }
 
@@ -90,9 +81,7 @@ describe("principal store", () => {
     });
 
     expect(
-      db
-        .prepare("SELECT 1 FROM _migrations WHERE filename = ?")
-        .get("011_principals.sql")
+      db.prepare("SELECT 1 FROM _migrations WHERE filename = ?").get("011_principals.sql"),
     ).not.toBeNull();
     expect(principal.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
     const resolved = resolvePrincipal(db, principal.id);
@@ -125,12 +114,10 @@ describe("principal store", () => {
   test("each id encodes a fresh request for exactly 16 random bytes", () => {
     const entropy = [Buffer.alloc(16, 0x12), Buffer.alloc(16, 0xa7)];
     let call = 0;
-    const randomBytes = spyOn(crypto, "randomBytes").mockImplementation(
-      ((size: number) => {
-        expect(size).toBe(16);
-        return Buffer.from(entropy[call++]!);
-      }) as typeof crypto.randomBytes
-    );
+    const randomBytes = spyOn(crypto, "randomBytes").mockImplementation(((size: number) => {
+      expect(size).toBe(16);
+      return Buffer.from(entropy[call++]!);
+    }) as typeof crypto.randomBytes);
 
     try {
       const first = create({ label: "First deterministic id" });
@@ -150,9 +137,9 @@ describe("principal store", () => {
         .prepare(
           `INSERT INTO principals
              (id, kind, auth_method, label, created_at, expires_at)
-           VALUES (NULL, 'owner', 'password', 'Broken', ?, ?)`
+           VALUES (NULL, 'owner', 'password', 'Broken', ?, ?)`,
         )
-        .run(BASE_NOW, BASE_NOW + 1_000)
+        .run(BASE_NOW, BASE_NOW + 1_000),
     ).toThrow();
   });
 
@@ -170,9 +157,7 @@ describe("principal store", () => {
 
     expect(isUsablePrincipal(resolvePrincipal(db, revoked.id)!, BASE_NOW)).toBe(false);
     expect(isUsablePrincipal(resolvePrincipal(db, expired.id)!, BASE_NOW)).toBe(false);
-    expect(isUsablePrincipal(resolvePrincipal(db, boundaryExpired.id)!, BASE_NOW)).toBe(
-      false
-    );
+    expect(isUsablePrincipal(resolvePrincipal(db, boundaryExpired.id)!, BASE_NOW)).toBe(false);
     expect(isUsablePrincipal(resolvePrincipal(db, both.id)!, BASE_NOW)).toBe(false);
   });
 
@@ -185,7 +170,7 @@ describe("principal store", () => {
     const password = create({ label: "Password" });
 
     expect(new Set(revokeByCredential(db, "credential-a", BASE_NOW))).toEqual(
-      new Set([first.id, second.id])
+      new Set([first.id, second.id]),
     );
     expect(resolvePrincipal(db, first.id)!.revokedAt).toBe(BASE_NOW);
     expect(resolvePrincipal(db, second.id)!.revokedAt).toBe(BASE_NOW);
@@ -199,18 +184,13 @@ describe("principal store", () => {
     revokePrincipal(db, alreadyRevoked.id, BASE_NOW - 1);
 
     expect(new Set(revokeAllPrincipals(db, BASE_NOW))).toEqual(
-      new Set(principals.map(({ id }) => id))
+      new Set(principals.map(({ id }) => id)),
     );
     expect(revokeAllPrincipals(db, BASE_NOW + 1)).toEqual([]);
   });
 
   test("ambient and system principals use dedicated resolvers and cannot be revoked", () => {
-    const ambient = resolveAmbientPrincipal(
-      db,
-      "none",
-      "No authentication",
-      "No authentication"
-    );
+    const ambient = resolveAmbientPrincipal(db, "none", "No authentication", "No authentication");
     expect(revokePrincipal(db, ambient.id, BASE_NOW)).toEqual([]);
     expect(revokeAllPrincipals(db, BASE_NOW)).toEqual([]);
     expect(resolvePrincipal(db, ambient.id)?.revokedAt).toBeNull();
@@ -270,7 +250,7 @@ describe("principal store", () => {
       create({
         authMethod: "passkey",
         credentialId: "deleted-credential",
-      })
+      }),
     ).toThrow(/no longer exists/);
     expect(db.query("SELECT COUNT(*) AS count FROM principals").get()).toEqual({
       count: 0,
@@ -299,26 +279,26 @@ describe("principal store", () => {
       db,
       "proxy",
       "inactive@example.test",
-      "Inactive proxy user"
+      "Inactive proxy user",
     );
     const ambientRecent = resolveAmbientPrincipal(
       db,
       "proxy",
       "recent@example.test",
-      "Recent proxy user"
+      "Recent proxy user",
     );
-    const old = BASE_NOW - (30 * 24 * 60 * 60 * 1_000) - 1;
-    const recent = BASE_NOW - (30 * 24 * 60 * 60 * 1_000) + 1;
+    const old = BASE_NOW - 30 * 24 * 60 * 60 * 1_000 - 1;
+    const recent = BASE_NOW - 30 * 24 * 60 * 60 * 1_000 + 1;
     setTimes(revokedOld.id, { revokedAt: old, expiresAt: BASE_NOW + 1 });
     setTimes(revokedRecent.id, { revokedAt: recent, expiresAt: BASE_NOW + 1 });
     setTimes(expiredOld.id, { expiresAt: old });
     setTimes(expiredRecent.id, { expiresAt: recent });
     setTimes(live.id, { expiresAt: BASE_NOW + 1 });
     setTimes(ambientOld.id, {
-      lastSeenAt: BASE_NOW - (30 * 24 * 60 * 60 * 1_000) - 1,
+      lastSeenAt: BASE_NOW - 30 * 24 * 60 * 60 * 1_000 - 1,
     });
     setTimes(ambientRecent.id, {
-      lastSeenAt: BASE_NOW - (30 * 24 * 60 * 60 * 1_000) + 1,
+      lastSeenAt: BASE_NOW - 30 * 24 * 60 * 60 * 1_000 + 1,
     });
 
     prunePrincipals(db, BASE_NOW);
@@ -338,16 +318,14 @@ describe("principal store", () => {
     }
 
     expect(
-      db.prepare("SELECT COUNT(*) AS count FROM principals WHERE kind = 'ambient'").get()
+      db.prepare("SELECT COUNT(*) AS count FROM principals WHERE kind = 'ambient'").get(),
     ).toEqual({ count: 100 + 1 });
     expect(countLivePrincipals(db, Date.now())).toBe(0);
     expect(create({ label: "Credential after ambient history" })).toBeDefined();
   });
 
   test("the live-principal cap rejects overflow and revocation makes room", () => {
-    const principals = Array.from({ length: 100 }, (_, i) =>
-      create({ label: `Principal ${i}` })
-    );
+    const principals = Array.from({ length: 100 }, (_, i) => create({ label: `Principal ${i}` }));
 
     expect(() => create({ label: "Over limit" })).toThrow(PrincipalLimitError);
     revokePrincipal(db, principals[0]!.id, Date.now());
@@ -358,13 +336,13 @@ describe("principal store", () => {
     const insert = db.prepare(
       `INSERT INTO principals
          (id, kind, auth_method, label, created_at, expires_at)
-       VALUES (?, ?, ?, 'Invalid', ?, ?)`
+       VALUES (?, ?, ?, 'Invalid', ?, ?)`,
     );
     expect(() =>
-      insert.run("invalid-kind", "visitor", "password", BASE_NOW, BASE_NOW + 1_000)
+      insert.run("invalid-kind", "visitor", "password", BASE_NOW, BASE_NOW + 1_000),
     ).toThrow();
     expect(() =>
-      insert.run("invalid-auth", "owner", "token", BASE_NOW, BASE_NOW + 1_000)
+      insert.run("invalid-auth", "owner", "token", BASE_NOW, BASE_NOW + 1_000),
     ).toThrow();
   });
 
