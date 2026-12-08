@@ -1,7 +1,15 @@
 import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { color, font } from "../tokens.js";
 import { EdgeStroke, ownerPaint } from "./owner-paint.js";
-import { OWNER_WORD, ownerCue, ownerEdge, storageTargets, storageTiles, tileLabel, type StorageOwner } from "./storage-geometry.js";
+import {
+  OWNER_WORD,
+  ownerCue,
+  ownerEdge,
+  storageTargets,
+  storageTiles,
+  tileLabel,
+  type StorageOwner,
+} from "./storage-geometry.js";
 
 export interface StorageMapItem {
   id: string;
@@ -36,7 +44,12 @@ export interface StorageMapProps {
   muted?: boolean;
 }
 
-const LINE: CSSProperties = { display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+const LINE: CSSProperties = {
+  display: "block",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+};
 
 /**
  * One roving tab stop; the equivalent list remains the complete interaction surface.
@@ -50,7 +63,18 @@ const LINE: CSSProperties = { display: "block", whiteSpace: "nowrap", overflow: 
  * Unknown and nonpositive sizes have no tile. Geometry lives in
  * `storage-geometry.ts`.
  */
-export function StorageMap({ items, width, height, label, descriptionId, onOpen, onUp, highlightedId, onHighlight, muted }: StorageMapProps) {
+export function StorageMap({
+  items,
+  width,
+  height,
+  label,
+  descriptionId,
+  onOpen,
+  onUp,
+  highlightedId,
+  onHighlight,
+  muted,
+}: StorageMapProps) {
   const prefix = useId(),
     group = useRef<HTMLDivElement>(null),
     [active, setActive] = useState<string | null>(null);
@@ -63,15 +87,20 @@ export function StorageMap({ items, width, height, label, descriptionId, onOpen,
       onUp();
       return;
     }
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) || !targets.length) return;
+    if (
+      !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) ||
+      !targets.length
+    )
+      return;
     event.preventDefault();
     const current = targets.findIndex((rect) => rect.item.id === selected);
     const next =
       event.key === "Home"
         ? 0
         : event.key === "End"
-        ? targets.length - 1
-        : (current + (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1) + targets.length) % targets.length;
+          ? targets.length - 1
+          : (current + (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1) + targets.length) %
+            targets.length;
     const id = targets[next]!.item.id;
     setActive(id);
     group.current?.querySelector<HTMLElement>(`[data-storage-map-index="${next}"]`)?.focus();
@@ -85,7 +114,14 @@ export function StorageMap({ items, width, height, label, descriptionId, onOpen,
       onKeyDown={key}
       tabIndex={targets.length ? undefined : 0}
       data-muted={muted ? "true" : undefined}
-      style={{ position: "relative", width: "100%", height, fontFamily: font.body, background: color.surface, borderRadius: 4 }}
+      style={{
+        position: "relative",
+        width: "100%",
+        height,
+        fontFamily: font.body,
+        background: color.surface,
+        borderRadius: 4,
+      }}
     >
       {rectangles.map((rect) => {
         const { item } = rect,
@@ -121,14 +157,22 @@ export function StorageMap({ items, width, height, label, descriptionId, onOpen,
         const paintLayer = (
           <span
             aria-hidden="true"
-            style={{ position: "absolute", inset: 0, borderRadius: 3, background: paint.fill, opacity: muted ? 0.4 : undefined }}
+            style={{
+              position: "absolute",
+              inset: 0,
+              borderRadius: 3,
+              background: paint.fill,
+              opacity: muted ? 0.4 : undefined,
+            }}
           >
             <EdgeStroke owner={owner} width={rect.width} height={rect.height} />
           </span>
         );
         const contents =
           mode !== "none" ? (
-            <span style={{ position: "relative", display: "block", fontSize: 12, lineHeight: 1.35 }}>
+            <span
+              style={{ position: "relative", display: "block", fontSize: 12, lineHeight: 1.35 }}
+            >
               <span style={{ ...LINE, fontWeight: 600 }}>
                 {cue ? (
                   <span data-owner-cue={cue} style={{ fontWeight: 700 }}>
@@ -138,7 +182,9 @@ export function StorageMap({ items, width, height, label, descriptionId, onOpen,
                 {item.name}
               </span>
               <span style={{ ...LINE, fontFamily: font.mono, fontSize: 11 }}>{item.label}</span>
-              {item.smaller && rect.height >= 60 && <span style={{ ...LINE, fontSize: 10.5 }}>Open list</span>}
+              {item.smaller && rect.height >= 60 && (
+                <span style={{ ...LINE, fontSize: 10.5 }}>Open list</span>
+              )}
             </span>
           ) : null;
         const common = {
@@ -159,7 +205,11 @@ export function StorageMap({ items, width, height, label, descriptionId, onOpen,
             type="button"
             className="bk-storage-tile"
             data-storage-map-index={target}
-            aria-label={item.smaller ? `${item.name}, ${item.label}. Open list.` : `${item.name}, ${OWNER_WORD[item.owner]}, ${item.label}`}
+            aria-label={
+              item.smaller
+                ? `${item.name}, ${item.label}. Open list.`
+                : `${item.name}, ${OWNER_WORD[item.owner]}, ${item.label}`
+            }
             tabIndex={selected === item.id ? 0 : -1}
             onFocus={() => {
               setActive(item.id);
@@ -174,7 +224,13 @@ export function StorageMap({ items, width, height, label, descriptionId, onOpen,
             {contents}
           </button>
         ) : (
-          <div key={item.id} aria-hidden="true" className="bk-storage-tile" style={skin} {...common}>
+          <div
+            key={item.id}
+            aria-hidden="true"
+            className="bk-storage-tile"
+            style={skin}
+            {...common}
+          >
             {paintLayer}
             {contents}
           </div>

@@ -27,12 +27,12 @@ export function StorageSegmented<T extends string>({
       event.key === "ArrowRight" || event.key === "ArrowDown"
         ? (index + 1) % options.length
         : event.key === "ArrowLeft" || event.key === "ArrowUp"
-        ? (index - 1 + options.length) % options.length
-        : event.key === "Home"
-        ? 0
-        : event.key === "End"
-        ? options.length - 1
-        : -1;
+          ? (index - 1 + options.length) % options.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? options.length - 1
+              : -1;
     if (next < 0) return;
     event.preventDefault();
     onChange(options[next]!.value);
@@ -60,7 +60,12 @@ export function StorageSegmented<T extends string>({
             // The checked option holds its fill on hover, so its text keeps contrast.
             style={
               (on
-                ? { background: "var(--bk-color-ink)", color: "var(--bk-color-canvas)", "--hv-bg": "var(--bk-color-ink)", "--hv-fg": "var(--bk-color-canvas)" }
+                ? {
+                    background: "var(--bk-color-ink)",
+                    color: "var(--bk-color-canvas)",
+                    "--hv-bg": "var(--bk-color-ink)",
+                    "--hv-fg": "var(--bk-color-canvas)",
+                  }
                 : { "--hv-bg": "var(--bk-hover-veil-strong)" }) as unknown as CSSProperties
             }
             className={`bk-row bk-hit min-h-8 px-3 text-xs any-pointer-coarse:min-w-11 font-medium first:rounded-l-md last:rounded-r-md ${on ? "" : "text-muted-foreground"}`}

@@ -20,14 +20,18 @@ export function extractWikiLinks(content: string): string[] {
  * deduplicated and sorted: the same links `extractWikiLinks` reads.
  */
 export function wikiLinkTokens(content: string, target: string): string[] {
-  return [...new Set(wikiLinkMatches(content).filter((m) => m.target === target).map((m) => m.token))].sort();
+  return [
+    ...new Set(
+      wikiLinkMatches(content)
+        .filter((m) => m.target === target)
+        .map((m) => m.token),
+    ),
+  ].sort();
 }
 
 function wikiLinkMatches(content: string): Array<{ token: string; target: string }> {
   // Strip fenced and inline code first — `[['a',1]]` in a code sample is not a link
-  const stripped = content
-    .replace(/```[\s\S]*?```/g, "")
-    .replace(/`[^`\n]*`/g, "");
+  const stripped = content.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
 
   const regex = /\[\[([^\]]+)\]\]/g;
   const links: Array<{ token: string; target: string }> = [];
@@ -46,7 +50,7 @@ function wikiLinkMatches(content: string): Array<{ token: string; target: string
  */
 export function createWikiLinkResolver(
   fileMap: Map<string, string>,
-  dirAnchors: string[] = DEFAULT_DIR_ANCHORS
+  dirAnchors: string[] = DEFAULT_DIR_ANCHORS,
 ): (target: string, sourcePath?: string) => string | null {
   const paths = new Set(fileMap.keys());
   const basenames = new Map<string, string[]>();
@@ -98,7 +102,8 @@ export function createWikiLinkResolver(
       if (paths.has(suffix)) return suffix;
       return disambiguateCandidates(suffixes.get(suffix) ?? [], sourcePath);
     }
-    const candidates = basenames.get(target) ?? basenames.get(`_${target}`) ?? anchors.get(target) ?? [];
+    const candidates =
+      basenames.get(target) ?? basenames.get(`_${target}`) ?? anchors.get(target) ?? [];
     return disambiguateCandidates(candidates, sourcePath);
   };
 }
@@ -128,7 +133,7 @@ export function resolveWikiLink(
   target: string,
   fileMap: Map<string, string>,
   sourcePath?: string,
-  dirAnchors: string[] = DEFAULT_DIR_ANCHORS
+  dirAnchors: string[] = DEFAULT_DIR_ANCHORS,
 ): string | null {
   return createWikiLinkResolver(fileMap, dirAnchors)(target, sourcePath);
 }
@@ -142,10 +147,7 @@ export function resolveWikiLink(
  *    siblings and "nearest _index" references; multiple candidates inside
  *    the nearest scope stay ambiguous (null).
  */
-function disambiguateCandidates(
-  candidates: string[],
-  sourcePath?: string
-): string | null {
+function disambiguateCandidates(candidates: string[], sourcePath?: string): string | null {
   if (candidates.length === 0) return null;
   if (candidates.length === 1) return candidates[0];
 
@@ -174,7 +176,7 @@ function disambiguateCandidates(
 export function resolveAlias(
   target: string,
   aliasMap: Map<string, string[]>,
-  sourcePath?: string
+  sourcePath?: string,
 ): string | null {
   const candidates = aliasMap.get(target.toLowerCase());
   if (!candidates || candidates.length === 0) return null;

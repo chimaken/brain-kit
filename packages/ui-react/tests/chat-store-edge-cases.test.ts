@@ -56,7 +56,7 @@ describe("chat store edge cases", () => {
       "Bash",
       { command: "rm -rf notes" },
       "delete a directory and everything inside it",
-      "command"
+      "command",
     );
 
     const call = draftMessages()[0].toolCalls[0];

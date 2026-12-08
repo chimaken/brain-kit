@@ -42,7 +42,11 @@ function createReadState() {
 }
 export let reads = createReadState();
 export async function disposeScene() {
-  const sceneRenderer = renderer, sceneUi = ui, sceneSocket = socket, sceneHost = host, sceneFixture = fixture;
+  const sceneRenderer = renderer,
+    sceneUi = ui,
+    sceneSocket = socket,
+    sceneHost = host,
+    sceneFixture = fixture;
   const sceneReads = reads;
   renderer = undefined;
   ui = undefined;
@@ -61,29 +65,48 @@ export async function disposeScene() {
 export const settle = async () => {
   await new Promise((r) => setTimeout(r, 160));
 };
-export const set = (patch: Record<string, unknown>) => commands.hygieneServer({ op: "set", id: fixture!.id, patch });
-export async function scene(patch: Record<string, unknown> = {}, width = 320, theme = "dark", height = 1000) {
+export const set = (patch: Record<string, unknown>) =>
+  commands.hygieneServer({ op: "set", id: fixture!.id, patch });
+export async function scene(
+  patch: Record<string, unknown> = {},
+  width = 320,
+  theme = "dark",
+  height = 1000,
+) {
   await sizeViewport(width, height, { outer: false });
   setDocumentTheme(theme);
-  const sceneFixture = fixture = (await commands.hygieneServer({ op: "start" })) as NonNullable<typeof fixture>;
-  await commands.hygieneServer({ op: "set", id: sceneFixture.id, patch: { start: true, ...patch } });
-  const sceneReads = reads = createReadState();
-  const sceneUi = ui = createTestRoot({
+  const sceneFixture = (fixture = (await commands.hygieneServer({ op: "start" })) as NonNullable<
+    typeof fixture
+  >);
+  await commands.hygieneServer({
+    op: "set",
+    id: sceneFixture.id,
+    patch: { start: true, ...patch },
+  });
+  const sceneReads = (reads = createReadState());
+  const sceneUi = (ui = createTestRoot({
     request: async (url, init) => {
       const path = new URL(url, location.origin).pathname;
       if (path.endsWith("/hygiene/review") && (!init?.method || init.method === "GET")) {
         sceneReads.reviewReads++;
-        if (sceneReads.failedReads > 0) { sceneReads.failedReads--; throw new Error("fixture read unavailable"); }
-        if (sceneReads.holdRead) await new Promise<void>((resolve) => { sceneReads.releaseRead = resolve; });
+        if (sceneReads.failedReads > 0) {
+          sceneReads.failedReads--;
+          throw new Error("fixture read unavailable");
+        }
+        if (sceneReads.holdRead)
+          await new Promise<void>((resolve) => {
+            sceneReads.releaseRead = resolve;
+          });
       }
-      if (path.includes("/hygiene/review/details/") && sceneReads.detailsOffline) throw new TypeError("Failed to fetch");
+      if (path.includes("/hygiene/review/details/") && sceneReads.detailsOffline)
+        throw new TypeError("Failed to fetch");
       if (path.includes("/hygiene/")) return fetch(url, init);
       if (path.endsWith("/activity/runs")) return Response.json({ live: [], history: [] });
       if (path.endsWith("/activity/inbox")) return Response.json({ intents: [] });
       return new Response("{}", { status: 404 });
     },
-  });
-  const sceneSocket = socket = new WebSocket(sceneFixture.url.replace("http:", "ws:") + "/ws");
+  }));
+  const sceneSocket = (socket = new WebSocket(sceneFixture.url.replace("http:", "ws:") + "/ws"));
   sceneUi.connection.send = (msg) => {
     if (sceneSocket.readyState !== WebSocket.OPEN) return false;
     frames.push(msg);
@@ -98,22 +121,27 @@ export async function scene(patch: Record<string, unknown> = {}, width = 320, th
   // Late callbacks keep their original owner, even after it is disposed.
   sceneSocket.onclose = () => sceneUi.stores.inbox.getState().connectionLost();
   await expect.poll(() => sceneUi.stores.inbox.getState().online).toBe(true);
-  const mounted = mount({ style: "height:1000px;display:flex", className: "bg-background text-foreground" });
-  const sceneHost = host = mounted.host;
-  const sceneRenderer = renderer = mounted.react;
+  const mounted = mount({
+    style: "height:1000px;display:flex",
+    className: "bg-background text-foreground",
+  });
+  const sceneHost = (host = mounted.host);
+  const sceneRenderer = (renderer = mounted.react);
   flushSync(() =>
     sceneRenderer.render(
       <BrainUiProvider root={sceneUi}>
         <ActivityPage />
         <DesktopPalette />
-      </BrainUiProvider>
-    )
+      </BrainUiProvider>,
+    ),
   );
   await settle();
   if (
     width >= 1280 &&
     sceneUi.stores.inbox.getState().items &&
-    Object.values(sceneUi.stores.inbox.getState().items).some((i) => i.queue === "actions" && i.status === "pending")
+    Object.values(sceneUi.stores.inbox.getState().items).some(
+      (i) => i.queue === "actions" && i.status === "pending",
+    )
   )
     await page.getByRole("button", { name: /^Open finding:/ }).click();
   return sceneHost;
@@ -128,4 +156,3 @@ export async function chooseText() {
 export const apply = () => page.getByRole("button", { name: "Apply fix", exact: true }).click();
 export const appliedCalls = (v: unknown) =>
   (v as { calls: string[][] }).calls.filter((c) => c[0] === "resolve" && !c.includes("--dry-run"));
-

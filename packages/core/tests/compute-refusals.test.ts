@@ -11,23 +11,55 @@ import { join } from "node:path";
 import { createComputeService } from "../src/lib/compute/service";
 import type { ComputeRunRequest } from "../src/lib/compute/types";
 import { cleanup, makeTempBrain, runCli } from "./cli-harness";
-import { HOSTED, PENELOPE, fakeClock, jobDirs, sandbox, service, type Sandbox } from "./helpers/compute/fixture";
+import {
+  HOSTED,
+  PENELOPE,
+  fakeClock,
+  jobDirs,
+  sandbox,
+  service,
+  type Sandbox,
+} from "./helpers/compute/fixture";
 import { memoryCompute, type MemoryCompute } from "./helpers/compute/memory-provider";
 
 let box: Sandbox | undefined;
 afterEach(() => box?.dispose());
 
-const EFFECTS = new Set(["allocate", "find", "stage", "exec", "poll", "kill", "collect", "release", "usage"]);
+const EFFECTS = new Set([
+  "allocate",
+  "find",
+  "stage",
+  "exec",
+  "poll",
+  "kill",
+  "collect",
+  "release",
+  "usage",
+]);
 const effects = (memory: MemoryCompute) => memory.calls.filter((c) => EFFECTS.has(c.method)).length;
 
-function setup(instance: Record<string, unknown> = {}, extra: Parameters<typeof service>[2] = {}, caps?: Parameters<typeof memoryCompute>[0]) {
+function setup(
+  instance: Record<string, unknown> = {},
+  extra: Parameters<typeof service>[2] = {},
+  caps?: Parameters<typeof memoryCompute>[0],
+) {
   box = sandbox();
   const memory = memoryCompute({ clock: fakeClock(), ...caps });
-  const svc = service(box, { providers: { ithaca: { provider: memory.provider, lease: { maxSeconds: 600 }, ...instance } } }, extra);
+  const svc = service(
+    box,
+    {
+      providers: { ithaca: { provider: memory.provider, lease: { maxSeconds: 600 }, ...instance } },
+    },
+    extra,
+  );
   return { memory, svc, box };
 }
 
-async function expectRefusal(code: string, request: Partial<ComputeRunRequest>, ...args: Parameters<typeof setup>) {
+async function expectRefusal(
+  code: string,
+  request: Partial<ComputeRunRequest>,
+  ...args: Parameters<typeof setup>
+) {
   const { memory, svc, box } = setup(...args);
   const result = await svc.run(PENELOPE, { instance: "ithaca", argv: ["exit", "0"], ...request });
   expect(result.ok ? "admitted" : result.code).toBe(code);
@@ -64,12 +96,48 @@ describe("refusals before any effect", () => {
   });
 
   test("capability_unsupported: staging, collection, retention or a lease the instance cannot honour", async () => {
-    await expectRefusal("capability_unsupported", { source: ["notes/raft.md"] }, {}, {}, { capabilities: { stage: false } });
-    await expectRefusal("capability_unsupported", { artifacts: [{ path: "out.txt", maxBytes: 10 }] }, {}, {}, { capabilities: { collect: false } });
-    await expectRefusal("capability_unsupported", { artifacts: [{ path: "out.txt", maxBytes: 4096 }] }, {}, {}, { capabilities: { collect: { maxBytes: 1024 } } });
-    await expectRefusal("capability_unsupported", {}, { retainOnRelease: true }, {}, { capabilities: { retain: false } });
-    await expectRefusal("capability_unsupported", { leaseSeconds: 600 }, {}, {}, { capabilities: { maxLeaseSeconds: 300 } });
-    await expectRefusal("capability_unsupported", { source: ["notes/raft.md"] }, {}, {}, { capabilities: { stage: { maxBytes: 8 } } });
+    await expectRefusal(
+      "capability_unsupported",
+      { source: ["notes/raft.md"] },
+      {},
+      {},
+      { capabilities: { stage: false } },
+    );
+    await expectRefusal(
+      "capability_unsupported",
+      { artifacts: [{ path: "out.txt", maxBytes: 10 }] },
+      {},
+      {},
+      { capabilities: { collect: false } },
+    );
+    await expectRefusal(
+      "capability_unsupported",
+      { artifacts: [{ path: "out.txt", maxBytes: 4096 }] },
+      {},
+      {},
+      { capabilities: { collect: { maxBytes: 1024 } } },
+    );
+    await expectRefusal(
+      "capability_unsupported",
+      {},
+      { retainOnRelease: true },
+      {},
+      { capabilities: { retain: false } },
+    );
+    await expectRefusal(
+      "capability_unsupported",
+      { leaseSeconds: 600 },
+      {},
+      {},
+      { capabilities: { maxLeaseSeconds: 300 } },
+    );
+    await expectRefusal(
+      "capability_unsupported",
+      { source: ["notes/raft.md"] },
+      {},
+      {},
+      { capabilities: { stage: { maxBytes: 8 } } },
+    );
   });
 
   test("lease_required: a lease that is not a finite positive number of seconds", async () => {
@@ -81,17 +149,35 @@ describe("refusals before any effect", () => {
   test("policy_denied: a lease over the instance ceiling, a credential in the environment, a missing hosted identity", async () => {
     await expectRefusal("policy_denied", { leaseSeconds: 601 });
     await expectRefusal("policy_denied", { env: { GITHUB_TOKEN: "x" } });
-    await expectRefusal("policy_denied", { env: { ITHACA_KEY: "anything" } }, { apiKeyEnv: "ITHACA_KEY" }, { env: { ITHACA_KEY: "k" } });
-    await expectRefusal("policy_denied", { env: { VOYAGE: "carry k-secret-ithaca" } }, { apiKeyEnv: "ITHACA_KEY" }, { env: { ITHACA_KEY: "k-secret-ithaca" } });
+    await expectRefusal(
+      "policy_denied",
+      { env: { ITHACA_KEY: "anything" } },
+      { apiKeyEnv: "ITHACA_KEY" },
+      { env: { ITHACA_KEY: "k" } },
+    );
+    await expectRefusal(
+      "policy_denied",
+      { env: { VOYAGE: "carry k-secret-ithaca" } },
+      { apiKeyEnv: "ITHACA_KEY" },
+      { env: { ITHACA_KEY: "k-secret-ithaca" } },
+    );
     await expectRefusal("policy_denied", { argv: [] });
     const { memory, svc } = setup();
-    const result = await svc.run({ ...HOSTED, turn: "" } as typeof HOSTED, { instance: "ithaca", argv: ["exit", "0"] });
+    const result = await svc.run({ ...HOSTED, turn: "" } as typeof HOSTED, {
+      instance: "ithaca",
+      argv: ["exit", "0"],
+    });
     expect(result.ok ? "admitted" : result.code).toBe("policy_denied");
     expect(effects(memory)).toBe(0);
   });
 
   test("policy_denied: a source file the data-to-provider policy keeps from this instance", async () => {
-    await expectRefusal("policy_denied", { source: ["health/sea-sickness.md"] }, {}, { sourcePolicy: { providers: [{ types: ["health"], paths: [], allow: ["pylos"] }] } });
+    await expectRefusal(
+      "policy_denied",
+      { source: ["health/sea-sickness.md"] },
+      {},
+      { sourcePolicy: { providers: [{ types: ["health"], paths: [], allow: ["pylos"] }] } },
+    );
   });
 
   test("approval_required: the host requires approval", async () => {
@@ -109,8 +195,17 @@ describe("refusals before any effect", () => {
     writeFileSync(join(box.base, "outside.md"), "# Not in the brain\n");
     symlinkSync(join(box.root, "notes", "raft.md"), join(box.root, "notes", "alias.md"));
     symlinkSync(join(box.root, "notes"), join(box.root, "linked-notes"));
-    for (const path of ["../outside.md", "notes/../../outside.md", "notes/alias.md", "linked-notes/raft.md"]) {
-      const refused = await svc.run(PENELOPE, { instance: "ithaca", argv: ["exit", "0"], source: [path] });
+    for (const path of [
+      "../outside.md",
+      "notes/../../outside.md",
+      "notes/alias.md",
+      "linked-notes/raft.md",
+    ]) {
+      const refused = await svc.run(PENELOPE, {
+        instance: "ithaca",
+        argv: ["exit", "0"],
+        source: [path],
+      });
       expect(refused.ok ? `admitted ${path}` : refused.code).toBe("source_refused");
     }
     expect(effects(memory)).toBe(0);
@@ -132,8 +227,25 @@ describe("refusals before any effect", () => {
   });
 
   test("budget_exceeded and accounting_unavailable come from the host ledger", async () => {
-    await expectRefusal("budget_exceeded", {}, { hourlyCeilingUsd: 1 }, { budget: { reserve: () => "exceeded", settle() {} } });
-    await expectRefusal("accounting_unavailable", {}, {}, { budget: { reserve: () => { throw new Error("ledger offline"); }, settle() {} } });
+    await expectRefusal(
+      "budget_exceeded",
+      {},
+      { hourlyCeilingUsd: 1 },
+      { budget: { reserve: () => "exceeded", settle() {} } },
+    );
+    await expectRefusal(
+      "accounting_unavailable",
+      {},
+      {},
+      {
+        budget: {
+          reserve: () => {
+            throw new Error("ledger offline");
+          },
+          settle() {},
+        },
+      },
+    );
   });
 
   test("concurrency_exhausted: the last slot is taken, and a busy admission lock refuses after a bounded wait", async () => {
@@ -159,7 +271,12 @@ describe("refusals before any effect", () => {
 
   test("plan admits without effects and reports the would-be lease, manifest and estimate", async () => {
     const { memory, svc, box } = setup({ hourlyCeilingUsd: 0.6 });
-    const plan = await svc.plan(PENELOPE, { instance: "ithaca", argv: ["exit", "0"], source: ["notes/route.md"], leaseSeconds: 600 });
+    const plan = await svc.plan(PENELOPE, {
+      instance: "ithaca",
+      argv: ["exit", "0"],
+      source: ["notes/route.md"],
+      leaseSeconds: 600,
+    });
     if (!plan.ok) throw new Error(plan.code);
     expect(plan.plan.lease.seconds).toBe(600);
     expect(plan.plan.source.files.map((f) => f.path)).toEqual(["notes/route.md"]);
@@ -171,18 +288,46 @@ describe("refusals before any effect", () => {
 
 describe("source swapped after admission", () => {
   for (const [what, swap] of [
-    ["a symlink to an identical file outside the brain", (route: string, outside: string) => { writeFileSync(outside, readFileSync(route)); rmSync(route); symlinkSync(outside, route); }],
-    ["a regular file with other bytes", (route: string) => { writeFileSync(route, "# Route home\nSteer for Troy.\n"); }],
+    [
+      "a symlink to an identical file outside the brain",
+      (route: string, outside: string) => {
+        writeFileSync(outside, readFileSync(route));
+        rmSync(route);
+        symlinkSync(outside, route);
+      },
+    ],
+    [
+      "a regular file with other bytes",
+      (route: string) => {
+        writeFileSync(route, "# Route home\nSteer for Troy.\n");
+      },
+    ],
   ] as const) {
     test(`a source file replaced by ${what} between admission and staging is never staged`, async () => {
-      const ctx = setup({}, { approve: () => (swap(join(ctx.box.root, "notes", "route.md"), join(ctx.box.base, "outside.md")), "approved") });
+      const ctx = setup(
+        {},
+        {
+          approve: () => (
+            swap(join(ctx.box.root, "notes", "route.md"), join(ctx.box.base, "outside.md")),
+            "approved"
+          ),
+        },
+      );
       const { memory, svc } = ctx;
-      const run = await svc.run(PENELOPE, { instance: "ithaca", argv: ["exit", "0"], source: ["notes/route.md"] });
+      const run = await svc.run(PENELOPE, {
+        instance: "ithaca",
+        argv: ["exit", "0"],
+        source: ["notes/route.md"],
+      });
       expect(memory.calls.filter((c) => c.method === "stage").length).toBe(0);
       expect(run.ok && [run.job.state, run.job.terminal?.reason, run.job.cleanup.state]).toEqual([
-        "failed", expect.stringContaining("notes/route.md changed after admission"), "released",
+        "failed",
+        expect.stringContaining("notes/route.md changed after admission"),
+        "released",
       ]);
-      expect([...memory.sandboxes.values()].map((s) => s.files.size).filter((n) => n > 0)).toEqual([]);
+      expect([...memory.sandboxes.values()].map((s) => s.files.size).filter((n) => n > 0)).toEqual(
+        [],
+      );
     });
   }
 });
@@ -194,12 +339,16 @@ describe("local operation without compute", () => {
       expect((await runCli(root, ["index", "--json"])).code).toBe(0);
       const plain = await runCli(root, ["search", "raft", "--json"]);
       expect(plain.code).toBe(0);
-      const paths = (out: string) => (JSON.parse(out) as { results: { path: string }[] }).results.map((r) => r.path);
+      const paths = (out: string) =>
+        (JSON.parse(out) as { results: { path: string }[] }).results.map((r) => r.path);
       const configPath = join(root, "brain.config.ts");
-      writeFileSync(configPath, readFileSync(configPath, "utf8").replace(
-        "export default defineConfig({",
-        'export default defineConfig({\n  compute: { providers: { "boat-small": { provider: "boat", apiKeyEnv: "BOAT_CI_KEY", lease: { maxSeconds: 3600 } } } },'
-      ));
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "export default defineConfig({",
+          'export default defineConfig({\n  compute: { providers: { "boat-small": { provider: "boat", apiKeyEnv: "BOAT_CI_KEY", lease: { maxSeconds: 3600 } } } },',
+        ),
+      );
       const configured = await runCli(root, ["search", "raft", "--json"]);
       expect(configured.code).toBe(0);
       expect(paths(configured.stdout)).toEqual(paths(plain.stdout));

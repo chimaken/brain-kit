@@ -24,10 +24,7 @@ describe("classifyPostSyncDirt", () => {
   });
 
   test("the legacy root-level sidecars stay auto-committable, so post-sync commits their move (#2725)", () => {
-    const { caches, other } = classifyPostSyncDirt([
-      ".context-cache.jsonl",
-      ".asset-cache.jsonl",
-    ]);
+    const { caches, other } = classifyPostSyncDirt([".context-cache.jsonl", ".asset-cache.jsonl"]);
     expect(caches).toEqual([".context-cache.jsonl", ".asset-cache.jsonl"]);
     expect(other).toEqual([]);
   });
@@ -41,10 +38,7 @@ describe("classifyPostSyncDirt", () => {
   test("caches are still committable alongside unrelated dirt", () => {
     // Staging is by explicit path, so leftover content dirt must not block the
     // cache commit — it is reported separately instead.
-    const { caches, other } = classifyPostSyncDirt([
-      ".context-cache.jsonl",
-      "notes/unfinished.md",
-    ]);
+    const { caches, other } = classifyPostSyncDirt([".context-cache.jsonl", "notes/unfinished.md"]);
     expect(caches).toEqual([".context-cache.jsonl"]);
     expect(other).toEqual(["notes/unfinished.md"]);
   });

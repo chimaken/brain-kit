@@ -22,7 +22,11 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import { dirname, join, posix } from "path";
 import { z } from "zod";
 
-import { inertGeneratedText, rewriteGeneratedRegion, splitFrontmatterBlock } from "./generated-regions.js";
+import {
+  inertGeneratedText,
+  rewriteGeneratedRegion,
+  splitFrontmatterBlock,
+} from "./generated-regions.js";
 import { frontmatterLength } from "./document-parts.js";
 import { writeFileSafely } from "./safe-path.js";
 import { getMarkdownFiles } from "./indexer.js";
@@ -46,17 +50,19 @@ export const registrySpecSchema = z
             // A whole-number label (`"2"`, `"10"`) would lose its place: a
             // JavaScript object lists integer-like keys first, in numeric
             // order, whatever order the YAML gives them.
-            tables: z.record(z.string().min(1), z.array(scalar).min(1)).superRefine((tables, check) => {
-              for (const label of Object.keys(tables)) {
-                if (/^(?:0|[1-9]\d*)$/.test(label)) {
-                  check.addIssue({
-                    code: "custom",
-                    path: [label],
-                    message: `table label "${label}" cannot be a whole number, which would lose its listed order`,
-                  });
+            tables: z
+              .record(z.string().min(1), z.array(scalar).min(1))
+              .superRefine((tables, check) => {
+                for (const label of Object.keys(tables)) {
+                  if (/^(?:0|[1-9]\d*)$/.test(label)) {
+                    check.addIssue({
+                      code: "custom",
+                      path: [label],
+                      message: `table label "${label}" cannot be a whole number, which would lose its listed order`,
+                    });
+                  }
                 }
-              }
-            }),
+              }),
           })
           .strict(),
       ])
@@ -89,7 +95,9 @@ function cell(value: unknown): string {
     value instanceof Date
       ? value.toISOString().slice(0, 10)
       : Array.isArray(value)
-        ? value.map((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v))).join(", ")
+        ? value
+            .map((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v)))
+            .join(", ")
         : String(value);
   return inert(text);
 }
@@ -117,13 +125,15 @@ function columnValue(child: Child, column: string, indexDir: string): unknown {
 export function renderRegistry(spec: RegistrySpec, children: Child[], indexDir: string): string {
   let rows = children;
   if (spec.where) {
-    const where = Object.entries(spec.where).map(([k, values]) => [k, new Set(values.map(String))] as const);
+    const where = Object.entries(spec.where).map(
+      ([k, values]) => [k, new Set(values.map(String))] as const,
+    );
     rows = rows.filter((child) =>
       where.every(([k, allowed]) => {
         const v = child.data[k];
         const candidates = Array.isArray(v) ? v.map(key) : [key(v)];
         return candidates.some((c) => allowed.has(c));
-      })
+      }),
     );
   }
 
@@ -142,7 +152,10 @@ export function renderRegistry(spec: RegistrySpec, children: Child[], indexDir: 
     [
       `| ${spec.columns.map(inert).join(" | ")} |`,
       `| ${spec.columns.map(() => "---").join(" | ")} |`,
-      ...group.map((child) => `| ${spec.columns.map((c) => cell(columnValue(child, c, indexDir))).join(" | ")} |`),
+      ...group.map(
+        (child) =>
+          `| ${spec.columns.map((c) => cell(columnValue(child, c, indexDir))).join(" | ")} |`,
+      ),
     ].join("\n");
 
   if (rows.length === 0) return "_No entries._";
@@ -155,7 +168,9 @@ export function renderRegistry(spec: RegistrySpec, children: Child[], indexDir: 
   // Named tables first, in the order the spec lists them; an empty one is left out.
   for (const [label, values] of named) {
     const accepted = new Set(values.map(String));
-    const group = rows.filter((child) => !claimed.has(child) && accepted.has(key(child.data[splitKey])));
+    const group = rows.filter(
+      (child) => !claimed.has(child) && accepted.has(key(child.data[splitKey])),
+    );
     for (const child of group) claimed.add(child);
     if (group.length > 0) sections.push(`**${inert(label)}**\n\n${table(group)}`);
   }
@@ -210,7 +225,7 @@ function firstLine(error: unknown): string {
 export function planRegistry(
   root: string,
   taxonomy: Taxonomy,
-  asOf: string
+  asOf: string,
 ): { indexes: RegistryIndex[]; problems: RegistryProblem[] } {
   const files = getMarkdownFiles(root, taxonomy);
   const indexes: RegistryIndex[] = [];
@@ -226,7 +241,9 @@ export function planRegistry(
     if (posix.basename(path) !== "_index.md") continue;
     const index = readOf(path);
     if ("error" in index) {
-      const optedIn = index.raw === null || /^\s*["']?registry["']?\s*:/m.test(index.raw.slice(0, frontmatterLength(index.raw)));
+      const optedIn =
+        index.raw === null ||
+        /^\s*["']?registry["']?\s*:/m.test(index.raw.slice(0, frontmatterLength(index.raw)));
       if (optedIn) problems.push({ path, error: index.error });
       continue;
     }
@@ -234,7 +251,12 @@ export function planRegistry(
     if (raw === undefined) continue;
     const parsed = registrySpecSchema.safeParse(raw);
     if (!parsed.success) {
-      problems.push({ path, error: parsed.error.issues.map((i) => `${i.path.join(".") || "registry"}: ${i.message}`).join("; ") });
+      problems.push({
+        path,
+        error: parsed.error.issues
+          .map((i) => `${i.path.join(".") || "registry"}: ${i.message}`)
+          .join("; "),
+      });
       continue;
     }
     const indexDir = dirname(path) === "." ? "" : dirname(path);
@@ -253,7 +275,11 @@ export function planRegistry(
     }
     try {
       const content = renderRegistry(parsed.data, children, indexDir);
-      indexes.push({ path, raw: index.raw, next: rewriteGeneratedRegion(index.raw, REGISTRY_REGION, content, asOf) });
+      indexes.push({
+        path,
+        raw: index.raw,
+        next: rewriteGeneratedRegion(index.raw, REGISTRY_REGION, content, asOf),
+      });
     } catch (error) {
       problems.push({ path, error: firstLine(error) });
     }
@@ -280,7 +306,11 @@ export interface RegistryRun {
  * region changed, and bumping their `updated:` to `asOf`. With `check`,
  * nothing is written and the out-of-date indexes are listed instead.
  */
-export function runRegistry(root: string, taxonomy: Taxonomy, opts: { check?: boolean; asOf: string }): RegistryRun {
+export function runRegistry(
+  root: string,
+  taxonomy: Taxonomy,
+  opts: { check?: boolean; asOf: string },
+): RegistryRun {
   return applyRegistry(root, planRegistry(root, taxonomy, opts.asOf), opts);
 }
 
@@ -288,9 +318,14 @@ export function runRegistry(root: string, taxonomy: Taxonomy, opts: { check?: bo
 export function applyRegistry(
   root: string,
   { indexes, problems }: ReturnType<typeof planRegistry>,
-  opts: { check?: boolean }
+  opts: { check?: boolean },
 ): RegistryRun {
-  const run: RegistryRun = { indexes: indexes.length + problems.length, written: [], stale: [], invalid: problems };
+  const run: RegistryRun = {
+    indexes: indexes.length + problems.length,
+    written: [],
+    stale: [],
+    invalid: problems,
+  };
   for (const index of indexes) {
     if (index.next === null) continue;
     if (opts.check) {

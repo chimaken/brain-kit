@@ -55,6 +55,8 @@ describe("formatSalaryRange", () => {
     ["suffix on, missing maximum", 12_000_000, null, true, "€120,000 - ? (EUR, annual)"],
   ];
   for (const [name, min, max, suffix, expected] of cases) {
-    test(name, () => expect(formatSalaryRange({ salary_min: min, salary_max: max }, { suffix })).toBe(expected));
+    test(name, () =>
+      expect(formatSalaryRange({ salary_min: min, salary_max: max }, { suffix })).toBe(expected),
+    );
   }
 });

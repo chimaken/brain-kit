@@ -23,7 +23,7 @@ export function storageApi(root: Pick<BrainUiServices, "request" | "apiBase">) {
     path: string,
     signal?: AbortSignal,
     method = "GET",
-    body?: unknown
+    body?: unknown,
   ): Promise<T> {
     const response = await root.request(root.apiBase() + "/storage" + path, {
       method,
@@ -37,17 +37,14 @@ export function storageApi(root: Pick<BrainUiServices, "request" | "apiBase">) {
           }),
     });
     if (!response.ok)
-      throw new ApiRequestError(
-        `Storage request failed (${response.status}).`,
-        response.status
-      );
+      throw new ApiRequestError(`Storage request failed (${response.status}).`, response.status);
     return (await response.json()) as T;
   }
   const query = (filter: StorageFilter | StorageTreeFilter) =>
     new URLSearchParams(
       Object.entries(filter)
         .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => [key, String(value)])
+        .map(([key, value]) => [key, String(value)]),
     ).toString();
   return {
     history: (signal?: AbortSignal) => call<StorageHistoryResponse>("/history", signal),
@@ -56,51 +53,30 @@ export function storageApi(root: Pick<BrainUiServices, "request" | "apiBase">) {
     events: (since: number, signal?: AbortSignal) =>
       call<StorageEventsResponse>(`/events?since=${since}`, signal),
     status: (signal?: AbortSignal) => call<StorageStatus>("", signal),
-    scan: (signal?: AbortSignal) =>
-      call<StorageStatus>("/scans", signal, "POST", {}),
+    scan: (signal?: AbortSignal) => call<StorageStatus>("/scans", signal, "POST", {}),
     cancelScan: (id: string, signal?: AbortSignal) =>
       call<StorageStatus>(`/scans/${encodeURIComponent(id)}`, signal, "DELETE"),
     tree: (id: string, filter: StorageTreeFilter, signal?: AbortSignal) =>
-      call<StorageTreePage>(
-        `/scans/${encodeURIComponent(id)}/tree?${query(filter)}`,
-        signal
-      ),
+      call<StorageTreePage>(`/scans/${encodeURIComponent(id)}/tree?${query(filter)}`, signal),
     files: (id: string, filter: StorageFilter, signal?: AbortSignal) =>
-      call<StoragePage>(
-        `/scans/${encodeURIComponent(id)}/entries?${query(filter)}`,
-        signal
-      ),
+      call<StoragePage>(`/scans/${encodeURIComponent(id)}/entries?${query(filter)}`, signal),
     references: (scan: string, entry: string, signal?: AbortSignal) =>
       call<StorageReferenceEvidence>(
-        `/scans/${encodeURIComponent(scan)}/entries/${encodeURIComponent(
-          entry
-        )}/references`,
-        signal
+        `/scans/${encodeURIComponent(scan)}/entries/${encodeURIComponent(entry)}/references`,
+        signal,
       ),
     maintenance: (signal?: AbortSignal) =>
       call<{ operations: StorageMaintenanceRow[] }>("/maintenance", signal),
-    maintain: (
-      id: string,
-      operation: StorageMaintenanceKind,
-      signal?: AbortSignal
-    ) =>
+    maintain: (id: string, operation: StorageMaintenanceKind, signal?: AbortSignal) =>
       call<StorageMaintenanceReceipt>("/maintenance", signal, "POST", {
         id,
         operation,
       }),
     maintenanceReceipt: (id: string, signal?: AbortSignal) =>
-      call<StorageMaintenanceReceipt>(
-        `/maintenance/${encodeURIComponent(id)}`,
-        signal
-      ),
+      call<StorageMaintenanceReceipt>(`/maintenance/${encodeURIComponent(id)}`, signal),
     cancelMaintenance: (id: string, signal?: AbortSignal) =>
-      call<StorageMaintenanceReceipt>(
-        `/maintenance/${encodeURIComponent(id)}`,
-        signal,
-        "DELETE"
-      ),
-    removal: (signal?: AbortSignal) =>
-      call<StorageRemovalCapability>("/removals", signal),
+      call<StorageMaintenanceReceipt>(`/maintenance/${encodeURIComponent(id)}`, signal, "DELETE"),
+    removal: (signal?: AbortSignal) => call<StorageRemovalCapability>("/removals", signal),
     inspect: (paths: string[], signal?: AbortSignal) =>
       call<StorageRemovalInspection>("/removals/inspection", signal, "POST", {
         paths,
@@ -110,12 +86,7 @@ export function storageApi(root: Pick<BrainUiServices, "request" | "apiBase">) {
         id,
         paths,
       }),
-    undo: (
-      id: string,
-      sourceId: string,
-      paths: string[],
-      signal?: AbortSignal
-    ) =>
+    undo: (id: string, sourceId: string, paths: string[], signal?: AbortSignal) =>
       call<StorageRemovalReceipt>("/removals/undo-reviews", signal, "POST", {
         id,
         sourceId,
@@ -127,15 +98,8 @@ export function storageApi(root: Pick<BrainUiServices, "request" | "apiBase">) {
         fingerprint,
       }),
     receipt: (id: string, signal?: AbortSignal) =>
-      call<StorageRemovalReceipt>(
-        `/removals/${encodeURIComponent(id)}`,
-        signal
-      ),
+      call<StorageRemovalReceipt>(`/removals/${encodeURIComponent(id)}`, signal),
     cancelRemoval: (id: string, signal?: AbortSignal) =>
-      call<StorageRemovalReceipt>(
-        `/removals/${encodeURIComponent(id)}`,
-        signal,
-        "DELETE"
-      ),
+      call<StorageRemovalReceipt>(`/removals/${encodeURIComponent(id)}`, signal, "DELETE"),
   };
 }

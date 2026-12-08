@@ -10,7 +10,15 @@
  * holding every absolute path (#3422).
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, relative } from "path";
 
@@ -142,10 +150,19 @@ describe("ui-server safeResolve(rel, root): its resolver row", () => {
 
 /** As in the ui-sdk test: `(root, path)` cases and their `T`/`-` answers. */
 const PREDICATE_CASES: [string, string][] = [
-  ["/a/b", "/a/b"], ["/a/b", "/a/b/c"], ["/a/b", "/a/bc"], ["/a/b", "/a"],
-  ["/", "/x"], ["/", "/"], ["/", "x"],
-  ["/a/b/", "/a/b/c"], ["/a/b/", "/a/b"],
-  ["/a/b", "/a/b/"], ["/a/b", "/a/b/../c"], ["/a/b", "/a/b/..c"], ["/a/b", "/a/b//c"],
+  ["/a/b", "/a/b"],
+  ["/a/b", "/a/b/c"],
+  ["/a/b", "/a/bc"],
+  ["/a/b", "/a"],
+  ["/", "/x"],
+  ["/", "/"],
+  ["/", "x"],
+  ["/a/b/", "/a/b/c"],
+  ["/a/b/", "/a/b"],
+  ["/a/b", "/a/b/"],
+  ["/a/b", "/a/b/../c"],
+  ["/a/b", "/a/b/..c"],
+  ["/a/b", "/a/b//c"],
 ];
 //                                  =  c  sp pa /x /  rel tr trE p/ .. ..c //
 // Deny direction (#3422): root `/` holds every absolute path, as does a root
@@ -167,7 +184,9 @@ const rows: [string, (root: string, path: string) => boolean, string][] = [
 describe("ui-server containment predicates: their matrix rows", () => {
   for (const [name, predicate, expected] of rows) {
     test(name, () => {
-      expect(PREDICATE_CASES.map(([root, path]) => (predicate(root, path) ? "T" : "-")).join(" ")).toBe(expected);
+      expect(
+        PREDICATE_CASES.map(([root, path]) => (predicate(root, path) ? "T" : "-")).join(" "),
+      ).toBe(expected);
     });
   }
 });
@@ -181,15 +200,24 @@ describe("ui-server containment predicates: their matrix rows", () => {
 describe("ui-server deny sites refuse `/` (#3422)", () => {
   test("a local sync remote at `/` (sync-mirror syncTransportCommand)", () => {
     // git is a hosted-proof prerequisite; its absence fails loudly instead of skipping.
-    if (!Bun.which("git", { PATH: "/usr/bin:/bin" })) throw new Error("Prerequisite missing: git in /usr/bin or /bin");
+    if (!Bun.which("git", { PATH: "/usr/bin:/bin" }))
+      throw new Error("Prerequisite missing: git in /usr/bin or /bin");
     for (const remote of ["/", "file:///"]) {
-      expect(() => syncTransportCommand({ brain: root, mirror: join(base, "mirror"), remote, env: {}, args: [] }))
-        .toThrow("the sync transport must not mount the brain or its ancestors");
+      expect(() =>
+        syncTransportCommand({
+          brain: root,
+          mirror: join(base, "mirror"),
+          remote,
+          env: {},
+          args: [],
+        }),
+      ).toThrow("the sync transport must not mount the brain or its ancestors");
     }
   });
 
   test("host credential state at `/` (host-boundary createHostBoundary)", () => {
-    expect(() => createHostBoundary({ brainPath: root, credentialDomain: { directory: "/" } }))
-      .toThrow("Host credential state must be separate from repository input.");
+    expect(() =>
+      createHostBoundary({ brainPath: root, credentialDomain: { directory: "/" } }),
+    ).toThrow("Host credential state must be separate from repository input.");
   });
 });

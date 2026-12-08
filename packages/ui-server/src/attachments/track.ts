@@ -10,12 +10,24 @@ import { attachmentPath, FILE_ID, toAttachmentFile } from "./store.js";
  * referenced somewhere, read back with its digest verified, and reparsed by
  * the same shared parser: a client never supplies trusted coordinates.
  */
-export async function readAttachmentTrack(brainRoot: string, store: Pick<AwaitableDraftStore, "attachments" | "attachmentReferenced">, path: string): Promise<TrackFileView> {
-  const match = new RegExp(`^${ATTACHMENT_DIR.replace(/[.]/g, "\\.")}/([a-f0-9-]{36})/[^/]+$`).exec(path);
+export async function readAttachmentTrack(
+  brainRoot: string,
+  store: Pick<AwaitableDraftStore, "attachments" | "attachmentReferenced">,
+  path: string,
+): Promise<TrackFileView> {
+  const match = new RegExp(`^${ATTACHMENT_DIR.replace(/[.]/g, "\\.")}/([a-f0-9-]{36})/[^/]+$`).exec(
+    path,
+  );
   const fileId = match?.[1];
   if (!fileId || !FILE_ID.test(fileId)) throw Error("Expected an attachment reference.");
   const row = store.attachments([fileId]).get(fileId);
-  if (!row || row.state !== "stored" || row.kind !== "track" || attachmentPath(row.file_id, row.stored_name) !== path || !store.attachmentReferenced(fileId)) {
+  if (
+    !row ||
+    row.state !== "stored" ||
+    row.kind !== "track" ||
+    attachmentPath(row.file_id, row.stored_name) !== path ||
+    !store.attachmentReferenced(fileId)
+  ) {
     throw Error("No referenced track is stored at this path.");
   }
   const file = toAttachmentFile(row);

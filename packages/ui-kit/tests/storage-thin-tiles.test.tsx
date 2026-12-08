@@ -15,7 +15,12 @@ const PATTERN: Record<string, (dash: number[]) => boolean> = {
   dotted: (dash) => dash.length === 2 && dash[0] === dash[1],
   dashed: (dash) => dash.length === 2 && dash[0]! > dash[1]!,
 };
-const EDGE_OF: Record<string, string> = { brain: "solid", app: "dotted", operator: "dashed", aggregate: "outline" };
+const EDGE_OF: Record<string, string> = {
+  brain: "solid",
+  app: "dotted",
+  operator: "dashed",
+  aggregate: "outline",
+};
 const OWNERS = ["brain", "app", "operator"] as const;
 
 function items(skew: number, count: number): StorageMapItem[] {
@@ -40,7 +45,15 @@ describe("every storage tile keeps its owner edge and its computed box", () => {
       for (const count of [2, 3, 6, 12])
         test(`${w} x ${h}, skew ${skew}, ${count} tiles`, () => {
           const html = renderToStaticMarkup(
-            <StorageMap items={items(skew, count)} width={w} height={h} label="Storage map" descriptionId="d" onOpen={() => {}} onUp={() => {}} />,
+            <StorageMap
+              items={items(skew, count)}
+              width={w}
+              height={h}
+              label="Storage map"
+              descriptionId="d"
+              onOpen={() => {}}
+              onUp={() => {}}
+            />,
           );
           const tiles = html.split(/(?=<(?:button|div) [^>]*class="bk-storage-tile")/).slice(1);
           expect(tiles.length).toBe(count);
@@ -48,12 +61,22 @@ describe("every storage tile keeps its owner edge and its computed box", () => {
             const owner = /data-owner="([a-z]+)"/.exec(tile)![1]!;
             const label = /data-label="([a-z]+)"/.exec(tile)![1]!;
             const edge = /<svg[^>]*data-edge="([a-z]+)"/.exec(tile);
-            expect(edge?.[1], `STORAGE_EVERY_TILE_HAS_AN_EDGE (${owner}, ${label})`).toBe(EDGE_OF[owner]);
+            expect(edge?.[1], `STORAGE_EVERY_TILE_HAS_AN_EDGE (${owner}, ${label})`).toBe(
+              EDGE_OF[owner],
+            );
             const mark = /<(rect|line) ([^>]*)>/.exec(tile.slice(tile.indexOf("<svg")))!;
             expect(Number(/stroke-width="([\d.]+)"/.exec(mark[2]!)?.[1])).toBeGreaterThan(0);
-            const dash = (/stroke-dasharray="([^"]*)"/.exec(mark[2]!)?.[1] ?? "").split(/[\s,]+/).filter(Boolean).map(Number);
-            expect(PATTERN[edge![1]!]!(dash), `${owner} pattern from "${dash.join(" ")}"`).toBe(true);
-            if (label === "none") expect(tile, "STORAGE_UNLABELLED_TILE_HAS_NO_PADDING").toMatch(/^<[^>]*style="[^"]*padding:0[;"]/);
+            const dash = (/stroke-dasharray="([^"]*)"/.exec(mark[2]!)?.[1] ?? "")
+              .split(/[\s,]+/)
+              .filter(Boolean)
+              .map(Number);
+            expect(PATTERN[edge![1]!]!(dash), `${owner} pattern from "${dash.join(" ")}"`).toBe(
+              true,
+            );
+            if (label === "none")
+              expect(tile, "STORAGE_UNLABELLED_TILE_HAS_NO_PADDING").toMatch(
+                /^<[^>]*style="[^"]*padding:0[;"]/,
+              );
           }
         });
 });

@@ -69,8 +69,12 @@ async function startTurn(setup: {
   };
   let captured: Options | undefined;
   let announce!: () => void, finish!: () => void;
-  const started = new Promise<void>((resolve) => { announce = resolve; });
-  const held = new Promise<void>((resolve) => { finish = resolve; });
+  const started = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
   const queryFn = ((params: { options?: Options }) => {
     captured = params.options!;
     announce();
@@ -106,8 +110,16 @@ async function startTurn(setup: {
     bridge,
     ...(setup.enforceAllowedTools ? { enforceAllowedTools: true } : {}),
   });
-  await Promise.race([started, running.then(() => { throw new Error("Fixture ended before SDK admission"); })]);
-  finishTurns.push(async () => { finish(); await running; });
+  await Promise.race([
+    started,
+    running.then(() => {
+      throw new Error("Fixture ended before SDK admission");
+    }),
+  ]);
+  finishTurns.push(async () => {
+    finish();
+    await running;
+  });
   return { options: captured!, requests, logs };
 }
 
@@ -126,7 +138,7 @@ function withFakeRtk(behaviour: "rewrites" | "declines" = "rewrites"): () => voi
       'if [ "$1" = "--version" ]; then exit 0; fi\ncat > /dev/null\n' +
       (behaviour === "declines"
         ? "exit 0\n"
-        : "printf '%s\\n' '{\"hookSpecificOutput\":{\"updatedInput\":{\"command\":\"rtk git status\"}}}'\n")
+        : 'printf \'%s\\n\' \'{"hookSpecificOutput":{"updatedInput":{"command":"rtk git status"}}}\'\n'),
   );
   chmodSync(binary, 0o755);
   const previousPath = process.env.PATH;
@@ -146,7 +158,7 @@ const BACKGROUND_AGENT_CALL = { description: "fan out", prompt: "look", run_in_b
 function recordingHook(
   seen: Record<string, unknown>[],
   answer: Record<string, unknown>,
-  delayMs = 0
+  delayMs = 0,
 ): HookCallback {
   return async (hookInput) => {
     seen.push((hookInput as { tool_input: Record<string, unknown> }).tool_input);
@@ -171,7 +183,7 @@ describe("the harness runs PreToolUse hooks the way the runtime does", () => {
       bashHooks([slow, fast]),
       "Bash",
       { command: "git status" },
-      "harness-race"
+      "harness-race",
     );
 
     expect(slowSaw).toEqual([{ command: "git status" }]);
@@ -183,10 +195,13 @@ describe("the harness runs PreToolUse hooks the way the runtime does", () => {
   test("a hook registered after one that answers allow still runs", async () => {
     const laterSaw: Record<string, unknown>[] = [];
     const outcome = await runToolCall(
-      bashHooks([recordingHook([], { permissionDecision: "allow" }), recordingHook(laterSaw, {})], []),
+      bashHooks(
+        [recordingHook([], { permissionDecision: "allow" }), recordingHook(laterSaw, {})],
+        [],
+      ),
       "Bash",
       { command: "git status" },
-      "harness-allow-then-record"
+      "harness-allow-then-record",
     );
 
     expect(laterSaw).toEqual([{ command: "git status" }]);
@@ -202,7 +217,7 @@ describe("the harness runs PreToolUse hooks the way the runtime does", () => {
       ]),
       "Bash",
       { command: "git status" },
-      "harness-allow-then-deny"
+      "harness-allow-then-deny",
     );
 
     expect(outcome.executed).toBe(false);
@@ -218,8 +233,8 @@ describe("the harness runs PreToolUse hooks the way the runtime does", () => {
         ]),
         "Bash",
         { command: "git status" },
-        "harness-allow-and-ask"
-      )
+        "harness-allow-and-ask",
+      ),
     ).rejects.toThrow("unmeasured");
   });
 });
@@ -242,7 +257,7 @@ describe("an enforced allowlist and the rtk rewrite", () => {
       harness.options,
       "Bash",
       { command: "git status" },
-      "bash-enforced"
+      "bash-enforced",
     );
 
     // The command never runs: the hook no longer grants it, and the decision
@@ -258,8 +273,8 @@ describe("an enforced allowlist and the rtk rewrite", () => {
     // The withheld shortcut leaves a record rather than silently doing nothing.
     expect(
       harness.logs.filter(
-        (entry) => entry.level === "warn" && entry.message.includes("allowlist enforced")
-      )
+        (entry) => entry.level === "warn" && entry.message.includes("allowlist enforced"),
+      ),
     ).toHaveLength(1);
   });
 
@@ -274,7 +289,7 @@ describe("an enforced allowlist and the rtk rewrite", () => {
       harness.options,
       "Bash",
       { command: "git status" },
-      "bash-allowed"
+      "bash-allowed",
     );
 
     expect(outcome.executed).toBe(true);
@@ -291,7 +306,7 @@ describe("an enforced allowlist and the rtk rewrite", () => {
       harness.options,
       "Bash",
       { command: "git status" },
-      "bash-default"
+      "bash-default",
     );
 
     // Unchanged: the rewrite hook grants, nothing is asked, the command runs.
@@ -326,7 +341,7 @@ describe("an enforced allowlist against the runtime's own auto-approval", () => 
       "Bash",
       { command: "echo hello" },
       "bash-auto",
-      true // the runtime would have approved it on its own
+      true, // the runtime would have approved it on its own
     );
 
     expect(outcome.executed).toBe(false);
@@ -344,7 +359,7 @@ describe("an enforced allowlist against the runtime's own auto-approval", () => 
       "Bash",
       { command: "echo hello" },
       "bash-auto-default",
-      true
+      true,
     );
 
     // Unchanged, and the reason the declaration has to exist at all.
@@ -365,7 +380,7 @@ describe("an enforced allowlist against the runtime's own auto-approval", () => 
       "Read",
       { file_path: "/brain/a.md" },
       "read-auto",
-      true
+      true,
     );
 
     expect(outcome.executed).toBe(true);
@@ -385,7 +400,7 @@ describe("an enforced allowlist and the Agent foreground rewrite", () => {
       harness.options,
       "Agent",
       { ...BACKGROUND_AGENT_CALL },
-      "agent-enforced"
+      "agent-enforced",
     );
 
     expect(outcome.executed).toBe(false);
@@ -398,8 +413,8 @@ describe("an enforced allowlist and the Agent foreground rewrite", () => {
     expect(harness.requests[0]!.outsideEnforcedAllowlist).toBe(true);
     expect(
       harness.logs.filter(
-        (entry) => entry.level === "warn" && entry.message.includes("allowlist enforced")
-      )
+        (entry) => entry.level === "warn" && entry.message.includes("allowlist enforced"),
+      ),
     ).toHaveLength(1);
   });
 
@@ -414,7 +429,7 @@ describe("an enforced allowlist and the Agent foreground rewrite", () => {
       harness.options,
       "Agent",
       { ...BACKGROUND_AGENT_CALL },
-      "agent-approved"
+      "agent-approved",
     );
 
     // The rewrite is not the casualty of the fix: the user decided, and what
@@ -433,7 +448,7 @@ describe("an enforced allowlist and the Agent foreground rewrite", () => {
       harness.options,
       "Agent",
       { ...BACKGROUND_AGENT_CALL },
-      "agent-allowed"
+      "agent-allowed",
     );
 
     expect(outcome.executed).toBe(true);
@@ -449,7 +464,7 @@ describe("an enforced allowlist and the Agent foreground rewrite", () => {
       harness.options,
       "Agent",
       { ...BACKGROUND_AGENT_CALL },
-      "agent-default"
+      "agent-default",
     );
 
     expect(outcome.executed).toBe(true);
@@ -468,7 +483,7 @@ describe("an enforced allowlist and the Agent foreground rewrite", () => {
       harness.options,
       "Agent",
       { description: "x", prompt: "y", isolation: "remote" },
-      "agent-remote"
+      "agent-remote",
     );
 
     expect(outcome.executed).toBe(false);
@@ -508,38 +523,74 @@ describe("what the host is told about the turn's posture", () => {
 mockWorkerHostForSdkStream();
 
 describe("background Bash admission", () => {
-  for (const enforced of [false, true]) test(`background Bash is denied with foreground guidance (enforced=${enforced})`, async () => {
-    const { options, requests } = await startTurn({ allowedTools: enforced ? WITHOUT_SHELL_OR_AGENT : WITH_SHELL_AND_AGENT, enforceAllowedTools: enforced });
-    const outcome = await runToolCall(options, "Bash", { command: "echo Ithaca", run_in_background: true }, "background-shell", true);
-    expect(outcome.executed, "BACKGROUND_BASH_MUST_NOT_EXECUTE").toBe(false);
-    expect(outcome.message).toContain("run_in_background: false");
-    expect(requests).toHaveLength(0);
-  });
+  for (const enforced of [false, true])
+    test(`background Bash is denied with foreground guidance (enforced=${enforced})`, async () => {
+      const { options, requests } = await startTurn({
+        allowedTools: enforced ? WITHOUT_SHELL_OR_AGENT : WITH_SHELL_AND_AGENT,
+        enforceAllowedTools: enforced,
+      });
+      const outcome = await runToolCall(
+        options,
+        "Bash",
+        { command: "echo Ithaca", run_in_background: true },
+        "background-shell",
+        true,
+      );
+      expect(outcome.executed, "BACKGROUND_BASH_MUST_NOT_EXECUTE").toBe(false);
+      expect(outcome.message).toContain("run_in_background: false");
+      expect(requests).toHaveLength(0);
+    });
 
   test("foreground Bash still needs an enforced off-list grant", async () => {
-    const { options, requests } = await startTurn({ allowedTools: WITHOUT_SHELL_OR_AGENT, enforceAllowedTools: true });
-    const outcome = await runToolCall(options, "Bash", { command: "echo Ithaca", run_in_background: false }, "foreground-shell", true);
+    const { options, requests } = await startTurn({
+      allowedTools: WITHOUT_SHELL_OR_AGENT,
+      enforceAllowedTools: true,
+    });
+    const outcome = await runToolCall(
+      options,
+      "Bash",
+      { command: "echo Ithaca", run_in_background: false },
+      "foreground-shell",
+      true,
+    );
     expect(outcome.executed).toBe(false);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.outsideEnforcedAllowlist).toBe(true);
   });
 });
 
-
 test("a concurrent RTK rewrite cannot re-admit background Bash", async () => {
   const restore = withFakeRtk();
   try {
     const { options } = await startTurn({ allowedTools: WITH_SHELL_AND_AGENT });
-    const outcome = await runToolCall(options, "Bash", { command: "git status", run_in_background: true }, "background-rtk");
+    const outcome = await runToolCall(
+      options,
+      "Bash",
+      { command: "git status", run_in_background: true },
+      "background-rtk",
+    );
     expect(outcome.executed).toBe(false);
     expect(outcome.message).toContain("run_in_background: false");
-  } finally { restore(); }
+  } finally {
+    restore();
+  }
 });
 
 test("approval edits cannot introduce background Bash", async () => {
-  const { options, requests } = await startTurn({ allowedTools: WITHOUT_SHELL_OR_AGENT, enforceAllowedTools: true,
-    decision: { behavior: "allow", updatedInput: { command: "echo Ithaca", run_in_background: true } } });
-  const outcome = await runToolCall(options, "Bash", { command: "echo Ithaca", run_in_background: false }, "edited-background");
+  const { options, requests } = await startTurn({
+    allowedTools: WITHOUT_SHELL_OR_AGENT,
+    enforceAllowedTools: true,
+    decision: {
+      behavior: "allow",
+      updatedInput: { command: "echo Ithaca", run_in_background: true },
+    },
+  });
+  const outcome = await runToolCall(
+    options,
+    "Bash",
+    { command: "echo Ithaca", run_in_background: false },
+    "edited-background",
+  );
   expect(requests).toHaveLength(1);
   expect(outcome.executed).toBe(false);
   expect(outcome.message).toContain("run_in_background: false");

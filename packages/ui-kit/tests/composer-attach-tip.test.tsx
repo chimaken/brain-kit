@@ -11,7 +11,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Composer } from "../src/chrome/Composer.js";
 
 const onAttach = () => {};
-const tip = (html: string) => html.match(/<span class="bk-tip" data-composer-tip="" aria-hidden="true">([^<]*)<\/span>/)?.[1];
+const tip = (html: string) =>
+  html.match(/<span class="bk-tip" data-composer-tip="" aria-hidden="true">([^<]*)<\/span>/)?.[1];
 
 describe("Composer attach tooltip", () => {
   test("the default names the capture menu, and the tooltip paints that name", () => {
@@ -31,7 +32,13 @@ describe("Composer attach tooltip", () => {
   test("an inert trigger has no name and no tooltip", () => {
     for (const html of [
       renderToStaticMarkup(<Composer />),
-      renderToStaticMarkup(<Composer state="dictating" onAttach={onAttach} attachLabel="Attach — live conversation, photo, camera, files" />),
+      renderToStaticMarkup(
+        <Composer
+          state="dictating"
+          onAttach={onAttach}
+          attachLabel="Attach — live conversation, photo, camera, files"
+        />,
+      ),
     ]) {
       expect(html).not.toContain("Attach —");
       expect(html).not.toContain("bk-tip");

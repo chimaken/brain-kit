@@ -14,22 +14,40 @@ test("existing chains resolve and cycles retain source bytes through the shipped
   for (const cycle of [false, true]) {
     const env = prepare();
     try {
-      const data = { ...env.config, taxonomy: { ...env.config.taxonomy, tags: { ...env.config.taxonomy.tags,
-        aliases: cycle ? { [env.fixture.left]: "council-log", "council-log": env.fixture.left } :
-          { [env.fixture.left]: "council-log", "council-log": env.fixture.right } } } };
+      const data = {
+        ...env.config,
+        taxonomy: {
+          ...env.config.taxonomy,
+          tags: {
+            ...env.config.taxonomy.tags,
+            aliases: cycle
+              ? { [env.fixture.left]: "council-log", "council-log": env.fixture.left }
+              : { [env.fixture.left]: "council-log", "council-log": env.fixture.right },
+          },
+        },
+      };
       writeFileSync(join(env.root, "brain.config.json"), JSON.stringify(data));
-      const brain = await initContext({ root: env.root }), before = snapshot(env.root);
+      const brain = await initContext({ root: env.root }),
+        before = snapshot(env.root);
       const result = applyTagChanges(env.root, brain.taxonomy, { only: env.fixture.left });
       if (cycle) {
-        expect(result.report.skipped.map(s => s.reason)).toContainEqual(expect.stringContaining("alias cycle"));
+        expect(result.report.skipped.map((s) => s.reason)).toContainEqual(
+          expect.stringContaining("alias cycle"),
+        );
         expect(snapshot(env.root)).toEqual(before);
       } else {
-        expect(readFileSync(join(env.root, env.paths[0]), "utf8")).toContain(`tags: [${env.fixture.right}]`);
+        expect(readFileSync(join(env.root, env.paths[0]), "utf8")).toContain(
+          `tags: [${env.fixture.right}]`,
+        );
         const once = snapshot(env.root);
-        expect(applyTagChanges(env.root, brain.taxonomy, { only: env.fixture.left }).report.files).toEqual([]);
+        expect(
+          applyTagChanges(env.root, brain.taxonomy, { only: env.fixture.left }).report.files,
+        ).toEqual([]);
         expect(snapshot(env.root)).toEqual(once);
       }
-    } finally { env.close(); }
+    } finally {
+      env.close();
+    }
   }
 });
 
@@ -38,8 +56,16 @@ test("actual persisted full config drives the existing writer, preserves exclusi
   try {
     const { left: from, right: to } = env.fixture;
     const configPath = join(env.root, "brain.config.json");
-    const config = { ...env.config, taxonomy: { ...env.config.taxonomy, tags: { ...env.config.taxonomy.tags,
-      aliases: { ...env.config.taxonomy.tags.aliases, [from]: to } } } };
+    const config = {
+      ...env.config,
+      taxonomy: {
+        ...env.config.taxonomy,
+        tags: {
+          ...env.config.taxonomy.tags,
+          aliases: { ...env.config.taxonomy.tags.aliases, [from]: to },
+        },
+      },
+    };
     writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
     const persisted = readFileSync(configPath, "utf8");
     const loaded = await initContext({ root: env.root }); // the persisted config, no in-memory override
@@ -49,10 +75,17 @@ test("actual persisted full config drives the existing writer, preserves exclusi
     const result = applyTagChanges(env.root, loaded.taxonomy, { only: from });
     expect(result.report.files.length).toBeGreaterThan(0);
     expect(readFileSync(configPath, "utf8")).toBe(persisted);
-    expect(readFileSync(join(env.root, "excluded/kept.md"), "utf8")).toBe(env.files["excluded/kept.md"]);
-    expect(readFileSync(join(env.root, env.paths[0]), "utf8")).toBe(env.files[env.paths[0]]!.replace(`tags: [${from}]`, `tags: [${to}]`));
-    const once = snapshot(env.root), reloaded = await initContext({ root: env.root });
+    expect(readFileSync(join(env.root, "excluded/kept.md"), "utf8")).toBe(
+      env.files["excluded/kept.md"],
+    );
+    expect(readFileSync(join(env.root, env.paths[0]), "utf8")).toBe(
+      env.files[env.paths[0]]!.replace(`tags: [${from}]`, `tags: [${to}]`),
+    );
+    const once = snapshot(env.root),
+      reloaded = await initContext({ root: env.root });
     expect(applyTagChanges(env.root, reloaded.taxonomy, { only: from }).report.files).toEqual([]);
     expect(snapshot(env.root)).toEqual(once);
-  } finally { env.close(); }
+  } finally {
+    env.close();
+  }
 });

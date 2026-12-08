@@ -176,10 +176,13 @@ export function CapacityGauge(p: CapacityGaugeProps) {
 
   const { total, available } = p.capacity;
   const validThresholds = thresholdsValid(p.thresholds);
-  if (!validThresholds) warnOnce(`CapacityGauge: thresholds must satisfy 0 < veryLow < low < 1; no ticks drawn.`);
+  if (!validThresholds)
+    warnOnce(`CapacityGauge: thresholds must satisfy 0 < veryLow < low < 1; no ticks drawn.`);
   const lowLabel = `Low ${percentLabel(p.thresholds.low)}`;
   const veryLowLabel = `Very low ${percentLabel(p.thresholds.veryLow)}`;
-  const ticks = validThresholds ? tickLayout(width, p.thresholds, { low: lowLabel, veryLow: veryLowLabel }) : null;
+  const ticks = validThresholds
+    ? tickLayout(width, p.thresholds, { low: lowLabel, veryLow: veryLowLabel })
+    : null;
   const description = validThresholds
     ? `Low below ${p.format(total * p.thresholds.low)} (${percentLabel(p.thresholds.low)}), ` +
       `very low below ${p.format(total * p.thresholds.veryLow)} (${percentLabel(p.thresholds.veryLow)})`
@@ -199,7 +202,10 @@ export function CapacityGauge(p: CapacityGaugeProps) {
   };
 
   return (
-    <div data-capacity-gauge="" style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", minWidth: 0 }}>
+    <div
+      data-capacity-gauge=""
+      style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", minWidth: 0 }}
+    >
       <div
         ref={trackRef}
         role="meter"
@@ -212,7 +218,15 @@ export function CapacityGauge(p: CapacityGaugeProps) {
         data-stale={p.stale ? "" : undefined}
         style={track}
       >
-        <span style={{ display: "flex", width: "100%", height: "100%", borderRadius: 2, overflow: "hidden" }}>
+        <span
+          style={{
+            display: "flex",
+            width: "100%",
+            height: "100%",
+            borderRadius: 2,
+            overflow: "hidden",
+          }}
+        >
           {segments.map((s, i) => (
             <span
               key={s.kind}
@@ -244,12 +258,34 @@ export function CapacityGauge(p: CapacityGaugeProps) {
       </div>
       {ticks ? (
         ticks.split ? (
-          <div aria-hidden="true" data-threshold-caption="split" style={{ ...caption, position: "relative", height: 14 }}>
-            <span style={{ position: "absolute", right: `${(1 - ticks.low) * 100}%`, display: "inline-flex", alignItems: "center", paddingRight: 4, whiteSpace: "nowrap" }}>
+          <div
+            aria-hidden="true"
+            data-threshold-caption="split"
+            style={{ ...caption, position: "relative", height: 14 }}
+          >
+            <span
+              style={{
+                position: "absolute",
+                right: `${(1 - ticks.low) * 100}%`,
+                display: "inline-flex",
+                alignItems: "center",
+                paddingRight: 4,
+                whiteSpace: "nowrap",
+              }}
+            >
               <TickKey pair={false} />
               {lowLabel}
             </span>
-            <span style={{ position: "absolute", left: `${ticks.veryLow * 100}%`, display: "inline-flex", alignItems: "center", paddingLeft: 4, whiteSpace: "nowrap" }}>
+            <span
+              style={{
+                position: "absolute",
+                left: `${ticks.veryLow * 100}%`,
+                display: "inline-flex",
+                alignItems: "center",
+                paddingLeft: 4,
+                whiteSpace: "nowrap",
+              }}
+            >
               <TickKey pair />
               {veryLowLabel}
             </span>
@@ -258,7 +294,13 @@ export function CapacityGauge(p: CapacityGaugeProps) {
           <div
             aria-hidden="true"
             data-threshold-caption="merged"
-            style={{ ...caption, display: "flex", flexWrap: "wrap", justifyContent: "flex-end", columnGap: 6 }}
+            style={{
+              ...caption,
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "flex-end",
+              columnGap: 6,
+            }}
           >
             <span style={{ display: "inline-flex", alignItems: "center", whiteSpace: "nowrap" }}>
               <TickKey pair={false} />

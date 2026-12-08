@@ -73,10 +73,13 @@ async function countVectors(root: string): Promise<number> {
     // A missing table is -1, never 0: the two are the states this file exists
     // to keep apart, so the count may not quietly answer for the absence.
     const table = db
-      .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'vec_chunks'")
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'vec_chunks'",
+      )
       .get();
     if (table === null) return -1;
-    return (db.prepare("SELECT COUNT(*) AS count FROM vec_chunks").get() as { count: number }).count;
+    return (db.prepare("SELECT COUNT(*) AS count FROM vec_chunks").get() as { count: number })
+      .count;
   } finally {
     db.close();
   }
@@ -84,7 +87,10 @@ async function countVectors(root: string): Promise<number> {
 
 /** Drop the vec0 table, which needs the extension on this connection too. */
 async function dropVecTable(root: string): Promise<void> {
-  const db = new Database(join(root, ".brain-index", "brain.db"), { readwrite: true, create: false });
+  const db = new Database(join(root, ".brain-index", "brain.db"), {
+    readwrite: true,
+    create: false,
+  });
   try {
     await loadVec(db);
     db.run("DROP TABLE IF EXISTS vec_chunks");
@@ -97,9 +103,9 @@ async function dropVecTable(root: string): Promise<void> {
 function meta(root: string, key: string): string | null {
   const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
   try {
-    const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as
-      | { value: string }
-      | null;
+    const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as {
+      value: string;
+    } | null;
     return row?.value ?? null;
   } finally {
     db.close();
@@ -141,7 +147,6 @@ describe("an absent, an empty and a full vec_chunks are three different answers"
     expect(withEmptyTable.embeddings).toBe(0);
     expect(withEmptyTable.health.embeddingCoverage).toBeNull();
   });
-
 });
 
 describe("the count is a count, not a swallowed failure", () => {
@@ -156,7 +161,7 @@ describe("the count is a count, not a swallowed failure", () => {
     const db = new Database(dbPath, { readonly: true });
     try {
       expect(() => db.prepare("SELECT COUNT(*) AS count FROM vec_chunks").get()).toThrow(
-        /no such module: vec0/
+        /no such module: vec0/,
       );
     } finally {
       db.close();
@@ -192,17 +197,19 @@ function swallowedCount(dbPath: string): number {
 async function churnedBrain(): Promise<string> {
   const root = makeTempBrain();
   await embedTempBrain(root);
-  const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: VEC_DIMENSIONS });
+  const db = openDatabase(join(root, ".brain-index", "brain.db"), {
+    embeddingDimensions: VEC_DIMENSIONS,
+  });
   try {
     await loadVec(db);
     const { id: docId } = db
       .prepare("SELECT id FROM documents WHERE asset_type = 'markdown' ORDER BY id LIMIT 1")
       .get() as { id: number };
     const insertChunk = db.prepare(
-      "INSERT INTO chunks (document_id, chunk_index, heading, content, token_estimate) VALUES (?, ?, 'Churn', ?, 1)"
+      "INSERT INTO chunks (document_id, chunk_index, heading, content, token_estimate) VALUES (?, ?, 'Churn', ?, 1)",
     );
     const insertVector = db.prepare(
-      "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, 0, 'note')"
+      "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, 0, 'note')",
     );
     const deleteVector = db.prepare("DELETE FROM vec_chunks WHERE chunk_id = ?");
     const deleteChunk = db.prepare("DELETE FROM chunks WHERE id = ?");
@@ -215,7 +222,9 @@ async function churnedBrain(): Promise<string> {
     let chunkIndex = 10_000;
     const live: number[] = [];
     const add = () => {
-      const id = Number(insertChunk.run(docId, chunkIndex, `churn ${chunkIndex++}`).lastInsertRowid);
+      const id = Number(
+        insertChunk.run(docId, chunkIndex, `churn ${chunkIndex++}`).lastInsertRowid,
+      );
       insertVector.run(id, vector());
       live.push(id);
     };
@@ -255,7 +264,9 @@ async function nearest(root: string): Promise<number[]> {
     const query = new Float32Array(VEC_DIMENSIONS).map((_, i) => (i % 3) / 3);
     return (
       db
-        .prepare("SELECT chunk_id FROM vec_chunks WHERE embedding MATCH ? AND k = 10 ORDER BY distance")
+        .prepare(
+          "SELECT chunk_id FROM vec_chunks WHERE embedding MATCH ? AND k = 10 ORDER BY distance",
+        )
         .all(query) as { chunk_id: number }[]
     ).map((r) => r.chunk_id);
   } finally {
@@ -315,7 +326,9 @@ describe("vector slots and compaction (#420)", () => {
 
       const vectorsStep = async (root: string) => {
         const { stdout } = await runCli(root, ["maintain", "--json"]);
-        return (JSON.parse(stdout) as Array<{ step: string; result: string }>).find((r) => r.step === "vectors");
+        return (JSON.parse(stdout) as Array<{ step: string; result: string }>).find(
+          (r) => r.step === "vectors",
+        );
       };
 
       const neighbours = await nearest(churned);

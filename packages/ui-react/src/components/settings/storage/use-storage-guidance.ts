@@ -72,8 +72,7 @@ function createEvidence(root: BrainUiRoot) {
     state.setState(empty(root.authLock.epoch()), true);
   }
   function refresh(): Promise<void> {
-    if (!users || root.authLock.state.getState().phase !== "active")
-      return Promise.resolve();
+    if (!users || root.authLock.state.getState().phase !== "active") return Promise.resolve();
     if (active) {
       if (!again) {
         // A clear() between now and then drops the queued read.
@@ -100,14 +99,17 @@ function createEvidence(root: BrainUiRoot) {
     const inventoryRead = guidanceRead.then((value) =>
       Array.isArray(value?.capacities) && value.capacities.length
         ? api.status(request.signal)
-        : null
+        : null,
     );
     active = Promise.allSettled([
       guidanceRead,
       withHistory ? api.history(request.signal) : Promise.resolve(null),
       inventoryRead,
       withHistory
-        ? readStorageTimeline((since) => api.events(since, request.signal), state.getState().timeline)
+        ? readStorageTimeline(
+            (since) => api.events(since, request.signal),
+            state.getState().timeline,
+          )
         : Promise.resolve(null),
     ])
       .then(([guidance, history, status, timeline]) => {
@@ -125,7 +127,7 @@ function createEvidence(root: BrainUiRoot) {
           (value) =>
             value.status === "rejected" &&
             value.reason instanceof ApiRequestError &&
-            [401, 403].includes(value.reason.status)
+            [401, 403].includes(value.reason.status),
         );
         if (denied) {
           state.setState({ ...empty(epoch), error: "forbidden" }, true);
@@ -155,7 +157,9 @@ function createEvidence(root: BrainUiRoot) {
             historyReceivedAt: usable ? Date.now() : null,
             historyError: !usable,
             // A missing or failed timeline is not an error: the chart keeps its own markers.
-            ...(timeline.status === "fulfilled" && timeline.value ? { timeline: timeline.value } : {}),
+            ...(timeline.status === "fulfilled" && timeline.value
+              ? { timeline: timeline.value }
+              : {}),
           });
         }
       })
@@ -167,13 +171,7 @@ function createEvidence(root: BrainUiRoot) {
         state.setState({ loading: false });
         // The pane may have subscribed while an indicator-only read was in
         // flight; a queued read already covers it.
-        if (
-          !again &&
-          !withHistory &&
-          histories &&
-          state.getState().error === null
-        )
-          void refresh();
+        if (!again && !withHistory && histories && state.getState().error === null) void refresh();
       });
     return active;
   }
@@ -225,11 +223,7 @@ function createEvidence(root: BrainUiRoot) {
   };
 }
 const evidence = new WeakMap<BrainUiRoot, ReturnType<typeof createEvidence>>();
-export function useStorageGuidance(
-  root: BrainUiRoot,
-  history = false,
-  enabled = true
-) {
+export function useStorageGuidance(root: BrainUiRoot, history = false, enabled = true) {
   const shared = useMemo(() => {
     let value = evidence.get(root);
     if (!value) {
@@ -241,18 +235,13 @@ export function useStorageGuidance(
   const auth = useSyncExternalStore(
     root.authLock.state.subscribe,
     () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`,
-    () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`
+    () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`,
   );
   const subscribe = useCallback(
-    (listener: () => void) =>
-      enabled ? shared.subscribe(listener, history) : () => {},
-    [shared, history, enabled]
+    (listener: () => void) => (enabled ? shared.subscribe(listener, history) : () => {}),
+    [shared, history, enabled],
   );
-  const value = useSyncExternalStore(
-    subscribe,
-    shared.state.getState,
-    shared.state.getState
-  );
+  const value = useSyncExternalStore(subscribe, shared.state.getState, shared.state.getState);
   const visible = auth === `${value.epoch}:active`;
   return {
     ...(visible ? value : empty(root.authLock.epoch())),

@@ -25,7 +25,13 @@ function setup(options?: { watched?: boolean }): {
   return { db, store, notifier };
 }
 
-function failCron(store: ActivityStore, runId: string, jobName = "sync", startedAt?: number, outcome: "error" | "success" = "error") {
+function failCron(
+  store: ActivityStore,
+  runId: string,
+  jobName = "sync",
+  startedAt?: number,
+  outcome: "error" | "success" = "error",
+) {
   store.startSpan({
     spanId: `${runId}:root`,
     runId,
@@ -35,7 +41,10 @@ function failCron(store: ActivityStore, runId: string, jobName = "sync", started
     jobName,
     ...(startedAt === undefined ? {} : { startedAt }),
   });
-  store.endSpan(`${runId}:root`, { outcome, reason: outcome === "error" ? "remote: Invalid username or token" : undefined });
+  store.endSpan(`${runId}:root`, {
+    outcome,
+    reason: outcome === "error" ? "remote: Invalid username or token" : undefined,
+  });
 }
 
 const HOUR = 60 * 60 * 1000;
@@ -58,7 +67,9 @@ describe("activity notifier", () => {
       db.query("DELETE FROM settings WHERE key = 'activity.notify.cursor'").run();
       next.tick(); // First upgrade replay with existing acknowledged intents.
       expect(next.inbox().map((i) => i.runId)).toEqual(["offline"]);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("commits notification batches and their cursor atomically", () => {
@@ -70,11 +81,15 @@ describe("activity notifier", () => {
         WHEN NEW.run_id = 'second' BEGIN SELECT RAISE(ABORT, 'injected failure'); END`);
       notifier.tick();
       expect(notifier.inbox()).toHaveLength(0);
-      expect(db.query("SELECT value FROM settings WHERE key = 'activity.notify.cursor'").get()).toBeNull();
+      expect(
+        db.query("SELECT value FROM settings WHERE key = 'activity.notify.cursor'").get(),
+      ).toBeNull();
       db.exec("DROP TRIGGER fail_second");
       notifier.tick();
       expect(notifier.inbox()).toHaveLength(2);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("drains more than one replay batch without losing failures", () => {
@@ -84,7 +99,9 @@ describe("activity notifier", () => {
       const notifier = createActivityNotifier({ db, store, isWatched: () => false });
       for (let i = 0; i < 5; i++) notifier.tick();
       expect(notifier.inbox(1000)).toHaveLength(510);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("an unwatched failure becomes a pending intent, delivered at-least-once", () => {
@@ -152,8 +169,13 @@ describe("activity notifier", () => {
       expect(inbox[0]!.body).toBe("Failed 2 times in a row over 1 day. Open to see the run.");
       expect(inbox[0]!.body).not.toContain("token");
       // The superseded intent leaves the inbox; one live intent per tag remains.
-      const rows = db.query("SELECT run_id, acknowledged FROM notification_intents ORDER BY id").all();
-      expect(rows).toEqual([{ run_id: "day-1", acknowledged: 1 }, { run_id: "day-2", acknowledged: 0 }]);
+      const rows = db
+        .query("SELECT run_id, acknowledged FROM notification_intents ORDER BY id")
+        .all();
+      expect(rows).toEqual([
+        { run_id: "day-1", acknowledged: 1 },
+        { run_id: "day-2", acknowledged: 0 },
+      ]);
 
       // Repeats inside the window still coalesce onto the day-2 intent.
       failCron(store, "day-2b", "sync", day1 + DAY + 2 * HOUR);
@@ -163,13 +185,17 @@ describe("activity notifier", () => {
       // The count spans coalesced runs; a success ends the streak.
       failCron(store, "day-3", "sync", day1 + 2 * DAY);
       notifier.tick(day1 + 2 * DAY + 60_000);
-      expect(notifier.inbox()[0]!.body).toBe("Failed 4 times in a row over 2 days. Open to see the run.");
+      expect(notifier.inbox()[0]!.body).toBe(
+        "Failed 4 times in a row over 2 days. Open to see the run.",
+      );
       failCron(store, "ok", "sync", day1 + 2 * DAY + HOUR, "success");
       failCron(store, "after-ok", "sync", day1 + 3 * DAY);
       notifier.tick(day1 + 3 * DAY + 60_000);
       expect(notifier.inbox()[0]!.runId).toBe("after-ok");
       expect(notifier.inbox()[0]!.body).toBe("Open to see the run.");
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("a watched repeat outside the window is still created suppressed", () => {
@@ -183,7 +209,9 @@ describe("activity notifier", () => {
       const inbox = notifier.inbox();
       expect(inbox.map((i) => [i.runId, i.status])).toEqual([["day-2", "suppressed"]]);
       expect(notifier.pending()).toHaveLength(0);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("the global rate cap suppresses a failure storm", () => {
@@ -220,12 +248,16 @@ describe("activity notifier", () => {
     notifier.acknowledge(notifier.inbox().find((i) => i.runId === "young-acknowledged")!.id);
     // Age both old rows past the cutoff; only the acknowledged row may be pruned.
     db.query(
-      "UPDATE notification_intents SET updated_at = ? WHERE run_id != 'young-acknowledged'"
+      "UPDATE notification_intents SET updated_at = ? WHERE run_id != 'young-acknowledged'",
     ).run(Date.now() - 31 * 24 * 60 * 60 * 1000);
     expect(notifier.pruneAcknowledged(30 * 24 * 60 * 60 * 1000)).toBe(1);
     // The unacknowledged intent survives regardless of age.
     expect(notifier.inbox()).toHaveLength(1);
-    expect(db.query("SELECT acknowledged FROM notification_intents WHERE run_id = 'young-acknowledged'").get()).toEqual({ acknowledged: 1 });
+    expect(
+      db
+        .query("SELECT acknowledged FROM notification_intents WHERE run_id = 'young-acknowledged'")
+        .get(),
+    ).toEqual({ acknowledged: 1 });
   });
 
   test("interrupted runs notify too; successes do not by default", () => {
@@ -274,7 +306,15 @@ describe("activity notifier", () => {
     const { db, store, notifier } = setup();
     setSetting(db, "activity.watchdog.thresholdMs", 10 * 60 * 1000);
     const root = (runId: string, name: string, startedAt?: number) =>
-      store.startSpan({ spanId: `${runId}:root`, runId, name, kind: "turn", origin: "session", sessionId: "sess-ithaca", startedAt });
+      store.startSpan({
+        spanId: `${runId}:root`,
+        runId,
+        name,
+        kind: "turn",
+        origin: "session",
+        sessionId: "sess-ithaca",
+        startedAt,
+      });
     root("label-failed", "pill label");
     store.endSpan("label-failed:root", { outcome: "error", reason: "vendor unavailable" });
     root("label-stalled", "pill label", Date.now() - 20 * 60 * 1000);
@@ -310,7 +350,16 @@ describe("activity notifier", () => {
     const { db, store, notifier } = setup();
     setSetting(db, "activity.watchdog.thresholdMs", 10 * 60 * 1000);
     const startedAt = Date.now() - 20 * 60 * 1000;
-    const stuckRun = (runId: string) => store.startSpan({ spanId: `${runId}:root`, runId, name: "cron sync", kind: "cron", origin: "cron", jobName: "sync", startedAt });
+    const stuckRun = (runId: string) =>
+      store.startSpan({
+        spanId: `${runId}:root`,
+        runId,
+        name: "cron sync",
+        kind: "cron",
+        origin: "cron",
+        jobName: "sync",
+        startedAt,
+      });
     stuckRun("voyage");
     for (let i = 0; i < 64; i++) {
       stuckRun(`island-${i}`);
@@ -321,7 +370,10 @@ describe("activity notifier", () => {
     expect(notifier.flaggedStuckRuns?.(), "ENDED_STUCK_RUNS_ARE_FORGOTTEN").toBe(1);
     notifier.tick();
     const stuck = notifier.inbox(200).filter((i) => i.kind === "stuck");
-    expect(stuck.filter((i) => i.runId === "voyage"), "A_STILL_STUCK_RUN_IS_FLAGGED_ONCE").toHaveLength(1);
+    expect(
+      stuck.filter((i) => i.runId === "voyage"),
+      "A_STILL_STUCK_RUN_IS_FLAGGED_ONCE",
+    ).toHaveLength(1);
     expect(stuck).toHaveLength(65);
   });
 
@@ -390,7 +442,7 @@ describe("activity notifier", () => {
     notifier.markDelivered(intent.id, "sent");
     db.query("UPDATE notification_intents SET updated_at = ? WHERE id = ?").run(
       Date.now() - 6 * 60 * 1000,
-      intent.id
+      intent.id,
     );
     expect(notifier.pending()).toHaveLength(0);
   });

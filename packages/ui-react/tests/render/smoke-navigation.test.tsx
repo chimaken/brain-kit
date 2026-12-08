@@ -5,10 +5,26 @@
 // The DOM module import MUST stay first: it registers the happy-dom globals
 // before the component module bodies run (./dom.ts explains why, and why
 // `screen` must not be used).
-import { registerSmokeNavigationDom, unregisterSmokeNavigationDom } from "./smoke-navigation-dom.js";
+import {
+  registerSmokeNavigationDom,
+  unregisterSmokeNavigationDom,
+} from "./smoke-navigation-dom.js";
 registerSmokeNavigationDom();
 
-import { installSmokeHarness, changeControlledInput, flushPromises, installActivityFetch, render, renderHook, setHash, useActivityStore, useChatStore, useConnectionStore, useInboxStore, useUIStore } from "./smoke-harness.js";
+import {
+  installSmokeHarness,
+  changeControlledInput,
+  flushPromises,
+  installActivityFetch,
+  render,
+  renderHook,
+  setHash,
+  useActivityStore,
+  useChatStore,
+  useConnectionStore,
+  useInboxStore,
+  useUIStore,
+} from "./smoke-harness.js";
 import { MobileTabBar } from "../../src/components/layout/mobile-tab-bar.js";
 import { SideRail } from "../../src/components/layout/side-rail.js";
 import { DesktopPalette } from "../../src/components/layout/desktop-palette.js";
@@ -37,10 +53,25 @@ installSmokeHarness(unregisterSmokeNavigationDom);
 
 /** Open durable decisions for the badge (#684): what the badge counts now. */
 function openDecisions(n: number) {
-  const items = Object.fromEntries(Array.from({ length: n }, (_, i) => [`a${i}`, {
-    id: `a${i}`, dedupKey: `a${i}`, threadId: "t", queue: "actions", type: "approve", status: "pending", version: 1,
-    createdAt: 0, updatedAt: 0, expiresAt: 1, payload: { title: "Harbour fee", detail: "" }, options: [],
-  }]));
+  const items = Object.fromEntries(
+    Array.from({ length: n }, (_, i) => [
+      `a${i}`,
+      {
+        id: `a${i}`,
+        dedupKey: `a${i}`,
+        threadId: "t",
+        queue: "actions",
+        type: "approve",
+        status: "pending",
+        version: 1,
+        createdAt: 0,
+        updatedAt: 0,
+        expiresAt: 1,
+        payload: { title: "Harbour fee", detail: "" },
+        options: [],
+      },
+    ]),
+  );
   useInboxStore.setState({ items } as never);
 }
 
@@ -52,9 +83,21 @@ describe("MobileTabBar on the kit TabBar", () => {
     const view = render(<MobileTabBar />);
     const tabs = view.getAllByRole("tab");
     // D52 §1: Sessions takes Graph's slot, and Graph moves into More.
-    expect(tabs.map((t) => t.textContent)).toEqual(["Chat", "Sessions", "Actions3", "Files", "More"]);
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "Chat",
+      "Sessions",
+      "Actions3",
+      "Files",
+      "More",
+    ]);
     // Chat is the active view, so Chat is the amber slot and the only selected tab.
-    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false"]);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual([
+      "true",
+      "false",
+      "false",
+      "false",
+      "false",
+    ]);
     // The kit's roving tab stop: one slot reachable by Tab, the rest by arrows.
     expect(tabs.filter((t) => t.getAttribute("tabindex") === "0")).toHaveLength(1);
     view.unmount();
@@ -65,7 +108,11 @@ describe("MobileTabBar on the kit TabBar", () => {
   test("a slot switches the view, and More is the kit sheet with Settings, Graph and the acts", async () => {
     useUIStore.getState().setActiveView("chat");
     const view = render(<MobileTabBar />);
-    const selected = () => view.getAllByRole("tab").map((t) => t.getAttribute("aria-selected") === "true" ? t.textContent : null).filter(Boolean);
+    const selected = () =>
+      view
+        .getAllByRole("tab")
+        .map((t) => (t.getAttribute("aria-selected") === "true" ? t.textContent : null))
+        .filter(Boolean);
     fireEvent.click(view.getByRole("tab", { name: "Actions" }));
     expect(useUIStore.getState().activeView).toBe("activity");
     expect(view.getByRole("tab", { name: "Actions" }).getAttribute("aria-selected")).toBe("true");
@@ -97,7 +144,12 @@ describe("MobileTabBar on the kit TabBar", () => {
     // handler, listed with the reason and their effect, never omitted.
     expect(sheet.textContent).not.toContain("Sessions");
     const rows = [...sheet.querySelectorAll('[role="button"]')].map((r) => r.textContent);
-    expect(rows).toEqual(["Settings", "Graph", "Add a noteWrite it down in the brain", "Brain statisticsDocuments and software versions"]);
+    expect(rows).toEqual([
+      "Settings",
+      "Graph",
+      "Add a noteWrite it down in the brain",
+      "Brain statisticsDocuments and software versions",
+    ]);
     expect(sheet.textContent).toContain("Sync the brainneeds the hostsync");
     expect(sheet.textContent).toContain("Daily briefingneeds the host");
     // Keyless (#1391): the briefing prints no cost.
@@ -127,7 +179,9 @@ describe("MobileTabBar on the kit TabBar", () => {
     fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
     await act(flushPromises);
     expect(view.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement, "Esc returns focus to the More slot").toBe(view.getByRole("tab", { name: "More" }));
+    expect(document.activeElement, "Esc returns focus to the More slot").toBe(
+      view.getByRole("tab", { name: "More" }),
+    );
     view.unmount();
     useUIStore.getState().setActiveView("chat");
   });
@@ -136,7 +190,9 @@ describe("MobileTabBar on the kit TabBar", () => {
     useUIStore.getState().setActiveView("chat");
     useUIStore.getState().openPanel("files");
     // A drawer's own Escape, registered the way SlidePanel and FilePanel do.
-    const drawerEscape = mock((e: KeyboardEvent) => { if (e.key === "Escape") useUIStore.getState().setFilePanelOpen(false); });
+    const drawerEscape = mock((e: KeyboardEvent) => {
+      if (e.key === "Escape") useUIStore.getState().setFilePanelOpen(false);
+    });
     document.addEventListener("keydown", drawerEscape);
     const view = render(<MobileTabBar />);
     fireEvent.click(view.getByRole("tab", { name: "More" }));
@@ -158,7 +214,9 @@ describe("MobileTabBar on the kit TabBar", () => {
     useUIStore.getState().setActiveView("chat");
     useUIStore.getState().openPanel("settings");
     let pending: (() => void) | null = null;
-    useUIStore.getState().setSettingsNavigationGuard((leave) => { pending = leave; });
+    useUIStore.getState().setSettingsNavigationGuard((leave) => {
+      pending = leave;
+    });
     const view = render(<MobileTabBar />);
     fireEvent.click(view.getByRole("tab", { name: "Files" }));
     expect(useUIStore.getState().filePanelOpen, "Files waits for the guard").toBe(false);
@@ -181,10 +239,14 @@ describe("MobileTabBar on the kit TabBar", () => {
     useConnectionStore.setState({ wsStatus: "connected" });
     const view = render(<MobileTabBar />);
     fireEvent.click(view.getByRole("tab", { name: "More" }));
-    let rows = [...view.getByRole("dialog", { name: "More" }).querySelectorAll('[role="button"]')].map((r) => r.textContent);
+    let rows = [
+      ...view.getByRole("dialog", { name: "More" }).querySelectorAll('[role="button"]'),
+    ].map((r) => r.textContent);
     // Connected and quiet: every act runs, and the effects stay printed.
     expect(rows).toEqual([
-      "Settings", "Graph", "Add a noteWrite it down in the brain",
+      "Settings",
+      "Graph",
+      "Add a noteWrite it down in the brain",
       "Daily briefingWhat happened since you looked",
       "Sync the brainPull and push the repositorysync",
       "Brain statisticsDocuments and software versions",
@@ -192,7 +254,10 @@ describe("MobileTabBar on the kit TabBar", () => {
     fireEvent.click(view.getByRole("button", { name: /^Add a note/ }));
     await act(flushPromises);
     expect(useUIStore.getState().addPanelOpen, "opening Add opens the form").toBe(true);
-    act(() => { useChatStore.getState().addUserMessage(null, "Raft supplies"); useChatStore.getState().startAssistantMessage(null); });
+    act(() => {
+      useChatStore.getState().addUserMessage(null, "Raft supplies");
+      useChatStore.getState().startAssistantMessage(null);
+    });
     fireEvent.click(view.getByRole("tab", { name: "More" }));
     const sheet = view.getByRole("dialog", { name: "More" });
     rows = [...sheet.querySelectorAll('[role="button"]')].map((r) => r.textContent);
@@ -203,7 +268,10 @@ describe("MobileTabBar on the kit TabBar", () => {
     expect(sheet.textContent).toContain("Brain statisticsa turn is running");
     expect(sheet.textContent).not.toContain("needs the host");
     view.unmount();
-    act(() => { useChatStore.getState().finishAssistantMessage(null); useChatStore.getState().clearMessages(); });
+    act(() => {
+      useChatStore.getState().finishAssistantMessage(null);
+      useChatStore.getState().clearMessages();
+    });
     useConnectionStore.setState({ wsStatus: "disconnected" });
     useUIStore.getState().setActiveView("chat");
   });
@@ -232,8 +300,20 @@ describe("SideRail on the kit SideRail", () => {
     const tabs = view.getAllByRole("tab");
     // The test window is 1024px wide, so the rail is expanded: label, badge
     // and printed ⌘ key are the row's text. Graph is no longer a destination.
-    expect(tabs.map((t) => t.textContent)).toEqual(["Chat⌘1", "Sessions⌘2", "Actions2⌘3", "Files⌘4", "Settings⌘5"]);
-    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false"]);
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "Chat⌘1",
+      "Sessions⌘2",
+      "Actions2⌘3",
+      "Files⌘4",
+      "Settings⌘5",
+    ]);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual([
+      "true",
+      "false",
+      "false",
+      "false",
+      "false",
+    ]);
     expect(tabs.filter((t) => t.getAttribute("tabindex") === "0")).toHaveLength(1);
     expect(view.queryByRole("tab", { name: /Graph/ })).toBeNull();
     // Nothing the app cannot back: no spend meter.
@@ -264,15 +344,28 @@ describe("SideRail on the kit SideRail", () => {
 
   test("below 900px the rail collapses, each row keeps its name, and only the effect-free acts stay", () => {
     const realMatchMedia = window.matchMedia;
-    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+    window.matchMedia = ((q: string) => ({
+      matches: false,
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as never;
     try {
       const view = render(<SideRail />);
       const tabs = view.getAllByRole("tab");
-      expect(tabs.map((t) => t.getAttribute("aria-label"))).toEqual(["Chat", "Sessions", "Actions", "Files", "Settings"]);
+      expect(tabs.map((t) => t.getAttribute("aria-label"))).toEqual([
+        "Chat",
+        "Sessions",
+        "Actions",
+        "Files",
+        "Settings",
+      ]);
       expect(tabs.map((t) => t.textContent)).toEqual(["", "", "", "", ""]);
       // The briefing is reached through All commands when collapsed (D52 §1).
       const acts = view.getByRole("toolbar", { name: "Acts" });
-      expect(Array.from(acts.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual(["Search the brain", "Add a note"]);
+      expect(
+        Array.from(acts.querySelectorAll("button")).map((b) => b.getAttribute("aria-label")),
+      ).toEqual(["Search the brain", "Add a note"]);
       expect(view.getByRole("button", { name: "All commands" }).textContent).toBe("⌘K");
       view.unmount();
     } finally {
@@ -283,7 +376,8 @@ describe("SideRail on the kit SideRail", () => {
   test("a destination switches the view or opens its panel, and an open panel is the amber row", () => {
     const view = render(<SideRail />);
     const tab = (name: string) => view.getByRole("tab", { name: new RegExp(`^${name}`) });
-    const selected = () => view.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true");
+    const selected = () =>
+      view.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true");
     fireEvent.click(tab("Actions"));
     expect(useUIStore.getState().activeView).toBe("activity");
     // Sessions opens the drawer in Chat, and is the amber row while it is open.
@@ -322,7 +416,9 @@ describe("SideRail on the kit SideRail", () => {
     expect(useUIStore.getState().settingsPanelOpen).toBe(true);
     expect(useUIStore.getState().filePanelOpen, "Settings replaces Files").toBe(false);
     fireEvent.keyDown(window, { key: "5", metaKey: true });
-    expect(useUIStore.getState().settingsPanelOpen, "⌘5 again leaves Settings open (D52 N3)").toBe(true);
+    expect(useUIStore.getState().settingsPanelOpen, "⌘5 again leaves Settings open (D52 N3)").toBe(
+      true,
+    );
     act(() => useUIStore.getState().setActiveView("activity"));
     fireEvent.keyDown(window, { key: "1", metaKey: true });
     expect(useUIStore.getState().activeView).toBe("chat");
@@ -349,7 +445,9 @@ describe("SideRail on the kit SideRail", () => {
       useChatStore.getState().startAssistantMessage(null);
     });
     expect(activeChat(useChatStore.getState()).isStreaming).toBe(true);
-    expect(actButton(/^Daily briefing/).getAttribute("aria-label")).toBe("Daily briefing, unavailable: a turn is running");
+    expect(actButton(/^Daily briefing/).getAttribute("aria-label")).toBe(
+      "Daily briefing, unavailable: a turn is running",
+    );
     // REST, so a running turn does not stop them; each lands in Chat.
     fireEvent.click(actButton(/^Search the brain/));
     expect(useUIStore.getState().activeView).toBe("chat");
@@ -371,7 +469,11 @@ describe("SideRail on the kit SideRail", () => {
     const view = render(<SideRail />);
     act(() => useUIStore.getState().openSettings("modules"));
     let leave: (() => void) | null = null;
-    act(() => useUIStore.getState().setSettingsNavigationGuard((go) => { leave = go; }));
+    act(() =>
+      useUIStore.getState().setSettingsNavigationGuard((go) => {
+        leave = go;
+      }),
+    );
     const ui = () => useUIStore.getState();
     for (const run of [
       () => fireEvent.click(view.getByRole("button", { name: /^Search the brain/ })),
@@ -383,10 +485,17 @@ describe("SideRail on the kit SideRail", () => {
       // Nothing opens over Settings, and the briefing does not start, before consent.
       expect(leave, "the guard was asked").not.toBeNull();
       expect(ui().settingsPanelOpen).toBe(true);
-      expect([ui().searchPanelOpen, ui().whatsupPanelOpen, ui().sessionPanelOpen]).toEqual([false, false, false]);
+      expect([ui().searchPanelOpen, ui().whatsupPanelOpen, ui().sessionPanelOpen]).toEqual([
+        false,
+        false,
+        false,
+      ]);
     }
     // Consent, as the modules tab gives it: clear the guard, then leave.
-    act(() => { ui().setSettingsNavigationGuard(null); leave!(); });
+    act(() => {
+      ui().setSettingsNavigationGuard(null);
+      leave!();
+    });
     expect(ui().settingsPanelOpen).toBe(false);
     expect(ui().activeView).toBe("chat");
     expect(ui().sessionPanelOpen, "the held route completes").toBe(true);
@@ -398,12 +507,24 @@ describe("SideRail on the kit SideRail", () => {
     const b = createBrainUiRoot({ storage: null });
     const view = render(
       <div>
-        <div data-root="a"><BrainUiProvider root={a}><SideRail /><DesktopPalette /></BrainUiProvider></div>
-        <div data-root="b"><BrainUiProvider root={b}><SideRail /><DesktopPalette /></BrainUiProvider></div>
-      </div>
+        <div data-root="a">
+          <BrainUiProvider root={a}>
+            <SideRail />
+            <DesktopPalette />
+          </BrainUiProvider>
+        </div>
+        <div data-root="b">
+          <BrainUiProvider root={b}>
+            <SideRail />
+            <DesktopPalette />
+          </BrainUiProvider>
+        </div>
+      </div>,
     );
     const inA = view.container.querySelector<HTMLElement>('[data-root="a"]')!;
-    const allA = Array.from(inA.querySelectorAll("button")).find((el) => el.getAttribute("aria-keyshortcuts") === "Meta+K")!;
+    const allA = Array.from(inA.querySelectorAll("button")).find(
+      (el) => el.getAttribute("aria-keyshortcuts") === "Meta+K",
+    )!;
     allA.focus();
     fireEvent.click(allA);
     expect(a.stores.ui.getState().paletteOpen).toBe(true);
@@ -433,11 +554,24 @@ describe("DesktopPalette on the kit CommandPalette", () => {
     // Jump to: the five destinations with their remapped keys, then keyless
     // Storage and Graph, then New chat. Sessions is one row, not two (D52 §1).
     expect(names.slice(0, 8).map((n) => n?.replace(/⏎/g, ""))).toEqual([
-      "Chat⌘1", "Sessions⌘2", "Actions⌘3", "Files⌘4", "Settings⌘5", "Storage", "Graph", "New chat",
+      "Chat⌘1",
+      "Sessions⌘2",
+      "Actions⌘3",
+      "Files⌘4",
+      "Settings⌘5",
+      "Storage",
+      "Graph",
+      "New chat",
     ]);
     expect(names.filter((n) => n?.includes("Sessions"))).toHaveLength(1);
     // Every other route is still here, the rail's acts included.
-    for (const label of ["Search the brain", "Brain statistics", "Sync the brain", "Daily briefing", "Add a note"]) {
+    for (const label of [
+      "Search the brain",
+      "Brain statistics",
+      "Sync the brain",
+      "Daily briefing",
+      "Add a note",
+    ]) {
       expect(names.some((n) => n?.includes(label))).toBe(true);
     }
     // Disconnected: Sync, the briefing and stats are listed DISABLED with the
@@ -465,7 +599,12 @@ describe("DesktopPalette on the kit CommandPalette", () => {
   });
 
   test("⌘K again, or a click on the scrim, closes it and hands focus back to what held it", async () => {
-    const view = render(<div><button type="button">before</button><DesktopPalette /></div>);
+    const view = render(
+      <div>
+        <button type="button">before</button>
+        <DesktopPalette />
+      </div>,
+    );
     const before = view.getByRole("button", { name: "before" });
     before.focus();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
@@ -491,8 +630,12 @@ describe("DesktopPalette on the kit CommandPalette", () => {
     expect(activeChat(useChatStore.getState()).isStreaming).toBe(false);
     const view = render(<DesktopPalette />);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    expect(view.getByRole("option", { name: "Sync the brain, sync" }).getAttribute("aria-disabled")).not.toBe("true");
-    expect(view.getByRole("option", { name: /Daily briefing/ }).textContent).not.toContain("spends");
+    expect(
+      view.getByRole("option", { name: "Sync the brain, sync" }).getAttribute("aria-disabled"),
+    ).not.toBe("true");
+    expect(view.getByRole("option", { name: /Daily briefing/ }).textContent).not.toContain(
+      "spends",
+    );
     fireEvent.click(view.getByRole("option", { name: /Daily briefing/ }));
     await waitFor(() => expect(useUIStore.getState().whatsupPanelOpen).toBe(true));
     expect(view.queryByRole("dialog")).toBeNull();
@@ -514,7 +657,13 @@ describe("single-key shortcuts (D36)", () => {
     } as ToolCall;
   }
 
-  function Harness({ calls, onApproval }: { calls: ToolCall[]; onApproval: (id: string, ok: boolean, always?: boolean) => void }) {
+  function Harness({
+    calls,
+    onApproval,
+  }: {
+    calls: ToolCall[];
+    onApproval: (id: string, ok: boolean, always?: boolean) => void;
+  }) {
     return (
       <div>
         <ToolCallTimeline toolCalls={calls} onApproval={onApproval} />
@@ -545,7 +694,9 @@ describe("single-key shortcuts (D36)", () => {
   });
 
   test("deciding one of two cards hands focus to the next one, not the top of the document", () => {
-    const view = render(<Harness calls={[pending("t1"), pending("t2", "Write")]} onApproval={() => {}} />);
+    const view = render(
+      <Harness calls={[pending("t1"), pending("t2", "Write")]} onApproval={() => {}} />,
+    );
     const first = view.getByRole("group", { name: "Approval: Bash" });
     first.focus();
     fireEvent.keyDown(first, { key: "a" });
@@ -559,7 +710,7 @@ describe("single-key shortcuts (D36)", () => {
       <>
         <ShortcutSwitch />
         <Harness calls={[pending("t1")]} onApproval={(...a) => decided.push(a)} />
-      </>
+      </>,
     );
     const toggle = view.getByRole("switch", { name: /Single-key shortcuts/ });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
@@ -630,7 +781,12 @@ describe("single-key shortcuts (D36)", () => {
     fireEvent.keyDown(cards[1]!, { key: "d" });
     await act(flushPromises);
     expect(useActivityStore.getState().inbox.map((i) => i.id)).toEqual([1]);
-    expect(calls.some((url) => url.includes("/activity/inbox/2/ack") || url.includes("inbox") && url.includes("2"))).toBe(true);
+    expect(
+      calls.some(
+        (url) =>
+          url.includes("/activity/inbox/2/ack") || (url.includes("inbox") && url.includes("2")),
+      ),
+    ).toBe(true);
     expect(document.activeElement).toBe(page.getByRole("button", { name: /Intent 1/ }));
 
     fireEvent.keyDown(document.activeElement!, { key: "d" });
@@ -639,7 +795,9 @@ describe("single-key shortcuts (D36)", () => {
     // The drained section becomes the empty state and its heading takes
     // focus (D37) — never the document top. No receipt: dismissal without
     // undo is silent (sixth pass §4), the row leaving is the receipt.
-    expect(document.activeElement).toBe(page.getByRole("heading", { name: "Nothing is waiting on you" }));
+    expect(document.activeElement).toBe(
+      page.getByRole("heading", { name: "Nothing is waiting on you" }),
+    );
     expect(page.queryByText("Dismissed")).toBeNull();
     expect(page.queryByText("Intent 1")).toBeNull();
     page.unmount();
@@ -654,7 +812,9 @@ describe("printed keys follow the pointer (#86)", () => {
   function withPointer<T>(fine: boolean, run: () => T): T {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) =>
-      q === FINE ? { matches: fine, media: q, addEventListener() {}, removeEventListener() {} } : real.call(window, q)) as never;
+      q === FINE
+        ? { matches: fine, media: q, addEventListener() {}, removeEventListener() {} }
+        : real.call(window, q)) as never;
     try {
       return run();
     } finally {
@@ -662,7 +822,14 @@ describe("printed keys follow the pointer (#86)", () => {
     }
   }
   function pending(id: string): ToolCall {
-    return { id, name: "Bash", input: { command: "ls" }, inputJson: '{"command":"ls"}', status: "pending_approval", approvalKind: "command" } as ToolCall;
+    return {
+      id,
+      name: "Bash",
+      input: { command: "ls" },
+      inputJson: '{"command":"ls"}',
+      status: "pending_approval",
+      approvalKind: "command",
+    } as ToolCall;
   }
 
   test("useFinePointer reports (any-pointer: fine) live and re-renders when it flips", () => {
@@ -674,10 +841,17 @@ describe("printed keys follow the pointer (#86)", () => {
     const list = {
       matches: true,
       media: FINE,
-      addEventListener(_: string, fn: typeof listener) { listener = fn; },
-      removeEventListener(type: string) { removed.push(type); },
+      addEventListener(_: string, fn: typeof listener) {
+        listener = fn;
+      },
+      removeEventListener(type: string) {
+        removed.push(type);
+      },
     };
-    window.matchMedia = ((q: string) => (q === FINE ? list : { matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+    window.matchMedia = ((q: string) =>
+      q === FINE
+        ? list
+        : { matches: false, media: q, addEventListener() {}, removeEventListener() {} }) as never;
     try {
       const hook = renderHook(() => useFinePointer());
       expect(hook.result.current).toBe(true);
@@ -712,16 +886,32 @@ describe("printed keys follow the pointer (#86)", () => {
 
   test("a coarse-only pointer drops the rail's and the palette's ⌘n caps and keeps ⌘1–⌘5 working", () => {
     withPointer(false, () => {
-      const view = render(<div><SideRail /><DesktopPalette /></div>);
+      const view = render(
+        <div>
+          <SideRail />
+          <DesktopPalette />
+        </div>,
+      );
       // Still expanded (the width query is real and the window is 1024px),
       // so the row's text is the label alone — no key to a finger.
-      expect(view.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Chat", "Sessions", "Actions", "Files", "Settings"]);
+      expect(view.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+        "Chat",
+        "Sessions",
+        "Actions",
+        "Files",
+        "Settings",
+      ]);
       expect(view.container.textContent).not.toMatch(/⌘[1-5]/);
       // All commands prints ⌘K on every pointer (D36 addendum).
       expect(view.getByRole("button", { name: "All commands" }).textContent).toContain("⌘K");
       // Tapped open, the palette prints no destination chord either.
       fireEvent.click(view.getByRole("button", { name: "All commands" }));
-      expect(view.getAllByRole("option").slice(0, 5).map((o) => o.textContent?.replace("⏎", ""))).toEqual(["Chat", "Sessions", "Actions", "Files", "Settings"]);
+      expect(
+        view
+          .getAllByRole("option")
+          .slice(0, 5)
+          .map((o) => o.textContent?.replace("⏎", "")),
+      ).toEqual(["Chat", "Sessions", "Actions", "Files", "Settings"]);
       fireEvent.keyDown(document.activeElement!, { key: "Escape" });
       act(() => useUIStore.getState().setActiveView("activity"));
       fireEvent.keyDown(window, { key: "1", metaKey: true });
@@ -747,7 +937,7 @@ describe("printed keys follow the pointer (#86)", () => {
         <div>
           <ToolCallTimeline toolCalls={[pending("t1")]} onApproval={(...a) => decided.push(a)} />
           <textarea data-composer="" aria-label="composer" />
-        </div>
+        </div>,
       );
       expect(view.getByRole("button", { name: /^Allow/ }).textContent).toBe("Allow");
       expect(view.getByRole("button", { name: /^Deny/ }).textContent).toBe("Deny");
@@ -760,14 +950,25 @@ describe("printed keys follow the pointer (#86)", () => {
   });
 
   test("the Actions-pane approval card prints a / d only with a fine pointer, and the letters still decide without one", () => {
-    const fine = render(<ApprovalCard tool={pending("t1")} origin="this conversation" keys onDecide={() => {}} />);
+    const fine = render(
+      <ApprovalCard tool={pending("t1")} origin="this conversation" keys onDecide={() => {}} />,
+    );
     expect(fine.container.textContent).toContain("allow a");
     expect(fine.container.textContent).toContain("deny d");
     fine.unmount();
 
     const decided: unknown[] = [];
     withPointer(false, () => {
-      const view = render(<ApprovalCard tool={pending("t1")} origin="this conversation" keys onDecide={(...a) => { decided.push(a); }} />);
+      const view = render(
+        <ApprovalCard
+          tool={pending("t1")}
+          origin="this conversation"
+          keys
+          onDecide={(...a) => {
+            decided.push(a);
+          }}
+        />,
+      );
       expect(view.container.textContent).not.toContain("allow a");
       expect(view.container.textContent).not.toContain("deny d");
       const card = view.getByRole("group", { name: "Approval: Bash" });
@@ -807,8 +1008,10 @@ describe("printed keys follow the pointer (#86)", () => {
     const pointer = {
       matches: false,
       media: FINE,
-      addEventListener: (_: string, fn: (e: { matches: boolean }) => void) => void listeners.add(fn),
-      removeEventListener: (_: string, fn: (e: { matches: boolean }) => void) => void listeners.delete(fn),
+      addEventListener: (_: string, fn: (e: { matches: boolean }) => void) =>
+        void listeners.add(fn),
+      removeEventListener: (_: string, fn: (e: { matches: boolean }) => void) =>
+        void listeners.delete(fn),
     };
     window.matchMedia = ((q: string) => (q === FINE ? pointer : real.call(window, q))) as never;
     try {
@@ -860,7 +1063,21 @@ describe("printed keys follow the pointer (#86)", () => {
     const draft = { content: "Remember", title: "", type: "", tags: "" };
     const onSave = mock(() => {});
     const form = () => (
-      <AddForm state="editing" draft={draft} knownTypes={[]} error="" savedPath="" indexed={undefined} indexing={false} contentRef={{ current: null }} onDraft={() => {}} onSave={onSave} onRetryIndex={() => {}} onAddAnother={() => {}} onClose={() => {}} />
+      <AddForm
+        state="editing"
+        draft={draft}
+        knownTypes={[]}
+        error=""
+        savedPath=""
+        indexed={undefined}
+        indexing={false}
+        contentRef={{ current: null }}
+        onDraft={() => {}}
+        onSave={onSave}
+        onRetryIndex={() => {}}
+        onAddAnother={() => {}}
+        onClose={() => {}}
+      />
     );
     const add = render(form());
     expect(add.container.textContent).toContain("to save");
@@ -877,7 +1094,10 @@ describe("printed keys follow the pointer (#86)", () => {
       expect(touchAdd.container.textContent).not.toContain("to save");
       expect(touchAdd.container.querySelectorAll("kbd")).toHaveLength(0);
       // The binding is untouched: Ctrl+↵ still saves.
-      fireEvent.keyDown(touchAdd.getByPlaceholderText("idea, reading"), { key: "Enter", ctrlKey: true });
+      fireEvent.keyDown(touchAdd.getByPlaceholderText("idea, reading"), {
+        key: "Enter",
+        ctrlKey: true,
+      });
       expect(onSave).toHaveBeenCalledTimes(1);
       touchAdd.unmount();
     });
@@ -891,7 +1111,17 @@ describe("desktop panes (D37)", () => {
     const onClose = mock(() => {});
     const view = render(<SettingsPanel open onClose={onClose} />);
     const tabs = view.getAllByRole("tab").map((t) => t.getAttribute("aria-label") ?? t.textContent);
-    expect(tabs).toEqual(["Appearance & input", "Models", "Voice", "Accounts", "Skills", "Modules", "Storage", "Security", "Devices & agents"]);
+    expect(tabs).toEqual([
+      "Appearance & input",
+      "Models",
+      "Voice",
+      "Accounts",
+      "Skills",
+      "Modules",
+      "Storage",
+      "Security",
+      "Devices & agents",
+    ]);
     fireEvent.click(view.getByRole("tab", { name: "Appearance & input" }));
     expect(useUIStore.getState().settingsTab).toBe("appearance");
     expect(view.getByRole("radiogroup", { name: "Theme" })).toBeTruthy();

@@ -54,10 +54,11 @@ describe("scanText", () => {
 describe("repository", () => {
   test("scans tracked and untracked text while excluding binary, deleted and ignored files (#4674)", () => {
     const root = mkdtempSync(join(tmpdir(), "invisibles-gate-"));
-    const git = (...args: string[]) => execFileSync("git", args, {
-      cwd: root,
-      env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-    });
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: root,
+        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      });
     try {
       git("init", "--quiet");
       mkdirSync(join(root, "nested"));
@@ -76,11 +77,14 @@ describe("repository", () => {
       ]);
       const child = Bun.spawnSync({
         cmd: [process.execPath, resolve(import.meta.dir, "../check-invisibles.ts"), root],
-        stdout: "pipe", stderr: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);
       expect(child.stderr.toString()).toContain("nested/dirty.ts:2:2: NUL");
-      expect(child.stderr.toString()).toContain("write it as " + String.fromCharCode(92) + "u0000 instead");
+      expect(child.stderr.toString()).toContain(
+        "write it as " + String.fromCharCode(92) + "u0000 instead",
+      );
       writeFileSync(join(root, "nested/dirty.ts"), "clean\n");
       writeFileSync(join(root, "untracked.ts"), "clean\n");
       expect(scanRepo(root)).toEqual([]);

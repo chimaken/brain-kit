@@ -40,9 +40,30 @@ export function CopyButton({
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-  if (showLabel) return <TextButton tone="meta" label={copied ? "Copied" : "Copy"} ariaLabel={name} glyph={glyph} onClick={onClick} />;
-  const control = <IconButton size={size ?? "sm"} tone={tone ?? "overlay"} name={name} glyph={glyph} onClick={onClick} />;
-  return size === undefined && tone === undefined ? <span className={COPY_OVERLAY_CLASS}>{control}</span> : control;
+  if (showLabel)
+    return (
+      <TextButton
+        tone="meta"
+        label={copied ? "Copied" : "Copy"}
+        ariaLabel={name}
+        glyph={glyph}
+        onClick={onClick}
+      />
+    );
+  const control = (
+    <IconButton
+      size={size ?? "sm"}
+      tone={tone ?? "overlay"}
+      name={name}
+      glyph={glyph}
+      onClick={onClick}
+    />
+  );
+  return size === undefined && tone === undefined ? (
+    <span className={COPY_OVERLAY_CLASS}>{control}</span>
+  ) : (
+    control
+  );
 }
 
 const EnclosingCopy = createContext(false);

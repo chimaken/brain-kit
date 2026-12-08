@@ -81,9 +81,9 @@ export const Docked = meta.story({
     await expect(getComputedStyle(root).position).toBe("absolute");
     // Docked means pinned to the bottom of its container, not floating in it.
     const container = canvasElement.querySelector<HTMLElement>('[style*="position: relative"]')!;
-    await expect(Math.abs(root.getBoundingClientRect().bottom - container.getBoundingClientRect().bottom)).toBeLessThan(
-      1.5,
-    );
+    await expect(
+      Math.abs(root.getBoundingClientRect().bottom - container.getBoundingClientRect().bottom),
+    ).toBeLessThan(1.5);
   },
 });
 

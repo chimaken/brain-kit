@@ -7,7 +7,9 @@ import { ROOT } from "../scripts/check-citations.ts";
 
 function runChecker(directory: string) {
   return Bun.spawnSync([process.execPath, "scripts/check-citations.ts"], {
-    cwd: directory, stdout: "pipe", stderr: "pipe",
+    cwd: directory,
+    stdout: "pipe",
+    stderr: "pipe",
   });
 }
 
@@ -20,22 +22,36 @@ function fixture(
     mkdirSync(join(directory, "scripts", "lib"), { recursive: true });
     mkdirSync(join(directory, "docs", "decisions"), { recursive: true });
     mkdirSync(join(directory, "src"));
-    writeFileSync(join(directory, "scripts", "lib", "git.ts"), readFileSync(join(ROOT, "scripts/lib/git.ts"), "utf8"));
+    writeFileSync(
+      join(directory, "scripts", "lib", "git.ts"),
+      readFileSync(join(ROOT, "scripts/lib/git.ts"), "utf8"),
+    );
     const checker = readFileSync(join(ROOT, "scripts/check-citations.ts"), "utf8");
     const parsed = ts.createSourceFile("check-citations.ts", checker, ts.ScriptTarget.Latest, true);
-    const declaration = parsed.statements.flatMap((statement) =>
-      ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [],
-    ).find((node) => ts.isIdentifier(node.name) && node.name.text === "CITATION_EXCEPTIONS");
-    expect(declaration?.initializer && ts.isObjectLiteralExpression(declaration.initializer)).toBe(true);
+    const declaration = parsed.statements
+      .flatMap((statement) =>
+        ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [],
+      )
+      .find((node) => ts.isIdentifier(node.name) && node.name.text === "CITATION_EXCEPTIONS");
+    expect(declaration?.initializer && ts.isObjectLiteralExpression(declaration.initializer)).toBe(
+      true,
+    );
     const ledger = declaration!.initializer!;
     // Copy executable code unchanged, replacing only the real repository's
     // static exception data with this tiny repository's explicit fixtures.
-    writeFileSync(join(directory, "scripts/check-citations.ts"),
-      checker.slice(0, ledger.getStart(parsed)) + JSON.stringify(exceptions) + checker.slice(ledger.getEnd()));
+    writeFileSync(
+      join(directory, "scripts/check-citations.ts"),
+      checker.slice(0, ledger.getStart(parsed)) +
+        JSON.stringify(exceptions) +
+        checker.slice(ledger.getEnd()),
+    );
     const init = Bun.spawnSync(["git", "init", "-q"], { cwd: directory });
     expect(init.exitCode).toBe(0);
     const source = "src/hooks.ts";
-    writeFileSync(join(directory, source), "// fixture source\nexport const citationProof = true;\n");
+    writeFileSync(
+      join(directory, source),
+      "// fixture source\nexport const citationProof = true;\n",
+    );
     const command = () => runChecker(directory);
     run(directory, source, command);
   } finally {
@@ -69,7 +85,9 @@ test("the command exits unsuccessfully for a missing anchor or a line citation i
     writeFileSync(file, "(`retiredProof`, `" + source + "`)\n");
     const missing = command();
     expect(missing.stdout.toString()).toContain(`${relative(directory, file)}:1`);
-    expect(missing.stdout.toString()).toContain("names `retiredProof`, which src/hooks.ts no longer contains");
+    expect(missing.stdout.toString()).toContain(
+      "names `retiredProof`, which src/hooks.ts no longer contains",
+    );
     expect(missing.exitCode).toBe(1);
     writeFileSync(file, "(`citationProof`, `" + source + ":2`)\n");
     const line = command();
@@ -79,11 +97,14 @@ test("the command exits unsuccessfully for a missing anchor or a line citation i
 });
 
 test("the command exits unsuccessfully for a stale exception", () => {
-  fixture((_directory, _source, command) => {
-    const result = command();
-    expect(result.stdout.toString()).toContain(
-      "exception docs/guide.md|src/hooks.ts:2 declares 1 citation(s), matches 0",
-    );
-    expect(result.exitCode).toBe(1);
-  }, { "docs/guide.md|src/hooks.ts:2": "historical fixture that is no longer cited" });
+  fixture(
+    (_directory, _source, command) => {
+      const result = command();
+      expect(result.stdout.toString()).toContain(
+        "exception docs/guide.md|src/hooks.ts:2 declares 1 citation(s), matches 0",
+      );
+      expect(result.exitCode).toBe(1);
+    },
+    { "docs/guide.md|src/hooks.ts:2": "historical fixture that is no longer cited" },
+  );
 });

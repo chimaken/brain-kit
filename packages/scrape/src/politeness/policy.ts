@@ -5,7 +5,12 @@ import { RobotsCache, RobotsDisallowedError } from "./robots.js";
 /** Shared HTTP/browser policy; transport-specific override scope stays with the caller. */
 export async function clearToFetch(
   url: string,
-  policy: { robots: RobotsCache; rateLimiter: RateLimiter; userAgent: string; respectRobots: boolean },
+  policy: {
+    robots: RobotsCache;
+    rateLimiter: RateLimiter;
+    userAgent: string;
+    respectRobots: boolean;
+  },
   opts: { userAgent?: string; allowDisallowed?: boolean; delayMs?: number; signal?: AbortSignal },
 ): Promise<number> {
   opts.signal?.throwIfAborted();
@@ -18,7 +23,11 @@ export async function clearToFetch(
     }
     crawlDelayMs = rules.crawlDelayMs(userAgent);
     if (!opts.allowDisallowed && crawlDelayMs !== undefined && !(crawlDelayMs <= MAX_DELAY_MS)) {
-      throw new RobotsDisallowedError(url, userAgent, "its Crawl-delay is longer than this client can wait, 2^31 - 1 ms");
+      throw new RobotsDisallowedError(
+        url,
+        userAgent,
+        "its Crawl-delay is longer than this client can wait, 2^31 - 1 ms",
+      );
     }
     if (crawlDelayMs !== undefined && !(crawlDelayMs <= MAX_DELAY_MS)) crawlDelayMs = undefined;
   }

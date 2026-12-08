@@ -93,7 +93,12 @@ describe("the assembled screens are assembly", () => {
       const imported = new Map<string, string>();
       for (const m of code.matchAll(/import\s+\{([^}]+)\}\s+from\s+"([^"]+)"/g)) {
         for (const name of m[1]!.split(",")) {
-          const bare = name.trim().replace(/^type\s+/, "").split(" as ").pop()!.trim();
+          const bare = name
+            .trim()
+            .replace(/^type\s+/, "")
+            .split(" as ")
+            .pop()!
+            .trim();
           if (bare) imported.set(bare, m[2]!);
         }
       }
@@ -128,7 +133,9 @@ describe("the assembled screens are assembly", () => {
     });
 
     test(`${file.name} names no colour`, () => {
-      const hits = code.split("\n").flatMap((line, i) => (COLOUR.test(line) ? [`${i + 1}: ${line.trim()}`] : []));
+      const hits = code
+        .split("\n")
+        .flatMap((line, i) => (COLOUR.test(line) ? [`${i + 1}: ${line.trim()}`] : []));
       expect(hits).toEqual([]);
     });
   }

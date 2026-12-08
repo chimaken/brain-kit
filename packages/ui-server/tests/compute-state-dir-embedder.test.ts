@@ -14,7 +14,9 @@ import { createFixtureApp } from "./helpers/native-app-fixture.js";
 import { testServerConfig } from "./helpers/test-config";
 
 const cleanup: Array<() => void | Promise<void>> = [];
-afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
+afterEach(async () => {
+  for (const step of cleanup.splice(0).reverse()) await step();
+});
 
 /** A resolved configuration whose DB_PATH names a different file from the one the app opens. */
 function resolved() {
@@ -23,10 +25,18 @@ function resolved() {
   const brainPath = join(root, "brain");
   mkdirSync(brainPath);
   const envDb = join(root, "elsewhere", "env.db");
-  return { root, envDb, config: testServerConfig({ brain: brainPath, db: envDb }, { BRAIN_UI_COMPUTE_KEYS: "boat" }) };
+  return {
+    root,
+    envDb,
+    config: testServerConfig({ brain: brainPath, db: envDb }, { BRAIN_UI_COMPUTE_KEYS: "boat" }),
+  };
 }
 async function boot(config: ServerConfig, dbPath: string) {
-  const app = await createFixtureApp({ config, dbPath, observability: createSilentObservability() });
+  const app = await createFixtureApp({
+    config,
+    dbPath,
+    observability: createSilentObservability(),
+  });
   cleanup.push(() => app.close());
   return app;
 }
@@ -44,7 +54,10 @@ test("a resolved compute directory changed in place is the embedder's, and stays
 test("a spread copy of resolved compute settings still follows createApp's dbPath", async () => {
   const { root, envDb, config } = resolved();
   const dbPath = join(root, "x.db");
-  const app = await boot({ ...config, compute: { ...config.compute!, keys: { boat: ["BOAT_TOKEN"] } } }, dbPath);
+  const app = await boot(
+    { ...config, compute: { ...config.compute!, keys: { boat: ["BOAT_TOKEN"] } } },
+    dbPath,
+  );
   expect(app.config.compute?.stateDir, "COPY_FOLLOWS_DB_PATH").toBe(`${dbPath}.compute`);
   expect(app.config.compute?.keys).toEqual({ boat: ["BOAT_TOKEN"] });
   expect(existsSync(`${dbPath}.compute`)).toBe(true);

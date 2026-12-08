@@ -11,7 +11,18 @@ import { makeIndexedBrain, type TempBrain } from "./helpers";
 // missing relevance becomes historical, whether it is the document's or passed
 // in the same call; an explicit secondary stays.
 const doc = (relevance: string | null) =>
-  ["---", "title: Demo", "type: note", "status: active", ...(relevance ? [`relevance: ${relevance}`] : []), "updated: 2026-01-05", "---", "", "Body.", ""].join("\n");
+  [
+    "---",
+    "title: Demo",
+    "type: note",
+    "status: active",
+    ...(relevance ? [`relevance: ${relevance}`] : []),
+    "updated: 2026-01-05",
+    "---",
+    "",
+    "Body.",
+    "",
+  ].join("\n");
 
 let brain: TempBrain;
 beforeAll(async () => {
@@ -19,13 +30,27 @@ beforeAll(async () => {
 });
 afterAll(() => brain.cleanup());
 
-async function updateWithChanges(relevance: string | null, input: { status?: "active" | "archived" | "draft"; relevance?: "primary" | "secondary" | "historical" }) {
+async function updateWithChanges(
+  relevance: string | null,
+  input: {
+    status?: "active" | "archived" | "draft";
+    relevance?: "primary" | "secondary" | "historical";
+  },
+) {
   writeFileSync(join(brain.root, "notes/demo.md"), doc(relevance));
-  const { changes } = await createBrainAccess(brain.root).update({ path: "notes/demo.md", ...input });
-  return { changes, relevance: parseFrontmatter(readFileSync(join(brain.root, "notes/demo.md"), "utf8")).data.relevance };
+  const { changes } = await createBrainAccess(brain.root).update({
+    path: "notes/demo.md",
+    ...input,
+  });
+  return {
+    changes,
+    relevance: parseFrontmatter(readFileSync(join(brain.root, "notes/demo.md"), "utf8")).data
+      .relevance,
+  };
 }
 
-const update = async (...args: Parameters<typeof updateWithChanges>) => (await updateWithChanges(...args)).relevance;
+const update = async (...args: Parameters<typeof updateWithChanges>) =>
+  (await updateWithChanges(...args)).relevance;
 
 test("archiving a primary document demotes it to historical and reports the change", async () => {
   const out = await updateWithChanges("primary", { status: "archived" });

@@ -1,6 +1,15 @@
 /** Exercise the real CLI boundary with hostile, entirely fictional host state (#660). */
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CliResult } from "./cli-harness";
@@ -37,17 +46,32 @@ for (const mode of ["success", "failure", "shared", "standalone"] as const) {
       const files: string[] = [];
       for (const name of mode === "shared" ? ["first", "second"] : [mode]) {
         const file = join(fixture, `${name}.test.ts`);
-        writeFileSync(file, imports + (mode === "standalone" ? body : `
+        writeFileSync(
+          file,
+          imports +
+            (mode === "standalone"
+              ? body
+              : `
           test("fixture ${name} CLI behavior", async () => { ${body} });
-        `));
+        `),
+        );
         files.push(file);
       }
       const proc = Bun.spawn(
-        mode === "standalone" ? [process.execPath, files[0]!] : [process.execPath, "run", "test", ...files],
-        { cwd: ROOT, env: { PATH: process.env.PATH!, TMPDIR: ownedTemp }, stdout: "pipe", stderr: "pipe" }
+        mode === "standalone"
+          ? [process.execPath, files[0]!]
+          : [process.execPath, "run", "test", ...files],
+        {
+          cwd: ROOT,
+          env: { PATH: process.env.PATH!, TMPDIR: ownedTemp },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
       );
       const [stdout, stderr, code] = await Promise.all([
-        new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
       ]);
       expect(code, stdout + stderr).toBe(mode === "failure" ? 1 : 0);
       if (mode === "failure") {
@@ -55,9 +79,16 @@ for (const mode of ["success", "failure", "shared", "standalone"] as const) {
         expect(stderr).toContain("Expected: 123");
         expect(stderr).toContain("Received: 0");
       }
-      const receipts = stdout.split("\n")
-        .filter(line => line.startsWith("CLI_UTILITY_RECEIPT="))
-        .map(line => JSON.parse(line.slice("CLI_UTILITY_RECEIPT=".length)) as { dirs: string[]; code: number });
+      const receipts = stdout
+        .split("\n")
+        .filter((line) => line.startsWith("CLI_UTILITY_RECEIPT="))
+        .map(
+          (line) =>
+            JSON.parse(line.slice("CLI_UTILITY_RECEIPT=".length)) as {
+              dirs: string[];
+              code: number;
+            },
+        );
       expect(receipts).toHaveLength(mode === "shared" ? 2 : 1);
       for (const receipt of receipts) {
         expect(receipt.code).toBe(0);
@@ -67,8 +98,13 @@ for (const mode of ["success", "failure", "shared", "standalone"] as const) {
       if (mode === "shared") expect(receipts[1]!.dirs).toEqual(receipts[0]!.dirs);
       expect(existsSync(keep), "cleanup must preserve unrelated temporary entries").toBe(true);
       expect(readFileSync(keep, "utf8")).toBe("unrelated fixture data\n");
-      expect(readdirSync(ownedTemp), "utility directories must be gone after the child exits").toEqual(["keep.txt"]);
-    } finally { rmSync(fixture, { recursive: true, force: true }); }
+      expect(
+        readdirSync(ownedTemp),
+        "utility directories must be gone after the child exits",
+      ).toEqual(["keep.txt"]);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   });
 }
 
@@ -84,7 +120,9 @@ for (const entry of ["runCli", "keylessEnv"] as const) {
       symlinkSync(Bun.which("git")!, join(bin, "git"));
       const calls = join(fixture, "calls");
       const sentinel = join(bin, "claude");
-      writeFileSync(sentinel, '#!/bin/sh\nprintf "outer-claude\\n" >> "$FIXTURE_CALLS"\n', { mode: 0o755 });
+      writeFileSync(sentinel, '#!/bin/sh\nprintf "outer-claude\\n" >> "$FIXTURE_CALLS"\n', {
+        mode: 0o755,
+      });
       // A populated host config with no brain registration makes doctor reach
       // command discovery if either entry forgets the controlled PATH.
       writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { unrelated: {} } }));
@@ -114,9 +152,15 @@ for (const entry of ["runCli", "keylessEnv"] as const) {
           console.log(JSON.stringify(results));
         } finally { cleanup(root); }
       `;
-      const proc = Bun.spawn([process.execPath, "-e", program], { env, stdout: "pipe", stderr: "pipe" });
+      const proc = Bun.spawn([process.execPath, "-e", program], {
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
       const [stdout, stderr, code] = await Promise.all([
-        new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
       ]);
       expect(code, stderr).toBe(0);
       // This observation fails with the old harness, even though doctor exits 0.
@@ -125,10 +169,16 @@ for (const entry of ["runCli", "keylessEnv"] as const) {
       expect(results).toHaveLength(2);
       for (const result of results) {
         expect(result.code, result.stderr).toBe(0);
-        expect(JSON.parse(result.stdout).checks.find((check: { id: string }) => check.id === "mcp"))
-          .toMatchObject({ status: "warn", detail: expect.stringContaining("could not determine MCP registration") });
+        expect(
+          JSON.parse(result.stdout).checks.find((check: { id: string }) => check.id === "mcp"),
+        ).toMatchObject({
+          status: "warn",
+          detail: expect.stringContaining("could not determine MCP registration"),
+        });
       }
-    } finally { rmSync(fixture, { recursive: true, force: true }); }
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   });
 }
 
@@ -143,11 +193,21 @@ test("doctor ignores a populated outer HOME and child configuration directories 
     symlinkSync(Bun.which("git")!, join(bin, "git"));
     // This is a real registration branch, with a deliberately nonexistent
     // source file. Leaking HOME changes the doctor's actual mcp verdict.
-    writeFileSync(join(home, ".claude.json"), JSON.stringify({
-      mcpServers: { brain: { command: "bun", args: [join(home, "missing-server.ts")] } },
-    }));
-    const configKeys = ["HOME", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"];
-    const env = Object.fromEntries(configKeys.map(key => [key, home]));
+    writeFileSync(
+      join(home, ".claude.json"),
+      JSON.stringify({
+        mcpServers: { brain: { command: "bun", args: [join(home, "missing-server.ts")] } },
+      }),
+    );
+    const configKeys = [
+      "HOME",
+      "CLAUDE_CONFIG_DIR",
+      "PI_CODING_AGENT_DIR",
+      "XDG_CONFIG_HOME",
+      "XDG_CACHE_HOME",
+      "XDG_DATA_HOME",
+    ];
+    const env = Object.fromEntries(configKeys.map((key) => [key, home]));
     env.PATH = bin;
     const program = `
       import { cleanup, keylessEnv, makeTempBrain, runCli } from ${JSON.stringify(HARNESS)};
@@ -163,15 +223,25 @@ test("doctor ignores a populated outer HOME and child configuration directories 
         console.log(JSON.stringify({ result, config: { stdout, stderr, code } }));
       } finally { cleanup(root); }
     `;
-    const proc = Bun.spawn([process.execPath, "-e", program], { env, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, "-e", program], {
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
     ]);
     expect(code, stderr).toBe(0);
     const { result, config }: { result: CliResult; config: CliResult } = JSON.parse(stdout);
     expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout).checks.find((check: { id: string }) => check.id === "mcp"))
-      .toMatchObject({ status: "warn", detail: expect.stringContaining("could not determine MCP registration") });
+    expect(
+      JSON.parse(result.stdout).checks.find((check: { id: string }) => check.id === "mcp"),
+    ).toMatchObject({
+      status: "warn",
+      detail: expect.stringContaining("could not determine MCP registration"),
+    });
     expect(config.code, config.stderr).toBe(0);
     const dirs = JSON.parse(config.stdout);
     expect(Object.keys(dirs).sort()).toEqual([...configKeys].sort());
@@ -179,5 +249,7 @@ test("doctor ignores a populated outer HOME and child configuration directories 
       expect(dirs[key], key).not.toBe(home);
       expect(dirs[key], key).toContain("brain-test-home-");
     }
-  } finally { rmSync(fixture, { recursive: true, force: true }); }
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
 });

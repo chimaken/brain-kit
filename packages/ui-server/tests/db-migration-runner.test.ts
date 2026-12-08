@@ -45,7 +45,10 @@ describe("migration runner", () => {
     const sourceDir = join(fixtureRoot, "src/db");
     mkdirSync(sourceDir, { recursive: true });
     copyFileSync(join(import.meta.dir, "../src/db/client.ts"), join(sourceDir, "client.ts"));
-    copyFileSync(join(import.meta.dir, "../src/db/journal-database.ts"), join(sourceDir, "journal-database.ts"));
+    copyFileSync(
+      join(import.meta.dir, "../src/db/journal-database.ts"),
+      join(sourceDir, "journal-database.ts"),
+    );
     // Link only fixture SQL, keeping the copied source's relative directory.
     const { symlinkSync } = await import("fs");
     // Use the actual safety implementation and its package-local dependency
@@ -58,7 +61,9 @@ describe("migration runner", () => {
     // from its real schema so custom SQL does not bypass that startup path.
     // Remove only the receipts and settings used as preconditions below.
     db = createUiDb(TEST_DB);
-    db.exec("DROP TABLE _migrations; DELETE FROM journal.turn_journal_migrations; DROP TABLE settings;");
+    db.exec(
+      "DROP TABLE _migrations; DELETE FROM journal.turn_journal_migrations; DROP TABLE settings;",
+    );
   });
 
   afterEach(() => {
@@ -78,7 +83,7 @@ describe("migration runner", () => {
   test("applies a single migration", () => {
     writeFileSync(
       join(TEST_MIGRATIONS_DIR, "001_create_users.sql"),
-      "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);"
+      "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);",
     );
 
     runMigrations(db, TEST_MIGRATIONS_DIR);
@@ -96,11 +101,11 @@ describe("migration runner", () => {
   test("applies migrations in order", () => {
     writeFileSync(
       join(TEST_MIGRATIONS_DIR, "001_create_users.sql"),
-      "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);"
+      "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);",
     );
     writeFileSync(
       join(TEST_MIGRATIONS_DIR, "002_add_email.sql"),
-      "ALTER TABLE users ADD COLUMN email TEXT;"
+      "ALTER TABLE users ADD COLUMN email TEXT;",
     );
 
     runMigrations(db, TEST_MIGRATIONS_DIR);
@@ -112,7 +117,10 @@ describe("migration runner", () => {
     expect(applied[1].filename).toBe("002_add_email.sql");
 
     // Table has email column
-    db.prepare("INSERT INTO users (name, email) VALUES (?, ?)").run("Odysseus", "odysseus@example.com");
+    db.prepare("INSERT INTO users (name, email) VALUES (?, ?)").run(
+      "Odysseus",
+      "odysseus@example.com",
+    );
     const user = db.query("SELECT * FROM users WHERE name = 'Odysseus'").get() as any;
     expect(user.email).toBe("odysseus@example.com");
   });
@@ -120,7 +128,7 @@ describe("migration runner", () => {
   test("skips already-applied migrations", () => {
     writeFileSync(
       join(TEST_MIGRATIONS_DIR, "001_create_users.sql"),
-      "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);"
+      "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT);",
     );
 
     // Apply once
@@ -129,7 +137,7 @@ describe("migration runner", () => {
     // Add a second migration
     writeFileSync(
       join(TEST_MIGRATIONS_DIR, "002_add_email.sql"),
-      "ALTER TABLE users ADD COLUMN email TEXT;"
+      "ALTER TABLE users ADD COLUMN email TEXT;",
     );
 
     // Apply again - should only apply 002
@@ -155,7 +163,7 @@ describe("migration runner", () => {
     writeFileSync(join(TEST_MIGRATIONS_DIR, "README.md"), "# Migrations");
     writeFileSync(
       join(TEST_MIGRATIONS_DIR, "001_test.sql"),
-      "CREATE TABLE test (id INTEGER PRIMARY KEY);"
+      "CREATE TABLE test (id INTEGER PRIMARY KEY);",
     );
 
     runMigrations(db, TEST_MIGRATIONS_DIR);
@@ -168,7 +176,7 @@ describe("migration runner", () => {
     const before = Date.now();
     writeFileSync(
       join(TEST_MIGRATIONS_DIR, "001_test.sql"),
-      "CREATE TABLE test (id INTEGER PRIMARY KEY);"
+      "CREATE TABLE test (id INTEGER PRIMARY KEY);",
     );
 
     runMigrations(db, TEST_MIGRATIONS_DIR);
@@ -192,19 +200,19 @@ describe("migration runner", () => {
       join(TEST_MIGRATIONS_DIR, "014_invalidate_legacy_sessions.sql"),
       readFileSync(
         join(import.meta.dir, "../migrations/014_invalidate_legacy_sessions.sql"),
-        "utf8"
-      )
+        "utf8",
+      ),
     );
 
     runMigrations(db, TEST_MIGRATIONS_DIR);
-    expect(
-      db.query("SELECT value FROM settings WHERE key = 'auth.sessionsEpoch'").get()
-    ).toEqual({ value: "8" });
+    expect(db.query("SELECT value FROM settings WHERE key = 'auth.sessionsEpoch'").get()).toEqual({
+      value: "8",
+    });
 
     runMigrations(db, TEST_MIGRATIONS_DIR);
-    expect(
-      db.query("SELECT value FROM settings WHERE key = 'auth.sessionsEpoch'").get()
-    ).toEqual({ value: "8" });
+    expect(db.query("SELECT value FROM settings WHERE key = 'auth.sessionsEpoch'").get()).toEqual({
+      value: "8",
+    });
   });
 
   test("the legacy-session migration creates the downgrade guard when absent", () => {
@@ -219,44 +227,84 @@ describe("migration runner", () => {
       join(TEST_MIGRATIONS_DIR, "014_invalidate_legacy_sessions.sql"),
       readFileSync(
         join(import.meta.dir, "../migrations/014_invalidate_legacy_sessions.sql"),
-        "utf8"
-      )
+        "utf8",
+      ),
     );
 
     runMigrations(db, TEST_MIGRATIONS_DIR);
 
-    expect(
-      db.query("SELECT value FROM settings WHERE key = 'auth.sessionsEpoch'").get()
-    ).toEqual({ value: "1" });
+    expect(db.query("SELECT value FROM settings WHERE key = 'auth.sessionsEpoch'").get()).toEqual({
+      value: "1",
+    });
   });
 
   test("a migration after the journal split changes the journal file and records its receipt there (#2789)", () => {
-    writeFileSync(join(TEST_MIGRATIONS_DIR, "001_journal.sql"), "CREATE TABLE turn_journal_fixture (id TEXT PRIMARY KEY); INSERT INTO turn_journal_fixture VALUES ('ithaca');");
-    writeFileSync(join(TEST_MIGRATIONS_DIR, "064_extend.journal.sql"), "ALTER TABLE journal.turn_journal_fixture ADD COLUMN port TEXT; UPDATE journal.turn_journal_fixture SET port = 'harbor';");
-    writeFileSync(join(TEST_MIGRATIONS_DIR, "065_harbor.sql"), "CREATE TABLE harbor (id INTEGER PRIMARY KEY);");
+    writeFileSync(
+      join(TEST_MIGRATIONS_DIR, "001_journal.sql"),
+      "CREATE TABLE turn_journal_fixture (id TEXT PRIMARY KEY); INSERT INTO turn_journal_fixture VALUES ('ithaca');",
+    );
+    writeFileSync(
+      join(TEST_MIGRATIONS_DIR, "064_extend.journal.sql"),
+      "ALTER TABLE journal.turn_journal_fixture ADD COLUMN port TEXT; UPDATE journal.turn_journal_fixture SET port = 'harbor';",
+    );
+    writeFileSync(
+      join(TEST_MIGRATIONS_DIR, "065_harbor.sql"),
+      "CREATE TABLE harbor (id INTEGER PRIMARY KEY);",
+    );
     const migrated = createDatabase(TEST_DB);
     try {
-      expect(migrated.query("SELECT name FROM main.sqlite_master WHERE name GLOB 'turn_journal_*'").all(), "JOURNAL_MOVED_BEFORE_LATER_MIGRATIONS").toEqual([]);
-      expect(migrated.query("SELECT id, port FROM journal.turn_journal_fixture").all(), "JOURNAL_MIGRATION_CHANGES_JOURNAL_FILE").toEqual([{ id: "ithaca", port: "harbor" }]);
-      expect(migrated.query("SELECT filename FROM journal.turn_journal_migrations").all(), "JOURNAL_MIGRATION_RECEIPT_IN_JOURNAL_FILE").toEqual([{ filename: "064_extend.journal.sql" }]);
-      expect(migrated.query("SELECT filename FROM main._migrations ORDER BY filename").all()).toEqual([{ filename: "001_journal.sql" }, { filename: "065_harbor.sql" }]);
-    } finally { migrated.close(); }
+      expect(
+        migrated
+          .query("SELECT name FROM main.sqlite_master WHERE name GLOB 'turn_journal_*'")
+          .all(),
+        "JOURNAL_MOVED_BEFORE_LATER_MIGRATIONS",
+      ).toEqual([]);
+      expect(
+        migrated.query("SELECT id, port FROM journal.turn_journal_fixture").all(),
+        "JOURNAL_MIGRATION_CHANGES_JOURNAL_FILE",
+      ).toEqual([{ id: "ithaca", port: "harbor" }]);
+      expect(
+        migrated.query("SELECT filename FROM journal.turn_journal_migrations").all(),
+        "JOURNAL_MIGRATION_RECEIPT_IN_JOURNAL_FILE",
+      ).toEqual([{ filename: "064_extend.journal.sql" }]);
+      expect(
+        migrated.query("SELECT filename FROM main._migrations ORDER BY filename").all(),
+      ).toEqual([{ filename: "001_journal.sql" }, { filename: "065_harbor.sql" }]);
+    } finally {
+      migrated.close();
+    }
     // A second start applies nothing again.
     createDatabase(TEST_DB).close();
   });
 
   test("a journal migration that would change the UI database is refused (#2789)", () => {
-    writeFileSync(join(TEST_MIGRATIONS_DIR, "001_journal.sql"), "CREATE TABLE turn_journal_fixture (id TEXT PRIMARY KEY);");
+    writeFileSync(
+      join(TEST_MIGRATIONS_DIR, "001_journal.sql"),
+      "CREATE TABLE turn_journal_fixture (id TEXT PRIMARY KEY);",
+    );
     // Unqualified, this would create the table in the UI database and commit apart from its receipt.
-    writeFileSync(join(TEST_MIGRATIONS_DIR, "064_future.journal.sql"), "CREATE TABLE turn_journal_future (id TEXT PRIMARY KEY);");
-    expect(() => createDatabase(TEST_DB), "JOURNAL_MIGRATION_STAYS_IN_JOURNAL_FILE").toThrow("changed the UI database");
+    writeFileSync(
+      join(TEST_MIGRATIONS_DIR, "064_future.journal.sql"),
+      "CREATE TABLE turn_journal_future (id TEXT PRIMARY KEY);",
+    );
+    expect(() => createDatabase(TEST_DB), "JOURNAL_MIGRATION_STAYS_IN_JOURNAL_FILE").toThrow(
+      "changed the UI database",
+    );
   });
 
   test("custom SQL still runs safety recovery before returning the database", () => {
-    beginSafetyCollection(db, { turnId: "ithaca-turn", bindingId: "ithaca-epoch", principalId: null,
-      sessionId: null, backendId: "pi", at: Date.parse("2026-07-12T00:00:00Z") });
+    beginSafetyCollection(db, {
+      turnId: "ithaca-turn",
+      bindingId: "ithaca-epoch",
+      principalId: null,
+      sessionId: null,
+      backendId: "pi",
+      at: Date.parse("2026-07-12T00:00:00Z"),
+    });
     runMigrations(db, TEST_MIGRATIONS_DIR);
-    expect(db.query("SELECT ended, gap FROM safety_collections WHERE turn_id='ithaca-turn'").get(),
-      "MIGRATION_FACTORY_PRESERVES_SAFETY_STARTUP").toEqual({ ended: 1, gap: "host_restart_unknown" });
+    expect(
+      db.query("SELECT ended, gap FROM safety_collections WHERE turn_id='ithaca-turn'").get(),
+      "MIGRATION_FACTORY_PRESERVES_SAFETY_STARTUP",
+    ).toEqual({ ended: 1, gap: "host_restart_unknown" });
   });
 });

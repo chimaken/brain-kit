@@ -93,7 +93,8 @@ function singular(word: string): string {
     const stem = word.slice(0, -2);
     if (length - 2 >= MIN_STEM && /(s|x|z|ch|sh)$/.test(stem)) return stem;
   }
-  if (word.endsWith("s") && !word.endsWith("ss") && length - 1 >= MIN_STEM) return word.slice(0, -1);
+  if (word.endsWith("s") && !word.endsWith("ss") && length - 1 >= MIN_STEM)
+    return word.slice(0, -1);
   return word;
 }
 
@@ -115,7 +116,9 @@ export function editDistance(left: string, right: string): number {
   const b = Array.from(right);
   const max = a.length + b.length;
   // Row/column 0 hold `max` as a sentinel; the real table starts at 1.
-  const d: number[][] = Array.from({ length: a.length + 2 }, () => new Array<number>(b.length + 2).fill(0));
+  const d: number[][] = Array.from({ length: a.length + 2 }, () =>
+    new Array<number>(b.length + 2).fill(0),
+  );
   d[0][0] = max;
   for (let i = 0; i <= a.length; i++) {
     d[i + 1][0] = max;
@@ -138,7 +141,7 @@ export function editDistance(left: string, right: string): number {
         d[i][j] + cost, // substitution (or match)
         d[i + 1][j] + 1, // insertion
         d[i][j + 1] + 1, // deletion
-        d[k][l] + (i - k - 1) + 1 + (j - l - 1) // transposition, with the edits between
+        d[k][l] + (i - k - 1) + 1 + (j - l - 1), // transposition, with the edits between
       );
     }
     lastRow.set(a[i - 1], i);
@@ -171,7 +174,11 @@ function withinDistance(a: string, b: string): number | null {
 }
 
 function byUse(a: { tag: string; count: number }, b: { tag: string; count: number }): number {
-  return b.count - a.count || charLength(a.tag) - charLength(b.tag) || (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0);
+  return (
+    b.count - a.count ||
+    charLength(a.tag) - charLength(b.tag) ||
+    (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0)
+  );
 }
 
 /**
@@ -181,7 +188,10 @@ function byUse(a: { tag: string; count: number }, b: { tag: string; count: numbe
  * cannot chain two tags the rules keep apart: `trade`, `tradre` and `trader`
  * do not make `trade` and `trader` one group.
  */
-export function findVariantGroups(counts: Map<string, number>, config: TagsConfig | null): VariantGroup[] {
+export function findVariantGroups(
+  counts: Map<string, number>,
+  config: TagsConfig | null,
+): VariantGroup[] {
   const inflection = config?.inflection ?? "en";
   const vocabulary = new Set(config?.vocabulary ?? []);
 
@@ -256,7 +266,8 @@ export function tagReport(root: string, taxonomy: Taxonomy): TagReport {
   const aliasHits: AliasHit[] = [];
   for (const doc of docs) {
     for (const tag of doc.tags) {
-      if (Object.hasOwn(aliases, tag)) aliasHits.push({ path: doc.path, tag, canonical: aliases[tag] });
+      if (Object.hasOwn(aliases, tag))
+        aliasHits.push({ path: doc.path, tag, canonical: aliases[tag] });
     }
   }
 

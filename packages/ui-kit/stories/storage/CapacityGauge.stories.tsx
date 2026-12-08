@@ -37,7 +37,9 @@ export const Known = meta.story({
   play: async ({ canvasElement }) => {
     const { track } = measure(canvasElement);
     await expect(track).toHaveAttribute("aria-valuetext", "48.2 GB available of 250 GB");
-    await expect(track).toHaveAccessibleDescription("Low below 25 GB (10%), very low below 12.5 GB (5%)");
+    await expect(track).toHaveAccessibleDescription(
+      "Low below 25 GB (10%), very low below 12.5 GB (5%)",
+    );
   },
 });
 export const KnownDesktop = Known.extend(desktop);
@@ -88,7 +90,9 @@ export const TickGeometry = meta.story({
     await expect(veryLow.children).toHaveLength(2);
 
     await expect(track).toHaveAttribute("aria-valuetext", "16.4 GB available of 161 GB");
-    await expect(track).toHaveAccessibleDescription("Low below 16.1 GB (10%), very low below 8.05 GB (5%)");
+    await expect(track).toHaveAccessibleDescription(
+      "Low below 16.1 GB (10%), very low below 8.05 GB (5%)",
+    );
     await expect(canvasElement.querySelector('[data-threshold-caption="merged"]')).toBeTruthy();
   },
 });
@@ -121,8 +125,12 @@ export const Unknown = meta.story({
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText("Capacity not measured · statfs unavailable")).toBeVisible();
     await expect(canvas.queryByRole("meter")).toBeNull();
-    await expect(canvasElement.querySelector("[data-segment], [data-tick], [data-capacity-gauge]")).toBeNull();
-    const zeroWidth = [...canvasElement.querySelectorAll("*")].filter((el) => !(el instanceof SVGElement) && el.getBoundingClientRect().width === 0);
+    await expect(
+      canvasElement.querySelector("[data-segment], [data-tick], [data-capacity-gauge]"),
+    ).toBeNull();
+    const zeroWidth = [...canvasElement.querySelectorAll("*")].filter(
+      (el) => !(el instanceof SVGElement) && el.getBoundingClientRect().width === 0,
+    );
     await expect(zeroWidth.map((el) => el.outerHTML.slice(0, 60))).toEqual([]);
   },
 });
@@ -148,10 +156,15 @@ export const NarrowTrack = meta.story({
   play: async ({ canvasElement }) => {
     const { track, at } = measure(canvasElement);
     await expect(track.querySelector('[data-tick="both"]')).toBeNull();
-    const gap = (at(track.querySelector('[data-tick="very-low"]')!) - at(track.querySelector('[data-tick="low"]')!)) * 160;
+    const gap =
+      (at(track.querySelector('[data-tick="very-low"]')!) -
+        at(track.querySelector('[data-tick="low"]')!)) *
+      160;
     await expect(gap).toBeCloseTo(8, 0);
     await expect(overflowing(canvasElement.firstElementChild as HTMLElement)).toEqual([]);
-    await expect(track).toHaveAccessibleDescription("Low below 16.1 GB (10%), very low below 8.05 GB (5%)");
+    await expect(track).toHaveAccessibleDescription(
+      "Low below 16.1 GB (10%), very low below 8.05 GB (5%)",
+    );
   },
 });
 
@@ -168,7 +181,15 @@ export const CollapsedTicks = meta.story({
 /** The four measured states in greyscale: segments read by pattern and the ticks by shape. */
 export const Greyscale = meta.story({
   render: (args) => (
-    <div style={{ filter: "grayscale(1)", display: "flex", flexDirection: "column", gap: 16, width: "100%" }}>
+    <div
+      style={{
+        filter: "grayscale(1)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 16,
+        width: "100%",
+      }}
+    >
       <CapacityGauge {...args} capacity={SYSTEM_OK} level="ok" />
       <CapacityGauge {...args} capacity={DATA_LOW} level="low" />
       <CapacityGauge {...args} capacity={DATA_VERY_LOW} level="very-low" />

@@ -29,7 +29,13 @@ export const Pending = Default.extend({ args: { pending: true, text: "Filing" } 
 /** A failure is red and held back to a 35% border over a 6% tint — a receipt
  * for a failure should not shout louder than the failure did. */
 export const Failed = Default.extend({
-  args: { tone: "red", text: "Failed", target: "wind forecast", effect: "web_fetch", undoLabel: "Retry" },
+  args: {
+    tone: "red",
+    text: "Failed",
+    target: "wind forecast",
+    effect: "web_fetch",
+    undoLabel: "Retry",
+  },
 });
 
 /** `undoLabel: ""` renders no undo. Reserved for an effect that genuinely
@@ -135,7 +141,8 @@ export const Static = meta.story({
 export const LongTargetWraps = meta.story({
   args: {
     text: "Filed",
-    target: "voyage/ithaca/omens/day-3651-eagle-over-the-hall-reported-by-the-swineherd-at-first-light.md",
+    target:
+      "voyage/ithaca/omens/day-3651-eagle-over-the-hall-reported-by-the-swineherd-at-first-light.md",
     effect: "write_note",
   },
   play: async ({ canvas, canvasElement, args }) => {

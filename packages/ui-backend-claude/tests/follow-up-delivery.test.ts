@@ -79,7 +79,9 @@ let clock = 0;
 
 function sse(events: unknown[]): Response {
   const body = events
-    .map((event) => `event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .map(
+      (event) => `event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`,
+    )
     .join("");
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
@@ -106,7 +108,11 @@ function textReply(text: string): Response {
     { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
     { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
     { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
     { type: "message_stop" },
   ]);
 }
@@ -114,10 +120,22 @@ function textReply(text: string): Response {
 function toolReply(id: string, name: string, input: Record<string, unknown>): Response {
   return sse([
     messageStart(),
-    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id, name, input: {} } },
-    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "tool_use", id, name, input: {} },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
+    },
     { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 1 } },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "tool_use", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
     { type: "message_stop" },
   ]);
 }
@@ -133,7 +151,8 @@ beforeAll(() => {
         messages: Array<{ role: string; content: unknown }>;
       };
       // Side requests (titles, classifiers) do not offer the turn's tools.
-      if (!(body.tools ?? []).some((tool) => tool.name === ASK_USER_TOOL_NAME)) return textReply("ok");
+      if (!(body.tools ?? []).some((tool) => tool.name === ASK_USER_TOOL_NAME))
+        return textReply("ok");
       const index = requests.length;
       const lastStep = body.messages.findLastIndex((message) => message.role === "assistant");
       requests.push({ added: body.messages.slice(lastStep + 1), at: ++clock });
@@ -142,7 +161,11 @@ beforeAll(() => {
         await holdRequest.release;
       }
       if (index === 0) return toolReply(ASK_ID, ASK_USER_TOOL_NAME, { questions: QUESTIONS });
-      if (index === 1) return toolReply(BASH_ID, "Bash", { command: BASH_COMMAND, description: "Archive the route note" });
+      if (index === 1)
+        return toolReply(BASH_ID, "Bash", {
+          command: BASH_COMMAND,
+          description: "Archive the route note",
+        });
       return textReply(`Final answer ${index}.`);
     },
   });
@@ -215,7 +238,9 @@ interface Scenario {
 /** The real query; the control cuts its input down to the first message. */
 function observedQuery(sdk: SDKMessage[], deliveryDisabled: boolean): typeof query {
   return ((params: Parameters<typeof query>[0]) => {
-    const prompt = deliveryDisabled ? firstOnly(params.prompt as AsyncIterable<SDKUserMessage>) : params.prompt;
+    const prompt = deliveryDisabled
+      ? firstOnly(params.prompt as AsyncIterable<SDKUserMessage>)
+      : params.prompt;
     const real = query({ ...params, prompt });
     return {
       initializationResult: () => real.initializationResult(),
@@ -237,7 +262,14 @@ async function* firstOnly(prompt: AsyncIterable<SDKUserMessage>): AsyncIterable<
 
 async function runScenario(scenario: Scenario): Promise<Observed> {
   const brainPath = arrange();
-  const observed: Observed = { frames: [], sdk: [], asked: [], permissions: [], followUpError: undefined, history: [] };
+  const observed: Observed = {
+    frames: [],
+    sdk: [],
+    asked: [],
+    permissions: [],
+    followUpError: undefined,
+    history: [],
+  };
   let sessionId: string | undefined;
   let releaseCard!: () => void;
   const cardReleased = new Promise<void>((resolve) => (releaseCard = resolve));
@@ -248,7 +280,11 @@ async function runScenario(scenario: Scenario): Promise<Observed> {
   const finalRequested = new Promise<void>((resolve) => (finalArrived = resolve));
   let releaseFinal!: () => void;
   if (scenario.sendDuring === "final") {
-    holdRequest = { index: 2, arrived: finalArrived, release: new Promise<void>((resolve) => (releaseFinal = resolve)) };
+    holdRequest = {
+      index: 2,
+      arrived: finalArrived,
+      release: new Promise<void>((resolve) => (releaseFinal = resolve)),
+    };
   }
 
   const bridge: BackendBridge = {
@@ -267,7 +303,11 @@ async function runScenario(scenario: Scenario): Promise<Observed> {
       return { answers: { [questions[0]!.question]: ANSWER } };
     },
   };
-  const backend = createClaudeBackend({ brainPath, queryFn: observedQuery(observed.sdk, scenario.deliveryDisabled ?? false), log: () => {} });
+  const backend = createClaudeBackend({
+    brainPath,
+    queryFn: observedQuery(observed.sdk, scenario.deliveryDisabled ?? false),
+    log: () => {},
+  });
 
   const sendFollowUp = async (): Promise<void> => {
     try {
@@ -282,7 +322,12 @@ async function runScenario(scenario: Scenario): Promise<Observed> {
   };
 
   const workerStartupView = createFixtureWorkerStartupView(brainPath);
-  const turn = backend.startTurn({ workerStartupView, prompt: "Plan the voyage home.", signal: new AbortController().signal, bridge });
+  const turn = backend.startTurn({
+    workerStartupView,
+    prompt: "Plan the voyage home.",
+    signal: new AbortController().signal,
+    bridge,
+  });
   if (scenario.sendDuring === "tool") {
     await cardOpened;
     await sendFollowUp();
@@ -294,7 +339,11 @@ async function runScenario(scenario: Scenario): Promise<Observed> {
     await sendFollowUp();
     releaseFinal();
   }
-  try { await turn; } finally { workerStartupView.cleanup(); }
+  try {
+    await turn;
+  } finally {
+    workerStartupView.cleanup();
+  }
   observed.history = await backend.getHistory(sessionId!);
   return observed;
 }
@@ -308,7 +357,13 @@ function isQueued(message: SDKMessage): boolean {
 // What the model was sent
 // ---------------------------------------------------------------------------
 
-function blocks(content: unknown): Array<{ type: string; text?: string; tool_use_id?: string; is_error?: boolean; content?: unknown }> {
+function blocks(content: unknown): Array<{
+  type: string;
+  text?: string;
+  tool_use_id?: string;
+  is_error?: boolean;
+  content?: unknown;
+}> {
   if (typeof content === "string") return [{ type: "text", text: content }];
   return Array.isArray(content) ? content : [];
 }
@@ -316,7 +371,13 @@ function blocks(content: unknown): Array<{ type: string; text?: string; tool_use
 function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   return blocks(value)
-    .map((block) => (block.type === "text" ? (block.text ?? "") : block.type === "tool_result" ? textOf(block.content) : ""))
+    .map((block) =>
+      block.type === "text"
+        ? (block.text ?? "")
+        : block.type === "tool_result"
+          ? textOf(block.content)
+          : "",
+    )
     .join("\n");
 }
 
@@ -326,9 +387,12 @@ function addedText(request: MainRequest | undefined): string {
 
 /** The request carries this tool's successful result. */
 function carriesResult(request: MainRequest | undefined, toolUseId: string): boolean {
-  return (request?.added ?? []).flatMap((message) => blocks(message.content)).some(
-    (block) => block.type === "tool_result" && block.tool_use_id === toolUseId && block.is_error !== true
-  );
+  return (request?.added ?? [])
+    .flatMap((message) => blocks(message.content))
+    .some(
+      (block) =>
+        block.type === "tool_result" && block.tool_use_id === toolUseId && block.is_error !== true,
+    );
 }
 
 function resultFrames(observed: Observed) {
@@ -353,79 +417,104 @@ function deliveredInTurn(observed: Observed): boolean {
 }
 
 describe("a follow-up sent while a tool runs (#1003)", () => {
-  test("reaches the model beside that tool's result, inside the running turn", async () => {
-    const observed = await runScenario({ sendDuring: "tool" });
+  test(
+    "reaches the model beside that tool's result, inside the running turn",
+    async () => {
+      const observed = await runScenario({ sendDuring: "tool" });
 
-    expect(observed.followUpError).toBeUndefined();
-    expect(deliveredInTurn(observed)).toBe(true);
-    // Read once: it is not repeated into the later step.
-    expect(requests.filter((request) => addedText(request).includes(STEER))).toHaveLength(1);
-  }, LIVE);
+      expect(observed.followUpError).toBeUndefined();
+      expect(deliveredInTurn(observed)).toBe(true);
+      // Read once: it is not repeated into the later step.
+      expect(requests.filter((request) => addedText(request).includes(STEER))).toHaveLength(1);
+    },
+    LIVE,
+  );
 
-  test("control: with delivery disabled the same assertion fails", async () => {
-    const observed = await runScenario({ sendDuring: "tool", deliveryDisabled: true });
+  test(
+    "control: with delivery disabled the same assertion fails",
+    async () => {
+      const observed = await runScenario({ sendDuring: "tool", deliveryDisabled: true });
 
-    // The backend accepted the message; the CLI never got it.
-    expect(observed.followUpError).toBeUndefined();
-    expect(carriesResult(requests[1], ASK_ID)).toBe(true);
-    expect(deliveredInTurn(observed)).toBe(false);
-    expect(requests.some((request) => addedText(request).includes(STEER))).toBe(false);
-  }, LIVE);
+      // The backend accepted the message; the CLI never got it.
+      expect(observed.followUpError).toBeUndefined();
+      expect(carriesResult(requests[1], ASK_ID)).toBe(true);
+      expect(deliveredInTurn(observed)).toBe(false);
+      expect(requests.some((request) => addedText(request).includes(STEER))).toBe(false);
+    },
+    LIVE,
+  );
 
-  test("the running step completes, and permissions, ask-user and completed usage keep working", async () => {
-    const observed = await runScenario({ sendDuring: "tool" });
-    const frames = observed.frames.map(({ frame }) => frame);
+  test(
+    "the running step completes, and permissions, ask-user and completed usage keep working",
+    async () => {
+      const observed = await runScenario({ sendDuring: "tool" });
+      const frames = observed.frames.map(({ frame }) => frame);
 
-    // The card was answered, its tool result streamed without error, no abort.
-    expect(observed.asked).toHaveLength(1);
-    const askResult = frames.find((frame) => frame.type === "tool_result" && frame.toolUseId === ASK_ID);
-    expect(askResult).toMatchObject({ isError: false });
-    expect(frames.some((frame) => frame.type === "status" && frame.status === "cancelled")).toBe(false);
-    // The step after the follow-up still went through the permission bridge.
-    expect(observed.permissions.map((request) => request.toolName)).toEqual(["Bash"]);
-    expect(observed.permissions[0]?.input.command).toBe(BASH_COMMAND);
-    expect(carriesResult(requests[2], BASH_ID)).toBe(false);
-    // One terminal frame, last, a success carrying completed usage; the host prices its cost.
-    const results = resultFrames(observed);
-    expect(results).toHaveLength(1);
-    expect(frames.at(-1)).toBe(results[0]!.frame);
-    expect(results[0]!.frame).toMatchObject({ type: "result", outcome: "success", numTurns: 3 });
-    expect((results[0]!.frame as { costUsd?: unknown }).costUsd).toBeUndefined();
-    expect(results[0]!.frame).toHaveProperty("usage.inputTokens");
-    // A reload replays the follow-up as the user message it was, between the steps.
-    expect(observed.history.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
-      "Plan the voyage home.",
-      STEER,
-    ]);
-  }, LIVE);
+      // The card was answered, its tool result streamed without error, no abort.
+      expect(observed.asked).toHaveLength(1);
+      const askResult = frames.find(
+        (frame) => frame.type === "tool_result" && frame.toolUseId === ASK_ID,
+      );
+      expect(askResult).toMatchObject({ isError: false });
+      expect(frames.some((frame) => frame.type === "status" && frame.status === "cancelled")).toBe(
+        false,
+      );
+      // The step after the follow-up still went through the permission bridge.
+      expect(observed.permissions.map((request) => request.toolName)).toEqual(["Bash"]);
+      expect(observed.permissions[0]?.input.command).toBe(BASH_COMMAND);
+      expect(carriesResult(requests[2], BASH_ID)).toBe(false);
+      // One terminal frame, last, a success carrying completed usage; the host prices its cost.
+      const results = resultFrames(observed);
+      expect(results).toHaveLength(1);
+      expect(frames.at(-1)).toBe(results[0]!.frame);
+      expect(results[0]!.frame).toMatchObject({ type: "result", outcome: "success", numTurns: 3 });
+      expect((results[0]!.frame as { costUsd?: unknown }).costUsd).toBeUndefined();
+      expect(results[0]!.frame).toHaveProperty("usage.inputTokens");
+      // A reload replays the follow-up as the user message it was, between the steps.
+      expect(
+        observed.history
+          .filter((message) => message.role === "user")
+          .map((message) => message.content),
+      ).toEqual(["Plan the voyage home.", STEER]);
+    },
+    LIVE,
+  );
 });
 
 describe("a follow-up sent while the final answer is generated (#1003)", () => {
-  test("runs before the turn ends, and the turn still ends on exactly one result", async () => {
-    const observed = await runScenario({ sendDuring: "final" });
-    const frames = observed.frames.map(({ frame }) => frame);
+  test(
+    "runs before the turn ends, and the turn still ends on exactly one result",
+    async () => {
+      const observed = await runScenario({ sendDuring: "final" });
+      const frames = observed.frames.map(({ frame }) => frame);
 
-    expect(observed.followUpError).toBeUndefined();
-    // The CLI ran it as a continuation: a fourth main request, carrying it.
-    expect(requests).toHaveLength(4);
-    expect(addedText(requests[3])).toContain(STEER);
-    // The continuation's answer streamed, then one terminal frame closed the turn.
-    const results = resultFrames(observed);
-    expect(results).toHaveLength(1);
-    expect(requests[3]!.at).toBeLessThan(results[0]!.at);
-    expect(frames.at(-1)).toBe(results[0]!.frame);
-    const text = frames.flatMap((frame) => (frame.type === "text_delta" ? [frame.text] : [])).join("");
-    expect(text).toContain("Final answer 3.");
-    // Both CLI runs counted: three steps, then one.
-    expect(results[0]!.frame).toMatchObject({ outcome: "success", numTurns: 4 });
-  }, LIVE);
+      expect(observed.followUpError).toBeUndefined();
+      // The CLI ran it as a continuation: a fourth main request, carrying it.
+      expect(requests).toHaveLength(4);
+      expect(addedText(requests[3])).toContain(STEER);
+      // The continuation's answer streamed, then one terminal frame closed the turn.
+      const results = resultFrames(observed);
+      expect(results).toHaveLength(1);
+      expect(requests[3]!.at).toBeLessThan(results[0]!.at);
+      expect(frames.at(-1)).toBe(results[0]!.frame);
+      const text = frames
+        .flatMap((frame) => (frame.type === "text_delta" ? [frame.text] : []))
+        .join("");
+      expect(text).toContain("Final answer 3.");
+      // Both CLI runs counted: three steps, then one.
+      expect(results[0]!.frame).toMatchObject({ outcome: "success", numTurns: 4 });
+    },
+    LIVE,
+  );
 });
 
 describe("a follow-up with no turn to join", () => {
   test("is refused with BackendRequestError", async () => {
     const backend = createClaudeBackend({ brainPath: arrange(), log: () => {} });
     expect(backend.capabilities.followUp).toBe(true);
-    await expect(backend.followUp!({ sessionId: "no-such-session", prompt: STEER })).rejects.toMatchObject({
+    await expect(
+      backend.followUp!({ sessionId: "no-such-session", prompt: STEER }),
+    ).rejects.toMatchObject({
       name: "BackendRequestError",
     });
   });

@@ -3,9 +3,7 @@ import { parseSnippet } from "../src/lib/search-snippet.js";
 
 describe("parseSnippet", () => {
   test("returns a single plain segment when there are no markers", () => {
-    expect(parseSnippet("plain text")).toEqual([
-      { text: "plain text", hit: false },
-    ]);
+    expect(parseSnippet("plain text")).toEqual([{ text: "plain text", hit: false }]);
   });
 
   test("splits a marked term out of the surrounding text", () => {
@@ -55,9 +53,7 @@ describe("parseSnippet", () => {
   });
 
   test("keeps text after an unclosed marker, dropping the stray marker", () => {
-    expect(parseSnippet("truncated >>>mid")).toEqual([
-      { text: "truncated mid", hit: false },
-    ]);
+    expect(parseSnippet("truncated >>>mid")).toEqual([{ text: "truncated mid", hit: false }]);
   });
 
   test("skips an empty highlight", () => {

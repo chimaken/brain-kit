@@ -21,14 +21,26 @@
  */
 
 import type { ProviderInfo, ServerMessage } from "../protocol.js";
-import type { AgentBackend, BackendActivityEvent, BackendBridge, PermissionRequest, StartTurnRequest } from "../server/backend.js";
+import type {
+  AgentBackend,
+  BackendActivityEvent,
+  BackendBridge,
+  PermissionRequest,
+  StartTurnRequest,
+} from "../server/backend.js";
 import { BackendBusyError, BackendRequestError } from "../server/backend.js";
-import { defineBackendModule, type BackendModule, type BackendModuleContext } from "../server/backend-module.js";
+import {
+  defineBackendModule,
+  type BackendModule,
+  type BackendModuleContext,
+} from "../server/backend-module.js";
 
 export { runSpeechProviderContract, runAsrClientContract } from "./speech-contract.js";
 export type {
-  SpeechProviderContractProbe, SpeechProviderContractHarness,
-  AsrClientContractProbe, AsrClientContractHarness,
+  SpeechProviderContractProbe,
+  SpeechProviderContractHarness,
+  AsrClientContractProbe,
+  AsrClientContractHarness,
 } from "./speech-contract.js";
 
 interface ContractMatchers {
@@ -119,18 +131,25 @@ export interface BackendModuleContractHarness {
 /** Register profile parsing and descriptor resolution conformance. */
 export function runBackendModuleContract(
   harness: BackendModuleContractHarness,
-  { describe, test, expect }: ContractTestPrimitives
+  { describe, test, expect }: ContractTestPrimitives,
 ): void {
   describe(`BackendModule contract: ${harness.name}`, () => {
     test("a valid nonempty profile roster survives parsing and resolution", async () => {
       const module = defineBackendModule(harness.module);
-      const parsed = module.profileSchema.parse(harness.validProfilesJson, { occupiedProfiles: [] });
+      const parsed = module.profileSchema.parse(harness.validProfilesJson, {
+        occupiedProfiles: [],
+      });
       expect(harness.profileIds.length).toBeGreaterThan(0);
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) return;
-      for (const id of harness.profileIds) expect(parsed.profiles.some((p) => p.id === id)).toBe(true);
+      for (const id of harness.profileIds)
+        expect(parsed.profiles.some((p) => p.id === id)).toBe(true);
       for (const confirmBashPatterns of [null, []] as const) {
-        const resolved = await module.resolveFromEnv({ ...harness.context(), profiles: parsed.profiles, confirmBashPatterns });
+        const resolved = await module.resolveFromEnv({
+          ...harness.context(),
+          profiles: parsed.profiles,
+          confirmBashPatterns,
+        });
         expect(resolved.ok).toBe(true);
         if (!resolved.ok) continue;
         expect(resolved.value.backend.id).toBe(module.id);
@@ -188,7 +207,7 @@ function sessionIdOf(frames: ServerMessage[]): string {
 /** Register the complete startTurn contract suite for one backend harness. */
 export function runBackendContract(
   harness: BackendContractHarness,
-  primitives: ContractTestPrimitives
+  primitives: ContractTestPrimitives,
 ): void {
   const { describe, expect, test } = primitives;
 
@@ -197,7 +216,7 @@ export function runBackendContract(
       scenario: PermissionScenario,
       posture: Pick<StartTurnRequest, "enforceAllowedTools" | "noGrantSurface">,
       allow: boolean,
-      unanswered = false
+      unanswered = false,
     ) {
       const probe = harness.permission(scenario);
       const { frames, bridge } = makeBridge();
@@ -206,20 +225,33 @@ export function runBackendContract(
       let releaseCard: (() => void) | undefined;
       bridge.requestPermission = async (request) => {
         requests.push(request);
-        if (unanswered) await new Promise<void>((resolve) => { releaseCard = resolve; });
-        return allow ? { behavior: "allow" } : { behavior: "deny", message: "Contract denial: keep the fixture unchanged." };
+        if (unanswered)
+          await new Promise<void>((resolve) => {
+            releaseCard = resolve;
+          });
+        return allow
+          ? { behavior: "allow" }
+          : { behavior: "deny", message: "Contract denial: keep the fixture unchanged." };
       };
       const deniedActivity: Extract<BackendActivityEvent, { kind: "permission_denied" }>[] = [];
-      bridge.activity = (event) => { if (event.kind === "permission_denied") deniedActivity.push(event); };
+      bridge.activity = (event) => {
+        if (event.kind === "permission_denied") deniedActivity.push(event);
+      };
       let rejected: unknown;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const turn = probe.backend.startTurn({ prompt: "exercise the tool", signal: controller.signal, bridge, ...posture })
-        .catch((error: unknown) => { rejected = error; });
+      const turn = probe.backend
+        .startTurn({ prompt: "exercise the tool", signal: controller.signal, bridge, ...posture })
+        .catch((error: unknown) => {
+          rejected = error;
+        });
       try {
         await Promise.race([
           turn,
           new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error("restricted tool turn parked instead of settling promptly")), 2_000);
+            timer = setTimeout(
+              () => reject(new Error("restricted tool turn parked instead of settling promptly")),
+              2_000,
+            );
           }),
         ]);
       } finally {
@@ -248,7 +280,15 @@ export function runBackendContract(
       expect(denied.probe.effects()).toBe(0);
       expect(denied.probe.attempts()).toBe(1);
       expect(denied.requests).toHaveLength(1);
-      expect(denied.frames.some((f) => f.type === "tool_result" && f.toolUseId === denied.probe.toolUseId && f.isError && f.output.includes("Contract denial"))).toBe(true);
+      expect(
+        denied.frames.some(
+          (f) =>
+            f.type === "tool_result" &&
+            f.toolUseId === denied.probe.toolUseId &&
+            f.isError &&
+            f.output.includes("Contract denial"),
+        ),
+      ).toBe(true);
       const allowed = await permissionTurn("mutation", {}, true);
       expect(allowed.probe.attempts()).toBe(1);
       expect(allowed.probe.effects()).toBe(1);
@@ -265,7 +305,15 @@ export function runBackendContract(
         expect(turn.requests[0]!.toolUseId).toBe(turn.probe.toolUseId);
         if (scenario === "command") expect(turn.requests[0]!.kind).toBe("command");
         else expect(turn.requests[0]!.outsideEnforcedAllowlist).toBe(true);
-        expect(turn.frames.some((f) => f.type === "tool_result" && f.toolUseId === turn.probe.toolUseId && f.isError && f.output.includes("Contract denial"))).toBe(true);
+        expect(
+          turn.frames.some(
+            (f) =>
+              f.type === "tool_result" &&
+              f.toolUseId === turn.probe.toolUseId &&
+              f.isError &&
+              f.output.includes("Contract denial"),
+          ),
+        ).toBe(true);
       });
 
       test(`enforceAllowedTools: an approved ${scenario} reaches the tool body`, async () => {
@@ -277,21 +325,40 @@ export function runBackendContract(
       });
 
       test(`noGrantSurface: ${scenario} denies promptly without an unanswered card`, async () => {
-        const turn = await permissionTurn(scenario, { enforceAllowedTools: true, noGrantSurface: true }, false, true);
+        const turn = await permissionTurn(
+          scenario,
+          { enforceAllowedTools: true, noGrantSurface: true },
+          false,
+          true,
+        );
         if (turn.rejected !== undefined) return;
         expect(turn.probe.effects()).toBe(0);
         expect(turn.probe.attempts()).toBe(1);
         expect(turn.requests).toHaveLength(0);
         expect(turn.deniedActivity).toHaveLength(1);
         expect(turn.deniedActivity[0]!.toolUseId).toBe(turn.probe.toolUseId);
-        expect(turn.deniedActivity[0]!.requestKind).toBe(scenario === "command" ? "command" : "tool");
-        expect(turn.frames.some((f) => f.type === "tool_result" && f.toolUseId === turn.probe.toolUseId && f.isError && f.output.includes(turn.probe.toolName))).toBe(true);
+        expect(turn.deniedActivity[0]!.requestKind).toBe(
+          scenario === "command" ? "command" : "tool",
+        );
+        expect(
+          turn.frames.some(
+            (f) =>
+              f.type === "tool_result" &&
+              f.toolUseId === turn.probe.toolUseId &&
+              f.isError &&
+              f.output.includes(turn.probe.toolName),
+          ),
+        ).toBe(true);
       });
     }
 
     for (const enforceAllowedTools of [undefined, false]) {
       test(`noGrantSurface without enforcement (${String(enforceAllowedTools)}) rejects before runtime acquisition`, async () => {
-        const turn = await permissionTurn("mutation", { noGrantSurface: true, enforceAllowedTools }, false);
+        const turn = await permissionTurn(
+          "mutation",
+          { noGrantSurface: true, enforceAllowedTools },
+          false,
+        );
         expect(turn.rejected).toBeInstanceOf(BackendRequestError);
       });
     }
@@ -311,12 +378,16 @@ export function runBackendContract(
       for (const key of keys) {
         expect(typeof backend.capabilities[key]).toBe("boolean");
       }
-      const optional = (["autonomous", "restrictedAutonomous", "historyRemoval", "fastOutput"] as const).filter((key) => Object.hasOwn(backend.capabilities, key));
+      const optional = (
+        ["autonomous", "restrictedAutonomous", "historyRemoval", "fastOutput"] as const
+      ).filter((key) => Object.hasOwn(backend.capabilities, key));
       for (const key of optional) expect(typeof backend.capabilities[key]).toBe("boolean");
       // Advertised history removal (#3229) is implemented; an unadvertised one is never called.
-      if (backend.capabilities.historyRemoval) expect(typeof backend.removeSessionHistory).toBe("function");
+      if (backend.capabilities.historyRemoval)
+        expect(typeof backend.removeSessionHistory).toBe("function");
       // The restricted envelope is a kind of autonomous turn, never claimed alone.
-      if (backend.capabilities.restrictedAutonomous) expect(backend.capabilities.autonomous).toBe(true);
+      if (backend.capabilities.restrictedAutonomous)
+        expect(backend.capabilities.autonomous).toBe(true);
       expect(Object.keys(backend.capabilities).sort()).toEqual([...keys, ...optional].sort());
       expect(backend.id.length).toBeGreaterThan(0);
     });
@@ -340,9 +411,17 @@ export function runBackendContract(
       bridge.activity = (event) => events.push(event);
       bridge.checkpointPermission = () => {};
       const request: StartTurnRequest = {
-        prompt: "fixture", signal: new AbortController().signal, bridge,
-        enforceAllowedTools: true, noGrantSurface: true,
-        autonomous: { origin: "autonomous", persistence: "none", allowedTools: [], systemPromptAppend: "" },
+        prompt: "fixture",
+        signal: new AbortController().signal,
+        bridge,
+        enforceAllowedTools: true,
+        noGrantSurface: true,
+        autonomous: {
+          origin: "autonomous",
+          persistence: "none",
+          allowedTools: [],
+          systemPromptAppend: "",
+        },
       };
       if (backend.capabilities.autonomous !== true) {
         await expect(backend.startTurn(request)).rejects.toBeInstanceOf(BackendRequestError);
@@ -352,8 +431,15 @@ export function runBackendContract(
       }
       await backend.startTurn(request);
       expect(frames.some((frame) => frame.type === "session_info")).toBe(false);
-      expect(events.some((event) => event.kind === "autonomous_identity" && event.runtimeSessionId === "autonomous-1")).toBe(true);
-      expect(frames.filter((frame) => frame.type === "text_delta").map((frame) => frame.text)).toEqual(["fixture"]);
+      expect(
+        events.some(
+          (event) =>
+            event.kind === "autonomous_identity" && event.runtimeSessionId === "autonomous-1",
+        ),
+      ).toBe(true);
+      expect(
+        frames.filter((frame) => frame.type === "text_delta").map((frame) => frame.text),
+      ).toEqual(["fixture"]);
       const results = frames.filter((frame) => frame.type === "result");
       expect(results).toHaveLength(1);
       expect(frames.at(-1)).toBe(results[0]);
@@ -406,9 +492,7 @@ export function runBackendContract(
       controller.abort();
       await turn; // must RESOLVE, not reject
 
-      const cancelled = frames.filter(
-        (f) => f.type === "status" && f.status === "cancelled"
-      );
+      const cancelled = frames.filter((f) => f.type === "status" && f.status === "cancelled");
       expect(cancelled.length).toBeGreaterThanOrEqual(1);
 
       // Both harnesses emit a session identity before hanging — the abort
@@ -433,7 +517,7 @@ export function runBackendContract(
       await Promise.race([
         backend.startTurn({ prompt: "hi", signal: controller.signal, bridge }),
         new Promise((_r, reject) =>
-          setTimeout(() => reject(new Error("startTurn hung on a pre-aborted signal")), 3_000)
+          setTimeout(() => reject(new Error("startTurn hung on a pre-aborted signal")), 3_000),
         ),
       ]);
 
@@ -511,7 +595,9 @@ export function runBackendContract(
         expect(last.failure?.status).toBe(400);
         expect(last.failure?.message ?? "").toMatch(new RegExp(API_FAILURE_DETAIL));
         // One failure, reported once: nothing else in the turn carries it.
-        expect(frames.filter((f) => (f as { failure?: unknown }).failure !== undefined)).toHaveLength(1);
+        expect(
+          frames.filter((f) => (f as { failure?: unknown }).failure !== undefined),
+        ).toHaveLength(1);
       });
     }
 
@@ -521,7 +607,9 @@ export function runBackendContract(
         const { frames, bridge } = makeBridge();
         await backend.startTurn({ prompt: "hi", signal: new AbortController().signal, bridge });
         const retries = frames.filter((frame) => frame.type === "status" && frame.retry);
-        expect(retries.map((frame) => frame.type === "status" && frame.retry?.attempt)).toEqual([1, 2]);
+        expect(retries.map((frame) => frame.type === "status" && frame.retry?.attempt)).toEqual([
+          1, 2,
+        ]);
         const last = frames.at(-1);
         expect(last?.type).toBe("result");
         if (last?.type !== "result") return;
@@ -571,7 +659,7 @@ export function runBackendContract(
           sessionId: sid,
           signal: new AbortController().signal,
           bridge: resumer.bridge,
-        })
+        }),
       ).rejects.toBeInstanceOf(BackendBusyError);
       expect(resumer.frames).toHaveLength(0);
 
@@ -628,7 +716,7 @@ export function runBackendContract(
           profileId: harness.unknownProfileId,
           signal: new AbortController().signal,
           bridge,
-        })
+        }),
       ).rejects.toBeInstanceOf(BackendRequestError);
       expect(frames).toHaveLength(0);
     });

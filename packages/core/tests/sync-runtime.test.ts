@@ -29,7 +29,10 @@ const { sameNote, codeConflict } = SCENARIO_SETUPS;
  * text, and ends with a result — or, with `fail`, exits 1 without one.
  * `launched` exists once it has been started at all.
  */
-function fakeClaude(opts: { version?: string; fail?: boolean; failWithResult?: boolean }): { env: Record<string, string>; launched: string } {
+function fakeClaude(opts: { version?: string; fail?: boolean; failWithResult?: boolean }): {
+  env: Record<string, string>;
+  launched: string;
+} {
   const dir = mkdtempSync(join(tmpdir(), "fake-claude-sync-"));
   scratch.push(dir);
   const launched = join(dir, "launched");
@@ -66,7 +69,7 @@ for await (const chunk of process.stdin) {
     }
   }
 }
-`
+`,
   );
   chmodSync(script, 0o755);
   return { env: { CLAUDE_CODE_PATH: script }, launched };
@@ -98,7 +101,10 @@ describe("brain sync --json, end to end (#290)", () => {
     codeConflict(brain);
     const claude = fakeClaude({});
     const body = JSON.parse((await runCli(brain.root, ["sync", "--json"], claude.env)).stdout);
-    expect(body.agent).toMatchObject({ invoked: true, runtime: { name: "claude-code", version: null } });
+    expect(body.agent).toMatchObject({
+      invoked: true,
+      runtime: { name: "claude-code", version: null },
+    });
   });
 
   test("a CLI that fails after init: exit 2 as before, one JSON document, the version kept", async () => {
@@ -133,7 +139,10 @@ describe("brain sync --json, end to end (#290)", () => {
     const brain = brainWithRemote();
     codeConflict(brain);
     const claude = fakeClaude({ version: "9.8.7-fake" });
-    const result = await runCli(brain.root, ["sync", "--json"], { ...claude.env, BRAIN_AGENT_RUNNER_UNAVAILABLE: "1" });
+    const result = await runCli(brain.root, ["sync", "--json"], {
+      ...claude.env,
+      BRAIN_AGENT_RUNNER_UNAVAILABLE: "1",
+    });
 
     expect(result.code).toBe(3);
     const body = JSON.parse(result.stdout);
@@ -148,7 +157,10 @@ describe("brain sync --json, end to end (#290)", () => {
     const brain = brainWithRemote();
     codeConflict(brain);
     const claude = fakeClaude({ version: "9.8.7-fake" });
-    const result = await runCli(brain.root, ["sync", "--human"], { ...claude.env, BRAIN_AGENT_RUNNER_UNAVAILABLE: "1" });
+    const result = await runCli(brain.root, ["sync", "--human"], {
+      ...claude.env,
+      BRAIN_AGENT_RUNNER_UNAVAILABLE: "1",
+    });
 
     expect(result.code).toBe(3);
     expect(result.stdout).toStartWith("brain sync: needs-judgment");

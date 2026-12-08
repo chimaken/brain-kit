@@ -168,7 +168,11 @@ const FALLBACK: AskUserOption[] = [
     selected: true,
     mono: false,
   },
-  { title: "calendar only, drop the note", subtitle: "Nothing to keep once it happened.", mono: false },
+  {
+    title: "calendar only, drop the note",
+    subtitle: "Nothing to keep once it happened.",
+    mono: false,
+  },
   { title: "Other", subtitle: "Provide a custom answer.", mono: false, italic: true, dim: true },
 ];
 
@@ -191,7 +195,10 @@ export function AskUserCard(p: AskUserCardProps) {
   // `selected` is a per-option flag rather than an index, and a caller can set
   // it on none of them — which is the common case for a question nobody has
   // answered yet. `-1` then falls through to `useRoving`'s first-eligible rule.
-  const roving = useRoving(eligible, options.findIndex((o) => o.selected === true));
+  const roving = useRoving(
+    eligible,
+    options.findIndex((o) => o.selected === true),
+  );
 
   const [localOtherText, setLocalOtherText] = useState("");
   const otherText = p.otherText ?? localOtherText;
@@ -200,9 +207,13 @@ export function AskUserCard(p: AskUserCardProps) {
   function submitOther(text: string) {
     if (text.trim()) p.onOtherSubmit?.(text);
   }
-  const answers: string[] = answered || typed
-    ? (p.answers ?? [p.answer ?? (answered ? "life/health/appointments.md" : "“put it with the other appointments”")])
-    : [];
+  const answers: string[] =
+    answered || typed
+      ? (p.answers ?? [
+          p.answer ??
+            (answered ? "life/health/appointments.md" : "“put it with the other appointments”"),
+        ])
+      : [];
   const answerMeta =
     p.answerMeta ??
     (typed
@@ -210,14 +221,23 @@ export function AskUserCard(p: AskUserCardProps) {
       : multi
         ? `you chose ${answers.length} · 2m ago`
         : "you chose this · 2m ago");
-  const prompt = (answered || typed) && p.recordHead ? p.recordHead : p.prompt ?? (answered && multi ? `Answered · ${answers.length} chosen` : PROMPTS[state]);
-  const lapsedNote = lapsed ? (p.lapsedNote ?? "the run ended before you answered · nothing was filed") : null;
+  const prompt =
+    (answered || typed) && p.recordHead
+      ? p.recordHead
+      : (p.prompt ?? (answered && multi ? `Answered · ${answers.length} chosen` : PROMPTS[state]));
+  const lapsedNote = lapsed
+    ? (p.lapsedNote ?? "the run ended before you answered · nothing was filed")
+    : null;
   // Other keeps an explicit action; Enter is an additional route (#1887).
   const showActions = pending && p.showActions !== false;
 
   const box: CSSProperties = {
     border: `1px solid ${
-      lapsed ? token("ask-border-gold") : typed ? token("ask-border-neutral") : BORDERS[tone] || BORDERS.teal
+      lapsed
+        ? token("ask-border-gold")
+        : typed
+          ? token("ask-border-neutral")
+          : BORDERS[tone] || BORDERS.teal
     }`,
     background: color.surface,
     borderRadius: 14,
@@ -250,14 +270,23 @@ export function AskUserCard(p: AskUserCardProps) {
     borderRadius: 11,
     padding: "10px 12px",
   };
-  const answerWrap: CSSProperties = { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 };
+  const answerWrap: CSSProperties = {
+    flex: 1,
+    minWidth: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+  };
   // A chosen option is a machine fact and sets in mono; a quoted message is
   // something a human wrote, so it is Jakarta in dim ink.
   // An answer is the record, so it wraps rather than truncating.
   const answerStyle: CSSProperties = typed
     ? { font: `400 12.5px/1.45 ${font.body}`, color: color.inkDim, overflowWrap: "anywhere" }
     : { font: `500 12px/1.4 ${font.mono}`, color: base, overflowWrap: "anywhere" };
-  const answerMetaStyle: CSSProperties = { font: `400 9.5px/1.4 ${font.mono}`, color: color.inkMute };
+  const answerMetaStyle: CSSProperties = {
+    font: `400 9.5px/1.4 ${font.mono}`,
+    color: color.inkMute,
+  };
   // The lapsed row: a gold ground with a gold hairline, the fact in mono
   // ink-dim, and the offer to ask again at the end of the row.
   const lapsedRow: CSSProperties = {
@@ -276,12 +305,21 @@ export function AskUserCard(p: AskUserCardProps) {
     color: color.inkDim,
     overflowWrap: "anywhere",
   };
-  const actions: CSSProperties = { display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 };
+  const actions: CSSProperties = {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 12,
+  };
 
   return (
     <div style={box}>
       <div style={head}>
-        <Icon icon={(answered || typed) && p.recordIcon ? p.recordIcon : HEAD_ICONS[state]} size={13} color={hue} />
+        <Icon
+          icon={(answered || typed) && p.recordIcon ? p.recordIcon : HEAD_ICONS[state]}
+          size={13}
+          color={hue}
+        />
         {prompt}
       </div>
       {p.tag ? (
@@ -324,9 +362,16 @@ export function AskUserCard(p: AskUserCardProps) {
         </div>
       ) : null}
       {otherOpen ? (
-        <AskOtherField placeholder={p.otherPlaceholder} value={otherText}
-          onChange={(text) => { setLocalOtherText(text); p.onOtherChange?.(text); }}
-          onSubmit={submitOther} touchTarget />
+        <AskOtherField
+          placeholder={p.otherPlaceholder}
+          value={otherText}
+          onChange={(text) => {
+            setLocalOtherText(text);
+            p.onOtherChange?.(text);
+          }}
+          onSubmit={submitOther}
+          touchTarget
+        />
       ) : null}
       {answers.map((text, i) => (
         <div key={`${text}-${i}`} style={i ? answerRow : { ...answerRow, marginTop: 0 }}>
@@ -341,7 +386,9 @@ export function AskUserCard(p: AskUserCardProps) {
         <div style={lapsedRow}>
           <Icon icon="later" size={13} color={accent.gold.ink} />
           <span style={lapsedStyle}>{lapsedNote}</span>
-          {p.onAskAgain ? <Button label="Ask again" tone="quiet" size="sm" block={false} onClick={p.onAskAgain} /> : null}
+          {p.onAskAgain ? (
+            <Button label="Ask again" tone="quiet" size="sm" block={false} onClick={p.onAskAgain} />
+          ) : null}
         </div>
       ) : null}
       {showActions && otherBlank ? (
@@ -359,10 +406,17 @@ export function AskUserCard(p: AskUserCardProps) {
             onClick={p.onSecondary}
             style={otherOpen ? { minHeight: 44 } : undefined}
           />
-          <Button label={p.primaryLabel || "Submit"} tone="affirm" size="sm" block={false}
+          <Button
+            label={p.primaryLabel || "Submit"}
+            tone="affirm"
+            size="sm"
+            block={false}
             disabled={otherBlank}
-            onClick={otherOpen ? p.onOtherSubmit ? () => submitOther(otherText) : undefined : p.onPrimary}
-            style={otherOpen ? { minHeight: 44 } : undefined} />
+            onClick={
+              otherOpen ? (p.onOtherSubmit ? () => submitOther(otherText) : undefined) : p.onPrimary
+            }
+            style={otherOpen ? { minHeight: 44 } : undefined}
+          />
         </div>
       ) : null}
     </div>

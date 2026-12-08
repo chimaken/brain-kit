@@ -23,7 +23,9 @@ export const Default = meta.story({});
 /** A run with no known end fades out to the right rather than stopping at a
  * line it cannot justify. */
 export const StillRunning = Default.extend({
-  args: { lanes: [{ name: "researcher", tone: "amber", segments: [{ start: 2, width: 90, fade: true }] }] },
+  args: {
+    lanes: [{ name: "researcher", tone: "amber", segments: [{ start: 2, width: 90, fade: true }] }],
+  },
 });
 
 /** The gutter narrows for short names and widens for long ones — it is a prop
@@ -97,17 +99,33 @@ export const Static = meta.story({
 export const SegmentsThatMeetReadAsOne = meta.story({
   args: {
     lanes: [
-      { name: "researcher", tone: "amber", segments: [{ start: 0, width: 58 }, { start: 58, width: 20, hatch: true }] },
+      {
+        name: "researcher",
+        tone: "amber",
+        segments: [
+          { start: 0, width: 58 },
+          { start: 58, width: 20, hatch: true },
+        ],
+      },
       // A real GAP: this lane stopped and started again, and the second run
       // must NOT be drawn as a continuation.
-      { name: "note-filer", tone: "teal", segments: [{ start: 4, width: 20 }, { start: 44, width: 18, hatch: true }] },
+      {
+        name: "note-filer",
+        tone: "teal",
+        segments: [
+          { start: 4, width: 20 },
+          { start: 44, width: 18, hatch: true },
+        ],
+      },
       { name: "source-watch", tone: "red", segments: [{ start: 2, width: 12 }] },
     ],
   },
   play: async ({ canvasElement }) => {
     const tracks = [...canvasElement.querySelectorAll<HTMLElement>("span")].filter(
-      (el) => el.children.length > 0 && el.firstElementChild instanceof HTMLElement
-        && getComputedStyle(el.firstElementChild).position === "absolute",
+      (el) =>
+        el.children.length > 0 &&
+        el.firstElementChild instanceof HTMLElement &&
+        getComputedStyle(el.firstElementChild).position === "absolute",
     );
     const segs = (i: number) => [...tracks[i]!.children] as HTMLElement[];
 
@@ -127,7 +145,9 @@ export const SegmentsThatMeetReadAsOne = meta.story({
     /* note-filer — a real gap, so NOT a continuation */
     const [first, second] = segs(1);
     await expect(getComputedStyle(second!).borderTopLeftRadius).toBe("4px");
-    await expect(second!.getBoundingClientRect().left).toBeGreaterThan(first!.getBoundingClientRect().right);
+    await expect(second!.getBoundingClientRect().left).toBeGreaterThan(
+      first!.getBoundingClientRect().right,
+    );
 
     /* source-watch — a lone segment is rounded all round */
     const [only] = segs(2);

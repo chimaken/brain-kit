@@ -62,7 +62,7 @@ export function relevanceOnArchive(raw: string, requested?: string): "historical
 export async function archiveDocument(
   root: string,
   relPath: string,
-  options?: ArchiveOptions
+  options?: ArchiveOptions,
 ): Promise<ArchiveResult> {
   const fullPath = safeResolve(root, relPath);
   if (!fullPath) {
@@ -73,9 +73,7 @@ export async function archiveDocument(
   }
 
   const willMove = relPath.startsWith("projects/active/");
-  const finalPath = willMove
-    ? relPath.replace("projects/active/", "projects/archive/")
-    : relPath;
+  const finalPath = willMove ? relPath.replace("projects/active/", "projects/archive/") : relPath;
 
   // Validate the DESTINATION before mutating the source — a symlinked
   // projects/archive would otherwise rename the file out of the repo, and
@@ -109,7 +107,10 @@ export async function archiveDocument(
     // destination after our preflight. Keep the source untouched until
     // publication succeeds.
     try {
-      writeFileSafely(archiveFullPath, output, { replace: false, mode: statSync(fullPath).mode & 0o7777 });
+      writeFileSafely(archiveFullPath, output, {
+        replace: false,
+        mode: statSync(fullPath).mode & 0o7777,
+      });
     } catch (error) {
       if (error instanceof WriteRefusedError && error.code === "EEXIST") {
         throw new Error(`Archive destination already exists: ${finalPath}`);
@@ -128,7 +129,9 @@ export async function archiveDocument(
   // close it — mirroring the original two-branch behaviour.
   if (options?.reindex) {
     const canonicalRoot = realpathSync(root);
-    const changed = [fullPath, ...(archiveFullPath ? [archiveFullPath] : [])].map((path) => slashPath(relative(canonicalRoot, path)));
+    const changed = [fullPath, ...(archiveFullPath ? [archiveFullPath] : [])].map((path) =>
+      slashPath(relative(canonicalRoot, path)),
+    );
     if (options.db) {
       await options.reindex(options.db, changed);
     } else {

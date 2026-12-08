@@ -40,7 +40,7 @@ export function recordQuestionConfidence(
   db: Database,
   sessionId: string,
   observations: readonly QuestionObservation[],
-  now: number = Date.now()
+  now: number = Date.now(),
 ): void {
   if (observations.length === 0) return;
   // One id for this pass, so a candidate's answers can be joined back to each
@@ -51,7 +51,7 @@ export function recordQuestionConfidence(
   const insert = db.query(
     `INSERT INTO classification_confidence
        (session_id, pass_id, candidate_id, recorded_at, candidate_kind, question, answer_type, choice, confidence, threshold, cleared, outcome)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const prune = db.query("DELETE FROM classification_confidence WHERE recorded_at < ?");
   // `.immediate` takes the write lock up front. A deferred transaction that
@@ -72,7 +72,7 @@ export function recordQuestionConfidence(
         observation.confidence,
         observation.threshold,
         observation.cleared ? 1 : 0,
-        observation.outcome
+        observation.outcome,
       );
     }
     prune.run(now - CONFIDENCE_RETENTION_MS);

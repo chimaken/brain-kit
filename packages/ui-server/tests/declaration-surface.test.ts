@@ -45,7 +45,7 @@ function emitDeclarations(): Map<string, string> {
       onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
         throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
       },
-    }
+    },
   );
   if (!parsed) throw new Error(`could not parse ${configPath}`);
 
@@ -93,7 +93,7 @@ describe("emitted declaration graph", () => {
           path,
           readFileSync(path, "utf8"),
           ts.ScriptTarget.ESNext,
-          true
+          true,
         );
         const visit = (node: ts.Node): void => {
           const specifier =
@@ -101,8 +101,7 @@ describe("emitted declaration graph", () => {
               ? node.moduleSpecifier
               : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
                 ? node.argument.literal
-                : ts.isCallExpression(node) &&
-                    node.expression.kind === ts.SyntaxKind.ImportKeyword
+                : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
                   ? node.arguments[0]
                   : undefined;
           if (
@@ -131,9 +130,7 @@ describe("emitted declaration graph", () => {
 // Bun erases these types, so a runtime witness cannot verify them.
 type Assert<T extends true> = T;
 type Equal<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 type _descriptorMembers = Assert<
   Equal<
@@ -144,6 +141,4 @@ type _descriptorMembers = Assert<
 type _claudeDescriptorCompat = Assert<
   typeof claude.backendModule extends BackendModule ? true : false
 >;
-type _piDescriptorCompat = Assert<
-  typeof pi.backendModule extends BackendModule ? true : false
->;
+type _piDescriptorCompat = Assert<typeof pi.backendModule extends BackendModule ? true : false>;

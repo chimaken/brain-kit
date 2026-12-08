@@ -55,7 +55,9 @@ export function StreamingOutput(p: StreamingOutputProps) {
             {line}
           </div>
         ))}
-        {running && p.lines.length === 0 && <div className="text-muted-foreground/50">Starting...</div>}
+        {running && p.lines.length === 0 && (
+          <div className="text-muted-foreground/50">Starting...</div>
+        )}
         {p.after && <div className="font-[family-name:var(--font-sans)] text-sm">{p.after}</div>}
         {p.anchor}
       </div>
@@ -93,9 +95,22 @@ export function BriefingOutput(p: BriefingOutputProps) {
             <p className="text-sm text-muted-foreground">Reading the briefing...</p>
           </div>
         ) : p.state === "error" ? (
-          <Placeholder variant="error" message="Briefing unavailable" detail={p.error} actionLabel="Retry" onAction={p.onRetry} />
+          <Placeholder
+            variant="error"
+            message="Briefing unavailable"
+            detail={p.error}
+            actionLabel="Retry"
+            onAction={p.onRetry}
+          />
         ) : p.state === "cancelled" ? (
-          <Placeholder variant="error" tone="neutral" icon="cancel" message="Cancelled." actionLabel="Retry" onAction={p.onRetry} />
+          <Placeholder
+            variant="error"
+            tone="neutral"
+            icon="cancel"
+            message="Cancelled."
+            actionLabel="Retry"
+            onAction={p.onRetry}
+          />
         ) : p.state === "empty" ? (
           <Placeholder variant="empty" message="Nothing in today's briefing." icon="sunrise" />
         ) : (
@@ -108,11 +123,26 @@ export function BriefingOutput(p: BriefingOutputProps) {
   );
 }
 
-function StreamFooter({ running, onCancel, onClose }: { running: boolean; onCancel: () => void; onClose: () => void }) {
+function StreamFooter({
+  running,
+  onCancel,
+  onClose,
+}: {
+  running: boolean;
+  onCancel: () => void;
+  onClose: () => void;
+}) {
   return (
     <div className="flex justify-end border-t border-border px-5 py-3">
       {running ? (
-        <Button label="Cancel" icon="cancel" tone="danger" size="sm" block={false} onClick={onCancel} />
+        <Button
+          label="Cancel"
+          icon="cancel"
+          tone="danger"
+          size="sm"
+          block={false}
+          onClick={onCancel}
+        />
       ) : (
         <Button label="Close" tone="quiet" size="sm" block={false} onClick={onClose} />
       )}

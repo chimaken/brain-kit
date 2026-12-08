@@ -75,7 +75,7 @@ class StubClient extends ScrapeClient {
     /** One body for every URL, or one per URL for a board that reads several. */
     private readonly body: string | ((url: string) => string),
     /** Where the body claims to come from, for the redirect cases. */
-    private readonly servedBy?: string
+    private readonly servedBy?: string,
   ) {
     super();
   }
@@ -97,7 +97,7 @@ class StubClient extends ScrapeClient {
   override async get(url: string, _opts: FetchOptions = {}): Promise<Response> {
     throw new Error(
       `StubClient.get(${url}) — these tests answer from a fixture and must never ` +
-        `reach the network. Add the read path you need to StubClient instead.`
+        `reach the network. Add the read path you need to StubClient instead.`,
     );
   }
 }
@@ -160,7 +160,7 @@ function browserContextServing(html: string): ScrapeContext {
 function serve(
   source: Source,
   body: string | ((url: string) => string),
-  servedBy?: string
+  servedBy?: string,
 ): Promise<AdapterResult<RawJob>> {
   const adapter = getAdapter(source);
   const ctx: ScrapeContext = adapter.needsBrowser
@@ -181,7 +181,7 @@ class OnePageBoard extends BaseAdapter {
 
   constructor(
     private readonly rows: number,
-    private readonly opts: { declaredEmpty?: boolean; continuation?: boolean } = {}
+    private readonly opts: { declaredEmpty?: boolean; continuation?: boolean } = {},
   ) {
     super();
   }
@@ -220,7 +220,7 @@ class PagingBoard extends BaseAdapter {
 
   constructor(
     private readonly rows: number[],
-    private readonly opts: { firstPageThrows?: boolean } = {}
+    private readonly opts: { firstPageThrows?: boolean } = {},
   ) {
     super();
   }
@@ -364,7 +364,10 @@ describe("the page ledger", () => {
   });
 
   test("a board whose every page threw is `not_run`, with each throw named", async () => {
-    const result = await new UnreachableBoard().scrape({ http: new DeadClient("robots.txt disallows this path"), log: () => {} }, {});
+    const result = await new UnreachableBoard().scrape(
+      { http: new DeadClient("robots.txt disallows this path"), log: () => {} },
+      {},
+    );
 
     expect(result.status).toBe("not_run");
     expect(result.errors).toHaveLength(2);
@@ -377,10 +380,13 @@ describe("the page ledger", () => {
     // under this board's name are worse than no rows at all, so this is
     // reported whatever the count is.
     const adapter = new OnePageBoard(4);
-    const result = await adapter.scrape({
+    const result = await adapter.scrape(
+      {
         http: new StubClient("<html></html>", "https://another-board.test/jobs"),
         log: () => {},
-      }, {});
+      },
+      {},
+    );
 
     expect(result.status).toBe("ok");
     expect(result.errors).toHaveLength(1);
@@ -391,7 +397,10 @@ describe("the page ledger", () => {
     // Every one of these boards does one of these routinely; a hop to a
     // different registrable name is the one that means something.
     for (const servedBy of ["https://www.board.test/jobs", "https://eu.board.test/jobs"]) {
-      const result = await new OnePageBoard(2).scrape({ http: new StubClient("<html></html>", servedBy), log: () => {} }, {});
+      const result = await new OnePageBoard(2).scrape(
+        { http: new StubClient("<html></html>", servedBy), log: () => {} },
+        {},
+      );
       expect(result.errors).toEqual([]);
     }
   });
@@ -528,7 +537,7 @@ describe("a board that says it has no postings is believed", () => {
     const broken = fixture("remotive-unusable-record.json");
     const empty = fixture("remotive-empty.json");
     const result = await serve("remotive", (url) =>
-      url.includes("category=data") ? broken : empty
+      url.includes("category=data") ? broken : empty,
     );
 
     expect(result.items).toEqual([]);
@@ -540,7 +549,10 @@ describe("a board that says it has no postings is believed", () => {
     // Built from the real capture rather than from a constructed envelope, so
     // the drift case for this board is the shape the site actually serves.
     const captured = JSON.parse(
-      readFileSync(join(import.meta.dir, "fixtures", "boards", "jobgether", "api-v1-jobs.json"), "utf-8")
+      readFileSync(
+        join(import.meta.dir, "fixtures", "boards", "jobgether", "api-v1-jobs.json"),
+        "utf-8",
+      ),
     ) as { jobs: Array<Record<string, unknown>> };
     expect(captured.jobs.length).toBeGreaterThan(0);
 
@@ -571,7 +583,7 @@ describe("an ordinary run raises no alarm", () => {
     const result = await serve("remotive", (url) =>
       url.includes("category=data")
         ? fixture("remotive-empty.json")
-        : '{"jobs":[{"id":1,"title":"Staff Platform Engineer","company_name":"Example Corp"}]}'
+        : '{"jobs":[{"id":1,"title":"Staff Platform Engineer","company_name":"Example Corp"}]}',
     );
 
     expect(result.items).toHaveLength(4);
@@ -586,7 +598,7 @@ describe("an ordinary run raises no alarm", () => {
     const result = await serve("remotelyde", (url) =>
       url.endsWith("/remote-jobs")
         ? '<a href="/job/a"><h3>Staff Platform Engineer</h3><span class="truncate">Example Corp</span></a>'
-        : "<html><body>no cards here</body></html>"
+        : "<html><body>no cards here</body></html>",
     );
 
     expect(result.items).toHaveLength(1);

@@ -114,7 +114,10 @@ export const ChatAnswer = meta.story({
         {/* One closing row per answer, never two (D37): chips while this is
          * the live answer, because they offer the next move; FeedbackRow only
          * once the reader has moved past it and a grade is all that is left. */}
-        <SuggestionChips label="" items={suggestions.slice(0, 3).map((s) => ({ ...s, onClick: fn() }))} />
+        <SuggestionChips
+          label=""
+          items={suggestions.slice(0, 3).map((s) => ({ ...s, onClick: fn() }))}
+        />
       </ScreenBody>
       <Composer variant="send" hint="/ for commands" onSend={on.send} onAttach={on.attach} />
       <TabBar items={tabs.map((t) => ({ ...t, onClick: fn() }))} active={0} />
@@ -161,10 +164,12 @@ export const NoProseParagraphAnywhere = ChatAnswer.extend({
       await expect(await canvas.findAllByText(tile.value)).not.toHaveLength(0);
     }
     // The map names the two hazards by their real coordinates' labels.
-    for (const pin of straitMap.pins) await expect(await canvas.findAllByText(pin.label!)).not.toHaveLength(0);
+    for (const pin of straitMap.pins)
+      await expect(await canvas.findAllByText(pin.label!)).not.toHaveLength(0);
     // And the answer closes with the next moves, phrased as prompts the reader
     // could have typed — one closing row, never a feedback row stacked on it.
-    for (const chip of suggestions.slice(0, 3)) await expect(await canvas.findByText(chip.label)).toBeTruthy();
+    for (const chip of suggestions.slice(0, 3))
+      await expect(await canvas.findByText(chip.label)).toBeTruthy();
     await expect(canvas.queryByRole("button", { name: /that was right/ })).toBeNull();
   },
 });

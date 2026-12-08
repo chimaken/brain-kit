@@ -6,10 +6,15 @@ export interface StaticRenderer {
   extensions: readonly string[];
   /** A caller without a browser must retain the source as code. */
   needsBrowser: boolean;
-  toStatic(source: string, options: { theme: ContentRendererTheme; path?: string }): Promise<string>;
+  toStatic(
+    source: string,
+    options: { theme: ContentRendererTheme; path?: string },
+  ): Promise<string>;
 }
 /** @experimental Part of the content-renderer seam. */
-export interface StaticRendererPack { renderers: readonly StaticRenderer[] }
+export interface StaticRendererPack {
+  renderers: readonly StaticRenderer[];
+}
 /** @experimental Part of the content-renderer seam. */
 export interface StaticRendererRegistry {
   register(pack: StaticRendererPack): void;
@@ -28,20 +33,31 @@ export function createStaticRendererRegistry(): StaticRendererRegistry {
       if (packs.has(pack)) return;
       packs.add(pack);
       for (const renderer of pack.renderers) {
-        for (const language of renderer.languages) if (!languages.has(language)) languages.set(language, renderer);
-        for (const extension of renderer.extensions) if (!extensions.has(extension)) extensions.set(extension, renderer);
+        for (const language of renderer.languages)
+          if (!languages.has(language)) languages.set(language, renderer);
+        for (const extension of renderer.extensions)
+          if (!extensions.has(extension)) extensions.set(extension, renderer);
       }
     },
     has: (pack) => packs.has(pack),
     forLanguage: (language) => languages.get(language) ?? null,
     forExtension: (extension) => extensions.get(extension) ?? null,
-    reset() { packs.clear(); languages.clear(); extensions.clear(); },
+    reset() {
+      packs.clear();
+      languages.clear();
+      extensions.clear();
+    },
   };
 }
 const defaultRegistry = createStaticRendererRegistry();
 /** @experimental Register trusted bundled static entries; never content-selected imports. */
-export function registerStaticRenderers(pack: StaticRendererPack): void { defaultRegistry.register(pack); }
+export function registerStaticRenderers(pack: StaticRendererPack): void {
+  defaultRegistry.register(pack);
+}
 /** @experimental Exact fence language or extension (including its leading dot). Languages win ambiguity. */
 export function staticRendererFor(languageOrExtension: string): StaticRenderer | null {
-  return defaultRegistry.forLanguage(languageOrExtension) ?? defaultRegistry.forExtension(languageOrExtension);
+  return (
+    defaultRegistry.forLanguage(languageOrExtension) ??
+    defaultRegistry.forExtension(languageOrExtension)
+  );
 }

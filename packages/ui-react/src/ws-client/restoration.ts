@@ -29,7 +29,11 @@ export function createRestorationDriver(
   /** Counts connections, for `restoreAsked`: one request per socket. */
   let restoreSocket = 0;
   /** The deadline of the selected session's current restoration attempt. */
-  let restoreAttempt: { sessionId: string; timer: ReturnType<typeof setTimeout> | null; idleRetried: boolean } | null = null;
+  let restoreAttempt: {
+    sessionId: string;
+    timer: ReturnType<typeof setTimeout> | null;
+    idleRetried: boolean;
+  } | null = null;
   /** The phase the driver saw last, so Retry (failed → restoring) is told apart. */
   let lastRestoration: { sessionId: string; phase: "restoring" | "failed" } | null = null;
 
@@ -85,7 +89,8 @@ export function createRestorationDriver(
       return;
     }
     const { sessionId } = restoration;
-    const retried = restoration.phase === "restoring" && last?.sessionId === sessionId && last.phase === "failed";
+    const retried =
+      restoration.phase === "restoring" && last?.sessionId === sessionId && last.phase === "failed";
     if (retried) {
       pauseDeadline();
       restoreAsked = null;
@@ -107,7 +112,11 @@ export function createRestorationDriver(
   function restoreIfNeeded(frameSessionId: string | null): void {
     const restoration = restorationOf(root.stores.chat.getState());
     if (!restoration || restoration.phase !== "restoring") return;
-    if (frameSessionId === restoration.sessionId && restoreAttempt?.sessionId === restoration.sessionId && !restoreAttempt.idleRetried) {
+    if (
+      frameSessionId === restoration.sessionId &&
+      restoreAttempt?.sessionId === restoration.sessionId &&
+      !restoreAttempt.idleRetried
+    ) {
       restoreAttempt.idleRetried = true;
       restoreAsked = null;
       ask(restoration.sessionId);
@@ -123,7 +132,12 @@ export function createRestorationDriver(
    */
   function resume(msg: SessionResume, socketSend: (message: ClientMessage) => boolean): boolean {
     const restoring = restorationOf(root.stores.chat.getState())?.sessionId === msg.sessionId;
-    if (restoring && restoreAsked?.sessionId === msg.sessionId && restoreAsked.socket === restoreSocket) return true;
+    if (
+      restoring &&
+      restoreAsked?.sessionId === msg.sessionId &&
+      restoreAsked.socket === restoreSocket
+    )
+      return true;
     const sent = socketSend(msg);
     if (sent && restoring) {
       restoreAsked = { sessionId: msg.sessionId, socket: restoreSocket };
@@ -134,13 +148,18 @@ export function createRestorationDriver(
 
   /** Follow the chat and the socket; returns the unsubscribe. */
   function start(): () => void {
-    const stops = [root.stores.chat.subscribe(drive), root.stores.connection.subscribe((s, prev) => {
-      if (s.wsStatus === prev.wsStatus) return;
-      if (s.wsStatus === "connected") restoreSocket++;
-      else pauseDeadline();
-      drive();
-    })];
-    return () => { for (const stop of stops.splice(0)) stop(); };
+    const stops = [
+      root.stores.chat.subscribe(drive),
+      root.stores.connection.subscribe((s, prev) => {
+        if (s.wsStatus === prev.wsStatus) return;
+        if (s.wsStatus === "connected") restoreSocket++;
+        else pauseDeadline();
+        drive();
+      }),
+    ];
+    return () => {
+      for (const stop of stops.splice(0)) stop();
+    };
   }
 
   return {
@@ -149,7 +168,9 @@ export function createRestorationDriver(
     resume,
     start,
     /** The socket closed: whatever it was asked is asked again on the next one. */
-    socketClosed(): void { restoreAsked = null; },
+    socketClosed(): void {
+      restoreAsked = null;
+    },
     dispose: endAttempt,
   };
 }

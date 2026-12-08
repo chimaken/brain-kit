@@ -199,7 +199,10 @@ export function ActionCard(p: ActionCardProps) {
     return (
       <Placeholder
         variant={st}
-        message={p.stateMessage ?? (st === "empty" ? "Nothing waiting" : st === "error" ? "Actions unavailable" : undefined)}
+        message={
+          p.stateMessage ??
+          (st === "empty" ? "Nothing waiting" : st === "error" ? "Actions unavailable" : undefined)
+        }
         detail={
           p.stateDetail ??
           (st === "empty"
@@ -225,7 +228,11 @@ export function ActionCard(p: ActionCardProps) {
     plain: { border: `1px solid ${color.line}`, background: color.surface },
   };
   const skin = loading
-    ? { border: `1px solid ${color.line}`, background: color.surface, padding: em === "bold" ? 13 : 12 }
+    ? {
+        border: `1px solid ${color.line}`,
+        background: color.surface,
+        padding: em === "bold" ? 13 : 12,
+      }
     : skins[em] || skins.plain;
 
   const box: CSSProperties = {
@@ -258,7 +265,12 @@ export function ActionCard(p: ActionCardProps) {
     color: p.struck ? color.inkMute : color.ink,
     textDecoration: p.struck ? "line-through" : "none",
   };
-  const bodyStyle: CSSProperties = { position: "relative", marginTop: 7, font: `400 11.5px/1.55 ${font.body}`, color: color.inkMute };
+  const bodyStyle: CSSProperties = {
+    position: "relative",
+    marginTop: 7,
+    font: `400 11.5px/1.55 ${font.body}`,
+    color: color.inkMute,
+  };
   const foot: CSSProperties = {
     position: "relative",
     display: "flex",
@@ -270,14 +282,22 @@ export function ActionCard(p: ActionCardProps) {
   };
   const chevWrap: CSSProperties = { marginLeft: "auto", display: "flex" };
   // Lines inside the card are offset by +0.1s each, top to bottom.
-  const ghost = (slot: string, role: GhostRole, size: number, length: number, _line: number): GhostTextProps => ({
+  const ghost = (
+    slot: string,
+    role: GhostRole,
+    size: number,
+    length: number,
+    _line: number,
+  ): GhostTextProps => ({
     role,
     size,
     length,
     seed: `${id}:${slot}`,
   });
   const showBody = loading ? lengths.body > 0 : Boolean(p.body);
-  const showFoot = loading ? lengths.foot > 0 || Boolean(p.footLink) : Boolean(p.footMeta || p.footLink);
+  const showFoot = loading
+    ? lengths.foot > 0 || Boolean(p.footLink)
+    : Boolean(p.footMeta || p.footLink);
   // Known while loading, invisible until the data says what it holds — and
   // inert, so nothing inside it can be focused or pressed, even a descendant
   // that sets its own visibility back.
@@ -330,11 +350,17 @@ export function ActionCard(p: ActionCardProps) {
           </span>
         )}
         <span style={{ ...kindStyle, position: "relative" }}>
-          <Ghosted loading={loading} arriving={arriving} ghost={ghost("kind", "mono", 10, lengths.kind, 0)}>
+          <Ghosted
+            loading={loading}
+            arriving={arriving}
+            ghost={ghost("kind", "mono", 10, lengths.kind, 0)}
+          >
             {kindLabel}
           </Ghosted>
         </span>
-        {p.headAction ? <span style={{ marginLeft: "auto", flex: "none" }}>{p.headAction}</span> : null}
+        {p.headAction ? (
+          <span style={{ marginLeft: "auto", flex: "none" }}>{p.headAction}</span>
+        ) : null}
         {p.rightChip ? (
           <span style={{ ...rightWrap, ...reserved }} inert={loading || undefined}>
             <Chip label={p.rightChip} tone={p.rightChipTone || "purple"} variant="outline" />
@@ -347,13 +373,21 @@ export function ActionCard(p: ActionCardProps) {
         ) : null}
       </div>
       <div style={titleStyle}>
-        <Ghosted loading={loading} arriving={arriving} ghost={ghost("title", "sans", 13, lengths.title, 1)}>
+        <Ghosted
+          loading={loading}
+          arriving={arriving}
+          ghost={ghost("title", "sans", 13, lengths.title, 1)}
+        >
           {title}
         </Ghosted>
       </div>
       {showBody ? (
         <div style={bodyStyle}>
-          <Ghosted loading={loading} arriving={arriving} ghost={ghost("body", "sans", 11.5, lengths.body, 2)}>
+          <Ghosted
+            loading={loading}
+            arriving={arriving}
+            ghost={ghost("body", "sans", 11.5, lengths.body, 2)}
+          >
             {p.body}
           </Ghosted>
         </div>
@@ -373,13 +407,19 @@ export function ActionCard(p: ActionCardProps) {
       {showFoot ? (
         <div style={foot}>
           {loading ? (
-            lengths.dot ? <GhostDot size={6} /> : null
+            lengths.dot ? (
+              <GhostDot size={6} />
+            ) : null
           ) : p.footDot ? (
             <StatusDot tone={p.footDot} pulse={p.footPulse === true} size={6} />
           ) : null}
           {loading || (arriving && p.footMeta) ? (
             <span style={{ position: "relative" }}>
-              <Ghosted loading={loading} arriving={arriving} ghost={ghost("foot", "mono", 9.5, lengths.foot, 3)}>
+              <Ghosted
+                loading={loading}
+                arriving={arriving}
+                ghost={ghost("foot", "mono", 9.5, lengths.foot, 3)}
+              >
                 {p.footMeta}
               </Ghosted>
             </span>

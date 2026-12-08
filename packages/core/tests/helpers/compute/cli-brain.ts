@@ -94,10 +94,20 @@ export function computeBrain(config: string | null = COMPUTE_CONFIG): ComputeBra
   mkdirSync(state);
   mkdirSync(work);
   mkdirSync(join(root, "notes"), { recursive: true });
-  writeFileSync(join(root, "notes/raft.md"), "---\ntype: note\n---\n# The raft\nTwenty trees, felled on Ogygia.\n");
-  writeFileSync(join(root, "notes/route.md"), "---\ntype: note\n---\n# Route home\nKeep the Bear on the left hand.\n");
+  writeFileSync(
+    join(root, "notes/raft.md"),
+    "---\ntype: note\n---\n# The raft\nTwenty trees, felled on Ogygia.\n",
+  );
+  writeFileSync(
+    join(root, "notes/route.md"),
+    "---\ntype: note\n---\n# Route home\nKeep the Bear on the left hand.\n",
+  );
   if (config !== null) writeFileSync(join(root, "brain.config.ts"), config);
-  else writeFileSync(join(root, "brain.config.json"), JSON.stringify({ profile: { name: "Odysseus" } }));
+  else
+    writeFileSync(
+      join(root, "brain.config.json"),
+      JSON.stringify({ profile: { name: "Odysseus" } }),
+    );
   return {
     root,
     state,

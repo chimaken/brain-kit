@@ -85,8 +85,14 @@ const react = normalise(dump(sbUrl, sbSelector, "sb"));
 console.log(`\n===== ${name}: DC ${dc.length} nodes vs React ${react.length} nodes`);
 if (dc.length !== react.length) {
   console.log("  NODE COUNT DIFFERS");
-  console.log("  dc:", dc.map((r) => `${r.tag}:${r.text.slice(0, 14)}`));
-  console.log("  rx:", react.map((r) => `${r.tag}:${r.text.slice(0, 14)}`));
+  console.log(
+    "  dc:",
+    dc.map((r) => `${r.tag}:${r.text.slice(0, 14)}`),
+  );
+  console.log(
+    "  rx:",
+    react.map((r) => `${r.tag}:${r.text.slice(0, 14)}`),
+  );
 }
 
 let differences = 0;
@@ -95,7 +101,9 @@ for (const [i, left] of dc.entries()) {
   if (!right) break;
   for (const key of Object.keys(left)) {
     if (left[key] === right[key]) continue;
-    console.log(`  [${i} ${left.tag} ${JSON.stringify(left.text.slice(0, 18))}] ${key}: DC=${JSON.stringify(left[key])}  React=${JSON.stringify(right[key])}`);
+    console.log(
+      `  [${i} ${left.tag} ${JSON.stringify(left.text.slice(0, 18))}] ${key}: DC=${JSON.stringify(left[key])}  React=${JSON.stringify(right[key])}`,
+    );
     differences += 1;
   }
 }

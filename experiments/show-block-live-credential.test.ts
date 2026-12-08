@@ -12,7 +12,10 @@ import { liveCredential, OAUTH_BETA } from "../scripts/show-block-schema-forms.t
 
 describe("the live credential", () => {
   test("an API key wins, and goes out as x-api-key", () => {
-    const credential = liveCredential({ ANTHROPIC_API_KEY: "key", CLAUDE_CODE_OAUTH_TOKEN: "token" });
+    const credential = liveCredential({
+      ANTHROPIC_API_KEY: "key",
+      CLAUDE_CODE_OAUTH_TOKEN: "token",
+    });
     expect(credential?.source).toBe("ANTHROPIC_API_KEY");
     expect(credential?.headers["x-api-key"]).toBe("key");
     expect(credential?.headers.authorization).toBeUndefined();
@@ -30,4 +33,3 @@ describe("the live credential", () => {
     expect(liveCredential({})).toBeNull();
   });
 });
-

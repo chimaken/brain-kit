@@ -8,12 +8,27 @@
 import { registerSmokeRoutingDom, unregisterSmokeRoutingDom } from "./smoke-routing-dom.js";
 registerSmokeRoutingDom();
 
-import { installSmokeHarness, PageSocket, changeControlledInput, deferred, flushPromises, render, renderHook, setHash, useConnectionStore, useFileStore, useUIStore } from "./smoke-harness.js";
+import {
+  installSmokeHarness,
+  PageSocket,
+  changeControlledInput,
+  deferred,
+  flushPromises,
+  render,
+  renderHook,
+  setHash,
+  useConnectionStore,
+  useFileStore,
+  useUIStore,
+} from "./smoke-harness.js";
 import { trackKey, tracksFor } from "../../src/lib/draft-tracks.js";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
 import { useHashRoutes } from "../../src/hooks/use-hash-routes.js";
-import { hasUnsentText, useServiceWorkerUpdates } from "../../src/hooks/use-service-worker-updates.js";
+import {
+  hasUnsentText,
+  useServiceWorkerUpdates,
+} from "../../src/hooks/use-service-worker-updates.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
 import { useWebSocket } from "../../src/hooks/use-websocket.js";
@@ -27,12 +42,18 @@ describe("SearchPanel query ownership", () => {
   function pressEnter(input: HTMLInputElement) {
     // Same happy-dom synthetic-input limitation as changeControlledInput below.
     const key = Object.keys(input).find((key) => key.startsWith("__reactProps$"))!;
-    const props = (input as unknown as Record<string, { onKeyDown: (event: unknown) => void }>)[key];
+    const props = (input as unknown as Record<string, { onKeyDown: (event: unknown) => void }>)[
+      key
+    ];
     act(() => props.onKeyDown({ key: "Enter", preventDefault() {} }));
   }
 
   function searchRequests() {
-    const requests: { url: string; signal: AbortSignal; response: ReturnType<typeof deferred<Response>> }[] = [];
+    const requests: {
+      url: string;
+      signal: AbortSignal;
+      response: ReturnType<typeof deferred<Response>>;
+    }[] = [];
     globalThis.fetch = ((url: string, init: RequestInit) => {
       const response = deferred<Response>();
       requests.push({ url: String(url), signal: init.signal!, response });
@@ -42,22 +63,31 @@ describe("SearchPanel query ownership", () => {
     return requests;
   }
 
-  const reply = (title: string) => Response.json({
-    results: [{ path: `notes/${title}.md`, title, type: "note", snippet: "", score: 1 }], warnings: [],
-  });
+  const reply = (title: string) =>
+    Response.json({
+      results: [{ path: `notes/${title}.md`, title, type: "note", snippet: "", score: 1 }],
+      warnings: [],
+    });
 
   test("Enter searches the new query instead of opening old results, without a duplicate debounce", async () => {
     const requests = searchRequests();
     const opened: string[] = [];
     const original = useFileStore.getState().openFile;
-    useFileStore.setState({ openFile: async (path) => { opened.push(path); } });
+    useFileStore.setState({
+      openFile: async (path) => {
+        opened.push(path);
+      },
+    });
     try {
       const view = render(<SearchPanel open onClose={() => {}} />);
       const input = view.getByPlaceholderText("Search your brain...") as HTMLInputElement;
       changeControlledInput(input, "alpha");
       pressEnter(input);
       expect(requests).toHaveLength(1);
-      await act(async () => { requests[0].response.resolve(reply("alpha")); await flushPromises(); });
+      await act(async () => {
+        requests[0].response.resolve(reply("alpha"));
+        await flushPromises();
+      });
       expect(view.getByTitle("notes/alpha.md")).toBeTruthy();
 
       changeControlledInput(input, "beta");
@@ -66,9 +96,14 @@ describe("SearchPanel query ownership", () => {
       expect(opened).toEqual([]);
       expect(requests).toHaveLength(2);
       expect(requests[1].url).toContain("q=beta");
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
       expect(requests).toHaveLength(2);
-      await act(async () => { requests[1].response.resolve(reply("beta")); await flushPromises(); });
+      await act(async () => {
+        requests[1].response.resolve(reply("beta"));
+        await flushPromises();
+      });
       pressEnter(input);
       expect(opened).toEqual(["notes/beta.md"]);
     } finally {
@@ -84,12 +119,18 @@ describe("SearchPanel query ownership", () => {
     pressEnter(input);
     changeControlledInput(input, "beta");
     expect(requests[0].signal.aborted).toBe(true);
-    await act(async () => { requests[0].response.resolve(reply("alpha")); await flushPromises(); });
+    await act(async () => {
+      requests[0].response.resolve(reply("alpha"));
+      await flushPromises();
+    });
     expect(view.queryByTitle("notes/alpha.md")).toBeNull();
     pressEnter(input);
     view.unmount();
     expect(requests[1].signal.aborted).toBe(true);
-    await act(async () => { requests[1].response.resolve(reply("beta")); await flushPromises(); });
+    await act(async () => {
+      requests[1].response.resolve(reply("beta"));
+      await flushPromises();
+    });
   });
 
   test("whitespace-only edits keep the current request and closing aborts it", async () => {
@@ -102,7 +143,10 @@ describe("SearchPanel query ownership", () => {
     expect(requests[0].signal.aborted).toBe(false);
     view.rerender(<SearchPanel open={false} onClose={() => {}} />);
     expect(requests[0].signal.aborted).toBe(true);
-    await act(async () => { requests[0].response.resolve(reply("alpha")); await flushPromises(); });
+    await act(async () => {
+      requests[0].response.resolve(reply("alpha"));
+      await flushPromises();
+    });
     view.rerender(<SearchPanel open onClose={() => {}} />);
     expect(view.queryByTitle("notes/alpha.md")).toBeNull();
   });
@@ -155,9 +199,7 @@ function installControlledTimeouts() {
   };
 }
 
-async function mountConnectionScenario(
-  vpnResponses: Array<number | Promise<Response>>
-) {
+async function mountConnectionScenario(vpnResponses: Array<number | Promise<Response>>) {
   PageSocket.instances = [];
   globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
   const timeouts = installControlledTimeouts();
@@ -178,7 +220,7 @@ async function mountConnectionScenario(
 }
 
 async function failThreeHandshakes(
-  timeouts: ReturnType<typeof installControlledTimeouts>
+  timeouts: ReturnType<typeof installControlledTimeouts>,
 ): Promise<void> {
   act(() => PageSocket.instances[0]!.close(1006));
   timeouts.run(1_000);
@@ -188,9 +230,7 @@ async function failThreeHandshakes(
   await act(flushPromises);
 }
 
-function installConnectionFetch(
-  vpnResponses: Array<number | Promise<Response>>
-): () => number {
+function installConnectionFetch(vpnResponses: Array<number | Promise<Response>>): () => number {
   let vpnChecks = 0;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -199,9 +239,7 @@ function installConnectionFetch(
       if (response === undefined) {
         throw new Error(`Unexpected VPN check ${vpnChecks}`);
       }
-      return typeof response === "number"
-        ? new Response(null, { status: response })
-        : response;
+      return typeof response === "number" ? new Response(null, { status: response }) : response;
     }
     if (url.includes("/api/auth/methods")) {
       return Response.json({ password: true, passkey: false });
@@ -229,14 +267,8 @@ function LiveConnectionGate() {
 
 describe("push re-registration", () => {
   test("a failed bind retries after backoff on a later successful probe", async () => {
-    const notificationDescriptor = Object.getOwnPropertyDescriptor(
-      globalThis,
-      "Notification"
-    );
-    const serviceWorkerDescriptor = Object.getOwnPropertyDescriptor(
-      navigator,
-      "serviceWorker"
-    );
+    const notificationDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Notification");
+    const serviceWorkerDescriptor = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
     const timeouts = installControlledTimeouts();
     let vpnChecks = 0;
     let pushAttempts = 0;
@@ -279,7 +311,7 @@ describe("push re-registration", () => {
     const page = render(
       <ConnectionGate>
         <div>Authenticated app</div>
-      </ConnectionGate>
+      </ConnectionGate>,
     );
     try {
       await act(flushPromises);
@@ -331,14 +363,10 @@ describe("refused WebSocket state", () => {
     try {
       await failThreeHandshakes(timeouts);
       expect(vpnChecks()).toBe(2);
-      expect(page.getByRole("status").textContent).toContain(
-        "Server refused the live connection"
-      );
+      expect(page.getByRole("status").textContent).toContain("Server refused the live connection");
       expect(page.getByRole("button", { name: "Retry now" })).toBeTruthy();
       expect(page.getByPlaceholderText("Server refused the connection")).toBeTruthy();
-      expect(useConnectionStore.getState().lastError?.code).toBe(
-        "WEBSOCKET_REFUSED"
-      );
+      expect(useConnectionStore.getState().lastError?.code).toBe("WEBSOCKET_REFUSED");
       fireEvent.click(page.getByRole("button", { name: "Retry now" }));
       expect(PageSocket.instances).toHaveLength(4);
     } finally {
@@ -380,13 +408,9 @@ describe("refused WebSocket state", () => {
       timeouts.run(2_000);
       act(() => PageSocket.instances[2]!.close(4008, "Connection limit reached"));
       await act(flushPromises);
-      expect(page.getByRole("status").textContent).toContain(
-        "Server connection limit reached"
-      );
+      expect(page.getByRole("status").textContent).toContain("Server connection limit reached");
       expect(page.getByPlaceholderText("Server connection limit reached")).toBeTruthy();
-      expect(useConnectionStore.getState().lastError?.code).toBe(
-        "WEBSOCKET_CAPACITY"
-      );
+      expect(useConnectionStore.getState().lastError?.code).toBe("WEBSOCKET_CAPACITY");
     } finally {
       page.unmount();
       timeouts.restore();
@@ -407,12 +431,8 @@ describe("refused WebSocket state", () => {
       act(() => PageSocket.instances[0]!.close(4008, "Connection limit reached"));
       await act(flushPromises);
       expect(useConnectionStore.getState().handshakeFailures).toBe(0);
-      expect(page.getByRole("status").textContent).toContain(
-        "Server connection limit reached"
-      );
-      expect(useConnectionStore.getState().lastError?.code).toBe(
-        "WEBSOCKET_CAPACITY"
-      );
+      expect(page.getByRole("status").textContent).toContain("Server connection limit reached");
+      expect(useConnectionStore.getState().lastError?.code).toBe("WEBSOCKET_CAPACITY");
 
       // A socket that gets in again spends the evidence.
       timeouts.run(1_000);
@@ -469,10 +489,7 @@ describe("refused WebSocket state", () => {
     const first = new Promise<Response>((resolve) => {
       resolveFirst = resolve;
     });
-    const { page, timeouts, vpnChecks } = await mountConnectionScenario([
-      first,
-      401,
-    ]);
+    const { page, timeouts, vpnChecks } = await mountConnectionScenario([first, 401]);
     try {
       // The mount probe is still outstanding while the handshakes fail, so the
       // recheck they trigger must queue rather than race it.
@@ -508,18 +525,10 @@ describe("refused WebSocket state", () => {
   });
 
   test("live probe changes replace and restore refusal copy without a socket open", async () => {
-    const { page, timeouts } = await mountConnectionScenario([
-      200,
-      200,
-      403,
-      503,
-      200,
-    ]);
+    const { page, timeouts } = await mountConnectionScenario([200, 200, 403, 503, 200]);
     try {
       await failThreeHandshakes(timeouts);
-      expect(page.getByRole("status").textContent).toContain(
-        "Server refused the live connection"
-      );
+      expect(page.getByRole("status").textContent).toContain("Server refused the live connection");
       expect(useConnectionStore.getState().handshakeFailures).toBe(3);
 
       await act(async () => {
@@ -538,9 +547,7 @@ describe("refused WebSocket state", () => {
         window.dispatchEvent(new Event("online"));
         await flushPromises();
       });
-      expect(page.getByRole("status").textContent).toContain(
-        "Server refused the live connection"
-      );
+      expect(page.getByRole("status").textContent).toContain("Server refused the live connection");
       expect(useConnectionStore.getState().handshakeFailures).toBe(3);
     } finally {
       page.unmount();
@@ -690,7 +697,7 @@ class FakeServiceWorkerContainer extends EventTarget {
   controller: ServiceWorker | null = null;
   readonly worker = new FakeServiceWorker();
   readonly registration = new FakeServiceWorkerRegistration(
-    this.worker as unknown as ServiceWorker
+    this.worker as unknown as ServiceWorker,
   );
   registerCalls: string[] = [];
 
@@ -727,7 +734,7 @@ describe("useServiceWorkerUpdates", () => {
         isBusy: false,
         hasUnsentText: () => false,
         reload: () => reloads++,
-      })
+      }),
     );
     await act(async () => Promise.resolve());
 
@@ -755,7 +762,7 @@ describe("useServiceWorkerUpdates", () => {
           hasUnsentText: () => false,
           reload: () => reloads++,
         }),
-      { initialProps: { isBusy: true } }
+      { initialProps: { isBusy: true } },
     );
     await act(async () => Promise.resolve());
 
@@ -783,15 +790,42 @@ describe("useServiceWorkerUpdates", () => {
     const id = drafts.idFor("odysseus-raft");
     drafts.edit(id, "odysseus-raft", { text: "Twenty trees" });
     let reloads = 0;
-    renderHook(() => useServiceWorkerUpdates({ isBusy: false, hasUnsentText: () => false, reload: () => reloads++ }), {
-      wrapper: ({ children }) => <BrainUiProvider root={root}>{children}</BrainUiProvider>,
-    });
+    renderHook(
+      () =>
+        useServiceWorkerUpdates({
+          isBusy: false,
+          hasUnsentText: () => false,
+          reload: () => reloads++,
+        }),
+      {
+        wrapper: ({ children }) => <BrainUiProvider root={root}>{children}</BrainUiProvider>,
+      },
+    );
     await act(async () => Promise.resolve());
-    act(() => { serviceWorker.worker.install(); serviceWorker.takeControl(); });
+    act(() => {
+      serviceWorker.worker.install();
+      serviceWorker.takeControl();
+    });
     expect(reloads, "the raft's draft would be lost").toBe(0);
     // A send held for review instead: still nothing.
     act(() => {
-      root.stores.drafts.getState().beginSend({ requestId: "req-1", draftId: id, sessionId: "odysseus-raft", text: "Twenty trees", attachments: [], message: { type: "chat_message", text: "Twenty trees", sessionId: "odysseus-raft", requestId: "req-1", source: "typed" } }, "Twenty trees");
+      root.stores.drafts.getState().beginSend(
+        {
+          requestId: "req-1",
+          draftId: id,
+          sessionId: "odysseus-raft",
+          text: "Twenty trees",
+          attachments: [],
+          message: {
+            type: "chat_message",
+            text: "Twenty trees",
+            sessionId: "odysseus-raft",
+            requestId: "req-1",
+            source: "typed",
+          },
+        },
+        "Twenty trees",
+      );
       root.stores.drafts.getState().unconfirmed("disconnected");
     });
     expect(reloads, "the held send would be lost").toBe(0);
@@ -809,17 +843,34 @@ describe("useServiceWorkerUpdates", () => {
     serviceWorker.controller = {} as ServiceWorker;
     Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
     // Uploads never answer: the track stays staged, as it does in a composer.
-    const root = createBrainUiRoot({ storage: null, request: () => new Promise<Response>(() => {}) });
+    const root = createBrainUiRoot({
+      storage: null,
+      request: () => new Promise<Response>(() => {}),
+    });
     // Staged in the raft's session; the new chat is what is in view.
-    const raft = tracksFor(root, trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft"))).uploads;
+    const raft = tracksFor(
+      root,
+      trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft")),
+    ).uploads;
     raft.add([new File(["{}"], "raft-timber-run.gpx", { type: "application/octet-stream" })]);
     expect(raft.files, "the track is staged").toHaveLength(1);
     let reloads = 0;
-    renderHook(() => useServiceWorkerUpdates({ isBusy: false, hasUnsentText: () => false, reload: () => reloads++ }), {
-      wrapper: ({ children }) => <BrainUiProvider root={root}>{children}</BrainUiProvider>,
-    });
+    renderHook(
+      () =>
+        useServiceWorkerUpdates({
+          isBusy: false,
+          hasUnsentText: () => false,
+          reload: () => reloads++,
+        }),
+      {
+        wrapper: ({ children }) => <BrainUiProvider root={root}>{children}</BrainUiProvider>,
+      },
+    );
     await act(async () => Promise.resolve());
-    act(() => { serviceWorker.worker.install(); serviceWorker.takeControl(); });
+    act(() => {
+      serviceWorker.worker.install();
+      serviceWorker.takeControl();
+    });
     expect(reloads, "the raft's staged track would be lost").toBe(0);
     act(() => raft.remove(raft.files[0]!.id));
     expect(reloads, "the queue emptied: one reload").toBe(1);
@@ -829,36 +880,60 @@ describe("useServiceWorkerUpdates", () => {
     root.dispose();
   });
 
-  for (const last of ["draft", "track"] as const) test(`a replaced root's own ${last} change is the one that releases a waiting update`, async () => {
-    const serviceWorker = new FakeServiceWorkerContainer();
-    serviceWorker.controller = {} as ServiceWorker;
-    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
-    const never = () => new Promise<Response>(() => {});
-    const ithaca = createBrainUiRoot({ storage: null, request: never });
-    const pylos = createBrainUiRoot({ storage: null, request: never });
-    const track = tracksFor(pylos, trackKey(null, pylos.stores.drafts.getState().fresh)).uploads;
-    track.add([new File(["{}"], "pylos-harbour.gpx")]);
-    const letter = pylos.stores.drafts.getState().idFor("odysseus-raft");
-    pylos.stores.drafts.getState().edit(letter, "odysseus-raft", { text: "Ask Nestor about the ships" });
-    let reloads = 0;
-    function Guard() {
-      useServiceWorkerUpdates({ isBusy: false, hasUnsentText: () => false, reload: () => reloads++ });
-      return null;
-    }
-    // The same hook instance, its provider's root replaced under it.
-    const view = render(<BrainUiProvider root={ithaca}><Guard /></BrainUiProvider>);
-    view.rerender(<BrainUiProvider root={pylos}><Guard /></BrainUiProvider>);
-    await act(async () => Promise.resolve());
-    act(() => { serviceWorker.worker.install(); serviceWorker.takeControl(); });
-    expect(reloads, "Pylos holds a track and an unsaved draft").toBe(0);
-    const releaseTrack = () => act(() => track.remove(track.files[0]!.id));
-    const releaseDraft = () => act(() => pylos.stores.drafts.getState().edit(letter, "odysseus-raft", { text: "" }));
-    if (last === "draft") releaseTrack(); else releaseDraft();
-    expect(reloads, "the other still holds it").toBe(0);
-    if (last === "draft") releaseDraft(); else releaseTrack();
-    expect(reloads, "Pylos's own change released it").toBe(1);
-    view.unmount();
-    ithaca.dispose();
-    pylos.dispose();
-  });
+  for (const last of ["draft", "track"] as const)
+    test(`a replaced root's own ${last} change is the one that releases a waiting update`, async () => {
+      const serviceWorker = new FakeServiceWorkerContainer();
+      serviceWorker.controller = {} as ServiceWorker;
+      Object.defineProperty(navigator, "serviceWorker", {
+        configurable: true,
+        value: serviceWorker,
+      });
+      const never = () => new Promise<Response>(() => {});
+      const ithaca = createBrainUiRoot({ storage: null, request: never });
+      const pylos = createBrainUiRoot({ storage: null, request: never });
+      const track = tracksFor(pylos, trackKey(null, pylos.stores.drafts.getState().fresh)).uploads;
+      track.add([new File(["{}"], "pylos-harbour.gpx")]);
+      const letter = pylos.stores.drafts.getState().idFor("odysseus-raft");
+      pylos.stores.drafts
+        .getState()
+        .edit(letter, "odysseus-raft", { text: "Ask Nestor about the ships" });
+      let reloads = 0;
+      function Guard() {
+        useServiceWorkerUpdates({
+          isBusy: false,
+          hasUnsentText: () => false,
+          reload: () => reloads++,
+        });
+        return null;
+      }
+      // The same hook instance, its provider's root replaced under it.
+      const view = render(
+        <BrainUiProvider root={ithaca}>
+          <Guard />
+        </BrainUiProvider>,
+      );
+      view.rerender(
+        <BrainUiProvider root={pylos}>
+          <Guard />
+        </BrainUiProvider>,
+      );
+      await act(async () => Promise.resolve());
+      act(() => {
+        serviceWorker.worker.install();
+        serviceWorker.takeControl();
+      });
+      expect(reloads, "Pylos holds a track and an unsaved draft").toBe(0);
+      const releaseTrack = () => act(() => track.remove(track.files[0]!.id));
+      const releaseDraft = () =>
+        act(() => pylos.stores.drafts.getState().edit(letter, "odysseus-raft", { text: "" }));
+      if (last === "draft") releaseTrack();
+      else releaseDraft();
+      expect(reloads, "the other still holds it").toBe(0);
+      if (last === "draft") releaseDraft();
+      else releaseTrack();
+      expect(reloads, "Pylos's own change released it").toBe(1);
+      view.unmount();
+      ithaca.dispose();
+      pylos.dispose();
+    });
 });

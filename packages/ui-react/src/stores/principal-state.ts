@@ -31,8 +31,7 @@ export function createPrincipalStore(env: StoreEnvironment) {
       } catch (error) {
         set({
           mintPending: false,
-          mintError:
-            error instanceof Error ? error.message : "Could not create agent access",
+          mintError: error instanceof Error ? error.message : "Could not create agent access",
         });
       }
     },

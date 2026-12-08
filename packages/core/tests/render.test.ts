@@ -68,14 +68,22 @@ describe("brain render", () => {
   });
 
   test("--title beats the frontmatter title", async () => {
-    await render(["notes/trip.md", "--format", "html", "--out", "notes/t2.html", "--title", "Override"]);
+    await render([
+      "notes/trip.md",
+      "--format",
+      "html",
+      "--out",
+      "notes/t2.html",
+      "--title",
+      "Override",
+    ]);
     expect(readFileSync(join(root, "notes/t2.html"), "utf8")).toContain("<title>Override</title>");
   });
 
   test("falls back to the file path when there is no frontmatter title", async () => {
     await render(["notes/plain.md", "--format", "html", "--out", "notes/t3.html"]);
     expect(readFileSync(join(root, "notes/t3.html"), "utf8")).toContain(
-      "<title>notes/plain.md</title>"
+      "<title>notes/plain.md</title>",
     );
   });
 
@@ -109,9 +117,12 @@ describe("brain render", () => {
     test("survive when their host is allowed", async () => {
       await render([
         "notes/trip.md",
-        "--format", "html",
-        "--out", "notes/t6.html",
-        "--allow-host", "upload.wikimedia.org",
+        "--format",
+        "html",
+        "--out",
+        "notes/t6.html",
+        "--allow-host",
+        "upload.wikimedia.org",
       ]);
       const html = readFileSync(join(root, "notes/t6.html"), "utf8");
       expect(html).toContain("400px-peak.jpg");
@@ -120,16 +131,37 @@ describe("brain render", () => {
   });
 
   describe("--allow-host takes only a plain host (#2496)", () => {
-    for (const format of ["html", "pdf"]) test(`--allow-host '*' is a usage error naming the value, before any render (${format})`, async () => {
-      const out = `notes/allow-star.${format}`;
-      const res = await render(["notes/trip.md", "--format", format, "--out", out, "--allow-host", "*", "--json"]);
-      expect(res.code).toBe(1);
-      expect(res.stderr + res.stdout).toContain('--allow-host "*" is not a plain host name or IP address');
-      expect(existsSync(join(root, out))).toBe(false);
-    });
+    for (const format of ["html", "pdf"])
+      test(`--allow-host '*' is a usage error naming the value, before any render (${format})`, async () => {
+        const out = `notes/allow-star.${format}`;
+        const res = await render([
+          "notes/trip.md",
+          "--format",
+          format,
+          "--out",
+          out,
+          "--allow-host",
+          "*",
+          "--json",
+        ]);
+        expect(res.code).toBe(1);
+        expect(res.stderr + res.stdout).toContain(
+          '--allow-host "*" is not a plain host name or IP address',
+        );
+        expect(existsSync(join(root, out))).toBe(false);
+      });
 
     test("an entry that would inject a resolver rule is refused", async () => {
-      const res = await render(["notes/trip.md", "--format", "html", "--out", "notes/allow-comma.html", "--allow-host", "upload.wikimedia.org, MAP * 10.0.0.1", "--json"]);
+      const res = await render([
+        "notes/trip.md",
+        "--format",
+        "html",
+        "--out",
+        "notes/allow-comma.html",
+        "--allow-host",
+        "upload.wikimedia.org, MAP * 10.0.0.1",
+        "--json",
+      ]);
       expect(res.code).toBe(1);
       expect(res.stderr + res.stdout).toContain("upload.wikimedia.org, MAP * 10.0.0.1");
     });
@@ -157,7 +189,7 @@ describe("brain render", () => {
     test("reads stdin with --out", async () => {
       const proc = Bun.spawn(
         ["bun", BRAIN_BIN, "render", "-", "--format", "html", "--out", "notes/stdin.html"],
-        { env: keylessEnv(root), stdout: "pipe", stderr: "pipe", stdin: "pipe" }
+        { env: keylessEnv(root), stdout: "pipe", stderr: "pipe", stdin: "pipe" },
       );
       proc.stdin.write("# From stdin\n");
       await proc.stdin.end();
@@ -181,7 +213,15 @@ describe("brain render", () => {
 
     test("--as overrides the extension", async () => {
       writeFileSync(join(root, "notes/raw-as.html"), RAW);
-      const res = await render(["notes/raw-as.html", "--format", "html", "--out", "notes/t13.html", "--as", "markdown"]);
+      const res = await render([
+        "notes/raw-as.html",
+        "--format",
+        "html",
+        "--out",
+        "notes/t13.html",
+        "--as",
+        "markdown",
+      ]);
       expect(res.code).toBe(0);
       // As markdown, the raw div is a block-level passthrough and the heading is parsed.
       const html = readFileSync(join(root, "notes/t13.html"), "utf8");
@@ -210,7 +250,14 @@ describe("brain render", () => {
     });
 
     test("--out and --scratch together", async () => {
-      const res = await render(["notes/trip.md", "--format", "html", "--out", "notes/x.html", "--scratch"]);
+      const res = await render([
+        "notes/trip.md",
+        "--format",
+        "html",
+        "--out",
+        "notes/x.html",
+        "--scratch",
+      ]);
       expect(res.code).toBe(1);
       expect(res.stderr + res.stdout).toContain("exclusive");
     });
@@ -232,7 +279,6 @@ describe("brain render", () => {
       expect(res.code).toBe(1);
       expect(res.stderr + res.stdout).toContain("--as must be markdown or html");
     });
-
 
     test("a non-numeric --width", async () => {
       const res = await render(["notes/trip.md", "--format", "html", "--width", "wide"]);
@@ -258,9 +304,7 @@ describe("brain render", () => {
       const res = await render(["--kind", "list"]);
       expect(res.code).toBe(0);
       const { kinds } = JSON.parse(res.stdout);
-      expect(kinds.map((k: { name: string }) => k.name)).toEqual(
-        DOCUMENT_KINDS.map((k) => k.name)
-      );
+      expect(kinds.map((k: { name: string }) => k.name)).toEqual(DOCUMENT_KINDS.map((k) => k.name));
       expect(kinds.find((k: { name: string }) => k.name === "how-to")).toMatchObject({
         aliases: expect.arrayContaining(["recipe"]),
         opener: "hero--split",
@@ -318,30 +362,54 @@ describe("brain render", () => {
     });
 
     test("a clean document has no warnings", async () => {
-      const res = await render(["notes/trip.md", "--format", "html", "--out", "notes/t8.html", "--allow-host", "upload.wikimedia.org"]);
+      const res = await render([
+        "notes/trip.md",
+        "--format",
+        "html",
+        "--out",
+        "notes/t8.html",
+        "--allow-host",
+        "upload.wikimedia.org",
+      ]);
       expect(JSON.parse(res.stdout).warnings).toEqual([]);
     });
 
     test("the footer carries the document's title unless --no-running-title", async () => {
       await render(["notes/trip.md", "--format", "html", "--out", "notes/t9.html"]);
-      expect(readFileSync(join(root, "notes/t9.html"), "utf8")).toContain('@bottom-left { content: "Wallis Day Plan"');
+      expect(readFileSync(join(root, "notes/t9.html"), "utf8")).toContain(
+        '@bottom-left { content: "Wallis Day Plan"',
+      );
       // An untitled note's title is its path, in the footer as in <title>.
       await render(["notes/plain.md", "--format", "html", "--out", "notes/t10.html"]);
-      expect(readFileSync(join(root, "notes/t10.html"), "utf8")).toContain('@bottom-left { content: "notes/plain.md"');
-      await render(["notes/trip.md", "--format", "html", "--out", "notes/t11.html", "--no-running-title"]);
-      expect(readFileSync(join(root, "notes/t11.html"), "utf8")).toContain('@bottom-left { content: ""');
+      expect(readFileSync(join(root, "notes/t10.html"), "utf8")).toContain(
+        '@bottom-left { content: "notes/plain.md"',
+      );
+      await render([
+        "notes/trip.md",
+        "--format",
+        "html",
+        "--out",
+        "notes/t11.html",
+        "--no-running-title",
+      ]);
+      expect(readFileSync(join(root, "notes/t11.html"), "utf8")).toContain(
+        '@bottom-left { content: ""',
+      );
     });
 
     test("the envelope's title keeps its meaning: the caller's, verbatim, or null for untitled stdin", async () => {
       writeFileSync(join(root, "notes/spaced.md"), "---\ntitle: '  T  '\n---\nx\n");
       const spaced = await render(["notes/spaced.md", "--format", "html"]);
       expect(JSON.parse(spaced.stdout).title).toBe("  T  ");
-      const proc = Bun.spawn(["bun", BRAIN_BIN, "render", "-", "--format", "html", "--out", "notes/t12.html"], {
-        cwd: root,
-        env: keylessEnv(root),
-        stdin: new TextEncoder().encode("# From stdin\n"),
-        stdout: "pipe",
-      });
+      const proc = Bun.spawn(
+        ["bun", BRAIN_BIN, "render", "-", "--format", "html", "--out", "notes/t12.html"],
+        {
+          cwd: root,
+          env: keylessEnv(root),
+          stdin: new TextEncoder().encode("# From stdin\n"),
+          stdout: "pipe",
+        },
+      );
       expect(JSON.parse(await new Response(proc.stdout).text()).title).toBeNull();
     });
   });
@@ -350,7 +418,7 @@ describe("brain render", () => {
     const pdf = new TextEncoder().encode(
       "%PDF-1.4\n1 0 obj << /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 >> endobj\n" +
         "2 0 obj << /Type /Page /Parent 1 0 R >> endobj\n3 0 obj <</Type/Page/Parent 1 0 R>> endobj\n" +
-        "4 0 obj << /Type /Outlines /Count 5 >> endobj\n%%EOF"
+        "4 0 obj << /Type /Outlines /Count 5 >> endobj\n%%EOF",
     );
     expect(countPdfPages(pdf)).toBe(2);
   });

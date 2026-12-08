@@ -30,7 +30,10 @@ export function stripMarkdown(md: string): string {
   // Horizontal rules
   s = s.replace(/^---+$/gm, "");
   // Wikilinks [[slug]] or [[slug|label]] → label or slug
-  s = s.replace(/\[\[([^\[\]\n|]+?)(?:\|([^\[\]\n]+?))?\]\]/g, (_m, target, label) => label?.trim() ?? target.trim());
+  s = s.replace(
+    /\[\[([^\[\]\n|]+?)(?:\|([^\[\]\n]+?))?\]\]/g,
+    (_m, target, label) => label?.trim() ?? target.trim(),
+  );
   // Collapse 3+ blank lines to 2
   s = s.replace(/\n{3,}/g, "\n\n");
 

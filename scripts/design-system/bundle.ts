@@ -35,9 +35,18 @@ const reactGlobals: Bun.BunPlugin = {
       "react-dom": "window.ReactDOM",
       "react-dom/client": "window.ReactDOM",
     };
-    b.onResolve({ filter: /^(react|react-dom|react-dom\/client)$/ }, (a) => ({ path: a.path, namespace: "bk-global" }));
-    b.onLoad({ filter: /.*/, namespace: "bk-global" }, (a) => ({ contents: `module.exports = ${globals[a.path]};`, loader: "js" }));
-    b.onResolve({ filter: /^react\/jsx(-dev)?-runtime$/ }, () => ({ path: "jsx", namespace: "bk-jsx" }));
+    b.onResolve({ filter: /^(react|react-dom|react-dom\/client)$/ }, (a) => ({
+      path: a.path,
+      namespace: "bk-global",
+    }));
+    b.onLoad({ filter: /.*/, namespace: "bk-global" }, (a) => ({
+      contents: `module.exports = ${globals[a.path]};`,
+      loader: "js",
+    }));
+    b.onResolve({ filter: /^react\/jsx(-dev)?-runtime$/ }, () => ({
+      path: "jsx",
+      namespace: "bk-jsx",
+    }));
     b.onLoad({ filter: /.*/, namespace: "bk-jsx" }, () => ({
       contents: `const R = window.React;
 function jsx(type, props, key) {
@@ -65,7 +74,11 @@ function storyFiles(kitDir: string): { title: string; file: string }[] {
   return out;
 }
 
-export async function buildBundle(kitDir: string, projectDir: string, tmpDir: string): Promise<{ components: string[]; titles: string[]; bytes: number }> {
+export async function buildBundle(
+  kitDir: string,
+  projectDir: string,
+  tmpDir: string,
+): Promise<{ components: string[]; titles: string[]; bytes: number }> {
   const stories = storyFiles(kitDir);
   const lines = [
     `import * as Kit from ${JSON.stringify(join(kitDir, "src/index.ts"))};`,
@@ -88,8 +101,12 @@ export async function buildBundle(kitDir: string, projectDir: string, tmpDir: st
       {
         name: "storybook-shims",
         setup(b) {
-          b.onResolve({ filter: /^#\.storybook\/preview$/ }, () => ({ path: join(HERE, "shims/preview.ts") }));
-          b.onResolve({ filter: /^storybook\/test$/ }, () => ({ path: join(HERE, "shims/test.ts") }));
+          b.onResolve({ filter: /^#\.storybook\/preview$/ }, () => ({
+            path: join(HERE, "shims/preview.ts"),
+          }));
+          b.onResolve({ filter: /^storybook\/test$/ }, () => ({
+            path: join(HERE, "shims/test.ts"),
+          }));
         },
       },
       reactGlobals,
@@ -98,7 +115,9 @@ export async function buildBundle(kitDir: string, projectDir: string, tmpDir: st
   if (!result.success) throw new AggregateError(result.logs, "bundle build failed");
 
   const kit = await import(join(kitDir, "src/index.ts"));
-  const components = Object.keys(kit).filter((k) => /^[A-Z][a-z]/.test(k)).sort();
+  const components = Object.keys(kit)
+    .filter((k) => /^[A-Z][a-z]/.test(k))
+    .sort();
   const header = `/* @ds-bundle: ${JSON.stringify({ format: 4, namespace: "BrainKit", components: components.map((name) => ({ name })) })} */\n`;
   const js = header + inlineSafe(await result.outputs[0].text());
   await Bun.write(join(projectDir, "components/bundle.js"), js);
@@ -121,14 +140,20 @@ export async function buildLibs(projectDir: string): Promise<string> {
                 name: "react-global",
                 setup(b) {
                   b.onResolve({ filter: /^react$/ }, () => ({ path: "react", namespace: "g" }));
-                  b.onLoad({ filter: /.*/, namespace: "g" }, () => ({ contents: "module.exports = window.React;", loader: "js" }));
+                  b.onLoad({ filter: /.*/, namespace: "g" }, () => ({
+                    contents: "module.exports = window.React;",
+                    loader: "js",
+                  }));
                 },
               },
             ]
           : [],
     });
     if (!r.success) throw new AggregateError(r.logs, `${name} build failed`);
-    await Bun.write(join(projectDir, `components/lib/${name}.js`), inlineSafe(await r.outputs[0].text()));
+    await Bun.write(
+      join(projectDir, `components/lib/${name}.js`),
+      inlineSafe(await r.outputs[0].text()),
+    );
   }
   return (await import("react")).version;
 }
@@ -136,10 +161,22 @@ export async function buildLibs(projectDir: string): Promise<string> {
 /** The kit's precompiled stylesheet, plus the two rules the previews add. */
 export async function buildCss(kitDir: string, projectDir: string, tmpDir: string): Promise<void> {
   const out = join(tmpDir, "styles.css");
-  const proc = Bun.spawnSync([process.execPath, "run", "tailwindcss", "-i", join(kitDir, "src/styles.css"), "-o", out, "--minify"], {
-    cwd: kitDir,
-    stderr: "pipe",
-  });
+  const proc = Bun.spawnSync(
+    [
+      process.execPath,
+      "run",
+      "tailwindcss",
+      "-i",
+      join(kitDir, "src/styles.css"),
+      "-o",
+      out,
+      "--minify",
+    ],
+    {
+      cwd: kitDir,
+      stderr: "pipe",
+    },
+  );
   if (proc.exitCode !== 0) throw new Error(`tailwindcss failed: ${proc.stderr.toString()}`);
   const previewRules = `
 /* Design System previews only: Storybook's preview-head body rule, and a label per story. */
@@ -148,5 +185,8 @@ body.bk-ds-preview{margin:0;padding:16px;background:var(--bk-color-canvas);color
 .bk-ds-story{display:flex;flex-direction:column;gap:8px;min-width:0}
 .bk-ds-story-name{font:600 9.5px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--bk-color-ink-mute)}
 `;
-  await Bun.write(join(projectDir, "components/bundle.css"), (await Bun.file(out).text()) + previewRules);
+  await Bun.write(
+    join(projectDir, "components/bundle.css"),
+    (await Bun.file(out).text()) + previewRules,
+  );
 }

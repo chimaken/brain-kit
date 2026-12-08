@@ -29,7 +29,9 @@ const [mode, arg] = process.argv.slice(2);
 function fileBudget(ledger: string, cap: number): ComputeBudget {
   return {
     async reserve(id, usd) {
-      const held = existsSync(ledger) ? (JSON.parse(readFileSync(ledger, "utf8")) as Record<string, number>) : {};
+      const held = existsSync(ledger)
+        ? (JSON.parse(readFileSync(ledger, "utf8")) as Record<string, number>)
+        : {};
       await Bun.sleep(50);
       const total = Object.values(held).reduce((a, b) => a + b, 0) + (usd ?? 0);
       if (total > cap) return "exceeded";
@@ -47,7 +49,13 @@ const die = (): never => {
 
 if (mode === "race") {
   const spec = JSON.parse(readFileSync(arg, "utf8")) as {
-    root: string; state: string; barrier: string; maxConcurrent: number; ceiling?: number; ledger: string; cap: number;
+    root: string;
+    state: string;
+    barrier: string;
+    maxConcurrent: number;
+    ceiling?: number;
+    ledger: string;
+    cap: number;
   };
   const memory = memoryCompute();
   const svc = createComputeService({
@@ -56,13 +64,26 @@ if (mode === "race") {
     env: {},
     lockWaitMs: 20_000,
     budget: fileBudget(spec.ledger, spec.cap),
-    config: { compute: { providers: { ithaca: { provider: memory.provider, lease: { maxSeconds: 600 }, maxConcurrent: spec.maxConcurrent, hourlyCeilingUsd: spec.ceiling } } } },
+    config: {
+      compute: {
+        providers: {
+          ithaca: {
+            provider: memory.provider,
+            lease: { maxSeconds: 600 },
+            maxConcurrent: spec.maxConcurrent,
+            hourlyCeilingUsd: spec.ceiling,
+          },
+        },
+      },
+    },
   });
   // Every racer reports "ready" here; the test writes the barrier only once all have.
   console.log("ready");
   while (!existsSync(spec.barrier)) await Bun.sleep(2);
   const result = await svc.run(PENELOPE, { instance: "ithaca", argv: ["sleep", "3600"] });
-  console.log(JSON.stringify(result.ok ? { ok: true, id: result.job.id } : { ok: false, code: result.code }));
+  console.log(
+    JSON.stringify(result.ok ? { ok: true, id: result.job.id } : { ok: false, code: result.code }),
+  );
 } else if (mode === "hold") {
   const lock = await acquireLock(arg, 5_000);
   if (!lock) throw new Error(`could not take ${arg}`);
@@ -70,7 +91,13 @@ if (mode === "race") {
   await new Promise(() => {});
 } else if (mode === "crash") {
   const spec = JSON.parse(readFileSync(arg, "utf8")) as {
-    root: string; state: string; work: string; at: string; argv: string[]; source?: string[]; artifacts?: { path: string; maxBytes: number }[];
+    root: string;
+    state: string;
+    work: string;
+    at: string;
+    argv: string[];
+    source?: string[];
+    artifacts?: { path: string; maxBytes: number }[];
   };
   const local = localProcessCompute(spec.work);
   const base = local.provider;
@@ -94,10 +121,21 @@ if (mode === "race") {
     root: spec.root,
     stateDir: spec.state,
     env: {},
-    storeHooks: { beforePublish: () => void (spec.at === "admitted" && ++publishes === 2 && die()) },
-    config: { compute: { providers: { ithaca: { provider, lease: { maxSeconds: 600 }, maxConcurrent: 4 } } } },
+    storeHooks: {
+      beforePublish: () => void (spec.at === "admitted" && ++publishes === 2 && die()),
+    },
+    config: {
+      compute: {
+        providers: { ithaca: { provider, lease: { maxSeconds: 600 }, maxConcurrent: 4 } },
+      },
+    },
   });
-  const run = await svc.run(PENELOPE, { instance: "ithaca", argv: spec.argv, source: spec.source, artifacts: spec.artifacts });
+  const run = await svc.run(PENELOPE, {
+    instance: "ithaca",
+    argv: spec.argv,
+    source: spec.source,
+    artifacts: spec.artifacts,
+  });
   if (!run.ok) throw new Error(run.code);
   for (let i = 0; i < 500; i++) {
     const status = await svc.status(PENELOPE, run.job.id);

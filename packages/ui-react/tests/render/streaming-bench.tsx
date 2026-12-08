@@ -25,7 +25,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 globalThis.fetch = (async () =>
   new Response(
     JSON.stringify({ entries: [], providers: [], backends: {}, slugs: {}, models: [] }),
-    { status: 200, headers: { "content-type": "application/json" } }
+    { status: 200, headers: { "content-type": "application/json" } },
   )) as unknown as typeof fetch;
 class DeadSocket {
   static CONNECTING = 0;
@@ -126,7 +126,7 @@ function measure(messageCount: number, deltas: number, deltasPerFrame: number) {
   };
 
   render(
-    React.createElement(React.Profiler, { id: "chat", onRender }, React.createElement(ChatPage))
+    React.createElement(React.Profiler, { id: "chat", onRender }, React.createElement(ChatPage)),
   );
   act(() => {
     useConnectionStore.setState({ wsStatus: "connected" } as never);
@@ -141,7 +141,11 @@ function measure(messageCount: number, deltas: number, deltasPerFrame: number) {
     // gets no chance to batch them on its own.
     act(() => {
       // Turn-scoped, as a host sends every delta (#4739).
-      handleServerMessage({ type: "text_delta", text: CHUNKS[i % CHUNKS.length], turnId: "turn-bench" } as ServerMessage);
+      handleServerMessage({
+        type: "text_delta",
+        text: CHUNKS[i % CHUNKS.length],
+        turnId: "turn-bench",
+      } as ServerMessage);
     });
     if ((i + 1) % deltasPerFrame === 0) act(paint);
   }
@@ -169,7 +173,7 @@ for (const n of [0, 10, 40, 100]) {
   const r = measure(n, DELTAS, DELTAS_PER_FRAME);
   log(
     `${String(r.messageCount).padStart(8)} | ${r.commitMs.toFixed(2).padStart(15)} | ` +
-      `${r.wallMs.toFixed(2).padStart(13)} | ${r.commits.toFixed(2).padStart(13)}`
+      `${r.wallMs.toFixed(2).padStart(13)} | ${r.commits.toFixed(2).padStart(13)}`,
   );
 }
 process.exit(0);

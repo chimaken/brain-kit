@@ -17,7 +17,7 @@ import measuredCosts from "./test-shard-costs.json";
 
 export const FILE_COST_SECONDS: Readonly<Record<string, number>> = measuredCosts;
 const SMALL_FILE_SECONDS = 0.1;
-const comparePaths = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+const comparePaths = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * The tooling test root: tests of `scripts/` and the CI workflows (#5258,
@@ -41,7 +41,10 @@ export function discoverTests(cwd: string, roots: readonly string[]): string[] {
       const path = `${dir}/${entry.name}`;
       if (entry.isDirectory()) {
         if (!entry.name.startsWith(".") && entry.name.toLowerCase() !== "node_modules") visit(path);
-      } else if (entry.isFile() && /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(entry.name)) {
+      } else if (
+        entry.isFile() &&
+        /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(entry.name)
+      ) {
         files.push(path);
       }
     }
@@ -51,19 +54,29 @@ export function discoverTests(cwd: string, roots: readonly string[]): string[] {
 }
 
 /** Refuse an empty, duplicated, omitted or unexpected file assignment. */
-export function assertPartition(files: readonly string[], shards: readonly (readonly string[])[]): void {
+export function assertPartition(
+  files: readonly string[],
+  shards: readonly (readonly string[])[],
+): void {
   const expected = new Set(files);
   const assigned = shards.flat();
-  if (!files.length || !shards.length || expected.size !== files.length || shards.some((shard) => shard.length === 0) ||
-      assigned.length !== files.length || new Set(assigned).size !== assigned.length ||
-      assigned.some((file) => !expected.has(file))) {
+  if (
+    !files.length ||
+    !shards.length ||
+    expected.size !== files.length ||
+    shards.some((shard) => shard.length === 0) ||
+    assigned.length !== files.length ||
+    new Set(assigned).size !== assigned.length ||
+    assigned.some((file) => !expected.has(file))
+  ) {
     throw new Error("Test shards must be non-empty and cover every discovered file exactly once");
   }
 }
 
 /** Longest files first, placing each in the lightest shard; stable path ties. */
 export function balanceTests(
-  files: readonly string[], total: number,
+  files: readonly string[],
+  total: number,
   costs: Readonly<Record<string, number>> = FILE_COST_SECONDS,
 ): string[][] {
   if (!Number.isSafeInteger(total) || total < 1) throw new Error("Invalid test shard count");
@@ -78,8 +91,11 @@ export function balanceTests(
   for (const file of ordered) {
     let lightest = 0;
     for (let i = 1; i < total; i++) {
-      if (seconds[i]! < seconds[lightest]! ||
-          (seconds[i] === seconds[lightest] && shards[i]!.length < shards[lightest]!.length)) lightest = i;
+      if (
+        seconds[i]! < seconds[lightest]! ||
+        (seconds[i] === seconds[lightest] && shards[i]!.length < shards[lightest]!.length)
+      )
+        lightest = i;
     }
     shards[lightest]!.push(file);
     seconds[lightest]! += cost(file);
@@ -92,13 +108,19 @@ export function balanceTests(
 export function selectShard(cwd: string, roots: readonly string[], value: string): string[] {
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value);
   if (!match) throw new Error("Expected --balanced-shard=M/N (1 <= M <= N)");
-  const index = Number(match[1]), total = Number(match[2]);
+  const index = Number(match[1]),
+    total = Number(match[2]);
   if (!Number.isSafeInteger(index) || !Number.isSafeInteger(total) || index > total) {
     throw new Error("Expected --balanced-shard=M/N (1 <= M <= N)");
   }
   const files = discoverTests(cwd, roots);
   const selected = balanceTests(files, total)[index - 1]!;
-  const seconds = selected.reduce((sum, file) => sum + (FILE_COST_SECONDS[file] ?? SMALL_FILE_SECONDS), 0);
-  console.error(`Balanced shard ${value}: ${selected.length}/${files.length} files, estimated ${seconds.toFixed(1)}s`);
+  const seconds = selected.reduce(
+    (sum, file) => sum + (FILE_COST_SECONDS[file] ?? SMALL_FILE_SECONDS),
+    0,
+  );
+  console.error(
+    `Balanced shard ${value}: ${selected.length}/${files.length} files, estimated ${seconds.toFixed(1)}s`,
+  );
   return selected.map((file) => `./${file}`);
 }

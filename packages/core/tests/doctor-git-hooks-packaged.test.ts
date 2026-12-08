@@ -43,7 +43,9 @@ test("a missing packaged hook fails the check and names it, even with a stale in
   rmSync(join(packaged, "post-commit"));
   const check = checkGitHooks(root, packaged);
   expect(check.status).toBe("fail");
-  expect(check.detail).toBe("cannot verify post-commit: the packaged hook is missing or unreadable (ENOENT)");
+  expect(check.detail).toBe(
+    "cannot verify post-commit: the packaged hook is missing or unreadable (ENOENT)",
+  );
   expect(check.fix).toContain("bun install");
 });
 
@@ -56,7 +58,9 @@ test("an unreadable packaged hook fails the check and names it", () => {
     expect(() => readFileSync(hook)).toThrow();
     const check = checkGitHooks(root, packaged);
     expect(check.status).toBe("fail");
-    expect(check.detail).toBe("cannot verify pre-commit: the packaged hook is missing or unreadable (EACCES)");
+    expect(check.detail).toBe(
+      "cannot verify pre-commit: the packaged hook is missing or unreadable (EACCES)",
+    );
   } finally {
     chmodSync(hook, 0o644);
   }

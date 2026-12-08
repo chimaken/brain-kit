@@ -29,7 +29,10 @@ export interface MicrophoneWatch {
   restore(): void;
 }
 
-export function installWavMicrophone(wav: Uint8Array): { readonly contexts: readonly AudioContext[]; restore(): void } {
+export function installWavMicrophone(wav: Uint8Array): {
+  readonly contexts: readonly AudioContext[];
+  restore(): void;
+} {
   const media = navigator.mediaDevices;
   const original = media.getUserMedia;
   const contexts: AudioContext[] = [];
@@ -115,7 +118,10 @@ export async function dominantFrequency(stream: MediaStream, ms = 600): Promise<
 export function hidePage(): { show(): void } {
   const doc = document;
   let hidden = true;
-  Object.defineProperty(doc, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+  Object.defineProperty(doc, "visibilityState", {
+    configurable: true,
+    get: () => (hidden ? "hidden" : "visible"),
+  });
   Object.defineProperty(doc, "hidden", { configurable: true, get: () => hidden });
   doc.dispatchEvent(new Event("visibilitychange"));
   return {

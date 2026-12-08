@@ -116,8 +116,16 @@ export function DiscButton(p: DiscButtonProps) {
       <span className="bk-disc-paint" style={paint}>
         <span className="bk-disc-glyph">
           <Icon icon={p.icon} size={16} color={ink} />
-          {p.badge ? <span className="bk-disc-badge" aria-hidden="true">{p.badge}</span> : null}
-          {p.pip ? <span className="bk-disc-pip" aria-hidden="true"><Icon icon={p.pip} size={8} /></span> : null}
+          {p.badge ? (
+            <span className="bk-disc-badge" aria-hidden="true">
+              {p.badge}
+            </span>
+          ) : null}
+          {p.pip ? (
+            <span className="bk-disc-pip" aria-hidden="true">
+              <Icon icon={p.pip} size={8} />
+            </span>
+          ) : null}
         </span>
         {p.label ? (
           <span

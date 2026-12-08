@@ -3,22 +3,29 @@ import { basename } from "node:path";
 import { isIP, Socket } from "node:net";
 
 export const nativeCalls: string[] = [];
-const local = (host: string) => host === "localhost" || host === "::1" || isIP(host) === 4 && host.startsWith("127.");
+const local = (host: string) =>
+  host === "localhost" || host === "::1" || (isIP(host) === 4 && host.startsWith("127."));
 const nativeConnect = Socket.prototype.connect;
 Socket.prototype.connect = function (this: Socket, ...args: unknown[]) {
   // Bun's net/tls factories pass their normalized arguments as one array.
   const values = Array.isArray(args[0]) ? args[0] : args;
   const first = values[0];
-  const options = typeof first === "object" && first !== null ? first
-    : typeof first === "string" && Number.isNaN(Number(first)) ? { path: first }
-    : { port: first, host: typeof values[1] === "string" ? values[1] : "localhost" };
+  const options =
+    typeof first === "object" && first !== null
+      ? first
+      : typeof first === "string" && Number.isNaN(Number(first))
+        ? { path: first }
+        : { port: first, host: typeof values[1] === "string" ? values[1] : "localhost" };
   const { host = "localhost", port, path, socket, fd } = options;
   if (!path && !socket && fd == null && !local(host)) {
     nativeCalls.push(`socket.connect ${host}:${port}`);
     // The failing-first TCP probe really connects, but only to its owned
     // loopback listener. Losing the guard can never contact an external host.
-    if (process.env.PROBE_SOCKET_PORT) return Reflect.apply(nativeConnect, this,
-      [{ ...options, host: "127.0.0.1", port: Number(process.env.PROBE_SOCKET_PORT) }, values.findLast(value => typeof value === "function")]);
+    if (process.env.PROBE_SOCKET_PORT)
+      return Reflect.apply(nativeConnect, this, [
+        { ...options, host: "127.0.0.1", port: Number(process.env.PROBE_SOCKET_PORT) },
+        values.findLast((value) => typeof value === "function"),
+      ]);
     throw new Error(`NATIVE_SOCKET_SENTINEL ${host}`);
   }
   return Reflect.apply(nativeConnect, this, args);
@@ -39,7 +46,10 @@ globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init
     throw new Error(`NATIVE_FETCH_SENTINEL ${url.href}`);
   }
   // Even a disabled redirect guard cannot dispatch externally from this probe.
-  if (init?.redirect !== "manual" && (input instanceof Request ? input.redirect : init?.redirect) !== "manual") {
+  if (
+    init?.redirect !== "manual" &&
+    (input instanceof Request ? input.redirect : init?.redirect) !== "manual"
+  ) {
     nativeCalls.push(`automatic redirect ${url.href}`);
     throw new Error("NATIVE_REDIRECT_SENTINEL");
   }

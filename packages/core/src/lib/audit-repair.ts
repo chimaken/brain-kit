@@ -24,7 +24,11 @@ export interface AuditFixResult {
  * computed at most once, on the first `index-stale` finding, and shared by every
  * later finding.
  */
-export function auditFixSuggester(root: string, taxonomy: Taxonomy, asOf: string): (finding: AuditIssue) => AuditFixResult {
+export function auditFixSuggester(
+  root: string,
+  taxonomy: Taxonomy,
+  asOf: string,
+): (finding: AuditIssue) => AuditFixResult {
   let plan: ReturnType<typeof planRegistry> | undefined;
   let issues: ReturnType<typeof validate> | undefined;
   let files: string[] | undefined;
@@ -37,8 +41,17 @@ export function auditFixSuggester(root: string, taxonomy: Taxonomy, asOf: string
 }
 
 /** Inspect the existing registry capability without applying or authorizing it. */
-export function suggestAuditFix(root: string, taxonomy: Taxonomy, finding: AuditIssue, asOf: string,
-  context = { plan: () => planRegistry(root, taxonomy, asOf), validation: () => validate(root, taxonomy), files: () => getMarkdownFiles(root, taxonomy) }): AuditFixResult {
+export function suggestAuditFix(
+  root: string,
+  taxonomy: Taxonomy,
+  finding: AuditIssue,
+  asOf: string,
+  context = {
+    plan: () => planRegistry(root, taxonomy, asOf),
+    validation: () => validate(root, taxonomy),
+    files: () => getMarkdownFiles(root, taxonomy),
+  },
+): AuditFixResult {
   const base: AuditFixResult = {
     path: finding.path,
     issue: finding.message,
@@ -47,27 +60,37 @@ export function suggestAuditFix(root: string, taxonomy: Taxonomy, finding: Audit
   };
   const manual = (reason: string): AuditFixResult => ({
     ...base,
-    suggestion: finding.category !== "index-stale" ? base.suggestion : reason === "no content change required"
-      ? "No registry content change is required; leave files unchanged."
-      : `Read the index, its children, and the taxonomy; resolve ${reason} before considering registry regeneration.`,
+    suggestion:
+      finding.category !== "index-stale"
+        ? base.suggestion
+        : reason === "no content change required"
+          ? "No registry content change is required; leave files unchanged."
+          : `Read the index, its children, and the taxonomy; resolve ${reason} before considering registry regeneration.`,
   });
-  if (isAbsolute(finding.path) || finding.path.includes("\\") || finding.path.split("/").some(p => !p || p.startsWith(".")) || !safeResolve(root, finding.path)) {
+  if (
+    isAbsolute(finding.path) ||
+    finding.path.includes("\\") ||
+    finding.path.split("/").some((p) => !p || p.startsWith(".")) ||
+    !safeResolve(root, finding.path)
+  ) {
     return manual("unsafe or aggregate path");
   }
   if (finding.category !== "index-stale") return manual("no bounded handler for this finding");
   try {
-    const index = context.plan().indexes.find(i => i.path === finding.path);
+    const index = context.plan().indexes.find((i) => i.path === finding.path);
     if (!index) return manual("registry absent or invalid");
     if (index.next === null) return manual("no content change required");
     const prefix = finding.path.slice(0, -"_index.md".length);
     // Membership alone does not establish valid metadata for every child.
-    for (const path of context.files().filter(p => p.startsWith(prefix))) {
+    for (const path of context.files().filter((p) => p.startsWith(prefix))) {
       const full = safeResolve(root, path);
       if (!full) return manual("unsafe source path");
       const type = parseFrontmatter(readFileSync(full, "utf8"), { dataOnly: true }).data.type;
-      if (typeof type !== "string" || !Object.hasOwn(taxonomy.types, type)) return manual("unconfigured source type");
+      if (typeof type !== "string" || !Object.hasOwn(taxonomy.types, type))
+        return manual("unconfigured source type");
     }
-    if (context.validation().some(i => i.level === "error" && i.file.startsWith(prefix))) return manual("invalid source metadata");
+    if (context.validation().some((i) => i.level === "error" && i.file.startsWith(prefix)))
+      return manual("invalid source metadata");
     return { ...base, canAutoFix: true, repair: { capability: "registry", path: index.path } };
   } catch {
     return manual("source read failed");

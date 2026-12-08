@@ -25,13 +25,18 @@ describe("exclude.files configuration loading", () => {
   for (const format of ["json", "ts"] as const) {
     const save = (root: string, files: string[]) => {
       const config = JSON.stringify({ exclude: { files } });
-      writeFileSync(join(root, `brain.config.${format}`), format === "ts" ? `export default ${config};\n` : config);
+      writeFileSync(
+        join(root, `brain.config.${format}`),
+        format === "ts" ? `export default ${config};\n` : config,
+      );
     };
 
     test(`${format} loading rejects a trailing slash with the field, value and correction`, async () => {
       const root = fixture();
       save(root, ["notes/keep.md", "drafts/"]);
-      await expect(loadUserConfig(root)).rejects.toThrow(/exclude\.files\.1:.*"drafts\/".*exclude\.dirs/);
+      await expect(loadUserConfig(root)).rejects.toThrow(
+        /exclude\.files\.1:.*"drafts\/".*exclude\.dirs/,
+      );
     });
 
     test(`${format} loading preserves valid exact file paths`, async () => {
@@ -49,7 +54,9 @@ describe("exclude.files configuration loading", () => {
         writeFileSync(join(root, "drafts/a.md"), "A nonempty note.\n");
         const result = await runCli(root, [command, "--json"]);
         expect(result.code).not.toBe(0);
-        expect(result.stderr + result.stdout).toMatch(/exclude\.files\.0:.*"drafts\/".*exclude\.dirs/);
+        expect(result.stderr + result.stdout).toMatch(
+          /exclude\.files\.0:.*"drafts\/".*exclude\.dirs/,
+        );
         expect(existsSync(join(root, ".brain-index", "brain.db"))).toBe(false);
       });
     }
@@ -58,8 +65,14 @@ describe("exclude.files configuration loading", () => {
 
 describe("directory pruning agrees with actual indexing", () => {
   const paths = [
-    "notes/keep.md", "notes/drop.md", "drafts/a.md", "drafts/deep/b.md",
-    "drafts/private/drop.md", "drafts-old/keep.md", "private/drop.md", "notes/private/drop.md",
+    "notes/keep.md",
+    "notes/drop.md",
+    "drafts/a.md",
+    "drafts/deep/b.md",
+    "drafts/private/drop.md",
+    "drafts-old/keep.md",
+    "private/drop.md",
+    "notes/private/drop.md",
   ];
   const cases: { name: string; exclude: BrainConfig["exclude"]; kept: string[] }[] = [
     {
@@ -92,7 +105,12 @@ describe("directory pruning agrees with actual indexing", () => {
   for (const { name, exclude, kept } of cases) {
     test(name, async () => {
       const root = fixture();
-      const contents = new Map(paths.map((path, i) => [path, `---\ntitle: Fixture ${i}\ntype: note\n---\n\n${"x".repeat(2 ** i)}\n`]));
+      const contents = new Map(
+        paths.map((path, i) => [
+          path,
+          `---\ntitle: Fixture ${i}\ntype: note\n---\n\n${"x".repeat(2 ** i)}\n`,
+        ]),
+      );
       for (const [path, content] of contents) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), content);
@@ -104,7 +122,9 @@ describe("directory pruning agrees with actual indexing", () => {
       const db = openDatabase(dbPath);
       try {
         await indexAll(db, { root, taxonomy, quiet: true });
-        const indexed = (db.query("SELECT path FROM documents ORDER BY path").all() as { path: string }[]).map((row) => row.path);
+        const indexed = (
+          db.query("SELECT path FROM documents ORDER BY path").all() as { path: string }[]
+        ).map((row) => row.path);
         expect(kept.length).toBeGreaterThan(0);
         expect(indexed).toEqual([...kept].sort());
         const bytes = kept.reduce((sum, path) => sum + Buffer.byteLength(contents.get(path)!), 0);

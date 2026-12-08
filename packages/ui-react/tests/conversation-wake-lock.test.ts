@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { CONVERSATION_LIMITS, type ClientMessage, type ConversationCapabilities, type ConversationProfile } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  CONVERSATION_LIMITS,
+  type ClientMessage,
+  type ConversationCapabilities,
+  type ConversationProfile,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { createBrainUiRoot, type BrainUiRoot } from "../src/root.js";
 import { createConversationClient } from "../src/voice/conversation-client.js";
 

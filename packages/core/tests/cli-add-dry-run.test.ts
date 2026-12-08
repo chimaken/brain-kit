@@ -37,7 +37,12 @@ test("brain add --dry-run is refused as unsupported and writes nothing", async (
   temps.push(root);
   const before = tree(root);
 
-  const result = await runCli(root, ["add", "Odysseus ties himself to the mast", "--dry-run", "--json"]);
+  const result = await runCli(root, [
+    "add",
+    "Odysseus ties himself to the mast",
+    "--dry-run",
+    "--json",
+  ]);
 
   expect(tree(root), "ADD_DRY_RUN_WROTE").toEqual(before);
   expect(result.code, result.stdout + result.stderr).toBe(1);

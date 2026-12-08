@@ -285,9 +285,7 @@ function mapLocation(posting: JsonLdNode, fallback?: string): string | undefined
     const address = node(node(place)?.address);
     if (!address) continue;
     const name =
-      text(address.addressLocality) ??
-      text(address.addressRegion) ??
-      text(address.addressCountry);
+      text(address.addressLocality) ?? text(address.addressRegion) ?? text(address.addressCountry);
     if (name && !named.includes(name)) named.push(name);
   }
   if (named.length > 0) return named.join(", ");
@@ -337,7 +335,7 @@ export function mapJobPosting(posting: JsonLdNode, opts: JobPostingMapOptions): 
   // what that costs: a post that is "100% on-site in Maynard, MA" carries one,
   // naming the country applicants must live in. Unknown beats wrong.
   const remote = texts(posting.jobLocationType).some(
-    (entry) => entry.toUpperCase() === "TELECOMMUTE"
+    (entry) => entry.toUpperCase() === "TELECOMMUTE",
   );
 
   return {

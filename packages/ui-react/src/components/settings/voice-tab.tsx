@@ -11,12 +11,20 @@ import { PersonaSettings } from "./persona-settings.js";
  * microphone, mints a credential or sends audio.
  */
 export function VoiceTab({ active }: { active: boolean }) {
-  return <div className="min-h-0 flex-1 overflow-y-auto" data-voice-settings="">
-    <ScreenHeader variant="nav" title="Voice" subtitle="dictation and live conversation · where your spoken words go" back={false} divider={false} />
-    <div className="flex min-w-0 flex-col gap-6 px-4 pb-6">
-      <DictationSettings active={active} />
-      <LiveServiceGroup active={active} />
-      <PersonaSettings active={active} />
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto" data-voice-settings="">
+      <ScreenHeader
+        variant="nav"
+        title="Voice"
+        subtitle="dictation and live conversation · where your spoken words go"
+        back={false}
+        divider={false}
+      />
+      <div className="flex min-w-0 flex-col gap-6 px-4 pb-6">
+        <DictationSettings active={active} />
+        <LiveServiceGroup active={active} />
+        <PersonaSettings active={active} />
+      </div>
     </div>
-  </div>;
+  );
 }

@@ -12,7 +12,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 import { BRAIN_BIN, keylessEnv, runCli } from "./cli-harness";
-import { FOCUS, FOCUS_MARKER, makeScopeBrain, openCounter, REGISTRY, REGISTRY_MARKER, SCOPE_QUERY } from "./helpers/context-scope-fixture";
+import {
+  FOCUS,
+  FOCUS_MARKER,
+  makeScopeBrain,
+  openCounter,
+  REGISTRY,
+  REGISTRY_MARKER,
+  SCOPE_QUERY,
+} from "./helpers/context-scope-fixture";
 
 let brain: ReturnType<typeof makeScopeBrain>;
 let counters: Array<[string, ReturnType<typeof openCounter>]> = [];
@@ -29,7 +37,8 @@ afterAll(() => {
   brain?.cleanup();
 });
 
-const counts = async () => Promise.all(counters.map(async ([rel, counter]) => [rel, await counter.opens()] as const));
+const counts = async () =>
+  Promise.all(counters.map(async ([rel, counter]) => [rel, await counter.opens()] as const));
 /** The watched files `run` opened, once each, in fixture order. */
 async function opensDuring<T>(run: () => Promise<T>): Promise<{ result: T; opened: string[] }> {
   const before = new Map(await counts());
@@ -38,7 +47,9 @@ async function opensDuring<T>(run: () => Promise<T>): Promise<{ result: T; opene
   return { result, opened };
 }
 
-async function context(args: string[]): Promise<{ stdout: string; stderr: string; code: number; opened: string[] }> {
+async function context(
+  args: string[],
+): Promise<{ stdout: string; stderr: string; code: number; opened: string[] }> {
   const { result, opened } = await opensDuring(() => runCli(brain.root, ["context", ...args]));
   return { ...result, opened };
 }
@@ -55,20 +66,42 @@ describe("brain context", () => {
   });
 
   test("--exclude keeps both files unopened and out of every lane, and a coverage note follows", async () => {
-    const out = await context([SCOPE_QUERY, "--max-tokens", "12000", "--exclude", FOCUS, "--exclude", REGISTRY]);
+    const out = await context([
+      SCOPE_QUERY,
+      "--max-tokens",
+      "12000",
+      "--exclude",
+      FOCUS,
+      "--exclude",
+      REGISTRY,
+    ]);
     expect(out.code).toBe(0);
     expect(out.opened, "CLI_EXCLUDED_NOT_OPENED").toEqual([]);
-    for (const marker of [FOCUS_MARKER, REGISTRY_MARKER, `(${FOCUS})`, `(${REGISTRY})`, "## Current Focus"]) {
+    for (const marker of [
+      FOCUS_MARKER,
+      REGISTRY_MARKER,
+      `(${FOCUS})`,
+      `(${REGISTRY})`,
+      "## Current Focus",
+    ]) {
       expect(out.stdout).not.toContain(marker);
     }
     expect(out.stdout).toContain("## Identity");
-    expect(out.stdout).toContain("### Coverage\nScoped briefing: ranked excerpts within a budget, not an inventory of the scope.");
+    expect(out.stdout).toContain(
+      "### Coverage\nScoped briefing: ranked excerpts within a budget, not an inventory of the scope.",
+    );
     expect(out.stdout).toContain(`exclude ${FOCUS}, ${REGISTRY}`);
   });
 
   test("--include constrains the briefing and names the requested paths it left out", async () => {
     const out = await context([
-      SCOPE_QUERY, "--include", "projects/active/sail-repairs/", "--include", "health/knee-injury.md", "--include", "notes/missing.md",
+      SCOPE_QUERY,
+      "--include",
+      "projects/active/sail-repairs/",
+      "--include",
+      "health/knee-injury.md",
+      "--include",
+      "notes/missing.md",
     ]);
     expect(out.code).toBe(0);
     const paths = [...out.stdout.matchAll(/^### .*?\(([^)]+\.md)\)/gm)].map((m) => m[1]!);
@@ -97,7 +130,11 @@ describe("brain_context", () => {
   let client: Client;
 
   beforeAll(async () => {
-    const transport = new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(brain.root) });
+    const transport = new StdioClientTransport({
+      command: "bun",
+      args: [BRAIN_BIN, "mcp"],
+      env: keylessEnv(brain.root),
+    });
     client = new Client({ name: "context-scope-test", version: "1.0.0" });
     await client.connect(transport);
   });
@@ -109,7 +146,10 @@ describe("brain_context", () => {
   type Block = { type: string; text: string };
   const call = async (args: Record<string, unknown>) => {
     const { result, opened } = await opensDuring(() =>
-      client.callTool({ name: "brain_context", arguments: { query: SCOPE_QUERY, max_tokens: 12000, ...args } })
+      client.callTool({
+        name: "brain_context",
+        arguments: { query: SCOPE_QUERY, max_tokens: 12000, ...args },
+      }),
     );
     return { result, content: result.content as Block[], opened };
   };
@@ -127,29 +167,51 @@ describe("brain_context", () => {
     const { result, content, opened: during } = await call({ exclude: [FOCUS, REGISTRY] });
     expect(result.isError).toBeFalsy();
     expect(during, "MCP_EXCLUDED_NOT_OPENED").toEqual([]);
-    const structured = result.structuredContent as { context: string; coverage: { exhaustive: boolean; excerpts: Array<{ path: string; lane: string; form: string }> } };
-    for (const marker of [FOCUS_MARKER, REGISTRY_MARKER, `(${FOCUS})`, `(${REGISTRY})`]) expect(structured.context).not.toContain(marker);
+    const structured = result.structuredContent as {
+      context: string;
+      coverage: {
+        exhaustive: boolean;
+        excerpts: Array<{ path: string; lane: string; form: string }>;
+      };
+    };
+    for (const marker of [FOCUS_MARKER, REGISTRY_MARKER, `(${FOCUS})`, `(${REGISTRY})`])
+      expect(structured.context).not.toContain(marker);
     // The first block is still the context text itself.
     expect(content[0]!.text).toBe(structured.context);
     expect(content.at(-1)!.text).toStartWith("### Coverage");
     expect(structured.coverage.exhaustive).toBe(false);
     expect(structured.coverage.excerpts.map((e) => e.path)).not.toContain(FOCUS);
-    expect(structured.coverage.excerpts[0]).toEqual({ path: "me/identity.md", lane: "identity", form: "whole" });
+    expect(structured.coverage.excerpts[0]).toEqual({
+      path: "me/identity.md",
+      lane: "identity",
+      form: "whole",
+    });
   });
 
   test("include constrains every lane", async () => {
-    const { result } = await call({ include: ["projects/active/sail-repairs/"], include_identity: true });
-    const { coverage } = result.structuredContent as { coverage: { include: string[]; excerpts: Array<{ path: string }> } };
+    const { result } = await call({
+      include: ["projects/active/sail-repairs/"],
+      include_identity: true,
+    });
+    const { coverage } = result.structuredContent as {
+      coverage: { include: string[]; excerpts: Array<{ path: string }> };
+    };
     expect(coverage.include).toEqual(["projects/active/sail-repairs/"]);
     expect(coverage.excerpts.length).toBeGreaterThan(0);
-    expect(coverage.excerpts.map((e) => e.path).filter((path) => !path.startsWith("projects/active/sail-repairs/"))).toEqual([]);
+    expect(
+      coverage.excerpts
+        .map((e) => e.path)
+        .filter((path) => !path.startsWith("projects/active/sail-repairs/")),
+    ).toEqual([]);
   });
 
   test("an invalid or oversized scope is a tool error", async () => {
     const escape = await call({ include: ["../outside.md"] });
     expect(escape.result.isError).toBe(true);
     expect(escape.opened).toEqual([]);
-    const oversized = await call({ exclude: Array.from({ length: 65 }, (_, i) => `notes/${i}.md`) });
+    const oversized = await call({
+      exclude: Array.from({ length: 65 }, (_, i) => `notes/${i}.md`),
+    });
     expect(oversized.result.isError).toBe(true);
   });
 });

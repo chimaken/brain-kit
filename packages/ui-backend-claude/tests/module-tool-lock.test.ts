@@ -30,7 +30,9 @@ afterEach(async () => {
 
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>((done) => { resolve = done; });
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
   return { promise, resolve };
 }
 
@@ -40,7 +42,10 @@ async function observed(promise: Promise<void>): Promise<void> {
     await Promise.race([
       promise,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("fixture execution did not reach its barrier")), 5000);
+        timer = setTimeout(
+          () => reject(new Error("fixture execution did not reach its barrier")),
+          5000,
+        );
       }),
     ]);
   } finally {
@@ -60,7 +65,14 @@ interface Call {
 }
 
 function call(tool: string): Call {
-  return { tool, attempted: deferred(), entered: deferred(), execute: deferred(), result: deferred(), end: deferred() };
+  return {
+    tool,
+    attempted: deferred(),
+    entered: deferred(),
+    execute: deferred(),
+    result: deferred(),
+    end: deferred(),
+  };
 }
 
 /**
@@ -105,7 +117,14 @@ async function harness(calls: Call[], approve: boolean) {
       // message. Keep this turn alive while another tool acquires its key.
       item.result.resolve();
       await item.end.promise;
-      yield { type: "result", subtype: "success", session_id: `session-${i}`, total_cost_usd: 0, duration_ms: 1, num_turns: 1 };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: `session-${i}`,
+        total_cost_usd: 0,
+        duration_ms: 1,
+        num_turns: 1,
+      };
     })();
   }) as unknown as typeof query;
   const backend = createClaudeBackend({
@@ -124,14 +143,27 @@ async function harness(calls: Call[], approve: boolean) {
   };
   const turns: Promise<void>[] = [];
   return {
-    root, trace, events, outcomes, reads, permissions, writeLock,
+    root,
+    trace,
+    events,
+    outcomes,
+    reads,
+    permissions,
+    writeLock,
     start(customBridge = bridge) {
-      const turn = backend.startTurn({ prompt: "Run the local fixture", signal: new AbortController().signal, bridge: customBridge });
+      const turn = backend.startTurn({
+        prompt: "Run the local fixture",
+        signal: new AbortController().signal,
+        bridge: customBridge,
+      });
       turns.push(turn);
       return turn;
     },
     async close() {
-      for (const item of calls) { item.execute.resolve(); item.end.resolve(); }
+      for (const item of calls) {
+        item.execute.resolve();
+        item.end.resolve();
+      }
       await Promise.allSettled(turns);
     },
   };
@@ -139,7 +171,12 @@ async function harness(calls: Call[], approve: boolean) {
 
 describe("module-tool lock classification", () => {
   test("unlisted brain MCP names take the brain key, including read-looking names", () => {
-    for (const tool of [MODULE_WRITE, "mcp__brain__stub_read", "mcp__brain__jobs_review_extra", "mcp__brain__brain_search_extra"]) {
+    for (const tool of [
+      MODULE_WRITE,
+      "mcp__brain__stub_read",
+      "mcp__brain__jobs_review_extra",
+      "mcp__brain__brain_search_extra",
+    ]) {
       expect(lockKeyForTool(tool, {}, "/brain"), tool).toBe(BRAIN_LOCK_KEY);
     }
   });
@@ -149,7 +186,12 @@ describe("module-tool lock classification", () => {
   });
 
   test("other servers and similar prefixes keep their existing no-lock classification", () => {
-    for (const tool of ["mcp__other__stub_write", "mcp__brain-ui__stub_write", "mcp__brain_stub_write", "Read"]) {
+    for (const tool of [
+      "mcp__other__stub_write",
+      "mcp__brain-ui__stub_write",
+      "mcp__brain_stub_write",
+      "Read",
+    ]) {
       expect(lockKeyForTool(tool, {}, "/brain"), tool).toBeNull();
     }
   });
@@ -160,37 +202,40 @@ describe("module-tool execution through registered hooks", () => {
     { name: "auto-allowed module writers", first: MODULE_WRITE, approve: false },
     { name: "approved module writers", first: MODULE_WRITE, approve: true },
     { name: "a core writer and a module writer", first: CORE_WRITE, approve: false },
-  ])("$name serialize until the first tool result, before its turn ends", async ({ first, approve }) => {
-    const firstCall = call(first);
-    const secondCall = call(MODULE_WRITE);
-    const h = await harness([firstCall, secondCall], approve);
-    try {
-      h.start();
-      await observed(firstCall.entered.promise);
-      h.start();
-      await observed(secondCall.attempted.promise);
-      await tick();
-      // This ordering assertion must fail if module names leave the matcher:
-      // both fixture executors then enter, despite correct classification.
-      expect(h.events).toEqual(["0:start"]);
-      expect(h.writeLock.heldKeys).toEqual([BRAIN_LOCK_KEY]);
-      expect(await readFile(h.trace, "utf8")).toBe("0:start\n");
+  ])(
+    "$name serialize until the first tool result, before its turn ends",
+    async ({ first, approve }) => {
+      const firstCall = call(first);
+      const secondCall = call(MODULE_WRITE);
+      const h = await harness([firstCall, secondCall], approve);
+      try {
+        h.start();
+        await observed(firstCall.entered.promise);
+        h.start();
+        await observed(secondCall.attempted.promise);
+        await tick();
+        // This ordering assertion must fail if module names leave the matcher:
+        // both fixture executors then enter, despite correct classification.
+        expect(h.events).toEqual(["0:start"]);
+        expect(h.writeLock.heldKeys).toEqual([BRAIN_LOCK_KEY]);
+        expect(await readFile(h.trace, "utf8")).toBe("0:start\n");
 
-      firstCall.execute.resolve();
-      await observed(firstCall.result.promise);
-      await tick();
-      expect(h.events).toEqual(["0:start", "0:finish", "1:start"]);
-      await observed(secondCall.entered.promise);
-      expect(h.outcomes).toEqual([true, true]);
-      expect(h.permissions).toEqual(approve ? [first, MODULE_WRITE] : []);
-      secondCall.execute.resolve();
-      await observed(secondCall.result.promise);
-      expect(await readFile(h.trace, "utf8")).toBe("0:start\n0:finish\n1:start\n1:finish\n");
-      expect(h.writeLock.locked).toBe(false);
-    } finally {
-      await h.close();
-    }
-  });
+        firstCall.execute.resolve();
+        await observed(firstCall.result.promise);
+        await tick();
+        expect(h.events).toEqual(["0:start", "0:finish", "1:start"]);
+        await observed(secondCall.entered.promise);
+        expect(h.outcomes).toEqual([true, true]);
+        expect(h.permissions).toEqual(approve ? [first, MODULE_WRITE] : []);
+        secondCall.execute.resolve();
+        await observed(secondCall.result.promise);
+        expect(await readFile(h.trace, "utf8")).toBe("0:start\n0:finish\n1:start\n1:finish\n");
+        expect(h.writeLock.locked).toBe(false);
+      } finally {
+        await h.close();
+      }
+    },
+  );
 
   test.each(READ_TOOLS)("%s executes while a module writer holds the brain key", async (tool) => {
     const writer = call(MODULE_WRITE);
@@ -216,32 +261,39 @@ describe("module-tool execution through registered hooks", () => {
     }
   });
 
-  test.each(["allow", "deny"] as const)("an approval wait parks the module lock and %s releases correctly", async (behavior) => {
-    const item = call(MODULE_WRITE);
-    const pending = deferred();
-    let decide!: (decision: PermissionDecision) => void;
-    const h = await harness([item], true);
-    try {
-      h.start({
-        emit: () => {},
-        requestPermission: () => new Promise((resolve) => { decide = resolve; pending.resolve(); }),
-      });
-      await observed(pending.promise);
-      expect(h.writeLock.locked).toBe(false);
-      decide(behavior === "allow" ? { behavior } : { behavior, message: "Fixture denied" });
-      if (behavior === "allow") {
-        await observed(item.entered.promise);
-        expect(h.writeLock.heldKeys).toEqual([BRAIN_LOCK_KEY]);
-        item.execute.resolve();
+  test.each(["allow", "deny"] as const)(
+    "an approval wait parks the module lock and %s releases correctly",
+    async (behavior) => {
+      const item = call(MODULE_WRITE);
+      const pending = deferred();
+      let decide!: (decision: PermissionDecision) => void;
+      const h = await harness([item], true);
+      try {
+        h.start({
+          emit: () => {},
+          requestPermission: () =>
+            new Promise((resolve) => {
+              decide = resolve;
+              pending.resolve();
+            }),
+        });
+        await observed(pending.promise);
+        expect(h.writeLock.locked).toBe(false);
+        decide(behavior === "allow" ? { behavior } : { behavior, message: "Fixture denied" });
+        if (behavior === "allow") {
+          await observed(item.entered.promise);
+          expect(h.writeLock.heldKeys).toEqual([BRAIN_LOCK_KEY]);
+          item.execute.resolve();
+        }
+        await observed(item.result.promise);
+        expect(h.outcomes).toEqual([behavior === "allow"]);
+        expect(h.events).toEqual(behavior === "allow" ? ["0:start", "0:finish"] : []);
+        expect(h.writeLock.locked).toBe(false);
+      } finally {
+        await h.close();
       }
-      await observed(item.result.promise);
-      expect(h.outcomes).toEqual([behavior === "allow"]);
-      expect(h.events).toEqual(behavior === "allow" ? ["0:start", "0:finish"] : []);
-      expect(h.writeLock.locked).toBe(false);
-    } finally {
-      await h.close();
-    }
-  });
+    },
+  );
 });
 
 mockWorkerHostForSdkStream();

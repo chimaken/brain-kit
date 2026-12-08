@@ -14,7 +14,9 @@ const READS_CALL_TIMEOUT_MS = 15_000;
  *
  * Reads only: nothing here sends a message or starts work.
  */
-export function createAttachmentReadClient(root: Pick<BrainUiServices, "stores" | "apiBase" | "request">) {
+export function createAttachmentReadClient(
+  root: Pick<BrainUiServices, "stores" | "apiBase" | "request">,
+) {
   const store = root.stores.attachmentReads;
   let disposed = false;
   /** Bumped by every hello, so an answer from an older connection is dropped. */
@@ -27,12 +29,17 @@ export function createAttachmentReadClient(root: Pick<BrainUiServices, "stores" 
     const asked = epoch;
     inFlight.add(sessionId);
     try {
-      const res = await root.request(`${root.apiBase()}/sessions/${encodeURIComponent(sessionId)}/attachment-reads`, {
-        cache: "no-store",
-        signal: AbortSignal.timeout(READS_CALL_TIMEOUT_MS),
-      });
+      const res = await root.request(
+        `${root.apiBase()}/sessions/${encodeURIComponent(sessionId)}/attachment-reads`,
+        {
+          cache: "no-store",
+          signal: AbortSignal.timeout(READS_CALL_TIMEOUT_MS),
+        },
+      );
       if (!res.ok) return;
-      const parsed = sessionAttachmentReadsResponseSchema.safeParse(await res.json().catch(() => undefined));
+      const parsed = sessionAttachmentReadsResponseSchema.safeParse(
+        await res.json().catch(() => undefined),
+      );
       if (!parsed.success || parsed.data.sessionId !== sessionId) return;
       if (disposed || asked !== epoch) return;
       store.getState().replace(sessionId, parsed.data.reads);
@@ -43,14 +50,21 @@ export function createAttachmentReadClient(root: Pick<BrainUiServices, "stores" 
       // A hello arrived while this was in flight, and its own read of the
       // session was skipped as a duplicate (#3887): ask now, for the newer
       // connection, if the session is still in view and unread.
-      if (!disposed && asked !== epoch && active() === sessionId && store.getState().loaded[sessionId] !== true) void load(sessionId);
+      if (
+        !disposed &&
+        asked !== epoch &&
+        active() === sessionId &&
+        store.getState().loaded[sessionId] !== true
+      )
+        void load(sessionId);
     }
   }
 
   const active = () => root.stores.chat.getState().activeSessionId;
   const unsubscribe = root.stores.chat.subscribe((state, previous) => {
     const id = state.activeSessionId;
-    if (id && id !== previous.activeSessionId && store.getState().loaded[id] !== true) void load(id);
+    if (id && id !== previous.activeSessionId && store.getState().loaded[id] !== true)
+      void load(id);
   });
 
   return {

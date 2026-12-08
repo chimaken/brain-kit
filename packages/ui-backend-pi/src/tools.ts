@@ -1,4 +1,11 @@
-import { APIFY_TOOL_NAMES, ASK_USER_TOOL_NAME, BRIDGE_TOOL_POSTURE, GITHUB_READ_TOOL_NAMES, GITHUB_TOOL_NAMES, WEB_TOOL_NAME_LIST } from "@schlessera/brain-ui-sdk/server";
+import {
+  APIFY_TOOL_NAMES,
+  ASK_USER_TOOL_NAME,
+  BRIDGE_TOOL_POSTURE,
+  GITHUB_READ_TOOL_NAMES,
+  GITHUB_TOOL_NAMES,
+  WEB_TOOL_NAME_LIST,
+} from "@schlessera/brain-ui-sdk/server";
 /**
  * The curated brain tool surface for the pi backend.
  *
@@ -25,12 +32,26 @@ import { APIFY_TOOL_NAMES, ASK_USER_TOOL_NAME, BRIDGE_TOOL_POSTURE, GITHUB_READ_
  */
 
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { KeyedLock, KeyedLockAcquireOptions, WriteLock } from "@schlessera/brain-ui-sdk/server";
+import type {
+  KeyedLock,
+  KeyedLockAcquireOptions,
+  WriteLock,
+} from "@schlessera/brain-ui-sdk/server";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 
 import { createPiBridgeTools } from "./bridge-tools.js";
 import { brainReadBaseTool, routedApplicationTools } from "./application-tools.js";
-import { brainAddTool, brainArchiveTool, brainContextTool, brainGraphTool, brainListTool, brainReadManyTool, brainReadTool, brainSearchTool, brainUpdateTool } from "./brain-tools.js";
+import {
+  brainAddTool,
+  brainArchiveTool,
+  brainContextTool,
+  brainGraphTool,
+  brainListTool,
+  brainReadManyTool,
+  brainReadTool,
+  brainSearchTool,
+  brainUpdateTool,
+} from "./brain-tools.js";
 import { bashTool, editFileTool, grepTool, readFileTool, writeFileTool } from "./file-tools.js";
 import { createBrainToolKit } from "./tool-kit.js";
 import type { BrainAccess } from "./brain-access.js";
@@ -39,7 +60,6 @@ import type { TurnContext } from "./turn-context.js";
 /** Risk class — documentation of which tools can mutate the working tree. */
 export type RiskClass = "read" | "mutate";
 
-
 /**
  * The serialization seam the tools run their mutating bodies through. `key`
  * partitions contention (see ui-sdk's lock-keys); null means "no contention
@@ -47,7 +67,11 @@ export type RiskClass = "read" | "mutate";
  * toolset (see backend.ts).
  */
 export interface ToolLock {
-  withKey<T>(key: string | null, fn: () => Promise<T> | T, admission?: KeyedLockAcquireOptions): Promise<T>;
+  withKey<T>(
+    key: string | null,
+    fn: () => Promise<T> | T,
+    admission?: KeyedLockAcquireOptions,
+  ): Promise<T>;
 }
 
 /**
@@ -58,7 +82,8 @@ export interface ToolLock {
 export function toolLockFromKeyed(keyed: KeyedLock): ToolLock {
   return {
     withKey(key, fn, admission) {
-      if (admission?.signal?.aborted) return Promise.reject(new DOMException("Tool cancelled", "AbortError"));
+      if (admission?.signal?.aborted)
+        return Promise.reject(new DOMException("Tool cancelled", "AbortError"));
       return key === null ? Promise.resolve(fn()) : keyed.withLock(key, fn, admission);
     },
   };
@@ -73,10 +98,11 @@ export function toolLockFromWriteLock(writeLock: WriteLock): ToolLock {
   const keyed = createKeyedLock();
   return {
     withKey(key, fn, admission) {
-      const body = () => writeLock.withLock(() => {
-        if (admission?.signal?.aborted) throw new DOMException("Tool cancelled", "AbortError");
-        return fn();
-      });
+      const body = () =>
+        writeLock.withLock(() => {
+          if (admission?.signal?.aborted) throw new DOMException("Tool cancelled", "AbortError");
+          return fn();
+        });
       return keyed.withLock(key ?? "legacy-keyless", body, admission);
     },
   };
@@ -89,7 +115,11 @@ export interface BrainToolDeps {
   shellCwd?: string;
   directWrites?: boolean;
   /** Trusted worker entry reports observation phases; it never supplies a hash or grant. */
-  nativeFileObservation?: (phase: "read_start" | "read_end" | "write_check" | "write_end", path: string, toolCallId: string) => Promise<void>;
+  nativeFileObservation?: (
+    phase: "read_start" | "read_end" | "write_check" | "write_end",
+    path: string,
+    toolCallId: string,
+  ) => Promise<void>;
   brain: BrainAccess;
   turn: TurnContext;
   /**
@@ -138,27 +168,49 @@ export const TOOL_RISK: Record<string, RiskClass> = {
   ask_user_form: "read",
   get_current_location: "read",
   query_activity: "read",
-  inbox_list: "read", inbox_get: "read", inbox_add: "mutate", resolve_action: "mutate", complete_share: "mutate",
+  inbox_list: "read",
+  inbox_get: "read",
+  inbox_add: "mutate",
+  resolve_action: "mutate",
+  complete_share: "mutate",
   // Shared source is read-only; a worktree request, access, renewal or release changes host state (#2432).
-  reference_source: "read", reference_worktree: "mutate", reference_read: "read",
+  reference_source: "read",
+  reference_worktree: "mutate",
+  reference_read: "read",
   // External compute (#3108): a run starts paid remote work and a cancel
   // releases it; health, plan, status and collect change nothing the agent owns.
-  brain_compute_health: "read", brain_compute_plan: "read", brain_compute_run: "mutate",
-  brain_compute_status: "read", brain_compute_cancel: "mutate", brain_compute_collect: "read",
+  brain_compute_health: "read",
+  brain_compute_plan: "read",
+  brain_compute_run: "mutate",
+  brain_compute_status: "read",
+  brain_compute_cancel: "mutate",
+  brain_compute_collect: "read",
   // Apify (#3162): reads of the catalog and of owned runs; prepare spends
   // no Actor run; run and abort change remote and ledger state.
-  brain_apify_availability: "read", brain_apify_approvals: "read", brain_apify_revoke: "mutate",
-  brain_apify_discover: "read", brain_apify_inspect: "read", brain_apify_prepare: "read",
-  brain_apify_run: "mutate", brain_apify_status: "read", brain_apify_results: "read", brain_apify_abort: "mutate",
+  brain_apify_availability: "read",
+  brain_apify_approvals: "read",
+  brain_apify_revoke: "mutate",
+  brain_apify_discover: "read",
+  brain_apify_inspect: "read",
+  brain_apify_prepare: "read",
+  brain_apify_run: "mutate",
+  brain_apify_status: "read",
+  brain_apify_results: "read",
+  brain_apify_abort: "mutate",
   // Attachment reads (#3154): the host authorizes each id against the session's own references.
   read_attachment: "read",
   // Host-owned web tools (#3685): the host's executor reads the web; nothing
   // the agent owns changes.
-  web_search: "read", fetch_content: "read", get_search_content: "read", source_check: "read",
+  web_search: "read",
+  fetch_content: "read",
+  get_search_content: "read",
+  source_check: "read",
   // Host GitHub reads (#3797): the host reads GitHub with its own credential.
-  brain_github_issue_read: "read", brain_github_issue_search: "read",
+  brain_github_issue_read: "read",
+  brain_github_issue_search: "read",
   // Host GitHub writes (#3798): outward, behind the host's allow-list and per-write card.
-  brain_github_issue_create: "mutate", brain_github_issue_comment: "mutate",
+  brain_github_issue_create: "mutate",
+  brain_github_issue_comment: "mutate",
   // Echoes the block it was given; the surface draws it. Touches nothing.
   show_block: "read",
   // Writes a mask PNG next to its image, but the approval is the mask editor
@@ -174,7 +226,8 @@ export const TOOL_RISK: Record<string, RiskClass> = {
   brain_update: "mutate",
   brain_archive: "mutate",
   // turn_temp reaches only the worker's own /tmp; an approved policy proposal writes governance.md (#2801).
-  turn_temp: "read", propose_policy_change: "mutate",
+  turn_temp: "read",
+  propose_policy_change: "mutate",
 };
 
 /**
@@ -221,7 +274,8 @@ export const DEFAULT_PI_ALLOWED_TOOLS: readonly string[] = [
   // Host GitHub writes (#3798): the host checks the policy allow-list and asks
   // per exact write on its own card; a tool card would ask twice and offer a
   // rememberable grant. Voice and no-grant turns refuse before the host.
-  GITHUB_TOOL_NAMES.create, GITHUB_TOOL_NAMES.comment,
+  GITHUB_TOOL_NAMES.create,
+  GITHUB_TOOL_NAMES.comment,
   // pi-subagents (recommended fan-out extension) — parity with Claude's
   // auto-allowed Agent tool. NOTE: a child agent's own tool calls run inside
   // pi's child session with that agent's declared tools, NOT through this
@@ -265,5 +319,5 @@ export function createBrainTools(deps: BrainToolDeps): ToolDefinition[] {
   ];
   const routed = routedApplicationTools(kit, tools);
   const readBase = brainReadBaseTool(kit);
-  return [...tools.filter(t => !routed.some(r => r.name === t.name)), ...routed, readBase];
+  return [...tools.filter((t) => !routed.some((r) => r.name === t.name)), ...routed, readBase];
 }

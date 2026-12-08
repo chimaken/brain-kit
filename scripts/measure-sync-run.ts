@@ -29,7 +29,16 @@ const SCENARIOS = {
   "d same note": SCENARIO_SETUPS.sameNote,
 } as const;
 
-const STEPS = ["stash", "assess", "commit", "pull", "resolve", "conclude", "push", "postSync"] as const;
+const STEPS = [
+  "stash",
+  "assess",
+  "commit",
+  "pull",
+  "resolve",
+  "conclude",
+  "push",
+  "postSync",
+] as const;
 
 interface Sample {
   scenario: string;
@@ -67,7 +76,12 @@ async function measure(repeat: number): Promise<Sample[]> {
       const start = performance.now();
       const { body } = await syncJson(brain.root, "run");
       const wallMs = performance.now() - start;
-      samples.push({ scenario, status: body?.status ?? "no-json", wallMs, timings: body?.timings ?? {} });
+      samples.push({
+        scenario,
+        status: body?.status ?? "no-json",
+        wallMs,
+        timings: body?.timings ?? {},
+      });
       cleanupFixtures();
     }
   }
@@ -85,11 +99,19 @@ function table(samples: Sample[]): string {
       String(own.length),
       ms(percentile(walls, 50)),
       ms(percentile(walls, 95)),
-      ...STEPS.map((step) => ms(percentile(own.map((s) => s.timings[step] ?? 0), 50))),
+      ...STEPS.map((step) =>
+        ms(
+          percentile(
+            own.map((s) => s.timings[step] ?? 0),
+            50,
+          ),
+        ),
+      ),
     ];
   });
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
-  const line = (cells: string[]) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]!) : c.padStart(widths[i]!))).join("  ");
+  const line = (cells: string[]) =>
+    cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]!) : c.padStart(widths[i]!))).join("  ");
   return [line(header), ...rows.map(line)].join("\n");
 }
 
@@ -97,10 +119,13 @@ if (import.meta.main) {
   const { repeat, json } = parseArgs(process.argv.slice(2));
   const samples = await measure(repeat);
   if (json) console.log(JSON.stringify({ repeat, samples }, null, 2));
-  else console.log(`brain sync run, ${repeat} repetition(s) per scenario (ms)\n\n${table(samples)}`);
+  else
+    console.log(`brain sync run, ${repeat} repetition(s) per scenario (ms)\n\n${table(samples)}`);
   const failed = samples.filter((s) => s.status !== "complete");
   if (failed.length > 0) {
-    console.error(`${failed.length} run(s) did not complete: ${failed.map((s) => `${s.scenario}=${s.status}`).join(", ")}`);
+    console.error(
+      `${failed.length} run(s) did not complete: ${failed.map((s) => `${s.scenario}=${s.status}`).join(", ")}`,
+    );
     process.exit(1);
   }
 }

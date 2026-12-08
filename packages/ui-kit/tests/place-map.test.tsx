@@ -32,7 +32,8 @@ import {
 } from "../src/blocks/PlaceMap.js";
 
 const all = Object.entries(scenes).filter(
-  (entry): entry is [string, PlaceMapScene] => typeof entry[1] === "object" && entry[1] !== null && "plan" in entry[1],
+  (entry): entry is [string, PlaceMapScene] =>
+    typeof entry[1] === "object" && entry[1] !== null && "plan" in entry[1],
 );
 
 const html = (scene: PlaceMapScene, geometry?: "fixture" | "pending" | "none") =>
@@ -42,7 +43,9 @@ const count = (haystack: string, needle: string) => haystack.split(needle).lengt
 
 describe("the fixtures are the planner's", () => {
   test("there is a scene for every mode", () => {
-    expect(new Set(all.map(([, scene]) => scene.plan.mode))).toEqual(new Set(["map", "pair", "list"]));
+    expect(new Set(all.map(([, scene]) => scene.plan.mode))).toEqual(
+      new Set(["map", "pair", "list"]),
+    );
   });
 
   for (const [name, scene] of all) {

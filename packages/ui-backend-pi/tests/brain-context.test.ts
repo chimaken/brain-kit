@@ -25,21 +25,28 @@ beforeAll(async () => {
     // Ranked first for "lantern" and too large for a small budget on its own.
     // The size is in the title, which both the old loop and core's header
     // print, so the old loop stops on it too.
-    "notes/huge.md": doc(`Lantern ${"lantern very long title ".repeat(80).trim()}`, "lantern lantern lantern lantern"),
+    "notes/huge.md": doc(
+      `Lantern ${"lantern very long title ".repeat(80).trim()}`,
+      "lantern lantern lantern lantern",
+    ),
     "notes/small.md": doc("Small", `a lantern ${"among other unrelated words ".repeat(6)}`),
     "me/identity.md": `---\ntype: identity\ntitle: "Identity"\ncreated: 2020-01-01\nupdated: 2020-01-02\ntags: [me]\n---\n\nThe keeper of the trail light.\n`,
     "context/current-focus.md": `---\ntype: context\ntitle: "Current Focus"\ncreated: 2020-01-01\nupdated: 2020-01-02\ntags: [focus]\n---\n\nFinishing the trail map this week.\n`,
   };
   // Enough matching material that 2000 tokens cannot hold it all.
   for (let i = 0; i < 40; i++) {
-    docs[`notes/beacon-${String(i).padStart(2, "0")}.md`] = doc(`Beacon ${i}`, `beacon ${"signal words for the beacon note ".repeat(12)}`);
+    docs[`notes/beacon-${String(i).padStart(2, "0")}.md`] = doc(
+      `Beacon ${i}`,
+      `beacon ${"signal words for the beacon note ".repeat(12)}`,
+    );
   }
   brain = await makeIndexedBrain(docs);
 });
 
 afterAll(() => brain.cleanup());
 
-const context = (query: string, maxTokens: number) => createBrainAccess(brain.root).context(query, maxTokens);
+const context = (query: string, maxTokens: number) =>
+  createBrainAccess(brain.root).context(query, maxTokens);
 
 test("carries no FTS5 highlight markers", async () => {
   const out = await context("lantern", 4000);

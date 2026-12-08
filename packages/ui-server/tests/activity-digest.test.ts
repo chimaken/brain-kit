@@ -15,7 +15,7 @@ import { createUiDb } from "../src/db/client";
 function seedRun(
   store: ReturnType<typeof createActivityStore>,
   runId: string,
-  opts: { job?: string; outcome?: "success" | "error"; startedAt?: number; costUsd?: number }
+  opts: { job?: string; outcome?: "success" | "error"; startedAt?: number; costUsd?: number },
 ) {
   store.startSpan({
     spanId: `${runId}:root`,
@@ -40,10 +40,10 @@ function setEffective(
   runId: string,
   effectiveCostUsd: number | null,
   billingMode: "subscription" | "api" | null,
-  pricingEstimate: 0 | 1 | null
+  pricingEstimate: 0 | 1 | null,
 ) {
   db.query(
-    "UPDATE activity_run_rollups SET effective_cost_usd = ?, billing_mode = ?, pricing_estimate = ? WHERE run_id = ?"
+    "UPDATE activity_run_rollups SET effective_cost_usd = ?, billing_mode = ?, pricing_estimate = ? WHERE run_id = ?",
   ).run(effectiveCostUsd, billingMode, pricingEstimate, runId);
 }
 
@@ -188,14 +188,21 @@ describe("activity digest", () => {
       seedRun(store, "uncovered", { startedAt: now - 91 * day });
       expect(digestRetentionFloor(db)).toBe(0);
       const result = store.prune({
-        digestFloorAt: digestRetentionFloor(db), detailRetentionMs: 0,
-        hardCeilingMs: 90 * day, now,
+        digestFloorAt: digestRetentionFloor(db),
+        detailRetentionMs: 0,
+        hardCeilingMs: 90 * day,
+        now,
       });
       expect(result.runsPruned).toBe(1);
       expect(store.getSpan("uncovered:root")).toBeNull();
-      expect(db.query("SELECT failure_reason FROM activity_run_rollups WHERE run_id = 'uncovered'").get())
-        .toEqual({ failure_reason: "digest coverage gap" });
-    } finally { db.close(); }
+      expect(
+        db
+          .query("SELECT failure_reason FROM activity_run_rollups WHERE run_id = 'uncovered'")
+          .get(),
+      ).toEqual({ failure_reason: "digest coverage gap" });
+    } finally {
+      db.close();
+    }
   });
 
   test("pruning respects the digest floor", () => {
@@ -204,11 +211,19 @@ describe("activity digest", () => {
     const old = Date.now() - 10 * 24 * 60 * 60 * 1000;
     seedRun(store, "old", { startedAt: old });
     // Digest never ran (floor 0): the floor protects everything...
-    let res = store.prune({ digestFloorAt: digestRetentionFloor(db), detailRetentionMs: 0, hardCeilingMs: 90 * 24 * 60 * 60 * 1000 });
+    let res = store.prune({
+      digestFloorAt: digestRetentionFloor(db),
+      detailRetentionMs: 0,
+      hardCeilingMs: 90 * 24 * 60 * 60 * 1000,
+    });
     expect(res.runsPruned).toBe(0);
     // ...until the digest covers it (window 0: floor-only, the old behavior).
     generateActivityDigest(db);
-    res = store.prune({ digestFloorAt: digestRetentionFloor(db), detailRetentionMs: 0, hardCeilingMs: 90 * 24 * 60 * 60 * 1000 });
+    res = store.prune({
+      digestFloorAt: digestRetentionFloor(db),
+      detailRetentionMs: 0,
+      hardCeilingMs: 90 * 24 * 60 * 60 * 1000,
+    });
     expect(res.runsPruned).toBe(1);
   });
 });

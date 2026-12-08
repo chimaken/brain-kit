@@ -14,7 +14,12 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@schlessera/brain-ui-kit";
 
 import { useBrainUiRoot } from "../../root-context.js";
-import { deliveryCopy, SEND_AS_MESSAGE_NOTE, SENT_AS_MESSAGE_NOTE, type DeliveryAction } from "../../lib/answer-delivery/copy.js";
+import {
+  deliveryCopy,
+  SEND_AS_MESSAGE_NOTE,
+  SENT_AS_MESSAGE_NOTE,
+  type DeliveryAction,
+} from "../../lib/answer-delivery/copy.js";
 import type { AnswerDelivery } from "../../lib/answer-delivery/types.js";
 
 const LABELS: Record<DeliveryAction, string> = {
@@ -71,7 +76,7 @@ export function AnswerDeliveryStatus({
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
           },
-          () => {}
+          () => {},
         );
         return;
       case "sendAsMessage": {
@@ -80,7 +85,8 @@ export function AnswerDeliveryStatus({
         const chat = root.stores.chat.getState();
         const current = chat.deliveries[delivery.requestId];
         if (!onSendAsMessage || current?.sentAsMessage) return;
-        if (current) chat.setDelivery(delivery.requestId, { ...current, sentAsMessage: true, focus: false });
+        if (current)
+          chat.setDelivery(delivery.requestId, { ...current, sentAsMessage: true, focus: false });
         onSendAsMessage(answerText());
         tagRef.current?.focus();
         return;
@@ -90,7 +96,9 @@ export function AnswerDeliveryStatus({
   // A mirror shows the owner's state; only the owning tab acts on it.
   const actions = delivery.mirror
     ? []
-    : copy.actions.filter((a) => a !== "sendAsMessage" || (onSendAsMessage && !delivery.sentAsMessage));
+    : copy.actions.filter(
+        (a) => a !== "sendAsMessage" || (onSendAsMessage && !delivery.sentAsMessage),
+      );
 
   return (
     <div
@@ -130,7 +138,9 @@ export function AnswerDeliveryStatus({
       {actions.includes("sendAsMessage") ? (
         <p className="text-xs text-muted-foreground">{SEND_AS_MESSAGE_NOTE}</p>
       ) : delivery.sentAsMessage ? (
-        <p className="text-xs text-muted-foreground" data-sent-as-message="">{SENT_AS_MESSAGE_NOTE}</p>
+        <p className="text-xs text-muted-foreground" data-sent-as-message="">
+          {SENT_AS_MESSAGE_NOTE}
+        </p>
       ) : null}
     </div>
   );

@@ -1,10 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Tray } from "@schlessera/brain-ui-kit";
-import type {
-  GraphNodePayload,
-  GraphSubgraphResponse,
-} from "@schlessera/brain-ui-sdk/protocol";
+import type { GraphNodePayload, GraphSubgraphResponse } from "@schlessera/brain-ui-sdk/protocol";
 
 import { useGraphStore } from "../../stores/graph-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
@@ -46,7 +43,10 @@ export function MaintenanceBody() {
   const setFilePanelOpen = useUIStore((s) => s.setFilePanelOpen);
   const listRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState({
-    orphans: false, unreachable: false, broken: false, stale: false,
+    orphans: false,
+    unreachable: false,
+    broken: false,
+    stale: false,
   });
   function setFindingOpen(kind: keyof typeof expanded, open: boolean) {
     setExpanded((current) => ({ ...current, [kind]: open }));
@@ -93,17 +93,14 @@ export function MaintenanceBody() {
 
   const matchIds = matchScene(scene.nodes, sceneQuery);
   const selectedNode =
-    selectedId === null
-      ? null
-      : (scene.nodes.find((n) => n.id === selectedId) ?? null);
+    selectedId === null ? null : (scene.nodes.find((n) => n.id === selectedId) ?? null);
 
   function openNote(path: string) {
     setFilePanelOpen(true);
     void openFile(path);
   }
 
-  const totalShown =
-    scene.nodes.length + (filters.broken ? findings.brokenLinks.length : 0);
+  const totalShown = scene.nodes.length + (filters.broken ? findings.brokenLinks.length : 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
@@ -123,9 +120,7 @@ export function MaintenanceBody() {
               selectedId={selectedId}
               hoveredId={hoveredId}
               matchIds={matchIds}
-              nodeColor={(node) =>
-                lens[(node as FindingNode).finding ?? "stale"]
-              }
+              nodeColor={(node) => lens[(node as FindingNode).finding ?? "stale"]}
               onSelect={select}
               onHover={hover}
             />
@@ -209,7 +204,12 @@ export function MaintenanceBody() {
 /** A bounded panel per finding kind: its header carries the kind and count,
  *  and its body stays mounted while closed (#3253, pattern "Panel"). */
 function FindingDisclosure({
-  title, hint, color, open, onOpenChange, children,
+  title,
+  hint,
+  color,
+  open,
+  onOpenChange,
+  children,
 }: {
   title: string;
   hint: string;
@@ -252,7 +252,13 @@ function FindingSection({
   onOpen: (path: string) => void;
 }) {
   return (
-    <FindingDisclosure title={title} hint={hint} color={color} open={open} onOpenChange={onOpenChange}>
+    <FindingDisclosure
+      title={title}
+      hint={hint}
+      color={color}
+      open={open}
+      onOpenChange={onOpenChange}
+    >
       <FindingRows
         empty={nodes.length === 0}
         rows={nodes.map((node) => ({
@@ -294,20 +300,21 @@ function FindingRows({
   return (
     <div className="bk-focus-clip divide-y divide-border/40 overflow-hidden rounded-lg border border-border bg-surface">
       {rows.map((row) => (
-        <button style={{ "--hv-bg": "var(--bk-color-raised)" } as CSSProperties} /* raw-button: row — Composite maintenance row supports double-click. */
+        <button
+          style={
+            { "--hv-bg": "var(--bk-color-raised)" } as CSSProperties
+          } /* raw-button: row — Composite maintenance row supports double-click. */
           key={row.key}
           data-node-id={row.nodeId}
           onClick={row.onClick}
           onDoubleClick={row.onDoubleClick}
           className={cn(
             "bk-row flex min-h-11 w-full flex-col justify-center px-3 py-2 text-left transition-colors",
-            row.active ? "bg-surface-raised" : ""
+            row.active ? "bg-surface-raised" : "",
           )}
         >
           <span className="truncate text-xs text-foreground">{row.title}</span>
-          <span className="truncate font-mono text-[10px] text-muted-foreground/60">
-            {row.sub}
-          </span>
+          <span className="truncate font-mono text-[10px] text-muted-foreground/60">{row.sub}</span>
         </button>
       ))}
     </div>

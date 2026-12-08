@@ -16,8 +16,11 @@ export const url = import.meta.url;
 
 export function setup(db: Database) {
   return {
-    saveBlocks: (sessionId: string, partText: string, blocks: MessageBlock[], at: number) => saveMessageBlocks(db, sessionId, partText, blocks, at),
-    rewriteLinks: (sessionId: string, textParts: string[], links: [string, string][]) => rewriteMessageBlockLinks(db, sessionId, textParts, new Map(links)),
-    confidence: (sessionId: string, observations: QuestionObservation[], at: number) => recordQuestionConfidence(db, sessionId, observations, at),
+    saveBlocks: (sessionId: string, partText: string, blocks: MessageBlock[], at: number) =>
+      saveMessageBlocks(db, sessionId, partText, blocks, at),
+    rewriteLinks: (sessionId: string, textParts: string[], links: [string, string][]) =>
+      rewriteMessageBlockLinks(db, sessionId, textParts, new Map(links)),
+    confidence: (sessionId: string, observations: QuestionObservation[], at: number) =>
+      recordQuestionConfidence(db, sessionId, observations, at),
   };
 }

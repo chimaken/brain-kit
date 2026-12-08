@@ -91,7 +91,9 @@ export const FocusIsDistinct = meta.story({
     const other = await canvas.findByText(graphNodes[1].label);
     await expect(getComputedStyle(focus).fontWeight).toBe("600");
     await expect(getComputedStyle(other).fontWeight).toBe("500");
-    await expect(getComputedStyle(focus).backgroundColor).not.toBe(getComputedStyle(other).backgroundColor);
+    await expect(getComputedStyle(focus).backgroundColor).not.toBe(
+      getComputedStyle(other).backgroundColor,
+    );
   },
 });
 
@@ -112,8 +114,10 @@ export const NodesStayInside = meta.story({
       const el = [...box.querySelectorAll<HTMLElement>("div")].find((d) => d.textContent === label);
       await expect(el, `node ${label} is present`).not.toBeUndefined();
       const r = el!.getBoundingClientRect();
-      if (r.left < bounds.left - 1 || r.right > bounds.right + 1) escaped.push(`${label} is clipped horizontally`);
-      if (r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1) escaped.push(`${label} is clipped vertically`);
+      if (r.left < bounds.left - 1 || r.right > bounds.right + 1)
+        escaped.push(`${label} is clipped horizontally`);
+      if (r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1)
+        escaped.push(`${label} is clipped vertically`);
     }
     await expect(escaped).toEqual([]);
     await expect(overflowing(box)).toEqual([]);

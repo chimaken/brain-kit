@@ -34,9 +34,18 @@ function write(rel: string, text: string) {
 
 beforeAll(async () => {
   root = makeTempBrain({ empty: true });
-  write("brain.config.ts", `export default { taxonomy: { types: { logbook: { dir: "logbook", halfLifeDays: 100000 } } } };\n`);
-  write(LOGBOOK, `---\ntype: logbook\ntitle: "Sailor lantern"\nupdated: 2020-01-01\nrelevance: secondary\n---\n\nChecked the lantern at the cave on Ogygia after the storm.\n`);
-  write(NOTE, `---\ntype: note\ntitle: "Sailor lantern"\nupdated: 2020-01-01\nrelevance: secondary\n---\n\nThe lantern wick.\n`);
+  write(
+    "brain.config.ts",
+    `export default { taxonomy: { types: { logbook: { dir: "logbook", halfLifeDays: 100000 } } } };\n`,
+  );
+  write(
+    LOGBOOK,
+    `---\ntype: logbook\ntitle: "Sailor lantern"\nupdated: 2020-01-01\nrelevance: secondary\n---\n\nChecked the lantern at the cave on Ogygia after the storm.\n`,
+  );
+  write(
+    NOTE,
+    `---\ntype: note\ntitle: "Sailor lantern"\nupdated: 2020-01-01\nrelevance: secondary\n---\n\nThe lantern wick.\n`,
+  );
   const idx = await runCli(root, ["index", "--json"]);
   expect(idx.code).toBe(0);
 });
@@ -50,7 +59,11 @@ describe("hybridSearch", () => {
     const ctx = await initContext({ root });
     const db = openDatabase(ctx.dbPath, { readonly: true });
     try {
-      const { results } = await hybridSearch(db, { query: "lantern", mode: "fts", rerank: "none" }, { taxonomy: ctx.taxonomy });
+      const { results } = await hybridSearch(
+        db,
+        { query: "lantern", mode: "fts", rerank: "none" },
+        { taxonomy: ctx.taxonomy },
+      );
       expect(paths(results)).toEqual([NOTE, LOGBOOK]);
     } finally {
       db.close();
@@ -61,7 +74,11 @@ describe("hybridSearch", () => {
     const ctx = await initContext({ root });
     const db = openDatabase(ctx.dbPath, { readonly: true });
     try {
-      const { results } = await hybridSearch(db, { query: "lantern", mode: "fts" }, { taxonomy: ctx.taxonomy });
+      const { results } = await hybridSearch(
+        db,
+        { query: "lantern", mode: "fts" },
+        { taxonomy: ctx.taxonomy },
+      );
       expect(paths(results)).toEqual([LOGBOOK, NOTE]);
     } finally {
       db.close();
@@ -72,7 +89,11 @@ describe("hybridSearch", () => {
     const ctx = await initContext({ root });
     const db = openDatabase(ctx.dbPath, { readonly: true });
     try {
-      const text = await assembleContext(db, ctx, { query: "lantern", includeIdentity: false, includeCurrentFocus: false });
+      const text = await assembleContext(db, ctx, {
+        query: "lantern",
+        includeIdentity: false,
+        includeCurrentFocus: false,
+      });
       expect(text.indexOf(`(${LOGBOOK})`)).toBeGreaterThanOrEqual(0);
       expect(text.indexOf(`(${LOGBOOK})`)).toBeLessThan(text.indexOf(`(${NOTE})`));
     } finally {
@@ -92,7 +113,9 @@ describe("MCP server", () => {
 
   beforeAll(async () => {
     client = new Client({ name: "half-lives-test", version: "1.0.0" });
-    await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+    await client.connect(
+      new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }),
+    );
   });
 
   afterAll(async () => {
@@ -100,7 +123,10 @@ describe("MCP server", () => {
   });
 
   test("brain_search passes the brain's taxonomy to the reranker", async () => {
-    const res = await client.callTool({ name: "brain_search", arguments: { query: "lantern", mode: "fts" } });
+    const res = await client.callTool({
+      name: "brain_search",
+      arguments: { query: "lantern", mode: "fts" },
+    });
     const sc = res.structuredContent as { results: { path: string }[] };
     expect(paths(sc.results)).toEqual([LOGBOOK, NOTE]);
   });

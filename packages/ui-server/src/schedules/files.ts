@@ -17,7 +17,14 @@ import { constants } from "node:fs";
 import { link, lstat, open, readdir, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
-import { assertChain, closeChain, directoryChain, errno, type Directory, type RefuseChain } from "../files/anchored-chain.js";
+import {
+  assertChain,
+  closeChain,
+  directoryChain,
+  errno,
+  type Directory,
+  type RefuseChain,
+} from "../files/anchored-chain.js";
 import { DEFINITIONS_DIR, MAX_DEFINITION_FILE_BYTES, RETIRED_DIR } from "./definition.js";
 
 export class ScheduleFileConflictError extends Error {}
@@ -25,25 +32,33 @@ export class ScheduleContainmentError extends Error {}
 
 /** Interrupted temporaries older than this belong to a writer that stopped. */
 export const TEMPORARY_REAP_AGE_MS = 60 * 60_000;
-const refuse: RefuseChain = (reason) => new ScheduleContainmentError(reason === "changed"
-  ? "Schedule directory changed during a file operation"
-  : "Schedule directory is not a contained directory");
+const refuse: RefuseChain = (reason) =>
+  new ScheduleContainmentError(
+    reason === "changed"
+      ? "Schedule directory changed during a file operation"
+      : "Schedule directory is not a contained directory",
+  );
 
 /** Open a bounded regular file without following a symlink; null when absent. */
 async function openContained(path: string): Promise<{ bytes: Buffer; ino: number } | null> {
   let handle;
   // O_NONBLOCK: a FIFO or device planted at the path must not stall the host.
-  try { handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch (error) {
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
     if (errno(error) === "ENOENT") return null;
-    if (errno(error) === "ELOOP") throw new ScheduleContainmentError("Definition file is a symlink");
+    if (errno(error) === "ELOOP")
+      throw new ScheduleContainmentError("Definition file is a symlink");
     throw error;
   }
   try {
     const info = await handle.stat();
-    if (!info.isFile() || info.size > MAX_DEFINITION_FILE_BYTES) throw new ScheduleContainmentError("Definition is not a bounded regular file");
+    if (!info.isFile() || info.size > MAX_DEFINITION_FILE_BYTES)
+      throw new ScheduleContainmentError("Definition is not a bounded regular file");
     return { bytes: await handle.readFile(), ino: info.ino };
-  } finally { await handle.close(); }
+  } finally {
+    await handle.close();
+  }
 }
 
 async function inode(path: string): Promise<number | null> {
@@ -66,7 +81,8 @@ export async function assertTargetContained(root: string, target: string): Promi
   for (const segment of target.split("/")) {
     current = join(current, segment);
     try {
-      if ((await lstat(current)).isSymbolicLink()) throw new ScheduleContainmentError("Target path contains a symlink");
+      if ((await lstat(current)).isSymbolicLink())
+        throw new ScheduleContainmentError("Target path contains a symlink");
     } catch (error) {
       if (errno(error) === "ENOENT") return;
       throw error;
@@ -93,10 +109,12 @@ export function createScheduleFiles(root: string): ScheduleFiles {
       const bytes = Buffer.from(text, "utf8");
       const chain = (await directoryChain(root, DEFINITIONS_DIR, true, refuse))!;
       try {
-        const dir = chain.at(-1)!, final = dir.at(name(id));
+        const dir = chain.at(-1)!,
+          final = dir.at(name(id));
         const existing = await openContained(final);
         if (existing) {
-          if (!existing.bytes.equals(bytes)) throw new ScheduleFileConflictError("A different definition file already exists");
+          if (!existing.bytes.equals(bytes))
+            throw new ScheduleFileConflictError("A different definition file already exists");
           // Another publisher may not have synced its entry yet.
           await dir.handle.sync();
           await assertChain(chain, refuse);
@@ -104,17 +122,25 @@ export function createScheduleFiles(root: string): ScheduleFiles {
         }
         await assertChain(chain, refuse);
         const temporary = dir.at(`.${id}.md.${crypto.randomUUID()}.tmp`);
-        const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+        const handle = await open(
+          temporary,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+          0o644,
+        );
         try {
           await handle.writeFile(bytes);
           await handle.sync();
-        } finally { await handle.close(); }
+        } finally {
+          await handle.close();
+        }
         try {
-          try { await link(temporary, final); }
-          catch (error) {
+          try {
+            await link(temporary, final);
+          } catch (error) {
             if (errno(error) !== "EEXIST") throw error;
             const raced = await openContained(final);
-            if (!raced?.bytes.equals(bytes)) throw new ScheduleFileConflictError("A different definition file already exists");
+            if (!raced?.bytes.equals(bytes))
+              throw new ScheduleFileConflictError("A different definition file already exists");
           }
         } finally {
           await unlink(temporary).catch(() => {});
@@ -123,8 +149,11 @@ export function createScheduleFiles(root: string): ScheduleFiles {
         await assertChain(chain, refuse);
         // Same inode or not, only the approved bytes count as published.
         const published = await openContained(final);
-        if (!published?.bytes.equals(bytes)) throw new ScheduleFileConflictError("Published definition changed");
-      } finally { await closeChain(chain); }
+        if (!published?.bytes.equals(bytes))
+          throw new ScheduleFileConflictError("Published definition changed");
+      } finally {
+        await closeChain(chain);
+      }
     },
 
     async retire(id, text) {
@@ -138,15 +167,28 @@ export function createScheduleFiles(root: string): ScheduleFiles {
         // claimed verified file, or put back anything else.
         let unresolved = false;
         if (active) {
-          const dir = active.at(-1)!, prefix = `.${id}.md.`;
+          const dir = active.at(-1)!,
+            prefix = `.${id}.md.`;
           for (const entry of await readdir(dir.at("."))) {
-            if (!entry.startsWith(prefix) || !/^[0-9a-f-]{36}\.retiring$/.test(entry.slice(prefix.length))) continue;
-            const claim = dir.at(entry), held = await openContained(claim);
+            if (
+              !entry.startsWith(prefix) ||
+              !/^[0-9a-f-]{36}\.retiring$/.test(entry.slice(prefix.length))
+            )
+              continue;
+            const claim = dir.at(entry),
+              held = await openContained(claim);
             if (!held) continue;
             const target = held.bytes.equals(bytes) ? archive.at(-1)!.at(name(id)) : source!;
-            try { await link(claim, target); }
-            catch (error) {
-              if (errno(error) !== "EEXIST" || !(await openContained(target))?.bytes.equals(held.bytes)) { unresolved = true; continue; }
+            try {
+              await link(claim, target);
+            } catch (error) {
+              if (
+                errno(error) !== "EEXIST" ||
+                !(await openContained(target))?.bytes.equals(held.bytes)
+              ) {
+                unresolved = true;
+                continue;
+              }
             }
             await unlink(claim);
           }
@@ -156,28 +198,38 @@ export function createScheduleFiles(root: string): ScheduleFiles {
         const current = source ? await openContained(source) : null;
         // Nothing active remains. Retirement is complete either way; matching
         // data cannot revive a cancelled ID.
-        if (!current) { await assertChain(archive, refuse); return true; }
+        if (!current) {
+          await assertChain(archive, refuse);
+          return true;
+        }
         if (!current.bytes.equals(bytes)) return false;
-        const activeDir = active!.at(-1)!, archiveDir = archive.at(-1)!;
+        const activeDir = active!.at(-1)!,
+          archiveDir = archive.at(-1)!;
         const destination = archiveDir.at(name(id));
         // Take ownership of whatever now sits at the active path with one
         // atomic rename, then check it is the verified file. A replacement
         // written after the check is put back, never deleted.
         const claimed = activeDir.at(`.${id}.md.${crypto.randomUUID()}.retiring`);
-        try { await rename(source!, claimed); }
-        catch (error) {
+        try {
+          await rename(source!, claimed);
+        } catch (error) {
           if (errno(error) === "ENOENT") return true; // Another retirer finished first.
           throw error;
         }
-        if (await inode(claimed) !== current.ino) {
-          await link(claimed, source!).then(() => unlink(claimed)).catch(() => {});
+        if ((await inode(claimed)) !== current.ino) {
+          await link(claimed, source!)
+            .then(() => unlink(claimed))
+            .catch(() => {});
           return false;
         }
-        try { await link(claimed, destination); }
-        catch (error) {
+        try {
+          await link(claimed, destination);
+        } catch (error) {
           if (errno(error) !== "EEXIST") throw error;
           if (!(await openContained(destination))?.bytes.equals(bytes)) {
-            await link(claimed, source!).then(() => unlink(claimed)).catch(() => {});
+            await link(claimed, source!)
+              .then(() => unlink(claimed))
+              .catch(() => {});
             return false;
           }
         }
@@ -187,7 +239,10 @@ export function createScheduleFiles(root: string): ScheduleFiles {
         await assertChain(active!, refuse);
         await assertChain(archive, refuse);
         return true;
-      } finally { await closeChain(active); await closeChain(archive); }
+      } finally {
+        await closeChain(active);
+        await closeChain(archive);
+      }
     },
 
     async readActive(id) {
@@ -197,21 +252,28 @@ export function createScheduleFiles(root: string): ScheduleFiles {
         const file = await openContained(chain.at(-1)!.at(name(id)));
         await assertChain(chain, refuse);
         return file?.bytes ?? null;
-      } finally { await closeChain(chain); }
+      } finally {
+        await closeChain(chain);
+      }
     },
 
     async reapTemporaries(id, olderThan) {
       const chain = await directoryChain(root, DEFINITIONS_DIR, false, refuse);
       if (!chain) return;
       try {
-        const dir = chain.at(-1)!, prefix = `.${id}.md.`;
+        const dir = chain.at(-1)!,
+          prefix = `.${id}.md.`;
         for (const entry of await readdir(dir.at("."))) {
-          if (!entry.startsWith(prefix) || !/^[0-9a-f-]{36}\.tmp$/.test(entry.slice(prefix.length))) continue;
+          if (!entry.startsWith(prefix) || !/^[0-9a-f-]{36}\.tmp$/.test(entry.slice(prefix.length)))
+            continue;
           const info = await lstat(dir.at(entry)).catch(() => null);
           // Only a stopped writer's file: a live publisher's temporary is young.
-          if (info?.isFile() && info.mtimeMs < olderThan) await unlink(dir.at(entry)).catch(() => {});
+          if (info?.isFile() && info.mtimeMs < olderThan)
+            await unlink(dir.at(entry)).catch(() => {});
         }
-      } finally { await closeChain(chain); }
+      } finally {
+        await closeChain(chain);
+      }
     },
   };
 }

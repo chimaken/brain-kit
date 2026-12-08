@@ -40,9 +40,7 @@ describe("SSE brain jobs end on a done frame when the spawn throws", () => {
       exec: { wrapper: MISSING_WRAPPER },
     });
 
-  for (const [route, setup] of [
-    ["/brain/sync", () => {}],
-  ] as const) {
+  for (const [route, setup] of [["/brain/sync", () => {}]] as const) {
     test(`${route}: a failed done frame carrying the error`, async () => {
       setup();
       const response = await app().request(route, { method: "POST" });

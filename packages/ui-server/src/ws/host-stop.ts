@@ -29,8 +29,14 @@ export const HOST_STOP_UNSPECIFIED_REASON = "Stopped by the host";
  * and approvals with that cause, as the time limit drains them with its own:
  * a backend awaiting one would otherwise park until the deadline.
  */
-export function stopTurnForHost(host: { readonly coordinator: Pick<TurnCoordinator, "drainPendingForTurn"> }, turn: RunningTurn, turnId: string,
-  controller: AbortController, cause: HostStopCause, error: unknown): void {
+export function stopTurnForHost(
+  host: { readonly coordinator: Pick<TurnCoordinator, "drainPendingForTurn"> },
+  turn: RunningTurn,
+  turnId: string,
+  controller: AbortController,
+  cause: HostStopCause,
+  error: unknown,
+): void {
   const records = turn.turnId === turnId && !controller.signal.aborted && !turn.cancelled;
   if (records) {
     turn.hostStop = { turnId, cause };
@@ -42,6 +48,9 @@ export function stopTurnForHost(host: { readonly coordinator: Pick<TurnCoordinat
 }
 
 /** The cause the host stopped turn `turnId` for, if it did. */
-export function hostStopOf(turn: RunningTurn, turnId: string = turn.turnId): HostStopCause | undefined {
+export function hostStopOf(
+  turn: RunningTurn,
+  turnId: string = turn.turnId,
+): HostStopCause | undefined {
   return turn.hostStop?.turnId === turnId ? turn.hostStop.cause : undefined;
 }

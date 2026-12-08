@@ -1,16 +1,20 @@
 import { useOpenSession } from "./use-open-session.js";
 import { useBrainUiRoot } from "../root-context.js";
 import { useCallback, useEffect, useRef } from "react";
-import {
-  type ShareIntakeResult,
-} from "@schlessera/brain-ui-sdk/protocol";
-import {
-  readShareLaunchParams,
-  type StoredShare,
-} from "@schlessera/brain-ui-sdk/share-target";
+import { type ShareIntakeResult } from "@schlessera/brain-ui-sdk/protocol";
+import { readShareLaunchParams, type StoredShare } from "@schlessera/brain-ui-sdk/share-target";
 import { useConnectionStore } from "../stores/connection-store.js";
 import { useShareStore } from "../stores/share-store.js";
-import { SHARE_REVIEW_PREFIX, acquireShareReviewSession, releaseShareReviewSession, type ShareReviewSession, holdShareReview, recoverShareReview, shareReviewIds, shareReviewPartition } from "../lib/share-review.js";
+import {
+  SHARE_REVIEW_PREFIX,
+  acquireShareReviewSession,
+  releaseShareReviewSession,
+  type ShareReviewSession,
+  holdShareReview,
+  recoverShareReview,
+  shareReviewIds,
+  shareReviewPartition,
+} from "../lib/share-review.js";
 import { detectClientEnvironment } from "../lib/client-environment.js";
 import {
   buildSharePrompt,
@@ -66,12 +70,15 @@ export function useShareIntake(): {
 } {
   const root = useBrainUiRoot();
   const openSession = useOpenSession();
-  const canUpload = useCallback(() => root.stores.connection.getState().wsStatus === "connected" && navigator.onLine !== false, [root]);
+  const canUpload = useCallback(
+    () => root.stores.connection.getState().wsStatus === "connected" && navigator.onLine !== false,
+    [root],
+  );
   const reviewSession = useRef<ShareReviewSession | null>(null);
-  const wsStatus = useConnectionStore(state => state.wsStatus);
-  const busy = useShareStore(state => state.busy);
-  const queue = useShareStore(state => state.queue);
-  const account = useConnectionStore(state => state.accountKey);
+  const wsStatus = useConnectionStore((state) => state.wsStatus);
+  const busy = useShareStore((state) => state.busy);
+  const queue = useShareStore((state) => state.queue);
+  const account = useConnectionStore((state) => state.accountKey);
   const lifetime = useRef(new AbortController());
   useEffect(() => {
     const controller = new AbortController();
@@ -106,30 +113,39 @@ export function useShareIntake(): {
           void holdShareReview(id, lease, async () => {
             const review = await recoverShareReview(root, id);
             if (!review || lease.aborted) return;
-            await new Promise<void>(release => {
-              const stop = () => { lease.removeEventListener("abort", stop); release(); };
+            await new Promise<void>((release) => {
+              const stop = () => {
+                lease.removeEventListener("abort", stop);
+                release();
+              };
               held.set(id, stop);
               lease.addEventListener("abort", stop, { once: true });
               enqueue(review.record);
               if (review.confirmed) {
                 session.pending.add(review.record.id);
-                if (!root.stores.share.getState().busy) root.stores.share.getState().setPhase("paused");
+                if (!root.stores.share.getState().busy)
+                  root.stores.share.getState().setPhase("paused");
               }
             });
-          }).catch(err => {
-            if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Could not recover shared content");
+          }).catch((err) => {
+            if (!controller.signal.aborted)
+              setError(err instanceof Error ? err.message : "Could not recover shared content");
           });
         }
       } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Could not read stashed shares");
-      } finally { scanning = false; }
+        if (!controller.signal.aborted)
+          setError(err instanceof Error ? err.message : "Could not read stashed shares");
+      } finally {
+        scanning = false;
+      }
     };
     void scan();
     // A survivor recovers an owner abandoned by a terminated tab. Locks never
     // expire under a slow upload or background suspension.
     const timer = window.setInterval(() => void scan(), 1000);
     return () => {
-      controller.abort(); window.clearInterval(timer);
+      controller.abort();
+      window.clearInterval(timer);
       releaseShareReviewSession(root, session, owner);
       if (reviewSession.current === session) reviewSession.current = null;
     };
@@ -140,21 +156,38 @@ export function useShareIntake(): {
       const controller = new AbortController();
       const owner = lifetime.current.signal;
       const session = reviewSession.current;
-      if (!session || session.controller.signal.aborted || root.stores.connection.getState().accountKey !== session.account || owner.aborted || !session.owners.has(record.id) || !root.stores.share.getState().queue.some(row => row.id === record.id)) return;
+      if (
+        !session ||
+        session.controller.signal.aborted ||
+        root.stores.connection.getState().accountKey !== session.account ||
+        owner.aborted ||
+        !session.owners.has(record.id) ||
+        !root.stores.share.getState().queue.some((row) => row.id === record.id)
+      )
+        return;
       const abort = () => controller.abort();
       owner.addEventListener("abort", abort, { once: true });
       session.controller.signal.addEventListener("abort", abort, { once: true });
-      const detach = () => { owner.removeEventListener("abort", abort); session.controller.signal.removeEventListener("abort", abort); };
+      const detach = () => {
+        owner.removeEventListener("abort", abort);
+        session.controller.signal.removeEventListener("abort", abort);
+      };
       const signal = controller.signal;
       const share = root.stores.share.getState();
-      if (share.busy) { detach(); return; }
+      if (share.busy) {
+        detach();
+        return;
+      }
       session.pending.delete(record.id);
       if (session.waiting?.id === record.id) session.waiting = null;
       // Confirmation is account-bound durable consent, committed before any
       // network operation. Failure leaves the review and original untouched.
       setBusy(true);
       try {
-        await shareReviewPartition(root).put(`${SHARE_REVIEW_PREFIX}${record.id}`, { record, confirmed: true });
+        await shareReviewPartition(root).put(`${SHARE_REVIEW_PREFIX}${record.id}`, {
+          record,
+          confirmed: true,
+        });
       } catch (err) {
         detach();
         if (!session.controller.signal.aborted) {
@@ -163,12 +196,21 @@ export function useShareIntake(): {
         }
         return;
       }
-      if (signal.aborted || root.stores.connection.getState().accountKey !== session.account || !session.owners.has(record.id)) {
+      if (
+        signal.aborted ||
+        root.stores.connection.getState().accountKey !== session.account ||
+        !session.owners.has(record.id)
+      ) {
         if (!session.controller.signal.aborted) {
-          if (root.stores.connection.getState().accountKey === session.account && session.owners.has(record.id)) session.waiting = record;
+          if (
+            root.stores.connection.getState().accountKey === session.account &&
+            session.owners.has(record.id)
+          )
+            session.waiting = record;
           setBusy(false);
         }
-        detach(); return;
+        detach();
+        return;
       }
       if (!canUpload()) {
         session.pending.add(record.id);
@@ -187,7 +229,9 @@ export function useShareIntake(): {
       setError(null);
       setNotes([]);
       try {
-        const outcome = await uploadShare(record, root.request, root.apiBase(), signal, () => { if (!signal.aborted) share.setPhase("parsing"); });
+        const outcome = await uploadShare(record, root.request, root.apiBase(), signal, () => {
+          if (!signal.aborted) share.setPhase("parsing");
+        });
         if (signal.aborted) return;
         if (!outcome.ok) {
           if (!canUpload()) session.waiting = record;
@@ -196,20 +240,41 @@ export function useShareIntake(): {
         }
 
         const receipt = outcome.result;
-        const metadataReceived = receipt && typeof receipt.id === "string" && receipt.id.length > 0
-          && typeof receipt.dir === "string" && receipt.dir.length > 0 && Number.isFinite(receipt.receivedAt)
-          && receipt.text === record.text && receipt.title === record.title && receipt.url === record.url;
-        const filesReceived = receipt && Array.isArray(receipt.files) && receipt.files.length === record.files.length
-          && !receipt.skipped?.length && receipt.files.every((file, index) => file && typeof file.name === "string"
-            && typeof file.path === "string" && file.path.length > 0 && typeof file.mediaType === "string"
-            && file.bytes === record.files[index]!.size);
+        const metadataReceived =
+          receipt &&
+          typeof receipt.id === "string" &&
+          receipt.id.length > 0 &&
+          typeof receipt.dir === "string" &&
+          receipt.dir.length > 0 &&
+          Number.isFinite(receipt.receivedAt) &&
+          receipt.text === record.text &&
+          receipt.title === record.title &&
+          receipt.url === record.url;
+        const filesReceived =
+          receipt &&
+          Array.isArray(receipt.files) &&
+          receipt.files.length === record.files.length &&
+          !receipt.skipped?.length &&
+          receipt.files.every(
+            (file, index) =>
+              file &&
+              typeof file.name === "string" &&
+              typeof file.path === "string" &&
+              file.path.length > 0 &&
+              typeof file.mediaType === "string" &&
+              file.bytes === record.files[index]!.size,
+          );
         if (!metadataReceived || !filesReceived) {
-          setError("The server did not acknowledge every original. Your share is kept on this device.");
+          setError(
+            "The server did not acknowledge every original. Your share is kept on this device.",
+          );
           return;
         }
 
         const retireReview = async () => {
-          await shareReviewPartition(root).write([{ delete: `${SHARE_REVIEW_PREFIX}${record.id}` }]);
+          await shareReviewPartition(root).write([
+            { delete: `${SHARE_REVIEW_PREFIX}${record.id}` },
+          ]);
           if (signal.aborted) return;
           remove(record.id);
           dropShareClaim(record.id);
@@ -238,7 +303,7 @@ export function useShareIntake(): {
         chat.clearMessages();
         // Ownership of the preview URLs transfers to the message here — the
         // chat store revokes them. Nothing below may revoke them again.
-        const trackFiles = outcome.result.files.filter(file => file.detected && file.summary);
+        const trackFiles = outcome.result.files.filter((file) => file.detected && file.summary);
         chat.addUserMessage(
           null,
           prompt,
@@ -250,7 +315,7 @@ export function useShareIntake(): {
               }))
             : undefined,
           { requestId },
-          trackFiles.length ? trackFiles : undefined
+          trackFiles.length ? trackFiles : undefined,
         );
         chat.startAssistantMessage(null, undefined, requestId);
         // A delayed share announcement must follow this transcript even when
@@ -259,15 +324,23 @@ export function useShareIntake(): {
 
         // A websocket send is not durable admission. Keep the confirmed
         // account review until the host names its bound filing session.
-        const admission = new Promise<boolean>(resolve => {
-          const finish = (accepted: boolean) => { stopChat(); stopConnection(); signal.removeEventListener("abort", aborted); clearTimeout(timer); resolve(accepted); };
+        const admission = new Promise<boolean>((resolve) => {
+          const finish = (accepted: boolean) => {
+            stopChat();
+            stopConnection();
+            signal.removeEventListener("abort", aborted);
+            clearTimeout(timer);
+            resolve(accepted);
+          };
           const check = () => {
             const receipt = root.stores.chat.getState().chatReceipts[requestId];
             if (receipt) finish(receipt.state === "accepted" && !!receipt.sessionId);
           };
           const aborted = () => finish(false);
           const stopChat = root.stores.chat.subscribe(check);
-          const stopConnection = root.stores.connection.subscribe(state => { if (state.wsStatus !== "connected") finish(false); });
+          const stopConnection = root.stores.connection.subscribe((state) => {
+            if (state.wsStatus !== "connected") finish(false);
+          });
           const timer = setTimeout(() => finish(false), 10_000);
           signal.addEventListener("abort", aborted, { once: true });
         });
@@ -277,10 +350,10 @@ export function useShareIntake(): {
           requestId,
           draftId,
           text: prompt,
-          ...(trackFiles.length ? { files: trackFiles.map(file => ({ kind: "file" as const, path: file.path })) } : {}),
-          ...(attachments.length
-            ? { attachments: attachments.map((a) => a.attachment) }
+          ...(trackFiles.length
+            ? { files: trackFiles.map((file) => ({ kind: "file" as const, path: file.path })) }
             : {}),
+          ...(attachments.length ? { attachments: attachments.map((a) => a.attachment) } : {}),
           ...(detectClientEnvironment() ? { client: detectClientEnvironment() } : {}),
           source: "typed",
         });
@@ -292,7 +365,9 @@ export function useShareIntake(): {
           if (owner.aborted || session.controller.signal.aborted) return;
           root.stores.chat.getState().withdrawSend(null, requestId);
           if (!canUpload()) session.waiting = record;
-          setError("Filing was not confirmed. Your share is kept on this device; try again when connected.");
+          setError(
+            "Filing was not confirmed. Your share is kept on this device; try again when connected.",
+          );
           return;
         }
         await retireReview();
@@ -300,20 +375,27 @@ export function useShareIntake(): {
         // A recovered existing binding has no new-draft announcement: open it
         // only while this share still owns the view, never after navigation.
         const current = root.stores.chat.getState();
-        if (!signal.aborted && acceptedSession && current.activeSessionId === null && current.pendingDraftId === draftId) openSession(acceptedSession);
-
+        if (
+          !signal.aborted &&
+          acceptedSession &&
+          current.activeSessionId === null &&
+          current.pendingDraftId === draftId
+        )
+          openSession(acceptedSession);
       } catch (err) {
-        if (!signal.aborted) setError(err instanceof Error ? err.message : "Could not complete shared content intake");
+        if (!signal.aborted)
+          setError(err instanceof Error ? err.message : "Could not complete shared content intake");
       } finally {
         detach();
         if (session.activeUpload?.controller === controller) session.activeUpload = null;
         if (!session.controller.signal.aborted) {
           setBusy(false);
-          if (session.waiting || session.pending.size) root.stores.share.getState().setPhase("paused");
+          if (session.waiting || session.pending.size)
+            root.stores.share.getState().setPhase("paused");
         }
       }
     },
-    [remove, setBusy, setError, setNotes, root, canUpload, openSession]
+    [remove, setBusy, setError, setNotes, root, canUpload, openSession],
   );
 
   // Only a share the reader already confirmed may resume automatically.
@@ -321,20 +403,32 @@ export function useShareIntake(): {
     const connectionChanged = () => {
       const session = reviewSession.current;
       if (!session || session.controller.signal.aborted) return;
-      const online = root.stores.connection.getState().wsStatus === "connected" && navigator.onLine !== false;
+      const online =
+        root.stores.connection.getState().wsStatus === "connected" && navigator.onLine !== false;
       const active = session.activeUpload;
       if (!online && active) {
         session.waiting = active.record;
         active.controller.abort();
         setError("Waiting for connection. Your confirmed share will resume automatically.");
       }
-      const record = session.waiting ?? root.stores.share.getState().queue.find(item => session.pending.has(item.id));
-      if (online && record && !root.stores.share.getState().busy && root.stores.share.getState().queue.some(item => item.id === record.id)) void confirm(record);
+      const record =
+        session.waiting ??
+        root.stores.share.getState().queue.find((item) => session.pending.has(item.id));
+      if (
+        online &&
+        record &&
+        !root.stores.share.getState().busy &&
+        root.stores.share.getState().queue.some((item) => item.id === record.id)
+      )
+        void confirm(record);
     };
     connectionChanged();
     window.addEventListener("online", connectionChanged);
     window.addEventListener("offline", connectionChanged);
-    return () => { window.removeEventListener("online", connectionChanged); window.removeEventListener("offline", connectionChanged); };
+    return () => {
+      window.removeEventListener("online", connectionChanged);
+      window.removeEventListener("offline", connectionChanged);
+    };
   }, [root, wsStatus, busy, queue, confirm, setError]);
 
   const dismiss = useCallback(
@@ -346,16 +440,24 @@ export function useShareIntake(): {
       if (session.activeUpload?.record.id === record.id) session.activeUpload.controller.abort();
       void (async () => {
         try {
-          await shareReviewPartition(root).write([{ delete: `${SHARE_REVIEW_PREFIX}${record.id}` }]);
+          await shareReviewPartition(root).write([
+            { delete: `${SHARE_REVIEW_PREFIX}${record.id}` },
+          ]);
           remove(record.id);
           dropShareClaim(record.id);
           session.owners.get(record.id)?.();
           session.owners.delete(record.id);
           setError(null);
-        } catch (err) { setError(err instanceof Error ? err.message : "Could not dismiss this share. The original is kept."); }
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not dismiss this share. The original is kept.",
+          );
+        }
       })();
     },
-    [root, remove, setError]
+    [root, remove, setError],
   );
 
   return { confirm, dismiss };

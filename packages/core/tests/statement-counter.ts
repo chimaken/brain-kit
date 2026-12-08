@@ -20,20 +20,35 @@ export function countExecutions(db: Database): { count: () => number; restore: (
     for (const method of METHODS) {
       const original = (statement as any)[method];
       originals[method] = original;
-      (statement as any)[method] = function (this: unknown, ...args: unknown[]) { executions++; return original.apply(statement, args); };
+      (statement as any)[method] = function (this: unknown, ...args: unknown[]) {
+        executions++;
+        return original.apply(statement, args);
+      };
     }
     wrapped.set(statement, originals);
     return statement;
   };
-  db.prepare = ((...args: Parameters<typeof prepare>) => counted(prepare.apply(db, args) as Statement)) as typeof prepare;
-  db.query = ((...args: Parameters<typeof query>) => counted(query.apply(db, args) as Statement)) as typeof query;
-  db.run = ((...args: Parameters<typeof run>) => { executions++; return run.apply(db, args); }) as typeof run;
-  db.exec = ((...args: Parameters<typeof exec>) => { executions++; return exec.apply(db, args); }) as typeof exec;
+  db.prepare = ((...args: Parameters<typeof prepare>) =>
+    counted(prepare.apply(db, args) as Statement)) as typeof prepare;
+  db.query = ((...args: Parameters<typeof query>) =>
+    counted(query.apply(db, args) as Statement)) as typeof query;
+  db.run = ((...args: Parameters<typeof run>) => {
+    executions++;
+    return run.apply(db, args);
+  }) as typeof run;
+  db.exec = ((...args: Parameters<typeof exec>) => {
+    executions++;
+    return exec.apply(db, args);
+  }) as typeof exec;
   return {
     count: () => executions,
     restore: () => {
-      db.prepare = prepare; db.query = query; db.run = run; db.exec = exec;
-      for (const [statement, originals] of wrapped) for (const method of METHODS) (statement as any)[method] = originals[method];
+      db.prepare = prepare;
+      db.query = query;
+      db.run = run;
+      db.exec = exec;
+      for (const [statement, originals] of wrapped)
+        for (const method of METHODS) (statement as any)[method] = originals[method];
       wrapped.clear();
     },
   };

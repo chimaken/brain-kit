@@ -74,7 +74,9 @@ export const Tinted = Default.extend({
     await expect(overflowing(block)).toEqual([]);
     await expect(block.scrollWidth).toBeLessThanOrEqual(block.clientWidth + 1);
     const long = rows[3]!;
-    await expect(long.getBoundingClientRect().height).toBeGreaterThan(rows[0]!.getBoundingClientRect().height * 1.5);
+    await expect(long.getBoundingClientRect().height).toBeGreaterThan(
+      rows[0]!.getBoundingClientRect().height * 1.5,
+    );
     // The sign column is the same 8px on every row, so the text column starts
     // at one x whether the row wrapped or not — the hanging indent.
     for (const row of rows) {

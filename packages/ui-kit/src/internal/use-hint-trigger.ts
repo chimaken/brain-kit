@@ -28,16 +28,36 @@ export function useHintTrigger<T extends HTMLElement = HTMLButtonElement>() {
   const pointerAtOpen = useRef(false);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
 
-  const clear = () => { clearTimeout(pending.current); };
-  const hide = () => { clear(); setShown(false); };
-  const enter = () => { clear(); suppressed.current = false; pending.current = setTimeout(() => { if (!suppressed.current && !open) setShown(true); }, 300); };
-  const leave = () => { clear(); pending.current = setTimeout(() => { if (!hovered.current && trigger.current?.ownerDocument.activeElement !== trigger.current) setShown(false); }, 150); };
+  const clear = () => {
+    clearTimeout(pending.current);
+  };
+  const hide = () => {
+    clear();
+    setShown(false);
+  };
+  const enter = () => {
+    clear();
+    suppressed.current = false;
+    pending.current = setTimeout(() => {
+      if (!suppressed.current && !open) setShown(true);
+    }, 300);
+  };
+  const leave = () => {
+    clear();
+    pending.current = setTimeout(() => {
+      if (!hovered.current && trigger.current?.ownerDocument.activeElement !== trigger.current)
+        setShown(false);
+    }, 150);
+  };
   useEffect(() => () => clearTimeout(pending.current), []);
   useEffect(() => {
     if (!open) return;
     const doc = trigger.current?.ownerDocument;
     if (!doc) return;
-    const move = (event: globalThis.PointerEvent) => { if (event.pointerType !== "touch") lastPointer.current = { x: event.clientX, y: event.clientY }; };
+    const move = (event: globalThis.PointerEvent) => {
+      if (event.pointerType !== "touch")
+        lastPointer.current = { x: event.clientX, y: event.clientY };
+    };
     doc.addEventListener("pointermove", move, true);
     return () => doc.removeEventListener("pointermove", move, true);
   }, [open]);
@@ -60,38 +80,88 @@ export function useHintTrigger<T extends HTMLElement = HTMLButtonElement>() {
       const hint = tooltip.current!.getBoundingClientRect();
       const left = Math.max(16, Math.min(box.left, win.innerWidth - hint.width - 16));
       const above = box.top - hint.height - 8;
-      const top = Math.max(8, Math.min(above >= 8 ? above : box.bottom + 8, win.innerHeight - hint.height - 8));
+      const top = Math.max(
+        8,
+        Math.min(above >= 8 ? above : box.bottom + 8, win.innerHeight - hint.height - 8),
+      );
       setPosition({ left, top });
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      suppressed.current = true; clearTimeout(pending.current); setShown(false);
-      event.preventDefault(); event.stopPropagation();
+      suppressed.current = true;
+      clearTimeout(pending.current);
+      setShown(false);
+      event.preventDefault();
+      event.stopPropagation();
     };
     place();
     win.addEventListener("resize", place);
     doc.addEventListener("scroll", place, true);
     doc.addEventListener("keydown", escape, true);
-    return () => { win.removeEventListener("resize", place); doc.removeEventListener("scroll", place, true); doc.removeEventListener("keydown", escape, true); };
+    return () => {
+      win.removeEventListener("resize", place);
+      doc.removeEventListener("scroll", place, true);
+      doc.removeEventListener("keydown", escape, true);
+    };
   }, [shown]);
 
   return {
-    trigger, tooltip, shown, setShown, open, setOpen, position,
-    clearSkipFocus: () => { skipFocus.current = false; },
+    trigger,
+    tooltip,
+    shown,
+    setShown,
+    open,
+    setOpen,
+    position,
+    clearSkipFocus: () => {
+      skipFocus.current = false;
+    },
     /** Spread on the trigger; a component that also reacts to focus calls `onFocus` itself. */
     triggerProps: {
-      onPointerEnter: (event: PointerEvent) => { if (event.pointerType !== "touch") { hovered.current = true; if (!rearm.current) enter(); } },
-      onPointerLeave: () => { hovered.current = false; rearm.current = false; leave(); },
-      onFocus: () => { if (skipFocus.current) { skipFocus.current = false; return; } enter(); },
+      onPointerEnter: (event: PointerEvent) => {
+        if (event.pointerType !== "touch") {
+          hovered.current = true;
+          if (!rearm.current) enter();
+        }
+      },
+      onPointerLeave: () => {
+        hovered.current = false;
+        rearm.current = false;
+        leave();
+      },
+      onFocus: () => {
+        if (skipFocus.current) {
+          skipFocus.current = false;
+          return;
+        }
+        enter();
+      },
       onBlur: leave,
     },
     /** Spread on the tooltip, so moving onto it keeps it shown. */
     tooltipProps: {
-      onPointerEnter: () => { hovered.current = true; clear(); },
-      onPointerLeave: () => { hovered.current = false; leave(); },
+      onPointerEnter: () => {
+        hovered.current = true;
+        clear();
+      },
+      onPointerLeave: () => {
+        hovered.current = false;
+        leave();
+      },
     },
-    openDetails: () => { hide(); suppressed.current = true; pointerAtOpen.current = hovered.current; lastPointer.current = null; setOpen(true); },
+    openDetails: () => {
+      hide();
+      suppressed.current = true;
+      pointerAtOpen.current = hovered.current;
+      lastPointer.current = null;
+      setOpen(true);
+    },
     // Hover rearms only when details close under a resting pointer (#4727, #4935).
-    closeDetails: () => { suppressed.current = true; skipFocus.current = true; rearm.current = pointerOnTrigger(); setOpen(false); },
+    closeDetails: () => {
+      suppressed.current = true;
+      skipFocus.current = true;
+      rearm.current = pointerOnTrigger();
+      setOpen(false);
+    },
   };
 }

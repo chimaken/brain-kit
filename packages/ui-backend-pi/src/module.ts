@@ -12,7 +12,14 @@ import { hasStoredCredential } from "./auth.js";
 import { createPiBackend } from "./backend.js";
 import type { PiProfile } from "./backend-options.js";
 import { assertPiSdks } from "./version-requirements.js";
-import { blockingPiConfiguration, describePiExtensionFindings, gateUnsupportedConfiguration, inspectPiExtensions, PI_EXTENSIONS_ENV, unsupportedConfigurationMessage } from "./extension-inspection.js";
+import {
+  blockingPiConfiguration,
+  describePiExtensionFindings,
+  gateUnsupportedConfiguration,
+  inspectPiExtensions,
+  PI_EXTENSIONS_ENV,
+  unsupportedConfigurationMessage,
+} from "./extension-inspection.js";
 
 /** The host's `BRAIN_UI_PI_EXTENSIONS` choice, parsed into agent config (#3658). */
 function discoversExtensions(config: Readonly<Record<string, unknown>>): boolean {
@@ -29,7 +36,7 @@ function failure(error: BackendProfileError): BackendProfileParseResult {
 
 function parseProfiles(
   raw: string | null,
-  context: BackendProfileSchemaContext
+  context: BackendProfileSchemaContext,
 ): BackendProfileParseResult {
   if (!raw) return { ok: true, profiles: [] };
   let inputs: unknown;
@@ -50,11 +57,9 @@ function parseProfiles(
     });
   }
 
-  const occupied = new Map(
-    context.occupiedProfiles.map((profile) => [profile.id, profile.source])
-  );
+  const occupied = new Map(context.occupiedProfiles.map((profile) => [profile.id, profile.source]));
   const inactiveClaudeRaw = context.inactiveRosters?.find(
-    (roster) => roster.backendId === "claude"
+    (roster) => roster.backendId === "claude",
   )?.raw;
   if (inactiveClaudeRaw) {
     try {
@@ -101,9 +106,7 @@ function parseProfiles(
       return failure({
         code: "duplicate_id",
         profileId: input.id,
-        message:
-          `${PROFILE_SOURCE} id "${input.id}" collides with a ` +
-          `${occupiedSource} entry.`,
+        message: `${PROFILE_SOURCE} id "${input.id}" collides with a ` + `${occupiedSource} entry.`,
       });
     }
     if (seen.has(input.id)) {
@@ -114,10 +117,7 @@ function parseProfiles(
       });
     }
     seen.add(input.id);
-    if (
-      input.thinkingLevel !== undefined &&
-      !isThinkingLevel(input.thinkingLevel)
-    ) {
+    if (input.thinkingLevel !== undefined && !isThinkingLevel(input.thinkingLevel)) {
       return failure({
         code: "invalid_entry",
         profileId: input.id,
@@ -162,11 +162,21 @@ export const backendModule: BackendModule = defineBackendModule({
     const mode = discover ? "discover" : "curated";
     const inspection = await inspectPiExtensions(context.brainPath);
     const blocking = blockingPiConfiguration(inspection, discover);
-    if (blocking) context.log?.("warn", `pi profiles are unavailable: ${unsupportedConfigurationMessage(blocking, discover)}`, { "pi.extensions": mode });
-    const inactive = !discover && inspection.ok ? inspection.findings.filter(finding => !finding.missing) : [];
+    if (blocking)
+      context.log?.(
+        "warn",
+        `pi profiles are unavailable: ${unsupportedConfigurationMessage(blocking, discover)}`,
+        { "pi.extensions": mode },
+      );
+    const inactive =
+      !discover && inspection.ok ? inspection.findings.filter((finding) => !finding.missing) : [];
     if (inactive.length > 0) {
-      context.log?.("warn", `pi extensions are installed but inactive; turns use the curated tools: ${describePiExtensionFindings({ ok: true, findings: inactive })}. ` +
-        `Managed input-safety collection does not support loaded Pi extensions (${PI_EXTENSIONS_ENV}=curated).`, { "pi.extensions": mode });
+      context.log?.(
+        "warn",
+        `pi extensions are installed but inactive; turns use the curated tools: ${describePiExtensionFindings({ ok: true, findings: inactive })}. ` +
+          `Managed input-safety collection does not support loaded Pi extensions (${PI_EXTENSIONS_ENV}=curated).`,
+        { "pi.extensions": mode },
+      );
     }
     return { sdk };
   },
@@ -189,21 +199,27 @@ export const backendModule: BackendModule = defineBackendModule({
         const overrides = context.settings.getThinkingOverrides?.() ?? {};
         return profiles.map((profile) => {
           const override = overrides[profile.id];
-          return isThinkingLevel(override)
-            ? { ...profile, thinkingLevel: override }
-            : profile;
+          return isThinkingLevel(override) ? { ...profile, thinkingLevel: override } : profile;
         });
       };
-      const turnTempBytes = typeof context.config.turnTempBytes === "number" ? context.config.turnTempBytes : undefined;
-      const turnTempBudgetBytes = typeof context.config.turnTempBudgetBytes === "number" ? context.config.turnTempBudgetBytes : undefined;
+      const turnTempBytes =
+        typeof context.config.turnTempBytes === "number" ? context.config.turnTempBytes : undefined;
+      const turnTempBudgetBytes =
+        typeof context.config.turnTempBudgetBytes === "number"
+          ? context.config.turnTempBudgetBytes
+          : undefined;
       const piBackend = createPiBackend({
         exec: context.exec,
         ...(context.maintenance ? { maintenance: context.maintenance } : {}),
         brainPath: context.brainPath,
         loadExtensions: discoversExtensions(context.config),
-        turnTemp: { ...(turnTempBytes !== undefined ? { allowanceBytes: turnTempBytes } : {}),
-          ...(turnTempBudgetBytes !== undefined ? { budgetBytes: turnTempBudgetBytes } : {}) },
-        ...(context.versionRequirements ? { versionRequirements: context.versionRequirements } : {}),
+        turnTemp: {
+          ...(turnTempBytes !== undefined ? { allowanceBytes: turnTempBytes } : {}),
+          ...(turnTempBudgetBytes !== undefined ? { budgetBytes: turnTempBudgetBytes } : {}),
+        },
+        ...(context.versionRequirements
+          ? { versionRequirements: context.versionRequirements }
+          : {}),
         ...(profiles.length > 0 ? { profiles: withOverrides } : {}),
         ...(context.confirmBashPatterns !== null
           ? { confirmBashPatterns: context.confirmBashPatterns }
@@ -211,7 +227,11 @@ export const backendModule: BackendModule = defineBackendModule({
         ...(context.log ? { log: context.log } : {}),
       });
       // Every hosted Pi turn passes the configuration gate (#3658).
-      const backend = gateUnsupportedConfiguration(piBackend, context.brainPath, discoversExtensions(context.config));
+      const backend = gateUnsupportedConfiguration(
+        piBackend,
+        context.brainPath,
+        discoversExtensions(context.config),
+      );
       let credentialCache: { at: number; value: boolean } | null = null;
       const hasCredential = (): boolean => {
         if (credentialCache && Date.now() - credentialCache.at < CREDENTIAL_MEMO_MS) {

@@ -27,7 +27,13 @@ import { join, resolve } from "path";
 import type { HygieneCandidate, HygieneFinding, HygieneSeverity } from "./hygiene.js";
 import { resolveEnv } from "../config/env.js";
 import { isMediaPath, type MediaPolicy } from "./media.js";
-import { mediaReferenceLimits, referenceDigest, scanMediaReferences, type MediaReferenceScan, type MediaReferenceScanOptions } from "./media-references.js";
+import {
+  mediaReferenceLimits,
+  referenceDigest,
+  scanMediaReferences,
+  type MediaReferenceScan,
+  type MediaReferenceScanOptions,
+} from "./media-references.js";
 import { readScratchPinSnapshot, SCRATCH_PINS_FILE } from "./scratch.js";
 import type { AssessedFile } from "./sync/artifacts.js";
 import { assess } from "./sync/assess.js";
@@ -97,8 +103,15 @@ export function readScratchPins(root: string, limit = DEFAULT_PINNED_PATH_LIMIT)
     }
   }
   const paths = [...byPath.keys()].sort();
-  const sessions = new Map(paths.slice(0, limit).map((path) => [path, [...byPath.get(path)!].sort()] as const));
-  return { state: snapshot.ready ? "complete" : "incomplete", sessions, observed: paths.length, limit };
+  const sessions = new Map(
+    paths.slice(0, limit).map((path) => [path, [...byPath.get(path)!].sort()] as const),
+  );
+  return {
+    state: snapshot.ready ? "complete" : "incomplete",
+    sessions,
+    observed: paths.length,
+    limit,
+  };
 }
 
 export type MediaClass = "MEDIA" | "LARGE";
@@ -166,13 +179,17 @@ function pinnedEntry(root: string, path: string): "file" | "symlink" | null {
 function digest(root: string, path: string): { sha256: string; bytes: number } | null {
   let fd: number | null = null;
   try {
-    fd = openSync(resolve(root, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = openSync(
+      resolve(root, path),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
     const stat = fstatSync(fd);
     if (!stat.isFile()) return null;
     const hash = createHash("sha256");
     const buffer = Buffer.alloc(1024 * 1024);
     let read: number;
-    while ((read = readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, read));
+    while ((read = readSync(fd, buffer, 0, buffer.length, null)) > 0)
+      hash.update(buffer.subarray(0, read));
     return { sha256: hash.digest("hex"), bytes: stat.size };
   } catch {
     return null;
@@ -201,7 +218,13 @@ function policyEntries(path: string, policy: MediaPolicy): string[] {
  * that does not ignore scratch commits it like any other file); a pinned
  * path assessment did not see is `scratch`. Items are in path order.
  */
-export function mediaInventory(root: string, policy: MediaPolicy, assessed: readonly AssessedFile[], pins: ScratchPins, references: MediaReferenceScanOptions = {}): MediaInventory {
+export function mediaInventory(
+  root: string,
+  policy: MediaPolicy,
+  assessed: readonly AssessedFile[],
+  pins: ScratchPins,
+  references: MediaReferenceScanOptions = {},
+): MediaInventory {
   const items = new Map<string, MediaItem>();
   for (const file of assessed) {
     if ((file.class !== "MEDIA" && file.class !== "LARGE") || file.status === "D") continue;
@@ -215,7 +238,7 @@ export function mediaInventory(root: string, policy: MediaPolicy, assessed: read
       bytes,
       sha256: read?.sha256 ?? "unreadable",
       policy: policyEntries(file.path, policy),
-      pins: pins.state === "unknown" ? [] : pins.sessions.get(file.path) ?? [],
+      pins: pins.state === "unknown" ? [] : (pins.sessions.get(file.path) ?? []),
       refs: "",
     });
   }
@@ -230,14 +253,29 @@ export function mediaInventory(root: string, policy: MediaPolicy, assessed: read
       if (!read) continue;
       const classes = classesOf(path, read.bytes, policy);
       if (classes.length === 0) continue;
-      items.set(path, { path, source: "scratch", classes, bytes: read.bytes, sha256: read.sha256, policy: policyEntries(path, policy), pins: keys, refs: "" });
+      items.set(path, {
+        path,
+        source: "scratch",
+        classes,
+        bytes: read.bytes,
+        sha256: read.sha256,
+        policy: policyEntries(path, policy),
+        pins: keys,
+        refs: "",
+      });
     }
   }
   const scan = scanMediaReferences(root, [...items.keys()], references);
   for (const item of items.values()) item.refs = referenceDigest(scan, item.path);
   return {
     items: [...items.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
-    links: { state: pins.state, observed: pins.observed, limit: pins.limit, tooLarge: pins.observed > pins.limit, symlinks },
+    links: {
+      state: pins.state,
+      observed: pins.observed,
+      limit: pins.limit,
+      tooLarge: pins.observed > pins.limit,
+      symlinks,
+    },
     references: scan,
   };
 }
@@ -258,28 +296,40 @@ function size(bytes: number): string {
  * `scratch-media`/`scratch-large`, which is how the count tells it apart.
  */
 export function mediaCandidates(inventory: MediaInventory): HygieneCandidate[] {
-  return inventory.items.flatMap((item) => item.classes.map((klass): HygieneCandidate => ({
-    category: MEDIA_CATEGORY,
-    path: item.path,
-    evidence: item.path,
-    message: item.source === "scratch"
-      ? `Media linked from ${item.pins.length} conversation${item.pins.length === 1 ? "" : "s"} awaits a decision (${size(item.bytes)})`
-      : `Media awaits a decision before it is committed (${size(item.bytes)})`,
-    source: { source: "hygiene", name: `${item.source === "scratch" ? "scratch-" : ""}${klass.toLowerCase()}`, severity: SEVERITY[klass] },
-    facts: {
-      sha256: item.sha256,
-      bytes: String(item.bytes),
-      classes: item.classes.join(","),
-      policy: item.policy.join("\n"),
-      refs: item.refs,
-      pins: item.pins.join("\n"),
-    },
-  })));
+  return inventory.items.flatMap((item) =>
+    item.classes.map((klass): HygieneCandidate => ({
+      category: MEDIA_CATEGORY,
+      path: item.path,
+      evidence: item.path,
+      message:
+        item.source === "scratch"
+          ? `Media linked from ${item.pins.length} conversation${item.pins.length === 1 ? "" : "s"} awaits a decision (${size(item.bytes)})`
+          : `Media awaits a decision before it is committed (${size(item.bytes)})`,
+      source: {
+        source: "hygiene",
+        name: `${item.source === "scratch" ? "scratch-" : ""}${klass.toLowerCase()}`,
+        severity: SEVERITY[klass],
+      },
+      facts: {
+        sha256: item.sha256,
+        bytes: String(item.bytes),
+        classes: item.classes.join(","),
+        policy: item.policy.join("\n"),
+        refs: item.refs,
+        pins: item.pins.join("\n"),
+      },
+    })),
+  );
 }
 
 /** Whether a finding is media the routine count includes: one assessment reported. */
 export function countedMedia(finding: Pick<HygieneFinding, "category" | "sources">): boolean {
-  return finding.category === MEDIA_CATEGORY && finding.sources.some((s) => s.source === "hygiene" && (s.name === "media" || s.name === "large"));
+  return (
+    finding.category === MEDIA_CATEGORY &&
+    finding.sources.some(
+      (s) => s.source === "hygiene" && (s.name === "media" || s.name === "large"),
+    )
+  );
 }
 
 /**
@@ -295,6 +345,7 @@ export function buildMediaInventory(root: string, policy: MediaPolicy): MediaInv
   const env = resolveEnv();
   const limit = pinnedPathLimit(env.mediaPinnedPathLimit);
   const limits = mediaReferenceLimits(env.mediaReferenceLimits);
-  const assessed = git(root, ["rev-parse", "--is-inside-work-tree"]).stdout === "true" ? assess(root, policy) : [];
+  const assessed =
+    git(root, ["rev-parse", "--is-inside-work-tree"]).stdout === "true" ? assess(root, policy) : [];
   return mediaInventory(root, policy, assessed, readScratchPins(root, limit), { limits });
 }

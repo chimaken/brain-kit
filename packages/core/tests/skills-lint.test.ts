@@ -64,14 +64,16 @@ describe("lint rules — one fixture per rule", () => {
     const s = mkSkill("wrong-dir", { name: "right-name", description: "d" });
     const findings = lintSkills([s]);
     expect(findings).toContainEqual(
-      expect.objectContaining({ rule: "name-matches-dir", severity: "error" })
+      expect.objectContaining({ rule: "name-matches-dir", severity: "error" }),
     );
   });
 
   test("missing description → error", () => {
     const s = mkSkill("nodesc", { name: "nodesc" });
     const findings = lintSkills([s]);
-    expect(findings).toContainEqual(expect.objectContaining({ rule: "frontmatter", severity: "error" }));
+    expect(findings).toContainEqual(
+      expect.objectContaining({ rule: "frontmatter", severity: "error" }),
+    );
   });
 
   test("Claude-only tool in body → error", () => {
@@ -82,7 +84,7 @@ describe("lint rules — one fixture per rule", () => {
     });
     const findings = lintSkills([s]);
     expect(findings).toContainEqual(
-      expect.objectContaining({ rule: "claude-only-tool", severity: "error" })
+      expect.objectContaining({ rule: "claude-only-tool", severity: "error" }),
     );
   });
 
@@ -102,7 +104,7 @@ describe("lint rules — one fixture per rule", () => {
       body: "Claude should read the file before editing.",
     });
     expect(lintSkills([s])).toContainEqual(
-      expect.objectContaining({ rule: "acting-agent", severity: "warning" })
+      expect.objectContaining({ rule: "acting-agent", severity: "warning" }),
     );
   });
 
@@ -229,7 +231,9 @@ describe("lint rules — one fixture per rule", () => {
     const a = mkSkill("a-ok", { name: "a-ok", description: "d", body: shellBlock("brain add") });
     const b = mkSkill("b-bad", { name: "b-bad", description: "d", body: "Claude should do it." });
     const findings = lintSkills([a, b]);
-    expect(findings).toContainEqual(expect.objectContaining({ skill: "b-bad", rule: "acting-agent", severity: "warning" }));
+    expect(findings).toContainEqual(
+      expect.objectContaining({ skill: "b-bad", rule: "acting-agent", severity: "warning" }),
+    );
     expect(findings.filter((f) => f.skill !== "b-bad")).toEqual([]);
   });
 });
@@ -254,7 +258,7 @@ describe("manual-only-policy — disable-model-invocation vs agents/openai.yaml"
   test("manual-only skill whose yaml allows implicit invocation → warning", () => {
     const s = withYaml(
       mkSkill("manual", { name: "manual", description: "d", extraFm: manualOnly }),
-      "policy:\n  allow_implicit_invocation: true\n"
+      "policy:\n  allow_implicit_invocation: true\n",
     );
     expect(policy(s).map((f) => f.severity)).toEqual(["warning"]);
   });
@@ -262,7 +266,7 @@ describe("manual-only-policy — disable-model-invocation vs agents/openai.yaml"
   test("yaml forbids implicit invocation but the frontmatter does not → warning", () => {
     const s = withYaml(
       mkSkill("auto", { name: "auto", description: "d" }),
-      "policy:\n  allow_implicit_invocation: false\n"
+      "policy:\n  allow_implicit_invocation: false\n",
     );
     const found = policy(s);
     expect(found.map((f) => f.severity)).toEqual(["warning"]);
@@ -272,7 +276,7 @@ describe("manual-only-policy — disable-model-invocation vs agents/openai.yaml"
   test("an unparseable yaml → warning", () => {
     const s = withYaml(
       mkSkill("manual", { name: "manual", description: "d", extraFm: manualOnly }),
-      "policy: [unclosed\n"
+      "policy: [unclosed\n",
     );
     expect(policy(s)[0].message).toContain("could not be parsed");
   });
@@ -280,7 +284,7 @@ describe("manual-only-policy — disable-model-invocation vs agents/openai.yaml"
   test("agreeing flag and yaml, or neither → no finding", () => {
     const agreeing = withYaml(
       mkSkill("manual", { name: "manual", description: "d", extraFm: manualOnly }),
-      "policy:\n  allow_implicit_invocation: false\n"
+      "policy:\n  allow_implicit_invocation: false\n",
     );
     const neither = mkSkill("auto", { name: "auto", description: "d" });
     expect(policy(agreeing)).toEqual([]);
@@ -289,7 +293,8 @@ describe("manual-only-policy — disable-model-invocation vs agents/openai.yaml"
 });
 
 describe("manual-only-without-flag — a description that says manual-only", () => {
-  const found = (s: SkillManifest) => lintSkills([s]).filter((f) => f.rule === "manual-only-without-flag");
+  const found = (s: SkillManifest) =>
+    lintSkills([s]).filter((f) => f.rule === "manual-only-without-flag");
   const description = "Deploys the site. MANUAL INVOCATION ONLY: run it when the user asks.";
 
   test("without disable-model-invocation → warning naming the cost and the fix", () => {
@@ -317,7 +322,9 @@ describe("manual-only-without-flag — a description that says manual-only", () 
     "Do not invoke this skill automatically.",
   ]) {
     test(`"${phrase}" is recognised`, () => {
-      expect(found(mkSkill("deploy", { name: "deploy", description: `Deploys the site. ${phrase}` }))).toHaveLength(1);
+      expect(
+        found(mkSkill("deploy", { name: "deploy", description: `Deploys the site. ${phrase}` })),
+      ).toHaveLength(1);
     });
   }
 
@@ -352,7 +359,10 @@ describe("manual-only-without-flag — a description that says manual-only", () 
   }
 
   test("a description that only mentions manual steps is not judged", () => {
-    const s = mkSkill("deploy", { name: "deploy", description: "Use when a deploy needs manual steps." });
+    const s = mkSkill("deploy", {
+      name: "deploy",
+      description: "Use when a deploy needs manual steps.",
+    });
     expect(found(s)).toEqual([]);
   });
 });

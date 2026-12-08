@@ -7,14 +7,14 @@ import type { RawJob } from "../src/types";
 describe("normalizeTitle", () => {
   test("keeps seniority tokens (Senior vs Junior must not collapse)", () => {
     expect(normalizeTitle("Senior Software Engineer")).not.toBe(
-      normalizeTitle("Junior Software Engineer")
+      normalizeTitle("Junior Software Engineer"),
     );
     expect(normalizeTitle("Staff Engineer")).not.toBe(normalizeTitle("Principal Engineer"));
   });
 
   test("keeps parenthetical role qualifiers (Frontend vs Backend must not collapse)", () => {
     expect(normalizeTitle("Software Engineer (Frontend)")).not.toBe(
-      normalizeTitle("Software Engineer (Backend)")
+      normalizeTitle("Software Engineer (Backend)"),
     );
   });
 
@@ -28,13 +28,13 @@ describe("normalizeTitle", () => {
 describe("computeFingerprint", () => {
   test("senior vs junior at the same company do not collide", () => {
     expect(computeFingerprint("Ithaca Fleet", "Senior Engineer")).not.toBe(
-      computeFingerprint("Ithaca Fleet", "Junior Engineer")
+      computeFingerprint("Ithaca Fleet", "Junior Engineer"),
     );
   });
 
   test("same job cross-source still collides (dedup keeps working)", () => {
     expect(computeFingerprint("Ithaca Fleet Inc.", "Senior Platform Engineer")).toBe(
-      computeFingerprint("Ithaca Fleet", "Senior Platform Engineer - Remote")
+      computeFingerprint("Ithaca Fleet", "Senior Platform Engineer - Remote"),
     );
   });
 
@@ -62,7 +62,12 @@ describe("runDedup integration", () => {
     const db = openDatabase(":memory:");
 
     const jobs: RawJob[] = [
-      { source: "remoteok", source_id: "r1", title: "Senior Platform Engineer", company: "Ithaca Fleet" },
+      {
+        source: "remoteok",
+        source_id: "r1",
+        title: "Senior Platform Engineer",
+        company: "Ithaca Fleet",
+      },
       {
         source: "remotive",
         source_id: "v1",

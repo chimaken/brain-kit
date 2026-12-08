@@ -23,8 +23,14 @@ let root: string;
 
 beforeAll(async () => {
   root = makeTempBrain({ empty: true });
-  writeFileSync(join(root, "brain.config.json"), JSON.stringify({ embeddings: { provider: FAKE_BUILTIN } }));
-  writeFileSync(join(root, "ithaca.md"), "---\ntype: note\ntitle: Ithaca\n---\nThe road home to Ithaca.\n");
+  writeFileSync(
+    join(root, "brain.config.json"),
+    JSON.stringify({ embeddings: { provider: FAKE_BUILTIN } }),
+  );
+  writeFileSync(
+    join(root, "ithaca.md"),
+    "---\ntype: note\ntitle: Ithaca\n---\nThe road home to Ithaca.\n",
+  );
   const idx = await runCli(root, ["index", "--json"]);
   expect(idx.code).toBe(0);
 });
@@ -38,12 +44,15 @@ function env(keyed: boolean): Record<string, string> {
 }
 
 async function cliWarnings(keyed: boolean): Promise<string[]> {
-  const proc = Bun.spawn(["bun", "--preload", PRELOAD, BRAIN_BIN, "search", "Ithaca", "--mode", "vector", "--json"], {
-    env: env(keyed),
-    stdout: "pipe",
-    stderr: "pipe",
-    stdin: "ignore",
-  });
+  const proc = Bun.spawn(
+    ["bun", "--preload", PRELOAD, BRAIN_BIN, "search", "Ithaca", "--mode", "vector", "--json"],
+    {
+      env: env(keyed),
+      stdout: "pipe",
+      stderr: "pipe",
+      stdin: "ignore",
+    },
+  );
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
@@ -63,7 +72,10 @@ async function mcpWarnings(keyed: boolean): Promise<string[]> {
   const client = new Client({ name: "provider-availability-test", version: "1.0.0" });
   try {
     await client.connect(transport);
-    const result = await client.callTool({ name: "brain_search", arguments: { query: "Ithaca", mode: "vector" } });
+    const result = await client.callTool({
+      name: "brain_search",
+      arguments: { query: "Ithaca", mode: "vector" },
+    });
     expect(result.isError).not.toBe(true);
     return (result.structuredContent as { warnings?: string[] }).warnings ?? [];
   } finally {
@@ -72,7 +84,10 @@ async function mcpWarnings(keyed: boolean): Promise<string[]> {
 }
 
 describe("a built-in's declared key variable decides its availability", () => {
-  for (const [host, warnings] of [["CLI", cliWarnings], ["MCP", mcpWarnings]] as const) {
+  for (const [host, warnings] of [
+    ["CLI", cliWarnings],
+    ["MCP", mcpWarnings],
+  ] as const) {
     test(`${host} turns the fake built-in on when its own key is set`, async () => {
       const keyed = await warnings(true);
       expect(keyed.length).toBeGreaterThan(0);

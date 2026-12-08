@@ -14,7 +14,13 @@ import { join } from "node:path";
 import type { CommandContext } from "@schlessera/brain";
 import command, { selectSources } from "../src/cli";
 import { configSchema, type JobsConfig } from "../src/module";
-import { ALL_SOURCES, BROWSER_SOURCES, DISABLED_BY_DEFAULT, RETIRED_SOURCES, SOURCES } from "../src/types";
+import {
+  ALL_SOURCES,
+  BROWSER_SOURCES,
+  DISABLED_BY_DEFAULT,
+  RETIRED_SOURCES,
+  SOURCES,
+} from "../src/types";
 
 const tempDir = tempDirs();
 
@@ -46,22 +52,40 @@ describe("selectSources", () => {
   });
 
   test("all-invalid configured boards reject instead of falling back", () => {
-    const selection = selectSources({ positional: [], configured: ["remoteineurope", "nosuchboard"] });
+    const selection = selectSources({
+      positional: [],
+      configured: ["remoteineurope", "nosuchboard"],
+    });
     expect("error" in selection).toBe(true);
     expect((selection as { error: string }).error).toContain("nosuchboard");
     expect((selection as { error: string }).error).toContain("retired");
   });
 
   test("explicit empty settings select nothing; omitted settings select defaults", () => {
-    expect(selectSources({ positional: [], configured: [] })).toEqual({ sources: [], warnings: [] });
+    expect(selectSources({ positional: [], configured: [] })).toEqual({
+      sources: [],
+      warnings: [],
+    });
     expect(selectSources({ positional: [] })).toEqual({ sources: [...SOURCES], warnings: [] });
   });
 
   test("manual selectors keep precedence over valid empty settings", () => {
-    expect(selectSources({ positional: ["remoteok"], configured: [], all: true })).toEqual({ sources: ["remoteok"], warnings: [] });
-    expect(selectSources({ positional: [], configured: [], all: true })).toEqual({ sources: [...ALL_SOURCES], warnings: [] });
-    expect(selectSources({ positional: [], configured: [], browser: true })).toEqual({ sources: [...BROWSER_SOURCES], warnings: [] });
-    expect(selectSources({ positional: [], configured: [], browserOnly: true })).toEqual({ sources: [...BROWSER_SOURCES], warnings: [] });
+    expect(selectSources({ positional: ["remoteok"], configured: [], all: true })).toEqual({
+      sources: ["remoteok"],
+      warnings: [],
+    });
+    expect(selectSources({ positional: [], configured: [], all: true })).toEqual({
+      sources: [...ALL_SOURCES],
+      warnings: [],
+    });
+    expect(selectSources({ positional: [], configured: [], browser: true })).toEqual({
+      sources: [...BROWSER_SOURCES],
+      warnings: [],
+    });
+    expect(selectSources({ positional: [], configured: [], browserOnly: true })).toEqual({
+      sources: [...BROWSER_SOURCES],
+      warnings: [],
+    });
   });
 
   test("an unknown name is still reported as unknown", () => {
@@ -72,7 +96,9 @@ describe("selectSources", () => {
   });
 
   test("--all and the defaults do not run a retired board", () => {
-    const all = selectSources({ positional: [], configured: [], all: true }) as { sources: string[] };
+    const all = selectSources({ positional: [], configured: [], all: true }) as {
+      sources: string[];
+    };
     const defaults = selectSources({ positional: [] }) as { sources: string[] };
 
     // Positive as well as negative: a selection that returned nothing would
@@ -97,7 +123,8 @@ describe("the default boards and the disabled ones", () => {
       expect(`${source}: ${enabled.has(source) !== disabled.has(source)}`).toBe(`${source}: true`);
     }
     for (const source of disabled) expect(ALL_SOURCES as readonly string[]).toContain(source);
-    for (const reason of Object.values(DISABLED_BY_DEFAULT)) expect(reason.length).toBeGreaterThan(0);
+    for (const reason of Object.values(DISABLED_BY_DEFAULT))
+      expect(reason.length).toBeGreaterThan(0);
   });
 
   test("a disabled browser board gives the browser reason, not a stale one of its own (#246)", () => {
@@ -142,7 +169,9 @@ describe("jobs scrape <retired board>", () => {
     // here; it only runs inside `runScrape`, which the `jobs.db` check below
     // rules out.
     const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() =>
-      Promise.reject(new Error("a refused scrape must not reach the network"))) as unknown as typeof fetch);
+      Promise.reject(
+        new Error("a refused scrape must not reach the network"),
+      )) as unknown as typeof fetch);
     const spawnSpy = spyOn(Bun, "spawn").mockImplementation((() => {
       throw new Error("a refused scrape must not start a subprocess");
     }) as unknown as typeof Bun.spawn);

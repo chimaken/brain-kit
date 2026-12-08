@@ -1,11 +1,14 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { expectRejection } from "./helpers/expect-rejection.js";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
-import { markAppPhase, openSqliteWriter, procedureCaller, readSnapshot, registerWireError, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
+import { guardSqliteCleanup, markAppPhase, openSqliteWriter, procedureCaller, readSnapshot, registerWireError, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
+import { StorageSettlementIndeterminate } from "../src/db/settlement.js";
+import { storageDeadlineClock } from "./helpers/storage-deadline-clock.js";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import { createInboxStore } from "../src/inbox/store.js";
 import * as probe from "./fixtures/write-worker-probe.js";
 
@@ -337,4 +340,83 @@ test("typed procedureCaller checks procedure names/args at compile time and revi
     expect(revived.reason, "CENTRAL_CODEC_PRESERVES_FIELDS").toBe("odysseus_refused");
     expect(revived.message).toBe("Scylla blocks the strait");
   } finally { await f.close(); }
+});
+
+/** Takes the write lock on a fresh connection without waiting: SQLite's refusal, or null once the lock is free. */
+function writeLockRefusal(path: string): string | null {
+  const raw = new Database(path);
+  try { raw.exec("PRAGMA busy_timeout = 0"); raw.exec("BEGIN IMMEDIATE"); raw.exec("ROLLBACK"); return null; }
+  catch (error) { return String(error); }
+  finally { raw.close(); }
+}
+
+/** Holds back every worker's real terminate until `exit()`, as a thread still in fsync exits late. */
+function lateThreadExit() {
+  const terminate = Worker.prototype.terminate, descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, "terminate")!;
+  const held: (() => void)[] = [], requested = Promise.withResolvers<void>();
+  const spy = spyOn(Worker.prototype, "terminate").mockImplementation(function (this: Worker) {
+    held.push(() => Reflect.apply(terminate, this, [])); requested.resolve();
+  });
+  const exit = () => { for (const run of held.splice(0)) run(); };
+  return { requested: requested.promise, exit, restore() { exit(); spy.mockRestore(); Object.defineProperty(Worker.prototype, "terminate", descriptor); } };
+}
+
+test("every writer close() settles only once its connection has released the database file (#4369)", async () => {
+  const f = fixture(), late = lateThreadExit();
+  try {
+    const voyage = f.writer.channel(probe, { table: "odysseus_log", outliveClose: true }); await voyage.ready;
+    await voyage.call("log", "Ithaca");
+    const first = f.writer.close().then(() => writeLockRefusal(f.path));
+    await late.requested;
+    // The worker has replied; its connection outlived the close and the thread has not exited.
+    expect(writeLockRefusal(f.path), "FORCED_CONNECTION_OUTLIVES_ITS_CLOSE").toContain("database is locked");
+    const second = f.writer.close().then(() => writeLockRefusal(f.path));
+    // A close() that does not wait for the thread settles now, while the lock is still held.
+    await drain();
+    late.exit();
+    expect(await first, "WRITER_CLOSE_SETTLES_AFTER_CONNECTION_RELEASE").toBeNull();
+    expect(await second, "EVERY_WRITER_CLOSE_CALLER_WAITS_FOR_RELEASE").toBeNull();
+  } finally { late.restore(); await f.close(); }
+});
+
+test("closing a writer whose worker thread already exited settles at once (#4369)", async () => {
+  const f = fixture(), send = Worker.prototype.postMessage, descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, "postMessage")!;
+  let worker: Worker | undefined, outcome = "waiting";
+  const messages = spyOn(Worker.prototype, "postMessage").mockImplementation(function (this: Worker, ...args: [message: unknown, options?: StructuredSerializeOptions | Transferable[]]) {
+    // oxlint-disable-next-line typescript/no-this-alias -- Retain the writer's actual Worker to stop it from outside.
+    worker ??= this;
+    return Reflect.apply(send, this, args);
+  });
+  try {
+    await f.writer.channel(probe, { table: "odysseus_log" }).ready;
+    messages.mockRestore(); Object.defineProperty(Worker.prototype, "postMessage", descriptor);
+    const exited = new Promise(resolve => worker!.addEventListener("close", resolve, { once: true }));
+    worker!.terminate(); await exited;
+    // Failure maximum: a close() waiting for an exit that already happened never settles.
+    outcome = await Promise.race([f.writer.close().then(() => "closed"), Bun.sleep(watchdogMs(5000)).then(() => "waiting")]);
+    expect(outcome, "CLOSE_AFTER_THREAD_EXIT_SETTLES").toBe("closed");
+  } finally {
+    messages.mockRestore(); Object.defineProperty(Worker.prototype, "postMessage", descriptor);
+    // A close() that never settles must not hold the test past the assertion that reports it.
+    if (outcome === "closed") await f.close(); else { f.db.close(); rmSync(f.root, { recursive: true, force: true }); }
+  }
+});
+
+for (const late of [false, true]) test(`a cleanup guard bounds a writer close whose thread has not exited late=${late} (#4369)`, async () => {
+  const f = fixture(), thread = lateThreadExit();
+  let clock: ReturnType<typeof storageDeadlineClock> | undefined, closing: Promise<void> | undefined;
+  try {
+    await f.writer.channel(probe, { table: "odysseus_log" }).ready;
+    clock = storageDeadlineClock();
+    let outcome: unknown;
+    closing = f.writer.close();
+    const guard = () => guardSqliteCleanup([f.writer], closing!).catch(error => { outcome = error; });
+    // The late arm installs the guard once close() already waits for the thread.
+    let guarded = late ? undefined : guard();
+    await thread.requested;
+    guarded ??= guard();
+    clock.expire(); await new Promise<void>(resolve => setImmediate(resolve));
+    expect(outcome, "CLEANUP_GUARD_BOUNDS_WRITER_THREAD_EXIT").toBeInstanceOf(StorageSettlementIndeterminate);
+    thread.exit(); await closing; await guarded;
+  } finally { clock?.restore(); thread.restore(); await closing; await f.close(); }
 });

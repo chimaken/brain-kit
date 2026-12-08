@@ -76,16 +76,31 @@ export function DiffBlock(p: DiffBlockProps) {
   const text = p.text ?? "- seats: 40\n+ seats: 24";
 
   if (p.tinted !== true) {
-    const box: CSSProperties = { ...shell, padding: pad, color: color.inkMute, whiteSpace: "pre-wrap" };
+    const box: CSSProperties = {
+      ...shell,
+      padding: pad,
+      color: color.inkMute,
+      whiteSpace: "pre-wrap",
+    };
     return <pre style={box}>{text}</pre>;
   }
 
-  const rowsBox: CSSProperties = { ...shell, padding: `${pad}px 0`, display: "flex", flexDirection: "column" };
+  const rowsBox: CSSProperties = {
+    ...shell,
+    padding: `${pad}px 0`,
+    display: "flex",
+    flexDirection: "column",
+  };
   return (
     <div style={rowsBox} data-tinted="">
       {diffRows(text).map((row, i) => {
         const t = TINT[row.sign];
-        const rowStyle: CSSProperties = { display: "flex", gap: 8, padding: `1px ${pad}px`, background: t.bg };
+        const rowStyle: CSSProperties = {
+          display: "flex",
+          gap: 8,
+          padding: `1px ${pad}px`,
+          background: t.bg,
+        };
         const signStyle: CSSProperties = { flex: "none", width: 8, fontWeight: 600, color: t.fg };
         // Hanging indent: the continuation of a wrapped line sits under the
         // text column, never under the sign.

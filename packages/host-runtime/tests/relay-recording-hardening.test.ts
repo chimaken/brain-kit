@@ -14,16 +14,32 @@ beforeAll(() => {
 });
 afterAll(() => upstream.stop(true));
 
-function postSocket(socketPath: string, path: string, headers: Record<string, string>, body = "{}") {
+function postSocket(
+  socketPath: string,
+  path: string,
+  headers: Record<string, string>,
+  body = "{}",
+) {
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
     const payload = Buffer.from(body);
     const req = httpRequest(
-      { socketPath, method: "POST", path, headers: { "content-type": "application/json", "content-length": String(payload.byteLength), ...headers } },
+      {
+        socketPath,
+        method: "POST",
+        path,
+        headers: {
+          "content-type": "application/json",
+          "content-length": String(payload.byteLength),
+          ...headers,
+        },
+      },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (chunk) => chunks.push(chunk));
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }));
-      }
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }),
+        );
+      },
     );
     req.on("error", reject);
     req.end(payload);
@@ -92,7 +108,7 @@ test("#5136: rejecting pendingRecording() before request body read fails closed 
         "x-brain-provider-key": "ANTHROPIC_API_KEY",
         "x-brain-provider-origin": upstream.url.origin,
       },
-      JSON.stringify({ model: "claude-haiku-4-5-20251001", messages: [] })
+      JSON.stringify({ model: "claude-haiku-4-5-20251001", messages: [] }),
     );
     expect(providerAnswer.status, "PROVIDER_REJECTING_PENDING_RECORDING_IS_503").toBe(503);
     expect(refusals.at(-1)).toMatchObject({ reason: "egress_refused", status: 503 });
@@ -105,10 +121,14 @@ test("#5136: rejecting pendingRecording() before request body read fails closed 
       inferenceRelay.socketPath,
       "/v1/messages",
       {},
-      JSON.stringify({ model: "claude-haiku-4-5-20251001", messages: [] })
+      JSON.stringify({ model: "claude-haiku-4-5-20251001", messages: [] }),
     );
     expect(inferenceAnswer.status, "INFERENCE_REJECTING_PENDING_RECORDING_IS_503").toBe(503);
-    expect(inferenceEvents.at(-1)).toMatchObject({ outcome: "refused", status: 503, denialReason: "egress_unavailable" });
+    expect(inferenceEvents.at(-1)).toMatchObject({
+      outcome: "refused",
+      status: 503,
+      denialReason: "egress_unavailable",
+    });
     expect(rows.at(-1), "INFERENCE_OPERATION_FINISHED").toMatchObject({
       outcome: "denied",
       reason: "egress_unavailable",
@@ -126,14 +146,16 @@ test("#5136: rejecting pendingRecording() before request body read fails closed 
 });
 
 test("#5136: guardedStream clears queued state and reports failure without unhandled rejections when wait rejects or handle throws", async () => {
-  const mod = await import("../src/server/egress-proxy.js") as Record<string, unknown>;
+  const mod = (await import("../src/server/egress-proxy.js")) as Record<string, unknown>;
   expect(typeof mod.guardedStream, "GUARDED_STREAM_EXPORTED_FOR_DIRECT_TEST").toBe("function");
   const guardedStream = mod.guardedStream as (
     source: { pause(): unknown; resume(): unknown },
     wait: () => Iterable<Promise<void>>,
-    onFailure?: (error: unknown) => void
+    onFailure?: (error: unknown) => void,
   ) => {
-    on: <Args extends unknown[]>(handle: (...args: Args) => void) => (...args: Args) => Promise<void>;
+    on: <Args extends unknown[]>(
+      handle: (...args: Args) => void,
+    ) => (...args: Args) => Promise<void>;
     resume: () => void;
     afterQueued: (handle: () => void) => () => void;
   };
@@ -142,21 +164,31 @@ test("#5136: guardedStream clears queued state and reports failure without unhan
   const onUnhandled = (reason: unknown) => unhandled.push(reason);
   process.on("unhandledRejection", onUnhandled);
   try {
-    let pauses = 0, resumes = 0;
+    let pauses = 0,
+      resumes = 0;
     const failures: unknown[] = [];
     let failNext = true;
     const guarded = guardedStream(
-      { pause: () => { pauses++; }, resume: () => { resumes++; } },
+      {
+        pause: () => {
+          pauses++;
+        },
+        resume: () => {
+          resumes++;
+        },
+      },
       function* () {
         if (failNext) {
           failNext = false;
           yield Promise.reject(new Error("wait rejected"));
         }
       },
-      (err) => failures.push(err)
+      (err) => failures.push(err),
     );
     let delivered = 0;
-    await guarded.on(() => { delivered++; })();
+    await guarded.on(() => {
+      delivered++;
+    })();
     expect(pauses).toBe(1);
     expect(delivered, "REJECTED_WAIT_NEVER_DELIVERS").toBe(0);
     expect(failures).toHaveLength(1);
@@ -169,9 +201,11 @@ test("#5136: guardedStream clears queued state and reports failure without unhan
     const guarded2 = guardedStream(
       { pause: () => {}, resume: () => {} },
       function* () {},
-      (err) => throwFailures.push(err)
+      (err) => throwFailures.push(err),
     );
-    await guarded2.on(() => { throw new Error("sync handle boom"); })();
+    await guarded2.on(() => {
+      throw new Error("sync handle boom");
+    })();
     expect(throwFailures).toHaveLength(1);
 
     await new Promise((resolve) => setImmediate(resolve));

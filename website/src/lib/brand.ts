@@ -3,9 +3,13 @@
 // Publication builds the site against a release's `packages/` tree, so these
 // are whatever that release ships. `?no-inline` keeps every file a real URL:
 // a favicon or an Open Graph image must not become a data URI.
-import { HTML_ICON_LINKS } from '../../../packages/ui-kit/src/brand.ts';
+import { HTML_ICON_LINKS } from "../../../packages/ui-kit/src/brand.ts";
 
-const files = import.meta.glob<string>('../../../packages/ui-kit/assets/brand/*', { query: '?no-inline', import: 'default', eager: true });
+const files = import.meta.glob<string>("../../../packages/ui-kit/assets/brand/*", {
+  query: "?no-inline",
+  import: "default",
+  eager: true,
+});
 
 /** The built URL of one packaged brand file, by its file name. */
 export function brandFile(name: string): string {

@@ -13,12 +13,14 @@ import { settingsRefusal, subscriptionVerdict } from "../src/subscription";
 describe("subscriptionVerdict", () => {
   test("an env OAuth token with no API key is a subscription", () => {
     expect(
-      subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" })
+      subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" }),
     ).toEqual({ ok: true, via: "oauth-token" });
-    expect(subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR" })).toEqual({
-      ok: true,
-      via: "oauth-token",
-    });
+    expect(subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR" })).toEqual(
+      {
+        ok: true,
+        via: "oauth-token",
+      },
+    );
   });
 
   test("a stored claude.ai login reports a tier, not a token source", () => {
@@ -36,7 +38,10 @@ describe("subscriptionVerdict", () => {
 
   test("any API key source is refused, even beside an OAuth token", () => {
     for (const source of ["ANTHROPIC_API_KEY", "apiKeyHelper", "/login managed key"]) {
-      const verdict = subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: source });
+      const verdict = subscriptionVerdict({
+        tokenSource: "CLAUDE_CODE_OAUTH_TOKEN",
+        apiKeySource: source,
+      });
       expect(verdict.ok).toBe(false);
       if (!verdict.ok) expect(verdict.reason).toContain(source);
     }
@@ -44,7 +49,7 @@ describe("subscriptionVerdict", () => {
 
   test("an explicit apiKeySource of none is the same as an omitted one", () => {
     expect(
-      subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: "none" }).ok
+      subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: "none" }).ok,
     ).toBe(true);
   });
 
@@ -54,7 +59,7 @@ describe("subscriptionVerdict", () => {
 
   test("a third-party provider is refused whatever else it reports", () => {
     expect(
-      subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "bedrock" }).ok
+      subscriptionVerdict({ tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "bedrock" }).ok,
     ).toBe(false);
   });
 
@@ -70,8 +75,13 @@ describe("settingsRefusal", () => {
     expect(
       settingsRefusal({
         effective: { apiKeyHelper: "", env: { ANTHROPIC_API_KEY: "", FOO: "bar" } },
-        sources: [{ source: "flagSettings", settings: { apiKeyHelper: "", env: { ANTHROPIC_API_KEY: "" } } }],
-      })
+        sources: [
+          {
+            source: "flagSettings",
+            settings: { apiKeyHelper: "", env: { ANTHROPIC_API_KEY: "" } },
+          },
+        ],
+      }),
     ).toBeNull();
   });
 
@@ -80,21 +90,25 @@ describe("settingsRefusal", () => {
       settingsRefusal({
         effective: { apiKeyHelper: "" },
         sources: [{ source: "projectSettings", settings: { apiKeyHelper: "sleep 2; echo k" } }],
-      })
+      }),
     ).toContain("projectSettings");
   });
 
   test("a credential variable set in any source's env refuses", () => {
     for (const key of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS"]) {
       expect(
-        settingsRefusal({ sources: [{ source: "policySettings", settings: { env: { [key]: "x" } } }] })
+        settingsRefusal({
+          sources: [{ source: "policySettings", settings: { env: { [key]: "x" } } }],
+        }),
       ).toContain(key);
     }
   });
 
   test("a policy helper, which can change the policy after the check, refuses", () => {
     expect(
-      settingsRefusal({ sources: [{ source: "policySettings", settings: { policyHelper: { command: "x" } } }] })
+      settingsRefusal({
+        sources: [{ source: "policySettings", settings: { policyHelper: { command: "x" } } }],
+      }),
     ).toContain("policyHelper");
   });
 

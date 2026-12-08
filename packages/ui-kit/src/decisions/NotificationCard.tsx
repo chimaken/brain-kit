@@ -90,7 +90,11 @@ export function NotificationCard(p: NotificationCardProps) {
     color: color.inkMute,
   };
   const leadStyle: CSSProperties = { color: color.ink, fontWeight: 600 };
-  const metaStyle: CSSProperties = { marginTop: 5, font: `400 10px/1.5 ${font.mono}`, color: color.inkMute };
+  const metaStyle: CSSProperties = {
+    marginTop: 5,
+    font: `400 10px/1.5 ${font.mono}`,
+    color: color.inkMute,
+  };
   const actionRow: CSSProperties = { display: "flex", gap: 7, marginTop: 9 };
 
   return (
@@ -111,7 +115,14 @@ export function NotificationCard(p: NotificationCardProps) {
         {actions ? (
           <div style={actionRow}>
             {actions.map((a, i) => (
-              <Button key={`${a.label}-${i}`} label={a.label} tone={a.tone} size="sm" block={false} onClick={a.onClick} />
+              <Button
+                key={`${a.label}-${i}`}
+                label={a.label}
+                tone={a.tone}
+                size="sm"
+                block={false}
+                onClick={a.onClick}
+              />
             ))}
           </div>
         ) : null}

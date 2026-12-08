@@ -3,7 +3,12 @@ import { useEffect, useRef } from "react";
 import { TriangleAlert } from "../icons.js";
 import { EmptyState, ScreenHeader, TextButton } from "@schlessera/brain-ui-kit";
 
-import { graphServerUnavailable, useGraphStore, type DiscoveryColorBy, type GraphMode } from "../../stores/graph-store.js";
+import {
+  graphServerUnavailable,
+  useGraphStore,
+  type DiscoveryColorBy,
+  type GraphMode,
+} from "../../stores/graph-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { FilePanel } from "../files/file-panel.js";
@@ -38,8 +43,8 @@ export function GraphPage() {
   const fetchScene = useGraphStore((s) => s.fetchScene);
   const subgraph = useGraphStore((s) => s.subgraph);
   const dataState = useGraphStore((s) => s.dataState);
-  const layoutNotice = useGraphStore(s => s.layoutNotice);
-  const expansion = useGraphStore(s => s.discoveryExpansion);
+  const layoutNotice = useGraphStore((s) => s.layoutNotice);
+  const expansion = useGraphStore((s) => s.discoveryExpansion);
   const stale = useGraphStore((s) => s.meta?.stale ?? false);
   const unavailable = useGraphStore(graphServerUnavailable);
 
@@ -70,31 +75,27 @@ export function GraphPage() {
     <div data-graph-page="" className="flex flex-1 flex-col overflow-hidden">
       {/* Panels this view hosts itself (chat page is hidden while we're active) */}
       <FilePanel open={filePanelOpen} onClose={() => setFilePanelOpen(false)} />
-      <SettingsPanel
-        open={settingsPanelOpen}
-        onClose={() => setSettingsPanelOpen(false)}
-      />
+      <SettingsPanel open={settingsPanelOpen} onClose={() => setSettingsPanelOpen(false)} />
 
       {/* Below laptop: the mode tabs in the header */}
       {!laptop && (
         <header className="flex items-center gap-2 border-b border-border px-3 py-2 md:px-4">
-          <h1 className="hidden font-display text-base text-foreground md:block">
-            Graph
-          </h1>
+          <h1 className="hidden font-display text-base text-foreground md:block">Graph</h1>
           <nav
             aria-label="Graph modes"
             className="flex flex-1 justify-center gap-1 md:justify-start md:pl-4"
           >
             {MODES.map((m) => (
-              <button style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties} /* raw-button: select — Segmented navigation preserves aria-current. */
+              <button
+                style={
+                  { "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties
+                } /* raw-button: select — Segmented navigation preserves aria-current. */
                 key={m.value}
                 onClick={() => setMode(m.value)}
                 aria-current={mode === m.value ? "page" : undefined}
                 className={cn(
                   "bk-row min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                  mode === m.value
-                    ? "bg-surface-raised text-foreground"
-                    : "text-muted-foreground"
+                  mode === m.value ? "bg-surface-raised text-foreground" : "text-muted-foreground",
                 )}
               >
                 {m.label}
@@ -113,21 +114,48 @@ export function GraphPage() {
         </header>
       )}
 
-      <span role="status" className="sr-only">{mode === "discovery" && expansion.notice
-        ? <span key={`expansion-${expansion.notice.sequence}`}>{expansion.notice.text}</span>
-        : layoutNotice !== null ? <span key={`layout-${layoutNotice}`}>Layout updated</span> : null}</span>
-      {!laptop && (expansion.notice || layoutNotice !== null) && <p className="px-3 py-1 text-[11px] text-muted-foreground">{expansion.notice?.text ?? "Layout updated"}</p>}
+      <span role="status" className="sr-only">
+        {mode === "discovery" && expansion.notice ? (
+          <span key={`expansion-${expansion.notice.sequence}`}>{expansion.notice.text}</span>
+        ) : layoutNotice !== null ? (
+          <span key={`layout-${layoutNotice}`}>Layout updated</span>
+        ) : null}
+      </span>
+      {!laptop && (expansion.notice || layoutNotice !== null) && (
+        <p className="px-3 py-1 text-[11px] text-muted-foreground">
+          {expansion.notice?.text ?? "Layout updated"}
+        </p>
+      )}
       {!laptop && <DiscoveryExpansionSummary />}
-      {mode === "discovery" && subgraph && expansion.stale && !unavailable && <div className="flex flex-wrap items-center gap-x-3 border-b border-border bg-surface-raised/50 px-4 py-2 text-xs text-muted-foreground">
-        <span>{dataState === "loading" || metaState === "loading" ? "Refreshing graph; previous graph shown." : dataState === "error" || metaState === "error" ? "Could not refresh the graph. Previous graph retained." : "Graph needs refresh; previous graph shown."}</span>
-        {dataState !== "loading" && metaState !== "loading" ? <TextButton label="Refresh and retry" tone="meta" style={{ minHeight: laptop ? 24 : 44 }} onClick={() => { void (async () => { await fetchMeta(true); await fetchScene(); })(); }} /> : null}
-      </div>}
+      {mode === "discovery" && subgraph && expansion.stale && !unavailable && (
+        <div className="flex flex-wrap items-center gap-x-3 border-b border-border bg-surface-raised/50 px-4 py-2 text-xs text-muted-foreground">
+          <span>
+            {dataState === "loading" || metaState === "loading"
+              ? "Refreshing graph; previous graph shown."
+              : dataState === "error" || metaState === "error"
+                ? "Could not refresh the graph. Previous graph retained."
+                : "Graph needs refresh; previous graph shown."}
+          </span>
+          {dataState !== "loading" && metaState !== "loading" ? (
+            <TextButton
+              label="Refresh and retry"
+              tone="meta"
+              style={{ minHeight: laptop ? 24 : 44 }}
+              onClick={() => {
+                void (async () => {
+                  await fetchMeta(true);
+                  await fetchScene();
+                })();
+              }}
+            />
+          ) : null}
+        </div>
+      )}
       {/* Stale strip */}
       {stale && metaState === "done" && !unavailable && (
         <div className="flex items-center gap-2 border-b border-border bg-surface-raised/50 px-4 py-1.5 text-[11px] text-muted-foreground">
           <TriangleAlert className="h-3 w-3 shrink-0 text-primary" />
-          Graph predates the latest index run — run <Mono>brain sync</Mono> to
-          refresh it.
+          Graph predates the latest index run — run <Mono>brain sync</Mono> to refresh it.
         </div>
       )}
 
@@ -165,8 +193,8 @@ function SceneHeader() {
   const findings = useGraphStore((s) => s.findings);
   const local = useGraphStore((s) => s.local);
   const discoveryRoot = useGraphStore((s) => s.discovery.root);
-  const layoutNotice = useGraphStore(s => s.layoutNotice);
-  const expansion = useGraphStore(s => s.discoveryExpansion);
+  const layoutNotice = useGraphStore((s) => s.layoutNotice);
+  const expansion = useGraphStore((s) => s.discoveryExpansion);
   const staleDays = useGraphStore((s) => s.maintenance.staleDays);
 
   const focus =
@@ -200,34 +228,53 @@ function SceneHeader() {
   }
 
   return (
-    <><ScreenHeader
-      variant="nav"
-      title={title}
-      subtitle={subtitle}
-      subTone={subgraph?.truncated ? "red" : "neutral"}
-      back={false}
-    /><DiscoveryExpansionSummary /></>
+    <>
+      <ScreenHeader
+        variant="nav"
+        title={title}
+        subtitle={subtitle}
+        subTone={subgraph?.truncated ? "red" : "neutral"}
+        back={false}
+      />
+      <DiscoveryExpansionSummary />
+    </>
   );
 }
 
 function DiscoveryExpansionSummary() {
-  const mode = useGraphStore(s => s.mode);
-  const expansion = useGraphStore(s => s.discoveryExpansion);
-  const depth = useGraphStore(s => s.discovery.maxDepth);
-  const reset = useGraphStore(s => s.resetDiscoveryExpanded);
+  const mode = useGraphStore((s) => s.mode);
+  const expansion = useGraphStore((s) => s.discoveryExpansion);
+  const depth = useGraphStore((s) => s.discovery.maxDepth);
+  const reset = useGraphStore((s) => s.resetDiscoveryExpanded);
   const laptop = useMediaQuery(LAPTOP_QUERY);
   const host = useRef<HTMLDivElement>(null);
   if (mode !== "discovery" || !expansion.intents.length) return null;
   const count = expansion.intents.length;
-  return <div ref={host} data-discovery-expansion-summary="" className="flex flex-wrap items-center gap-x-3 border-b border-border px-4 py-1 text-xs text-muted-foreground">
-    <span>depth {depth} · {count} expanded{expansion.unresolved.length ? ` · ${expansion.unresolved.length} pending evidence` : ""}</span>
-    <TextButton label="Reset expanded" tone="meta" ariaLabel={`Reset expanded, ${count} note${count === 1 ? "" : "s"} expanded`}
-      style={{ minHeight: laptop ? 24 : 44 }} onClick={() => {
-        const list = host.current?.closest("[data-graph-page]")?.querySelector<HTMLButtonElement>('[title="Node list"]');
-        void reset();
-        list?.focus();
-      }} />
-  </div>;
+  return (
+    <div
+      ref={host}
+      data-discovery-expansion-summary=""
+      className="flex flex-wrap items-center gap-x-3 border-b border-border px-4 py-1 text-xs text-muted-foreground"
+    >
+      <span>
+        depth {depth} · {count} expanded
+        {expansion.unresolved.length ? ` · ${expansion.unresolved.length} pending evidence` : ""}
+      </span>
+      <TextButton
+        label="Reset expanded"
+        tone="meta"
+        ariaLabel={`Reset expanded, ${count} note${count === 1 ? "" : "s"} expanded`}
+        style={{ minHeight: laptop ? 24 : 44 }}
+        onClick={() => {
+          const list = host.current
+            ?.closest("[data-graph-page]")
+            ?.querySelector<HTMLButtonElement>('[title="Node list"]');
+          void reset();
+          list?.focus();
+        }}
+      />
+    </div>
+  );
 }
 
 const RULE_LABEL: Record<DiscoveryColorBy, string> = {
@@ -251,7 +298,11 @@ function CanvasCaption() {
   const hasTopics = useGraphStore((s) => (s.meta?.communities.length ?? 0) > 0);
   if (mode === "maintenance") return null;
   const rule =
-    mode === "discovery" || mode === "local" ? RULE_LABEL[colorBy] : hasTopics ? "topic" : "uniform";
+    mode === "discovery" || mode === "local"
+      ? RULE_LABEL[colorBy]
+      : hasTopics
+        ? "topic"
+        : "uniform";
   return (
     <div className="border-t border-border px-4 py-2 font-mono text-[10px] text-muted-foreground">
       {mode === "discovery" && <DiscoveryExplanation />}
@@ -298,15 +349,15 @@ function GraphBody({
   const subgraph = useGraphStore((s) => s.subgraph);
   const local = useGraphStore((s) => s.local);
   const discovery = useGraphStore((s) => s.discovery);
-  const expansion = useGraphStore(s => s.discoveryExpansion);
+  const expansion = useGraphStore((s) => s.discoveryExpansion);
   const retainDiscovery = mode === "discovery" && subgraph !== null && expansion.stale;
 
   // 404 on meta: the whole server predates the graph API.
   if (metaState === "error" && error?.kind === "unsupported") {
     return (
       <GraphEmptyState icon="server" title="Server too old">
-        This deployment does not serve the graph API yet — update brain-ui to a
-        version with graph support.
+        This deployment does not serve the graph API yet — update brain-ui to a version with graph
+        support.
       </GraphEmptyState>
     );
   }
@@ -315,12 +366,12 @@ function GraphBody({
     return (
       <GraphEmptyState icon="server" title="Graph unavailable on this server">
         <p>
-          This server can't read the graph: the <Mono nowrap>@schlessera/brain</Mono>{" "}
-          package it needs is missing or a version it doesn't support. Your notes are not affected.
+          This server can't read the graph: the <Mono nowrap>@schlessera/brain</Mono> package it
+          needs is missing or a version it doesn't support. Your notes are not affected.
         </p>
         <p className="mt-3">
-          If you run this server, install <Mono nowrap>@schlessera/brain</Mono> at the same version as{" "}
-          <Mono nowrap>@schlessera/brain-ui-server</Mono>, then restart it.
+          If you run this server, install <Mono nowrap>@schlessera/brain</Mono> at the same version
+          as <Mono nowrap>@schlessera/brain-ui-server</Mono>, then restart it.
         </p>
       </GraphEmptyState>
     );
@@ -328,8 +379,11 @@ function GraphBody({
 
   // Keep a known Discovery scene mounted through metadata refresh, so a
   // surviving selected row retains focus and the camera stays put.
-  if (metaState === "idle" || (metaState === "loading" &&
-      !(mode === "discovery" && subgraph && (meta?.available === true || retainDiscovery)))) {
+  if (
+    metaState === "idle" ||
+    (metaState === "loading" &&
+      !(mode === "discovery" && subgraph && (meta?.available === true || retainDiscovery)))
+  ) {
     return <CenteredSpinner />;
   }
 
@@ -337,20 +391,18 @@ function GraphBody({
   // precomputed tables.
   const gated =
     mode !== "local" &&
-    (meta?.available === false ||
-      (dataState === "error" && error?.kind === "unavailable"));
+    (meta?.available === false || (dataState === "error" && error?.kind === "unavailable"));
   if (gated && !retainDiscovery) {
     const reason = meta?.reason ?? error?.reason;
     return reason === "schema" ? (
       <GraphEmptyState icon="sync" title="Brain CLI too old">
-        This repo was indexed by a CLI without graph support. Update{" "}
-        <Mono>@schlessera/brain</Mono> and run <Mono>brain sync</Mono> — the
-        Local mode works in the meantime.
+        This repo was indexed by a CLI without graph support. Update <Mono>@schlessera/brain</Mono>{" "}
+        and run <Mono>brain sync</Mono> — the Local mode works in the meantime.
       </GraphEmptyState>
     ) : (
       <GraphEmptyState icon="sync" title="Graph not built yet">
-        Run <Mono>brain sync</Mono> (or <Mono>brain graph compute</Mono>) to
-        build the graph from your notes.
+        Run <Mono>brain sync</Mono> (or <Mono>brain graph compute</Mono>) to build the graph from
+        your notes.
       </GraphEmptyState>
     );
   }
@@ -363,8 +415,7 @@ function GraphBody({
     return (
       <>
         <GraphEmptyState title="Pick a note to explore">
-          The local graph shows everything linked to one note. Choose a center
-          in the options panel.
+          The local graph shows everything linked to one note. Choose a center in the options panel.
         </GraphEmptyState>
         <GraphControls />
       </>
@@ -403,9 +454,7 @@ function GraphBody({
   if (subgraph.nodes.length === 0) {
     return (
       <>
-        <GraphEmptyState title="Nothing to show">
-          No notes matched this scene.
-        </GraphEmptyState>
+        <GraphEmptyState title="Nothing to show">No notes matched this scene.</GraphEmptyState>
         <GraphControls />
       </>
     );

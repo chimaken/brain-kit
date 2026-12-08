@@ -116,11 +116,27 @@ const meta = preview.meta({
 export const ActionsTriage = meta.story({
   render: () => (
     <>
-      <ScreenHeader variant="title" title="Actions" meta={actionsHeaderMeta} metaTone="teal" trailingIcon="resolved" />
+      <ScreenHeader
+        variant="title"
+        title="Actions"
+        meta={actionsHeaderMeta}
+        metaTone="teal"
+        trailingIcon="resolved"
+      />
       <ScreenBody padding="0 14px 8px" gap={10} overflow="auto">
-        <Meter variant="row" value={actionsCap.pct} valueText={actionsCap.valueText} height={3} tone="teal" />
+        <Meter
+          variant="row"
+          value={actionsCap.pct}
+          valueText={actionsCap.valueText}
+          height={3}
+          tone="teal"
+        />
 
-        <Label text={`${route.label} · thread`} icon="thread" meta={`${route.items.length} items`} />
+        <Label
+          text={`${route.label} · thread`}
+          icon="thread"
+          meta={`${route.items.length} items`}
+        />
         <ApprovalCard
           tool={approval.tool}
           target={approval.target}

@@ -70,7 +70,7 @@ function piFakeSession(script: TurnScript, opts?: { hang?: boolean }): PiSession
 function piHarnessBackend(script: TurnScript, hang: boolean): AgentBackend {
   return createPiBackend({
     brainPath: tempBrain(),
-    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" }],
     sessionFactory: {
       newSession: async () => piFakeSession(script, { hang }),
       openSession: async () => piFakeSession(script, { hang }),
@@ -82,7 +82,7 @@ function piHangingBackend(): AgentBackend {
   // Unique session per acquisition so two concurrent NEW turns get distinct ids.
   return createPiBackend({
     brainPath: tempBrain(),
-    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" }],
     sessionFactory: {
       newSession: async () =>
         piFakeSession({ sessionId: `hang-${++hangCounter}`, textDeltas: [] }, { hang: true }),
@@ -135,13 +135,20 @@ function piEventSession(script: TurnScript, before: (emit: Emit) => void): PiSes
 
 const failedAnswer = (errorMessage: string) => ({
   type: "message_end",
-  message: { role: "assistant", model: "m", content: [], stopReason: "error", errorMessage, usage: {} },
+  message: {
+    role: "assistant",
+    model: "m",
+    content: [],
+    stopReason: "error",
+    errorMessage,
+    usage: {},
+  },
 });
 
 function piEventBackend(script: TurnScript, before: (emit: Emit) => void): AgentBackend {
   return createPiBackend({
     brainPath: tempBrain(),
-    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" }],
     sessionFactory: {
       newSession: async () => piEventSession(script, before),
       openSession: async () => piEventSession(script, before),
@@ -157,7 +164,9 @@ const harness: BackendContractHarness = {
   failing: (script) =>
     createPiBackend({
       brainPath: tempBrain(),
-      profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+      profiles: [
+        { id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" },
+      ],
       sessionFactory: {
         newSession: async () => piFailingSession(script),
         openSession: async () => piFailingSession(script),
@@ -165,21 +174,37 @@ const harness: BackendContractHarness = {
     }),
   apiFailure: (script) =>
     piEventBackend(script, (emit) =>
-      emit(failedAnswer(`400 {"type":"error","error":{"message":"${API_FAILURE_DETAIL}"}}`))
+      emit(failedAnswer(`400 {"type":"error","error":{"message":"${API_FAILURE_DETAIL}"}}`)),
     ),
   retrying: (script) =>
     piEventBackend(script, (emit) => {
       emit(failedAnswer("429 rate limited"));
-      emit({ type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 1000, errorMessage: "429 rate limited" });
-      emit({ type: "message_end", message: { role: "assistant", model: "m", content: [], stopReason: "stop", usage: {} } });
+      emit({
+        type: "auto_retry_start",
+        attempt: 1,
+        maxAttempts: 3,
+        delayMs: 1000,
+        errorMessage: "429 rate limited",
+      });
+      emit({
+        type: "message_end",
+        message: { role: "assistant", model: "m", content: [], stopReason: "stop", usage: {} },
+      });
     }),
-  retriedFailure: (script) => piEventBackend(script, (emit) => {
-    for (const attempt of [1, 2]) {
+  retriedFailure: (script) =>
+    piEventBackend(script, (emit) => {
+      for (const attempt of [1, 2]) {
+        emit(failedAnswer("429 rate limited"));
+        emit({
+          type: "auto_retry_start",
+          attempt,
+          maxAttempts: 3,
+          delayMs: 1000,
+          errorMessage: "429 rate limited",
+        });
+      }
       emit(failedAnswer("429 rate limited"));
-      emit({ type: "auto_retry_start", attempt, maxAttempts: 3, delayMs: 1000, errorMessage: "429 rate limited" });
-    }
-    emit(failedAnswer("429 rate limited"));
-  }),
+    }),
   unknownProfileId: "no-such-profile",
 };
 
@@ -189,14 +214,17 @@ function piPermissionProbe(scenario: PermissionScenario): PermissionProbe {
   const brainPath = tempBrain();
   const witness = join(brainPath, "tool-body-ran");
   const toolName = scenario === "mutation" ? "write_file" : "bash";
-  const input = scenario === "mutation"
-    ? { path: "note.md", content: "fixture" }
-    : { command: scenario === "command" ? "rm -rf notes/old" : "echo contract" };
+  const input =
+    scenario === "mutation"
+      ? { path: "note.md", content: "fixture" }
+      : { command: scenario === "command" ? "rm -rf notes/old" : "echo contract" };
   const allowedTools = scenario === "command" ? [toolName] : [];
   let starts = 0;
   let attempts = 0;
   const backend = createPiBackend({
-    brainPath, allowedTools, loadExtensions: false,
+    brainPath,
+    allowedTools,
+    loadExtensions: false,
     profiles: [{ id: "contract", label: "Contract", vendor: "anthropic", model: "contract-model" }],
     sessionFactory: {
       newSession: async (_profile, toolkit) => {
@@ -206,15 +234,27 @@ function piPermissionProbe(scenario: PermissionScenario): PermissionProbe {
         // production resource loader around the adapter's toolkit, so deleting
         // its gate registration (or failing to bind this turn) breaks the test.
         const resources = createSessionResources({
-          backend: { brainPath, loadExtensions: false }, brain: createBrainAccess(brainPath),
-          lock: toolLockFromKeyed(createKeyedLock()), allowedTools: new Set(allowedTools),
-          confirmPatterns: compileConfirmPatterns(DEFAULT_CONFIRM_BASH_PATTERNS, () => {}), loadExtensions: false,
+          backend: { brainPath, loadExtensions: false },
+          brain: createBrainAccess(brainPath),
+          lock: toolLockFromKeyed(createKeyedLock()),
+          allowedTools: new Set(allowedTools),
+          confirmPatterns: compileConfirmPatterns(DEFAULT_CONFIRM_BASH_PATTERNS, () => {}),
+          loadExtensions: false,
         });
         const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
         process.env.PI_CODING_AGENT_DIR = join(brainPath, "agent-config");
         let loaded: Awaited<ReturnType<typeof resources.build>>;
         try {
-          loaded = await resources.build(toolkit, { caps: { location: false, activity: false, mask: false, askUser: false, askUserList: false, askUserRank: false } });
+          loaded = await resources.build(toolkit, {
+            caps: {
+              location: false,
+              activity: false,
+              mask: false,
+              askUser: false,
+              askUserList: false,
+              askUserRank: false,
+            },
+          });
         } finally {
           if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
           else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
@@ -223,13 +263,21 @@ function piPermissionProbe(scenario: PermissionScenario): PermissionProbe {
         const listeners = new Set<(event: unknown) => void>();
         return {
           ...base,
-          subscribe(listener) { listeners.add(listener as (event: unknown) => void); return () => { listeners.delete(listener as (event: unknown) => void); }; },
+          subscribe(listener) {
+            listeners.add(listener as (event: unknown) => void);
+            return () => {
+              listeners.delete(listener as (event: unknown) => void);
+            };
+          },
           async prompt() {
             attempts++;
             let refusal: string | undefined;
             for (const extension of loaded.loader.getExtensions().extensions) {
               for (const handler of extension.handlers.get("tool_call") ?? []) {
-                const decision = await handler({ type: "tool_call", toolName, toolCallId: "probe-tool", input }, {} as never) as { block?: boolean; reason?: string } | undefined;
+                const decision = (await handler(
+                  { type: "tool_call", toolName, toolCallId: "probe-tool", input },
+                  {} as never,
+                )) as { block?: boolean; reason?: string } | undefined;
                 if (decision?.block) refusal = decision.reason;
               }
             }
@@ -239,41 +287,84 @@ function piPermissionProbe(scenario: PermissionScenario): PermissionProbe {
               await tool.execute("probe-tool", input as never, undefined, undefined, {} as never);
               writeFileSync(witness, "tool body executed");
             }
-            for (const listener of listeners) listener({
-              type: "tool_execution_end", toolCallId: "probe-tool", toolName, isError: refusal !== undefined,
-              result: { content: [{ type: "text", text: refusal ?? "tool body executed" }] },
-            });
+            for (const listener of listeners)
+              listener({
+                type: "tool_execution_end",
+                toolCallId: "probe-tool",
+                toolName,
+                isError: refusal !== undefined,
+                result: { content: [{ type: "text", text: refusal ?? "tool body executed" }] },
+              });
           },
         };
       },
-      openSession: async () => { throw new Error("probe does not resume"); },
+      openSession: async () => {
+        throw new Error("probe does not resume");
+      },
     },
   });
-  return { backend, toolName, toolUseId: "probe-tool", starts: () => starts, attempts: () => attempts, effects: () => existsSync(witness) ? 1 : 0 };
+  return {
+    backend,
+    toolName,
+    toolUseId: "probe-tool",
+    starts: () => starts,
+    attempts: () => attempts,
+    effects: () => (existsSync(witness) ? 1 : 0),
+  };
 }
 
 test("pi executes approved restricted turns instead of rejecting them", async () => {
   const probe = piPermissionProbe("mutation");
-  await probe.backend.startTurn({ prompt: "write", signal: new AbortController().signal, enforceAllowedTools: true,
-    bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "allow" }) } });
+  await probe.backend.startTurn({
+    prompt: "write",
+    signal: new AbortController().signal,
+    enforceAllowedTools: true,
+    bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "allow" }) },
+  });
   expect(probe.starts()).toBe(1);
   expect(probe.effects()).toBe(1);
 });
 
-runBackendModuleContract({
-  name: "pi", module: backendModule,
-  validProfilesJson: JSON.stringify([{ id: "contract-profile", label: "Contract profile", vendor: "anthropic", model: "contract-model" }]),
-  profileIds: ["contract-profile"],
-  context: () => ({ brainPath: tempBrain(), config: {}, confirmBashPatterns: null, settings: {} }),
-}, { describe, test, expect });
+runBackendModuleContract(
+  {
+    name: "pi",
+    module: backendModule,
+    validProfilesJson: JSON.stringify([
+      {
+        id: "contract-profile",
+        label: "Contract profile",
+        vendor: "anthropic",
+        model: "contract-model",
+      },
+    ]),
+    profileIds: ["contract-profile"],
+    context: () => ({
+      brainPath: tempBrain(),
+      config: {},
+      confirmBashPatterns: null,
+      settings: {},
+    }),
+  },
+  { describe, test, expect },
+);
 
 for (const scenario of ["mutation", "shortcut", "command"] as const) {
   test("pi: no-grant " + scenario + " is enforced rather than rejected", async () => {
     const probe = piPermissionProbe(scenario);
     let cards = 0;
-    await probe.backend.startTurn({ prompt: "exercise tool", signal: new AbortController().signal,
-      enforceAllowedTools: true, noGrantSurface: true,
-      bridge: { emit: () => {}, requestPermission: async () => { cards++; return { behavior: "allow" }; } } });
+    await probe.backend.startTurn({
+      prompt: "exercise tool",
+      signal: new AbortController().signal,
+      enforceAllowedTools: true,
+      noGrantSurface: true,
+      bridge: {
+        emit: () => {},
+        requestPermission: async () => {
+          cards++;
+          return { behavior: "allow" };
+        },
+      },
+    });
     expect(probe.starts()).toBe(1);
     expect(probe.attempts()).toBe(1);
     expect(probe.effects()).toBe(0);

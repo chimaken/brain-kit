@@ -7,18 +7,21 @@
 // frames, once on the same turn replayed from `session_history`, with the
 // same assertion. The ruling on #40 is that replay draws exactly what live
 // drew, so a rule that only held live would be a failing test here.
-import { registerAnswerSuggestionsDom, unregisterAnswerSuggestionsDom } from "./answer-suggestions-dom.js";
+import {
+  registerAnswerSuggestionsDom,
+  unregisterAnswerSuggestionsDom,
+} from "./answer-suggestions-dom.js";
 registerAnswerSuggestionsDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { createElement, forwardRef, type ReactNode } from "react";
-import {
-  SHOW_BLOCK_CONTRACT,
-  visibleToolName,
-  type Block,
-} from "@schlessera/brain-ui-sdk/client";
-import type { MessageSource, SessionHistoryMessage, TurnFailure } from "@schlessera/brain-ui-sdk/protocol";
+import { SHOW_BLOCK_CONTRACT, visibleToolName, type Block } from "@schlessera/brain-ui-sdk/client";
+import type {
+  MessageSource,
+  SessionHistoryMessage,
+  TurnFailure,
+} from "@schlessera/brain-ui-sdk/protocol";
 
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { BrainUiProvider } from "../../src/root-context.js";
@@ -39,8 +42,10 @@ import { SUGGESTIONS } from "../block-fixtures.js";
 const motionElements = new Map<string, ReturnType<typeof motionElement>>();
 function motionElement(tag: string) {
   return forwardRef<HTMLElement, Record<string, unknown>>(
-    ({ initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props }, ref) =>
-      createElement(tag, { ...props, ref })
+    (
+      { initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props },
+      ref,
+    ) => createElement(tag, { ...props, ref }),
   );
 }
 mock.module("framer-motion", () => ({
@@ -56,7 +61,7 @@ mock.module("framer-motion", () => ({
         motionElements.set(tag, element);
         return element;
       },
-    }
+    },
   ),
 }));
 
@@ -65,7 +70,8 @@ afterAll(unregisterAnswerSuggestionsDom);
 
 const SESSION = "s-40";
 const SHOW_BLOCK = visibleToolName(SHOW_BLOCK_CONTRACT.name, "claude");
-const ANSWER = "Circe warned you on day 2,871: keep close to Scylla's cliff and lose six rather than all.";
+const ANSWER =
+  "Circe warned you on day 2,871: keep close to Scylla's cliff and lose six rather than all.";
 const PROMPT = "What did Circe say about the strait?";
 
 class FakeSocket {
@@ -100,7 +106,14 @@ const realFetch = globalThis.fetch;
 const realWebSocket = globalThis.WebSocket;
 beforeEach(() => {
   globalThis.fetch = (async () =>
-    Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] })) as unknown as typeof fetch;
+    Response.json({
+      entries: [],
+      providers: [],
+      backends: {},
+      slugs: {},
+      models: [],
+      sessions: [],
+    })) as unknown as typeof fetch;
   globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
 });
 afterEach(() => {
@@ -139,7 +152,7 @@ async function mount(): Promise<Page> {
   const view = render(
     <BrainUiProvider root={root}>
       <ChatPage />
-    </BrainUiProvider>
+    </BrainUiProvider>,
   );
   await tick();
   const page: Page = {
@@ -151,9 +164,14 @@ async function mount(): Promise<Page> {
         for (const frame of frames) socket.deliver({ sessionId: SESSION, ...(frame as object) });
         root.connection.flushChatDeltas();
       }),
-    group: () => view.container.querySelector<HTMLElement>('[role="group"][aria-label="Suggested follow-ups"]'),
+    group: () =>
+      view.container.querySelector<HTMLElement>(
+        '[role="group"][aria-label="Suggested follow-ups"]',
+      ),
     shown: () => page.group() !== null,
-    chips: () => [...view.container.querySelectorAll<HTMLButtonElement>("[data-answer-suggestions] button")],
+    chips: () => [
+      ...view.container.querySelectorAll<HTMLButtonElement>("[data-answer-suggestions] button"),
+    ],
     field: () => view.container.querySelector("textarea")!,
     type: (value) => {
       // happy-dom's value tracker does not drive React's synthetic onChange
@@ -163,7 +181,9 @@ async function mount(): Promise<Page> {
       const field = page.field();
       field.focus();
       const propsKey = Object.keys(field).find((key) => key.startsWith("__reactProps$"))!;
-      const props = (field as unknown as Record<string, { onChange: (event: unknown) => void }>)[propsKey]!;
+      const props = (field as unknown as Record<string, { onChange: (event: unknown) => void }>)[
+        propsKey
+      ]!;
       act(() => props.onChange({ target: { value } }));
     },
     turnFrames: () =>
@@ -219,16 +239,33 @@ function liveTurn(page: Page, turn: Turn): void {
     chat.addUserMessage(SESSION, turn.prompt ?? PROMPT, turn.source ?? "typed");
     chat.startAssistantMessage(SESSION);
   });
-  page.deliver({ type: "status", status: "thinking" }, { type: "text_delta", text: turn.text ?? ANSWER });
+  page.deliver(
+    { type: "status", status: "thinking" },
+    { type: "text_delta", text: turn.text ?? ANSWER },
+  );
   if (turn.askUser) {
     page.deliver(
       { type: "tool_use_start", toolUseId: "q1", toolName: "mcp__brain-ui__ask_user" },
-      { type: "tool_use_complete", toolUseId: "q1", toolName: "mcp__brain-ui__ask_user", input: { questions: QUESTIONS } },
-      { type: "ask_user_request", requestId: "q1", questions: QUESTIONS }
+      {
+        type: "tool_use_complete",
+        toolUseId: "q1",
+        toolName: "mcp__brain-ui__ask_user",
+        input: { questions: QUESTIONS },
+      },
+      { type: "ask_user_request", requestId: "q1", questions: QUESTIONS },
     );
     if (turn.askUser === "answered") {
-      act(() => page.root.stores.chat.getState().submitAskUserAnswers(SESSION, "q1", { "Which crossing?": "Scylla" }));
-      page.deliver({ type: "tool_result", toolUseId: "q1", output: JSON.stringify({ answers: { "Which crossing?": "Scylla" } }), isError: false });
+      act(() =>
+        page.root.stores.chat
+          .getState()
+          .submitAskUserAnswers(SESSION, "q1", { "Which crossing?": "Scylla" }),
+      );
+      page.deliver({
+        type: "tool_result",
+        toolUseId: "q1",
+        output: JSON.stringify({ answers: { "Which crossing?": "Scylla" } }),
+        isError: false,
+      });
     }
   }
   (turn.calls ?? []).forEach((call, i) => {
@@ -236,32 +273,63 @@ function liveTurn(page: Page, turn: Turn): void {
     page.deliver(
       { type: "tool_use_start", toolUseId: `b${i}`, toolName: SHOW_BLOCK },
       { type: "tool_use_complete", toolUseId: `b${i}`, toolName: SHOW_BLOCK, input },
-      { type: "tool_result", toolUseId: `b${i}`, ...toolOutput(call) }
+      { type: "tool_result", toolUseId: `b${i}`, ...toolOutput(call) },
     );
   });
-  if (!turn.running) page.deliver({ type: "result", outcome: turn.failure ? "error" : "success", isError: Boolean(turn.failure), numTurns: 1, durationMs: 1, failure: turn.failure }, { type: "status", status: "idle" });
+  if (!turn.running)
+    page.deliver(
+      {
+        type: "result",
+        outcome: turn.failure ? "error" : "success",
+        isError: Boolean(turn.failure),
+        numTurns: 1,
+        durationMs: 1,
+        failure: turn.failure,
+      },
+      { type: "status", status: "idle" },
+    );
 }
 
 function historyOf(turn: Turn): SessionHistoryMessage[] {
   const toolCalls: SessionHistoryMessage["toolCalls"] = [];
-  const parts: NonNullable<SessionHistoryMessage["parts"]> = [{ kind: "text", text: turn.text ?? ANSWER }];
+  const parts: NonNullable<SessionHistoryMessage["parts"]> = [
+    { kind: "text", text: turn.text ?? ANSWER },
+  ];
   if (turn.askUser) {
     toolCalls.push({
       id: "q1",
       name: "mcp__brain-ui__ask_user",
       input: { questions: QUESTIONS },
-      ...(turn.askUser === "answered" ? { output: JSON.stringify({ answers: { "Which crossing?": "Scylla" } }) } : {}),
+      ...(turn.askUser === "answered"
+        ? { output: JSON.stringify({ answers: { "Which crossing?": "Scylla" } }) }
+        : {}),
     });
     parts.push({ kind: "tool", toolIndex: toolCalls.length - 1 });
   }
   (turn.calls ?? []).forEach((call, i) => {
-    toolCalls.push({ id: `b${i}`, name: SHOW_BLOCK, input: typeof call === "string" ? {} : { block: call }, ...toolOutput(call) });
+    toolCalls.push({
+      id: `b${i}`,
+      name: SHOW_BLOCK,
+      input: typeof call === "string" ? {} : { block: call },
+      ...toolOutput(call),
+    });
     parts.push({ kind: "tool", toolIndex: toolCalls.length - 1 });
   });
   return [
     // `source` is how the message was spoken; ui-server replays it (#549).
-    { role: "user", content: turn.prompt ?? PROMPT, toolCalls: [], ...(turn.source ? { source: turn.source } : {}) } as SessionHistoryMessage,
-    { role: "assistant", content: turn.text ?? ANSWER, toolCalls, parts, ...(turn.failure ? { failure: turn.failure } : {}) },
+    {
+      role: "user",
+      content: turn.prompt ?? PROMPT,
+      toolCalls: [],
+      ...(turn.source ? { source: turn.source } : {}),
+    } as SessionHistoryMessage,
+    {
+      role: "assistant",
+      content: turn.text ?? ANSWER,
+      toolCalls,
+      parts,
+      ...(turn.failure ? { failure: turn.failure } : {}),
+    },
   ];
 }
 
@@ -275,7 +343,7 @@ function replayTurn(page: Page, turn: Turn, extra: SessionHistoryMessage[] = [])
     { type: "session_history", messages: [...historyOf(turn), ...extra] },
     turn.running
       ? { type: "status", status: "thinking", detail: "Session in progress" }
-      : { type: "status", status: "idle", detail: "Session loaded" }
+      : { type: "status", status: "idle", detail: "Session loaded" },
   );
 }
 
@@ -326,21 +394,35 @@ for (const [mode, build] of MODES) {
 
     test("stored extra fields are discarded while otherwise valid suggestions still render", async () => {
       const page = await mount();
-      const raw = JSON.stringify({ block: { kind: "suggestions", extra: "block-sentinel", items: [{ label: "Who was on watch then?", tone: "amber" }] } });
+      const raw = JSON.stringify({
+        block: {
+          kind: "suggestions",
+          extra: "block-sentinel",
+          items: [{ label: "Who was on watch then?", tone: "amber" }],
+        },
+      });
       try {
         expect(raw).toContain("block-sentinel");
         expect(raw).toContain("amber");
         build(page, { calls: [raw] });
-        expect(page.chips().map(chip => chip.textContent)).toEqual(["Who was on watch then?"]);
+        expect(page.chips().map((chip) => chip.textContent)).toEqual(["Who was on watch then?"]);
         expect(page.group()!.textContent).not.toContain("block-sentinel");
         expect(page.group()!.textContent).not.toContain("amber");
         expect(page.turnFrames()).toEqual([]);
-      } finally { page.done(); }
+      } finally {
+        page.done();
+      }
     });
 
     test("malformed stored suggestions keep their generic trace fallback", async () => {
       const page = await mount();
-      const raw = JSON.stringify({ block: { kind: "suggestions", extra: "block-sentinel", items: [{ label: "x", tone: "amber" }] } });
+      const raw = JSON.stringify({
+        block: {
+          kind: "suggestions",
+          extra: "block-sentinel",
+          items: [{ label: "x", tone: "amber" }],
+        },
+      });
       try {
         build(page, { calls: [raw] });
         expect(page.shown()).toBe(false);
@@ -348,7 +430,9 @@ for (const [mode, build] of MODES) {
         fireEvent.click(page.view.getByRole("button", { name: "Block" }));
         expect(page.view.container.textContent).toContain('"kind":"suggestions"');
         expect(page.turnFrames()).toEqual([]);
-      } finally { page.done(); }
+      } finally {
+        page.done();
+      }
     });
 
     test("the last valid call in the turn wins", async () => {
@@ -376,7 +460,9 @@ for (const [mode, build] of MODES) {
       try {
         build(page, { calls: [SUGGESTIONS] });
         const chip = page.view.getByRole("button", { name: "Who was on watch then?" });
-        const described = page.view.container.querySelector(`#${CSS.escape(chip.getAttribute("aria-describedby")!)}`);
+        const described = page.view.container.querySelector(
+          `#${CSS.escape(chip.getAttribute("aria-describedby")!)}`,
+        );
         expect(described?.textContent).toBe("Puts this in the composer to edit. Does not send.");
         expect(page.view.getByRole("group", { name: "Suggested follow-ups" })).toBeTruthy();
       } finally {
@@ -416,10 +502,15 @@ describe("suppression", () => {
         expect(page.shown()).toBe(true);
         expect(page.chips()).toHaveLength(2);
         act(() => page.root.stores.chat.getState().setMessages(SESSION, []));
-        build(page, { calls: [SUGGESTIONS], failure: { errorClass: "server_error", message: "Provider failed" } });
+        build(page, {
+          calls: [SUGGESTIONS],
+          failure: { errorClass: "server_error", message: "Provider failed" },
+        });
         expect(page.shown()).toBe(false);
         expect(page.view.getByRole("region", { name: "Turn failed" })).toBeTruthy();
-      } finally { page.done(); }
+      } finally {
+        page.done();
+      }
     });
 
     test(`S3 · ${mode}: a question in the turn still waiting on the reader`, async () => {
@@ -443,7 +534,10 @@ describe("suppression", () => {
     test(`S4 · ${mode}: an answer that ends by asking the reader something`, async () => {
       const page = await mount();
       try {
-        build(page, { calls: [SUGGESTIONS], text: "Scylla or Charybdis — which would you choose?" });
+        build(page, {
+          calls: [SUGGESTIONS],
+          text: "Scylla or Charybdis — which would you choose?",
+        });
         expect(page.shown()).toBe(false);
       } finally {
         page.done();
@@ -472,7 +566,9 @@ describe("suppression", () => {
         build(page, { calls: [SUGGESTIONS] });
         act(() => page.root.stores.voice.getState().setReviewText("and the winds"));
         await tick();
-        expect(page.root.stores.voice.getState().reviewText, "the composer took the words").toBe("");
+        expect(page.root.stores.voice.getState().reviewText, "the composer took the words").toBe(
+          "",
+        );
         const drafts = page.root.stores.drafts.getState();
         expect(drafts.drafts[drafts.idFor(SESSION)]?.text).toBe("and the winds");
         expect(page.shown()).toBe(true);
@@ -487,16 +583,25 @@ describe("suppression", () => {
         build(page, { calls: [SUGGESTIONS] });
         expect(page.shown()).toBe(true);
         if (mode === "live") {
-          act(() => page.root.stores.chat.getState().addUserMessage(SESSION, "Who was on watch then?", "typed"));
+          act(() =>
+            page.root.stores.chat
+              .getState()
+              .addUserMessage(SESSION, "Who was on watch then?", "typed"),
+          );
         } else {
-          replayTurn(page, { calls: [SUGGESTIONS] }, [{ role: "user", content: "Who was on watch then?", toolCalls: [] }]);
+          replayTurn(page, { calls: [SUGGESTIONS] }, [
+            { role: "user", content: "Who was on watch then?", toolCalls: [] },
+          ]);
         }
         expect(page.shown()).toBe(false);
         // A later turn that errors, or ends with no suggestions, does not
         // bring the earlier row back.
         if (mode === "live") {
           act(() => page.root.stores.chat.getState().startAssistantMessage(SESSION));
-          page.deliver({ type: "text_delta", text: "The API failed." }, { type: "result", outcome: "error" });
+          page.deliver(
+            { type: "text_delta", text: "The API failed." },
+            { type: "result", outcome: "error" },
+          );
         }
         expect(page.chips()).toEqual([]);
       } finally {
@@ -576,7 +681,10 @@ describe("suppression", () => {
     const page = await mount();
     try {
       liveTurn(page, { calls: [SUGGESTIONS], running: true });
-      page.deliver({ type: "status", status: "cancelled" }, { type: "result", outcome: "cancelled" });
+      page.deliver(
+        { type: "status", status: "cancelled" },
+        { type: "result", outcome: "cancelled" },
+      );
       expect(page.shown()).toBe(true);
     } finally {
       page.done();
@@ -589,8 +697,12 @@ describe("suppression", () => {
       replayTurn(page, { calls: [SUGGESTIONS] });
       expect(page.shown()).toBe(true);
       page.deliver(
-        { type: "session_history", append: true, messages: [{ role: "user", content: "Next question", toolCalls: [] }] },
-        { type: "status", status: "idle", detail: "Session loaded" }
+        {
+          type: "session_history",
+          append: true,
+          messages: [{ role: "user", content: "Next question", toolCalls: [] }],
+        },
+        { type: "status", status: "idle", detail: "Session loaded" },
       );
       expect(page.shown()).toBe(false);
     } finally {
@@ -629,7 +741,9 @@ describe("taking a chip", () => {
       expect(field.selectionStart).toBe(field.value.length);
       expect(field.selectionEnd).toBe(field.value.length);
       expect(page.turnFrames().length).toBe(before);
-      expect(page.view.container.querySelector("[data-composer-notice]")?.textContent).toBe("Added to the composer");
+      expect(page.view.container.querySelector("[data-composer-notice]")?.textContent).toBe(
+        "Added to the composer",
+      );
       // The row stays until the reader sends something.
       expect(page.shown()).toBe(true);
     } finally {
@@ -643,7 +757,9 @@ describe("taking a chip", () => {
       page.type("and check the winds  ");
       await take(page, 1);
       expect(page.field().value).toBe("and check the winds  \nWho was on watch then?");
-      expect(page.view.container.querySelector("[data-composer-notice]")?.textContent).toBe("Added below your draft");
+      expect(page.view.container.querySelector("[data-composer-notice]")?.textContent).toBe(
+        "Added below your draft",
+      );
       expect(page.turnFrames()).toEqual([]);
     } finally {
       page.done();
@@ -658,7 +774,9 @@ describe("taking a chip", () => {
       await take(page, 0);
       expect(page.field().value).toBe("D\nWhat did Circe say about Charybdis?");
       await take(page, 1);
-      expect(page.field().value).toBe("D\nWhat did Circe say about Charybdis?\nWho was on watch then?");
+      expect(page.field().value).toBe(
+        "D\nWhat did Circe say about Charybdis?\nWho was on watch then?",
+      );
     } finally {
       page.done();
     }
@@ -687,7 +805,9 @@ describe("taking a chip", () => {
       await tick();
       await take(page, 1);
       expect(page.field().value).toBe("Who was on watch then?");
-      expect(page.view.getByRole("button", { name: "Send — unavailable" }).getAttribute("aria-disabled")).toBe("true");
+      expect(
+        page.view.getByRole("button", { name: "Send — unavailable" }).getAttribute("aria-disabled"),
+      ).toBe("true");
       expect(page.turnFrames()).toEqual([]);
     } finally {
       page.done();
@@ -724,7 +844,10 @@ describe("taking a chip", () => {
       await tick();
       const sent = page.turnFrames() as Array<{ type: string; text?: string }>;
       expect(sent).toHaveLength(1);
-      expect(sent[0]).toMatchObject({ type: "chat_message", text: "Who was on watch then? and who slept" });
+      expect(sent[0]).toMatchObject({
+        type: "chat_message",
+        text: "Who was on watch then? and who slept",
+      });
       expect(page.shown()).toBe(false);
     } finally {
       page.done();
@@ -745,14 +868,31 @@ describe("the rules", () => {
       id: "a",
       role: "assistant",
       content: ANSWER,
-      parts: [{ kind: "text", text: ANSWER }, { kind: "tool", toolIndex: 0 }],
+      parts: [
+        { kind: "text", text: ANSWER },
+        { kind: "tool", toolIndex: 0 },
+      ],
       toolCalls: [
-        { id: "b0", name: SHOW_BLOCK, input: {}, inputJson: "{}", output: JSON.stringify({ block: SUGGESTIONS }), status: "complete" },
+        {
+          id: "b0",
+          name: SHOW_BLOCK,
+          input: {},
+          inputJson: "{}",
+          output: JSON.stringify({ block: SUGGESTIONS }),
+          status: "complete",
+        },
       ],
       isStreaming: false,
       timestamp: 0,
     } as ChatMessage;
-    const next = { ...answer, id: "u", role: "user", content: "Next", parts: [], toolCalls: [] } as ChatMessage;
+    const next = {
+      ...answer,
+      id: "u",
+      role: "user",
+      content: "Next",
+      parts: [],
+      toolCalls: [],
+    } as ChatMessage;
     const context = { running: false, voiceMode: "idle", voiceReviewPending: false } as const;
     expect(visibleSuggestions(answer, { ...context, messages: [answer] })).toHaveLength(2);
     expect(visibleSuggestions(answer, { ...context, messages: [answer, next] })).toEqual([]);
@@ -760,10 +900,21 @@ describe("the rules", () => {
 
   test("drops: duplicates, the reader's own question, and filler", () => {
     const keep = (labels: string[], prompt?: string) =>
-      keptSuggestions({ kind: "suggestions", items: labels.map((label) => ({ label })) }, prompt).map((i) => i.label);
+      keptSuggestions(
+        { kind: "suggestions", items: labels.map((label) => ({ label })) },
+        prompt,
+      ).map((i) => i.label);
     expect(keep(["Who steered?", "who steered"])).toEqual(["Who steered?"]);
-    expect(keep(["Who steered?", "What did Circe say?"], "what did circe say")).toEqual(["Who steered?"]);
-    for (const filler of ["Tell me more", "tell me more.", "Anything else?", "Can you elaborate?", "What else?!"]) {
+    expect(keep(["Who steered?", "What did Circe say?"], "what did circe say")).toEqual([
+      "Who steered?",
+    ]);
+    for (const filler of [
+      "Tell me more",
+      "tell me more.",
+      "Anything else?",
+      "Can you elaborate?",
+      "What else?!",
+    ]) {
       expect(keep([filler])).toEqual([]);
     }
     // Filler is exact, not a prefix: a grounded follow-up that starts the same way stays.

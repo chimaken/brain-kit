@@ -11,7 +11,15 @@
 import { git, withoutSigningForEach } from "./git-fixture";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { commitDerivedCaches } from "../src/cli/commands/sync.js";
@@ -27,7 +35,6 @@ const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
 
 /** A clone of a bare remote with one commit, the cache tracked, and an unrelated file staged and another modified. */
 function fixture(): { root: string; remote: string } {
@@ -75,8 +82,20 @@ describe("commitDerivedCaches", () => {
     const { root, remote } = fixture();
     const other = join(dirs[0]!, "other");
     Bun.spawnSync(["git", "clone", "-q", remote, other]);
-    git(other, "-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.test",
-      "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "remote moved on");
+    git(
+      other,
+      "-c",
+      "user.name=Odysseus",
+      "-c",
+      "user.email=odysseus@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "remote moved on",
+    );
     git(other, "push", "-q", "origin", "main");
 
     const outcome = commitDerivedCaches(root, [CACHE], "main");
@@ -153,15 +172,29 @@ function pushFromOtherClone(remote: string, files: Record<string, string>): void
   Bun.spawnSync(["git", "clone", "-q", remote, other]);
   for (const [file, text] of Object.entries(files)) writeFileSync(join(other, file), text);
   git(other, "add", "-A");
-  git(other, "-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.test",
-    "-c", "commit.gpgsign=false", "commit", "-qm", "from the other clone");
+  git(
+    other,
+    "-c",
+    "user.name=Odysseus",
+    "-c",
+    "user.email=odysseus@example.test",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "from the other clone",
+  );
   git(other, "push", "-q", "origin", "main");
 }
 
 describe("sync pull with a locally rewritten cache", () => {
   const OURS = '{"k":"ours","v":"rebuilt from this brain.db"}\n';
 
-  for (const [ahead, hooked] of [[false, false], [true, false], [false, true]] as const) {
+  for (const [ahead, hooked] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ] as const) {
     const name = `${ahead ? "rebase" : "fast-forward"}${hooked ? " with a reindexing post-checkout hook" : ""}`;
     test(`does not fail the ${name}; the cache keeps both clones' entries`, async () => {
       // Another clone's post-sync pushed its cache while this clone's reindex
@@ -222,7 +255,10 @@ describe("sync pull with a locally rewritten cache", () => {
     git(root, "add", "shared.md", CACHE);
     git(root, "commit", "-qm", "shared");
     git(root, "push", "-q", "origin", "main");
-    pushFromOtherClone(remote, { "shared.md": "# Shared, edited there\n", [CACHE]: '{"k":"theirs","v":"x"}\n' });
+    pushFromOtherClone(remote, {
+      "shared.md": "# Shared, edited there\n",
+      [CACHE]: '{"k":"theirs","v":"x"}\n',
+    });
     writeFileSync(join(root, "local-note.md"), "# Local\n");
     git(root, "add", "local-note.md");
     git(root, "commit", "-qm", "local content");
@@ -243,7 +279,10 @@ describe("sync pull with a locally rewritten cache", () => {
   // Local-first used to decide this key, so two clones that generated
   // different text each kept their own and committed it back on every sync.
   // The first line in sorted order is the rule every reader applies (#408).
-  for (const [committed, local] of [["alpha", "beta"], ["beta", "alpha"]] as const) {
+  for (const [committed, local] of [
+    ["alpha", "beta"],
+    ["beta", "alpha"],
+  ] as const) {
     test(`a key both copies have keeps its first line in sorted order (committed ${committed}, local ${local})`, async () => {
       const { root, remote } = brainWithRemote();
       writeFileSync(join(root, CACHE), `{"k":"key","v":"${committed}"}\n`);
@@ -296,7 +335,9 @@ describe("sync pull with a locally rewritten cache", () => {
     const body = JSON.parse((await runCli(root, ["sync", "pull", "--json"])).stdout);
     expect(body.status).toBe("merged");
     expect(body.conflicts).toEqual([]);
-    expect(await Bun.file(join(root, CACHE)).text()).toBe('{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n');
+    expect(await Bun.file(join(root, CACHE)).text()).toBe(
+      '{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n',
+    );
   });
 
   test("a pull during an unfinished merge resolves its cache conflict from the stages", async () => {
@@ -314,7 +355,9 @@ describe("sync pull with a locally rewritten cache", () => {
 
     const body = JSON.parse((await runCli(root, ["sync", "pull", "--json"])).stdout);
     expect(body.conflicts).toEqual([]);
-    expect(await Bun.file(join(root, CACHE)).text()).toBe('{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n');
+    expect(await Bun.file(join(root, CACHE)).text()).toBe(
+      '{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n',
+    );
   });
 
   test("a pull with nothing to merge leaves the rewritten cache alone", async () => {
@@ -372,7 +415,9 @@ describe("sync pull when the merge does not finish", () => {
     expect(body.status).toBe("merge-failed");
     expect(body.conflicts).toEqual([]);
     expect(result.code).toBe(1);
-    expect(Bun.spawnSync(["git", "-C", root, "rev-parse", "-q", "--verify", "MERGE_HEAD"]).exitCode).not.toBe(0);
+    expect(
+      Bun.spawnSync(["git", "-C", root, "rev-parse", "-q", "--verify", "MERGE_HEAD"]).exitCode,
+    ).not.toBe(0);
   });
 
   test("a merge that stops on a conflict is conflicted and lists the path", async () => {
@@ -470,16 +515,23 @@ describe("sync pull when the merge does not finish", () => {
     git(root, "fetch", "-q", "origin", "main");
     Bun.spawnSync(["git", "-C", root, "merge", "--squash", "origin/main"]);
     expect(git(root, "diff", "--name-only", "--diff-filter=U")).toBe(CACHE);
-    expect(Bun.spawnSync(["git", "-C", root, "rev-parse", "-q", "--verify", "MERGE_HEAD"]).exitCode).not.toBe(0);
+    expect(
+      Bun.spawnSync(["git", "-C", root, "rev-parse", "-q", "--verify", "MERGE_HEAD"]).exitCode,
+    ).not.toBe(0);
 
     const result = await runCli(root, ["sync", "pull", "--json"]);
     const body = JSON.parse(result.stdout);
     expect(body.conflicts).toEqual([]);
-    expect(await Bun.file(join(root, CACHE)).text()).toBe('{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n');
+    expect(await Bun.file(join(root, CACHE)).text()).toBe(
+      '{"k":"a","v":"theirs"}\n{"k":"b","v":"base"}\n',
+    );
     expect(body.status).toBe("merged");
     // A squash commit has no second parent, so "merged" needs the pull to
     // merge origin/main after committing it (#328).
-    expect(Bun.spawnSync(["git", "-C", root, "merge-base", "--is-ancestor", "origin/main", "HEAD"]).exitCode).toBe(0);
+    expect(
+      Bun.spawnSync(["git", "-C", root, "merge-base", "--is-ancestor", "origin/main", "HEAD"])
+        .exitCode,
+    ).toBe(0);
   });
 });
 
@@ -492,7 +544,10 @@ describe("two clones that generated different text for one key (#408)", () => {
     git(root, "config", "user.email", "odysseus@example.test");
     git(root, "config", "commit.gpgsign", "false");
     writeFileSync(join(root, ".git", "info", "exclude"), "node_modules\nbrain.db*\n");
-    symlinkSync(join(import.meta.dir, "..", "..", "..", "node_modules"), join(root, "node_modules"));
+    symlinkSync(
+      join(import.meta.dir, "..", "..", "..", "node_modules"),
+      join(root, "node_modules"),
+    );
     return root;
   }
 
@@ -504,7 +559,7 @@ describe("two clones that generated different text for one key (#408)", () => {
       const chunks = db
         .prepare(
           `SELECT c.id, c.heading, c.content, d.title FROM chunks c JOIN documents d ON d.id = c.document_id
-           WHERE d.asset_type = 'markdown' ORDER BY d.path, c.chunk_index`
+           WHERE d.asset_type = 'markdown' ORDER BY d.path, c.chunk_index`,
         )
         .all() as { id: number; heading: string; content: string; title: string }[];
       const chunk = key

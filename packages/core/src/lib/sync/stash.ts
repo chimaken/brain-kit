@@ -76,7 +76,8 @@ function blocker(root: string): string | null {
   if (unmergedPaths(root).length > 0) return "the index has unmerged paths";
   const pending = pendingState(root);
   if (pending.kind === "blocked") return `a ${pending.blocker} is in progress`;
-  if (pending.kind === "merge" || pending.kind === "squash") return `a ${pending.kind} is in progress`;
+  if (pending.kind === "merge" || pending.kind === "squash")
+    return `a ${pending.kind} is in progress`;
   return null;
 }
 
@@ -129,7 +130,8 @@ function claimsOf(root: string, sha: string): Claim[] | null {
   const claims = [...worktree.values()];
   for (const staged of index.values()) {
     const shown = worktree.get(staged.path)?.version ?? null;
-    if (staged.version?.oid !== shown?.oid || staged.version?.mode !== shown?.mode) claims.push(staged);
+    if (staged.version?.oid !== shown?.oid || staged.version?.mode !== shown?.mode)
+      claims.push(staged);
   }
   if (git(root, ["rev-parse", "-q", "--verify", `${sha}^3`]).code === 0) {
     const listed = git(root, ["ls-tree", "-r", "-z", `${sha}^3`], true);
@@ -137,7 +139,13 @@ function claimsOf(root: string, sha: string): Claim[] | null {
     for (const record of listed.stdout.split("\0").filter(Boolean)) {
       const m = /^(\d{6}) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
       if (!m) return null;
-      claims.push({ path: m[3]!, from: `${sha}^1`, to: `${sha}^3`, base: null, version: { mode: m[1]!, oid: m[2]! } });
+      claims.push({
+        path: m[3]!,
+        from: `${sha}^1`,
+        to: `${sha}^3`,
+        base: null,
+        version: { mode: m[1]!, oid: m[2]! },
+      });
     }
   }
   return claims;
@@ -156,7 +164,15 @@ function textOf(bytes: Uint8Array | null): string | null {
 
 /** A blob as the working tree would have it: through the path's smudge and line-ending filters. */
 function blobBytes(root: string, blob: Blob, path: string): Uint8Array | null {
-  const proc = Bun.spawnSync(["git", "-C", root, "cat-file", "--filters", `--path=${path}`, blob.oid]);
+  const proc = Bun.spawnSync([
+    "git",
+    "-C",
+    root,
+    "cat-file",
+    "--filters",
+    `--path=${path}`,
+    blob.oid,
+  ]);
   return proc.exitCode === 0 ? proc.stdout : null;
 }
 
@@ -174,14 +190,42 @@ function markerLines(text: string): number {
  */
 function changeInContext(root: string, claim: Claim): boolean {
   const patch = Bun.spawnSync([
-    "git", "-C", root, "-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff",
-    "-U3", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-relative",
-    "--src-prefix=a/", "--dst-prefix=b/", claim.from, claim.to, "--", claim.path,
+    "git",
+    "-C",
+    root,
+    "-c",
+    "diff.suppressBlankEmpty=false",
+    "--literal-pathspecs",
+    "diff",
+    "-U3",
+    "--binary",
+    "--full-index",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--no-relative",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    claim.from,
+    claim.to,
+    "--",
+    claim.path,
   ]);
   if (patch.exitCode !== 0 || patch.stdout.length === 0) return false;
   const check = Bun.spawnSync(
-    ["git", "-C", root, "-c", "apply.ignoreWhitespace=false", "apply", "--reverse", "--check", "--whitespace=nowarn"],
-    { stdin: patch.stdout }
+    [
+      "git",
+      "-C",
+      root,
+      "-c",
+      "apply.ignoreWhitespace=false",
+      "apply",
+      "--reverse",
+      "--check",
+      "--whitespace=nowarn",
+    ],
+    { stdin: patch.stdout },
   );
   return check.exitCode === 0;
 }
@@ -202,7 +246,8 @@ function cacheHeld(path: string, stashed: string, current: string): string | nul
   for (const line of stashed.split("\n")) {
     if (!line.trim()) continue;
     const key = cacheKey(line);
-    if (key === null ? !lines.has(line) : !keys.has(key)) return `${path} lacks cache entries the stash has`;
+    if (key === null ? !lines.has(line) : !keys.has(key))
+      return `${path} lacks cache entries the stash has`;
   }
   return null;
 }
@@ -223,11 +268,16 @@ function unheld(root: string, claim: Claim): string | null {
   if (now === null) return `${path} is missing`;
   if (version.mode === "120000") {
     const target = git(root, ["cat-file", "blob", version.oid], true).stdout;
-    return now.isSymbolicLink() && readlinkSync(file) === target ? null : `${path} is not the stash's symlink`;
+    return now.isSymbolicLink() && readlinkSync(file) === target
+      ? null
+      : `${path} is not the stash's symlink`;
   }
   if (!now.isFile()) return `${path} is not a regular file`;
   // A mode the stash changes must be the mode the file has now.
-  if ((base?.mode ?? "100644") !== version.mode && ((now.mode & 0o111) !== 0) !== (version.mode === "100755")) {
+  if (
+    (base?.mode ?? "100644") !== version.mode &&
+    ((now.mode & 0o111) !== 0) !== (version.mode === "100755")
+  ) {
     return `${path} lacks the stash's file mode`;
   }
   if (git(root, ["hash-object", "--", path]).stdout === version.oid) return null;
@@ -251,9 +301,25 @@ function unheld(root: string, claim: Claim): string | null {
 
 /** Why `entry` would not apply cleanly now, or null when it would. */
 function unclean(root: string, entry: StashEntry, paths: string[]): string | null {
-  const status = git(root, ["--literal-pathspecs", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", ...paths], true);
+  const status = git(
+    root,
+    [
+      "--literal-pathspecs",
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--no-renames",
+      "--untracked-files=all",
+      "--",
+      ...paths,
+    ],
+    true,
+  );
   if (status.code !== 0) return `git status failed: ${status.stderr}`;
-  const dirty = status.stdout.split("\0").filter(Boolean).map((record) => record.slice(3));
+  const dirty = status.stdout
+    .split("\0")
+    .filter(Boolean)
+    .map((record) => record.slice(3));
   if (dirty.length > 0) return `its paths have local changes: ${dirty.join(", ")}`;
   // The patch is built with `git diff`, not `git stash show -p`: git 2.55's
   // stash show emits corrupted prefixes (`htrails/…`, `tributestrails/…`),
@@ -262,8 +328,21 @@ function unclean(root: string, entry: StashEntry, paths: string[]): string | nul
   // diff config must not change the patch `apply` reads.
   const diff = (from: string, to: string) =>
     Bun.spawnSync([
-      "git", "-C", root, "diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv",
-      "--no-renames", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", from, to,
+      "git",
+      "-C",
+      root,
+      "diff",
+      "--binary",
+      "--full-index",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--no-renames",
+      "--no-relative",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      from,
+      to,
     ]);
   const parts = [diff(`${entry.sha}^1`, entry.sha)];
   if (refExists(root, `${entry.sha}^3`)) {
@@ -275,7 +354,8 @@ function unclean(root: string, entry: StashEntry, paths: string[]): string | nul
   if (failed) return `git diff failed: ${new TextDecoder().decode(failed.stderr).trim()}`;
   const patch = Buffer.concat(parts.map((part) => Buffer.from(part.stdout)));
   const check = Bun.spawnSync(["git", "-C", root, "apply", "--check"], { stdin: patch });
-  if (check.exitCode !== 0) return `it does not apply cleanly: ${new TextDecoder().decode(check.stderr).trim()}`;
+  if (check.exitCode !== 0)
+    return `it does not apply cleanly: ${new TextDecoder().decode(check.stderr).trim()}`;
   return null;
 }
 
@@ -284,8 +364,13 @@ function unclean(root: string, entry: StashEntry, paths: string[]): string | nul
  * assessed. Null when it ran; `kept` when the entry moved, which is no fault;
  * `failed` when git refused the command.
  */
-function onEntry(root: string, entry: StashEntry, verb: "drop" | "pop"): { kept: string } | { failed: string } | null {
-  if (git(root, ["rev-parse", "-q", "--verify", entry.ref]).stdout !== entry.sha) return { kept: "the stash changed during the run" };
+function onEntry(
+  root: string,
+  entry: StashEntry,
+  verb: "drop" | "pop",
+): { kept: string } | { failed: string } | null {
+  if (git(root, ["rev-parse", "-q", "--verify", entry.ref]).stdout !== entry.sha)
+    return { kept: "the stash changed during the run" };
   const result = git(root, ["stash", verb, "-q", entry.ref]);
   return result.code === 0 ? null : { failed: `${verb} failed: ${result.stderr || result.stdout}` };
 }
@@ -343,7 +428,10 @@ export function reconcileStashes(root: string, opts: { dryRun?: boolean } = {}):
     for (const claim of claims) if ((missing = unheld(root, claim)) !== null) break;
     if (missing === null) {
       if (settle(entry, opts.dryRun ? null : onEntry(root, entry, "drop"))) {
-        report.dropped.push({ ...entry, reason: "every change it holds is already in the working tree" });
+        report.dropped.push({
+          ...entry,
+          reason: "every change it holds is already in the working tree",
+        });
       }
       continue;
     }
@@ -353,7 +441,10 @@ export function reconcileStashes(root: string, opts: { dryRun?: boolean } = {}):
     }
     const apart = stagedApart(root, entry.sha);
     if (apart === null || apart.length > 0) {
-      const what = apart === null ? "git cannot tell its staged versions from its working ones" : `it stages a version of ${apart.join(", ")} that a pop would lose`;
+      const what =
+        apart === null
+          ? "git cannot tell its staged versions from its working ones"
+          : `it stages a version of ${apart.join(", ")} that a pop would lose`;
       report.kept.push({ ...entry, reason: `${missing}, and ${what}` });
       continue;
     }

@@ -9,10 +9,21 @@ const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(cleanup));
 
 const instructions = [
-  "GEMINI.md", "notes/GEMINI.md", "notes/voyage/crew/GEMINI.md",
-  "CLAUDE.md", "AGENTS.md", "notes/CLAUDE.md", "notes/AGENTS.md",
+  "GEMINI.md",
+  "notes/GEMINI.md",
+  "notes/voyage/crew/GEMINI.md",
+  "CLAUDE.md",
+  "AGENTS.md",
+  "notes/CLAUDE.md",
+  "notes/AGENTS.md",
 ];
-const notes = ["notes/voyage.md", "notes/gemini.md", "notes/Gemini.md", "notes/GEMINI.MD", "notes/GEMINI-extra.md"];
+const notes = [
+  "notes/voyage.md",
+  "notes/gemini.md",
+  "notes/Gemini.md",
+  "notes/GEMINI.MD",
+  "notes/GEMINI-extra.md",
+];
 const rootNotes = ["gemini.md", "Gemini.md", "GEMINI.MD", "GEMINI-extra.md"];
 const paths = [...instructions, ...notes, ...rootNotes];
 
@@ -23,7 +34,12 @@ function save(root: string, path: string, text: string): void {
 
 function gitResult(root: string, ...args: string[]) {
   return Bun.spawnSync(["git", "-C", root, ...args], {
-    env: { ...keylessEnv(root), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_COUNT: "0" },
+    env: {
+      ...keylessEnv(root),
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_COUNT: "0",
+    },
   });
 }
 
@@ -38,7 +54,11 @@ function fixture(): string {
   roots.push(root);
   const config = readFileSync(join(root, "brain.config.ts"), "utf8");
   expect(config).toContain("  taxonomy: {");
-  save(root, "brain.config.ts", config.replace("  taxonomy: {", '  sync: { judge: "off" },\n  taxonomy: {'));
+  save(
+    root,
+    "brain.config.ts",
+    config.replace("  taxonomy: {", '  sync: { judge: "off" },\n  taxonomy: {'),
+  );
   save(root, ".gitignore", "node_modules\nbrain.db\nbrain.db-*\n");
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "user.name", "Odysseus");
@@ -76,11 +96,16 @@ describe("instruction filenames in real Git and sync CLI", () => {
     for (const path of paths) save(root, path, body("base"));
     const assessed = await sync(root, "assess");
     expect(assessed.files.length).toBeGreaterThan(0);
-    for (const path of paths) expect(assessed.files).toContainEqual({ path, class: path.endsWith(".MD") ? "UNKNOWN" : "TRACK", status: "?" });
+    for (const path of paths)
+      expect(assessed.files).toContainEqual({
+        path,
+        class: path.endsWith(".MD") ? "UNKNOWN" : "TRACK",
+        status: "?",
+      });
     const grouped = await sync(root, "group");
     expect(grouped.groups.length).toBeGreaterThan(0);
     expect(grouped.groups).toContainEqual({ path: "GEMINI.md", domain: "config", status: "?" });
-    for (const path of paths.filter(p => p !== "GEMINI.md")) {
+    for (const path of paths.filter((p) => p !== "GEMINI.md")) {
       if (path.endsWith(".MD")) {
         expect(grouped.groups.some((g: { path: string }) => g.path === path)).toBe(false);
         continue;
@@ -92,12 +117,18 @@ describe("instruction filenames in real Git and sync CLI", () => {
 
   test("resolve preserves root and nested instruction conflict bytes and stages; ordinary filename controls still resolve", async () => {
     const root = fixture();
-    diverge(root, side => paths.forEach(path => save(root, path, body(side))));
+    diverge(root, (side) => paths.forEach((path) => save(root, path, body(side))));
     expect(gitResult(root, "merge", "other", "--no-edit").exitCode).toBe(1);
-    expect(git(root, "diff", "--name-only", "--diff-filter=U").split("\n").sort()).toEqual([...paths].sort());
+    expect(git(root, "diff", "--name-only", "--diff-filter=U").split("\n").sort()).toEqual(
+      [...paths].sort(),
+    );
     // Every side has both managed instructions and surrounding user prose.
     for (const path of paths) {
-      for (const [stage, side] of [[1, "base"], [2, "ours"], [3, "theirs"]] as const) {
+      for (const [stage, side] of [
+        [1, "base"],
+        [2, "ours"],
+        [3, "theirs"],
+      ] as const) {
         const text = git(root, "show", `:${stage}:${path}`);
         expect(text.length).toBeGreaterThan(0);
         expect(text).toContain(CONTRACT_START);
@@ -107,8 +138,10 @@ describe("instruction filenames in real Git and sync CLI", () => {
         expect(text).toContain(`User suffix from ${side}.`);
       }
     }
-    const snapshots = instructions.map(path => ({
-      path, text: readFileSync(join(root, path), "utf8"), stages: git(root, "ls-files", "-u", "--", path),
+    const snapshots = instructions.map((path) => ({
+      path,
+      text: readFileSync(join(root, path), "utf8"),
+      stages: git(root, "ls-files", "-u", "--", path),
     }));
     for (const snapshot of snapshots) {
       expect(snapshot.text).toContain("<<<<<<<");
@@ -125,32 +158,63 @@ describe("instruction filenames in real Git and sync CLI", () => {
       expect(existsSync(join(root, path.replace(/\.md$/, "-remote.md"))), path).toBe(false);
     }
     expect(resolved.status).toBe("needs-judgment");
-    expect(resolved.unresolved.map((r: { path: string }) => r.path).sort()).toEqual([...instructions].sort());
-    for (const path of instructions) expect(resolved.unresolved).toContainEqual({ path, strategy: "code-merge", reason: expect.stringContaining("code-merge") });
+    expect(resolved.unresolved.map((r: { path: string }) => r.path).sort()).toEqual(
+      [...instructions].sort(),
+    );
+    for (const path of instructions)
+      expect(resolved.unresolved).toContainEqual({
+        path,
+        strategy: "code-merge",
+        reason: expect.stringContaining("code-merge"),
+      });
     for (const path of notes) {
-      expect(resolved.resolved.find((r: { path: string }) => r.path === path).strategy).toBe("keep-both");
+      expect(resolved.resolved.find((r: { path: string }) => r.path === path).strategy).toBe(
+        "keep-both",
+      );
       expect(readFileSync(join(root, path), "utf8")).toBe(body("ours"));
-      expect(readFileSync(join(root, path.replace(/(\.[^.]+)$/, "-remote$1")), "utf8")).toBe(body("theirs"));
+      expect(readFileSync(join(root, path.replace(/(\.[^.]+)$/, "-remote$1")), "utf8")).toBe(
+        body("theirs"),
+      );
     }
     for (const path of rootNotes) {
-      expect(resolved.resolved.find((r: { path: string }) => r.path === path).strategy).toBe("synthesize");
+      expect(resolved.resolved.find((r: { path: string }) => r.path === path).strategy).toBe(
+        "synthesize",
+      );
       const text = readFileSync(join(root, path), "utf8");
       expect(text).toContain("Read the ours fixture instructions");
       expect(text).toContain("Read the theirs fixture instructions");
       expect(text).not.toContain("<<<<<<<");
     }
     expect(resolved.judge.calls).toBe(0);
-    expect(git(root, "diff", "--name-only", "--diff-filter=U").split("\n").sort()).toEqual([...instructions].sort());
+    expect(git(root, "diff", "--name-only", "--diff-filter=U").split("\n").sort()).toEqual(
+      [...instructions].sort(),
+    );
     expect(git(root, "rev-parse", "HEAD")).toBe(head);
     expect(git(root, "rev-parse", "MERGE_HEAD")).toBe(mergeHead);
   });
 
   test("clean Git line merges retain independent user and managed-region edits for exact instruction filenames", () => {
     const root = fixture();
-    const base = ["User prefix from base.", ...Array.from({ length: 20 }, (_, n) => `Stable guidance ${n}.`), CONTRACT_START, "Managed fixture instructions from base.", CONTRACT_END, "User suffix from base.", ""].join("\n");
-    diverge(root, side => {
-      const text = side === "ours" ? base.replace("User prefix from base.", "User prefix from ours.") : side === "theirs" ? base.replace("Managed fixture instructions from base.", "Managed fixture instructions from theirs.") : base;
-      instructions.forEach(path => save(root, path, text));
+    const base = [
+      "User prefix from base.",
+      ...Array.from({ length: 20 }, (_, n) => `Stable guidance ${n}.`),
+      CONTRACT_START,
+      "Managed fixture instructions from base.",
+      CONTRACT_END,
+      "User suffix from base.",
+      "",
+    ].join("\n");
+    diverge(root, (side) => {
+      const text =
+        side === "ours"
+          ? base.replace("User prefix from base.", "User prefix from ours.")
+          : side === "theirs"
+            ? base.replace(
+                "Managed fixture instructions from base.",
+                "Managed fixture instructions from theirs.",
+              )
+            : base;
+      instructions.forEach((path) => save(root, path, text));
     });
     expect(gitResult(root, "merge", "other", "--no-edit").exitCode).toBe(0);
     expect(git(root, "ls-files", "-u")).toBe("");
@@ -165,17 +229,24 @@ describe("instruction filenames in real Git and sync CLI", () => {
 
   test("real indexing keeps root instructions excluded and nested exact filenames in content", async () => {
     const root = fixture();
-    const text = body("base").replace("title: Sync instructions fixture", "title: Sync instructions fixture\ntype: note\ntags: [voyage]\ncreated: 2026-07-12\nupdated: 2026-07-12");
-    const content = [...instructions.filter(path => path.includes("/")), ...notes.filter(path => path.endsWith(".md"))];
+    const text = body("base").replace(
+      "title: Sync instructions fixture",
+      "title: Sync instructions fixture\ntype: note\ntags: [voyage]\ncreated: 2026-07-12\nupdated: 2026-07-12",
+    );
+    const content = [
+      ...instructions.filter((path) => path.includes("/")),
+      ...notes.filter((path) => path.endsWith(".md")),
+    ];
     for (const path of [...instructions, ...content]) save(root, path, text);
     const indexed = await runCli(root, ["index", "--force", "--json"]);
     expect(indexed.code, indexed.stderr).toBe(0);
     expect(JSON.parse(indexed.stdout).total).toBeGreaterThan(0);
     const listed = await runCli(root, ["list", "--limit", "100", "--json"]);
     expect(listed.code, listed.stderr).toBe(0);
-    const indexedPaths = (JSON.parse(listed.stdout) as { path: string }[]).map(row => row.path);
+    const indexedPaths = (JSON.parse(listed.stdout) as { path: string }[]).map((row) => row.path);
     expect(indexedPaths.length).toBeGreaterThan(0);
     for (const path of content) expect(indexedPaths, path).toContain(path);
-    for (const path of ["GEMINI.md", "CLAUDE.md", "AGENTS.md"]) expect(indexedPaths, path).not.toContain(path);
+    for (const path of ["GEMINI.md", "CLAUDE.md", "AGENTS.md"])
+      expect(indexedPaths, path).not.toContain(path);
   });
 });

@@ -126,7 +126,7 @@ export function lintGate(root: string): number {
       "configSchema's parsed type through CommandContext<C>, HygieneContext<C> and ToolContext<C>, " +
       "so `ctx.config` is typed with no cast. Type the command as " +
       "`CommandModule<MyConfig>` (or use `HygieneContext<MyConfig>` / `ToolContext<MyConfig>`) " +
-      "and drop the assertion."
+      "and drop the assertion.",
   );
   return 1;
 }

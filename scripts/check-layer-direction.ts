@@ -34,20 +34,24 @@ const RULES: LayerRule[] = [
     src: UI,
     lower: [`${UI}/stores/`, `${UI}/lib/`, `${UI}/connection.ts`, `${UI}/ws-client/`],
     upper: `${UI}/components/`,
-    message: "stores/, lib/, connection.ts and ws-client/ must not import components/; move the shared code into lib/",
+    message:
+      "stores/, lib/, connection.ts and ws-client/ must not import components/; move the shared code into lib/",
   },
   {
     name: "core lower-layer files import nothing under cli/",
     src: CORE,
     lower: [`${CORE}/lib/`, `${CORE}/providers/`, `${CORE}/queries/`, `${CORE}/config/`],
     upper: `${CORE}/cli/`,
-    message: "lib/, providers/, queries/ and config/ must not import cli/; move the shared code out of cli/",
+    message:
+      "lib/, providers/, queries/ and config/ must not import cli/; move the shared code out of cli/",
   },
 ];
 
 function ruleFor(file: string): LayerRule | undefined {
   const path = file.split(sep).join("/");
-  return RULES.find((rule) => rule.lower.some((prefix) => (prefix.endsWith("/") ? path.startsWith(prefix) : path === prefix)));
+  return RULES.find((rule) =>
+    rule.lower.some((prefix) => (prefix.endsWith("/") ? path.startsWith(prefix) : path === prefix)),
+  );
 }
 
 /** True for a repo-relative path a rule applies to. */
@@ -63,16 +67,29 @@ export function checkLayerDirection(source: string, file: string): string[] {
   const findings: string[] = [];
   const check = (literal: ts.Node) => {
     if (!ts.isStringLiteralLike(literal) || !literal.text.startsWith(".")) return;
-    const target = relative(".", resolve(dirname(file), literal.text)).split(sep).join("/");
+    const target = relative(".", resolve(dirname(file), literal.text))
+      .split(sep)
+      .join("/");
     if (!`${target}/`.startsWith(rule.upper)) return;
     const { line } = tree.getLineAndCharacterOfPosition(literal.getStart(tree));
     findings.push(`${file}:${line + 1}: ${literal.text} — ${rule.message}`);
   };
   function visit(node: ts.Node) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) check(node.moduleSpecifier);
-    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0]) check(node.arguments[0]);
-    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) check(node.argument.literal);
-    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) check(node.moduleReference.expression);
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier)
+      check(node.moduleSpecifier);
+    else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0]
+    )
+      check(node.arguments[0]);
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument))
+      check(node.argument.literal);
+    else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference)
+    )
+      check(node.moduleReference.expression);
     ts.forEachChild(node, visit);
   }
   visit(tree);
@@ -80,7 +97,10 @@ export function checkLayerDirection(source: string, file: string): string[] {
 }
 
 /** Findings for every lower-layer file under `root`, and how many files each rule checked, in rule order. */
-function scanLayerDirection(root: string): { checked: { rule: LayerRule; files: number }[]; findings: string[] } {
+function scanLayerDirection(root: string): {
+  checked: { rule: LayerRule; files: number }[];
+  findings: string[];
+} {
   const findings: string[] = [];
   const checked: { rule: LayerRule; files: number }[] = [];
   for (const rule of RULES) {
@@ -102,7 +122,9 @@ export function lintGate(root: string): number {
   for (const { rule, files } of checked) {
     if (files === 0) {
       // A glob that matches nothing would pass forever.
-      console.error(`layer-direction: no files under ${rule.lower.join(", ")}; the gate checked nothing`);
+      console.error(
+        `layer-direction: no files under ${rule.lower.join(", ")}; the gate checked nothing`,
+      );
       return 1;
     }
     report.push(`${files} ${rule.name}`);

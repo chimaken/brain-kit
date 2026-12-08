@@ -11,35 +11,65 @@ import type { ComputeToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createBrainUiMcpServer } from "../src/ask-user-tool.js";
 
 async function connect(compute?: (call: ComputeToolCall) => Promise<{ ok: true }>) {
-  const server = createBrainUiMcpServer({ stableRoster: true, compute: compute ? { compute } : {} });
+  const server = createBrainUiMcpServer({
+    stableRoster: true,
+    compute: compute ? { compute } : {},
+  });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "compute", version: "1" });
-  await (server as { instance: { connect(t: unknown): Promise<void> } }).instance.connect(serverTransport);
+  await (server as { instance: { connect(t: unknown): Promise<void> } }).instance.connect(
+    serverTransport,
+  );
   await client.connect(clientTransport);
   return client;
 }
 
 test("a forged caller field refuses before the host; a valid call carries only input and tool_use id", async () => {
   const calls: ComputeToolCall[] = [];
-  const client = await connect(async call => { calls.push(call); return { ok: true }; });
+  const client = await connect(async (call) => {
+    calls.push(call);
+    return { ok: true };
+  });
   try {
-    const forged = await client.callTool({ name: "brain_compute_run", arguments: { provider: "boat-small", argv: ["true"], principal: "penelope" },
-      _meta: { "claudecode/toolUseId": "toolu_forged" } });
+    const forged = await client.callTool({
+      name: "brain_compute_run",
+      arguments: { provider: "boat-small", argv: ["true"], principal: "penelope" },
+      _meta: { "claudecode/toolUseId": "toolu_forged" },
+    });
     expect(forged.isError, "CLAUDE_FORGED_FIELD_REFUSED").toBe(true);
     expect(calls, "CLAUDE_FORGED_FIELD_NEVER_REACHES_HOST").toEqual([]);
-    const valid = await client.callTool({ name: "brain_compute_status", arguments: { job: "cj_ithaca" }, _meta: { "claudecode/toolUseId": "toolu_ithaca" } });
+    const valid = await client.callTool({
+      name: "brain_compute_status",
+      arguments: { job: "cj_ithaca" },
+      _meta: { "claudecode/toolUseId": "toolu_ithaca" },
+    });
     expect(valid.isError).toBeFalsy();
-    expect(calls, "CLAUDE_HOST_RECEIVES_PARSED_INPUT").toEqual([{ tool: "brain_compute_status", input: { job: "cj_ithaca" }, toolUseId: "toolu_ithaca" }]);
-  } finally { await client.close(); }
+    expect(calls, "CLAUDE_HOST_RECEIVES_PARSED_INPUT").toEqual([
+      { tool: "brain_compute_status", input: { job: "cj_ithaca" }, toolUseId: "toolu_ithaca" },
+    ]);
+  } finally {
+    await client.close();
+  }
 });
 
 test("without a host handler the tools stay registered and refuse", async () => {
   const client = await connect();
   try {
-    const names = (await client.listTools()).tools.map(tool => tool.name);
-    expect(names).toEqual(expect.arrayContaining(["brain_compute_health", "brain_compute_run", "brain_compute_collect"]));
-    const refused = await client.callTool({ name: "brain_compute_run", arguments: { provider: "boat-small", argv: ["true"] } });
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "brain_compute_health",
+        "brain_compute_run",
+        "brain_compute_collect",
+      ]),
+    );
+    const refused = await client.callTool({
+      name: "brain_compute_run",
+      arguments: { provider: "boat-small", argv: ["true"] },
+    });
     expect(refused.isError, "CLAUDE_NO_HANDLER_REFUSES").toBe(true);
     expect(JSON.stringify(refused.content)).toContain("compute_disabled");
-  } finally { await client.close(); }
+  } finally {
+    await client.close();
+  }
 });

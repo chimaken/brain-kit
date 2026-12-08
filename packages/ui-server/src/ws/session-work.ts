@@ -30,7 +30,7 @@ export interface AcceptedWork {
 export function acceptWork(
   db: Database,
   sessionId: string,
-  input: { revision: number; requestId: string | null; backendId: string | null; at: number }
+  input: { revision: number; requestId: string | null; backendId: string | null; at: number },
 ): number {
   const row = db
     .query(
@@ -43,9 +43,11 @@ export function acceptWork(
          backend_id = COALESCE(excluded.backend_id, backend_id),
          accepted_at = excluded.accepted_at,
          started_at = NULL
-       RETURNING revision`
+       RETURNING revision`,
     )
-    .get(sessionId, input.revision, input.requestId, input.backendId, input.at) as { revision: number };
+    .get(sessionId, input.revision, input.requestId, input.backendId, input.at) as {
+    revision: number;
+  };
   return row.revision;
 }
 
@@ -57,12 +59,12 @@ export function acceptWork(
 export function dispatchWork(
   db: Database,
   sessionId: string,
-  input: { revision: number; turnId: string; backendId: string; startedAt: number }
+  input: { revision: number; turnId: string; backendId: string; startedAt: number },
 ): boolean {
   const result = db
     .query(
       `UPDATE session_work SET turn_id = ?, started_at = ?, backend_id = COALESCE(backend_id, ?)
-       WHERE session_id = ? AND revision = ? AND turn_id IS NULL`
+       WHERE session_id = ? AND revision = ? AND turn_id IS NULL`,
     )
     .run(input.turnId, input.startedAt, input.backendId, sessionId, input.revision);
   return result.changes === 1;
@@ -72,11 +74,16 @@ export function latestWork(db: Database, sessionId: string): AcceptedWork | null
   const row = db
     .query(
       `SELECT revision, request_id, turn_id, backend_id, accepted_at, started_at
-       FROM session_work WHERE session_id = ?`
+       FROM session_work WHERE session_id = ?`,
     )
-    .get(sessionId) as
-    | { revision: number; request_id: string | null; turn_id: string | null; backend_id: string | null; accepted_at: number; started_at: number | null }
-    | null;
+    .get(sessionId) as {
+    revision: number;
+    request_id: string | null;
+    turn_id: string | null;
+    backend_id: string | null;
+    accepted_at: number;
+    started_at: number | null;
+  } | null;
   if (!row) return null;
   return {
     revision: row.revision,
@@ -95,13 +102,23 @@ export interface TurnBoundary {
   prefixDigest: string;
 }
 
-export function saveTurnBoundary(db: Database, sessionId: string, backendId: string, boundary: TurnBoundary): boolean {
+export function saveTurnBoundary(
+  db: Database,
+  sessionId: string,
+  backendId: string,
+  boundary: TurnBoundary,
+): boolean {
   db.query(
     `INSERT INTO turn_boundaries (session_id, backend_id, assistant_ordinal, prefix_digest, turn_id)
-     VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, backend_id, assistant_ordinal, prefix_digest) DO NOTHING`
+     VALUES (?, ?, ?, ?, ?) ON CONFLICT(session_id, backend_id, assistant_ordinal, prefix_digest) DO NOTHING`,
   ).run(sessionId, backendId, boundary.assistantOrdinal, boundary.prefixDigest, boundary.turnId);
-  const stored = db.query("SELECT turn_id FROM turn_boundaries WHERE session_id=? AND backend_id=? AND assistant_ordinal=? AND prefix_digest=?")
-    .get(sessionId, backendId, boundary.assistantOrdinal, boundary.prefixDigest) as { turn_id: string } | null;
+  const stored = db
+    .query(
+      "SELECT turn_id FROM turn_boundaries WHERE session_id=? AND backend_id=? AND assistant_ordinal=? AND prefix_digest=?",
+    )
+    .get(sessionId, backendId, boundary.assistantOrdinal, boundary.prefixDigest) as {
+    turn_id: string;
+  } | null;
   return stored?.turn_id === boundary.turnId;
 }
 
@@ -115,13 +132,21 @@ export function attachTurnBoundaries(
   db: Database,
   sessionId: string,
   backendId: string,
-  messages: SessionHistoryMessage[]
+  messages: SessionHistoryMessage[],
 ): SessionHistoryMessage[] {
   const rows = db
-    .query("SELECT assistant_ordinal, prefix_digest, turn_id FROM turn_boundaries WHERE session_id = ? AND backend_id = ?")
-    .all(sessionId, backendId) as Array<{ assistant_ordinal: number; prefix_digest: string; turn_id: string }>;
+    .query(
+      "SELECT assistant_ordinal, prefix_digest, turn_id FROM turn_boundaries WHERE session_id = ? AND backend_id = ?",
+    )
+    .all(sessionId, backendId) as Array<{
+    assistant_ordinal: number;
+    prefix_digest: string;
+    turn_id: string;
+  }>;
   if (rows.length === 0) return messages;
-  const stored = new Map(rows.map((row) => [`${row.assistant_ordinal}:${row.prefix_digest}`, row.turn_id]));
+  const stored = new Map(
+    rows.map((row) => [`${row.assistant_ordinal}:${row.prefix_digest}`, row.turn_id]),
+  );
   let ordinal = 0;
   const hash = new Bun.CryptoHasher("sha256");
   return messages.map((message) => {

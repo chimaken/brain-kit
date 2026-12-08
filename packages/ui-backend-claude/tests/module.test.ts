@@ -23,7 +23,7 @@ describe("Claude backend module descriptor", () => {
 
     const duplicate = backendModule.profileSchema.parse(
       JSON.stringify([{ id: "claude", label: "Shadow" }]),
-      { occupiedProfiles: [] }
+      { occupiedProfiles: [] },
     );
     expect(duplicate.ok).toBe(false);
     if (!duplicate.ok) expect(duplicate.errors[0]?.code).toBe("duplicate_id");

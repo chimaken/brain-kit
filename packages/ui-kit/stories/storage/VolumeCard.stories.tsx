@@ -69,7 +69,9 @@ export const StaleDesktop = Stale.extend(desktop);
 export const ScopeChanged = meta.story({
   args: { ...v.scopeChanged },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("Scope changed 12 Jul 09:10 · earlier history is a different volume")).toBeVisible();
+    await expect(
+      canvas.getByText("Scope changed 12 Jul 09:10 · earlier history is a different volume"),
+    ).toBeVisible();
     await expect(canvas.getByText("not projected · scope changed")).toBeVisible();
   },
 });
@@ -77,11 +79,21 @@ export const ScopeChangedDesktop = ScopeChanged.extend(desktop);
 
 /** The scope couldn't be identified: no figure, no bar, no Trend or Runway. */
 export const WriteRefused = meta.story({
-  args: { ...v.writeRefused, trend: undefined, runway: undefined, stores: undefined, capacity: undefined },
+  args: {
+    ...v.writeRefused,
+    trend: undefined,
+    runway: undefined,
+    stores: undefined,
+    capacity: undefined,
+  },
   play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByText("Write refused 12 Jul 14:02 · couldn't tell which volume")).toBeVisible();
+    await expect(
+      canvas.getByText("Write refused 12 Jul 14:02 · couldn't tell which volume"),
+    ).toBeVisible();
     await expect(canvas.queryByRole("meter")).toBeNull();
-    await expect(canvasElement.querySelector("[data-capacity-unknown], [data-segment], dl")).toBeNull();
+    await expect(
+      canvasElement.querySelector("[data-capacity-unknown], [data-segment], dl"),
+    ).toBeNull();
   },
 });
 export const WriteRefusedDesktop = WriteRefused.extend(desktop);
@@ -98,7 +110,9 @@ export const LongName = meta.story({
     const name = canvasElement.querySelector<HTMLElement>("[data-volume-name]")!;
     await expect(name.getBoundingClientRect().height).toBeLessThanOrEqual(36.5);
     await expect(name.scrollHeight).toBeGreaterThan(name.clientHeight);
-    await expect(overflowing(canvasElement.querySelector<HTMLElement>("[data-volume-card]")!)).toEqual([]);
+    await expect(
+      overflowing(canvasElement.querySelector<HTMLElement>("[data-volume-card]")!),
+    ).toEqual([]);
   },
 });
 export const LongNameDesktop = LongName.extend(desktop);
@@ -134,7 +148,10 @@ export const SelectsByPointerEnterAndSpace = meta.story({
     const radio = canvas.getByRole("radio", { name: "Data volume" });
     for (const text of ["16.4 GB", "Trend", "Data volume"]) {
       const r = canvas.getByText(text).getBoundingClientRect();
-      await expect(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), text).toBe(radio);
+      await expect(
+        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+        text,
+      ).toBe(radio);
     }
     await userEvent.click(radio);
     await expect(args.onSelect).toHaveBeenCalledTimes(1);
@@ -167,7 +184,11 @@ export const StoresOnDemand = meta.story({
 });
 export const StoresOnDemandDesktop = StoresOnDemand.extend(desktop);
 
-function SelectableGroup(p: { volumes: readonly VolumeGroupItem[]; initial?: string; onSelect?: (id: string) => void }) {
+function SelectableGroup(p: {
+  volumes: readonly VolumeGroupItem[];
+  initial?: string;
+  onSelect?: (id: string) => void;
+}) {
   const [selected, setSelected] = useState(p.initial);
   return (
     <VolumeGroup
@@ -193,7 +214,13 @@ const radios = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[r
  */
 export const Group = meta.story({
   args: { onSelect: fn() },
-  render: (args) => <SelectableGroup volumes={v.group} initial="data" onSelect={args.onSelect as (id: string) => void} />,
+  render: (args) => (
+    <SelectableGroup
+      volumes={v.group}
+      initial="data"
+      onSelect={args.onSelect as (id: string) => void}
+    />
+  ),
   play: async ({ canvas, canvasElement, userEvent, args }) => {
     const group = canvas.getByRole("radiogroup", { name: "Volumes" });
     const [data, system, app] = radios(canvasElement);
@@ -203,9 +230,12 @@ export const Group = meta.story({
     // One column: each card spans the group and stacks below the last.
     const cards = [...group.querySelectorAll<HTMLElement>("[data-volume-card]")];
     const rects = cards.map((c) => c.getBoundingClientRect());
-    for (const r of rects) await expect(Math.abs(r.width - group.getBoundingClientRect().width)).toBeLessThan(1);
+    for (const r of rects)
+      await expect(Math.abs(r.width - group.getBoundingClientRect().width)).toBeLessThan(1);
     await expect(rects[1]!.top - rects[0]!.bottom).toBeCloseTo(8, 0);
-    await expect(getComputedStyle(canvasElement.querySelector(".bk-volume-notch")!).display).toBe("none");
+    await expect(getComputedStyle(canvasElement.querySelector(".bk-volume-notch")!).display).toBe(
+      "none",
+    );
 
     await userEvent.tab();
     await expect(document.activeElement).toBe(data);
@@ -224,14 +254,18 @@ export const Group = meta.story({
     await expect(data).toHaveAttribute("aria-checked", "true");
     await userEvent.keyboard("{ArrowUp}");
     await expect(app).toHaveAttribute("aria-checked", "true");
-    await expect(canvasElement.querySelectorAll('[role="radio"][aria-checked="true"]')).toHaveLength(1);
+    await expect(
+      canvasElement.querySelectorAll('[role="radio"][aria-checked="true"]'),
+    ).toHaveLength(1);
 
     // Tab leaves through the selected card's stores button, skipping the
     // buttons of the cards after it.
     await userEvent.keyboard("{Home}");
     await expect(data).toHaveAttribute("aria-checked", "true");
     await userEvent.tab();
-    await expect(document.activeElement).toBe(canvas.getByRole("button", { name: /^3 stores · Notes/ }));
+    await expect(document.activeElement).toBe(
+      canvas.getByRole("button", { name: /^3 stores · Notes/ }),
+    );
     await expect(group.contains(document.activeElement)).toBe(true);
     await userEvent.tab();
     await expect(group.contains(document.activeElement)).toBe(false);
@@ -274,7 +308,13 @@ export const OutsideSelectionMovesTabStop = meta.story({
       const [selected, setSelected] = useState("data");
       return (
         <div style={{ width: "100%" }}>
-          <VolumeGroup volumes={v.group} selected={selected} thresholds={v.THRESHOLDS} format={v.formatBytes} onSelect={setSelected} />
+          <VolumeGroup
+            volumes={v.group}
+            selected={selected}
+            thresholds={v.THRESHOLDS}
+            format={v.formatBytes}
+            onSelect={setSelected}
+          />
           <button type="button" onClick={() => setSelected("app")}>
             Show App data
           </button>
@@ -308,7 +348,9 @@ export const GroupDesktop = meta.story({
   ),
   parameters: { stageWidth: 940 },
   play: async ({ canvasElement }) => {
-    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-volume-card]")].map((c) => c.getBoundingClientRect());
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-volume-card]")].map((c) =>
+      c.getBoundingClientRect(),
+    );
     await expect(new Set(cards.map((r) => Math.round(r.top))).size).toBe(1);
     await expect(cards[1]!.left - cards[0]!.right).toBeCloseTo(12, 0);
     for (const r of cards) await expect(r.width).toBeGreaterThanOrEqual(260);
@@ -323,7 +365,9 @@ export const GroupOfTwoDesktop = meta.story({
   render: () => <SelectableGroup volumes={v.group.slice(0, 2)} initial="system" />,
   parameters: { stageWidth: 940 },
   play: async ({ canvasElement }) => {
-    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-volume-card]")].map((c) => c.getBoundingClientRect());
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>("[data-volume-card]")].map((c) =>
+      c.getBoundingClientRect(),
+    );
     await expect(cards[1]!.right - cards[0]!.left).toBeCloseTo(940, 0);
   },
 });
@@ -340,7 +384,9 @@ const ALL: VolumeGroupItem[] = [
   { id: "long", ...v.longName },
 ];
 
-export const AllStates = meta.story({ render: () => <SelectableGroup volumes={ALL} initial="low" /> });
+export const AllStates = meta.story({
+  render: () => <SelectableGroup volumes={ALL} initial="low" />,
+});
 export const AllStatesDesktop = AllStates.extend({ parameters: { stageWidth: 940 } });
 
 /**

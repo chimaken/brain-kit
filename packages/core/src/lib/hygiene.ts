@@ -16,7 +16,18 @@
 
 import type { Database } from "bun:sqlite";
 import { createHash } from "crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync } from "fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+} from "fs";
 import { frontmatterBlock } from "@schlessera/brain-common/internal/frontmatter-block";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
@@ -32,13 +43,23 @@ import { generatedRegionSpan } from "./generated-regions.js";
 import { planRegistry, REGISTRY_REGION } from "./index-registry.js";
 import { createWikiLinkResolver, extractWikiLinks, wikiLinkTokens } from "./indexer/links.js";
 import { DEFAULT_MEDIA_POLICY, mediaPolicy, mediaPolicyClass, type MediaPolicy } from "./media.js";
-import { buildMediaInventory, countedMedia, mediaCandidates, type MediaInventory } from "./media-inventory.js";
+import {
+  buildMediaInventory,
+  countedMedia,
+  mediaCandidates,
+  type MediaInventory,
+} from "./media-inventory.js";
 import type { BrainConfig } from "./config.js";
 import type { LoadedModule } from "./module-types.js";
 import { writeFileSafely } from "./safe-path.js";
 import type { Taxonomy } from "./taxonomy.js";
 import type { AuditIssue } from "./types.js";
-import { validateDetailed, type DetailedValidationIssue, type ValidationDetail, type ValidationRule } from "./validate.js";
+import {
+  validateDetailed,
+  type DetailedValidationIssue,
+  type ValidationDetail,
+  type ValidationRule,
+} from "./validate.js";
 
 export const HYGIENE_DIR = "context/hygiene";
 const TEMPLATES_DIR = resolve(import.meta.dir, "../../skills/content-hygiene/templates");
@@ -181,7 +202,10 @@ export function shortPath(path: string): string {
 
 /** `{category}-{shortpath}-{hash4}`, hash4 the first four hex digits of SHA-1 over `{category}|{path}|{evidence}`. */
 export function hygieneId(category: string, path: string, evidence: string): string {
-  const hash = createHash("sha1").update(`${category}|${path}|${evidence}`).digest("hex").slice(0, 4);
+  const hash = createHash("sha1")
+    .update(`${category}|${path}|${evidence}`)
+    .digest("hex")
+    .slice(0, 4);
   return `${category}-${shortPath(path)}-${hash}`;
 }
 
@@ -198,7 +222,10 @@ export function hygieneId(category: string, path: string, evidence: string): str
  * keyed by the target as written. Every other rule is its own category, so it
  * joins nothing but itself (two tag rules on one tag are one `tag` finding).
  */
-export const VALIDATION_JOIN: Record<ValidationRule, (detail: ValidationDetail) => { category: string; evidence: string }> = {
+export const VALIDATION_JOIN: Record<
+  ValidationRule,
+  (detail: ValidationDetail) => { category: string; evidence: string }
+> = {
   "frontmatter-missing": () => ({ category: "frontmatter", evidence: "" }),
   "frontmatter-invalid": () => ({ category: "frontmatter", evidence: "" }),
   "required-missing": (d) => ({ category: "required-field", evidence: d.field ?? "" }),
@@ -252,7 +279,17 @@ export const FINGERPRINT_FIELDS: Record<string, readonly string[]> = {
   // base, the owner and work the host last established, any cleanup failure
   // and the last explicit renewal. The host keeps these findings and their
   // dispositions; they never enter the Markdown log.
-  "managed-worktree": ["kind", "identity", "base", "owner", "work", "failure", "renewed", "severity", "urgency"],
+  "managed-worktree": [
+    "kind",
+    "identity",
+    "base",
+    "owner",
+    "work",
+    "failure",
+    "renewed",
+    "severity",
+    "urgency",
+  ],
   // A file awaiting a media decision (#2780): its bytes, the MEDIA/LARGE
   // classes, the media.track/ignore entries that match it, the reference
   // inventory and, for a scratch file, the conversations that pin it.
@@ -261,15 +298,29 @@ export const FINGERPRINT_FIELDS: Record<string, readonly string[]> = {
 const DEFAULT_FINGERPRINT_FIELDS = ["evidence", "rule", "severity", "urgency"] as const;
 
 const SEVERITY_RANK: Record<HygieneSeverity, number> = { error: 0, warning: 1, info: 2 };
-const SOURCE_RANK: Record<HygieneSourceKind, number> = { audit: 0, hygiene: 1, module: 2, skill: 3, validation: 4 };
+const SOURCE_RANK: Record<HygieneSourceKind, number> = {
+  audit: 0,
+  hygiene: 1,
+  module: 2,
+  skill: 3,
+  validation: 4,
+};
 const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
 
 /** A candidate's source: as given, else `hygiene` named by its category. */
-const sourceOf = (c: HygieneCandidate): HygieneSource => c.source ?? { source: "hygiene", name: c.category, severity: null };
+const sourceOf = (c: HygieneCandidate): HygieneSource =>
+  c.source ?? { source: "hygiene", name: c.category, severity: null };
 
 const compareSources = (a: HygieneSource, b: HygieneSource) =>
-  SOURCE_RANK[a.source] - SOURCE_RANK[b.source] || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
-  (a.severity === b.severity ? 0 : a.severity === null ? 1 : b.severity === null ? -1 : SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  SOURCE_RANK[a.source] - SOURCE_RANK[b.source] ||
+  (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) ||
+  (a.severity === b.severity
+    ? 0
+    : a.severity === null
+      ? 1
+      : b.severity === null
+        ? -1
+        : SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
 
 /** Every value the candidates give `key`, deduplicated and sorted, one per line. */
 function joined(values: Array<string | undefined>): string {
@@ -292,16 +343,22 @@ export function canonicalFindings(candidates: HygieneCandidate[]): Map<string, H
   const out = new Map<string, HygieneFinding>();
   for (const id of [...groups.keys()].sort()) {
     const group = [...groups.get(id)!].sort(
-      (a, b) => compareSources(sourceOf(a), sourceOf(b)) || (a.message < b.message ? -1 : a.message > b.message ? 1 : 0)
+      (a, b) =>
+        compareSources(sourceOf(a), sourceOf(b)) ||
+        (a.message < b.message ? -1 : a.message > b.message ? 1 : 0),
     );
     const { category, path, evidence, message } = group[0];
     const sources: HygieneSource[] = [];
     for (const s of group.map(sourceOf).sort(compareSources)) {
       const last = sources[sources.length - 1];
-      if (!last || compareSources(last, s) !== 0) sources.push({ source: s.source, name: s.name, severity: s.severity });
+      if (!last || compareSources(last, s) !== 0)
+        sources.push({ source: s.source, name: s.name, severity: s.severity });
     }
-    const severity = sources.map((s) => s.severity).filter((s): s is HygieneSeverity => s !== null)
-      .sort((a, b) => SEVERITY_RANK[a] - SEVERITY_RANK[b])[0] ?? null;
+    const severity =
+      sources
+        .map((s) => s.severity)
+        .filter((s): s is HygieneSeverity => s !== null)
+        .sort((a, b) => SEVERITY_RANK[a] - SEVERITY_RANK[b])[0] ?? null;
     const urgency = joined(group.map((c) => c.urgency)) || null;
     const fact = (key: string) => joined(group.map((c) => c.facts?.[key]));
     const values: Record<string, string> = {
@@ -315,9 +372,16 @@ export function canonicalFindings(candidates: HygieneCandidate[]): Map<string, H
       urgency: urgency ?? "unknown",
     };
     // Own keys only: a module or skill category may be named `constructor`.
-    const fieldNames = Object.hasOwn(FINGERPRINT_FIELDS, category) ? FINGERPRINT_FIELDS[category] : DEFAULT_FINGERPRINT_FIELDS;
+    const fieldNames = Object.hasOwn(FINGERPRINT_FIELDS, category)
+      ? FINGERPRINT_FIELDS[category]
+      : DEFAULT_FINGERPRINT_FIELDS;
     // A category's own facts fill the fields the shared table does not name.
-    const fingerprintFields = Object.fromEntries(fieldNames.map((name) => [name, sha1(Object.hasOwn(values, name) ? values[name] : fact(name)).slice(0, 8)]));
+    const fingerprintFields = Object.fromEntries(
+      fieldNames.map((name) => [
+        name,
+        sha1(Object.hasOwn(values, name) ? values[name] : fact(name)).slice(0, 8),
+      ]),
+    );
     out.set(id, {
       id,
       category,
@@ -336,7 +400,10 @@ export function canonicalFindings(candidates: HygieneCandidate[]): Map<string, H
 
 /** The fingerprint: 12 hex digits of SHA-1 over the category and each field's hash, in the category's field order. */
 function fingerprintOf(category: string, fields: Record<string, string>): string {
-  return sha1([category, ...Object.entries(fields).map(([k, v]) => `${k}=${v}`)].join("\n")).slice(0, 12);
+  return sha1([category, ...Object.entries(fields).map(([k, v]) => `${k}=${v}`)].join("\n")).slice(
+    0,
+    12,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +417,10 @@ function fingerprintOf(category: string, fields: Record<string, string>): string
  * module's categories use the whole message, which is stable while the
  * document is.
  */
-export function candidateFromAudit(issue: AuditIssue, docs: Map<string, AuditDoc>): HygieneCandidate {
+export function candidateFromAudit(
+  issue: AuditIssue,
+  docs: Map<string, AuditDoc>,
+): HygieneCandidate {
   const base = { category: issue.category, path: issue.path, message: issue.message };
   if (issue.evidence !== undefined) {
     return { ...base, evidence: issue.evidence };
@@ -381,10 +451,18 @@ export function candidateFromAudit(issue: AuditIssue, docs: Map<string, AuditDoc
       return { ...base, evidence: from(/canonical "([^"]*)"/) };
     case "past-date":
       // The date and the line's text, not its number or today.
-      return { ...base, evidence: from(/names (\d{4}-\d{2}-\d{2}), before today \([^)]*\)(: [\s\S]*)$/) };
+      return {
+        ...base,
+        evidence: from(/names (\d{4}-\d{2}-\d{2}), before today \([^)]*\)(: [\s\S]*)$/),
+      };
     case "fact-drift":
       // `{key}={found}`: the same wrong value keeps its ID, another one gets a new one.
-      return { ...base, evidence: /^([^:]*): found ([\s\S]*), canonical [\s\S]*$/.exec(issue.message)?.slice(1).join("=") ?? issue.message };
+      return {
+        ...base,
+        evidence:
+          /^([^:]*): found ([\s\S]*), canonical [\s\S]*$/.exec(issue.message)?.slice(1).join("=") ??
+          issue.message,
+      };
     case "repeated-text":
       // The paragraph, not how many documents carry it.
       return { ...base, evidence: from(/: "([\s\S]*)"$/) };
@@ -427,7 +505,7 @@ export function silentEdits(db: Database, opts: { limit?: number } = {}): Silent
        WHERE file_mtime > updated
          AND (accepted_mtime IS NULL OR file_mtime > accepted_mtime)
          AND status != 'archived'
-       ORDER BY file_mtime DESC LIMIT ?`
+       ORDER BY file_mtime DESC LIMIT ?`,
     )
     .all(opts.limit ?? -1) as SilentEdit[];
 }
@@ -439,8 +517,12 @@ export function silentEdits(db: Database, opts: { limit?: number } = {}): Silent
  */
 export function acceptMtimes(db: Database, path?: string): number {
   return path === undefined
-    ? db.run("UPDATE documents SET accepted_mtime = file_mtime WHERE file_mtime IS NOT NULL").changes
-    : db.run("UPDATE documents SET accepted_mtime = file_mtime WHERE path = ? AND file_mtime IS NOT NULL", [path]).changes;
+    ? db.run("UPDATE documents SET accepted_mtime = file_mtime WHERE file_mtime IS NOT NULL")
+        .changes
+    : db.run(
+        "UPDATE documents SET accepted_mtime = file_mtime WHERE path = ? AND file_mtime IS NOT NULL",
+        [path],
+      ).changes;
 }
 
 /** SQLite's BINARY collation: byte order of the UTF-8 encodings. */
@@ -485,7 +567,9 @@ const markdown = unified().use(remarkParse).use(remarkGfm);
  * a single code unit. Offsets still address the original, unmodified text.
  */
 function tables(content: string): string[][][] {
-  const source = content.replace(/\[\[[^\]\n]*\]\]/g, (link) => link.replace(/(?<!\\)\|/g, "\uFF5C"));
+  const source = content.replace(/\[\[[^\]\n]*\]\]/g, (link) =>
+    link.replace(/(?<!\\)\|/g, "\uFF5C"),
+  );
   const cellText = (cell: MdNode) => {
     const kids = cell.children ?? [];
     const start = kids[0]?.position?.start.offset;
@@ -527,10 +611,11 @@ type ResolvedWikiLinks = ReadonlyMap<string, ReadonlyMap<string, string | null>>
 /** Reuse the indexer's wiki-link/alias result, built with the configured directory anchors. */
 function indexedWikiLinks(db: Database): ResolvedWikiLinks {
   const links = new Map<string, Map<string, string | null>>();
-  const rows = db.query(`SELECT source.path AS sourcePath, l.target, target.path AS targetPath
+  const rows = db
+    .query(`SELECT source.path AS sourcePath, l.target, target.path AS targetPath
     FROM links l JOIN documents source ON source.id = l.source_id
-    LEFT JOIN documents target ON target.id = l.target_id`).all() as
-    { sourcePath: string; target: string; targetPath: string | null }[];
+    LEFT JOIN documents target ON target.id = l.target_id`)
+    .all() as { sourcePath: string; target: string; targetPath: string | null }[];
   for (const row of rows) {
     const targets = links.get(row.sourcePath) ?? new Map<string, string | null>();
     targets.set(row.target, row.targetPath);
@@ -544,8 +629,11 @@ function indexedWikiLinks(db: Database): ResolvedWikiLinks {
  * index-directory semantics; wiki-links use the index document as source.
  */
 function linkedDetail(
-  row: string[], indexDir: string, indexPath: string, byPath: Map<string, AuditDoc>,
-  resolveWiki: (target: string, sourcePath: string) => string | null
+  row: string[],
+  indexDir: string,
+  indexPath: string,
+  byPath: Map<string, AuditDoc>,
+  resolveWiki: (target: string, sourcePath: string) => string | null,
 ): AuditDoc | null {
   for (const rawCell of row) {
     const cell = rawCell.replace(/\\\|/g, "|");
@@ -560,7 +648,12 @@ function linkedDetail(
       const target = posix.normalize(posix.join(indexDir, href));
       const candidates = md.endsWith("/")
         ? [posix.join(target, "status.md"), posix.join(target, "_index.md")]
-        : [target, `${target}.md`, posix.join(target, "status.md"), posix.join(target, "_index.md")];
+        : [
+            target,
+            `${target}.md`,
+            posix.join(target, "status.md"),
+            posix.join(target, "_index.md"),
+          ];
       for (const c of candidates) {
         const doc = byPath.get(c.replace(/^\.\//, ""));
         if (doc) return doc;
@@ -570,7 +663,7 @@ function linkedDetail(
     const wiki = extractWikiLinks(rawCell)[0];
     if (wiki) {
       const target = resolveWiki(wiki, indexPath);
-      return target ? byPath.get(target) ?? null : null;
+      return target ? (byPath.get(target) ?? null) : null;
     }
   }
   return null;
@@ -583,7 +676,9 @@ function linkedDetail(
  * structure checks cover them). The evidence is the row's first cell.
  */
 export function indexTableLag(
-  docs: AuditDoc[], registryIndexes: ReadonlySet<string> = new Set(), resolvedLinks?: ResolvedWikiLinks
+  docs: AuditDoc[],
+  registryIndexes: ReadonlySet<string> = new Set(),
+  resolvedLinks?: ResolvedWikiLinks,
 ): HygieneCandidate[] {
   const byPath = new Map(docs.map((d) => [d.path, d]));
   // Corpus-only callers share basename/path resolution. Production supplies
@@ -607,7 +702,13 @@ export function indexTableLag(
         // Preserve displayed evidence/IDs while resolving wiki targets as indexed.
         const row = rawRow.map((cell) => cell.replace(/\\\|/g, "|"));
         const rowUpdated = dayIn(row[updatedCol] ?? "");
-        const detail = linkedDetail(rawRow, indexDir === "." ? "" : indexDir, index.path, byPath, resolveWiki);
+        const detail = linkedDetail(
+          rawRow,
+          indexDir === "." ? "" : indexDir,
+          index.path,
+          byPath,
+          resolveWiki,
+        );
         if (!detail || !rowUpdated || !(detail.updated > rowUpdated)) continue;
         const first = plain(row[0] ?? "") || row[0] || "";
         const rowStatus = statusCol === -1 ? null : (row[statusCol] ?? "").trim();
@@ -663,7 +764,7 @@ function outsideRegistry(index: AuditDoc, registryIndexes: ReadonlySet<string>):
 export async function detectCandidates(
   db: Database,
   brain: { taxonomy: Taxonomy; root: string; modules: LoadedModule[]; config?: BrainConfig | null },
-  now: Date
+  now: Date,
 ): Promise<Detection> {
   const inLog = (path: string) => isWithin(HYGIENE_DIR, path, { includeRoot: false });
   // One load and one registry plan per detection, shared with the audit.
@@ -672,36 +773,49 @@ export async function detectCandidates(
   const byPath = new Map(docs.map((d) => [d.path, d]));
   // The indexes that opt in to a generated registry table; none when the
   // brain's root cannot be scanned (audit reports that check as failed).
-  const registry = existsSync(brain.root) ? planRegistry(brain.root, brain.taxonomy, isoDay(now.getTime())) : undefined;
+  const registry = existsSync(brain.root)
+    ? planRegistry(brain.root, brain.taxonomy, isoDay(now.getTime()))
+    : undefined;
   const registryIndexes = new Set(registry?.indexes.map((i) => i.path) ?? []);
-  const table = indexTableLag(docs, registryIndexes, indexedWikiLinks(db)).map((c) => withSource(c, { source: "hygiene", name: "index-table", severity: null }));
+  const table = indexTableLag(docs, registryIndexes, indexedWikiLinks(db)).map((c) =>
+    withSource(c, { source: "hygiene", name: "index-table", severity: null }),
+  );
   // A row-level finding is more specific than audit's whole-file index-lag.
   const tableIndexes = new Set(table.map((c) => c.path));
   const failed = new Set<string>();
   const moduleOf = new Map<AuditIssue, string>();
   // The log is left out of detection, so writing it cannot change the next run.
-  const audited = (await auditWithModules(db, brain, {
-    now,
-    docs: indexed,
-    registry,
-    exclude: inLog,
-    onCheckFailed: (name) => failed.add(name),
-    onModuleIssue: (issue, module) => moduleOf.set(issue, module),
-  }))
+  const audited = (
+    await auditWithModules(db, brain, {
+      now,
+      docs: indexed,
+      registry,
+      exclude: inLog,
+      onCheckFailed: (name) => failed.add(name),
+      onModuleIssue: (issue, module) => moduleOf.set(issue, module),
+    })
+  )
     .filter((issue) => !(issue.category === "index-lag" && tableIndexes.has(issue.path)))
     .map((issue) => {
       const module = moduleOf.get(issue);
-      return withSource(candidateFromAudit(issue, byPath), module === undefined
-        ? { source: "audit", name: issue.category, severity: issue.severity }
-        : { source: "module", name: module, severity: issue.severity });
+      return withSource(
+        candidateFromAudit(issue, byPath),
+        module === undefined
+          ? { source: "audit", name: issue.category, severity: issue.severity }
+          : { source: "module", name: module, severity: issue.severity },
+      );
     });
   let validated: HygieneCandidate[] = [];
   try {
-    validated = validateDetailed(brain.root, brain.taxonomy).filter((issue) => !inLog(issue.file)).map(candidateFromValidation);
+    validated = validateDetailed(brain.root, brain.taxonomy)
+      .filter((issue) => !inLog(issue.file))
+      .map(candidateFromValidation);
   } catch {
     failed.add("validation");
   }
-  const silent = silentEditCandidates(db).filter((c) => !inLog(c.path)).map((c) => withSource(c, { source: "hygiene", name: "silent-edit", severity: null }));
+  const silent = silentEditCandidates(db)
+    .filter((c) => !inLog(c.path))
+    .map((c) => withSource(c, { source: "hygiene", name: "silent-edit", severity: null }));
   // Media awaiting a decision (#2780): the same inventory `brain sync` counts.
   let media: MediaInventory | null = null;
   try {
@@ -710,7 +824,10 @@ export async function detectCandidates(
     failed.add("media");
   }
   return {
-    candidates: [...withLinkTokens(brain.root, [...audited, ...silent, ...table, ...validated]), ...(media ? mediaCandidates(media) : [])],
+    candidates: [
+      ...withLinkTokens(brain.root, [...audited, ...silent, ...table, ...validated]),
+      ...(media ? mediaCandidates(media) : []),
+    ],
     failedChecks: [...failed].sort(),
     media,
     docs: indexed,
@@ -734,7 +851,8 @@ function withLinkTokens(root: string, candidates: HygieneCandidate[]): HygieneCa
       try {
         const file = resolve(root, path);
         // A module may name any path; only a document inside the brain is read.
-        if (!isWithin(resolve(root), file, { includeRoot: false })) throw new Error("outside the brain");
+        if (!isWithin(resolve(root), file, { includeRoot: false }))
+          throw new Error("outside the brain");
         const raw = readFileSync(file, "utf-8");
         try {
           text = parseFrontmatter(raw, { dataOnly: true }).content;
@@ -749,7 +867,9 @@ function withLinkTokens(root: string, candidates: HygieneCandidate[]): HygieneCa
     return text;
   };
   return candidates.map((c) =>
-    c.category === "broken-link" ? { ...c, facts: { ...c.facts, tokens: wikiLinkTokens(body(c.path), c.evidence).join("\n") } } : c
+    c.category === "broken-link"
+      ? { ...c, facts: { ...c.facts, tokens: wikiLinkTokens(body(c.path), c.evidence).join("\n") } }
+      : c,
   );
 }
 
@@ -799,23 +919,33 @@ function splitFrontmatter(text: string, rel: string): { frontmatter: string; bod
   if (!block) return { frontmatter: "", body: text };
   // After the closing dashes: optional whitespace, then a line ending or the end of the file.
   const rest = block.closed ? /^[ \t]*(?:\r?\n|$)/.exec(text.slice(block.innerEnd + 3)) : null;
-  if (!rest) throw new HygieneLogError(`${rel}: the frontmatter is never closed with a --- line; fix it by hand, brain hygiene will not rewrite it`);
+  if (!rest)
+    throw new HygieneLogError(
+      `${rel}: the frontmatter is never closed with a --- line; fix it by hand, brain hygiene will not rewrite it`,
+    );
   const frontmatter = text.slice(0, block.innerEnd + 3 + rest[0].length);
   let data: unknown;
   try {
     data = parseFrontmatter(frontmatter, { dataOnly: true }).data;
   } catch (e) {
-    throw new HygieneLogError(`${rel}: the frontmatter is not valid YAML (${(e as Error).message.split("\n")[0]}); fix it by hand, brain hygiene will not rewrite it`);
+    throw new HygieneLogError(
+      `${rel}: the frontmatter is not valid YAML (${(e as Error).message.split("\n")[0]}); fix it by hand, brain hygiene will not rewrite it`,
+    );
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    throw new HygieneLogError(`${rel}: the frontmatter is not a YAML mapping; fix it by hand, brain hygiene will not rewrite it`);
+    throw new HygieneLogError(
+      `${rel}: the frontmatter is not a YAML mapping; fix it by hand, brain hygiene will not rewrite it`,
+    );
   }
   return { frontmatter, body: text.slice(frontmatter.length) };
 }
 
 /** A heading block's text: its first line without the `#` markers. */
 function headingText(line: string): string {
-  return line.replace(/^ {0,3}#{1,6}[ \t]*/, "").replace(/[ \t]+#+[ \t]*$/, "").trim();
+  return line
+    .replace(/^ {0,3}#{1,6}[ \t]*/, "")
+    .replace(/[ \t]+#+[ \t]*$/, "")
+    .trim();
 }
 
 /**
@@ -828,7 +958,12 @@ function headingText(line: string): string {
  * both entries and other text is refused, since rebuilding it would lose one
  * or the other.
  */
-function parseLogFile(text: string, rel: string, state: HygieneState | null, owns: (heading: string) => boolean): LogFile {
+function parseLogFile(
+  text: string,
+  rel: string,
+  state: HygieneState | null,
+  owns: (heading: string) => boolean,
+): LogFile {
   const { frontmatter, body } = splitFrontmatter(text, rel);
   const lineEnd = (start: number) => {
     const nl = body.indexOf("\n", start);
@@ -836,7 +971,12 @@ function parseLogFile(text: string, rel: string, state: HygieneState | null, own
   };
   const headings = topLevelBlocks(body).filter((b) => b.type === "heading");
   const sections = headings.filter((h) => (h.depth ?? 1) <= 2);
-  const entryStarts = state === null ? [] : headings.filter((h) => h.depth === 3 && ENTRY_HEADING.test(body.slice(h.start, lineEnd(h.start)))).map((h) => h.start);
+  const entryStarts =
+    state === null
+      ? []
+      : headings
+          .filter((h) => h.depth === 3 && ENTRY_HEADING.test(body.slice(h.start, lineEnd(h.start))))
+          .map((h) => h.start);
 
   const bounds = [...new Set([0, ...sections.map((h) => h.start)])].sort((a, b) => a - b);
   const segments: Segment[] = [];
@@ -844,18 +984,25 @@ function parseLogFile(text: string, rel: string, state: HygieneState | null, own
     const end = bounds[i + 1] ?? body.length;
     const head = sections.find((h) => h.start === start);
     const heading = head ? headingText(body.slice(start, lineEnd(start))) : null;
-    const contentStart = head ? Math.min(end, lineEnd(head.end > start ? head.end - 1 : start) + 1) : start;
+    const contentStart = head
+      ? Math.min(end, lineEnd(head.end > start ? head.end - 1 : start) + 1)
+      : start;
     const starts = entryStarts.filter((s) => s >= contentStart && s < end);
     const entries = starts.map((s, j): HygieneEntry => {
       const lines = body.slice(Math.min(lineEnd(s) + 1, end), starts[j + 1] ?? end).split("\n");
       while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
-      return { id: ENTRY_HEADING.exec(body.slice(s, lineEnd(s)))![1], state: state!, lines, section: heading };
+      return {
+        id: ENTRY_HEADING.exec(body.slice(s, lineEnd(s)))![1],
+        state: state!,
+        lines,
+        section: heading,
+      };
     });
     const intro = body.slice(contentStart, starts[0] ?? end);
     const owned = heading !== null && (owns(heading) || entries.length > 0);
     if (heading !== null && !owns(heading) && entries.length > 0 && intro.trim() !== "") {
       throw new HygieneLogError(
-        `${rel}: the section "## ${heading}" holds entries and other text; move the text to its own section or the entries under a log heading`
+        `${rel}: the section "## ${heading}" holds entries and other text; move the text to its own section or the entries under a log heading`,
       );
     }
     segments.push({ heading, text: body.slice(start, end), intro, entries, owned });
@@ -886,7 +1033,8 @@ function renderLogFile(file: LogFile, block: string): string {
     else if (block) out += pieces.slice(i + 1).some((p) => p) ? `${block}\n` : block;
   });
   // No owned section yet: the block goes after a blank line, and not a byte before it changes.
-  if (!placed && block) out += `${out === "" || out.endsWith("\n\n") ? "" : out.endsWith("\n") ? "\n" : "\n\n"}${block}`;
+  if (!placed && block)
+    out += `${out === "" || out.endsWith("\n\n") ? "" : out.endsWith("\n") ? "\n" : "\n\n"}${block}`;
   return out;
 }
 
@@ -911,7 +1059,18 @@ function withoutFields(lines: string[], keys: string[]): string[] {
 }
 
 /** The lines a disposition writes, and the receipt of one that was invalidated. */
-const DISPOSITION_FIELDS = ["until", "dismissed-on", "snoozed-on", "kept-on", "copy", "copy-sha256", "journal", "reason", "disposition-fingerprint", "invalidated"];
+const DISPOSITION_FIELDS = [
+  "until",
+  "dismissed-on",
+  "snoozed-on",
+  "kept-on",
+  "copy",
+  "copy-sha256",
+  "journal",
+  "reason",
+  "disposition-fingerprint",
+  "invalidated",
+];
 
 /**
  * When a snooze is due, in epoch milliseconds: an ISO date-time is due at that
@@ -931,7 +1090,8 @@ function dueAt(until: string | null): number | null {
 }
 
 /** An ISO date (`YYYY-MM-DD`) or date-time with a zone (`2026-10-12T08:00:00+02:00`, `…Z`). */
-export const UNTIL_PATTERN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+export const UNTIL_PATTERN =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
 
 /** A source as the log writes it: `kind/name (severity)`, the name escaped where it could break the line apart. */
 function renderSource(s: HygieneSource): string {
@@ -943,7 +1103,10 @@ function parseSources(value: string | null): HygieneSource[] {
   if (!value) return [];
   const out: HygieneSource[] = [];
   for (const part of value.split(" · ")) {
-    const m = /^(audit|hygiene|module|skill|validation)\/(\S+?)(?: \((error|warning|info)\))?$/.exec(part.trim());
+    const m =
+      /^(audit|hygiene|module|skill|validation)\/(\S+?)(?: \((error|warning|info)\))?$/.exec(
+        part.trim(),
+      );
     if (!m) continue;
     let name = m[2];
     try {
@@ -951,17 +1114,25 @@ function parseSources(value: string | null): HygieneSource[] {
     } catch {
       // A hand edit left a malformed escape: keep it as written.
     }
-    out.push({ source: m[1] as HygieneSourceKind, name, severity: (m[3] as HygieneSeverity | undefined) ?? null });
+    out.push({
+      source: m[1] as HygieneSourceKind,
+      name,
+      severity: (m[3] as HygieneSeverity | undefined) ?? null,
+    });
   }
   return out;
 }
 
 /** A fingerprint as the log writes it: `abcdef012345 (target 1a2b3c4d, tokens …)`. */
 function renderFingerprint(fingerprint: string, fields: Record<string, string>): string {
-  return `${fingerprint} (${Object.entries(fields).map(([k, v]) => `${k} ${v}`).join(", ")})`;
+  return `${fingerprint} (${Object.entries(fields)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(", ")})`;
 }
 
-function parseFingerprint(value: string | null): { fingerprint: string; fields: Record<string, string> } | null {
+function parseFingerprint(
+  value: string | null,
+): { fingerprint: string; fields: Record<string, string> } | null {
   const m = value ? /^([0-9a-f]{12})(?: \(([^)]*)\))?$/.exec(value) : null;
   if (!m) return null;
   const fields: Record<string, string> = {};
@@ -999,7 +1170,8 @@ interface RecordedDisposition {
 const ON_FIELD = { dismissed: "dismissed-on", snoozed: "snoozed-on", kept: "kept-on" } as const;
 
 function recordedDisposition(entry: HygieneEntry): RecordedDisposition | null {
-  if (entry.state !== "dismissed" && entry.state !== "snoozed" && entry.state !== "kept") return null;
+  if (entry.state !== "dismissed" && entry.state !== "snoozed" && entry.state !== "kept")
+    return null;
   return {
     kind: entry.state,
     on: field(entry, ON_FIELD[entry.state]),
@@ -1020,14 +1192,16 @@ function keptRecord(entry: HygieneEntry): KeptRecord {
   return {
     copy: field(entry, "copy"),
     copySha256: sha && /^[0-9a-f]{64}$/.test(sha) ? sha : null,
-    dispositionFingerprint: parseFingerprint(field(entry, "disposition-fingerprint"))?.fingerprint ?? null,
+    dispositionFingerprint:
+      parseFingerprint(field(entry, "disposition-fingerprint"))?.fingerprint ?? null,
   };
 }
 
 /** A path that is a contained regular file, reached through real directories only. */
 function containedRegularFile(root: string, path: string): boolean {
   const parts = path.split("/");
-  if (parts.some((part) => part === "" || part === "." || part === "..") || path.includes("\\")) return false;
+  if (parts.some((part) => part === "" || part === "." || part === "..") || path.includes("\\"))
+    return false;
   let at = resolve(root);
   for (let i = 0; i < parts.length; i++) {
     at = join(at, parts[i]!);
@@ -1053,33 +1227,58 @@ function containedRegularFile(root: string, path: string): boolean {
  * Editing the copy does not reopen the original: its SHA-256 is not compared.
  * The original's existence is the finding being detected at all.
  */
-export function keptInvalidity(root: string, policy: MediaPolicy, kept: KeptRecord, finding: HygieneFinding,
-  recordedFields: Record<string, string> = {}): string[] | null {
+export function keptInvalidity(
+  root: string,
+  policy: MediaPolicy,
+  kept: KeptRecord,
+  finding: HygieneFinding,
+  recordedFields: Record<string, string> = {},
+): string[] | null {
   if (!kept.copy || !kept.copySha256 || !kept.dispositionFingerprint) return ["kept-incomplete"];
   if (kept.dispositionFingerprint !== finding.fingerprint) {
     const changed = changedFields(recordedFields, finding.fingerprintFields);
     return Object.keys(recordedFields).length > 0 && changed.length > 0 ? changed : ["fingerprint"];
   }
-  if (kept.copy.startsWith(".brain/") || kept.copy.startsWith("workspaces/") || !containedRegularFile(root, kept.copy)) return ["copy-missing"];
+  if (
+    kept.copy.startsWith(".brain/") ||
+    kept.copy.startsWith("workspaces/") ||
+    !containedRegularFile(root, kept.copy)
+  )
+    return ["copy-missing"];
   if (mediaPolicyClass(kept.copy, policy) !== "TRACK") return ["copy-untracked"];
   return null;
 }
 
 /** `- invalidated: 2026-10-06 · dismissed on 2026-10-02 · changed: target, tokens[ · was <id>]` */
 function invalidationLine(today: string, inv: HygieneInvalidation): string {
-  return `- invalidated: ${today} · ${inv.disposition} on ${inv.dispositionOn ?? "unknown"} · changed: ${inv.changed.join(", ") || "fingerprint"}` +
-    (inv.previousId ? ` · was ${inv.previousId}` : "");
+  return (
+    `- invalidated: ${today} · ${inv.disposition} on ${inv.dispositionOn ?? "unknown"} · changed: ${inv.changed.join(", ") || "fingerprint"}` +
+    (inv.previousId ? ` · was ${inv.previousId}` : "")
+  );
 }
 
-function parseInvalidation(entry: HygieneEntry): { on: string; disposition: "dismissed" | "snoozed" | "kept"; dispositionOn: string | null; changed: string[]; previousId: string | null } | null {
+function parseInvalidation(entry: HygieneEntry): {
+  on: string;
+  disposition: "dismissed" | "snoozed" | "kept";
+  dispositionOn: string | null;
+  changed: string[];
+  previousId: string | null;
+} | null {
   const value = rawField(entry, "invalidated");
-  const m = value ? /^(\d{4}-\d{2}-\d{2}) · (dismissed|snoozed|kept) on (\S+) · changed: ([a-z0-9, -]+?)(?: · was (\S+))?$/.exec(value) : null;
+  const m = value
+    ? /^(\d{4}-\d{2}-\d{2}) · (dismissed|snoozed|kept) on (\S+) · changed: ([a-z0-9, -]+?)(?: · was (\S+))?$/.exec(
+        value,
+      )
+    : null;
   if (!m) return null;
   return {
     on: m[1],
     disposition: m[2] as "dismissed" | "snoozed" | "kept",
     dispositionOn: day(m[3]),
-    changed: m[4].split(",").map((s) => s.trim()).filter(Boolean),
+    changed: m[4]
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
     previousId: m[5] ?? null,
   };
 }
@@ -1104,11 +1303,18 @@ const SECTIONS: Array<[string, string]> = [
   ["media", "Media awaiting review"],
 ];
 const SECTION_HEADINGS = new Set(SECTIONS.map(([, heading]) => heading));
-const isOpenSection = (heading: string) => SECTION_HEADINGS.has(heading) || heading.startsWith("Other: ");
-const sectionFor = (category: string) => SECTIONS.find(([c]) => c === category)?.[1] ?? `Other: ${category}`;
+const isOpenSection = (heading: string) =>
+  SECTION_HEADINGS.has(heading) || heading.startsWith("Other: ");
+const sectionFor = (category: string) =>
+  SECTIONS.find(([c]) => c === category)?.[1] ?? `Other: ${category}`;
 
 /** The generated lines of an open entry, fresh from its detection. */
-function detectionLines(finding: HygieneFinding, updated: string | undefined, firstSeen: string, lastSeen: string): string[] {
+function detectionLines(
+  finding: HygieneFinding,
+  updated: string | undefined,
+  firstSeen: string,
+  lastSeen: string,
+): string[] {
   return [
     `- **Files**: \`${finding.path}\`${updated ? ` (updated ${updated})` : ""}`,
     `- **Issue**: ${finding.message.replace(/\s+/g, " ").trim()}`,
@@ -1120,7 +1326,9 @@ function detectionLines(finding: HygieneFinding, updated: string | undefined, fi
 
 /** Replace the generated lines, keep anything a person wrote under the entry. */
 function refreshLines(lines: string[], fresh: string[]): string[] {
-  const kept = lines.filter((line) => !/^- \*\*(Files|Issue|First seen|Sources|Fingerprint)\*\*:/.test(line));
+  const kept = lines.filter(
+    (line) => !/^- \*\*(Files|Issue|First seen|Sources|Fingerprint)\*\*:/.test(line),
+  );
   while (kept.length > 0 && kept[0].trim() === "") kept.shift();
   return [...fresh, ...kept];
 }
@@ -1136,18 +1344,30 @@ function introOf(file: LogFile, heading: string): string {
 }
 
 /** open.md's owned block: one section per category that has entries or an intro, in the template's order. */
-function openBlock(file: LogFile, entries: HygieneEntry[], headingOf: (entry: HygieneEntry) => string): string {
+function openBlock(
+  file: LogFile,
+  entries: HygieneEntry[],
+  headingOf: (entry: HygieneEntry) => string,
+): string {
   const bySection = new Map<string, HygieneEntry[]>();
   for (const entry of entries) {
     const heading = headingOf(entry);
     bySection.set(heading, [...(bySection.get(heading) ?? []), entry]);
   }
   for (const segment of file.segments) {
-    if (segment.heading !== null && isOpenSection(segment.heading) && introOf(file, segment.heading) && !bySection.has(segment.heading)) {
+    if (
+      segment.heading !== null &&
+      isOpenSection(segment.heading) &&
+      introOf(file, segment.heading) &&
+      !bySection.has(segment.heading)
+    ) {
       bySection.set(segment.heading, []);
     }
   }
-  const order = [...SECTIONS.map(([, h]) => h), ...[...bySection.keys()].filter((h) => !SECTION_HEADINGS.has(h)).sort()];
+  const order = [
+    ...SECTIONS.map(([, h]) => h),
+    ...[...bySection.keys()].filter((h) => !SECTION_HEADINGS.has(h)).sort(),
+  ];
   const parts: string[] = [];
   for (const heading of order) {
     const group = bySection.get(heading);
@@ -1175,11 +1395,18 @@ function withUpdated(frontmatter: string, today: string): string {
 }
 
 function template(name: string, today: string, timestamp: string): string {
-  return readFileSync(resolve(TEMPLATES_DIR, name), "utf-8").replaceAll("<TODAY>", today).replaceAll("<TIMESTAMP>", timestamp);
+  return readFileSync(resolve(TEMPLATES_DIR, name), "utf-8")
+    .replaceAll("<TODAY>", today)
+    .replaceAll("<TIMESTAMP>", timestamp);
 }
 
 /** A log file's text on disk (null when missing), and the text to start from: the file, or its template. */
-function load(root: string, name: string, today: string, timestamp: string): { disk: string | null; text: string } {
+function load(
+  root: string,
+  name: string,
+  today: string,
+  timestamp: string,
+): { disk: string | null; text: string } {
   const path = resolve(root, HYGIENE_DIR, name);
   const disk = existsSync(path) ? readFileSync(path, "utf-8") : null;
   return { disk, text: disk ?? template(name, today, timestamp) };
@@ -1242,10 +1469,25 @@ export interface ReconcileOptions {
 export type HygieneDispositionRequest =
   | { kind: "dismissed"; id: string; expectFingerprint: string; reason?: string }
   | { kind: "snoozed"; id: string; expectFingerprint: string; until: string; reason?: string }
-  | { kind: "kept"; id: string; expectFingerprint: string; copy: string; copySha256: string; journal: string; reason?: string };
+  | {
+      kind: "kept";
+      id: string;
+      expectFingerprint: string;
+      copy: string;
+      copySha256: string;
+      journal: string;
+      reason?: string;
+    };
 
 /** Why a disposition was refused. The `copy-…` and `not-media` reasons are a `kept` request's. */
-export type HygieneRefusalReason = "not-detected" | "stale-fingerprint" | "not-media" | "copy-missing" | "copy-untracked" | "copy-changed" | "not-kept";
+export type HygieneRefusalReason =
+  | "not-detected"
+  | "stale-fingerprint"
+  | "not-media"
+  | "copy-missing"
+  | "copy-untracked"
+  | "copy-changed"
+  | "not-kept";
 
 /**
  * A disposition reconcile would not record: the finding is not detected now,
@@ -1257,18 +1499,18 @@ export class HygieneRefusal extends Error {
     readonly reason: HygieneRefusalReason,
     readonly id: string,
     readonly expectedFingerprint: string,
-    readonly currentFingerprint: string | null
+    readonly currentFingerprint: string | null,
   ) {
     super(
       reason === "not-detected"
         ? `${id} is not detected now; nothing was written`
         : reason === "not-kept"
           ? `${id} has no kept entry recorded by journal ${expectedFingerprint}; nothing was written`
-        : reason === "stale-fingerprint"
-          ? `${id} has fingerprint ${currentFingerprint}, not ${expectedFingerprint}: its evidence changed; nothing was written`
-          : reason === "not-media"
-            ? `${id} is not a media finding; only media can be kept as a copy; nothing was written`
-            : `${id}: the permanent copy is ${reason === "copy-missing" ? "missing or not a contained regular file outside .brain/ and workspaces/" : reason === "copy-untracked" ? "not kept by media.track" : "not the bytes it was copied as"}; nothing was written`
+          : reason === "stale-fingerprint"
+            ? `${id} has fingerprint ${currentFingerprint}, not ${expectedFingerprint}: its evidence changed; nothing was written`
+            : reason === "not-media"
+              ? `${id} is not a media finding; only media can be kept as a copy; nothing was written`
+              : `${id}: the permanent copy is ${reason === "copy-missing" ? "missing or not a contained regular file outside .brain/ and workspaces/" : reason === "copy-untracked" ? "not kept by media.track" : "not the bytes it was copied as"}; nothing was written`,
     );
   }
 }
@@ -1282,7 +1524,8 @@ function fileSha256(path: string): string | null {
     const hash = createHash("sha256");
     const buffer = Buffer.alloc(1024 * 1024);
     let read: number;
-    while ((read = readSync(fd, buffer, 0, buffer.length, null)) > 0) hash.update(buffer.subarray(0, read));
+    while ((read = readSync(fd, buffer, 0, buffer.length, null)) > 0)
+      hash.update(buffer.subarray(0, read));
     return hash.digest("hex");
   } catch {
     return null;
@@ -1301,15 +1544,23 @@ function fileSha256(path: string): string | null {
  * accept, as `brain tags --apply` does (#463). `afterStage` runs between
  * staging and the comparison, for tests.
  */
-export function replaceIfUnchanged(path: string, text: string, expected: string | null, afterStage?: () => void): void {
+export function replaceIfUnchanged(
+  path: string,
+  text: string,
+  expected: string | null,
+  afterStage?: () => void,
+): void {
   const entry = lstatSync(path, { throwIfNoEntry: false });
-  if (entry && !entry.isFile()) throw new HygieneLogError(`${path} is not a regular file; brain hygiene will not replace it`);
+  if (entry && !entry.isFile())
+    throw new HygieneLogError(`${path} is not a regular file; brain hygiene will not replace it`);
   writeFileSafely(path, text, {
     beforePublish: () => {
       afterStage?.();
       const now = existsSync(path) ? readFileSync(path, "utf-8") : null;
       if (now !== expected) {
-        throw new HygieneLogError(`${path} changed while brain hygiene reconcile ran; it was not overwritten, run it again`);
+        throw new HygieneLogError(
+          `${path} changed while brain hygiene reconcile ran; it was not overwritten, run it again`,
+        );
       }
     },
   });
@@ -1365,7 +1616,7 @@ export function reconcile(
   root: string,
   candidates: HygieneCandidate[],
   docs: Map<string, { updated: string }>,
-  opts: ReconcileOptions
+  opts: ReconcileOptions,
 ): ReconcileResult {
   const today = isoDay(opts.now.getTime());
   const timestamp = opts.now.toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -1380,17 +1631,34 @@ export function reconcile(
   const requested = new Map<string, HygieneDispositionRequest>();
   for (const request of opts.dispositions ?? []) {
     const finding = detected.get(request.id);
-    if (!finding) throw new HygieneRefusal("not-detected", request.id, request.expectFingerprint, null);
+    if (!finding)
+      throw new HygieneRefusal("not-detected", request.id, request.expectFingerprint, null);
     if (finding.fingerprint !== request.expectFingerprint) {
-      throw new HygieneRefusal("stale-fingerprint", request.id, request.expectFingerprint, finding.fingerprint);
+      throw new HygieneRefusal(
+        "stale-fingerprint",
+        request.id,
+        request.expectFingerprint,
+        finding.fingerprint,
+      );
     }
     if (request.kind === "kept") {
       // Only a copy that would hold at once is recorded: a kept entry is never written invalid.
-      const refuse = (reason: HygieneRefusalReason) => new HygieneRefusal(reason, request.id, request.expectFingerprint, finding.fingerprint);
+      const refuse = (reason: HygieneRefusalReason) =>
+        new HygieneRefusal(reason, request.id, request.expectFingerprint, finding.fingerprint);
       if (finding.category !== "media") throw refuse("not-media");
-      const why = keptInvalidity(root, policy, { copy: request.copy, copySha256: request.copySha256, dispositionFingerprint: finding.fingerprint }, finding);
+      const why = keptInvalidity(
+        root,
+        policy,
+        {
+          copy: request.copy,
+          copySha256: request.copySha256,
+          dispositionFingerprint: finding.fingerprint,
+        },
+        finding,
+      );
       if (why) throw refuse(why[0] === "copy-untracked" ? "copy-untracked" : "copy-missing");
-      if (fileSha256(resolve(root, request.copy)) !== request.copySha256) throw refuse("copy-changed");
+      if (fileSha256(resolve(root, request.copy)) !== request.copySha256)
+        throw refuse("copy-changed");
     }
     requested.set(request.id, request);
   }
@@ -1407,16 +1675,41 @@ export function reconcile(
   };
   const parsed = {
     open: parseLogFile(loaded.open.text, rel("open.md"), "open", isOpenSection),
-    snoozed: parseLogFile(loaded.snoozed.text, rel("snoozed.md"), "snoozed", (h) => h === "Snoozed"),
-    dismissed: parseLogFile(loaded.dismissed.text, rel("dismissed.md"), "dismissed", (h) => h === "Dismissed"),
-    resolved: parseLogFile(loaded.resolved.text, rel("resolved.md"), "resolved", (h) => h === "Resolved"),
+    snoozed: parseLogFile(
+      loaded.snoozed.text,
+      rel("snoozed.md"),
+      "snoozed",
+      (h) => h === "Snoozed",
+    ),
+    dismissed: parseLogFile(
+      loaded.dismissed.text,
+      rel("dismissed.md"),
+      "dismissed",
+      (h) => h === "Dismissed",
+    ),
+    resolved: parseLogFile(
+      loaded.resolved.text,
+      rel("resolved.md"),
+      "resolved",
+      (h) => h === "Resolved",
+    ),
     kept: parseLogFile(loaded.kept.text, rel("kept.md"), "kept", (h) => h === KEPT_HEADING),
   };
   // kept.md is written only when it would hold an entry or already exists,
   // so a brain that never kept a copy keeps every hygiene file byte for byte.
   const keptOnDisk = loaded.kept.disk !== null;
-  const index = parseLogFile(loaded.index.text, rel("_index.md"), null, (h) => h === "Latest counts");
-  const lastRun = parseLogFile(loaded.lastRun.text, rel("last-run.md"), null, (h) => h.startsWith("Last run:") || h === "Auto-fixes applied this run");
+  const index = parseLogFile(
+    loaded.index.text,
+    rel("_index.md"),
+    null,
+    (h) => h === "Latest counts",
+  );
+  const lastRun = parseLogFile(
+    loaded.lastRun.text,
+    rel("last-run.md"),
+    null,
+    (h) => h.startsWith("Last run:") || h === "Auto-fixes applied this run",
+  );
 
   // One state per ID. A person's move wins over a copy left behind in open.
   const known = new Map<string, HygieneEntry>();
@@ -1427,69 +1720,133 @@ export function reconcile(
   const unkeep = opts.unkeep;
   if (unkeep) {
     const entry = known.get(unkeep.id);
-    if (!entry || entry.state !== "kept" || field(entry, "journal") !== unkeep.journal) throw new HygieneRefusal("not-kept", unkeep.id, unkeep.journal, null);
+    if (!entry || entry.state !== "kept" || field(entry, "journal") !== unkeep.journal)
+      throw new HygieneRefusal("not-kept", unkeep.id, unkeep.journal, null);
   }
 
   // While any check failed, "not detected" may only mean "not looked for":
   // an entry that was not detected again is left as it is.
   const complete = failedChecks.length === 0;
 
-  const next = { open: [] as HygieneEntry[], snoozed: [] as HygieneEntry[], dismissed: [] as HygieneEntry[], resolved: [] as HygieneEntry[], kept: [] as HygieneEntry[] };
+  const next = {
+    open: [] as HygieneEntry[],
+    snoozed: [] as HygieneEntry[],
+    dismissed: [] as HygieneEntry[],
+    resolved: [] as HygieneEntry[],
+    kept: [] as HygieneEntry[],
+  };
   const categoryOf = new Map<string, string>();
   const counts = { opened: 0, reopened: 0, resolved: 0, stillOpen: 0 };
   const invalidations: HygieneInvalidation[] = [];
   const firstSeenOf = (entry: HygieneEntry) =>
     day(/\*\*First seen\*\*:\s*(\S+)/.exec(entry.lines.join("\n"))?.[1] ?? null);
 
-  const openFrom = (finding: HygieneFinding, id: string, lines: string[], firstSeen: string): HygieneEntry => {
+  const openFrom = (
+    finding: HygieneFinding,
+    id: string,
+    lines: string[],
+    firstSeen: string,
+  ): HygieneEntry => {
     categoryOf.set(id, finding.category);
     return {
       id,
       state: "open",
-      lines: refreshLines(lines, detectionLines(finding, docs.get(finding.path)?.updated, firstSeen, today)),
+      lines: refreshLines(
+        lines,
+        detectionLines(finding, docs.get(finding.path)?.updated, firstSeen, today),
+      ),
       section: null,
     };
   };
   const resolve_ = (entry: HygieneEntry, by = "auto-disappeared"): HygieneEntry => ({
     id: entry.id,
     state: "resolved",
-    lines: [...withoutFields(entry.lines, [...DISPOSITION_FIELDS, "resolved-by", "resolved-on"]), `- resolved-by: ${opts.resolution?.id === entry.id ? opts.resolution.by : by}`, `- resolved-on: ${today}`],
+    lines: [
+      ...withoutFields(entry.lines, [...DISPOSITION_FIELDS, "resolved-by", "resolved-on"]),
+      `- resolved-by: ${opts.resolution?.id === entry.id ? opts.resolution.by : by}`,
+      `- resolved-on: ${today}`,
+    ],
     section: null,
   });
   // A requested disposition, with the fingerprint it applies to.
-  const disposedFrom = (finding: HygieneFinding, id: string, lines: string[], firstSeen: string, request: HygieneDispositionRequest): HygieneEntry => {
+  const disposedFrom = (
+    finding: HygieneFinding,
+    id: string,
+    lines: string[],
+    firstSeen: string,
+    request: HygieneDispositionRequest,
+  ): HygieneEntry => {
     categoryOf.set(id, finding.category);
     const kept = withoutFields(lines, [...DISPOSITION_FIELDS, "resolved-by", "resolved-on"]);
-    const record = request.kind === "dismissed" ? [`- dismissed-on: ${timestamp}`]
-      : request.kind === "snoozed" ? [`- until: ${request.until}`, `- snoozed-on: ${timestamp}`]
-      : [`- kept-on: ${timestamp}`, `- copy: \`${request.copy}\``, `- copy-sha256: ${request.copySha256}`, `- journal: ${request.journal}`];
+    const record =
+      request.kind === "dismissed"
+        ? [`- dismissed-on: ${timestamp}`]
+        : request.kind === "snoozed"
+          ? [`- until: ${request.until}`, `- snoozed-on: ${timestamp}`]
+          : [
+              `- kept-on: ${timestamp}`,
+              `- copy: \`${request.copy}\``,
+              `- copy-sha256: ${request.copySha256}`,
+              `- journal: ${request.journal}`,
+            ];
     const reason = request.reason?.replace(/\s+/g, " ").trim();
     if (reason) record.push(`- reason: ${reason}`);
-    record.push(`- disposition-fingerprint: ${renderFingerprint(finding.fingerprint, finding.fingerprintFields)}`);
+    record.push(
+      `- disposition-fingerprint: ${renderFingerprint(finding.fingerprint, finding.fingerprintFields)}`,
+    );
     return {
       id,
       state: request.kind,
-      lines: [...refreshLines(kept, detectionLines(finding, docs.get(finding.path)?.updated, firstSeen, today)), ...record],
+      lines: [
+        ...refreshLines(
+          kept,
+          detectionLines(finding, docs.get(finding.path)?.updated, firstSeen, today),
+        ),
+        ...record,
+      ],
       section: null,
     };
   };
   // A disposition whose evidence changed: the finding is open again, with a receipt.
-  const invalidate = (finding: HygieneFinding, recorded: RecordedDisposition, lines: string[], firstSeen: string, previousId: string | null, why?: string[]) => {
+  const invalidate = (
+    finding: HygieneFinding,
+    recorded: RecordedDisposition,
+    lines: string[],
+    firstSeen: string,
+    previousId: string | null,
+    why?: string[],
+  ) => {
     const invalidation: HygieneInvalidation = {
       id: finding.id,
       disposition: recorded.kind,
       dispositionOn: day(recorded.on),
-      changed: why ?? (recorded.fingerprint ? changedFields(recorded.fingerprint.fields, finding.fingerprintFields) : []),
+      changed:
+        why ??
+        (recorded.fingerprint
+          ? changedFields(recorded.fingerprint.fields, finding.fingerprintFields)
+          : []),
       previousId,
     };
     invalidations.push(invalidation);
-    next.open.push(openFrom(finding, finding.id, [...withoutFields(lines, DISPOSITION_FIELDS), invalidationLine(today, invalidation)], firstSeen));
+    next.open.push(
+      openFrom(
+        finding,
+        finding.id,
+        [...withoutFields(lines, DISPOSITION_FIELDS), invalidationLine(today, invalidation)],
+        firstSeen,
+      ),
+    );
   };
   const changed = (recorded: RecordedDisposition | null, finding: HygieneFinding) =>
     recorded?.fingerprint != null && recorded.fingerprint.fingerprint !== finding.fingerprint;
   // Dispositions still in force whose finding was not detected: the ID may have changed with the evidence.
-  const vanished: Array<{ entry: HygieneEntry; recorded: RecordedDisposition; path: string | null }> = [];
-  const filesOf = (entry: HygieneEntry) => /\*\*Files\*\*:\s*`([^`]+)`/.exec(entry.lines.join("\n"))?.[1] ?? null;
+  const vanished: Array<{
+    entry: HygieneEntry;
+    recorded: RecordedDisposition;
+    path: string | null;
+  }> = [];
+  const filesOf = (entry: HygieneEntry) =>
+    /\*\*Files\*\*:\s*`([^`]+)`/.exec(entry.lines.join("\n"))?.[1] ?? null;
 
   // Existing entries, in the order their files list them.
   for (const state of ["open", "snoozed", "dismissed", "kept", "resolved"] as const) {
@@ -1503,7 +1860,9 @@ export function reconcile(
       const finding = detected.get(entry.id);
       const request = requested.get(entry.id);
       if (finding && request) {
-        next[request.kind].push(disposedFrom(finding, entry.id, entry.lines, firstSeenOf(entry) ?? today, request));
+        next[request.kind].push(
+          disposedFrom(finding, entry.id, entry.lines, firstSeenOf(entry) ?? today, request),
+        );
         continue;
       }
       const recorded = recordedDisposition(entry);
@@ -1521,11 +1880,20 @@ export function reconcile(
       } else if (state === "snoozed") {
         const due = dueAt(field(entry, "until"));
         if (due === null || due > opts.now.getTime()) {
-          if (finding && changed(recorded, finding)) invalidate(finding, recorded!, entry.lines, firstSeenOf(entry) ?? today, null);
+          if (finding && changed(recorded, finding))
+            invalidate(finding, recorded!, entry.lines, firstSeenOf(entry) ?? today, null);
           else next.snoozed.push(entry);
-          if (!finding && recorded?.fingerprint) vanished.push({ entry, recorded, path: filesOf(entry) });
+          if (!finding && recorded?.fingerprint)
+            vanished.push({ entry, recorded, path: filesOf(entry) });
         } else if (finding) {
-          next.open.push(openFrom(finding, entry.id, withoutFields(entry.lines, DISPOSITION_FIELDS), firstSeenOf(entry) ?? today));
+          next.open.push(
+            openFrom(
+              finding,
+              entry.id,
+              withoutFields(entry.lines, DISPOSITION_FIELDS),
+              firstSeenOf(entry) ?? today,
+            ),
+          );
           counts.reopened++;
         } else if (!complete) {
           next.snoozed.push(entry);
@@ -1535,7 +1903,8 @@ export function reconcile(
         }
       } else if (state === "dismissed") {
         if (finding) {
-          if (changed(recorded, finding)) invalidate(finding, recorded!, entry.lines, firstSeenOf(entry) ?? today, null);
+          if (changed(recorded, finding))
+            invalidate(finding, recorded!, entry.lines, firstSeenOf(entry) ?? today, null);
           else next.dismissed.push(entry);
         } else {
           if (recorded?.fingerprint) vanished.push({ entry, recorded, path: filesOf(entry) });
@@ -1549,15 +1918,29 @@ export function reconcile(
         if (unkeep && unkeep.id === entry.id && field(entry, "journal") === unkeep.journal) {
           // Undo of the copy: the original is pending again, as it was before Keep a permanent copy.
           if (finding) {
-            next.open.push(openFrom(finding, entry.id, withoutFields(entry.lines, DISPOSITION_FIELDS), firstSeenOf(entry) ?? today));
+            next.open.push(
+              openFrom(
+                finding,
+                entry.id,
+                withoutFields(entry.lines, DISPOSITION_FIELDS),
+                firstSeenOf(entry) ?? today,
+              ),
+            );
             counts.reopened++;
           } else {
             next.resolved.push(resolve_(entry, "original-pruned"));
             counts.resolved++;
           }
         } else if (finding) {
-          const why = keptInvalidity(root, policy, keptRecord(entry), finding, recorded?.fingerprint?.fields ?? {});
-          if (why) invalidate(finding, recorded!, entry.lines, firstSeenOf(entry) ?? today, null, why);
+          const why = keptInvalidity(
+            root,
+            policy,
+            keptRecord(entry),
+            finding,
+            recorded?.fingerprint?.fields ?? {},
+          );
+          if (why)
+            invalidate(finding, recorded!, entry.lines, firstSeenOf(entry) ?? today, null, why);
           else next.kept.push(entry);
         } else if (!complete) {
           next.kept.push(entry);
@@ -1568,7 +1951,10 @@ export function reconcile(
         }
       } else if (finding) {
         const prev = field(entry, "resolved-by") ?? "unknown";
-        const lines = [...withoutFields(entry.lines, ["resolved-by", "resolved-on", "reopened"]), `- reopened: ${today} (was resolved-by: ${prev})`];
+        const lines = [
+          ...withoutFields(entry.lines, ["resolved-by", "resolved-on", "reopened"]),
+          `- reopened: ${today} (was resolved-by: ${prev})`,
+        ];
         next.open.push(openFrom(finding, entry.id, lines, firstSeenOf(entry) ?? today));
         counts.reopened++;
       } else {
@@ -1577,9 +1963,12 @@ export function reconcile(
     }
   }
   // New issues, in ID order.
-  const fresh = [...detected.keys()].filter((id) => !known.has(id) && (!opts.resolution || opts.resolution.id === id)).sort();
+  const fresh = [...detected.keys()]
+    .filter((id) => !known.has(id) && (!opts.resolution || opts.resolution.id === id))
+    .sort();
   const sameProblemSlot = (id: string, category: string, path: string) =>
-    id.length === `${category}-${shortPath(path)}-`.length + 4 && id.startsWith(`${category}-${shortPath(path)}-`);
+    id.length === `${category}-${shortPath(path)}-`.length + 4 &&
+    id.startsWith(`${category}-${shortPath(path)}-`);
   for (const id of fresh) {
     const finding = detected.get(id)!;
     const request = requested.get(id);
@@ -1588,7 +1977,9 @@ export function reconcile(
       continue;
     }
     // A disposition whose ID changed with its evidence: paired only when nothing else could be meant.
-    const prior = vanished.filter((v) => v.path === finding.path && sameProblemSlot(v.entry.id, finding.category, finding.path));
+    const prior = vanished.filter(
+      (v) => v.path === finding.path && sameProblemSlot(v.entry.id, finding.category, finding.path),
+    );
     const siblings = fresh.filter((other) => {
       const f = detected.get(other)!;
       return f.category === finding.category && f.path === finding.path && !requested.has(other);
@@ -1615,10 +2006,17 @@ export function reconcile(
     const category = categoryOf.get(entry.id);
     if (category) return sectionFor(category);
     if (entry.section && isOpenSection(entry.section)) return entry.section;
-    const prefix = SECTIONS.map(([c]) => c).filter((c) => entry.id.startsWith(`${c}-`)).sort((a, b) => b.length - a.length)[0];
+    const prefix = SECTIONS.map(([c]) => c)
+      .filter((c) => entry.id.startsWith(`${c}-`))
+      .sort((a, b) => b.length - a.length)[0];
     return sectionFor(prefix ?? "uncategorised");
   };
-  const listHeading = { snoozed: "Snoozed", dismissed: "Dismissed", resolved: "Resolved", kept: KEPT_HEADING } as const;
+  const listHeading = {
+    snoozed: "Snoozed",
+    dismissed: "Dismissed",
+    resolved: "Resolved",
+    kept: KEPT_HEADING,
+  } as const;
   const stateBody = (state: HygieneState, entries: HygieneEntry[]) =>
     state === "open"
       ? renderLogFile(parsed.open, openBlock(parsed.open, entries, headingOf))
@@ -1629,12 +2027,16 @@ export function reconcile(
     return [...next[state], ...parsed[state].entries.filter((e) => !staying.has(e.id))];
   };
 
-  const stateChanged = counts.opened + counts.reopened + counts.resolved + invalidations.length + requested.size > 0;
+  const stateChanged =
+    counts.opened + counts.reopened + counts.resolved + invalidations.length + requested.size > 0;
   const writesKept = keptOnDisk || next.kept.length > 0;
   const countsText =
     `- Open: ${next.open.length}\n- Snoozed: ${next.snoozed.length}\n- Dismissed: ${next.dismissed.length}\n- Resolved: ${next.resolved.length}\n` +
     (writesKept ? `- Kept: ${next.kept.length}\n` : "");
-  const fixLines = fixed.length > 0 ? fixed.map((f) => `- \`${f.path}\`: ${f.fix.replace(/\s+/g, " ").trim()}`).join("\n") : "(none)";
+  const fixLines =
+    fixed.length > 0
+      ? fixed.map((f) => `- \`${f.path}\`: ${f.fix.replace(/\s+/g, " ").trim()}`).join("\n")
+      : "(none)";
   const lastRunBlock =
     `## Last run: ${timestamp}\n\n` +
     `- Auto-fixed: ${fixed.length}\n- New open: ${counts.opened}\n- Resolved (disappeared): ${counts.resolved}\n- Reopened: ${counts.reopened}\n` +
@@ -1654,23 +2056,38 @@ export function reconcile(
   // The text a file gets for `body`: as it was when the body is unchanged, else with `updated` set to today.
   const textFor = (name: Name, body: string) => {
     const { from, file } = sources[name];
-    return from.disk !== null && body === file.body ? from.disk : `${withUpdated(file.frontmatter, today)}${body}`;
+    return from.disk !== null && body === file.body
+      ? from.disk
+      : `${withUpdated(file.frontmatter, today)}${body}`;
   };
   const final = new Map<Name, string>([
     ["open.md", textFor("open.md", stateBody("open", next.open))],
     ["snoozed.md", textFor("snoozed.md", stateBody("snoozed", next.snoozed))],
     ["dismissed.md", textFor("dismissed.md", stateBody("dismissed", next.dismissed))],
     ["resolved.md", textFor("resolved.md", stateBody("resolved", next.resolved))],
-    ...(writesKept ? [["kept.md", textFor("kept.md", stateBody("kept", next.kept))] as [Name, string]] : []),
+    ...(writesKept
+      ? [["kept.md", textFor("kept.md", stateBody("kept", next.kept))] as [Name, string]]
+      : []),
     ["_index.md", textFor("_index.md", renderLogFile(index, `## Latest counts\n\n${countsText}`))],
   ]);
   if (stateChanged || fixed.length > 0 || loaded.lastRun.disk === null) {
     final.set("last-run.md", textFor("last-run.md", renderLogFile(lastRun, lastRunBlock)));
   }
-  const changedFiles = [...final].filter(([name, text]) => sources[name].from.disk !== text).map(([name]) => rel(name));
+  const changedFiles = [...final]
+    .filter(([name, text]) => sources[name].from.disk !== text)
+    .map(([name]) => rel(name));
   // The first pass: each state file with its arrivals added and nothing taken away.
-  const firstPass = (["open", "snoozed", "dismissed", "resolved", ...(writesKept ? ["kept"] as const : [])] as const).map(
-    (state) => [`${state}.md`, textFor(`${state}.md`, stateBody(state, withDepartures(state)))] as const
+  const firstPass = (
+    [
+      "open",
+      "snoozed",
+      "dismissed",
+      "resolved",
+      ...(writesKept ? (["kept"] as const) : []),
+    ] as const
+  ).map(
+    (state) =>
+      [`${state}.md`, textFor(`${state}.md`, stateBody(state, withDepartures(state)))] as const,
   );
   // Nothing is written that the next run would refuse to read.
   for (const [name, text] of [...firstPass, ...final]) {
@@ -1682,13 +2099,17 @@ export function reconcile(
     const dir = resolve(root, HYGIENE_DIR);
     mkdirSync(dir, { recursive: true });
     const real = realpathSync(dir);
-    const onDisk = new Map<Name, string | null>((Object.keys(sources) as Name[]).map((name) => [name, sources[name].from.disk]));
+    const onDisk = new Map<Name, string | null>(
+      (Object.keys(sources) as Name[]).map((name) => [name, sources[name].from.disk]),
+    );
     const commit = (name: Name, text: string) => {
       if (onDisk.get(name) === text) return;
       const path = join(real, name);
       const now = existsSync(path) ? readFileSync(path, "utf-8") : null;
       if (now !== onDisk.get(name)) {
-        throw new HygieneLogError(`${rel(name)} changed while brain hygiene reconcile ran; nothing more was written, run it again`);
+        throw new HygieneLogError(
+          `${rel(name)} changed while brain hygiene reconcile ran; nothing more was written, run it again`,
+        );
       }
       write(path, text, onDisk.get(name) ?? null);
       onDisk.set(name, text);
@@ -1741,9 +2162,20 @@ export interface HygieneLogEntry {
   /** The evidence fingerprint the finding was last detected with. */
   fingerprint: string | null;
   /** A dismissal, snooze or kept copy recorded by `brain hygiene` (or moved by hand: then without a fingerprint). */
-  disposition: { kind: "dismissed" | "snoozed" | "kept"; on: string | null; reason: string | null; fingerprint: string | null } | null;
+  disposition: {
+    kind: "dismissed" | "snoozed" | "kept";
+    on: string | null;
+    reason: string | null;
+    fingerprint: string | null;
+  } | null;
   /** Why a dismissed, snoozed or kept finding is open again before its time. */
-  invalidation: { on: string; disposition: "dismissed" | "snoozed" | "kept"; dispositionOn: string | null; changed: string[]; previousId: string | null } | null;
+  invalidation: {
+    on: string;
+    disposition: "dismissed" | "snoozed" | "kept";
+    dispositionOn: string | null;
+    changed: string[];
+    previousId: string | null;
+  } | null;
   /** A kept entry's permanent copy (repo-relative path); null on every other state. */
   copy: string | null;
   /** The copy's SHA-256 when it was made; null on every other state. */
@@ -1768,7 +2200,12 @@ export function readHygieneLog(root: string): HygieneLogEntry[] {
   for (const state of ["open", "snoozed", "dismissed", "resolved", "kept"] as const) {
     const path = resolve(root, HYGIENE_DIR, `${state}.md`);
     if (!existsSync(path)) continue;
-    for (const entry of parseLogFile(readFileSync(path, "utf-8"), `${HYGIENE_DIR}/${state}.md`, state, owns[state]).entries) {
+    for (const entry of parseLogFile(
+      readFileSync(path, "utf-8"),
+      `${HYGIENE_DIR}/${state}.md`,
+      state,
+      owns[state],
+    ).entries) {
       const text = entry.lines.join("\n");
       const sources = parseSources(field(entry, "sources"));
       const due = state === "snoozed" ? dueAt(field(entry, "until")) : null;
@@ -1785,8 +2222,11 @@ export function readHygieneLog(root: string): HygieneLogEntry[] {
         resolvedBy: field(entry, "resolved-by"),
         resolvedOn: day(field(entry, "resolved-on")),
         sources,
-        severity: sources.map((s) => s.severity).filter((s): s is HygieneSeverity => s !== null)
-          .sort((a, b) => SEVERITY_RANK[a] - SEVERITY_RANK[b])[0] ?? null,
+        severity:
+          sources
+            .map((s) => s.severity)
+            .filter((s): s is HygieneSeverity => s !== null)
+            .sort((a, b) => SEVERITY_RANK[a] - SEVERITY_RANK[b])[0] ?? null,
         fingerprint: parseFingerprint(field(entry, "fingerprint"))?.fingerprint ?? null,
         disposition: recorded && {
           kind: recorded.kind,
@@ -1833,17 +2273,49 @@ const STATE_PRECEDENCE: HygieneState[] = ["snoozed", "dismissed", "kept", "resol
  * Only `countedMedia` findings count: pinned scratch is review-only. A
  * per-pass deferral (Leave pending) is review state and never lowers N.
  */
-export function mediaReviewCounts(root: string, policy: MediaPolicy, findings: Map<string, HygieneFinding>, entries: HygieneLogEntry[], now: Date): MediaReviewCounts {
-  const counts: MediaReviewCounts = { awaitingReview: 0, setAside: 0, kept: 0, dismissed: 0, snoozed: 0 };
+export function mediaReviewCounts(
+  root: string,
+  policy: MediaPolicy,
+  findings: Map<string, HygieneFinding>,
+  entries: HygieneLogEntry[],
+  now: Date,
+): MediaReviewCounts {
+  const counts: MediaReviewCounts = {
+    awaitingReview: 0,
+    setAside: 0,
+    kept: 0,
+    dismissed: 0,
+    snoozed: 0,
+  };
   const byId = new Map<string, HygieneLogEntry>();
-  for (const state of STATE_PRECEDENCE) for (const e of entries) if (e.state === state && !byId.has(e.id)) byId.set(e.id, e);
+  for (const state of STATE_PRECEDENCE)
+    for (const e of entries) if (e.state === state && !byId.has(e.id)) byId.set(e.id, e);
   for (const finding of findings.values()) {
     if (!countedMedia(finding)) continue;
     const entry = byId.get(finding.id);
-    const unchanged = !entry?.disposition?.fingerprint || entry.disposition.fingerprint === finding.fingerprint;
+    const unchanged =
+      !entry?.disposition?.fingerprint || entry.disposition.fingerprint === finding.fingerprint;
     if (entry?.state === "dismissed" && unchanged) counts.dismissed++;
-    else if (entry?.state === "snoozed" && unchanged && (entry.dueAt === null || now.getTime() < Date.parse(entry.dueAt))) counts.snoozed++;
-    else if (entry?.state === "kept" && keptInvalidity(root, policy, { copy: entry.copy, copySha256: entry.copySha256, dispositionFingerprint: entry.disposition?.fingerprint ?? null }, finding) === null) counts.kept++;
+    else if (
+      entry?.state === "snoozed" &&
+      unchanged &&
+      (entry.dueAt === null || now.getTime() < Date.parse(entry.dueAt))
+    )
+      counts.snoozed++;
+    else if (
+      entry?.state === "kept" &&
+      keptInvalidity(
+        root,
+        policy,
+        {
+          copy: entry.copy,
+          copySha256: entry.copySha256,
+          dispositionFingerprint: entry.disposition?.fingerprint ?? null,
+        },
+        finding,
+      ) === null
+    )
+      counts.kept++;
     else counts.awaitingReview++;
   }
   counts.setAside = counts.dismissed + counts.snoozed;

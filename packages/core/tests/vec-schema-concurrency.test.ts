@@ -36,9 +36,11 @@ async function stageLegacyDb(missingMeta: string[]): Promise<string> {
   const db = openDatabase(dbPath, { embeddingDimensions: DIM });
   expect(await migrateVecSchema(db, DIM)).toBe(true);
   db.run(
-    "INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'notes/ithaca.md','Ithaca','note','active','2026-07-12','2026-07-12','Harbour','2026-07-12')"
+    "INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'notes/ithaca.md','Ithaca','note','active','2026-07-12','2026-07-12','Harbour','2026-07-12')",
   );
-  db.run("INSERT INTO chunks(id,document_id,chunk_index,heading,content,token_estimate) VALUES (1,1,0,'','Harbour',1)");
+  db.run(
+    "INSERT INTO chunks(id,document_id,chunk_index,heading,content,token_estimate) VALUES (1,1,0,'','Harbour',1)",
+  );
   db.run("INSERT INTO vec_chunks(chunk_id,embedding,is_archived,doc_type) VALUES (1,?,0,'note')", [
     new Uint8Array(new Float32Array(DIM).fill(0.5).buffer),
   ]);
@@ -124,7 +126,9 @@ describe.skipIf(!vecAvailable)("migrateVecSchema concurrency and atomicity (#515
       expect(childExit, childErr).toBe(0);
 
       // The sentinel vector built by the concurrent migrator MUST still exist.
-      const rows = parentDb.prepare("SELECT chunk_id FROM vec_chunks ORDER BY chunk_id").all() as Array<{ chunk_id: number }>;
+      const rows = parentDb
+        .prepare("SELECT chunk_id FROM vec_chunks ORDER BY chunk_id")
+        .all() as Array<{ chunk_id: number }>;
       expect(rows).toEqual([{ chunk_id: 42 }]);
       expect(getMeta(parentDb, "vec_distance_metric")).toBe("cosine");
       expect(getMeta(parentDb, "vec_schema")).toBe("v2-metadata");

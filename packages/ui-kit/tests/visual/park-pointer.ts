@@ -18,7 +18,9 @@ export async function parkPointer() {
   } finally {
     spot.remove();
   }
-  const hovered = [...document.querySelectorAll("#storybook-root :hover, [data-part] :hover")].map((el) => el.outerHTML.slice(0, 60));
+  const hovered = [...document.querySelectorAll("#storybook-root :hover, [data-part] :hover")].map(
+    (el) => el.outerHTML.slice(0, 60),
+  );
   expect(hovered, "nothing in the subject is hovered").toEqual([]);
   return point;
 }

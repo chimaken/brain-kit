@@ -31,14 +31,22 @@ export function DigestSummary(p: DigestSummaryProps) {
     const runs = `${d.runs} run${d.runs === 1 ? "" : "s"}`;
     subtitle.push(runs);
     if (d.failures > 0) subtitle.push(`${d.failures} failed`);
-    groups.push({ label: "Ran", icon: "agent", tone: "teal", count: String(d.runs), items: [{ text: p.windowLabel, meta: p.costClause ?? undefined }] });
+    groups.push({
+      label: "Ran",
+      icon: "agent",
+      tone: "teal",
+      count: String(d.runs),
+      items: [{ text: p.windowLabel, meta: p.costClause ?? undefined }],
+    });
     if (d.failures > 0) {
       groups.push({
         label: "Failed",
         icon: "failed",
         tone: "red",
         count: String(d.failures),
-        items: d.notable.slice(0, 3).map((n) => ({ text: n.jobName ?? n.name, meta: n.outcome ?? undefined })),
+        items: d.notable
+          .slice(0, 3)
+          .map((n) => ({ text: n.jobName ?? n.name, meta: n.outcome ?? undefined })),
       });
     }
   }
@@ -68,13 +76,20 @@ export function DigestSummary(p: DigestSummaryProps) {
       <DigestCard
         title="While you were away"
         subtitle={subtitle.join(" · ")}
-        spend={d ? p.costClause ?? "" : ""}
+        spend={d ? (p.costClause ?? "") : ""}
         groups={groups}
         footnote=""
       />
       <div className="mt-2 flex justify-end gap-2">
         <Button label="Dismiss" tone="quiet" size="sm" block={false} onClick={p.onDismiss} />
-        <Button label="Open Actions" icon="resolved" tone="primary" size="sm" block={false} onClick={p.onOpen} />
+        <Button
+          label="Open Actions"
+          icon="resolved"
+          tone="primary"
+          size="sm"
+          block={false}
+          onClick={p.onOpen}
+        />
       </div>
     </div>
   );

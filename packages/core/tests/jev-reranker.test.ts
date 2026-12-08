@@ -26,9 +26,10 @@ function candidate(i: number, overrides: Partial<RerankCandidate> = {}): RerankC
 
 type Call = { url: string; init: RequestInit };
 
-function stubFetch(
-  respond: (body: unknown, call: Call) => Response | Promise<Response>
-): { fetch: typeof fetch; calls: Call[] } {
+function stubFetch(respond: (body: unknown, call: Call) => Response | Promise<Response>): {
+  fetch: typeof fetch;
+  calls: Call[];
+} {
   const calls: Call[] = [];
   const impl = (async (url: string | URL | Request, init?: RequestInit) => {
     const call = { url: String(url), init: init ?? {} };
@@ -38,10 +39,15 @@ function stubFetch(
   return { fetch: impl, calls };
 }
 
-function answer(probabilities: Record<string, number>, extra: Record<string, unknown> = {}): Response {
+function answer(
+  probabilities: Record<string, number>,
+  extra: Record<string, unknown> = {},
+): Response {
   return Response.json({
     model: JEV_MODEL,
-    answers: { ranking: { type: "choice", choice: "C001", confidence: 0.5, probabilities, ...extra } },
+    answers: {
+      ranking: { type: "choice", choice: "C001", confidence: 0.5, probabilities, ...extra },
+    },
     usage: { input_tokens: 10, output_tokens: 0 },
   });
 }
@@ -89,7 +95,11 @@ describe("jevReranker", () => {
       excerpt: "match text 0",
     });
     expect(body.questions.ranking.type).toBe("choice");
-    expect(body.questions.ranking.criteria).toEqual({ C001: "Doc 0", C002: "Doc 1", C003: "Doc 2" });
+    expect(body.questions.ranking.criteria).toEqual({
+      C001: "Doc 0",
+      C002: "Doc 1",
+      C003: "Doc 2",
+    });
     // No document paths, no raw scores leave the machine — only what the model needs.
     expect(JSON.stringify(body)).not.toContain("docs/");
 
@@ -101,13 +111,18 @@ describe("jevReranker", () => {
   test("nullable and omitted tags keep empty outbound text and stable ranking", async () => {
     const { fetch, calls } = stubFetch(() => answer({ C001: 0.2, C002: 0.7, C003: 0.1 }));
     const cands = [candidate(0, { tags: null }), candidate(1), candidate(2, { tags: undefined })];
-    const ranked = await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({ query: "match", candidates: cands });
+    const ranked = await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({
+      query: "match",
+      candidates: cands,
+    });
     expect(calls).toHaveLength(1);
     const body = JSON.parse(String(calls[0].init.body));
     expect(body.state.candidates).toHaveLength(3);
     expect(body.state.candidates.map((c: { tags: string }) => c.tags)).toEqual(["", "a, b", ""]);
     expect(ranked.map(({ item, score }) => [item.id, score])).toEqual([
-      ["docs/1.md", 0.7], ["docs/0.md", 0.2], ["docs/2.md", 0.1],
+      ["docs/1.md", 0.7],
+      ["docs/0.md", 0.2],
+      ["docs/2.md", 0.1],
     ]);
     for (const { item } of ranked) expect(cands).toContain(item);
     expect(cands[0].tags).toBeNull();
@@ -115,7 +130,10 @@ describe("jevReranker", () => {
   });
 
   test("names the source per candidate only when the pool spans several stores", () => {
-    const single = buildJevRequest(JEV_MODEL, { query: "q", candidates: [candidate(0), candidate(1)] }).body;
+    const single = buildJevRequest(JEV_MODEL, {
+      query: "q",
+      candidates: [candidate(0), candidate(1)],
+    }).body;
     expect(single.state.candidates.filter((c) => "source" in c)).toEqual([]);
     expect(single.questions.ranking.instructions.situation).not.toContain("`source`");
 
@@ -131,7 +149,15 @@ describe("jevReranker", () => {
     const { body } = buildJevRequest(JEV_MODEL, {
       query: "q",
       candidates: [
-        candidate(0, { attributes: { status: "draft", updated: "2026-01-01", title: "hijack", id: "C999", note: "x".repeat(500) } }),
+        candidate(0, {
+          attributes: {
+            status: "draft",
+            updated: "2026-01-01",
+            title: "hijack",
+            id: "C999",
+            note: "x".repeat(500),
+          },
+        }),
         candidate(1),
       ],
     });
@@ -156,7 +182,10 @@ describe("jevReranker", () => {
     delete process.env[KEY_ENV];
     const { fetch, calls } = stubFetch(() => answer({}));
     await expect(
-      jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({ query: "q", candidates: [candidate(0), candidate(1)] })
+      jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({
+        query: "q",
+        candidates: [candidate(0), candidate(1)],
+      }),
     ).rejects.toThrow(new RegExp(KEY_ENV));
     expect(calls).toHaveLength(0);
   });
@@ -164,7 +193,10 @@ describe("jevReranker", () => {
   test("fewer than two candidates is a no-op without a call", async () => {
     const { fetch, calls } = stubFetch(() => answer({}));
     const one = candidate(0);
-    const ranked = await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({ query: "q", candidates: [one] });
+    const ranked = await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({
+      query: "q",
+      candidates: [one],
+    });
     expect(ranked).toEqual([{ item: one, score: 1 }]);
     expect(calls).toHaveLength(0);
   });
@@ -173,7 +205,10 @@ describe("jevReranker", () => {
     const { fetch } = stubFetch(() => new Response("Too many choices", { status: 400 }));
     let err: (Error & { status?: number }) | undefined;
     try {
-      await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({ query: "q", candidates: [candidate(0), candidate(1)] });
+      await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({
+        query: "q",
+        candidates: [candidate(0), candidate(1)],
+      });
     } catch (e) {
       err = e as Error & { status?: number };
     }
@@ -184,16 +219,28 @@ describe("jevReranker", () => {
   test("a partial or malformed distribution is an error, not a partial ranking", async () => {
     const partial = stubFetch(() => answer({ C001: 0.9 }));
     await expect(
-      jevReranker({ apiKeyEnv: KEY_ENV, fetch: partial.fetch }).rerank({ query: "q", candidates: [candidate(0), candidate(1)] })
+      jevReranker({ apiKeyEnv: KEY_ENV, fetch: partial.fetch }).rerank({
+        query: "q",
+        candidates: [candidate(0), candidate(1)],
+      }),
     ).rejects.toThrow(/no probability for candidate C002/);
 
-    const wrongType = stubFetch(() => Response.json({ answers: { ranking: { type: "noul", noul: 0.4 } } }));
+    const wrongType = stubFetch(() =>
+      Response.json({ answers: { ranking: { type: "noul", noul: 0.4 } } }),
+    );
     await expect(
-      jevReranker({ apiKeyEnv: KEY_ENV, fetch: wrongType.fetch }).rerank({ query: "q", candidates: [candidate(0), candidate(1)] })
+      jevReranker({ apiKeyEnv: KEY_ENV, fetch: wrongType.fetch }).rerank({
+        query: "q",
+        candidates: [candidate(0), candidate(1)],
+      }),
     ).rejects.toThrow(/malformed answer/);
 
-    expect(() => orderFromAnswer([candidate(0)], { type: "choice", probabilities: { C001: Number.NaN } })).toThrow();
-    expect(() => orderFromAnswer([candidate(0)], { type: "choice", probabilities: { C001: 1.5 } })).toThrow();
+    expect(() =>
+      orderFromAnswer([candidate(0)], { type: "choice", probabilities: { C001: Number.NaN } }),
+    ).toThrow();
+    expect(() =>
+      orderFromAnswer([candidate(0)], { type: "choice", probabilities: { C001: 1.5 } }),
+    ).toThrow();
   });
 
   test("beyond 255 options the rest stays in retrieval order after the judged block", async () => {
@@ -204,7 +251,10 @@ describe("jevReranker", () => {
       // Put the last judged candidate first, everything else flat.
       return answer(Object.fromEntries(ids.map((id) => [id, id === "C255" ? 0.9 : 0.001])));
     });
-    const ranked = await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({ query: "q", candidates: cands });
+    const ranked = await jevReranker({ apiKeyEnv: KEY_ENV, fetch }).rerank({
+      query: "q",
+      candidates: cands,
+    });
     expect(ranked).toHaveLength(300);
     expect(ranked[0].item.id).toBe("docs/254.md");
     expect(ranked.slice(255).map((x) => x.item.id)).toEqual(cands.slice(255).map((c) => c.id));
@@ -220,11 +270,17 @@ describe("jevReranker", () => {
     expect(preview.apiKeyEnv).toBe(KEY_ENV);
     expect(preview.state.candidates).toHaveLength(2);
     expect(JSON.stringify(preview)).not.toContain("test-key");
-    expect(preview).toMatchObject(buildJevRequest(JEV_MODEL, { query: "q", candidates: [candidate(0), candidate(1)] }).body);
+    expect(preview).toMatchObject(
+      buildJevRequest(JEV_MODEL, { query: "q", candidates: [candidate(0), candidate(1)] }).body,
+    );
   });
 
   test("long fields are clipped so a 146k-character body cannot blow the request budget", () => {
-    const huge = candidate(0, { summary: "s".repeat(10_000), excerpt: "e".repeat(10_000), title: "t".repeat(1_000) });
+    const huge = candidate(0, {
+      summary: "s".repeat(10_000),
+      excerpt: "e".repeat(10_000),
+      title: "t".repeat(1_000),
+    });
     const { body } = buildJevRequest(JEV_MODEL, { query: "q", candidates: [huge, candidate(1)] });
     expect(body.state.candidates[0].summary.length).toBeLessThanOrEqual(300);
     expect(body.state.candidates[0].excerpt.length).toBeLessThanOrEqual(400);

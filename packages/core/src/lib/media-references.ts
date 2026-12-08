@@ -77,23 +77,41 @@ export function mediaReferenceLimits(value: string | undefined): MediaReferenceL
   for (const pair of value.split(",")) {
     const m = /^\s*([A-Za-z]+)=([1-9][0-9]{0,11})\s*$/.exec(pair);
     if (!m || !LIMIT_KEYS.includes(m[1] as keyof MediaReferenceLimits) || seen.has(m[1]!)) {
-      throw new Error(`BRAIN_MEDIA_REFERENCE_LIMITS must be <limit>=<positive integer> pairs of ${LIMIT_KEYS.join(", ")}, each at most once, not "${pair.trim()}"`);
+      throw new Error(
+        `BRAIN_MEDIA_REFERENCE_LIMITS must be <limit>=<positive integer> pairs of ${LIMIT_KEYS.join(", ")}, each at most once, not "${pair.trim()}"`,
+      );
     }
     seen.add(m[1]!);
     const n = Number(m[2]);
-    if (!Number.isSafeInteger(n)) throw new Error(`BRAIN_MEDIA_REFERENCE_LIMITS: ${m[1]} is too large`);
+    if (!Number.isSafeInteger(n))
+      throw new Error(`BRAIN_MEDIA_REFERENCE_LIMITS: ${m[1]} is too large`);
     limits[m[1] as keyof MediaReferenceLimits] = n;
   }
   if (limits.perNote > limits.noteBytes) {
-    throw new Error(`BRAIN_MEDIA_REFERENCE_LIMITS: perNote (${limits.perNote}) may not exceed noteBytes (${limits.noteBytes})`);
+    throw new Error(
+      `BRAIN_MEDIA_REFERENCE_LIMITS: perNote (${limits.perNote}) may not exceed noteBytes (${limits.noteBytes})`,
+    );
   }
   return Object.freeze(limits);
 }
 
 /** The declared reference forms. The first five a Move rewrites; the last two it refuses on. */
-export type MediaReferenceKind = "link" | "image" | "definition" | "wiki" | "embed" | "frontmatter" | "html";
+export type MediaReferenceKind =
+  | "link"
+  | "image"
+  | "definition"
+  | "wiki"
+  | "embed"
+  | "frontmatter"
+  | "html";
 
-const REWRITABLE: ReadonlySet<MediaReferenceKind> = new Set(["link", "image", "definition", "wiki", "embed"]);
+const REWRITABLE: ReadonlySet<MediaReferenceKind> = new Set([
+  "link",
+  "image",
+  "definition",
+  "wiki",
+  "embed",
+]);
 
 /** One place a note points at a media file. */
 export interface MediaReference {
@@ -113,7 +131,12 @@ export interface MediaReference {
 }
 
 export type MediaReferenceRefusal =
-  | { code: "inventory-too-large"; limit: keyof MediaReferenceLimits; effective: number; observed: number }
+  | {
+      code: "inventory-too-large";
+      limit: keyof MediaReferenceLimits;
+      effective: number;
+      observed: number;
+    }
   | { code: "inventory-unscannable"; path: string; reason: "not-utf8" | "unreadable" | "aborted" };
 
 export type MediaReferenceScan =
@@ -150,10 +173,15 @@ class Refused extends Error {
 /** Every note the scan reads, in path order. Hidden directories and symlinked directories are not walked. */
 export function referenceNotes(root: string): string[] {
   const notes: string[] = [];
-  for (const path of discoveryFiles(root, path => PROTECTED.some(p => `${path}/`.startsWith(p) || `${path}/`.includes(`/${p}`)),
-    undefined, (path, directory) => {
-      if (directory || path.endsWith(".md")) throw new Refused({ code: "inventory-unscannable", path, reason: "not-utf8" });
-    })) {
+  for (const path of discoveryFiles(
+    root,
+    (path) => PROTECTED.some((p) => `${path}/`.startsWith(p) || `${path}/`.includes(`/${p}`)),
+    undefined,
+    (path, directory) => {
+      if (directory || path.endsWith(".md"))
+        throw new Refused({ code: "inventory-unscannable", path, reason: "not-utf8" });
+    },
+  )) {
     if (!path.endsWith(".md")) continue;
     const rel = path.split("\\").join("/");
     if (PROTECTED.some((p) => rel.startsWith(p) || rel.includes(`/${p}`))) continue;
@@ -198,8 +226,11 @@ export function resolveDestination(note: string, destination: string): string | 
   d = d.split("#")[0]!.split("?")[0]!;
   if (d === "") return null;
   d = decode(d);
-  const joined = d.startsWith("/") ? posix.normalize(d.slice(1)) : posix.normalize(posix.join(posix.dirname(note), d));
-  if (joined === "." || joined.startsWith("../") || joined === ".." || posix.isAbsolute(joined)) return null;
+  const joined = d.startsWith("/")
+    ? posix.normalize(d.slice(1))
+    : posix.normalize(posix.join(posix.dirname(note), d));
+  if (joined === "." || joined.startsWith("../") || joined === ".." || posix.isAbsolute(joined))
+    return null;
   return joined;
 }
 
@@ -224,14 +255,16 @@ function lineAt(text: string, offset: number): number {
 /** Offsets that are code, so their text is never a reference. */
 function codeMask(node: MdNode, ranges: Array<[number, number]>): void {
   if (node.type === "code" || node.type === "inlineCode") {
-    const s = node.position?.start.offset, e = node.position?.end.offset;
+    const s = node.position?.start.offset,
+      e = node.position?.end.offset;
     if (s !== undefined && e !== undefined) ranges.push([s, e]);
     return;
   }
   for (const child of node.children ?? []) codeMask(child, ranges);
 }
 
-const inside = (ranges: Array<[number, number]>, offset: number) => ranges.some(([s, e]) => offset >= s && offset < e);
+const inside = (ranges: Array<[number, number]>, offset: number) =>
+  ranges.some(([s, e]) => offset >= s && offset < e);
 
 /**
  * Where an inline link's, image's or definition's destination is written in
@@ -240,10 +273,14 @@ const inside = (ranges: Array<[number, number]>, offset: number) => ranges.some(
  * touches anything else.
  */
 function destinationSpan(text: string, node: MdNode, base: number): [number, number] | null {
-  const s = node.position?.start.offset, e = node.position?.end.offset;
+  const s = node.position?.start.offset,
+    e = node.position?.end.offset;
   if (s === undefined || e === undefined || node.url === undefined) return null;
   const source = text.slice(base + s, base + e);
-  const pattern = node.type === "definition" ? /\]:[ \t]*(?:\r?\n[ \t]*)?(<[^<>\n]*>|[^\s<>]+)/g : /\]\([ \t]*(?:\r?\n[ \t]*)?(<[^<>\n]*>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*)/g;
+  const pattern =
+    node.type === "definition"
+      ? /\]:[ \t]*(?:\r?\n[ \t]*)?(<[^<>\n]*>|[^\s<>]+)/g
+      : /\]\([ \t]*(?:\r?\n[ \t]*)?(<[^<>\n]*>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*)/g;
   let found: [number, number] | null = null;
   for (const m of source.matchAll(pattern)) {
     const raw = m[1]!;
@@ -261,7 +298,11 @@ const HTML_ATTR = /\b(src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]
  * Every declared reference in one note's `text` to any of `targets`.
  * Exported for the effect that re-reads a note before it rewrites it.
  */
-export function noteReferences(note: string, text: string, targets: ReadonlySet<string>): MediaReference[] {
+export function noteReferences(
+  note: string,
+  text: string,
+  targets: ReadonlySet<string>,
+): MediaReference[] {
   const found: MediaReference[] = [];
   const add = (path: string | null, row: Omit<MediaReference, "rewritable" | "path">) => {
     if (path === null || !targets.has(path)) return;
@@ -278,12 +319,23 @@ export function noteReferences(note: string, text: string, targets: ReadonlySet<
       data = {};
     }
     const basenames = new Map<string, string[]>();
-    for (const t of targets) basenames.set(posix.basename(t), [...(basenames.get(posix.basename(t)) ?? []), t]);
+    for (const t of targets)
+      basenames.set(posix.basename(t), [...(basenames.get(posix.basename(t)) ?? []), t]);
     const visit = (value: unknown) => {
       if (typeof value === "string") {
         const resolved = resolveDestination(note, value);
-        const hits = new Set<string>([...(resolved !== null && targets.has(resolved) ? [resolved] : []), ...(basenames.get(value.trim()) ?? [])]);
-        for (const hit of hits) add(hit, { note, line: lineAt(text, Math.max(0, text.indexOf(value))), kind: "frontmatter", target: value, span: null });
+        const hits = new Set<string>([
+          ...(resolved !== null && targets.has(resolved) ? [resolved] : []),
+          ...(basenames.get(value.trim()) ?? []),
+        ]);
+        for (const hit of hits)
+          add(hit, {
+            note,
+            line: lineAt(text, Math.max(0, text.indexOf(value))),
+            kind: "frontmatter",
+            target: value,
+            span: null,
+          });
       } else if (Array.isArray(value)) value.forEach(visit);
       else if (value && typeof value === "object") Object.values(value).forEach(visit);
     };
@@ -297,7 +349,11 @@ export function noteReferences(note: string, text: string, targets: ReadonlySet<
   const walk = (node: MdNode) => {
     if (node.type === "code" || node.type === "inlineCode") return;
     const offset = node.position?.start.offset;
-    if ((node.type === "link" || node.type === "image" || node.type === "definition") && node.url !== undefined && offset !== undefined) {
+    if (
+      (node.type === "link" || node.type === "image" || node.type === "definition") &&
+      node.url !== undefined &&
+      offset !== undefined
+    ) {
       const span = destinationSpan(text, node, base);
       add(resolveDestination(note, node.url), {
         note,
@@ -310,7 +366,13 @@ export function noteReferences(note: string, text: string, targets: ReadonlySet<
     if (node.type === "html" && node.value !== undefined && offset !== undefined) {
       for (const m of node.value.matchAll(HTML_ATTR)) {
         const value = m[2] ?? m[3] ?? m[4] ?? "";
-        add(resolveDestination(note, value.replace(/&amp;/g, "&")), { note, line: lineAt(text, base + offset + m.index!), kind: "html", target: value, span: null });
+        add(resolveDestination(note, value.replace(/&amp;/g, "&")), {
+          note,
+          line: lineAt(text, base + offset + m.index!),
+          kind: "html",
+          target: value,
+          span: null,
+        });
       }
     }
     for (const child of node.children ?? []) walk(child);
@@ -325,10 +387,19 @@ export function noteReferences(note: string, text: string, targets: ReadonlySet<
     const start = base + m.index! + m[1]!.length + 2 + lead;
     for (const t of targets) {
       if (!wikiMatches(name, t)) continue;
-      add(t, { note, line: lineAt(text, start), kind: m[1] ? "embed" : "wiki", target: name, span: [start, start + name.length] });
+      add(t, {
+        note,
+        line: lineAt(text, start),
+        kind: m[1] ? "embed" : "wiki",
+        target: name,
+        span: [start, start + name.length],
+      });
     }
   }
-  return found.sort((a, b) => a.line - b.line || (a.span?.[0] ?? 0) - (b.span?.[0] ?? 0) || a.kind.localeCompare(b.kind));
+  return found.sort(
+    (a, b) =>
+      a.line - b.line || (a.span?.[0] ?? 0) - (b.span?.[0] ?? 0) || a.kind.localeCompare(b.kind),
+  );
 }
 
 /** The literal strings a note must contain before it is parsed for `targets`. */
@@ -343,17 +414,33 @@ function needles(targets: ReadonlySet<string>): string[] {
 }
 
 /** One note's bytes under the per-note, total-byte, time and abort checks. */
-function readNote(root: string, note: string, limits: MediaReferenceLimits, state: { bytes: number }, check: () => void): Buffer {
+function readNote(
+  root: string,
+  note: string,
+  limits: MediaReferenceLimits,
+  state: { bytes: number },
+  check: () => void,
+): Buffer {
   let fd: number;
   try {
-    fd = openSync(posix.join(root, note), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = openSync(
+      posix.join(root, note),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
   } catch {
     throw new Refused({ code: "inventory-unscannable", path: note, reason: "unreadable" });
   }
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile()) throw new Refused({ code: "inventory-unscannable", path: note, reason: "unreadable" });
-    if (stat.size > limits.perNote) throw new Refused({ code: "inventory-too-large", limit: "perNote", effective: limits.perNote, observed: stat.size });
+    if (!stat.isFile())
+      throw new Refused({ code: "inventory-unscannable", path: note, reason: "unreadable" });
+    if (stat.size > limits.perNote)
+      throw new Refused({
+        code: "inventory-too-large",
+        limit: "perNote",
+        effective: limits.perNote,
+        observed: stat.size,
+      });
     const chunks: Buffer[] = [];
     let total = 0;
     for (;;) {
@@ -363,7 +450,12 @@ function readNote(root: string, note: string, limits: MediaReferenceLimits, stat
       const remaining = stat.size - total;
       const want = remaining > 0 ? Math.min(CHUNK, remaining) : 1;
       if (remaining > 0 && state.bytes + want > limits.noteBytes) {
-        throw new Refused({ code: "inventory-too-large", limit: "noteBytes", effective: limits.noteBytes, observed: state.bytes + want });
+        throw new Refused({
+          code: "inventory-too-large",
+          limit: "noteBytes",
+          effective: limits.noteBytes,
+          observed: state.bytes + want,
+        });
       }
       const buffer = Buffer.alloc(want);
       let read: number;
@@ -375,9 +467,21 @@ function readNote(root: string, note: string, limits: MediaReferenceLimits, stat
       if (read === 0) break;
       state.bytes += read;
       total += read;
-      if (state.bytes > limits.noteBytes) throw new Refused({ code: "inventory-too-large", limit: "noteBytes", effective: limits.noteBytes, observed: state.bytes });
+      if (state.bytes > limits.noteBytes)
+        throw new Refused({
+          code: "inventory-too-large",
+          limit: "noteBytes",
+          effective: limits.noteBytes,
+          observed: state.bytes,
+        });
       // A note that grows past the bound while it is read is refused too.
-      if (total > limits.perNote) throw new Refused({ code: "inventory-too-large", limit: "perNote", effective: limits.perNote, observed: total });
+      if (total > limits.perNote)
+        throw new Refused({
+          code: "inventory-too-large",
+          limit: "perNote",
+          effective: limits.perNote,
+          observed: total,
+        });
       chunks.push(buffer.subarray(0, read));
     }
     return Buffer.concat(chunks, total);
@@ -391,7 +495,11 @@ function readNote(root: string, note: string, limits: MediaReferenceLimits, stat
  * media paths). Complete, with every target's references, or refused with
  * the one limit or path that stopped it; nothing is ever partly reported.
  */
-export function scanMediaReferences(root: string, targets: readonly string[], options: MediaReferenceScanOptions = {}): MediaReferenceScan {
+export function scanMediaReferences(
+  root: string,
+  targets: readonly string[],
+  options: MediaReferenceScanOptions = {},
+): MediaReferenceScan {
   const limits = options.limits ?? DEFAULT_MEDIA_REFERENCE_LIMITS;
   const now = options.now ?? (() => performance.now());
   const started = now();
@@ -400,16 +508,29 @@ export function scanMediaReferences(root: string, targets: readonly string[], op
   const state = { bytes: 0 };
   let opened = 0;
   const check = () => {
-    if (options.signal?.aborted) throw new Refused({ code: "inventory-unscannable", path: "", reason: "aborted" });
+    if (options.signal?.aborted)
+      throw new Refused({ code: "inventory-unscannable", path: "", reason: "aborted" });
     const elapsed = now() - started;
-    if (elapsed > limits.scanTime) throw new Refused({ code: "inventory-too-large", limit: "scanTime", effective: limits.scanTime, observed: Math.ceil(elapsed) });
+    if (elapsed > limits.scanTime)
+      throw new Refused({
+        code: "inventory-too-large",
+        limit: "scanTime",
+        effective: limits.scanTime,
+        observed: Math.ceil(elapsed),
+      });
   };
   try {
     if (wanted.size === 0) return { status: "complete", references, notes: 0, bytes: 0, limits };
     const look = needles(wanted);
     for (const note of referenceNotes(root)) {
       check();
-      if (opened + 1 > limits.notes) throw new Refused({ code: "inventory-too-large", limit: "notes", effective: limits.notes, observed: opened + 1 });
+      if (opened + 1 > limits.notes)
+        throw new Refused({
+          code: "inventory-too-large",
+          limit: "notes",
+          effective: limits.notes,
+          observed: opened + 1,
+        });
       opened++;
       const bytes = readNote(root, note, limits, state, check);
       let text: string;
@@ -422,7 +543,12 @@ export function scanMediaReferences(root: string, targets: readonly string[], op
       for (const ref of noteReferences(note, text, wanted)) {
         const rows = references.get(ref.path)!;
         if (rows.length + 1 > limits.refsPerFinding) {
-          throw new Refused({ code: "inventory-too-large", limit: "refsPerFinding", effective: limits.refsPerFinding, observed: rows.length + 1 });
+          throw new Refused({
+            code: "inventory-too-large",
+            limit: "refsPerFinding",
+            effective: limits.refsPerFinding,
+            observed: rows.length + 1,
+          });
         }
         rows.push(ref);
       }
@@ -443,7 +569,8 @@ export function scanMediaReferences(root: string, targets: readonly string[], op
  * `unscannable`), never a digest that would claim the set was checked.
  */
 export function referenceDigest(scan: MediaReferenceScan, target: string): string {
-  if (scan.status === "refused") return scan.refusal.code === "inventory-too-large" ? "too-large" : "unscannable";
+  if (scan.status === "refused")
+    return scan.refusal.code === "inventory-too-large" ? "too-large" : "unscannable";
   const rows = scan.references.get(target) ?? [];
   if (rows.length === 0) return "none";
   const lines = rows.map((r) => `${r.note}\t${r.kind}\t${r.target}`).sort();

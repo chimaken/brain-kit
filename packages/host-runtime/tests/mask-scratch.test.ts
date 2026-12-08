@@ -62,11 +62,16 @@ function bridgeWith(pruned: number[]): BackendBridge {
 
 const mask = async (imagePath: string, bridge: BackendBridge = bridgeWith([])) => {
   const maintenance = createFixtureMaintenanceHost(root);
-  try { return await handleRequestImageMask(
-    { imagePath, instruction: "the sky" },
-    bridge,
-    { brainPath: root, maskFilename: claudeMaskFilename, reportMaskPath: claudeReportedMaskPath, maintenance }
-  ); } finally { maintenance.cleanup(); }
+  try {
+    return await handleRequestImageMask({ imagePath, instruction: "the sky" }, bridge, {
+      brainPath: root,
+      maskFilename: claudeMaskFilename,
+      reportMaskPath: claudeReportedMaskPath,
+      maintenance,
+    });
+  } finally {
+    maintenance.cleanup();
+  }
 };
 
 describe("request_image_mask into scratch", () => {
@@ -74,10 +79,19 @@ describe("request_image_mask into scratch", () => {
     ignore();
     const rootReal = realpathSync(root);
     let failure: unknown;
-    try { productionAssertScratchMask(rootReal, `${SCRATCH}/draft-mask.png`, join(rootReal, SCRATCH, "draft-mask.png")); }
-    catch (error) { failure = error; }
+    try {
+      productionAssertScratchMask(
+        rootReal,
+        `${SCRATCH}/draft-mask.png`,
+        join(rootReal, SCRATCH, "draft-mask.png"),
+      );
+    } catch (error) {
+      failure = error;
+    }
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message, "SYNC_QUERY_UNAVAILABLE_IS_NOT_NONIGNORED").toContain("Cannot verify");
+    expect((failure as Error).message, "SYNC_QUERY_UNAVAILABLE_IS_NOT_NONIGNORED").toContain(
+      "Cannot verify",
+    );
     expect((failure as Error).message).not.toMatch(/not gitignored|brain doctor/);
     expect(existsSync(join(root, SCRATCH, "draft-mask.png"))).toBe(false);
   });
@@ -86,14 +100,18 @@ describe("request_image_mask into scratch", () => {
     mkdirSync(join(root, SCRATCH, "drafts"));
     writeFileSync(join(root, SCRATCH, "drafts", "draft.png"), "png");
     const target = join(root, SCRATCH, "drafts", "draft-mask.png");
-    writeFileSync(target, "old"); fs.chmodSync(target, 0o600);
+    writeFileSync(target, "old");
+    fs.chmodSync(target, 0o600);
     const pruned: number[] = [];
     const payload = await mask(`${SCRATCH}/drafts/draft.png`, bridgeWith(pruned));
     expect(payload.maskPath).toBe(`${SCRATCH}/drafts/draft-mask.png`);
     expect(readFileSync(target)).toEqual(Buffer.from([1, 2, 3]));
     expect(fs.statSync(target).mode & 0o7777).toBe(0o600);
     expect(pruned).toHaveLength(1);
-    expect(readdirSync(join(root, SCRATCH, "drafts")).sort()).toEqual(["draft-mask.png", "draft.png"]);
+    expect(readdirSync(join(root, SCRATCH, "drafts")).sort()).toEqual([
+      "draft-mask.png",
+      "draft.png",
+    ]);
   });
 
   test("a supplied mask application receives the exact request and bypasses fallback writes and prune", async () => {
@@ -106,13 +124,21 @@ describe("request_image_mask into scratch", () => {
       return { ok: true, message: "Fixture application", changes: [] };
     };
     const payload = await mask(`${SCRATCH}/draft.png`, bridge);
-    expect(applied).toEqual([{ imagePath: `${SCRATCH}/draft.png`, maskPath: `${SCRATCH}/draft-mask.png`, png: new Uint8Array([1, 2, 3]) }]);
+    expect(applied).toEqual([
+      {
+        imagePath: `${SCRATCH}/draft.png`,
+        maskPath: `${SCRATCH}/draft-mask.png`,
+        png: new Uint8Array([1, 2, 3]),
+      },
+    ]);
     expect(payload.maskPath).toBe(`${SCRATCH}/draft-mask.png`);
     expect(readFileSync(join(root, SCRATCH, "draft-mask.png"))).toEqual(Buffer.from([1, 2, 3]));
     expect(pruned).toEqual([]);
   });
   test("refuses while the scratch directory is not gitignored, naming the fix, and writes nothing", async () => {
-    await expect(mask(`${SCRATCH}/draft.png`)).rejects.toThrow(/not gitignored as a directory.*brain doctor --fix/s);
+    await expect(mask(`${SCRATCH}/draft.png`)).rejects.toThrow(
+      /not gitignored as a directory.*brain doctor --fix/s,
+    );
     expect(existsSync(join(root, SCRATCH, "draft-mask.png"))).toBe(false);
   });
 
@@ -170,7 +196,11 @@ describe("request_image_mask into scratch", () => {
     symlinkSync(join("..", "assets"), join(root, SCRATCH));
     const rootReal = realpathSync(root);
     expect(() =>
-      assertScratchMask(rootReal, `${SCRATCH}/draft-mask.png`, join(rootReal, "assets", "draft-mask.png"))
+      assertScratchMask(
+        rootReal,
+        `${SCRATCH}/draft-mask.png`,
+        join(rootReal, "assets", "draft-mask.png"),
+      ),
     ).toThrow(/redirected by a symlink/);
   });
 
@@ -184,7 +214,9 @@ describe("request_image_mask into scratch", () => {
     symlinkSync(join("..", "..", "assets", "photo.png"), join(root, SCRATCH, "draft-mask.png"));
     await expect(mask(`${SCRATCH}/draft.png`)).rejects.toThrow(/is a symlink/);
     expect(readFileSync(victim, "utf8")).toBe("keep me");
-    expect(readlinkSync(join(root, SCRATCH, "draft-mask.png"))).toBe(join("..", "..", "assets", "photo.png"));
+    expect(readlinkSync(join(root, SCRATCH, "draft-mask.png"))).toBe(
+      join("..", "..", "assets", "photo.png"),
+    );
   });
 
   test("a nested directory swapped for a link before the write is refused, and nothing lands outside", () => {
@@ -193,9 +225,13 @@ describe("request_image_mask into scratch", () => {
     outsides.push(outside);
     const rootReal = realpathSync(root);
     symlinkSync(outside, join(root, SCRATCH, "nested"));
-    expect(() => writeScratchMask(rootReal, join(rootReal, SCRATCH, "nested", "x-mask.png"), new Uint8Array([1]))).toThrow(
-      /not a directory of its own/
-    );
+    expect(() =>
+      writeScratchMask(
+        rootReal,
+        join(rootReal, SCRATCH, "nested", "x-mask.png"),
+        new Uint8Array([1]),
+      ),
+    ).toThrow(/not a directory of its own/);
     expect(readdirSync(outside)).toEqual([]);
   });
 
@@ -208,9 +244,16 @@ describe("request_image_mask into scratch", () => {
     const nested = join(rootReal, SCRATCH, "nested");
     mkdirSync(nested);
     const real = fs.openSync;
-    const spy = spyOn(fs, "openSync").mockImplementation(((path: fs.PathLike, flags: unknown, mode?: unknown) => {
+    const spy = spyOn(fs, "openSync").mockImplementation(((
+      path: fs.PathLike,
+      flags: unknown,
+      mode?: unknown,
+    ) => {
       const fd = real(path, flags as never, mode as never);
-      if (basename(String(path)).startsWith(".x-mask.png.") && realpathSync(dirname(String(path))) === nested) {
+      if (
+        basename(String(path)).startsWith(".x-mask.png.") &&
+        realpathSync(dirname(String(path))) === nested
+      ) {
         writeFileSync(join(outside, basename(String(path))), "outside tmp");
         rmSync(nested, { recursive: true, force: true });
         symlinkSync(outside, nested);
@@ -218,9 +261,9 @@ describe("request_image_mask into scratch", () => {
       return fd;
     }) as typeof fs.openSync);
     try {
-      expect(() => writeScratchMask(rootReal, join(nested, "x-mask.png"), new Uint8Array([9]))).toThrow(
-        /no longer a directory of its own/
-      );
+      expect(() =>
+        writeScratchMask(rootReal, join(nested, "x-mask.png"), new Uint8Array([9])),
+      ).toThrow(/no longer a directory of its own/);
     } finally {
       spy.mockRestore();
     }
@@ -234,21 +277,31 @@ describe("request_image_mask into scratch", () => {
     rmSync(join(root, ".git"), { recursive: true, force: true });
     const rootReal = realpathSync(root);
     const target = join(rootReal, SCRATCH, "draft-mask.png");
-    expect(() => assertScratchMask(rootReal, `${SCRATCH}/draft-mask.png`, target)).toThrow(/not gitignored/);
+    expect(() => assertScratchMask(rootReal, `${SCRATCH}/draft-mask.png`, target)).toThrow(
+      /not gitignored/,
+    );
     writeFileSync(join(root, ".gitignore"), ".brain/scratch/\n");
     expect(() => assertScratchMask(rootReal, `${SCRATCH}/draft-mask.png`, target)).not.toThrow();
     writeFileSync(join(root, ".gitignore"), ".brain/scratch/\n!.brain/scratch/\n");
-    expect(() => assertScratchMask(rootReal, `${SCRATCH}/draft-mask.png`, target)).toThrow(/not gitignored/);
+    expect(() => assertScratchMask(rootReal, `${SCRATCH}/draft-mask.png`, target)).toThrow(
+      /not gitignored/,
+    );
   });
 });
 
 function assertScratchMask(...args: Parameters<typeof productionAssertScratchMask>) {
   const maintenance = createFixtureMaintenanceHost(args[0]);
-  try { return productionAssertScratchMask(args[0], args[1], args[2], maintenance); }
-  finally { maintenance.cleanup(); }
+  try {
+    return productionAssertScratchMask(args[0], args[1], args[2], maintenance);
+  } finally {
+    maintenance.cleanup();
+  }
 }
 function writeScratchMask(...args: Parameters<typeof productionWriteScratchMask>) {
   const maintenance = createFixtureMaintenanceHost(args[0]);
-  try { return productionWriteScratchMask(args[0], args[1], args[2], maintenance); }
-  finally { maintenance.cleanup(); }
+  try {
+    return productionWriteScratchMask(args[0], args[1], args[2], maintenance);
+  } finally {
+    maintenance.cleanup();
+  }
 }

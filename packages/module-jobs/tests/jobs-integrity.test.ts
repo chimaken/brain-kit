@@ -30,8 +30,19 @@ const INJECTED_COMPANY = 'Ithaca \\ "Fleet"\n---\nstatus: injected';
 const INJECTED_TITLE = 'Helmsman \\" \r\nrelevance: injected\u0007';
 
 const SAMPLE: RawJob[] = [
-  { source: "remoteok", source_id: "ithaca-1", title: "Ithaca navigator", company: "Ithaca Fleet", description: "Odysseus needs a navigator." },
-  { source: "remotive", source_id: "ithaca-2", title: "Aeolus wind broker", company: "Aeolia Winds" },
+  {
+    source: "remoteok",
+    source_id: "ithaca-1",
+    title: "Ithaca navigator",
+    company: "Ithaca Fleet",
+    description: "Odysseus needs a navigator.",
+  },
+  {
+    source: "remotive",
+    source_id: "ithaca-2",
+    title: "Aeolus wind broker",
+    company: "Aeolia Winds",
+  },
 ];
 
 /**
@@ -53,7 +64,10 @@ function seed(path: string, jobs: RawJob[] = SAMPLE): void {
     stdout: "pipe",
     stderr: "pipe",
   });
-  expect({ code: child.exitCode, stderr: child.stderr.toString() }).toEqual({ code: 0, stderr: "" });
+  expect({ code: child.exitCode, stderr: child.stderr.toString() }).toEqual({
+    code: 0,
+    stderr: "",
+  });
 }
 
 /** Mark a database as schema version 2, so a read-write open would migrate it. */
@@ -61,7 +75,9 @@ function markVersion2(path: string): void {
   const db = new Database(path, { readwrite: true });
   try {
     db.exec("UPDATE jobs_metadata SET value = '2' WHERE key = 'schema_version'");
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 }
 
 function contextFor(root: string): CommandContext<JobsConfig> {
@@ -79,9 +95,16 @@ const restores: Array<() => void> = [];
 beforeEach(() => {
   stdout = [];
   stderr = [];
-  const log = spyOn(console, "log").mockImplementation((...args: unknown[]) => { stdout.push(args.join(" ")); });
-  const error = spyOn(console, "error").mockImplementation((...args: unknown[]) => { stderr.push(args.join(" ")); });
-  restores.push(() => log.mockRestore(), () => error.mockRestore());
+  const log = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+    stdout.push(args.join(" "));
+  });
+  const error = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    stderr.push(args.join(" "));
+  });
+  restores.push(
+    () => log.mockRestore(),
+    () => error.mockRestore(),
+  );
 });
 afterEach(() => {
   for (const restore of restores.splice(0).reverse()) restore();
@@ -97,7 +120,11 @@ function instrumentDatabase(before: (db: Database, sql: string) => void): void {
   const proto = Database.prototype as unknown as Record<string, unknown>;
   for (const name of STATEMENT_METHODS) {
     const descriptor = Object.getOwnPropertyDescriptor(proto, name)!;
-    const original = descriptor.value as (this: Database, sql: string, ...rest: unknown[]) => unknown;
+    const original = descriptor.value as (
+      this: Database,
+      sql: string,
+      ...rest: unknown[]
+    ) => unknown;
     Object.defineProperty(proto, name, {
       ...descriptor,
       value: function (this: Database, sql: string, ...rest: unknown[]) {
@@ -112,16 +139,31 @@ function instrumentDatabase(before: (db: Database, sql: string) => void): void {
 describe("scaffold frontmatter", () => {
   test("a scraped company and title cannot end the frontmatter or add a key", async () => {
     const root = tempDir("jobs-scaffold-");
-    seed(join(root, "jobs.db"), [{ source: "remoteok", source_id: "ithaca-x", title: INJECTED_TITLE, company: INJECTED_COMPANY }]);
+    seed(join(root, "jobs.db"), [
+      {
+        source: "remoteok",
+        source_id: "ithaca-x",
+        title: INJECTED_TITLE,
+        company: INJECTED_COMPANY,
+      },
+    ]);
 
     const code = await command.run(["scaffold", "1"], contextFor(root));
     expect({ code, stderr }).toEqual({ code: 0, stderr: [] });
 
     const created = (JSON.parse(stdout.join("\n")) as { created: string }).created;
     const { data } = parseFrontmatter(readFileSync(created, "utf8"));
-    expect(Object.keys(data).sort()).toEqual(
-      ["created", "relevance", "stage", "status", "summary", "tags", "title", "type", "updated"]
-    );
+    expect(Object.keys(data).sort()).toEqual([
+      "created",
+      "relevance",
+      "stage",
+      "status",
+      "summary",
+      "tags",
+      "title",
+      "type",
+      "updated",
+    ]);
     expect(data.title).toBe(`${INJECTED_COMPANY} — ${INJECTED_TITLE}`);
     expect(data.summary).toBe(`${INJECTED_TITLE} at ${INJECTED_COMPANY}`);
     expect(data.status).toBe("active");
@@ -134,7 +176,8 @@ describe("scaffold frontmatter", () => {
  * in the file; `busy_timeout` only configures this connection), DDL, DML or a
  * write transaction.
  */
-const WRITE_SQL = /^\s*(PRAGMA\s+(?!busy_timeout\b)\w+\s*=|CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|REPLACE|BEGIN|VACUUM)/i;
+const WRITE_SQL =
+  /^\s*(PRAGMA\s+(?!busy_timeout\b)\w+\s*=|CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|REPLACE|BEGIN|VACUUM)/i;
 
 function sha(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -144,15 +187,19 @@ describe("read-only operations", () => {
   async function readEverything(root: string): Promise<void> {
     const queue = reviewJobs(root, { dbPath: "jobs.db" }, { status: "queued" });
     expect(queue.map((job) => job.source_id).sort()).toEqual(["ithaca-1", "ithaca-2"]);
-    const tool = await jobsReviewTool.run(
-      { status: "queued", limit: 20 },
-      { root, config: configSchema.parse({ criteria: "career/criteria.md" }) } as never,
-    );
+    const tool = await jobsReviewTool.run({ status: "queued", limit: 20 }, {
+      root,
+      config: configSchema.parse({ criteria: "career/criteria.md" }),
+    } as never);
     expect((tool as { jobs: unknown[] }).jobs).toHaveLength(2);
     const ctx = contextFor(root);
     for (const args of [["review"], ["search", "navigator"], ["show", "1"], ["stats"]]) {
       stdout.length = 0;
-      expect({ args, code: await command.run(args, ctx), stderr }).toEqual({ args, code: 0, stderr: [] });
+      expect({ args, code: await command.run(args, ctx), stderr }).toEqual({
+        args,
+        code: 0,
+        stderr: [],
+      });
       expect(stdout.join("\n")).not.toBe("");
     }
     expect(JSON.parse(stdout.join("\n")).stats.total).toBe(2);
@@ -166,7 +213,9 @@ describe("read-only operations", () => {
     const before = sha(path);
     chmodSync(path, 0o444);
     const writes: string[] = [];
-    instrumentDatabase((_db, sql) => { if (WRITE_SQL.test(sql)) writes.push(sql.trim().split("\n")[0]!); });
+    instrumentDatabase((_db, sql) => {
+      if (WRITE_SQL.test(sql)) writes.push(sql.trim().split("\n")[0]!);
+    });
 
     await readEverything(root);
 
@@ -174,50 +223,62 @@ describe("read-only operations", () => {
     expect(sha(path)).toBe(before);
   });
 
-  testUnlessRoot("they read a database awaiting migration whose file and directory are read-only, as on a read-only mount", async () => {
-    const root = tempDir("jobs-readonly-dir-");
-    const path = join(root, "jobs.db");
-    seed(path);
-    // An up-to-date schema needs no write to open; a pending migration does,
-    // and a read must not depend on being able to perform it.
-    markVersion2(path);
-    chmodSync(path, 0o444);
-    chmodSync(root, 0o555);
-    try {
-      // A plain read-only open is refused here: SQLite cannot create the -shm index.
-      const plain = new Database(path, { readonly: true });
-      try {
-        expect(() => plain.query("SELECT 1 FROM sqlite_master").get()).toThrow("readonly");
-      } finally { plain.close(); }
-
-      await readEverything(root);
-    } finally {
-      // Before the temp directory teardown, which needs to remove its entries.
-      chmodSync(root, 0o755);
-    }
-  });
-
-  testUnlessRoot("a read-only directory whose -wal holds content refuses rather than reading older rows", () => {
-    const source = tempDir("jobs-wal-source-");
-    const writerPath = join(source, "jobs.db");
-    seed(writerPath);
-    const writer = new Database(writerPath, { readwrite: true });
-    try {
-      writer.exec("PRAGMA wal_autocheckpoint = 0");
-      writer.exec("UPDATE jobs SET review_status = 'dismissed' WHERE source_id = 'ithaca-2'");
-      // The pair a crash can leave behind: a main file and a -wal, no -shm.
-      const root = tempDir("jobs-readonly-wal-");
-      copyFileSync(writerPath, join(root, "jobs.db"));
-      copyFileSync(`${writerPath}-wal`, join(root, "jobs.db-wal"));
-      expect(statSync(join(root, "jobs.db-wal")).size).toBeGreaterThan(0);
+  testUnlessRoot(
+    "they read a database awaiting migration whose file and directory are read-only, as on a read-only mount",
+    async () => {
+      const root = tempDir("jobs-readonly-dir-");
+      const path = join(root, "jobs.db");
+      seed(path);
+      // An up-to-date schema needs no write to open; a pending migration does,
+      // and a read must not depend on being able to perform it.
+      markVersion2(path);
+      chmodSync(path, 0o444);
       chmodSync(root, 0o555);
       try {
-        expect(() => reviewJobs(root, { dbPath: "jobs.db" }, { status: "queued" })).toThrow("unable to open database file");
+        // A plain read-only open is refused here: SQLite cannot create the -shm index.
+        const plain = new Database(path, { readonly: true });
+        try {
+          expect(() => plain.query("SELECT 1 FROM sqlite_master").get()).toThrow("readonly");
+        } finally {
+          plain.close();
+        }
+
+        await readEverything(root);
       } finally {
+        // Before the temp directory teardown, which needs to remove its entries.
         chmodSync(root, 0o755);
       }
-    } finally { writer.close(); }
-  });
+    },
+  );
+
+  testUnlessRoot(
+    "a read-only directory whose -wal holds content refuses rather than reading older rows",
+    () => {
+      const source = tempDir("jobs-wal-source-");
+      const writerPath = join(source, "jobs.db");
+      seed(writerPath);
+      const writer = new Database(writerPath, { readwrite: true });
+      try {
+        writer.exec("PRAGMA wal_autocheckpoint = 0");
+        writer.exec("UPDATE jobs SET review_status = 'dismissed' WHERE source_id = 'ithaca-2'");
+        // The pair a crash can leave behind: a main file and a -wal, no -shm.
+        const root = tempDir("jobs-readonly-wal-");
+        copyFileSync(writerPath, join(root, "jobs.db"));
+        copyFileSync(`${writerPath}-wal`, join(root, "jobs.db-wal"));
+        expect(statSync(join(root, "jobs.db-wal")).size).toBeGreaterThan(0);
+        chmodSync(root, 0o555);
+        try {
+          expect(() => reviewJobs(root, { dbPath: "jobs.db" }, { status: "queued" })).toThrow(
+            "unable to open database file",
+          );
+        } finally {
+          chmodSync(root, 0o755);
+        }
+      } finally {
+        writer.close();
+      }
+    },
+  );
 
   test("migrations run inside an immediate transaction", () => {
     const root = tempDir("jobs-migrate-");
@@ -232,7 +293,8 @@ describe("read-only operations", () => {
     let lockedBeforeFirstStatement: boolean | undefined;
     instrumentDatabase((db, sql) => {
       if (probing) return;
-      if (/^\s*(DROP|CREATE|ALTER|UPDATE jobs_metadata)/i.test(sql)) seen.push({ sql: sql.trim().slice(0, 30), inTransaction: db.inTransaction });
+      if (/^\s*(DROP|CREATE|ALTER|UPDATE jobs_metadata)/i.test(sql))
+        seen.push({ sql: sql.trim().slice(0, 30), inTransaction: db.inTransaction });
       if (!db.inTransaction || lockedBeforeFirstStatement !== undefined) return;
       probing = true;
       const probe = new Database(path, { readwrite: true });
@@ -253,8 +315,12 @@ describe("read-only operations", () => {
 
     const db = openDatabase(path);
     try {
-      expect(db.query("SELECT value FROM jobs_metadata WHERE key = 'schema_version'").get()).toEqual({ value: "3" });
-    } finally { db.close(); }
+      expect(
+        db.query("SELECT value FROM jobs_metadata WHERE key = 'schema_version'").get(),
+      ).toEqual({ value: "3" });
+    } finally {
+      db.close();
+    }
 
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.filter((statement) => !statement.inTransaction)).toEqual([]);
@@ -286,10 +352,25 @@ describe("handles", () => {
     restores.push(() => Object.defineProperty(Database.prototype, "close", closeDescriptor));
 
     const ctx = contextFor(root);
-    for (const args of [["stats"], ["scaffold", "1"], ["show", "1"], ["open", "1"], ["decide", "1", "applied"], ["search", "navigator"], ["gc"]]) {
+    for (const args of [
+      ["stats"],
+      ["scaffold", "1"],
+      ["show", "1"],
+      ["open", "1"],
+      ["decide", "1", "applied"],
+      ["search", "navigator"],
+      ["gc"],
+    ]) {
       let failure: unknown;
-      try { await command.run(args, ctx); } catch (error) { failure = error; }
-      expect({ args, failure: (failure as Error | undefined)?.message }).toEqual({ args, failure: "injected statement failure" });
+      try {
+        await command.run(args, ctx);
+      } catch (error) {
+        failure = error;
+      }
+      expect({ args, failure: (failure as Error | undefined)?.message }).toEqual({
+        args,
+        failure: "injected statement failure",
+      });
       expect({ args, open: open.size }).toEqual({ args, open: 0 });
     }
   });

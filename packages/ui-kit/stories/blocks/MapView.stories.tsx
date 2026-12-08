@@ -1,7 +1,15 @@
 import preview from "#.storybook/preview";
 import { expect } from "storybook/test";
 
-import { corfuMap, gozoMap, ithacaMap, straitMap, troyMap, vathyMap, voyageMap } from "../../fixtures/places.js";
+import {
+  corfuMap,
+  gozoMap,
+  ithacaMap,
+  straitMap,
+  troyMap,
+  vathyMap,
+  voyageMap,
+} from "../../fixtures/places.js";
 import { MapView } from "../../src/blocks/MapView.js";
 import { stage, wide } from "../_stage.js";
 
@@ -212,7 +220,10 @@ function scale(root: HTMLElement): { text: string; px: number } {
   const bar = [...root.querySelectorAll<HTMLElement>("span")].find(
     (el) => getComputedStyle(el).height === "3px",
   )!;
-  return { text: bar.nextElementSibling!.textContent!.trim(), px: parseFloat(getComputedStyle(bar).width) };
+  return {
+    text: bar.nextElementSibling!.textContent!.trim(),
+    px: parseFloat(getComputedStyle(bar).width),
+  };
 }
 
 /** An SVG length as the reader sees it: the viewBox is the projection's own
@@ -318,7 +329,9 @@ export const MaxWidth = Default.extend({
     const available = card.parentElement!.getBoundingClientRect().width;
     await expect(available).toBeGreaterThan(0);
     // At the cap on desktop; filling the actual stage on a narrow iframe.
-    await expect(Math.abs(card.getBoundingClientRect().width - Math.min(420, available))).toBeLessThan(1);
+    await expect(
+      Math.abs(card.getBoundingClientRect().width - Math.min(420, available)),
+    ).toBeLessThan(1);
   },
 });
 
@@ -410,7 +423,9 @@ export const HeightIsClamped = meta.story({
     </>
   ),
   play: async ({ canvasElement }) => {
-    const viewports = [...canvasElement.querySelectorAll('svg[preserveAspectRatio="none"]')].map((svg) => svg.parentElement!);
+    const viewports = [...canvasElement.querySelectorAll('svg[preserveAspectRatio="none"]')].map(
+      (svg) => svg.parentElement!,
+    );
     await expect(viewports).toHaveLength(2);
     await expect(viewports.map((el) => getComputedStyle(el).height)).toEqual(["110px", "260px"]);
   },

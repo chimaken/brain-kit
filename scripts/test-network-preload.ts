@@ -7,7 +7,11 @@ import { rmSync } from "node:fs";
 import { ensureWorkspaceLease, processIdentity, workspaceTestAccess } from "./workspace-lease.mjs";
 
 const guard = installNetworkGuard();
-const coordinated = await ensureWorkspaceLease(resolve(import.meta.dir, ".."), workspaceTestAccess(), "test");
+const coordinated = await ensureWorkspaceLease(
+  resolve(import.meta.dir, ".."),
+  workspaceTestAccess(),
+  "test",
+);
 if (coordinated !== undefined) process.exit(coordinated);
 const admissionIdentity = { pid: process.pid, start: processIdentity(process.pid)?.start ?? "0" };
 // Consume the one-generation handoff so nested raw Bun children own their

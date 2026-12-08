@@ -6,11 +6,17 @@ import { EffectPreview } from "../../src/decisions/EffectPreview.js";
 import { overflowing, stage } from "../_stage.js";
 
 const ledgerInput = JSON.stringify(
-  { path: "finances/ithaca-port.md", append: "| 2026-07-12 | harbour fee | 12 dr |\n| due before the next new moon |" },
+  {
+    path: "finances/ithaca-port.md",
+    append: "| 2026-07-12 | harbour fee | 12 dr |\n| due before the next new moon |",
+  },
   null,
   2,
 );
-const longInput = Array.from({ length: 48 }, (_, i) => `| 2026-07-${String((i % 28) + 1).padStart(2, "0")} | oar ${i + 1} | inspected |`).join("\n");
+const longInput = Array.from(
+  { length: 48 },
+  (_, i) => `| 2026-07-${String((i % 28) + 1).padStart(2, "0")} | oar ${i + 1} | inspected |`,
+).join("\n");
 
 const meta = preview.meta({
   title: "Decisions/EffectPreview",
@@ -56,7 +62,16 @@ export const LongInput = meta.story({
   args: { input: longInput, onReveal: fn() },
   render: function LongInputStory(args) {
     const [revealed, setRevealed] = useState(false);
-    return <EffectPreview {...args} revealed={revealed} onReveal={() => { setRevealed(true); args.onReveal?.(); }} />;
+    return (
+      <EffectPreview
+        {...args}
+        revealed={revealed}
+        onReveal={() => {
+          setRevealed(true);
+          args.onReveal?.();
+        }}
+      />
+    );
   },
   play: async ({ canvasElement, canvas, userEvent, args }) => {
     const input = () => canvasElement.querySelector("[data-effect-input]")!.textContent!;
@@ -69,12 +84,21 @@ export const LongInput = meta.story({
 
 /** A queued item it stops, and no tool runs. */
 export const Cancel = meta.story({
-  args: { variant: "cancel", effect: "cancel_blocked", message: "Cancels queued item triage · share-9f2 and cleans its staging. No tool runs." },
+  args: {
+    variant: "cancel",
+    effect: "cancel_blocked",
+    message: "Cancels queued item triage · share-9f2 and cleans its staging. No tool runs.",
+  },
 });
 
 /** Deferred in this version: shown, never offered. */
 export const Unavailable = meta.story({
-  args: { variant: "unavailable", heading: "Always allow", effect: "write_policy", message: "Not available in this version." },
+  args: {
+    variant: "unavailable",
+    heading: "Always allow",
+    effect: "write_policy",
+    message: "Not available in this version.",
+  },
 });
 
 /** A record that fails the strict schema is printed raw, as text, never markup. */
@@ -83,10 +107,19 @@ export const Malformed = meta.story({
     variant: "malformed",
     heading: "Effect",
     message: "This effect can't be displayed.",
-    raw: JSON.stringify({ kind: "enqueue", payload: { instruction: "<img src=x onerror=alert(1)>", operation: { capability: "all" } } }, null, 2),
+    raw: JSON.stringify(
+      {
+        kind: "enqueue",
+        payload: { instruction: "<img src=x onerror=alert(1)>", operation: { capability: "all" } },
+      },
+      null,
+      2,
+    ),
   },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector("img")).toBeNull();
-    await expect(canvasElement.querySelector("[data-effect-raw]")!.textContent).toContain("<img src=x onerror=alert(1)>");
+    await expect(canvasElement.querySelector("[data-effect-raw]")!.textContent).toContain(
+      "<img src=x onerror=alert(1)>",
+    );
   },
 });

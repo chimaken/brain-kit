@@ -48,11 +48,19 @@ const CHIP: CSSProperties = {
  * they are plain text. It sits above the map and wraps, side by side or
  * stacked, never below the map where it would fall under the fold (#4544 Q2).
  */
-export function StorageMapLegend({ owners, unknownCount = 0, onShowUnknown, label = "Map legend" }: StorageMapLegendProps) {
+export function StorageMapLegend({
+  owners,
+  unknownCount = 0,
+  onShowUnknown,
+  label = "Map legend",
+}: StorageMapLegendProps) {
   const unknown = unknownCount > 0 ? unknownStoresCopy(unknownCount) : null;
   const unknownChip = unknown ? (
     <span style={{ ...CHIP, borderStyle: "dashed", borderColor: accent.neutral.ink }}>
-      <span aria-hidden="true" style={{ font: `700 11px/1 ${font.mono}`, width: 16, textAlign: "center", flex: "none" }}>
+      <span
+        aria-hidden="true"
+        style={{ font: `700 11px/1 ${font.mono}`, width: 16, textAlign: "center", flex: "none" }}
+      >
         ?
       </span>
       <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{unknown}</span>
@@ -62,7 +70,17 @@ export function StorageMapLegend({ owners, unknownCount = 0, onShowUnknown, labe
     <ul
       aria-label={label}
       data-storage-legend=""
-      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 8px", margin: 0, padding: 0, listStyle: "none", minWidth: 0, maxWidth: "100%" }}
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "6px 8px",
+        margin: 0,
+        padding: 0,
+        listStyle: "none",
+        minWidth: 0,
+        maxWidth: "100%",
+      }}
     >
       {owners.map(({ owner, total }) => (
         <li key={owner} data-legend-owner={owner} style={{ display: "flex", maxWidth: "100%" }}>

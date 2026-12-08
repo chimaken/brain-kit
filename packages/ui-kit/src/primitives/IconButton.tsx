@@ -32,7 +32,22 @@ export interface IconButtonProps {
 
 /** A native icon control; DiscButton remains reserved for transcript discs. */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { name, icon, glyph, tone = "mute", size = "md", disabled, expanded, haspopup, controls, tabIndex, reach, onClick, style, ...data },
+  {
+    name,
+    icon,
+    glyph,
+    tone = "mute",
+    size = "md",
+    disabled,
+    expanded,
+    haspopup,
+    controls,
+    tabIndex,
+    reach,
+    onClick,
+    style,
+    ...data
+  },
   ref,
 ) {
   if ((icon !== undefined) === (glyph !== undefined)) {

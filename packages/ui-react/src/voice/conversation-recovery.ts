@@ -4,7 +4,9 @@ export function createConversationRecovery() {
   let quietSince = 0;
   let deadline = 0;
   return {
-    get phase() { return phase; },
+    get phase() {
+      return phase;
+    },
     suppress(speaking: boolean, now: number) {
       phase = speaking ? "speaking" : "checking";
       quietSince = now;
@@ -12,13 +14,15 @@ export function createConversationRecovery() {
     },
     endpoint(now: number) {
       if (phase !== "speaking") return;
-      phase = "checking"; quietSince = now; deadline = now + 3000;
+      phase = "checking";
+      quietSince = now;
+      deadline = now + 3000;
     },
     observe(bytes: Uint8Array, now: number) {
       // Exact digital silence does not reset the gap. No threshold pretends to
       // establish acoustic attribution. Packet gaps also count as local quiet;
       // delayed old audio can pass after recovery (the accepted tradeoff).
-      if (phase === "checking" && bytes.some(byte => byte !== 0)) quietSince = now;
+      if (phase === "checking" && bytes.some((byte) => byte !== 0)) quietSince = now;
     },
     poll(now: number) {
       if (phase === "checking") {
@@ -28,6 +32,9 @@ export function createConversationRecovery() {
       }
       return phase;
     },
-    reset() { phase = "audible"; quietSince = deadline = 0; },
+    reset() {
+      phase = "audible";
+      quietSince = deadline = 0;
+    },
   };
 }

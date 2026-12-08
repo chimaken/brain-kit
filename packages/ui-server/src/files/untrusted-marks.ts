@@ -24,7 +24,14 @@ export interface UntrustedMark {
  */
 export function markKey(path: string): string | null {
   // The same syntax `safeResolve` refuses for a read.
-  if (!path || path.startsWith("/") || path.includes("\0") || path.includes("\\") || path.includes(":")) return null;
+  if (
+    !path ||
+    path.startsWith("/") ||
+    path.includes("\0") ||
+    path.includes("\\") ||
+    path.includes(":")
+  )
+    return null;
   const normalized = posix.normalize(path).replace(/\/$/, "");
   if (normalized === "." || normalized === ".." || normalized.startsWith("../")) return null;
   return normalized;
@@ -51,12 +58,17 @@ export function isMarkedUntrusted(db: Database, path: string): boolean {
 export function untrustedMarkOperations(db: Database) {
   return {
     mark(path: string, principalId: string | null, at: number): "marked" | "already_marked" {
-      const inserted = db.query("INSERT INTO untrusted_marks (path, marked_at, marked_by) VALUES (?, ?, ?) ON CONFLICT(path) DO NOTHING")
+      const inserted = db
+        .query(
+          "INSERT INTO untrusted_marks (path, marked_at, marked_by) VALUES (?, ?, ?) ON CONFLICT(path) DO NOTHING",
+        )
         .run(path, at, principalId);
       return inserted.changes > 0 ? "marked" : "already_marked";
     },
     clear(path: string): "cleared" | "already_cleared" {
-      return db.query("DELETE FROM untrusted_marks WHERE path = ?").run(path).changes > 0 ? "cleared" : "already_cleared";
+      return db.query("DELETE FROM untrusted_marks WHERE path = ?").run(path).changes > 0
+        ? "cleared"
+        : "already_cleared";
     },
   };
 }

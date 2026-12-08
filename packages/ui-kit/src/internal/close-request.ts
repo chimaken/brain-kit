@@ -68,7 +68,11 @@ export interface CloseRequestOptions {
  *   beneath: one Back is one step, innermost first;
  * - and a surface beneath never takes the Escape that is the upper one's.
  */
-interface Opened { id: symbol; wake: () => void; sleep: () => void }
+interface Opened {
+  id: symbol;
+  wake: () => void;
+  sleep: () => void;
+}
 const opened = new WeakMap<Document, Opened[]>();
 
 function watcherConstructor(view: Window | null): CloseWatcherConstructor | null {
@@ -77,7 +81,11 @@ function watcherConstructor(view: Window | null): CloseWatcherConstructor | null
 }
 
 /** Watch close requests for one open surface in `document`; destroy it on close or unmount. */
-export function watchCloseRequests(document: Document, request: () => boolean, options: CloseRequestOptions = {}): CloseRequestWatch {
+export function watchCloseRequests(
+  document: Document,
+  request: () => boolean,
+  options: CloseRequestOptions = {},
+): CloseRequestWatch {
   const Watcher = watcherConstructor(document.defaultView);
   const id = Symbol("close-request");
   const order = opened.get(document) ?? [];
@@ -113,7 +121,15 @@ export function watchCloseRequests(document: Document, request: () => boolean, o
     // arrives through the watcher; handling it here too would close twice. A
     // dispatched (untrusted) Escape never raises a close request, so it is
     // handled here whether or not a watcher is armed (#4230).
-    if ((watcher && event.isTrusted) || destroyed || event.key !== "Escape" || event.defaultPrevented || event.isComposing || !topmost()) return;
+    if (
+      (watcher && event.isTrusted) ||
+      destroyed ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      !topmost()
+    )
+      return;
     // Prevented only when the surface closed. A refusal (a modal over it,
     // closedBy="none", a finishing take) leaves the keydown for whatever
     // takes it next: a dialog above needs it for its own cancel.

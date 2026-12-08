@@ -9,13 +9,15 @@ import type { z } from "zod";
 
 /** Remove z.looseObject's catch-all index signature without losing named keys. */
 export type StripIndexSignature<T> = {
-  [K in keyof T as string extends K
-    ? never
-    : number extends K
+  [
+    K in keyof T as string extends K
       ? never
-      : symbol extends K
+      : number extends K
         ? never
-        : K]: T[K];
+        : symbol extends K
+          ? never
+          : K
+  ]: T[K];
 };
 
 /**

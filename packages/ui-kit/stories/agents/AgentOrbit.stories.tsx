@@ -30,7 +30,12 @@ export const Small = Default.extend({ args: { width: 280, height: 236, compact: 
 export const Large = Default.extend({ args: { width: 460, height: 380 } });
 
 /** A pending approval belongs to the inner needs-you ring. */
-export const NeedsApproval = Default.extend({ args: { agents: [{ id: "pending-ledger", name: "ledger", state: "waiting", meta: "needs approval" }], coreMeta: "1 agent" } });
+export const NeedsApproval = Default.extend({
+  args: {
+    agents: [{ id: "pending-ledger", name: "ledger", state: "waiting", meta: "needs approval" }],
+    coreMeta: "1 agent",
+  },
+});
 export const Idle = Default.extend({ args: { agents: [] } });
 export const StateRings = meta.story({
   args: { agents: orbitAgents },
@@ -40,7 +45,9 @@ export const StateRings = meta.story({
     await expect(waiting?.getAttribute("data-orbit-ring")).toBe("0");
     await expect(running?.getAttribute("data-orbit-ring")).toBe("1");
     await expect(canvasElement.textContent).not.toContain("%");
-    await expect(canvasElement.querySelector('[data-orbit-legend]')?.textContent).toBe("needs you 1running 1ended 2");
+    await expect(canvasElement.querySelector("[data-orbit-legend]")?.textContent).toBe(
+      "needs you 1running 1ended 2",
+    );
   },
 });
 

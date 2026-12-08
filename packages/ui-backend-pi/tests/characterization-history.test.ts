@@ -22,7 +22,8 @@ afterEach(() => {
 function fixture(): { root: string; sessionDir: string } {
   const parent = mkdtempSync(join(tmpdir(), "pi-history-characterization-"));
   tempRoots.push(parent);
-  const root = join(parent, "brain"); mkdirSync(root);
+  const root = join(parent, "brain");
+  mkdirSync(root);
   const sessionDir = join(parent, "sessions");
   mkdirSync(sessionDir, { recursive: true });
 
@@ -83,13 +84,9 @@ function fixture(): { root: string; sessionDir: string } {
       .slice(1)
       .map((entry) => JSON.stringify(entry))
       .join("\n")}\n`,
-    "utf-8"
+    "utf-8",
   );
-  writeFileSync(
-    join(sessionDir, "malformed.jsonl"),
-    "not-json\n{broken\n",
-    "utf-8"
-  );
+  writeFileSync(join(sessionDir, "malformed.jsonl"), "not-json\n{broken\n", "utf-8");
   return { root, sessionDir };
 }
 
@@ -122,7 +119,8 @@ describe("createPiBackend history characterization", () => {
   test("empty and entirely malformed directories read as no sessions or history", async () => {
     const parent = mkdtempSync(join(tmpdir(), "pi-history-empty-"));
     tempRoots.push(parent);
-    const root = join(parent, "brain"); mkdirSync(root);
+    const root = join(parent, "brain");
+    mkdirSync(root);
     const sessionDir = join(parent, "sessions");
     mkdirSync(sessionDir, { recursive: true });
     writeFileSync(join(sessionDir, "broken.jsonl"), "not-json\n", "utf-8");

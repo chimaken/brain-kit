@@ -19,7 +19,7 @@ import { useShareStore } from "../../stores/share-store.js";
 function useThumbnails(files: File[]): { url: string; name: string }[] {
   const images = useMemo(
     () => files.filter((file) => file.type.startsWith("image/")).slice(0, 4),
-    [files]
+    [files],
   );
   const [thumbs, setThumbs] = useState<{ url: string; name: string }[]>([]);
 
@@ -82,25 +82,35 @@ function ShareCard({
           {record.title && (
             <div className="truncate font-medium text-foreground">{record.title}</div>
           )}
-          {record.url && (
-            <div className="truncate text-xs text-muted-foreground">{record.url}</div>
-          )}
+          {record.url && <div className="truncate text-xs text-muted-foreground">{record.url}</div>}
           {record.text && (
-            <div className="line-clamp-3 text-xs text-muted-foreground">
-              {record.text}
-            </div>
+            <div className="line-clamp-3 text-xs text-muted-foreground">{record.text}</div>
           )}
           {otherFiles.map((file, index) => (
             <div key={index} className="break-words text-xs text-muted-foreground">
-              {trackDisplayName(file.name)} · {trackBytes(file.size)} · {phase === "paused" ? "waiting for connection" : busy ? phase === "parsing" ? "reading file…" : "uploading…" : "awaiting your review"}
+              {trackDisplayName(file.name)} · {trackBytes(file.size)} ·{" "}
+              {phase === "paused"
+                ? "waiting for connection"
+                : busy
+                  ? phase === "parsing"
+                    ? "reading file…"
+                    : "uploading…"
+                  : "awaiting your review"}
             </div>
           ))}
         </div>
       </div>
 
       <div className="mt-3 flex items-center gap-2">
-        <Button tone="primary" size="sm" block={false} reach
-          label={busy ? "Adding…" : "Add to brain"} disabled={busy} onClick={onConfirm} />
+        <Button
+          tone="primary"
+          size="sm"
+          block={false}
+          reach
+          label={busy ? "Adding…" : "Add to brain"}
+          disabled={busy}
+          onClick={onConfirm}
+        />
         <Button tone="ghost" size="sm" block={false} reach label="Dismiss" onClick={onDismiss} />
       </div>
     </div>

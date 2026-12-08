@@ -14,14 +14,19 @@ export function observedSkills(request: CapturedRequest): SkillEntry[] {
       if (block.type !== "text" || !block.text?.includes(startMarker)) continue;
       const start = block.text.indexOf(startMarker) + startMarker.length;
       const end = block.text.indexOf(endMarker, start);
-      if (end < 0 || block.text.indexOf(startMarker, start) >= 0) throw Error("Native skill-listing boundaries changed");
+      if (end < 0 || block.text.indexOf(startMarker, start) >= 0)
+        throw Error("Native skill-listing boundaries changed");
       lists.push(block.text.slice(start, end));
     }
   }
   if (lists.length !== 1) throw Error("Expected one actual native skill listing");
   const matches = [...lists[0]!.matchAll(/(?:^|\n)- ([^\s:]+): ([\s\S]*?)(?=\n- [^\s:]+: |$)/g)];
-  const entries = matches.map(match => ({ name: match[1]!, description: match[2]!.trim() }));
-  if (!entries.length || new Set(entries.map(entry => entry.name)).size !== entries.length
-    || entries.some(entry => !entry.description)) throw Error("Incomplete or duplicate native skills");
+  const entries = matches.map((match) => ({ name: match[1]!, description: match[2]!.trim() }));
+  if (
+    !entries.length ||
+    new Set(entries.map((entry) => entry.name)).size !== entries.length ||
+    entries.some((entry) => !entry.description)
+  )
+    throw Error("Incomplete or duplicate native skills");
   return entries;
 }

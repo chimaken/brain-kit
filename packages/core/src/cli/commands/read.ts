@@ -52,7 +52,7 @@ export const readCommand: CoreCommand = {
           section: stringFlag(flags, "section"),
           maxTokens,
           sectionHint: '--section "<heading>"',
-        })
+        }),
       );
     } catch (e) {
       if (e instanceof SectionNotFoundError) throw new UsageError(e.message);

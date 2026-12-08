@@ -19,8 +19,17 @@ import {
 } from "@schlessera/brain-ui-sdk/protocol";
 import { safeResolve } from "../files/walker.js";
 import {
-  at, listDirectory, makeDirectory, openStagingRoot, publishDirectory, removeEntry, verifyEntry, writeExclusive, writeExclusiveSync,
-  type StagingDirectory, type StagingRoot,
+  at,
+  listDirectory,
+  makeDirectory,
+  openStagingRoot,
+  publishDirectory,
+  removeEntry,
+  verifyEntry,
+  writeExclusive,
+  writeExclusiveSync,
+  type StagingDirectory,
+  type StagingRoot,
 } from "./staging-fs.js";
 
 /**
@@ -56,7 +65,7 @@ export class ShareTooLargeError extends Error {
   constructor(
     /** Machine-readable reason, returned to the client verbatim. */
     public reason: ShareLimitReason,
-    public limit: number
+    public limit: number,
   ) {
     super(reason);
     this.name = "ShareTooLargeError";
@@ -85,12 +94,10 @@ const FORMAT_CHARS = /\p{Cf}/gu;
 /** C0/C1 controls and DEL — never legal in a stored file name. */
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
 /** Same, minus tab/newline/carriage return, which shared text legitimately holds. */
-const CONTROL_CHARS_KEEP_WHITESPACE =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+const CONTROL_CHARS_KEEP_WHITESPACE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
 /** A media type the manifest is willing to quote back. */
-const MEDIA_TYPE_PATTERN =
-  /^[a-z0-9][a-z0-9!#$&^_.+-]{0,60}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,60}$/;
+const MEDIA_TYPE_PATTERN = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,60}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,60}$/;
 
 const EXTENSION_BY_TYPE: Record<string, string> = {
   "application/gpx+xml": ".gpx",
@@ -135,10 +142,16 @@ const PARTIAL_TTL_MS = 60 * 60 * 1000;
  * effect of the caller's own authority; `compensate` removes what it staged
  * and needs only that no hold stops writes. A refusal leaves the change unmade.
  */
-export type StagingWriteGate = <T>(effect: "stage" | "compensate", change: () => T | Promise<T>) => Promise<T>;
+export type StagingWriteGate = <T>(
+  effect: "stage" | "compensate",
+  change: () => T | Promise<T>,
+) => Promise<T>;
 
 export class UnsupportedTrackError extends Error {
-  constructor() { super("Not a validated GPX, KML or supported GeoJSON track."); this.name = "UnsupportedTrackError"; }
+  constructor() {
+    super("Not a validated GPX, KML or supported GeoJSON track.");
+    this.name = "UnsupportedTrackError";
+  }
 }
 
 export interface ShareInput {
@@ -244,10 +257,7 @@ function deduplicate(name: string, used: Set<string>): string {
 
 function cleanTextField(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
-  const cleaned = value
-    .replace(CONTROL_CHARS_KEEP_WHITESPACE, "")
-    .replace(FORMAT_CHARS, "")
-    .trim();
+  const cleaned = value.replace(CONTROL_CHARS_KEEP_WHITESPACE, "").replace(FORMAT_CHARS, "").trim();
   if (!cleaned) return undefined;
   if (utf8Length(cleaned) > SHARE_MAX_TEXT_BYTES) {
     throw new ShareTooLargeError("text_too_large", SHARE_MAX_TEXT_BYTES);
@@ -297,7 +307,7 @@ async function countStaged(root: string): Promise<number> {
 export async function stageShare(
   brainPath: string,
   input: ShareInput,
-  log?: Logger
+  log?: Logger,
 ): Promise<ShareIntakeResult> {
   return stageShareAt(brainPath, input, crypto.randomUUID(), log);
 }
@@ -322,7 +332,7 @@ export async function stageShareAt(
    * Every change this call makes runs through it, each written in one
    * synchronous step after its gate admits it. Without one, changes run at once.
    */
-  gate?: StagingWriteGate
+  gate?: StagingWriteGate,
 ): Promise<ShareIntakeResult> {
   if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid staging id");
   input.signal?.throwIfAborted();
@@ -330,7 +340,7 @@ export async function stageShareAt(
   const rawUrl = cleanTextField(input.url);
   const { url, leftover } = splitUrl(rawUrl);
   const text = cleanTextField(
-    leftover ? [input.text, leftover].filter(Boolean).join("\n") : input.text
+    leftover ? [input.text, leftover].filter(Boolean).join("\n") : input.text,
   );
   const files = input.files;
 
@@ -361,11 +371,13 @@ export async function stageShareAt(
 
   const dir = `${SHARE_STAGING_DIR}/${id}`;
   const partialName = `.${id}.partial`;
-  const finalDir = id, partialDir = partialName;
+  const finalDir = id,
+    partialDir = partialName;
   // The guard judges each change by the name it is made under; it follows
   // whatever links lie on the way itself, as they are when it is asked.
   const check = (name: string) => guard?.(`${SHARE_STAGING_DIR}/${name}`);
-  const run = <T>(effect: "stage" | "compensate", change: () => T): T | Promise<T> => gate ? gate(effect, change) : change();
+  const run = <T>(effect: "stage" | "compensate", change: () => T): T | Promise<T> =>
+    gate ? gate(effect, change) : change();
   // Every staging change goes through descriptors opened without following
   // links (#2907): a linked staging directory refuses, as cleanup and the
   // prune refuse it, and a link swapped in later cannot redirect a change.
@@ -376,12 +388,19 @@ export async function stageShareAt(
       // Judged before the staging root is opened, and again after any wait.
       check(partialDir);
       root ??= openStagingRoot(brainPath, true)!;
-      root.verify(); return makeDirectory(root.dir, partialName);
+      root.verify();
+      return makeDirectory(root.dir, partialName);
     });
-  } catch (err) { root?.close(); throw err; }
+  } catch (err) {
+    root?.close();
+    throw err;
+  }
   const staging = root!;
   /** The staging root and the partial are still the directories this call opened. */
-  const anchored = () => { staging.verify(); verifyEntry(staging.dir, partialName, partial); };
+  const anchored = () => {
+    staging.verify();
+    verifyEntry(staging.dir, partialName, partial);
+  };
 
   try {
     // meta.json is reserved: a shared file called that must not overwrite it.
@@ -395,7 +414,8 @@ export async function stageShareAt(
       const mediaType = bareMediaType(file.type);
       const bytes = Buffer.from(await file.arrayBuffer());
       input.signal?.throwIfAborted();
-      if (input.tracksOnly && bytes.byteLength > MAX_ROUTE_BYTES) throw new ShareTooLargeError("file_too_large", MAX_ROUTE_BYTES);
+      if (input.tracksOnly && bytes.byteLength > MAX_ROUTE_BYTES)
+        throw new ShareTooLargeError("file_too_large", MAX_ROUTE_BYTES);
 
       // `file.size` is a claim; the decoded length is the fact. Re-check both
       // caps against it so a lying multipart part cannot slip past the gate.
@@ -408,33 +428,75 @@ export async function stageShareAt(
       }
 
       let imported: ImportedTrack | undefined;
-      try { imported = parseImportedTrack(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-      catch { if (input.tracksOnly) throw new UnsupportedTrackError(); }
+      try {
+        imported = parseImportedTrack(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      } catch {
+        if (input.tracksOnly) throw new UnsupportedTrackError();
+      }
       // Generic incoming extensions do not identify a track. Validated content does.
       const incoming = file.name.replace(CONTROL_CHARS, "").replace(FORMAT_CHARS, "");
       const incomingName = incoming ? truncateToBytes(incoming, MAX_NAME_BYTES) : "";
       let stored = sanitizeFileName(file.name, mediaType);
-      if (imported && (!/\.[a-z0-9]{1,8}$/i.test(file.name) || /\.(?:bin|dat|tmp|xml|json)$/i.test(file.name))) {
+      if (
+        imported &&
+        (!/\.[a-z0-9]{1,8}$/i.test(file.name) || /\.(?:bin|dat|tmp|xml|json)$/i.test(file.name))
+      ) {
         const stem = stored.replace(/\.[a-z0-9]{1,8}$/i, "");
-        stored = sanitizeFileName(stem, { gpx: "application/gpx+xml", kml: "application/vnd.google-earth.kml+xml", geojson: "application/geo+json" }[imported.format]);
+        stored = sanitizeFileName(
+          stem,
+          {
+            gpx: "application/gpx+xml",
+            kml: "application/vnd.google-earth.kml+xml",
+            geojson: "application/geo+json",
+          }[imported.format],
+        );
       }
       const name = deduplicate(stored, used);
       const path = `${dir}/${name}`;
       let trackMeta = {};
       if (imported) {
-        const { geometry: _geometry, ...summary } = summarizeTrack(imported.track, { kind: "file", path });
-        trackMeta = { incomingName, sha256: createHash("sha256").update(bytes).digest("hex"), detected: imported.format,
-          summary: { ...summary, waypointCount: imported.waypointCount, waypointOmitted: imported.waypointOmissions.length } };
+        const { geometry: _geometry, ...summary } = summarizeTrack(imported.track, {
+          kind: "file",
+          path,
+        });
+        trackMeta = {
+          incomingName,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          detected: imported.format,
+          summary: {
+            ...summary,
+            waypointCount: imported.waypointCount,
+            waypointOmitted: imported.waypointOmissions.length,
+          },
+        };
       }
       // A refusal is never recorded as a skipped file: the gate, the guard and
       // the anchor all refuse before the write is attempted. Exclusive and
       // no-follow: never follow a link, never truncate something that exists.
       // In a freshly minted directory nothing can pre-exist, so this is a loud
       // assertion rather than a fix.
-      const admit = () => { check(`${partialDir}/${name}`); anchored(); };
+      const admit = () => {
+        check(`${partialDir}/${name}`);
+        anchored();
+      };
       let failed: { err: unknown } | undefined;
-      if (gate) failed = await gate("stage", () => { admit(); try { writeExclusiveSync(partial, name, bytes); return undefined; } catch (err) { return { err }; } });
-      else { admit(); failed = await writeExclusive(partial, name, bytes).then(() => undefined, (err: unknown) => ({ err })); }
+      if (gate)
+        failed = await gate("stage", () => {
+          admit();
+          try {
+            writeExclusiveSync(partial, name, bytes);
+            return undefined;
+          } catch (err) {
+            return { err };
+          }
+        });
+      else {
+        admit();
+        failed = await writeExclusive(partial, name, bytes).then(
+          () => undefined,
+          (err: unknown) => ({ err }),
+        );
+      }
       if (failed) {
         // One unwritable file (ENOSPC, a stricter filesystem) must not throw
         // away the other four. Record it and carry on; the share is only lost
@@ -479,7 +541,9 @@ export async function stageShareAt(
       check(`${partialDir}/meta.json`);
       anchored();
       // Operation-owned: created exclusively, so a planted entry refuses.
-      return gate ? writeExclusiveSync(partial, "meta.json", meta) : writeExclusive(partial, "meta.json", meta);
+      return gate
+        ? writeExclusiveSync(partial, "meta.json", meta)
+        : writeExclusive(partial, "meta.json", meta);
     });
     published.set(`${dir}/meta.json`, new TextEncoder().encode(meta));
     onPublish?.(published);
@@ -487,7 +551,8 @@ export async function stageShareAt(
     // The share becomes visible here, whole, in one operation.
     input.signal?.throwIfAborted();
     await run("stage", () => {
-      check(partialDir); check(finalDir);
+      check(partialDir);
+      check(finalDir);
       staging.verify();
       publishDirectory(staging.dir, partialName, finalDir, partial);
     });
@@ -503,10 +568,20 @@ export async function stageShareAt(
     const { source: _source, ...result } = manifest;
     return result;
   } catch (err) {
-    try { await run("compensate", () => { check(partialDir); staging.verify(); removeEntry(staging.dir, partialName); }); }
-    catch { /* A refused, held or failed removal leaves the partial for reconciliation. */ }
+    try {
+      await run("compensate", () => {
+        check(partialDir);
+        staging.verify();
+        removeEntry(staging.dir, partialName);
+      });
+    } catch {
+      /* A refused, held or failed removal leaves the partial for reconciliation. */
+    }
     throw err;
-  } finally { closeSync(partial.fd); staging.close(); }
+  } finally {
+    closeSync(partial.fd);
+    staging.close();
+  }
 }
 
 /**
@@ -521,7 +596,7 @@ export async function pruneShareStaging(
   brainPath: string,
   now = Date.now(),
   log?: Logger,
-  protectedIds: ReadonlySet<string> = new Set()
+  protectedIds: ReadonlySet<string> = new Set(),
 ): Promise<number> {
   let root: StagingRoot | null;
   let entries;
@@ -530,7 +605,12 @@ export async function pruneShareStaging(
     // the actual staging directory; the brain root itself may be a symlink.
     root = openStagingRoot(brainPath, false);
     if (!root) return 0;
-    try { entries = listDirectory(root.dir); } catch (err) { root.close(); throw err; }
+    try {
+      entries = listDirectory(root.dir);
+    } catch (err) {
+      root.close();
+      throw err;
+    }
   } catch (err) {
     // Nothing staged yet is the ordinary case. Anything else — a permission
     // problem, a file where the directory should be — must not masquerade as
@@ -548,8 +628,12 @@ export async function pruneShareStaging(
   let removed = 0;
   try {
     for (const entry of entries) {
-      if (!entry.isDirectory() || protectedIds.has(entry.name) ||
-          protectedIds.has(entry.name.replace(/^\./, "").replace(/\.partial$/, ""))) continue;
+      if (
+        !entry.isDirectory() ||
+        protectedIds.has(entry.name) ||
+        protectedIds.has(entry.name.replace(/^\./, "").replace(/\.partial$/, ""))
+      )
+        continue;
       const ttl = entry.name.startsWith(".") ? PARTIAL_TTL_MS : SHARE_STAGING_TTL_MS;
       try {
         const info = lstatSync(at(root.dir, entry.name));
@@ -562,7 +646,9 @@ export async function pruneShareStaging(
         // one that changed under the sweep is left for the next.
       }
     }
-  } finally { root.close(); }
+  } finally {
+    root.close();
+  }
   return removed;
 }
 
@@ -570,20 +656,30 @@ export async function pruneShareStaging(
 export async function shareContentHash(input: ShareInput): Promise<string> {
   const title = cleanTextField(input.title);
   const { url, leftover } = splitUrl(cleanTextField(input.url));
-  const text = cleanTextField(leftover ? [input.text, leftover].filter(Boolean).join("\n") : input.text);
+  const text = cleanTextField(
+    leftover ? [input.text, leftover].filter(Boolean).join("\n") : input.text,
+  );
   if (!title && !text && !url && input.files.length === 0) throw new EmptyShareError();
-  if (input.files.length > SHARE_MAX_FILES) throw new ShareTooLargeError("too_many_files", SHARE_MAX_FILES);
-  const hash = createHash("sha256").update(JSON.stringify([title ?? null, text ?? null, url ?? null]));
+  if (input.files.length > SHARE_MAX_FILES)
+    throw new ShareTooLargeError("too_many_files", SHARE_MAX_FILES);
+  const hash = createHash("sha256").update(
+    JSON.stringify([title ?? null, text ?? null, url ?? null]),
+  );
   const names = new Set<string>(["meta.json"]);
   let total = 0;
   for (const file of input.files) {
-    if (file.size > SHARE_MAX_FILE_BYTES) throw new ShareTooLargeError("file_too_large", SHARE_MAX_FILE_BYTES);
+    if (file.size > SHARE_MAX_FILE_BYTES)
+      throw new ShareTooLargeError("file_too_large", SHARE_MAX_FILE_BYTES);
     const bytes = Buffer.from(await file.arrayBuffer());
-    if (bytes.length > SHARE_MAX_FILE_BYTES) throw new ShareTooLargeError("file_too_large", SHARE_MAX_FILE_BYTES);
+    if (bytes.length > SHARE_MAX_FILE_BYTES)
+      throw new ShareTooLargeError("file_too_large", SHARE_MAX_FILE_BYTES);
     total += bytes.length;
-    if (total > SHARE_MAX_TOTAL_BYTES) throw new ShareTooLargeError("share_too_large", SHARE_MAX_TOTAL_BYTES);
+    if (total > SHARE_MAX_TOTAL_BYTES)
+      throw new ShareTooLargeError("share_too_large", SHARE_MAX_TOTAL_BYTES);
     const type = bareMediaType(file.type);
-    hash.update(JSON.stringify([deduplicate(sanitizeFileName(file.name, type), names), type, bytes.length]));
+    hash.update(
+      JSON.stringify([deduplicate(sanitizeFileName(file.name, type), names), type, bytes.length]),
+    );
     hash.update(bytes);
   }
   return hash.digest("hex");

@@ -8,10 +8,7 @@ import {
   browserIsolationRestoreMotion,
   browserIsolationSnapshot,
 } from "./visual/browser-isolation-command.ts";
-import {
-  diffAndRestoreStorage,
-  snapshotStorage,
-} from "./visual/browser-isolation-helpers.ts";
+import { diffAndRestoreStorage, snapshotStorage } from "./visual/browser-isolation-helpers.ts";
 
 const tempDir = tempDirs();
 
@@ -113,7 +110,9 @@ describe("browser isolation commands (#5169)", () => {
 
     current = null;
     await expect(browserIsolationSnapshot(ctx)).rejects.toThrow("Browser viewport is unavailable");
-    await expect(browserIsolationCheckViewport(ctx, baseline)).rejects.toThrow("Browser viewport is unavailable");
+    await expect(browserIsolationCheckViewport(ctx, baseline)).rejects.toThrow(
+      "Browser viewport is unavailable",
+    );
   });
 
   test("restores configured reduced-motion media emulation", async () => {
@@ -128,10 +127,7 @@ describe("browser isolation commands (#5169)", () => {
 
     await browserIsolationRestoreMotion(ctx, "reduce");
     await browserIsolationRestoreMotion(ctx, "no-preference");
-    expect(mediaCalls).toEqual([
-      { reducedMotion: "reduce" },
-      { reducedMotion: "no-preference" },
-    ]);
+    expect(mediaCalls).toEqual([{ reducedMotion: "reduce" }, { reducedMotion: "no-preference" }]);
   });
 });
 
@@ -145,8 +141,8 @@ describe("browser-isolation-setup.ts executed by Vitest 4 (#5169)", () => {
     // Install browser globals (localStorage, sessionStorage, matchMedia, location) and
     // shared viewport/motion state backed by the real browser-isolation-command handlers.
     writeFileSync(
-        harnessSetup,
-        `
+      harnessSetup,
+      `
 class MemStorage {
   #m = new Map();
   get length() { return this.#m.size; }
@@ -168,10 +164,10 @@ globalThis.matchMedia = (query) => ({
   matches: query.includes("reduce") ? state.reducedMotion === "reduce" : false,
 });
 `,
-      );
-      writeFileSync(
-        browserStub,
-        `
+    );
+    writeFileSync(
+      browserStub,
+      `
 import {
   browserIsolationSnapshot,
   browserIsolationCheckViewport,
@@ -192,10 +188,10 @@ export const commands = {
   setMotion: (m) => { globalThis.__BRAIN_ISO__.reducedMotion = m; },
 };
 `,
-      );
-      writeFileSync(
-        path.join(scratch, "clean.spec.ts"),
-        `
+    );
+    writeFileSync(
+      path.join(scratch, "clean.spec.ts"),
+      `
 import { afterEach, expect, test } from "vitest";
 import { commands } from "vitest/browser";
 afterEach(() => {
@@ -210,10 +206,10 @@ test("cleans up storage, motion, and viewport", () => {
   expect(true).toBe(true);
 });
 `,
-      );
-      writeFileSync(
-        path.join(scratch, "storage-leak.spec.ts"),
-        `
+    );
+    writeFileSync(
+      path.join(scratch, "storage-leak.spec.ts"),
+      `
 import { expect, test } from "vitest";
 test("leaks storage keys", () => {
   localStorage.setItem("odysseus:leaked-draft", "1");
@@ -224,10 +220,10 @@ test("next test observes clean restored storage", () => {
   expect(sessionStorage.length).toBe(0);
 });
 `,
-      );
-      writeFileSync(
-        path.join(scratch, "motion-leak.spec.ts"),
-        `
+    );
+    writeFileSync(
+      path.join(scratch, "motion-leak.spec.ts"),
+      `
 import { expect, test } from "vitest";
 import { commands } from "vitest/browser";
 test("leaks reduced-motion", () => {
@@ -237,10 +233,10 @@ test("next test observes restored reduced-motion", () => {
   expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
 });
 `,
-      );
-      writeFileSync(
-        path.join(scratch, "viewport-leak.spec.ts"),
-        `
+    );
+    writeFileSync(
+      path.join(scratch, "viewport-leak.spec.ts"),
+      `
 import { expect, test } from "vitest";
 import { commands } from "vitest/browser";
 test("leaves outer viewport resized", () => {
@@ -248,44 +244,45 @@ test("leaves outer viewport resized", () => {
   expect(true).toBe(true);
 });
 `,
-      );
-      writeFileSync(
-        path.join(scratch, "after-viewport-leak.spec.ts"),
-        `
+    );
+    writeFileSync(
+      path.join(scratch, "after-viewport-leak.spec.ts"),
+      `
 import { expect, test } from "vitest";
 import { commands } from "vitest/browser";
 test("later file observes auto-restored baseline viewport", async () => {
   expect(await commands.browserIsolationSnapshot()).toEqual({ width: 1280, height: 720 });
 });
 `,
-      );
+    );
 
-      const previousExitCode = process.exitCode;
-      const vitest = await startVitest(
-        "test",
-        [
-          "clean.spec.ts",
-          "storage-leak.spec.ts",
-          "motion-leak.spec.ts",
-          "viewport-leak.spec.ts",
-          "after-viewport-leak.spec.ts",
-        ],
-        {
-          config: false,
-          root: scratch,
-          run: true,
-          watch: false,
-          isolate: false,
-          fileParallelism: false,
-          reporters: [{ onInit() {} }],
-          environment: "node",
-          include: ["*.spec.ts"],
-          setupFiles: [harnessSetup, setupPath],
-          provide: {
-            browserIsolation: "full" as const,
-            expectedReducedMotion: "reduce" as const,
-          },
-          sequence: { sequencer: class OrderedSequencer {
+    const previousExitCode = process.exitCode;
+    const vitest = await startVitest(
+      "test",
+      [
+        "clean.spec.ts",
+        "storage-leak.spec.ts",
+        "motion-leak.spec.ts",
+        "viewport-leak.spec.ts",
+        "after-viewport-leak.spec.ts",
+      ],
+      {
+        config: false,
+        root: scratch,
+        run: true,
+        watch: false,
+        isolate: false,
+        fileParallelism: false,
+        reporters: [{ onInit() {} }],
+        environment: "node",
+        include: ["*.spec.ts"],
+        setupFiles: [harnessSetup, setupPath],
+        provide: {
+          browserIsolation: "full" as const,
+          expectedReducedMotion: "reduce" as const,
+        },
+        sequence: {
+          sequencer: class OrderedSequencer {
             async sort(files: Array<{ moduleId: string }>) {
               const order = [
                 "clean.spec.ts",
@@ -295,62 +292,73 @@ test("later file observes auto-restored baseline viewport", async () => {
                 "after-viewport-leak.spec.ts",
               ];
               return [...files].sort(
-                (a, b) => order.indexOf(path.basename(a.moduleId)) - order.indexOf(path.basename(b.moduleId)),
+                (a, b) =>
+                  order.indexOf(path.basename(a.moduleId)) -
+                  order.indexOf(path.basename(b.moduleId)),
               );
             }
-            async shard(files: Array<{ moduleId: string }>) { return files; }
-          } as never },
+            async shard(files: Array<{ moduleId: string }>) {
+              return files;
+            }
+          } as never,
         },
-        {
-          resolve: {
-            alias: {
-              "vitest/browser": browserStub,
-            },
+      },
+      {
+        resolve: {
+          alias: {
+            "vitest/browser": browserStub,
           },
         },
+      },
+    );
+    expect(vitest).toBeDefined();
+    try {
+      const files = vitest!.state.getFiles();
+      const byName = new Map(files.map((file) => [path.basename(file.filepath), file]));
+
+      // 1. Clean file passes completely with zero FixtureParseError or hook errors.
+      const cleanFile = byName.get("clean.spec.ts")!;
+      expect(cleanFile.result?.state, JSON.stringify(cleanFile.result?.errors)).toBe("pass");
+
+      // 2. Storage leak fails test 1 naming both leaked keys; test 2 passes with restored storage.
+      const storageFile = byName.get("storage-leak.spec.ts")!;
+      const [storageLeakTest, storageCleanTest] = storageFile.tasks;
+      expect(storageLeakTest?.result?.state).toBe("fail");
+      const storageMsg = storageLeakTest?.result?.errors?.map((e) => e.message).join("\n") ?? "";
+      expect(storageMsg).toContain('Browser isolation leak after "leaks storage keys"');
+      expect(storageMsg).toContain("odysseus:leaked-draft");
+      expect(storageMsg).toContain("ithaca:leaked-tab");
+      expect(storageCleanTest?.result?.state, "storage auto-restored for next test").toBe("pass");
+
+      // 3. Reduced-motion leak fails test 1 naming the drift; test 2 passes with restored baseline.
+      const motionFile = byName.get("motion-leak.spec.ts")!;
+      const [motionLeakTest, motionCleanTest] = motionFile.tasks;
+      expect(motionLeakTest?.result?.state).toBe("fail");
+      const motionMsg = motionLeakTest?.result?.errors?.map((e) => e.message).join("\n") ?? "";
+      expect(motionMsg).toContain(
+        'prefers-reduced-motion drifted to "no-preference" (expected "reduce")',
       );
-      expect(vitest).toBeDefined();
-      try {
-        const files = vitest!.state.getFiles();
-        const byName = new Map(files.map((file) => [path.basename(file.filepath), file]));
+      expect(motionCleanTest?.result?.state, "reduced-motion auto-restored for next test").toBe(
+        "pass",
+      );
 
-        // 1. Clean file passes completely with zero FixtureParseError or hook errors.
-        const cleanFile = byName.get("clean.spec.ts")!;
-        expect(cleanFile.result?.state, JSON.stringify(cleanFile.result?.errors)).toBe("pass");
+      // 4. Viewport leak fails the file in aroundAll naming dimensions, and the next file sees 1280x720.
+      const viewportFile = byName.get("viewport-leak.spec.ts")!;
+      expect(viewportFile.result?.state).toBe("fail");
+      const viewportMsg = viewportFile.result?.errors?.map((e) => e.message).join("\n") ?? "";
+      expect(viewportMsg).toContain(
+        "outer viewport drifted from 1280x720 to 490x920 (auto-restored)",
+      );
 
-        // 2. Storage leak fails test 1 naming both leaked keys; test 2 passes with restored storage.
-        const storageFile = byName.get("storage-leak.spec.ts")!;
-        const [storageLeakTest, storageCleanTest] = storageFile.tasks;
-        expect(storageLeakTest?.result?.state).toBe("fail");
-        const storageMsg = storageLeakTest?.result?.errors?.map((e) => e.message).join("\n") ?? "";
-        expect(storageMsg).toContain('Browser isolation leak after "leaks storage keys"');
-        expect(storageMsg).toContain("odysseus:leaked-draft");
-        expect(storageMsg).toContain("ithaca:leaked-tab");
-        expect(storageCleanTest?.result?.state, "storage auto-restored for next test").toBe("pass");
-
-        // 3. Reduced-motion leak fails test 1 naming the drift; test 2 passes with restored baseline.
-        const motionFile = byName.get("motion-leak.spec.ts")!;
-        const [motionLeakTest, motionCleanTest] = motionFile.tasks;
-        expect(motionLeakTest?.result?.state).toBe("fail");
-        const motionMsg = motionLeakTest?.result?.errors?.map((e) => e.message).join("\n") ?? "";
-        expect(motionMsg).toContain('prefers-reduced-motion drifted to "no-preference" (expected "reduce")');
-        expect(motionCleanTest?.result?.state, "reduced-motion auto-restored for next test").toBe("pass");
-
-        // 4. Viewport leak fails the file in aroundAll naming dimensions, and the next file sees 1280x720.
-        const viewportFile = byName.get("viewport-leak.spec.ts")!;
-        expect(viewportFile.result?.state).toBe("fail");
-        const viewportMsg = viewportFile.result?.errors?.map((e) => e.message).join("\n") ?? "";
-        expect(viewportMsg).toContain("outer viewport drifted from 1280x720 to 490x920 (auto-restored)");
-
-        const afterViewportFile = byName.get("after-viewport-leak.spec.ts")!;
-        expect(
-          afterViewportFile.result?.state,
-          "next file in same worker sees auto-restored 1280x720 viewport",
-        ).toBe("pass");
-      } finally {
-        await vitest!.close();
-        process.exitCode = previousExitCode ?? 0;
-      }
+      const afterViewportFile = byName.get("after-viewport-leak.spec.ts")!;
+      expect(
+        afterViewportFile.result?.state,
+        "next file in same worker sees auto-restored 1280x720 viewport",
+      ).toBe("pass");
+    } finally {
+      await vitest!.close();
+      process.exitCode = previousExitCode ?? 0;
+    }
   });
 });
 
@@ -376,7 +384,10 @@ describe("vitest browser project isolation configuration (#5169)", () => {
             "browser-isolation-setup.ts",
           );
           const commands = config.browser?.commands ?? {};
-          expect(commands.browserIsolationSnapshot, `${project.name} registers browserIsolationSnapshot`).toBeDefined();
+          expect(
+            commands.browserIsolationSnapshot,
+            `${project.name} registers browserIsolationSnapshot`,
+          ).toBeDefined();
           expect(
             commands.browserIsolationCheckViewport,
             `${project.name} registers browserIsolationCheckViewport`,

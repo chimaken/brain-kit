@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { DEFAULT_EXCLUDE } from "../packages/core/src/lib/config.ts";
 import { SCRATCH_DIR } from "../packages/core/src/lib/scratch.ts";
 import { buildTaxonomy } from "../packages/core/src/lib/taxonomy.ts";
-import { BRAIN_SCRATCH_DIR, BRAIN_WORKSPACES_DIR } from "../packages/host-runtime/src/server/worker-sandbox.ts";
+import {
+  BRAIN_SCRATCH_DIR,
+  BRAIN_WORKSPACES_DIR,
+} from "../packages/host-runtime/src/server/worker-sandbox.ts";
 
 // The worker binds these two directories writable (#1626). ui-sdk does not
 // depend on core, so it names them itself; this keeps the two in step, and

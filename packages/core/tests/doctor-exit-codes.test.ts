@@ -40,10 +40,15 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
     const config = join(root, "brain.config.ts");
     const source = readFileSync(config, "utf8");
     const importLine = 'import { defineConfig } from "@schlessera/brain";\n';
-    writeFileSync(config, `const defineConfig = <T,>(value: T): T => value;\n${source.slice(importLine.length)}`);
+    writeFileSync(
+      config,
+      `const defineConfig = <T,>(value: T): T => value;\n${source.slice(importLine.length)}`,
+    );
     writeFileSync(
       join(root, ".mcp.json"),
-      JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+      JSON.stringify({
+        mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+      }),
     );
     git(root, "init", "-q", "-b", "main");
 
@@ -56,7 +61,7 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
         'if [ "$last" = install ]; then echo "simulated bun install failure" >&2; exit 1; fi',
         `exec '${process.execPath}' "$@"`,
         "",
-      ].join("\n")
+      ].join("\n"),
     );
     chmodSync(join(bin, "bun"), 0o755);
 
@@ -83,7 +88,7 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
         'if [ "$1 $2" = "mcp add" ]; then echo "simulated mcp add failure" >&2; exit 1; fi',
         "exit 0",
         "",
-      ].join("\n")
+      ].join("\n"),
     );
     chmodSync(join(bin, "claude"), 0o755);
 
@@ -103,14 +108,16 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
     const log = join(bin, "claude-calls.log");
     writeFileSync(
       join(bin, "claude"),
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\necho "daemon crashed" >&2\nexit 2\n`
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\necho "daemon crashed" >&2\nexit 2\n`,
     );
     chmodSync(join(bin, "claude"), 0o755);
 
     const env = { HOME: home, PATH: `${bin}:${keylessEnv(root).PATH}` };
     const res = await runCli(root, ["doctor", "--json"], env);
     expect(res.code, res.stderr).toBe(0);
-    const body = JSON.parse(res.stdout) as { checks: Array<{ id: string; status: string; detail: string; fix?: string }> };
+    const body = JSON.parse(res.stdout) as {
+      checks: Array<{ id: string; status: string; detail: string; fix?: string }>;
+    };
     const mcp = body.checks.find((c) => c.id === "mcp");
     expect(mcp).toBeDefined();
     expect(mcp!.status).toBe("warn");
@@ -146,7 +153,7 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
         "esac",
         `exec "${REAL_GIT}" "$@"`,
         "",
-      ].join("\n")
+      ].join("\n"),
     );
     chmodSync(join(bin, "git"), 0o755);
 
@@ -162,20 +169,25 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
     temps.push(root);
     writeFileSync(
       join(root, ".mcp.json"),
-      JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+      JSON.stringify({
+        mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+      }),
     );
     git(root, "init", "-q", "-b", "main");
     git(root, "remote", "add", "origin", "https://example.invalid/ithaca/voyage.git");
 
     const bin = tempDir("odysseus-hanging-gh-");
-    writeFileSync(join(bin, "gh"), "#!/bin/sh\nsleep 2\nprintf '{\"visibility\":\"PRIVATE\"}\\n'\n");
+    writeFileSync(join(bin, "gh"), '#!/bin/sh\nsleep 2\nprintf \'{"visibility":"PRIVATE"}\\n\'\n');
     chmodSync(join(bin, "gh"), 0o755);
     process.env.PATH = `${bin}:${ORIGINAL_PATH}`;
 
     // Verify doctor passes a bounded timeout to Bun.spawnSync for `gh repo view`.
     let seenTimeout: unknown;
     const orig = Bun.spawnSync;
-    const spy = spyOn(Bun, "spawnSync").mockImplementation(((cmd: unknown, opts?: Record<string, unknown>) => {
+    const spy = spyOn(Bun, "spawnSync").mockImplementation(((
+      cmd: unknown,
+      opts?: Record<string, unknown>,
+    ) => {
       if (Array.isArray(cmd) && cmd[0] === "gh") {
         seenTimeout = opts?.timeout;
         return {
@@ -186,7 +198,10 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
           stderr: Buffer.alloc(0),
         } as unknown as ReturnType<typeof Bun.spawnSync>;
       }
-      return orig(cmd as Parameters<typeof Bun.spawnSync>[0], opts as Parameters<typeof Bun.spawnSync>[1]);
+      return orig(
+        cmd as Parameters<typeof Bun.spawnSync>[0],
+        opts as Parameters<typeof Bun.spawnSync>[1],
+      );
     }) as typeof Bun.spawnSync);
     const logs: string[] = [];
     const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {

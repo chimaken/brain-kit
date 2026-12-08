@@ -20,7 +20,7 @@ const FALLBACK = "This command matches a pattern configured to require confirmat
 /** The default entry whose regex source is `source`, as shipped. */
 function defaultPattern(source: string): { pattern: string; effect: string } {
   const entry = DEFAULT_CONFIRM_BASH_PATTERNS.find(
-    (candidate) => typeof candidate === "object" && candidate.pattern === source
+    (candidate) => typeof candidate === "object" && candidate.pattern === source,
   );
   if (!entry || typeof entry !== "object") {
     throw new Error(`no default confirm pattern ${source} with an effect`);
@@ -97,7 +97,7 @@ describe("a deployment's own patterns", () => {
   test("bare strings still compile, still match, and get the fallback sentence", () => {
     const invalid: string[] = [];
     const compiled = compileConfirmPatterns([String.raw`\bdeploy\s+prod\b`], (source) =>
-      invalid.push(source)
+      invalid.push(source),
     );
     expect(invalid).toEqual([]);
     expect(compiled).toHaveLength(1);
@@ -109,14 +109,14 @@ describe("a deployment's own patterns", () => {
         input: { command: "deploy prod" },
         allowedTools: new Set(["bash"]),
         confirmPatterns: compiled,
-      })
+      }),
     ).toEqual({ kind: "command", reason: FALLBACK });
   });
 
   test("the new form carries its effect into the approval", () => {
     const compiled = compileConfirmPatterns(
       [{ pattern: String.raw`\bdeploy\s+prod\b`, effect: "ship this build to production" }],
-      () => {}
+      () => {},
     );
     expect(
       decideToolPermission({
@@ -125,14 +125,14 @@ describe("a deployment's own patterns", () => {
         input: { command: "deploy prod" },
         allowedTools: new Set(["bash"]),
         confirmPatterns: compiled,
-      })
+      }),
     ).toEqual({ kind: "command", reason: "ship this build to production" });
   });
 
   test("the first matching pattern names the effect", () => {
     const compiled = compileConfirmPatterns(
       [String.raw`\bdeploy\b`, { pattern: String.raw`\bprod\b`, effect: "touch production" }],
-      () => {}
+      () => {},
     );
     // Order is the deployment's: a bare string first means the fallback.
     expect(
@@ -142,7 +142,7 @@ describe("a deployment's own patterns", () => {
         input: { command: "deploy prod" },
         allowedTools: new Set(["bash"]),
         confirmPatterns: compiled,
-      })?.reason
+      })?.reason,
     ).toBe(FALLBACK);
   });
 
@@ -153,7 +153,7 @@ describe("a deployment's own patterns", () => {
         { pattern: "(unclosed", effect: "never shown" },
         { pattern: String.raw`\bok\b`, effect: "fine" },
       ],
-      (source, message) => invalid.push([source, message])
+      (source, message) => invalid.push([source, message]),
     );
     expect(invalid.map(([source]) => source)).toEqual(["(unclosed"]);
     expect(compiled).toHaveLength(1);
@@ -165,7 +165,7 @@ describe("a deployment's own patterns", () => {
         input: { command: "ok" },
         allowedTools: new Set(["bash"]),
         confirmPatterns: compiled,
-      })
+      }),
     ).toEqual({ kind: "command", reason: "fine" });
     expect(compiled.some((pattern) => pattern.test("git push --force"))).toBe(false);
   });
@@ -176,7 +176,7 @@ describe("a deployment's own patterns", () => {
     expect(() => {
       try {
         compileConfirmPatterns(["(", { pattern: "[", effect: "never shown" }], (source, message) =>
-          invalid.push([source, message])
+          invalid.push([source, message]),
         );
       } catch (error) {
         failure = error as Error;
@@ -206,7 +206,7 @@ describe("a deployment's own patterns", () => {
         { pattern: 42, effect: "not a string" } as never,
         String.raw`\bok\b`,
       ],
-      (source) => invalid.push(source)
+      (source) => invalid.push(source),
     );
     expect(compiled).toHaveLength(1);
     expect(compiled[0]!.test("ok")).toBe(true);
@@ -219,8 +219,8 @@ describe("a deployment's own patterns", () => {
     expect(() =>
       compileConfirmPatterns(
         [{ effect: "no pattern" } as never, { pattern: 42 } as never],
-        (source) => invalid.push(source)
-      )
+        (source) => invalid.push(source),
+      ),
     ).toThrow(/no valid/i);
     expect(invalid).toEqual(["undefined", "42"]);
   });

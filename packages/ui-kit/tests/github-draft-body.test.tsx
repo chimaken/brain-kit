@@ -25,7 +25,19 @@ function draw(element: ReactElement): Document {
 const LONG = `${"The tally of the wine store, night by night. ".repeat(Math.ceil((BODY_MAX_CHARS + 5_000) / 45))}THE-LAST-LINE`;
 
 const pr = (p: { preview?: boolean }) => (
-  <GitHubPullRequest state="open" repo="ithaca/hall" number={412} title="Sign the cellar key log" author={telemachus} headRef="key-log" baseRef="main" reviews={null} checks={null} body={LONG} {...p} />
+  <GitHubPullRequest
+    state="open"
+    repo="ithaca/hall"
+    number={412}
+    title="Sign the cellar key log"
+    author={telemachus}
+    headRef="key-log"
+    baseRef="main"
+    reviews={null}
+    checks={null}
+    body={LONG}
+    {...p}
+  />
 );
 
 describe("a draft body", () => {
@@ -34,7 +46,15 @@ describe("a draft body", () => {
   });
 
   test("the W1 issue preview renders all of it, with no Truncated note", () => {
-    const doc = draw(<GitHubIssue state="open" repo="ithaca/hall" title="Cellar key log is not signed after dusk" body={LONG} posting={{ status: "preview" }} />);
+    const doc = draw(
+      <GitHubIssue
+        state="open"
+        repo="ithaca/hall"
+        title="Cellar key log is not signed after dusk"
+        body={LONG}
+        posting={{ status: "preview" }}
+      />,
+    );
     expect(doc.body.textContent, "W1_PREVIEW_WHOLE_BODY").toContain("THE-LAST-LINE");
     expect(doc.body.textContent, "W1_PREVIEW_NO_TRUNCATED_NOTE").not.toContain("Truncated");
   });
@@ -49,7 +69,16 @@ describe("a draft body", () => {
 
 describe("a read body keeps its bound", () => {
   test("an issue as read is cut at the bound and says so", () => {
-    const doc = draw(<GitHubIssue state="open" repo="ithaca/hall" number={388} title="Suitors keep draining the wine store" author={telemachus} body={LONG} />);
+    const doc = draw(
+      <GitHubIssue
+        state="open"
+        repo="ithaca/hall"
+        number={388}
+        title="Suitors keep draining the wine store"
+        author={telemachus}
+        body={LONG}
+      />,
+    );
     expect(doc.body.textContent, "ISSUE_READ_BOUND").not.toContain("THE-LAST-LINE");
     expect(doc.body.textContent, "ISSUE_READ_TRUNCATED_NOTE").toContain("Truncated");
   });

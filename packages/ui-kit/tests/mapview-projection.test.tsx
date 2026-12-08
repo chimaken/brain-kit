@@ -106,14 +106,19 @@ describe("step", () => {
  * wide. Multiplying back by the box is the same number in a different unit, so
  * every expectation below is the projection's own arithmetic, unchanged.
  */
-function pinPositions(html: string, width: number, height: number): { left: number; top: number }[] {
+function pinPositions(
+  html: string,
+  width: number,
+  height: number,
+): { left: number; top: number }[] {
   // The transform is no longer a fixed `translate(-50%,-50%)`: the row is
   // offset by half a dot so that THE DOT sits on the coordinate rather than the
   // row's centre, and the offset differs when the row is reversed. `left`/`top`
   // are the projected anchor either way, which is what these tests check.
-  return [...html.matchAll(/left:([\d.]+)%;top:([\d.]+)%;transform:translate\(/g)].map(
-    (m) => ({ left: (Number(m[1]) / 100) * width, top: (Number(m[2]) / 100) * height }),
-  );
+  return [...html.matchAll(/left:([\d.]+)%;top:([\d.]+)%;transform:translate\(/g)].map((m) => ({
+    left: (Number(m[1]) / 100) * width,
+    top: (Number(m[2]) / 100) * height,
+  }));
 }
 
 /**
@@ -187,8 +192,7 @@ describe("the rendered projection", () => {
     // Down comes from the same two pins. Over 0.014 degrees the mercator warp
     // is far below the tolerance, and it needs no graticule label — the strait
     // only renders one, because the collision guard suppresses the other.
-    const down =
-      ((CHARYBDIS.lat - SCYLLA.lat) / (pins[0].top - pins[1].top)) * 111320;
+    const down = ((CHARYBDIS.lat - SCYLLA.lat) / (pins[0].top - pins[1].top)) * 111320;
 
     expect(down / across).toBeCloseTo(1, 2);
   });
@@ -218,7 +222,16 @@ describe("the rendered projection", () => {
 
     // At the strait's own scale they are 175px apart and both draw, with meta.
     const near = renderToStaticMarkup(
-      <MapView width={330} height={170} spanKm={9} pins={[{ ...SCYLLA, label: "Scylla", meta: "east" }, { ...CHARYBDIS, label: "Charybdis", meta: "west" }]} paths={[]} />,
+      <MapView
+        width={330}
+        height={170}
+        spanKm={9}
+        pins={[
+          { ...SCYLLA, label: "Scylla", meta: "east" },
+          { ...CHARYBDIS, label: "Charybdis", meta: "west" },
+        ]}
+        paths={[]}
+      />,
     );
     expect(pinPositions(near, 330, 170)).toHaveLength(2);
     // Scylla sits at x=252.9 of 330 — past 70% of the width, where the label
@@ -229,7 +242,17 @@ describe("the rendered projection", () => {
     expect(near).toContain("west");
     // `clusterPx` is the caller's: at 200px the strait pair clusters too.
     const forced = renderToStaticMarkup(
-      <MapView width={330} height={170} spanKm={9} clusterPx={200} pins={[{ ...SCYLLA, label: "Scylla" }, { ...CHARYBDIS, label: "Charybdis" }]} paths={[]} />,
+      <MapView
+        width={330}
+        height={170}
+        spanKm={9}
+        clusterPx={200}
+        pins={[
+          { ...SCYLLA, label: "Scylla" },
+          { ...CHARYBDIS, label: "Charybdis" },
+        ]}
+        paths={[]}
+      />,
     );
     expect(pinPositions(forced, 330, 170)).toHaveLength(1);
   });
@@ -246,8 +269,7 @@ describe("the rendered projection", () => {
     // Independently: the rendered bbox spans (me - mw) degrees over 330px.
     // Recover it from the two pin x-positions, whose longitudes we know.
     const pins = pinPositions(strait, 330, 170);
-    const degPerPx =
-      (SCYLLA.lon - CHARYBDIS.lon) / (pins[0].left - pins[1].left);
+    const degPerPx = (SCYLLA.lon - CHARYBDIS.lon) / (pins[0].left - pins[1].left);
     const midLat = (SCYLLA.lat + CHARYBDIS.lat) / 2;
     const metresPerPx = degPerPx * 111320 * Math.cos((midLat * Math.PI) / 180);
     expect(barPx! * metresPerPx).toBeCloseTo(2000, -1.5);
@@ -297,7 +319,15 @@ describe("the rendered projection", () => {
           { ...SCYLLA, label: "Scylla" },
           { ...CHARYBDIS, label: "Charybdis" },
         ]}
-        paths={[{ coords: [[SCYLLA.lon, SCYLLA.lat], [CHARYBDIS.lon, CHARYBDIS.lat]], tone: "amber" }]}
+        paths={[
+          {
+            coords: [
+              [SCYLLA.lon, SCYLLA.lat],
+              [CHARYBDIS.lon, CHARYBDIS.lat],
+            ],
+            tone: "amber",
+          },
+        ]}
       />,
     );
     // The polyline's two points are the two pins' own positions, to 1dp.
@@ -380,7 +410,9 @@ describe("the accuracy ring", () => {
   // and the scale bar at 111.32 — which is 3.768 m/px per kilometre of span.
   // Every expectation below is that arithmetic, done by hand.
   const ithaca = (props: { spanKm?: number; accuracyM?: number }) =>
-    renderToStaticMarkup(<MapView width={330} height={170} pins={[{ ...ITHACA, label: "Vathy" }]} {...props} />);
+    renderToStaticMarkup(
+      <MapView width={330} height={170} pins={[{ ...ITHACA, label: "Vathy" }]} {...props} />,
+    );
 
   test("the span is max(spanKm, 6 × accuracyM) — a max, not a branch", () => {
     // 1000 m of uncertainty widens the 1.6 km default to 6 km: 22.61 m/px,
@@ -435,8 +467,24 @@ describe("the accuracy ring", () => {
         height={170}
         accuracyM={500}
         pins={[{ ...ITHACA, label: "Vathy" }]}
-        land={{ rings: [[[20.7, 38.36], [20.74, 38.36], [20.74, 38.37], [20.7, 38.36]]] }}
-        paths={[{ coords: [[20.71, 38.36], [20.73, 38.37]] }]}
+        land={{
+          rings: [
+            [
+              [20.7, 38.36],
+              [20.74, 38.36],
+              [20.74, 38.37],
+              [20.7, 38.36],
+            ],
+          ],
+        }}
+        paths={[
+          {
+            coords: [
+              [20.71, 38.36],
+              [20.73, 38.37],
+            ],
+          },
+        ]}
       />,
     );
     const at = (needle: string) => mapSvg(html).indexOf(needle);
@@ -444,7 +492,7 @@ describe("the accuracy ring", () => {
       expect(at(layer), `the ${layer} layer is drawn`).toBeGreaterThan(-1);
     }
     expect(at("<line")).toBeLessThan(at("<circle"));
-    expect(at("fill-rule=\"evenodd\"")).toBeLessThan(at("<circle"));
+    expect(at('fill-rule="evenodd"')).toBeLessThan(at("<circle"));
     expect(at("<circle")).toBeLessThan(at("<polyline"));
   });
 });
@@ -460,16 +508,18 @@ describe("the accuracy ring", () => {
  */
 const probe = (scene: MapScene, points: [number, number][]) => {
   const html = renderToStaticMarkup(
-    <MapView
-      {...scene}
-      paths={points.map((point) => ({ coords: [point, point] }))}
-    />,
+    <MapView {...scene} paths={points.map((point) => ({ coords: [point, point] }))} />,
   );
   const d = html.match(/fill-rule="evenodd"[^>]*\bd="([^"]+)"|d="([^"]+)"[^>]*fill-rule="evenodd"/);
   const rings = (d?.[1] ?? d?.[2] ?? "")
     .split("M")
     .filter(Boolean)
-    .map((ring) => ring.replace(/Z$/, "").split("L").map((pair) => pair.split(",").map(Number) as [number, number]));
+    .map((ring) =>
+      ring
+        .replace(/Z$/, "")
+        .split("L")
+        .map((pair) => pair.split(",").map(Number) as [number, number]),
+    );
   // `[-\d.]`, not `[\d.]`: the rings are not clipped to the viewport, so a
   // projected coordinate outside it is negative and a digits-only pattern
   // silently skips that probe rather than failing.
@@ -535,13 +585,19 @@ describe("the card", () => {
   test("is capped at 420 by default, and `maxWidth` moves the cap", () => {
     const html = renderToStaticMarkup(<MapView width={330} pins={[{ ...ITHACA }]} />);
     expect(html).toContain("width:100%;max-width:420px");
-    const wider = renderToStaticMarkup(<MapView width={330} maxWidth={560} pins={[{ ...ITHACA }]} />);
+    const wider = renderToStaticMarkup(
+      <MapView width={330} maxWidth={560} pins={[{ ...ITHACA }]} />,
+    );
     expect(wider).toContain("width:100%;max-width:560px");
   });
 
   test("a `note` renders inside the card, under the foot row, and nothing renders without one", () => {
     const html = renderToStaticMarkup(
-      <MapView width={330} pins={[{ ...ITHACA, label: "Vathy" }]} note="The fix is the harbour front; the hall is a street back." />,
+      <MapView
+        width={330}
+        pins={[{ ...ITHACA, label: "Vathy" }]}
+        note="The fix is the harbour front; the hall is a street back."
+      />,
     );
     expect(html).toContain("The fix is the harbour front; the hall is a street back.");
     // After the foot row's `meta`, which is the last thing the row renders,
@@ -550,7 +606,9 @@ describe("the card", () => {
     expect(html.indexOf("628 km")).toBeLessThan(html.indexOf("The fix is the harbour front"));
     expect(html.endsWith("</div></div>")).toBe(true);
     expect(html).toContain("font:400 11.5px/1.55");
-    const bare = renderToStaticMarkup(<MapView width={330} pins={[{ ...ITHACA, label: "Vathy" }]} />);
+    const bare = renderToStaticMarkup(
+      <MapView width={330} pins={[{ ...ITHACA, label: "Vathy" }]} />,
+    );
     expect(bare).not.toContain("11.5px");
   });
 });

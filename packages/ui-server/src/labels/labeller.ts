@@ -148,7 +148,8 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
       "Calls made to the host's label model, by outcome. Each is also a `pill label` Activity run, priced when the provider reports usage and the host declares billing.",
   });
   const fallbacks: Counter | undefined = deps.meter?.createCounter("brain.labeller.fallbacks", {
-    description: "Label asks that kept their fallback without an answer: timed out, or skipped while the labeller was busy.",
+    description:
+      "Label asks that kept their fallback without an answer: timed out, or skipped while the labeller was busy.",
   });
   // Answers by text hash, oldest first; a re-read moves an entry to the end.
   const cache = new Map<string, string | null>();
@@ -166,7 +167,8 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
     if (failedItems.has(item)) return;
     failedItems.add(item);
     // Bounded like the cache: a long-lived host forgets old items.
-    if (failedItems.size > LABEL_CACHE_ENTRIES) failedItems.delete(failedItems.values().next().value!);
+    if (failedItems.size > LABEL_CACHE_ENTRIES)
+      failedItems.delete(failedItems.values().next().value!);
     deps.log?.emit({
       severityText: "WARN",
       body: "pill label unavailable; the pill keeps its fallback",
@@ -205,7 +207,9 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
   };
   // Runs commit in call order, off the event loop for the hosted store (#2814).
   const writes = deps.activity ? orderedWrites(deps.activity.store, notRecorded) : undefined;
-  const guardActivity = (write: (store: Pick<AwaitableActivityStore, "startSpan" | "endSpan" | "rollupRun">) => void) => {
+  const guardActivity = (
+    write: (store: Pick<AwaitableActivityStore, "startSpan" | "endSpan" | "rollupRun">) => void,
+  ) => {
     if (!deps.activity || !writes) return;
     try {
       write(writes.store);
@@ -219,7 +223,7 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
   /** Open the call's run as it reaches the provider. */
   const startRun = (sessionId: string | undefined): string => {
     const runId = `label-${crypto.randomUUID()}`;
-    guardActivity(store => {
+    guardActivity((store) => {
       store.startSpan({
         spanId: `${runId}:root`,
         runId,
@@ -239,11 +243,18 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
    * $0 whatever its tokens, so a call that reported nothing would otherwise
    * read as free rather than unknown.
    */
-  const endRun = (runId: string, outcome: SpanOutcome, completion?: Omit<LabelCompletion, "text">) => {
-    guardActivity(store => {
+  const endRun = (
+    runId: string,
+    outcome: SpanOutcome,
+    completion?: Omit<LabelCompletion, "text">,
+  ) => {
+    guardActivity((store) => {
       const usage = reportedUsage(completion?.usage);
-      const model = typeof completion?.model === "string" && completion.model ? completion.model : undefined;
-      const spanUsage: SpanUsage | undefined = usage ? { ...usage, ...(model ? { model } : {}) } : undefined;
+      const model =
+        typeof completion?.model === "string" && completion.model ? completion.model : undefined;
+      const spanUsage: SpanUsage | undefined = usage
+        ? { ...usage, ...(model ? { model } : {}) }
+        : undefined;
       store.endSpan(`${runId}:root`, {
         outcome,
         ...(spanUsage ? { usage: spanUsage } : {}),
@@ -257,7 +268,9 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
   };
 
   /** One provider call: `completeWithUsage` when the provider has it. */
-  const ask = async (req: LabelCompletionRequest): Promise<{ raw: unknown; completion?: Omit<LabelCompletion, "text"> }> => {
+  const ask = async (
+    req: LabelCompletionRequest,
+  ): Promise<{ raw: unknown; completion?: Omit<LabelCompletion, "text"> }> => {
     if (typeof provider.completeWithUsage === "function") {
       const answer = await provider.completeWithUsage(req);
       return { raw: answer?.text, completion: { usage: answer?.usage, model: answer?.model } };
@@ -282,7 +295,10 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
 
   function fly(hash: string, text: string, sessionId: string | undefined): Flight {
     // Its first asker counts before the call can start, so it does start.
-    const flight: Flight = { askers: 1, done: Promise.resolve({ outcome: "timeout", label: null }) };
+    const flight: Flight = {
+      askers: 1,
+      done: Promise.resolve({ outcome: "timeout", label: null }),
+    };
     inFlight.set(hash, flight);
     flight.done = slot(async (): Promise<CallResult> => {
       let runId: string | undefined;
@@ -344,7 +360,8 @@ export function createLabeller(deps: CreateLabellerDeps): Labeller {
       ]);
       clearTimeout(timer);
       flight.askers--;
-      if (result.outcome === "timeout") fallbacks?.add(1, { outcome: "timeout", provider: provider.id });
+      if (result.outcome === "timeout")
+        fallbacks?.add(1, { outcome: "timeout", provider: provider.id });
       if (!result.label) reportOnce(item, result.outcome, result.err);
       return result.label;
     },
@@ -367,6 +384,8 @@ function reportedUsage(usage: LabelCompletionUsage | undefined): LabelCompletion
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     ...(usage.cacheReadTokens !== undefined ? { cacheReadTokens: usage.cacheReadTokens } : {}),
-    ...(usage.cacheCreationTokens !== undefined ? { cacheCreationTokens: usage.cacheCreationTokens } : {}),
+    ...(usage.cacheCreationTokens !== undefined
+      ? { cacheCreationTokens: usage.cacheCreationTokens }
+      : {}),
   };
 }

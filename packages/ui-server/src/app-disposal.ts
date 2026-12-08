@@ -11,27 +11,64 @@
  */
 const APP_DISPOSAL_ORDER = [
   // Synchronous signals, back to back before the first await.
-  "closing", "cancellation", "request-bodies",
+  "closing",
+  "cancellation",
+  "request-bodies",
   // Cancel turn work, then the owners an HTTP handler may be waiting on.
-  "turns", "storage-sampling", "storage-removal", "storage-maintenance", "inbox",
-  "requests", "host", "dialogue", "turn-tasks",
+  "turns",
+  "storage-sampling",
+  "storage-removal",
+  "storage-maintenance",
+  "inbox",
+  "requests",
+  "host",
+  "dialogue",
+  "turn-tasks",
   // Users of turns and of the policy writer, once turns have ended.
-  "web-tools", "sync-policy-reviews", "apify-edits", "trust-settings",
-  "compute", "subscription", "intake", "storage", "storage-history-flush", "storage-history",
-  "scratch-prune", "scratch-pins", "code-history", "reverts",
+  "web-tools",
+  "sync-policy-reviews",
+  "apify-edits",
+  "trust-settings",
+  "compute",
+  "subscription",
+  "intake",
+  "storage",
+  "storage-history-flush",
+  "storage-history",
+  "scratch-prune",
+  "scratch-pins",
+  "code-history",
+  "reverts",
   // An index flush hands its causing turns to the keyed refresh.
-  "index-batch", "keyed-reindex", "governed-turns", "journal",
-  "reference-worktrees", "reference-sources", "apify",
+  "index-batch",
+  "keyed-reindex",
+  "governed-turns",
+  "journal",
+  "reference-worktrees",
+  "reference-sources",
+  "apify",
   // The native lease closes before host execution and the database.
-  "native-leases", "ephemeral-state", "execution-gate",
-  "activity", "attachment-sweep", "host-execution", "unqualified-log",
+  "native-leases",
+  "ephemeral-state",
+  "execution-gate",
+  "activity",
+  "attachment-sweep",
+  "host-execution",
+  "unqualified-log",
   // Consumers have drained; the shared write connection closes before its reader.
-  "writer", "db", "owner-continuity", "grace",
+  "writer",
+  "db",
+  "owner-continuity",
+  "grace",
 ] as const;
 
 type AppDisposalStep = (typeof APP_DISPOSAL_ORDER)[number];
 
-const SYNCHRONOUS: ReadonlySet<AppDisposalStep> = new Set<AppDisposalStep>(["closing", "cancellation", "request-bodies"]);
+const SYNCHRONOUS: ReadonlySet<AppDisposalStep> = new Set<AppDisposalStep>([
+  "closing",
+  "cancellation",
+  "request-bodies",
+]);
 
 interface AppDisposal {
   /** Register a step's disposer; each step is owned once. */
@@ -47,20 +84,34 @@ export function createAppDisposal(): AppDisposal {
   const steps = new Map<AppDisposalStep, () => unknown>();
   return {
     own(step, dispose) {
-      if (steps.has(step)) throw new Error(`The application disposal step ${step} is already owned.`);
+      if (steps.has(step))
+        throw new Error(`The application disposal step ${step} is already owned.`);
       steps.set(step, dispose);
     },
     async dispose() {
       const owned = new Map(steps);
       steps.clear();
       const failures: unknown[] = [];
-      const failed = (error: unknown) => { if (!failures.includes(error)) failures.push(error); };
-      const attempt = async (run: () => unknown) => { try { await run(); } catch (error) { failed(error); } };
+      const failed = (error: unknown) => {
+        if (!failures.includes(error)) failures.push(error);
+      };
+      const attempt = async (run: () => unknown) => {
+        try {
+          await run();
+        } catch (error) {
+          failed(error);
+        }
+      };
       for (const step of APP_DISPOSAL_ORDER) {
         const run = owned.get(step);
         if (!run) continue;
-        if (SYNCHRONOUS.has(step)) { try { run(); } catch (error) { failed(error); } }
-        else await attempt(run);
+        if (SYNCHRONOUS.has(step)) {
+          try {
+            run();
+          } catch (error) {
+            failed(error);
+          }
+        } else await attempt(run);
       }
       return failures;
     },

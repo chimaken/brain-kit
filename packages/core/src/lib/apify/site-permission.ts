@@ -46,7 +46,10 @@ function abortable<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return pending;
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(signal.reason ?? new Error("aborted"));
-    if (signal.aborted) { abort(); return; }
+    if (signal.aborted) {
+      abort();
+      return;
+    }
     signal.addEventListener("abort", abort, { once: true });
     pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
   });
@@ -57,12 +60,21 @@ function abortable<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
  * robots.txt allows it; rejects when the turn is aborted, which the run
  * service treats as a refusal.
  */
-export function createApifySitePermission(options: ApifySitePermissionOptions = {}): ApifySitePermission {
+export function createApifySitePermission(
+  options: ApifySitePermissionOptions = {},
+): ApifySitePermission {
   let robots: Promise<{ cache: RobotsCache; userAgent: string }> | undefined;
   return async (url, signal) => {
     signal?.throwIfAborted();
-    robots ??= Promise.all([import("@schlessera/brain-scrape"), apifyRobotsUserAgent()]).then(([{ RobotsCache }, userAgent]) =>
-      ({ cache: new RobotsCache({ addressPolicy: options.addressPolicy ?? APIFY_ROBOTS_ADDRESS_POLICY, userAgent }), userAgent }));
+    robots ??= Promise.all([import("@schlessera/brain-scrape"), apifyRobotsUserAgent()]).then(
+      ([{ RobotsCache }, userAgent]) => ({
+        cache: new RobotsCache({
+          addressPolicy: options.addressPolicy ?? APIFY_ROBOTS_ADDRESS_POLICY,
+          userAgent,
+        }),
+        userAgent,
+      }),
+    );
     const { cache, userAgent } = await robots;
     const rules = await abortable(cache.forUrl(url), signal);
     return rules.isAllowed(url, userAgent);

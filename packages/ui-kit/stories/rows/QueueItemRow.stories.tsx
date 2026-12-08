@@ -57,7 +57,13 @@ export const States = meta.story({
 
 /** `claimed` is the one state that breathes: an agent is holding a lease. */
 export const Claimed = Default.extend({
-  args: { state: "claimed", subject: "index · omens/", meta: "lease 40s", note: "held by note-filer", link: undefined },
+  args: {
+    state: "claimed",
+    subject: "index · omens/",
+    meta: "lease 40s",
+    note: "held by note-filer",
+    link: undefined,
+  },
 });
 
 export const Failed = Default.extend({
@@ -103,7 +109,11 @@ export const Empty = Default.extend({ args: { view: "empty" } });
 export const ErrorState = Default.extend({ args: { view: "error", onStateAction: fn() } });
 
 export const EmptyOverridden = Default.extend({
-  args: { view: "empty", stateMessage: "Nothing claimed since landfall", stateDetail: "Last drain 06:40." },
+  args: {
+    view: "empty",
+    stateMessage: "Nothing claimed since landfall",
+    stateDetail: "Last drain 06:40.",
+  },
 });
 
 export const Retried = ErrorState.extend({
@@ -149,7 +159,12 @@ export const LoadingToReady = meta.story({
   render: () => (
     <Handoff
       render={(loading) => (
-        <QueueItemRow view={loading ? "loading" : "ready"} state="blocked" subject="edit · voyage/_index.md" meta="4m" />
+        <QueueItemRow
+          view={loading ? "loading" : "ready"}
+          state="blocked"
+          subject="edit · voyage/_index.md"
+          meta="4m"
+        />
       )}
     />
   ),

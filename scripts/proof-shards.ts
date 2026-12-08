@@ -14,12 +14,20 @@ export function shardNumbers(domain: ShardedDomain): number[] {
  * the merge path's partition validation, the weight refresh and the workflow
  * guard read this table; the matrix and the divisor reach it through the
  * planner's `unit_shards` output. */
-export const UNIT_PARTITIONS = { base: 4, cadence: { confirmation: 8, "feedback-heavy": 8 } } as const;
-export const MAX_UNIT_PARTITIONS = Math.max(UNIT_PARTITIONS.base, ...Object.values(UNIT_PARTITIONS.cadence));
+export const UNIT_PARTITIONS = {
+  base: 4,
+  cadence: { confirmation: 8, "feedback-heavy": 8 },
+} as const;
+export const MAX_UNIT_PARTITIONS = Math.max(
+  UNIT_PARTITIONS.base,
+  ...Object.values(UNIT_PARTITIONS.cadence),
+);
 
 export function unitPartitionLimit(cadence: string | undefined): number {
   const wide: Readonly<Record<string, number>> = UNIT_PARTITIONS.cadence;
-  return cadence !== undefined && Object.hasOwn(wide, cadence) ? wide[cadence]! : UNIT_PARTITIONS.base;
+  return cadence !== undefined && Object.hasOwn(wide, cadence)
+    ? wide[cadence]!
+    : UNIT_PARTITIONS.base;
 }
 
 /** Partition numbers for an inventory of `files` test files: never more
@@ -27,7 +35,8 @@ export function unitPartitionLimit(cadence: string | undefined): number {
  * passes no count and takes the cadence's cap. */
 export function unitPartitions(cadence: string | undefined, files?: number): number[] {
   const limit = unitPartitionLimit(cadence);
-  if (files !== undefined && !(Number.isSafeInteger(files) && files >= 1)) throw new Error("Empty selected unit inventory");
+  if (files !== undefined && !(Number.isSafeInteger(files) && files >= 1))
+    throw new Error("Empty selected unit inventory");
   return Array.from({ length: Math.min(limit, files ?? limit) }, (_, index) => index + 1);
 }
 
@@ -49,7 +58,13 @@ export function unitPartitions(cadence: string | undefined, files?: number): num
  * so a watchdog trips on a hang and not on the load. One hung test waiting out
  * its scaled cap after a full capacity must still fit the step limit. Basis:
  * docs/decisions/ci-utility.md, "Test watchdogs are a worst-case catch-all". */
-export const DETERMINISM_PARTITIONS = { capacitySeconds: 300, max: 10, stepMinutes: 40, loadRatio: 6.84, deadlineFactor: 8 } as const;
+export const DETERMINISM_PARTITIONS = {
+  capacitySeconds: 300,
+  max: 10,
+  stepMinutes: 40,
+  loadRatio: 6.84,
+  deadlineFactor: 8,
+} as const;
 
 /** `browser_determinism` partitions (#4163): the one owner of one job's
  * capacity, the most partitions a selection may use, the proof step's limit
@@ -65,4 +80,11 @@ export const DETERMINISM_PARTITIONS = { capacitySeconds: 300, max: 10, stepMinut
  * load before merge". `deadlineFactor` is the smallest integer at least 15%
  * above the measured ratio: Vitest defaults and in-spec watchdogs scale by
  * it only inside this deliberately loaded job (#4192). */
-export const BROWSER_DETERMINISM_PARTITIONS = { capacitySeconds: 300, max: 15, stepMinutes: 20, loadRatio: 1.8, unweightedSeconds: 10, deadlineFactor: 3 } as const;
+export const BROWSER_DETERMINISM_PARTITIONS = {
+  capacitySeconds: 300,
+  max: 15,
+  stepMinutes: 20,
+  loadRatio: 1.8,
+  unweightedSeconds: 10,
+  deadlineFactor: 3,
+} as const;

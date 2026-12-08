@@ -16,7 +16,8 @@ export function NetworkApprovalReceipts() {
             ? receipt.reason
             : receipt.state === "granted"
               ? defaultNetworkOutcomeLabel("granted", receipt.originLabel, receipt.scope)
-              : receipt.reason || defaultNetworkOutcomeLabel(receipt.state, receipt.originLabel, receipt.scope);
+              : receipt.reason ||
+                defaultNetworkOutcomeLabel(receipt.state, receipt.originLabel, receipt.scope);
         return (
           <div key={receipt.id} data-network-receipt-id={receipt.toolUseId}>
             <NetworkApprovalCard

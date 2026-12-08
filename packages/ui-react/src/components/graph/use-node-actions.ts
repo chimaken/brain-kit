@@ -28,8 +28,8 @@ export function useNodeActions(node: GraphNodePayload) {
   const setMode = useGraphStore((s) => s.setMode);
   const setLocalParams = useGraphStore((s) => s.setLocalParams);
   const expandNode = useGraphStore((s) => s.expandNode);
-  const expansion = useGraphStore(s => s.discoveryExpansion);
-  const expansionFor = useGraphStore(s => s.discoveryExpansionFor);
+  const expansion = useGraphStore((s) => s.discoveryExpansion);
+  const expansionFor = useGraphStore((s) => s.discoveryExpansionFor);
   const expansionAction = mode === "discovery" ? expansionFor(node) : null;
 
   const isVirtual = node.virtual === true;
@@ -37,17 +37,25 @@ export function useNodeActions(node: GraphNodePayload) {
   return {
     canOpen: !isVirtual,
     canFocus: !isVirtual && (mode !== "local" || node.distance !== 0),
-    canExpand: !isVirtual && (mode === "discovery"
-      ? node.distance !== undefined && node.distance >= 0 && node.distance <= DISCOVERY_MAX_DEPTH
-      : mode === "local" && node.distance !== 0),
+    canExpand:
+      !isVirtual &&
+      (mode === "discovery"
+        ? node.distance !== undefined && node.distance >= 0 && node.distance <= DISCOVERY_MAX_DEPTH
+        : mode === "local" && node.distance !== 0),
     expandLoading: expansionAction?.loading ?? false,
     expandDisabled: expansionAction ? !expansionAction.enabled && !expansionAction.loading : false,
     expandReason: expansionAction?.error ?? expansionAction?.reason,
     expandError: expansionAction?.error,
     expandNeedsRefresh: expansionAction?.needsRefresh,
-    expandLabel: expansionAction?.loading ? "Expanding…" : expansionAction?.count
-      ? `Expand · ${expansionAction.count} note${expansionAction.count === 1 ? "" : "s"}` : "Expand",
-    expandName: mode === "discovery" ? `Expand ${node.title || node.path}${expansionAction?.count ? `, ${expansionAction.count} note${expansionAction.count === 1 ? "" : "s"} not shown` : ""}` : undefined,
+    expandLabel: expansionAction?.loading
+      ? "Expanding…"
+      : expansionAction?.count
+        ? `Expand · ${expansionAction.count} note${expansionAction.count === 1 ? "" : "s"}`
+        : "Expand",
+    expandName:
+      mode === "discovery"
+        ? `Expand ${node.title || node.path}${expansionAction?.count ? `, ${expansionAction.count} note${expansionAction.count === 1 ? "" : "s"} not shown` : ""}`
+        : undefined,
     expansionChoices: expansion.intents.length,
     open() {
       setFilePanelOpen(true);
@@ -62,12 +70,20 @@ export function useNodeActions(node: GraphNodePayload) {
       void expandNode(node.path);
     },
     retry() {
-      if (!expansionAction?.needsRefresh) { void expandNode(node.path); return; }
+      if (!expansionAction?.needsRefresh) {
+        void expandNode(node.path);
+        return;
+      }
       const before = root.stores.graph.getState();
       void (async () => {
         await before.fetchMeta(true);
         const current = root.stores.graph.getState();
-        if (current.mode !== before.mode || current.discovery.root !== before.discovery.root || current.discovery.maxDepth !== before.discovery.maxDepth) return;
+        if (
+          current.mode !== before.mode ||
+          current.discovery.root !== before.discovery.root ||
+          current.discovery.maxDepth !== before.discovery.maxDepth
+        )
+          return;
         await current.fetchScene();
       })();
     },

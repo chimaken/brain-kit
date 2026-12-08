@@ -18,12 +18,20 @@ let ownsDom = false;
  * file registers again before its tests through this.
  */
 export function registerPolicyVoiceDom(): void {
-  if (!GlobalRegistrator.isRegistered) { GlobalRegistrator.register(); ownsDom = true; }
+  if (!GlobalRegistrator.isRegistered) {
+    GlobalRegistrator.register();
+    ownsDom = true;
+  }
   if (!registered) {
     actEnvironment = Object.getOwnPropertyDescriptor(globalThis, ACT_ENVIRONMENT);
     registered = true;
   }
-  Object.defineProperty(globalThis, ACT_ENVIRONMENT, { configurable: true, enumerable: true, writable: true, value: true });
+  Object.defineProperty(globalThis, ACT_ENVIRONMENT, {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: true,
+  });
 }
 registerPolicyVoiceDom();
 

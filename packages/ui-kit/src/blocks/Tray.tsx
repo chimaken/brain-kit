@@ -92,7 +92,10 @@ export const Tray = forwardRef<HTMLButtonElement, TrayProps>(function Tray(
         }}
       >
         {swatch ? (
-          <span aria-hidden="true" style={{ flex: "none", width: 8, height: 8, borderRadius: 999, background: swatch }} />
+          <span
+            aria-hidden="true"
+            style={{ flex: "none", width: 8, height: 8, borderRadius: 999, background: swatch }}
+          />
         ) : icon ? (
           <Icon icon={icon} size={13} color={accent.neutral.ink} />
         ) : null}

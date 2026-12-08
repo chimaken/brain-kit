@@ -24,7 +24,8 @@ export const SUPERSEDED_FACTOR = 0.85;
  */
 export function supersedesTargets(value: unknown): string[] | null {
   if (value === undefined) return [];
-  const entries = typeof value === "string" ? [value] : Array.isArray(value) && value.length > 0 ? value : null;
+  const entries =
+    typeof value === "string" ? [value] : Array.isArray(value) && value.length > 0 ? value : null;
   if (!entries) return null;
   const targets: string[] = [];
   for (const entry of entries) {

@@ -1,10 +1,34 @@
 /** Immutable configuration execution inputs. No git, imports, links followed or shared inodes. */
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync,
-  readlinkSync, readSync, rmdirSync, unlinkSync, symlinkSync, writeSync, chmodSync, fchmodSync, ftruncateSync, futimesSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readlinkSync,
+  readSync,
+  rmdirSync,
+  unlinkSync,
+  symlinkSync,
+  writeSync,
+  chmodSync,
+  fchmodSync,
+  ftruncateSync,
+  futimesSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { WorkerStateError } from "../../src/server/worker-state-budget.js";
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/server";
-import { launchAgentWorker, prepareWorkerSandbox, type WorkerLaunch } from "../../src/server/worker-launcher.js";
+import {
+  launchAgentWorker,
+  prepareWorkerSandbox,
+  type WorkerLaunch,
+} from "../../src/server/worker-launcher.js";
 import type { MaintenanceHost } from "../../src/server/maintenance-worker.js";
 import type { PreparedWorkerOutput } from "../../src/server/worker-native-output.js";
 import { prepareWorkerOutput } from "./worker-copy-output.js";
@@ -39,13 +63,21 @@ function removePrivateView(owner: string): void {
       const path = at(fd, name);
       if (lstatSync(path).isDirectory()) {
         const child = openSync(path, flags);
-        try { empty(child); } finally { closeSync(child); }
+        try {
+          empty(child);
+        } finally {
+          closeSync(child);
+        }
         rmdirSync(path);
       } else unlinkSync(path);
     }
   }
   const fd = openSync(owner, flags);
-  try { empty(fd); } finally { closeSync(fd); }
+  try {
+    empty(fd);
+  } finally {
+    closeSync(fd);
+  }
   rmdirSync(owner);
 }
 
@@ -81,17 +113,42 @@ function createStartupInputStorage(): WorkerStartupStorage {
   if (!python) throw new Error("python3 is required for immutable startup input crash cleanup");
   const root = mkdtempSync("/tmp/brain-startup-input-");
   let keeper: ReturnType<typeof Bun.spawn<"pipe", "ignore", "ignore">>;
-  try { keeper = Bun.spawn([python, "-I", "-S", "-c", INPUT_CLEANUP, root], { env: {}, stdin: "pipe", stdout: "ignore", stderr: "ignore" }); }
-  catch (error) { removePrivateView(root); throw error; }
-  let refs = 0, removed = false;
-  return { root, cleanupPid: keeper.pid,
-    retain() { if (removed) throw new Error("startup input storage is closed"); refs++; },
-    release() { if (removed || --refs > 0) return; removed = true;
-      try { removePrivateView(root); } finally { keeper.stdin.end(); } },
+  try {
+    keeper = Bun.spawn([python, "-I", "-S", "-c", INPUT_CLEANUP, root], {
+      env: {},
+      stdin: "pipe",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+  } catch (error) {
+    removePrivateView(root);
+    throw error;
+  }
+  let refs = 0,
+    removed = false;
+  return {
+    root,
+    cleanupPid: keeper.pid,
+    retain() {
+      if (removed) throw new Error("startup input storage is closed");
+      refs++;
+    },
+    release() {
+      if (removed || --refs > 0) return;
+      removed = true;
+      try {
+        removePrivateView(root);
+      } finally {
+        keeper.stdin.end();
+      }
+    },
   };
 }
 
-export function createFixtureWorkerStartupView(brain: string, options: { omitGit?: boolean; omitWritableAreas?: boolean; storage?: WorkerStartupStorage } = {}): WorkerStartupView {
+export function createFixtureWorkerStartupView(
+  brain: string,
+  options: { omitGit?: boolean; omitWritableAreas?: boolean; storage?: WorkerStartupStorage } = {},
+): WorkerStartupView {
   // /tmp is always masked in every worker; TMPDIR must not put an unmasked
   // alternate copy of the brain (including its secrets) on the host root.
   // Complete immutable inputs retain their existing 4 GiB copy guard; they
@@ -99,7 +156,12 @@ export function createFixtureWorkerStartupView(brain: string, options: { omitGit
   const storage = options.storage ?? createStartupInputStorage();
   storage.retain();
   let owner: string;
-  try { owner = mkdtempSync(`${storage.root}/startup-`); } catch (error) { storage.release(); throw error; }
+  try {
+    owner = mkdtempSync(`${storage.root}/startup-`);
+  } catch (error) {
+    storage.release();
+    throw error;
+  }
   const root = join(owner, "brain");
   let entries = 0;
   let bytes = 0;
@@ -107,7 +169,11 @@ export function createFixtureWorkerStartupView(brain: string, options: { omitGit
   const zeros = Buffer.alloc(buffer.length);
   const stamps: { parts: string[]; info: import("node:fs").Stats }[] = [];
   const same = (a: import("node:fs").Stats, b: import("node:fs").Stats) =>
-    a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.size === b.size &&
+    a.mtimeMs === b.mtimeMs &&
+    a.ctimeMs === b.ctimeMs;
   function copy(fd: number, destination: string, depth: number, parts: string[] = []): void {
     if (depth > 256) throw new Error("startup view exceeds the directory depth bound");
     const before = fstatSync(fd);
@@ -128,52 +194,75 @@ export function createFixtureWorkerStartupView(brain: string, options: { omitGit
       const info = lstatSync(source);
       // Git/configuration reader fixtures never execute or inspect staged area content.
       // The actual writable-area validator still inspects the original namespace.
-      if (options.omitWritableAreas && info.isDirectory() &&
-        (depth === 0 && name === "workspaces" || parts.join("/") === ".brain" && name === "scratch")) {
+      if (
+        options.omitWritableAreas &&
+        info.isDirectory() &&
+        ((depth === 0 && name === "workspaces") ||
+          (parts.join("/") === ".brain" && name === "scratch"))
+      ) {
         mkdirSync(target, { mode: info.mode & 0o777 });
         continue;
       }
       stamps.push({ parts: [...parts, name], info });
       if (info.isSymbolicLink()) {
         symlinkSync(readlinkSync(source), target);
-        if (!same(info, lstatSync(source))) throw new Error("startup input changed while copying a link");
+        if (!same(info, lstatSync(source)))
+          throw new Error("startup input changed while copying a link");
       } else if (info.isDirectory()) {
         const child = openSync(source, DIRECTORY);
         try {
-          if (!same(info, fstatSync(child))) throw new Error("startup directory changed before open");
+          if (!same(info, fstatSync(child)))
+            throw new Error("startup directory changed before open");
           copy(child, target, depth + 1, [...parts, name]);
-        } finally { closeSync(child); }
+        } finally {
+          closeSync(child);
+        }
       } else if (info.isFile()) {
         const input = openSync(source, FILE);
         let output: number | undefined;
         try {
           const opened = fstatSync(input);
-          if (!opened.isFile() || !same(info, opened)) throw new Error("startup file changed before open");
-          output = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, info.mode & 0o777);
+          if (!opened.isFile() || !same(info, opened))
+            throw new Error("startup file changed before open");
+          output = openSync(
+            target,
+            constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+            info.mode & 0o777,
+          );
           let position = 0;
           for (;;) {
             const count = readSync(input, buffer);
             if (!count) break;
             bytes += count;
-            if (bytes > 4 * 1024 ** 3) throw new WorkerStateError(FIRST_PARTY_FAILURE_CLASSES.worker_state_exceeded, "Immutable startup inputs exceed their existing 4 GiB logical copy bound; nothing ran.");
+            if (bytes > 4 * 1024 ** 3)
+              throw new WorkerStateError(
+                FIRST_PARTY_FAILURE_CLASSES.worker_state_exceeded,
+                "Immutable startup inputs exceed their existing 4 GiB logical copy bound; nothing ran.",
+              );
             // Preserve zero extents as holes. A sparse scratch artifact must
             // not allocate its logical size in the bounded private tmpfs.
             if (!buffer.subarray(0, count).equals(zeros.subarray(0, count))) {
               let written = 0;
-              while (written < count) written += writeSync(output, buffer, written, count - written, position + written);
+              while (written < count)
+                written += writeSync(output, buffer, written, count - written, position + written);
             }
             position += count;
           }
           ftruncateSync(output, position);
-          if (!same(opened, fstatSync(input))) throw new Error("startup file changed while copying");
+          if (!same(opened, fstatSync(input)))
+            throw new Error("startup file changed while copying");
           fchmodSync(output, info.mode & 0o777);
           futimesSync(output, info.atime, info.mtime);
-        } finally { closeSync(input); if (output !== undefined) closeSync(output); }
+        } finally {
+          closeSync(input);
+          if (output !== undefined) closeSync(output);
+        }
       } else {
         throw new Error("startup view contains a socket, FIFO or device");
       }
     }
-    if (!same(before, fstatSync(fd))) throw new Error("startup directory membership changed while copying");
+    if (!same(before, fstatSync(fd)))
+      throw new Error("startup directory membership changed while copying");
     chmodSync(destination, before.mode & 0o777);
     utimesSync(destination, before.atime, before.mtime);
   }
@@ -183,37 +272,81 @@ export function createFixtureWorkerStartupView(brain: string, options: { omitGit
     copy(fd, root, 0);
     // A file copied earlier can change while another file is being read without
     // changing its parent's metadata. Verify every captured identity at commit.
-    if (!same(stamps[0]!.info, lstatSync(brain))) throw new Error("startup input changed at the brain root");
+    if (!same(stamps[0]!.info, lstatSync(brain)))
+      throw new Error("startup input changed at the brain root");
     for (const stamp of stamps) {
       if (!stamp.parts.length) {
-        if (!same(stamp.info, fstatSync(fd))) throw new Error("startup input changed at the brain root");
+        if (!same(stamp.info, fstatSync(fd)))
+          throw new Error("startup input changed at the brain root");
         continue;
       }
       let parent = openSync(at(fd, "."), DIRECTORY);
       try {
         for (const part of stamp.parts.slice(0, -1)) {
-          const child = openSync(at(parent, part), DIRECTORY); closeSync(parent); parent = child;
+          const child = openSync(at(parent, part), DIRECTORY);
+          closeSync(parent);
+          parent = child;
         }
-        if (!same(stamp.info, lstatSync(at(parent, stamp.parts.at(-1)!)))) throw new Error("startup input changed while copying");
-      } finally { closeSync(parent); }
+        if (!same(stamp.info, lstatSync(at(parent, stamp.parts.at(-1)!))))
+          throw new Error("startup input changed while copying");
+      } finally {
+        closeSync(parent);
+      }
     }
     let removed = false;
-    return { brain, root, storage, cleanup() { if (removed) return; removed = true;
-      try { removePrivateView(owner); } finally { storage.release(); } } };
+    return {
+      brain,
+      root,
+      storage,
+      cleanup() {
+        if (removed) return;
+        removed = true;
+        try {
+          removePrivateView(owner);
+        } finally {
+          storage.release();
+        }
+      },
+    };
   } catch (error) {
-    try { removePrivateView(owner); } finally { storage.release(); }
-    if ((error as NodeJS.ErrnoException).code === "ENOSPC") throw new WorkerStateError(FIRST_PARTY_FAILURE_CLASSES.worker_state_exceeded, "Immutable startup input storage is full (ENOSPC); nothing ran. This is separate from the staged-write allowance.");
+    try {
+      removePrivateView(owner);
+    } finally {
+      storage.release();
+    }
+    if ((error as NodeJS.ErrnoException).code === "ENOSPC")
+      throw new WorkerStateError(
+        FIRST_PARTY_FAILURE_CLASSES.worker_state_exceeded,
+        "Immutable startup input storage is full (ENOSPC); nothing ran. This is separate from the staged-write allowance.",
+      );
     throw error;
-  } finally { if (fd !== undefined) closeSync(fd); }
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 /** Explicit test-only byte-copy input; production never reaches this helper. */
-export function prepareFixtureWorkerOutput(brain: string, options: Parameters<typeof prepareWorkerOutput>[1] = {}) {
+export function prepareFixtureWorkerOutput(
+  brain: string,
+  options: Parameters<typeof prepareWorkerOutput>[1] = {},
+) {
   const view = options.startupView ?? createFixtureWorkerStartupView(brain);
   try {
     const output = prepareWorkerOutput(brain, { ...options, startupView: view });
-    return { ...output, cleanup() { try { output.cleanup(); } finally { if (!options.startupView) view.cleanup(); } } };
-  } catch (error) { if (!options.startupView) view.cleanup(); throw error; }
+    return {
+      ...output,
+      cleanup() {
+        try {
+          output.cleanup();
+        } finally {
+          if (!options.startupView) view.cleanup();
+        }
+      },
+    };
+  } catch (error) {
+    if (!options.startupView) view.cleanup();
+    throw error;
+  }
 }
 
 /**
@@ -221,23 +354,54 @@ export function prepareFixtureWorkerOutput(brain: string, options: Parameters<ty
  * startup view reference it is given, as the launcher's `preparedOutput`
  * does: cleanup releases the output, then the view.
  */
-export function prepareFixtureLaunchOutput(brain: string, view: WorkerStartupView, areas?: readonly string[]): PreparedWorkerOutput {
+export function prepareFixtureLaunchOutput(
+  brain: string,
+  view: WorkerStartupView,
+  areas?: readonly string[],
+): PreparedWorkerOutput {
   let publication: ReturnType<typeof prepareFixtureWorkerOutput>;
-  try { publication = prepareFixtureWorkerOutput(brain, { startupView: view, areas }); }
-  catch (error) { view.cleanup(); throw error; }
+  try {
+    publication = prepareFixtureWorkerOutput(brain, { startupView: view, areas });
+  } catch (error) {
+    view.cleanup();
+    throw error;
+  }
   let cleanup: Promise<void> | undefined;
-  return { view, output: publication.output,
-    discardGit() { publication.discardGit(); },
-    async publish() { publication.publish(); },
-    async publishLocked(lock) { await publication.publishLocked(lock); },
-    cleanup() { return cleanup ??= (async () => { try { await publication.cleanup(); } finally { await view.cleanup(); } })(); },
+  return {
+    view,
+    output: publication.output,
+    discardGit() {
+      publication.discardGit();
+    },
+    async publish() {
+      publication.publish();
+    },
+    async publishLocked(lock) {
+      await publication.publishLocked(lock);
+    },
+    cleanup() {
+      return (cleanup ??= (async () => {
+        try {
+          await publication.cleanup();
+        } finally {
+          await view.cleanup();
+        }
+      })());
+    },
   };
 }
 
 /** Explicit copied-input/output fixture for non-storage tests; never a production fallback. */
-export async function prepareFixtureNativeWorkerOutput(brain: string, options: { startupView: WorkerStartupView; areas?: readonly string[]; signal?: AbortSignal }): Promise<PreparedWorkerOutput> {
+export async function prepareFixtureNativeWorkerOutput(
+  brain: string,
+  options: { startupView: WorkerStartupView; areas?: readonly string[]; signal?: AbortSignal },
+): Promise<PreparedWorkerOutput> {
   options.signal?.throwIfAborted();
-  return prepareFixtureLaunchOutput(brain, createFixtureWorkerStartupView(options.startupView.root), options.areas);
+  return prepareFixtureLaunchOutput(
+    brain,
+    createFixtureWorkerStartupView(options.startupView.root),
+    options.areas,
+  );
 }
 
 /**
@@ -247,14 +411,23 @@ export async function prepareFixtureNativeWorkerOutput(brain: string, options: {
  */
 export function launchFixtureAgentWorker(input: WorkerLaunch) {
   if (input.sandbox?.profile === "governed") return launchAgentWorker(input);
-  const startupView = input.startupView ?? createFixtureWorkerStartupView(input.brainPath, { omitGit: Boolean(input.restricted) });
-  const areas = input.sandbox?.areas.filter(area => area.mount.writable).map(area => area.rel) ?? [];
+  const startupView =
+    input.startupView ??
+    createFixtureWorkerStartupView(input.brainPath, { omitGit: Boolean(input.restricted) });
+  const areas =
+    input.sandbox?.areas.filter((area) => area.mount.writable).map((area) => area.rel) ?? [];
   let preparedOutput = input.preparedOutput;
   try {
-    if (!preparedOutput && areas.length) preparedOutput = prepareFixtureLaunchOutput(input.brainPath, startupView, areas);
-    return launchAgentWorker({ ...input, startupView, ...(preparedOutput ? { preparedOutput } : {}) });
+    if (!preparedOutput && areas.length)
+      preparedOutput = prepareFixtureLaunchOutput(input.brainPath, startupView, areas);
+    return launchAgentWorker({
+      ...input,
+      startupView,
+      ...(preparedOutput ? { preparedOutput } : {}),
+    });
   } catch (error) {
-    if (preparedOutput && !input.preparedOutput) void preparedOutput.cleanup().catch(() => undefined);
+    if (preparedOutput && !input.preparedOutput)
+      void preparedOutput.cleanup().catch(() => undefined);
     else if (!input.startupView) startupView.cleanup();
     throw error;
   }
@@ -265,17 +438,37 @@ export function createFixtureMaintenanceHost(brain: string, options: Maintenance
   const startupView = createFixtureWorkerStartupView(brain, { omitWritableAreas: true });
   // Masked paths are this host's declared private state: launches that mask
   // them are qualified against them, as a server's are (#4301).
-  const dispose = options.maskPaths?.length ? registerWorkerPrivateState(brain, {
-    roots: () => (options.maskPaths ?? []).map(path => ({ setting: "fixture private state", path })), walk: () => undefined }) : undefined;
+  const dispose = options.maskPaths?.length
+    ? registerWorkerPrivateState(brain, {
+        roots: () =>
+          (options.maskPaths ?? []).map((path) => ({ setting: "fixture private state", path })),
+        walk: () => undefined,
+      })
+    : undefined;
   // Independent fixture hosts must not share the standalone per-UID ledger.
   // Tests of shared admission supply their own explicit domain and keep it.
-  return { ...options, tempDomain: options.tempDomain ?? { statePath: join(startupView.storage.root, "maintenance-state.db") },
-    startupView, cleanup() { dispose?.(); startupView.cleanup(); } };
+  return {
+    ...options,
+    tempDomain: options.tempDomain ?? {
+      statePath: join(startupView.storage.root, "maintenance-state.db"),
+    },
+    startupView,
+    cleanup() {
+      dispose?.();
+      startupView.cleanup();
+    },
+  };
 }
 
 /** Only short Git reads need the copied input; the sandbox still validates real writable-area identities. */
-export function prepareFixtureWorkerSandbox(brain: string, options: Parameters<typeof prepareWorkerSandbox>[1] = {}) {
+export function prepareFixtureWorkerSandbox(
+  brain: string,
+  options: Parameters<typeof prepareWorkerSandbox>[1] = {},
+) {
   const maintenance = createFixtureMaintenanceHost(brain, options.maintenance);
-  try { return prepareWorkerSandbox(brain, { ...options, maintenance }); }
-  finally { maintenance.cleanup(); }
+  try {
+    return prepareWorkerSandbox(brain, { ...options, maintenance });
+  } finally {
+    maintenance.cleanup();
+  }
 }

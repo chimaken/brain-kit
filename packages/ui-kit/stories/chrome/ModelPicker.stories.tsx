@@ -10,16 +10,26 @@ const meta = preview.meta({
   decorators: [stage],
   parameters: { stageWidth: 390 },
   args: {
-    models: [{ id: "opus", label: "Claude Opus 5.5" }, { id: "sonnet", label: "Claude Sonnet 4.6" }],
-    selectedModelId: "opus", defaultEffort: "medium", effortLevels: ["low", "medium", "high", "xhigh", "max"],
-    selectedEffort: null, onModel: fn(), onEffort: fn(), onDismiss: fn(),
+    models: [
+      { id: "opus", label: "Claude Opus 5.5" },
+      { id: "sonnet", label: "Claude Sonnet 4.6" },
+    ],
+    selectedModelId: "opus",
+    defaultEffort: "medium",
+    effortLevels: ["low", "medium", "high", "xhigh", "max"],
+    selectedEffort: null,
+    onModel: fn(),
+    onEffort: fn(),
+    onDismiss: fn(),
   },
-  render: (args) => <div style={{ position: "relative", width: "100%", height: 590 }}>
-    <div style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
-      <ModelPicker {...args} />
-      <Composer provider="Claude Opus 5.5" providerDetail={args.selectedEffort ?? undefined} />
+  render: (args) => (
+    <div style={{ position: "relative", width: "100%", height: 590 }}>
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+        <ModelPicker {...args} />
+        <Composer provider="Claude Opus 5.5" providerDetail={args.selectedEffort ?? undefined} />
+      </div>
     </div>
-  </div>,
+  ),
 });
 
 /** Arrow keys browse effort; Enter commits it. Model selection keeps the picker open. */
@@ -51,8 +61,16 @@ export const Pinned = meta.story({
 
 /** A locked model offers the way out (#61): continuing on another backend starts a new chat. */
 export const PinnedWithHandoff = meta.story({
-  args: { modelLocked: true, effortLevels: [], defaultEffort: undefined,
-    lockedAction: { label: "Continue on another backend", detail: "starts a new linked chat", onSelect: fn() } },
+  args: {
+    modelLocked: true,
+    effortLevels: [],
+    defaultEffort: undefined,
+    lockedAction: {
+      label: "Continue on another backend",
+      detail: "starts a new linked chat",
+      onSelect: fn(),
+    },
+  },
   play: async ({ canvas, userEvent, args }) => {
     const action = canvas.getByRole("button", { name: /Continue on another backend/ });
     await waitFor(() => expect(action).toHaveFocus());
@@ -63,8 +81,16 @@ export const PinnedWithHandoff = meta.story({
 
 /** Without a second backend the action stays visible, dimmed, with its reason. */
 export const PinnedHandoffUnavailable = meta.story({
-  args: { modelLocked: true, effortLevels: [], defaultEffort: undefined,
-    lockedAction: { label: "Continue on another backend", why: "no other backend set up", onSelect: fn() } },
+  args: {
+    modelLocked: true,
+    effortLevels: [],
+    defaultEffort: undefined,
+    lockedAction: {
+      label: "Continue on another backend",
+      why: "no other backend set up",
+      onSelect: fn(),
+    },
+  },
   play: async ({ canvas, userEvent, args }) => {
     const action = canvas.getByRole("button", { name: /Continue on another backend/ });
     await expect(action).toHaveAttribute("aria-disabled", "true");
@@ -81,7 +107,6 @@ export const WithoutEffort = meta.story({
     await expect(canvas.queryByText("After sending, effort returns to the default.")).toBeNull();
   },
 });
-
 
 export const UnknownDefault = meta.story({
   args: { defaultEffort: undefined },

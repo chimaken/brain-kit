@@ -38,7 +38,7 @@ function withFilePath(tool: ToolCallView): ToolCall {
 
 function pathSummary(tool: ToolCallView): string | null {
   const path = str(tool.input?.path);
-  return path ? toRepoRelative(path) ?? path : null;
+  return path ? (toRepoRelative(path) ?? path) : null;
 }
 
 const writeSemantics: ToolSemantics = {

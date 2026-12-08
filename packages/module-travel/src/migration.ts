@@ -21,27 +21,39 @@ export interface MigrationPlan {
 }
 
 function manual(reason: string): never {
-  throw new Error(`${reason}. No changes made; move travelParty to the travel module manually, preserving its complete value.`);
+  throw new Error(
+    `${reason}. No changes made; move travelParty to the travel module manually, preserving its complete value.`,
+  );
 }
 
 function unwrap(node: ts.Expression): ts.Expression {
-  while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) node = node.expression;
+  while (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  )
+    node = node.expression;
   return node;
 }
 
 function object(node: ts.Expression, what: string): ts.ObjectLiteralExpression {
   const value = unwrap(node);
-  if (!ts.isObjectLiteralExpression(value)) manual(`${what} must be a literal object; dynamic construction is ambiguous`);
+  if (!ts.isObjectLiteralExpression(value))
+    manual(`${what} must be a literal object; dynamic construction is ambiguous`);
   return value;
 }
 
 function properties(node: ts.ObjectLiteralExpression): Map<string, ts.PropertyAssignment> {
   const result = new Map<string, ts.PropertyAssignment>();
   for (const property of node.properties) {
-    if (!ts.isPropertyAssignment(property) ||
-      !(ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name))) {
-      manual("Spreads, computed keys and shorthand properties in a migration target need manual review");
+    if (
+      !ts.isPropertyAssignment(property) ||
+      !(ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name))
+    ) {
+      manual(
+        "Spreads, computed keys and shorthand properties in a migration target need manual review",
+      );
     }
     const name = property.name.text;
     if (result.has(name)) manual(`Ambiguous duplicate property ${JSON.stringify(name)}`);
@@ -58,18 +70,32 @@ function literal(node: ts.Expression): unknown {
   if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (value.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (value.kind === ts.SyntaxKind.NullKeyword) return null;
-  if (ts.isPrefixUnaryExpression(value) && value.operator === ts.SyntaxKind.MinusToken &&
-    ts.isNumericLiteral(value.operand)) return -Number(value.operand.text);
+  if (
+    ts.isPrefixUnaryExpression(value) &&
+    value.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(value.operand)
+  )
+    return -Number(value.operand.text);
   if (ts.isArrayLiteralExpression(value)) return value.elements.map((item) => literal(item));
   if (ts.isObjectLiteralExpression(value)) {
-    return Object.fromEntries([...properties(value)].map(([key, property]) => [key, literal(property.initializer)]));
+    return Object.fromEntries(
+      [...properties(value)].map(([key, property]) => [key, literal(property.initializer)]),
+    );
   }
   return manual("travelParty must be literal data; a dynamic value needs manual migration");
 }
 
-interface Edit { start: number; end: number; text: string }
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
 
-function commaAfter(source: string, position: number, end: number): { start: number; end: number } | null {
+function commaAfter(
+  source: string,
+  position: number,
+  end: number,
+): { start: number; end: number } | null {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true);
   scanner.setText(source, position, end - position);
   return scanner.scan() === ts.SyntaxKind.CommaToken
@@ -78,7 +104,10 @@ function commaAfter(source: string, position: number, end: number): { start: num
 }
 
 function removeProperty(
-  source: string, file: ts.SourceFile, owner: ts.ObjectLiteralExpression, property: ts.PropertyAssignment,
+  source: string,
+  file: ts.SourceFile,
+  owner: ts.ObjectLiteralExpression,
+  property: ts.PropertyAssignment,
 ): Edit[] {
   const following = commaAfter(source, property.end, owner.end - 1);
   if (following) return [{ start: property.getStart(file), end: following.end, text: "" }];
@@ -107,14 +136,26 @@ export function planTravelConfigMigration(source: string, format: "json" | "ts")
   const prefix = format === "json" ? "export default " : "";
   const input = prefix + source;
   const diagnostics = ts.transpileModule(input, { reportDiagnostics: true }).diagnostics ?? [];
-  if (diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error)) manual("Configuration syntax is invalid");
-  const file = ts.createSourceFile("brain.config.ts", input, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  if (diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error))
+    manual("Configuration syntax is invalid");
+  const file = ts.createSourceFile(
+    "brain.config.ts",
+    input,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
   const exports = file.statements.filter(ts.isExportAssignment);
-  if (exports.length !== 1 || exports[0]!.isExportEquals) manual("A direct default-exported config literal is required");
+  if (exports.length !== 1 || exports[0]!.isExportEquals)
+    manual("A direct default-exported config literal is required");
   let expression = unwrap(exports[0]!.expression);
   if (ts.isCallExpression(expression)) {
-    if (!ts.isIdentifier(expression.expression) || expression.expression.text !== "defineConfig" ||
-      expression.arguments.length !== 1) manual("Only a direct defineConfig literal is supported");
+    if (
+      !ts.isIdentifier(expression.expression) ||
+      expression.expression.text !== "defineConfig" ||
+      expression.arguments.length !== 1
+    )
+      manual("Only a direct defineConfig literal is supported");
     expression = expression.arguments[0]!;
   }
   const root = properties(object(expression, "Config"));
@@ -133,14 +174,22 @@ export function planTravelConfigMigration(source: string, format: "json" | "ts")
   const travelObject = travel ? object(travel.initializer, "Travel config") : null;
   const existing = travelObject ? properties(travelObject).get("travelParty") : undefined;
   if (existing && !isDeepStrictEqual(literal(existing.initializer), party)) {
-    throw new Error("Conflicting speaking and travel travelParty values; no changes made. Review both complete values before choosing one.");
+    throw new Error(
+      "Conflicting speaking and travel travelParty values; no changes made. Review both complete values before choosing one.",
+    );
   }
   const edits = removeProperty(input, file, speakingObject, legacy);
   if (!existing) {
     const value = input.slice(legacy.initializer.getStart(file), legacy.initializer.end);
-    edits.push(travelObject
-      ? insertProperty(input, travelObject, `"travelParty": ${value}`)
-      : insertProperty(input, moduleObject, `${JSON.stringify(TRAVEL)}: { "travelParty": ${value} }`));
+    edits.push(
+      travelObject
+        ? insertProperty(input, travelObject, `"travelParty": ${value}`)
+        : insertProperty(
+            input,
+            moduleObject,
+            `${JSON.stringify(TRAVEL)}: { "travelParty": ${value} }`,
+          ),
+    );
   }
   let migrated = input;
   for (const edit of edits.sort((a, b) => b.start - a.start)) {
@@ -148,7 +197,11 @@ export function planTravelConfigMigration(source: string, format: "json" | "ts")
   }
   const result = migrated.slice(prefix.length);
   if (format === "json") JSON.parse(result);
-  else if ((ts.transpileModule(result, { reportDiagnostics: true }).diagnostics ?? [])
-    .some((d) => d.category === ts.DiagnosticCategory.Error)) manual("The migration could not preserve valid syntax");
+  else if (
+    (ts.transpileModule(result, { reportDiagnostics: true }).diagnostics ?? []).some(
+      (d) => d.category === ts.DiagnosticCategory.Error,
+    )
+  )
+    manual("The migration could not preserve valid syntax");
   return { source: result, changed: result !== source };
 }

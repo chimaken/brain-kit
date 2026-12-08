@@ -86,16 +86,14 @@ export interface PiAuthRuntime {
       signal?: AbortSignal;
       prompt(prompt: AuthPrompt): Promise<string>;
       notify(event: AuthEvent): void;
-    }
+    },
   ): Promise<unknown>;
   logout(providerId: string): Promise<void>;
   getProviderAuthStatus(providerId: string): {
     configured: boolean;
     source?: string;
   };
-  getProvider(providerId: string):
-    | { auth?: { oauth?: { name?: string } } }
-    | undefined;
+  getProvider(providerId: string): { auth?: { oauth?: { name?: string } } } | undefined;
 }
 
 export interface CreatePiAuthOptions {
@@ -189,7 +187,7 @@ export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
       if (!WEB_LOGIN_PROVIDERS.has(providerId)) {
         throw new Error(
           `Provider "${providerId}" cannot be signed in from the web UI. ` +
-            "Use `pi login` on the host instead."
+            "Use `pi login` on the host instead.",
         );
       }
       // Resolve the runtime BEFORE claiming the provider slot: with an await
@@ -234,8 +232,8 @@ export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
             return Promise.reject(
               new Error(
                 `This provider's login needs an interactive "${prompt.type}" prompt, ` +
-                  "which the web flow cannot answer. Use `pi login` on the host instead."
-              )
+                  "which the web flow cannot answer. Use `pi login` on the host instead.",
+              ),
             );
           },
           notify: (event) => {

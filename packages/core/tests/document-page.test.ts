@@ -39,8 +39,14 @@ function write(rel: string, text: string): void {
 }
 
 function note(title: string, fields: Record<string, string>, body = "Notes from Ogygia."): string {
-  const lines = Object.entries({ type: "note", title: JSON.stringify(title), created: "2026-07-01", status: "active", relevance: "secondary", ...fields })
-    .map(([k, v]) => `${k}: ${v}`);
+  const lines = Object.entries({
+    type: "note",
+    title: JSON.stringify(title),
+    created: "2026-07-01",
+    status: "active",
+    relevance: "secondary",
+    ...fields,
+  }).map(([k, v]) => `${k}: ${v}`);
   return `---\n${lines.join("\n")}\n---\n\n${body}\n`;
 }
 
@@ -62,7 +68,10 @@ const page = (input: Partial<DocumentPageInput> = {}, warnings: string[] = []): 
   withDb((db) => pageDocuments({ db, root }, { limit: 20, ...input }, warnings));
 
 /** Every page of one listing, following next_cursor to the end. */
-function enumerate(input: Partial<DocumentPageInput>): { rows: PagedDocument[]; pages: DocumentPage[] } {
+function enumerate(input: Partial<DocumentPageInput>): {
+  rows: PagedDocument[];
+  pages: DocumentPage[];
+} {
   const pages: DocumentPage[] = [];
   let cursor: string | undefined;
   for (let i = 0; i < 1000; i++) {
@@ -82,16 +91,34 @@ beforeAll(async () => {
   // most of the order.
   for (let i = 0; i < FLEET; i++) {
     const n = String(i).padStart(3, "0");
-    write(`notes/fleet/ship-${n}.md`, note(`Ship ${n}`, { updated: `2026-07-0${(i % 5) + 1}`, summary: `"Hull ${n} of the Phaeacian fleet"` }));
+    write(
+      `notes/fleet/ship-${n}.md`,
+      note(`Ship ${n}`, {
+        updated: `2026-07-0${(i % 5) + 1}`,
+        summary: `"Hull ${n} of the Phaeacian fleet"`,
+      }),
+    );
   }
   // Neighbours of projects/active/raft that a segment-aware prefix excludes.
-  write("projects/active/raft-old/notes.md", note("Old raft", { type: "project", updated: "2026-07-10" }));
-  write("projects/active/raft.md", note("Raft (loose file)", { type: "project", updated: "2026-07-10" }));
+  write(
+    "projects/active/raft-old/notes.md",
+    note("Old raft", { type: "project", updated: "2026-07-10" }),
+  );
+  write(
+    "projects/active/raft.md",
+    note("Raft (loose file)", { type: "project", updated: "2026-07-10" }),
+  );
   // LIKE wildcards in a folder name stay literal.
   write("notes/100%_done/a.md", note("Done list", { updated: "2026-07-11" }));
   write("notes/100xxdone/b.md", note("Not done list", { updated: "2026-07-11" }));
   // One summary far larger than a whole page.
-  write("notes/loom/penelope.md", note("Penelope's loom", { updated: "2026-07-12", summary: JSON.stringify("Woven by day, unwoven by night. ".repeat(2000)) }));
+  write(
+    "notes/loom/penelope.md",
+    note("Penelope's loom", {
+      updated: "2026-07-12",
+      summary: JSON.stringify("Woven by day, unwoven by night. ".repeat(2000)),
+    }),
+  );
   await index();
 });
 
@@ -102,10 +129,10 @@ describe("ordering and cursor", () => {
     const expected = withDb((db) =>
       db
         .query<{ path: string }, []>(
-          "SELECT path FROM documents WHERE path LIKE 'notes/fleet/%' ORDER BY updated DESC, path ASC"
+          "SELECT path FROM documents WHERE path LIKE 'notes/fleet/%' ORDER BY updated DESC, path ASC",
         )
         .all()
-        .map((r) => r.path)
+        .map((r) => r.path),
     );
     expect(expected).toHaveLength(FLEET);
     for (const limit of [100, 7, 1]) {
@@ -121,9 +148,11 @@ describe("ordering and cursor", () => {
   test("a whole-brain enumeration matches the index row for row", () => {
     const expected = withDb((db) =>
       db
-        .query<{ path: string }, []>("SELECT path FROM documents WHERE status != 'archived' ORDER BY updated DESC, path ASC")
+        .query<{ path: string }, []>(
+          "SELECT path FROM documents WHERE status != 'archived' ORDER BY updated DESC, path ASC",
+        )
         .all()
-        .map((r) => r.path)
+        .map((r) => r.path),
     );
     const { rows } = enumerate({ overview: true, limit: 100 });
     expect(rows.map((r) => r.path)).toEqual(expected);
@@ -134,17 +163,27 @@ describe("ordering and cursor", () => {
     expect(first.next_cursor).toBeString();
     for (const bad of ["not a cursor!", "eyJ2IjoyfQ", Buffer.from("[]").toString("base64url")]) {
       expect(() => page({ pathPrefix: "notes/fleet", cursor: bad })).toThrow(DocumentPageError);
-      expect(() => page({ pathPrefix: "notes/fleet", cursor: bad })).toThrow("cursor is not a cursor this listing issued");
+      expect(() => page({ pathPrefix: "notes/fleet", cursor: bad })).toThrow(
+        "cursor is not a cursor this listing issued",
+      );
     }
-    expect(() => page({ pathPrefix: "notes", cursor: first.next_cursor! })).toThrow("cursor belongs to a listing with other filters or path_prefix");
-    expect(() => page({ pathPrefix: "notes/fleet", type: "project", cursor: first.next_cursor! })).toThrow("cursor belongs to a listing");
+    expect(() => page({ pathPrefix: "notes", cursor: first.next_cursor! })).toThrow(
+      "cursor belongs to a listing with other filters or path_prefix",
+    );
+    expect(() =>
+      page({ pathPrefix: "notes/fleet", type: "project", cursor: first.next_cursor! }),
+    ).toThrow("cursor belongs to a listing");
     // The limit and the projection may change between pages.
-    expect(page({ pathPrefix: "notes/fleet", limit: 9, overview: true, cursor: first.next_cursor! }).documents).toHaveLength(9);
+    expect(
+      page({ pathPrefix: "notes/fleet", limit: 9, overview: true, cursor: first.next_cursor! })
+        .documents,
+    ).toHaveLength(9);
   });
 });
 
 describe("path prefix", () => {
-  const paths = (input: Partial<DocumentPageInput>) => enumerate({ ...input, limit: 100 }).rows.map((r) => r.path);
+  const paths = (input: Partial<DocumentPageInput>) =>
+    enumerate({ ...input, limit: 100 }).rows.map((r) => r.path);
 
   test("matches whole segments: neighbouring folders and files do not leak in", () => {
     const raft = paths({ pathPrefix: "projects/active/raft" });
@@ -167,21 +206,41 @@ describe("path prefix", () => {
   test("the prefix narrows the listing filters, never widens them", () => {
     // Archived documents stay out unless the status asks for them.
     expect(paths({ pathPrefix: "projects/archive" })).toEqual([]);
-    expect(paths({ pathPrefix: "projects/archive", status: "archived" })).toEqual(["projects/archive/one-old-build.md"]);
+    expect(paths({ pathPrefix: "projects/archive", status: "archived" })).toEqual([
+      "projects/archive/one-old-build.md",
+    ]);
     expect(paths({ pathPrefix: "projects", type: "note" })).toEqual([]);
   });
 
   test("an escaping, absolute or malformed prefix is refused before any query", () => {
-    for (const bad of ["../notes", "/etc", "C:/x", "notes\\fleet", "notes//fleet", "./notes", "notes/../me", "", " ", "notes\u0000"]) {
+    for (const bad of [
+      "../notes",
+      "/etc",
+      "C:/x",
+      "notes\\fleet",
+      "notes//fleet",
+      "./notes",
+      "notes/../me",
+      "",
+      " ",
+      "notes\u0000",
+    ]) {
       expect(() => normalizePathPrefix(bad)).toThrow(DocumentPageError);
-      expect(pageIndexDocuments({ brainPath: root, pathPrefix: bad })).toEqual({ ok: false, error: { code: "invalid_input", retryable: false } });
+      expect(pageIndexDocuments({ brainPath: root, pathPrefix: bad })).toEqual({
+        ok: false,
+        error: { code: "invalid_input", retryable: false },
+      });
     }
   });
 });
 
 describe("output bound", () => {
   test("every page of every listing fits the bound as compact JSON", () => {
-    for (const input of [{ overview: true, limit: 100 }, { limit: 100 }, { overview: true, pathPrefix: "notes", limit: 100 }]) {
+    for (const input of [
+      { overview: true, limit: 100 },
+      { limit: 100 },
+      { overview: true, pathPrefix: "notes", limit: 100 },
+    ]) {
       const { pages } = enumerate(input);
       for (const p of pages) {
         expect(bytes(p)).toBeLessThanOrEqual(DOCUMENT_PAGE_MAX_BYTES);
@@ -193,17 +252,32 @@ describe("output bound", () => {
   test("a page the bound ends early says so and continues exactly where it stopped", () => {
     const long = "A long account of the voyage past Scylla and Charybdis. ".repeat(40);
     // Warnings count against the bound; enough of them push rows to the next page.
-    const warned = page({ pathPrefix: "notes/fleet", limit: 100, overview: true }, Array.from({ length: 3 }, () => long));
+    const warned = page(
+      { pathPrefix: "notes/fleet", limit: 100, overview: true },
+      Array.from({ length: 3 }, () => long),
+    );
     expect(warned.truncated).toBe(true);
     expect(warned.documents.length).toBeLessThan(100);
     expect(bytes(warned)).toBeLessThanOrEqual(DOCUMENT_PAGE_MAX_BYTES);
-    const next = page({ pathPrefix: "notes/fleet", limit: 100, overview: true, cursor: warned.next_cursor! });
-    const all = enumerate({ pathPrefix: "notes/fleet", limit: 100, overview: true }).rows.map((r) => r.path);
-    expect([...warned.documents, ...next.documents].map((r) => r.path)).toEqual(all.slice(0, warned.documents.length + next.documents.length));
+    const next = page({
+      pathPrefix: "notes/fleet",
+      limit: 100,
+      overview: true,
+      cursor: warned.next_cursor!,
+    });
+    const all = enumerate({ pathPrefix: "notes/fleet", limit: 100, overview: true }).rows.map(
+      (r) => r.path,
+    );
+    expect([...warned.documents, ...next.documents].map((r) => r.path)).toEqual(
+      all.slice(0, warned.documents.length + next.documents.length),
+    );
   });
 
   test("warnings beyond their share are counted, not listed", () => {
-    const many = Array.from({ length: 200 }, (_, i) => `warning ${i}: ${"the winds of Aeolus ".repeat(10)}`);
+    const many = Array.from(
+      { length: 200 },
+      (_, i) => `warning ${i}: ${"the winds of Aeolus ".repeat(10)}`,
+    );
     const p = page({ pathPrefix: "notes/fleet", limit: 5 }, many);
     expect(p.warnings.length).toBeLessThan(many.length);
     expect(p.warnings.at(-1)).toMatch(/^\d+ more warning\(s\) omitted$/);
@@ -230,12 +304,26 @@ describe("output bound", () => {
 describe("overview projection", () => {
   test("the legacy listing keeps its six fields; the paged one adds overview fields only on request", () => {
     const legacy = withDb((db) => listDocuments(db, { limit: 5 })).documents;
-    for (const r of legacy) expect(Object.keys(r)).toEqual(["path", "title", "type", "relevance", "status", "tags"]);
+    for (const r of legacy)
+      expect(Object.keys(r)).toEqual(["path", "title", "type", "relevance", "status", "tags"]);
     const plain = page({ limit: 5 });
     expect(Object.keys(plain)).toEqual(["documents", "next_cursor", "total", "warnings"]);
-    for (const r of plain.documents) expect(Object.keys(r)).toEqual(["path", "title", "type", "relevance", "status", "tags"]);
+    for (const r of plain.documents)
+      expect(Object.keys(r)).toEqual(["path", "title", "type", "relevance", "status", "tags"]);
     for (const r of page({ pathPrefix: "projects/active", limit: 5, overview: true }).documents) {
-      expect(Object.keys(r)).toEqual(["path", "title", "type", "relevance", "status", "tags", "summary", "updated", "deadline", "indexed_at", "indexed_body_bytes"]);
+      expect(Object.keys(r)).toEqual([
+        "path",
+        "title",
+        "type",
+        "relevance",
+        "status",
+        "tags",
+        "summary",
+        "updated",
+        "deadline",
+        "indexed_at",
+        "indexed_body_bytes",
+      ]);
     }
   });
 
@@ -247,7 +335,8 @@ describe("overview projection", () => {
     for (const row of markdown) {
       const raw = readFileSync(join(root, row.path), "utf8");
       const { data, content } = parseFrontmatter(raw);
-      const iso = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v === undefined ? null : String(v));
+      const iso = (v: unknown) =>
+        v instanceof Date ? v.toISOString().slice(0, 10) : v === undefined ? null : String(v);
       expect(row.summary).toBe((data.summary as string | undefined) ?? null);
       expect(row.status).toBe(String(data.status ?? "active"));
       expect(row.deadline).toBe(iso(data.deadline));
@@ -257,9 +346,17 @@ describe("overview projection", () => {
       expect(row.indexed_body_bytes!).toBeLessThan(Buffer.byteLength(raw, "utf8"));
     }
     const status = markdown.find((r) => r.path === "projects/active/raft/status.md")!;
-    expect(status).toMatchObject({ status: "active", updated: "2026-06-30", deadline: "2026-07-29", summary: "Latest planning check and next action for leaving Ogygia" });
+    expect(status).toMatchObject({
+      status: "active",
+      updated: "2026-06-30",
+      deadline: "2026-07-29",
+      summary: "Latest planning check and next action for leaving Ogygia",
+    });
     // One call replaces one brain_read per row, and returns fewer bytes than those reads would.
-    const readBytes = markdown.reduce((n, r) => n + Buffer.byteLength(readFileSync(join(root, r.path), "utf8"), "utf8"), 0);
+    const readBytes = markdown.reduce(
+      (n, r) => n + Buffer.byteLength(readFileSync(join(root, r.path), "utf8"), "utf8"),
+      0,
+    );
     expect(bytes(p)).toBeLessThan(readBytes);
   });
 
@@ -271,7 +368,7 @@ describe("overview projection", () => {
       rw.run(
         `INSERT INTO documents (path, title, type, status, relevance, summary, created, updated, content, indexed_at, asset_type)
          VALUES (?, 'Raft frame', 'project', 'active', 'secondary', NULL, '2026-07-12', '2026-07-12', 'A pine frame lashed with rope.', ?, 'image')`,
-        [path, new Date().toISOString()]
+        [path, new Date().toISOString()],
       );
       const asset = page({ pathPrefix: "projects/active/raft/photos", overview: true });
       expect(asset.documents.map((r) => r.path)).toEqual([path]);
@@ -296,8 +393,16 @@ describe("truthful warnings", () => {
     rmSync(join(root, removed));
     try {
       const p = page({ pathPrefix: "notes/fleet", overview: true, limit: 100 });
-      expect(p.warnings).toContainEqual(expect.stringMatching(/^source changed after indexing for 1 listed document\(s\) \(notes\/fleet\/ship-004\.md\)/));
-      expect(p.warnings).toContainEqual(expect.stringMatching(/^source missing or unreadable for 1 listed document\(s\) \(notes\/fleet\/ship-009\.md\)/));
+      expect(p.warnings).toContainEqual(
+        expect.stringMatching(
+          /^source changed after indexing for 1 listed document\(s\) \(notes\/fleet\/ship-004\.md\)/,
+        ),
+      );
+      expect(p.warnings).toContainEqual(
+        expect.stringMatching(
+          /^source missing or unreadable for 1 listed document\(s\) \(notes\/fleet\/ship-009\.md\)/,
+        ),
+      );
       // Only rows on the page are checked, and only for the overview.
       const other = page({ pathPrefix: "projects/active", overview: true, limit: 100 });
       expect(other.warnings).toEqual([]);
@@ -311,7 +416,9 @@ describe("truthful warnings", () => {
 
   test("a cursor carried across an index change continues with a stale-cursor warning", async () => {
     const first = page({ pathPrefix: "notes/fleet", limit: 10 });
-    expect(page({ pathPrefix: "notes/fleet", limit: 10, cursor: first.next_cursor! }).warnings).toEqual([]);
+    expect(
+      page({ pathPrefix: "notes/fleet", limit: 10, cursor: first.next_cursor! }).warnings,
+    ).toEqual([]);
     write("notes/fleet/ship-new.md", note("Ship new", { updated: "2026-07-12" }));
     await index();
     try {
@@ -322,7 +429,9 @@ describe("truthful warnings", () => {
       expect(after.documents).toHaveLength(10);
       expect(after.total).toBe(FLEET + 1);
       // The cursor it returns is current again.
-      expect(page({ pathPrefix: "notes/fleet", limit: 10, cursor: after.next_cursor! }).warnings).toEqual([]);
+      expect(
+        page({ pathPrefix: "notes/fleet", limit: 10, cursor: after.next_cursor! }).warnings,
+      ).toEqual([]);
     } finally {
       rmSync(join(root, "notes/fleet/ship-new.md"));
       await index();
@@ -342,8 +451,14 @@ describe("page cost (#4788)", () => {
         const statement = query(sql);
         const get = statement.get.bind(statement);
         const all = statement.all.bind(statement);
-        statement.get = ((...params: unknown[]) => (seen.push({ sql, params }), get(...(params as [])))) as typeof statement.get;
-        statement.all = ((...params: unknown[]) => (seen.push({ sql, params }), all(...(params as [])))) as typeof statement.all;
+        statement.get = ((...params: unknown[]) => (
+          seen.push({ sql, params }),
+          get(...(params as []))
+        )) as typeof statement.get;
+        statement.all = ((...params: unknown[]) => (
+          seen.push({ sql, params }),
+          all(...(params as []))
+        )) as typeof statement.all;
         return statement;
       }) as typeof db.query;
       try {
@@ -358,7 +473,11 @@ describe("page cost (#4788)", () => {
 
   function plan(statement: Statement, on?: Database): string[] {
     const explain = (db: Database) =>
-      (db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`).all(...(statement.params as [])) as { detail: string }[]).map((r) => r.detail);
+      (
+        db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`).all(...(statement.params as [])) as {
+          detail: string;
+        }[]
+      ).map((r) => r.detail);
     return on ? explain(on) : withDb(explain);
   }
 
@@ -370,9 +489,18 @@ describe("page cost (#4788)", () => {
     expect(pages).toHaveLength(1);
     const detail = plan(pages[0]);
     const text = detail.join("\n");
-    expect(detail.filter((d) => /MULTI-INDEX OR/.test(d)), text).toEqual([]);
-    expect(detail.some((d) => d.startsWith("SEARCH d USING INDEX idx_documents_updated")), text).toBe(true);
-    expect(detail.filter((d) => d === "USE TEMP B-TREE FOR ORDER BY"), text).toEqual([]);
+    expect(
+      detail.filter((d) => /MULTI-INDEX OR/.test(d)),
+      text,
+    ).toEqual([]);
+    expect(
+      detail.some((d) => d.startsWith("SEARCH d USING INDEX idx_documents_updated")),
+      text,
+    ).toBe(true);
+    expect(
+      detail.filter((d) => d === "USE TEMP B-TREE FOR ORDER BY"),
+      text,
+    ).toEqual([]);
   });
 
   test("the scope's total and newest value come from indexes, never from a scan of documents", () => {
@@ -380,18 +508,32 @@ describe("page cost (#4788)", () => {
     const scope = statements.filter((s) => !/ORDER BY/.test(s.sql));
     for (const statement of scope) {
       const detail = plan(statement);
-      expect(detail.filter((d) => /^SCAN d\b/.test(d) && !/COVERING INDEX/.test(d)), `${statement.sql}\n${detail.join("\n")}`).toEqual([]);
+      expect(
+        detail.filter((d) => /^SCAN d\b/.test(d) && !/COVERING INDEX/.test(d)),
+        `${statement.sql}\n${detail.join("\n")}`,
+      ).toEqual([]);
     }
     expect(scope).toHaveLength(2);
     const count = scope.find((s) => /COUNT\(\*\)/.test(s.sql))!;
     const newest = scope.find((s) => /MAX\(d\.indexed_at\)/.test(s.sql))!;
-    expect(plan(count).some((d) => /USING COVERING INDEX/.test(d)), plan(count).join("\n")).toBe(true);
-    expect(plan(newest).some((d) => /USING (COVERING )?INDEX idx_documents_indexed_at\b/.test(d)), plan(newest).join("\n")).toBe(true);
+    expect(
+      plan(count).some((d) => /USING COVERING INDEX/.test(d)),
+      plan(count).join("\n"),
+    ).toBe(true);
+    expect(
+      plan(newest).some((d) => /USING (COVERING )?INDEX idx_documents_indexed_at\b/.test(d)),
+      plan(newest).join("\n"),
+    ).toBe(true);
   });
 
   const commonTag = (): string =>
-    withDb((db) =>
-      db.query<{ name: string }, []>("SELECT t.name FROM tags t JOIN document_tags dt ON dt.tag_id = t.id GROUP BY t.id ORDER BY COUNT(*) DESC, t.name LIMIT 1").get()!.name
+    withDb(
+      (db) =>
+        db
+          .query<{ name: string }, []>(
+            "SELECT t.name FROM tags t JOIN document_tags dt ON dt.tag_id = t.id GROUP BY t.id ORDER BY COUNT(*) DESC, t.name LIMIT 1",
+          )
+          .get()!.name,
     );
 
   test("a filtered scope takes its newest value from idx_documents_indexed_at, never from each matching row (#4879)", () => {
@@ -399,20 +541,39 @@ describe("page cost (#4788)", () => {
     // rows a filter's index finds reads every matching body to get there.
     const scopes: Array<[string, Partial<DocumentPageInput>, RegExp]> = [
       ["type", { type: "project" }, /^SEARCH d USING INDEX idx_documents_type \(type=\?\)$/],
-      ["status", { status: "active" }, /^SEARCH d USING COVERING INDEX idx_documents_status \(status=\?\)$/],
-      ["tag", { tag: commonTag() }, /^SEARCH t USING COVERING INDEX sqlite_autoindex_tags_1 \(name=\?\)$/],
+      [
+        "status",
+        { status: "active" },
+        /^SEARCH d USING COVERING INDEX idx_documents_status \(status=\?\)$/,
+      ],
+      [
+        "tag",
+        { tag: commonTag() },
+        /^SEARCH t USING COVERING INDEX sqlite_autoindex_tags_1 \(name=\?\)$/,
+      ],
     ];
     for (const [name, input, filter] of scopes) {
-      const newest = statementsOf({ ...input, limit: 7 }).filter((s) => /MAX\(\w+\.indexed_at\)/.test(s.sql));
+      const newest = statementsOf({ ...input, limit: 7 }).filter((s) =>
+        /MAX\(\w+\.indexed_at\)/.test(s.sql),
+      );
       expect(newest, name).toHaveLength(1);
       const detail = plan(newest[0]);
       const text = `${name}\n${detail.join("\n")}`;
       // The one read of the newest value: a search of its own index, down to
       // the first entry in scope.
-      expect(detail.filter((d) => /^(SCAN|SEARCH) x\b/.test(d)), text).toEqual(["SEARCH x USING COVERING INDEX idx_documents_indexed_at"]);
+      expect(
+        detail.filter((d) => /^(SCAN|SEARCH) x\b/.test(d)),
+        text,
+      ).toEqual(["SEARCH x USING COVERING INDEX idx_documents_indexed_at"]);
       // The scope's ids come from the filter's own index, never a scan.
-      expect(detail.some((d) => filter.test(d)), text).toBe(true);
-      expect(detail.filter((d) => /^SCAN d\b/.test(d)), text).toEqual([]);
+      expect(
+        detail.some((d) => filter.test(d)),
+        text,
+      ).toBe(true);
+      expect(
+        detail.filter((d) => /^SCAN d\b/.test(d)),
+        text,
+      ).toEqual([]);
     }
   });
 
@@ -425,18 +586,30 @@ describe("page cost (#4788)", () => {
       const older = openDatabase(dbFile, { readonly: false });
       try {
         older.run("DROP INDEX idx_documents_indexed_at");
-        for (const input of [{ type: "project" }, { status: "active" }, { tag: commonTag() }] as Partial<DocumentPageInput>[]) {
+        for (const input of [
+          { type: "project" },
+          { status: "active" },
+          { tag: commonTag() },
+        ] as Partial<DocumentPageInput>[]) {
           const text = JSON.stringify(input);
-          const newest = statementsOf({ ...input, limit: 7 }, older).filter((s) => /MAX\(\w+\.indexed_at\)/.test(s.sql));
+          const newest = statementsOf({ ...input, limit: 7 }, older).filter((s) =>
+            /MAX\(\w+\.indexed_at\)/.test(s.sql),
+          );
           expect(newest, text).toHaveLength(1);
           const detail = plan(newest[0], older);
           // Documents are read only through an index. A bare `SEARCH x` is a
           // walk of the whole table that checks each rowid against the list.
           // (The tag scope's `SCAN dt` is its tag lookup.)
-          expect(detail.filter((d) => /^(SCAN|SEARCH) (d|x)\b/.test(d) && !/ USING /.test(d)), `${text}\n${detail.join("\n")}`).toEqual([]);
+          expect(
+            detail.filter((d) => /^(SCAN|SEARCH) (d|x)\b/.test(d) && !/ USING /.test(d)),
+            `${text}\n${detail.join("\n")}`,
+          ).toEqual([]);
           const selection = selectDocumentPage(older, { ...input, limit: 7 });
           const current = withDb((db) => selectDocumentPage(db, { ...input, limit: 7 }));
-          expect([selection.total, selection.fingerprint], text).toEqual([current.total, current.fingerprint]);
+          expect([selection.total, selection.fingerprint], text).toEqual([
+            current.total,
+            current.fingerprint,
+          ]);
         }
       } finally {
         older.close();
@@ -451,24 +624,45 @@ describe("page cost (#4788)", () => {
     // boundary, a keyset that drops tied rows would still enumerate fully.
     const { pages } = enumerate({ pathPrefix: "notes/fleet", limit: 7 });
     const updatedOf = (path: string) =>
-      withDb((db) => db.query<{ updated: string }, [string]>("SELECT updated FROM documents WHERE path = ?").get(path)!.updated);
-    const split = pages.slice(1).filter((p, i) => updatedOf(p.documents[0].path) === updatedOf(pages[i].documents.at(-1)!.path));
+      withDb(
+        (db) =>
+          db
+            .query<{ updated: string }, [string]>("SELECT updated FROM documents WHERE path = ?")
+            .get(path)!.updated,
+      );
+    const split = pages
+      .slice(1)
+      .filter(
+        (p, i) => updatedOf(p.documents[0].path) === updatedOf(pages[i].documents.at(-1)!.path),
+      );
     expect(split.length).toBeGreaterThan(0);
   });
 
   test("total and the cursor fingerprint keep the values the combined scope row gave, for every kind of scope", () => {
-    type Row = { path: string; type: string; status: string; relevance: string; indexed_at: string; tags: string | null };
+    type Row = {
+      path: string;
+      type: string;
+      status: string;
+      relevance: string;
+      indexed_at: string;
+      tags: string | null;
+    };
     const rows = withDb((db) =>
       db
         .query<Row, []>(
           `SELECT d.path, d.type, d.status, d.relevance, d.indexed_at,
              (SELECT GROUP_CONCAT(t.name, char(10)) FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = d.id) AS tags
-           FROM documents d`
+           FROM documents d`,
         )
-        .all()
+        .all(),
     );
-    const tag = withDb((db) =>
-      db.query<{ name: string }, []>("SELECT t.name FROM tags t JOIN document_tags dt ON dt.tag_id = t.id GROUP BY t.id ORDER BY COUNT(*) DESC, t.name LIMIT 1").get()!.name
+    const tag = withDb(
+      (db) =>
+        db
+          .query<{ name: string }, []>(
+            "SELECT t.name FROM tags t JOIN document_tags dt ON dt.tag_id = t.id GROUP BY t.id ORDER BY COUNT(*) DESC, t.name LIMIT 1",
+          )
+          .get()!.name,
     );
     const live = (r: Row) => r.status !== "archived";
     const scopes: Array<[Partial<DocumentPageInput>, (r: Row) => boolean]> = [
@@ -477,7 +671,10 @@ describe("page cost (#4788)", () => {
       [{ status: "active" }, (r) => r.status === "active"],
       [{ relevance: "secondary" }, (r) => live(r) && r.relevance === "secondary"],
       [{ tag }, (r) => live(r) && (r.tags ?? "").split("\n").includes(tag)],
-      [{ type: "project", tag }, (r) => live(r) && r.type === "project" && (r.tags ?? "").split("\n").includes(tag)],
+      [
+        { type: "project", tag },
+        (r) => live(r) && r.type === "project" && (r.tags ?? "").split("\n").includes(tag),
+      ],
       [{ pathPrefix: "notes/fleet" }, (r) => live(r) && r.path.startsWith("notes/fleet/")],
       [{ includeArchived: true }, () => true],
     ];
@@ -485,11 +682,19 @@ describe("page cost (#4788)", () => {
     for (const [input, member] of scopes) {
       const inScope = rows.filter(member);
       expect(inScope.length).toBeGreaterThan(1);
-      const newest = inScope.map((r) => r.indexed_at).sort().at(-1)!;
-      const fingerprint = createHash("sha256").update(`${inScope.length}|${newest}`).digest("hex").slice(0, 16);
+      const newest = inScope
+        .map((r) => r.indexed_at)
+        .sort()
+        .at(-1)!;
+      const fingerprint = createHash("sha256")
+        .update(`${inScope.length}|${newest}`)
+        .digest("hex")
+        .slice(0, 16);
       const first = page({ ...input, limit: 1 });
       expect(first.total).toBe(inScope.length);
-      const state = JSON.parse(Buffer.from(first.next_cursor!, "base64url").toString("utf8")) as { f: string };
+      const state = JSON.parse(Buffer.from(first.next_cursor!, "base64url").toString("utf8")) as {
+        f: string;
+      };
       expect(state.f).toBe(fingerprint);
       // A cursor issued before the split carries the same fingerprint and
       // continues without a stale-cursor warning.
@@ -502,7 +707,11 @@ describe("page cost (#4788)", () => {
 
 describe("pageIndexDocuments", () => {
   test("returns the same page as the in-process operation", () => {
-    for (const input of [{ pathPrefix: "projects/active", overview: true }, { limit: 3 }, { pathPrefix: "notes/fleet", limit: 100, overview: true }]) {
+    for (const input of [
+      { pathPrefix: "projects/active", overview: true },
+      { limit: 3 },
+      { pathPrefix: "notes/fleet", limit: 100, overview: true },
+    ]) {
       const query = pageIndexDocuments({ brainPath: root, ...input });
       expect(query.ok).toBe(true);
       if (!query.ok) return;
@@ -511,11 +720,20 @@ describe("pageIndexDocuments", () => {
   });
 
   test("a bad cursor is invalid_input; a missing index is missing_index", () => {
-    expect(pageIndexDocuments({ brainPath: root, cursor: "x" })).toEqual({ ok: false, error: { code: "invalid_input", retryable: false } });
-    expect(pageIndexDocuments({ brainPath: root, overview: "yes" as never })).toEqual({ ok: false, error: { code: "invalid_input", retryable: false } });
+    expect(pageIndexDocuments({ brainPath: root, cursor: "x" })).toEqual({
+      ok: false,
+      error: { code: "invalid_input", retryable: false },
+    });
+    expect(pageIndexDocuments({ brainPath: root, overview: "yes" as never })).toEqual({
+      ok: false,
+      error: { code: "invalid_input", retryable: false },
+    });
     const empty = makeTempBrain({ empty: true });
     try {
-      expect(pageIndexDocuments({ brainPath: empty })).toEqual({ ok: false, error: { code: "missing_index", retryable: false } });
+      expect(pageIndexDocuments({ brainPath: empty })).toEqual({
+        ok: false,
+        error: { code: "missing_index", retryable: false },
+      });
     } finally {
       cleanup(empty);
     }

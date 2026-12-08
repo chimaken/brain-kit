@@ -106,7 +106,10 @@ export interface InboxState {
   applySnapshot: (msg: InboxSnapshot) => void;
   applyDelta: (msg: InboxDelta) => void;
   /** Record a submission the caller has just sent. False if one is in flight. */
-  beginDecision: (itemId: string, decision: Omit<InFlightDecision, "state" | "sentVersion">) => boolean;
+  beginDecision: (
+    itemId: string,
+    decision: Omit<InFlightDecision, "state" | "sentVersion">,
+  ) => boolean;
   /**
    * A refusal arrived. Returns true when a fresh snapshot is needed. With
    * `settle` (the host cannot take decisions at all) nothing in flight can
@@ -146,7 +149,8 @@ export function changedDecisionFields(before: InboxActionItem, after: InboxActio
   if (before.type !== after.type) fields.push("kind");
   const ids = (item: InboxActionItem) => item.options.map((o) => `${o.id}\u0000${o.label}`);
   if (!sameJson(ids(before), ids(after))) fields.push("options");
-  const effects = (item: InboxActionItem) => Object.fromEntries(item.options.map((o) => [o.id, o.effect]));
+  const effects = (item: InboxActionItem) =>
+    Object.fromEntries(item.options.map((o) => [o.id, o.effect]));
   const shared = after.options.filter((o) => before.options.some((b) => b.id === o.id));
   if (shared.some((o) => !sameJson(effects(before)[o.id], o.effect))) fields.push("effect");
   if (before.expiresAt !== after.expiresAt) fields.push("expiry");
@@ -166,8 +170,20 @@ export function createInboxStore() {
    * then reconciled against what it was before the snapshot began, not
    * against its own premature removal.
    */
-  const removed: Record<InboxView, Map<string, { item?: InboxItem; flight?: InFlightDecision; change?: InboxChangeNotice; outcome?: InboxOutcome }>> = {
-    actions: new Map(), queue: new Map(),
+  const removed: Record<
+    InboxView,
+    Map<
+      string,
+      {
+        item?: InboxItem;
+        flight?: InFlightDecision;
+        change?: InboxChangeNotice;
+        outcome?: InboxOutcome;
+      }
+    >
+  > = {
+    actions: new Map(),
+    queue: new Map(),
   };
 
   return createStore<InboxState>((set, get) => {
@@ -201,7 +217,8 @@ export function createInboxStore() {
       // A snooze from elsewhere does not answer an Approve or Dismiss sent
       // from here: the server still accepts both on a snoozed decision, so
       // that answer stays in flight until its own confirmation.
-      const pendingAnswer = next.status === "snoozed" && flight !== undefined && flight.kind !== "later";
+      const pendingAnswer =
+        next.status === "snoozed" && flight !== undefined && flight.kind !== "later";
       if (TERMINAL.includes(next.status) && next.status !== prior?.status && !pendingAnswer) {
         const status = next.status as "resolved" | "dismissed" | "snoozed";
         if (flight) {
@@ -210,7 +227,13 @@ export function createInboxStore() {
           draft.outcomes[itemId] = {
             kind: "receipt",
             status,
-            by: mine ? (flight.state === "refused" ? "unknown" : "you") : matches ? "unknown" : "elsewhere",
+            by: mine
+              ? flight.state === "refused"
+                ? "unknown"
+                : "you"
+              : matches
+                ? "unknown"
+                : "elsewhere",
             ...(flight.state === "unconfirmed" && mine ? { afterReconnect: true } : {}),
             ...(next.waitUntil !== undefined ? { waitUntil: next.waitUntil } : {}),
             ...(mine && flight.reason ? { reason: flight.reason } : {}),
@@ -241,26 +264,38 @@ export function createInboxStore() {
       // Failures unlock controls without turning a failed check into a receipt.
       // Leave pending's `deferred` and a kept copy's `kept` (#2782) succeed like `snoozed` and `fixed`.
       const hygieneOutcome = next.hygiene?.outcome;
-      if (flight && next.version > flight.sentVersion && hygieneOutcome && !["applying", "fixed", "not_detected", "dismissed", "snoozed", "deferred", "kept"].includes(hygieneOutcome.status)) {
-        draft.outcomes[itemId] = hygieneOutcome.code === "receipt-unknown"
-          ? { kind: "not-received", label: flight.label }
-          : { kind: "not-applied" };
+      if (
+        flight &&
+        next.version > flight.sentVersion &&
+        hygieneOutcome &&
+        !["applying", "fixed", "not_detected", "dismissed", "snoozed", "deferred", "kept"].includes(
+          hygieneOutcome.status,
+        )
+      ) {
+        draft.outcomes[itemId] =
+          hygieneOutcome.code === "receipt-unknown"
+            ? { kind: "not-received", label: flight.label }
+            : { kind: "not-applied" };
         delete draft.inFlight[itemId];
       }
       // Still open. A changed decision must be reviewed before any answer.
       if (prior && OPEN.includes(prior.status) && next.version > prior.version) {
         // Unreviewed changes accumulate against the version the reader last
         // saw; once reviewed, the reviewed version is the new baseline.
-        const pending = draft.changes[itemId] && !draft.changes[itemId].reviewed ? draft.changes[itemId] : undefined;
+        const pending =
+          draft.changes[itemId] && !draft.changes[itemId].reviewed
+            ? draft.changes[itemId]
+            : undefined;
         const before = pending?.before ?? prior;
         const fields = changedDecisionFields(before, next);
         if (fields.length > 0) draft.changes[itemId] = { fields, before, reviewed: false };
       }
       // A fresh snapshot settles anything this device could not confirm.
       if (fresh && flight && flight.state !== "applying") {
-        draft.outcomes[itemId] = flight.state === "unconfirmed"
-          ? { kind: "not-received", label: flight.label }
-          : { kind: "not-applied" };
+        draft.outcomes[itemId] =
+          flight.state === "unconfirmed"
+            ? { kind: "not-received", label: flight.label }
+            : { kind: "not-applied" };
         delete draft.inFlight[itemId];
       }
     }
@@ -276,7 +311,8 @@ export function createInboxStore() {
       outcomes: {},
       changes: {},
 
-      setSupported: (supported) => set(supported ? { supported } : { supported, online: false, views: emptyViews() }),
+      setSupported: (supported) =>
+        set(supported ? { supported } : { supported, online: false, views: emptyViews() }),
 
       connectionLost: () => {
         const inFlight: Record<string, InFlightDecision> = {};
@@ -294,7 +330,7 @@ export function createInboxStore() {
           changes: { ...state.changes },
         };
         const items = { ...state.items };
-        const threads = msg.append ? { ...state.threads } : {} as Record<string, InboxThread>;
+        const threads = msg.append ? { ...state.threads } : ({} as Record<string, InboxThread>);
         if (!msg.append) {
           // Threads are shared by both views; keep the other view's until its
           // own snapshot, so the queue never loses its provenance mid-swap.
@@ -322,12 +358,13 @@ export function createInboxStore() {
           items[item.id] = item;
         }
         if (!msg.append) {
-          const remember = (id: string, item?: InboxItem) => baseline.set(id, {
-            ...(item ? { item } : {}),
-            ...(draft.inFlight[id] ? { flight: draft.inFlight[id] } : {}),
-            ...(draft.changes[id] ? { change: draft.changes[id] } : {}),
-            ...(draft.outcomes[id] ? { outcome: draft.outcomes[id] } : {}),
-          });
+          const remember = (id: string, item?: InboxItem) =>
+            baseline.set(id, {
+              ...(item ? { item } : {}),
+              ...(draft.inFlight[id] ? { flight: draft.inFlight[id] } : {}),
+              ...(draft.changes[id] ? { change: draft.changes[id] } : {}),
+              ...(draft.outcomes[id] ? { outcome: draft.outcomes[id] } : {}),
+            });
           for (const [id, item] of Object.entries(state.items)) {
             if (item.queue !== msg.view || seen.has(id)) continue;
             remember(id, item);
@@ -362,7 +399,9 @@ export function createInboxStore() {
         const view = state.views[msg.view];
         if (!view.ready) return;
         const change = msg.change;
-        const floor = Object.hasOwn(view.highWaterSeq, change.threadId) ? view.highWaterSeq[change.threadId]! : 0;
+        const floor = Object.hasOwn(view.highWaterSeq, change.threadId)
+          ? view.highWaterSeq[change.threadId]!
+          : 0;
         if (change.seq <= floor) return;
         const draft = {
           inFlight: { ...state.inFlight },
@@ -400,7 +439,13 @@ export function createInboxStore() {
           ...draft,
           items,
           threads,
-          views: { ...state.views, [msg.view]: { ...view, highWaterSeq: { ...view.highWaterSeq, [change.threadId]: change.seq } } },
+          views: {
+            ...state.views,
+            [msg.view]: {
+              ...view,
+              highWaterSeq: { ...view.highWaterSeq, [change.threadId]: change.seq },
+            },
+          },
           asOf: Date.now(),
         });
       },
@@ -412,7 +457,10 @@ export function createInboxStore() {
         const outcomes = { ...state.outcomes };
         delete outcomes[itemId];
         set({
-          inFlight: { ...state.inFlight, [itemId]: { ...decision, sentVersion: item.version, state: "applying" } },
+          inFlight: {
+            ...state.inFlight,
+            [itemId]: { ...decision, sentVersion: item.version, state: "applying" },
+          },
           outcomes,
         });
         get().clearReceipts(itemId);
@@ -427,7 +475,10 @@ export function createInboxStore() {
           // A refusal while one is still waiting for its snapshot asks again:
           // the earlier request may itself have been the frame refused.
           if (flight.state === "refused" && !settle) any = true;
-          if (flight.state === "unconfirmed" || (flight.state === "refused" && !settle)) { inFlight[id] = flight; continue; }
+          if (flight.state === "unconfirmed" || (flight.state === "refused" && !settle)) {
+            inFlight[id] = flight;
+            continue;
+          }
           any = true;
           if (settle) outcomes[id] = { kind: "not-applied" };
           else inFlight[id] = { ...flight, state: "refused" };
@@ -449,16 +500,30 @@ export function createInboxStore() {
         for (const [id, outcome] of Object.entries(state.outcomes)) {
           const item = state.items[id];
           const open = isAction(item) && OPEN.includes(item.status);
-          if (id !== exceptItemId && !open) { changed = true; continue; }
+          if (id !== exceptItemId && !open) {
+            changed = true;
+            continue;
+          }
           outcomes[id] = outcome;
         }
         if (changed) set({ outcomes });
       },
 
-      clear: () => { removed.actions.clear(); removed.queue.clear(); set({
-        supported: false, online: false, asOf: null, views: emptyViews(),
-        threads: {}, items: {}, inFlight: {}, outcomes: {}, changes: {},
-      }); },
+      clear: () => {
+        removed.actions.clear();
+        removed.queue.clear();
+        set({
+          supported: false,
+          online: false,
+          asOf: null,
+          views: emptyViews(),
+          threads: {},
+          items: {},
+          inFlight: {},
+          outcomes: {},
+          changes: {},
+        });
+      },
     };
   });
 }

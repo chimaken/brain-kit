@@ -33,6 +33,9 @@ const anyFrame: ServerFrameHandlers = {
 };
 
 export type ConsumerFrameAssertions = [
-  ParserKeepsPong, WireUnionKeepsPong, ConsumerUnionDropsPong, ConsumerUnionIsTheRest,
+  ParserKeepsPong,
+  WireUnionKeepsPong,
+  ConsumerUnionDropsPong,
+  ConsumerUnionIsTheRest,
 ];
 export { handlers, anyFrame };

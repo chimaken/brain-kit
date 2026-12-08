@@ -176,7 +176,8 @@ function exactPair(ratio: number, threshold: number): { ratio: string; threshold
     while (i < width && rf[i] === tf[i]) i++;
     decimals = Math.max(1, i + 1);
   }
-  const cut = (whole: string, frac: string) => `${whole}.${frac.padEnd(decimals, "0").slice(0, decimals)}%`;
+  const cut = (whole: string, frac: string) =>
+    `${whole}.${frac.padEnd(decimals, "0").slice(0, decimals)}%`;
   return { ratio: cut(r.whole, rf), threshold: cut(t.whole, tf) };
 }
 
@@ -257,7 +258,7 @@ function healthLine(label: string, value: string): string {
  */
 function breakdown(label: string, counts: Record<string, number>, all: boolean): string[] {
   const rows = Object.entries(counts).sort(
-    (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+    (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
   );
   if (rows.length === 0) return [`  ${label}: none`];
 
@@ -310,7 +311,9 @@ function healthSection(stats: BrainStats, stale: StaleThresholds): string[] {
   const windows =
     stale.perType.length === 0
       ? `${stale.defaultDays}`
-      : [...stale.perType.map((w) => `${w.type} ${w.days}`), `else ${stale.defaultDays}`].join(", ");
+      : [...stale.perType.map((w) => `${w.type} ${w.days}`), `else ${stale.defaultDays}`].join(
+          ", ",
+        );
 
   return [
     "Health",
@@ -318,13 +321,16 @@ function healthSection(stats: BrainStats, stale: StaleThresholds): string[] {
     healthLine("Broken links", broken + trendEvidence(stats, "brokenLinks")),
     healthLine("Embedding coverage", coverage + trendEvidence(stats, "embeddingCoverage")),
     healthLine("Stale", `${health.stale} — past their type's staleDays (${windows})`),
-    healthLine("Orphans", `${health.orphans} — no wiki-link in either direction` + trendEvidence(stats, "orphans")),
+    healthLine(
+      "Orphans",
+      `${health.orphans} — no wiki-link in either direction` + trendEvidence(stats, "orphans"),
+    ),
     healthLine("Untagged", `${health.untagged} — no tags (archived excluded)`),
   ];
 }
 
 function trendEvidence(stats: BrainStats, metric: string): string {
-  const v = stats.trends?.verdicts.find(v => v.metric === metric);
+  const v = stats.trends?.verdicts.find((v) => v.metric === metric);
   return v ? `\n    Trend: ${v.message}` : "";
 }
 
@@ -352,7 +358,7 @@ function inventorySection(stats: BrainStats, all: boolean): string[] {
   lines.push(
     `  Corpus: ${size.corpus ? `${plural(size.corpus.files, "file")}, ${bytes(size.corpus.bytes)}` : "n/a"}`,
     `  Index: ${bytes(size.db.bytes)}`,
-    `  Free space: ${bytes(size.freeBytes)}`
+    `  Free space: ${bytes(size.freeBytes)}`,
   );
   return lines;
 }
@@ -365,8 +371,13 @@ export function formatStats(stats: BrainStats, opts: StatsRenderOptions): string
   // An unreadable vector table is still worth its line: it is the one figure
   // here that is unknown rather than empty.
   if (stats.documents === 0) {
-    const empty = "Brain Statistics\n\n  No documents indexed. Add markdown under the brain root, then run `brain index`.";
-    const warnings = stats.trends?.verdicts.filter(v => v.state === "warning").map(v => `\n  Trend: ${v.message}`).join("") ?? "";
+    const empty =
+      "Brain Statistics\n\n  No documents indexed. Add markdown under the brain root, then run `brain index`.";
+    const warnings =
+      stats.trends?.verdicts
+        .filter((v) => v.state === "warning")
+        .map((v) => `\n  Trend: ${v.message}`)
+        .join("") ?? "";
     return (stats.embeddings === null ? `${empty}\n${UNKNOWN_EMBEDDINGS}` : empty) + warnings;
   }
 
@@ -388,7 +399,8 @@ async function collectFor(cli: CliContext, now = new Date()): Promise<BrainStats
       dbPath: cli.brain.dbPath,
       taxonomy: cli.brain.taxonomy,
       config: cli.brain.config,
-      embeddingsConfigured: cli.embeddings !== undefined || cli.brain.config?.embeddings !== undefined,
+      embeddingsConfigured:
+        cli.embeddings !== undefined || cli.brain.config?.embeddings !== undefined,
       now,
     });
     stats.trends = readStatsTrends(cli.brain.root, stats.health.thresholds, now);
@@ -407,7 +419,10 @@ export function recordStats(cli: CliContext, stats: BrainStats, now = new Date()
 }
 
 /** Collect today's figures and record them: the `brain maintain` step. */
-export async function collectAndRecordStats(cli: CliContext, now = new Date()): Promise<RecordResult & { trends: StatsTrends }> {
+export async function collectAndRecordStats(
+  cli: CliContext,
+  now = new Date(),
+): Promise<RecordResult & { trends: StatsTrends }> {
   const stats = await collectFor(cli, now);
   return { ...recordStats(cli, stats, now), trends: stats.trends! };
 }
@@ -444,8 +459,12 @@ export function formatHistory(history: StatsHistory): string {
   const line = (r: string[]) =>
     `  ${r.map((v, c) => (c === 0 ? v.padEnd(widths[c]) : v.padStart(widths[c]))).join("  ")}`.trimEnd();
   const span = n === 1 ? history.dates[0] : `${history.dates[0]} – ${history.dates[n - 1]}`;
-  return [`Stats history (${plural(n, "snapshot")}, ${span})`, "", line(header), ...rows.map(line),
-    ...(history.trends?.verdicts.map(v => `\n  Trend: ${v.message}`) ?? []),
+  return [
+    `Stats history (${plural(n, "snapshot")}, ${span})`,
+    "",
+    line(header),
+    ...rows.map(line),
+    ...(history.trends?.verdicts.map((v) => `\n  Trend: ${v.message}`) ?? []),
   ].join("\n");
 }
 
@@ -457,14 +476,18 @@ export const statsCommand: CoreCommand = {
     const { flags } = parseArgs(args);
 
     if (flags.history === true) {
-      if (flags.record === true) throw new UsageError("--history reads the snapshots; it cannot be combined with --record");
+      if (flags.record === true)
+        throw new UsageError("--history reads the snapshots; it cannot be combined with --record");
       const since = flags.since;
       if (since !== undefined && (typeof since !== "string" || !isIsoDate(since))) {
         throw new UsageError("--since takes a date as YYYY-MM-DD");
       }
       const snapshots = readHistory(cli.brain.root);
       const history = historySeries(snapshots, since as string | undefined);
-      history.trends = evaluateStatsTrends(historySeries(snapshots), resolveStatsThresholds(cli.brain.config));
+      history.trends = evaluateStatsTrends(
+        historySeries(snapshots),
+        resolveStatsThresholds(cli.brain.config),
+      );
       emit(cli.json, history, () => console.log(formatHistory(history)));
       return;
     }
@@ -477,7 +500,10 @@ export const statsCommand: CoreCommand = {
 
     emit(cli.json, stats, () => {
       console.log(
-        formatStats(stats, { all: flags.all === true, stale: staleThresholdsFor(cli.brain.taxonomy) })
+        formatStats(stats, {
+          all: flags.all === true,
+          stale: staleThresholdsFor(cli.brain.taxonomy),
+        }),
       );
       if (recorded) console.log(`\nHistory: ${describeRecord(recorded)}`);
     });

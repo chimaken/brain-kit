@@ -97,7 +97,7 @@ export function loadAuditDocs(db: Database): AuditDoc[] {
          ${hasDocumentsColumn(db, "verification") ? "verification" : "NULL AS verification"}
        FROM documents
        WHERE asset_type = 'markdown'
-       ORDER BY path`
+       ORDER BY path`,
     )
     .all() as AuditDoc[];
 }
@@ -140,12 +140,12 @@ export function findOrphans(
   db: Database,
   docs: AuditDoc[],
   taxonomy: Taxonomy,
-  opts: { linksAmongDocs?: boolean } = {}
+  opts: { linksAmongDocs?: boolean } = {},
 ): AuditDoc[] {
   // Exclude orphan-exempt types (index/context and any config-declared
   // exemptions) and _index.md files.
   const candidateDocs = docs.filter(
-    (d) => !taxonomy.isOrphanExempt(d.type) && !d.path.endsWith("_index.md")
+    (d) => !taxonomy.isOrphanExempt(d.type) && !d.path.endsWith("_index.md"),
   );
 
   // Pre-compute plain-markdown incoming links so detail files referenced
@@ -155,9 +155,7 @@ export function findOrphans(
   const linkRegex = /\]\(([^)]+)\)/g;
 
   for (const src of docs) {
-    const srcDir = src.path.includes("/")
-      ? src.path.slice(0, src.path.lastIndexOf("/"))
-      : "";
+    const srcDir = src.path.includes("/") ? src.path.slice(0, src.path.lastIndexOf("/")) : "";
     let match: RegExpExecArray | null;
     while ((match = linkRegex.exec(src.content)) !== null) {
       let target = match[1].split("#")[0].split("?")[0].trim();
@@ -205,7 +203,10 @@ export function findOrphans(
     // Only links between the given documents count: a link from a document
     // left out of `docs` makes nothing un-orphaned, and one to it is broken.
     const among = new Set(docs.map((d) => d.id));
-    const rows = db.prepare("SELECT source_id, target_id FROM links").all() as { source_id: number; target_id: number | null }[];
+    const rows = db.prepare("SELECT source_id, target_id FROM links").all() as {
+      source_id: number;
+      target_id: number | null;
+    }[];
     hasOutgoing = new Set();
     hasIncoming = new Set();
     for (const { source_id, target_id } of rows) {
@@ -276,12 +277,17 @@ export interface OverdueReview {
  * cadence whose `updated` is older than that and that sets no future
  * `next_review`. One entry per document.
  */
-export function findOverdueReviews(docs: AuditDoc[], taxonomy: Taxonomy, now: number): OverdueReview[] {
+export function findOverdueReviews(
+  docs: AuditDoc[],
+  taxonomy: Taxonomy,
+  now: number,
+): OverdueReview[] {
   const today = isoDay(now);
   const overdue = new Map<string, OverdueReview>();
   for (const doc of docs) {
     if (doc.status === "archived" || !doc.next_review) continue;
-    if (doc.next_review < today) overdue.set(doc.path, { doc, due: doc.next_review, source: "next_review" });
+    if (doc.next_review < today)
+      overdue.set(doc.path, { doc, due: doc.next_review, source: "next_review" });
   }
   for (const [key, { reviewDays }] of Object.entries(taxonomy.canonicalPolicy)) {
     if (reviewDays === undefined) continue;
@@ -331,7 +337,8 @@ export function findPastDates(text: string, today: string): PastDate[] {
       })
       .map((m) => m[0])
       .sort();
-    if (dates.length > 0 && dates[0] < today) found.push({ line: i + 1, date: dates[0], text: line.trim() });
+    if (dates.length > 0 && dates[0] < today)
+      found.push({ line: i + 1, date: dates[0], text: line.trim() });
     lineStart += line.length + 1;
   });
   return found;
@@ -360,7 +367,8 @@ export interface FactDrift {
 /** A frontmatter scalar as text: a YAML date back to `YYYY-MM-DD`, anything else trimmed. */
 function factText(value: unknown): string | null {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value).trim();
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+    return String(value).trim();
   return null;
 }
 
@@ -382,7 +390,8 @@ function exactFactNumber(value: string): string | null {
   // Both signed zeros and all exponent spellings of zero are equivalent.
   if (digits === "") return "0";
   const coefficient = digits.replace(/0+$/, "");
-  const exponent = BigInt(match[5] ?? "0") - BigInt(fraction.length) + BigInt(digits.length - coefficient.length);
+  const exponent =
+    BigInt(match[5] ?? "0") - BigInt(fraction.length) + BigInt(digits.length - coefficient.length);
   return `${match[1] === "-" ? "-" : ""}${coefficient}e${exponent}`;
 }
 
@@ -401,9 +410,14 @@ function sameFact(a: string, b: string): boolean {
  * missing file states nothing; any other failure (unreadable, invalid YAML)
  * also calls `onReadFailed`, since the check could not see its input.
  */
-function frontmatterOf(root: string, path: string, onReadFailed: () => void): Record<string, unknown> {
+function frontmatterOf(
+  root: string,
+  path: string,
+  onReadFailed: () => void,
+): Record<string, unknown> {
   try {
-    return parseFrontmatter(readFileSync(join(root, path), "utf8"), { dataOnly: true }).data as Record<string, unknown>;
+    return parseFrontmatter(readFileSync(join(root, path), "utf8"), { dataOnly: true })
+      .data as Record<string, unknown>;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") onReadFailed();
     return {};
@@ -435,7 +449,7 @@ export function findFactDrift(
   docs: AuditDoc[],
   taxonomy: Taxonomy,
   root: string | undefined,
-  onReadFailed: () => void = () => {}
+  onReadFailed: () => void = () => {},
 ): FactDrift[] {
   const drift: FactDrift[] = [];
   const keys = Object.keys(taxonomy.facts);
@@ -465,7 +479,9 @@ export function findFactDrift(
     const source = normalizePath(rule.source);
     const facts = frontmatterFor(source).facts;
     const canonical =
-      facts && typeof facts === "object" && !Array.isArray(facts) ? factText((facts as Record<string, unknown>)[key]) : null;
+      facts && typeof facts === "object" && !Array.isArray(facts)
+        ? factText((facts as Record<string, unknown>)[key])
+        : null;
     if (canonical === null) continue;
     // `d` gives each capture's offsets, so a capture reaching into code is seen.
     const patterns = rule.patterns.map((p) => new RegExp(p, "gid"));
@@ -485,7 +501,8 @@ export function findFactDrift(
         }
         if (found !== null) break;
       }
-      if (found !== null && !ignoresOf(doc).has(key)) drift.push({ doc, key, found, canonical, source });
+      if (found !== null && !ignoresOf(doc).has(key))
+        drift.push({ doc, key, found, canonical, source });
     }
   }
   return drift;
@@ -544,7 +561,8 @@ export function findDuplicateTitles(docs: AuditDoc[]): Array<{ doc: AuditDoc; ot
   const found: Array<{ doc: AuditDoc; others: string[] }> = [];
   for (const group of byTitle.values()) {
     if (group.length < 2) continue;
-    for (const doc of group) found.push({ doc, others: group.filter((d) => d !== doc).map((d) => d.path) });
+    for (const doc of group)
+      found.push({ doc, others: group.filter((d) => d !== doc).map((d) => d.path) });
   }
   return found.sort((a, b) => (a.doc.path < b.doc.path ? -1 : a.doc.path > b.doc.path ? 1 : 0));
 }
@@ -584,7 +602,7 @@ export function findRepeatedText(docs: AuditDoc[]): RepeatedText[] {
       texts = new Set(
         topLevelBlocks(doc.content)
           .filter((block) => block.type === "paragraph")
-          .map((block) => normalizeText(doc.content.slice(block.start, block.end)))
+          .map((block) => normalizeText(doc.content.slice(block.start, block.end))),
       );
       paragraphs.set(doc, texts);
     }
@@ -597,7 +615,9 @@ export function findRepeatedText(docs: AuditDoc[]): RepeatedText[] {
     const paths = [...where].filter((doc) => paragraphsIn(doc).has(text)).map((doc) => doc.path);
     if (paths.length >= REPEATED_TEXT_MIN_DOCS) repeated.push({ text, paths: paths.sort() });
   }
-  return repeated.sort((a, b) => b.paths.length - a.paths.length || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+  return repeated.sort(
+    (a, b) => b.paths.length - a.paths.length || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0),
+  );
 }
 
 /** Examples a grouped finding carries, at most. */
@@ -632,9 +652,10 @@ export interface BrokenLink {
  */
 export function findBrokenLinks(db: Database, docs: AuditDoc[]): BrokenLink[] {
   const byId = new Map(docs.map((d) => [d.id, d]));
-  const rows = db
-    .prepare("SELECT source_id, target FROM links WHERE target_id IS NULL")
-    .all() as { source_id: number; target: string }[];
+  const rows = db.prepare("SELECT source_id, target FROM links WHERE target_id IS NULL").all() as {
+    source_id: number;
+    target: string;
+  }[];
   const broken: BrokenLink[] = [];
   for (const { source_id, target } of rows) {
     const doc = byId.get(source_id);
@@ -674,11 +695,7 @@ export function auditTotals(issues: AuditIssue[]): AuditTotals {
  * (expectedPrefixesFor), and the directory-anchor names (dirAnchors). Nothing
  * about the document taxonomy is hardcoded here.
  */
-export function audit(
-  db: Database,
-  taxonomy: Taxonomy,
-  opts: AuditOptions = {}
-): AuditIssue[] {
+export function audit(db: Database, taxonomy: Taxonomy, opts: AuditOptions = {}): AuditIssue[] {
   const issues: AuditIssue[] = [];
   const now = (opts.now ?? new Date()).getTime();
 
@@ -708,8 +725,11 @@ export function audit(
   const reported = new Set<string>();
   let acknowledged = new Set<string>();
   if (opts.root) {
-    try { acknowledged = acknowledgedPropagation(opts.root, taxonomy, opts.propagationConfig, opts.now); }
-    catch { opts.onCheckFailed?.("propagation"); }
+    try {
+      acknowledged = acknowledgedPropagation(opts.root, taxonomy, opts.propagationConfig, opts.now);
+    } catch {
+      opts.onCheckFailed?.("propagation");
+    }
   }
   for (const rule of taxonomy.propagation) {
     const source = docs.find((d) => d.path === rule.source);
@@ -744,7 +764,8 @@ export function audit(
     // A repo-relative path, normalized (`notes/./a.md`, `notes/../notes/a.md`).
     // One that leaves the repo normalizes to `../…`, which no document has.
     const source = byPath.get(posix.normalize(doc.generated_from));
-    if (!source || source.path === doc.path || reported.has(`${doc.path}\n${source.path}`)) continue;
+    if (!source || source.path === doc.path || reported.has(`${doc.path}\n${source.path}`))
+      continue;
     if (new Date(source.updated).getTime() > new Date(doc.updated).getTime()) {
       issues.push({
         path: doc.path,
@@ -767,7 +788,10 @@ export function audit(
   // root that is given but missing is a check that could not run.
   const rootMissing = !!opts.root && !existsSync(opts.root);
   if (rootMissing) opts.onCheckFailed?.("index-stale");
-  const registry = opts.root && !rootMissing ? (opts.registry ?? planRegistry(opts.root, taxonomy, isoDay(now))) : null;
+  const registry =
+    opts.root && !rootMissing
+      ? (opts.registry ?? planRegistry(opts.root, taxonomy, isoDay(now)))
+      : null;
   const generated = new Set([
     ...(registry?.indexes.map((i) => i.path) ?? []),
     ...(registry?.problems.map((p) => p.path) ?? []),
@@ -853,7 +877,7 @@ export function audit(
     const tagUses = db
       .prepare(
         `SELECT t.id, t.name, dt.document_id AS doc
-         FROM tags t JOIN document_tags dt ON dt.tag_id = t.id`
+         FROM tags t JOIN document_tags dt ON dt.tag_id = t.id`,
       )
       .all() as { id: number; name: string; doc: number }[];
     const byTag = new Map<number, { name: string; n: number }>();
@@ -866,13 +890,17 @@ export function audit(
     const tagRows = [...byTag.values()];
     const singletons = tagRows.filter((r) => r.n === 1);
     if (tagRows.length > 0 && singletons.length / tagRows.length > 0.4) {
-      const sample = singletons.slice(0, 8).map((r) => r.name).join(", ");
+      const sample = singletons
+        .slice(0, 8)
+        .map((r) => r.name)
+        .join(", ");
       issues.push({
         path: "(corpus)",
         severity: "info",
         category: "tag-noise",
         message: `${singletons.length} of ${tagRows.length} tags are used by exactly one document (e.g. ${sample})`,
-        suggestion: "Singleton tags filter nothing — merge into broader tags or drop during routine edits",
+        suggestion:
+          "Singleton tags filter nothing — merge into broader tags or drop during routine edits",
       });
     }
   } catch {
@@ -891,7 +919,8 @@ export function audit(
       severity: "info",
       category: "repeated-text",
       message: `A paragraph appears in ${paths.length} documents (${shown}): "${snippet}"`,
-      suggestion: "Keep the text in one document and link to it from the others; each copy is embedded on its own",
+      suggestion:
+        "Keep the text in one document and link to it from the others; each copy is embedded on its own",
       evidence: snippet,
     });
   }
@@ -905,7 +934,8 @@ export function audit(
       severity: "info",
       category: "duplicate-title",
       message: `Title "${doc.title}" is also the title of ${others.join(", ")}`,
-      suggestion: "Give each a title that says how it differs; search results and links show titles, not paths",
+      suggestion:
+        "Give each a title that says how it differs; search results and links show titles, not paths",
       evidence: doc.title.trim(),
     });
   }
@@ -960,7 +990,8 @@ export function audit(
       severity: "warning",
       category: "broken-link",
       message: describeUnresolved(target),
-      suggestion: "Point it at an existing document, add the target as an alias, or remove the link",
+      suggestion:
+        "Point it at an existing document, add the target as an alias, or remove the link",
       target,
     });
   }
@@ -1084,34 +1115,59 @@ export function audit(
 export async function auditWithModules(
   db: Database,
   brain: { taxonomy: Taxonomy; root: string; modules: LoadedModule[]; config?: BrainConfig | null },
-  opts: AuditOptions = {}
+  opts: AuditOptions = {},
 ): Promise<AuditIssue[]> {
   // One load for the core audit and the diagrams check below.
   const docs = opts.docs ?? loadAuditDocs(db);
-  const issues = audit(db, brain.taxonomy, { root: brain.root, propagationConfig: brain.config?.hygiene?.propagation, ...opts, docs });
+  const issues = audit(db, brain.taxonomy, {
+    root: brain.root,
+    propagationConfig: brain.config?.hygiene?.propagation,
+    ...opts,
+    docs,
+  });
   // Missing modules cannot contribute their own hygiene checks. This concrete
   // built-in diagnostic reads data only and never imports an absent pack.
-  if (!brain.modules.some(mod => mod.state !== "dormant" && mod.manifest.name === "diagrams")) {
+  if (!brain.modules.some((mod) => mod.state !== "dormant" && mod.manifest.name === "diagrams")) {
     for (const doc of docs) {
       if (opts.exclude?.(doc.path) || doc.status === "archived") continue;
-      const root = opts.root ?? brain.root, absolute = safeResolve(root, doc.path);
+      const root = opts.root ?? brain.root,
+        absolute = safeResolve(root, doc.path);
       try {
         if (!absolute) throw Error("source is outside the brain");
-        const fd = openSync(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        const fd = openSync(
+          absolute,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
         let source: string;
         try {
           const info = fstatSync(fd);
           if (!info.isFile()) throw Error("Diagram inspection requires a regular file");
-          if (info.size > 1024 * 1024) throw Error("Markdown exceeds the 1 MiB diagram inspection bound");
+          if (info.size > 1024 * 1024)
+            throw Error("Markdown exceeds the 1 MiB diagram inspection bound");
           source = readFileSync(fd, "utf8");
-        } finally { closeSync(fd); }
-        if (markdownFences(source).some(fence => fence.language === "diagram")) issues.push({path:doc.path,severity:"warning",category:"diagram-module",message:"Diagram fences need the configured diagrams module",suggestion:"Enable @schlessera/brain-module-diagrams, or keep the fence as source code"});
+        } finally {
+          closeSync(fd);
+        }
+        if (markdownFences(source).some((fence) => fence.language === "diagram"))
+          issues.push({
+            path: doc.path,
+            severity: "warning",
+            category: "diagram-module",
+            message: "Diagram fences need the configured diagrams module",
+            suggestion:
+              "Enable @schlessera/brain-module-diagrams, or keep the fence as source code",
+          });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
         // Indexed text attributes a read failure only; readable source remains authoritative.
-        if (!markdownFences(doc.content).some(fence => fence.language === "diagram")) continue;
+        if (!markdownFences(doc.content).some((fence) => fence.language === "diagram")) continue;
         opts.onCheckFailed?.("diagram-module");
-        issues.push({path:doc.path,severity:"warning",category:"diagram-source",message:"Cannot inspect Markdown for unconfigured diagram fences"});
+        issues.push({
+          path: doc.path,
+          severity: "warning",
+          category: "diagram-source",
+          message: "Cannot inspect Markdown for unconfigured diagram fences",
+        });
       }
     }
   }

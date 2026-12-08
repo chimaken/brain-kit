@@ -46,7 +46,10 @@ export function ThemeToggle() {
       className="flex items-center gap-1 rounded-lg border border-border bg-surface p-0.5"
     >
       {OPTIONS.map((o) => (
-        <button style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties} /* raw-button: select — Radiogroup theme segment keeps its checked state. */
+        <button
+          style={
+            { "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties
+          } /* raw-button: select — Radiogroup theme segment keeps its checked state. */
           key={o.id}
           type="button"
           role="radio"
@@ -55,9 +58,7 @@ export function ThemeToggle() {
           onClick={() => setTheme(o.id)}
           className={cn(
             "bk-row rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-            theme === o.id
-              ? "bg-surface-raised text-foreground"
-              : "text-muted-foreground",
+            theme === o.id ? "bg-surface-raised text-foreground" : "text-muted-foreground",
           )}
         >
           {o.label}

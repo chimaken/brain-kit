@@ -24,7 +24,9 @@ function rethrowWithLeak(failed: boolean, runError: unknown, leakMessage: string
 }
 
 if (mode === "full") {
-  let currentFileName = expect.getState().testPath ?? (typeof location !== "undefined" ? location.pathname : "unknown-file");
+  let currentFileName =
+    expect.getState().testPath ??
+    (typeof location !== "undefined" ? location.pathname : "unknown-file");
 
   // Wrap each test outside beforeEach/afterEach/onTestFinished so per-test cleanups
   // run first; any remaining storage or reduced-motion drift is restored immediately
@@ -46,11 +48,14 @@ if (mode === "full") {
     const localLeaks = diffAndRestoreStorage(localStorage, localBefore);
     if (localLeaks.length) problems.push(`localStorage leaked key(s) [${localLeaks.join(", ")}]`);
     const sessionLeaks = diffAndRestoreStorage(sessionStorage, sessionBefore);
-    if (sessionLeaks.length) problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
+    if (sessionLeaks.length)
+      problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
     const actualMotion = currentReducedMotion();
     if (actualMotion !== expectedReducedMotion) {
       await commands.browserIsolationRestoreMotion(expectedReducedMotion);
-      problems.push(`prefers-reduced-motion drifted to "${actualMotion}" (expected "${expectedReducedMotion}")`);
+      problems.push(
+        `prefers-reduced-motion drifted to "${actualMotion}" (expected "${expectedReducedMotion}")`,
+      );
     }
     rethrowWithLeak(
       failed,
@@ -94,11 +99,14 @@ if (mode === "full") {
     const localLeaks = diffAndRestoreStorage(localStorage, fileLocal);
     if (localLeaks.length) problems.push(`localStorage leaked key(s) [${localLeaks.join(", ")}]`);
     const sessionLeaks = diffAndRestoreStorage(sessionStorage, fileSession);
-    if (sessionLeaks.length) problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
+    if (sessionLeaks.length)
+      problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
     const finalMotion = currentReducedMotion();
     if (finalMotion !== expectedReducedMotion) {
       await commands.browserIsolationRestoreMotion(expectedReducedMotion);
-      problems.push(`prefers-reduced-motion drifted to "${finalMotion}" (expected "${expectedReducedMotion}")`);
+      problems.push(
+        `prefers-reduced-motion drifted to "${finalMotion}" (expected "${expectedReducedMotion}")`,
+      );
     }
     rethrowWithLeak(
       failed,

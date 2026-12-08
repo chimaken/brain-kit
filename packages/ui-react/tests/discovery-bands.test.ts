@@ -23,10 +23,7 @@ test("DISCOVERY_COMMUNITY_BRANCH_ORDER: assigned topics precede absent topics", 
   }
 });
 
-import {
-  discoveryLayout,
-  DISCOVERY_PACKING,
-} from "../src/lib/discovery-layout.js";
+import { discoveryLayout, DISCOVERY_PACKING } from "../src/lib/discovery-layout.js";
 type N = Parameters<typeof discoveryLayout>[0][number];
 type E = Parameters<typeof discoveryLayout>[1][number];
 function fixture(counts = [9, 130, 204, 118, 37, 6, 1]) {
@@ -50,9 +47,7 @@ function invariants(data: ReturnType<typeof fixture>) {
   expect(result.positions.size).toBe(data.nodes.length);
   for (const n of data.nodes) {
     const p = result.positions.get(n.id)!;
-    expect(Math.abs(p.radius - (n.distance ?? 0))).toBeLessThanOrEqual(
-      0.3000000001
-    );
+    expect(Math.abs(p.radius - (n.distance ?? 0))).toBeLessThanOrEqual(0.3000000001);
     if ((n.distance ?? 0) === 0) {
       expect([p.x, p.y]).toEqual([0, 0]);
       continue;
@@ -68,15 +63,12 @@ function invariants(data: ReturnType<typeof fixture>) {
         .sort((a, b) => a.angle - b.angle);
       for (let i = 1; i < ps.length; i++) {
         expect(ps[i]!.angle - ps[i - 1]!.angle).toBeGreaterThanOrEqual(
-          (Math.min(1, result.scale) * DISCOVERY_PACKING.pitch) / (d * L) -
-            1e-10
+          (Math.min(1, result.scale) * DISCOVERY_PACKING.pitch) / (d * L) - 1e-10,
         );
         const a = ps[i - 1]!,
           b = ps[i]!;
-        const pa =
-          result.positions.get(a.parent!)?.angle ?? (w.start + w.end) / 2;
-        const pb =
-          result.positions.get(b.parent!)?.angle ?? (w.start + w.end) / 2;
+        const pa = result.positions.get(a.parent!)?.angle ?? (w.start + w.end) / 2;
+        const pb = result.positions.get(b.parent!)?.angle ?? (w.start + w.end) / 2;
         expect(pa).toBeLessThanOrEqual(pb + 1e-10);
       }
     }
@@ -92,7 +84,7 @@ test("DISCOVERY_G5: all input permutations preserve the exact canonical output",
   const expected = discoveryLayout(data.nodes, data.edges);
   for (let k = 0; k < 6; k++) {
     const nodes = [...data.nodes].sort(
-      (a, b) => ((a.id * (k + 13)) % 47) - ((b.id * (k + 13)) % 47)
+      (a, b) => ((a.id * (k + 13)) % 47) - ((b.id * (k + 13)) % 47),
     );
     const edges = [...data.edges]
       .reverse()
@@ -129,10 +121,7 @@ test("DISCOVERY_DIRECTED_MIN_PARENT: virtual seeds, cross-branch edges and missi
   expect(r.positions.get(2)!.branch).toBe(2);
   expect(r.positions.get(3)!.branch).toBe(1);
   expect(
-    edges.some(
-      (e) =>
-        r.positions.get(e.source)!.branch !== r.positions.get(e.target)!.branch
-    )
+    edges.some((e) => r.positions.get(e.source)!.branch !== r.positions.get(e.target)!.branch),
   ).toBe(true);
 });
 test("DISCOVERY_LANE_THRESHOLD: 41 to 42 repacks an untouched branch inside the same band", () => {
@@ -161,22 +150,18 @@ test("DISCOVERY_DEMAND: increasing A narrows B and retains geometric guarantees"
     return w.end - w.start;
   };
   expect(width(after)).toBeLessThan(width(before));
-  expect(
-    [...before.positions].filter(([, p]) => p.branch === 2).map(([id]) => id)
-  ).toEqual(
-    [...after.positions].filter(([, p]) => p.branch === 2).map(([id]) => id)
+  expect([...before.positions].filter(([, p]) => p.branch === 2).map(([id]) => id)).toEqual(
+    [...after.positions].filter(([, p]) => p.branch === 2).map(([id]) => id),
   );
 });
 test("DISCOVERY_Z_CLIP: five children targeting a wedge edge retain strict separation", () => {
   const data = fixture([2, 2, 5]);
   data.edges = data.edges.filter(
-    (e) => !data.nodes.some((n) => n.id === e.target && n.distance === 3)
+    (e) => !data.nodes.some((n) => n.id === e.target && n.distance === 3),
   );
   for (const n of data.nodes.filter((n) => n.distance === 3))
     data.edges.push({ source: 3, target: n.id });
-  data.edges = data.edges.map((e) =>
-    e.target === 4 ? { ...e, source: 1 } : e
-  );
+  data.edges = data.edges.map((e) => (e.target === 4 ? { ...e, source: 1 } : e));
   // A competing branch compresses this wedge until the predecessor target
   // lies beyond the feasible packed block's edge: clipping theta collapses it.
   for (let i = 0; i < 200; i++) {
@@ -184,19 +169,20 @@ test("DISCOVERY_Z_CLIP: five children targeting a wedge edge retain strict separ
     data.edges.push({ source: 2, target: 100 + i });
   }
   const r = invariants(data);
-  const children = data.nodes
-    .filter((n) => n.distance === 3)
-    .map((n) => r.positions.get(n.id)!);
+  const children = data.nodes.filter((n) => n.distance === 3).map((n) => r.positions.get(n.id)!);
   expect(new Set(children.map((p) => p.angle)).size).toBe(5);
 });
 test("DISCOVERY_PRESENTATION_INDEPENDENCE: ambient viewport cannot change scene geometry", () => {
   const data = fixture([4, 9, 7]);
   const keys = ["innerWidth", "innerHeight", "devicePixelRatio"] as const;
-  const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
+  const descriptors = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
   function viewport(width: number, height: number, ratio: number) {
-    for (const [i, key] of keys.entries()) Object.defineProperty(globalThis, key, {
-      configurable: true, writable: true, value: [width, height, ratio][i],
-    });
+    for (const [i, key] of keys.entries())
+      Object.defineProperty(globalThis, key, {
+        configurable: true,
+        writable: true,
+        value: [width, height, ratio][i],
+      });
   }
   try {
     viewport(320, 640, 1);
@@ -214,7 +200,7 @@ test("DISCOVERY_PRESENTATION_INDEPENDENCE: ambient viewport cannot change scene 
 
 test("radial wrapper scales scene coordinates and forwards directed edges", () => {
   const data = fixture([3, 6, 5]);
-  const nodes = data.nodes.map(node => ({ ...node, community: node.community ?? undefined }));
+  const nodes = data.nodes.map((node) => ({ ...node, community: node.community ?? undefined }));
   const direct = discoveryLayout(nodes, data.edges).positions;
   const spacing = 2.75;
   const radial = radialLayout(nodes, spacing, data.edges);
@@ -267,12 +253,5 @@ test("DISCOVERY_NULL_COMMUNITIES: null and missing share the unassigned ordering
     { id: 4, distance: 1 },
     { id: 6, distance: 2 },
   ];
-  expect(discoveryLayout(nodes, []).wedges.map((w) => w.id)).toEqual([
-    7,
-    9,
-    5,
-    3,
-    4,
-    null,
-  ]);
+  expect(discoveryLayout(nodes, []).wedges.map((w) => w.id)).toEqual([7, 9, 5, 3, 4, null]);
 });

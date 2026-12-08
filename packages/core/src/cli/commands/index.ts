@@ -71,7 +71,8 @@ export const CORE_COMMANDS: Record<string, CoreCommandEntry> = {
     load: async () => (await import("./accept-mtime.js")).acceptMtimeCommand,
   },
   maintain: {
-    summary: "Run routine maintenance: registry tables, incremental index, vector compaction, audit snapshot, stats history, tag report, git packing, scratch prune",
+    summary:
+      "Run routine maintenance: registry tables, incremental index, vector compaction, audit snapshot, stats history, tag report, git packing, scratch prune",
     load: async () => (await import("./maintain.js")).maintainCommand,
   },
   registry: {
@@ -167,7 +168,8 @@ export const CORE_COMMANDS: Record<string, CoreCommandEntry> = {
     load: async () => (await import("./policy.js")).policyCommand,
   },
   compute: {
-    summary: "External compute: plan, run, inspect, cancel and collect jobs on a configured provider",
+    summary:
+      "External compute: plan, run, inspect, cancel and collect jobs on a configured provider",
     load: async () => (await import("./compute.js")).computeCommand,
   },
   apify: {

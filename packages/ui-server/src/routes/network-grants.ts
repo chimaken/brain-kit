@@ -22,7 +22,10 @@ export function createNetworkGrantRoutes(deps: {
 }): Hono<AppEnv> {
   const { db, governanceWrites, isPrincipalValid, onGrantsChanged } = deps;
 
-  function authorizeSession(sessionId: string, principal: Principal): "ok" | "not_found" | "forbidden" | "retired" {
+  function authorizeSession(
+    sessionId: string,
+    principal: Principal,
+  ): "ok" | "not_found" | "forbidden" | "retired" {
     try {
       assertLive(db, [["session", sessionId]]);
     } catch (error) {
@@ -42,22 +45,27 @@ export function createNetworkGrantRoutes(deps: {
     .get("/sessions/:id/network-grants", (c) => {
       c.header("Cache-Control", "no-store");
       const principal = c.get("principal");
-      if (!principal || !isPrincipalValid(principal)) return c.json({ error: "Authentication required" }, 401);
+      if (!principal || !isPrincipalValid(principal))
+        return c.json({ error: "Authentication required" }, 401);
       const sessionId = c.req.param("id");
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return c.json({ error: "Invalid session id" }, 400);
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId))
+        return c.json({ error: "Invalid session id" }, 400);
       const auth = authorizeSession(sessionId, principal);
       if (auth === "forbidden") return c.json({ error: "Forbidden" }, 403);
-      if (auth === "not_found" || auth === "retired") return c.json({ error: "Session not found" }, 404);
+      if (auth === "not_found" || auth === "retired")
+        return c.json({ error: "Session not found" }, 404);
       const generation = sessionHistoryGeneration(db, null, sessionId);
       const classes = unresolvedTaintClasses(db, null, sessionId);
-      const coverageComplete = governanceWrites.safety(null, sessionId).coverage.state === "complete";
+      const coverageComplete =
+        governanceWrites.safety(null, sessionId).coverage.state === "complete";
       const grants = listActiveNetworkGrants(db, sessionId, generation, classes, coverageComplete);
       return c.json({ sessionId, grants });
     })
     .delete("/sessions/:id/network-grants/:grantId", async (c) => {
       c.header("Cache-Control", "no-store");
       const principal = c.get("principal");
-      if (!principal || !isPrincipalValid(principal)) return c.json({ error: "Authentication required" }, 401);
+      if (!principal || !isPrincipalValid(principal))
+        return c.json({ error: "Authentication required" }, 401);
       const sessionId = c.req.param("id");
       const grantId = c.req.param("grantId");
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId) || !/^[A-Za-z0-9_-]{1,128}$/.test(grantId)) {
@@ -65,10 +73,13 @@ export function createNetworkGrantRoutes(deps: {
       }
       const auth = authorizeSession(sessionId, principal);
       if (auth === "forbidden") return c.json({ error: "Forbidden" }, 403);
-      if (auth === "not_found" || auth === "retired") return c.json({ error: "Session not found" }, 404);
+      if (auth === "not_found" || auth === "retired")
+        return c.json({ error: "Session not found" }, 404);
       const generation = sessionHistoryGeneration(db, null, sessionId);
       const classes = unresolvedTaintClasses(db, null, sessionId);
-      const existing = listActiveNetworkGrants(db, sessionId, generation, classes).find((g) => g.grantId === grantId);
+      const existing = listActiveNetworkGrants(db, sessionId, generation, classes).find(
+        (g) => g.grantId === grantId,
+      );
       if (!existing) return c.json({ error: "Grant not found" }, 404);
       if (!isPrincipalValid(principal)) return c.json({ error: "Authentication required" }, 401);
       await governanceWrites.record({

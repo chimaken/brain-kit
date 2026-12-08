@@ -7,7 +7,9 @@ const lifecycle = "turn lifecycle: session_info first, deltas, terminal result, 
 
 function costLifecycle(costReporting: boolean, cost: { value: unknown } | undefined) {
   let result: ServerResultMessage | undefined;
-  const unused = (): never => { throw new Error("This regression executes only the published lifecycle case."); };
+  const unused = (): never => {
+    throw new Error("This regression executes only the published lifecycle case.");
+  };
   const harness: BackendContractHarness = {
     name: "scripted cost",
     permission: unused,
@@ -17,14 +19,30 @@ function costLifecycle(costReporting: boolean, cost: { value: unknown } | undefi
     scripted(script): AgentBackend {
       return {
         id: "fixture",
-        capabilities: { resume: false, permissions: false, thinking: false, attachments: false, askUser: false, costReporting, concurrentSessions: false, followUp: false },
-        listProfiles: () => [], listSessions: async () => [], getHistory: async () => [],
+        capabilities: {
+          resume: false,
+          permissions: false,
+          thinking: false,
+          attachments: false,
+          askUser: false,
+          costReporting,
+          concurrentSessions: false,
+          followUp: false,
+        },
+        listProfiles: () => [],
+        listSessions: async () => [],
+        getHistory: async () => [],
         async startTurn({ bridge }) {
           bridge.emit({ type: "session_info", sessionId: script.sessionId, isNew: true });
-          for (const text of script.textDeltas) bridge.emit({ type: "text_delta", sessionId: script.sessionId, text });
+          for (const text of script.textDeltas)
+            bridge.emit({ type: "text_delta", sessionId: script.sessionId, text });
           result = {
-            type: "result", sessionId: script.sessionId, outcome: "success",
-            durationMs: 1, numTurns: 1, isError: false,
+            type: "result",
+            sessionId: script.sessionId,
+            outcome: "success",
+            durationMs: 1,
+            numTurns: 1,
+            isError: false,
             // Deliberately malformed values test the suite's runtime assertions.
             ...(cost === undefined ? {} : { costUsd: cost.value as number }),
           };
@@ -36,7 +54,13 @@ function costLifecycle(costReporting: boolean, cost: { value: unknown } | undefi
     },
   };
   const cases = new Map<string, () => void | Promise<void>>();
-  runBackendContract(harness, { describe: (_name, fn) => fn(), test: (name, fn) => { cases.set(name, fn); }, expect });
+  runBackendContract(harness, {
+    describe: (_name, fn) => fn(),
+    test: (name, fn) => {
+      cases.set(name, fn);
+    },
+    expect,
+  });
   const check = cases.get(lifecycle);
   if (!check) throw new Error(`Published suite did not register ${lifecycle}`);
   return { run: () => Promise.resolve().then(check), result: () => result };
@@ -59,7 +83,10 @@ for (const costReporting of [false, true]) {
       });
     }
 
-    for (const [label, value] of [["string", "0.125"], ["null", null]] as const) {
+    for (const [label, value] of [
+      ["string", "0.125"],
+      ["null", null],
+    ] as const) {
       test(`rejects a present ${label} cost on the numeric assertion`, async () => {
         const fixture = costLifecycle(costReporting, { value });
         await expect(fixture.run()).rejects.toThrow('Expected: "number"');

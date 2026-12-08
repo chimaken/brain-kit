@@ -52,11 +52,17 @@ const HATCH = `repeating-linear-gradient(135deg,${color.raised} 0 6px,var(--bk-h
 export function markupReceiptRows(p: MarkupResultCardProps): ReceiptRow[] {
   const rows: ReceiptRow[] = [{ k: "marks", v: describeCounts(p.marks), tone: "teal" }];
   if (p.notes.length > 0) {
-    const quoted = p.notes.slice(0, MARKUP_RECEIPT_NOTES).map(n => `“${n}”`).join(" · ");
+    const quoted = p.notes
+      .slice(0, MARKUP_RECEIPT_NOTES)
+      .map((n) => `“${n}”`)
+      .join(" · ");
     const more = p.notes.length - MARKUP_RECEIPT_NOTES;
     rows.push({ k: "notes", v: more > 0 ? `${quoted} · +${more} more` : quoted });
   }
-  rows.push({ k: "size", v: `${p.width} × ${p.height} px${p.matchesSource ? " · matches source" : ""}` });
+  rows.push({
+    k: "size",
+    v: `${p.width} × ${p.height} px${p.matchesSource ? " · matches source" : ""}`,
+  });
   rows.push({ k: "source", v: p.imagePath });
   rows.push({ k: "layer", v: `${p.markupPath} · ${markupBytesLabel(p.bytes)}` });
   return rows;
@@ -82,7 +88,11 @@ export function MarkupResultCard(p: MarkupResultCardProps) {
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div
           role="img"
-          aria-label={shown ? `Markup ${p.markupPath} over the source ${p.imagePath}` : `Source ${p.imagePath}; the markup is in ${p.markupPath}`}
+          aria-label={
+            shown
+              ? `Markup ${p.markupPath} over the source ${p.imagePath}`
+              : `Source ${p.imagePath}; the markup is in ${p.markupPath}`
+          }
           style={frame}
           data-markup-thumb=""
         >
@@ -92,7 +102,14 @@ export function MarkupResultCard(p: MarkupResultCardProps) {
               alt=""
               onLoad={() => setState("shown")}
               onError={() => setState("failed")}
-              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", visibility: shown ? "visible" : "hidden" }}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                visibility: shown ? "visible" : "hidden",
+              }}
               data-markup-overlay=""
               data-markup-shown={shown ? "" : undefined}
             />

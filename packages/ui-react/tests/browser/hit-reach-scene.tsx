@@ -18,7 +18,9 @@ import { OWNED, coarsePointer, describeHit, probeScope, targetRect } from "./hit
 
 export function premise() {
   const mode = inject("railPointer");
-  expect(matchMedia("(any-pointer: coarse)").matches, "native coarse pointer premise").toBe(mode !== "fine");
+  expect(matchMedia("(any-pointer: coarse)").matches, "native coarse pointer premise").toBe(
+    mode !== "fine",
+  );
   return mode;
 }
 
@@ -43,16 +45,24 @@ export async function mount(
   const host = document.createElement("div");
   host.style.cssText = `width:${width}px;background:var(--bk-color-canvas);color:var(--bk-color-ink)`;
   document.body.append(host);
-  const ui = createBrainUiRoot({ storage: null, request: async (url, init) => request(String(url), init) });
+  const ui = createBrainUiRoot({
+    storage: null,
+    request: async (url, init) => request(String(url), init),
+  });
   const renderer = createRoot(host);
   ctx.onTestFinished(async () => {
-    flushSync(() => renderer.unmount()); ui.dispose(); host.remove(); style.remove();
+    flushSync(() => renderer.unmount());
+    ui.dispose();
+    host.remove();
+    style.remove();
     vi.useRealTimers();
-    if (theme === undefined) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+    if (theme === undefined) delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
     await page.viewport(viewport.width, viewport.height);
     await commands.formViewport(outer.width - 100, outer.height - 120);
   });
-  const draw = (children: ReactNode) => flushSync(() => renderer.render(<BrainUiProvider root={ui}>{children}</BrainUiProvider>));
+  const draw = (children: ReactNode) =>
+    flushSync(() => renderer.render(<BrainUiProvider root={ui}>{children}</BrainUiProvider>));
   return { host, ui, draw };
 }
 
@@ -60,19 +70,31 @@ export async function mount(
 export function reach(scope: ParentNode, label: string) {
   const buttons = [...scope.querySelectorAll<HTMLElement>("[data-bk-button][role=button]")];
   expect(buttons.length, `${label}: the scene renders Buttons`).toBeGreaterThan(0);
-  const inflated = buttons.filter(button => button.style.minHeight === "44px").map(describeHit);
+  const inflated = buttons.filter((button) => button.style.minHeight === "44px").map(describeHit);
   expect(inflated, `${label}: no Button draws a 44px box to reach 44px`).toEqual([]);
   if (coarsePointer()) {
     // Without this the edge probe passes vacuously: a Button with no reach is
     // probed at its paint. Under a coarse pointer every enabled Button whose
     // paint is under 44px must reach, and must reach 44px.
-    const enabled = buttons.filter(button => button.getAttribute("aria-disabled") !== "true");
-    const unreached = enabled.filter(button => { const r = button.getBoundingClientRect(); return !button.classList.contains("bk-hit") && (r.height < 44 || r.width < 44); }).map(describeHit);
+    const enabled = buttons.filter((button) => button.getAttribute("aria-disabled") !== "true");
+    const unreached = enabled
+      .filter((button) => {
+        const r = button.getBoundingClientRect();
+        return !button.classList.contains("bk-hit") && (r.height < 44 || r.width < 44);
+      })
+      .map(describeHit);
     expect(unreached, `${label}: no enabled Button stays under 44px`).toEqual([]);
-    const short = enabled.filter(button => button.classList.contains("bk-hit"))
-      .filter(button => { const t = targetRect(button, 44); return t.width < 44 || t.height < 44; }).map(describeHit);
+    const short = enabled
+      .filter((button) => button.classList.contains("bk-hit"))
+      .filter((button) => {
+        const t = targetRect(button, 44);
+        return t.width < 44 || t.height < 44;
+      })
+      .map(describeHit);
     expect(short, `${label}: every reaching Button reaches 44px`).toEqual([]);
   }
-  const stolen = probeScope(scope).filter(row => JSON.stringify(row.owners) !== JSON.stringify(OWNED));
+  const stolen = probeScope(scope).filter(
+    (row) => JSON.stringify(row.owners) !== JSON.stringify(OWNED),
+  );
   expect(stolen, `${label}: every control owns each edge of its target`).toEqual([]);
 }

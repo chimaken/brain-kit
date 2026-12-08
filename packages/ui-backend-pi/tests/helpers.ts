@@ -32,17 +32,17 @@ const DEFAULT_DOCS: Record<string, string> = {
     "Agentic retrieval patterns",
     ["retrieval", "agents"],
     "Hybrid search fuses full-text and vector retrieval. Agentic retrieval lets " +
-      "an agent iterate: search, read, refine. This note covers reciprocal rank fusion."
+      "an agent iterate: search, read, refine. This note covers reciprocal rank fusion.",
   ),
   "notes/sqlite-vec.md": NOTE(
     "sqlite-vec notes",
     ["sqlite", "vectors"],
-    "sqlite-vec adds KNN vector search to SQLite. Distances convert to scores."
+    "sqlite-vec adds KNN vector search to SQLite. Distances convert to scores.",
   ),
   "notes/cooking.md": NOTE(
     "Sourdough starter",
     ["cooking"],
-    "Feed the sourdough starter daily with flour and water. Unrelated to search."
+    "Feed the sourdough starter daily with flour and water. Unrelated to search.",
   ),
 };
 
@@ -51,7 +51,7 @@ const DEFAULT_DOCS: Record<string, string> = {
  * and index it keyless (FTS-only). Returns the root and a cleanup fn.
  */
 export async function makeIndexedBrain(
-  docs: Record<string, string> = DEFAULT_DOCS
+  docs: Record<string, string> = DEFAULT_DOCS,
 ): Promise<TempBrain> {
   // Keep indexing and later searches keyless, including an enabled reranker.
   delete process.env.GEMINI_API_KEY;
@@ -86,9 +86,7 @@ export async function makeIndexedBrain(
 }
 
 /** Concatenate the text parts of a pi tool result (ignores image parts). */
-export function resultText(res: {
-  content: Array<{ type: string; text?: string }>;
-}): string {
+export function resultText(res: { content: Array<{ type: string; text?: string }> }): string {
   return res.content
     .filter((p) => p.type === "text" && typeof p.text === "string")
     .map((p) => p.text as string)

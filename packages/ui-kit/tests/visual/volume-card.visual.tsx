@@ -21,7 +21,9 @@ interface ComposedStory {
   run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
 }
 
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 let viewport: { width: number; height: number };
 beforeAll(async () => {
@@ -41,7 +43,9 @@ function stageOf(selector: string, self = false): HTMLElement {
   expect(el, `${selector} rendered`).toBeTruthy();
   const stage = self ? el! : el!.parentElement!;
   // A capture taller than the viewport comes out blank below the fold.
-  expect(stage.getBoundingClientRect().bottom, "the subject fits the viewport").toBeLessThanOrEqual(innerHeight);
+  expect(stage.getBoundingClientRect().bottom, "the subject fits the viewport").toBeLessThanOrEqual(
+    innerHeight,
+  );
   return stage;
 }
 

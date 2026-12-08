@@ -68,8 +68,14 @@ const isSep = (node: ts.Expression) =>
 /** Strip parentheses and `as`/`satisfies`/`!` wrappers from an expression. */
 function unwrap(node: ts.Expression): ts.Expression {
   for (;;) {
-    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) ||
-      ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)) node = node.expression;
+    if (
+      ts.isParenthesizedExpression(node) ||
+      ts.isAsExpression(node) ||
+      ts.isSatisfiesExpression(node) ||
+      ts.isNonNullExpression(node) ||
+      ts.isTypeAssertionExpression(node)
+    )
+      node = node.expression;
     else return node;
   }
 }
@@ -81,8 +87,12 @@ function isRootPlusSeparator(arg: ts.Expression): boolean {
     if (arg.head.text !== "") return false;
     const spans = arg.templateSpans;
     if (spans.length === 1) return spans[0].literal.text === "/";
-    return spans.length === 2 && spans[0].literal.text === "" && isSep(unwrap(spans[1].expression)) &&
-      spans[1].literal.text === "";
+    return (
+      spans.length === 2 &&
+      spans[0].literal.text === "" &&
+      isSep(unwrap(spans[1].expression)) &&
+      spans[1].literal.text === ""
+    );
   }
   if (ts.isBinaryExpression(arg) && arg.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     const right = unwrap(arg.right);
@@ -97,9 +107,13 @@ export function scanSource(file: string, text: string): Finding[] {
   const source = parse(file, text);
   const findings: Finding[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === "startsWith" && node.arguments.length > 0 &&
-      isRootPlusSeparator(node.arguments[0])) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "startsWith" &&
+      node.arguments.length > 0 &&
+      isRootPlusSeparator(node.arguments[0])
+    ) {
       const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
       findings.push({ file, line: line + 1, column: character + 1, text: node.getText(source) });
     }
@@ -117,8 +131,9 @@ export interface Report {
 }
 
 export function scanTree(root: string): Report {
-  const files = treeFiles(root, SCANNED)
-    .filter((file) => !/(^|\/)(node_modules|dist)\//.test(file));
+  const files = treeFiles(root, SCANNED).filter(
+    (file) => !/(^|\/)(node_modules|dist)\//.test(file),
+  );
   const findings: Finding[] = [];
   const counts = new Map<string, number>();
   for (const file of files) {
@@ -126,9 +141,11 @@ export function scanTree(root: string): Report {
     if (NOT_A_PATH.some((entry) => entry.file === file)) counts.set(file, found.length);
     else findings.push(...found);
   }
-  const miscounted = NOT_A_PATH
-    .map((entry) => ({ file: entry.file, expected: entry.count, actual: counts.get(entry.file) ?? 0 }))
-    .filter((entry) => entry.expected !== entry.actual);
+  const miscounted = NOT_A_PATH.map((entry) => ({
+    file: entry.file,
+    expected: entry.count,
+    actual: counts.get(entry.file) ?? 0,
+  })).filter((entry) => entry.expected !== entry.actual);
   return { findings, miscounted };
 }
 
@@ -136,18 +153,24 @@ export function scanTree(root: string): Report {
 export function lintGate(root: string): number {
   const { findings, miscounted } = scanTree(root);
   if (findings.length === 0 && miscounted.length === 0) {
-    console.log("No package source checks path containment with an inline startsWith; every check goes through isWithin.");
+    console.log(
+      "No package source checks path containment with an inline startsWith; every check goes through isWithin.",
+    );
     return 0;
   }
   if (findings.length > 0) {
-    console.error("Inline path-containment checks (`startsWith(`${root}/`)`, `startsWith(root + sep)`):");
+    console.error(
+      "Inline path-containment checks (`startsWith(`${root}/`)`, `startsWith(root + sep)`):",
+    );
     for (const f of findings) {
       console.error(`  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: ${f.text}`);
     }
   }
   for (const m of miscounted) {
-    console.error(`  ${m.file}: NOT_A_PATH records ${m.expected} non-path prefix site(s), found ${m.actual}; ` +
-      "update the count only if every site is still not a path");
+    console.error(
+      `  ${m.file}: NOT_A_PATH records ${m.expected} non-path prefix site(s), found ${m.actual}; ` +
+        "update the count only if every site is still not a path",
+    );
   }
   console.error(
     `\n${findings.length + miscounted.length} finding(s). Ask isWithin(root, path, rule) from ` +

@@ -27,7 +27,10 @@ const RETAINED_CONVERSATIONS = `SELECT d.id,d.created_at FROM dialogue_owners d
 export function createSessionRoutes(deps: {
   registry: BackendRegistry;
   db: Database;
-  prepareHistory?: (sessionId: string, messages: SessionHistoryMessage[]) => SessionHistoryMessage[];
+  prepareHistory?: (
+    sessionId: string,
+    messages: SessionHistoryMessage[],
+  ) => SessionHistoryMessage[];
   /**
    * Settles once every catalog write submitted before it has settled: those
    * commit off the event loop (#2850), and both routes read what they wrote.
@@ -49,7 +52,9 @@ export function createSessionRoutes(deps: {
     if (!work) {
       work = Promise.resolve().then(() => backend.listSessions());
       pending.set(backend, work);
-      const clear = () => { if (pending.get(backend) === work) pending.delete(backend); };
+      const clear = () => {
+        if (pending.get(backend) === work) pending.delete(backend);
+      };
       void work.then(clear, clear);
     }
     // Backends have no cancellation API. Reuse unfinished work so retries
@@ -75,101 +80,126 @@ export function createSessionRoutes(deps: {
   }
 
   return new Hono<AppEnv>()
-  .get("/sessions", async (c) => {
-    try {
-      const backends = await registry.getBackends();
-      await deps.settled?.();
-      // The catalog's accounting (total_cost_usd, num_turns) was write-only
-      // for years on the default backend, whose listSessions hardcodes
-      // zeros — merge the stored numbers in so the drawer's cost renders
-      // from what the server actually recorded.
-      const accounting = new Map(
-        (
-          db
-            .query("SELECT id, title, total_cost_usd AS cost, num_turns AS turns, handoff_from AS handoffFrom, handoff_from_turns AS handoffFromTurns, backend_id AS backendId, label FROM sessions")
-            .all() as Array<{ id: string; title: string | null; cost: number | null; turns: number | null; handoffFrom: string | null; handoffFromTurns: number | null; backendId: string | null; label: string | null }>
-        ).map((r) => [r.id, r])
-      );
-      const results = await Promise.allSettled(
-        backends.map(async (backend) =>
-          (await listSessions(backend)).map((session) => {
+    .get("/sessions", async (c) => {
+      try {
+        const backends = await registry.getBackends();
+        await deps.settled?.();
+        // The catalog's accounting (total_cost_usd, num_turns) was write-only
+        // for years on the default backend, whose listSessions hardcodes
+        // zeros — merge the stored numbers in so the drawer's cost renders
+        // from what the server actually recorded.
+        const accounting = new Map(
+          (
+            db
+              .query(
+                "SELECT id, title, total_cost_usd AS cost, num_turns AS turns, handoff_from AS handoffFrom, handoff_from_turns AS handoffFromTurns, backend_id AS backendId, label FROM sessions",
+              )
+              .all() as Array<{
+              id: string;
+              title: string | null;
+              cost: number | null;
+              turns: number | null;
+              handoffFrom: string | null;
+              handoffFromTurns: number | null;
+              backendId: string | null;
+              label: string | null;
+            }>
+          ).map((r) => [r.id, r]),
+        );
+        const results = await Promise.allSettled(
+          backends.map(async (backend) =>
+            (await listSessions(backend)).map((session) => {
+              const stored = accounting.get(session.id);
+              return {
+                ...session,
+                ...(stored?.cost && session.totalCostUsd === 0
+                  ? { totalCostUsd: stored.cost }
+                  : {}),
+                ...(stored?.turns && session.numTurns === 0 ? { numTurns: stored.turns } : {}),
+                // The host's pill label (#1004); a backend never supplies one.
+                ...(deps.labels && stored?.label ? { label: stored.label } : {}),
+                backendId: backend.id,
+              };
+            }),
+          ),
+        );
+        const listed = results
+          .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+          .filter((session) => !deps.retired?.({ sessionId: session.id }));
+        // A handoff destination names its source (#61). The title is the one
+        // the source's own backend lists, else the catalog's first prompt.
+        const titles = new Map(listed.map((session) => [session.id, session.title]));
+        const sessions = listed
+          .map((session) => {
             const stored = accounting.get(session.id);
+            const from = stored?.handoffFrom;
+            if (!from) return session;
+            const source = accounting.get(from);
             return {
               ...session,
-              ...(stored?.cost && session.totalCostUsd === 0
-                ? { totalCostUsd: stored.cost }
-                : {}),
-              ...(stored?.turns && session.numTurns === 0
-                ? { numTurns: stored.turns }
-                : {}),
-              // The host's pill label (#1004); a backend never supplies one.
-              ...(deps.labels && stored?.label ? { label: stored.label } : {}),
-              backendId: backend.id,
+              handoffFrom: {
+                sessionId: from,
+                title: titles.get(from) ?? source?.title ?? null,
+                ...(source?.backendId ? { backendId: source.backendId } : {}),
+                ...(typeof stored.handoffFromTurns === "number"
+                  ? { afterTurns: stored.handoffFromTurns }
+                  : {}),
+              },
             };
           })
-        )
-      );
-      const listed = results.flatMap((result) => result.status === "fulfilled" ? result.value : [])
-        .filter((session) => !deps.retired?.({ sessionId: session.id }));
-      // A handoff destination names its source (#61). The title is the one
-      // the source's own backend lists, else the catalog's first prompt.
-      const titles = new Map(listed.map((session) => [session.id, session.title]));
-      const sessions = listed
-        .map((session) => {
-          const stored = accounting.get(session.id);
-          const from = stored?.handoffFrom;
-          if (!from) return session;
-          const source = accounting.get(from);
-          return {
-            ...session,
-            handoffFrom: {
-              sessionId: from,
-              title: titles.get(from) ?? source?.title ?? null,
-              ...(source?.backendId ? { backendId: source.backendId } : {}),
-              ...(typeof stored.handoffFromTurns === "number" ? { afterTurns: stored.handoffFromTurns } : {}),
-            },
-          };
-        })
-        .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
-      const unavailableBackends = results.flatMap((result, index) =>
-        result.status === "rejected" ? [backends[index]!.id] : []);
-      const principal = c.get("principal");
-      const after = c.req.query("retainedAfter");
-      if (after && (after.length > 2048 || !c.req.query("includeRetainedConversations")))
-        return c.json({error:"Invalid retained conversation cursor"},400);
-      const retainedRows = c.req.query("includeRetainedConversations") === "true" && principal
-        ? db.query(RETAINED_CONVERSATIONS).all(principal.id,principalAccount(db,principal.id),after ?? "") as {id:string;created_at:number}[]
-        : undefined;
-      const retainedConversations = retainedRows?.slice(0,200).filter(row => !deps.retired?.({ ownerId: row.id }));
-      const retainedAfter = retainedRows && retainedRows.length > 200 ? retainedConversations!.at(-1)!.id : undefined;
-      return c.json({ sessions, ...(retainedConversations ? {retainedConversations} : {}), ...(retainedAfter ? {retainedAfter} : {}), ...(unavailableBackends.length ? { unavailableBackends } : {}) });
-    } catch (err) {
-      return c.json(
-        { error: err instanceof Error ? err.message : "Failed to list sessions" },
-        500
-      );
-    }
-  })
+          .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+        const unavailableBackends = results.flatMap((result, index) =>
+          result.status === "rejected" ? [backends[index]!.id] : [],
+        );
+        const principal = c.get("principal");
+        const after = c.req.query("retainedAfter");
+        if (after && (after.length > 2048 || !c.req.query("includeRetainedConversations")))
+          return c.json({ error: "Invalid retained conversation cursor" }, 400);
+        const retainedRows =
+          c.req.query("includeRetainedConversations") === "true" && principal
+            ? (db
+                .query(RETAINED_CONVERSATIONS)
+                .all(principal.id, principalAccount(db, principal.id), after ?? "") as {
+                id: string;
+                created_at: number;
+              }[])
+            : undefined;
+        const retainedConversations = retainedRows
+          ?.slice(0, 200)
+          .filter((row) => !deps.retired?.({ ownerId: row.id }));
+        const retainedAfter =
+          retainedRows && retainedRows.length > 200 ? retainedConversations!.at(-1)!.id : undefined;
+        return c.json({
+          sessions,
+          ...(retainedConversations ? { retainedConversations } : {}),
+          ...(retainedAfter ? { retainedAfter } : {}),
+          ...(unavailableBackends.length ? { unavailableBackends } : {}),
+        });
+      } catch (err) {
+        return c.json(
+          { error: err instanceof Error ? err.message : "Failed to list sessions" },
+          500,
+        );
+      }
+    })
 
-  .get("/sessions/:id", async (c) => {
-    const id = c.req.param("id");
-    // Rechecked after every await: a chat retired mid-read publishes nothing (#3230).
-    const gone = () => deps.retired?.({ sessionId: id }) === true;
-    const absent = () => c.json({ error: SESSION_NOT_FOUND, message: "This host has no such session." }, 404);
-    try {
-      await deps.settled?.();
-      if (gone()) return absent();
-      const backend = await registry.getBackendForSession(getStoredBackendId(id));
-      const messages = await backend.getHistory(id);
-      await deps.settled?.();
-      if (gone()) return absent();
-      return c.json({ id, messages: deps.prepareHistory?.(id, messages) ?? messages });
-    } catch (err) {
-      if (err instanceof ChatRetiredError || gone()) return absent();
-      return c.json(
-        { error: err instanceof Error ? err.message : "Failed to get session" },
-        500
-      );
-    }
-  });
+    .get("/sessions/:id", async (c) => {
+      const id = c.req.param("id");
+      // Rechecked after every await: a chat retired mid-read publishes nothing (#3230).
+      const gone = () => deps.retired?.({ sessionId: id }) === true;
+      const absent = () =>
+        c.json({ error: SESSION_NOT_FOUND, message: "This host has no such session." }, 404);
+      try {
+        await deps.settled?.();
+        if (gone()) return absent();
+        const backend = await registry.getBackendForSession(getStoredBackendId(id));
+        const messages = await backend.getHistory(id);
+        await deps.settled?.();
+        if (gone()) return absent();
+        return c.json({ id, messages: deps.prepareHistory?.(id, messages) ?? messages });
+      } catch (err) {
+        if (err instanceof ChatRetiredError || gone()) return absent();
+        return c.json({ error: err instanceof Error ? err.message : "Failed to get session" }, 500);
+      }
+    });
 }

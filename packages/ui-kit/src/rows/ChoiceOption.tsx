@@ -111,7 +111,11 @@ export function ChoiceOption(p: ChoiceOptionProps) {
     // design holds its rest values. A custom property is not in React's
     // CSSProperties, so the two entries are cast.
     ...({
-      "--hv-bg": sel ? token("choice-tint-selected") : act ? token("hover-veil-soft") : "transparent",
+      "--hv-bg": sel
+        ? token("choice-tint-selected")
+        : act
+          ? token("hover-veil-soft")
+          : "transparent",
       "--hv-bd": sel ? token("choice-border-selected") : act ? token("hover-border") : color.edge,
     } as CSSProperties),
   };
@@ -180,7 +184,9 @@ export function ChoiceOption(p: ChoiceOptionProps) {
       onKeyDown={act && !p.disabled ? onKeyDown : undefined}
     >
       {p.mark !== false ? (
-        <span style={mark}>{sel ? <Icon icon="confirm" size={10} color={color.onInkSolid} /> : null}</span>
+        <span style={mark}>
+          {sel ? <Icon icon="confirm" size={10} color={color.onInkSolid} /> : null}
+        </span>
       ) : null}
       <span style={textWrap}>
         <b style={titleStyle}>{p.title ?? "life/health/appointments.md"}</b>

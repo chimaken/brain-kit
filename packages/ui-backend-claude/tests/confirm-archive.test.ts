@@ -54,7 +54,7 @@ async function preToolUse(
   toolInput: Record<string, unknown>,
   decision: PermissionDecision = { behavior: "allow" },
   /** A deployment allowlist narrower than the default, when the case needs one. */
-  allowedTools?: string[]
+  allowedTools?: string[],
 ): Promise<{ output: unknown; permissionCalls: PermissionRequest[] }> {
   const permissionCalls: PermissionRequest[] = [];
   const bridge: BackendBridge = {
@@ -72,7 +72,7 @@ async function preToolUse(
       // index-stable — a turn that declares allowlist enforcement prepends
       // another hook ahead of this one (#124).
       const matcher = params.options!.hooks?.PreToolUse?.find(
-        (entry) => entry.matcher === MUTATING_TOOL_MATCHER
+        (entry) => entry.matcher === MUTATING_TOOL_MATCHER,
       );
       if (!matcher) throw new Error("missing mutating-tool PreToolUse hook");
       output = await matcher.hooks[0]!(
@@ -83,7 +83,7 @@ async function preToolUse(
           tool_use_id: "update-1",
         } as never,
         "update-1",
-        { signal: new AbortController().signal }
+        { signal: new AbortController().signal },
       );
       yield result;
     })()) as unknown as typeof query;
@@ -144,7 +144,7 @@ describe("an update that archives", () => {
     const { output, permissionCalls } = await preToolUse(
       BRAIN_UPDATE_TOOL,
       { path: "notes/thing.md", status: "archived" },
-      { behavior: "deny", message: "Keep it visible." }
+      { behavior: "deny", message: "Keep it visible." },
     );
 
     expect(permissionCalls).toHaveLength(1);
@@ -173,7 +173,7 @@ describe("a deployment that narrowed its allowlist", () => {
       BRAIN_UPDATE_TOOL,
       { path: "notes/thing.md", status: "archived" },
       { behavior: "allow" },
-      narrowed
+      narrowed,
     );
 
     expect(permissionCalls).toHaveLength(1);
@@ -188,7 +188,7 @@ describe("a deployment that narrowed its allowlist", () => {
       BRAIN_UPDATE_TOOL,
       { path: "notes/thing.md", status: "archived" },
       { behavior: "deny", message: "Keep it visible." },
-      narrowed
+      narrowed,
     );
     expect(output).toEqual({
       continue: true,
@@ -207,7 +207,7 @@ describe("a deployment that narrowed its allowlist", () => {
       BRAIN_UPDATE_TOOL,
       { path: "notes/thing.md", summary: "A new one-liner" },
       { behavior: "allow" },
-      narrowed
+      narrowed,
     );
     expect(permissionCalls).toEqual([]);
     expect(output).toEqual({ continue: true });
@@ -223,7 +223,7 @@ describe("an edited approval", () => {
     const { output, permissionCalls } = await preToolUse(
       BRAIN_UPDATE_TOOL,
       { path: "notes/thing.md", status: "archived" },
-      { behavior: "allow", updatedInput: { path: "notes/thing.md", status: "active" } }
+      { behavior: "allow", updatedInput: { path: "notes/thing.md", status: "active" } },
     );
 
     expect(permissionCalls).toHaveLength(1);
@@ -240,7 +240,7 @@ describe("an edited approval", () => {
     const { output } = await preToolUse(
       BRAIN_UPDATE_TOOL,
       { path: "notes/thing.md", status: "archived" },
-      { behavior: "allow", updatedInput: { path: "notes/other.md", status: "archived" } }
+      { behavior: "allow", updatedInput: { path: "notes/other.md", status: "archived" } },
     );
 
     expect(output).toMatchObject({
@@ -303,7 +303,10 @@ describe("every other update stays silent", () => {
 
 // Hosted names must not loosen the unchanged direct/project MCP posture.
 test("a non-hosted project update still confirms archiving", async () => {
-  const { output, permissionCalls } = await preToolUse("mcp__brain__brain_update", { path: "notes/raft.md", status: "archived" });
+  const { output, permissionCalls } = await preToolUse("mcp__brain__brain_update", {
+    path: "notes/raft.md",
+    status: "archived",
+  });
   expect(permissionCalls).toHaveLength(1);
   expect(permissionCalls[0]!.kind).toBe("command");
   expect(output).toEqual({ continue: true });

@@ -6,7 +6,9 @@ import { dirname, join } from "node:path";
 import { ALLOWLIST, checkImportCycles, type CycleAllowlistEntry } from "../check-import-cycles.ts";
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function tree(files: Record<string, string>, allowlist: CycleAllowlistEntry[] = []) {
   const root = mkdtempSync(join(tmpdir(), "import-cycles-"));
@@ -34,17 +36,20 @@ describe("import cycles gate", () => {
   test("A↔B and B↔C are one component of three files, which back-edge-only search would split", () => {
     const report = tree({
       [`${P}/a.ts`]: 'import "./b.ts";\nexport const a = 1;\n',
-      [`${P}/b.ts`]: 'import { a } from "./a.ts";\nimport { c } from "./c.ts";\nexport const b = () => a + c;\n',
+      [`${P}/b.ts`]:
+        'import { a } from "./a.ts";\nimport { c } from "./c.ts";\nexport const b = () => a + c;\n',
       [`${P}/c.ts`]: 'export { b } from "./b.ts";\nexport const c = 1;\n',
     });
     expect(report.findings).toEqual([[`${P}/a.ts`, `${P}/b.ts`, `${P}/c.ts`]]);
   });
 
   test("a loop closed only by a type import or a dynamic import is not a cycle", () => {
-    const closer = (line: string) => tree({
-      [`${P}/a.ts`]: 'import { b } from "./b.ts";\nexport const a = () => b;\nexport type A = 1;\n',
-      [`${P}/b.ts`]: `${line}\nexport const b = 1;\n`,
-    }).findings;
+    const closer = (line: string) =>
+      tree({
+        [`${P}/a.ts`]:
+          'import { b } from "./b.ts";\nexport const a = () => b;\nexport type A = 1;\n',
+        [`${P}/b.ts`]: `${line}\nexport const b = 1;\n`,
+      }).findings;
     expect(closer('import type { A } from "./a.ts";')).toEqual([]);
     expect(closer('import { type A, type a } from "./a.ts";')).toEqual([]);
     expect(closer('export type { A } from "./a.ts";')).toEqual([]);
@@ -87,11 +92,17 @@ describe("import cycles gate", () => {
   });
 
   test("a scan that matches no file reports zero scanned files, which the command refuses", () => {
-    expect(tree({ "scripts/a.ts": 'import "./b.ts";\n', "scripts/b.ts": 'import "./a.ts";\n' }).scannedFiles).toBe(0);
+    expect(
+      tree({ "scripts/a.ts": 'import "./b.ts";\n', "scripts/b.ts": 'import "./a.ts";\n' })
+        .scannedFiles,
+    ).toBe(0);
     const empty = mkdtempSync(join(tmpdir(), "import-cycles-empty-"));
     roots.push(empty);
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: empty }).exitCode).toBe(0);
-    const run = Bun.spawnSync(["bun", join(import.meta.dir, "../check-import-cycles.ts"), empty], { stderr: "pipe", stdout: "pipe" });
+    const run = Bun.spawnSync(["bun", join(import.meta.dir, "../check-import-cycles.ts"), empty], {
+      stderr: "pipe",
+      stdout: "pipe",
+    });
     expect(run.exitCode).toBe(1);
     expect(run.stderr.toString()).toContain("checked nothing");
   });

@@ -23,7 +23,12 @@ import { readFile, stat } from "node:fs/promises";
 import { z } from "zod";
 
 import { estimateTokens } from "../chunker.js";
-import { documentScope, ScopeSectionNotFoundError, sectionMatchKey, type DocumentScope } from "../document-parts.js";
+import {
+  documentScope,
+  ScopeSectionNotFoundError,
+  sectionMatchKey,
+  type DocumentScope,
+} from "../document-parts.js";
 import { safeResolve } from "../safe-path.js";
 
 /** Most requests one call accepts; more is rejected, never clamped. */
@@ -61,7 +66,11 @@ export const READ_MANY_DESCRIPTION =
 export const readManyRequestSchema = z
   .object({
     path: z.string().min(1).max(READ_MANY_MAX_PATH_CHARS).describe("Relative path to the document"),
-    section: z.string().max(READ_MANY_MAX_SECTION_CHARS).optional().describe("Heading text of one section"),
+    section: z
+      .string()
+      .max(READ_MANY_MAX_SECTION_CHARS)
+      .optional()
+      .describe("Heading text of one section"),
     offset: z.number().int().min(1).optional().describe("Line to page from (next.offset)"),
     column: z.number().int().min(0).optional().describe("Column in the offset line (next.column)"),
     expected_sha256: z
@@ -74,7 +83,11 @@ export const readManyRequestSchema = z
 
 /** The input fields, as the MCP tool registers them. */
 export const readManyInputShape = {
-  requests: z.array(readManyRequestSchema).min(1).max(READ_MANY_MAX_REQUESTS).describe("In priority order"),
+  requests: z
+    .array(readManyRequestSchema)
+    .min(1)
+    .max(READ_MANY_MAX_REQUESTS)
+    .describe("In priority order"),
   max_total_chars: z
     .number()
     .int()
@@ -160,7 +173,12 @@ export interface ReadManyDuplicateItem extends ItemBase {
   /** Index of the earlier item that stands for this request. */
   of: number;
 }
-export type ReadManyItem = ReadManyFullItem | ReadManyOutlineItem | ReadManyPartialItem | ReadManyErrorItem | ReadManyDuplicateItem;
+export type ReadManyItem =
+  | ReadManyFullItem
+  | ReadManyOutlineItem
+  | ReadManyPartialItem
+  | ReadManyErrorItem
+  | ReadManyDuplicateItem;
 
 export interface ReadManyResult {
   items: ReadManyItem[];
@@ -198,7 +216,8 @@ export interface ReadManyOptions {
 }
 
 const MESSAGES = {
-  refused: "The path is refused: it is absolute, has a '..', ':' or '\\' segment, or leaves the brain root through a link.",
+  refused:
+    "The path is refused: it is absolute, has a '..', ':' or '\\' segment, or leaves the brain root through a link.",
   not_found: "No document at this path.",
   not_a_file: "The path is not a file.",
   too_large: `The file is larger than ${READ_MANY_MAX_FILE_BYTES} bytes.`,
@@ -216,7 +235,11 @@ const WIDEST = Number.MAX_SAFE_INTEGER;
 const defaultIo: ReadManyIo = { stat, readFile };
 
 /** Validate the input and resolve the caps. Invalid input is refused, never clamped. */
-export function parseReadManyInput(input: unknown): { requests: ReadManyRequest[]; totalCap: number; itemCap: number } {
+export function parseReadManyInput(input: unknown): {
+  requests: ReadManyRequest[];
+  totalCap: number;
+  itemCap: number;
+} {
   const parsed = readManyInputSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -226,9 +249,11 @@ export function parseReadManyInput(input: unknown): { requests: ReadManyRequest[
   const { requests, max_total_chars, max_item_chars } = parsed.data;
   const totalCap = max_total_chars ?? READ_MANY_DEFAULT_TOTAL_CHARS;
   const itemCap = max_item_chars ?? Math.min(READ_MANY_DEFAULT_ITEM_CHARS, totalCap);
-  if (itemCap > totalCap) throw new ReadManyRequestError("invalid max_item_chars: must not exceed max_total_chars");
+  if (itemCap > totalCap)
+    throw new ReadManyRequestError("invalid max_item_chars: must not exceed max_total_chars");
   for (const [i, r] of requests.entries()) {
-    if (r.column !== undefined && r.offset === undefined) throw new ReadManyRequestError(`invalid requests.${i}.column: needs offset`);
+    if (r.column !== undefined && r.offset === undefined)
+      throw new ReadManyRequestError(`invalid requests.${i}.column: needs offset`);
   }
   return { requests, totalCap, itemCap };
 }
@@ -237,7 +262,11 @@ function base(index: number, r: ReadManyRequest): ItemBase {
   return { index, path: r.path, ...(r.section !== undefined ? { section: r.section } : {}) };
 }
 
-function errorItem(b: ItemBase, code: Exclude<ReadManyErrorCode, "section_not_found" | "bad_offset">, sha256?: string): ReadManyErrorItem {
+function errorItem(
+  b: ItemBase,
+  code: Exclude<ReadManyErrorCode, "section_not_found" | "bad_offset">,
+  sha256?: string,
+): ReadManyErrorItem {
   return { ...b, kind: "error", code, message: MESSAGES[code], ...(sha256 ? { sha256 } : {}) };
 }
 
@@ -257,7 +286,12 @@ const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
 function measured(snap: Snapshot, scope: string): Omit<Measured, keyof ItemBase> {
-  return { sha256: snap.sha256, bytes: Buffer.byteLength(scope, "utf8"), chars: scope.length, est_tokens: estimateTokens(scope) };
+  return {
+    sha256: snap.sha256,
+    bytes: Buffer.byteLength(scope, "utf8"),
+    chars: scope.length,
+    est_tokens: estimateTokens(scope),
+  };
 }
 
 /**
@@ -265,17 +299,36 @@ function measured(snap: Snapshot, scope: string): Omit<Measured, keyof ItemBase>
  * chars of item JSON: whole lines while they fit, then the fitting prefix of
  * the next line, cut on a code point.
  */
-function pageItem(b: ItemBase, snap: Snapshot, scope: string, offset: number, column: number, budget: number): ReadManyItem {
+function pageItem(
+  b: ItemBase,
+  snap: Snapshot,
+  scope: string,
+  offset: number,
+  column: number,
+  budget: number,
+): ReadManyItem {
   const lines = splitLines(scope);
-  const badOffset = (message: string): ReadManyErrorItem => ({ ...b, kind: "error", code: "bad_offset", message, sha256: snap.sha256 });
-  if (offset > Math.max(1, lines.length)) return badOffset(`offset is past the last line (${lines.length}).`);
+  const badOffset = (message: string): ReadManyErrorItem => ({
+    ...b,
+    kind: "error",
+    code: "bad_offset",
+    message,
+    sha256: snap.sha256,
+  });
+  if (offset > Math.max(1, lines.length))
+    return badOffset(`offset is past the last line (${lines.length}).`);
   const first = lines[offset - 1] ?? "";
-  if (column > 0 && column >= first.length) return badOffset("column is past the end of the offset line.");
+  if (column > 0 && column >= first.length)
+    return badOffset("column is past the end of the offset line.");
   if (column > 0 && isLow(first.charCodeAt(column)) && isHigh(first.charCodeAt(column - 1)))
     return badOffset("column splits a character; use a next.column this tool returned.");
 
   const m = measured(snap, scope);
-  const shape = (text: string, returned: number, next?: { offset: number; column?: number }): ReadManyPartialItem => ({
+  const shape = (
+    text: string,
+    returned: number,
+    next?: { offset: number; column?: number },
+  ): ReadManyPartialItem => ({
     ...b,
     kind: "partial",
     ...m,
@@ -319,13 +372,23 @@ function pageItem(b: ItemBase, snap: Snapshot, scope: string, offset: number, co
 }
 
 /** The outline of a scope too large to return whole, or null when it has no headings to choose between. */
-function outlineItem(b: ItemBase, snap: Snapshot, scope: DocumentScope, section: string | undefined, budget: number): ReadManyOutlineItem | null {
+function outlineItem(
+  b: ItemBase,
+  snap: Snapshot,
+  scope: DocumentScope,
+  section: string | undefined,
+  budget: number,
+): ReadManyOutlineItem | null {
   const all = scope.headings;
   // A section whose only heading is its own has nothing to choose between.
   if (all.length === 0 || (section !== undefined && all.length < 2)) return null;
   const m = measured(snap, scope.content);
   type Fm = Pick<ReadManyOutlineItem, "frontmatter" | "frontmatter_chars">;
-  const shell = (fm: Fm, headings: ReadManyOutlineHeading[], omitted: number): ReadManyOutlineItem => ({
+  const shell = (
+    fm: Fm,
+    headings: ReadManyOutlineHeading[],
+    omitted: number,
+  ): ReadManyOutlineItem => ({
     ...b,
     kind: "outline",
     ...m,
@@ -335,7 +398,8 @@ function outlineItem(b: ItemBase, snap: Snapshot, scope: DocumentScope, section:
     next: { offset: 1 },
   });
   let fm: Fm = section === undefined && scope.frontmatter ? { frontmatter: scope.frontmatter } : {};
-  if (fm.frontmatter !== undefined && jsonLength(shell(fm, [], WIDEST)) > budget) fm = { frontmatter_chars: scope.frontmatter.length };
+  if (fm.frontmatter !== undefined && jsonLength(shell(fm, [], WIDEST)) > budget)
+    fm = { frontmatter_chars: scope.frontmatter.length };
   let size = jsonLength(shell(fm, [], WIDEST));
   const kept: ReadManyOutlineHeading[] = [];
   for (const h of all) {
@@ -353,7 +417,8 @@ function outlineItem(b: ItemBase, snap: Snapshot, scope: DocumentScope, section:
 
 /** One item within `budget` chars of JSON, from a file already read. */
 function readItem(b: ItemBase, r: ReadManyRequest, snap: Snapshot, budget: number): ReadManyItem {
-  if (r.expected_sha256 !== undefined && r.expected_sha256 !== snap.sha256) return errorItem(b, "source_changed", snap.sha256);
+  if (r.expected_sha256 !== undefined && r.expected_sha256 !== snap.sha256)
+    return errorItem(b, "source_changed", snap.sha256);
   let scope: DocumentScope;
   try {
     scope = documentScope(snap.text, r.section);
@@ -374,7 +439,11 @@ function readItem(b: ItemBase, r: ReadManyRequest, snap: Snapshot, budget: numbe
       ...(all.length > 0 ? { headings } : {}),
     });
     // Sized with the longest message and an empty list, so the kept headings always fit.
-    let size = jsonLength({ ...shape([]), message: `No section matches; headings lists ${WIDEST} of the document's ${WIDEST} headings.`, headings: [] });
+    let size = jsonLength({
+      ...shape([]),
+      message: `No section matches; headings lists ${WIDEST} of the document's ${WIDEST} headings.`,
+      headings: [],
+    });
     const kept: string[] = [];
     for (const h of all) {
       const cost = jsonLength(h) + (kept.length > 0 ? 1 : 0);
@@ -384,20 +453,39 @@ function readItem(b: ItemBase, r: ReadManyRequest, snap: Snapshot, budget: numbe
     }
     return shape(kept);
   }
-  if (r.offset !== undefined) return pageItem(b, snap, scope.content, r.offset, r.column ?? 0, budget);
-  const full: ReadManyFullItem = { ...b, kind: "full", sha256: snap.sha256, content: scope.content };
+  if (r.offset !== undefined)
+    return pageItem(b, snap, scope.content, r.offset, r.column ?? 0, budget);
+  const full: ReadManyFullItem = {
+    ...b,
+    kind: "full",
+    sha256: snap.sha256,
+    content: scope.content,
+  };
   if (jsonLength(full) <= budget) return full;
-  return outlineItem(b, snap, scope, r.section, budget) ?? pageItem(b, snap, scope.content, 1, 0, budget);
+  return (
+    outlineItem(b, snap, scope, r.section, budget) ?? pageItem(b, snap, scope.content, 1, 0, budget)
+  );
 }
 
-async function readSnapshot(b: ItemBase, full: string, work: ReadManyWork, io: ReadManyIo): Promise<Snapshot | ReadManyErrorItem> {
+async function readSnapshot(
+  b: ItemBase,
+  full: string,
+  work: ReadManyWork,
+  io: ReadManyIo,
+): Promise<Snapshot | ReadManyErrorItem> {
   let size: number;
   try {
     const st = await io.stat(full);
     if (!st.isFile()) return errorItem(b, "not_a_file");
     size = st.size;
   } catch (e) {
-    return errorItem(b, (e as NodeJS.ErrnoException)?.code === "ENOENT" || (e as NodeJS.ErrnoException)?.code === "ENOTDIR" ? "not_found" : "read_failed");
+    return errorItem(
+      b,
+      (e as NodeJS.ErrnoException)?.code === "ENOENT" ||
+        (e as NodeJS.ErrnoException)?.code === "ENOTDIR"
+        ? "not_found"
+        : "read_failed",
+    );
   }
   if (size > READ_MANY_MAX_FILE_BYTES) return errorItem(b, "too_large");
   if (work.bytesRead + size > READ_MANY_MAX_CALL_BYTES) return errorItem(b, "work_limit");
@@ -405,7 +493,10 @@ async function readSnapshot(b: ItemBase, full: string, work: ReadManyWork, io: R
   try {
     data = await io.readFile(full);
   } catch (e) {
-    return errorItem(b, (e as NodeJS.ErrnoException)?.code === "ENOENT" ? "not_found" : "read_failed");
+    return errorItem(
+      b,
+      (e as NodeJS.ErrnoException)?.code === "ENOENT" ? "not_found" : "read_failed",
+    );
   }
   work.filesRead++;
   work.bytesRead += data.byteLength;
@@ -423,7 +514,11 @@ async function readSnapshot(b: ItemBase, full: string, work: ReadManyWork, io: R
  * the same version. A cancelled call rejects with the signal's reason and
  * returns nothing partial.
  */
-export async function readMany(root: string, input: unknown, opts: ReadManyOptions = {}): Promise<ReadManyResult> {
+export async function readMany(
+  root: string,
+  input: unknown,
+  opts: ReadManyOptions = {},
+): Promise<ReadManyResult> {
   const { requests, totalCap, itemCap } = parseReadManyInput(input);
   const warnings = [...(opts.warnings ?? [])];
   const resolve = opts.resolve ?? ((path: string) => safeResolve(root, path));
@@ -433,12 +528,21 @@ export async function readMany(root: string, input: unknown, opts: ReadManyOptio
 
   const bases = requests.map((r, i) => base(i, r));
   const stubSizes = bases.map((b) => jsonLength(stub(b)));
-  if (stubSizes.some((n) => n > itemCap)) throw new ReadManyRequestError("max_item_chars is too small for a request's path and section");
+  if (stubSizes.some((n) => n > itemCap))
+    throw new ReadManyRequestError("max_item_chars is too small for a request's path and section");
   const commas = (i: number) => (i > 0 ? 1 : 0);
-  const envelope = jsonLength({ items: [], truncated: false, max_total_chars: totalCap, max_item_chars: itemCap, warnings });
+  const envelope = jsonLength({
+    items: [],
+    truncated: false,
+    max_total_chars: totalCap,
+    max_item_chars: itemCap,
+    warnings,
+  });
   const reserveFrom = new Array<number>(requests.length + 1).fill(0);
-  for (let i = requests.length - 1; i >= 0; i--) reserveFrom[i] = reserveFrom[i + 1]! + stubSizes[i]! + commas(i);
-  if (envelope + reserveFrom[0]! > totalCap) throw new ReadManyRequestError("max_total_chars is too small to answer every request");
+  for (let i = requests.length - 1; i >= 0; i--)
+    reserveFrom[i] = reserveFrom[i + 1]! + stubSizes[i]! + commas(i);
+  if (envelope + reserveFrom[0]! > totalCap)
+    throw new ReadManyRequestError("max_total_chars is too small to answer every request");
 
   signal?.throwIfAborted();
   const snapshots = new Map<string, Snapshot | ReadManyErrorItem>();
@@ -454,7 +558,13 @@ export async function readMany(root: string, input: unknown, opts: ReadManyOptio
     if (!full) {
       item = errorItem(b, "refused");
     } else {
-      const key = JSON.stringify([full, r.section === undefined ? null : sectionMatchKey(r.section), r.offset ?? null, r.column ?? 0, r.expected_sha256 ?? null]);
+      const key = JSON.stringify([
+        full,
+        r.section === undefined ? null : sectionMatchKey(r.section),
+        r.offset ?? null,
+        r.column ?? 0,
+        r.expected_sha256 ?? null,
+      ]);
       const first = seen.get(key);
       if (first !== undefined) {
         item = { ...b, kind: "duplicate", of: first };
@@ -468,13 +578,21 @@ export async function readMany(root: string, input: unknown, opts: ReadManyOptio
           snapshots.set(full, snap);
         }
         // A file that failed fails the same way for every request of it, labelled with that request.
-        item = "kind" in snap ? { ...b, kind: "error", code: snap.code, message: snap.message } : readItem(b, r, snap, budget);
+        item =
+          "kind" in snap
+            ? { ...b, kind: "error", code: snap.code, message: snap.message }
+            : readItem(b, r, snap, budget);
       }
     }
     if (jsonLength(item) > budget) item = stub(b);
     items.push(item);
     used += jsonLength(item) + commas(i);
   }
-  const truncated = items.some((it) => it.kind === "outline" || it.kind === "error" || (it.kind === "partial" && it.next !== undefined));
+  const truncated = items.some(
+    (it) =>
+      it.kind === "outline" ||
+      it.kind === "error" ||
+      (it.kind === "partial" && it.next !== undefined),
+  );
   return { items, truncated, max_total_chars: totalCap, max_item_chars: itemCap, warnings };
 }

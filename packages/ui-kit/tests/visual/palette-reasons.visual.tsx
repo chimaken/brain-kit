@@ -16,10 +16,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, inject, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles.css";
-import { CommandPalette, type PaletteGroup, type PaletteItem } from "../../src/desktop/CommandPalette.js";
+import {
+  CommandPalette,
+  type PaletteGroup,
+  type PaletteItem,
+} from "../../src/desktop/CommandPalette.js";
 
 declare module "vitest" {
-  interface ProvidedContext { railPointer: "fine" | "coarse" | "mixed"; }
+  interface ProvidedContext {
+    railPointer: "fine" | "coarse" | "mixed";
+  }
 }
 
 let root: Root | undefined;
@@ -46,7 +52,8 @@ function pointerScene() {
   return mode;
 }
 
-const THREE = "Ithaca proxy · gpt-5.5, Circe relay · o4-mini, Argo bridge · gemini-2.5-pro need credentials before a new turn can start on the selected backend";
+const THREE =
+  "Ithaca proxy · gpt-5.5, Circe relay · o4-mini, Argo bridge · gemini-2.5-pro need credentials before a new turn can start on the selected backend";
 const ONE = "Ithaca proxy · gpt-5.5 needs credentials";
 
 /** Each disabled shape beside its enabled twin, so a one-line row's height can
@@ -74,14 +81,25 @@ async function mount(width: number, theme: string) {
   host.style.cssText = `position:fixed;inset:0;background:var(--bk-color-canvas)`;
   document.body.append(host);
   const clicks = ROWS.map(() => vi.fn());
-  const groups: PaletteGroup[] = [{ label: "Run", items: ROWS.map((it, i) => ({ ...it, onClick: clicks[i] })) }];
+  const groups: PaletteGroup[] = [
+    { label: "Run", items: ROWS.map((it, i) => ({ ...it, onClick: clicks[i] })) },
+  ];
   root = createRoot(host);
   // The app's frame: 560px, never wider than the viewport less 2rem.
-  flushSync(() => root!.render(
-    <div style={{ width: 560, maxWidth: "calc(100vw - 2rem)", margin: "110px auto 0" }}>
-      <CommandPalette groups={groups} query="" selected={0} maxHeight={640} onSelect={() => {}} onClose={() => {}} />
-    </div>,
-  ));
+  flushSync(() =>
+    root!.render(
+      <div style={{ width: 560, maxWidth: "calc(100vw - 2rem)", margin: "110px auto 0" }}>
+        <CommandPalette
+          groups={groups}
+          query=""
+          selected={0}
+          maxHeight={640}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />
+      </div>,
+    ),
+  );
   await document.fonts.ready;
   const dialog = host.querySelector<HTMLElement>('[role="group"][aria-label="Command palette"]')!;
   const rows = [...dialog.querySelectorAll<HTMLElement>('[role="option"]')];
@@ -89,7 +107,8 @@ async function mount(width: number, theme: string) {
   return { dialog, rows, clicks };
 }
 
-const spans = (row: HTMLElement, text: string) => [...row.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === text);
+const spans = (row: HTMLElement, text: string) =>
+  [...row.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent === text);
 
 /** Storybook owns light and dark parity (docs/process/theme-parity.md); row
  * geometry never reads a colour, so each width runs in one theme, alternating. */
@@ -101,7 +120,10 @@ for (const theme of ["dark", "light"] as const) {
       pointerScene();
       const { dialog, rows } = await mount(width, theme);
       const frame = dialog.getBoundingClientRect();
-      expect(document.documentElement.scrollWidth, "the page does not scroll sideways").toBeLessThanOrEqual(width);
+      expect(
+        document.documentElement.scrollWidth,
+        "the page does not scroll sideways",
+      ).toBeLessThanOrEqual(width);
       ROWS.forEach((item, i) => {
         const row = rows[i];
         const name = `${item.label}${item.why ? ` (${item.why === THREE ? "three" : item.why})` : ""}`;
@@ -109,29 +131,61 @@ for (const theme of ["dark", "light"] as const) {
         const at = label.getBoundingClientRect();
         const box = row.getBoundingClientRect();
         const glyph = row.querySelector("svg")!.getBoundingClientRect();
-        expect(label.scrollWidth, `${name}: the label is whole`).toBeLessThanOrEqual(label.clientWidth);
-        expect(box.right, `${name}: the row ends inside the palette`).toBeLessThanOrEqual(frame.right + 0.5);
-        expect(Math.abs((glyph.top + glyph.bottom) / 2 - (at.top + at.bottom) / 2), `${name}: the icon sits on the label's line`).toBeLessThanOrEqual(0.5);
+        expect(label.scrollWidth, `${name}: the label is whole`).toBeLessThanOrEqual(
+          label.clientWidth,
+        );
+        expect(box.right, `${name}: the row ends inside the palette`).toBeLessThanOrEqual(
+          frame.right + 0.5,
+        );
+        expect(
+          Math.abs((glyph.top + glyph.bottom) / 2 - (at.top + at.bottom) / 2),
+          `${name}: the icon sits on the label's line`,
+        ).toBeLessThanOrEqual(0.5);
         if (!item.why) return;
         const why = spans(row, item.why)!;
         const reason = why.getBoundingClientRect();
         if (item.why === THREE) {
-          expect(reason.height, `${name}: the long reason actually wraps`).toBeGreaterThanOrEqual(2 * parseFloat(getComputedStyle(why).lineHeight) - 0.5);
+          expect(reason.height, `${name}: the long reason actually wraps`).toBeGreaterThanOrEqual(
+            2 * parseFloat(getComputedStyle(why).lineHeight) - 0.5,
+          );
         }
-        expect(why.scrollWidth, `${name}: the reason is whole`).toBeLessThanOrEqual(why.clientWidth);
-        expect(reason.right, `${name}: the reason ends inside its row`).toBeLessThanOrEqual(box.right + 0.5);
+        expect(why.scrollWidth, `${name}: the reason is whole`).toBeLessThanOrEqual(
+          why.clientWidth,
+        );
+        expect(reason.right, `${name}: the reason ends inside its row`).toBeLessThanOrEqual(
+          box.right + 0.5,
+        );
         if (item.why === THREE) {
-          expect(reason.top, `${name}: the reason is under the label`).toBeGreaterThanOrEqual(at.bottom);
-          expect(Math.abs(reason.left - at.left), `${name}: the reason starts at the label's edge`).toBeLessThanOrEqual(0.5);
-          expect(reason.right, `${name}: the reason stops at the row's padding`).toBeLessThanOrEqual(box.right - parseFloat(getComputedStyle(row).paddingRight) + 0.5);
-          expect(row.offsetHeight, `${name}: two lines are taller than the one-line row above`).toBeGreaterThan(rows[i - 1].offsetHeight);
+          expect(reason.top, `${name}: the reason is under the label`).toBeGreaterThanOrEqual(
+            at.bottom,
+          );
+          expect(
+            Math.abs(reason.left - at.left),
+            `${name}: the reason starts at the label's edge`,
+          ).toBeLessThanOrEqual(0.5);
+          expect(
+            reason.right,
+            `${name}: the reason stops at the row's padding`,
+          ).toBeLessThanOrEqual(box.right - parseFloat(getComputedStyle(row).paddingRight) + 0.5);
+          expect(
+            row.offsetHeight,
+            `${name}: two lines are taller than the one-line row above`,
+          ).toBeGreaterThan(rows[i - 1].offsetHeight);
         } else {
           const middle = (reason.top + reason.bottom) / 2;
-          expect(middle > at.top && middle < at.bottom, `${name}: the reason is on the label's line`).toBe(true);
-          expect(box.right - parseFloat(getComputedStyle(row).paddingRight) - reason.right, `${name}: the reason is right-aligned`).toBeLessThanOrEqual(0.5);
+          expect(
+            middle > at.top && middle < at.bottom,
+            `${name}: the reason is on the label's line`,
+          ).toBe(true);
+          expect(
+            box.right - parseFloat(getComputedStyle(row).paddingRight) - reason.right,
+            `${name}: the reason is right-aligned`,
+          ).toBeLessThanOrEqual(0.5);
           // One line, the height of the same row with no reason.
           const twin = rows[ROWS.findIndex((it) => it.label === item.label && !it.why)];
-          expect(row.offsetHeight, `${name}: as tall as the row without a reason`).toBe(twin.offsetHeight);
+          expect(row.offsetHeight, `${name}: as tall as the row without a reason`).toBe(
+            twin.offsetHeight,
+          );
         }
       });
     });
@@ -151,15 +205,29 @@ for (const theme of ["dark", "light"] as const) {
         const row = rows[i];
         const box = row.getBoundingClientRect();
         const name = `${item.label}${item.why ? ` (${item.why === THREE ? "three" : item.why})` : ""}`;
-        for (const [x, y] of [[box.left + 1, box.top + 1], [box.right - 1, box.top + 1], [box.left + 1, box.bottom - 1], [box.right - 1, box.bottom - 1]] as const) {
-          expect(row.contains(document.elementFromPoint(x, y)), `${name}: its own box at ${x},${y}`).toBe(true);
+        for (const [x, y] of [
+          [box.left + 1, box.top + 1],
+          [box.right - 1, box.top + 1],
+          [box.left + 1, box.bottom - 1],
+          [box.right - 1, box.bottom - 1],
+        ] as const) {
+          expect(
+            row.contains(document.elementFromPoint(x, y)),
+            `${name}: its own box at ${x},${y}`,
+          ).toBe(true);
         }
         const twoLines = item.why === THREE;
         if (mode === "fine") {
-          if (!twoLines) expect(Math.round(box.height * 10) / 10, `${name}: mouse density`).toBe(item.cost || item.effect ? 35.7 : 34);
+          if (!twoLines)
+            expect(Math.round(box.height * 10) / 10, `${name}: mouse density`).toBe(
+              item.cost || item.effect ? 35.7 : 34,
+            );
         } else {
           expect(box.height, `${name}: 44px target height`).toBeGreaterThanOrEqual(43.5);
-          if (!twoLines) expect(Math.round(box.height * 10) / 10, `${name}: one line, padded to 44`).toBe(item.cost || item.effect ? 45.7 : 44);
+          if (!twoLines)
+            expect(Math.round(box.height * 10) / 10, `${name}: one line, padded to 44`).toBe(
+              item.cost || item.effect ? 45.7 : 44,
+            );
         }
       });
     });

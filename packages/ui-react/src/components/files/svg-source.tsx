@@ -22,8 +22,13 @@ export function SvgSource({ content }: { content: FileContentResponse }) {
       // What failed, as far as the request got: no answer until one came.
       let failure: LoadFailure = { kind: "unreachable" };
       try {
-        const response = await root.request(`${root.apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`, { signal: request.signal });
-        failure = response.ok ? { kind: "unreadable" } : { kind: "status", status: response.status };
+        const response = await root.request(
+          `${root.apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`,
+          { signal: request.signal },
+        );
+        failure = response.ok
+          ? { kind: "unreadable" }
+          : { kind: "status", status: response.status };
         if (!response.ok) throw Error("Source unavailable");
         const text = await response.text();
         if (request.signal.aborted) return;
@@ -42,7 +47,8 @@ export function SvgSource({ content }: { content: FileContentResponse }) {
     })();
     return () => request.abort();
   }, [root, content, attempt]);
-  if (failed) return <ViewerFailure failure={{ kind: "unknown" }} onRetry={() => setAttempt(n => n + 1)} />;
+  if (failed)
+    return <ViewerFailure failure={{ kind: "unknown" }} onRetry={() => setAttempt((n) => n + 1)} />;
   if (source === null) return <ViewerLoading />;
   return <FileViewerRaw content={source} fileName={content.path} />;
 }

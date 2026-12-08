@@ -150,7 +150,7 @@ export function getClusters(queries: GraphQueries, opts: ClustersOptions): Graph
       brainPath: opts.brainPath,
       ...(opts.community !== undefined ? { community: opts.community } : {}),
       includeIsolates: opts.includeIsolates ?? false,
-    })
+    }),
   );
 }
 
@@ -158,7 +158,10 @@ export function getClusters(queries: GraphQueries, opts: ClustersOptions): Graph
  * Works on an index that has never seen a graph precompute: an ego graph
  * needs only the raw links, so core serves it without analytics.
  */
-export function getNeighborhood(queries: GraphQueries, opts: NeighborhoodOptions): GraphSubgraphResponse {
+export function getNeighborhood(
+  queries: GraphQueries,
+  opts: NeighborhoodOptions,
+): GraphSubgraphResponse {
   return unwrap(
     queries.readGraphNeighborhood({
       brainPath: opts.brainPath,
@@ -166,7 +169,7 @@ export function getNeighborhood(queries: GraphQueries, opts: NeighborhoodOptions
       depth: opts.depth ?? 1,
       direction: opts.direction ?? "both",
     }),
-    opts.center
+    opts.center,
   );
 }
 
@@ -178,15 +181,18 @@ export function getDiscovery(queries: GraphQueries, opts: DiscoveryOptions): Gra
       direction: opts.direction ?? "out",
       maxDepth: opts.maxDepth ?? MAX_DISCOVERY_DEPTH,
     }),
-    opts.root || undefined
+    opts.root || undefined,
   );
 }
 
-export function getMaintenance(queries: GraphQueries, opts: MaintenanceOptions): GraphMaintenanceResponse {
+export function getMaintenance(
+  queries: GraphQueries,
+  opts: MaintenanceOptions,
+): GraphMaintenanceResponse {
   return unwrap(
     queries.readGraphMaintenance({
       brainPath: opts.brainPath,
       staleDays: opts.staleDays ?? DEFAULT_STALE_DAYS,
-    })
+    }),
   );
 }

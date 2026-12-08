@@ -28,7 +28,12 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import { stringifyDocument } from "../src/lib/frontmatter";
 import { parseDoc, type Unit } from "../src/lib/sync/resolve/markdown";
 import { planMerge, type MergeInput, type MergeOutcome } from "../src/lib/sync/resolve/plan";
-import { PAIR_DECISIONS, type JudgmentPair, type MergeStrategy, type PairDecision } from "../src/lib/sync/types";
+import {
+  PAIR_DECISIONS,
+  type JudgmentPair,
+  type MergeStrategy,
+  type PairDecision,
+} from "../src/lib/sync/types";
 
 const PROPERTY_CASES = 500;
 
@@ -64,7 +69,20 @@ class Gen {
     return `n${++this.counter}`;
   }
   words(): string {
-    const vocabulary = ["fir", "route", "rope", "Bear", "knee", "spar", "ridge", "eagle", "adze", "watch", "crew", "sleep"];
+    const vocabulary = [
+      "fir",
+      "route",
+      "rope",
+      "Bear",
+      "knee",
+      "spar",
+      "ridge",
+      "eagle",
+      "adze",
+      "watch",
+      "crew",
+      "sleep",
+    ];
     const count = 2 + this.int(5);
     return Array.from({ length: count }, () => this.pick(vocabulary)).join(" ");
   }
@@ -115,14 +133,22 @@ function newRow(g: Gen): [string, string] {
 }
 
 function newModel(g: Gen, strategy: MergeStrategy): Model {
-  const sections: Model["sections"] = [{ heading: null, blocks: g.chance(0.5) ? [newBlock(g, false)] : [] }];
+  const sections: Model["sections"] = [
+    { heading: null, blocks: g.chance(0.5) ? [newBlock(g, false)] : [] },
+  ];
   const count = 1 + g.int(4);
   for (let i = 0; i < count; i++) {
-    sections.push({ heading: `Topic ${g.token()}`, blocks: Array.from({ length: 1 + g.int(4) }, () => newBlock(g, false)) });
+    sections.push({
+      heading: `Topic ${g.token()}`,
+      blocks: Array.from({ length: 1 + g.int(4) }, () => newBlock(g, false)),
+    });
   }
   if (strategy === "timeline-append") {
     const dates = Array.from({ length: 1 + g.int(4) }, () => g.date()).sort();
-    sections.push({ heading: "Timeline", blocks: dates.map((date) => ({ kind: "item", text: `${date}: ${g.words()} ${g.token()}` })) });
+    sections.push({
+      heading: "Timeline",
+      blocks: dates.map((date) => ({ kind: "item", text: `${date}: ${g.words()} ${g.token()}` })),
+    });
   }
   return {
     title: `Field notes ${g.token()}`,
@@ -144,14 +170,19 @@ function renderBlock(block: Block): string {
     case "code":
       return "```\n" + block.text + "\n```";
     case "table":
-      return ["| Key | Note |", "|-----|------|", ...block.rows.map(([k, v]) => `| ${k.replace(/\|/g, "\\|")} | ${v} |`)].join("\n");
+      return [
+        "| Key | Note |",
+        "|-----|------|",
+        ...block.rows.map(([k, v]) => `| ${k.replace(/\|/g, "\\|")} | ${v} |`),
+      ].join("\n");
   }
 }
 
 function render(model: Model): string {
   let text = `---\ntitle: "${model.title}"\ncreated: ${model.created}\nupdated: ${model.updated}\ntags: [${model.tags.join(", ")}]\nstatus: ${model.status}\nrating: ${model.rating}\n---\n`;
   for (const section of model.sections) {
-    if (section.heading !== null) text += `\n${"#".repeat(section.level ?? 2)} ${section.heading}\n`;
+    if (section.heading !== null)
+      text += `\n${"#".repeat(section.level ?? 2)} ${section.heading}\n`;
     for (const block of section.blocks) text += `\n${renderBlock(block)}\n`;
   }
   return text;
@@ -196,10 +227,12 @@ function editBody(g: Gen, model: Model): void {
       });
       break;
     case 5:
-      if (sections.length > 1 && section.heading !== null) model.sections.splice(model.sections.indexOf(section), 1);
+      if (sections.length > 1 && section.heading !== null)
+        model.sections.splice(model.sections.indexOf(section), 1);
       break;
     default:
-      if (timeline && timeline.blocks.length > 0 && g.chance(0.5)) timeline.blocks.splice(g.int(timeline.blocks.length), 1);
+      if (timeline && timeline.blocks.length > 0 && g.chance(0.5))
+        timeline.blocks.splice(g.int(timeline.blocks.length), 1);
       else section.blocks.push(newBlock(g, false));
   }
 }
@@ -230,7 +263,11 @@ function edited(g: Gen, base: Model, body: boolean, frontmatter: boolean): Model
 // ---------------------------------------------------------------------------
 // The checkers. Each takes the merge under test and returns its failures.
 
-type Merge = (input: MergeInput, strategy: MergeStrategy, decide: (pair: JudgmentPair) => PairDecision | undefined) => {
+type Merge = (
+  input: MergeInput,
+  strategy: MergeStrategy,
+  decide: (pair: JudgmentPair) => PairDecision | undefined,
+) => {
   pairs: JudgmentPair[];
   outcome: MergeOutcome;
   decisions: Map<string, PairDecision>;
@@ -248,7 +285,9 @@ const realMerge: Merge = (input, strategy, decide) => {
 
 /** Every block of a document, as the checks compare them: tables by row. */
 function blocks(text: string): Unit[] {
-  return parseDoc(text, "ours", { tables: "rows" }).sections.flatMap((section) => section.units.filter((unit) => unit.kind !== "head"));
+  return parseDoc(text, "ours", { tables: "rows" }).sections.flatMap((section) =>
+    section.units.filter((unit) => unit.kind !== "head"),
+  );
 }
 
 const BODY_STRATEGIES: MergeStrategy[] = ["synthesize", "table-union", "timeline-append"];
@@ -269,8 +308,10 @@ function propertyA(merge: Merge): Failure[] {
     const theirs = render(edited(g, base, true, g.chance(0.5)));
     const baseText = render(base);
     const judged = g.chance(0.5);
-    const { outcome, pairs, decisions } = merge({ path: "notes/field.md", base: baseText, ours, theirs }, strategy, () =>
-      judged ? g.pick([...PAIR_DECISIONS, undefined]) : undefined
+    const { outcome, pairs, decisions } = merge(
+      { path: "notes/field.md", base: baseText, ours, theirs },
+      strategy,
+      () => (judged ? g.pick([...PAIR_DECISIONS, undefined]) : undefined),
     );
     if (outcome.status !== "resolved" || outcome.content === null) {
       failures.push({ seed, why: `not resolved: ${JSON.stringify(outcome)}` });
@@ -289,10 +330,14 @@ function propertyA(merge: Merge): Failure[] {
           const decision = decisions.get(pair.id);
           return side === "ours"
             ? decision === "theirs-supersedes" && pair.ours.includes(unit.norm)
-            : (decision === "same-fact" || decision === "ours-supersedes") && pair.theirs.includes(unit.norm);
+            : (decision === "same-fact" || decision === "ours-supersedes") &&
+                pair.theirs.includes(unit.norm);
         });
         if (dropped) continue;
-        failures.push({ seed, why: `${strategy}: ${side} block missing: ${JSON.stringify(unit.norm)}` });
+        failures.push({
+          seed,
+          why: `${strategy}: ${side} block missing: ${JSON.stringify(unit.norm)}`,
+        });
         return;
       }
     };
@@ -305,7 +350,10 @@ function propertyA(merge: Merge): Failure[] {
       const changedOurs = o![key] !== b![key];
       const changedTheirs = t![key] !== b![key];
       if (changedOurs !== changedTheirs && m![key] !== (changedOurs ? o! : t!)[key]) {
-        failures.push({ seed, why: `${strategy}: frontmatter \`${key}\` changed only on ${changedOurs ? "ours" : "theirs"} was lost` });
+        failures.push({
+          seed,
+          why: `${strategy}: frontmatter \`${key}\` changed only on ${changedOurs ? "ours" : "theirs"} was lost`,
+        });
       }
     }
   }
@@ -316,7 +364,10 @@ function propertyA(merge: Merge): Failure[] {
 function fields(text: string): Record<string, string> {
   const data = parseFrontmatter(text).data as Record<string, unknown>;
   return Object.fromEntries(
-    Object.entries(data).map(([k, v]) => [k, JSON.stringify(v instanceof Date ? v.toISOString().slice(0, 10) : v)])
+    Object.entries(data).map(([k, v]) => [
+      k,
+      JSON.stringify(v instanceof Date ? v.toISOString().slice(0, 10) : v),
+    ]),
   );
 }
 
@@ -326,8 +377,13 @@ function propertyB(merge: Merge): Failure[] {
     const g = new Gen(seed);
     const strategy = ALL_STRATEGIES[seed % ALL_STRATEGIES.length]!;
     const x = render(edited(g, newModel(g, strategy), g.chance(0.5), g.chance(0.5)));
-    const { outcome } = merge({ path: "notes/field.md", base: x, ours: x, theirs: x }, strategy, () => undefined);
-    if (outcome.status !== "resolved" || outcome.content !== x) failures.push({ seed, why: `${strategy}: merge(x, x, x) is not x` });
+    const { outcome } = merge(
+      { path: "notes/field.md", base: x, ours: x, theirs: x },
+      strategy,
+      () => undefined,
+    );
+    if (outcome.status !== "resolved" || outcome.content !== x)
+      failures.push({ seed, why: `${strategy}: merge(x, x, x) is not x` });
   }
   return failures;
 }
@@ -341,10 +397,15 @@ function propertyC(merge: Merge): Failure[] {
     const base = render(baseModel);
     const changed = render(edited(g, baseModel, true, g.chance(0.5)));
     const oursChanged = g.chance(0.5);
-    const input = oursChanged ? { base, ours: changed, theirs: base } : { base, ours: base, theirs: changed };
+    const input = oursChanged
+      ? { base, ours: changed, theirs: base }
+      : { base, ours: base, theirs: changed };
     const one = merge({ path: "notes/field.md", ...input }, strategy, () => undefined).outcome;
     if (one.status !== "resolved" || one.content !== changed) {
-      failures.push({ seed, why: `${strategy}: only ${oursChanged ? "ours" : "theirs"} changed, the result is not that side` });
+      failures.push({
+        seed,
+        why: `${strategy}: only ${oursChanged ? "ours" : "theirs"} changed, the result is not that side`,
+      });
       continue;
     }
     // OURS changed only the body and THEIRS only the frontmatter.
@@ -355,11 +416,18 @@ function propertyC(merge: Merge): Failure[] {
     const ours = render(bodyOnly);
     const theirs = render(fmOnly);
     if (ours === base || theirs === base) continue;
-    const split = merge({ path: "notes/field.md", base, ours, theirs }, strategy, () => undefined).outcome;
+    const split = merge(
+      { path: "notes/field.md", base, ours, theirs },
+      strategy,
+      () => undefined,
+    ).outcome;
     const oursDoc = parseDoc(ours, "ours", { tables: "rows" });
     const theirsDoc = parseDoc(theirs, "theirs", { tables: "rows" });
     if (split.status !== "resolved" || split.content !== theirsDoc.frontmatter + oursDoc.body) {
-      failures.push({ seed, why: `${strategy}: body from ours and frontmatter from theirs were not combined as they are` });
+      failures.push({
+        seed,
+        why: `${strategy}: body from ours and frontmatter from theirs were not combined as they are`,
+      });
     }
   }
   return failures;
@@ -373,8 +441,10 @@ function propertyD(merge: Merge): Failure[] {
     const baseModel = newModel(g, strategy);
     const ours = render(edited(g, baseModel, g.chance(0.8), g.chance(0.7)));
     const theirs = render(edited(g, baseModel, g.chance(0.8), g.chance(0.7)));
-    const { outcome } = merge({ path: "notes/field.md", base: render(baseModel), ours, theirs }, strategy, () =>
-      g.pick([...PAIR_DECISIONS, undefined])
+    const { outcome } = merge(
+      { path: "notes/field.md", base: render(baseModel), ours, theirs },
+      strategy,
+      () => g.pick([...PAIR_DECISIONS, undefined]),
     );
     if (outcome.status !== "resolved" || outcome.content === null) {
       failures.push({ seed, why: `${strategy}: not resolved` });
@@ -384,7 +454,8 @@ function propertyD(merge: Merge): Failure[] {
       try {
         parseDoc(text, "ours", { tables: "rows" });
         const data = parseFrontmatter(text).data as unknown;
-        if (!data || typeof data !== "object" || Array.isArray(data) || !("title" in data)) throw new Error("frontmatter lost its fields");
+        if (!data || typeof data !== "object" || Array.isArray(data) || !("title" in data))
+          throw new Error("frontmatter lost its fields");
       } catch (e) {
         failures.push({ seed, why: `${strategy}: result does not parse: ${(e as Error).message}` });
         break;
@@ -399,7 +470,9 @@ function hostile(g: Gen, text: string): string {
   const intoFrontmatter = (line: string) => text.replace(/^---\n/, `---\n${line}\n`);
   switch (g.int(10)) {
     case 0:
-      return intoFrontmatter(g.pick(["loop: &l [*l]", "loop: &l {self: *l}", "a: &a [x]\nb: [*a, *a]"]));
+      return intoFrontmatter(
+        g.pick(["loop: &l [*l]", "loop: &l {self: *l}", "a: &a [x]\nb: [*a, *a]"]),
+      );
     case 1: {
       const n = 40 + g.int(120);
       return intoFrontmatter(`deep: ${"[".repeat(n)}${"]".repeat(n)}`);
@@ -434,12 +507,15 @@ function propertyE(merge: Merge): Failure[] {
     const g = new Gen(seed);
     const strategy = EVERY_STRATEGY[seed % EVERY_STRATEGY.length]!;
     const baseModel = newModel(g, strategy);
-    const side = (model: Model) => (g.chance(0.05) ? null : g.chance(0.6) ? hostile(g, render(model)) : render(model));
+    const side = (model: Model) =>
+      g.chance(0.05) ? null : g.chance(0.6) ? hostile(g, render(model)) : render(model);
     const base = side(baseModel);
     const ours = side(edited(g, baseModel, g.chance(0.8), g.chance(0.7)));
     const theirs = side(edited(g, baseModel, g.chance(0.8), g.chance(0.7)));
     try {
-      merge({ path: "notes/field.md", base, ours, theirs }, strategy, () => g.pick([...PAIR_DECISIONS, undefined]));
+      merge({ path: "notes/field.md", base, ours, theirs }, strategy, () =>
+        g.pick([...PAIR_DECISIONS, undefined]),
+      );
     } catch (e) {
       failures.push({ seed, why: `${strategy}: threw ${(e as Error).message.split("\n")[0]}` });
     }
@@ -453,8 +529,16 @@ function propertyE(merge: Merge): Failure[] {
 /** Both sides changed the body: OURS wins, THEIRS' additions are lost. */
 const oursWins: Merge = (input, strategy, decide) => {
   const real = realMerge(input, strategy, decide);
-  if (real.outcome.status !== "resolved" || input.ours === null || input.theirs === null || input.base === null) return real;
-  const [b, o, t] = [input.base, input.ours, input.theirs].map((text) => parseDoc(text, "ours", { tables: "rows" }));
+  if (
+    real.outcome.status !== "resolved" ||
+    input.ours === null ||
+    input.theirs === null ||
+    input.base === null
+  )
+    return real;
+  const [b, o, t] = [input.base, input.ours, input.theirs].map((text) =>
+    parseDoc(text, "ours", { tables: "rows" }),
+  );
   if (o!.body === b!.body || t!.body === b!.body) return real;
   const content = o!.frontmatter + o!.body;
   return { ...real, outcome: { ...real.outcome, content } };
@@ -465,15 +549,22 @@ const reserialized: Merge = (input, strategy, decide) => {
   const real = realMerge(input, strategy, decide);
   if (real.outcome.status !== "resolved" || real.outcome.content === null) return real;
   const parsed = parseFrontmatter(real.outcome.content);
-  return { ...real, outcome: { ...real.outcome, content: stringifyDocument(parsed.content, parsed.data) } };
+  return {
+    ...real,
+    outcome: { ...real.outcome, content: stringifyDocument(parsed.content, parsed.data) },
+  };
 };
 
 /** The frontmatter's closing fence is lost when both sides changed it. */
 const unclosed: Merge = (input, strategy, decide) => {
   const real = realMerge(input, strategy, decide);
   if (real.outcome.status !== "resolved" || real.outcome.content === null) return real;
-  if (input.ours === input.theirs || input.ours === input.base || input.theirs === input.base) return real;
-  return { ...real, outcome: { ...real.outcome, content: real.outcome.content.replace(/\n---\n/, "\n") } };
+  if (input.ours === input.theirs || input.ours === input.base || input.theirs === input.base)
+    return real;
+  return {
+    ...real,
+    outcome: { ...real.outcome, content: real.outcome.content.replace(/\n---\n/, "\n") },
+  };
 };
 
 /** Frontmatter compared by walking it, aliases and all: a value that contains itself never ends. */
@@ -492,7 +583,9 @@ const walksAliases: Merge = (input, strategy, decide) => {
 /** Failing cases (seeds), not failures: one case can fail more than one check. */
 const failing = (failures: Failure[]) => new Set(failures.map((failure) => failure.seed)).size;
 const report = (failures: Failure[]) =>
-  failures.length === 0 ? "" : `${failing(failures)} failing cases; first: seed ${failures[0]!.seed}: ${failures[0]!.why}`;
+  failures.length === 0
+    ? ""
+    : `${failing(failures)} failing cases; first: seed ${failures[0]!.seed}: ${failures[0]!.why}`;
 
 describe("sync merge properties", () => {
   test("(a) no block or one-sided field change is dropped without a three-way rule or a decision", () => {
@@ -519,7 +612,9 @@ describe("sync merge properties", () => {
       d: failing(propertyD(unclosed)),
       e: failing(propertyE(walksAliases)),
     };
-    console.log(`broken-merge failure counts (of ${PROPERTY_CASES} each): ${JSON.stringify(counts)}`);
+    console.log(
+      `broken-merge failure counts (of ${PROPERTY_CASES} each): ${JSON.stringify(counts)}`,
+    );
     expect(counts.a).toBeGreaterThan(0);
     expect(counts.b).toBeGreaterThan(0);
     expect(counts.c).toBeGreaterThan(0);

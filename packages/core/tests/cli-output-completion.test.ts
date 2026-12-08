@@ -16,10 +16,13 @@ beforeAll(async () => {
   writeFileSync(join(root, "large.md"), document);
   mkdirSync(join(root, "notes"));
   for (let i = 0; i < recordCount; i++) {
-    const summary = "Odysseus plans a fictional voyage. ".repeat(2_000)
-      + (i === recordCount - 1 ? lastSummary : `Record ${i}`);
-    writeFileSync(join(root, "notes", `${i}.md`),
-      `---\ntype: note\ntitle: Voyage ${i}\nsummary: ${summary}\ncreated: 2026-07-01\nupdated: 2026-07-${String(i + 1).padStart(2, "0")}\n---\n\nFictional voyage ${i}.\n`);
+    const summary =
+      "Odysseus plans a fictional voyage. ".repeat(2_000) +
+      (i === recordCount - 1 ? lastSummary : `Record ${i}`);
+    writeFileSync(
+      join(root, "notes", `${i}.md`),
+      `---\ntype: note\ntitle: Voyage ${i}\nsummary: ${summary}\ncreated: 2026-07-01\nupdated: 2026-07-${String(i + 1).padStart(2, "0")}\n---\n\nFictional voyage ${i}.\n`,
+    );
   }
   const indexed = await runCli(root, ["index", "--json"]);
   expect(indexed.code).toBe(0);
@@ -29,10 +32,16 @@ afterAll(() => cleanup(root));
 
 async function runBounded(args: string[], brainRoot = root) {
   const child = Bun.spawn([process.execPath, BRAIN_BIN, ...args], {
-    env: keylessEnv(brainRoot), stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 5_000,
+    env: keylessEnv(brainRoot),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 5_000,
   });
   const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
   ]);
   return { stdout, stderr, code };
 }
@@ -97,11 +106,20 @@ describe("CLI output completion", () => {
           stderr:Buffer.concat(errors).toString(), chunks:chunks.length}));
       });
     `;
-    const child = Bun.spawn([process.execPath, "-e", consumer, BRAIN_BIN, "read", "large.md", "--human"], {
-      env: keylessEnv(root), stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 10_000,
-    });
+    const child = Bun.spawn(
+      [process.execPath, "-e", consumer, BRAIN_BIN, "read", "large.md", "--human"],
+      {
+        env: keylessEnv(root),
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 10_000,
+      },
+    );
     const [stdout, stderr, code] = await Promise.all([
-      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
     ]);
     expect(stderr).toBe("");
     expect(code).toBe(0);
@@ -117,12 +135,17 @@ describe("CLI output completion", () => {
   test("usage and internal failures retain their exit codes and stderr", async () => {
     const invalid = "Odysseus-invalid-command-".repeat(4_000) + "complete-error-tail";
     const usage = await runBounded([invalid]);
-    expect(usage.stderr.endsWith("Run `brain --help` for usage information.\n"), "complete usage stderr tail").toBe(true);
-    expect(usage.stderr).toBe(`Unknown command: ${invalid}\nRun \`brain --help\` for usage information.\n`);
+    expect(
+      usage.stderr.endsWith("Run `brain --help` for usage information.\n"),
+      "complete usage stderr tail",
+    ).toBe(true);
+    expect(usage.stderr).toBe(
+      `Unknown command: ${invalid}\nRun \`brain --help\` for usage information.\n`,
+    );
     expect(usage.stdout).toBe("");
     expect(usage.code).toBe(1);
     const thrownUsage = await runBounded(["read"]);
-    expect(thrownUsage).toEqual({stdout: "", stderr: "Usage: brain read <path>\n", code: 1});
+    expect(thrownUsage).toEqual({ stdout: "", stderr: "Usage: brain read <path>\n", code: 1 });
     const internal = await runBounded(["read", "notes"]);
     expect(internal.stdout).toBe("");
     expect(internal.stderr).toContain("EISDIR");
@@ -132,15 +155,18 @@ describe("CLI output completion", () => {
   test("ordinary output finishes despite unrelated live sockets and timers", async () => {
     const liveRoot = makeTempBrain({ empty: true });
     try {
-      writeFileSync(join(liveRoot, "brain.config.ts"), `
+      writeFileSync(
+        join(liveRoot, "brain.config.ts"),
+        `
         const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => new Response("fictional fixture")});
         setInterval(() => {}, 60_000);
         await Bun.write(new URL("./live.json", import.meta.url), JSON.stringify({port: server.port}));
         export default {};
-      `);
+      `,
+      );
       writeFileSync(join(liveRoot, "note.md"), "Odysseus plans a voyage.\n");
       const result = await runBounded(["read", "note.md", "--human"], liveRoot);
-      expect(result).toEqual({stdout: "Odysseus plans a voyage.\n\n", stderr: "", code: 0});
+      expect(result).toEqual({ stdout: "Odysseus plans a voyage.\n\n", stderr: "", code: 0 });
       expect(JSON.parse(readFileSync(join(liveRoot, "live.json"), "utf8")).port).toBeGreaterThan(0);
       const help = await runBounded(["--help"]);
       expect(help.stdout).toContain("Usage:");

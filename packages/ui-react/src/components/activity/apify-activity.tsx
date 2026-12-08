@@ -15,23 +15,52 @@ export function ApifyActivity({ only }: { only: "unresolved" | "today" }) {
   const [read, setRead] = useState<ApifySettingsRead | null>(null);
   const generation = useRef(0);
   useEffect(() => {
-    const token = ++generation.current, epoch = root.authLock.epoch(), controller = new AbortController();
+    const token = ++generation.current,
+      epoch = root.authLock.epoch(),
+      controller = new AbortController();
     setRead(null);
-    root.api.apify({ signal: controller.signal }).then(next => {
-      if (token === generation.current && epoch === root.authLock.epoch()) setRead(next);
-    }, () => { /* Not an owner, or unavailable: nothing to show here. */ });
-    const invalidate = () => { generation.current++; controller.abort(); };
+    root.api.apify({ signal: controller.signal }).then(
+      (next) => {
+        if (token === generation.current && epoch === root.authLock.epoch()) setRead(next);
+      },
+      () => {
+        /* Not an owner, or unavailable: nothing to show here. */
+      },
+    );
+    const invalidate = () => {
+      generation.current++;
+      controller.abort();
+    };
     return invalidate;
   }, [root]);
   if (!read) return null;
   const unresolved = read.spend.unresolved.length;
   if (only === "unresolved" && !unresolved) return null;
-  if (only === "today" && read.spend.ledger === "absent" && read.reason === "not_enabled") return null;
-  return <section aria-labelledby={`apify-activity-${only}`} className="space-y-2" data-apify-activity={only}>
-    <h2 id={`apify-activity-${only}`} className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-      {only === "unresolved" ? `Apify · ${unresolved} unresolved` : "Apify · today"}
-    </h2>
-    <ApifySpendBody read={read} />
-    <div className="flex flex-wrap gap-2"><Button label="Apify settings" tone="quiet" size="sm" block={false} reach onClick={() => openApifySettings(root, "today")} /></div>
-  </section>;
+  if (only === "today" && read.spend.ledger === "absent" && read.reason === "not_enabled")
+    return null;
+  return (
+    <section
+      aria-labelledby={`apify-activity-${only}`}
+      className="space-y-2"
+      data-apify-activity={only}
+    >
+      <h2
+        id={`apify-activity-${only}`}
+        className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      >
+        {only === "unresolved" ? `Apify · ${unresolved} unresolved` : "Apify · today"}
+      </h2>
+      <ApifySpendBody read={read} />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          label="Apify settings"
+          tone="quiet"
+          size="sm"
+          block={false}
+          reach
+          onClick={() => openApifySettings(root, "today")}
+        />
+      </div>
+    </section>
+  );
 }

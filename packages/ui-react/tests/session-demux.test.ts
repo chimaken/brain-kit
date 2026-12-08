@@ -25,7 +25,14 @@ describe("runStateForFrame", () => {
     expect(runStateForFrame({ type: "status", status: "queued" } as ServerMessage)).toBe("queued");
     expect(runStateForFrame({ type: "status", status: "idle" } as ServerMessage)).toBe("idle");
     expect(
-      runStateForFrame({ type: "result", sessionId: "s", costUsd: 0, durationMs: 0, numTurns: 1, isError: false } as ServerMessage)
+      runStateForFrame({
+        type: "result",
+        sessionId: "s",
+        costUsd: 0,
+        durationMs: 0,
+        numTurns: 1,
+        isError: false,
+      } as ServerMessage),
     ).toBe("idle");
   });
 });
@@ -40,12 +47,28 @@ describe("session demux (handleServerMessage)", () => {
     const store = useChatStore.getState();
     const draftId = store.startDraftTurn();
     store.addUserMessage(null, "My new topic");
-    handleServerMessage({ type: "session_info", sessionId: "other", isNew: true, draftId: "foreign-draft" });
-    handleServerMessage({ type: "result", sessionId: "other", costUsd: 0, durationMs: 1, numTurns: 1, isError: false });
+    handleServerMessage({
+      type: "session_info",
+      sessionId: "other",
+      isNew: true,
+      draftId: "foreign-draft",
+    });
+    handleServerMessage({
+      type: "result",
+      sessionId: "other",
+      costUsd: 0,
+      durationMs: 1,
+      numTurns: 1,
+      isError: false,
+    });
     expect(useChatStore.getState().pendingDraftId).toBe(draftId);
     expect(useChatStore.getState().buffers.other).toBeUndefined();
     handleServerMessage({ type: "session_info", sessionId: "mine", isNew: true, draftId });
-    expect(useChatStore.getState().buffers.mine.messages.some(message => message.content === "My new topic")).toBe(true);
+    expect(
+      useChatStore
+        .getState()
+        .buffers.mine.messages.some((message) => message.content === "My new topic"),
+    ).toBe(true);
     expect(useChatStore.getState().pendingDraftId).toBeNull();
   });
 
@@ -58,7 +81,11 @@ describe("session demux (handleServerMessage)", () => {
     store.appendText("A", "hello from A");
 
     // A frame for the BACKGROUND session B must not touch A's transcript...
-    handleServerMessage({ type: "text_delta", text: "B intrudes", sessionId: "B" } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      text: "B intrudes",
+      sessionId: "B",
+    } as ServerMessage);
     flushChatDeltas();
 
     const state = useChatStore.getState();
@@ -75,16 +102,37 @@ describe("session demux (handleServerMessage)", () => {
     const store = useChatStore.getState();
     store.setMessages("A", []);
     store.setActiveSession("A");
-    handleServerMessage({ type: "text_delta", text: "Words.", sessionId: "A", turnId: "t1" } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      text: "Words.",
+      sessionId: "A",
+      turnId: "t1",
+    } as ServerMessage);
     flushChatDeltas();
-    handleServerMessage({ type: "result", sessionId: "A", turnId: "t1", costUsd: 0, durationMs: 1, numTurns: 1, isError: false } as ServerMessage);
+    handleServerMessage({
+      type: "result",
+      sessionId: "A",
+      turnId: "t1",
+      costUsd: 0,
+      durationMs: 1,
+      numTurns: 1,
+      isError: false,
+    } as ServerMessage);
     // An idle session has no badge entry at all.
     expect(useChatStore.getState().runStates["A"]).not.toBe("streaming");
     handleServerMessage({
       type: "message_blocks",
       sessionId: "A",
       turnId: "t1",
-      blocks: [{ partIndex: 0, start: 0, end: 6, block: { kind: "quote", quote: "Words." }, confidence: 0.9 }],
+      blocks: [
+        {
+          partIndex: 0,
+          start: 0,
+          end: 6,
+          block: { kind: "quote", quote: "Words." },
+          confidence: 0.9,
+        },
+      ],
     } as ServerMessage);
     const state = useChatStore.getState();
     expect(state.runStates["A"]).not.toBe("streaming");
@@ -96,55 +144,142 @@ describe("session demux (handleServerMessage)", () => {
     const store = useChatStore.getState();
     store.setMessages("A", []);
     store.setActiveSession("A");
-    const answer = "The [report]($BRAIN_WORKER_SCRATCH/report.pdf) and [page 2]($BRAIN_WORKER_SCRATCH/report.pdf#page=2).\n" +
+    const answer =
+      "The [report]($BRAIN_WORKER_SCRATCH/report.pdf) and [page 2]($BRAIN_WORKER_SCRATCH/report.pdf#page=2).\n" +
       "`[report]($BRAIN_WORKER_SCRATCH/report.pdf)`";
-    handleServerMessage({ type: "text_delta", text: answer, sessionId: "A", turnId: "t1" } as ServerMessage);
-    handleServerMessage({ type: "result", sessionId: "A", turnId: "t1", costUsd: 0, durationMs: 1, numTurns: 1, isError: false } as ServerMessage);
-    handleServerMessage({ type: "text_delta", text: "[report]($BRAIN_WORKER_SCRATCH/report.pdf)", sessionId: "A", turnId: "t2" } as ServerMessage);
-    handleServerMessage({ type: "result", sessionId: "A", turnId: "t2", costUsd: 0, durationMs: 1, numTurns: 1, isError: false } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      text: answer,
+      sessionId: "A",
+      turnId: "t1",
+    } as ServerMessage);
+    handleServerMessage({
+      type: "result",
+      sessionId: "A",
+      turnId: "t1",
+      costUsd: 0,
+      durationMs: 1,
+      numTurns: 1,
+      isError: false,
+    } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      text: "[report]($BRAIN_WORKER_SCRATCH/report.pdf)",
+      sessionId: "A",
+      turnId: "t2",
+    } as ServerMessage);
+    handleServerMessage({
+      type: "result",
+      sessionId: "A",
+      turnId: "t2",
+      costUsd: 0,
+      durationMs: 1,
+      numTurns: 1,
+      isError: false,
+    } as ServerMessage);
     const before = useChatStore.getState().buffers["A"].messages;
-    handleServerMessage({ type: "message_links", sessionId: "A", turnId: "t1", links: [
-      { from: "$BRAIN_WORKER_SCRATCH/report.pdf", to: ".brain/scratch/turns/t1/report.pdf" },
-      { from: "$BRAIN_WORKER_SCRATCH/report.pdf#page=2", to: ".brain/scratch/turns/t1/report.pdf#page=2" },
-    ] } as ServerMessage);
+    handleServerMessage({
+      type: "message_links",
+      sessionId: "A",
+      turnId: "t1",
+      links: [
+        { from: "$BRAIN_WORKER_SCRATCH/report.pdf", to: ".brain/scratch/turns/t1/report.pdf" },
+        {
+          from: "$BRAIN_WORKER_SCRATCH/report.pdf#page=2",
+          to: ".brain/scratch/turns/t1/report.pdf#page=2",
+        },
+      ],
+    } as ServerMessage);
     const state = useChatStore.getState();
     expect(state.runStates["A"]).not.toBe("streaming");
     const [first, second] = state.buffers["A"].messages.filter((m) => m.role === "assistant");
-    const stored = "The [report](.brain/scratch/turns/t1/report.pdf) and [page 2](.brain/scratch/turns/t1/report.pdf#page=2).\n" +
+    const stored =
+      "The [report](.brain/scratch/turns/t1/report.pdf) and [page 2](.brain/scratch/turns/t1/report.pdf#page=2).\n" +
       "`[report]($BRAIN_WORKER_SCRATCH/report.pdf)`";
     expect(first.content).toBe(stored);
     expect(first.parts).toEqual([{ kind: "text", text: stored }]);
     // Another turn's answer is its own, even when it links the same path.
     expect(second).toBe(before.filter((m) => m.role === "assistant")[1]);
     // Links that are not there change nothing, not even the message object.
-    handleServerMessage({ type: "message_links", sessionId: "A", turnId: "t1", links: [{ from: "/tmp/other.pdf", to: "x" }] } as ServerMessage);
+    handleServerMessage({
+      type: "message_links",
+      sessionId: "A",
+      turnId: "t1",
+      links: [{ from: "/tmp/other.pdf", to: "x" }],
+    } as ServerMessage);
     expect(useChatStore.getState().buffers["A"].messages).toBe(state.buffers["A"].messages);
   });
 
-  for (const blocksFirst of [true, false]) test(`classified blocks follow the rewritten links, whichever frame comes first (${blocksFirst ? "blocks" : "links"} first, #1698)`, () => {
-    const store = useChatStore.getState();
-    store.setMessages("A", []);
-    store.setActiveSession("A");
-    const link = "$BRAIN_WORKER_SCRATCH/report.pdf";
-    const to = ".brain/scratch/turns/t1/report.pdf";
-    const quote = "> Sing to me of the man, Muse.";
-    const streamed = `See [the report](${link}).\n\n${quote}\n\n[ref]: ${link}\n\n${quote}`;
-    handleServerMessage({ type: "text_delta", text: streamed, sessionId: "A", turnId: "t1" } as ServerMessage);
-    handleServerMessage({ type: "result", sessionId: "A", turnId: "t1", costUsd: 0, durationMs: 1, numTurns: 1, isError: false } as ServerMessage);
-    const spans = [streamed.indexOf(quote), streamed.lastIndexOf(quote)];
-    const blocks = { type: "message_blocks", sessionId: "A", turnId: "t1", blocks: spans.map((start) => (
-      { partIndex: 0, start, end: start + quote.length, block: { kind: "quote", quote: "Sing to me of the man, Muse." }, confidence: 0.9 })) } as ServerMessage;
-    // A block the rewrite cuts across is dropped rather than drawn over the wrong text.
-    const cut = { type: "message_blocks", sessionId: "A", turnId: "t1", blocks: [
-      { partIndex: 0, start: 2, end: streamed.indexOf(link) + 3, block: { kind: "quote", quote: "x" }, confidence: 0.9 }] } as ServerMessage;
-    const links = { type: "message_links", sessionId: "A", turnId: "t1", links: [{ from: link, to }] } as ServerMessage;
-    for (const frame of blocksFirst ? [blocks, links] : [links, blocks]) handleServerMessage(frame);
-    const answer = () => useChatStore.getState().buffers["A"].messages.find((m) => m.role === "assistant")!;
-    expect(answer().content).toBe(streamed.replaceAll(link, to));
-    expect(answer().blocks!.map((b) => answer().content.slice(b.start, b.end))).toEqual([quote, quote]);
-    handleServerMessage(cut);
-    expect(answer().blocks).toEqual([]);
-  });
+  for (const blocksFirst of [true, false])
+    test(`classified blocks follow the rewritten links, whichever frame comes first (${blocksFirst ? "blocks" : "links"} first, #1698)`, () => {
+      const store = useChatStore.getState();
+      store.setMessages("A", []);
+      store.setActiveSession("A");
+      const link = "$BRAIN_WORKER_SCRATCH/report.pdf";
+      const to = ".brain/scratch/turns/t1/report.pdf";
+      const quote = "> Sing to me of the man, Muse.";
+      const streamed = `See [the report](${link}).\n\n${quote}\n\n[ref]: ${link}\n\n${quote}`;
+      handleServerMessage({
+        type: "text_delta",
+        text: streamed,
+        sessionId: "A",
+        turnId: "t1",
+      } as ServerMessage);
+      handleServerMessage({
+        type: "result",
+        sessionId: "A",
+        turnId: "t1",
+        costUsd: 0,
+        durationMs: 1,
+        numTurns: 1,
+        isError: false,
+      } as ServerMessage);
+      const spans = [streamed.indexOf(quote), streamed.lastIndexOf(quote)];
+      const blocks = {
+        type: "message_blocks",
+        sessionId: "A",
+        turnId: "t1",
+        blocks: spans.map((start) => ({
+          partIndex: 0,
+          start,
+          end: start + quote.length,
+          block: { kind: "quote", quote: "Sing to me of the man, Muse." },
+          confidence: 0.9,
+        })),
+      } as ServerMessage;
+      // A block the rewrite cuts across is dropped rather than drawn over the wrong text.
+      const cut = {
+        type: "message_blocks",
+        sessionId: "A",
+        turnId: "t1",
+        blocks: [
+          {
+            partIndex: 0,
+            start: 2,
+            end: streamed.indexOf(link) + 3,
+            block: { kind: "quote", quote: "x" },
+            confidence: 0.9,
+          },
+        ],
+      } as ServerMessage;
+      const links = {
+        type: "message_links",
+        sessionId: "A",
+        turnId: "t1",
+        links: [{ from: link, to }],
+      } as ServerMessage;
+      for (const frame of blocksFirst ? [blocks, links] : [links, blocks])
+        handleServerMessage(frame);
+      const answer = () =>
+        useChatStore.getState().buffers["A"].messages.find((m) => m.role === "assistant")!;
+      expect(answer().content).toBe(streamed.replaceAll(link, to));
+      expect(answer().blocks!.map((b) => answer().content.slice(b.start, b.end))).toEqual([
+        quote,
+        quote,
+      ]);
+      handleServerMessage(cut);
+      expect(answer().blocks).toEqual([]);
+    });
 
   test("a scoped frame for a session with no buffer only updates its badge", () => {
     useChatStore.getState().setActiveSession("A");
