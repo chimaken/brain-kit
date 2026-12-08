@@ -1,0 +1,723 @@
+/** Partial-write non-delivery settlement, synchronous per-ID latch, and controlled-clock hook sync (#4514, #4940). */
+import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { createUiDb } from "../src/db/client";
+import { createSafetyCollector } from "../src/governance/safety-collector";
+import { SafetyHistory } from "../src/governance/safety-history";
+import { SafetyRecordingUnavailable } from "../src/governance/safety-store";
+import { createPermissionWiring } from "../../ui-backend-claude/src/permission-hooks";
+import { createPermissionGate } from "../../ui-backend-pi/src/permission-gate";
+import { createTurnContext } from "../../ui-backend-pi/src/turn-context";
+import { safetyHistoryFixture } from "./helpers/safety-history-fixture";
+
+type Fixture = Awaited<ReturnType<typeof safetyHistoryFixture>>;
+
+const PINNED_CLOCK = new Date("2026-07-12T12:00:00.000Z").getTime();
+
+afterEach(() => {
+  setSystemTime();
+});
+
+function installObligationFailure(f: Fixture) {
+  f.db.exec(
+    "CREATE TRIGGER odysseus_fail_obligation BEFORE INSERT ON safety_obligations BEGIN SELECT RAISE(ABORT, 'Odysseus harbour storage busy'); END;",
+  );
+}
+
+function clearObligationFailure(f: Fixture) {
+  f.db.exec("DROP TRIGGER IF EXISTS odysseus_fail_obligation;");
+}
+
+function reviewBody(f: Fixture, occurrenceId: string) {
+  const state = f.writes.safety(null, "ithaca");
+  return {
+    version: 1 as const,
+    session: state.session!,
+    occurrenceId,
+    expectedEvidenceRevision: state.evidenceRevision,
+    verdict: "safe" as const,
+  };
+}
+
+async function prepareReview(f: Fixture, occurrenceId: string) {
+  const origin = f.url.replace("ws:", "http:").replace("/ws", "");
+  const response = await fetch(`${origin}/api/sessions/ithaca/safety/reviews/prepare`, {
+    method: "POST",
+    headers: { cookie: f.cookie, origin, "content-type": "application/json" },
+    body: JSON.stringify(reviewBody(f, occurrenceId)),
+  });
+  return { status: response.status, result: await response.json() };
+}
+
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test("partial write (occurrence commits, obligation insert fails) settles to zero unresolved after recovery, sole denial, and restart", async () => {
+  const f = await safetyHistoryFixture(true, true);
+  try {
+    const controller = new AbortController();
+    const collector = createSafetyCollector(f.db, f.writes, {
+      turnId: "voyage",
+      bindingId: f.bindingId,
+      backendId: "claude",
+      sessionId: () => "ithaca",
+      shellProxied: () => true,
+      signal: controller.signal,
+    });
+    const independent = await f.add("connection", true);
+    installObligationFailure(f);
+
+    collector.admitting?.("fetch", "WebFetch");
+    let caught: unknown;
+    try {
+      await collector.begin("fetch", "WebFetch", { url: "https://ithaca.example/harbour" });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(SafetyRecordingUnavailable);
+    // Partial write: the fetch occurrence committed, its obligation did not, and the collection has no gap.
+    expect(
+      f.db
+        .query(
+          "SELECT COUNT(*) n FROM safety_records WHERE kind='occurrence' AND source='web_fetch'",
+        )
+        .get(),
+    ).toEqual({ n: 1 });
+    expect(f.db.query("SELECT COUNT(*) n FROM safety_obligations").get()).toEqual({ n: 0 });
+    expect(
+      f.db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get(),
+    ).toEqual({ failure: null });
+    // Before turn settlement, the partial-write occurrence remains conservatively unresolved.
+    expect(f.writes.safety(null, "ithaca").unresolvedCount).toBe(2);
+
+    // Storage recovers, backend records its explicit sole denial, and the turn ends.
+    clearObligationFailure(f);
+    await collector.refused?.("fetch", true);
+    await f.writes.safetyEnd("voyage");
+
+    const liveProjection = f.writes.safety(null, "ithaca");
+    expect(
+      liveProjection.unresolvedCount,
+      "PARTIAL_WRITE_SOLE_DENIAL_CONTRIBUTES_ZERO_UNRESOLVED",
+    ).toBe(1);
+    expect(liveProjection.earliestUnresolvedId).toBe(independent.id);
+
+    // Verify HTTP history read (both nonDelivery=1 and legacy default) and owner review controls.
+    const http = await f.get("?nonDelivery=1");
+    expect(http.status).toBe(200);
+    const body = (await http.json()) as {
+      projection: { unresolvedCount: number; earliestUnresolvedId: string | null };
+      records: Array<{
+        kind: string;
+        id?: string;
+        occurrenceId?: string;
+        source?: string;
+        state?: string;
+      }>;
+    };
+    expect(body.projection.unresolvedCount).toBe(1);
+    expect(body.projection.earliestUnresolvedId).toBe(independent.id);
+    const fetchOcc = body.records.find((r) => r.kind === "occurrence" && r.source === "web_fetch");
+    expect(fetchOcc).toBeDefined();
+    expect(body.records).toContainEqual(
+      expect.objectContaining({
+        kind: "exposure",
+        occurrenceId: fetchOcc!.occurrenceId,
+        state: "not_delivered",
+      }),
+    );
+    expect(body.records.some((r) => r.kind === "safe_decision")).toBe(false);
+
+    // Review control refuses an owner verdict on the refused non-delivered fetch.
+    const review = await prepareReview(f, fetchOcc!.occurrenceId!);
+    expect(review.status).toBe(409);
+    expect(review.result.receipt.reason).toBe("not_finalized");
+
+    // Restart reader against the same SQLite database and verify full replay parity.
+    const restarted = createUiDb(f.path);
+    try {
+      const history = new SafetyHistory(
+        restarted,
+        () => true,
+        async () => {},
+      );
+      const page = await history.read(
+        f.principal,
+        { sessionId: "ithaca" },
+        null,
+        50,
+        true,
+        true,
+        true,
+      );
+      expect(page.projection.unresolvedCount).toBe(1);
+      expect(page.projection.earliestUnresolvedId).toBe(independent.id);
+      expect(page.records.filter((r) => r.kind === "occurrence")).toHaveLength(2);
+      expect(page.records.filter((r) => r.kind === "exposure").map((r) => r.state)).toEqual([
+        "not_delivered",
+      ]);
+      expect(page.records.some((r) => r.kind === "safe_decision")).toBe(false);
+
+      const legacy = await history.read(f.principal, { sessionId: "ithaca" });
+      expect(legacy.projection.unresolvedCount).toBe(1);
+      expect(legacy.records.filter((r) => r.kind === "exposure").map((r) => r.state)).toEqual([
+        "interrupted_unknown",
+      ]);
+    } finally {
+      restarted.close();
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test("partial write sole denial restores normal restriction when no other input exists", async () => {
+  const f = await safetyHistoryFixture(true, true);
+  try {
+    const collector = createSafetyCollector(f.db, f.writes, {
+      turnId: "voyage",
+      bindingId: f.bindingId,
+      backendId: "claude",
+      sessionId: () => "ithaca",
+      shellProxied: () => true,
+      signal: new AbortController().signal,
+    });
+    installObligationFailure(f);
+    collector.admitting?.("fetch", "WebFetch");
+    await expect(
+      collector.begin("fetch", "WebFetch", { url: "https://ithaca.example/harbour" }),
+    ).rejects.toThrow(SafetyRecordingUnavailable);
+    clearObligationFailure(f);
+    await collector.refused?.("fetch", true);
+    await f.writes.safetyEnd("voyage");
+
+    const projection = f.writes.safety(null, "ithaca");
+    expect(projection.unresolvedCount).toBe(0);
+    expect(projection.restriction).toBe("normal");
+    expect(projection.reasons).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("contradiction race 1: loss reported while begin() is queued retains unresolved restriction (partial and full write)", async () => {
+  for (const mode of ["partial", "full"] as const) {
+    const f = await safetyHistoryFixture();
+    try {
+      const observeGate = deferred();
+      const collector = createSafetyCollector(f.db, f.writes, {
+        turnId: "voyage",
+        bindingId: f.bindingId,
+        backendId: "claude",
+        sessionId: () => "ithaca",
+        shellProxied: () => true,
+        signal: new AbortController().signal,
+        referenceReads: {
+          async observeResult() {
+            await observeGate.promise;
+          },
+        },
+      });
+      if (mode === "partial") installObligationFailure(f);
+
+      collector.admitting?.("fetch", "WebFetch");
+      // begin() is queued in serial(), so operations.get("fetch") does not exist yet.
+      const beginning = collector.begin("fetch", "WebFetch", {
+        url: "https://ithaca.example/harbour",
+      });
+      // Loss arrives synchronously while begin() is still queued!
+      const losing = collector.lost!(
+        "fetch",
+        "WebFetch",
+        new Error("Odysseus malformed fetch report"),
+      );
+      await beginning.catch(() => {});
+      if (mode === "partial") clearObligationFailure(f);
+      // Explicit denial arrives while loss observation is still pending.
+      const refusing = collector.refused!("fetch", true);
+      observeGate.resolve();
+      await Promise.all([losing.catch(() => {}), refusing]);
+      await f.writes.safetyEnd("voyage");
+
+      const projection = f.writes.safety(null, "ithaca");
+      expect(projection.unresolvedCount, `LOSS_WHILE_BEGIN_QUEUED_STAYS_UNRESOLVED_${mode}`).toBe(
+        1,
+      );
+      expect(projection.restriction).toBe("restricted");
+
+      const restarted = createUiDb(f.path);
+      try {
+        const page = await new SafetyHistory(
+          restarted,
+          () => true,
+          async () => {},
+        ).read(f.principal, { sessionId: "ithaca" }, null, 50, true, true, true);
+        expect(page.projection.unresolvedCount).toBe(1);
+        expect(
+          page.records.filter((r) => r.kind === "exposure" && r.state === "not_delivered"),
+          `NO_NOT_DELIVERED_AFTER_LOSS_${mode}`,
+        ).toEqual([]);
+      } finally {
+        restarted.close();
+      }
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test("contradiction race 2: finalized result queued behind denial retains unresolved restriction (partial and full write)", async () => {
+  for (const mode of ["partial", "full"] as const) {
+    const f = await safetyHistoryFixture();
+    try {
+      const collector = createSafetyCollector(f.db, f.writes, {
+        turnId: "voyage",
+        bindingId: f.bindingId,
+        backendId: "claude",
+        sessionId: () => "ithaca",
+        shellProxied: () => true,
+        signal: new AbortController().signal,
+      });
+      if (mode === "partial") installObligationFailure(f);
+
+      collector.admitting?.("fetch", "WebFetch");
+      if (mode === "partial") {
+        await expect(
+          collector.begin("fetch", "WebFetch", { url: "https://ithaca.example/harbour" }),
+        ).rejects.toThrow(SafetyRecordingUnavailable);
+        clearObligationFailure(f);
+      } else {
+        await collector.begin("fetch", "WebFetch", { url: "https://ithaca.example/harbour" });
+      }
+
+      // Enqueue denial and immediately queue a finalized result behind it before denial settles.
+      const refusing = collector.refused!("fetch", true);
+      const resulting = collector.result(
+        "fetch",
+        "WebFetch",
+        "Odysseus harbour cargo manifest",
+        true,
+      );
+      await Promise.all([refusing, resulting.catch(() => {})]);
+      await f.writes.safetyEnd("voyage");
+
+      const projection = f.writes.safety(null, "ithaca");
+      expect(
+        projection.unresolvedCount,
+        `FINALIZED_RESULT_BEHIND_DENIAL_STAYS_UNRESOLVED_${mode}`,
+      ).toBe(1);
+      expect(projection.restriction).toBe("restricted");
+
+      const restarted = createUiDb(f.path);
+      try {
+        const page = await new SafetyHistory(
+          restarted,
+          () => true,
+          async () => {},
+        ).read(f.principal, { sessionId: "ithaca" }, null, 50, true, true, true);
+        expect(page.projection.unresolvedCount).toBe(1);
+        expect(
+          page.records.filter((r) => r.kind === "exposure" && r.state === "not_delivered"),
+          `NO_NOT_DELIVERED_WHEN_RESULT_QUEUED_${mode}`,
+        ).toEqual([]);
+      } finally {
+        restarted.close();
+      }
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test("contradiction race 3: lost reference read waiting for observation commit retains unresolved restriction", async () => {
+  for (const mode of ["partial", "full"] as const) {
+    for (const lostId of ["fetch", "other_ref_read"] as const) {
+      const f = await safetyHistoryFixture();
+      try {
+        const enteredObserve = deferred();
+        const releaseObserve = deferred();
+        const collector = createSafetyCollector(f.db, f.writes, {
+          turnId: "voyage",
+          bindingId: f.bindingId,
+          backendId: "claude",
+          sessionId: () => "ithaca",
+          shellProxied: () => true,
+          signal: new AbortController().signal,
+          referenceReads: {
+            async observeResult(_turnId, _toolCallId, tool) {
+              if (tool === "reference_read" || tool === "mcp__brain-ui__reference_read") {
+                enteredObserve.resolve();
+                await releaseObserve.promise;
+              }
+            },
+          },
+        });
+        if (mode === "partial") installObligationFailure(f);
+        collector.admitting?.("fetch", "WebFetch");
+        if (mode === "partial") {
+          await expect(
+            collector.begin("fetch", "WebFetch", { url: "https://ithaca.example/harbour" }),
+          ).rejects.toThrow(SafetyRecordingUnavailable);
+          clearObligationFailure(f);
+        } else {
+          await collector.begin("fetch", "WebFetch", { url: "https://ithaca.example/harbour" });
+        }
+
+        // Start lost reference read and hold it inside observeResult before safetyFail runs.
+        const losing = collector.lost!(
+          lostId,
+          "reference_read",
+          new Error("Odysseus lost reference report"),
+        );
+        await enteredObserve.promise;
+        expect(
+          f.db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get(),
+        ).toEqual({ failure: null });
+
+        // Denial and turn end arrive while observeResult is still waiting to commit.
+        await collector.refused!("fetch", true);
+        const ending = f.writes.safetyEnd("voyage");
+        await f.writer.idle();
+        expect(
+          f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get(),
+        ).toEqual({ ended: 0 });
+
+        releaseObserve.resolve();
+        await Promise.all([losing.catch(() => {}), ending]);
+
+        const projection = f.writes.safety(null, "ithaca");
+        expect(
+          projection.unresolvedCount,
+          `LOST_REFERENCE_READ_WAITING_OBSERVE_STAYS_UNRESOLVED_${mode}_${lostId}`,
+        ).toBe(1);
+        expect(projection.restriction).toBe("restricted");
+
+        const restarted = createUiDb(f.path);
+        try {
+          const page = await new SafetyHistory(
+            restarted,
+            () => true,
+            async () => {},
+          ).read(f.principal, { sessionId: "ithaca" }, null, 50, true, true, true);
+          expect(page.projection.unresolvedCount).toBe(1);
+          expect(
+            page.records.filter((r) => r.kind === "exposure" && r.state === "not_delivered"),
+            `NO_NOT_DELIVERED_AFTER_LOST_REFERENCE_READ_${mode}_${lostId}`,
+          ).toEqual([]);
+        } finally {
+          restarted.close();
+        }
+      } finally {
+        await f.close();
+      }
+    }
+  }
+});
+
+test("controlled-clock late denial (#4940): safetyEnd synchronizes with held PreToolUse begin() hook past 1s and settles sole denial", async () => {
+  setSystemTime(PINNED_CLOCK);
+  const f = await safetyHistoryFixture(true, true);
+  try {
+    const controller = new AbortController();
+    const obligeEntered = deferred();
+    const releaseOblige = deferred();
+    const originalOblige = f.writes.safetyOblige;
+    installObligationFailure(f);
+    f.writes.safetyOblige = async (...args) => {
+      obligeEntered.resolve();
+      await releaseOblige.promise;
+      return originalOblige(...args);
+    };
+
+    const collector = createSafetyCollector(f.db, f.writes, {
+      turnId: "voyage",
+      bindingId: f.bindingId,
+      backendId: "claude",
+      sessionId: () => "ithaca",
+      shellProxied: () => true,
+      signal: controller.signal,
+      stop: (error) => controller.abort(error),
+    });
+
+    const { hooks } = createPermissionWiring({
+      req: {
+        prompt: "Fetch the Ithaca harbour report",
+        signal: controller.signal,
+        bridge: {
+          emit() {},
+          requestPermission: async () => ({ behavior: "deny", message: "Odysseus declines." }),
+          inputSafety: collector,
+        },
+      },
+      allowedTools: ["WebFetch"],
+      confirmPatterns: [],
+      brainPath: f.root,
+      turnLock: { acquireForTool: async () => ({ ok: true }), releaseForTool() {} } as never,
+      childEnv: {},
+      log() {},
+    });
+
+    const preToolUse = hooks!.PreToolUse!.find((group) => !group.matcher)!.hooks[0]!;
+    const hookPromise = preToolUse(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "WebFetch",
+        tool_use_id: "fetch",
+        tool_input: { url: "https://ithaca.example/harbour" },
+        cwd: f.root,
+        session_id: "ithaca",
+        transcript_path: "",
+      },
+      undefined,
+      { signal: controller.signal },
+    );
+
+    // Wait until firstTaint committed and safetyOblige is held inside the PreToolUse hook.
+    await obligeEntered.promise;
+    expect(
+      f.db
+        .query(
+          "SELECT COUNT(*) n FROM safety_records WHERE kind='occurrence' AND source='web_fetch'",
+        )
+        .get(),
+    ).toEqual({ n: 1 });
+
+    // Start turn teardown concurrently while the begin() hook is held.
+    const ending = f.writes.safetyEnd("voyage");
+    // Advance controlled clock well past the former 1-second wait.
+    setSystemTime(PINNED_CLOCK + 2500);
+    await f.writer.idle();
+    expect(
+      f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get(),
+      "SAFETY_END_WAITS_FOR_PENDING_BEGIN_HOOK",
+    ).toEqual({ ended: 0 });
+
+    // Release safetyOblige (hits fail_oblige trigger -> partial write) then recover storage.
+    releaseOblige.resolve();
+    const hookOutput = await hookPromise;
+    expect(hookOutput).toMatchObject({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+      },
+    });
+    // Advance controlled clock again before completing; storage recovers.
+    setSystemTime(PINNED_CLOCK + 5000);
+    clearObligationFailure(f);
+    await ending;
+
+    expect(
+      f.db.query("SELECT ended, failure FROM safety_collections WHERE turn_id='voyage'").get(),
+    ).toEqual({ ended: 1, failure: null });
+    const projection = f.writes.safety(null, "ithaca");
+    expect(projection.unresolvedCount, "CONTROLLED_CLOCK_LATE_DENIAL_SETTLES_NOT_DELIVERED").toBe(
+      0,
+    );
+    expect(projection.restriction).toBe("normal");
+
+    const restarted = createUiDb(f.path);
+    try {
+      const page = await new SafetyHistory(
+        restarted,
+        () => true,
+        async () => {},
+      ).read(f.principal, { sessionId: "ithaca" }, null, 50, true, true, true);
+      expect(page.projection.unresolvedCount).toBe(0);
+      expect(page.records.filter((r) => r.kind === "occurrence")).toHaveLength(1);
+      expect(page.records.filter((r) => r.kind === "exposure").map((r) => r.state)).toEqual([
+        "not_delivered",
+      ]);
+      expect(page.records.some((r) => r.kind === "safe_decision")).toBe(false);
+    } finally {
+      restarted.close();
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test("controlled-clock late denial controls: contradictory result, reused ID, and non-denial refusal stay restricted", async () => {
+  for (const variant of ["contradictory_result", "reused_id", "non_denial_refusal"] as const) {
+    setSystemTime(PINNED_CLOCK);
+    const f = await safetyHistoryFixture();
+    try {
+      const controller = new AbortController();
+      const obligeEntered = deferred();
+      const releaseOblige = deferred();
+      const originalOblige = f.writes.safetyOblige;
+      installObligationFailure(f);
+      f.writes.safetyOblige = async (...args) => {
+        obligeEntered.resolve();
+        await releaseOblige.promise;
+        return originalOblige(...args);
+      };
+
+      const collector = createSafetyCollector(f.db, f.writes, {
+        turnId: "voyage",
+        bindingId: f.bindingId,
+        backendId: "claude",
+        sessionId: () => "ithaca",
+        shellProxied: () => true,
+        signal: controller.signal,
+        stop: (error) => controller.abort(error),
+      });
+
+      const { hooks } = createPermissionWiring({
+        req: {
+          prompt: "Fetch the Ithaca harbour report",
+          signal: controller.signal,
+          bridge: {
+            emit() {},
+            requestPermission: async () => ({ behavior: "deny", message: "Odysseus declines." }),
+            inputSafety: collector,
+          },
+        },
+        allowedTools: ["WebFetch"],
+        confirmPatterns: [],
+        brainPath: f.root,
+        turnLock: { acquireForTool: async () => ({ ok: true }), releaseForTool() {} } as never,
+        childEnv: {},
+        log() {},
+      });
+
+      const preToolUse = hooks!.PreToolUse!.find((group) => !group.matcher)!.hooks[0]!;
+      const hookPromise = preToolUse(
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: "WebFetch",
+          tool_use_id: "fetch",
+          tool_input: { url: "https://ithaca.example/harbour" },
+          cwd: f.root,
+          session_id: "ithaca",
+          transcript_path: "",
+        },
+        undefined,
+        { signal: controller.signal },
+      );
+
+      await obligeEntered.promise;
+      const ending = f.writes.safetyEnd("voyage");
+      setSystemTime(PINNED_CLOCK + 2500);
+
+      let extra: Promise<unknown> = Promise.resolve();
+      if (variant === "contradictory_result") {
+        extra = collector
+          .result("fetch", "WebFetch", "Odysseus unexpected fetch body", true)
+          .catch(() => {});
+      } else if (variant === "reused_id") {
+        collector.admitting?.("fetch", "WebFetch");
+      } else {
+        extra = collector.refused!("fetch", false);
+      }
+
+      releaseOblige.resolve();
+      await hookPromise;
+      clearObligationFailure(f);
+      await Promise.all([extra, ending]);
+
+      const projection = f.writes.safety(null, "ithaca");
+      expect(
+        projection.unresolvedCount,
+        `CONTROLLED_CLOCK_CONTROL_STAYS_UNRESOLVED_${variant}`,
+      ).toBe(1);
+      expect(projection.restriction).toBe("restricted");
+
+      const restarted = createUiDb(f.path);
+      try {
+        const page = await new SafetyHistory(
+          restarted,
+          () => true,
+          async () => {},
+        ).read(f.principal, { sessionId: "ithaca" }, null, 50, true, true, true);
+        expect(page.projection.unresolvedCount).toBe(1);
+        expect(
+          page.records.filter((r) => r.kind === "exposure" && r.state === "not_delivered"),
+          `NO_NOT_DELIVERED_CONTROL_${variant}`,
+        ).toEqual([]);
+      } finally {
+        restarted.close();
+      }
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test("Pi permission gate synchronizes held partial-write begin() hook with safetyEnd", async () => {
+  setSystemTime(PINNED_CLOCK);
+  const f = await safetyHistoryFixture();
+  try {
+    const controller = new AbortController();
+    const obligeEntered = deferred();
+    const releaseOblige = deferred();
+    const originalOblige = f.writes.safetyOblige;
+    installObligationFailure(f);
+    f.writes.safetyOblige = async (...args) => {
+      obligeEntered.resolve();
+      await releaseOblige.promise;
+      return originalOblige(...args);
+    };
+
+    const collector = createSafetyCollector(f.db, f.writes, {
+      turnId: "voyage",
+      bindingId: f.bindingId,
+      backendId: "pi",
+      sessionId: () => "ithaca",
+      shellProxied: () => true,
+      signal: controller.signal,
+      stop: (error) => controller.abort(error),
+    });
+
+    let toolCallHandler: ((event: any) => Promise<any>) | undefined;
+    const gate = createPermissionGate({
+      turn: {
+        ...createTurnContext(),
+        signal: controller.signal,
+        bridge: {
+          emit() {},
+          requestPermission: async () => ({ behavior: "deny", message: "Odysseus declines." }),
+          inputSafety: collector,
+        },
+      },
+      allowedTools: new Set(["WebFetch"]),
+      confirmPatterns: [],
+    });
+    const register = typeof gate === "function" ? gate : gate.factory;
+    register({
+      on(name: string, fn: (event: any) => Promise<any>) {
+        if (name === "tool_call") toolCallHandler = fn;
+      },
+    } as never);
+
+    const hookPromise = toolCallHandler!({
+      toolCallId: "fetch",
+      toolName: "WebFetch",
+      input: { url: "https://ithaca.example/harbour" },
+    });
+
+    await obligeEntered.promise;
+    const ending = f.writes.safetyEnd("voyage");
+    setSystemTime(PINNED_CLOCK + 2500);
+    await f.writer.idle();
+    expect(f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get()).toEqual(
+      { ended: 0 },
+    );
+
+    releaseOblige.resolve();
+    const answer = await hookPromise;
+    expect(answer).toMatchObject({ block: true });
+    clearObligationFailure(f);
+    await ending;
+
+    expect(f.writes.safety(null, "ithaca").unresolvedCount).toBe(0);
+    expect(f.writes.safety(null, "ithaca").restriction).toBe("normal");
+  } finally {
+    await f.close();
+  }
+});

@@ -370,6 +370,12 @@ export interface BackendBridge {
      * could record it: the turn's chat keeps a permanent gap. Resolves once
      * that gap is durable. */
     lost?(toolUseId: string, toolName: string, cause: unknown): Promise<void>;
+    /** @internal Tracks an in-flight admission hook (`PreToolUse`, `canUseTool`,
+     * Pi `tool_call` or `permission` RPC) until it returns, so turn teardown
+     * explicitly synchronizes with hook completion before deciding partial-write
+     * non-delivery (#4514, #4940). Returns a synchronous release callback
+     * invoked in the hook's `finally`. */
+    trackHook?(toolUseId: string): () => void;
     /** @internal The runtime asks the backend to admit one call under this
      * id, for this tool. Call it once per admission, before the backend
      * decides anything about it, however many gates (hooks, callbacks) that

@@ -617,8 +617,9 @@ export function createPiWorkerRpcDispatcher(
     // never allowed, it discharges the call's result obligation. A rejection
     // proves nothing (#3812).
     const permission = msg.method === "permission" && safety?.refused ? safety : undefined;
+    const done = permission?.trackHook?.(msg.toolCallId);
     const refuse = <T>(outcome: Promise<T>): Promise<T> =>
-      !permission
+      (!permission
         ? outcome
         : outcome.then(
             async (answer) => {
@@ -630,7 +631,8 @@ export function createPiWorkerRpcDispatcher(
               await permission.refused!(msg.toolCallId);
               throw error;
             },
-          );
+          )
+      ).finally(() => done?.());
     try {
       permission?.admitting?.(msg.toolCallId, msg.toolName);
       if (!result || !safety) context.live();

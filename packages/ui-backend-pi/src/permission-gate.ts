@@ -171,58 +171,65 @@ export function createPermissionGate(options: PermissionGateOptions): InlineExte
         // Each tool_call event is one admission of its id, counted before
         // anything is decided (#3812).
         const safety = turn.bridge?.inputSafety;
-        safety?.admitting?.(event.toolCallId, event.toolName);
-        let answer: ToolCallEventResult | undefined;
+        const done = safety?.trackHook?.(event.toolCallId);
         try {
-          answer = await admit(event);
-        } catch (error) {
-          await safety?.refused?.(event.toolCallId, true);
-          return {
-            block: true,
-            reason: error instanceof Error ? error.message : "Host tool admission is unavailable.",
+          safety?.admitting?.(event.toolCallId, event.toolName);
+          let answer: ToolCallEventResult | undefined;
+          try {
+            answer = await admit(event);
+          } catch (error) {
+            await safety?.refused?.(event.toolCallId, true);
+            return {
+              block: true,
+              reason:
+                error instanceof Error ? error.message : "Host tool admission is unavailable.",
+            };
+          }
+          // A block is this host's denial before the call runs. It refuses the
+          // id at the collector, so nothing later under it is admitted or let
+          // through, and for the id's only admission, never let through, it
+          // discharges the call's result obligation.
+          if (answer?.block) {
+            await safety?.refused?.(event.toolCallId, true);
+            return answer;
+          }
+          const validate = () => {
+            turn.signal?.throwIfAborted();
+            const visible =
+              prepareOutwardPlan({
+                toolName: event.toolName,
+                shellToolName: "bash",
+                input: event.input,
+                autonomous: !!turn.autonomous,
+              }).classification.actions.length > 0;
+            return (
+              safetyAdmissionRefusal(turn.bridge?.admissionSafety) ??
+              (visible
+                ? revalidatePiAdmission(turn, event.toolName, event.toolCallId, event.input ?? {})
+                : null)
+            );
           };
-        }
-        // A block is this host's denial before the call runs. It refuses the
-        // id at the collector, so nothing later under it is admitted or let
-        // through, and for the id's only admission, never let through, it
-        // discharges the call's result obligation.
-        if (answer?.block) {
-          await safety?.refused?.(event.toolCallId, true);
+          try {
+            // Bash does not dispatch here: its tool takes the ticket after its rewrite and lock waits.
+            await admitToolDispatch({
+              inputSafety: safety,
+              toolUseId: event.toolCallId,
+              validate,
+              pending: () => pendingPiAdmission(turn, event.toolName, event.toolCallId),
+              dispatchesNow: event.toolName !== "bash",
+            });
+          } catch (error) {
+            await safety?.refused?.(event.toolCallId, true);
+            return {
+              block: true,
+              reason:
+                error instanceof Error ? error.message : "Safety recording refused this call.",
+            };
+          }
           return answer;
+        } finally {
+          done?.();
         }
-        const validate = () => {
-          turn.signal?.throwIfAborted();
-          const visible =
-            prepareOutwardPlan({
-              toolName: event.toolName,
-              shellToolName: "bash",
-              input: event.input,
-              autonomous: !!turn.autonomous,
-            }).classification.actions.length > 0;
-          return (
-            safetyAdmissionRefusal(turn.bridge?.admissionSafety) ??
-            (visible
-              ? revalidatePiAdmission(turn, event.toolName, event.toolCallId, event.input ?? {})
-              : null)
-          );
-        };
-        try {
-          // Bash does not dispatch here: its tool takes the ticket after its rewrite and lock waits.
-          await admitToolDispatch({
-            inputSafety: safety,
-            toolUseId: event.toolCallId,
-            validate,
-            pending: () => pendingPiAdmission(turn, event.toolName, event.toolCallId),
-            dispatchesNow: event.toolName !== "bash",
-          });
-        } catch (error) {
-          await safety?.refused?.(event.toolCallId, true);
-          return {
-            block: true,
-            reason: error instanceof Error ? error.message : "Safety recording refused this call.",
-          };
-        }
-        return answer;
       });
       async function admit(event: ToolCallEvent): Promise<ToolCallEventResult | undefined> {
         if (turn.signal?.aborted)

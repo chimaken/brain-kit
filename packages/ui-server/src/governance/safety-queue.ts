@@ -21,6 +21,20 @@ type ToolAttributionTracker = {
   closed: boolean;
   ending?: boolean;
 };
+/** One partial-write fetch candidate settled atomically by `endSafetyCollection` (#4514). */
+export type NonDeliveryCandidate = {
+  operationId: string;
+  occurrences: readonly string[];
+};
+/** Per-turn hook synchronization and partial-write non-delivery decision state (#4514, #4940). */
+export type TurnNonDeliveryState = {
+  pendingHooks: Set<Promise<void>>;
+  ending?: boolean;
+  finalize(timedOut: boolean): {
+    candidates: NonDeliveryCandidate[];
+    lost: boolean;
+  };
+};
 /** First cause of a loss only this process holds, kept for the recovery audit. */
 export interface SafetyLossCause {
   errorClass: string;
@@ -80,6 +94,8 @@ const queues = new WeakMap<
     recording: Map<string, Set<Promise<void>>>;
     /** Each open turn's tool-name tracker (#4513); its end writes it once. */
     attribution: Map<string, ToolAttributionTracker>;
+    /** Each open turn's active admission hooks and partial-write non-delivery finalizer (#4514, #4940). */
+    nonDelivery: Map<string, TurnNonDeliveryState>;
   }
 >();
 export function safetyQueue(db: Database) {
@@ -102,6 +118,7 @@ export function safetyQueue(db: Database) {
       lossCause: null,
       recording: new Map(),
       attribution: new Map(),
+      nonDelivery: new Map(),
     };
     queues.set(db, queue);
   }

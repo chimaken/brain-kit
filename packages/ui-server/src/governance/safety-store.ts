@@ -1,7 +1,11 @@
 /** Serialized host-only collection ledger and committed verdict projection. */
 import type { Database } from "bun:sqlite";
 import { readSnapshot } from "../db/write-worker.js";
-import { safetyQueue, type SafetyLocalRecoveryState } from "./safety-queue.js";
+import {
+  safetyQueue,
+  type NonDeliveryCandidate,
+  type SafetyLocalRecoveryState,
+} from "./safety-queue.js";
 import { assertLive, ChatRetiredError } from "../ws/chat-lifecycle.js";
 import { occurrence, OccurrenceSchema, type Occurrence } from "./occurrence.js";
 import type { GovernanceEventRow } from "./events.js";
@@ -1511,16 +1515,86 @@ function toolReuseColumn(value: string | null): string | null {
   }
 }
 /** `toolReuse`: what the turn's own collector found (#4513); any other end
- * leaves it NULL, never checked. */
+ * leaves it NULL, never checked. `neverDelivered`: partial-write fetch
+ * denials whose occurrence committed without an obligation row, settled in
+ * the same transaction that seals `ended=1` so no later evidence can land
+ * behind the decision (#4514). */
 export function endSafetyCollection(
   db: Database,
   turnId: string,
   toolReuse: string | null = null,
+  neverDelivered?: readonly NonDeliveryCandidate[],
 ): void {
   const owed = db
     .transaction(() => {
       const c = collection(db, turnId);
       if (!c || c.ended) return [];
+      const pendingCount = one<{ n: number }>(
+        db,
+        "SELECT COUNT(*) n FROM safety_pending WHERE collection_id=?",
+        c.id,
+      ).n;
+      // Partial-write proven non-delivery (#4514): only when this collection
+      // has no failure, did not begin restricted, has no pending reservations,
+      // and the brain recorder is healthy. Committed before ended=1 in the
+      // same transaction so no later evidence under the ID can arrive after it.
+      if (
+        neverDelivered?.length &&
+        !c.failure &&
+        !c.restricted_begin &&
+        pendingCount === 0 &&
+        !meta(db).failed
+      ) {
+        for (const candidate of neverDelivered) {
+          if (
+            !/^[A-Za-z0-9_-]{1,128}$/.test(candidate.operationId) ||
+            !candidate.occurrences.length ||
+            new Set(candidate.occurrences).size !== candidate.occurrences.length
+          )
+            continue;
+          if (
+            db
+              .query("SELECT 1 FROM safety_obligations WHERE id=? AND collection_id=?")
+              .get(candidate.operationId, c.id)
+          )
+            continue;
+          const valid = candidate.occurrences.every((occurrenceId) => {
+            const row = one<RecordRow | null>(
+              db,
+              "SELECT * FROM safety_records WHERE id=? AND collection_id=?",
+              occurrenceId,
+              c.id,
+            );
+            return (
+              !!row &&
+              row.kind === "occurrence" &&
+              row.source === "web_fetch" &&
+              row.detector === "tool_web_input" &&
+              row.state === "open" &&
+              JSON.parse(row.payload).occurrence?.operationId === candidate.operationId &&
+              !db
+                .query("SELECT 1 FROM safety_records WHERE occurrence_id=? AND kind='exposure'")
+                .get(occurrenceId) &&
+              !db.query("SELECT 1 FROM safety_decisions WHERE occurrence_id=?").get(occurrenceId)
+            );
+          });
+          if (!valid) continue;
+          for (const occurrenceId of candidate.occurrences) {
+            appendRecord(
+              db,
+              c,
+              crypto.randomUUID(),
+              "exposure",
+              occurrenceId,
+              null,
+              null,
+              "not_delivered",
+              { operationId: candidate.operationId },
+              Date.now(),
+            );
+          }
+        }
+      }
       // Lost/incomplete hooks leave exposures open and therefore unresolved.
       db.query("UPDATE safety_collections SET ended=1,end_revision=?,tool_reuse=? WHERE id=?").run(
         advance(db),
@@ -1530,10 +1604,7 @@ export function endSafetyCollection(
       // A reservation still open at the end can never commit: an ended epoch
       // refuses late input. Its possibly delivered input becomes this chat's
       // permanent gap, so the chat runs restricted instead of staying pending.
-      if (
-        one<{ n: number }>(db, "SELECT COUNT(*) n FROM safety_pending WHERE collection_id=?", c.id)
-          .n
-      ) {
+      if (pendingCount) {
         db.query(
           "UPDATE safety_collections SET failure=COALESCE(failure,'recording_failed'),gap=COALESCE(gap,'recording_failed_recovered') WHERE id=?",
         ).run(c.id);
