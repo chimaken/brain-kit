@@ -38,9 +38,13 @@ function mountFramedDiagram(ctx: TestContext, theme: "dark" | "light", name: str
     document.documentElement.dataset.theme = beforeTheme;
   });
   document.documentElement.dataset.theme = theme;
-  flushSync(() => renderer.render(
-    <BrainUiProvider root={ui}><DiagramContent source={JSON.stringify(rendererSpec)} theme="light" mode="chat" /></BrainUiProvider>,
-  ));
+  flushSync(() =>
+    renderer.render(
+      <BrainUiProvider root={ui}>
+        <DiagramContent source={JSON.stringify(rendererSpec)} theme="light" mode="chat" />
+      </BrainUiProvider>,
+    ),
+  );
   return page.getByRole("button", { name, exact: true });
 }
 
@@ -50,11 +54,11 @@ test("one ui-react copy, from the package, holds the root tab lock", async () =>
 
 for (const theme of ["dark", "light"] as const) {
   for (const name of ["Open diagram", "Share diagram"]) {
-    test(`framed diagram ${theme} ${name}: name`, async ctx => {
+    test(`framed diagram ${theme} ${name}: name`, async (ctx) => {
       await expect.element(mountFramedDiagram(ctx, theme, name)).toBeInTheDocument();
     });
 
-    test(`framed diagram ${theme} ${name}: target`, async ctx => {
+    test(`framed diagram ${theme} ${name}: target`, async (ctx) => {
       const query = mountFramedDiagram(ctx, theme, name);
       await expect.element(query).toBeInTheDocument();
       const box = query.element().getBoundingClientRect();
@@ -63,7 +67,7 @@ for (const theme of ["dark", "light"] as const) {
       expect(box.width, "consumer icon target width").toBeGreaterThanOrEqual(expected);
     });
 
-    test(`framed diagram ${theme} ${name}: focus`, async ctx => {
+    test(`framed diagram ${theme} ${name}: focus`, async (ctx) => {
       const query = mountFramedDiagram(ctx, theme, name);
       await expect.element(query).toBeInTheDocument();
       const button = query.element() as HTMLButtonElement;
