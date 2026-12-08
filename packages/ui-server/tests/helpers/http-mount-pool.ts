@@ -1,4 +1,5 @@
 import { globalAgent } from "node:http";
+import { watchdogMs } from "../../../../scripts/test-deadlines";
 import type { HttpContractApp } from "./http-contract-app";
 
 /** ClientRequest includes HTTP's default port in its Unix-socket pool key. */
@@ -36,7 +37,7 @@ export async function closeHttpMountFixture(fixture: HttpContractApp) {
   // entries have completed that event. Subscribe synchronously before yielding.
   joinOwnedSockets();
   try {
-    const socketCloseTimeoutMs = 5_000;
+    const socketCloseTimeoutMs = watchdogMs(5_000);
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

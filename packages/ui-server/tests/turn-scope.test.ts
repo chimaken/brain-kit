@@ -775,63 +775,64 @@ test("scope timer cleanup attempts every action and restores native successor sc
   expect(clock.registrations, "SCOPE_CLEANUP_SUCCESSOR_IS_NOT_CAPTURED").toEqual([]);
 });
 
-async function verifyTmpfsFloor(mode: "running" | "pausedFloor") {
-  const brain = mkdtempSync(join(tmpdir(), "odysseus-scope-tmpfs-"));
-  try {
-    const child = Bun.spawn(
-      [
-        Bun.which("bwrap")!,
-        "--unshare-user",
-        "--unshare-net",
-        "--bind",
-        "/",
-        "/",
-        "--dev",
-        "/dev",
-        "--proc",
-        "/proc",
-        "--size",
-        String(2 * 1024 ** 3 + 32 * 1024 ** 2),
-        "--tmpfs",
-        brain,
-        process.execPath,
-        "--no-env-file",
-        join(import.meta.dir, "fixtures/scope-tmpfs-probe.ts"),
-        brain,
-        mode,
-      ],
-      {
-        cwd: "/",
-        env: {
-          PATH: "/usr/bin:/bin",
-          BRAIN_TEST_DEADLINE_FACTOR: process.env.BRAIN_TEST_DEADLINE_FACTOR ?? "1",
+test.each(["running", "pausedFloor"])(
+  "small tmpfs brain: %s crosses the real statfs floor and permits Stop only",
+  async (mode) => {
+    const brain = mkdtempSync(join(tmpdir(), "odysseus-scope-tmpfs-"));
+    try {
+      const child = Bun.spawn(
+        [
+          Bun.which("bwrap")!,
+          "--unshare-user",
+          "--unshare-net",
+          "--bind",
+          "/",
+          "/",
+          "--dev",
+          "/dev",
+          "--proc",
+          "/proc",
+          "--size",
+          String(2 * 1024 ** 3 + 32 * 1024 ** 2),
+          "--tmpfs",
+          brain,
+          process.execPath,
+          "--no-env-file",
+          join(import.meta.dir, "fixtures/scope-tmpfs-probe.ts"),
+          brain,
+          mode,
+        ],
+        {
+          cwd: "/",
+          env: {
+            PATH: "/usr/bin:/bin",
+            BRAIN_TEST_DEADLINE_FACTOR: process.env.BRAIN_TEST_DEADLINE_FACTOR ?? "1",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
         },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    const [code, output, errors] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    expect(code, `SCOPE_TMPFS_SUPPORTED_LIFECYCLE: ${errors}${output}`).toBe(0);
-    expect(JSON.parse(output.trim())).toMatchObject({
-      proof: "supported tmpfs worker freeze/Stop",
-      receipt: {
-        dimension: "free_space_floor",
-        cap: 2 * 1024 ** 3,
-        frozen: true,
-        state: "stopped",
-      },
-    });
-  } finally {
-    rmSync(brain, { recursive: true, force: true });
-  }
-}
-
-const tmpfsFloorCase = "small tmpfs brain: %s crosses the real statfs floor and permits Stop only";
-test.each(["running", "pausedFloor"] as const)(tmpfsFloorCase, verifyTmpfsFloor, 45_000);
+      );
+      const [code, output, errors] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(code, `SCOPE_TMPFS_SUPPORTED_LIFECYCLE: ${errors}${output}`).toBe(0);
+      expect(JSON.parse(output.trim())).toMatchObject({
+        proof: "supported tmpfs worker freeze/Stop",
+        receipt: {
+          dimension: "free_space_floor",
+          cap: 2 * 1024 ** 3,
+          frozen: true,
+          state: "stopped",
+        },
+      });
+    } finally {
+      rmSync(brain, { recursive: true, force: true });
+    }
+  },
+  { timeout: 45_000 },
+);
 
 test("real host restart kills its paused namespace, records interruption and never grants a retained answer", async () => {
   const host = Bun.spawn(
