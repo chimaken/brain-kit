@@ -807,7 +807,21 @@ The principal binds as its account
 
 A fetch proved refused before execution remains an audited attempt and contributes
 zero unresolved inputs (#4514). This also applies to the first unresolved ID
-and handoff selection. Delivery uncertainty and earlier records without proof
+and handoff selection. When both the `tool_web_input` occurrence and its result
+obligation committed, the backend's sole-admission denial appends
+`not_delivered` and discharges the obligation in one transaction, and a later
+result supersedes that fact. When the occurrence committed but the obligation
+insert failed (a partial write), `endSafetyCollection`
+(`packages/ui-server/src/governance/safety-store.ts`) makes one durable,
+ordered decision inside the `ended = 1` transaction (isolated in a savepoint so
+a capacity refusal fails closed on `not_delivered` alone without rolling back
+`ended = 1` or owed-result gaps) after explicit admission-hook synchronization
+completes with zero contradictions on the synchronous per-ID latch (covering
+losses reported while `begin()` is queued, finalized results queued behind
+denial, lost reference reads waiting for observation commit, reused IDs,
+non-denial refusals, retired turns or chats, stale generations, and unhealthy
+recorders); because it commits atomically with `ended = 1`, no later result can
+land behind it. Delivery uncertainty and earlier records without proof
 remain restricted. On the session safety history route, `nonDelivery=1`
 requests the terminal exposure state `not_delivered`. Without this option
 the attempt has the conservative v1 terminal representation `interrupted_unknown`.
