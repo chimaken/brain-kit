@@ -15,6 +15,7 @@
  * never reports `false`. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type * as TypeScript from "typescript";
 import { git } from "./lib/git";
 
 export interface PathSet {
@@ -173,18 +174,92 @@ export function timeoutSignals(line: string): Signal[] {
   )) {
     signals.push({ kind: "call", name: m[1]!, value: norm(m[2]!) });
   }
-  // Bun test third-argument timeouts: `test("x", fn, 5000);` or the closing `}, 5000);`.
-  const single = line.match(
-    new RegExp(
-      String.raw`(?:^|[^\w$.])((?:test|it|describe)(?:\.${IDENT})*)\s*\(.*,\s*(${DURATION})\s*\)\s*;?\s*$`,
-    ),
-  );
-  const closing = single
-    ? null
-    : line.match(new RegExp(String.raw`^\s*\}\s*\)?\s*,\s*(${DURATION})\s*\)\s*;?\s*$`));
-  if (single) signals.push({ kind: "test-argument", name: "test", value: norm(single[2]!) });
-  else if (closing) signals.push({ kind: "test-argument", name: "test", value: norm(closing[1]!) });
   return signals;
+}
+
+/** Registrations whose deadline is a positional argument, and its index. */
+const REGISTRATIONS: Record<string, number> = {
+  test: 2,
+  it: 2,
+  describe: 2,
+  beforeAll: 1,
+  afterAll: 1,
+  beforeEach: 1,
+  afterEach: 1,
+};
+const SCRIPT = /\.(?:[cm]?[jt]sx?)$/;
+
+/** One Bun test, suite or hook registration and its positional deadline. */
+export interface Registration {
+  /** The registration's identity: its enclosing registrations, callee, title and ordinal. */
+  key: string;
+  name: string;
+  /** The normalized deadline argument, or null when it has none. */
+  value: string | null;
+  /** The 1-based line of the deadline argument, or of the call when it has none. */
+  line: number;
+}
+
+/**
+ * The Bun test, suite and hook registrations one source declares, read from
+ * its syntax tree rather than line by line (#5634). A registration keeps its
+ * identity however the formatter wraps it, and a timer nested in its body
+ * (`setTimeout(resolve, 0)`) is never read as its deadline.
+ */
+export function registrationDeadlines(source: string, file: string): Registration[] {
+  // Loaded on demand: most callers classify diffs without a test file.
+  const ts: typeof TypeScript = require("typescript");
+  const kind = file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const duration = new RegExp(`^${DURATION}$`);
+  const compact = (node: TypeScript.Node) => node.getText(tree).replace(/\s/g, "");
+  const registrations: Registration[] = [];
+  const visit = (node: TypeScript.Node, scope: string, ordinals: Map<string, number>): void => {
+    if (ts.isCallExpression(node) && !ts.isCallExpression(node.parent)) {
+      // The callee chain, such as `test.each(rows)` or `it.skipIf(slow)`, down to its root name.
+      const members: string[] = [];
+      let callee: TypeScript.Expression = node.expression;
+      while (ts.isPropertyAccessExpression(callee) || ts.isCallExpression(callee)) {
+        if (ts.isPropertyAccessExpression(callee)) {
+          members.unshift(callee.name.text);
+          callee = callee.expression;
+        } else {
+          members.unshift("()");
+          callee = callee.expression;
+        }
+      }
+      const name = ts.isIdentifier(callee) ? callee.text : undefined;
+      const index = name === undefined ? undefined : REGISTRATIONS[name];
+      if (name !== undefined && index !== undefined) {
+        const [first] = node.arguments;
+        const title =
+          index === 1 || !first
+            ? ""
+            : ts.isStringLiteralLike(first)
+              ? JSON.stringify(first.text)
+              : compact(first);
+        const base = `${scope}/${[name, ...members].join(".")}(${title})`;
+        const ordinal = ordinals.get(base) ?? 0;
+        ordinals.set(base, ordinal + 1);
+        const key = `${base}#${ordinal}`;
+        const argument = node.arguments[index];
+        const value = argument && duration.test(compact(argument)) ? norm(compact(argument)) : null;
+        const at = argument ?? node;
+        registrations.push({
+          key,
+          name,
+          value,
+          line: tree.getLineAndCharacterOfPosition(at.getStart(tree)).line + 1,
+        });
+        const inner = new Map<string, number>();
+        node.forEachChild((child) => visit(child, key, inner));
+        return;
+      }
+    }
+    node.forEachChild((child) => visit(child, scope, ordinals));
+  };
+  visit(tree, "", new Map());
+  return registrations;
 }
 
 interface DiffLine {
@@ -251,10 +326,12 @@ export function timeoutChanges(
   patch: string,
   path: { base: string; head: string },
   existing = true,
+  registrations?: { base: Registration[]; head: Registration[] },
 ): Reason[] {
   const removed: Located[] = [],
     added: Located[] = [];
-  for (const line of changedLines(patch)) {
+  const lines = changedLines(patch);
+  for (const line of lines) {
     for (const signal of timeoutSignals(line.text)) {
       (line.side === "base" ? removed : added).push({
         ...signal,
@@ -263,6 +340,11 @@ export function timeoutChanges(
         hunk: line.hunk,
       });
     }
+  }
+  const deadlines = registrations ? registrationChanges(registrations, path, lines) : undefined;
+  if (deadlines) {
+    removed.push(...deadlines.removed);
+    added.push(...deadlines.added);
   }
   const key = (s: Signal) => `${s.kind}\0${s.name}\0${s.value}`;
   const unmatchedAdded = added.filter((signal) => {
@@ -298,6 +380,7 @@ export function timeoutChanges(
       },
     ];
   });
+  if (deadlines) reasons.push(...deadlines.reasons);
   for (const signal of removed.filter(counts)) {
     reasons.push({
       kind: "timeout-change",
@@ -311,6 +394,70 @@ export function timeoutChanges(
     });
   }
   return reasons;
+}
+
+/**
+ * Compares the deadlines of registrations present on both sides by identity,
+ * so a rewrapped call keeps its deadline and a removed or lowered one is found
+ * on any line (#5634). A raise follows the watchdog ruling (`raisedOrEqual`).
+ * A registration on one side only (a new, deleted or retitled test) is handed
+ * back as a line signal when its deadline sits on a changed line, so the
+ * hunk rules of `timeoutChanges` decide it as before.
+ */
+function registrationChanges(
+  registrations: { base: Registration[]; head: Registration[] },
+  path: { base: string; head: string },
+  lines: DiffLine[],
+): { reasons: Reason[]; removed: Located[]; added: Located[] } {
+  const changed = new Map(lines.map((line) => [`${line.side}:${line.line}`, line]));
+  const heads = new Map(registrations.head.map((entry) => [entry.key, entry]));
+  const matched = new Set<string>();
+  const reasons: Reason[] = [];
+  const removals: Reason[] = [];
+  const reason = (
+    entry: Registration,
+    side: "head" | "base",
+    from: string | null,
+    to: string | null,
+  ): Reason => ({
+    kind: "timeout-change",
+    path: side === "head" ? path.head : path.base,
+    line: entry.line,
+    side,
+    signal: "test-argument",
+    name: entry.name,
+    from,
+    to,
+  });
+  for (const before of registrations.base) {
+    const after = heads.get(before.key);
+    if (!after) continue;
+    matched.add(before.key);
+    if (before.value === after.value) continue;
+    if (after.value === null) removals.push(reason(before, "base", before.value, null));
+    else if (before.value === null || !raisedOrEqual(before.value, after.value))
+      reasons.push(reason(after, "head", before.value, after.value));
+  }
+  const unmatched = (entries: Registration[], side: "head" | "base"): Located[] =>
+    entries.flatMap((entry) => {
+      const line = changed.get(`${side}:${entry.line}`);
+      if (matched.has(entry.key) || entry.value === null || !line) return [];
+      return [
+        {
+          kind: "test-argument",
+          name: entry.name,
+          value: entry.value,
+          line: entry.line,
+          edit: line.edit,
+          hunk: line.hunk,
+        },
+      ];
+    });
+  return {
+    reasons: [...reasons, ...removals],
+    removed: unmatched(registrations.base, "base"),
+    added: unmatched(registrations.head, "head"),
+  };
 }
 
 function resolveCommit(cwd: string, rev: string): string {
@@ -349,6 +496,22 @@ function changedFiles(cwd: string, base: string, head: string): Change[] {
     } else throw new Error(`Unrecognised git diff status ${JSON.stringify(status)}`);
   }
   return changes;
+}
+
+/** Both sides' registrations of a script whose changed lines could touch a deadline. */
+function registrationsOf(
+  cwd: string,
+  base: string,
+  head: string,
+  change: Change,
+  patch: string,
+): { base: Registration[]; head: Registration[] } | undefined {
+  if (!SCRIPT.test(change.base) || !SCRIPT.test(change.head)) return undefined;
+  // Every deadline change adds or removes a line holding a digit.
+  if (!changedLines(patch).some((line) => /\d/.test(line.text))) return undefined;
+  const read = (rev: string, file: string) =>
+    registrationDeadlines(git(cwd, ["show", `${rev}:${file}`], { quotePath: false }), file);
+  return { base: read(base, change.base), head: read(head, change.head) };
 }
 
 export interface ClassifyOptions {
@@ -401,7 +564,14 @@ export function classify(
       ],
       { quotePath: false },
     );
-    reasons.push(...timeoutChanges(patch, change, change.existing));
+    reasons.push(
+      ...timeoutChanges(
+        patch,
+        change,
+        change.existing,
+        change.existing ? registrationsOf(cwd, baseSha, headSha, change, patch) : undefined,
+      ),
+    );
   }
   return {
     schemaVersion: 1,
