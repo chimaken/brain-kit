@@ -9,7 +9,7 @@ import {
   type ObservedWorkerFile,
 } from "@schlessera/brain-host-runtime/internal";
 import type { HookCallback, Options, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { outwardAdmissionRefusal } from "@schlessera/brain-ui-sdk/internal";
+import { outwardAdmissionRefusal, safetySnapshotRefusal } from "@schlessera/brain-ui-sdk/internal";
 import {
   type CompiledWorkerCommandPolicy,
   compileWorkerCommandPolicy,
@@ -644,12 +644,28 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
     // the (possibly long) approval wait — release it now and re-acquire only
     // once the tool is actually approved.
     turnLock.releaseForTool(opts.toolUseID);
+    const signal = opts.signal ? AbortSignal.any([req.signal, opts.signal]) : req.signal;
     const cached = shownOutward.get(opts.toolUseID);
     const shown = cached?.tool === toolName && cached.input === JSON.stringify(input);
     const safety = shown
       ? cached.safety
       : toolAdmissionSafety(req.bridge, opts.toolUseID, toolName);
-    const snapshot = shown ? cached.snapshot : safety?.read();
+    let snapshot = shown ? cached.snapshot : safety?.read();
+    if (!shown) {
+      let waited = false;
+      for (const pending of safety?.pendingRecording?.(snapshot, signal) ?? []) {
+        waited = true;
+        await pending;
+      }
+      if (signal.aborted)
+        return { behavior: "deny", message: "Turn cancelled before tool admission." };
+      if (waited || (snapshot && !snapshot.recordingAvailable)) {
+        const settled = safety?.read();
+        const refusal = safetySnapshotRefusal(settled, snapshot);
+        if (refusal) return { behavior: "deny", message: refusal };
+        snapshot = settled;
+      }
+    }
     const outwardPlan = outward(toolName, input, safety);
     if (outwardPlan.voiceRefusal) {
       observe(outwardPlan, toolName, input, opts.toolUseID, "refused");
@@ -756,7 +772,7 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
         turnLock.releaseForTool(opts.toolUseID);
         return { behavior: "deny", message: stale };
       }
-      for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
+      for (const pending of safety?.pendingRecording?.(snapshot, signal) ?? []) await pending;
       const finalPlan = outward(toolName, effectiveInput, safety);
       const approved = shown || (outwardPlan.needsApproval && perUseDecision?.behavior === "allow");
       const refusal = commitOutwardPlan(finalPlan, {
@@ -764,7 +780,7 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
         safety,
         before: snapshot,
         approved,
-        signal: req.signal,
+        signal,
       });
       observe(finalPlan, toolName, effectiveInput, opts.toolUseID, refusal ? "refused" : decision);
       if (refusal) {
@@ -1318,15 +1334,31 @@ export function createPermissionWiring(
     const done = req.bridge.inputSafety?.trackHook?.(opts.toolUseID);
     try {
       admit(opts.toolUseID, toolName, callbackAdmissions);
+      const signal = opts.signal ? AbortSignal.any([req.signal, opts.signal]) : req.signal;
       const cached = ctx.shownOutward.get(opts.toolUseID);
       const shown = cached?.tool === toolName && cached.input === JSON.stringify(input);
       const safety = shown
         ? cached.safety
         : toolAdmissionSafety(req.bridge, opts.toolUseID, toolName);
-      const before = shown ? cached.snapshot : safety?.read();
+      let before = shown ? cached.snapshot : safety?.read();
       if (shown) {
+        for (const pending of safety?.pendingRecording?.(before, signal) ?? []) await pending;
+        if (signal.aborted) throw new Error("Turn cancelled before tool admission.");
         const stale = outwardAdmissionRefusal(safety, before);
         if (stale) throw new Error(stale);
+      } else {
+        let waited = false;
+        for (const pending of safety?.pendingRecording?.(before, signal) ?? []) {
+          waited = true;
+          await pending;
+        }
+        if (signal.aborted) throw new Error("Turn cancelled before tool admission.");
+        if (waited || (before && !before.recordingAvailable)) {
+          const settled = safety?.read();
+          const refusal = safetySnapshotRefusal(settled, before);
+          if (refusal) throw new Error(refusal);
+          before = settled;
+        }
       }
       const result = await decideToolUse(toolName, input, opts);
       if (result?.behavior === "deny") {
@@ -1342,7 +1374,6 @@ export function createPermissionWiring(
           admission.toolName === toolName &&
           admission.input === JSON.stringify(effective);
         ctx.outwardAdmissions.delete(opts.toolUseID);
-        const signal = opts.signal ? AbortSignal.any([req.signal, opts.signal]) : req.signal;
         const validate = () => {
           req.signal.throwIfAborted();
           opts.signal?.throwIfAborted();
@@ -1428,16 +1459,22 @@ export function createPermissionWiring(
         args[0].hook_event_name === "PreToolUse"
           ? toolAdmissionSafety(req.bridge, args[0].tool_use_id, args[0].tool_name)
           : req.bridge.admissionSafety;
+      const signal = AbortSignal.any([req.signal, args[2].signal]);
       snapshot = safety?.read();
-      for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
-      if (snapshot && !snapshot.recordingAvailable) {
-        const refusal = safetyAdmissionRefusal(safety, snapshot);
-        if (refusal || req.signal.aborted || args[2].signal.aborted)
+      let waited = false;
+      for (const pending of safety?.pendingRecording?.(snapshot, signal) ?? []) {
+        waited = true;
+        await pending;
+      }
+      if (waited || (snapshot && !snapshot.recordingAvailable)) {
+        const settled = safety?.read();
+        const refusal = safetySnapshotRefusal(settled, snapshot);
+        if (refusal || signal.aborted)
           throw new Error(refusal ?? "Turn cancelled before tool admission.");
+        snapshot = settled;
       }
 
       output = await hook(...args);
-      const signal = AbortSignal.any([req.signal, args[2].signal]);
       for (const pending of safety?.pendingRecording?.(snapshot, signal) ?? []) {
         await pending;
       }

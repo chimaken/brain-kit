@@ -55,6 +55,7 @@ import {
   denyWorkerCommand,
   requestPolicyPermission,
 } from "@schlessera/brain-host-runtime";
+import { safetySnapshotRefusal } from "@schlessera/brain-ui-sdk/internal";
 import { safetyAdmissionRefusal, toolAdmissionSafety } from "@schlessera/brain-ui-sdk/server";
 import {
   prepareOutwardPlan,
@@ -366,12 +367,19 @@ async function decidePiToolPermissionUnchecked(
   }
   if (turn.signal?.aborted)
     return { behavior: "deny", message: "Turn cancelled before tool admission." };
-  const snapshot = safety?.read();
-  for (const pending of safety?.pendingRecording?.(snapshot, turn.signal ?? undefined) ?? [])
+  let snapshot = safety?.read();
+  let waited = false;
+  for (const pending of safety?.pendingRecording?.(snapshot, turn.signal ?? undefined) ?? []) {
+    waited = true;
     await pending;
-  if (snapshot && !snapshot.recordingAvailable) {
-    const refusal = safetyAdmissionRefusal(safety, snapshot);
+  }
+  if (turn.signal?.aborted)
+    return { behavior: "deny", message: "Turn cancelled before tool admission." };
+  if (waited || (snapshot && !snapshot.recordingAvailable)) {
+    const settled = safety?.read();
+    const refusal = safetySnapshotRefusal(settled, snapshot);
     if (refusal) return { behavior: "deny", message: refusal };
+    snapshot = settled;
   }
   const outwardPlan = outward(input);
 
