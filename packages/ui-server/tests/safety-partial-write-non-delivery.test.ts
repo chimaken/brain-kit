@@ -7,6 +7,7 @@ import { SafetyRecordingUnavailable } from "../src/governance/safety-store";
 import { createPermissionWiring } from "../../ui-backend-claude/src/permission-hooks";
 import { createPermissionGate } from "../../ui-backend-pi/src/permission-gate";
 import { createTurnContext } from "../../ui-backend-pi/src/turn-context";
+import { createPiWorkerRpcDispatcher } from "../../ui-backend-pi/src/worker-rpc";
 import { safetyHistoryFixture } from "./helpers/safety-history-fixture";
 
 type Fixture = Awaited<ReturnType<typeof safetyHistoryFixture>>;
@@ -16,6 +17,72 @@ const PINNED_CLOCK = new Date("2026-07-12T12:00:00.000Z").getTime();
 afterEach(() => {
   setSystemTime();
 });
+
+/**
+ * Deterministic timer controller for `setTimeout`/`clearTimeout` + `setSystemTime`.
+ * Restores complete property descriptors on exit so a regressed wall-clock
+ * timeout inside `safetyEnd` fires synchronously when `advance(ms)` passes it (#4940).
+ */
+function installControlledTimers(startMs: number) {
+  let now = startMs;
+  setSystemTime(now);
+  let nextId = 1;
+  const tasks = new Map<number, { due: number; fn: () => void }>();
+  const setDesc = Object.getOwnPropertyDescriptor(globalThis, "setTimeout");
+  const clearDesc = Object.getOwnPropertyDescriptor(globalThis, "clearTimeout");
+  Object.defineProperty(globalThis, "setTimeout", {
+    configurable: true,
+    writable: true,
+    value: ((fn: (...args: unknown[]) => void, delay = 0, ...args: unknown[]) => {
+      const id = nextId++;
+      tasks.set(id, {
+        due: now + Math.max(0, Number(delay) || 0),
+        fn: () => fn(...args),
+      });
+      return {
+        id,
+        unref() {
+          return this;
+        },
+        ref() {
+          return this;
+        },
+      } as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout,
+  });
+  Object.defineProperty(globalThis, "clearTimeout", {
+    configurable: true,
+    writable: true,
+    value: ((handle: unknown) => {
+      const id = typeof handle === "number" ? handle : (handle as { id?: number } | null)?.id;
+      if (typeof id === "number") tasks.delete(id);
+    }) as typeof clearTimeout,
+  });
+  return {
+    advance(ms: number) {
+      now += ms;
+      setSystemTime(now);
+      for (;;) {
+        let earliestId: number | undefined;
+        let earliestDue = Infinity;
+        for (const [id, task] of tasks) {
+          if (task.due <= now && task.due < earliestDue) {
+            earliestDue = task.due;
+            earliestId = id;
+          }
+        }
+        if (earliestId === undefined) break;
+        const task = tasks.get(earliestId)!;
+        tasks.delete(earliestId);
+        task.fn();
+      }
+    },
+    restore() {
+      if (setDesc) Object.defineProperty(globalThis, "setTimeout", setDesc);
+      if (clearDesc) Object.defineProperty(globalThis, "clearTimeout", clearDesc);
+    },
+  };
+}
 
 function installObligationFailure(f: Fixture) {
   f.db.exec(
@@ -489,28 +556,33 @@ test("controlled-clock late denial (#4940): safetyEnd synchronizes with held Pre
     ).toEqual({ n: 1 });
 
     // Start turn teardown concurrently while the begin() hook is held.
-    const ending = f.writes.safetyEnd("voyage");
-    // Advance controlled clock well past the former 1-second wait.
-    setSystemTime(PINNED_CLOCK + 2500);
-    await f.writer.idle();
-    expect(
-      f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get(),
-      "SAFETY_END_WAITS_FOR_PENDING_BEGIN_HOOK",
-    ).toEqual({ ended: 0 });
+    const timers = installControlledTimers(PINNED_CLOCK);
+    try {
+      const ending = f.writes.safetyEnd("voyage");
+      // Advance controlled timers + clock well past the former 1-second wait.
+      timers.advance(2500);
+      await f.writer.idle();
+      expect(
+        f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get(),
+        "SAFETY_END_WAITS_FOR_PENDING_BEGIN_HOOK",
+      ).toEqual({ ended: 0 });
 
-    // Release safetyOblige (hits fail_oblige trigger -> partial write) then recover storage.
-    releaseOblige.resolve();
-    const hookOutput = await hookPromise;
-    expect(hookOutput).toMatchObject({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-      },
-    });
-    // Advance controlled clock again before completing; storage recovers.
-    setSystemTime(PINNED_CLOCK + 5000);
-    clearObligationFailure(f);
-    await ending;
+      // Release safetyOblige (hits fail_oblige trigger -> partial write) then recover storage.
+      releaseOblige.resolve();
+      const hookOutput = await hookPromise;
+      expect(hookOutput).toMatchObject({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+        },
+      });
+      // Advance controlled timers + clock again before completing; storage recovers.
+      timers.advance(2500);
+      clearObligationFailure(f);
+      await ending;
+    } finally {
+      timers.restore();
+    }
 
     expect(
       f.db.query("SELECT ended, failure FROM safety_collections WHERE turn_id='voyage'").get(),
@@ -602,24 +674,29 @@ test("controlled-clock late denial controls: contradictory result, reused ID, an
       );
 
       await obligeEntered.promise;
-      const ending = f.writes.safetyEnd("voyage");
-      setSystemTime(PINNED_CLOCK + 2500);
+      const timers = installControlledTimers(PINNED_CLOCK);
+      try {
+        const ending = f.writes.safetyEnd("voyage");
+        timers.advance(2500);
 
-      let extra: Promise<unknown> = Promise.resolve();
-      if (variant === "contradictory_result") {
-        extra = collector
-          .result("fetch", "WebFetch", "Odysseus unexpected fetch body", true)
-          .catch(() => {});
-      } else if (variant === "reused_id") {
-        collector.admitting?.("fetch", "WebFetch");
-      } else {
-        extra = collector.refused!("fetch", false);
+        let extra: Promise<unknown> = Promise.resolve();
+        if (variant === "contradictory_result") {
+          extra = collector
+            .result("fetch", "WebFetch", "Odysseus unexpected fetch body", true)
+            .catch(() => {});
+        } else if (variant === "reused_id") {
+          collector.admitting?.("fetch", "WebFetch");
+        } else {
+          extra = collector.refused!("fetch", false);
+        }
+
+        releaseOblige.resolve();
+        await hookPromise;
+        clearObligationFailure(f);
+        await Promise.all([extra, ending]);
+      } finally {
+        timers.restore();
       }
-
-      releaseOblige.resolve();
-      await hookPromise;
-      clearObligationFailure(f);
-      await Promise.all([extra, ending]);
 
       const projection = f.writes.safety(null, "ithaca");
       expect(
@@ -702,21 +779,185 @@ test("Pi permission gate synchronizes held partial-write begin() hook with safet
     });
 
     await obligeEntered.promise;
-    const ending = f.writes.safetyEnd("voyage");
-    setSystemTime(PINNED_CLOCK + 2500);
-    await f.writer.idle();
-    expect(f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get()).toEqual(
-      { ended: 0 },
-    );
+    const timers = installControlledTimers(PINNED_CLOCK);
+    try {
+      const ending = f.writes.safetyEnd("voyage");
+      timers.advance(2500);
+      await f.writer.idle();
+      expect(
+        f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get(),
+      ).toEqual({ ended: 0 });
 
-    releaseOblige.resolve();
-    const answer = await hookPromise;
-    expect(answer).toMatchObject({ block: true });
-    clearObligationFailure(f);
-    await ending;
+      releaseOblige.resolve();
+      const answer = await hookPromise;
+      expect(answer).toMatchObject({ block: true });
+      clearObligationFailure(f);
+      await ending;
+    } finally {
+      timers.restore();
+    }
 
     expect(f.writes.safety(null, "ithaca").unresolvedCount).toBe(0);
     expect(f.writes.safety(null, "ithaca").restriction).toBe("normal");
+  } finally {
+    await f.close();
+  }
+});
+
+test("endSafetyCollection never appends not_delivered rows to retired turns, retired chats, or stale generations (#4514)", async () => {
+  for (const mode of ["retired_turn", "retired_chat", "stale_generation"] as const) {
+    const f = await safetyHistoryFixture();
+    try {
+      const controller = new AbortController();
+      installObligationFailure(f);
+      const collector = createSafetyCollector(f.db, f.writes, {
+        turnId: "voyage",
+        bindingId: f.bindingId,
+        backendId: "claude",
+        sessionId: () => "ithaca",
+        shellProxied: () => true,
+        signal: controller.signal,
+        stop: (error) => controller.abort(error),
+      });
+      collector.admitting?.("fetch", "WebFetch");
+      await expect(
+        collector.begin("fetch", "WebFetch", { url: "https://ithaca.example/harbour" }),
+      ).rejects.toBeInstanceOf(SafetyRecordingUnavailable);
+      await collector.refused!("fetch", true);
+      clearObligationFailure(f);
+
+      if (mode === "retired_turn" || mode === "retired_chat") {
+        f.db
+          .query(
+            "INSERT INTO chat_lifecycles(id, kind, principal_id, backend_id, generation, operation_id, retired_at) VALUES('lc-ithaca', 'session', ?, 'claude', 2, 'op-ithaca', ?)",
+          )
+          .run(f.principal.id, PINNED_CLOCK);
+        if (mode === "retired_turn") {
+          f.db
+            .query(
+              "INSERT INTO safety_retired_turns(turn_id, lifecycle_id) VALUES('voyage', 'lc-ithaca')",
+            )
+            .run();
+        } else {
+          f.db
+            .query(
+              "INSERT INTO chat_retired_identities(kind, id, lifecycle_id) VALUES('session', 'ithaca', 'lc-ithaca')",
+            )
+            .run();
+        }
+      } else {
+        const ownerId = "odysseus-owner";
+        f.db
+          .query(
+            "INSERT INTO dialogue_owners(id, principal_id, session_id, generation, coverage, created_at) VALUES(?, ?, 'ithaca', 1, 'complete', ?)",
+          )
+          .run(ownerId, f.principal.id, PINNED_CLOCK);
+        f.db
+          .query(
+            "UPDATE safety_collections SET history_owner_id=?, generation='1' WHERE turn_id='voyage'",
+          )
+          .run(ownerId);
+        f.db.query("UPDATE dialogue_owners SET generation = 2 WHERE id=?").run(ownerId);
+      }
+
+      await f.writes.safetyEnd("voyage");
+      expect(
+        f.db.query("SELECT COUNT(*) n FROM safety_records WHERE kind='exposure'").get(),
+        `NO_NOT_DELIVERED_ON_${mode}`,
+      ).toEqual({ n: 0 });
+    } finally {
+      await f.close();
+    }
+  }
+});
+
+test("governed Pi worker RPC settles sole-admission partial-write fetch denial after stop aborts turn.signal (#4514)", async () => {
+  const f = await safetyHistoryFixture();
+  try {
+    const controller = new AbortController();
+    installObligationFailure(f);
+    const collector = createSafetyCollector(f.db, f.writes, {
+      turnId: "voyage",
+      bindingId: f.bindingId,
+      backendId: "pi",
+      sessionId: () => "ithaca",
+      shellProxied: () => true,
+      signal: controller.signal,
+      stop: (error) => controller.abort(error),
+    });
+
+    const turn = {
+      ...createTurnContext(),
+      signal: controller.signal,
+      bridge: {
+        emit() {},
+        requestPermission: async () => ({
+          behavior: "deny" as const,
+          message: "Odysseus declines.",
+        }),
+        inputSafety: collector,
+      },
+    };
+    const dispatch = createPiWorkerRpcDispatcher({
+      brainPath: f.root,
+      turn,
+      allowedTools: new Set(["WebFetch"]),
+      confirmPatterns: [],
+      grants: new Map(),
+      releases: new Map(),
+      workerLock: undefined,
+      admitTool() {},
+      executed() {
+        return { admitted: false, ran: false };
+      },
+      autonomous: false,
+      sandbox: { profile: "governed" },
+      workerSandbox: undefined,
+      observeFile() {
+        return null;
+      },
+      nativeVersions: new Map(),
+      relayed: false,
+      agentDir: f.root,
+      agentFiles: {},
+      live: () => controller.signal.throwIfAborted(),
+    } as never);
+
+    const answer = await dispatch({
+      type: "rpc",
+      id: 1,
+      method: "permission",
+      toolCallId: "fetch",
+      toolName: "WebFetch",
+      input: { url: "https://ithaca.example/harbour" },
+    });
+    expect(answer, "PI_WORKER_RPC_RETURNS_DENY_DESPITE_ABORT").toMatchObject({ behavior: "deny" });
+    expect(controller.signal.aborted).toBe(true);
+
+    clearObligationFailure(f);
+    await f.writes.safetyEnd("voyage");
+
+    const projection = f.writes.safety(null, "ithaca");
+    expect(projection.unresolvedCount, "PI_WORKER_PARTIAL_WRITE_DENIAL_SETTLES_NOT_DELIVERED").toBe(
+      0,
+    );
+    expect(projection.restriction).toBe("normal");
+
+    const restarted = createUiDb(f.path);
+    try {
+      const page = await new SafetyHistory(
+        restarted,
+        () => true,
+        async () => {},
+      ).read(f.principal, { sessionId: "ithaca" }, null, 50, true, true, true);
+      expect(page.projection.unresolvedCount).toBe(0);
+      expect(page.records.filter((r) => r.kind === "occurrence")).toHaveLength(1);
+      expect(page.records.filter((r) => r.kind === "exposure").map((r) => r.state)).toEqual([
+        "not_delivered",
+      ]);
+    } finally {
+      restarted.close();
+    }
   } finally {
     await f.close();
   }

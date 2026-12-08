@@ -906,7 +906,6 @@ export function createSafetyCollector(
           const latch = latchFor(toolUseId);
           if (latch) {
             latch.allowed = true;
-            latch.contradicted = true;
           }
         },
         true,
@@ -960,7 +959,6 @@ export function createSafetyCollector(
               const committedLatch = latchFor(toolUseId);
               if (committedLatch) {
                 committedLatch.allowed = true;
-                committedLatch.contradicted = true;
               }
               dispatched = true;
             },

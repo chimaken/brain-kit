@@ -265,8 +265,8 @@ async function permission(
     msg.input,
     msg.toolCallId,
   );
-  live();
   if (decision.behavior !== "allow") return decision;
+  live();
   const input = decision.updatedInput ?? msg.input;
   return permit(
     msg,

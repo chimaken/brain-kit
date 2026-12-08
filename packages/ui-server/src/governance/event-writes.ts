@@ -163,7 +163,12 @@ export function setup(db: Database) {
           new SafetyUnavailable("Safety evidence was lost before its collection ended"),
           "safetyEnd",
         );
-      endSafetyCollection(db, turnId, toolReuse, loss ? undefined : neverDelivered);
+      endSafetyCollection(
+        db,
+        turnId,
+        toolReuse,
+        loss || retired(turnId) ? undefined : neverDelivered,
+      );
     },
     safetyFail: (
       turnId: string | null,

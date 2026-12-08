@@ -1536,16 +1536,29 @@ export function endSafetyCollection(
       ).n;
       // Partial-write proven non-delivery (#4514): only when this collection
       // has no failure, did not begin restricted, has no pending reservations,
+      // the turn/chat is not retired and still matches its dialogue generation,
       // and the brain recorder is healthy. Committed before ended=1 in the
       // same transaction so no later evidence under the ID can arrive after it.
-      if (
-        neverDelivered?.length &&
-        !c.failure &&
-        !c.restricted_begin &&
-        pendingCount === 0 &&
-        !meta(db).failed
-      ) {
-        for (const candidate of neverDelivered) {
+      const canSettleNonDelivery = (() => {
+        if (
+          !neverDelivered?.length ||
+          c.failure ||
+          c.restricted_begin ||
+          pendingCount !== 0 ||
+          meta(db).failed
+        )
+          return false;
+        if (db.query("SELECT 1 FROM safety_retired_turns WHERE turn_id=?").get(turnId))
+          return false;
+        try {
+          live(db, c, true);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      if (canSettleNonDelivery) {
+        for (const candidate of neverDelivered!) {
           if (
             !/^[A-Za-z0-9_-]{1,128}$/.test(candidate.operationId) ||
             !candidate.occurrences.length ||
