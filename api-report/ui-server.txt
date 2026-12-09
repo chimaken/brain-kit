@@ -1606,7 +1606,7 @@ signatures (every public export and the types it is made of)
   MAX_ARCHIVE_BYTES (packages/ui-server/src/skills/install.ts)
     const MAX_ARCHIVE_BYTES: number;
   MIN_BRAIN_CLI_VERSION (packages/ui-server/src/brain/client.ts)
-    const MIN_BRAIN_CLI_VERSION: "0.44.0";
+    const MIN_BRAIN_CLI_VERSION: "0.45.0";
   MIN_BRAIN_SCHEMA_VERSION (packages/ui-server/src/db/brain-db.ts)
     const MIN_BRAIN_SCHEMA_VERSION: 3;
   MaintenanceHost (packages/ui-sdk/src/server/host-types.ts)
