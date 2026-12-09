@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
 import { createTurnJournal } from "../src/brain/turn-journal.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
+import { until } from "../../../tests/helpers/until";
 
 const DAY = 24 * 60 * 60 * 1000;
-/** The double's stand-in for the native manager's 30 s operation timeout. */
+/** The double's stand-in for the native manager's 30 s operation timeout, before load scaling. */
 const RELEASE_SYNC_TIMEOUT_MS = 5_000;
 
 /** Descriptors this process holds inside `path`, as a subvolume sync would see them. */
@@ -78,15 +79,17 @@ function fixture(idleObservationMs?: number) {
   native.manager.release = async (id, signal) => {
     const path = paths.get(id);
     const handlesOpen = path !== undefined && handlesInside(path) > 0;
-    const deadline = performance.now() + RELEASE_SYNC_TIMEOUT_MS;
-    while (path !== undefined && handlesInside(path) > 0) {
-      if (performance.now() > deadline) {
-        releases.push({ id, handlesOpen, timedOut: true });
-        throw Error("Fixture subvolume sync timed out behind an open handle");
-      }
-      await Bun.sleep(5);
-    }
-    releases.push({ id, handlesOpen, timedOut: false });
+    let timedOut = false;
+    if (path !== undefined)
+      await until(
+        () => handlesInside(path) === 0,
+        "the last handle inside the released checkpoint",
+        RELEASE_SYNC_TIMEOUT_MS,
+      ).catch(() => {
+        timedOut = true;
+      });
+    releases.push({ id, handlesOpen, timedOut });
+    if (timedOut) throw Error("Fixture subvolume sync timed out behind an open handle");
     return release(id, signal);
   };
   const db = createUiDb(path);
