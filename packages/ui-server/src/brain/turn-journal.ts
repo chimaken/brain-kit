@@ -1572,7 +1572,9 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   let maintaining: Promise<void> | undefined,
     idleTimer: ReturnType<typeof setInterval> | undefined,
     closing = false;
-  // Closing abandons an idle pass rather than waiting for its native work.
+  // Closing aborts an idle pass's native work rather than waiting for it to
+  // finish, then waits only for the pass to release the checkpoint it took,
+  // so no lease outlives the journal.
   const shutdown = new AbortController();
   async function scrub(): Promise<JournalScrubResult> {
     // The principal its runs are attributed to, resolved without writing the

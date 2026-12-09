@@ -518,6 +518,16 @@ export function createNativeJournalObserver(
       throw error;
     }
   }
+  /**
+   * A checkpoint's reader closes before the checkpoint is released. The
+   * manager deletes the subvolume and waits for its sync, which cannot finish
+   * while this process still holds a handle inside it, so an aborted walk
+   * would otherwise wait out the manager's whole operation timeout.
+   */
+  async function closeBeforeRelease(reader: RootMetadataReader | undefined): Promise<void> {
+    // The walk's own error is the one to report; a failed close still releases.
+    await reader?.close().catch(() => {});
+  }
   async function release(checkpoint: NativeJournalCheckpoint | string) {
     const id = typeof checkpoint === "string" ? checkpoint : checkpoint.id;
     await native.release(id);
@@ -676,6 +686,8 @@ export function createNativeJournalObserver(
         root = captured;
         missingInventory = new Map(reader.unreadable);
       } catch (error) {
+        await closeBeforeRelease(reader);
+        reader = undefined;
         if (captured) await release(captured).catch(() => {});
         throw error;
       } finally {
@@ -938,6 +950,8 @@ export function createNativeJournalObserver(
       pending = observation;
       return observation;
     } catch (error) {
+      await closeBeforeRelease(reader);
+      reader = undefined;
       if (after) await release(after).catch(() => {});
       throw error;
     } finally {

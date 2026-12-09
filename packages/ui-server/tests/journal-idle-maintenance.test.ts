@@ -1,6 +1,6 @@
 /** #3355: the journal prepares the next admission while no turn is active, without changing what it records. */
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
@@ -8,6 +8,35 @@ import { createTurnJournal } from "../src/brain/turn-journal.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 
 const DAY = 24 * 60 * 60 * 1000;
+/** The double's stand-in for the native manager's 30 s operation timeout. */
+const RELEASE_SYNC_TIMEOUT_MS = 5_000;
+
+/** Descriptors this process holds inside `path`, as a subvolume sync would see them. */
+function handlesInside(path: string): number {
+  let count = 0;
+  for (const fd of readdirSync("/proc/self/fd")) {
+    try {
+      const target = readlinkSync(`/proc/self/fd/${fd}`);
+      if (target === path || target.startsWith(`${path}/`)) count++;
+    } catch {
+      /* The descriptor closed while it was listed. */
+    }
+  }
+  return count;
+}
+
+/**
+ * Polls until the newest checkpoint's reader is walking `suitors`. A handle on
+ * the root alone is not enough: the kernel opens it before the reader exists,
+ * and an abort there closes it before any release.
+ */
+async function walking(latestPath: () => string | undefined): Promise<void> {
+  for (;;) {
+    const path = latestPath();
+    if (path !== undefined && handlesInside(join(path, "suitors")) > 0) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
 
 function fixture(idleObservationMs?: number) {
   const root = mkdtempSync(join(tmpdir(), "journal-idle-odysseus-")),
@@ -34,6 +63,32 @@ function fixture(idleObservationMs?: number) {
     deltas.push(from);
     return delta(from, to, signal);
   };
+  // As on Btrfs, a release deletes the subvolume and then waits for its sync,
+  // which cannot finish while this process holds a handle inside it. The
+  // stand-in for the manager's operation timeout refuses the release instead.
+  const paths = new Map<string, string>(),
+    releases: { id: string; handlesOpen: boolean; timedOut: boolean }[] = [];
+  const made = native.manager.checkpoint;
+  native.manager.checkpoint = async (id, signal) => {
+    const answer = await made(id, signal);
+    paths.set(answer.id, answer.path);
+    return answer;
+  };
+  const release = native.manager.release.bind(native.manager);
+  native.manager.release = async (id, signal) => {
+    const path = paths.get(id);
+    const handlesOpen = path !== undefined && handlesInside(path) > 0;
+    const deadline = performance.now() + RELEASE_SYNC_TIMEOUT_MS;
+    while (path !== undefined && handlesInside(path) > 0) {
+      if (performance.now() > deadline) {
+        releases.push({ id, handlesOpen, timedOut: true });
+        throw Error("Fixture subvolume sync timed out behind an open handle");
+      }
+      await Bun.sleep(5);
+    }
+    releases.push({ id, handlesOpen, timedOut: false });
+    return release(id, signal);
+  };
   const db = createUiDb(path);
   const journal = createTurnJournal(db, {
     nativeManager: native.manager,
@@ -57,13 +112,21 @@ function fixture(idleObservationMs?: number) {
         throw error;
       },
     );
-  let closed = false;
+  let closed = false,
+    journalClosing: Promise<void> | undefined;
+  const closeJournal = () => (journalClosing ??= journal.close());
   return {
     brain,
     db,
     journal,
     checkpoints,
     deltas,
+    releases,
+    /** The newest checkpoint's path, once one is taken. */
+    latestPath() {
+      const id = checkpoints.at(-1)?.id;
+      return id === undefined ? undefined : paths.get(id);
+    },
     begin,
     setPhase(next: string) {
       phase = next;
@@ -74,10 +137,12 @@ function fixture(idleObservationMs?: number) {
     blockCheckpoints(next: typeof block) {
       block = next;
     },
+    /** Closes the journal alone, once; `close()` reuses this attempt. */
+    closeJournal,
     async close() {
       if (closed) return;
       closed = true;
-      await journal.close();
+      await closeJournal();
       await native.close();
       db.close();
       rmSync(root, { recursive: true, force: true });
@@ -206,6 +271,61 @@ test("closing abandons an idle pass instead of waiting for its native work", asy
   } finally {
     f.blockCheckpoints(undefined);
     unblock();
+    await f.close().catch(() => {});
+  }
+});
+
+// #5722: an aborted walk released its checkpoint before closing the reader inside
+// it, so shutdown waited out the manager's operation timeout.
+test("closing during the boot pass's walk closes the reader before releasing its checkpoint", async () => {
+  const f = fixture(3_600_000);
+  try {
+    // A walk long enough to be interrupted: every entry is its own await.
+    mkdirSync(join(f.brain, "suitors"));
+    for (let i = 0; i < 1_500; i++)
+      writeFileSync(join(f.brain, "suitors", `suitor-${i}.md`), `Suitor ${i} waits.\n`);
+    // No explicit maintain(): the boot pass starts once ready settles.
+    await f.journal.ready;
+    await walking(f.latestPath);
+    const started = performance.now();
+    await f.closeJournal();
+    const elapsed = performance.now() - started;
+    expect(f.releases, "BOOT_WALK_CHECKPOINT_RELEASED").not.toEqual([]);
+    expect(
+      f.releases.filter((item) => item.handlesOpen || item.timedOut),
+      "RELEASED_ONLY_AFTER_THE_READER_CLOSED",
+    ).toEqual([]);
+    expect(elapsed, "CLOSE_SETTLES_BEFORE_THE_OPERATION_TIMEOUT").toBeLessThan(
+      RELEASE_SYNC_TIMEOUT_MS,
+    );
+  } finally {
+    await f.close().catch(() => {});
+  }
+});
+
+test("closing during an idle observation's walk closes the reader before releasing its checkpoint", async () => {
+  const f = fixture(3_600_000);
+  try {
+    await f.journal.ready;
+    await f.journal.maintain();
+    // A new directory is inventoried by walking the new checkpoint.
+    mkdirSync(join(f.brain, "suitors"));
+    for (let i = 0; i < 1_500; i++)
+      writeFileSync(join(f.brain, "suitors", `suitor-${i}.md`), `Suitor ${i} waits.\n`);
+    const before = f.checkpoints.length;
+    void f.journal.maintain();
+    await walking(() => (f.checkpoints.length > before ? f.latestPath() : undefined));
+    const started = performance.now();
+    await f.closeJournal();
+    const elapsed = performance.now() - started;
+    expect(
+      f.releases.filter((item) => item.handlesOpen || item.timedOut),
+      "RELEASED_ONLY_AFTER_THE_READER_CLOSED",
+    ).toEqual([]);
+    expect(elapsed, "CLOSE_SETTLES_BEFORE_THE_OPERATION_TIMEOUT").toBeLessThan(
+      RELEASE_SYNC_TIMEOUT_MS,
+    );
+  } finally {
     await f.close().catch(() => {});
   }
 });
