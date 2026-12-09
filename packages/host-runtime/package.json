@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-host-runtime",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "brain-kit host runtime for the optional self-hosted governed mode: the Linux worker sandbox and launcher, the maintenance worker, the egress proxy, the provider and inference relays, and the root-owned native Btrfs storage service (brain-native-store)",
   "license": "MIT",
   "keywords": [

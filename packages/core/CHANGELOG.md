@@ -1,5 +1,15 @@
 # @schlessera/brain
 
+## 0.45.1
+
+### Patch Changes
+
+- @schlessera/brain-render-template@0.45.1
+- @schlessera/brain-scrape@0.45.1
+- @schlessera/brain-geo@0.45.1
+- @schlessera/brain-common@0.45.1
+- @schlessera/brain-apify@0.45.1
+
 ## 0.45.0
 
 ### Minor Changes

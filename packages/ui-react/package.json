@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-ui-react",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "brain-kit chat-UI React components: chat surface, tool-call timeline, file browser, voice dictation, stores, and WebSocket transport",
   "license": "MIT",
   "keywords": [

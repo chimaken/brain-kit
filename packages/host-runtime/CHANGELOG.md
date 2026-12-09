@@ -1,5 +1,12 @@
 # @schlessera/brain-host-runtime
 
+## 0.45.1
+
+### Patch Changes
+
+- @schlessera/brain-ui-sdk@0.45.1
+- @schlessera/brain-common@0.45.1
+
 ## 0.45.0
 
 ### Minor Changes

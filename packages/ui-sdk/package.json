@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-ui-sdk",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "brain-kit chat-UI SDK: the wire protocol, AgentBackend/SpeechProvider server seams, and client renderer/ASR registries",
   "license": "MIT",
   "keywords": [

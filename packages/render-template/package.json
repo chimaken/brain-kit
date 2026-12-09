@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-render-template",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "Shared markdown/HTML → print-ready document shell, components and document kinds for brain-kit (used by the UI's /api/render and the CLI's `brain render`)",
   "license": "MIT",
   "keywords": [

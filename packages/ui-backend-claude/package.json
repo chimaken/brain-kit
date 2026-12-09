@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-backend-claude",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "AgentBackend implementation for brain-kit's chat UI backed by the Claude Agent SDK",
   "license": "MIT",
   "keywords": [

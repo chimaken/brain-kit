@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-module-diagrams",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "Versioned editorial diagrams with accessible client and static SVG renderers",
   "license": "MIT",
   "keywords": [
