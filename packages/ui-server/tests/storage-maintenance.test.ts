@@ -15,7 +15,11 @@ import { createStorageCoordinator } from "../src/storage/coordinator";
 import { createStorageMaintenance } from "../src/storage/maintenance";
 import { createInboxCleanup } from "../src/inbox/cleanup";
 import { createInboxStore } from "../src/inbox/store";
-import { createBrainClient, STORAGE_PACK_CLI_VERSION } from "../src/brain/client";
+import {
+  createBrainClient,
+  MIN_BRAIN_CLI_VERSION,
+  STORAGE_PACK_CLI_VERSION,
+} from "../src/brain/client";
 import type { BrainExecution, HostBoundary } from "../src/brain/host-boundary";
 
 function fixture() {
@@ -514,7 +518,11 @@ test("optional packing floor refuses old core before dispatch without raising th
       calls.some((value) => value.argv.includes("pack")),
       "STORAGE_PACK_VERSION_BEFORE_EFFECT",
     ).toBe(false);
-    version = STORAGE_PACK_CLI_VERSION;
+    // The first core that satisfies both the packing capability and the package floor.
+    version =
+      Bun.semver.order(STORAGE_PACK_CLI_VERSION, MIN_BRAIN_CLI_VERSION) > 0
+        ? STORAGE_PACK_CLI_VERSION
+        : MIN_BRAIN_CLI_VERSION;
     await client.storagePack!();
     const command = calls.find((value) => value.argv.includes("pack"))!;
     expect(command).toMatchObject({ credentials: false, gate: "shared", outputBytes: 1_048_576 });

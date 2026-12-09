@@ -123,7 +123,9 @@ describe("host version requirements at app startup", () => {
   }
   test("below an explicit host floor refuses, despite satisfying the package floor", async () => {
     const f = fixture(MIN_BRAIN_CLI_VERSION);
-    await expect(createApp({ ...f, versionRequirements: { brainCli: "0.45.0" } })).rejects.toThrow(
+    const [major, minor] = MIN_BRAIN_CLI_VERSION.split(".").map(Number);
+    const hostFloor = `${major}.${minor! + 1}.0`;
+    await expect(createApp({ ...f, versionRequirements: { brainCli: hostFloor } })).rejects.toThrow(
       "host versionRequirements.brainCli",
     );
     expect(f.invocations()).toEqual([["--version"]]);
