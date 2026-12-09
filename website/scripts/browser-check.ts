@@ -135,7 +135,13 @@ try {
     await left
       .getByText("Check the water and provisions before launching the raft.", { exact: false })
       .waitFor();
-    await left.getByRole("button", { name: "Edit", exact: true }).click();
+    // The product puts a dictated take straight into the composer as an
+    // editable draft; there is no separate review sheet to open (#3772).
+    assert.equal(
+      await left.locator("textarea[data-composer]").inputValue(),
+      "Check the water and provisions before launching the raft.",
+      "Staged dictation is not the composer's editable draft",
+    );
     await left.locator("textarea[data-composer]").fill("Show the departure plan.");
     await left.locator("textarea[data-composer]").press("Enter");
     await left.getByText("Here's the staged departure plan.", { exact: false }).waitFor();
