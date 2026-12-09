@@ -303,6 +303,8 @@ async function request(input: string | URL | Request, init?: RequestInit) {
 
 class FixtureSocket {
   static OPEN = 1;
+  /** The open socket the product is connected through, if any. */
+  static live: FixtureSocket | null = null;
   readyState = 0;
   onopen: ((event: object) => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
@@ -312,6 +314,8 @@ class FixtureSocket {
   constructor() {
     this.later(() => {
       this.readyState = 1;
+      // The catalogue harness opens its own socket that nothing listens to.
+      if (this.onmessage) FixtureSocket.live = this;
       this.onopen?.({});
       this.emit({
         type: "server_hello",
@@ -319,6 +323,8 @@ class FixtureSocket {
         principalKey: "fictional-odysseus",
         capabilities: { askReceipts: true, liveness: true, activity: true },
       });
+      const active = ui.stores.chat.getState().activeSessionId;
+      if (active) announceApproval(active);
     }, 20);
   }
   later(callback: () => void, delay = 0) {
@@ -459,6 +465,7 @@ class FixtureSocket {
     }
   }
   close() {
+    if (FixtureSocket.live === this) FixtureSocket.live = null;
     this.readyState = 3;
     this.timers.forEach(clearTimeout);
     this.timers.clear();
@@ -572,18 +579,44 @@ const scenarioPrompts: Record<string, string> = {
   diagram: "Show the departure diagram.",
   ...Object.fromEntries(Object.entries(sceneIndex).map(([id, scene]) => [id, scene.prompt])),
 };
+const archiveRequest = {
+  toolUseId: "archive-checklist",
+  toolName: "brain_archive",
+  input: { slug: "raft-supply-checklist" },
+  description:
+    "Archive the completed raft supply checklist. This is a fictional, staged permission request.",
+  kind: "tool",
+  rememberable: false,
+} as const;
 function archive(key = "ogygia") {
+  const { toolUseId, toolName, input, description, kind, rememberable } = archiveRequest;
   ui.stores.chat
     .getState()
-    .requestToolApproval(
-      key,
-      "archive-checklist",
-      "brain_archive",
-      { slug: "raft-supply-checklist" },
-      "Archive the completed raft supply checklist. This is a fictional, staged permission request.",
-      "tool",
-      false,
+    .requestToolApproval(key, toolUseId, toolName, { ...input }, description, kind, rememberable);
+  announceApproval(key);
+}
+// The demo is the host, so it announces a pending approval on the socket the
+// way a host does: with the turn that raised it. The product's client keeps
+// each request's turn from that frame and refuses to send an Allow or Deny
+// whose turn it does not know, so a card held only in the store could never
+// be answered. A card seeded before the socket opens is announced on open.
+function announceApproval(key: string) {
+  const socket = FixtureSocket.live;
+  if (socket?.readyState !== FixtureSocket.OPEN) return;
+  const message = ui.stores.chat
+    .getState()
+    .buffers[key]?.messages.findLast((candidate) =>
+      candidate.toolCalls.some(
+        (tool) => tool.id === archiveRequest.toolUseId && tool.status === "pending_approval",
+      ),
     );
+  if (message?.turnId)
+    socket.emit({
+      type: "tool_approval_request",
+      sessionId: key,
+      turnId: message.turnId,
+      ...archiveRequest,
+    });
 }
 // The demo is the host, so a transcript it seeds is the host's history: it is
 // confirmed as such, and a resume the product asks for while the demo is

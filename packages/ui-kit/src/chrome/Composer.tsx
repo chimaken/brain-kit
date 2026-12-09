@@ -347,6 +347,11 @@ export function Composer(p: ComposerProps) {
   const send = () => p.onSend?.(p.value ?? "");
 
   const stopAct = Boolean(p.onStop);
+  // Send and Stop paint 28px and reach 44px under a coarse pointer through
+  // `.bk-hit` (#3252). Each sits 8px from a neighbour that does not reach (the
+  // textarea, the kit's 28px mic or a caller's 44px one), 10px from the
+  // field's side and 8px from its top and bottom, so its 8px reach stays in
+  // the field and takes no neighbour's target.
 
   // Beside a caller's mic, the 28px controls sit on the last line, centred on
   // the mic. Spread only then, so the default field is unchanged.
@@ -453,7 +458,7 @@ export function Composer(p: ComposerProps) {
                 cursor: stopAct ? "pointer" : "default",
                 ...lastLine,
               }}
-              className={stopAct ? "bk-control" : undefined}
+              className={stopAct ? "bk-control bk-hit" : undefined}
               role={stopAct ? "button" : undefined}
               aria-label={stopAct ? "Stop generating" : undefined}
               tabIndex={stopAct ? 0 : undefined}
@@ -466,7 +471,7 @@ export function Composer(p: ComposerProps) {
           {showSend ? (
             <span
               style={lastLine ? { ...sendStyle, ...lastLine } : sendStyle}
-              className={sendAct && !sendDisabled ? "bk-control" : undefined}
+              className={sendAct && !sendDisabled ? "bk-control bk-hit" : undefined}
               role={sendAct ? "button" : undefined}
               aria-label={sendAct ? (sendDisabled ? "Send — unavailable" : "Send") : undefined}
               aria-disabled={sendAct && sendDisabled ? true : undefined}
