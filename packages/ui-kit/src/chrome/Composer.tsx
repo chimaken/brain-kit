@@ -349,8 +349,9 @@ export function Composer(p: ComposerProps) {
   const stopAct = Boolean(p.onStop);
   // Send and Stop paint 28px and reach 44px under a coarse pointer through
   // `.bk-hit` (#3252). Each sits 8px from a neighbour that does not reach (the
-  // textarea, the kit's 28px mic or a caller's 44px one) and 10px from the
-  // field's edge, so its 8px reach takes no neighbour's target.
+  // textarea, the kit's 28px mic or a caller's 44px one), 10px from the
+  // field's side and 8px from its top and bottom, so its 8px reach stays in
+  // the field and takes no neighbour's target.
 
   // Beside a caller's mic, the 28px controls sit on the last line, centred on
   // the mic. Spread only then, so the default field is unchanged.

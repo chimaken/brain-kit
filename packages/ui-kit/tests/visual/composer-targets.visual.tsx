@@ -55,29 +55,45 @@ async function mount(props: ComposerProps) {
 const control = (stage: HTMLElement, name: string) =>
   stage.querySelector<HTMLElement>(`[role="button"][aria-label="${name}"]`)!;
 
-const SCENES: Array<[string, () => ComposerProps, string]> = [
+// Each scene names the control and the neighbour on its left, the side its
+// reach faces: the kit's 28px mic, a caller's 44px mic, or the textarea.
+const KIT_MIC = '[role="button"][data-composer-mic]';
+const CALLER_MIC = "[data-composer-mic] > button";
+const TEXTAREA = "textarea[data-composer]";
+const SCENES: Array<[string, () => ComposerProps, string, string]> = [
   [
     "Send beside the kit's mic",
     () => ({ value: "Check the raft", onSend: vi.fn(), onMic: vi.fn(), onChange: vi.fn() }),
     "Send",
+    KIT_MIC,
   ],
   [
     "Send beside a caller's mic",
     () => ({ value: "Check the raft", onSend: vi.fn(), micControl: callerMic, onChange: vi.fn() }),
     "Send",
+    CALLER_MIC,
+  ],
+  [
+    "Send beside the textarea",
+    () => ({ value: "Check the raft", onSend: vi.fn(), mic: false, onChange: vi.fn() }),
+    "Send",
+    TEXTAREA,
   ],
   [
     "Stop beside the kit's mic",
     () => ({ state: "streaming", onStop: vi.fn(), onMic: vi.fn() }),
     "Stop generating",
+    KIT_MIC,
   ],
 ];
 
-for (const [scene, props, name] of SCENES)
-  test(`${scene}: 28px paint, and a 44px target that owns each edge`, async () => {
+for (const [scene, props, name, neighbourSelector] of SCENES)
+  test(`${scene}: 28px paint, a 44px target that owns each edge, and the neighbour keeps its own`, async () => {
     const coarse = premise();
     const stage = await mount(props());
     const button = control(stage, name);
+    const neighbour = stage.querySelector<HTMLElement>(neighbourSelector)!;
+    expect(neighbour, `${scene}: the neighbour is drawn`).not.toBeNull();
     const box = button.getBoundingClientRect();
     expect(button.classList.contains("bk-hit"), `${name} carries the hit-area utility`).toBe(true);
     expect({ width: box.width, height: box.height }, `${name} keeps its 28px paint`).toEqual({
@@ -88,6 +104,16 @@ for (const [scene, props, name] of SCENES)
     expect(edgeOwners(button, coarse ? 44 : 0), `${name} owns each edge of its target`).toEqual(
       OWNED,
     );
+    // The reach stops at the neighbour: its edge facing the control is its own.
+    expect(edgeOwners(neighbour, 0).right, `${scene}: the neighbour keeps its right edge`).toBe(
+      "self",
+    );
+    // A fine pointer gains no reach: just outside the paint is not the control.
+    if (!coarse)
+      expect(
+        Object.values(edgeOwners(button, 44)).filter((owner) => owner === "self"),
+        `${name} has no reach under a fine pointer`,
+      ).toEqual([]);
   });
 
 // A mouse click, not a tap: Chromium's touch adjustment snaps a tap near a
