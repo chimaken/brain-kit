@@ -262,3 +262,10 @@ test, script, eval or CI step read, were copied unchanged from main `87b96b10ce1
 See `scripts/measurements/unread-scripts-4705-2026-11-27/README.md` for provenance and evidence limits,
 and its `MANIFEST.json` and `SHA256SUMS` for byte verification.
 Use the full containing archive commit when citing this bundle.
+
+## Unconsumed evidence, eval dumps and review captures — 2026-12-09
+
+98 historical measurement outputs, eval run dumps and unreferenced review captures
+with no code, test or CI consumer were copied unchanged from main `801259f5d90fe8f2a13ca81484e013240da05639`.
+See `scripts/measurements/repo-cleanup-2026-12-09/README.md` for inventory and limits, and its `MANIFEST.json` and
+`SHA256SUMS` for byte verification. Use the full containing archive commit when citing this bundle.
