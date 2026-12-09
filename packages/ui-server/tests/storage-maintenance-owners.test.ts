@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createNativeAppFixture } from "./helpers/native-app-fixture";
 import { createHostBoundary } from "../src/brain/host-boundary";
-import { createBrainClient } from "../src/brain/client";
+import { createBrainClient, MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
 import { createUiDb } from "../src/db/client";
 import { createWriterGate } from "../src/brain/writer-gate";
 import { startScratchPrune } from "../src/cron/scratch-prune";
@@ -31,7 +31,7 @@ function fixture() {
   // This unreleased source fixture advertises the new command it actually imports.
   writeFileSync(
     bin,
-    `#!${process.execPath}\nconst args=process.argv.slice(2);if(args[0]==="--version"){console.log("0.44.0");}else{process.argv=[process.execPath,${JSON.stringify(core)},...args];await import(${JSON.stringify(core)});}\n`,
+    `#!${process.execPath}\nconst args=process.argv.slice(2);if(args[0]==="--version"){console.log(${JSON.stringify(MIN_BRAIN_CLI_VERSION)});}else{process.argv=[process.execPath,${JSON.stringify(core)},...args];await import(${JSON.stringify(core)});}\n`,
   );
   chmodSync(bin, 0o700);
   const native = createNativeAppFixture(brain),

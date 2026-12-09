@@ -1,5 +1,171 @@
 # @schlessera/brain-module-travel
 
+## 0.45.0
+
+### Minor Changes
+
+- 14b735a: The backend-authoring toolkit rule is enforced (#5256): what both shipped backends imported from `@schlessera/brain-ui-sdk/internal` is now public and `@experimental`. `@schlessera/brain-ui-sdk/server` adds `describeClient`, `promptPrefixFingerprint`, `sessionPromptContext`, `sessionPromptContextLocation`, `SessionPromptFacts`, `sessionReplay`, `sessionReplayLocation`, `projectConversationGuidance`, `toolAdmissionSafety`, `safetyAdmissionRefusal`, `AdmissionSafety`, `AdmissionSafetySnapshot` and `AGENT_INFERENCE_CREDENTIAL_ENV`. `@schlessera/brain-host-runtime` adds the worker-execution helpers `compileWorkerCommandPolicy`, `denyWorkerCommand`, `requestPolicyPermission`, `workerCommandPolicyNote`, `CompiledWorkerCommandPolicy`, `WorkerCommandPolicy`, `WorkerCommandRule`, `workerExecHelpers`, `workerProviderCredentials`, `workspaceWriteRefusal` and `RTK_WORKER_ENV`. They leave the SDK's `/internal` entry (no compatibility promise), with its copies of names already public on `/server`. `@schlessera/brain/module` adds `parseFrontmatter`, `FrontmatterParseOptions` and `ParsedFrontmatter`; the jobs, finance and travel modules use it, and jobs and finance no longer depend on `@schlessera/brain-common`. Behaviour is unchanged.
+
+### Patch Changes
+
+- 46c2e43: Development dependencies only (#4676): `@types/js-yaml` now describes the `js-yaml` 3 line the module runs on (`^3.12.10` instead of `^4.0.9`), so a call that exists only in version 4 no longer type-checks, and the duplicate `typescript` entry in `devDependencies` is removed (it stays a runtime dependency). Nothing a consumer installs or runs changes.
+- 8f56a3e: `brain travel validate`, `brain travel sync` and the exported `readTravelCorpus` no longer parse the frontmatter of every markdown file in the brain (#4791). A file is parsed only when its frontmatter block could declare a journey, trip or place: the block mentions `travel`, `trip` or `place`, or holds a backslash, so quoted, escaped, aliased and flow-mapping types are still found. As a result they no longer report malformed frontmatter in documents that cannot be travel documents, and such a note no longer stops `brain travel sync`; `brain validate` still reports it. A malformed travel document is reported as before. The places registry now builds every place's visit summary in one pass over the journeys and trips, with the same counts, deduplication, ordering and date bounds; `summarizePlaceVisits` is unchanged for single lookups.
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+- abd5fd6: `ScrapeClient` gains `addressPolicy: "any" | "public-only"` (default `"any"`) and a `lookup` option (#2502). `"public-only"` is for callers that fetch a URL a user supplied. It refuses loopback, private, link-local, documentation and other non-public addresses with the new `NonPublicAddressError`, on the initial request, every redirect hop and the robots.txt fetch, whether or not `respectRobots` is on. The request then connects to the address that was checked, keeping the host name for `Host` and TLS verification, so a changed DNS answer cannot redirect it. A request through a proxy cannot be pinned this way; the README describes that window.
+
+  The robots.txt fetch now identifies itself with the client's User-Agent instead of Bun's default. It follows at most 5 redirects one hop at a time and refuses a body over 1 MiB, and `RobotsCacheOptions` gains `userAgent`, `maxBytes`, `maxRedirects`, `addressPolicy` and `lookup` to change that. Hitting a bound counts as a failed fetch and stays permissive. A redirect to a URL with embedded credentials is now refused. Travel's route import uses `"public-only"` instead of its own private address check, with the same refusals.
+
+- 3fce93b: **Breaking: `safeResolve` and `resolveWritable` from `@schlessera/brain/module` now give the strictest containment answer in every row (#3422).** They return `null` for:
+
+  - an absolute path, even one inside the brain root;
+  - any `..` segment, even when the result stays inside;
+  - `:` or `\` in a segment;
+  - a dangling symlink, even one whose target is inside;
+  - a path that leaves the root through one symlink and comes back through another, since every existing component must now stay inside, not only the final path.
+
+  A root whose realpath fails was already refused, and still is. The answer is still the canonical path.
+
+  The CLI still accepts an absolute path argument inside the brain. Before resolving one, it converts it to a brain-relative path with the new `brainRelativeArgument(root, arg)`, which `@schlessera/brain/module` also exports for module commands. This covers `--out`, document paths and the other CLI path flags. An absolute path outside the brain is still refused, and so is one that reaches the outside through a symlink inside the brain or has a `..` segment.
+
+  Migration for module authors: pass paths relative to the brain root. A module command that takes a path argument from the user passes it through `brainRelativeArgument(ctx.root, arg)` first, as the first-party commands do. To re-check an absolute path you already hold, such as an earlier answer from `safeResolve`, pass it relative to the root's realpath (`relative(safeResolve(root, ".")!, path)`). Normalise a link target before resolving it (`join(dirname(path), target)`) instead of sending its `..`. Do not rely on a dangling link to name a file you are about to create.
+
+  The ui-sdk's `resolveInRepo` and the server's file `safeResolve` give the same answers. The SDK newly refuses `..`, `:` and `\`, dangling links and out-and-back links. The server newly refuses a missing brain root instead of falling back to the lexical path.
+
+  The deny-direction containment checks now treat `/` as holding every absolute path. Before, a `/` source passed the worker launcher's refusal of "the brain or its ancestors" for a transport bind, a managed worktree generation and a reference source view, and the server's sync transport mounted a local remote of `/`. A host credential state directory of `/` was also accepted. All of these are now refused.
+
+- Updated dependencies [0238a18]
+- Updated dependencies [92f1120]
+- Updated dependencies [82b4117]
+- Updated dependencies [df1e105]
+- Updated dependencies [e3bf372]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [23d6af8]
+- Updated dependencies [86003b2]
+- Updated dependencies [ee55de1]
+- Updated dependencies [141c243]
+- Updated dependencies [8688349]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [b26ba78]
+- Updated dependencies [e802981]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [788b9f0]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [3edfc91]
+- Updated dependencies [dc54aa6]
+- Updated dependencies [f940c26]
+- Updated dependencies [e878e42]
+- Updated dependencies [788bee7]
+- Updated dependencies [2770d2f]
+- Updated dependencies [a184603]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [82b4117]
+- Updated dependencies [82b4117]
+- Updated dependencies [82b4117]
+- Updated dependencies [ad56343]
+- Updated dependencies [14b735a]
+- Updated dependencies [35217d2]
+- Updated dependencies [c25417e]
+- Updated dependencies [2a8f7e0]
+- Updated dependencies [5530438]
+- Updated dependencies [7cba33a]
+- Updated dependencies [2801c64]
+- Updated dependencies [0b4e96f]
+- Updated dependencies [4549834]
+- Updated dependencies [4e6a2d8]
+- Updated dependencies [c40d04d]
+- Updated dependencies [5270e30]
+- Updated dependencies [d6da8bf]
+- Updated dependencies [0035761]
+- Updated dependencies [561091e]
+- Updated dependencies [4604ecc]
+- Updated dependencies [8de5ecb]
+- Updated dependencies [a7169cb]
+- Updated dependencies [0ef4dff]
+- Updated dependencies [65bb1e4]
+- Updated dependencies [dbcab64]
+- Updated dependencies [c2b42d7]
+- Updated dependencies [44be369]
+- Updated dependencies [4e65995]
+- Updated dependencies [23e3288]
+- Updated dependencies [2bd9041]
+- Updated dependencies [a3395c4]
+- Updated dependencies [8e9855e]
+- Updated dependencies [6887b8c]
+- Updated dependencies [5a0ce18]
+- Updated dependencies [3fc052f]
+- Updated dependencies [98a15b9]
+- Updated dependencies [81c8fd1]
+- Updated dependencies [8a197a1]
+- Updated dependencies [f9b8dde]
+- Updated dependencies [14d6986]
+- Updated dependencies [dd50bf0]
+- Updated dependencies [e1ce188]
+- Updated dependencies [6f1d7d9]
+- Updated dependencies [3624e5c]
+- Updated dependencies [2b101ab]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [7e69bfd]
+- Updated dependencies [e40cd41]
+- Updated dependencies [abd5fd6]
+- Updated dependencies [70970e4]
+- Updated dependencies [c147ba4]
+- Updated dependencies [3fce93b]
+- Updated dependencies [69e4519]
+  - @schlessera/brain@0.45.0
+  - @schlessera/brain-scrape@0.45.0
+  - @schlessera/brain-common@0.45.0
+  - @schlessera/brain-geo@0.45.0
+
 ## 0.44.0
 
 ### Patch Changes

@@ -359,7 +359,7 @@ bun run release        # build, publish, `changeset tag`, publish the template
 ## After publishing
 
 - **Bump the content repo's `@schlessera/brain` pin BEFORE the deploy.**
-  It must satisfy ui-server's `MIN_BRAIN_CLI_VERSION` (currently 0.44.0),
+  It must satisfy ui-server's `MIN_BRAIN_CLI_VERSION` (currently 0.45.0),
   including every command and flag the server invokes. The `.brain-index/`
   index location needs 0.44.0: the 0.44.0 version PR raises the floor to
   `INDEX_DIRECTORY_CLI_VERSION`, and `tests/cli-inventory.test.ts` fails that

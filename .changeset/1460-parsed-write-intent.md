@@ -1,5 +1,0 @@
----
-"@schlessera/brain": patch
----
-
-The CLI's two write guards now read one write classification, taken from the arguments the way the command parses them. Forms that used to slip past the refusal to modify a directory with no brain.config are refused: flags before the subcommand (`brain hygiene --json reconcile`, `dismiss` and `snooze`, `brain geo --json map`, `brain config --json media`) and a subcommand after a bare `--` (`brain hygiene --json -- reconcile`). On a read-only brain mount, a `--dry-run` the command ignores no longer skips the structured `read_only_brain` refusal: `brain index --dry-run`, `brain process --all --dry-run` and the other writers without a dry run now refuse exactly as they do without the flag. Genuine previews still run (`brain archive --dry-run`, `brain tags --apply --dry-run`, the `hygiene` previews including `hygiene next --dry-run`, the `config media` previews, `brain storage pack --dry-run`, `brain sync stash --dry-run`); `storage pack --dry-run` and `sync stash --dry-run` now also run in a directory with no brain.config, since they write nothing.

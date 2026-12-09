@@ -284,11 +284,12 @@ export const INDEX_DIRECTORY_CLI_VERSION = "0.44.0";
 export const HYGIENE_MEDIA_CLI_VERSION = "0.45.0";
 
 /**
- * First core release with every required command and the .brain-index directory
- * (0.44.0); hygiene requires 0.41.0 and scratch pin input requires 0.42.0.
+ * First core release with every required command: media hygiene review
+ * (0.45.0); the .brain-index directory requires 0.44.0, scratch pin input
+ * requires 0.42.0 and hygiene requires 0.41.0.
  * tests/cli-inventory.test.ts guards this floor as invocations change.
  */
-export const MIN_BRAIN_CLI_VERSION = "0.44.0";
+export const MIN_BRAIN_CLI_VERSION = "0.45.0";
 
 /**
  * argv prefix for invoking the brain CLI inside `brainPath`.

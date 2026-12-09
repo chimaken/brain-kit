@@ -4,7 +4,7 @@
 been cached. Rates are USD per token. `fetchedAt: 0` and source
 `fetchedAt: null` mean no remote fetch occurred; they are not check dates.
 
-## Claude rates checked 2026-11-01
+## Claude rates checked 2026-12-09
 
 Source: [Claude API pricing](https://platform.claude.com/docs/en/about-claude/pricing),
 with model lifecycle checked against
@@ -14,6 +14,8 @@ the stored values. Cache writes use the five-minute duration.
 
 | Model | Input | Output | Cache read | Cache write |
 | --- | ---: | ---: | ---: | ---: |
+| `claude-fable-5-2` | 8 | 40 | 0.20 | 10 |
+| `claude-mythos-5-2` | 8 | 40 | 0.20 | 10 |
 | `claude-fable-5-1` | 10 | 50 | 0.25 | 12.50 |
 | `claude-opus-5-5` | 4 | 20 | 0.20 | 5 |
 | `claude-sonnet-5-5` | 2 | 10 | 0.10 | 2.50 |
@@ -40,7 +42,8 @@ tier; long-context and one-hour cache tiers remain outside v1. Snapshot
 resolutions always carry `source: "snapshot"` and `estimate: true`.
 
 The snapshot covers every active Claude API ID listed on the lifecycle page.
-The deprecated Sonnet 4.5 entry remains for historical usage; pricing coverage
+The retired Sonnet 4.5 entry and the deprecated Opus 4.5 entry remain for
+historical usage; pricing coverage
 does not assert model availability.
 
 Other providers' entries are retained from the previous snapshot; the Claude

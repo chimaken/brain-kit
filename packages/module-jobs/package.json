@@ -1,7 +1,7 @@
 {
   "name": "@schlessera/brain-module-jobs",
-  "version": "0.44.0",
-  "description": "brain-kit module: job-search pipeline \u2014 board scraping, scoring, dedup, triage",
+  "version": "0.45.0",
+  "description": "brain-kit module: job-search pipeline — board scraping, scoring, dedup, triage",
   "license": "MIT",
   "keywords": [
     "brain-kit",
