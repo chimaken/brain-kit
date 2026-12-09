@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-module-images",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "Image generation and editing for brain-kit — routes between OpenAI and Gemini image models by capability, not by preference",
   "license": "MIT",
   "keywords": [

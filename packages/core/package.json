@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "File-first personal knowledge base operated by coding agents: CLI, hybrid search, MCP server, skills",
   "license": "MIT",
   "keywords": [

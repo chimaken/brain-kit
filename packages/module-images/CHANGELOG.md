@@ -1,5 +1,12 @@
 # @schlessera/brain-module-images
 
+## 0.45.1
+
+### Patch Changes
+
+- @schlessera/brain@0.45.1
+- @schlessera/brain-common@0.45.1
+
 ## 0.45.0
 
 ### Minor Changes

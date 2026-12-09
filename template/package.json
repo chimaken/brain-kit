@@ -11,6 +11,6 @@
     "eval:baseline": "brain eval --mode fts --out evals/baseline.json"
   },
   "dependencies": {
-    "@schlessera/brain": "^0.45.0"
+    "@schlessera/brain": "^0.45.1"
   }
 }

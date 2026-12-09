@@ -1,5 +1,17 @@
 # @schlessera/brain-ui-server
 
+## 0.45.1
+
+### Patch Changes
+
+- 50131d3: Close a native checkpoint's metadata reader before releasing the checkpoint when the turn journal's boot or idle preparation pass is aborted (`createNativeJournalObserver` in `native-journal-observer.ts`). Shutting down during that pass no longer waits for the native manager's 30 s operation timeout, because the checkpoint's release no longer waits for a handle this process still holds inside it (#5722).
+  - @schlessera/brain-ui-sdk@0.45.1
+  - @schlessera/brain-render-template@0.45.1
+  - @schlessera/brain-geo@0.45.1
+  - @schlessera/brain-common@0.45.1
+  - @schlessera/brain-apify@0.45.1
+  - @schlessera/brain-host-runtime@0.45.1
+
 ## 0.45.0
 
 ### Minor Changes

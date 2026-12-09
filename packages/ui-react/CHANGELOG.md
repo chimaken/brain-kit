@@ -1,5 +1,13 @@
 # @schlessera/brain-ui-react
 
+## 0.45.1
+
+### Patch Changes
+
+- Updated dependencies [bcb1055]
+  - @schlessera/brain-ui-kit@0.45.1
+  - @schlessera/brain-ui-sdk@0.45.1
+
 ## 0.45.0
 
 ### Minor Changes
