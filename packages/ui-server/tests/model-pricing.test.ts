@@ -358,8 +358,11 @@ describe("createModelPricing route-aware resolution", () => {
 
 describe("createModelPricing snapshot fallback", () => {
   // Independently transcribed from Claude's published base/5m-cache prices
-  // on 2026-10-13, in USD per token (not read from the snapshot under test).
+  // on 2026-10-13 and 2026-12-09, in USD per token (not read from the
+  // snapshot under test).
   test.each([
+    ["claude-fable-5-2", 8e-6, 4e-5, 2e-7, 1e-5],
+    ["claude-mythos-5-2", 8e-6, 4e-5, 2e-7, 1e-5],
     ["claude-fable-5-1", 1e-5, 5e-5, 2.5e-7, 1.25e-5],
     ["claude-opus-5-5", 4e-6, 2e-5, 2e-7, 5e-6],
     ["claude-sonnet-5-5", 2e-6, 1e-5, 1e-7, 2.5e-6],
