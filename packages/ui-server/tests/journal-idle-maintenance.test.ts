@@ -31,12 +31,26 @@ function handlesInside(path: string): number {
  * the root alone is not enough: the kernel opens it before the reader exists,
  * and an abort there closes it before any release.
  */
-async function walking(latestPath: () => string | undefined): Promise<void> {
-  for (;;) {
-    const path = latestPath();
-    if (path !== undefined && handlesInside(join(path, "suitors")) > 0) return;
-    await new Promise((resolve) => setImmediate(resolve));
-  }
+async function walking(latest: () => { id: string; path: string } | undefined): Promise<string> {
+  let walked: string | undefined;
+  // Polled every turn of the event loop, not on a timer: a timer can sleep
+  // through the whole walk. The bound is a watchdog that fails by name.
+  await until(
+    () => {
+      const checkpoint = latest();
+      if (checkpoint && handlesInside(join(checkpoint.path, "suitors")) > 0) walked = checkpoint.id;
+      return walked !== undefined;
+    },
+    "the reader walking suitors in the newest checkpoint",
+    10_000,
+    {
+      clock: {
+        now: () => performance.now(),
+        sleep: () => new Promise((resolve) => setImmediate(resolve)),
+      },
+    },
+  );
+  return walked!;
 }
 
 function fixture(idleObservationMs?: number) {
@@ -125,10 +139,11 @@ function fixture(idleObservationMs?: number) {
     checkpoints,
     deltas,
     releases,
-    /** The newest checkpoint's path, once one is taken. */
-    latestPath() {
-      const id = checkpoints.at(-1)?.id;
-      return id === undefined ? undefined : paths.get(id);
+    /** The newest checkpoint, once one is taken. */
+    latest() {
+      const id = checkpoints.at(-1)?.id,
+        path = id === undefined ? undefined : paths.get(id);
+      return id === undefined || path === undefined ? undefined : { id, path };
     },
     begin,
     setPhase(next: string) {
@@ -289,11 +304,14 @@ test("closing during the boot pass's walk closes the reader before releasing its
       writeFileSync(join(f.brain, "suitors", `suitor-${i}.md`), `Suitor ${i} waits.\n`);
     // No explicit maintain(): the boot pass starts once ready settles.
     await f.journal.ready;
-    await walking(f.latestPath);
+    const walked = await walking(f.latest);
     const started = performance.now();
     await f.closeJournal();
     const elapsed = performance.now() - started;
-    expect(f.releases, "BOOT_WALK_CHECKPOINT_RELEASED").not.toEqual([]);
+    expect(
+      f.releases.map((item) => item.id),
+      "BOOT_WALK_CHECKPOINT_RELEASED",
+    ).toContain(walked);
     expect(
       f.releases.filter((item) => item.handlesOpen || item.timedOut),
       "RELEASED_ONLY_AFTER_THE_READER_CLOSED",
@@ -317,10 +335,14 @@ test("closing during an idle observation's walk closes the reader before releasi
       writeFileSync(join(f.brain, "suitors", `suitor-${i}.md`), `Suitor ${i} waits.\n`);
     const before = f.checkpoints.length;
     void f.journal.maintain();
-    await walking(() => (f.checkpoints.length > before ? f.latestPath() : undefined));
+    const walked = await walking(() => (f.checkpoints.length > before ? f.latest() : undefined));
     const started = performance.now();
     await f.closeJournal();
     const elapsed = performance.now() - started;
+    expect(
+      f.releases.map((item) => item.id),
+      "OBSERVATION_WALK_CHECKPOINT_RELEASED",
+    ).toContain(walked);
     expect(
       f.releases.filter((item) => item.handlesOpen || item.timedOut),
       "RELEASED_ONLY_AFTER_THE_READER_CLOSED",
