@@ -1,5 +1,160 @@
 # @schlessera/brain-module-jobs
 
+## 0.45.0
+
+### Minor Changes
+
+- 14b735a: The backend-authoring toolkit rule is enforced (#5256): what both shipped backends imported from `@schlessera/brain-ui-sdk/internal` is now public and `@experimental`. `@schlessera/brain-ui-sdk/server` adds `describeClient`, `promptPrefixFingerprint`, `sessionPromptContext`, `sessionPromptContextLocation`, `SessionPromptFacts`, `sessionReplay`, `sessionReplayLocation`, `projectConversationGuidance`, `toolAdmissionSafety`, `safetyAdmissionRefusal`, `AdmissionSafety`, `AdmissionSafetySnapshot` and `AGENT_INFERENCE_CREDENTIAL_ENV`. `@schlessera/brain-host-runtime` adds the worker-execution helpers `compileWorkerCommandPolicy`, `denyWorkerCommand`, `requestPolicyPermission`, `workerCommandPolicyNote`, `CompiledWorkerCommandPolicy`, `WorkerCommandPolicy`, `WorkerCommandRule`, `workerExecHelpers`, `workerProviderCredentials`, `workspaceWriteRefusal` and `RTK_WORKER_ENV`. They leave the SDK's `/internal` entry (no compatibility promise), with its copies of names already public on `/server`. `@schlessera/brain/module` adds `parseFrontmatter`, `FrontmatterParseOptions` and `ParsedFrontmatter`; the jobs, finance and travel modules use it, and jobs and finance no longer depend on `@schlessera/brain-common`. Behaviour is unchanged.
+
+### Patch Changes
+
+- 8f56a3e: Internal: removes code only tests used (#4697). The jobs module drops the unexported-from-root `SOURCE_STATUSES` list and `BaseAdapter`'s two forwarding methods (the SimplyHired and We Work Remotely adapters call `stripHtml` and `parseRssItems` from `@schlessera/brain-scrape` directly); the images module drops `sizeToNearestGeminiAspect`, which no report called. No entry-point export, CLI output or stored field changes.
+- 8f56a3e: Internal: the jobs module formats a salary range and reads stored tags in one place each (#4717). Output is byte-identical on the pinned runtime, and number grouping is now pinned to `en-US` (including the stored `salary_raw` the Remote OK adapter builds) instead of following the runtime's default locale. One display difference: a stored `tags` value that is not a JSON array of strings, which the module's own writers never produce, no longer prints a `Tags:` line in the review list, detail view or interactive card; the `--json` projection already treated it as an empty list.
+- e802981: `FetchOptions` gains an optional `maxBytes` (#4768). When it is set, `ScrapeClient.getJson`, `getPage` and `getText` read at most that many bytes of a response body, the body of a non-2xx response included: a longer body is refused as it streams in, its stream is cancelled, and that request fails. Unset, behaviour is unchanged, and `get` always returns its `Response` unread. The robots.txt fetcher uses the same bounded reader with its existing limit.
+
+  module-jobs now bounds what one board response may carry: 32 MiB for a listing page or API response and 8 MiB for a detail page. A response past its bound fails that page, counted like any other failed fetch; the rest of the run continues.
+
+- c29fd0f: The jobs and diagrams manifests no longer load their runtime when core imports them, which it does in every `brain` process (#4797). The jobs settings form reads its board labels and browser needs from `JOB_BOARDS` instead of instantiating every scrape adapter, and the scoring migration loads `yaml` on its first call; the diagrams manifest loads its hygiene check, the SVG model and `yaml` only when an audit runs the check. The settings form, the migration and the hygiene findings are unchanged.
+- 8f56a3e: Opening `jobs.db` no longer writes to it (#4809). Every open used to seed two `jobs_metadata` threshold rows with `INSERT OR IGNORE`, which takes the write lock even when it inserts nothing, so `brain jobs review`, the `jobs_review` MCP tool and the show, stats and search commands failed with `database is locked` while another process held a write for longer than the five-second busy timeout. Nothing read those rows (scoring takes its thresholds from the criteria file), so the seed and the unused internal `getMetadata`/`setMetadata` accessors are gone. Rows already present in an existing database are left as they are.
+- 8f56a3e: Deduplication and the `duplicate_of` lookups no longer read the whole jobs table (#4810). Without planner statistics, SQLite preferred the index on the boolean `is_duplicate` column over the fingerprint index, so each duplicated fingerprint read every non-duplicate row, and every `duplicate_of = ?` statement (ingest refresh, delete, `jobs gc --purge`) scanned the table. `jobs.db` moves to internal schema version 3 on its first open: the `is_duplicate` index and three indexes no statement uses (`company_normalized`, `title_normalized`, `published_at`) are dropped once, and `duplicate_of` gains an index. An up-to-date database is opened without any write. `runDedup` now applies its duplicate marks in one transaction, so a failure part-way marks nothing. No column, `--json` output or MCP shape changes.
+- 8f56a3e: Scoring and job deletion are now all or nothing (#4811). `scoreNewJobs` and `rescoreAllJobs` (what the settings form's "Rescore now" runs) apply their updates in one transaction, so a pass that fails part-way leaves every row with its previous score instead of a mix, and they read their candidates in pages of 500 by id instead of loading every job description at once. `deleteJob` removes the search row, the duplicate references and the job in one transaction, so a failure can no longer leave a job that search does not find. Scores on success and every `--json` shape are unchanged.
+- 2770d2f: Harden non-core packages and relays:
+
+  - `@schlessera/brain-ui-sdk`: Classify oversized Gemini Files lifecycle responses (exceeding 1 MiB while within the turn byte allowance) as HTTP 502 `response_too_large` instead of `upstream_unreachable`, document `AdmissionSafety.pendingRecording`'s non-rejecting contract, and harden bare `pendingRecording()` awaits and `guardedStream` to fail closed without unhandled rejections (#5136).
+  - `@schlessera/brain-scrape`: Bring the browser semaphore and session to parity with `@schlessera/brain-render-puppeteer` (synchronous `concurrency`/`maxQueue` validation, wait timeouts, `close()` rejecting queued waiters and preventing post-close relaunches, detached `page.close()`, bounded `browser.close()`, and `.unref()` on `idleTimer`) (#5148, #2498). Validate initial `http:`/`https:` schemes regardless of `addressPolicy`, pass `--` before the URL to `curl`, enforce streaming `maxBytes` caps and explicit status `0` transport errors on the proxy path, and cancel unread `response.body` before native 429/5xx retries (#5149).
+  - `@schlessera/brain-module-jobs`: Validate `http:`/`https:` URLs in `openUrl` before spawning the platform browser launcher (#5154).
+  - `@schlessera/brain-module-diagrams`: Route `brain diagram check` file arguments through `brainRelativeArgument` and `safeResolve`, matching `export` and `build` (#5155).
+  - `@schlessera/brain-backend-claude`: Replace `as any` casts on `tool_progress` and OTLP `resourceLogs` payloads with runtime shape guards so malformed fields degrade cleanly (#5141).
+
+- 11c0c6d: **#5251:** `brain jobs` keeps scraped text out of frontmatter and reads without writing.
+
+  - `brain jobs scaffold` writes the opportunity's `title` and `summary` as escaped YAML strings, so a scraped company or title holding a backslash, a quote, a line break or a control character can no longer end the frontmatter or add a key. `status.md` is written through `writeFileSafely` and never replaces an existing file.
+  - `brain jobs review`, `search`, `show`, `stats`, `open` and the MCP tool `jobs_review` open an existing database read-only: no journal-mode pragma and no schema migration, so they work on a read-only file or mount including on a database whose schema migration is still pending. A WAL database in a directory where SQLite cannot create its `-shm` index is read as immutable when no `-wal` holds content the main file lacks; otherwise the read is refused rather than returning older rows. An absent database is still created, as before.
+  - Schema creation and migration run in one immediate transaction; an up-to-date database is still opened without a write.
+  - Every subcommand closes its database when a statement fails part-way, and a malformed stored score breakdown is skipped explicitly instead of by a catch-all.
+
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+- Updated dependencies [0238a18]
+- Updated dependencies [92f1120]
+- Updated dependencies [82b4117]
+- Updated dependencies [df1e105]
+- Updated dependencies [e3bf372]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [23d6af8]
+- Updated dependencies [86003b2]
+- Updated dependencies [ee55de1]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [e802981]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [788b9f0]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [3edfc91]
+- Updated dependencies [dc54aa6]
+- Updated dependencies [f940c26]
+- Updated dependencies [e878e42]
+- Updated dependencies [788bee7]
+- Updated dependencies [2770d2f]
+- Updated dependencies [a184603]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [82b4117]
+- Updated dependencies [82b4117]
+- Updated dependencies [ad56343]
+- Updated dependencies [14b735a]
+- Updated dependencies [35217d2]
+- Updated dependencies [c25417e]
+- Updated dependencies [2a8f7e0]
+- Updated dependencies [5530438]
+- Updated dependencies [7cba33a]
+- Updated dependencies [2801c64]
+- Updated dependencies [0b4e96f]
+- Updated dependencies [4549834]
+- Updated dependencies [4e6a2d8]
+- Updated dependencies [c40d04d]
+- Updated dependencies [5270e30]
+- Updated dependencies [d6da8bf]
+- Updated dependencies [0035761]
+- Updated dependencies [561091e]
+- Updated dependencies [4604ecc]
+- Updated dependencies [8de5ecb]
+- Updated dependencies [a7169cb]
+- Updated dependencies [0ef4dff]
+- Updated dependencies [65bb1e4]
+- Updated dependencies [dbcab64]
+- Updated dependencies [c2b42d7]
+- Updated dependencies [44be369]
+- Updated dependencies [4e65995]
+- Updated dependencies [23e3288]
+- Updated dependencies [2bd9041]
+- Updated dependencies [a3395c4]
+- Updated dependencies [8e9855e]
+- Updated dependencies [6887b8c]
+- Updated dependencies [5a0ce18]
+- Updated dependencies [3fc052f]
+- Updated dependencies [98a15b9]
+- Updated dependencies [81c8fd1]
+- Updated dependencies [8a197a1]
+- Updated dependencies [f9b8dde]
+- Updated dependencies [14d6986]
+- Updated dependencies [dd50bf0]
+- Updated dependencies [e1ce188]
+- Updated dependencies [6f1d7d9]
+- Updated dependencies [3624e5c]
+- Updated dependencies [2b101ab]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [7e69bfd]
+- Updated dependencies [e40cd41]
+- Updated dependencies [abd5fd6]
+- Updated dependencies [c147ba4]
+- Updated dependencies [3fce93b]
+- Updated dependencies [69e4519]
+  - @schlessera/brain@0.45.0
+  - @schlessera/brain-scrape@0.45.0
+
 ## 0.44.0
 
 ### Minor Changes

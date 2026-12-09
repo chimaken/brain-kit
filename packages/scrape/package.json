@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-scrape",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "description": "brain-kit scraping base: polite HTTP fetching, robots.txt enforcement, per-host rate limiting, an optional headless-Chrome session, and a config-driven site-adapter seam",
   "license": "MIT",
   "keywords": [

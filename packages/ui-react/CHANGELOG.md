@@ -1,5 +1,705 @@
 # @schlessera/brain-ui-react
 
+## 0.45.0
+
+### Minor Changes
+
+- 087ffdd: **Breaking (types, #3389):** `pong` is no longer a frame a consumer can handle. `BrainUiClient` answers its own liveness probes and never handed a `pong` on, so `ServerFrameHandlers` (from `@schlessera/brain-ui-sdk/client`) is now keyed on the new `ConsumerServerMessage` union, which is every `ServerMessage` except `ServerPong`, and its `onAny` receives a `ConsumerServerMessage`.
+
+  Migration: delete any `pong` handler you pass in `handlers`; it was never called. A consumer that types its frame handling as `ServerMessage` keeps compiling. To call such code from `onAny`, nothing changes, because a `ConsumerServerMessage` is a `ServerMessage`. Code that switches exhaustively over the frames a handler receives can drop its `pong` case.
+
+  Nothing changes on the wire. The host still answers `ping` with `pong`, and `ServerMessage`, `ServerPong` and `parseServerMessage` still include it.
+
+  In `@schlessera/brain-ui-react`, the server-frame handler map is now the only router for the voice conversation's own frames: `dialogue_history`, `tool_resolution` and the six `conversation_*` frames reach the conversation client through their map entries, not through its prefilter. The conversation client (`root.connection.conversation`) gains `receive(frame)` for those frames, and `frame()` now passes them through unchanged. Its `permissions` gains `resolution(frame)` for `tool_resolution`, which `permissions.frame()` no longer reads. Nothing changes for the person using voice.
+
+- be9f6f4: Choose the default live-conversation service in Settings › Voice (#3616).
+
+  - **Server.** `createApp` accepts `conversationProviders` (several live services) and `defaultConversationProviderId`; `conversationProvider` still means a list of one. Startup fails on both options, duplicate ids or a default that is not registered. `GET`/`PUT /api/settings/voice`, shared with the persona selection, add a top-level `defaultProvider`/`revision` pair for the brain-wide default with its own revision. Writing has its own owner-only guard: the owner's password or passkey session or the ambient human; anyone else gets 403 with an empty body. Unknown ids are 400 `LIVE_PROVIDER_UNKNOWN`, stale revisions 409 `LIVE_SETTINGS_CHANGED`.
+  - **Wire.** `server_hello` adds `conversationProfiles` and `liveDefault`, and sends `conversationProfile` only while a service is effective, so a single-provider host is unchanged. A save sends `live_settings` to open connections. `conversation_start` accepts `providerId`, which must equal the disclosed profile's; `conversation_opened` adds `providerSource`.
+  - **Selection.** A Start uses a one-time pick, else the saved default if it is still registered, else the host default or the only service when nothing is saved. A saved default that is no longer registered requires an explicit pick and is never replaced by the host default. A save applies from the next explicit Start; a running conversation and its reconnects keep their service. Nothing probes a credential, and saving opens no provider, microphone or history.
+  - **App.** Settings › Voice gains the Live service group (kit `LiveServiceSettings`), and the pre-Start disclosure sheet offers the one-time pick when several services are usable or the saved default is unavailable.
+
+- e3bf372: Live conversation gains personas (#3617). A persona is Markdown at `_voice/personas/<id>.md` in the brain, with a name, one voice per live service and plain-text speaking-style instructions; Settings › Voice lists, edits and selects them, and the built-in Standard keeps today's exact behaviour. New owner-only routes `GET/POST /api/voice/personas`, `GET/PUT/DELETE /api/voice/personas/:id` and `GET/PUT /api/settings/voice` use sha-256 file revisions and a separately revisioned `voice.live.persona` setting. `LiveConversationProvider` gains optional `voices`, `defaultVoice` and `personaInstructionBytes` (mirrored on `ConversationProfile`, outside the Start disclosure echo), `LiveConversationOpenOptions` gains `persona`, `server_hello` gains `livePersona`, a new `live_persona` frame pushes changes, and `conversation_start` gains `personaRef` with an explicit one-time `voice: "default"`. Each conversation freezes its persona at Start; GPT-Live caps instructions at 2,000 UTF-8 bytes and Gemini Live at 6,000, refusing Start rather than truncating. Core now excludes `_voice` from the content index by default, so existing brains drop persona files from search on the next `brain index`.
+- 95a68ef: Pi's web tools now run on the host. Wherever the pi backend is configured, the server starts a trusted web executor for each conversation that uses them: the pinned upstream `pi-web-access` 0.41.0 extension in a real Pi SDK session, now a dependency of the pi backend. That process loads only that extension, with empty settings, in a fresh private directory beside the UI database. It reads a sanitized copy of the host's `web-search.json` and gets the catalog providers' API keys from the host environment. Nothing reaches the worker. The copy turns off the extension's workflow, curator, summary, media, GitHub-cloning, command and browser-cookie paths, and removes every `!command` credential, which the host never runs. The directory is removed when the executor ends, and one that dies is replaced on the next call.
+
+  `GET /api/web-search` reports what the web tools do not offer, as `unavailable`, and marks a provider whose stored key is a credential command with `keyIsCommand`. Such a key no longer counts as a credential, so it cannot enable a provider. The Settings card lists the unavailable features, and the Pi system prompt names them for sessions that list the web tools. Pi no longer reads `web-search.json` inside the worker for its brief. `buildSystemPromptAppend` accepts `webTools: true`.
+
+- 4a8c43f: Live conversation opens on the Start card (#3698) instead of the pre-Start disclosure sheet.
+
+  - **Card.** The kit `StartCard` names the service Start would open, lists the full former disclosure behind "What's shared", and holds the Service row and the persona list. Change appears only when two or more services are usable, applies to this conversation only and is never saved; an unavailable saved service needs an explicit Choose. Picking a persona also saves it as the default.
+  - **Recovery.** A persona with no voice on the service names the default voice; a saved voice the service no longer offers blocks Start until "Use the default voice this time"; instructions over the service's byte cap block Start; an unusable persona file offers "Use Standard this time". The one-time choices go into the Start's `personaRef` and are not saved.
+  - **Client.** `choosePersona(ref | null)` records the persona this entry's Start sends, and `personaChoice` is in the client state. A refused first Start lets the card pick a service or persona again.
+  - **Kit.** The Service row's key and Change/Choose link no longer break mid-word at 320px.
+
+- 8da7182: The host GitHub tools' results now render as the dedicated ui-kit GitHub components instead of raw tool output, on every backend and under every spelling of the tool names:
+
+  - **Reads:** an issue or pull request read and an issue search render as their own components.
+  - **Writes:** the issue and comment tools show exactly what will be posted on their approval card, then the posted object, or why nothing was posted.
+
+  The mapping is honest:
+
+  - Absent checks, unknown review states and deleted authors read as absent.
+  - Every direct GitHub link is re-checked with the tool contract's validator before it renders.
+  - Avatars come only from the brain's own avatar route.
+
+  On-demand parts of a pull request or issue (earlier comments, commits, files, checks, line comments) load only when the reader asks. They load through the session's detail route, show their loading, empty, error, rate-limited and unavailable states, and never reach the model.
+
+- 60d7967: A safety-recording failure now restricts only what it puts at risk, and the host recovers by itself (#3812, #3810).
+
+  - **One turn, before delivery.** A failed safety begin, or a refused record of a tool's input before the tool runs, refuses only that turn with the new `SAFETY_RECORDING_UNAVAILABLE` error. The chat and the brain stay usable. When the refusal is for spent room, it says what to do: start a new chat (`safety_recording_chat_full`), or that retrying won't help (`safety_recording_brain_full`). Room that running turns or pending writes still hold is a plain retryable refusal.
+  - **One chat, after delivery.** Lost evidence marks only that chat with a permanent `recording_failed` gap. That includes a tool result whose record fails or whose report the host refuses: the runtime may already keep it in its session. Stopping a turn while a tool runs still records that tool's result. Every tool call the host admits owes its result's record until that record is written or the call is proved never to have run. Only one thing proves that: the host's own denial (for example a denied permission card) of the only call ever admitted under that id, with no allow before it. So a call whose result never arrives (a turn stopped before the runtime reported it, or a server that died mid-tool) leaves the gap, and so does a call refused any other way. A denied permission card leaves the chat as it was. A permission grant is never usable before the host's last check of the call has passed. A turn's end waits for a result record already under way, and a result's record and its settlement are written together. The chat keeps running under its tainted policy; other chats are untouched.
+  - **The brain, only when the evidence store cannot take a scoped fact.** New turns still run, restricted, each with a permanent gap written before anything is sent. The server keeps retrying and clears the latch itself once the gaps are durable and every turn that predates the latch has ended, including one begun restricted under an earlier latch. A turn is refused only if even its restricted start cannot be written (`safety_recording_paused`).
+  - **Boot** resolves a set latch and pending reservations automatically instead of refusing every turn.
+  - **Diagnosable.** Each latch keeps its first cause and a count in the database, logs one structured line, and is shown to the owner as `safetyRecording` on `/api/status`, also while only the server process holds it (`cause.durable: false`). Errors are no longer all labelled `capacity`. Every recovery is recorded with who or what ran it.
+  - **Owner fallback.** `POST /api/status/safety-recording/recover` runs the same recovery when nothing is open.
+  - **PWA.** A message refused this way says that safety recording failed, is paused, or has no room left and what to do, instead of "The brain refused this message."
+
+- 141c243: Agents can ask the user to mark up an image (#3975). `request_image_markup` opens a markup editor in the browser, where the user draws arrows, ellipses, freehand strokes and short notes on the image. The host saves the drawing as a transparent PNG layer, sized exactly like the displayed image (after EXIF rotation), under `.brain/scratch/markup/`. The tool returns the layer's path, its size, the mark counts and the note texts, ready for `brain image --ref <image> --markup <layer>`. A mask says where pixels may change; markup says what should change.
+
+  - **The layer can use the CLI's full 52,428,800 bytes (50 MiB).** It is uploaded over its own bounded route (`POST /api/markup/:requestId`), not the 12,000,000-byte WebSocket frame. The browser measures the PNG before sending it, and the server enforces the same limit: exactly 50 MiB is accepted, one byte more is refused, and the editor stays open with the reason.
+  - **The host writes the file, never the agent.** It picks the name `<image>.<hash>.markup.png`, adds `-2`, `-3` for repeat submissions instead of overwriting, and refuses to write through links. Before writing, it rechecks under the lock:
+    - the image's hash and size;
+    - the directory chain;
+    - protected paths;
+    - turn authority, membership and cancellation.
+  - **The editor needs a screen.** Voice and no-grant turns refuse the tool, as does a host without a browser that can show the editor; nothing is written. Closing the editor returns "The user closed the markup editor".
+  - **Both chat backends register it** in their stable tool roster, after `request_image_mask`. `request_image_mask`, its 8 MiB cap and the general frame limit are unchanged.
+  - **The transcript shows a receipt:** the layer over the image placeholder, the marks, the notes, the size and both paths. A refusal is stated in the result's own words.
+
+  The images module's PNG, JPEG and WebP header reader now lives in `@schlessera/brain-common/internal/image-header`, so the server and the CLI read sizes with the same code. The module still exports it under its existing names.
+
+- 969a020: A GitHub comment's approval card now says who would post the comment and whether it goes on an issue or a pull request, when the host can verify each:
+
+  - **Who posts it:** the account the host's GitHub tools credential posts as. The host looks it up for that same credential and never shows one credential's account for another.
+  - **Where it goes:** the target's kind, read from GitHub for the card's own repository and number. This lookup asks the turn's data routing first, as a read does.
+  - **When the host cannot verify a fact:** the card shows "The host's GitHub account" and `owner/repo #number`, with no kind and no link. It never shows `@ghost` or a guessed kind, and the approval works as before.
+
+  These facts are only shown on the card. The approved content, the check that the approval was not edited, the tool's result and what the model sees are unchanged.
+
+  - **Wire and server SDK:** `tool_approval_request` and `PermissionRequest` gain the optional `display` field (`ApprovalDisplay`).
+  - **Kit:** `GitHubComment` in `preview` accepts no `author`, shows its whole draft and keeps the "Brain's draft · not posted" caption. `GitHubRef` accepts `kind: null`.
+
+- a94e8f0: A hosted sync whose pull changes `context/policies/governance.md` no longer fails every time until the upstream commit is reverted (#4256). It publishes nothing and opens a review of the incoming policy, which the owner approves or declines in the sync panel. Approving writes exactly the incoming bytes through the existing policy writer, and the next sync completes. Declining writes nothing. `POST /api/brain/sync` sends a new `policy_review` frame and ends with `reason: "policy_review"`, and `POST /api/brain/sync/policy/:turnId/:requestId` takes the owner's `{ approve }`. A scheduled sync opens no review and names the waiting change. Any other refused tier A change keeps its refusal, and the message now says to revert the upstream commit, or, for a policy file, to change the policy in chat.
+- 38f0903: Add host-clock `review.expired` to `/api/trust-settings/*` operation responses (`TrustOperation["review"]["expired"]`) and stop trusting browser `Date.now()` to classify trust-settings reviews as expired (#4432). A dispatched save now stays uncertain when the browser clock is ahead of the host or when an older host omits `review.expired`, until host evidence proves expiry or publication. Readable owner downgrades (`mutationAllowed !== true`) during `committing`, `uncertain`, or `receipt-lost` now drop private review bytes while preserving the receipt request ID so "Check save receipt" becomes available again when owner authority returns without replaying the save.
+- 69b51f1: The host now decides tool attribution for safety inputs. Its collector notes every tool name it observes under each tool-use ID of a turn, nested calls included, and the collection's end stores which IDs carried two names. Session safety history readers that opt in (`attribution=1`, or `includeAttribution` on `safety_read` when the server advertises `sessionSafetyAttribution`) receive `attributionUnknown` in the projection, and the safety review shows the action as unknown. Past 8 reused or 2,000 tracked IDs the whole turn reads as unknown. A turn never checked (from before this release, or ended by a restart) reads as before. The field is display-only and never changes enforcement. The client no longer infers attribution from its own transcript.
+- 8688349: Retain fetches proved refused before execution as audited attempts and exclude them from unresolved inputs. Safety history clients can opt into their explicit non-delivery state.
+- 797734a: Settings panes can use desktop width (#4538). Storage, Models, Modules and Skills are wide panes: they grow past the 720px column to a 1200px cap, and their grids stack by the pane's own width, one column below 560px and as many 260px columns as fit above it. Intros, help text, banner text and empty-state copy keep a 68ch reading measure. Models shows each model's picker switch beside its name, with the effort and billing choices below it. Appearance & input, Voice, Accounts, Security and Devices & agents are unchanged.
+- 2071c08: The Storage pane's "Available space over time" chart draws the server's storage events timeline (`GET /api/storage/events`, #4541) beside its own markers (#4548). Warning starts, severity steps, recoveries and ends, owner refusals and their resolutions, scope changes and maintenance runs appear at the server's times, each with its own words and tone, numbered in time order for the selected volume and tier so the event list matches the chart. An event both sources report appears once: a maintenance run is matched to its latest receipt by receipt id and phase, never by time, and a finished run is one marker. The timeline is read with history and continued with `since`; a kind the server paused is a note under the chart, not an error. An older host's 404, or any failed read, leaves the chart with its own markers and no error banner. A warning that opened before the host recorded events has no start marker, as #4541 records no start for it.
+- 2a0a73d: Settings › Storage is recomposed from the kit's storage components. One mono status line and an Alerts row head the pane; a banner appears only when a volume is Low or Very low; each capacity is a named volume card (never added together) that selects the "Available space over time" chart, with one dashed line per qualified window and the exact endpoints behind "Measurements behind this chart". "What's using space" shows the map and the ranked list side by side, stacking when narrow, with an All · Brain · App · Operator switch; unknown sizes are `?` rows, and a hard-linked alias is listed as "Shared · counted once". "Find large files" is the pane's one primary button and switches that section into a filter mode with its own focus and announcement rules; Back to overview asks before discarding a selection. The review, removal, receipt and Undo journey is unchanged. Maintenance is a "Free up space" tool list, and every caveat the old pane printed inline is in "About these numbers". The "Use list only" switch is removed: the list is always present.
+- 7205b47: A turn the host itself stops is no longer reported as "Turn timed out", and the tool it interrupted no longer reads as the user refusing it (#4565). When the host stops a turn because it could not record the turn's safety checks, its changes, an approval's outcome, the chat's inbox shares or its network requests, the turn's Activity run ends as an error naming that cause, its cancelled result carries `outcomeDetail: "host_stop:<cause>"` and its status says "Stopped by the host". The conversation shows a "Stopped by the host" notice that says why and what to do next, and the interrupted tool shows that the host stopped it. The model still receives the runtime's tool text unchanged. A host stop no longer records a timeout; the host's time limit still does.
+- a253eee: Keep the device screen awake during all dictation modes and live voice conversations using the Screen Wake Lock API (#5007).
+
+  - **Shared controller.** Added `createScreenWakeLock` in `packages/ui-react/src/voice/screen-wake-lock.ts` to request `navigator.wakeLock.request("screen")` when visible, re-acquire on `visibilitychange` return, release sentinels that resolve after cancellation or a newer generation, and degrade silently when unsupported or rejected.
+  - **Dictation.** Moved wake-lock ownership from `DeepgramClient` into `useDictation` / `dictation-capture`, covering Deepgram, Gemini Live, Web Speech, and custom registered ASR clients while listening and releasing on Done, Cancel, silence timeout, provider-ended stop, auth-lock, superseded start, and unmount.
+  - **Live conversation.** Held the screen wake lock in `createConversationClient` while a started conversation is active (including across Mute and transient reconnects), releasing it on Leave, dispose, principal change, disclosure/persona invalidation, and stopped/failure transitions.
+
+- ee281ee: A chat's policy state is a disc at the top-left of the transcript, and every review happens in the one panel it opens (D59, #5095, #5096, #5097). The disc shows normal policy, inputs to review (with a count), recording, restricted for this chat, unknown and Strict at every width, including from 1280px beside the Sessions pane. The panel says why, what a restriction does, lists every input waiting for review oldest first (including inputs no tool step draws), and has the accepted history, the chat's Governed or Strict profile and its limits, a link to trusted sources and what the record covers. Accept reviews one input at a time through the same request as before, with an in-place confirmation and the optional future-origin rule review; focus moves to the next input. Show in chat opens the message window as far as the input and focuses its step. A tool step's shield stays as a mark and opens the panel at its inputs; its own popover is gone. The safety summary is no longer the first row of the transcript, the profile and limits leave the model picker, and the wording is "Accept" and "Accepted by you" instead of "Mark as safe" and "Marked safe by you". The wire verdict is unchanged.
+- 1c4936d: Voice and audio no longer leave timers, handlers or microphones behind, and none of their failures escapes uncaught (#5264). In a live conversation, ended utterances share one finalization timer that serves each at its own two-second deadline, so a quick second utterance no longer orphans the first one's timer and muting or stopping always clears it. The reply audio queue reports more audio than it may schedule to the conversation, which stops speech as it does for an unplayable chunk, instead of throwing out of whatever opened the floor; a flush stops every source even when one refuses, and a refused resume or close of the audio context is not left unhandled. Deepgram dictation fails the take with a network notice when its socket has not opened within 10 seconds or more than about 1 MB of audio waits for it, and on a recorder error; a stopped take detaches its socket and recorder handlers, so no late result, error or close reaches it. Browser speech recognition clears Done's wait bound once the wait ends and detaches its handlers when the take ends. A recording on the device releases the microphone at most 3 seconds after it is stopped, even when the recorder never reports that it stopped; such a recording ends as interrupted, since its last chunk may be missing. For the exported `startLocalCapture`, `LocalCapture.stop`, `LocalCapture.ended` and `LocalCaptureSink.end` now settle at most 3 seconds after a stop, with the reason `interrupted` and no later chunk handed to the sink when the recorder never reported its stop (integration contract, package API: local capture stop deadline).
+- 35217d2: Support user-approved Apify Store Actors with once, persistent Actor approval and denial, scoped revocation, and module-facing availability checks. Share observed and estimated Apify costs across Actors and overall budgets, including platform/transfer estimates for catalog-only requests, retain provisional terminal billing liability, and scan arbitrary Actor inputs and dataset output for credential extraction.
+
+  Breaking before 1.0: existing exact-build `actor_grants` no longer admit runs and are not migrated into broader Actor approvals. Approve each Actor again using the new Actor-specific choice. Qualification-profile input/site/output restrictions and the legacy result item/byte truncation settings no longer gate approved Actors. The maintainer ruling is recorded on #3580.
+
+- 248f512: Apify gets one owner section in Settings › Accounts › External services: the provider and charged account, Catalog search and Running Actors modes, approved Actors, the effective limits and today's spend, inline on desktop and a drill-in on phones. Every control proposes the change through the existing policy-change review and changes nothing until the owner approves that exact diff; a lost answer is reconciled, never resent. The Actor run approval shows the exact Actor, build, profile, what is sent where, the charged account, the cap and anything not covered, with Allow once and Deny only. Apify spend appears beside inference in turn cost details and in Activity, as an upper bound until settled and as unknown rather than $0 when it cannot be read; after a local Stop an unconfirmed remote abort stays visible until the host settles it. Internal `GET /api/apify` adds `policy` and `spend`, and two owner routes, `POST /api/apify/policy` and `POST /api/apify/policy/:turnId/:requestId`, carry the edits.
+- c82e30a: Show host-owned safety triggers beside their exact tool entries, with honest turn-event fallback, accessible persistent details and owner-only individual review. Keep B/C restricted after reviewing A, retain historical human verdicts, and never replay decisions or replace newer live evidence with a receipt. Add opt-in durable tool correlation while preserving older readers' strict sidecar shape, continuing the approved pre-1.0 change to unconditional restriction.
+
+  Keep last-read safety evidence visible and read-only during reconnect, preserving reading position while requiring a fresh complete snapshot before review controls return.
+
+  Keep safety hints and persistent details on the named anchored-popover layer beneath navigation and destination panels.
+
+- a3395c4: Record client-monotonic turn frame-arrival timings once after host cleanup sends its final idle. Store the first owner-authorized report separately and join it onto lifecycle reads without modifying completed host records. Disconnects and lost reports leave only the measurement absent. Receipt transport has its own bounded routing and rate budget, malformed stored samples degrade only their own measurement, and existing Activity store implementers need not provide receipt support.
+
+  Capture composer Send before snapshot-save waits, retain early lifecycle arrivals, and meter before JSON decoding. Final host idle follows cleanup; it does not wait for a timing commit. Preserve unknown server timing fields and surface stored corruption even after embedded NUL bytes.
+
+  Keep lifecycle timing persistence off the turn's idle path. Only the client that actually dispatches a request may report its saved Send timing. Correlate queue-start announcements before backend identity, read lifecycle snapshots with their sequence consistently, and validate the original stored receipt byte length. Older Activity store implementations remain supported.
+
+  Determine receipt eligibility from in-memory cleanup state without lifecycle I/O on idle. Defer receipt storage behind the turn's persistence queue off the turn path so successful file-backed commits cannot lose their client report. Disqualify a shared request acknowledged before local dispatch, and enforce owner/duplicate and revocation checks while deferred.
+
+  Keep consistent Activity read snapshots off the application writer turn, so even an empty stream pump remains responsive while a file-backed write is pending.
+
+- 7e861bd: Review one finalized trigger with optional future origin or tunnel trust. Show exact policy changes, keep recipient permission independent, and preserve publication/verdict receipts across retries and partial completion.
+- f3490fb: The composer's draft status is now a compact indicator beside Attach, replacing the line under the field (#3155). It shows success only once the host acknowledges this exact text with every attached file. Otherwise it shows that the draft is saving, waiting for an upload, offline, unconfirmed, failed or refused. Its tooltip and details carry the facts, with Compare drafts, Open other version, Open Storage, or Check again, which reads the draft once and never saves it. After a reload, a file that was still uploading is named in a dismissible notice instead of coming back as a chip. `BrainUiConnection.drafts` gains `checkSave(draftId)`.
+
+  The kit `Composer` gains an optional `status` slot beside the attach trigger. It is a 44px box that keeps the field's height.
+
+- 1f5c6eb: **Generic composer files (#3155, first slice).** When the host advertises `capabilities.composerFiles`, the composer offers an unrestricted **Files** source with no format allowlist. Desktop shows one Files… action and paste-or-drop guidance, without Photo library or Camera. Phones keep Photo library and Camera beside Files. Picked, pasted and dropped files that are not images upload unfiltered to `POST /api/drafts/:draftId/files`, and the host decides what each one is. Images keep their existing processing.
+
+  - **Chips say what is known.** A chip shows waiting, uploading, waiting for connection, `checking upload…` (no answer yet), upload failed, or the host's refusal (too large, no space). A stored PDF or text file reads `not read yet`. A file without a reader reads `no reader here` and can still be sent. A rejected track reads `not a usable track`.
+  - **Lost answers.** A lost answer is uploaded again with the same idempotency key, once automatically on reconnect or with **Upload again**. It never stores a second copy and is never reported as not stored.
+  - **Saving and sending.** A stored original becomes part of the draft. It is saved as a `fileIds` binding and reads as saved only once the host acknowledges that revision. Send holds while uploads or that save are pending, then sends `attachmentRefs` with the acknowledged `draftRef`.
+  - **Sent messages.** A sent message lists its originals by name, kind and size, with no claim about which contents were read.
+  - **Older hosts.** A host without `composerFiles` keeps the previous menu and the tab-only track queue.
+  - **API.** `ChatMessage.attachmentFiles?` is additive.
+
+- b77987a: On a host with composer files, a picked, pasted, dropped or camera image is now uploaded as its exact original through the same route as every other file (#3155). The host's detection names it an image, and the composer derives the inline frame from that original, as before. Sent with the message, the frame names its original (`ChatImageAttachment.fileId`), so the agent gets the image to see and the real file to open, charged once. An image past the per-message frame budget, or one no frame can be made of, is sent as its original only and says `not shown inline`. Image originals bind to the draft like other files, so a draft with images now sends through an outgoing snapshot and comes back after a reload. Legacy draft images of existing drafts, and every image on a host without composer files, keep the old inline path. A sent image's row makes no claim about reading.
+- b6c330a: The composer has one mic for both voice modes (#3693). Tap it to dictate, as before. Hold it for 0.6 s and the ring fills, then the live-conversation Start sheet opens, with a light haptic where the device supports one. Releasing earlier is a tap, and moving off the mic cancels the hold. Nothing is captured during a hold: no microphone, voice-service connection or history read starts until you pick dictation or press Start. On a keyboard, Enter or Space on the mic dictates and Shift+Enter opens Start; screen readers get a "Talk live…" action. Where live conversation isn't set up, the ring still fills and a notice explains instead.
+
+  The attach menu no longer has a "Live conversation" row, and the paperclip's name is back to "Attach — photo, camera, files". The offline "Record on this device" mic has no hold.
+
+  In `@schlessera/brain-ui-kit`, a `Composer` whose `micControl` comes and goes now updates its field's margin cleanly. Before, removing `micControl` left the textarea without a bottom margin, and React warned about mixing `margin` and `marginBottom`. The field draws the same pixels as before.
+
+- a12515e: Sends are durable outgoing snapshots on a host that keeps them (#3155). On a host that advertises `composerFiles` and `sessionDraftLimits.maxOutgoingSnapshots`, Send writes the message as a snapshot in the same save that clears the composer. A message whose files are still uploading is held and sends once, when they are stored. Held, returned and unconfirmed messages appear as bubbles in the transcript, each with its own status and actions: Cancel, Edit, Delete…, Check, Send again, and Send for a hold restored after a reload, which never sends by itself. A chat holding ten of them refuses another Send and sends nothing. Your text stays in the composer, with a notice and a Show button, and Cancel and the other actions keep working. The notice clears once a slot is free. When another tab or device frees it, the client finds out by re-reading that chat's drafts every 15 s while the notice shows and the tab is visible, and at once on focus, reconnect and hello. `BrainUiConnection.drafts` gains `resendSnapshot` and `sendPaused`.
+
+  `StatusIndicator` gains an optional `announce` prop. `false` renders no live region, so a consumer that announces the change itself isn't spoken twice.
+
+- 4d37694: Sent composer originals now show what the agent read of them (#3155). A sent row reads `not read yet`, `read p. 1–3`, `read`, `partly read p. 1–3`, `read stopped at 1.0 KB`, `no text found · may be scanned`, `couldn't read: password-protected` or `damaged file`, `couldn't read`, `original changed since sending`, or `no reader for this kind of file`. The state comes only from the host's read records (#3589): a session's records are fetched when its view opens and after each reconnect, and each new read updates its row from an `attachment_read` frame. Pages read across several turns are combined. Until the host's records arrive, and on a host without `attachmentReads`, a row claims neither "read" nor "not read yet".
+
+  `BrainUiClient` now declares `attachmentReads` in its `client_hello`, so its consumers can receive `attachment_read` frames. `serverMessageSchema` already parses them.
+
+- 96ba8a7: Dictation now happens in the voice field, and the dictation sheet and review card are gone (#3694). Tapping the mic replaces the composer with a compact field. It first shows "Connecting" and "Not listening yet", turns amber with "Listening" only once the microphone is open, goes quiet when nobody is speaking, and shows "Finishing" while the last words arrive. The field always says where the words go: "to Google Gemini", "via Deepgram", "browser speech · audio goes to Google" in Chrome, or "browser speech · sent by your browser" elsewhere. The ✓ ends the take, and so do 30 seconds of silence.
+
+  What you said goes straight into your draft as ordinary editable text, with the caret after it, and nothing is sent until you press Send. The mic then reads "Dictate more" and adds the next take after the words already there. The first take to a service shows a "Start dictation" card naming where the words go, before anything is requested or the microphone opens. For Google Gemini it says the audio isn't kept; for Deepgram, browser speech or another service it says that service's own retention policy applies, since this app can't verify it. If storing that acknowledgement fails, the card shows again on the next take. A refused microphone shows "Microphone is blocked". A take that stops early shows "Dictation stopped" with the words it kept, which are already in your draft, plus Try again and Dismiss. When no dictation service is chosen, or the saved one is gone, a card points to Settings.
+
+- 8752570: Choose the dictation service in Settings › Voice (#3709). The new Voice pane, between Models and Accounts, lists every dictation service the host registered and saves the brain-wide choice the moment one is picked, with **Clean up as I speak** (on by default) for services that support it. It shows a single service without a choice, says when dictation isn't set up, marks a saved service the host no longer has as unavailable, reverts a failed save with **Try again**, reloads a choice changed on another device, and is read-only for non-owners. Opening or saving Settings never opens the microphone, requests a session or calls a provider.
+
+  The mic is named for the service the next take goes to ("Dictate · Deepgram"). The first take to a service on a device shows where its audio goes, with **Cancel** and **Start dictation**, before any session request or microphone access; the acknowledgement is stored on the device. A take is bound to the service it disclosed: a default saved meanwhile applies to the next take, and a session for any other service is refused. With nowhere to send audio, the sheet says so and offers **Open Settings**, without falling back to another service. The listening sheet reads "To <service>".
+
+  Saved recordings are confirmed for the effective service when it can transcribe them; otherwise the tray offers an unsaved choice among the services that can. The upload names the confirmed service. `RecordingStore.transcribe` accepts that provider id as an optional fifth argument; a retry refused for naming another service keeps the recording and says why. The kit `Composer` adds `micTip` to show the mic's name as its pointer tooltip, and `micUnavailable`, which draws the mic disabled (`aria-disabled`) with the reason as its description and tooltip; the composer uses it when the host registers no dictation service.
+
+- f036133: A question whose turn ends before it is answered no longer loses what the user had entered, and a turn that hits the host's time limit now says so (#3356). The ended card keeps its draft and says the turn ended or timed out. Its Submit sends nothing to the ended request; it keeps the answer on the card as Not delivered. Send as message is the only way to send it, as one ordinary new chat message carrying the question and the answer, and it is offered once. The host's turn limit is unchanged: it is still a hard elapsed-time limit, and the time a question waits for the user counts against it. When it ends a turn, the cancelled `result` now carries `outcomeDetail: "host_timeout"` (`HOST_TIMEOUT_OUTCOME_DETAIL`) and the `status: cancelled` carries `detail: "Turn timed out"`, and the conversation shows a "Turn timed out" status. The Claude runtime's own stop notices, "No response requested." and "API Error: Request was aborted.", no longer replay as the agent's reply. They arrive as the new `SessionHistoryMessage.runtimeNotice` and are drawn as a short turn status. The same words written by the model or the user stay their text.
+- edf1a3b: Enforce prospective exact-origin and explicit-tunnel source trust with separate restricted-recipient permission. This pre-1.0 semantic break lets qualified future inputs avoid unresolved triggers while retaining their historical rule, policy hash and revision. Removing a rule fences active admissions and interrupts trusted input streams; repository trust remains unavailable. Existing triggers, independent controls and provider history are preserved.
+
+  Bind pending Network approvals to actual transport identity and record the hash of freshly verified valid policy bytes even when trust rules are unchanged.
+
+  Enforce canonical bracketed IPv6 tunnels, retain last-valid live trust on bounded policy read failures, and prove DNS subdomains cannot inherit parent trust.
+
+  Classify live trust observations consistently: stable invalid or unreadable policy retains last-valid rules with an error, verification races fence, and unchanged chunks use metadata generation checks instead of full policy reads. Refresh rechecks after its durable write.
+
+  Normalize all transport host identities, recheck send authority on every HTTP write/end and tunnel chunk, and retain explicit recipient approvals independently of source trust.
+
+  Validate complete trusted admission variants on the wire, avoid absent-approval and unchanged-stream evidence scans with live change counters, and let independent readers recover after projection publication races.
+
+  Record unmatched source hash and revision from the same live snapshot used for matching, and display IPv6 provenance with bracketed authorities.
+
+  Preserve absolute DNS authorities during resolution/dialing separately from comparison keys, and retain the version-1 detector ID contract while strictly validating admission evidence.
+
+  Cancel queued turn-start trust refreshes with the turn signal, and distinguish budget, safety and unavailable charge results across proxy, inference/provider relays and managed reference acquisition.
+
+  Revalidate only an active input’s admitted source rule across trust revisions, unify source revocation audit/safety results, and reject invalid byte counts before either charge counter changes.
+
+  Retire source-rule instances durably across independent publishers, preserve typed commit/charge failures on managed streams, and classify post-write source revocation identically to notification and send fences.
+
+  Allow HTTP and tunnel completion exactly at the byte ceiling while preserving terminal safety checks and refusing bytes beyond it.
+
+  Separate preparation byte charging from dispatch notification and contacted-host grants, classify initial recording loss as unavailable, and preserve historical IPv6 session grants through canonical host lookup.
+
+  Capture one immutable typed refusal per egress operation before abort, preserve it through every caller and audit record, and fence outward exemptions with the active call-classification generation.
+
+  Guard the concrete proxy lifecycle through pending, admitted, dispatched and terminal states; distinguish exhausted new dispatch from exact-cap stream completion, fence closed wait continuations, and release all per-operation admission keys after terminal evidence.
+
+  Validate destination provenance through the wire schema before durable writes, cancel every upstream cleanup/request with its operation and deadline, and preserve unavailable classifications through repeated inference admission.
+
+  Capture relay error causes before terminal signal cleanup, preserve failed versus cancelled receipts and statuses across every response path, and release caller listeners from every operation termination path.
+
+  Preserve provider cancellation reasons, fence sends after preparation observers, and meter Files cleanup response headers.
+
+  Keep provider receipt status as upstream evidence and fence buffered response release at EOF.
+
+  Share relay response metering and EOF fencing across normal, Files, redirect and cleanup paths.
+
+  Separate preparation from actual dispatch facts and fence streaming delivery in the same synchronous handoff.
+
+  Fence upstream HTTP request construction and prove in-place selector edits retire source instances.
+
+  Require remaining allowance on every governed web/relay route and debit received overflow consistently across proxy and relay traffic.
+
+  Preserve ordinary upstream-failure classification for synchronous transport handoff errors.
+
+  Meter raw proxy header pairs and all observable Fetch headers before forwarding filters; clarify the conservative HTTP wire bound.
+
+  Publish dispatched exposure and contacted-host grants only after the transport constructor or fetch call returns successfully; synchronous construction failures remain upstream failures without granting recipient permission.
+
+  Bind recipient receipts to the final dispatch authority and share verified, bounded admission validation between durable ingestion, projection and history, including retained provenance after pruning.
+
+  Meter relay worker request headers before filtering and cover upstream credential/header growth with the same shared head meter.
+
+  Add remainingBytes as an optional SDK route reader, preserving older operation-only routes with a documented 32 MiB per-request compatibility ceiling; host builders require it internally. Meter informational HTTP response heads before the final response.
+
+  Require a confirmed durable occurrence before trusted dispatch; false or failed source writes refuse the affected operation as recording unavailable, including permanently restricted turns and legacy recorder adapters.
+
+  Keep an approved connection valid across the occurrence and initial collection writes of every peer admitted under that same Network card. Independent evidence still fences dispatch. Restore safety-changed 403 for peer recorder loss or independent pending input while preserving operation-specific recorder-unavailable 503. Preserve the fixed inference refusal wire message and its stored-history classification, keeping detailed causes in host-only denialReason. Document all optional egress receipt fields.
+
+  Preserve a committed explicit session recipient grant across later input without relaxing the first-dispatch fence. Keep outward callback payloads compatible and align peer-loss audit/status assertions and received-header byte-cap expectations with their contract.
+
+  Keep shared-card peer admissions usable with the real governance writer: exclude only their exact owned local/durable pending reservations from approval freshness and recording-availability fences. Independent pending input, recorder failures and capacity remain enforced; global safety projections and history remain unchanged.
+
+  Preserve typed refusal causes through session-binding settlement: revoked authority answers 403 safety_changed, an aborted wait is cancelled, and genuinely pending/failed/missing binding remains 503 unavailable. Native Pi credential-error assertions follow the existing 502 failed-attempt contract without changing the relay.
+
+- 723280e: Add Google Gemini 3.5 Transcribe Live as a built-in dictation provider (#3708). `GEMINI_API_KEY` registers it as the selectable dictation provider `gemini`. A key never makes it the host default: it is used through `VOICE_PROVIDER=gemini`, a saved Voice-settings choice, or as the only registered provider, and Deepgram stays the host default when its key is set. The Deepgram and browser-speech built-ins now also disclose a `label` and `destination` in `GET /voice/providers`. The key stays on the server: each take mints a single-use ephemeral token whose constraints lock `gemini-3.5-transcribe-live`, text output and the transcription config (SMART by default, the brain's keyterms as vocabulary, at most 100 terms of 64 bytes). Any mint failure is the session route's 500 `{ error: "Gemini dictation session failed" }`, with neither the key nor Google's text. The browser's `gemini` client streams 16 kHz mono PCM16 in 100 ms frames, resampled from the hardware rate, with bounded pre-setup buffering, handshake, upload backlog and Done drain; interim text replaces the partial and each final commits once. Gemini cannot transcribe saved recordings. Live conversation's microphone capture now shares the same worklet and resampler, unchanged byte for byte.
+
+  The server requires `label` and `destination`, when supplied, to be nonempty strings, and `runSpeechProviderContract` checks the optional SDK fields' types and that a SMART provider mints for both modes. Keyless tests prove protocol and resource behaviour only; acceptance by Google, accuracy and latency are qualified separately.
+
+- a3395c4: Replace new turns' per-file history of covered writable Git checkouts with one code-changes receipt; ignored files and intermediate versions are no longer retained. Retain legacy history and note before-images, and add endpoint preview and owner-confirmed checkout revert. In-brain checkout capture has a 16 MiB content ceiling; managed checkouts retain the pool allowance.
+- a3395c4: Restrict new governed history to omit the root disposable index family and its publication copies entirely: no change rows or turn byte charge. Existing metadata-only history remains readable. Index updates record generation, duration and outcome in host Activity, with independent maintenance and output storage bounds.
+
+  Governed workers keep direct index writes. Each observation bounds the current index family and publication copies at 4 GiB independently of retained turn bytes, pausing with `index_capacity` above it. The existing one-time continuation doubles only that ceiling. Optional fields preserve older clients' enum parsing. Early Activity receipts survive backend startup, cancelled updates are named, and separate credentialed refreshes retain their causing turns.
+
+  Independent scope grants cannot bypass one another; the prompt names the index ceiling Continue raises. SQLite exhaustion has the named capacity outcome, revert refreshes and queued shutdown cancellations keep their causing turns, and early receipts reach resumed-session subscribers.
+
+- 47a345b: `historyCoverage` on `conversation_opened` and `LiveConversationSession` gains an optional `includedMessages`: how many prior chat and spoken messages the live startup context actually carried (completed results and gap markers are not counted). The server reports it for both built-in engines, and the live conversation's inline chat notice now reads "Started with the last {n} messages · Details", keeping the coverage-state wording for older hosts that omit the count. The count is host-only display data and never reaches the voice provider (#3699).
+- 47a345b: Live conversation now draws its state in the tall voice field from `@schlessera/brain-ui-kit` (#3699). The field's colour, meter, icon and one word say who has the floor (Connecting, Listening, Thinking, Working, Speaking, Needs your tap, Muted, Reconnecting), with the service and the connected time beside it, and Mute, Interrupt and End sit on its raised controls. Interrupt is enabled only while a reply plays. A failure that withdraws capture shows "Live conversation stopped" with the client's reason, and Start again reopens the disclosure. Nothing stacks above the field any more: its body shows one message at a time (a held draft, then the tap-only refusal line, then reply audio off, then the client's notice), a held draft reads "Draft · not sent yet" with Send now and Discard draft in the controls row (taking Interrupt's place unless brain is speaking), Recover reply audio stays in the row while reply audio is off, and waiting for voice readiness reads "mic off". Incomplete startup-context coverage is an inline notice in the chat at the start of the live section, and background tasks leave the field for the chat. A blocked microphone now says to allow it, then Start again. The two diagnostic status lines ("● Listening · mic on", "Connected · chat: ok"), the provider-code details button and the Mute mic, Stop reply and Leave voice buttons are gone. The conversation client exposes its capture intent (`capture`: `idle`, `listening`, `muted` or `stopped`) and display-only meter readings (`levels()`); neither changes capture, recovery or permission behaviour.
+- 692244a: Hygiene review in Actions now decides media files (#2782). A media card shows the file with a small preview, its size, type and probed dimensions, which notes use it and which conversations link it, and offers Persist here, Persist with a broader rule…, Move to a final location…, Keep a permanent copy… and Delete…. A choice that isn't available stays listed with its reason. Choosing one starts a preview of exactly what will change: rewritten links, the config entry, the two copies a kept copy leaves, or a broader rule's current matches, which need your approval. Only the latest preview can be applied, and `a` applies only a current one. Leave pending (`l`) skips the file for this pass and still counts it. After a change, the receipt stays above the next file with Undo…. Stale, refused, busy, partial and interrupted outcomes are each stated, with focus on the control that recovers.
+
+  Images load when the card is shown. A scratch video or audio file, and a file over the size limit, wait for Load preview. A file too large for the files route shows no preview at all. The pass summary reads `Media awaiting review: N · M set aside · K kept as a copy`.
+
+  `createBrainApi`'s `hygienePreview(request, signal?)` now resolves to `HygienePreviewResponse`, and the new `hygieneMediaUndo(journalId)` undoes a confirmed media effect. In the inbox store, a `deferred` or `kept` outcome now settles a decision as success instead of as not applied.
+
+- 185f04c: Stabilize tainted-destination network approval cards, add scoped network approvals (`once`, `origin`, `session`), report truthful approval expiry attribution, and ship dedicated network approval UI components (#4966, #1763, #3595, #4967):
+
+  - **Protocol & SDK (`@schlessera/brain-ui-sdk`)**:
+    - Add optional `approvalUpdates`, `networkApprovalScopes`, and `networkGrants` capability flags in `client_hello` / `server_hello`.
+    - Add optional `revision`, `origin`, and `network` (`NetworkApprovalOffer`: `transport`, `scheme`, `host`, `port`, `scopes`, `managedReference`, `suspendedGrant`, `classes`) on `tool_approval_request`; optional `revision` and `networkScope` on `tool_approval` / `tool_denial`; optional `expiryCause`, `networkScope`, and `grantedByGrant` on `tool_resolution`; and the `network_grants` server frame (`NetworkApprovalScope`, `NetworkApprovalOffer`, `NetworkGrantView`, `SessionNetworkGrantsResponse`, `ServerNetworkGrants`, `ToolResolutionExpiryCause`).
+    - Export `NetworkCardController` on `@schlessera/brain-ui-sdk/server`.
+  - **Host & HTTP (`@schlessera/brain-ui-server`)**:
+    - Keep `toolName: "Network"` taint cards open across further occurrences of already-shown classes and healthy `recordingPending` writes, update in place with a new `revision` and arming window on new taint classes, reject stale/arming replies, and withdraw orphaned connections with `operation_cancelled`.
+    - Distinguish `timeout` and `cancelled` (`host_stopped`, `safety_changed`, `turn_ended`, `operation_cancelled`, `grant_storage_failed`, `cancelled`) from explicit user `denied` on `tool_resolution`, Activity spans, and roadblocks.
+    - Enforce `once` (single connection, excluded from `contactedHosts`), `origin`, and `session` grants (suspended on new taint class, never bypassing `network.deny`, voice restrictions, or managed GitHub acquisition `once`-only isolation).
+    - Mount `GET /api/sessions/:id/network-grants` and `DELETE /api/sessions/:id/network-grants/:grantId`, and record `network_grant` and `network_grant_revoked` governance events (plus optional `egress_connection.approvalScope`).
+  - **UI Kit & React (`@schlessera/brain-ui-kit`, `@schlessera/brain-ui-react`)**:
+    - Add presentational `NetworkApprovalCard` and `ApprovalStack` components and Storybook stories in `@schlessera/brain-ui-kit`.
+    - Wire in-place revision updates, arming-window protection, sending-before-resolution state, origin grouping, standing grant revocation bar, and truthful expiry receipts in `@schlessera/brain-ui-react`.
+
+- 223ca15: Add bounded authenticated read-only session-safety sidecars, revisioned replay,
+  scoped snapshot cursors and conservative client recovery. Preserve immutable
+  occurrence/verdict IDs, explicit coverage and provider conversation bytes.
+  Pin collection membership through paging and subscription, resync on adoption,
+  preserve aggregates across duplicate deliveries and include supported Apify evidence.
+  Invalidate unqualified reads when local pending input or recording loss changes
+  without a committed evidence revision.
+  Publish the named safety-store type used by generated React declarations.
+  Review and Settings mutation capabilities remain unavailable; this slice does
+  not activate the separately ruled pre-1.0 G6 admission semantic break.
+- b1843c5: The cut-off tag and the live-conversation end divider now survive a reload (#3729). `DialogueEvidence` gains two additive kinds: `voice_interruption`, retained when the voice service reports that it stopped a reply (with the reply's `outputId` when the service names one), and `voice_end`, retained when you end a conversation, with its start and end time. ui-server writes both on its existing dialogue path. Neither enters the voice service's history.
+
+  The chat now draws both marks only from that retained evidence, so a live chat and the same chat reloaded look the same:
+
+  - A reply shows the "cut off" tag only when a retained interruption names it. A reply with no recorded interruption never shows it.
+  - The end divider shows the retained duration. Pausing, a lost connection or a voice service that closes does not end a conversation and draws no divider.
+
+  A client from an earlier release refuses a dialogue page that carries the new kinds. Update the client together with the host.
+
+- 70970e4: Add Security settings for exact origin and opaque tunnel source trust and separate data-sending permission, using protected exact-byte owner review. Show repository scopes as disabled/unverified until enforcement is available. Authenticated callers can read sanitized trust facts without gaining mutation authority; older hosts remain read-only.
+
+  Recheck live read authority after waits, discard private reviews on owner loss, recover expired prepared reviews, and prevent refreshed drafts from restoring revoked permissions or removing replacement rules.
+
+  Keep editor transitions explicit, clear drafts after denied reads, allow leaving unknown outcomes, recheck enforcement on writes, preserve unchanged selections using observation-only rule instances, and refresh enforcing policy facts with trust settings.
+
+- 18a0ba3: Register multiple dictation providers, discover their destinations and capabilities,
+  and persist an owner-controlled default with revision checks. Bind session minting
+  and saved-audio uploads to the explicitly disclosed provider, and reject retries
+  that change a receipt's provider. Preserve bodyless clients and legacy by-value
+  registration while exposing additive protocol types and client helpers.
+- 4c62d4d: Spoken turns in the chat now use the voice kit's marks (#3700). Recognized speech is your spoken turn, with the amber mic. A voice reply is brain's, with the teal speaker. A dictated or reviewed voice message also carries the mic inline, in place of the header badge. Typed and legacy turns stay plain.
+
+  - While live recognition is still updating, your turn shows the outlined bubble and cursor. Restored text never does.
+  - A fragment is dotted as uncertain only when the service reported a calibrated confidence below the client's 0.9 review threshold. That evidence is retained, so a reloaded chat shows the same marks.
+  - No reply text is dimmed as unplayed, because the client does not know which words the played audio carried.
+  - When a live conversation ends, the chat shows the end divider with its locally observed duration, in place of "Voice ended".
+  - The "Recognized speech" and "Voice reply" headers and the "Original discussion position unknown" line are gone. That evidence stays in the transcript details.
+
+- 5b00663: Turn journal summaries add an optional `keptFiles` count: the distinct paths whose content, steering, policy or workspace change the journal retained. Metadata-only index entries, ignored paths and `other` entries are excluded; `changedFiles` keeps counting every observed path. The collapsed receipt now names retained files, so a turn that only refreshed the search index reads "0 changed files". A partial journal's count reads "At least …", and a summary recorded before this field names its recorded entries ("1 entry recorded") rather than files.
+- f7eb0e4: Files can mark a file untrusted (#2673). The viewer toolbar gains `Mark untrusted` between Copy path and Share. The owner sees a pressed `Untrusted: clear mark` control, and every reader sees a purple `untrusted` cue on the file and its tree row. A `Marked untrusted` list replaces the disabled `Untrusted only` filter: the owner's list shows retained marks on moved or deleted files, and readers see only present files they can open, with no marker identity. Every change waits for the host's reply. Races, refusals and uncertain replies use the approved copy, and focus follows the approved table.
+
+### Patch Changes
+
+- 2158875: A passkey-only login screen no longer starts the passkey autofill ceremony. That ceremony attaches to the password field's autofill, and a passkey-only screen has no password field. Every load used to spend one of the host's ten login-options requests per minute, leave an unused challenge behind and log a `[passkeys]` warning, so a few reloads could lock out the "Sign in with a passkey" button. The button works as before, and screens with a password field still offer the passkey in its autofill.
+- cc10821: Android back now closes an open panel instead of leaving the app. The phone destination drawers (Sessions, Files, Settings), the Settings and Files panes from 900px, and the dictation field each take a close request (Escape, the back gesture) through one shared `CloseWatcher` helper, close once and return focus to their opener. Where `CloseWatcher` is missing, Escape still closes them. A modal opened over a panel still closes first. A dictation take that is finishing, or a panel that cannot be dismissed, ignores the request. Escape in the share menu or the passkey rename field inside a panel now closes only that menu or field.
+- c2870f8: A streaming answer no longer re-parses its whole text on every frame. Each top-level markdown block now parses on its own, and a finished block is skipped while the answer grows, so only the growing last block re-parses, and its re-parse is deferred behind input and scrolling. Appending to a 24 KB answer went from a 23 ms median render to under 3 ms (desktop). What renders is unchanged. A text holding a link reference or footnote definition, or an HTML block that may contain blank lines, still parses whole, as does a single long growing block.
+- 9dcb03d: Voice is announced and keeps keyboard focus in the assembled app (#3701).
+
+  - **Announcements.** The dictation and live field's state label is a polite live region. A blocked microphone (D7), a dictation that stops (D8) and a stopped live conversation (L9) are announced assertively, and so is what to tap when an approval is pending (L6). A change to the Start card's notice is announced politely, without moving focus.
+  - **Focus.** Ending a live conversation, by End, Close or Escape on the Start card, returns focus to the composer's mic instead of the text field. A live control that is disabled or removed while focused (Interrupt once the reply stops, Mute while voice gets ready, Send now after sending) passes focus to Mute, or to the first control still usable, instead of dropping it to the page.
+
+- 4c541ad: The chat's GitHub components can load what a GitHub tool result left out without putting it in the model's context (#3796). Two internal routes serve it to the chat's owner account only, for an issue or pull request a GitHub tool result in that session returned: `GET /api/sessions/:id/github/:owner/:repo/:number/:part` pages its `comments`, `reviews`, `review-comments`, `commits`, `files` or `checks`, at most 30 items a page with a cursor, under the dedicated `BRAIN_UI_GITHUB_TOOLS_TOKEN`; and `GET /api/sessions/:id/github/avatars/:login` serves the avatar of a user in those results from the brain's own origin, fetched without credentials, accepted only as PNG, JPEG, GIF or WebP by its bytes within a byte and pixel cap, and kept in a bounded in-memory cache. Every direct link passes `githubDirectUrl` or is `null`. Failures are typed, and a spent rate limit names its reset time. Nothing either route serves is added to the conversation, journaled as turn input or recorded as taint. The SDK adds the page, item and error schemas; ui-react adds the internal `fetchGithubDetailPage` and `githubAvatarUrl` helpers.
+- cc326cc: Hosted chat turns can read GitHub issues and pull requests through two new host tools, `brain_github_issue_read` and `brain_github_issue_search` (#3797). They are in every interactive session's fixed roster on Claude (`mcp__brain-ui__*`) and pi, and in no autonomous roster. The host calls the GitHub API with a dedicated token, `BRAIN_UI_GITHUB_TOOLS_TOKEN`, and never falls back to `GITHUB_TOKEN`: without it the tools answer `unavailable`, and no worker or maintenance environment ever receives it. Results are typed payloads (issue, pull request with reviews, checks, size and commits, or a bounded search with its total and a github.com search link), with text GitHub users wrote marked untrusted and every direct link checked by the new `githubDirectUrl` and `githubSearchUrl` validators or left `null`. A read taints the session with the new governance source `github_result`, shown as "GitHub result". The SDK also declares the two write tools, `brain_github_issue_create` and `brain_github_issue_comment`, whose approval cards arrive separately.
+- 3b95f4a: A sent attachment row now gets its read state after a reconnect that happens while the previous reads request is still out. Before, the second `server_hello` skipped its read because a request was already in flight, the first answer was then dropped as stale, and the rows claimed nothing until the next reconnect or until the session was reopened. Now the dropped answer asks once more for the newer connection when the session is still in view and unread. At most one request per session is out at a time, and a failed answer on the current connection is still not retried.
+- 067d190: Opening `Marked untrusted` in Files no longer shows the tree's `j / k move` hint for a frame beside the list: the hint leaves in the same render the list arrives in.
+- 43d73cb: The kit gains the markup editor's parts and the shell it shares with the mask editor (#3983). `ImageEditorFrame` is the fullscreen dark image-editor shell (header with title, context line and close control; stage; error line; toolbar slot), and the mask editor now renders inside it with no visible change. `MarkupEditor` composes it with `MarkupCanvas`, `MarkupToolbar` and `MarkupNoteField`: Pen, Arrow, Ellipse, Text note and Pan; red, yellow and cyan; three widths; undo, redo and clear; pinch, wheel, keyboard and Fit zoom from 1× to 8×. Marks are stored in image coordinates and `exportMarkupPng` rasterises them alone on transparency at the source's displayed size. "Send markup" needs a committed mark, dismissing with marks asks first, and an encoded layer over `MARKUP_MAX_BYTES` (52,428,800 bytes) keeps the editor open with its size. `MarkupResultCard` and `MarkupFallback` state the result. `IconName` gains `pen`, `arrow`, `ellipse`, `text`, `undo`, `redo`, `erase`, `zoom-in`, `zoom-out` and `fit`. The `request_image_markup` tool and its route are #3975.
+- 8fd742d: Interactive `FilterRow` pills now reach a 44px touch target by default. Under `any-pointer: coarse` each pill with an `onClick` carries `.bk-hit`, keeps its 20.5px paint height and paints at least 44px wide, and the strip clips only horizontally so the vertical reach is not cut off. Under a fine pointer, and for decorative pills, nothing changes. `FilterRowProps` is unchanged. A caller that puts a reaching control within 11.75px above or below a reaching row should widen its coarse-pointer row gap.
+
+  The file viewer's Preview/Raw pills no longer draw a 44px box, and the Actions dismissal reasons use the kit pill (29.5px) and reach 44px on touch instead of drawing a 44px pill. Their names, pressed state and keyboard behaviour are unchanged.
+
+- e2a233e: Removed: the `export` keyword from three chat handler functions (`listSpecFromInput`, `formSpecFromInput`, `rankSpecFromInput`) that only their own file calls. No entry point's exports changed.
+- ade18f3: Each review in a GitHub pull request read now says how many line comments it has (#4147), and the chat shows "Show n line comments" on that review. The SDK's review schema gains an optional `line_comments` (an exact count, or `null` for unknown; a result recorded earlier has none and reads as unknown), and `GITHUB_LIMITS.reviewComments` (100). The host counts from one bounded page of the pull request's review comments and gives every review `null` rather than a partial total when that page is cut short, a comment names no review, or GitHub's own total disagrees. In the chat, pressing a review's control loads only that review's comments through the detail route, following sparse pages a bounded number per press; a pull request whose reviews are not all counted, or not all in the result, still offers the other line comments in one section. Nothing loaded reaches the conversation.
+- eae1564: `AgentPolicyGroup` no longer claims current enforcement in its policy validation or defaults warnings while policy facts are refreshing. Stale warnings now identify the last-read status until the refresh settles or fails, while fresh `last_valid` and `default` facts keep their current enforcement wording.
+- e97c0a3: Restore keyboard focus after a proved trust-settings save reload to the returning Add or Edit control when it exists, rather than moving focus prematurely to the trust heading while the policy list is cleared (#4434). Removals and failed reloads still move focus to the trust heading, and focus moved deliberately away while the save or reload is pending is never stolen.
+- 5e88a3c: Validate trust-settings list collections (`rules`, `origins`, and `repositories`) and element shapes on read so malformed host payloads degrade cleanly to the "Trust settings unavailable" state without unmounting Settings or authorizing writes, and cover strict boolean capability normalization against truthy non-boolean values.
+- 8688349: Offer a fresh destination decision when concurrent input supersedes a pending Network approval. Distinguish a withdrawn card, an expired request and an owner denial in the outcome.
+- 69b51f1: When calls in one turn reuse a tool-use ID, the safety input appears once, on the first drawn step under the ID, with the same count whether the steps are collapsed or expanded, and never on an ask exchange that draws no step. Tool cards under a reused ID keep distinct identities.
+- 8688349: Identify the selected safety input, its known action, and its share of the whole-chat count before review.
+- 8688349: Label the stats failure count across all run origins, including chat turns and scheduled jobs.
+- e886ec4: The storage map shows ownership by tint, edge and label instead of hatching (#4544). Brain tiles have a solid edge, App an inner dotted edge, Operator a dashed edge and the "N smaller" aggregate a neutral outline. Every tile draws its edge at any size: a tile too thin for the 2px edge draws the same pattern at 1px, and renders at exactly its computed box. Labelled tiles start with the owner's letter (`A · Packs`) at any width; the legend decodes the letters. A 2px gutter of map background separates neighbouring tiles, and the 62 × 40 label and 44 × 44 target rules are measured on the drawn tile. `StorageMap` gains optional `highlightedId`, `onHighlight` and `muted`; `StorageMapItem` is unchanged.
+
+  New presentational pieces for the breakdown: `StorageMapLegend` (owner chips with an edge sample, plus `? n stores · size unknown · not drawn`), `StorageConsumerList` (a sortable table with `aria-sort`), `StorageConsumerRow` (one button per row, `›` drills and `⋯` inspects, with a dashed `?` row for an unknown size), `StorageFilterRow` (checkbox and inspect as sibling cells, with Git facet, link evidence and an eligibility word), `StorageSelectionBar`, `StorageBreadcrumb` and `StorageSummaryRow` ("What this app added", taking the sparkline as a node). `storageUnknownReason` maps a store's reason to its short copy.
+
+  Settings › Storage's map description now names the new edges.
+
+- 4a0302b: The Storage pane gains pure view models for its new components (#4546). Each volume is named from what it holds ("Disk", "Brain disk", "App data disk", "Memory (tmpfs)", "Unidentified volume", with " 2" on a clash) and carries its own gauge figures, Low and Very-low ticks from the shared pressure policy, trend, runway and stale verdict. History becomes one series per volume and tier, with gaps kept as gaps, scope breaks, a provisional current bucket, one scenario line per qualified window and markers for gaps, scope changes, refusals and maintenance runs. Breakdown rows fold database sidecars, keep unknown sizes with their reason and hide only known empty rows. Tool rows show an unattributed before → after change or why it was not measured, and Pack Git objects' headroom from its last run. No output adds two volumes together, and an unknown value is never shown as 0. Nothing on screen changes yet; the pane adopts these in a later release. Separately, a storage refresh asked for while a read is in flight, such as the one after a measurement finishes or on refocus, now gets a read of its own instead of the earlier read's answer, so the warning no longer keeps pre-refresh evidence until the next minute's poll.
+- 4a0302b: The app-wide storage indicator now names the affected volume, as the Storage pane names it (#4547): "Brain disk low", "App data disk very low". With several volumes it names the worst one. When the volume could not be identified it reads "Storage warning · very low" instead of a guessed name. Out-of-date and unknown evidence keep their qualifier ("· out of date", "· evidence unknown"), and the control's accessible name carries the same words. To name the volume, the indicator also reads the current storage inventory when there is pressure to report; it never starts a scan.
+- 7205b47: A draft save the brain refuses with a 400 is no longer retried forever. The client tries one recovery for an edit (re-uploading images, re-reading a refused snapshot list, or leaving out an original the brain no longer stores) and then stops until the draft changes, showing "Draft not saved: the brain refused it". A draft holding only originals carried from another draft id is no longer saved as empty; it waits for content or for its files to be chosen again. An original the brain no longer stores is marked not attached and the next save goes through without it.
+- 7205b47: Open other version now always ends at the other version's content or says why not. A version moved to a new draft id opens where it lives now; one with no chat, or whose chat turns out to be gone, opens on its own in the new-chat view with the hint "Other version · not in a chat yet". A switch cancelled by a change of view, a failed device read, or a version found nowhere adds the reason to the draft indicator. Text typed or pasted while a Send's snapshot is unacknowledged now goes into the draft instead of being dropped; if the brain refuses that send, the returned text comes back first and the new text follows it on its own line.
+- 87b96b1: The Storage removal dialogs no longer read an incomplete reference check as a clean result (#4601). When the inspection did not check every reference, or refused a file as `consequences_incomplete`, the inspect sheet and the removal review say the links are unknown instead of "No references found", by the same rule the Find large files rows use for `? links unknown`. Links that were found are still listed, with a note that others may exist. A complete check with no references keeps its "none found" wording.
+- d82da88: A policy change card that was answered on screen keeps its own receipt (#4629). A declined, stale or invalid proposal says "Nothing was written" again. Before, the permission receipt that closed the request replaced it: "Denied on screen", or "Expired · denied · no answer before the turn ended" when the turn ended without a host resolution. A voice refusal and the host's own expiry reason still show on the card, and a card nobody answered still shows the turn-end receipt and offers no decision.
+- 252de7d: Internal: removes the retired draft save line and seven helpers that only tests called (#4679). None was exported from a package entry, and no rendered output changes.
+- 252de7d: The file and graph stores, the What's up briefing and the three `/api/vpn-check` readers now share the API client's one failure mapping (#4725): a failed request is an `ApiRequestError` with its HTTP status and parsed body, and its message is the host's `error`, then `reason`, then `code`, then `HTTP <status>`. Three visible texts change: a file or graph failure whose body has `reason` or `code` and no `error` reads as that text instead of `HTTP <status>`; a graph failure whose body is not JSON reads as the status text; and the What's up modal now uses the same mapping: its failure message is the body's `error`, then `reason`, then `code`; for a body that is not JSON, such as a proxy's HTML 502, the status text alone (`Bad Gateway`); and `HTTP <status>` only for a JSON body with none of the three fields or an empty status text. It never reads `HTTP <status>: <status text>` any more. Routes, request headers and the public `BrainApi` type are unchanged.
+- 252de7d: Internal: the voice clients, push registration, draft uploads and attachment sizing convert between bytes and base64 through one helper module (#4726). The bytes and strings produced are unchanged.
+- 252de7d: Every displayed file size follows the kit's one rule (`markupBytesLabel`): bytes below 1,024 as `B`, rounded KB, and MB with one decimal or none when whole (#4735, #4773). Strings that change, old → new:
+
+  - File viewer, file panel and binary preview: KB with one decimal and MB with two (`2.0 KB` → `2 KB`, `1.50 MB` → `1.5 MB`, `3.00 MB` → `3 MB`).
+  - Share messages and share limit texts, track and file chips, the share card, track upload errors, sent-attachment rows and their read progress, and the draft indicator's "Not stored" fact: KB with one decimal (`1.5 KB` → `2 KB`, `Text · 1.8 KB` → `Text · 2 KB`, `read stopped at 1.0 KB` → `read stopped at 1 KB`, `crew-roster.xlsx, 4.1 KB` → `crew-roster.xlsx, 4 KB`, `640.0 KB` → `640 KB`), and whole MB without a decimal (`25.0 MB` → `25 MB`).
+  - Image share hints, hygiene media sizes and the image mask card: whole MB without a decimal (`3.0 MB` → `3 MB`).
+  - Draft save sizes: `1000 bytes` → `1000 B`.
+  - The recordings tray, the local recording sheet (`… free for audio`), the local capture screen, the connection gate's locked recordings and the passkey sign-out loss list, which printed megabytes whatever the size: a small total now reads in KB or B (`0.0 MB` → `4 KB`), and whole MB without a decimal (`12.0 MB` → `12 MB`).
+  - The kit's `EffectPreview` "Show all … lines" size: KB with one decimal (`1.5 KB` → `2 KB`), and MB for a large input.
+
+  The passkey sign-out dialog now asks again exactly when the size it displays grows, instead of comparing sizes rounded to 0.1 MB. The storage tab, the stats page, the decimal-megabyte limit labels and the Apify limits table keep their own scales.
+
+- 252de7d: Every clock time is 24-hour `HH:MM` in the reader's time zone, built from one helper (#4736). For a reader on a 12-hour locale three surfaces change: message stamps (`9:41 PM` → `21:41`), the voice-permission receipt (`heard "brain, stop" · 9:41 PM` → `· 21:41`) and the location card's stamp. The draft indicator, the compare dialog, answer delivery, trackers and the recordings tray already printed this form and are unchanged.
+- 252de7d: Internal: ui-react imports its lucide glyphs from one re-export module, and a lint gate refuses any other `lucide-react` import in the package (#4737). The two deprecated alias names it used (`AlertTriangle`, `BarChart3`) are now the canonical `TriangleAlert` and `ChartColumn`, the same glyphs. No glyph, size, class or export changes.
+- fcb56bc: A chat-store write that changes nothing no longer notifies subscribers (#4739). The text and thinking deltas a host stamps with a `turnId` now reach the store once per animation frame, as the delta buffer promises, instead of once per WebSocket frame. A write that changes nothing still stamps a journal receipt a message is missing, and it no longer moves its buffer in the eviction order.
+- fcb56bc: Another streamed frame of a turn the tracker store already knows is running no longer writes the store or notifies its subscribers (#4740). A frame that ends the turn, moves a tracker's identifiers or accepts an unconfirmed send still writes, as before.
+- d944b01: The chat transcript is no longer rebuilt from every retained session on each write. The timeline now keeps one projection per session and projects a session again only when its messages, its streaming state or a voice input naming it changed. A write to one session leaves every other session's entries and array untouched, a write that changes no entry publishes nothing, and the chat page selects the session in view instead of filtering every session's entries, so a write to a background session no longer re-renders it. With eight sessions of 250 messages, replacing the last message of one went from about 2 ms to under 0.2 ms per write (desktop, timeline only).
+
+  A voice reading drawn in several parts no longer changes order after activity in another session. Before, a write in any session could move one part of a reading after the others or past the entries that followed it, another session's message arriving in the middle of a reading split it in two, and another session's finish-only recognition could be attached to it. The timeline's flat `entries` list now holds each session's entries in turn instead of interleaving sessions; within a session the order is unchanged.
+
+- fcb56bc: A voice permission receipt now replaces only the message that owns its tool call, so every other message keeps its identity and its drawn bubble (#4742). The permission router re-applies its receipts only for a session whose transcript changed, instead of for every receipt on every chat write; a receipt that arrives before its tool call is still applied when the call appears.
+- fcb56bc: The tracker-seen hook keeps one MutationObserver and one pair of scroll and visibility listeners for as long as what they depend on holds, instead of rebuilding them on every Chat render, and an answer still being written no longer costs a document query for an open modal (#4743). A transcript that appears after the empty state still gets its scroll listener, and the same turns are marked seen.
+- fcb56bc: An unchanged connectivity poll no longer writes the connection store or notifies its subscribers, and the recording store rescans its partitions only when the account, the socket status or the probe result changed (#4744). Work the last transcription sync left behind (a status still being read, a tombstone whose `DELETE` failed) keeps the poll's 15-second pace in the recording store itself, with or without the recordings tray. Listing a partition now reads all acceptance receipts in one read instead of one read per recording.
+- fcb56bc: A device recording reads its storage budget once when it begins and keeps a running remainder, instead of scanning every stored chunk size before each one-second chunk (#4745). The budget is read again only when fewer than 30 seconds of audio would remain, so freed space or a changed quota is still noticed, and a chunk that does not fit still stops the recording with the "storage is full" message and keeps what was saved.
+- fcb56bc: A device snapshot no longer rebuilds and serializes a draft whose object it already wrote, so typing in one draft serializes only that draft and not every draft with its images (#4746). A snapshot that changes only the work context (the session in view, focus, selection, review text) is written without reading every stored draft back. Draft records, forks, collisions and accepted transcripts are written as before.
+- 20ae64c: A history replay's continuation chunk reconciles only its own messages (#4747), plus the live answer the previous chunk held back as its tail, instead of reconciling the whole replay again. Messages an earlier chunk reconciled keep their objects and ids, so the drawn transcript no longer re-renders once per chunk. The transcript after a replay is the same.
+- 20ae64c: Tool rows of a streaming answer no longer re-render on every frame (#4748). A completed row is memoized on its tool call, its timed view and safety-indicator list keep their identity across renders that change nothing, and a `bind()` renderer parses its payload once per tool-call object and output instead of once per header, meta line and output view on every render. Rows draw the same content; a call replaced by a new object, or a span whose timing moved, still redraws its row.
+- 20ae64c: An inline `show_block` result keeps its identity across the frames of its answer (#4749). The answer reads the block's payload through the per-tool-call cache, so an unchanged call is parsed once and hands the card the same payload on every render; `BlockCard` is memoized, and the map block builds the frames it hands `PlaceMap` once per plan and geometry. Blocks draw the same content; a call replaced by a new object with a new output still redraws its block.
+- fcb56bc: The composer, the Actions page, a run's agent orbit and the tracker announcer now select only what they draw, so a streamed text delta or a live-conversation recognition fragment that changes none of it no longer re-renders them (#4750). The composer and the tracker announcer are memoized, so a frame of the session in view no longer reaches them through the chat page. Approvals, the conversation field, the resting mic and tracker announcements draw as before.
+- fcb56bc: A composer keystroke no longer re-renders the Sessions list (#4751). The list selects only the words it prints from the drafts (a session draft's age, an unbound draft's title and save state), so an edit that changes none of them leaves it idle, its date groups are memoized, a closed Sessions drawer computes no rows, and the Sessions pane is memoized against Chat's re-renders. The rows print as before.
+- 20ae64c: A conversation-task row keeps its `MessageBubble` memo while a later answer streams (#4752). The page hands the bubble the row's session and a stable reveal callback instead of a fresh element, and the task row selects only the key of the entry its button reveals; whether a recognition row introduces its activation is computed once per transcript instead of once per row per render. The rows draw the same content.
+- 20ae64c: Overlapping session-list refreshes share one request chain (#4754). A refresh asked for while one is in flight sends nothing and marks one follow-up, which runs after the in-flight chain settles and whose answer replaces it; `loading` stays true until the last chain settles, and a failed chain still runs its follow-up. Retained voice conversations collected across cursor pages are merged by id, so a repeated row is listed once. The route and the list's contents are unchanged.
+- 20ae64c: The connection store's `socketOpens` now counts only sockets that reached `open` (#4755). Creating a socket no longer increments it: the lease calls a new `noteSocketCreated` action, which resets the previous socket's capability flags, refusal count and close code as before without counting an open. The first connection of a lease raises the counter by one instead of two, so the readers keyed on it (the worker-host status, the content-renderer declarations, the notification zone's first socket) run once per connect, and a connectivity probe keeps its failure when a socket was only created while it ran.
+- 39475cd: The recordings tray and the associate-recordings dialog no longer import each other (#4819). Their two label helpers live in a leaf module both import; nothing either renders changes.
+- 252de7d: Internal: the composer returns focus to the mic, the live notice's OK and the capture notice's Dismiss by data attributes instead of by their accessible names or text (#4828). The kit's own composer mic now carries `data-composer-mic`, as the caller-supplied mic's slot already did, the hold-to-talk mic button carries `data-voice-mic`, and voice notice actions carry `data-voice-action`. Accessible names, labels and focus behaviour are unchanged.
+- 9846845: The composer's send paths read their hold rules from one function (#4829). Every send still goes, waits or is refused exactly as before, with the same sentence; the differences between the direct and the snapshot path are kept and named.
+- 39475cd: A device snapshot that changes only the work context no longer commits it after the root is locked or disposed (#4891). Locking or disposing now aborts that write's transaction, as the draft path already refused inside its own.
+- 39475cd: An open Sessions drawer no longer rebuilds every row when its page re-renders, and a closed one no longer builds Working rows or indexes the session list on a tracker or session-list change (#4892). The backend name lookup the rows are memoized on now keeps its identity while the provider lists do.
+- 39475cd: The voice Start card and the live conversation field select only the conversation fields they draw (#4893). A recognition fragment, unassigned speech or a dialogue page no longer re-renders the Start card or the field; what either draws is unchanged.
+- 13b0e4c: Typing in the composer no longer re-renders the outgoing snapshot bubbles (#5069). The bubbles select their own chat's snapshot lists, and whether the composer holds anything only while a returned bubble's Edit depends on it. Before, they selected the whole drafts map, which every keystroke replaces. What the bubbles show, their order, announcements and actions are unchanged.
+- d51b3da: **Breaking (`@schlessera/brain-ui-sdk/schemas`):** Retyped every exported `*Schema` on `@schlessera/brain-ui-sdk/schemas` to explicit `z.ZodType<T>` annotations instead of inferred Zod builder AST types (`ZodObject`, `ZodDiscriminatedUnion`, `ZodEnum`), cutting ~12,880 lines of expanded Zod checker types from `dist/schemas.d.ts` and `api-report/ui-sdk.txt` (#5138, Option O2). Runtime validation behaviour and `.parse()` / `.safeParse()` / `.optional()` / `.nullable()` / `.refine()` are unchanged, while TypeScript access to concrete Zod builder internals (`.shape`, `.options`, `.extend`) on public `./schemas` exports is removed. Migrated first-party `@schlessera/brain-ui-server` and `@schlessera/brain-ui-react` callers off `.shape` access on public `./schemas` exports.
+- b65bcd1: Fix UI reliability and touch-target regressions, and extend oxlint React rules to `ui-kit`:
+
+  - Guard safety review outcomes and future-rule preparation per scope in `ChatPolicyControl` / `ReviewRow` so a settling review from a prior chat cannot overwrite the active chat's outcomes (#5142).
+  - Await `MediaRecorder`'s final `dataavailable`/`stop` before sending Deepgram `Finalize`/`CloseStream`, and settle `drainAndStop()` promptly on mid-drain WebSocket close (#5143).
+  - Await `storage.put` for `sent: true` and learned `turnId` before transmitting answers in `answer-delivery`, with cancellation/epoch/disposal guards and proportionate fall-through on storage write failure (#5144).
+  - Enable oxlint's React ruleset on `packages/ui-kit/**` and fix all 9 `react/immutability` violations in `packages/ui-kit/src/` (#5156).
+  - Move `.bk-ask-group` 44 px touch-target rules from `packages/ui-kit/src/theme.css` to `packages/ui-kit/src/tokens.css` so `ui-react` preserves 44 px grouped ask targets (#5159).
+
+- 537f27c: Update the `TrustSettingsSection` source comment to reference `trust-settings.layout.tsx` (T04–T23) alongside `hit-reach.trust-settings.pointer.tsx` (T01–T03) after #5188 split non-pointer cases out of the pointer lanes. No runtime behaviour changes.
+- 35fa364: The draft store keeps what it knows about drafts beside their content in its own state (#5264): the ids handed to chats, where a rotated or forgotten draft's late work goes, and which previews and send targets belong to whom. Naming a chat's draft (`idFor`) is now a read that changes nothing, so a selector can call it during render; a chat with no stored draft is handed an id derived from its session id and a per-store seed until one is minted for it, and the seed is replaced whenever the store is released or reset, so an id handed before is never handed again. A reset of the store to its initial state, as at sign-out, now clears these links too, and Send again no longer leaves the replaced request's target behind.
+
+  The draft client changes the stores only through their actions: new `abandonSend`, `showNewChat` and `hostHolds` on the draft store, `rekeyRequest` on the tracker store, `withdrawQueued`, `noteAttachmentCount` and `settleAnnouncement` on the chat store, `setAccountKey` on the connection store, and `setDictationFlow`, `setDiscovery` and `patchDictationSave` on the voice store replace direct `setState` calls from components, the follow-up placement and dictation. A change made while the client is handling another (adopting restored outgoing messages) is handled after it, so each restored message is taken in once, and a refresh reads up to four changed drafts at once instead of one at a time, applying them in the host's order.
+
+- 4edf069: Live clocks, pollers and three silent failures behave as they say (#5264). `useNow()` runs one shared timer and ticks each consumer at the cadence it asked for, so a once-a-minute row mounted first no longer slows a once-a-second label to once a minute; consumers of one cadence tick together. A history operation's receipt poll waits for a slow read instead of starting another every half second, and transcribing recordings share one transcription poll however many rows wait on it. An unreadable progress frame of a streamed job, a refused inbox acknowledgement (after which the inbox is read again, so an item the host still holds comes back) and a speech service failing while a silence stop finishes are now logged to the console instead of dropped. Empty blocks across the repository now carry a reason comment, enforced by lint; this changes no behaviour.
+- f1c1db9: React render and effect fixes (#5265):
+
+  - **StatusIndicator** keeps a portal target for its tooltip and details from the trigger's first mount. Before, the target was read off the trigger's ref during render, so details left open while the trigger was hidden and shown again (an `<Activity>` boundary) lost their dialog until something else re-rendered.
+  - **A tool step's safety mark** no longer takes its held verdict from a render React discards. Before, a render that never committed (an interrupted transition) could replace the last complete read, and a refresh's first page then showed that discarded step's inputs.
+  - **The tracker-seen observer** follows the transcript element without a render of its own. Before, a mounting transcript cost the chat page a second render.
+  - **Live ages:** the Activity queue's lease labels tick each minute and the storage history table's ages each second while it is open; before, both stayed at the time of the last unrelated render. The page and app error screens record the time of failure once, not on every redraw.
+
+- 79c3b05: Kit components give a consumer explicit handles for moving focus into them (#5266), instead of the consumer reaching for the kit's own `.bk-*` classes and `[data-bk-*]` attributes. New optional props: `StatusIndicator` `triggerRef` (the trigger button while one is rendered, null while the slot is empty), `Button` `buttonRef`, `StartCard` `startRef` (the Start button) and `VoiceField` `controlsRef` (the element holding `controls`). `TurnErrorCard` marks its actions row with `data-kit-turn-error-actions`, one child element per action in order. ui-react's draft indicator, Start card, live conversation field and chat page use them; focus moves exactly as before.
+- d58e416: Keep keyboard focus on an Actions approval card when its answer cannot be sent, so the pending decision can be retried.
+- 4525f4f: A sign-out's reset of the draft store now gives the new-chat view a new draft id, in the same update that gives chats a new seed (#5412). Before, the reset brought back the page's first new-chat id; when a new chat had been sent from that draft, the host held a tombstone for it, so the first save after the next sign-in was refused and the draft moved to another id. Nothing was lost, but one save was refused on every such sign-in.
+
+  A warm resume after the sign-in still gives an empty new-chat composer back its caret and focus, under the new id; a reload keeps matching the saved caret by draft id, as before.
+
+- 7b6bf23: The ask card's Dismiss, the mask editor's submit and cancel, and the browser's location answer now name the turn their request named, so they still go out after the client has forgotten that turn (#5421). When a reply does not go out, the ask card is not dismissed and the mask and markup editors stay open.
+- 194509e: A method of an api passed to the root (`BrainUiRootOptions.api`), other than `sessionRecovery`, that rejects with a reason which throws as it is examined now hands the caller that same reason, as long as the root's sign-in did not end or change while the call was out (#5425).
+
+  The Marked untrusted list, a file's untrusted mark, a managed worktree's private details and the draft indicator's Check again no longer treat an abort from the transport or the injected api, or a 401, as a sign-out while the root's sign-in is still active (#5429). They say "Couldn't load this list.", "Couldn't check the untrusted mark", "Couldn't load the details. Nothing was changed." or "Couldn't check. Try again." instead. Also:
+
+  - The draft indicator's Check again shows an error status as "Couldn't check. Try again." instead of "Couldn't reach the brain."
+  - When a mark or clear fails and the read that follows shows the change was not made, the dialog says "Couldn't make the change. Nothing has changed yet." instead of "Couldn't reach your brain. Nothing has changed yet.", which now stays for a change never sent because the device is offline.
+  - While the sign-in is active and the inbox is online, a managed worktree's private details whose read fails with a reason that throws as it is examined stop loading and say "Couldn't load the details. Nothing was changed."
+
+- 4d1f9ce: A GitHub card's on-demand part that fails to load now reports its cause through the connection store's `reportError`, with one code per kind, so a `not_found` and a `forbidden` that both draw as gone report `GITHUB_DETAIL_NOT_FOUND` and `GITHUB_DETAIL_FORBIDDEN` (#5457). Each kind reports once per part of an object in a chat until a page of that part loads, whatever case the repository is spelled in. An answer that arrives after its card is gone reports nothing, a report that throws changes nothing on the card, and what the card draws is unchanged.
+- dee28cf: An image original's frame, a track card, an SVG file's source, a chat's profile facts and the persona settings now report why a load failed through the connection store's `reportError`, with one code per kind (such as `TRACK_NOT_FOUND`, `TRACK_SERVER_ERROR`, and `TRACK_HTTP_ERROR` for a status such as 408 or 429 that is only "answered with an error"), once per object and kind until that object loads or is no longer among the root's 256 most recently failed objects, and nothing once the view is gone (#5464). What each view draws is unchanged, except that a track the host does not return now says "The original track could not be loaded." instead of guessing that the original expired.
+- 36e269b: A 401 while the sign-in stays active no longer reads as a sign-out when a file, a GitHub card's detail page or a hygiene media preview loads. A hygiene media preview's 403 no longer suggests a sign-out, and says the device can't review only when the host's own review refusal says so. While the sign-in stays active, the search panel says "Search failed" for an abort it did not start instead of waiting. A sign-in that ends while the Marked untrusted list's body is read, or while a failed mark or clear is checked again, now reads as a sign-out (#5467). The Marked untrusted list says "Couldn't load this list." when the host answers with a server error, a 404 without the list's own error, a 405 or a body it cannot use, and "Can't reach your brain right now." only when no answer came (#5474).
+- c2b4ae2: Live elapsed and age labels (`useNow`) tick again on the next wake-up after the device's wall clock steps back by a cadence or more, then rejoin their cadence's beat, instead of freezing for as long as the step (#5475).
+- a167cb2: Labels that read the shared clock now read data that arrived since its last beat against the moment it arrived (#5482, #5488). The Storage pane's measurement table shows a fresh observation's age and its provisional bucket at once instead of "Clock ordering unknown" for up to a second, and the Activity queue reads a fresh claim's lease as "lease 5m left" instead of a minute high until the next minute.
+- 4a3d636: Preserve the inline spacing in the Settings Skills help text after formatting.
+- 54e47ae: Controls across chat, voice, activity, files, graph, connectivity, the page-failure screen, the diagnostic review and search no longer draw themselves 44px tall to meet the touch floor. They keep their kit size and, under a touch pointer, reach 44px past their paint. Rows of them that wrap get a wider row gap on touch only, so neighbouring targets never overlap.
+- e816951: The composer's paperclip now says what its menu offers. The kit `Composer` gains an optional `attachLabel` prop for the attach trigger's accessible name, which defaults to "Attach — photo, camera, files". A pointer sees the same name as a tooltip after 400ms of hover, or at once on keyboard focus. Escape or opening the menu dismisses it, and touch screens never show it. When live conversation is available, the app names it in the trigger ("Attach — live conversation, photo, camera, files") and in the phone attach sheet's subtitle.
+- 76621b2: Deliver recorded attachment reads to the browser so sent files can show what the agent read (#3589). A host with composer files advertises `server_hello.capabilities.attachmentReads`, answers `GET /api/sessions/:id/attachment-reads` with the recorded `read_attachment` calls of the originals a session's messages name (`{ fileId, turnId, outcome, scope, at }`, never text), and sends one `attachment_read` frame per read recorded during a live turn to connections that declared the flag. Nothing of either reaches a provider. The SDK adds `ATTACHMENT_READS_CAPABILITY`, `AttachmentReadEntry`, `SessionAttachmentReadsResponse`, `ServerAttachmentRead` and their schemas; the React client accepts the new frame without declaring the flag.
+- b4b9204: Add a shared hit-area utility, `.bk-hit`, and `Button`'s `reach` prop: under a touch pointer a control's target reaches 44px past its paint, while the paint keeps its kit size. Settings and Storage controls that were drawn taller to reach 44px now use it.
+- ec736e5: Preserve the signed-out answer outcome when an in-flight cancellation deletion completes after a principal change, including deletion failure.
+- d33dec3: An authenticated owner can delete its own chat's local history with
+  `POST /api/chat-deletions` (#3230). The chat is retired first; then its
+  backend's native history, canonical dialogue, task receipt text, session
+  projections and positively bound drafts are removed, each confirmed by its
+  own store. The receipt reports every store's outcome (`removed`, `pending`,
+  `partial` or `unknown`) and always lists what local deletion keeps:
+  independent saved content, effects and their audit, provider copies, backups
+  and offline devices. A repeated operation, or a host restart, finishes an
+  unconfirmed cleanup. Agents, ambient callers without an owner mapping and
+  other principals are refused, as are busy chats and backends that cannot
+  remove native history. A deleted chat is absent from every list, read,
+  resume, recovery and live-startup path, even for an older client; capable
+  clients of the same owner receive `chat_retired`. The SDK adds the request,
+  receipt, frame, capability and schema, and drafts gain `DRAFT_CHAT_RETIRED`.
+- a5cd3e8: The chat store is now built from separate slices for sessions, session status, messages, streaming, approvals, ask-user questions and transcript replay. It behaves as before: the store's state, actions, hooks and selectors are unchanged.
+- d824fc8: Collapsed sections now follow their job instead of one unstyled summary. The kit adds two public components. `Tray` is a bounded panel whose 44px header carries its counts, and whose body stays mounted while closed. `ItemCard` is a repeated editable record whose title, error count and separate `⋯` actions menu (Move, Remove) stay visible while it is collapsed. Both share `Disclosure`'s uncontrolled, seeded and controlled modes; `Disclosure` itself is unchanged apart from naming its open body with `aria-controls`. In the app, module list items are item cards that start collapsed. A refused Save opens every item holding an error and focuses the first invalid field, and Add, Remove and a reload move focus predictably. Storage's observation history and critical notifications are always-visible sections. The recordings tray, graph maintenance groups and graph topics are trays. Raw evidence (migration source values, a run's raw trace, background voice tasks) says what it hides and how much, and the optional voice review is an inline notice with its action. The crash screen keeps its native details and now says how many lines they hold.
+- 50fc643: Keep Security settings readable and enforcement-dependent edits disabled when a host omits trust capability advertisements.
+- 4ff63be: Keep contextual voice discussion out of unsent-fragment notices and composer review while preserving genuine reviewed-mode recovery.
+- 092157e: Fix two draft states being lost when the page reloads. If a draft's first save got no answer and the reader then emptied the draft, the host refresh after a reload brought the cleared text back. Now the emptied draft is kept on this device, and after the reload the client deletes the copy the host may hold. If a new chat's first message was accepted while a newer save was still out, the bind to its session was dropped, so the host kept an unbound draft. Now the bind survives the reload and completes. Records written by older versions restore as before.
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+- dbcab64: Where a document's frontmatter block starts and ends now has one implementation, `frontmatterBlock` in the new internal entry `@schlessera/brain-common/internal/frontmatter-block` (#2507). It follows the rule `parseFrontmatter` reads by. `frontmatterLength` moved there too, and core re-exports it. Five fixes follow. `brain validate` accepts a document whose frontmatter follows a byte order mark, and reports a `----` first line as missing frontmatter. `brain import --stamp` skips a file whose frontmatter follows a byte order mark instead of stamping a second block over it. The OKF bundle check sees frontmatter after a byte order mark. `brain hygiene` reads and keeps such a log file's frontmatter instead of rewriting it as body. `brain tags --apply` and the frontmatter key editor share one bounds and scalar reader. One rule is stricter than before: hygiene now refuses a log file whose closing fence has text after the dashes (`----`, `---x`). The public `splitFrontmatter` from `@schlessera/brain-ui-react` now reads a block that follows a byte order mark, has trailing whitespace after its opening fence, or is closed by a fence at the end of the file. It still returns an unclosed block as body. `bun run lint` refuses a frontmatter fence detected by hand in package source. The new entry, and its re-export from the ui-sdk's `internal/client`, are internal and carry no compatibility promise.
+- 81f1240: Gemini dictation finishes Done faster and recognizes English with a fixed language hint. Google never sends `finished` or `turnComplete` after `audioStreamEnd`, so Done waited its full 3 s every time. Done now ends as soon as Google's answer reaches the end of the stream, and otherwise after 300 ms of quiet. Voice the microphone heard that Google has not yet signalled holds Done in a 1.5 s window, so words spoken just before Done are less likely to be cut off. The 3 s cap still bounds every wait (#3768). The minted token now locks a fixed English recognition hint, `languageCodes: ["en-US"]`, and the client repeats it, matching Deepgram's fixed `en`. With automatic detection, a short English segment had come back as Spanish (#3769).
+- 4e65995: Let hosted chat turns run external compute jobs through the host (#3108). Both backends gain six host-executed tools, `brain_compute_health` through `brain_compute_collect` (`mcp__brain-ui__brain_compute_*` on Claude), in every interactive session's fixed roster, with exactly the inputs and envelopes of `brain compute`'s MCP tools; Claude sessions disallow the in-worker `mcp__brain__brain_compute_*` tools. The host binds the caller from the authenticated turn, applies the turn's frozen data-to-provider rules and provider masks before anything is uploaded, asks for every run on a `command` card that is never remembered (voice, no-grant and client-less turns are refused without one), records each decision as an `outward_action` `compute_run`, and reserves the job's estimate against the turn, conversation and day budgets together with its concurrency slot; unknown accounting refuses, and an instance without a ceiling runs with its cost unknown. Only built-in providers run on the host, with credentials the operator binds in `BRAIN_UI_COMPUTE_KEYS`; values never reach a worker, a record or a result. Job state lives in `BRAIN_UI_COMPUTE_STATE_DIR` (default `<DB_PATH>.compute`), masked from workers. A job outlives a turn that ends normally and is cancelled with one that is cancelled, times out, hits its budget or loses its authority. Each job is its own Activity run with the new `compute` origin, sent to clients that declare `capabilities.activityCompute`; an uncertain job stays open, flagged stuck. A collected job's output taints the conversation (`compute_output`). `/api/status` gains `runtime.compute`.
+- 015fdae: `IconButton` takes an opt-in `reach`, as `Button` does: a reaching small button keeps its 28px paint under a coarse pointer and its target reaches 44px past it. A chat timeline step's safety mark uses it, so a step with a mark is no longer 16px taller than its neighbours and the mark no longer reserves 44px at the end of the row.
+- a3395c4: Keep every open scope pause answerable and report unreadable index size with optional unknown-measurement metadata while preserving older numeric schemas. Select startup release ownership from the resolved worker branch, wait outside the writer gate, and revalidate policy and peer plans after capacity returns. Store shared-path conflict relations once with point lookups, and retain readable hardlink bytes independently of permission failures at another name.
+- a3395c4: Pin observed version ownership before publication batching, recover dead over-cap copy charges atomically, and guard late-admitted conflict tables on every connection. Bound startup qualification to two views plus two retried releases, with all capacity waits outside writer gates. Store durable conflict relations once per path while preserving the released per-row response. Apply the independent index cap only to writable live indexes, label its scope events with optional index-capacity metadata and the host-default source, preserve unknown measurement wording in facts, and offer pause actions in the order the server accepts.
+- a3395c4: Recover unpublished copy intents without quarantining healthy hashes or blocking boot under the storage cap, while preserving quarantine for genuinely missing published versions. Refuse reacquired folder plans that no longer match prepared sandbox mounts. Keep retained-consumer and failed-admission cleanup independent of ordinary release slots, transferring only failed deletions to a nonblocking retry owner. Preserve stored legacy conflict lists and the released per-row history contract, with durable conflict relations still stored once per path.
+- 501e93e: On a stale apply, the media review card's "Changed since the preview" banner now reliably takes focus. Before, a slow frame could leave focus on the destination field.
+- 1826620: A recording action refused because this page is still checking its own saved recordings now says "Recordings are still being checked. Try again in a moment." instead of "Recording in another Brain tab". The refusal is still immediate; locking and timing are unchanged. Another tab, another root's recordings store on the same page, and a recording in progress in any tab keep "Recording in another Brain tab".
+- 63bb400: Reload safety evidence after a subscription exceeds its delta capacity, and name an unresolved source in grouped safety indicators when earlier triggers have been marked safe.
+- 3c44ac6: Show safety history as unavailable for host-only voice histories and unsupported stored session keys instead of sending rejected requests and waiting indefinitely.
+- 82fae0b: A share menu whose trigger sits near the left of a narrow or clipped lane, such as a diagram's share button on a phone, now opens toward the right instead of being cut off.
+- 2defe5a: A spoken turn's transcript details now open from the turn itself (#3700). The glyph button under each recognized or voice-reply turn is gone. Each turn has one hidden "Details" control that shows as a pill when you Tab to it, or after you hover the turn. A right-click, Shift+F10, the ContextMenu key or a touch long-press opens the same dialog. A right-click while you have text selected in the turn keeps the browser's own menu, so Copy still works. The details themselves and their wording are unchanged.
+- 70c1000: Keep a completed composer mic hold guarded until release so lifting a long touch cannot press Start or begin dictation.
+- 96f52cc: A tool step's rail dot now sits on its header's first text line. It used to be pinned to the top of the step, so a step whose header row was taller than its label, such as one carrying a 44px safety mark, drew its dot above the text.
+- 0f6296a: Keep established tracker announcement baselines through unavailable or unknown reads, so recovery does not repeat a completion, failure or pending interaction. Discard unwatched-work markers when their tracker is removed.
+- a933006: Reopening a session whose turn is still running no longer clears its tracker. The seen observer could record proof from the turn id the live frames left on the answer before the history replay arrived. It now ignores an answer that is still being written, so the tracker stays until the turn has ended and its end is on screen.
+- ea33e08: The chat turn header's speaker name now meets text contrast in the light theme: "You" and the assistant's name are drawn in the full-strength amber and teal instead of 80% of them, which measured 3.84:1 and 4.29:1 on paper.
+- ea33e08: The chat turn header's time stamp now meets text contrast: it is drawn in the full-strength muted ink instead of 40% of it, which measured 2:1 in the dark theme. It also no longer shrinks when a long header wraps.
+- 9df9192: Remove nine internal default-root wrappers that no entry point exported and nothing called. The public API is unchanged.
+- 8e526b4: Stamp `pending.approvalTurnId` on transcript `tool_approval` and `tool_denial` replies in `replyToToolApproval`, and document why `mergeLive` deliberately clears `approvalTurnId` on pending approvals omitted from history replay until the host re-announces them.
+- d6a3688: Removed: the `export` keyword from 478 module-level names that no other file imported and no entry point reaches. Names that were also unused in their own file were deleted. No entry point's exports changed.
+- a63e564: After clearing an old untrusted mark from the Marked untrusted list, focus now reliably lands on the next row. It used to move on the next animation frame, which could come before the closing dialog was removed, so focus was lost.
+- 2b9a69c: The WebSocket client is now composed from separately tested parts: the socket lease, the gated outbound path, inbound routing, reconnect healing, session restoration, turn retries and account services. Retry and answer receipts and session queue reports are handled through the typed frame handler map. Behaviour and the wire protocol are unchanged.
+- Updated dependencies [cc10821]
+- Updated dependencies [5af6897]
+- Updated dependencies [8e35d4c]
+- Updated dependencies [087ffdd]
+- Updated dependencies [e66cf4c]
+- Updated dependencies [be9f6f4]
+- Updated dependencies [e3bf372]
+- Updated dependencies [95a68ef]
+- Updated dependencies [9e0e736]
+- Updated dependencies [d7f8a2f]
+- Updated dependencies [d64f893]
+- Updated dependencies [4a8c43f]
+- Updated dependencies [e8ea534]
+- Updated dependencies [86003b2]
+- Updated dependencies [4c541ad]
+- Updated dependencies [cc326cc]
+- Updated dependencies [1140799]
+- Updated dependencies [edca990]
+- Updated dependencies [60d7967]
+- Updated dependencies [3aadc8d]
+- Updated dependencies [141c243]
+- Updated dependencies [43d73cb]
+- Updated dependencies [c67d588]
+- Updated dependencies [8fd742d]
+- Updated dependencies [ade18f3]
+- Updated dependencies [969a020]
+- Updated dependencies [d226c76]
+- Updated dependencies [a94e8f0]
+- Updated dependencies [134c0ee]
+- Updated dependencies [eef14f5]
+- Updated dependencies [248db5e]
+- Updated dependencies [5270e30]
+- Updated dependencies [c7717da]
+- Updated dependencies [8688349]
+- Updated dependencies [69b51f1]
+- Updated dependencies [8688349]
+- Updated dependencies [3778181]
+- Updated dependencies [3b3c1be]
+- Updated dependencies [3b3c1be]
+- Updated dependencies [4563491]
+- Updated dependencies [e886ec4]
+- Updated dependencies [e886ec4]
+- Updated dependencies [e886ec4]
+- Updated dependencies [e886ec4]
+- Updated dependencies [2a0a73d]
+- Updated dependencies [2a0a73d]
+- Updated dependencies [d1316ea]
+- Updated dependencies [7205b47]
+- Updated dependencies [252de7d]
+- Updated dependencies [b26ba78]
+- Updated dependencies [e802981]
+- Updated dependencies [252de7d]
+- Updated dependencies [e802981]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [e802981]
+- Updated dependencies [252de7d]
+- Updated dependencies [252de7d]
+- Updated dependencies [252de7d]
+- Updated dependencies [252de7d]
+- Updated dependencies [b26ba78]
+- Updated dependencies [93908f4]
+- Updated dependencies [b26ba78]
+- Updated dependencies [b26ba78]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [a07a36a]
+- Updated dependencies [252de7d]
+- Updated dependencies [a07a36a]
+- Updated dependencies [b26ba78]
+- Updated dependencies [788bee7]
+- Updated dependencies [788bee7]
+- Updated dependencies [39475cd]
+- Updated dependencies [39475cd]
+- Updated dependencies [e70862d]
+- Updated dependencies [a025c93]
+- Updated dependencies [d3ad92a]
+- Updated dependencies [ee281ee]
+- Updated dependencies [ee281ee]
+- Updated dependencies [2050ebc]
+- Updated dependencies [2770d2f]
+- Updated dependencies [d51b3da]
+- Updated dependencies [b65bcd1]
+- Updated dependencies [b528a1b]
+- Updated dependencies [b528a1b]
+- Updated dependencies [b528a1b]
+- Updated dependencies [9d08dc1]
+- Updated dependencies [ad56343]
+- Updated dependencies [14b735a]
+- Updated dependencies [add6266]
+- Updated dependencies [f1c1db9]
+- Updated dependencies [d2afb0a]
+- Updated dependencies [79c3b05]
+- Updated dependencies [e9c58ff]
+- Updated dependencies [d726a23]
+- Updated dependencies [aaba641]
+- Updated dependencies [00e9dea]
+- Updated dependencies [b7b087d]
+- Updated dependencies [35217d2]
+- Updated dependencies [2a8f7e0]
+- Updated dependencies [5530438]
+- Updated dependencies [7cba33a]
+- Updated dependencies [248f512]
+- Updated dependencies [151f910]
+- Updated dependencies [e816951]
+- Updated dependencies [76621b2]
+- Updated dependencies [1ea2609]
+- Updated dependencies [5270e30]
+- Updated dependencies [b4b9204]
+- Updated dependencies [81cdb77]
+- Updated dependencies [d33dec3]
+- Updated dependencies [8d7dd90]
+- Updated dependencies [c82e30a]
+- Updated dependencies [3715b29]
+- Updated dependencies [00e9dea]
+- Updated dependencies [a9bcdbd]
+- Updated dependencies [a3395c4]
+- Updated dependencies [d824fc8]
+- Updated dependencies [7e861bd]
+- Updated dependencies [f3490fb]
+- Updated dependencies [ec48573]
+- Updated dependencies [fb999b8]
+- Updated dependencies [b6c330a]
+- Updated dependencies [a12515e]
+- Updated dependencies [4d37694]
+- Updated dependencies [d6426a7]
+- Updated dependencies [a75d54a]
+- Updated dependencies [8752570]
+- Updated dependencies [b16352f]
+- Updated dependencies [a09942a]
+- Updated dependencies [f036133]
+- Updated dependencies [edf1a3b]
+- Updated dependencies [0ef4dff]
+- Updated dependencies [65bb1e4]
+- Updated dependencies [74008ea]
+- Updated dependencies [dbcab64]
+- Updated dependencies [eec6847]
+- Updated dependencies [f3cfcba]
+- Updated dependencies [723280e]
+- Updated dependencies [a3395c4]
+- Updated dependencies [51d0f6d]
+- Updated dependencies [00e9dea]
+- Updated dependencies [571858f]
+- Updated dependencies [4e65995]
+- Updated dependencies [23e3288]
+- Updated dependencies [b16352f]
+- Updated dependencies [015fdae]
+- Updated dependencies [c0bce42]
+- Updated dependencies [e4d4ac8]
+- Updated dependencies [c156dc2]
+- Updated dependencies [da1f3ab]
+- Updated dependencies [a3395c4]
+- Updated dependencies [2bd9041]
+- Updated dependencies [da1f3ab]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [00e9dea]
+- Updated dependencies [a3395c4]
+- Updated dependencies [33eff27]
+- Updated dependencies [47a345b]
+- Updated dependencies [29203c4]
+- Updated dependencies [5a0ce18]
+- Updated dependencies [5abac4c]
+- Updated dependencies [3f8ff29]
+- Updated dependencies [98a15b9]
+- Updated dependencies [81c8fd1]
+- Updated dependencies [8a197a1]
+- Updated dependencies [f9b8dde]
+- Updated dependencies [14d6986]
+- Updated dependencies [dd50bf0]
+- Updated dependencies [e2c22ad]
+- Updated dependencies [185f04c]
+- Updated dependencies [00e9dea]
+- Updated dependencies [4ff63be]
+- Updated dependencies [223ca15]
+- Updated dependencies [0ec44c4]
+- Updated dependencies [1619741]
+- Updated dependencies [c4eae98]
+- Updated dependencies [13f21db]
+- Updated dependencies [297f6a7]
+- Updated dependencies [3715b29]
+- Updated dependencies [3715b29]
+- Updated dependencies [eec6847]
+- Updated dependencies [c648b93]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [713e956]
+- Updated dependencies [132505f]
+- Updated dependencies [22af57c]
+- Updated dependencies [2a09d3b]
+- Updated dependencies [a3395c4]
+- Updated dependencies [820ee69]
+- Updated dependencies [7e69bfd]
+- Updated dependencies [a3395c4]
+- Updated dependencies [b1843c5]
+- Updated dependencies [aa95dab]
+- Updated dependencies [e40cd41]
+- Updated dependencies [70970e4]
+- Updated dependencies [18a0ba3]
+- Updated dependencies [0fa5851]
+- Updated dependencies [c147ba4]
+- Updated dependencies [ab48787]
+- Updated dependencies [46085b2]
+- Updated dependencies [a3395c4]
+- Updated dependencies [b5598e2]
+- Updated dependencies [3fce93b]
+- Updated dependencies [41b6221]
+- Updated dependencies [0f6476d]
+- Updated dependencies [9c7eb25]
+- Updated dependencies [b16352f]
+- Updated dependencies [524986d]
+- Updated dependencies [00e9dea]
+- Updated dependencies [5b00663]
+- Updated dependencies [bbf4892]
+- Updated dependencies [6f62b24]
+- Updated dependencies [d6a3688]
+- Updated dependencies [2f8f11d]
+- Updated dependencies [f7eb0e4]
+- Updated dependencies [344d2dd]
+- Updated dependencies [09a79f6]
+- Updated dependencies [86dff9e]
+- Updated dependencies [a947ff1]
+  - @schlessera/brain-ui-kit@0.45.0
+  - @schlessera/brain-ui-sdk@0.45.0
+
 ## 0.44.0
 
 ### Minor Changes
