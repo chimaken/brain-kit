@@ -163,6 +163,7 @@ const storyProject = (name: string, theme: string) => ({
 const RAIL_THREE_LANE_SPECS = [
   "tests/visual/native-buttons.visual.tsx",
   "tests/visual/filter-row-targets.visual.tsx",
+  "tests/visual/composer-targets.visual.tsx",
   "tests/visual/side-rail-targets.visual.tsx",
   "tests/visual/button-hover-contrast.visual.tsx",
   "tests/visual/overlay-targets.visual.tsx",
@@ -557,6 +558,7 @@ export default mergeConfig(
             exclude: [
               "tests/visual/native-buttons.visual.tsx",
               "tests/visual/filter-row-targets.visual.tsx",
+              "tests/visual/composer-targets.visual.tsx",
               "tests/visual/rank-footer-touch.visual.tsx",
               "tests/visual/module-settings.visual.tsx",
               "tests/visual/subjects.visual.tsx",

@@ -60,6 +60,68 @@ async function settled() {
   for (const frame of page.frames().slice(1)) await frame.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(450);
 }
+// The dictation's Send is the composer's 28px disc, whose touch target the
+// product extends to 44px under a coarse pointer (`.bk-hit`), not its box. So
+// the target is proved where it exists: on a touch screen at 320px, by what a
+// tap 1px inside each edge of the 44px target would hit.
+async function verifyTouchSend() {
+  const touch = await browser.newContext({
+    viewport: { width: 320, height: 1000 },
+    hasTouch: true,
+    locale: "en-GB",
+    timezoneId: "Etc/GMT-2",
+    reducedMotion: "reduce",
+  });
+  try {
+    await touch.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin || url.protocol === "data:" || url.protocol === "blob:")
+        return route.continue();
+      egress.push(url.origin);
+      return route.abort();
+    });
+    const phone = await touch.newPage();
+    phone.on("pageerror", (error) => errors.push(error.message));
+    await phone.goto(`${origin}${manifest.base}`, { waitUntil: "domcontentloaded" });
+    await phone.locator("iframe[data-side=capture]").scrollIntoViewIfNeeded();
+    const send = phone
+      .frameLocator("iframe[data-side=capture]")
+      .getByRole("button", { name: "Send", exact: true })
+      .first();
+    await send.waitFor();
+    const probe = await send.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      const half = Math.max(rect.width, rect.height, 44) / 2;
+      const edges = {
+        top: [x, y - half + 1],
+        right: [x + half - 1, y],
+        bottom: [x, y + half - 1],
+        left: [x - half + 1, y],
+      } as const;
+      return {
+        coarse: matchMedia("(any-pointer: coarse)").matches,
+        inside: x - half >= 0 && x + half <= innerWidth,
+        owners: Object.fromEntries(
+          Object.entries(edges).map(([edge, [px, py]]) => {
+            const hit = document.elementFromPoint(px, py);
+            return [edge, !!hit && (hit === button || button.contains(hit))];
+          }),
+        ),
+      };
+    });
+    assert(probe.coarse, "Touch premise: the demo frame does not report a coarse pointer");
+    assert(probe.inside, "Dictation Send's 44px touch target is clipped at 320");
+    assert.deepEqual(
+      probe.owners,
+      { top: true, right: true, bottom: true, left: true },
+      "Dictation Send does not own each edge of a 44px touch target at 320",
+    );
+  } finally {
+    await touch.close();
+  }
+}
 try {
   await page.goto(`${origin}${manifest.base}`, { waitUntil: "domcontentloaded" });
   await settled();
@@ -213,9 +275,9 @@ try {
           assert(
             await send.evaluate((button) => {
               const rect = button.getBoundingClientRect();
-              return rect.left >= 0 && rect.right <= innerWidth && rect.height >= 44;
+              return rect.left >= 0 && rect.right <= innerWidth;
             }),
-            `Dictation Send clipped or too short at ${width}/${theme}`,
+            `Dictation Send clipped at ${width}/${theme}`,
           );
           await page.evaluate(() => window.scrollTo(0, 0));
         }
@@ -243,6 +305,7 @@ try {
           await page.screenshot({ path: resolve(captures, name), fullPage: true });
       }
     }
+    await verifyTouchSend();
     await verifyDocumentation(
       page,
       origin,
