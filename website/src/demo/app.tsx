@@ -301,10 +301,10 @@ async function request(input: string | URL | Request, init?: RequestInit) {
   );
 }
 
-/** The open socket the product is connected through, if any. */
-let liveSocket: FixtureSocket | null = null;
 class FixtureSocket {
   static OPEN = 1;
+  /** The open socket the product is connected through, if any. */
+  static live: FixtureSocket | null = null;
   readyState = 0;
   onopen: ((event: object) => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
@@ -315,7 +315,7 @@ class FixtureSocket {
     this.later(() => {
       this.readyState = 1;
       // The catalogue harness opens its own socket that nothing listens to.
-      if (this.onmessage) liveSocket = this;
+      if (this.onmessage) FixtureSocket.live = this;
       this.onopen?.({});
       this.emit({
         type: "server_hello",
@@ -465,7 +465,7 @@ class FixtureSocket {
     }
   }
   close() {
-    if (liveSocket === this) liveSocket = null;
+    if (FixtureSocket.live === this) FixtureSocket.live = null;
     this.readyState = 3;
     this.timers.forEach(clearTimeout);
     this.timers.clear();
@@ -601,7 +601,7 @@ function archive(key = "ogygia") {
 // whose turn it does not know, so a card held only in the store could never
 // be answered. A card seeded before the socket opens is announced on open.
 function announceApproval(key: string) {
-  const socket = liveSocket;
+  const socket = FixtureSocket.live;
   if (socket?.readyState !== FixtureSocket.OPEN) return;
   const message = ui.stores.chat
     .getState()
