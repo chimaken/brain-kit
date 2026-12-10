@@ -118,7 +118,7 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
  */
 function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transcript: TurnTranscript, governance: MakeBridgeOptions["governance"],
   trainingRecipient?: MakeBridgeOptions["trainingRecipient"]): void {
-  const { host, turn, turnId, principalId, backendId, work, signal, maskGuard, mainModel, workerProfile, toolName, isAuthorized } = ctx;
+  const { host, turn, turnId, principalId, backendId, work, signal, maskGuard, mainModel, workerProfile, toolName, isAuthorized, recorder } = ctx;
   if (backendId !== "claude" && backendId !== "pi") return;
   // Governed turns only: the budget ledger and the frozen policy are theirs.
   if (host.computeTools && governance) {
@@ -212,7 +212,9 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       watch: listener => {
         const stops = [host.clients.watch(listener), trainingRecipient?.watch(listener)];
         return () => { for (const stop of stops) stop?.(); };
-      } }, call);
+      },
+      // The host's mark reaches this turn's Activity at once (#5537), whichever frames named the call.
+      chatMarked: () => recorder?.markGoogleChat() }, call);
   }
 }
 

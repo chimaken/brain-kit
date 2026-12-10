@@ -1996,11 +1996,19 @@ Otherwise confirm, in order:
    owner login, or the ambient principal of a no-auth or Tailscale host), and
    it reaches a chat marked as holding Google data, whichever device or login
    of that owner made it. Ordinary chat deletion keeps its rule, so an ambient
-   caller still cannot delete a chat outside a disconnect.
+   caller still cannot delete a chat outside a disconnect. Both checks run
+   again when the deletion commits, so a caller whose Google ownership ended
+   after the catalog's own check (a revoked owner login, a pruned ambient
+   principal) deletes nothing and the chat is listed as `unauthorized`. A mark
+   the commit cannot read refuses that chat as `unavailable`, as an unmarked
+   one is, and records the cause as the governance event
+   `google_mark_unreadable` (`read` `chat_deletion`,
+   [governance events](../http-api.md#governance-event-kinds)); the next
+   preview and confirm try it again.
 
 Activity keeps no Google tool input or output (#5125), and in a chat that holds
-Google data no subagent transcript, description or summary and no subagent
-call's input, output or failure reason (#5537,
+Google data no subagent transcript, description or summary, no subagent
+call's input, output or failure reason and no runtime failure text (#5537,
 [Host Gmail tools](mcp.md#host-gmail-tools-additive-0460-4207)), so the purge
 has nothing to remove there. Activity, like chat deletion, still keeps other
 tools' input and output, which a model can write from mail.

@@ -4,13 +4,14 @@
  * D1–D2). Each backend's frames run through its real adapter (Claude's
  * `StreamAdapter`, pi's `mapPiEvent`) into the real recorder and a real ui.db
  * Activity store; every Activity table is then searched for a marker a Gmail
- * result carried, which a subagent echoed and the model copied into its
- * `Agent` (pi: `subagent`) calls.
+ * result carried, which a subagent echoed, the model copied into its `Agent`
+ * (pi: `subagent`) calls, and the runtime's terminal failure repeated.
  */
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { StreamAdapter } from "../../ui-backend-claude/src/stream-adapter.js";
 import { mapPiEvent } from "../../ui-backend-pi/src/event-adapter.js";
+import { createTurnFailureTracker } from "../../ui-backend-pi/src/turn-failure.js";
 import { createTurnRecorder } from "../src/activity/recorder.js";
 import { createActivityStore, rowToRunRollup } from "../src/activity/store.js";
 import { createUiDb } from "../src/db/client.js";
@@ -27,6 +28,10 @@ const MARKER = "ODYSSEUSMAILMARKER5e3a";
 const SESSION = "ithaca-session";
 /** The reason a failed subagent call records in a chat that holds Google data, as the contract states it. */
 const SUBAGENT_REASON = "The subagent returned an error. Activity keeps no model text in a chat that holds Google data.";
+/** The reason a run whose runtime reported a failure records in such a chat, as the contract states it. */
+const RUN_REASON = "The runtime reported an error. Activity keeps no runtime error text in a chat that holds Google data.";
+/** The runtime's own failure text, as each backend's terminal result carries it. */
+const RUN_FAILURE = { claude: `The run failed on ${MARKER}`, pi: `500 The run failed on ${MARKER}` };
 const CLAUDE_GMAIL = "mcp__brain-ui__brain_google_gmail_read";
 const GMAIL_RESULT = JSON.stringify({ ok: true, tool: "brain_google_gmail_read", result: { kind: "thread", view: "content",
   thread: { thread_id: "19a0c3d2e4f50a01", untrusted: { from: "penelope@example.com", subject: MARKER } } } });
@@ -107,9 +112,24 @@ function runTurn(backend: Backend, chat: Chat, db: Db, options: { sessionAtStart
     call("toolu_agent_hall", "subagent", input.hall, `The hall thread says ${MARKER}`, false);
     call("toolu_agent_reply", "subagent", input.reply, `The reply failed on ${MARKER}`, true);
   }
-  // No host reason: the run's rollup can take one only from a span.
+  failedResult(backend, recorder, emit);
+  // No host reason: the run's reason is the runtime's, and its rollup takes the root's.
   recorder.finish("error");
   return { store, recorder, input };
+}
+
+/**
+ * The runtime ends the turn on a failure whose text repeats the mail: Claude's `success` result with `is_error`
+ * through its adapter, and pi's terminal result built from the tracker that follows its last assistant answer.
+ */
+function failedResult(backend: Backend, recorder: ReturnType<typeof createTurnRecorder>, emit: (message: unknown) => void) {
+  if (backend === "claude") {
+    emit({ type: "result", subtype: "success", is_error: true, result: RUN_FAILURE.claude, session_id: SESSION, duration_ms: 1, num_turns: 1 });
+    return;
+  }
+  const failures = createTurnFailureTracker();
+  failures.observe({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage: RUN_FAILURE.pi } } as never);
+  recorder.observeFrame({ type: "result", sessionId: SESSION, outcome: "error", isError: true, durationMs: 1, numTurns: 1, failure: failures.failure()! });
 }
 
 describe("a chat that holds Google data keeps no model text in Activity (#5537 D1)", () => {
@@ -133,8 +153,10 @@ describe("a chat that holds Google data keeps no model text in Activity (#5537 D
         expect(eventsOf(db, "toolu_agent_reply").map(event => event.payload), "FAILED_SUBAGENT_EVENTS_WITHHELD").toEqual([
           withheld(JSON.stringify(input.reply)), withheld(`The reply failed on ${MARKER}`)]);
         expect(store.getSpan("toolu_agent_reply"), "FAILED_SUBAGENT_FIXED_REASON").toMatchObject({ outcome: "error", outcomeReason: SUBAGENT_REASON });
+        // The runtime's failure text is withheld from the root, so the rollup, which takes the root's reason, keeps the fixed one.
+        expect(store.getSpan("voyage:turn"), `ROOT_FIXED_REASON ${backend} ${chat}`).toMatchObject({ outcome: "error", outcomeReason: RUN_REASON });
         const rollup = rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'voyage'").get());
-        expect(rollup.failureReason, "ROLLUP_FIXED_REASON").toBe(SUBAGENT_REASON);
+        expect(rollup.failureReason, `ROLLUP_FIXED_REASON ${backend} ${chat}`).toBe(RUN_REASON);
         if (backend === "claude") {
           expect(hall.filter(event => event.type.startsWith("transcript_")), "TRANSCRIPTS_WITHHELD").toEqual([
             { type: "transcript_assistant", payload: withheld(`Penelope writes: ${MARKER}`) },
@@ -158,6 +180,9 @@ describe("a chat that holds Google data keeps no model text in Activity (#5537 D
       expect(eventsOf(db, "toolu_agent_reply").map(event => event.payload), "CONTROL_SUBAGENT_EVENTS").toEqual([
         JSON.stringify(input.reply), `The reply failed on ${MARKER}`]);
       expect(store.getSpan("toolu_agent_reply")?.outcomeReason, "CONTROL_SUBAGENT_REASON").toBe(`The reply failed on ${MARKER}`);
+      expect(store.getSpan("voyage:turn")?.outcomeReason, `CONTROL_ROOT_REASON ${backend}`).toBe(RUN_FAILURE[backend]);
+      expect(rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'voyage'").get()).failureReason, `CONTROL_ROLLUP_REASON ${backend}`)
+        .toBe(RUN_FAILURE[backend]);
       if (backend === "claude") {
         expect(eventsOf(db, "toolu_agent_hall").filter(event => event.type.startsWith("transcript_")).map(event => event.payload), "CONTROL_TRANSCRIPTS")
           .toEqual([`Penelope writes: ${MARKER}`, `Quote it once more: ${MARKER}`]);
@@ -203,14 +228,80 @@ describe("a chat that holds Google data keeps no model text in Activity (#5537 D
     } finally { db.close(); }
   });
 
-  test("a mark that cannot be read withholds as if the chat held Google data", async () => {
+  test("a mark that cannot be read withholds as if the chat held Google data, and keeps its cause where the owner reads it", async () => {
     const db = createUiDb(":memory:");
     try {
       db.exec("DROP TABLE google_chat_markers");
+      const before = Date.now();
       const { recorder } = runTurn("claude", "none", db);
       await recorder.settled();
+      // The governance record (GET /api/governance/events): which read failed, for which chat and turn, when, and why.
+      const causes = (db.query("SELECT turn_id, at, actor, payload FROM governance_events WHERE kind = 'google_mark_unreadable'").all() as
+        Array<{ turn_id: string; at: number; actor: string; payload: string }>).map(row => ({ ...row, payload: JSON.parse(row.payload) as unknown }));
+      expect(causes, "GOOGLE_MARK_UNREADABLE_RECORDED activity").toEqual([{ turn_id: "voyage", at: expect.any(Number), actor: "interactive",
+        payload: { read: "activity_turn", sessionId: SESSION, errorClass: expect.stringMatching(/^SQLiteError/), message: expect.stringContaining("google_chat_markers") } }]);
+      expect(causes[0]!.at >= before && causes[0]!.at <= Date.now(), "GOOGLE_MARK_UNREADABLE_TIME activity").toBe(true);
       expect(markerHits(db, MARKER).hits, "GOOGLE_CHAT_UNREADABLE_MARK_WITHHOLDS").toEqual([]);
     } finally { db.close(); }
+  });
+
+  // The run's end closes every span still open (the cascade): with the host's account, never the runtime's text.
+  for (const backend of ["claude", "pi"] as const) test(`${backend}: a subagent span still open when a failed run ends keeps no runtime failure text`, async () => {
+    const db = createUiDb(":memory:");
+    try {
+      mark(db);
+      const store = createActivityStore(db, { writer: "test" });
+      const recorder = createTurnRecorder({ store, governanceDb: db }, { turnId: "voyage", sessionId: SESSION });
+      recorder.observeFrame({ type: "session_info", sessionId: SESSION, isNew: false });
+      const adapter = new StreamAdapter(event => recorder.observeActivity(event));
+      recorder.observeFrame({ type: "tool_use_start", toolUseId: "toolu_agent_open", toolName: backend === "claude" ? "Agent" : "subagent" });
+      failedResult(backend, recorder, message => { for (const frame of adapter.adapt(message as never)) recorder.observeFrame(frame); });
+      recorder.finish("error");
+      await recorder.settled();
+      expect(markerHits(db, MARKER).hits, `CASCADE_NO_RUNTIME_TEXT ${backend}`).toEqual([]);
+      expect(store.getSpan("toolu_agent_open"), `CASCADE_HOST_ACCOUNT ${backend}`).toMatchObject({ outcome: "cancelled", outcomeReason: "turn error" });
+    } finally { db.close(); }
+  });
+
+  // The runtime's failure text reaches Activity by a second root path: the auth failure event Claude's adapter reports
+  // before its terminal result carries the same text (#5537 review F1).
+  test("an auth failure's runtime text reaches no Activity table in a chat that holds Google data; its class is kept", async () => {
+    const text = `Invalid API key while answering ${MARKER}`;
+    for (const chat of ["marked", "none"] as const) {
+      const db = createUiDb(":memory:");
+      try {
+        if (chat === "marked") mark(db);
+        const store = createActivityStore(db, { writer: "test" });
+        const recorder = createTurnRecorder({ store, governanceDb: db }, { turnId: "voyage", sessionId: SESSION });
+        recorder.observeFrame({ type: "session_info", sessionId: SESSION, isNew: false });
+        const adapter = new StreamAdapter(event => recorder.observeActivity(event));
+        const emit = (message: unknown) => { for (const frame of adapter.adapt(message as never)) recorder.observeFrame(frame); };
+        emit({ type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { content: [{ type: "text", text }] } });
+        emit({ type: "result", subtype: "success", is_error: true, result: text, session_id: SESSION, duration_ms: 1, num_turns: 1 });
+        recorder.finish("error");
+        await recorder.settled();
+        const auth = eventsOf(db, "voyage:turn").filter(event => event.type === "auth_failure").map(event => event.payload);
+        if (chat === "marked") {
+          expect(markerHits(db, MARKER).hits, "AUTH_FAILURE_TEXT_WITHHELD").toEqual([]);
+          expect(auth, "AUTH_FAILURE_CLASS_KEPT").toEqual([{ errorClass: "authentication_failed" }]);
+          expect(store.getSpan("voyage:turn")?.outcomeReason, "AUTH_FAILURE_ROOT_FIXED_REASON").toBe(RUN_REASON);
+        } else {
+          expect(auth, "CONTROL_AUTH_FAILURE_TEXT").toEqual([{ errorClass: "authentication_failed", message: text }]);
+        }
+      } finally { db.close(); }
+    }
+  });
+
+  test("a chat whose mark reads cleanly records no unreadable cause", async () => {
+    for (const chat of ["marked", "none"] as const) {
+      const db = createUiDb(":memory:");
+      try {
+        const { recorder } = runTurn("claude", chat, db);
+        await recorder.settled();
+        expect(db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind = 'google_mark_unreadable'").get(), `GOOGLE_MARK_READABLE_RECORDS_NOTHING ${chat}`)
+          .toEqual({ n: 0 });
+      } finally { db.close(); }
+    }
   });
 });
 
@@ -251,6 +342,38 @@ describe("a roadblock never takes text from a Google tool's output (#5537 D2)", 
         const text = JSON.stringify(stored);
         expect(text.includes(".brain/*") || text.toLowerCase().includes(MARKER.toLowerCase()) || text.includes("EACCES"), `ROADBLOCK_STORED_NO_OUTPUT_TEXT ${label}`).toBe(false);
         expect(stored[0], `ROADBLOCK_STORED_TOOL_ERROR ${label}`).toMatchObject({ category: "tool_error" });
+      } finally { db.close(); }
+    }
+  });
+
+  // #5537 review F2: in a chat that holds Google data, a subagent's output is withheld from Activity, so it never
+  // reaches a roadblock either. Its failure still counts, as the fixed reason its span records.
+  test("a subagent's failure in a chat that holds Google data reaches a roadblock only as its fixed reason", async () => {
+    /** A failure whose network code, and the rest of it, is text the subagent's answer quoted from the mail. */
+    const code = "EODYSSEUSMAILMARKER", failure = `${code} ECONNREFUSED: the hall thread says ${MARKER}`;
+    const quoted = (text: string) => text.includes(code.toLowerCase()) || text.includes(MARKER.toLowerCase());
+    for (const tool of ["Agent", "subagent"]) for (const chat of ["marked", "none"] as const) {
+      const db = createUiDb(":memory:");
+      try {
+        if (chat === "marked") mark(db);
+        const store = createActivityStore(db, { writer: "test" });
+        const recorder = createTurnRecorder({ store, governanceDb: db }, { turnId: "voyage", sessionId: SESSION });
+        recorder.observeFrame({ type: "tool_use_start", toolUseId: "toolu_agent_reply", toolName: tool });
+        recorder.observeFrame({ type: "tool_use_complete", toolUseId: "toolu_agent_reply", toolName: tool, input: { prompt: "Answer Penelope" } });
+        recorder.observeFrame({ type: "tool_result", toolUseId: "toolu_agent_reply", output: failure, isError: true });
+        recorder.finish("error");
+        await recorder.settled();
+        const stored = queryGovernanceEvents(db, { turnId: "voyage", kinds: ["roadblock"], limit: 10 }).map(event => event.payload);
+        const text = JSON.stringify(stored).toLowerCase();
+        if (chat === "marked") {
+          expect(quoted(text), `ROADBLOCK_PROTECTED_SUBAGENT_NO_OUTPUT_TEXT ${tool}`).toBe(false);
+          expect(stored, `ROADBLOCK_PROTECTED_SUBAGENT_COUNTED ${tool}`).toEqual([expect.objectContaining({ category: "tool_error",
+            signature: expect.stringMatching(/\|tool_error error$/), failures: [expect.objectContaining({ toolCallId: "toolu_agent_reply", category: "tool_error" })] })]);
+        } else {
+          // Control: the same failure outside such a chat is classified from its text, so the check above can fail.
+          expect(stored, `ROADBLOCK_UNPROTECTED_SUBAGENT_KEEPS_CODE ${tool}`).toEqual([expect.objectContaining({ category: "network_refused" })]);
+          expect(quoted(text), `ROADBLOCK_UNPROTECTED_SUBAGENT_TEXT ${tool}`).toBe(true);
+        }
       } finally { db.close(); }
     }
   });

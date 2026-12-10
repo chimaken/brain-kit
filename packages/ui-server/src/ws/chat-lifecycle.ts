@@ -192,17 +192,30 @@ export function authorizedToRetire(db: Database, input: Pick<RetireChatInput, "p
     : authorizedOwner(db, input.principalId, at);
 }
 
+/** A chat's Google data mark that could not be read (#5553): an unknown, never an unmarked chat. */
+export interface UnreadableGoogleMark { readonly sessionId: string; readonly error: unknown }
+
 /**
  * Whether the caller's deletion reaches this chat (#5553): `chatOwnedBy`, or
  * for a Google disconnect's deletion, a backend session's chat marked as
  * holding Google data. A provisional chat holds no Google result: a mark
- * needs a session. A mark that cannot be read reaches nothing.
+ * needs a session. A mark that cannot be read is returned as such: the
+ * deletion reaches nothing, and the caller keeps its cause.
  */
-export function retirableBy(db: Database, chat: Pick<Resolved, "owners" | "identities">, input: Pick<RetireChatInput, "principalId" | "googleDisconnect">): boolean {
+export function retirableBy(db: Database, chat: Pick<Resolved, "owners" | "identities">,
+  input: Pick<RetireChatInput, "principalId" | "googleDisconnect">): boolean | UnreadableGoogleMark {
   if (!input.googleDisconnect) return chatOwnedBy(db, chat, input.principalId);
   const sessions = chat.identities.sessions;
-  try { return sessions.length > 0 && sessions.every(sessionId => googleChatMarked(db, sessionId)); } catch { return false; }
+  if (sessions.length === 0) return false;
+  for (const sessionId of sessions) {
+    try { if (!googleChatMarked(db, sessionId)) return false; }
+    catch (error) { return { sessionId, error }; }
+  }
+  return true;
 }
+
+/** What `retireChat` tells its caller beside the result: a mark it could not read, whose cause the caller records. */
+export interface RetireChatObserver { unreadableMark?(mark: UnreadableGoogleMark): void }
 
 function stored(db: Database, lifecycleId: string): Partial<Record<ChatStore, ChatStoreOutcome>> {
   return Object.fromEntries((db.query("SELECT store,outcome FROM chat_retirement_stores WHERE lifecycle_id=? ORDER BY store").all(lifecycleId) as { store: ChatStore; outcome: ChatStoreOutcome }[])
@@ -234,9 +247,11 @@ const targetId = (target: ChatTarget) => "sessionId" in target ? target.sessionI
  * included), compare it with what was reviewed, then persist the content-free
  * intent, terminal generation and every fence before any cleanup is accepted.
  * Writes submitted after it refuse. Busy holders are the host's to judge and
- * are refused before submission.
+ * are refused before submission. A Google disconnect's deletion whose mark
+ * cannot be read refuses as an unmarked one does and is told to `observer`,
+ * inside the same transaction, so its cause commits with the refusal.
  */
-export function retireChat(db: Database, input: RetireChatInput): RetireChatResult {
+export function retireChat(db: Database, input: RetireChatInput, observer?: RetireChatObserver): RetireChatResult {
   if (!input.operationId || input.operationId.length > MAX_ID) return { status: "refused", reason: "unavailable" };
   return db.transaction((): RetireChatResult => {
     // Authority is the caller's now, at commit: `input.at` was stamped before the queue waits.
@@ -253,7 +268,11 @@ export function retireChat(db: Database, input: RetireChatInput): RetireChatResu
       return { status: "refused", reason: "unavailable" };
     const chat = resolveChat(db, input.target);
     if ("refused" in chat) return { status: "refused", reason: chat.refused === "stale" && ownsAlias(db, input) ? "stale" : "unavailable" };
-    if (!retirableBy(db, chat, input)) return { status: "refused", reason: "unavailable" };
+    const retirable = retirableBy(db, chat, input);
+    if (retirable !== true) {
+      if (retirable !== false) observer?.unreadableMark?.(retirable);
+      return { status: "refused", reason: "unavailable" };
+    }
     if (chat.backendId !== input.expected.backendId || chat.generation !== input.expected.generation) return { status: "refused", reason: "stale" };
     if (chat.backendId !== null && !input.removableBackends.includes(chat.backendId)) return { status: "refused", reason: "unsupported" };
     const generation = chat.generation + 1;

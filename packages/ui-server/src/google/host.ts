@@ -157,6 +157,14 @@ export interface GoogleToolsTurn {
    * unsubscribe.
    */
   readonly watch?: (listener: () => void) => () => void;
+  /**
+   * Told just before the host marks the turn's chat as holding Google data
+   * (#5124), whether or not the mark is then kept: the turn's Activity keeps
+   * no model text from here on (#5537), not only from its next Google tool
+   * frame, which a subagent's own call may never produce. A throw changes
+   * nothing.
+   */
+  readonly chatMarked?: () => void;
 }
 
 interface GoogleToolsHostOptions {
@@ -636,6 +644,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (!("kind" in result)) return refusal(tool, training.recheck("release") ?? result);
         // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
         if (options.marked) {
+          // The turn's Activity withholds model text from this moment (#5537), before the mark is written.
+          try { turn.chatMarked?.(); } catch { /* Activity is observational: the mark below decides. */ }
           try { await options.marked(turn); }
           catch (error) {
             report(() => `Gmail ${operation} result not marked on its chat, result withheld: ${shown(error)}`);

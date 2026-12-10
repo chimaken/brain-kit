@@ -6,6 +6,12 @@
  * deletion keeps its rule. Through `createApp`, a non-owner's `/api/status`
  * carries no `google` field and its confirm is refused.
  *
+ * The owner check runs again at the deletion's commit, so an owner whose
+ * authority ends between the catalog's preflight and the commit deletes
+ * nothing; a mark the commit cannot read refuses that chat, is never read as
+ * unmarked, and keeps its cause where the owner reads it; and a chat whose
+ * deletion is refused leaves every other chat usable.
+ *
  * On a file-backed SQLite write worker with the real session catalog, chat
  * deletion, disconnect store and disconnect; the credential and the tools'
  * fence are stubs, since #5124's own tests cover them. Keyless, offline,
@@ -18,7 +24,7 @@ import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { createOffloopActivityStore } from "../src/activity/store-writes.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createUiDb } from "../src/db/client.js";
-import { ambientPrincipalId, createPrincipal, resolveAmbientPrincipal } from "../src/db/principals.js";
+import { ambientPrincipalId, createPrincipal, PRINCIPAL_RETENTION_MS, prunePrincipals, resolveAmbientPrincipal, revokePrincipal } from "../src/db/principals.js";
 import { openSqliteWriter } from "../src/db/write-worker.js";
 import { createGoogleDisconnect } from "../src/google/disconnect.js";
 import { createGoogleDisconnectStore } from "../src/google/disconnect-store.js";
@@ -41,7 +47,10 @@ function removing(base: AgentBackend): AgentBackend {
   return { ...base, capabilities: { ...base.capabilities, historyRemoval: true }, removeSessionHistory: async () => ({ outcome: "removed" }) } as AgentBackend;
 }
 
-/** A host's chats, marks, chat deletion and disconnect, under `authMode`. */
+/**
+ * A host's chats, marks, chat deletion and disconnect, under `authMode`. `busy` is asked during the catalog's
+ * preflight, after its own authority and mark checks and before the commit: a test acts between the two there.
+ */
 async function host(authMode: AuthMode, options: { busy?: (sessionId: string) => boolean } = {}) {
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
   const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-ambient-")));
@@ -68,7 +77,10 @@ async function host(authMode: AuthMode, options: { busy?: (sessionId: string) =>
   }
   const retired = (sessionId: string) => db.query("SELECT COUNT(*) AS n FROM chat_retired_identities WHERE kind='session' AND id=?").get(sessionId) as { n: number };
   const reviewed = () => store.marked().map(chat => chat.sessionId);
-  return { db, store, deletion, disconnect, chat, retired, reviewed };
+  /** Every recorded cause of an unreadable mark (GET /api/governance/events), payload parsed. */
+  const unreadable = () => (db.query("SELECT session_id, turn_id, actor, at, payload FROM governance_events WHERE kind = 'google_mark_unreadable' ORDER BY id").all() as
+    Array<{ session_id: string | null; turn_id: string | null; actor: string; at: number; payload: string }>).map(row => ({ ...row, payload: JSON.parse(row.payload) as unknown }));
+  return { db, catalog, store, deletion, disconnect, chat, retired, reviewed, unreadable };
 }
 
 describe("a disconnect on a host whose Google owner is the ambient principal", () => {
@@ -94,15 +106,25 @@ describe("a disconnect on a host whose Google owner is the ambient principal", (
       chats: { deleted: ["ogygia", "voyage"], kept: [], failed: [] } } });
   });
 
-  test("Tailscale host: another device's chat that is busy is not deleted, and the next confirm can delete it", async () => {
+  test("Tailscale host: another device's chat that is busy is not deleted, every other chat is, or stays usable, and the next confirm can delete it", async () => {
     let working = true;
     const h = await host("tailscale", { busy: sessionId => working && sessionId === "voyage" });
     const phone = resolveAmbientPrincipal(h.db, "tailscale", "100.101.102.103", "100.101.102.103").id;
     const laptop = resolveAmbientPrincipal(h.db, "tailscale", "100.101.102.104", "100.101.102.104").id;
     await h.chat("voyage", phone);
+    // Listed after the busy chat, so a refusal that stopped the rest would leave it.
+    await h.chat("zakynthos", laptop);
+    await h.chat("scheria", laptop, false);
     const busy = await h.disconnect.confirm(laptop, { reviewed: h.reviewed(), keep: [] });
-    expect(busy, "AMBIENT_DISCONNECT_BUSY_CHAT_KEPT").toMatchObject({ ok: true, result: { status: "partial", chats: { deleted: [], failed: [{ sessionId: "voyage", reason: "busy" }] } } });
+    expect(busy, "AMBIENT_DISCONNECT_BUSY_CHAT_KEPT").toMatchObject({ ok: true, result: { status: "partial",
+      chats: { deleted: ["zakynthos"], failed: [{ sessionId: "voyage", reason: "busy" }] } } });
     expect(h.retired("voyage").n, "AMBIENT_DISCONNECT_BUSY_CHAT_NOT_RETIRED").toBe(0);
+    // The refusal is that one chat's: the other marked chat is deleted, and a chat with no Google data still takes writes.
+    expect(h.retired("zakynthos").n, "AMBIENT_DISCONNECT_BUSY_OTHER_MARKED_DELETED").toBe(1);
+    h.catalog.saveSessionLabel!("scheria", "Scheria, after the storm", "user");
+    await h.catalog.settled!();
+    expect({ retired: h.retired("scheria").n, label: h.catalog.sessionLabel!("scheria") }, "AMBIENT_DISCONNECT_BUSY_OTHER_CHAT_USABLE")
+      .toEqual({ retired: 0, label: { label: "Scheria, after the storm", source: "user" } });
     working = false;
     expect(await h.disconnect.confirm(laptop, { reviewed: h.reviewed(), keep: [] }), "AMBIENT_DISCONNECT_BUSY_CHAT_LATER")
       .toMatchObject({ ok: true, result: { status: "complete", chats: { deleted: ["voyage"] } } });
@@ -127,6 +149,8 @@ describe("a disconnect on a host whose Google owner is the ambient principal", (
     const unmarked = await none.deletion.delete({ operationId: "google-disconnect:scheria", principalId: ambient, target: { sessionId: "scheria" },
       expected: { backendId: "claude", generation: 1 }, googleDisconnect: { authMode: "none" } } as never);
     expect(unmarked, "DISCONNECT_DELETE_UNMARKED_REFUSED").toEqual({ status: "refused", reason: "unavailable" });
+    // A mark read as absent is no failure: nothing is recorded for it.
+    expect(none.unreadable(), "DISCONNECT_UNMARKED_RECORDS_NO_CAUSE").toEqual([]);
 
     // A proxy's upstream user is its own account, never the Google owner.
     const proxy = await host("proxy");
@@ -144,6 +168,46 @@ describe("a disconnect on a host whose Google owner is the ambient principal", (
     await password.chat("ithaca", owner);
     expect(await password.disconnect.confirm(owner, { reviewed: password.reviewed(), keep: [] }), "OWNER_LOGIN_DISCONNECT_COMPLETE")
       .toMatchObject({ ok: true, result: { status: "complete", chats: { deleted: ["ithaca"] } } });
+  });
+
+  // The review's interleaving: the catalog's preflight found the caller the Google owner, then its authority ended
+  // before the write worker committed. Only the commit's own check can refuse it.
+  for (const [mode, change] of [
+    ["password", "the owner login is revoked"],
+    ["tailscale", "the confirming device's ambient principal is pruned"],
+  ] as const) test(`${mode} host: when ${change} between the preflight and the commit, the deletion is refused at commit`, async () => {
+    let between: (() => void) | undefined;
+    const h = await host(mode, { busy: () => { between?.(); between = undefined; return false; } });
+    const confirmer = mode === "password" ? createPrincipal(h.db, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 86_400 }).id
+      : resolveAmbientPrincipal(h.db, "tailscale", "100.101.102.104", "100.101.102.104").id;
+    await h.chat("ithaca", confirmer);
+    between = mode === "password" ? () => { revokePrincipal(h.db, confirmer, Date.now()); }
+      // The hourly prune, run as if the device had not been seen for longer than principals are kept.
+      : () => { prunePrincipals(h.db, Date.now() + PRINCIPAL_RETENTION_MS + 60_000); };
+    const outcome = await h.disconnect.confirm(confirmer, { reviewed: h.reviewed(), keep: [] });
+    expect(between, `DISCONNECT_OWNER_CHANGED_BETWEEN ${mode}`).toBeUndefined();
+    expect(outcome, `DISCONNECT_OWNER_RECHECKED_AT_COMMIT ${mode}`).toMatchObject({ ok: true, result: { status: "partial",
+      chats: { deleted: [], failed: [{ sessionId: "ithaca", reason: "unauthorized" }] } } });
+    expect(h.retired("ithaca").n, `DISCONNECT_FORMER_OWNER_RETIRES_NOTHING ${mode}`).toBe(0);
+  });
+
+  test("a mark the commit cannot read refuses that chat, is not read as unmarked, and keeps its cause where the owner reads it", async () => {
+    let between: (() => void) | undefined;
+    const h = await host("none", { busy: () => { between?.(); between = undefined; return false; } });
+    const ambient = resolveAmbientPrincipal(h.db, "none", "No authentication", "No authentication").id;
+    await h.chat("voyage", ambient);
+    // The preflight read the mark; the store is unreadable by the time the write worker commits.
+    between = () => { h.db.exec("DROP TABLE google_chat_markers"); };
+    const before = Date.now();
+    const outcome = await h.disconnect.confirm(ambient, { reviewed: h.reviewed(), keep: [] });
+    expect(between, "DISCONNECT_MARK_UNREADABLE_BETWEEN").toBeUndefined();
+    expect(outcome, "DISCONNECT_UNREADABLE_MARK_REFUSED").toMatchObject({ ok: true, result: { status: "partial",
+      chats: { deleted: [], failed: [{ sessionId: "voyage", reason: "unavailable" }] } } });
+    expect(h.retired("voyage").n, "DISCONNECT_UNREADABLE_MARK_RETIRES_NOTHING").toBe(0);
+    const causes = h.unreadable();
+    expect(causes, "GOOGLE_MARK_UNREADABLE_RECORDED chat_deletion").toEqual([{ session_id: "voyage", turn_id: null, actor: "user", at: expect.any(Number),
+      payload: { read: "chat_deletion", sessionId: "voyage", errorClass: expect.stringMatching(/^SQLiteError/), message: expect.stringContaining("google_chat_markers") } }]);
+    expect(causes[0]!.at >= before && causes[0]!.at <= Date.now(), "GOOGLE_MARK_UNREADABLE_TIME chat_deletion").toBe(true);
   });
 });
 

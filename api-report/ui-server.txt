@@ -807,6 +807,18 @@ signatures (every public export and the types it is made of)
             }, z.core.$strict>;
             version: number;
         };
+        readonly google_mark_unreadable: {
+            payload: z.ZodObject<{
+                errorClass: z.ZodString;
+                message: z.ZodString;
+                read: z.ZodEnum<{
+                    activity_turn: "activity_turn";
+                    chat_deletion: "chat_deletion";
+                }>;
+                sessionId: z.ZodString;
+            }, z.core.$strict>;
+            version: number;
+        };
         readonly network_grant: {
             payload: z.ZodObject<{
                 grantId: z.ZodString;

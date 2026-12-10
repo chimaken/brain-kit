@@ -264,7 +264,8 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     // The current clock, after the wait above: never the request's stamp.
     if (!authorizedToRetire(db(), input, Date.now())) return { status: "refused", reason: "unauthorized" };
     const preview = resolveChat(db(), input.target);
-    if ("refused" in preview || !retirableBy(db(), preview, input)) return submit("retireChat", input);
+    // Not retirable, or a mark it could not read: the writer decides at commit, and keeps an unreadable mark's cause.
+    if ("refused" in preview || retirableBy(db(), preview, input) !== true) return submit("retireChat", input);
     if (busy(preview.identities)) return { status: "refused", reason: "busy" };
     const result = await submit("retireChat", input);
     if (result.status === "retired") {

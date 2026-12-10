@@ -1001,7 +1001,8 @@ without it the output is unchanged. Shapes are documented in
 [the MCP component](mcp.md#host-gmail-tools-additive-0460-4207).
 `@schlessera/brain-ui-server`'s exported `GOVERNANCE_EVENT_SCHEMAS` gains the
 `google_call` kind and the `taint` source `google_result`
-([governance events](../http-api.md)). No existing export changes.
+([governance events](../http-api.md)), and since #5537 and #5553 the
+`google_mark_unreadable` kind. No existing export changes.
 
 ## Google read approvals
 
