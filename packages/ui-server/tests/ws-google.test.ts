@@ -185,8 +185,10 @@ for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} structur
   expect(projection, "GMAIL_APP_PROJECTION_NORMAL").toMatchObject({ restriction: "normal", unresolvedCount: 0, coverage: { state: "complete" } });
   expect(outcome.mcp(), "GMAIL_APP_REACHED_MCP").toContain("search_threads");
   expect(outcome.audit.map(event => ({ session: event.sessionId, actor: event.actor, ...(event.payload as Record<string, unknown>) }) as Record<string, unknown>), "GMAIL_APP_AUDIT_LINES").toEqual([
-    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null },
-    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "structured", outcome: "returned", code: null, reason: null }]);
+    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null, callId: expect.any(String) },
+    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "structured", outcome: "returned", code: null, reason: null, callId: expect.any(String) }]);
+  // Each call's line carries that call's own id (#5573).
+  expect(new Set(outcome.audit.map(event => (event.payload as { callId?: unknown }).callId)).size, "GMAIL_APP_AUDIT_CALL_IDS").toBe(2);
   expect(outcome.sent.join("\n"), "GMAIL_APP_GOOGLE_TEST_KEY_NEVER_TO_CLIENT").not.toContain(GOOGLE_TEST_KEY);
 }, 60_000);
 

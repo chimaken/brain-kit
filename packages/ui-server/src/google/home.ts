@@ -13,7 +13,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, typ
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
-import { workerMaskCover, workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
+import { kernelEnforcesPermissions, workerMaskCover, workerSystemPaths, type WorkerFilesystemReads } from "@schlessera/brain-host-runtime/internal";
 import { serverInstallation } from "../brain/host-boundary.js";
 import { canonical } from "../brain/operational-state.js";
 import { sshTransportReads } from "../brain/sync-mirror.js";
@@ -166,7 +166,7 @@ export interface GoogleHomeMask {
   absentAtBoot?: boolean;
 }
 
-export interface GoogleHomeCheckOptions {
+export interface GoogleHomeCheckOptions extends WorkerFilesystemReads {
   /** The user the server runs as. Default `process.getuid()`. */
   hostUid?: number;
   /**
@@ -216,7 +216,7 @@ export function checkGoogleHome(home: string | undefined, areas: readonly Google
   if (mask) {
     if (mask.path === null && mask.absentAtBoot) return refuse("home_created_after_boot", `did not exist when the server started, ${RESTART}`);
     if (mask.path !== path) return refuse("home_moved", `is not where the worker views were laid at boot, ${RESTART}`);
-    if (mask.unreachable && reachable(path)) {
+    if (mask.unreachable && reachable(path, areas, options)) {
       return refuse("home_moved", "is no longer behind a directory workers cannot pass, and no worker view covers it: treat any token stored there as exposed. "
         + "Restart the server, and connect the account again.");
     }
@@ -270,9 +270,20 @@ function maskable(path: string, areas: readonly GoogleHomeArea[]): boolean {
  * (an ancestor linked, changed or owned by another user) counts as
  * unreachable too: laying it would refuse every launch. This says nothing
  * about maintenance running as the server, which needs an exact mask.
+ *
+ * The ancestor keeps that identity out only on a filesystem whose kernel
+ * enforces its mode bits, by the rule the launcher credits a barrier with
+ * (`kernelEnforcesPermissions`, `privateHomeMasks`, #5589): elsewhere the home
+ * needs its mask, which the launcher widens to that ancestor, so boot never
+ * leaves unmasked a home the launcher would not. Where that wider mask is not
+ * safe to lay either ({@link maskable}), none is laid, and every launch whose
+ * bind holds the home refuses instead (`unverified_barrier`). `reads` reads a
+ * directory's filesystem, the host's own unless a test declares another.
  */
-function reachable(path: string): boolean {
-  try { return workerMaskCover(path) === path; } catch { return false; }
+function reachable(path: string, areas: readonly GoogleHomeArea[], reads: WorkerFilesystemReads = {}): boolean {
+  let cover: string;
+  try { cover = workerMaskCover(path); } catch { return false; }
+  return cover === path || !kernelEnforcesPermissions(cover, reads) && maskable(cover, areas);
 }
 
 /** Linux's close-on-exec open flag: `node:fs` does not export it, and Bun's `openSync` does not add it. */
@@ -291,8 +302,8 @@ function holdOpen(path: string): number | null {
   try { return openSync(path, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW | O_CLOEXEC); } catch { return null; }
 }
 
-/** Whether boot should hold the configured home open, for a check that will run against it. */
-interface GoogleMaskOptions {
+/** Whether boot should hold the configured home open, for a check that will run against it, and how it reads a directory's filesystem ({@link reachable}). */
+interface GoogleMaskOptions extends WorkerFilesystemReads {
   /** Hold the masked directory open ({@link GoogleHomeMask.descriptor}). Only where a check runs; whoever asks closes it. */
   hold?: boolean;
 }
@@ -315,7 +326,7 @@ export function googleHomeMask(home: string | undefined, areas: readonly GoogleH
   let stats: Stats | undefined;
   try { stats = lstatSync(path, { throwIfNoEntry: false }); } catch { return { path: null, absentAtBoot: true }; }
   if (!stats?.isDirectory()) return { path: null, absentAtBoot: true };
-  return { path, ...(reachable(path) ? {} : { unreachable: true as const }), ...(options.hold ? { descriptor: holdOpen(path) } : {}) };
+  return { path, ...(reachable(path, areas, options) ? {} : { unreachable: true as const }), ...(options.hold ? { descriptor: holdOpen(path) } : {}) };
 }
 
 /**
@@ -338,12 +349,12 @@ export const GOOGLE_DEFAULT_DIRS: readonly string[] = Object.freeze([BRAIN_GOOGL
  * ({@link maskable}: never into the brain). The separate identity's list omits
  * unreachable homes ({@link reachable}); the server's list includes them.
  */
-function defaultMasks(serverHome: string | undefined, areas: readonly GoogleHomeArea[], serverIdentity = false): string[] {
+function defaultMasks(serverHome: string | undefined, areas: readonly GoogleHomeArea[], serverIdentity = false, reads: WorkerFilesystemReads = {}): string[] {
   if (!serverHome || !isAbsolute(serverHome) || canonical(serverHome) === "/") return [];
   return GOOGLE_DEFAULT_DIRS.flatMap(relative => {
     try {
       const path = canonical(join(serverHome, relative));
-      if (!maskable(path, areas) || (!serverIdentity && !reachable(path))) return [];
+      if (!maskable(path, areas) || (!serverIdentity && !reachable(path, areas, reads))) return [];
       return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? [path] : [];
     } catch { return []; }
   });
@@ -395,7 +406,7 @@ export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLa
   try { areas = googleHomeAreas(layout); } catch { return { home: { path: null }, paths: [], serverPaths: [], homes: [], close() {} }; }
   const mask = googleHomeMask(home, areas, options);
   let defaults: string[];
-  try { defaults = defaultMasks(layout.serverHome, areas); } catch { defaults = []; }
+  try { defaults = defaultMasks(layout.serverHome, areas, false, options); } catch { defaults = []; }
   let serverDefaults: string[];
   try { serverDefaults = defaultMasks(layout.serverHome, areas, true); } catch { serverDefaults = []; }
   // A default the configured home resolves to keeps the configured home's name.

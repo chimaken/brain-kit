@@ -50,7 +50,7 @@ import { createGoogleCredential } from "../src/google/credential.js";
 import { createGoogleDisconnect, GOOGLE_DISCONNECT_UNREACHABLE } from "../src/google/disconnect.js";
 import { createGoogleDisconnectStore, GOOGLE_HOST_STORES } from "../src/google/disconnect-store.js";
 import { googleWorkerMasks, type GoogleHomeLayout } from "../src/google/home.js";
-import { createGoogleToolsHost, type GoogleToolsTurn } from "../src/google/host.js";
+import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGoogleReadGrants } from "../src/google/read-grants.js";
 import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations.js";
 import { createGoogleTrainingGate, type GoogleTrainingGate } from "../src/google/training.js";
@@ -123,6 +123,10 @@ interface FixtureOptions {
   untrusted?: (turn: GoogleToolsTurn) => Promise<void>;
   /** The real training gate (#5127), with no confirmation yet, or another gate, in place of one that admits every call. */
   training?: "unconfirmed" | GoogleTrainingGate;
+  /** The turn's training recipient generation (#5550); default one that never changes. */
+  generation?: () => number;
+  /** Runs once each `google_call` audit line is recorded, before the call goes on (#5573). */
+  audited?: (event: GoogleCallAudit) => void | Promise<void>;
   /** Runs before each audit line is recorded. */
   audit?: () => Promise<void>;
 }
@@ -177,6 +181,7 @@ async function fixture(options: FixtureOptions = {}) {
     audit: async (scope, event) => {
       await options.audit?.();
       await governance.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null });
+      await options.audited?.(event);
     },
     withdrawCard: toolUseId => { withdrawn.push(toolUseId); return true; },
     ...(marked === false ? {} : { marked: (turn: GoogleToolsTurn) => marked ? marked(turn, () => mark(turn)) : mark(turn) }) });
@@ -194,7 +199,7 @@ async function fixture(options: FixtureOptions = {}) {
     policy: () => POLICY, policyHash: () => POLICY_HASH, routing: async () => null, tainted: () => false, isCurrent: () => true,
     trainingRecipient: () => ({ kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" }),
     // The owner is connected to see a training card, under one recipient generation (#5550).
-    trainingGeneration: () => 1, connectedPrincipals: () => [owner],
+    trainingGeneration: options.generation ?? (() => 1), connectedPrincipals: () => [owner],
     requestPermission: request => { cards.push(request); return decide(request); } });
   const call = (sessionId: string, tool: string, input: unknown) => tools.call(turn(sessionId), { tool, input } as GoogleToolCall);
   /** A tool call as a backend reports it to the turn's Activity recorder (#5125): start, input, result. */
@@ -206,6 +211,10 @@ async function fixture(options: FixtureOptions = {}) {
     recorder.finish(answer.ok ? "success" : "error");
     await recorder.settled();
   }
+  /** The owner's training confirmation for the turn's recipient and the policy's account, so a call asks nothing (#5127). */
+  const confirmTraining = () => createGoogleTrainingConfirmations(db, writer).confirm({ id: "ithaca-training-confirmed", brainId: "/ithaca/brain",
+    recipient: { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" },
+    account: "odysseus@example.com", principalId: owner, at: Date.parse("2026-07-12T09:00:00Z") });
   /**
    * A completed connect, as `brain google connect` leaves the home (#5571): the token stored, a new connection marker published,
    * then the kept revocation and, last, the kept disconnect removed.
@@ -228,7 +237,7 @@ async function fixture(options: FixtureOptions = {}) {
     return { credential: again, tools: host, oauth: restarted, requests, call: (sessionId: string, tool: string, input: unknown) => host.call(turn(sessionId), { tool, input } as GoogleToolCall) };
   }
   return { root, home, layout, dbPath, db, writer, catalog, owner, google, credential, logged, store, grants, mcp, tools, deletion, disconnect, removals, reports, withdrawn, cards,
-    taints, forgotten, chat, turn, call, recorded, reconnect, restart, decide: (next: typeof decide) => { decide = next; } };
+    taints, forgotten, chat, turn, call, recorded, reconnect, restart, confirmTraining, decide: (next: typeof decide) => { decide = next; } };
 }
 
 /** Every table and column that still holds `needle`. */
@@ -693,6 +702,89 @@ describe("the admission fence", () => {
     release();
     expect(await answer, "GOOGLE_FENCED_DURING_TAINT_WITHHELD").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_read_items").get(), "GOOGLE_FENCED_DURING_TAINT_NAMES_NOTHING").toEqual({ n: 0 });
+  });
+
+  // #5573 review F5: the fence is read again after each audit line is written. A call fenced while one was being written
+  // returns `disconnected`, never Google's answer nor a training refusal, and writes no further line; the line it wrote
+  // before the fence goes with the purge.
+  test("google fence: a call fenced while its audit line is written returns nothing of Google's, and its line goes with the purge (#5573)", async () => {
+    let confirmed: ReturnType<Awaited<ReturnType<typeof fixture>>["disconnect"]["confirm"]> | undefined;
+    const lines: string[] = [];
+    // The fence goes up inside the line's write, which then ends: no drain bound is needed.
+    const f = await fixture({ audited: event => { lines.push(event.outcome); confirmed ??= f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: ["ithaca"] }); } });
+    // The disconnect ends before the database closes, whatever the assertions found.
+    cleanups.push(async () => { await confirmed?.catch(() => {}); });
+    await f.chat("ithaca", "The hall at Ithaca");
+    const result = await f.call("ithaca", "brain_google_gmail_read", { target: "thread", id: HALL, view: "content" });
+    expect(confirmed, "the fence went up while the line was written").toBeDefined();
+    expect(JSON.stringify(result), "GOOGLE_FENCED_DURING_AUDIT_RETURNS_NO_MAIL").not.toContain(SUBJECT);
+    expect(result, "GOOGLE_FENCED_DURING_AUDIT_DISCONNECTED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(await confirmed, "GOOGLE_FENCED_DURING_AUDIT_CONFIRM_COMPLETE").toMatchObject({ ok: true, result: { status: "complete" } });
+    expect(lines, "GOOGLE_FENCED_DURING_AUDIT_ONE_LINE").toEqual(["returned"]);
+    expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "GOOGLE_FENCED_DURING_AUDIT_LINE_PURGED").toEqual({ n: 0 });
+  });
+
+  for (const stage of ["returned", "withheld"] as const) {
+    test(`google fence: a call fenced while its ${stage === "returned" ? "line" : "correction"} is written, its recipient changed, returns disconnected, not the training refusal (#5573)`, async () => {
+      let generation = 1, confirmed: ReturnType<Awaited<ReturnType<typeof fixture>>["disconnect"]["confirm"]> | undefined;
+      const lines: string[] = [];
+      const f = await fixture({ training: "unconfirmed", generation: () => generation, audited: event => {
+        lines.push(event.outcome);
+        // The recipient changes while the first line is written, so the call's result is withheld.
+        if (event.outcome === "returned") generation++;
+        if (event.outcome === stage) confirmed ??= f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: ["ithaca"] });
+      } });
+      cleanups.push(async () => { await confirmed?.catch(() => {}); });
+      await f.confirmTraining();
+      await f.chat("ithaca", "The hall at Ithaca");
+      const result = await f.call("ithaca", "brain_google_gmail_read", { target: "thread", id: HALL, view: "content" });
+      expect(confirmed, "the fence went up while the line was written").toBeDefined();
+      expect(JSON.stringify(result), "GOOGLE_FENCED_CHANGED_RETURNS_NO_MAIL").not.toContain(SUBJECT);
+      expect(result, `GOOGLE_FENCE_WINS_OVER_TRAINING_REFUSAL ${stage}`).toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+      // Fenced at the first line, the call writes no correction; fenced at the correction, nothing after it.
+      expect(lines, `GOOGLE_FENCED_CALL_WRITES_NO_FURTHER_LINE ${stage}`).toEqual(stage === "returned" ? ["returned"] : ["returned", "withheld"]);
+      expect(await confirmed, "the disconnect completes").toMatchObject({ ok: true, result: { status: "complete" } });
+      expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "GOOGLE_FENCED_CHANGED_LINES_PURGED").toEqual({ n: 0 });
+    });
+  }
+
+  test("google fence: a call whose audit line is held past the drain bound and the purge writes nothing after the purge, even when its recipient changes (#5573)", async () => {
+    let release!: () => void, entered = false, generation = 1;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const lines: string[] = [];
+    // The first line is recorded, then its write is held while disconnect stops waiting for the call and purges.
+    const f = await fixture({ fenceDrainMs: 50, training: "unconfirmed", generation: () => generation,
+      audited: async event => { lines.push(event.outcome); if (lines.length === 1) { entered = true; await held; } } });
+    await f.confirmTraining();
+    await f.chat("ithaca", "The hall at Ithaca");
+    const answer = f.call("ithaca", "brain_google_gmail_read", { target: "thread", id: HALL, view: "content" });
+    // The held line ends and the call answers before the database closes, whatever the assertions found.
+    cleanups.push(async () => { release(); await answer.catch(() => {}); });
+    await until(() => entered, "the audit line, held");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: ["ithaca"] });
+    expect(outcome, "GOOGLE_AUDIT_PAST_PURGE_CONFIRM_COMPLETE").toMatchObject({ ok: true, result: { status: "complete", chats: { kept: [{ sessionId: "ithaca" }] } } });
+    expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "the call's first line went with the purge").toEqual({ n: 0 });
+    // The recipient changes after the purge, then the line's write ends.
+    generation++;
+    release();
+    const result = await answer;
+    expect(JSON.stringify(result), "GOOGLE_AUDIT_PAST_PURGE_RETURNS_NO_MAIL").not.toContain(SUBJECT);
+    expect(result, "GOOGLE_AUDIT_PAST_PURGE_DISCONNECTED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "GOOGLE_AUDIT_PAST_PURGE_WRITES_NO_LINE").toEqual({ n: 0 });
+    expect(lines, "GOOGLE_AUDIT_PAST_PURGE_NO_CORRECTION").toEqual(["returned"]);
+  });
+
+  test("google fence: a display read fenced while its audit line is written returns no body, and its line goes with the purge (#5573)", async () => {
+    let confirmed: ReturnType<Awaited<ReturnType<typeof fixture>>["disconnect"]["confirm"]> | undefined;
+    const f = await fixture({ audited: () => { confirmed ??= f.disconnect.confirm(f.owner, { reviewed: [], keep: [] }); } });
+    cleanups.push(async () => { await confirmed?.catch(() => {}); });
+    await f.chat("ithaca", "The hall at Ithaca");
+    const result = await f.tools.messageBody(f.owner, POLICY, HALL_REPLY, "ithaca", { policyHash: POLICY_HASH, isCurrent: () => true });
+    expect(confirmed, "the fence went up while the line was written").toBeDefined();
+    expect(JSON.stringify(result), "GOOGLE_BODY_FENCED_DURING_AUDIT_NO_BODY").not.toContain("I will sail for Pylos");
+    expect(result, "GOOGLE_BODY_FENCED_DURING_AUDIT_DISCONNECTED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(await confirmed, "the disconnect completes").toMatchObject({ ok: true, result: { status: "complete" } });
+    expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "GOOGLE_BODY_FENCED_LINE_PURGED").toEqual({ n: 0 });
   });
 
   test("google fence: a card a running call waits on is withdrawn, and the call keeps nothing", async () => {

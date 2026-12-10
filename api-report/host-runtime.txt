@@ -97,6 +97,7 @@ export "./internal" (./src/internal.ts)
   WORKER_WORKTREE_ROOT
   WORKER_XDG_DIRS
   type WorkerDataTree
+  type WorkerFilesystemReads
   type WorkerHomeSetting
   WorkerHostError
   type WorkerHostProbe
@@ -145,6 +146,7 @@ export "./internal" (./src/internal.ts)
   hostMaintenanceTempLimits
   hostOutputStagingLimits
   isManagedWorkerStartupView
+  kernelEnforcesPermissions
   kernelRealpath
   launchAgentWorker
   launchAgentWorkerAsync

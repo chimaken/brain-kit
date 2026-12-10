@@ -1383,10 +1383,11 @@ export function workerCommand(
   // process named (#5540, #5565), whatever envelope, backend or registry
   // asked for it: a bind that is one, or reaches one now behind a symbolic
   // link, at its place or where it now resolves, refuses the launch, whatever
-  // path a caller canonicalized (#5580); one that holds one gets the home's
-  // mask after every other mount, unless the table already hides it there,
-  // except in a Git transport, where it refuses: a mask never changes what
-  // the transport does.
+  // path a caller canonicalized (#5580), as does one that holds one where the
+  // server cannot look at the bind's source or the home (#5589); one that
+  // holds one gets the home's mask after every other mount, unless the table
+  // already hides it there, except in a Git transport, where it refuses: a
+  // mask never changes what the transport does.
   const separateIdentity = separateWorkerIdentity(input);
   const workerUid = separateIdentity ? verifiedWorkerUid(brain) : undefined;
   argv.push(

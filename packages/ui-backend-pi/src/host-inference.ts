@@ -22,7 +22,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
-import type { CredentialStore } from "@earendil-works/pi-ai";
+import type { AuthResult, CredentialStore } from "@earendil-works/pi-ai";
 import {
   AGENT_INFERENCE_CREDENTIAL_ENV,
 } from "@schlessera/brain-ui-sdk/server";
@@ -56,11 +56,15 @@ export interface PiHostInference {
   /** The one exact origin the relay forwards to (#5550). */
   origin: string;
   /**
-   * The billing class of the credential the relay holds (#5550): `subscription`
-   * for a login, `api` for a key. The relay refuses a credential that changes
-   * shape during the turn, so the class holds for its life.
+   * The billing class of what the relay sends (#5550, #5573): the credential
+   * its requests carry after configured header precedence, `subscription` for
+   * a login and `api` for a key, or null when it has no class, such as a login
+   * and a key together. The turn still runs, and the host names no Google
+   * training recipient for it. Every request is classified from its own
+   * resolution, and one of another class or shape is refused, so the class
+   * holds for the relay's life.
    */
-  billing: BillingMode;
+  billing: BillingMode | null;
   /** Environment variables naming this provider's key; the worker must not inherit them. */
   credentialEnv: readonly string[];
   /** pi's host credential files, masked in the worker wherever the host masks do not already hide them. */
@@ -69,8 +73,9 @@ export interface PiHostInference {
 }
 
 type Shape = "api_key" | "anthropic_oauth" | "codex_oauth";
-/** The billing class of a relayed credential's shape (#5550): a login is a subscription, a key is API. */
-const billingOf = (shape: Shape): BillingMode => shape === "api_key" ? "api" : "subscription";
+type CredentialType = "api_key" | "oauth";
+/** What marks an Anthropic login token, which pi and Anthropic treat as a login wherever it travels. */
+const ANTHROPIC_LOGIN = "sk-ant-oat";
 const API_ROUTES: Partial<Record<Api, readonly string[]>> = {
   "anthropic-messages": ["/v1/messages", "/v1/messages/count_tokens"],
   "openai-completions": ["/chat/completions"],
@@ -124,6 +129,26 @@ export function literalValue(value: unknown): boolean {
 }
 /** A configured header name that can carry a credential. */
 const CREDENTIAL_HEADER = /auth|key|token|secret|cookie/i;
+/**
+ * How one resolution holds its credential (#5573): a login only when pi
+ * resolved it from a stored login, which pi's resolver tags `OAuth`, as its
+ * own `checkAuth` does; anything else is a key.
+ */
+const resolvedType = (resolution: AuthResult | undefined): CredentialType => resolution?.source === "OAuth" ? "oauth" : "api_key";
+/**
+ * The billing class of what one request sends (#5573), after header
+ * precedence: each header that can carry a credential is a login when it
+ * carries the login pi resolved or an Anthropic login token, and a key
+ * otherwise. Headers of both classes, or none, have no class (null).
+ */
+function sentBilling(headers: Readonly<Record<string, string>>, login: string | undefined): BillingMode | null {
+  const classes = new Set(Object.entries(headers).filter(([name]) => CREDENTIAL_HEADER.test(name))
+    .map(([, value]): BillingMode => (login && value.includes(login)) || value.includes(ANTHROPIC_LOGIN) ? "subscription" : "api"));
+  return classes.size === 1 ? [...classes][0]! : null;
+}
+/** A billing class as a refusal names it. */
+const credentialKind = (billing: BillingMode | null): string =>
+  billing === "api" ? "an API key" : billing === "subscription" ? "a login" : "a login and a key together, or no credential the relay recognises";
 /** A literal key, or a literal value in a credential-like header, anywhere a provider's credential can live. */
 const literalCredential = (provider: unknown): boolean => credentialSites(record(provider)).some(site =>
   literalValue(site.apiKey) || Object.entries(record(site.headers) ?? {}).some(([name, value]) => CREDENTIAL_HEADER.test(name) && literalValue(value)));
@@ -201,7 +226,7 @@ function routesFor(model: Model<Api>): readonly string[] | undefined {
   return [base.endsWith("/codex/responses") ? "" : base.endsWith("/codex") ? "/responses" : "/codex/responses"];
 }
 
-function shapeOf(model: Model<Api>, type: "api_key" | "oauth", key: string | undefined): Shape {
+function shapeOf(model: Model<Api>, type: CredentialType, key: string | undefined): Shape {
   // Copilot derives its endpoint and request shape from its own token.
   if (model.provider === "github-copilot") {
     // Refused below.
@@ -209,11 +234,40 @@ function shapeOf(model: Model<Api>, type: "api_key" | "oauth", key: string | und
     if (type === "oauth" && model.provider === "openai-codex") return "codex_oauth";
   } else if (model.api === "anthropic-messages") {
     // Native Anthropic Messages treats any sk-ant-oat key as a login, whatever the provider.
-    if (type === "oauth" ? model.provider === "anthropic" : key?.includes("sk-ant-oat")) return "anthropic_oauth";
+    if (type === "oauth" ? model.provider === "anthropic" : key?.includes(ANTHROPIC_LOGIN)) return "anthropic_oauth";
     if (type === "api_key") return "api_key";
   } else if (API_ROUTES[model.api] && type === "api_key") return "api_key";
   return refuse(`${model.provider}/${model.id} uses ${type === "oauth" ? "an OAuth login" : "an API key"} on the ${model.api} API, `
     + "which the relay does not carry. Use an API key on an Anthropic Messages or OpenAI-compatible model, or the openai-codex or anthropic login.");
+}
+
+/**
+ * What one resolution sends (#5573): the credential's shape, the headers a
+ * request carries after native precedence, and their billing class, from
+ * that resolution and the type it was resolved as.
+ */
+function outgoing(model: Model<Api>, auth: AuthResult["auth"] | undefined, type: CredentialType):
+  { shape: Shape; headers: Record<string, string>; billing: BillingMode | null } {
+  if (!auth?.apiKey && !auth?.headers) throw new Error("No credential");
+  const key = auth.apiKey;
+  const shape = shapeOf(model, type, key);
+  // Native precedence: configured headers override the key's own header,
+  // and a null removes it; Codex sets its bearer and account last.
+  const headers: Record<string, string> = {};
+  const configured = (into: Record<string, string>) => {
+    for (const [name, value] of Object.entries(auth.headers ?? {})) {
+      if (typeof value === "string") into[name.toLowerCase()] = value; else delete into[name.toLowerCase()];
+    }
+  };
+  if (shape === "codex_oauth") {
+    configured(headers);
+    if (key) { headers.authorization = `Bearer ${key}`; headers["chatgpt-account-id"] = codexAccount(key); }
+  } else {
+    if (key && shape === "api_key" && model.api === "anthropic-messages") headers["x-api-key"] = key;
+    else if (key) headers.authorization = `Bearer ${key}`;
+    configured(headers);
+  }
+  return { shape, headers, billing: sentBilling(headers, type === "oauth" ? key : undefined) };
 }
 
 /**
@@ -281,8 +335,11 @@ export async function preparePiHostInference(options: {
   provider: string; modelId: string; agentDir: string; brainPath: string;
   /** The origin turn admission proved the recipient from (#2695); any other endpoint refuses before a credential is read. */
   recipientOrigin?: string;
-  /** The credential class the recipient was named with (#5550); a credential of another class refuses before the relay starts. */
-  recipientBilling?: BillingMode;
+  /**
+   * The credential class the recipient was named with (#5550), null for a credential with no class (#5573);
+   * a credential of another class refuses before the relay starts.
+   */
+  recipientBilling?: BillingMode | null;
   /** The turn proxy's private directory; the relay socket is linked into it. */
   egress: { dir:string } & NonNullable<Parameters<typeof startInferenceRelay>[0]["egress"]>;
   environment: Readonly<Record<string, string | undefined>>;
@@ -334,10 +391,17 @@ export async function preparePiHostInference(options: {
     if (stored?.type === "api_key" && isCommand(stored.key)) refuse(`pi's stored key for ${provider} runs a command, which the host never runs`);
     const check = await runtime.checkAuth(provider, options.signal ? { signal: options.signal } : undefined);
     if (!check) refuse(`pi has no credential for ${provider}`);
-    const first = await runtime.getAuth(model, options.signal ? { signal: options.signal } : {});
-    const shape = shapeOf(model, check.type, first?.auth.apiKey);
-    if (options.recipientBilling !== undefined && billingOf(shape) !== options.recipientBilling) {
-      refuse(`${provider}'s credential is now ${billingOf(shape) === "api" ? "an API key" : "a login"}, not the ${options.recipientBilling} credential this turn's model provider was named with; retry the turn`);
+    const resolution = await runtime.getAuth(model, options.signal ? { signal: options.signal } : {});
+    // What the first request would send, classified as every later one is (#5573): never a type observed apart from it.
+    const type = resolvedType(resolution);
+    let first: ReturnType<typeof outgoing>;
+    try { first = outgoing(model, resolution?.auth, type); }
+    catch (error) { if (error instanceof BackendRequestError) throw error; refuse(`pi has no credential it can send for ${provider}`); }
+    // A credential with no class (#5573) is no reason to refuse the turn: the relay reports none, and the host
+    // then names no Google training recipient for it. A request of another class is still refused below.
+    const { shape, billing } = first;
+    if (options.recipientBilling !== undefined && billing !== options.recipientBilling) {
+      refuse(`${provider}'s credential is now ${credentialKind(billing)}, not the ${options.recipientBilling ?? "unclassified"} credential this turn's model provider was named with; retry the turn`);
     }
     const basePath = endpoint.pathname.replace(/\/+$/, "");
     relay = startInferenceRelay({ upstream: model.baseUrl, routes, egress: options.egress, received: options.received,
@@ -346,35 +410,21 @@ export async function preparePiHostInference(options: {
       credentials: async (signal, target) => {
         const resolved = await runtime.getAuth(model, { signal });
         const auth = resolved?.auth;
-        if (!auth?.apiKey && !auth?.headers) throw new Error("No credential");
         // Native precedence: an auth-supplied endpoint wins, and the matrix has none.
-        if (auth.baseUrl && new URL(auth.baseUrl).href.replace(/\/+$/, "") !== new URL(model.baseUrl).href.replace(/\/+$/, "")) {
+        if (auth?.baseUrl && new URL(auth.baseUrl).href.replace(/\/+$/, "") !== new URL(model.baseUrl).href.replace(/\/+$/, "")) {
           throw new Error("The credential selects another endpoint");
         }
         if (!authorized.has(target.origin)) throw new Error("Unauthorized recipient");
-        const key = auth.apiKey;
-        if (shapeOf(model, check.type, key) !== shape) throw new Error("The credential changed shape during the turn");
-        // Native precedence: configured headers override the key's own header,
-        // and a null removes it; Codex sets its bearer and account last.
-        const headers: Record<string, string> = {};
-        const configured = (into: Record<string, string>) => {
-          for (const [name, value] of Object.entries(auth.headers ?? {})) {
-            if (typeof value === "string") into[name.toLowerCase()] = value; else delete into[name.toLowerCase()];
-          }
-        };
-        if (shape === "codex_oauth") {
-          configured(headers);
-          if (key) { headers.authorization = `Bearer ${key}`; headers["chatgpt-account-id"] = codexAccount(key); }
-        } else {
-          if (key && shape === "api_key" && model.api === "anthropic-messages") headers["x-api-key"] = key;
-          else if (key) headers.authorization = `Bearer ${key}`;
-          configured(headers);
-        }
-        return headers;
+        // Each request is classified from its own resolution, after header precedence (#5573): a credential
+        // that changed shape, or that would send another class than the turn reported, is refused here.
+        const sent = outgoing(model, auth, resolvedType(resolved));
+        if (sent.shape !== shape) throw new Error("The credential changed shape during the turn");
+        if (sent.billing !== billing) throw new Error("The credential would send another billing class than the turn reported");
+        return sent.headers;
       } });
     linkSync(relay.socketPath, link);
     const placeholder = shape === "codex_oauth" ? CODEX_PLACEHOLDER : shape === "anthropic_oauth" ? ANTHROPIC_OAUTH_PLACEHOLDER : INFERENCE_PLACEHOLDER;
-    const credential = check.type === "oauth"
+    const credential = type === "oauth"
       // Far from expiry, so the worker never tries to refresh a placeholder.
       ? { type: "oauth", access: placeholder, refresh: INFERENCE_PLACEHOLDER, expires: Date.now() + 365 * 86_400_000 }
       : { type: "api_key", key: placeholder };
@@ -391,7 +441,7 @@ export async function preparePiHostInference(options: {
       ...AGENT_INFERENCE_CREDENTIAL_ENV.filter(name => !operatorAdmittedEnvNames().includes(name))]);
     return {
       origin: endpoint.origin,
-      billing: billingOf(shape),
+      billing,
       worker: { provider, basePath, socket: `${WORKER_EGRESS_DIR}/inference.sock`, credential, providerConfig,
         ...(shape === "codex_oauth" ? { transport: "sse" as const } : {}) },
       credentialEnv: [...credentialEnv],
