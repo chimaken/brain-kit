@@ -2106,6 +2106,12 @@ session's taint with the new source `google_result`
 result is withheld (`recording_unavailable`). A `structured` result records no
 safety occurrence: the call's result discharges its collector obligation with
 nothing to record, and the session's safety projection stays as it was.
+The note rule (#5126, below) covers each chat in its record just before the
+chat is marked, and commits the content-free record of a result only once the
+result has passed every admission that could withhold it (its taint, the
+training release and the disconnect fence): a withheld result leaves no
+record. A chat that cannot be covered, or a record that cannot be kept,
+withholds the result (`recording_unavailable` / `note_record_unavailable`).
 
 **Credential and host.** Every read uses Google's hosted Gmail MCP server,
 with the policy's configured `account` and the host credential's access-token
@@ -2236,10 +2242,97 @@ visible names; `curl`, WebFetch and shell commands cannot act as the user on
 Google; the `structured` view keeps a session untainted, and `content` is for
 reading what was written; a read may wait for the owner's approval; notes take
 facts, a summary and short quotes from mail, and a whole mail only when the
-owner asks for it and approves its card; and when the tools answer
+owner asks for it and approves its card; a note names its mail with one
+closing source line, `GOOGLE_NOTE_SOURCE_LINE`, the only place Gmail ids go
+(#5126); and when the tools answer
 `unavailable`, `policy_denied` or `approval_denied`, the model reports it and
 stops. A session retained before a change to this line keeps its earlier
 append byte for byte, and lists the six tools from its next turn.
+
+### The note rule (additive, #5126)
+
+Ruling 7 (Nov 30 Q12 and Q15). A note holds the owner's content: facts, a
+summary, short quotes and an optional source line. Notes are committed and
+pushed, so a whole mail enters one only when the owner allows that one write
+on a card. The rule is the host's (`createGoogleNoteGuard`,
+`packages/ui-server/src/google/note-guard.ts`); both backends ask it through
+the bridge's `googleNoteRule` before a write they run themselves, and again on
+the input that will run whenever a permission answer or a rewrite hook
+replaced it; the server application route asks it before anything else.
+
+**What is kept.** Each Gmail result of either view keeps, for its chat, in
+`ui.db` (`google_note_prints`): the hash of every thread, message and draft id
+it returned, and, for a `content` result, a content mark and, per message
+body, the 8-byte hash of every run of `GOOGLE_NOTE_RUN_WORDS` (40)
+consecutive normalised words. No text is kept. The chat is covered before it
+is first marked as holding Google data; a result's hashes are committed only
+once it is delivered, and a result the disconnect fence takes while they are
+kept takes back exactly the rows it alone added. The record survives a
+restart, is deleted with its chat, and disconnect purges it but a kept chat's.
+
+**Unknown coverage.** A chat marked as holding Google data whose record is
+missing, a record with a damaged row (no, empty or ragged windows, a key of
+the wrong shape), and a chat that held Google results before the record began
+(marked by migration 109) have unknown coverage, never "no mail". The cause
+is recorded on the chat for its life and logged once. There every write that
+adds 40 or more words raises the card (`check: "unverified"`), and voice, a
+turn no owner can see and a shell command refuse as for a copy.
+
+**What is checked.** Only in a chat with a content mark or unknown coverage;
+any other chat writes exactly as before after one statement of primary-key
+lookups. The text checked is every text the write would put into the brain:
+the path it names, Claude's `Write` content, `Edit` and `MultiEdit` new text
+and `NotebookEdit` source; pi's `write_file` content and `edit_file` new text;
+every field a brain write persists, in-worker or on the application route
+(`write`, `edit`'s new text, `staged` files, `add`'s title, type, tags and
+content, `update`'s summary, status, relevance, tags, deadline, next review
+and appended text, and any other field it carries); and either backend's
+shell command. A copy is looked for across one write's texts in order
+(paths, then frontmatter with the title and summary last, then the body), so
+a mail split over its fields still counts. Bodies and writes are normalised
+alike: JSON escapes, every HTML character reference (named, decimal and hex,
+closed or not, doubly encoded) and tags and percent-encoding are decoded,
+compatibility forms folded (NFKC), invisible characters dropped, list syntax
+(numbered, lettered and roman markers, nested or bracketed, task boxes)
+dropped, letters lower-cased, and everything but letters, marks and digits
+splits words.
+
+1. **Never in a note.** Raw message headers (two or more distinct transport
+   or MIME header lines), Gmail's metadata fields (`labelIds`, `historyId`,
+   `internalDate`, `attachmentId(s)` and their snake-case spellings) where
+   they appear as a field (a `key: value` or `key = value` line, a JSON or
+   YAML key; prose that names one is the owner's), a user label id
+   (`Label_12`), a Gmail id from the chat's results anywhere but a source
+   line, and a line that starts `Source: Gmail` but is not a valid source
+   line or is not at the end. The write is refused with the guidance; no card
+   is raised and none can allow it.
+2. **A copied mail.** A write that repeats at least 40 consecutive normalised
+   words of one result's body raises the note card
+   ([wire contract](wire.md#google-note-card-additive-5126)), which shows the
+   write, on an interactive turn of the owner's while one of the owner's
+   clients is connected. Write it once lets that exact call run with the
+   input the card showed; a later write asks again. Don't write, a card that
+   closes unanswered, voice, a turn no owner can see and a shell command
+   refuse with the guidance.
+
+A refusal is the call's denial on a backend's own write, and on the
+application route a result `{ ok: false, code: "google_note_rule", message,
+changes: [] }`; nothing is written. Its message ends with the guidance
+(`GOOGLE_NOTE_GUIDANCE`): facts, a summary and quotes under 40 words, and the
+source line. A record that cannot be read refuses that write alone.
+
+**The source line** (`GOOGLE_NOTE_SOURCE_LINE`), on its own line at the end
+of the note, one or more:
+
+```text
+Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>
+```
+
+The thread is required; the display name, the date, the subject and the
+message are optional, in this order, and Gmail's web link
+(`https://mail.google.com/…`) may follow. The display name holds no address
+and no double quote; a web link that holds an address is left out. The rule
+does not compare a source line's ids with the chat's results.
 
 ## Host-owned web tools (additive, 0.45.0, #3685)
 

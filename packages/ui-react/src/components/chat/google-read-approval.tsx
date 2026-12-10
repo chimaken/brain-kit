@@ -1,10 +1,10 @@
 import { useRef } from "react";
-import { Button, GoogleReadApprovalCard, GoogleTrainingWarningCard, type GoogleReadItem } from "@schlessera/brain-ui-kit";
-import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA,
+import { Button, GoogleNoteBodyCard, GoogleReadApprovalCard, GoogleTrainingWarningCard, type GoogleReadItem } from "@schlessera/brain-ui-kit";
+import { GOOGLE_NOTE_BODY_ALLOW, GOOGLE_NOTE_BODY_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA,
   type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
 import { focusAfterDecision } from "../../lib/single-key.js";
-import { GOOGLE_TRAINING_DONT_SEND, type GoogleReadChoice } from "../../lib/tool-approval.js";
+import { GOOGLE_NOTE_DONT_WRITE, GOOGLE_TRAINING_DONT_SEND, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "./chat-policy.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
 
@@ -38,6 +38,7 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
   const pending = awaitsDecision(toolCall);
   const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(toolCall.input);
   const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(toolCall.input);
+  const note = GOOGLE_NOTE_BODY_SCHEMA.safeParse(toolCall.input);
 
   function send(approved: boolean, google?: GoogleReadChoice) {
     if (!onApproval || decision.current.sent) return;
@@ -68,6 +69,26 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
           answer={answer}
           closed={answer ? undefined : closed}
           onAnswer={pending && onApproval ? (chosen) => send(chosen === "proceed", { choice: chosen === "proceed" ? GOOGLE_TRAINING_PROCEED : GOOGLE_TRAINING_DONT_SEND }) : undefined}
+        />
+      </div>
+    );
+  }
+
+  // Brain's note card (#5126): the write it asks about, Write it once or Don't write, then one line.
+  if (note.success) {
+    const choice = toolCall.googleAnswer?.choice;
+    const answer = choice === GOOGLE_NOTE_BODY_ALLOW ? "write" as const : choice === GOOGLE_NOTE_DONT_WRITE ? "decline" as const : undefined;
+    return (
+      <div ref={card} data-approval-card={pending ? "" : undefined} data-google-note-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none">
+        <GoogleNoteBodyCard
+          check={note.data.check}
+          path={note.data.path}
+          words={note.data.words}
+          preview={note.data.preview}
+          omitted={note.data.omitted}
+          answer={answer}
+          closed={answer ? undefined : closed}
+          onAnswer={pending && onApproval ? (chosen) => send(chosen === "write", { choice: chosen === "write" ? GOOGLE_NOTE_BODY_ALLOW : GOOGLE_NOTE_DONT_WRITE }) : undefined}
         />
       </div>
     );

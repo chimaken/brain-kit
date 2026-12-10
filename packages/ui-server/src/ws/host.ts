@@ -127,6 +127,8 @@ export interface WsHostOptions {
   googleTools?: import("../google/host.js").GoogleToolsHost;
   googleOwner?: (principal: Principal) => boolean;
   googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  /** The Google note rule (#5126): every brain write in a chat that read mail passes it. */
+  googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
   /**
    * @internal Whether a voice provider may receive a chat's Google results (#5127): the owner's training
    * confirmation for it and the policy's Google account. Absent or throwing: no, and the text is withheld.
@@ -334,6 +336,7 @@ export class WsHost {
   readonly googleTools?: import("../google/host.js").GoogleToolsHost;
   readonly googleOwner?: (principal: Principal) => boolean;
   readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  readonly googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
   /** @internal Whether a voice provider may receive a chat's Google results (#5127). */
   readonly googleVoiceConfirmed?: (providerId: string) => boolean;
   /** @internal The open worker generation of each running turn. */
@@ -462,6 +465,7 @@ export class WsHost {
     this.googleTools = options.googleTools;
     this.googleOwner = options.googleOwner;
     this.googleReadGrants = options.googleReadGrants;
+    this.googleNoteGuard = options.googleNoteGuard;
     this.googleVoiceConfirmed = options.googleVoiceConfirmed;
     this.maintenance = options.maintenance;
     this.sessionProfiles = options.sessionProfiles;

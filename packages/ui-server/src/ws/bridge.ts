@@ -215,6 +215,16 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       // The host's mark reaches this turn's Activity at once (#5537), whichever frames named the call.
       chatMarked: () => recorder?.markGoogleChat() }, call);
   }
+  // The Google note rule (#5126): a write this turn would put into the brain is checked against the chat's
+  // Google content results, and a copied mail waits for the owner's card. The turn names the chat and posture.
+  if (host.googleNoteGuard) {
+    const guard = host.googleNoteGuard;
+    const turnFacts = { principalId, sessionId: () => transcript.collectedSessionId ?? turn.sessionId ?? null,
+      posture: work?.posture === "voice" ? "voice" as const : "interactive" as const,
+      requestPermission: (request: Parameters<BackendBridge["requestPermission"]>[0]) => bridge.requestPermission(request),
+      isCurrent: () => !signal.aborted && isAuthorized(), connectedPrincipals: () => host.clients.principalIds() };
+    bridge.googleNoteRule = write => guard.check(turnFacts, write);
+  }
 }
 
 /**

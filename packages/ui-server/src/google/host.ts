@@ -48,11 +48,19 @@
  * 6. Provenance: every result, of either view, marks its chat as holding
  *    Google data through the `marked` callback before it returns (#5124), so
  *    disconnect can find the chat; a failure to mark it withholds the
+ *    result. Just before it is marked, the chat's note rule record is
+ *    covered (`covered`, #5126), and a failure to cover it withholds the
  *    result. A `content` result then records `google_result` through the
  *    `untrusted` callback, and a failure to record it withholds the result. A `structured` result records nothing: the
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
- *    list is always structured.
+ *    list is always structured. Last, once the result has passed every
+ *    admission that could withhold it (its taint, the training release and
+ *    the fence), the note rule's content-free record of what it returned is
+ *    committed through `noted` (#5126 review F5): a result withheld before
+ *    then leaves no record, one whose record cannot be kept is withheld, and
+ *    one the fence or a changed training recipient (#5573) takes after its
+ *    record is kept takes back exactly the rows it alone added.
  * 7. Names (#5268): a successful search or read records, with the chat's
  *    state, the subject, sender display name and date of each thread and
  *    message it returned, from what Google answered whatever the view
@@ -89,6 +97,7 @@ import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui
 import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage, type GoogleReadApprovalTurn } from "./read-approvals.js";
 import type { GoogleTrainingGate } from "./training.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
+import { notePrintsOf, type GoogleNotePrints } from "./note-rule.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
 import {
@@ -208,6 +217,25 @@ interface GoogleToolsHostOptions {
    * marked.
    */
   marked?: (turn: GoogleToolsTurn) => Promise<void>;
+  /**
+   * Covers the turn's chat in the note rule's record (#5126 review F4,
+   * `./note-prints.ts`): from here on the record holds every result the chat
+   * is delivered. Awaited before the chat is marked, so a marked chat without
+   * it is a gap; when it throws, the result is withheld.
+   */
+  covered?: (turn: GoogleToolsTurn) => Promise<void>;
+  /**
+   * Commits the note rule's content-free record of a result for the turn's
+   * chat (#5126, `./note-rule.ts`): the hashes of every Gmail id it
+   * returned, of either view, and of every run of words in each message body
+   * a content result carried. Awaited last, once the result has passed every
+   * admission that could withhold it (review F5); when it throws, the result
+   * is withheld, so a write is never checked against a record that lacks it.
+   * It may resolve an undo: a fence that rose while the record was kept
+   * withholds the result, and the undo takes back what this commit alone
+   * added. Without it nothing is kept.
+   */
+  noted?: (turn: GoogleToolsTurn, prints: GoogleNotePrints) => Promise<(() => Promise<void>) | void>;
   /**
    * Records one audit line per Google call (plan §6 step 13): the governance
    * event `google_call`, which the safety projection never reads, and a
@@ -335,6 +363,9 @@ const NOT_RECORDED: GoogleError = { code: "recording_unavailable", reason: "reco
   message: "The read could not be recorded as untrusted input, so its content was withheld." };
 const NOT_MARKED: GoogleError = { code: "recording_unavailable", reason: "chat_not_marked",
   message: "The read could not be recorded for this chat, so its result was withheld." };
+/** The note rule's record of the result (#5126) could not be kept, so a later write could not be checked against it. */
+const NOT_NOTED: GoogleError = { code: "recording_unavailable", reason: "note_record_unavailable",
+  message: "The read could not be recorded for this chat's note check, so its result was withheld." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
 /** The admission fence (#5124): a disconnect closed Google on this host until a reconnect. */
 const DISCONNECTED: GoogleError = { code: "unavailable", reason: "disconnected",
@@ -726,6 +757,15 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (!live(flight)) return withheld();
         // A recipient that changed before any request left sent Google nothing; after one, the result is withheld.
         if (!("kind" in result)) return refusal(tool, training.recheck(scope?.sent ? "release" : "dispatch") ?? result);
+        // The note rule's record covers the chat from its first result on (#5126): kept before the mark, so a marked chat without it is a gap.
+        if (options.covered) {
+          try { await options.covered(turn); }
+          catch (error) {
+            report(() => `Gmail ${operation} result's chat not covered by the note rule, result withheld: ${shown(error)}`);
+            return refusal(tool, NOT_NOTED);
+          }
+          if (!live(flight)) return withheld();
+        }
         // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
         if (options.marked) {
           // The turn's Activity withholds model text from this moment (#5537), before the mark is written.
@@ -813,7 +853,31 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           return { turnId: turn.turnId, sessionId, actor: turn.posture };
         };
         const operation = () => parsed?.ok ? parsed.call.operation : null;
+        // The note rule's record of what the result returned (#5126 review F5): committed only for a result still
+        // released, and taken back with the result whenever it is withheld after all (a fence, or a recipient
+        // that changed while the record or the audit line was written).
+        let undo: (() => Promise<void>) | void = undefined;
+        const takeBack = async (why: string) => {
+          const pending = undo;
+          undo = undefined;
+          if (!pending) return;
+          try { await pending(); }
+          catch (error) { report(() => `Gmail result withheld by ${why}, but its note rule record could not be taken back: ${shown(error)}`); }
+        };
+        if (result.ok && options.noted && released(result).ok) {
+          const delivered = result;
+          try { undo = await options.noted(turn, notePrintsOf(delivered.result)); }
+          catch (error) {
+            report(() => `Gmail ${operation() ?? delivered.tool} result not recorded for the note rule, result withheld: ${shown(error)}`);
+            result = refusal(delivered.tool, NOT_NOTED);
+          }
+          if (!live(flight)) {
+            await takeBack("disconnect");
+            return disconnected();
+          }
+        }
         const answer = released(result);
+        if (!answer.ok) await takeBack("a changed training recipient");
         await audited(scope, () => ({ callId, tool, operation: operation(), view: answer.ok ? answer.result.view : null,
           outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
           ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
@@ -821,12 +885,16 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           ...(!answer.ok && callScope.cause ? { cause: callScope.cause } : {}) }));
         // Fenced while the line was written (#5573 review F5): the fence wins over every other answer, a training
         // refusal included, and no correction follows, since the purge may already have emptied the store.
-        if (!live(flight)) return disconnected();
+        if (!live(flight)) {
+          await takeBack("disconnect");
+          return disconnected();
+        }
         // The line was written while the answer waited: a returned result withheld since then records the
         // line's correction, the same call's id marked `withheld`. A refusal already returns nothing.
         if (!answer.ok) return answer;
         const final = released(answer);
         if (!final.ok) {
+          await takeBack("a changed training recipient");
           const { code, reason } = final.error;
           await audited(scope, () => ({ callId, tool, operation: operation(), view: null, outcome: "withheld", code, reason }));
           // Fenced while the correction was written: the fence's answer, and nothing more.

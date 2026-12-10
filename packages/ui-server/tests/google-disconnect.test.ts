@@ -49,6 +49,7 @@ import { createOffloopActivityStore } from "../src/activity/store-writes.js";
 import { createGoogleCredential } from "../src/google/credential.js";
 import { createGoogleDisconnect, GOOGLE_DISCONNECT_UNREACHABLE } from "../src/google/disconnect.js";
 import { createGoogleDisconnectStore, GOOGLE_HOST_STORES } from "../src/google/disconnect-store.js";
+import { createGoogleNotePrints } from "../src/google/note-prints.js";
 import { googleWorkerMasks, type GoogleHomeLayout } from "../src/google/home.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGoogleReadGrants } from "../src/google/read-grants.js";
@@ -162,6 +163,8 @@ async function fixture(options: FixtureOptions = {}) {
   const logged: string[] = [];
   const credential = createGoogleCredential({ env, layout, masks, fetch: google.fetch, tokenReader, report: message => { logged.push(message); } });
   const store = createGoogleDisconnectStore(db, writer);
+  // The note rule's record of each result (#5126), as app.ts keeps it.
+  const notes = createGoogleNotePrints(db, writer);
   const grants = createGoogleReadGrants(db, writer);
   const governance = createGovernanceWrites(db, writer);
   const mcp = createIthacaMcp(options.mail);
@@ -184,6 +187,8 @@ async function fixture(options: FixtureOptions = {}) {
       await options.audited?.(event);
     },
     withdrawCard: toolUseId => { withdrawn.push(toolUseId); return true; },
+    covered: turn => notes.cover(turn.sessionId()!, Date.parse("2026-07-12T09:05:00Z")),
+    noted: (turn, prints) => notes.record(turn.sessionId()!, prints, Date.parse("2026-07-12T09:05:00Z")),
     ...(marked === false ? {} : { marked: (turn: GoogleToolsTurn) => marked ? marked(turn, () => mark(turn)) : mark(turn) }) });
   const removals: SessionHistoryRemovalRequest[] = [];
   const history = backend(removals, [...(options.removals ?? [])]);
@@ -285,6 +290,9 @@ function seedStores(db: Database, sessionId: string, owner: string) {
   db.prepare("INSERT INTO governance_events (session_id,turn_id,at,kind,schema_version,actor,payload) VALUES(?,?,?,?,1,'interactive',?)")
     .run(sessionId, `turn-${sessionId}`, at, "google_call", JSON.stringify({ tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "content", outcome: "returned",
       code: null, reason: HALL }));
+  // The note rule's record (#5126): a content mark and a body's window hashes.
+  db.prepare("INSERT INTO google_note_prints (session_id,kind,key,windows,recorded_at) VALUES(?,?,?,?,?),(?,?,?,?,?) ON CONFLICT DO NOTHING")
+    .run(sessionId, "content", "", null, at, sessionId, "body", "a".repeat(64), new Uint8Array(8).fill(7), at);
 }
 
 const reviewed = (fixture: { store: { marked(): { sessionId: string }[] } }) => fixture.store.marked().map(chat => chat.sessionId);
@@ -321,8 +329,9 @@ describe("the chat marker", () => {
     const retired = await f.deletion.delete({ operationId: "delete-voyage", principalId: f.owner, target: { sessionId: "voyage" }, expected: { backendId: "claude", generation: 1 } });
     expect(retired.status, "GOOGLE_CHAT_RETIRED").toBe("retired");
     expect(await f.store.mark("voyage", Date.now()).then(() => "marked", (error: Error) => error.name), "GOOGLE_RETIRED_CHAT_REFUSES_A_MARK").toBe("ChatRetiredError");
+    // The note rule's cover of the chat (#5126) is kept just before its mark, so the retired chat refuses that first.
     expect(await f.call("voyage", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_RETIRED_CHAT_GETS_NO_RESULT")
-      .toMatchObject({ ok: false, error: { reason: "chat_not_marked" } });
+      .toMatchObject({ ok: false, error: { code: "recording_unavailable", reason: "note_record_unavailable" } });
   });
 
   test("google marker: chat deletion removes the mark with the chat", async () => {
@@ -330,9 +339,12 @@ describe("the chat marker", () => {
     await f.chat("voyage", "Odysseus sets sail");
     await f.call("voyage", "brain_google_gmail_search", { query: "from:penelope", view: "structured" });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_chat_markers WHERE session_id='voyage'").get(), "GOOGLE_MARKED_BEFORE").toEqual({ n: 1 });
+    const prints = () => (f.db.query("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id='voyage'").get() as { n: number }).n;
+    expect(prints(), "NOTE_PRINTS_KEPT_BEFORE").toBeGreaterThan(0);
     const retired = await f.deletion.delete({ operationId: "delete-voyage", principalId: f.owner, target: { sessionId: "voyage" }, expected: { backendId: "claude", generation: 1 } });
     expect(retired, "GOOGLE_DELETED").toMatchObject({ status: "retired", receipt: { status: "removed" } });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_chat_markers WHERE session_id='voyage'").get(), "GOOGLE_MARK_DELETED_WITH_THE_CHAT").toEqual({ n: 0 });
+    expect(prints(), "NOTE_PRINTS_DELETED_WITH_THE_CHAT").toBe(0);
   });
 
   test("google marker: migration 109 marks the live chats that received a Google result before it, and no other", async () => {
@@ -357,12 +369,16 @@ describe("the chat marker", () => {
     before.prepare("INSERT INTO chat_lifecycles (id,kind,principal_id,backend_id,generation,operation_id,retired_at) VALUES('hades','session',?,'claude',2,'delete-hades',4000)").run(owner);
     before.prepare("INSERT INTO chat_retired_identities (kind,id,lifecycle_id) VALUES('session','hades','hades')").run();
     // The database as it stood before migration 108.
-    before.exec("DROP TABLE google_chat_markers; DROP TABLE google_disconnect_deletions; DELETE FROM _migrations WHERE filename='109_google_chat_markers.sql'");
+    before.exec("DROP TABLE google_chat_markers; DROP TABLE google_note_prints; DROP TABLE google_disconnect_deletions; DELETE FROM _migrations WHERE filename='109_google_chat_markers.sql'");
     before.close();
     const after = createUiDb(path);
     cleanups.push(() => after.close());
     expect(after.query("SELECT session_id, marked_at FROM google_chat_markers ORDER BY session_id").all(), "GOOGLE_MARKERS_BACKFILLED").toEqual([
       { session_id: "ithaca", marked_at: 3000 }, { session_id: "ogygia", marked_at: 1000 }, { session_id: "scheria", marked_at: 2000 }, { session_id: "voyage", marked_at: 1000 }]);
+    // Each backfilled chat received Google results before the note rule's record began (#5126 review F4): its coverage is a gap, never "no mail".
+    expect(after.query("SELECT session_id, kind, key, recorded_at FROM google_note_prints ORDER BY session_id").all(), "NOTE_HISTORICAL_GAPS_MARKED").toEqual([
+      { session_id: "ithaca", kind: "gap", key: "predates_record", recorded_at: 3000 }, { session_id: "ogygia", kind: "gap", key: "predates_record", recorded_at: 1000 },
+      { session_id: "scheria", kind: "gap", key: "predates_record", recorded_at: 2000 }, { session_id: "voyage", kind: "gap", key: "predates_record", recorded_at: 1000 }]);
   });
 });
 
@@ -404,9 +420,15 @@ describe("disconnect", () => {
       answers: count("SELECT COUNT(*) AS n FROM google_read_answers WHERE session_id='ogygia'"),
       items: count("SELECT COUNT(*) AS n FROM google_read_items WHERE session_id IN ('voyage','ogygia')"),
       gaps: count("SELECT COUNT(*) AS n FROM google_read_item_gaps WHERE session_id='ogygia'"),
+      // The note rule's record (#5126): ids from both chats' results, and the hall thread's content mark.
+      notes: count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id IN ('voyage','ogygia') AND kind='id'"),
+      // The unmarked chat stays, so only the purge empties its record.
+      unmarkedNotes: count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id='pylos'"),
+      content: count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id='ogygia' AND kind='content'"),
       calls: count("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call' AND session_id IN ('voyage','ogygia')"),
       activity: count("SELECT COUNT(*) AS n FROM activity_events WHERE span_id='toolu_hall'") }, "GOOGLE_REAL_PATHS_SEEDED").toEqual({
-      grants: 1, answers: 1, items: expect.any(Number), gaps: 1, calls: 3, activity: 2 });
+      grants: 1, answers: 1, items: expect.any(Number), gaps: 1, notes: expect.any(Number), unmarkedNotes: 2, content: 1, calls: 3, activity: 2 });
+    expect(count("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id IN ('voyage','ogygia') AND kind='id'"), "NOTE_PRINTS_RECORDED").toBeGreaterThan(0);
     expect(count("SELECT COUNT(*) AS n FROM google_read_items WHERE session_id IN ('voyage','ogygia')"), "GOOGLE_ITEMS_RECORDED").toBeGreaterThan(0);
     expect(tables(f.db).filter(table => table.startsWith("activity_")), "ACTIVITY_TABLES_SCANNED").toEqual(expect.arrayContaining(
       ["activity_changes", "activity_events", "activity_run_rollups", "activity_spans", "activity_turn_lifecycles"]));
@@ -430,7 +452,7 @@ describe("disconnect", () => {
     expect(holding(f.db, HALL), "GOOGLE_NOTHING_HOLDS_THE_THREAD_ID").toEqual([]);
     expect(holding(f.db, SUBJECT), "GOOGLE_NOTHING_HOLDS_THE_SUBJECT").toEqual([]);
     expect(holding(f.db, DIALOG), "GOOGLE_NOTHING_HOLDS_THE_DIALOG").toEqual([]);
-    for (const table of ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_chat_markers"]) {
+    for (const table of ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_chat_markers", "google_note_prints"]) {
       expect(f.db.query(`SELECT COUNT(*) AS n FROM ${table}`).get(), `GOOGLE_STORE_EMPTY: ${table}`).toEqual({ n: 0 });
     }
     expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "GOOGLE_CALL_EVENTS_PURGED").toEqual({ n: 0 });
@@ -461,6 +483,7 @@ describe("disconnect", () => {
     const chatOnly = (table: string, row: Record<string, unknown>) => table === "google_read_grants" || (table === "governance_events" && row.kind === "google_call");
     const keptBefore = rowsOf(f.db, "ogygia", chatOnly), untouchedBefore = rowsOf(f.db, "aeaea");
     expect(keptBefore.some(row => row.startsWith("google_read_items")), "GOOGLE_KEPT_CHAT_HOLDS_GOOGLE_DATA").toBe(true);
+    expect(keptBefore.some(row => row.startsWith("google_note_prints")), "NOTE_PRINTS_IN_THE_KEPT_CHAT").toBe(true);
     const outcome = await f.disconnect.confirm(f.owner, { reviewed: ["ogygia", "voyage"], keep: ["ogygia"] });
     expect(outcome, "GOOGLE_DISCONNECTED").toMatchObject({ ok: true, result: { status: "complete",
       chats: { deleted: ["voyage"], kept: [{ sessionId: "ogygia", holdsGoogleData: true }], failed: [] } } });
