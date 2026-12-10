@@ -11,8 +11,8 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { requireTurnFreeSpace } from "../../ui-server/tests/helpers/turn-free-space.js";
 import type { DraftListResponse, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
@@ -334,7 +334,7 @@ function scriptedBackend(): AgentBackend {
 }
 
 let backend: AgentBackend | undefined;
-let config: ReturnType<typeof resolveServerConfig> | undefined;
+let config: ReturnType<typeof testServerConfig> | undefined;
 
 function listen() {
   server = Bun.serve({ hostname: "127.0.0.1", port, fetch: app!.fetch, websocket: app!.websocket });
@@ -390,16 +390,10 @@ beforeAll(async () => {
     );
   }
   backend = scriptedBackend();
-  config = resolveServerConfig({
-    BRAIN_PATH: brain,
-    DB_PATH: resolve(scratch, "ui.db"),
-    AUTH_MODE: "none",
-    HOST: "127.0.0.1",
-    NODE_ENV: "test",
-    BRAIN_UI_PRICING_DISCOVERY: "0",
-    BRAIN_UI_MODEL_DISCOVERY: "0",
-    MAX_CONCURRENT_SESSIONS: "12",
-  });
+  config = testServerConfig(
+    { brain, db: resolve(scratch, "ui.db") },
+    { MAX_CONCURRENT_SESSIONS: "12" },
+  );
   app = await createApp({
     config,
     staticRoot: assets,

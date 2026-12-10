@@ -1,4 +1,6 @@
 import { controlDirectory } from "../../ui-server/tests/helpers/control-directory.js";
+import { until } from "../../../tests/helpers/until.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,14 +43,6 @@ function clientFor(response: () => Response | Promise<Response>) {
   );
   base = "/current-api";
   return { client, requests };
-}
-
-async function until(check: () => boolean) {
-  const deadline = Date.now() + 5_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("Sync fixture did not start");
-    await Bun.sleep(10);
-  }
 }
 
 describe("published sync helper through actual routes", () => {
@@ -148,7 +142,7 @@ describe("published sync helper through actual routes", () => {
     );
     try {
       await expect(client.brainSync()).rejects.toThrow("incomplete");
-      await until(() => readFileSync(started, "utf8") === "yes");
+      await until(() => readFileSync(started, "utf8") === "yes", "Sync fixture did not start");
       const busy = await client.brainSync().catch((error) => error);
       expect(busy).toBeInstanceOf(ApiRequestError);
       expect(busy.status).toBe(409);
@@ -156,7 +150,7 @@ describe("published sync helper through actual routes", () => {
     } finally {
       writeFileSync(release, "go");
       // Drain a retry to observe reservation release before removing the child fixture.
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + watchdogMs(5_000);
       let response: Response;
       do {
         await Bun.sleep(10);

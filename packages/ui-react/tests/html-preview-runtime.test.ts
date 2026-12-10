@@ -21,8 +21,9 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { createPrincipal } from "../../ui-server/src/db/principals.ts";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
@@ -147,18 +148,15 @@ const PAGES: Record<string, string> = {
 async function serve(mode: "password" | "none", brain: string, assets: string): Promise<Served> {
   const backend = makeFakeBackend({ id: `html-preview-${mode}` });
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(fixture!, `${mode}.db`),
-      AUTH_MODE: mode,
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      ...(mode === "password"
-        ? { BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: SECRET }
-        : {}),
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(fixture!, `${mode}.db`) },
+      {
+        AUTH_MODE: mode,
+        ...(mode === "password"
+          ? { BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: SECRET }
+          : {}),
+      },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     staticRoot: assets,
     observability: createRecordingObservability(),
@@ -481,7 +479,7 @@ async function finishDownloadAttempt(
   const startedAt = performance.now();
   observationMetrics.downloadBoundaryCalls++;
   try {
-    await until(
+    await observeUntil(
       `the native download call returns in the ${context}`,
       async () => (await mark(page, "downloadReturned")) === context,
     );
@@ -527,7 +525,10 @@ async function finishDownloadAttempt(
     // When policy regresses, wait for the actual download so the unchanged
     // original count assertions fail; absence of a trace event never passes.
     if (denials.length === 0)
-      await until(`the ${context} produces native denial evidence or an actual download`, escaped);
+      await observeUntil(
+        `the ${context} produces native denial evidence or an actual download`,
+        escaped,
+      );
     expect(
       denials.length === 1 || escaped(),
       "the native download attempt has a witnessed outcome",
@@ -538,12 +539,12 @@ async function finishDownloadAttempt(
 }
 
 /** Poll until `condition` holds, failing with `what` after a bounded deadline. */
-async function until(
+async function observeUntil(
   what: string,
   condition: () => boolean | Promise<boolean>,
   timeout = 15_000,
 ): Promise<void> {
-  const deadline = Date.now() + timeout;
+  const deadline = Date.now() + watchdogMs(timeout);
   while (!(await condition())) {
     if (Date.now() > deadline)
       throw new Error(`Timed out after ${timeout} ms waiting until ${what}`);
@@ -566,7 +567,7 @@ async function finishExpectedNavigation(
   app?: { page: Page; url: string },
 ) {
   const destination = `${attackerOrigin}${path}`;
-  await until(`the destination ${path} completes or the app navigates`, async () => {
+  await observeUntil(`the destination ${path} completes or the app navigates`, async () => {
     if (app && app.page.url() !== app.url) return true;
     return target
       .evaluate((url) => location.href === url && document.readyState === "complete", destination)
@@ -599,7 +600,7 @@ async function finishPopupAttempt(
   escaped: () => boolean,
 ) {
   const destination = `${attackerOrigin}${path}`;
-  await until(`the actual popup attempt ${path} is denied or escapes`, async () => {
+  await observeUntil(`the actual popup attempt ${path} is denied or escapes`, async () => {
     const result = await target.evaluate(() => ({
       complete: document.documentElement.dataset.popupReturned === "yes",
       isNull: document.documentElement.dataset.popupResult === "null",
@@ -637,7 +638,7 @@ async function finishFormAttempt(
   escaped: () => boolean,
 ) {
   const destination = `${attackerOrigin}/form?ctx=probe`;
-  await until(`the actual form attempt in ${context} is denied or escapes`, async () => {
+  await observeUntil(`the actual form attempt in ${context} is denied or escapes`, async () => {
     if (escaped()) return true;
     const returned = await target
       .evaluate(() => document.documentElement.dataset.formReturned === "yes")
@@ -669,7 +670,7 @@ async function finishTopAttempt(
   errors: { name: string; message: string }[],
 ) {
   const destination = `${attackerOrigin}/top?ctx=frame`;
-  await until(
+  await observeUntil(
     "the actual frame-to-top assignment is denied or the app navigates",
     () =>
       errors.some(
@@ -764,7 +765,7 @@ describe.skipIf(!executablePath)(
         const frameUrl = frame.url();
         await frame.waitForFunction(() => document.title === "Escape probe ready");
         let nudge = 0;
-        await until("the preview frame receives pointer events", async () => {
+        await observeUntil("the preview frame receives pointer events", async () => {
           await frame.locator("#go").hover({ position: { x: 4 + (nudge++ % 8), y: 4 } });
           return (await mark(frame, "pointer")) === "in";
         });
@@ -777,7 +778,7 @@ describe.skipIf(!executablePath)(
         const stopFrameDownload =
           file === "voyage/download.html" ? await traceDownloadAttempt() : null;
         await frame.locator("#go").click({ noWaitAfter: true });
-        await until(
+        await observeUntil(
           "the click lands in the preview frame",
           async () =>
             (await mark(frame, "clicked")) === "frame" ||
@@ -786,7 +787,7 @@ describe.skipIf(!executablePath)(
             opened.page.url() !== appUrl,
         );
         if (expected.frame)
-          await until(`the attacker records ${expected.frame}`, () =>
+          await observeUntil(`the attacker records ${expected.frame}`, () =>
             hits().includes(expected.frame!),
           );
         if (expected.frame)
@@ -835,12 +836,12 @@ describe.skipIf(!executablePath)(
           const stopTabDownload =
             file === "voyage/download.html" ? await traceDownloadAttempt() : null;
           await tab.locator("#go").click({ noWaitAfter: true });
-          await until(
+          await observeUntil(
             "the click lands in the tab",
             async () => (await mark(tab, "clicked")) === "tab" || tab.url() !== tabUrl,
           );
           if (expected.tab)
-            await until(`the attacker records ${expected.tab}`, () =>
+            await observeUntil(`the attacker records ${expected.tab}`, () =>
               hits().includes(expected.tab!),
             );
           if (expected.tab) await finishExpectedNavigation(tab, expected.tab);

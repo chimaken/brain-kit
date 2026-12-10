@@ -1,4 +1,5 @@
 import { expect, test, vi } from "bun:test";
+import { until } from "../../../tests/helpers/until.js";
 import type { AttachmentFile } from "@schlessera/brain-ui-sdk/protocol";
 import {
   createAttachmentQueue,
@@ -12,14 +13,7 @@ import {
 // transport. Odysseus fixtures only; no network.
 
 const DRAFT = "6f1c2a4e-1d3b-4f6a-9c2e-0a7d5b3e9f10";
-async function settle(predicate: () => boolean, ms = 100) {
-  const end = Date.now() + ms;
-  while (Date.now() <= end) {
-    if (predicate()) return;
-    await Bun.sleep(1);
-  }
-  throw Error("The queue did not settle.");
-}
+const settle = (predicate: () => boolean, ms = 100) => until(predicate, "the queue to settle", ms);
 const permit = () =>
   new File(
     ["%PDF-1.7\nIthaca harbour permit: mooring fee, water levy\n%%EOF\n"],

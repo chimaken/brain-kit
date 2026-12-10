@@ -27,8 +27,8 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import type { AgentBackend, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/server";
 import { askUserFormSpec } from "@schlessera/brain-ui-sdk/internal/client";
@@ -280,15 +280,7 @@ beforeAll(async () => {
   };
   app = await hook.phase("host-start", () =>
     createApp({
-      config: resolveServerConfig({
-        BRAIN_PATH: brain,
-        DB_PATH: resolve(scratch!, "ui.db"),
-        AUTH_MODE: "none",
-        HOST: "127.0.0.1",
-        NODE_ENV: "test",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-      }),
+      config: testServerConfig({ brain, db: resolve(scratch!, "ui.db") }),
       staticRoot: assets,
       registry: createStaticBackendRegistry([backend], backend.id),
       observability: createRecordingObservability(),

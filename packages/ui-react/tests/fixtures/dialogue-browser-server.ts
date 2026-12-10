@@ -1,4 +1,5 @@
 import { storageDeadlineClock } from "../../../ui-server/tests/helpers/storage-deadline-clock.js";
+import { until } from "../../../../tests/helpers/until.js";
 import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 // Scripted in-process inference launches no worker. Containment has separate
 // native proof; keep actual host admission, adapters and storage here.
@@ -209,7 +210,7 @@ const server = Bun.serve({
       const controls=await import("../../../ui-server/tests/helpers/dialogue-test-writes.js");
       const channel=writer.channel(controls,{}),control=new Int32Array(new SharedArrayBuffer(8));
       const done=channel.call("holdUntilReleased",control);heldWrites={channel,control,done};
-      const end=Date.now()+2000;while(!Atomics.load(control,1)){if(Date.now()>end)throw Error("browser writer did not hold");await Bun.sleep(1);}
+      await until(()=>Atomics.load(control,1)!==0,"browser writer did not hold",2_000);
       deadlineClock=storageDeadlineClock();
     }
     if (body.restart) {
@@ -264,12 +265,7 @@ const server = Bun.serve({
       if (body.quota) { await q.call("quota"); quotaApplied = true; }
       const control = new Int32Array(new SharedArrayBuffer(8));
       const hold = q.call("hold", control);
-      const deadline = Date.now() + 2000;
-      while (!Atomics.load(control, 1)) {
-        if (Date.now() > deadline)
-          throw Error("quota writer did not enter hold");
-        await Bun.sleep(1);
-      }
+      await until(() => Atomics.load(control, 1) !== 0, "quota writer did not enter hold", 2_000);
       releaseQuota = async () => {
         Atomics.store(control, 0, 1);
         Atomics.notify(control, 0);

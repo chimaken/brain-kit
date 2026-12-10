@@ -7,7 +7,8 @@ import { pathToFileURL } from "node:url";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { createRecordingObservability, resolveServerConfig } from "@schlessera/brain-ui-server";
+import { createRecordingObservability } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
 import { createWriterGate } from "../../ui-server/src/brain/writer-gate.js";
 import { recordGovernanceEvent } from "../../ui-server/src/governance/events.js";
 import { createClaudeWorkerState } from "../../ui-backend-claude/src/worker-state.js";
@@ -15,6 +16,7 @@ import { createStateLedger } from "../../host-runtime/src/server/worker-state-bu
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.js";
 import { brainCliCommand, MIN_BRAIN_CLI_VERSION } from "../../ui-server/src/brain/client";
 import { watchdogMs } from "../../../scripts/test-deadlines.ts";
+import { until } from "../../../tests/helpers/until.js";
 import {
   seedServingDb,
   writableTestConnection,
@@ -72,17 +74,14 @@ beforeAll(async () => {
       backend: makeFakeBackend({ id: "journal-fixture" }),
       observability,
       config: ({ brain, db }) =>
-        resolveServerConfig({
-          BRAIN_PATH: brain,
-          DB_PATH: db,
-          AUTH_MODE: "password",
-          HOST: "127.0.0.1",
-          NODE_ENV: "test",
-          BRAIN_UI_PASSWORD_HASH: passwordHash,
-          COOKIE_SECRET: "odysseus-journal-cookie-secret-0123456789",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-        }),
+        testServerConfig(
+          { brain, db },
+          {
+            AUTH_MODE: "password",
+            BRAIN_UI_PASSWORD_HASH: passwordHash,
+            COOKIE_SECRET: "odysseus-journal-cookie-secret-0123456789",
+          },
+        ),
     },
     page: async (started, { brain, scratch: root }) => {
       app = started!;
@@ -1264,7 +1263,7 @@ test("voice and expired facts remove actions; an old POST response cannot attach
     });
     await page.getByRole("button", { name: "Review notes/voyage.md", exact: true }).click();
     await page.getByRole("button", { name: "Revert notes/voyage.md", exact: true }).click();
-    for (let attempts = 0; !releaseResponse && attempts < 100; attempts++) await Bun.sleep(10);
+    await until(() => releaseResponse !== undefined, "the held revert response", 1_000);
     expect(releaseResponse).toBeDefined();
     await page.evaluate(() => (window as any).__journalFixture.switchSession());
     releaseResponse!();
@@ -1282,11 +1281,8 @@ test("voice and expired facts remove actions; an old POST response cannot attach
     // The held revert still lands once the gate opens; put the bytes back so the
     // cases that revert this file start from the turn's own result, in any order.
     const voyage = resolve(root, "brain/notes/voyage.md");
-    for (
-      let attempt = 0;
-      attempt < 100 && (await readFile(voyage, "utf8")) !== "Ithaca\r\n";
-      attempt++
-    )
+    const deadline = Date.now() + watchdogMs(5_000);
+    while ((await readFile(voyage, "utf8")) !== "Ithaca\r\n" && Date.now() < deadline)
       await Bun.sleep(50);
     await writeFile(voyage, "Athena charts the return.\r\n");
   }

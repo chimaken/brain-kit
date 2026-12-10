@@ -24,6 +24,7 @@ import {
 } from "./hygiene-completion-frame.js";
 import { closeHygieneContext } from "./hygiene-route-owner.ts";
 import { hygieneCapture } from "./hygiene-capture.ts";
+import { watchdogMs } from "../../../../scripts/test-deadlines.ts";
 
 type Finding = {
   id: string;
@@ -153,15 +154,17 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
     assert.equal(signal, crash ? "SIGKILL" : null);
     server = undefined;
   }
-  async function poll<T>(
+  async function observe<T>(
     read: () => T | Promise<T>,
     check: (v: T) => boolean,
     message: string,
   ): Promise<T> {
+    const deadline = performance.now() + watchdogMs(5_000);
     let value!: T;
-    for (let i = 0; i < 250; i++) {
+    for (;;) {
       value = await read();
       if (check(value)) return value;
+      if (performance.now() >= deadline) break;
       await new Promise((r) => setTimeout(r, 20));
     }
     assert.fail(`${message}: ${JSON.stringify(value)}`);
@@ -179,8 +182,8 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
       .or(page.locator("[data-hygiene-id]"))
       .last();
   async function show(page: Page) {
-    const item = await poll(active, Boolean, "server selects pending Action");
-    await poll(
+    const item = await observe(active, Boolean, "server selects pending Action");
+    await observe(
       () => page.locator(`[data-hygiene-id="${item.id}"]`).count(),
       (n) => n > 0,
       "browser receives selected Action",
@@ -205,7 +208,7 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
   }
   async function apply(page: Page) {
     const button = page.getByRole("button", { name: "Apply fix", exact: true });
-    await poll(
+    await observe(
       () => button.getAttribute("aria-disabled"),
       (v) => v !== "true",
       "confirmed preview enables Apply",
@@ -213,13 +216,17 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
     await button.click();
   }
   async function outcome(status: string) {
-    return await poll(active, (a) => a?.hygiene?.outcome?.status === status, `outcome ${status}`);
+    return await observe(
+      active,
+      (a) => a?.hygiene?.outcome?.status === status,
+      `outcome ${status}`,
+    );
   }
   async function advance(id: string) {
     // A cleared pointer precedes the server's asynchronous next selection.
     // Observe its settled next Action or completion before editing the fixture
     // and running another real CLI reconciliation.
-    await poll(
+    await observe(
       state,
       (s) =>
         s.read.review.pendingActionId !== id &&
@@ -471,7 +478,7 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
     assert.equal(bytes(main), edited, "stale premise writes no bytes");
     assert.equal((await active()).id, link.id, "stale premise cannot advance");
     await a.getByRole("button", { name: "Refresh finding", exact: true }).click();
-    await poll(active, (v) => v.id !== link.id, "Refresh supersedes stale Action");
+    await observe(active, (v) => v.id !== link.id, "Refresh supersedes stale Action");
     const refreshed = await show(a);
     await choose(a);
     // Independent title removal does not alter this link's premise, but actual
@@ -479,7 +486,7 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
     write(main, bytes(main).replace("title: Return to Ithaca\n", ""));
     const beforeFailure = bytes(main);
     await apply(a);
-    await poll(
+    await observe(
       state,
       (s) =>
         s.items.find((v) => v.id === refreshed.id)?.hygiene?.outcome?.status === "check_failed",
@@ -522,13 +529,13 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
     const priorWrites = applies().length;
     heldActionId = refreshed.id;
     await apply(a);
-    await poll(
+    await observe(
       () => decisions.filter((d) => d.page === a).length,
       (n) => n === 1,
       "first native confirmation sends one response",
     );
     await apply(b);
-    await poll(
+    await observe(
       () => decisions.filter((d) => d.page === b).length,
       (n) => n === 1,
       "second native confirmation sends one response",
@@ -579,7 +586,7 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
         const beforeCrash = bytes(f.path),
           beforeWrites = applies().length;
         await apply(a);
-        await poll(
+        await observe(
           () => existsSync(join(root, "written.flag")),
           Boolean,
           "crash point after CLI publication before recording outcome",
@@ -630,7 +637,7 @@ export const hygieneLoop: BrowserCommand<[{ width: number }], unknown> = async (
       .getByRole("button", { name: "Snooze until the next scheduled time", exact: true })
       .click();
     await advance(manual.id);
-    await poll(
+    await observe(
       state,
       (s) => s.read.review.status === "complete",
       "real CLI selection completes server review",

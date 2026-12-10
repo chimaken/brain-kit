@@ -15,8 +15,8 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { createPrincipal, type Principal } from "../../ui-server/src/db/principals.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
@@ -97,18 +97,15 @@ beforeAll(async () => {
   const backend = makeFakeBackend({ id: "marks-fixture" });
   app = await hook.phase("host-start", () =>
     createApp({
-      config: resolveServerConfig({
-        BRAIN_PATH: brain,
-        DB_PATH: resolve(fixture!, "ui.db"),
-        AUTH_MODE: "password",
-        BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash",
-        COOKIE_SECRET: SECRET,
-        BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1",
-        HOST: "127.0.0.1",
-        NODE_ENV: "test",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-      }),
+      config: testServerConfig(
+        { brain, db: resolve(fixture!, "ui.db") },
+        {
+          AUTH_MODE: "password",
+          BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash",
+          COOKIE_SECRET: SECRET,
+          BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1",
+        },
+      ),
       registry: createStaticBackendRegistry([backend], backend.id),
       staticRoot: assets,
       observability: createRecordingObservability(),

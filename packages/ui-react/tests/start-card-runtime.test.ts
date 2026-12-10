@@ -18,8 +18,9 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 import type { LiveConversationProvider } from "@schlessera/brain-ui-sdk/server";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { createPrincipal } from "../../ui-server/src/db/principals.js";
@@ -140,18 +141,15 @@ const writes: Array<{ status: number; body: Record<string, unknown> }> = [];
 async function start(ids: Id[], hostDefault?: Id) {
   app = await hook.phase("host-start", () =>
     createApp({
-      config: resolveServerConfig({
-        BRAIN_PATH: brain,
-        DB_PATH: resolve(fixture, "ui.db"),
-        AUTH_MODE: "password",
-        BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash",
-        COOKIE_SECRET: SECRET,
-        BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1",
-        HOST: "127.0.0.1",
-        NODE_ENV: "test",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-      }),
+      config: testServerConfig(
+        { brain, db: resolve(fixture, "ui.db") },
+        {
+          AUTH_MODE: "password",
+          BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash",
+          COOKIE_SECRET: SECRET,
+          BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1",
+        },
+      ),
       registry: createStaticBackendRegistry(
         [makeFakeBackend({ id: "start-fixture" })],
         "start-fixture",
@@ -544,11 +542,8 @@ describe.skipIf(!executablePath)(
         await card.getByRole("radio", { name: /Harbour storyteller/ }).click();
         await page.waitForLoadState("networkidle");
         await nothingStarted(page, before, "after a persona pick");
-        for (
-          let waited = 0;
-          (await settings()).persona.value !== "harbour-storyteller" && waited < 5_000;
-          waited += 50
-        )
+        const deadline = Date.now() + watchdogMs(5_000);
+        while ((await settings()).persona.value !== "harbour-storyteller" && Date.now() < deadline)
           await Bun.sleep(50);
         expect((await settings()).persona.value, "V2_PICK_IS_SAVED").toBe("harbour-storyteller");
         await page.waitForFunction(

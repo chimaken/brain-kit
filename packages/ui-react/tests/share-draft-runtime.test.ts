@@ -2,7 +2,8 @@ import { chromePath, startRuntimeHost, type RuntimeHost } from "./fixtures/runti
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
-import { resolveServerConfig } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
+import { until as untilCondition } from "../../../tests/helpers/until.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.js";
 import type { SessionChat } from "../src/stores/chat-state.js";
 
@@ -42,16 +43,7 @@ beforeAll(async () => {
     page: '<!doctype html><div id="app"></div><script src="/client.js"></script>',
     app: {
       backend,
-      config: ({ brain, db }) =>
-        resolveServerConfig({
-          BRAIN_PATH: brain,
-          DB_PATH: db,
-          AUTH_MODE: "none",
-          HOST: "127.0.0.1",
-          NODE_ENV: "test",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-        }),
+      config: ({ brain, db }) => testServerConfig({ brain, db }),
     },
   });
   ({ browser, origin } = host);
@@ -83,11 +75,8 @@ async function until(page: Page, predicate: string) {
   await page.waitForFunction(`window.shareDraft && (${predicate})`, undefined, { timeout: 8000 });
 }
 async function waiting(sessionId: string) {
-  const end = Date.now() + 8000;
-  while (!gates.has(sessionId) && Date.now() < end) await Bun.sleep(20);
-  const gate = gates.get(sessionId);
-  if (!gate) throw new Error(`Backend did not reach ${sessionId}`);
-  return gate;
+  await untilCondition(() => gates.has(sessionId), `Backend did not reach ${sessionId}`, 8_000);
+  return gates.get(sessionId)!;
 }
 async function release(sessionId: string) {
   const gate = await waiting(sessionId);

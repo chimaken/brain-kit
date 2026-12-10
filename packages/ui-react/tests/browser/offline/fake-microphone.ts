@@ -101,8 +101,8 @@ export async function dominantFrequency(stream: MediaStream, ms = 600): Promise<
     context.createMediaStreamSource(stream).connect(analyser);
     const frame = new Float32Array(analyser.frequencyBinCount);
     const sum = new Float64Array(analyser.frequencyBinCount);
-    const until = performance.now() + ms;
-    while (performance.now() < until) {
+    const samples = Math.max(1, Math.ceil(ms / 50));
+    for (let sample = 0; sample < samples; sample++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       analyser.getFloatFrequencyData(frame);
       for (let i = 0; i < frame.length; i++) sum[i]! += Math.pow(10, frame[i]! / 10);

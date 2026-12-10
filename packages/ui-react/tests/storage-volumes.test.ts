@@ -105,11 +105,11 @@ describe("volume naming (#4537 D7)", () => {
   });
 
   test("Git or index roots alone name the Brain disk", () => {
-    const git = [{ owner: "app" as const, category: "git" as const }];
+    const gitRoots = [{ owner: "app" as const, category: "git" as const }];
     const index = [{ owner: "operator" as const, category: "index" as const }];
     expect(
       volumeNames([
-        { identified: true, kind: "filesystem", roots: git },
+        { identified: true, kind: "filesystem", roots: gitRoots },
         { identified: true, kind: "filesystem", roots: index },
       ]),
     ).toEqual(["Brain disk", "Brain disk 2"]);

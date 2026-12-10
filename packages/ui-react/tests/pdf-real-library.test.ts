@@ -7,6 +7,7 @@
 // loads, and it throws if another test file in the same process has left
 // `navigator` without a setter.
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until.js";
 
 const CHILD_MARKER = "BRAIN_UI_REACT_PDF_REAL_LIBRARY_CHILD";
 
@@ -130,13 +131,6 @@ if (!process.env[CHILD_MARKER]) {
     }
     terminate() {
       this.terminated = true;
-    }
-  }
-  /** Polls a condition on the event loop, failing with `what` if it never holds. */
-  async function until(holds: () => boolean, what: string) {
-    for (let polls = 0; !holds(); polls++) {
-      if (polls === 1_000) throw new Error(`never: ${what}`);
-      await new Promise((resolve) => setTimeout(resolve, 5));
     }
   }
 
