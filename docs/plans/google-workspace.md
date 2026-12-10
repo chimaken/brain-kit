@@ -1012,7 +1012,7 @@ that will actually run. A chat with no Google data writes as before.
   hashes stay.
 - **Unknown coverage is never "no mail".** A marked chat whose record is
   missing, a record with a damaged row, and a chat that held Google results
-  before the record began (migration 109 marks these) cannot be checked. The
+  before the record began (migration 110 marks these) cannot be checked. The
   cause is recorded on the chat and logged once, and there every write of 40
   or more words asks the owner, with the card saying Brain cannot check it;
   voice, an unseen turn and a shell command refuse.

@@ -855,7 +855,7 @@ describe("the chat marker", () => {
     expect(prints(), "NOTE_PRINTS_DELETED_WITH_THE_CHAT").toBe(0);
   });
 
-  test("google marker: migration 109 marks the live chats that received a Google result before it, and no other", async () => {
+  test("google marker: migration 110 marks the live chats that received a Google result before it, and no other", async () => {
     mkdirSync(join(ROOT, "tmp"), { recursive: true });
     const dir = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-markers-")));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -933,9 +933,9 @@ describe("the chat marker", () => {
         "INSERT INTO chat_retired_identities (kind,id,lifecycle_id) VALUES('session','hades','hades')",
       )
       .run();
-    // The database as it stood before migration 108.
+    // The database as it stood before migration 110.
     before.exec(
-      "DROP TABLE google_chat_markers; DROP TABLE google_note_prints; DROP TABLE google_disconnect_deletions; DELETE FROM _migrations WHERE filename='109_google_chat_markers.sql'",
+      "DROP TABLE google_chat_markers; DROP TABLE google_note_prints; DROP TABLE google_disconnect_deletions; DELETE FROM _migrations WHERE filename='110_google_chat_markers.sql'",
     );
     before.close();
     const after = createUiDb(path);

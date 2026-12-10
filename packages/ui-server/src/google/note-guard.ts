@@ -12,7 +12,7 @@
  * 2. A record that cannot be read refuses this write only, with nothing
  *    written; the next write reads it again.
  * 3. A chat whose coverage is unknown (review F4): marked as holding Google
- *    data with no record, a record with a damaged row, or a gap migration 109
+ *    data with no record, a record with a damaged row, or a gap migration 110
  *    marked. The gap is recorded on the chat and logged once; it is never
  *    read as "no mail".
  * 4. What never enters a note (raw headers, Gmail metadata as a field, a

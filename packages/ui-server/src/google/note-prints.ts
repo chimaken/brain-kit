@@ -1,6 +1,6 @@
 /**
  * The Google note rule's record of each chat's results in `ui.db` (#5126,
- * `google_note_prints`, migration 109), written on the write worker and read
+ * `google_note_prints`, migration 110), written on the write worker and read
  * on the reader: content-free hashes only (`./note-rule.ts`). It survives a
  * restart, so the rule still holds in a chat reopened later. Chat deletion
  * removes a chat's rows (`../ws/chat-store-cleanup.ts`), and disconnect

@@ -33,7 +33,7 @@
  *   confirm continues it under the same operation; `complete` only once every
  *   one finished.
  *
- * The marks (`google_chat_markers`, migration 109) are content-free: a chat
+ * The marks (`google_chat_markers`, migration 110) are content-free: a chat
  * id, each Google account whose data it holds (#5547), and when that
  * account's first Google result of either view arrived. The host tools write
  * one before any result returns (`marked`, `./host.ts`); a handoff copies the

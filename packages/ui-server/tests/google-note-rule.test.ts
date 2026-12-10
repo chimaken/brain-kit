@@ -1611,7 +1611,7 @@ describe("unknown coverage is never clean (review F4)", () => {
     }
   });
 
-  test("a historical chat (a gap from migration 109) asks too, and a chat with no Google data at all writes as before", async () => {
+  test("a historical chat (a gap from migration 110) asks too, and a chat with no Google data at all writes as before", async () => {
     const m = marked("ithaca");
     m.db
       .prepare(

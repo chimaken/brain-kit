@@ -4,7 +4,10 @@
  * numbered below one that has already shipped runs at different points on a
  * fresh database and on an upgraded one (#5352). The Gmail migrations landed
  * on main after 0.45.1, whose last migration is `SHIPPED_LAST`; each must sort
- * after it, so both databases apply the same files in the same order.
+ * after it, so both databases apply the same files in the same order. Each
+ * must also sort after every table it reads, or one of the two databases
+ * fails to migrate at all (G1b's chat markers backfill from the read grants'
+ * answers and the read items).
  *
  * The runner reads the migrations directory beside its own module. As in
  * db-migration-runner.test.ts, the test copies that module into a temporary
@@ -29,6 +32,8 @@ const UNSHIPPED = [
   "google_allowance_invalidation.sql",
   "google_restriction_continuity.sql",
   "google_inverse_undo_states.sql",
+  "google_training_confirmations.sql",
+  "google_chat_markers.sql",
 ];
 
 const MIGRATIONS = join(import.meta.dir, "../migrations");
@@ -70,9 +75,14 @@ function receipts(db: Database): { ui: string[]; journal: string[] } {
   };
 }
 
-/** Open (and so migrate) the database at `path`, read its receipts and close it. */
-function migrate(path: string): { ui: string[]; journal: string[] } {
-  const db = createUiDb(path);
+/** Open (and so migrate) the database at `path`, read its receipts and close it; or why it did not migrate. */
+function migrate(path: string): { ui: string[]; journal: string[]; error?: string } {
+  let db: Database;
+  try {
+    db = createUiDb(path);
+  } catch (error) {
+    return { ui: [], journal: [], error: String(error) };
+  }
   try {
     return receipts(db);
   } finally {
@@ -97,6 +107,7 @@ test("a database upgraded from 0.45.1 and a fresh one apply the same migrations 
   provide(shipped);
   const upgraded = join(root, "upgraded.db");
   const before = migrate(upgraded);
+  expect(before.error, "MIGRATION_ORDER_SHIPPED_DATABASE_MIGRATES").toBeUndefined();
   expect([...before.ui, ...before.journal].sort(), "MIGRATION_ORDER_SHIPPED_APPLIED").toEqual(
     shipped,
   );
@@ -104,6 +115,9 @@ test("a database upgraded from 0.45.1 and a fresh one apply the same migrations 
   provide(all.filter((file) => !shipped.includes(file)));
   const after = migrate(upgraded);
   const fresh = migrate(join(root, "fresh.db"));
+  // Every migration finds the tables it reads, on both databases.
+  expect(after.error, "MIGRATION_ORDER_UPGRADED_DATABASE_MIGRATES").toBeUndefined();
+  expect(fresh.error, "MIGRATION_ORDER_FRESH_DATABASE_MIGRATES").toBeUndefined();
   expect([...fresh.ui, ...fresh.journal].sort(), "MIGRATION_ORDER_FRESH_APPLIES_ALL").toEqual(all);
   expect(after.ui, "MIGRATION_ORDER_UI_SAME_ORDER").toEqual(fresh.ui);
   expect(after.journal, "MIGRATION_ORDER_JOURNAL_SAME_ORDER").toEqual(fresh.journal);

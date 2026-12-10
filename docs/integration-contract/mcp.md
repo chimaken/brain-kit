@@ -2368,7 +2368,7 @@ restart, is deleted with its chat, and disconnect purges it but a kept chat's.
 **Unknown coverage.** A chat marked as holding Google data whose record is
 missing, a record with a damaged row (no, empty or ragged windows, a key of
 the wrong shape), and a chat that held Google results before the record began
-(marked by migration 109) have unknown coverage, never "no mail". The cause
+(marked by migration 110) have unknown coverage, never "no mail". The cause
 is recorded on the chat for its life and logged once. There every write that
 adds 40 or more words raises the card (`check: "unverified"`), and voice, a
 turn no owner can see and a shell command refuse as for a copy.
