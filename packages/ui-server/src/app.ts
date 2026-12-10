@@ -1401,7 +1401,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       getGoogle: async principalId => {
         if (googlePrincipalKind(resolvePrincipal(db, principalId), authMode, Date.now()) !== "owner") return undefined;
         const status = await google.status();
-        return { state: status.state, reason: status.reason, revocation: status.revocation ?? null };
+        return { state: status.state, reason: status.reason, revocation: status.revocation ?? null, disconnect: status.disconnect ?? null };
       },
     })
   );

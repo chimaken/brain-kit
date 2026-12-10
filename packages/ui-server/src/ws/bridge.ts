@@ -206,13 +206,12 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       requestPermission: request => bridge.requestPermission(request), toolName,
       isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted,
       trainingRecipient: () => trainingRecipient?.read() ?? null, trainingGeneration: () => trainingRecipient?.generation() ?? 0,
-      // Who could be shown a card now (#5550): the training warning is raised only while the owner is connected,
-      // and withdrawn when the last such client leaves or the recipient changes.
+      trainingRecipientUnclassified: () => trainingRecipient?.unclassified() ?? false,
+      // Who could be shown a card now (#5550): the training warning is raised, and first delivered, only while the
+      // owner is connected; once delivered it waits across a disconnect like any approval (#5573), and is withdrawn
+      // only when the recipient changes.
       connectedPrincipals: () => host.clients.principalIds(),
-      watch: listener => {
-        const stops = [host.clients.watch(listener), trainingRecipient?.watch(listener)];
-        return () => { for (const stop of stops) stop?.(); };
-      } }, call);
+      watch: listener => trainingRecipient?.watch(listener) ?? (() => {}) }, call);
   }
   // The Google note rule (#5126): a write this turn would put into the brain is checked against the chat's
   // Google content results, and a copied mail waits for the owner's card. The turn names the chat and posture.

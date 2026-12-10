@@ -1451,11 +1451,15 @@ for (const source of ["another session", "a failed result", "a result the host w
 /**
  * One voyage through the mail: a search, a content read of a thread it returned, and a message that read returned.
  * The search is a last page, so no host cursor is minted: a cursor is random by design and would differ between runs.
+ * So is each audit line's call id (#5573), which is compared apart: one per call, never in a result.
  */
 const lastPage = (mail: Record<string, Step>) => { delete (mail.search_threads!.data as { nextPageToken?: string }).nextPageToken; };
 async function voyage(h: ReturnType<typeof harness>) {
   const results = [await h.search(), await h.tools.call(h.turn(), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "content" } }), await readMessage(h)];
-  return { results, audits: structuredClone(h.audits), items: h.cards.map(card => itemOf(card) ?? null), calls: [...h.fake.calls] };
+  const ids = h.audits.map(line => line.callId);
+  expect(new Set(ids).size, "GOOGLE_AUDIT_ONE_ID_PER_CALL").toBe(results.length);
+  for (const id of ids) expect(JSON.stringify(results), "GOOGLE_CALL_ID_NOT_IN_RESULTS").not.toContain(id);
+  return { results, audits: structuredClone(h.audits).map(({ callId: _callId, ...line }) => line), items: h.cards.map(card => itemOf(card) ?? null), calls: [...h.fake.calls] };
 }
 
 test("the record never reaches the model: every result is byte-identical with and without it", async () => {

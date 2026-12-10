@@ -7,6 +7,10 @@
  * left behind. Only those names are touched; the directory itself and any
  * other entry stay. Nothing here follows a link: a link in the home is
  * removed as itself.
+ *
+ * The kept disconnect (`disconnect.json`, `./disconnect-intent.ts`, #5571) is
+ * never one of them: it keeps Google closed after the purge and after a
+ * restart, until a completed connect removes it.
  */
 import { readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -18,8 +22,8 @@ import { GOOGLE_REVOCATION_FILE } from "./revocation.js";
 export const GOOGLE_PENDING_FILE = "connect.enc";
 /** What disconnect removes, in this order: the credential first. */
 export const GOOGLE_HOME_FILES = Object.freeze([GOOGLE_TOKEN_FILE, GOOGLE_PENDING_FILE, GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE] as const);
-/** Temporary files the token, generation, revocation and connect writes use, and a claimed connect attempt. */
-const LEFTOVER = /^\.(?:token\.enc\.[a-f0-9]{16}\.tmp|connect-[a-f0-9]{24}\.(?:tmp|used)|generation-[a-f0-9]{24}\.tmp|revocation-[a-f0-9]{24}\.tmp)$/;
+/** Temporary files the token, generation, revocation, disconnect and connect writes use, and a claimed connect attempt. */
+const LEFTOVER = /^\.(?:token\.enc\.[a-f0-9]{16}\.tmp|connect-[a-f0-9]{24}\.(?:tmp|used)|generation-[a-f0-9]{24}\.tmp|revocation-[a-f0-9]{24}\.tmp|disconnect-[a-f0-9]{24}\.tmp)$/;
 
 export interface GoogleHomePurge {
   /** Whether the token file is gone: removed now, or absent already. */
