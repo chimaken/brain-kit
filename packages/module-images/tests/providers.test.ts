@@ -862,6 +862,64 @@ describe("gemini provider — upscale (#5785)", () => {
   });
 });
 
+describe("gemini provider — stored and continued interactions (#5788)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  const answer = {
+    id: "v1_ithaca-turn-1",
+    steps: [
+      { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
+    ],
+  };
+  const sent = (calls: { init: RequestInit }[]) => JSON.parse(calls[0].init.body as string);
+
+  test("by default nothing is stored, and no interaction ID is reported", async () => {
+    const calls = stub(answer);
+    const result = await geminiProvider.generate(NB3, { prompt: "x" }, "k");
+    expect(sent(calls).store, "GEMINI_STORE_FALSE_DEFAULT").toBe(false);
+    expect(sent(calls)).not.toHaveProperty("previous_interaction_id");
+    expect(result.interactionId, "GEMINI_NO_ID_UNLESS_KEPT").toBeUndefined();
+  });
+
+  test("--keep stores the interaction and reports its ID", async () => {
+    const calls = stub(answer);
+    const result = await geminiProvider.generate(NB3, { prompt: "x", keep: true }, "k");
+    expect(sent(calls).store, "GEMINI_STORE_KEEP").toBe(true);
+    expect(result.interactionId, "GEMINI_KEPT_ID").toBe("v1_ithaca-turn-1");
+  });
+
+  test("--continue sends previous_interaction_id", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(
+      NB3,
+      { prompt: "now at dusk", continueFrom: "v1_ithaca-turn-1" },
+      "k",
+    );
+    expect(sent(calls), "GEMINI_CONTINUE_SENT").toMatchObject({
+      previous_interaction_id: "v1_ithaca-turn-1",
+      store: false,
+    });
+  });
+
+  test("a direct caller is refused keep or continue on a layered SVG, and on OpenAI", async () => {
+    for (const req of [
+      { prompt: "x", format: "svg", keep: true },
+      { prompt: "x", format: "svg", continueFrom: "v1_a" },
+    ] as const) {
+      const calls = stub(answer);
+      await expect(
+        geminiProvider.generate(NB3, req, "k"),
+        "GEMINI_SVG_SINGLE_TURN",
+      ).rejects.toThrow(/single-turn/);
+      expect(calls).toHaveLength(0);
+    }
+    const calls = stub({ data: [{ b64_json: PNG_B64 }] });
+    await expect(
+      openaiProvider.generate(SUNBURST, { prompt: "x", keep: true }, "k"),
+    ).rejects.toThrow(/Gemini settings/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("gemini provider — layered SVG on Nano Banana 3 (#5784)", () => {
   const NB3 = "gemini-nano-banana-3";
 

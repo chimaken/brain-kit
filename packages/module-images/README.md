@@ -159,6 +159,20 @@ anything else. OpenAI has no aspect parameter, so a ratio
 is converted to exact pixels on its 16-pixel grid inside the 0.65-8.3MP band, up to 3:1.
 `--size WxH` is OpenAI-only and routes accordingly.
 
+## Iterating on a Gemini answer
+
+Every Gemini request sends `store: false`, so nothing stays at Google: by
+default the Interactions API stores each request and answer, images included,
+for 55 days on the paid tier and 1 day on the free tier
+([Google's retention rules](https://aistudio.google.com/docs/interactions#data-storage-retention)).
+`--keep` stores one answer and reports its `interactionId` in `--json` and on
+the output line; `--continue <id>` then edits from it without sending the image
+again. A turn that continues is not stored either, unless it also says
+`--keep`. Both route to Gemini only, and a layered SVG, being single-turn,
+takes neither. A kept interaction can be deleted early through Google's
+`delete` method or in AI Studio's logs. `interactionId` is `null` whenever the
+answer was not kept.
+
 ## Upscale
 
 `brain image upscale --ref <path> [--ref …] [--resolution 2K|4K|8K]` sends 1-14

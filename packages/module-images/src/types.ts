@@ -40,6 +40,15 @@ export interface ImageRequest {
    * or 8K). The prompt is not sent; the API refuses text with this task.
    */
   upscale?: boolean;
+  /**
+   * Store this Gemini interaction at Google so it can be continued (#5788).
+   * Unset, the request sends `store: false`: by the maintainer's ruling of
+   * 2026-12-10 nothing is kept at Google unless asked for, because a stored
+   * interaction, images included, is retained for up to 55 days.
+   */
+  keep?: boolean;
+  /** Continue a kept Gemini interaction: `previous_interaction_id` (#5788). */
+  continueFrom?: string;
   format?: ImageFormat;
   /**
    * Animated GIF frame count (`format: "gif"` only). Unset, nothing is sent
@@ -142,6 +151,8 @@ export interface ImageResult {
   usage?: Record<string, unknown>;
   /** Anything the provider said in words — Gemini returns text alongside the image. */
   note?: string;
+  /** A kept Gemini interaction's ID, which `continueFrom` takes (#5788). */
+  interactionId?: string;
 }
 
 export type ProviderId = "openai" | "gemini";

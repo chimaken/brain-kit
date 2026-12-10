@@ -218,6 +218,26 @@ brain image "move the boat to where the arrow points; recolour the circled sail 
 - A size mismatch is refused before anything is paid for. Say which sizes
   differ and offer to resize the layer.
 
+## Iterating
+
+To refine a Gemini picture over several turns without sending it again, keep
+the first answer and continue from it:
+
+```sh
+brain image "a fishing boat in the harbour of Ithaca at noon" --keep
+brain image "the same scene at dusk, lanterns lit" --continue <interactionId> --keep
+```
+
+- **Ask before using `--keep`.** It stores that request and answer, images
+  included, at Google for up to 55 days on the paid tier (1 day on the free
+  tier; a paid project can shorten it to 7, 14 or 28 days in AI Studio).
+  Without it, nothing is stored. Source: Google's Interactions guide, "Data
+  storage and retention" (https://aistudio.google.com/docs/interactions).
+- `--continue` takes the `interactionId` a kept answer reported. Add `--keep`
+  again only if there will be another turn.
+- Gemini only, and not with `--format svg`. A plain `--ref` edit works on every
+  model and stores nothing.
+
 ## Upscaling
 
 To make an existing image bigger and sharper without changing what it shows,

@@ -222,6 +222,8 @@ interface InteractionContent {
 }
 
 interface InteractionResponse {
+  /** The interaction's ID; continuable only when the request stored it. */
+  id?: string;
   status?: string;
   /** Documented in the API reference; not populated by the live endpoint. */
   output_image?: { data?: string; mime_type?: string };
@@ -349,6 +351,13 @@ export const geminiProvider: Provider = {
       });
     }
     const svg = req.format === "svg";
+    // A layered SVG is single-turn, so it neither continues nor is continued.
+    if (svg && (req.continueFrom || req.keep)) {
+      throw new ImageProviderError(
+        "A layered SVG is single-turn: it cannot continue an interaction or be kept for one.",
+        { retryable: false },
+      );
+    }
     if (svg && !caps?.outputFormats.includes("svg")) {
       throw new ImageProviderError(
         `${model} makes no SVG; gemini-nano-banana-3 makes a layered one.`,
@@ -394,6 +403,9 @@ export const geminiProvider: Provider = {
           model,
           input,
           response_format: responseFormat,
+          // Nothing stays at Google unless --keep asked for it (#5788).
+          store: req.keep === true,
+          ...(req.continueFrom ? { previous_interaction_id: req.continueFrom } : {}),
           // Unset, nothing is sent and the API's own default applies (#5783).
           ...(req.thinking || svg || upscaleTo
             ? {
@@ -473,6 +485,8 @@ export const geminiProvider: Provider = {
       costIsEstimate: true,
       usage: body.usage,
       note: notes.length ? notes.join(" — ") : undefined,
+      // Only a stored interaction can be continued, so only it is reported.
+      interactionId: req.keep && body.id ? body.id : undefined,
     };
   },
 };

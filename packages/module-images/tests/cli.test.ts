@@ -1279,6 +1279,57 @@ describe("brain image upscale (#5785)", () => {
   });
 });
 
+describe("brain image — --keep and --continue (#5788)", () => {
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({
+          id: "v1_ithaca-turn-1",
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }],
+            },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+  });
+
+  test("--keep stores the answer and reports interactionId; without it, store is false and the ID null", async () => {
+    expect(await run(["the Ithaca harbour", "--keep", "--out", "a.png"])).toBe(0);
+    expect(sentJson().store).toBe(true);
+    expect(report().interactionId, "IMAGE_KEEP_ID").toBe("v1_ithaca-turn-1");
+    calls = [];
+    expect(await run(["the Ithaca harbour", "--out", "b.png"])).toBe(0);
+    expect(sentJson().store, "IMAGE_STORE_FALSE").toBe(false);
+    expect(report().interactionId, "IMAGE_NO_ID").toBeNull();
+  });
+
+  test("--continue abc sends previous_interaction_id abc", async () => {
+    expect(await run(["now at dusk", "--continue", "abc", "--out", "c.png"])).toBe(0);
+    expect(sentJson().previous_interaction_id, "IMAGE_CONTINUE_SENT").toBe("abc");
+  });
+
+  for (const [label, flags, why] of [
+    [
+      "an OpenAI pin",
+      ["--model", SUNBURST],
+      /--continue continues a Gemini interaction.*gpt-image-2\.6-sunburst is not/,
+    ],
+    ["--format svg", ["--format", "svg"], /A layered SVG is single-turn: drop --continue/],
+  ] as const) {
+    test(`--continue with ${label} is refused before any request`, async () => {
+      expect(await run(["x", "--continue", "abc", ...flags])).toBe(1);
+      expect(calls, `IMAGE_CONTINUE_REFUSED_${label}`).toHaveLength(0);
+      expect(out.join("\n")).toMatch(why);
+    });
+  }
+});
+
 describe("brain image — layered SVG on Nano Banana 3 (#5784)", () => {
   const NB3 = "gemini-nano-banana-3";
   beforeEach(() => {

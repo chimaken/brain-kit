@@ -250,6 +250,29 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = capable;
   }
 
+  // A kept or continued interaction is a Gemini API feature (#5788); a layered
+  // SVG is single-turn, so it takes neither.
+  if (req.keep || req.continueFrom) {
+    const flag = req.continueFrom ? "--continue" : "--keep";
+    if (req.format === "svg") {
+      return {
+        kind: "impossible",
+        reason: `A layered SVG is single-turn: drop ${flag}, or ask for png.`,
+      };
+    }
+    const gemini = byCapability(pool, (m) => m.provider === "gemini");
+    if (gemini.length === 0) {
+      return {
+        kind: "impossible",
+        reason:
+          `${req.continueFrom ? "--continue continues" : "--keep keeps"} a Gemini interaction, and no model in this request is a Gemini model` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} is not)` : ""}. Set GEMINI_API_KEY, ` +
+          `or drop ${flag}.`,
+      };
+    }
+    pool = gemini;
+  }
+
   // A thinking level is a Gemini setting, and each model takes its own set of
   // them (#5783): a stated one narrows to the models that take that level.
   if (req.thinking) {

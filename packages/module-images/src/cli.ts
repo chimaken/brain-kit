@@ -148,6 +148,13 @@ Editing:
                           --ref, excludes --mask. Nano Banana 3 reads it as a second
                           image; GPT Image 2.6 and 2.5 take it as markup (no fee)
 
+Iterating (Gemini):
+  --keep                  Store this answer at Google (up to 55 days on the paid tier, 1 on
+                          the free one) so it can be continued; reports its interactionId.
+                          Without it, nothing is stored (store: false)
+  --continue <id>         Continue a kept interaction instead of sending the image again.
+                          Add --keep to continue it again later. No --format svg
+
 Routing:
   --provider openai|gemini    Pin a provider
   --model <id>                Pin a model, e.g. gpt-image-2.6-flare
@@ -163,7 +170,8 @@ pixel size, --quality, --complexity or --no-watermark goes to OpenAI,
 led by gpt-image-2.6-sunburst; gpt-image-2.6-flare and the 2.5 pair are chosen
 by --model or preferredModels.
 
---json envelope: { output, provider, model, costUsd, costIsEstimate, bytes, reason }`;
+--json envelope: { output, outputs, provider, model, costUsd, costIsEstimate, bytes, reason,
+  note, renamed, interactionId }`;
 
 interface ParsedArgs {
   positional: string[];
@@ -181,6 +189,7 @@ const BOOLEANS = new Set([
   "json",
   "human",
   "scratch",
+  "keep",
 ]);
 const REPEATABLE = new Set(["ref"]);
 
@@ -594,6 +603,8 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         quality: quality as ImageQuality | undefined,
         complexity: complexity as ImageComplexity | undefined,
         thinking: thinking as ImageThinkingLevel | undefined,
+        keep: parsed.flags.keep === true,
+        continueFrom: parsed.flags.continue as string | undefined,
         format: format as ImageRequest["format"],
         frames: frameValues.frames,
         frameDurationMs: frameValues["frame-duration"],
@@ -817,6 +828,7 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       reason: decision.reason,
       note: result.note ?? null,
       renamed: renamed ?? null,
+      interactionId: result.interactionId ?? null,
     };
     if (ctx.json) console.log(JSON.stringify(payload, null, 2));
     else {
@@ -825,6 +837,11 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       console.log(`  ${decision.reason}`);
       if (renamed) console.log(`  renamed: ${renamed}`);
       if (result.note) console.log(`  model said: ${result.note}`);
+      if (result.interactionId) {
+        console.log(
+          `  kept at Google as interaction ${result.interactionId}: continue it with --continue ${result.interactionId}`,
+        );
+      }
     }
     return 0;
   },

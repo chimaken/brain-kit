@@ -839,3 +839,35 @@ describe("hard masks on Nano Banana 3 (#5786)", () => {
     expect(d.model.id).toBe(SUNBURST);
   });
 });
+
+describe("--keep and --continue stay on Gemini (#5788)", () => {
+  const reason = (d: ReturnType<typeof route>) => {
+    expect(d.kind).toBe("impossible");
+    return (d as { reason: string }).reason;
+  };
+
+  test("a kept or continued request goes to Nano Banana 3 with both keys", () => {
+    for (const request of [
+      { prompt: "x", keep: true },
+      { prompt: "x", continueFrom: "v1_a" },
+    ]) {
+      expect(picked(route({ request, available: ALL })).model.id, "ROUTE_CONTINUE_GEMINI").toBe(
+        NB3,
+      );
+    }
+  });
+
+  test("without a Gemini model, or with SVG, it is refused", () => {
+    expect(
+      reason(route({ request: { prompt: "x", continueFrom: "v1_a" }, available: OPENAI_ONLY })),
+    ).toContain("GEMINI_API_KEY");
+    expect(
+      reason(
+        route({ request: { prompt: "x", keep: true }, available: ALL, pinnedModel: SUNBURST }),
+      ),
+    ).toContain(`--keep keeps a Gemini interaction`);
+    expect(
+      reason(route({ request: { prompt: "x", format: "svg", keep: true }, available: ALL })),
+    ).toContain("single-turn");
+  });
+});

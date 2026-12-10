@@ -476,6 +476,34 @@ describe("live: gemini-nano-banana-3 layered SVG (#5784)", () => {
   );
 });
 
+describe("live: gemini-nano-banana-3 kept and continued (#5788)", () => {
+  live(
+    "a kept answer reports an interaction ID that a second, unstored turn continues",
+    async () => {
+      const NB3 = "gemini-nano-banana-3";
+      const first = await geminiProvider.generate(
+        NB3,
+        { prompt: PROMPT, resolution: "1K", keep: true },
+        GEMINI_KEY,
+      );
+      expect(first.interactionId).toBeString();
+      const second = await geminiProvider.generate(
+        NB3,
+        { prompt: "The same banana, now peeled halfway.", continueFrom: first.interactionId },
+        GEMINI_KEY,
+      );
+      console.log(
+        `continued ${first.interactionId?.slice(0, 12)}…: ${
+          (second.usage as { total_input_tokens?: number })?.total_input_tokens
+        } input tokens, not stored`,
+      );
+      expect(isPng(second.images[0].data)).toBe(true);
+      expect(second.interactionId).toBeUndefined();
+    },
+    TIMEOUT * 2,
+  );
+});
+
 describe("live: gemini-nano-banana-3 upscale (#5785)", () => {
   live(
     "gemini-nano-banana-3 upscales a 1K image to 2K, keeping its ratio",
