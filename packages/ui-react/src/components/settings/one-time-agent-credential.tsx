@@ -53,7 +53,11 @@ function OneTimeCredential({
         shell.current = node.ownerDocument;
       }}
       returnFocus={() => {
-        if (opener.current?.isConnected && !opener.current.matches(":disabled"))
+        if (
+          opener.current?.isConnected &&
+          opener.current !== opener.current.ownerDocument.body &&
+          !opener.current.matches(':disabled,[aria-disabled="true"]')
+        )
           return opener.current;
         // Mint clears the label and disables its submit, so that opener may
         // no longer take focus. The selected Settings tab remains a live stop.

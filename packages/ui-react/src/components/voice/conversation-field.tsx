@@ -113,18 +113,16 @@ function useConnectedSeconds(running: boolean) {
 
 /** The meter's reading, sampled only while a level meter shows. */
 function useLevel(read: (() => number) | null) {
-  const [level, setLevel] = useState(0);
-  const [prevRead, setPrevRead] = useState(read);
-  if (prevRead !== read) {
-    setPrevRead(read);
-    if (!read) setLevel(0);
-  }
+  const [sampled, setSampled] = useState<{ read: (() => number) | null; value: number }>({
+    read: null,
+    value: 0,
+  });
   useEffect(() => {
     if (!read) return;
-    const sample = setInterval(() => setLevel(Math.round(read() * 20) / 20), 80);
+    const sample = setInterval(() => setSampled({ read, value: Math.round(read() * 20) / 20 }), 80);
     return () => clearInterval(sample);
   }, [read]);
-  return read ? level : 0;
+  return read && sampled.read === read ? sampled.value : 0;
 }
 
 /**

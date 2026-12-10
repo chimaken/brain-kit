@@ -54,7 +54,6 @@ export function DevicesAgentsTab({ active }: { active: boolean }) {
     if (oneTimeCredential) {
       setLabel("");
       if (active) {
-        setLoading(true);
         setLoadFailed(false);
         setError(null);
         setReloadCount((n) => n + 1);
