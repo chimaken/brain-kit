@@ -16,7 +16,8 @@
  *   the grant at Google (unless Google already refused it), removes the token
  *   file and the rest of the home's Google files even when that revocation
  *   failed, forgets what the host holds in memory, empties each store in
- *   order, and deletes every reviewed marked chat the owner did not keep
+ *   order, the account's training confirmations last (#5547: a reconnect
+ *   warns again), and deletes every reviewed marked chat the owner did not keep
  *   through the chat-deletion lifecycle. A kept chat's content is never
  *   rewritten: its own Google display data stays with it, and the answer says
  *   it still holds Google data; only its read grants and `google_call` audit
@@ -27,9 +28,11 @@
  *   it under the same operation; `complete` only once every one finished.
  *
  * The marks (`google_chat_markers`, migration 109) are content-free: a chat
- * id and when its first Google result of either view arrived. The host tools
- * write one before any result returns (`marked`, `./host.ts`); chat deletion
- * removes it with the chat (`chat-store-cleanup.ts`).
+ * id, each Google account whose data it holds (#5547), and when that
+ * account's first Google result of either view arrived. The host tools write
+ * one before any result returns (`marked`, `./host.ts`); a handoff copies the
+ * source's to its destination (#5547); chat deletion removes them with the
+ * chat (`chat-store-cleanup.ts`).
  *
  * The purge is an ordered list of steps behind one function, so the write
  * stores (#5128) add their own steps without restructuring it. Each step
@@ -39,6 +42,7 @@ import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { GOOGLE_MANUAL_REVOKE_URL } from "@schlessera/brain-common/internal/google-token";
+import { parseGoogleMailbox } from "@schlessera/brain-common/internal/google-operations";
 import { resolveChat } from "../ws/chat-lifecycle.js";
 import type { ChatDeletion } from "../ws/chat-deletion.js";
 import { GOOGLE_DISCONNECT_OPERATION_PREFIX, GOOGLE_HOST_STORES, type GoogleDisconnectStore, type GoogleMarkedChat, type GoogleUnfinishedChat } from "./disconnect-store.js";
@@ -49,8 +53,11 @@ import type { GoogleToolsHost } from "./host.js";
 export const GOOGLE_DISCONNECT_UNREACHABLE = ["provider_copies", "backups", "exports", "note_history"] as const;
 type GoogleDisconnectUnreachable = typeof GOOGLE_DISCONNECT_UNREACHABLE[number];
 
-/** What one purge step is given: the chats the owner keeps. */
-interface GooglePurgeContext { keep: readonly string[] }
+/**
+ * What one purge step is given: the chats the owner keeps, and the disconnected account's address as the training
+ * gate normalizes it, or null when it is unknown (an account-scoped step then empties its whole store).
+ */
+interface GooglePurgeContext { keep: readonly string[]; account: string | null }
 /** One store's purge: `purged` only when its read-back finds nothing it selects. */
 interface GooglePurgeStep { store: string; run(context: GooglePurgeContext): Promise<"purged" | "failed"> }
 
@@ -58,7 +65,7 @@ interface GooglePurgeStep { store: string; run(context: GooglePurgeContext): Pro
 function googleHostPurgeSteps(store: Pick<GoogleDisconnectStore, "purge">): GooglePurgeStep[] {
   return GOOGLE_HOST_STORES.map(name => ({
     store: name,
-    run: async ({ keep }) => (await store.purge(name, [...keep])) === 0 ? "purged" : "failed",
+    run: async ({ keep, account }) => (await store.purge(name, [...keep], account)) === 0 ? "purged" : "failed",
   }));
 }
 
@@ -152,9 +159,12 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
         const home = await deps.credential.disconnect();
         try { deps.tools.purge(); } catch (error) { tell(`Google disconnect could not clear the host's memory: ${String(error)}`); }
         const stores: GoogleDisconnectResult["stores"] = [];
+        // The account whose confirmations go, as the training gate recorded them; unknown, every confirmation goes.
+        const mailbox = home.account ? parseGoogleMailbox(home.account) : null;
+        const account = mailbox?.ok ? mailbox.mailbox.address : null;
         for (const step of steps) {
           let outcome: "purged" | "failed";
-          try { outcome = await step.run({ keep: [...keep] }); } catch { outcome = "failed"; }
+          try { outcome = await step.run({ keep: [...keep], account }); } catch { outcome = "failed"; }
           stores.push({ store: step.store, outcome });
         }
         // Read again: a call the fence cancelled may have marked a chat the owner never reviewed. Its result was withheld,

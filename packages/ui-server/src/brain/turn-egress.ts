@@ -271,6 +271,13 @@ export async function prepareTurnEgress(options: {
    * `taint.judge.mode: jev` beside `taint.classifier: heuristics`.
    */
   extractionJudge?: ExtractionJudge;
+  /**
+   * Asked before each inference request the turn's relay would send, ahead of
+   * every other admission step (#5547): a reason refuses that request, which
+   * sends nothing and is answered as refused; null lets it go on. It may wait,
+   * for an owner's card. A throw refuses.
+   */
+  inferenceAdmission?(signal: AbortSignal): Promise<string | null>;
 }) {
   const calls = createOutwardCalls();
   let recordingFailure: Error | undefined;
@@ -1446,7 +1453,29 @@ export async function prepareTurnEgress(options: {
     signal: AbortSignal,
   ) => {
     const operation = proxy[kind](method, target, signal);
-    return settleOperation(operation);
+    const settled = settleOperation(operation);
+    const inferenceAdmission = options.inferenceAdmission;
+    if (kind !== "inference" || !inferenceAdmission) return settled;
+    return {
+      ...settled,
+      // The turn's own inference admission first (#5547): a model request that would carry what the host may not
+      // send to this recipient sends nothing, before the operation is admitted or charged.
+      async admit() {
+        if (operation.signal.aborted) return false;
+        let refusal: string | null;
+        try {
+          refusal = await inferenceAdmission(operation.signal);
+        } catch {
+          refusal = "inference_admission_unavailable";
+        }
+        if (refusal !== null) {
+          operation.mark("admitMs");
+          operation.finish("denied", refusal);
+          return false;
+        }
+        return settled.admit();
+      },
+    };
   };
   const settleOperation = (operation: ReturnType<typeof proxy.managedReference>) => {
     return {

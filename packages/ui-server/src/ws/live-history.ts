@@ -22,12 +22,15 @@ export function firstGoogleMessage(messages: readonly SessionHistoryMessage[]): 
 
 /**
  * How a voice start treats a chat that holds Google results (#5127): whether
- * the voice provider is confirmed for the policy's account, and where the
- * caller learns that the chat holds them.
+ * the voice provider is confirmed for every account they came from, where the
+ * caller learns that the chat holds them, and whether the chat's marker says
+ * it does (#5547), read when the history is assembled.
  */
 export interface LiveHistoryGoogle {
   confirmed(): boolean;
   held?(found: boolean): void;
+  /** The chat's marker names a Google account (#5547): a result reached it, whatever the transcript shows. A throw is yes. */
+  marked?(): boolean;
 }
 
 /**
@@ -35,9 +38,11 @@ export interface LiveHistoryGoogle {
  * In a chat that holds Google results, a voice provider without the owner's
  * training confirmation receives none of their text (#5127): no assistant
  * text from the first Google call on, no result of a turn from there on, and
- * no earlier generated voice reply, whose order against them is unknown. The
- * owner's own messages and recognized speech stay. Coverage then says
- * `source_unavailable`.
+ * no earlier generated voice reply, whose order against them is unknown. A
+ * chat whose marker names an account (#5547) withholds from its start: a
+ * subagent's read, or a call the transcript does not name, leaves no visible
+ * Google call to cut at. The owner's own messages and recognized speech stay.
+ * Coverage then says `source_unavailable`.
  */
 export async function readLiveHistory(host: WsHost, principalId: string, target: DialogueTarget,
   authorized: () => boolean, google?: LiveHistoryGoogle): Promise<ConversationHistoryEnvelope | undefined> {
@@ -104,8 +109,11 @@ export async function readLiveHistory(host: WsHost, principalId: string, target:
     if (host.catalog.dialogueOwnerForId && (!current || current.id !== page.ownerId || current.generation !== page.generation)) throw Error("Historical source changed");
   }
   const unproven = new Set(messages.flatMap((m,i)=>m.role==="user"&&!m.source?[i]:[]));
-  // Google results (#5127): withheld unless this voice provider is confirmed; a check that throws is no.
-  const cut = firstGoogleMessage(messages);
+  // Google results (#5127): withheld unless this voice provider is confirmed; a check that throws is no. The marker is
+  // read now, as the history is assembled (#5547); a marked chat's results may sit anywhere in it.
+  let marked = false;
+  try { marked = google?.marked?.() === true; } catch { marked = true; }
+  const cut = marked ? 0 : firstGoogleMessage(messages);
   try { google?.held?.(cut >= 0); } catch { /* The caller's record is its own. */ }
   let confirmed = false;
   try { confirmed = cut >= 0 && google?.confirmed() === true; } catch { confirmed = false; }

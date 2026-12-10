@@ -20,6 +20,7 @@ import { createWebAccess } from "./bridge-capabilities/web.js";
 import { createEffectiveSafety } from "../governance/effective-safety.js";
 import { sessionTaint } from "../governance/session-taint.js";
 import type { GithubOutwardAction } from "../github/host.js";
+import type { GoogleToolsTurn } from "../google/host.js";
 import type { ProviderExposure } from "../brain/governance-policy.js";
 import { recipientRouting } from "../web-tools/routing.js";
 import { retainTurnSessionBinding } from "./bridge-session-binding.js";
@@ -30,6 +31,13 @@ type IndexObservation = Parameters<IndexBatch["barrier"]>[1];
 const turnIndexSettlers = new WeakMap<BackendBridge, (observation?: IndexObservation) => Promise<void>>();
 const turnIndexPending = new WeakMap<BackendBridge, () => boolean>();
 export function hasPendingTurnIndex(bridge: BackendBridge): boolean { return turnIndexPending.get(bridge)?.() ?? false; }
+const googleTurns = new WeakMap<BackendBridge, (sourceToolUseId?: string) => GoogleToolsTurn>();
+/**
+ * The turn as the Google host sees it, bound by this bridge (#4207): what each Gmail call runs under, and what the
+ * training gate decides a turn's inference under before the chat's retained Google results reach its model (#5547).
+ * Absent for a backend without the host Google tools.
+ */
+export function googleTurnOf(bridge: BackendBridge): ((sourceToolUseId?: string) => GoogleToolsTurn) | undefined { return googleTurns.get(bridge); }
 
 /**
  * At turn end: flush the index updates this turn's applications queued.
@@ -186,9 +194,9 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
   // and posture. Every read is routed (G2) as the recipient `google` under the
   // same policy and the conversation's recorded exposures. Without a frozen
   // policy there is no google block, so Google is off for the turn. The turn
-  // names the model provider a result would reach, for the training gate (#5127).
-  if (host.googleTools) {
-    const google = host.googleTools;
+  // names the model provider a result would reach, for the training gate (#5127). The same turn is the one the
+  // gate decides a turn's inference under, before the chat's retained Google results reach its model (#5547).
+  if (host.googleTools || host.googleHistory) {
     const sessionId = () => transcript.collectedSessionId ?? turn.sessionId ?? null;
     const routing = async (recipient: string) => {
       if (!governance) return "recipient_unproven" as const;
@@ -201,7 +209,7 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       const writes = host.activity?.governanceWrites, db = host.activity?.governanceDb;
       return writes ? writes.taint(turnId, sessionId()) !== null : db ? sessionTaint(db, turnId, sessionId()) !== null : true;
     };
-    bridge.google = (call, sourceToolUseId) => google.call({ turnId, principalId, sessionId, signal, sourceToolUseId, posture: work?.posture === "voice" ? "voice" : "interactive",
+    const googleTurn = (sourceToolUseId?: string): GoogleToolsTurn => ({ turnId, principalId, sessionId, signal, sourceToolUseId, posture: work?.posture === "voice" ? "voice" : "interactive",
       policy: () => governance?.policy.policy.google ?? null, policyHash: () => governance?.policy.hash ?? null,
       requestPermission: request => bridge.requestPermission(request), toolName,
       isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted,
@@ -211,7 +219,10 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       // owner is connected; once delivered it waits across a disconnect like any approval (#5573), and is withdrawn
       // only when the recipient changes.
       connectedPrincipals: () => host.clients.principalIds(),
-      watch: listener => trainingRecipient?.watch(listener) ?? (() => {}) }, call);
+      watch: listener => trainingRecipient?.watch(listener) ?? (() => {}) });
+    googleTurns.set(bridge, googleTurn);
+    const google = host.googleTools;
+    if (google) bridge.google = (call, sourceToolUseId) => google.call(googleTurn(sourceToolUseId), call);
   }
 }
 

@@ -20,6 +20,11 @@
  *
  * Nothing transfers: no native history, no approvals or remembered grants,
  * no running work. The destination's turns follow its own profile's policy.
+ * Google provenance does transfer (#5547): the summary may quote Google
+ * results the source holds, so the destination is marked with the source's
+ * accounts when its link is recorded, and its first turn is admitted for them
+ * before inference. A source that holds Google results is not summarized:
+ * the summary run has no relay, so no recipient can be named for them.
  */
 import { stat } from "node:fs/promises";
 import {
@@ -312,6 +317,16 @@ export async function prepareHandoff(
       return answer({ state: "failed", message: "This chat can't be summarized: the governance policy's provider rules hide folders from the summary run, "
         + "and the server can't show that this chat kept them hidden from every turn. Start a new conversation instead; this one is kept unchanged." });
     }
+    const runId = crypto.randomUUID();
+    // The summary run is not on a turn's inference relay, so no model provider can be named for the Google results
+    // the chat holds (#5547): the host's one check refuses it before its history is read, and records why.
+    if (host.googleHistory) {
+      const refused = await host.googleHistory.admit({ turnId: runId, principalId: connection.authorization.principalId, sessionId: () => msg.sourceSessionId,
+        posture: "interactive", signal: abort.signal, policy: () => null, routing: async () => "recipient_unproven" as const, tainted: () => true,
+        trainingRecipient: () => null }, [msg.sourceSessionId]);
+      if (refused) return answer({ state: "failed", message: "This chat holds Google results, and the summary run's model provider can't be named, so the owner's "
+        + "confirmation that it does not train on their data can't apply to it. Write the handoff summary yourself; this chat is kept unchanged." });
+    }
     let history: SessionHistoryMessage[];
     try {
       const replayed = await backend.getHistory(msg.sourceSessionId);
@@ -328,7 +343,6 @@ export async function prepareHandoff(
     if (shown.length) return answer({ state: "failed", message: `This chat showed folders that the governance policy reserves for ${shown.join(", ")}, so it can't be summarized on a route that can't be proven to reach the same provider. Write the handoff summary yourself.` });
     const profileId = catalog.getStoredProviderId(msg.sourceSessionId) ?? undefined;
     const billing = await resolveRunBilling(host.registry, backend.id, profileId);
-    const runId = crypto.randomUUID();
     recorder = host.activity
       ? createTurnRecorder(
           {
