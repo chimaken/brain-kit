@@ -13242,7 +13242,7 @@ signatures (every public export and the types it is made of)
   GmailReadPayload (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
   GmailReadTarget (packages/common/src/google/catalog.ts)
-    export type GmailReadTarget = typeof GMAIL_READ_TARGETS[number];
+    export type GmailReadTarget = (typeof GMAIL_READ_TARGETS)[number];
   GmailReadToolName (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GmailReadToolName = typeof GMAIL_TOOL_NAMES.search | typeof GMAIL_TOOL_NAMES.read;
   GmailSearchInput (packages/common/src/google/catalog.ts)
@@ -13254,7 +13254,7 @@ signatures (every public export and the types it is made of)
   GmailStructuredMessagePayload (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GmailStructuredMessagePayload = z.infer<typeof GMAIL_STRUCTURED_MESSAGE_SCHEMA>;
   GmailToolName (packages/common/src/google/catalog.ts)
-    export type GmailToolName = typeof GMAIL_TOOL_NAMES[keyof typeof GMAIL_TOOL_NAMES];
+    export type GmailToolName = (typeof GMAIL_TOOL_NAMES)[keyof typeof GMAIL_TOOL_NAMES];
   GmailTrashInput (packages/common/src/google/catalog.ts)
     export type GmailTrashInput = z.infer<typeof GMAIL_TRASH_INPUT>;
   GmailUndoUnavailable (packages/ui-sdk/src/tool-contracts/google.ts)
@@ -13276,7 +13276,7 @@ signatures (every public export and the types it is made of)
         body_text: string | null;
     }
   GoogleErrorCode (packages/common/src/google/catalog.ts)
-    export type GoogleErrorCode = typeof GOOGLE_ERROR_CODES[number];
+    export type GoogleErrorCode = (typeof GOOGLE_ERROR_CODES)[number];
   GoogleMailApproval (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleMailApproval = z.infer<typeof GOOGLE_MAIL_APPROVAL_SCHEMA>;
   GoogleMailbox (packages/common/src/google/address.ts)
@@ -13355,7 +13355,7 @@ signatures (every public export and the types it is made of)
         send: string;
     }
   GoogleView (packages/common/src/google/catalog.ts)
-    export type GoogleView = typeof GOOGLE_VIEWS[number];
+    export type GoogleView = (typeof GOOGLE_VIEWS)[number];
   GoogleWriteSuccess (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleWriteSuccess = z.infer<typeof GOOGLE_WRITE_SUCCESS_SCHEMA>;
   GovernedStatus (packages/ui-sdk/src/protocol.ts)

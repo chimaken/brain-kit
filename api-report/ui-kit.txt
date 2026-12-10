@@ -2148,7 +2148,7 @@ signatures (every public export and the types it is made of)
         undo?: GoogleCallUndo;
     }
   GoogleJournalCalls (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
-    export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo }: GoogleJournalCallsProps): import("react").JSX.Element | null;
+    export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo, }: GoogleJournalCallsProps): import("react").JSX.Element | null;
   GoogleJournalCallsProps (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
     export interface GoogleJournalCallsProps {
         calls: readonly GoogleJournalCall[];

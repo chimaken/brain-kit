@@ -1402,7 +1402,7 @@ signatures (every public export and the types it is made of)
         };
     };
   GmailOperation (packages/common/src/google/catalog.ts)
-    export type GmailOperation = typeof GMAIL_OPERATIONS[number];
+    export type GmailOperation = (typeof GMAIL_OPERATIONS)[number];
   GoogleIrreversibleMode (packages/common/src/google/policy.ts)
     export type GoogleIrreversibleMode = "deny" | "ask";
   GoogleOperation (packages/common/src/google/catalog.ts)
@@ -1432,13 +1432,13 @@ signatures (every public export and the types it is made of)
         };
     }
   GooglePolicyMode (packages/common/src/google/policy.ts)
-    export type GooglePolicyMode = typeof GOOGLE_POLICY_MODES[number];
+    export type GooglePolicyMode = (typeof GOOGLE_POLICY_MODES)[number];
   GoogleReadGrantContext (packages/ui-server/src/google/read-grants.ts)
     export type GoogleReadGrantContext = z.infer<typeof contextSchema>;
   GoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
     export type GoogleReadGrants = ReturnType<typeof createGoogleReadGrants>;
   GoogleReadItemGapCause (packages/ui-server/src/google/read-grants.ts)
-    export type GoogleReadItemGapCause = typeof GOOGLE_READ_ITEM_GAP_CAUSES[number];
+    export type GoogleReadItemGapCause = (typeof GOOGLE_READ_ITEM_GAP_CAUSES)[number];
   GoogleReadItemRecord (packages/ui-server/src/google/read-grants.ts)
     export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
   GoogleReadMode (packages/common/src/google/policy.ts)
@@ -1446,7 +1446,7 @@ signatures (every public export and the types it is made of)
   GoogleReversibleMode (packages/common/src/google/policy.ts)
     export type GoogleReversibleMode = "deny" | "ask" | "allow";
   GoogleService (packages/common/src/google/catalog.ts)
-    export type GoogleService = typeof GOOGLE_SERVICES[number];
+    export type GoogleService = (typeof GOOGLE_SERVICES)[number];
   GovernanceCommandRuleIndices (packages/common/src/governance-policy.ts)
     export interface GovernanceCommandRuleIndices {
         deny: number[];
@@ -2198,7 +2198,7 @@ signatures (every public export and the types it is made of)
         minSchemaVersion?: number;
     }
   Operation (packages/ui-server/src/google/read-grants.ts)
-    type Operation = typeof GOOGLE_READ_OPERATIONS[number];
+    type Operation = (typeof GOOGLE_READ_OPERATIONS)[number];
   PhaseTimer (packages/ui-server/src/activity/turn-lifecycle.ts)
     export type PhaseTimer = (name: string, details?: StepDetails) => StepEnd;
   Principal (packages/ui-server/src/db/principals.ts)
