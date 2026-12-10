@@ -37,6 +37,7 @@ import {
 import { markupProblem } from "./markup.js";
 import { isRetiredModel, retiredModelMessage } from "./retired.js";
 import { route, type RoutingDecision } from "./routing.js";
+import { VIDEO_MIME_BY_EXTENSION } from "./video.js";
 import {
   estimateUpscaleCost,
   MAX_UPSCALE_INPUTS,
@@ -140,7 +141,8 @@ Shape (--aspect and --resolution work on every model):
                           OpenAI; stays on the selected model
 
 Editing:
-  --ref <path>            Reference image; repeatable
+  --ref <path>            Reference image, or a video clip (.mp4, .mov, .webm) on Nano
+                          Banana 3 and the 3.1 Flash models; repeatable
   --mask <path>           PNG mask the size of the first --ref; its transparent pixels mark
                           what may change. A hard mask on Nano Banana 3 (base 512x512 to
                           2048x2048, at most 8:1); an alpha mask on OpenAI otherwise
@@ -245,8 +247,14 @@ function loadImage(root: string, rel: string): ImageInput {
   if (!abs) throw new Error(`Path escapes the brain root: ${rel}`);
   if (!existsSync(abs)) throw new Error(`No such file: ${rel}`);
   const ext = extname(abs).toLowerCase();
+  // A video clip is a reference too, on the Gemini models that take one (#5790).
   const mime =
-    ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+    VIDEO_MIME_BY_EXTENSION[ext] ??
+    (ext === ".jpg" || ext === ".jpeg"
+      ? "image/jpeg"
+      : ext === ".webp"
+        ? "image/webp"
+        : "image/png");
   return { data: new Uint8Array(readFileSync(abs)), mime, label: rel.split("/").pop() };
 }
 

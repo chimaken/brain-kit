@@ -219,6 +219,11 @@ export interface ModelCapabilities {
    */
   searchTypes: readonly SearchType[];
   /**
+   * Takes a video clip as a reference (#5790): the guide lists Nano Banana 3
+   * and the 3.1 Flash and Flash Lite models; not Pro, not OpenAI.
+   */
+  videoReferences: boolean;
+  /**
    * The `--resolution` buckets the model accepts. Nano Banana 3 has no 512px
    * (#5779) and is the only one with 8K (#5781); every other model takes
    * 512px to 4K, OpenAI as exact pixels.

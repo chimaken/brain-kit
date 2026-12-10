@@ -173,6 +173,17 @@ takes neither. A kept interaction can be deleted early through Google's
 `delete` method or in AI Studio's logs. `interactionId` is `null` whenever the
 answer was not kept.
 
+## A video clip as a reference
+
+`--ref` also takes a video clip (`.mp4`, `.mov`, `.webm`) on Nano Banana 3 and
+the 3.1 Flash and Flash Lite models, which Google's guide lists for
+video-to-image; Pro and the OpenAI models take none, so routing keeps a clip
+off them. The model reads the clip as context for a new image: a thumbnail, a
+poster, a still of a moment. A clip up to 12 MB is sent inline; a larger one is
+uploaded through the Gemini Files API, sent by its URI and deleted once the
+call is over. A clip cannot be the image a mask, a markup layer, an SVG or an
+upscale works on.
+
 ## Grounding in Google Search
 
 `--search` sends Gemini's `google_search` tool, so the image can use current

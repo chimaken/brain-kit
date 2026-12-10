@@ -1406,6 +1406,46 @@ describe("brain image — --search (#5789)", () => {
   }
 });
 
+describe("brain image — a video --ref (#5790)", () => {
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    writeFileSync(join(root, "photos", "harbour.webm"), new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]));
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }],
+            },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+  });
+
+  test("a .webm --ref goes to Nano Banana 3 as a video block", async () => {
+    expect(
+      await run(["a poster of this clip", "--ref", "photos/harbour.webm", "--out", "p.png"]),
+    ).toBe(0);
+    const body = sentJson();
+    expect(body.model).toBe("gemini-nano-banana-3");
+    expect(body.input[1], "IMAGE_VIDEO_REF").toEqual({
+      type: "video",
+      mime_type: "video/webm",
+      data: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).toString("base64"),
+    });
+  });
+
+  test("a video --ref pinned to OpenAI is refused before any request", async () => {
+    expect(await run(["x", "--ref", "photos/harbour.webm", "--model", SUNBURST])).toBe(1);
+    expect(calls, "IMAGE_VIDEO_OPENAI_REFUSED").toHaveLength(0);
+    expect(out.join("\n")).toContain(`${SUNBURST} does not`);
+  });
+});
+
 describe("brain image — layered SVG on Nano Banana 3 (#5784)", () => {
   const NB3 = "gemini-nano-banana-3";
   beforeEach(() => {

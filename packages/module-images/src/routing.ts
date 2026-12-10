@@ -250,6 +250,30 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = capable;
   }
 
+  // A video reference is context on the models the guide lists (#5790); it is
+  // never the image a mask, markup or SVG works on.
+  if (req.references?.some((ref) => ref.mime.startsWith("video/"))) {
+    if (req.mask || req.markup || req.format === "svg") {
+      return {
+        kind: "impossible",
+        reason:
+          "A video reference is context for a new image: it takes no mask, markup or SVG. Use an image --ref for those.",
+      };
+    }
+    const watching = byCapability(pool, (m) => m.videoReferences);
+    if (watching.length === 0) {
+      const named = available.filter((m) => m.videoReferences).map((m) => m.id);
+      return {
+        kind: "impossible",
+        reason:
+          `A video --ref needs a model that takes video` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Use ` +
+          `${named.length ? named.join(" or ") : "gemini-nano-banana-3 (set GEMINI_API_KEY)"}.`,
+      };
+    }
+    pool = watching;
+  }
+
   // Google Search grounding is a Gemini tool, on the models that list it
   // (#5789); a layered SVG takes no tools.
   if (req.search) {

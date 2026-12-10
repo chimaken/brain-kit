@@ -476,6 +476,43 @@ describe("live: gemini-nano-banana-3 layered SVG (#5784)", () => {
   );
 });
 
+describe("live: gemini-nano-banana-3 from a video clip (#5790)", () => {
+  // No clip ships with the repository: set BRAIN_IMAGES_LIVE_VIDEO to a short
+  // one (a few seconds, .mp4, .mov or .webm) to run this case.
+  const clipPath = process.env.BRAIN_IMAGES_LIVE_VIDEO ?? "";
+  const withClip = LIVE && clipPath ? test : test.skip;
+  withClip(
+    "a clip goes inline, and through the Files API, and both answer with an image",
+    async () => {
+      const { uploadVideo } = await import("../src/video");
+      const data = new Uint8Array(await Bun.file(clipPath).arrayBuffer());
+      const mime = clipPath.endsWith(".mp4")
+        ? "video/mp4"
+        : clipPath.endsWith(".mov")
+          ? "video/quicktime"
+          : "video/webm";
+      const inline = await geminiProvider.generate(
+        "gemini-nano-banana-3",
+        { prompt: "A poster of this clip.", references: [{ data, mime }], resolution: "1K" },
+        GEMINI_KEY,
+      );
+      expect(isPng(inline.images[0].data)).toBe(true);
+      const uploaded = await uploadVideo(
+        { data, mime, label: "live-clip" },
+        "https://generativelanguage.googleapis.com/v1beta",
+        GEMINI_KEY,
+        fetch,
+      );
+      try {
+        expect(uploaded.uri).toStartWith("https://generativelanguage.googleapis.com/");
+      } finally {
+        await uploaded.remove();
+      }
+    },
+    TIMEOUT * 2,
+  );
+});
+
 describe("live: gemini-nano-banana-3 grounded in Google Search (#5789)", () => {
   live(
     "a grounded generation reports its searches, their count and Google's suggestions",

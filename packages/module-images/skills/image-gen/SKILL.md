@@ -218,6 +218,18 @@ brain image "move the boat to where the arrow points; recolour the circled sail 
 - A size mismatch is refused before anything is paid for. Say which sizes
   differ and offer to resize the layer.
 
+## From a video
+
+For a thumbnail, a poster or a still of a moment in a clip, pass the clip as a
+reference:
+
+```sh
+brain image "a poster of the moment the ship leaves the harbour" --ref clips/departure.mp4
+```
+
+It goes to Nano Banana 3; `.mp4`, `.mov` and `.webm` work. A large clip takes
+longer, because it is uploaded to Google first, and is deleted after the call.
+
 ## Grounding in current facts
 
 When the picture depends on something current (today's weather, a recent

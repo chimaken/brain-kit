@@ -21,6 +21,7 @@ import { hardMask, hardMaskProblem } from "../hard-mask.js";
 import { markupProblem } from "../markup.js";
 import { staticSvgProblem } from "../svg.js";
 import { embedGoogleFonts } from "../svg-fonts.js";
+import { INLINE_VIDEO_MAX_BYTES, isVideo, uploadVideo, type UploadedVideo } from "../video.js";
 import {
   estimateUpscaleCost,
   MAX_UPSCALE_INPUTS,
@@ -74,6 +75,7 @@ const MODELS: ModelCapabilities[] = [
     characterConsistency: 4,
     thinkingLevels: ["minimal", "medium", "high"],
     searchTypes: ["web_search", "image_search"],
+    videoReferences: true,
     resolutions: ["1K", "2K", "4K", "8K"],
     aspectRatios: NANO_BANANA_3_ASPECTS,
     // A hard mask: base image plus a binary mask, both tagged (#5786).
@@ -104,6 +106,8 @@ const MODELS: ModelCapabilities[] = [
     thinkingLevels: [],
     // Web search only: the guide lists Image Search for NB3 and 3.1 Flash.
     searchTypes: ["web_search"],
+    // The guide's video-to-image list does not include Pro.
+    videoReferences: false,
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -121,6 +125,7 @@ const MODELS: ModelCapabilities[] = [
     characterConsistency: 4,
     thinkingLevels: ["minimal", "high"],
     searchTypes: ["web_search", "image_search"],
+    videoReferences: true,
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -139,6 +144,7 @@ const MODELS: ModelCapabilities[] = [
     thinkingLevels: ["minimal", "high"],
     // "Grounding with Google Search is not supported" on Flash Lite.
     searchTypes: [],
+    videoReferences: true,
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -146,6 +152,9 @@ const MODELS: ModelCapabilities[] = [
     approxCostUsd1K: 0.0336,
   },
 ];
+
+/** Marks a video block whose clip is uploaded just before the call (#5790). */
+const TO_UPLOAD = Symbol("upload");
 
 /**
  * What Nano Banana 3 is told about a markup layer (#5787). The wording is the
@@ -313,6 +322,30 @@ export const geminiProvider: Provider = {
         : `${model} takes no mask; gemini-nano-banana-3 takes a hard mask.`;
       if (problem) throw new ImageProviderError(problem, { retryable: false });
     }
+    // A video reference goes only where the guide lists it, and only as
+    // context: never as the image a mask, markup, SVG or upscale works on (#5790).
+    const videos = (req.references ?? []).filter(isVideo);
+    if (videos.length > 0) {
+      if (!caps?.videoReferences) {
+        throw new ImageProviderError(
+          `${model} takes no video reference; gemini-nano-banana-3 does.`,
+          { retryable: false },
+        );
+      }
+      if (req.mask || req.markup || req.format === "svg" || req.upscale) {
+        throw new ImageProviderError(
+          "A video reference is context for a new image; it takes no mask, markup, SVG or upscale.",
+          { retryable: false },
+        );
+      }
+    }
+    // A clip over the inline limit is uploaded just before the call (#5790).
+    const part = (ref: ImageInput): Record<string | symbol, unknown> =>
+      !isVideo(ref)
+        ? image(ref)
+        : ref.data.byteLength > INLINE_VIDEO_MAX_BYTES
+          ? { type: "video", mime_type: ref.mime, [TO_UPLOAD]: ref }
+          : { type: "video", mime_type: ref.mime, data: Buffer.from(ref.data).toString("base64") };
     const image = (ref: ImageInput, referenceType?: "base_image" | "mask") => ({
       type: "image",
       mime_type: ref.mime,
@@ -347,10 +380,7 @@ export const geminiProvider: Provider = {
               { type: "text", text: `${MARKUP_INSTRUCTION}\n\n${req.prompt}` },
               ...rest.map((ref) => image(ref)),
             ]
-          : [
-              { type: "text", text: req.prompt },
-              ...(req.references ?? []).map((ref) => image(ref)),
-            ];
+          : [{ type: "text", text: req.prompt }, ...(req.references ?? []).map((ref) => part(ref))];
 
     // Routing refuses these; a direct caller must not get an opaque image, or
     // a 400 from the API, for a transparency it asked for (#5780).
@@ -417,11 +447,25 @@ export const geminiProvider: Provider = {
     if (req.resolution && !upscaleTo) responseFormat.image_size = req.resolution;
 
     // Without the key, the host's metered relay adds it (#1673).
-    const res = await providerCall(
-      "Gemini",
-      providerRelayFetch("gemini", "GEMINI_API_KEY") ?? fetch,
-      `${resolveEnv().geminiBaseUrl}/interactions`,
-      {
+    const send = providerRelayFetch("gemini", "GEMINI_API_KEY") ?? fetch;
+    const uploads: UploadedVideo[] = [];
+    let res: Awaited<ReturnType<typeof providerCall>>;
+    try {
+      for (const block of input as Record<string | symbol, unknown>[]) {
+        const clip = block[TO_UPLOAD] as ImageInput | undefined;
+        if (!clip) continue;
+        const uploaded = await uploadVideo(clip, resolveEnv().geminiBaseUrl, apiKey, send);
+        uploads.push(uploaded);
+        delete block[TO_UPLOAD];
+        block.uri = uploaded.uri;
+      }
+      res = await sendInteraction();
+    } finally {
+      // Nothing this call uploaded outlives it.
+      for (const uploaded of uploads) await uploaded.remove();
+    }
+    async function sendInteraction() {
+      return providerCall("Gemini", send, `${resolveEnv().geminiBaseUrl}/interactions`, {
         method: "POST",
         headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -443,8 +487,8 @@ export const geminiProvider: Provider = {
               }
             : {}),
         }),
-      },
-    );
+      });
+    }
 
     if (!res.ok) {
       let message = `${res.status} ${res.statusText}`;

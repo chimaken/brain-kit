@@ -79,6 +79,7 @@ const GPT_IMAGE = {
   qualityControl: true,
   thinkingLevels: [],
   searchTypes: [],
+  videoReferences: false,
   svgFromReferences: false,
   // Any bucket becomes exact pixels on the 16px grid (`aspectToOpenAiSize`).
   resolutions: STANDARD_RESOLUTIONS,
@@ -373,6 +374,12 @@ export const openaiProvider: Provider = {
     // Highest quality and complexity unless the caller said otherwise (#3782).
     const quality = openAiRequestQuality(req);
     const complexity = openAiRequestComplexity(req, model);
+    if (req.references?.some((ref) => ref.mime.startsWith("video/"))) {
+      throw new ImageProviderError(
+        `${model} takes no video reference; the Gemini image models do.`,
+        { retryable: false },
+      );
+    }
     if (req.search) {
       throw new ImageProviderError(
         `${model} takes no Google Search grounding; the Gemini image models do.`,
