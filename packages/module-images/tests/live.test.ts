@@ -361,6 +361,38 @@ describe("live: gemini-nano-banana-3 (#5779, #5780)", () => {
   );
 });
 
+describe("live: gemini-nano-banana-3 shape (#5781)", () => {
+  const NB3 = "gemini-nano-banana-3";
+
+  live(
+    "gemini-nano-banana-3 honours an extreme 1:8 ratio",
+    async () => {
+      const result = await geminiProvider.generate(
+        NB3,
+        { prompt: PROMPT, aspect: "1:8", resolution: "1K" },
+        GEMINI_KEY,
+      );
+      expect(ratio(pngSize(result.images[0].data))).toBeCloseTo(1 / 8, 1);
+    },
+    TIMEOUT,
+  );
+
+  live(
+    "gemini-nano-banana-3 generates 8K directly",
+    async () => {
+      const result = await geminiProvider.generate(
+        NB3,
+        { prompt: PROMPT, aspect: "1:1", resolution: "8K" },
+        GEMINI_KEY,
+      );
+      const size = pngSize(result.images[0].data);
+      console.log(`${NB3} 8K: ${size.w}x${size.h}`);
+      expect(Math.max(size.w, size.h)).toBeGreaterThan(7000);
+    },
+    TIMEOUT * 2,
+  );
+});
+
 describe("live: openai image models", () => {
   for (const model of [
     "gpt-image-2.6-sunburst",

@@ -61,8 +61,11 @@ export interface ImageRequest {
  * model its own subset (`ModelCapabilities.resolutions`); OpenAI turns one into
  * exact pixels (`aspectToOpenAiSize` in `shape.ts`).
  */
-export const IMAGE_RESOLUTIONS = ["512px", "1K", "2K", "4K"] as const;
+export const IMAGE_RESOLUTIONS = ["512px", "1K", "2K", "4K", "8K"] as const;
 export type ImageResolution = (typeof IMAGE_RESOLUTIONS)[number];
+
+/** The buckets every model but Nano Banana 3 takes: no 8K (#5781). */
+export const STANDARD_RESOLUTIONS: ImageResolution[] = ["512px", "1K", "2K", "4K"];
 
 /** Every quality tier the CLI accepts. Anything else is refused before routing. */
 export const IMAGE_QUALITIES = ["low", "medium", "high", "xhigh", "max", "auto"] as const;
@@ -149,9 +152,16 @@ export interface ModelCapabilities {
   qualityControl: boolean;
   /**
    * The `--resolution` buckets the model accepts. Nano Banana 3 has no 512px
-   * (#5779); every other model takes all four, OpenAI as exact pixels.
+   * (#5779) and is the only one with 8K (#5781); every other model takes
+   * 512px to 4K, OpenAI as exact pixels.
    */
   resolutions: ImageResolution[];
+  /**
+   * The fixed aspect ratios the model takes as-is (`aspect_ratio`). Empty for
+   * a model with `arbitraryDimensions`, which takes any ratio its size rules
+   * allow as exact pixels.
+   */
+  aspectRatios: readonly string[];
   /**
    * Arbitrary WxH rather than a fixed set, within OpenAI's published
    * custom-size rules (`OPENAI_LIMITS` in `shape.ts`).

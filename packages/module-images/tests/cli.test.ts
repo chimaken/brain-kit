@@ -870,6 +870,22 @@ describe("brain image — Nano Banana 3 is the default (#5779)", () => {
     expect(calls).toHaveLength(0);
   });
 
+  test("8K and 1:8 dry-run on Nano Banana 3 at the 8K price (#5781)", async () => {
+    expect(await run(["x", "--resolution", "8K", "--aspect", "1:8", "--dry-run"])).toBe(0);
+    expect(report()).toMatchObject({ model: NB3, estimatedCostUsd: 0.3402 });
+  });
+
+  test("an unknown or lower-case bucket is refused before routing (#5781)", async () => {
+    for (const resolution of ["3K", "8k"]) {
+      out = [];
+      expect(await run(["x", "--resolution", resolution, "--dry-run"])).toBe(1);
+      expect(out.join("\n")).toBe(
+        `--resolution must be one of 512px, 1K, 2K, 4K, 8K (got "${resolution}")`,
+      );
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   test("brain image models lists it with its 1K price", async () => {
     expect(await run(["models"])).toBe(0);
     expect(report().models).toContainEqual(

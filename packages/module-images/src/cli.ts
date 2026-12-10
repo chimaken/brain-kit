@@ -43,12 +43,14 @@ import {
   IMAGE_COMPLEXITIES,
   IMAGE_FORMATS,
   IMAGE_QUALITIES,
+  IMAGE_RESOLUTIONS,
   ImageProviderError,
   mimeExtension,
   type ImageComplexity,
   type ImageInput,
   type ImageQuality,
   type ImageRequest,
+  type ImageResolution,
 } from "./types.js";
 
 const FORMATS = IMAGE_FORMATS;
@@ -94,9 +96,11 @@ Animation (--format gif only):
   --frame-duration <ms>   20-2000 ms per frame. Default: the API's, 200
 
 Shape (--aspect and --resolution work on every model):
-  --aspect <W:H>          1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 on Gemini;
-                          any ratio on OpenAI, where it becomes exact pixels
-  --resolution <r>        512px | 1K | 2K | 4K (no 512px on Nano Banana 3)
+  --aspect <W:H>          1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 on Gemini, plus
+                          1:4 4:1 1:8 8:1 on Nano Banana 3; any ratio up to 3:1 on
+                          OpenAI, where it becomes exact pixels
+  --resolution <r>        512px | 1K | 2K | 4K | 8K. Nano Banana 3 takes 1K-8K and is
+                          the only model with 8K; 512px goes to another model
   --size <WxH>            Exact pixels — OpenAI only (16px grid, max edge 3840,
                           0.65-8.3MP). Requesting one routes away from Gemini.
   --quality <q>           low | medium | high | xhigh | max | auto (OpenAI; sent as given).
@@ -275,6 +279,16 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       );
       return 1;
     }
+    const resolution = parsed.flags.resolution as string | undefined;
+    if (
+      resolution !== undefined &&
+      !(IMAGE_RESOLUTIONS as readonly string[]).includes(resolution)
+    ) {
+      console.error(
+        `--resolution must be one of ${IMAGE_RESOLUTIONS.join(", ")} (got "${resolution}")`,
+      );
+      return 1;
+    }
     const format = parsed.flags.format as string | undefined;
     if (format !== undefined && !(FORMATS as readonly string[]).includes(format)) {
       console.error(`--format must be one of ${FORMATS.join(", ")} (got "${format}")`);
@@ -311,7 +325,7 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         prompt,
         size: parsed.flags.size as string | undefined,
         aspect: parsed.flags.aspect as string | undefined,
-        resolution: parsed.flags.resolution as ImageRequest["resolution"],
+        resolution: resolution as ImageResolution | undefined,
         quality: quality as ImageQuality | undefined,
         complexity: complexity as ImageComplexity | undefined,
         format: format as ImageRequest["format"],

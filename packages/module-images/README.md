@@ -129,8 +129,10 @@ the cap is cancelled as it arrives and fails with `response body exceeds
 ## Shape
 
 `--aspect` and `--resolution` work on every model. Gemini takes ten fixed
-ratios and 512px/1K/2K/4K directly (Nano Banana 3 has no 512px); OpenAI has no aspect parameter, so a ratio
-is converted to exact pixels on its 16-pixel grid inside the 0.65-8.3MP band.
+ratios and 512px/1K/2K/4K directly. Nano Banana 3 adds 1:4, 4:1, 1:8, 8:1 and
+8K, and has no 512px; `--resolution` is checked against these buckets before
+anything else. OpenAI has no aspect parameter, so a ratio
+is converted to exact pixels on its 16-pixel grid inside the 0.65-8.3MP band, up to 3:1.
 `--size WxH` is OpenAI-only and routes accordingly.
 
 ## Live tests

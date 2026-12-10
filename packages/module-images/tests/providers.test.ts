@@ -591,12 +591,13 @@ describe("gemini provider — Nano Banana 3 (#5779)", () => {
     }
   });
 
-  test("its capabilities: png and jpeg, 14 references, no 512px, no quality tier", () => {
+  test("its capabilities: png and jpeg, 14 references, 1K-8K but no 512px, no quality tier", () => {
     const nb3 = geminiProvider.models.find((m) => m.id === NB3)!;
     expect(nb3.outputFormats).toEqual(["png", "jpeg"]);
     expect(nb3.defaultFormat).toBe("png");
     expect(nb3.maxReferenceImages).toBe(14);
-    expect(nb3.resolutions).toEqual(["1K", "2K", "4K"]);
+    expect(nb3.resolutions).toEqual(["1K", "2K", "4K", "8K"]);
+    expect(nb3.aspectRatios).toEqual(expect.arrayContaining(["1:4", "4:1", "1:8", "8:1", "21:9"]));
     expect(nb3.qualityControl).toBe(false);
     expect(nb3.approxCostUsd1K).toBe(0.0336);
   });
@@ -606,6 +607,28 @@ describe("gemini provider — Nano Banana 3 (#5779)", () => {
     expect(estimateGeminiCost(NB3, "1K")).toBe(0.0336);
     expect(estimateGeminiCost(NB3, "2K")).toBe(0.0504);
     expect(estimateGeminiCost(NB3, "4K")).toBe(0.113);
+    expect(estimateGeminiCost(NB3, "8K")).toBe(0.3402);
+  });
+
+  test("8K and an extreme ratio reach the request as given (#5781)", async () => {
+    const calls = stub(answer);
+    const result = await geminiProvider.generate(
+      NB3,
+      { prompt: "the long road to Ithaca", aspect: "1:8", resolution: "8K" },
+      "k",
+    );
+    expect(JSON.parse(calls[0].init.body as string).response_format).toMatchObject({
+      aspect_ratio: "1:8",
+      image_size: "8K",
+    });
+    expect(result.costUsd).toBe(0.3402);
+  });
+
+  test("only Nano Banana 3 offers 8K or the extreme ratios", () => {
+    for (const m of [...openaiProvider.models, ...geminiProvider.models]) {
+      expect(m.resolutions.includes("8K"), m.id).toBe(m.id === NB3);
+      expect(m.aspectRatios.includes("8:1"), m.id).toBe(m.id === NB3);
+    }
   });
 
   test("only the OpenAI models take a quality tier", () => {

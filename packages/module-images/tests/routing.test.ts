@@ -199,10 +199,14 @@ describe("hard capability rules", () => {
     }
   });
 
-  test("an aspect ratio wider than 3:1 is refused rather than sent", () => {
-    const d = route({ request: { prompt: "x", aspect: "4:1" }, available: ALL });
+  test("an aspect ratio wider than 3:1 that no Gemini list holds is refused rather than sent", () => {
+    const d = route({ request: { prompt: "x", aspect: "5:1" }, available: ALL });
     expect(d.kind).toBe("impossible");
     expect((d as { reason: string }).reason).toMatch(/3:1/);
+    // 4:1 is Nano Banana 3's; without it, OpenAI's 3:1 limit decides.
+    const openAi = route({ request: { prompt: "x", aspect: "4:1" }, available: OPENAI_ONLY });
+    expect(openAi.kind).toBe("impossible");
+    expect((openAi as { reason: string }).reason).toMatch(/3:1/);
   });
 
   test("a size beyond every model's limits is impossible", () => {
@@ -600,5 +604,55 @@ describe("Nano Banana 3 is the default (#5779)", () => {
         NB3,
       );
     }
+  });
+});
+
+describe("8K and Nano Banana 3's extra aspect ratios (#5781)", () => {
+  test("8K goes to Nano Banana 3, and a pin to any other model is refused naming it", () => {
+    expect(
+      picked(route({ request: { prompt: "x", resolution: "8K" }, available: ALL })).model.id,
+    ).toBe(NB3);
+    for (const pinnedModel of ["gemini-3.1-flash-image", SUNBURST]) {
+      const d = route({ request: { prompt: "x", resolution: "8K" }, available: ALL, pinnedModel });
+      expect(d.kind).toBe("impossible");
+      expect((d as { reason: string }).reason).toBe(
+        `${pinnedModel} does not offer 8K; ${NB3} does.`,
+      );
+    }
+    expect(route({ request: { prompt: "x", resolution: "8K" }, available: OPENAI_ONLY }).kind).toBe(
+      "impossible",
+    );
+  });
+
+  test("1:4, 4:1, 1:8 and 8:1 go to Nano Banana 3 with both keys", () => {
+    for (const aspect of ["1:4", "4:1", "1:8", "8:1"]) {
+      expect(picked(route({ request: { prompt: "x", aspect }, available: ALL })).model.id).toBe(
+        NB3,
+      );
+    }
+  });
+
+  test("an extreme ratio pinned to a model without it is refused, naming the one that has it", () => {
+    const d = route({
+      request: { prompt: "x", aspect: "1:8" },
+      available: ALL,
+      pinnedModel: "gemini-3.1-flash-image",
+    });
+    expect(d.kind).toBe("impossible");
+    const reason = (d as { reason: string }).reason;
+    expect(reason).toContain("is not one gemini-3.1-flash-image takes");
+    expect(reason).toContain(`${NB3} takes it`);
+  });
+
+  test("the ten shared ratios still leave every provider in play", () => {
+    const d = route({
+      request: { prompt: "x", aspect: "21:9" },
+      available: ALL,
+      pinnedModel: "gemini-3.1-flash-image",
+    });
+    expect(picked(d).model.id).toBe("gemini-3.1-flash-image");
+    expect(
+      picked(route({ request: { prompt: "x", aspect: "21:9" }, available: OPENAI_ONLY })).model.id,
+    ).toBe(SUNBURST);
   });
 });

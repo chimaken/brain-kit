@@ -29,7 +29,8 @@ only when the user asked for something else.
 | A mask — change *this* region | OpenAI | Google's image API has no mask concept at all |
 | A markup layer — circles and notes on the image | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer |
 | A transparent background | Nano Banana 3, or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp — never jpeg. The other Gemini models document none |
-| An exact odd pixel size | OpenAI | Gemini offers fixed ratios and 1K/2K/4K only |
+| An exact odd pixel size | OpenAI | Gemini offers fixed ratios and resolution buckets only |
+| 8K, or a ratio of 1:4, 4:1, 1:8 or 8:1 | `gemini-nano-banana-3` | Only Nano Banana 3 has them; OpenAI's exact pixels stop at 3840px and 3:1 |
 | Legible text inside the image | `gemini-nano-banana-3` | The default, by the maintainer's choice. Google's own card calls small and page-length text a weakness: if it comes out blurred, offer a retry with `--model gpt-image-2.6-sunburst` |
 | Recurring characters staying consistent | Gemini | Only models that document it — but no benchmark picks a winner, so the default decides |
 | More than 6 reference images | Gemini | Up to 14 (Nano Banana 3, Lite) or 10 (Flash); OpenAI's practical ceiling is 8 |
@@ -79,11 +80,12 @@ brain image "a wide banner" --aspect 16:9 --resolution 2K
 ```
 
 Gemini takes ten fixed ratios (1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9) and
-the buckets directly; Nano Banana 3 has no `512px`, so that bucket routes to
-another model. OpenAI has no aspect parameter at all — the module
-converts the ratio into exact pixels on OpenAI's 16-pixel grid, inside its
-0.65-8.3MP band. Asking for a ratio outside Gemini's ten therefore routes to
-OpenAI on its own.
+the buckets directly. Nano Banana 3 adds 1:4, 4:1, 1:8 and 8:1 and the `8K`
+bucket (~$0.34 an image; say so before asking for it), and has no `512px`, so
+that bucket routes to another model. OpenAI has no aspect parameter at all —
+the module converts the ratio into exact pixels on OpenAI's 16-pixel grid,
+inside its 0.65-8.3MP band, up to 3:1. Asking for a ratio outside the Gemini
+lists therefore routes to OpenAI on its own.
 
 `--size WxH` is the escape hatch for an exact pixel count, and is OpenAI-only:
 both edges multiples of 16, neither over 3840, no wider than 3:1, and
@@ -100,7 +102,7 @@ image at ~1K:
 
 | | |
 |---|---|
-| `gemini-nano-banana-3` | ~$0.034 (2K ~$0.050, 4K ~$0.113) |
+| `gemini-nano-banana-3` | ~$0.034 (2K ~$0.050, 4K ~$0.113, 8K ~$0.340) |
 | `gemini-3.1-flash-lite-image` | ~$0.034 |
 | `gemini-3.1-flash-image` | ~$0.067 |
 | `gemini-3-pro-image` | ~$0.134 |

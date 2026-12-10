@@ -25,8 +25,8 @@ import { jsonBody, providerCall } from "./bounded.js";
 import type { BoundedResponse } from "@schlessera/brain-common/internal/bounded-http";
 import {
   formatMime,
-  IMAGE_RESOLUTIONS,
   ImageProviderError,
+  STANDARD_RESOLUTIONS,
   type ImageRequest,
   type ImageResult,
   type ModelCapabilities,
@@ -78,7 +78,9 @@ const GPT_IMAGE = {
   approxCostUsd1K: null,
   qualityControl: true,
   // Any bucket becomes exact pixels on the 16px grid (`aspectToOpenAiSize`).
-  resolutions: [...IMAGE_RESOLUTIONS],
+  resolutions: STANDARD_RESOLUTIONS,
+  // No aspect parameter: a ratio becomes exact pixels, up to 3:1.
+  aspectRatios: [],
 } satisfies Omit<ModelCapabilities, "id" | "summary" | "complexityControl">;
 
 /** The 2.6 pair adds animated GIF (#3783) and authored SVG (#3784) to the shared formats. */

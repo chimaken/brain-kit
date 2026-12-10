@@ -16,9 +16,10 @@
 
 import { resolveEnv } from "../config/env.js";
 import { providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
+import { GEMINI_ASPECTS, NANO_BANANA_3_ASPECTS } from "../shape.js";
 import {
-  IMAGE_RESOLUTIONS,
   ImageProviderError,
+  STANDARD_RESOLUTIONS,
   type ModelCapabilities,
   type Provider,
 } from "../types.js";
@@ -45,14 +46,17 @@ const MODELS: ModelCapabilities[] = [
     // images (at most 4 of them characters), 1K/2K/4K and no 512px.
     id: "gemini-nano-banana-3",
     ...GEMINI_IMAGE,
-    summary: "Nano Banana 3 — the default; PNG or JPEG, real transparency, 14 references, 1K to 4K",
+    summary:
+      "Nano Banana 3 — the default; PNG or JPEG, real transparency, 14 references, 1K to 8K, ratios to 8:1",
     // `response_format.background: "transparent"` returns RGBA PNG (#5780).
     transparentBackground: true,
-    maxEdgePx: 3840,
-    maxTotalPixels: 8_294_400,
+    // 8K is up to 8192x8192 (~67 MP), the guide's upscale input ceiling (#5781).
+    maxEdgePx: 8192,
+    maxTotalPixels: 67_108_864,
     maxReferenceImages: 14,
     characterConsistency: 4,
-    resolutions: ["1K", "2K", "4K"],
+    resolutions: ["1K", "2K", "4K", "8K"],
+    aspectRatios: NANO_BANANA_3_ASPECTS,
     outputFormats: ["png", "jpeg"],
     // The API answers JPEG for an opaque image unless asked otherwise; the
     // maintainer chose PNG as the default output (2026-12-10, #5779), so a
@@ -70,7 +74,8 @@ const MODELS: ModelCapabilities[] = [
     maxTotalPixels: 8_294_400,
     maxReferenceImages: 6,
     characterConsistency: 5,
-    resolutions: [...IMAGE_RESOLUTIONS],
+    resolutions: STANDARD_RESOLUTIONS,
+    aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
     defaultFormat: "jpeg",
     approxCostUsd1K: 0.134,
@@ -84,7 +89,8 @@ const MODELS: ModelCapabilities[] = [
     maxTotalPixels: 8_294_400,
     maxReferenceImages: 10,
     characterConsistency: 4,
-    resolutions: [...IMAGE_RESOLUTIONS],
+    resolutions: STANDARD_RESOLUTIONS,
+    aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
     defaultFormat: "jpeg",
     approxCostUsd1K: 0.067,
@@ -98,7 +104,8 @@ const MODELS: ModelCapabilities[] = [
     maxTotalPixels: 1024 * 1024,
     maxReferenceImages: 14,
     characterConsistency: 0,
-    resolutions: [...IMAGE_RESOLUTIONS],
+    resolutions: STANDARD_RESOLUTIONS,
+    aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
     defaultFormat: "jpeg",
     approxCostUsd1K: 0.0336,
@@ -107,7 +114,7 @@ const MODELS: ModelCapabilities[] = [
 
 /** Per-image price by model and resolution bucket, from Google's pricing page. */
 const PRICE: Record<string, Partial<Record<string, number>>> = {
-  "gemini-nano-banana-3": { "1K": 0.0336, "2K": 0.0504, "4K": 0.113 },
+  "gemini-nano-banana-3": { "1K": 0.0336, "2K": 0.0504, "4K": 0.113, "8K": 0.3402 },
   "gemini-3-pro-image": { "1K": 0.134, "2K": 0.134, "4K": 0.24 },
   "gemini-3.1-flash-image": { "512px": 0.045, "1K": 0.067, "2K": 0.101, "4K": 0.151 },
   "gemini-3.1-flash-lite-image": { "1K": 0.0336 },

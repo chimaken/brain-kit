@@ -15,7 +15,13 @@
 
 import { DEFAULT_PREFERENCE, DRAFT_MODEL, POLICY_PREFERENCE } from "./evidence.js";
 import { isRetiredModel, retiredModelMessage } from "./retired.js";
-import { isGeminiAspect, isValidOpenAiSize, OPENAI_LIMITS, parseAspect } from "./shape.js";
+import {
+  GEMINI_ASPECTS,
+  isValidOpenAiSize,
+  NANO_BANANA_3_ASPECTS,
+  OPENAI_LIMITS,
+  parseAspect,
+} from "./shape.js";
 import type { ImageRequest, ModelCapabilities, ProviderId } from "./types.js";
 
 interface RoutingInput {
@@ -344,7 +350,7 @@ export function route(input: RoutingInput): RoutingDecision {
           kind: "impossible",
           reason:
             `No available model takes an exact ${req.size}. Gemini only offers fixed aspect ` +
-            `ratios and 1K/2K/4K buckets; OpenAI's GPT Image 2.6 and 2.5 models take custom sizes ` +
+            `ratios and resolution buckets; OpenAI's GPT Image 2.6 and 2.5 models take custom sizes ` +
             `with both edges multiples of 16, neither over 3840px, a ratio no wider than 3:1, ` +
             `and 0.65-8.3MP in total.`,
         };
@@ -353,30 +359,31 @@ export function route(input: RoutingInput): RoutingDecision {
     }
   }
 
-  // An aspect ratio outside Gemini's fixed list can only be served by a model
-  // that takes exact pixels, where the ratio becomes a width and a height.
-  if (req.aspect && !isGeminiAspect(req.aspect)) {
-    const ratio = parseAspect(req.aspect);
+  // A model takes a ratio from its own fixed list (each Gemini model) or as
+  // exact pixels within the size rules (OpenAI, up to 3:1). Nano Banana 3's
+  // list adds 1:4, 4:1, 1:8 and 8:1 (#5781).
+  if (req.aspect) {
+    const aspect = req.aspect.trim();
+    const ratio = parseAspect(aspect);
     const wide = ratio ? Math.max(ratio.w, ratio.h) / Math.min(ratio.w, ratio.h) : Infinity;
-    if (wide > OPENAI_LIMITS.maxAspectRatio) {
+    const takes = (m: ModelCapabilities) =>
+      m.aspectRatios.includes(aspect) ||
+      (m.arbitraryDimensions && wide <= OPENAI_LIMITS.maxAspectRatio);
+    const fits = byCapability(pool, takes);
+    if (fits.length === 0) {
+      const named = available.filter(takes).map((m) => m.id);
       return {
         kind: "impossible",
         reason:
-          `Aspect ratio ${req.aspect} is not one Gemini accepts, and OpenAI's custom sizes stop ` +
-          `at 3:1 (or 1:3). Pick a narrower ratio.`,
+          `Aspect ratio ${req.aspect} is not one ${input.pinnedModel ?? "any model in this request"} ` +
+          `takes. Gemini takes ${GEMINI_ASPECTS.join(" ")} (Nano Banana 3 also ` +
+          `${NANO_BANANA_3_ASPECTS.slice(GEMINI_ASPECTS.length).join(" ")}); OpenAI's custom sizes ` +
+          `stop at 3:1 (or 1:3)` +
+          `${named.length ? `. ${named.join(", ")} ${named.length === 1 ? "takes" : "take"} it` : ""}. ` +
+          `Pick another ratio${named.length ? " or model" : ""}.`,
       };
     }
-    const flexible = byCapability(pool, (m) => m.arbitraryDimensions);
-    if (flexible.length === 0) {
-      return {
-        kind: "impossible",
-        reason:
-          `Aspect ratio ${req.aspect} is not one Gemini accepts (1:1 2:3 3:2 3:4 4:3 4:5 5:4 ` +
-          `9:16 16:9 21:9), and no model that takes exact pixels is available. Pick one of ` +
-          `those ratios, or set OPENAI_API_KEY.`,
-      };
-    }
-    pool = flexible;
+    pool = fits;
   }
 
   if (req.resolution) {
@@ -396,7 +403,14 @@ export function route(input: RoutingInput): RoutingDecision {
   }
 
   if (req.resolution && req.resolution !== "512px") {
-    const needed = req.resolution === "4K" ? 3840 : req.resolution === "2K" ? 2048 : 1024;
+    const needed =
+      req.resolution === "8K"
+        ? 7680
+        : req.resolution === "4K"
+          ? 3840
+          : req.resolution === "2K"
+            ? 2048
+            : 1024;
     const fits = byCapability(pool, (m) => m.maxEdgePx >= needed);
     if (fits.length === 0) {
       return {
