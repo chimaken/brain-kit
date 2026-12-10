@@ -6,7 +6,7 @@ import { readsIndex, type IndexBatch } from "../brain/index-batch.js";
 import { staleReadRefusal } from "../brain/turn-data-tree.js";
 import type { RunningTurn } from "./turns.js";
 import type { WsHost } from "./host.js";
-import { createBridgeContext, type BridgeContext, type MakeBridgeOptions } from "./bridge-capabilities/context.js";
+import { createBridgeContext, type BridgeContext, type GoogleInferenceGate, type MakeBridgeOptions } from "./bridge-capabilities/context.js";
 import { createEmission, createTurnTranscript, type TurnTranscript } from "./bridge-capabilities/emission.js";
 import { createActivity, guardMaskedRecords, openInbox } from "./bridge-capabilities/activity.js";
 import { createPermissions } from "./bridge-capabilities/permissions.js";
@@ -21,6 +21,7 @@ import { createWebAccess } from "./bridge-capabilities/web.js";
 import { createEffectiveSafety } from "../governance/effective-safety.js";
 import { sessionTaint } from "../governance/session-taint.js";
 import type { GithubOutwardAction } from "../github/host.js";
+import type { GoogleToolsTurn } from "../google/host.js";
 import type { ProviderExposure } from "../brain/governance-policy.js";
 import { recipientRouting } from "../web-tools/routing.js";
 import { retainTurnSessionBinding } from "./bridge-session-binding.js";
@@ -31,6 +32,16 @@ type IndexObservation = Parameters<IndexBatch["barrier"]>[1];
 const turnIndexSettlers = new WeakMap<BackendBridge, (observation?: IndexObservation) => Promise<void>>();
 const turnIndexPending = new WeakMap<BackendBridge, () => boolean>();
 export function hasPendingTurnIndex(bridge: BackendBridge): boolean { return turnIndexPending.get(bridge)?.() ?? false; }
+const googleTurns = new WeakMap<BackendBridge, (sourceToolUseId?: string) => GoogleToolsTurn>();
+/**
+ * The turn as the Google host sees it, bound by this bridge (#4207): what each Gmail call runs under, and what the
+ * training gate decides a turn's inference under before the chat's retained Google results reach its model (#5547).
+ * Absent for a backend without the host Google tools.
+ */
+export function googleTurnOf(bridge: BackendBridge): ((sourceToolUseId?: string) => GoogleToolsTurn) | undefined { return googleTurns.get(bridge); }
+/** Each turn's inference gate, set once its relay is prepared; every relay the turn lends its model to uses it (#5547 review F3). */
+const googleInferenceGates = new WeakMap<BackendBridge, GoogleInferenceGate>();
+export function setGoogleInferenceGate(bridge: BackendBridge, gate: GoogleInferenceGate): void { googleInferenceGates.set(bridge, gate); }
 
 /**
  * At turn end: flush the index updates this turn's applications queued.
@@ -91,7 +102,7 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
   if (host.referenceTools) bridge.referenceAccess = call => host.referenceTools!.call(ctx.turnId, ctx.principalId, call, ctx.signal);
   applyExternalServices(ctx, bridge, transcript, options.governance, options.trainingRecipient);
   Object.assign(bridge, createAttachmentRead(ctx, transcript));
-  Object.assign(bridge, createWebAccess(ctx, transcript, options.governance, options.providerMasks));
+  Object.assign(bridge, createWebAccess(ctx, transcript, options.governance, options.providerMasks, () => googleInferenceGates.get(bridge)));
   guardMaskedRecords(ctx, bridge);
   if (ctx.backendId === "claude" || ctx.backendId === "pi") applyLiveAuthority(ctx, bridge);
   if (host.activity?.governanceDb) {
@@ -187,9 +198,9 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
   // and posture. Every read is routed (G2) as the recipient `google` under the
   // same policy and the conversation's recorded exposures. Without a frozen
   // policy there is no google block, so Google is off for the turn. The turn
-  // names the model provider a result would reach, for the training gate (#5127).
-  if (host.googleTools) {
-    const google = host.googleTools;
+  // names the model provider a result would reach, for the training gate (#5127). The same turn is the one the
+  // gate decides a turn's inference under, before the chat's retained Google results reach its model (#5547).
+  if (host.googleTools || host.googleHistory) {
     const sessionId = () => transcript.collectedSessionId ?? turn.sessionId ?? null;
     const routing = async (recipient: string) => {
       if (!governance) return "recipient_unproven" as const;
@@ -217,7 +228,7 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
         return googleState.commitGoogleDecision(...args);
       },
     };
-    bridge.google = (call, sourceToolUseId) => google.call({ write, turnId, principalId, sessionId, signal, sourceToolUseId, posture: work?.posture === "voice" ? "voice" : "interactive",
+    const googleTurn = (sourceToolUseId?: string): GoogleToolsTurn => ({ write, turnId, principalId, sessionId, signal, sourceToolUseId, posture: work?.posture === "voice" ? "voice" : "interactive",
       policy: () => governance?.policy.policy.google ?? null, policyHash: () => governance?.policy.hash ?? null,
       requestPermission: request => bridge.requestPermission(request), toolName,
       isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted,
@@ -229,7 +240,10 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       connectedPrincipals: () => host.clients.principalIds(),
       watch: listener => trainingRecipient?.watch(listener) ?? (() => {}),
       // The host's mark reaches this turn's Activity at once (#5537), whichever frames named the call.
-      chatMarked: () => recorder?.markGoogleChat() }, call);
+      chatMarked: () => recorder?.markGoogleChat() });
+    googleTurns.set(bridge, googleTurn);
+    const google = host.googleTools;
+    if (google) bridge.google = (call, sourceToolUseId) => google.call(googleTurn(sourceToolUseId), call);
   }
   // The Google note rule (#5126): a write this turn would put into the brain is checked against the chat's
   // Google content results, and a copied mail waits for the owner's card. The turn names the chat and posture.

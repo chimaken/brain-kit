@@ -26,7 +26,7 @@ import { createChatDeletion, type ChatDeletionDeps } from "../src/ws/chat-deleti
 import { PROJECTION_TABLES } from "../src/ws/chat-store-cleanup.js";
 import { createChatDeletionRoutes } from "../src/routes/chat-deletions.js";
 import { createSessionRoutes } from "../src/routes/sessions.js";
-import { readLiveHistory } from "../src/ws/live-history.js";
+import { readLiveHistory } from "./helpers/live-history.js";
 import type { BackendRegistry } from "../src/agent/backend.js";
 import type { WsHost } from "../src/ws/host.js";
 

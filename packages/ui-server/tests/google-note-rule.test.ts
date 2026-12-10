@@ -646,7 +646,8 @@ describe("unknown coverage is never clean (review F4)", () => {
   function marked(session: string) {
     const db = createUiDb(":memory:");
     cleanups.push(() => db.close());
-    db.prepare("INSERT INTO google_chat_markers (session_id, marked_at) VALUES (?, ?)").run(session, RECORDED_AT);
+    // A historical marker names no account (#5547): the host did not record which one.
+    db.prepare("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, '', ?)").run(session, RECORDED_AT);
     const reports: string[] = [];
     const store = createGoogleNotePrints(db);
     const guard = createGoogleNoteGuard({ store, principal: id => id === "odysseus" ? "owner" : "not_owner", report: message => reports.push(message) });

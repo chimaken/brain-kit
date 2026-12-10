@@ -10,7 +10,7 @@ import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import { WsHost } from "../src/ws/host.js";
 import { handleClientMessage } from "../src/ws/dispatch.js";
 import { stageShare } from "../src/share/staging.js";
-import { readLiveHistory } from "../src/ws/live-history.js";
+import { readLiveHistory } from "./helpers/live-history.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { testAuthorization, testPrincipal } from "./helpers/principal.js";
 const gpx = '<gpx version="1.1"><trk><trkseg><trkpt lat="2" lon="3"/><trkpt lat="2" lon="3.001"/></trkseg></trk></gpx>';

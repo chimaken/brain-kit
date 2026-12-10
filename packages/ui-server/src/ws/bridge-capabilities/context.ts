@@ -10,6 +10,12 @@ import type { WsHost } from "../host.js";
 import { createEffectiveSafety } from "../../governance/effective-safety.js";
 
 /** What one turn's bridge is built from, besides its host and turn (#2516). */
+/**
+ * The turn's check for each model request that would carry its chat's history (#5547): `admit` may wait for the
+ * owner's card, `holds` answers synchronously at dispatch. A reason refuses the request.
+ */
+export interface GoogleInferenceGate { admit(): Promise<string | null>; holds(): string | null }
+
 export interface MakeBridgeOptions {
   promptText: string;
   backendId: string;

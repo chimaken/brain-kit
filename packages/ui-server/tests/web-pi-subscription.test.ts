@@ -131,15 +131,17 @@ function recordingBudgets() {
     observeWebProvider: async (turnId: string, attempt: { host: string }) => { attempts.push({ turnId, host: attempt.host }); return undefined; } } };
 }
 
-async function search(model: WebModelAccess | undefined, options: { providers?: unknown[]; exposures?: unknown[]; budgets?: unknown; signal?: AbortSignal } = {}) {
+async function search(model: WebModelAccess | undefined, options: { providers?: unknown[]; exposures?: unknown[]; budgets?: unknown; signal?: AbortSignal;
+  /** The turn's check for the Google results its conversation holds (#5547), on a host that keeps one. */
+  gate?: { admit(): Promise<string | null>; holds(): string | null } } = {}) {
   const controller = new AbortController();
   options.signal?.addEventListener("abort", () => controller.abort(), { once: true });
   const host = { webTools: broker, ...(options.exposures ? { governedTurns: { exposures: async () => options.exposures } } : {}),
-    ...(options.budgets ? { budgets: options.budgets } : {}) };
+    ...(options.budgets ? { budgets: options.budgets } : {}), ...(options.gate ? { googleHistory: {} } : {}) };
   const web = createWebAccess({ host, turn: { sessionId: "s-ithaca" }, turnId: "turn-ithaca", principalId: "p-penelope", signal: controller.signal,
     backendId: "pi", workerProfile: { origin: "interactive", actualProfile: "governed" }, current: () => !controller.signal.aborted,
     recordingAvailable: () => true } as never, { collectedSessionId: "s-ithaca" },
-    { policy: { hash: "rev-odyssey", policy: { providers: options.providers ?? [] } } } as never);
+    { policy: { hash: "rev-odyssey", policy: { providers: options.providers ?? [] } } } as never, undefined, options.gate ? () => options.gate : undefined);
   return web.webAccess!({ tool: "web_search", input: { query: "Odysseus raft" }, toolCallId: `call-${Math.random().toString(36).slice(2)}`, ...(model ? { model } : {}) });
 }
 
@@ -271,3 +273,28 @@ test("review24: web model route carries and exhausts its real remaining allowanc
  const model:WebModelAccess={...access,open:(route,signal)=>{remaining=route.remainingBytes;return access.open(route,signal);}};
  const envelope=await search(model);expect(envelope.ok).toBe(false);expect(typeof remaining,"WEB_ROUTE_NEVER_DROPS_REMAINING_BYTES").toBe("function");expect(requests.length,"OVERFLOW_IS_AN_OBSERVED_PROVIDER_RESPONSE").toBeGreaterThan(0);expect(remaining!(),"RECEIVED_WEB_RESPONSE_EXHAUSTS_EXECUTOR_ALLOWANCE").toBe(0);expect(egress.at(-1)).toMatchObject({outcome:"denied",failureReason:"budget"});const attempts=requests.length;expect((await search(model)).ok).toBe(false);expect(requests.length,"RECEIVED_OVERFLOW_CANNOT_FINANCE_ANOTHER_REQUEST").toBe(attempts);
 },60000);
+
+// #5547 review F3: the search text the lent model receives may quote Google results the conversation holds, so its
+// requests pass the turn's own inference check, as the turn's relayed inference does.
+test("a lent model request the turn's Google check refuses sends nothing (#5547 review F3)", async () => {
+  startBroker();
+  let asked = 0;
+  const envelope = await search(turnModel(), { gate: { admit: async () => { asked++; return "training_unconfirmed"; }, holds: () => null } });
+  expect(envelope, "WEB_MODEL_RETAINED_HISTORY_REFUSED").toMatchObject({ ok: false });
+  expect(requests, "WEB_MODEL_RETAINED_HISTORY_SENDS_NOTHING").toEqual([]);
+  expect(asked, "the turn's check was asked for the lent model's request").toBeGreaterThan(0);
+}, 60_000);
+
+test("a lent model request whose check no longer holds at dispatch sends nothing (#5547 review F4)", async () => {
+  startBroker();
+  const envelope = await search(turnModel(), { gate: { admit: async () => null, holds: () => "training_unconfirmed" } });
+  expect(requests, "WEB_MODEL_HOLDS_THROUGH_DISPATCH").toEqual([]);
+  expect(envelope, "the search reports the refusal").toMatchObject({ ok: false });
+}, 60_000);
+
+test("a lent model request the turn's check admits runs as before (#5547)", async () => {
+  startBroker();
+  const envelope = await search(turnModel(), { gate: { admit: async () => null, holds: () => null } });
+  expect(envelope, "WEB_MODEL_ADMITTED_BY_THE_CHECK").toMatchObject({ ok: true });
+  expect(requests.length, "the admitted request reached the provider").toBe(1);
+}, 60_000);

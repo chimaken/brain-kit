@@ -4614,6 +4614,18 @@ Google account as the mailbox parser normalizes it. Bounds are
 it carries the causing call's `sourceToolUseId` like a read card, is
 `rememberable: false` and is never auto-allowed.
 
+The same warning is raised before a turn's inference (#5547) when the chat
+already holds Google results: a chat is marked with each Google account whose
+results reached it, and before each model request the turn's relay sends
+(a new turn, a resume, a retry, a handoff's destination, whose first turn
+also carries its source's marks) the recipient needs a confirmation for each
+of those accounts. Such a card names the account the chat's results came
+from, which may differ from the policy's; its `toolName` is
+`google_retained_history` and it has no `sourceToolUseId`, since no tool call
+caused it. Proceed records the confirmation and the request goes on; Don't
+send, and every turn that never asks, has the model request refused, so the
+model receives nothing.
+
 Only a current Google owner answers it. Proceed is a `tool_approval` whose
 `updatedInput` is exactly `{ choice: "PROCEED" }` (`GOOGLE_TRAINING_ANSWER_SCHEMA`),
 with no `forSession` and no `always`; Don't send is a `tool_denial`. Any other
@@ -4647,11 +4659,23 @@ policy's account. Its history then omits every assistant message from the
 first Google call on, every task result of a turn from there on and every
 earlier generated voice reply, keeps the owner's own messages and recognized
 speech, and reports coverage `partial` with `source_unavailable`; its resync
-carries no task results. Once the conversation knows the chat holds Google
-results (its history did when an epoch opened, or one of its tasks called a
-Google tool), every task result it returns to an unconfirmed provider is the
-fixed notice `GOOGLE_RESULT_WITHHELD` (`packages/ui-server/src/ws/conversation.ts`)
-instead; the result stays in the chat. Nothing here enters provider
+carries no task results. A chat whose marks name a Google account (#5547)
+holds Google results wherever its transcript shows them, a subagent's read
+included, so its history omits every assistant message from the start, and
+the provider must be confirmed for every account the marks name; the marks
+and the confirmations are read where the history is projected, at the last
+step before the provider opens (#5547 review F5), and again before every
+send. A handoff's summary message is inherited text that may quote the
+source's results, so it is withheld the same way (review F1); the saved
+transcript is unchanged. Once the
+conversation knows the chat holds Google results (its history did when an
+epoch opened, one of its tasks called a Google tool, or the chat's marks name
+an account, as after a typed turn's read while the session is open), every
+task result it returns to an unconfirmed provider is the fixed notice
+`GOOGLE_RESULT_WITHHELD` (`packages/ui-server/src/ws/conversation.ts`)
+instead; the result stays in the chat. No surface records a voice
+provider's confirmation yet (#4218), so until then voice receives no Google
+text in a marked chat. Nothing here enters provider
 history; the warning and its answer are host cards like Google's read
 approvals.
 
