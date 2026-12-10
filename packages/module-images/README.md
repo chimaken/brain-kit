@@ -37,7 +37,7 @@ serve at all:
 | `--complexity` | OpenAI GPT Image 2.6 | Only the 2.6 models take it; it is refused anywhere else |
 | `--thinking` | Gemini | `medium` only on Nano Banana 3; `minimal` or `high` also on the 3.1 Flash models; refused on Pro and OpenAI |
 | Animated GIF (`--format gif`) | OpenAI GPT Image 2.6 | Only the 2.6 models return GIF; it is refused anywhere else |
-| Static SVG (`--format svg`) | OpenAI GPT Image 2.6 | Only the 2.6 models author SVG, on new images only |
+| SVG (`--format svg`) | Nano Banana 3, or OpenAI GPT Image 2.6 | Nano Banana 3 makes a layered SVG and can layer a `--ref`; the 2.6 models author a static one on new images only |
 | Character consistency | Gemini | Narrows to models that claim it; no benchmark picks a winner |
 | >6 reference images | Gemini | 14 (Nano Banana 3, Lite) / 10 (Flash) vs OpenAI's practical 8 |
 | Watermark-free | OpenAI | Gemini always applies SynthID |
@@ -80,16 +80,30 @@ these is refused before any request. OpenAI serves GIF only to organizations
 with GIF preview access, and the refusal says so. A dry run reports a GIF's cost
 as unknown, because OpenAI publishes no per-frame token count.
 
-`--format svg` asks a GPT Image 2.6 model to author a static SVG, written as
-UTF-8 XML to a `.svg` file. It works on new images only: `--ref`, `--mask`,
-`--transparent`, the 2.5 models and Gemini are refused before any request.
-OpenAI says the output is static, but the module checks rather than trusts it.
-An SVG that is not UTF-8 or not an SVG document, or that contains a DOCTYPE,
-`<script>`, `<foreignObject>`, an embedding element, an event-handler attribute,
-an `@import`, or any `href`, `src` or `url()` that is not a `#fragment`, is
-refused and nothing is written. The call has still been paid for. SVG authoring
-tokens are billed at a rate this module does not know, so the cost is reported
-as unknown, before and after the call. The `svg` authoring-model option is
+`--format svg` goes to Nano Banana 3 by default, which sends
+`image_config.task: "svg_layering"`. The answer is a layered SVG, with editable
+`<text>` and named `<g>` groups, and a flattened PNG preview; the module writes
+both, the preview as the `-2` sibling. It can also layer an existing image
+given with `--ref`. Its title fonts come from Google Fonts: the module fetches
+each one once, from `fonts.googleapis.com` and `fonts.gstatic.com` only, and
+embeds it in the SVG as an `@font-face` with a `data:` source, so the file
+fetches nothing when it is opened. A font that cannot be fetched is dropped and
+named in the output, and the text falls back. Google bills the task by tokens
+without splitting text from image output, so its cost is unknown.
+
+With `--model gpt-image-2.6-sunburst` or `-flare`, the 2.6 model authors a
+static SVG on new images only. `--mask`, `--transparent` and the 2.5 models are
+refused before any request on either provider.
+
+Neither provider's output is trusted. An SVG that is not UTF-8 or not an SVG
+document, or that contains a DOCTYPE, `<script>`, `<foreignObject>`, an
+embedding element, an event-handler attribute, an `@import`, or any `href`,
+`src` or `url()` that is not a `#fragment`, is refused and nothing is written.
+Two things are admitted: an `@font-face` whose every source is a `data:` font,
+and a PNG, JPEG or WebP `data:` raster as the `href` of an `<image>` (Nano
+Banana 3 paints some layers that way). The call has still been paid for. GPT
+Image SVG authoring tokens are billed at a rate this module does not know, so
+that cost is reported as unknown too. The `svg` authoring-model option is
 never sent.
 
 `--markup <path>` sends an annotation layer with an edit: a transparent PNG,

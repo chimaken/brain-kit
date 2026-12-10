@@ -204,10 +204,16 @@ export interface ModelCapabilities {
   watermarked: boolean;
   /**
    * Formats the API will actually return. Verified against the live endpoints,
-   * not the docs: every Gemini image model rejects `image/png` on the
-   * Interactions API and serves JPEG only, which the published docs do not say.
+   * not the docs: the Nano Banana 2 and Pro models reject `image/png` on the
+   * Interactions API and serve JPEG only, which the published docs do not say.
    */
   outputFormats: ImageFormat[];
+  /**
+   * Makes an SVG from a reference image too, not only from a prompt: Nano
+   * Banana 3's `svg_layering` takes input images (checked live, #5784); GPT
+   * Image 2.6 authors SVG on new images only (#3784).
+   */
+  svgFromReferences: boolean;
   defaultFormat: ImageFormat;
   /**
    * Approximate USD for one image at ~1K, for cost reporting and tie-breaks.

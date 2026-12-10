@@ -88,10 +88,13 @@ Output:
                           animated GIF from GPT Image 2.6 only; it needs GIF preview
                           access on the OpenAI organization, takes no --mask or
                           --transparent, and a dry run cannot price it.
-                          svg is a static SVG authored by GPT Image 2.6, for a new
-                          image only (no --ref, --mask or --transparent). One with
-                          scripts, event handlers or outside references is refused
-                          and not written. Its cost is reported as unknown
+                          svg is a layered SVG from Nano Banana 3 (editable text and
+                          groups, plus a PNG preview written beside it; it may layer
+                          a --ref) or a static SVG from GPT Image 2.6 (new images
+                          only). No --mask or --transparent. Web fonts are embedded;
+                          an SVG with scripts, event handlers or other outside
+                          references is refused and not written. Cost unknown in a
+                          dry run
 
 Animation (--format gif only):
   --frames <n>            2-16 frames. Default: the API's, 9
@@ -497,7 +500,9 @@ export const imageCommand: CommandModule<ImagesConfig> = {
           request.format === "gif"
             ? "cost unknown — OpenAI publishes no per-frame token count for GIF"
             : request.format === "svg"
-              ? "cost unknown — SVG authoring is billed at a rate not published here"
+              ? model.provider === "gemini"
+                ? "cost unknown — a layered SVG is billed by the tokens it takes"
+                : "cost unknown — SVG authoring is billed at a rate not published here"
               : estimatedCostUsd === null && model.provider === "openai"
                 ? "cost unknown — pass --size or --aspect (and a quality other than auto) to price it"
                 : price(estimatedCostUsd);

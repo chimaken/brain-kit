@@ -38,14 +38,14 @@ only when the user asked for something else.
 | WebP output | OpenAI | Nano Banana 3 serves PNG or JPEG; the other Gemini models serve JPEG only — verified against the live API, the docs do not say so |
 | A stated `--quality` | OpenAI | Only the GPT Image models have quality tiers; Gemini has none |
 | An animated GIF | `gpt-image-2.6-sunburst` or `-flare` | Only the 2.6 models return GIF |
-| A vector SVG | `gpt-image-2.6-sunburst` or `-flare` | Only the 2.6 models author SVG, and only as a new image |
+| A vector SVG | `gemini-nano-banana-3`, or `gpt-image-2.6-sunburst` by name | Nano Banana 3 makes an editable layered SVG and can layer a `--ref`; the 2.6 models author a static SVG of a new image |
 
 ### The cases worth knowing
 
 | Want | Gets | |
 |---|---|---|
 | Anything Nano Banana 3 can serve | `gemini-nano-banana-3` | the default whenever a Gemini key is set; PNG unless `--format jpeg` |
-| Anything it cannot | `gpt-image-2.6-sunburst` | a mask, markup, GIF, SVG, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
+| Anything it cannot | `gpt-image-2.6-sunburst` | a mask, markup, GIF, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
 | Faster generation | `gpt-image-2.6-flare` | only when asked: `--model gpt-image-2.6-flare` |
 | The previous generation | `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` | only when asked by name; no `--complexity` |
 | A quick throwaway illustration | `gemini-3.1-flash-lite-image` | pass `--draft`; about $0.03 |
@@ -157,11 +157,15 @@ that the organization lacks GIF preview access, tell the user that; retrying
 will not help.
 
 For a scalable vector picture, such as an icon, a logo or a flat illustration,
-pass `--format svg`. It makes a new image only, so it cannot edit a reference,
-use a mask or have a transparent background. The command refuses an SVG with
-scripts, event handlers or outside references and writes nothing; if that
-happens, say so, and offer to ask again or to make a png. The cost of an SVG
-is always unknown, so say that before running it.
+pass `--format svg`. Nano Banana 3 answers with a layered SVG, its text and
+groups editable, and writes a PNG preview beside it; tell the user both paths.
+To turn an existing picture into layers, add `--ref`. It takes no mask and no
+transparent background. Its web fonts are embedded for it; if one could not
+be, the output says which, and the text falls back to a standard font. The
+command refuses an SVG with scripts, event handlers or outside references and
+writes nothing; if that happens, say so, and offer to ask again or to make a
+png. The cost of an SVG is always unknown, and a layered one takes about a
+minute, so say both before running it.
 
 `--draft` takes the cheapest model that fits. `--dry-run` prints the decision
 and the price without spending anything — use it when the user is likely to

@@ -269,13 +269,13 @@ export function route(input: RoutingInput): RoutingDecision {
     };
   }
 
-  // SVG is authored from one new rendering: the API takes it on generations
-  // only, with n 1, and documents no transparency for it (#3784).
-  if (req.format === "svg" && ((req.references?.length ?? 0) > 0 || req.mask)) {
+  // SVG takes no mask and no transparency on any model. GPT Image 2.6
+  // authors it on new images only, with n 1 (#3784); Nano Banana 3 layers a
+  // reference image too (#5784), so a --ref narrows to the models that do.
+  if (req.format === "svg" && req.mask) {
     return {
       kind: "impossible",
-      reason:
-        "SVG is authored on new images only, not edits. Drop --ref and --mask, or ask for png or webp.",
+      reason: "SVG takes no mask. Drop --mask and describe the change, or ask for png or webp.",
     };
   }
   if (req.format === "svg" && req.transparent) {
@@ -284,6 +284,19 @@ export function route(input: RoutingInput): RoutingDecision {
       reason:
         "A transparent background is documented for png and webp only, not SVG. Drop --transparent, or ask for png or webp.",
     };
+  }
+  if (req.format === "svg" && (req.references?.length ?? 0) > 0) {
+    const layering = byCapability(pool, (m) => m.svgFromReferences);
+    if (layering.length === 0) {
+      return {
+        kind: "impossible",
+        reason:
+          `An SVG from a reference image needs gemini-nano-banana-3, which layers it` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} authors SVG on new images only)` : ""}. ` +
+          `Set GEMINI_API_KEY, drop --ref, or ask for png or webp.`,
+      };
+    }
+    pool = layering;
   }
   if (req.format === "svg" && (req.n ?? 1) > 1) {
     return { kind: "impossible", reason: "SVG is authored one image at a time." };
@@ -319,9 +332,9 @@ export function route(input: RoutingInput): RoutingDecision {
       return {
         kind: "impossible",
         reason:
-          `${format === "gif" ? "Animated GIF" : "SVG"} is a GPT Image 2.6 output, and no model in this request returns it` +
+          `${format === "gif" ? "Animated GIF is a GPT Image 2.6 output" : "SVG comes from Nano Banana 3 (layered) or GPT Image 2.6 (static)"}, and no model in this request returns it` +
           `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Use ` +
-          `${named.length ? named.join(" or ") : "gpt-image-2.6-sunburst or gpt-image-2.6-flare (set OPENAI_API_KEY)"}, ` +
+          `${named.length ? named.join(" or ") : format === "gif" ? "gpt-image-2.6-sunburst or gpt-image-2.6-flare (set OPENAI_API_KEY)" : "gemini-nano-banana-3 (set GEMINI_API_KEY) or gpt-image-2.6-sunburst (set OPENAI_API_KEY)"}, ` +
           `or ask for png, jpeg or webp.`,
       };
     }

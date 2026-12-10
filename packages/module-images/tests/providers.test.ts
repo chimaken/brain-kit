@@ -15,6 +15,7 @@ import {
   openAiCostFromUsage,
   openaiProvider,
 } from "../src/providers/openai";
+import { staticSvgProblem } from "../src/svg";
 import { ImageProviderError, type ImageInput } from "../src/types";
 import { png } from "./image-bytes";
 
@@ -593,7 +594,7 @@ describe("gemini provider — Nano Banana 3 (#5779)", () => {
 
   test("its capabilities: png and jpeg, 14 references, 1K-8K but no 512px, no quality tier", () => {
     const nb3 = geminiProvider.models.find((m) => m.id === NB3)!;
-    expect(nb3.outputFormats).toEqual(["png", "jpeg"]);
+    expect(nb3.outputFormats).toEqual(["png", "jpeg", "svg"]);
     expect(nb3.defaultFormat).toBe("png");
     expect(nb3.maxReferenceImages).toBe(14);
     expect(nb3.resolutions).toEqual(["1K", "2K", "4K", "8K"]);
@@ -634,6 +635,121 @@ describe("gemini provider — Nano Banana 3 (#5779)", () => {
   test("only the OpenAI models take a quality tier", () => {
     for (const m of [...openaiProvider.models, ...geminiProvider.models]) {
       expect(m.qualityControl, m.id).toBe(m.provider === "openai");
+    }
+  });
+});
+
+const LAYERED_FONT = Buffer.from([0x77, 0x4f, 0x46, 0x32, 9, 9]).toString("base64");
+const LAYERED_SVG = (extra = "") =>
+  '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+  "<defs><style>@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@800');" +
+  ".t { font-family: 'Montserrat', sans-serif; }</style></defs>" +
+  `<g id="layer-title"><text class="t">ITHACA HARBOUR</text></g>${extra}</svg>`;
+/** Answers the Interactions call with `answer` and Google Fonts with a tiny WOFF2. */
+function serveLayered(answer: unknown) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init: init ?? {} });
+    if (url.startsWith("https://fonts.googleapis.com/")) {
+      return new Response(
+        "@font-face { font-family: 'Montserrat'; src: url(https://fonts.gstatic.com/l/font?kit=k) format('woff2'); }",
+      );
+    }
+    if (url.startsWith("https://fonts.gstatic.com/")) {
+      return new Response(Buffer.from(LAYERED_FONT, "base64"));
+    }
+    return new Response(JSON.stringify(answer), {
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+  return calls;
+}
+const layeredAnswer = (svg: string) => ({
+  steps: [
+    { type: "processing_call", content: [{ type: "text", text: "print('layering')" }] },
+    { type: "processing_result", content: [{ type: "text", text: "ok" }] },
+    {
+      type: "model_output",
+      content: [
+        { type: "image", data: Buffer.from(svg).toString("base64"), mime_type: "image/svg+xml" },
+      ],
+    },
+    { type: "thought", content: [{ type: "text", text: "checking" }] },
+    { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
+  ],
+  usage: { total_input_tokens: 26, total_output_tokens: 5396, total_thought_tokens: 4489 },
+});
+
+describe("gemini provider — layered SVG on Nano Banana 3 (#5784)", () => {
+  const NB3 = "gemini-nano-banana-3";
+
+  test("--format svg asks for the svg_layering task and no mime type", async () => {
+    const calls = serveLayered(layeredAnswer(LAYERED_SVG()));
+    await geminiProvider.generate(
+      NB3,
+      { prompt: "the Ithaca harbour badge", format: "svg", thinking: "high" },
+      "k",
+    );
+    const body = JSON.parse(calls[0].init.body as string);
+    expect(body.generation_config, "GEMINI_SVG_TASK").toEqual({
+      thinking_level: "high",
+      image_config: { task: "svg_layering" },
+    });
+    expect(body.response_format).toEqual({ type: "image" });
+  });
+
+  test("the SVG comes back with its web font embedded, beside its PNG preview", async () => {
+    serveLayered(layeredAnswer(LAYERED_SVG()));
+    const result = await geminiProvider.generate(NB3, { prompt: "x", format: "svg" }, "k");
+    expect(result.images.map((i) => i.mime)).toEqual(["image/svg+xml", "image/png"]);
+    const svg = Buffer.from(result.images[0].data).toString();
+    expect(svg, "GEMINI_SVG_FONT_EMBEDDED").toContain(
+      `url(data:font/woff2;base64,${LAYERED_FONT})`,
+    );
+    expect(svg).not.toContain("@import");
+    expect(staticSvgProblem(svg)).toBeUndefined();
+    // Neither the processing steps' code nor the thought reaches the note.
+    expect(result.note, "GEMINI_SVG_PROCESSING_IGNORED").toBeUndefined();
+    // No per-modality split in this task's usage: the cost is unknown.
+    expect(result.costUsd).toBeUndefined();
+  });
+
+  test("an SVG that is not static is refused, not returned", async () => {
+    serveLayered(layeredAnswer(LAYERED_SVG("<script>alert(1)</script>")));
+    await expect(
+      geminiProvider.generate(NB3, { prompt: "x", format: "svg" }, "k"),
+      "GEMINI_SVG_ACTIVE_REFUSED",
+    ).rejects.toThrow(/not static \(it contains a <script> element\); nothing was written/);
+  });
+
+  test("a font that cannot be fetched is dropped and named, and the SVG is kept", async () => {
+    const calls = serveLayered(layeredAnswer(LAYERED_SVG()));
+    const served = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).startsWith("https://fonts.")
+        ? new Response("unavailable", { status: 503 })
+        : served(input, init)) as typeof fetch;
+    const result = await geminiProvider.generate(NB3, { prompt: "x", format: "svg" }, "k");
+    const svg = Buffer.from(result.images[0].data).toString();
+    expect(svg).not.toContain("@import");
+    expect(result.note, "GEMINI_SVG_FONT_DROPPED_NOTE").toMatch(
+      /web font not embedded.*Montserrat.*503/,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a direct caller is refused SVG on a model without it, or with transparency", async () => {
+    for (const [model, req] of [
+      ["gemini-3.1-flash-image", { prompt: "x", format: "svg" }],
+      [NB3, { prompt: "x", format: "svg", transparent: true }],
+    ] as const) {
+      const calls = serveLayered(layeredAnswer(LAYERED_SVG()));
+      await expect(
+        geminiProvider.generate(model, req, "k"),
+        `GEMINI_SVG_REFUSED_${model}`,
+      ).rejects.toThrow(/SVG/);
+      expect(calls).toHaveLength(0);
     }
   });
 });
@@ -702,6 +818,7 @@ describe("gemini provider — thinking level (#5783)", () => {
 
 describe("gemini provider — every image an interaction returns (#5782)", () => {
   const NB3 = "gemini-nano-banana-3";
+  const SVG_DOC = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
   const b64 = (text: string) => Buffer.from(text).toString("base64");
   const image = (text: string, mime = "image/png") => ({
     type: "image",
@@ -745,13 +862,13 @@ describe("gemini provider — every image an interaction returns (#5782)", () =>
       steps: [
         {
           type: "model_output",
-          content: [image("<svg/>", "image/svg+xml"), image("preview", "image/png")],
+          content: [image(SVG_DOC, "image/svg+xml"), image("preview", "image/png")],
         },
       ],
     });
     const result = await geminiProvider.generate(NB3, { prompt: "the Ithaca crest" }, "k");
     expect(decoded(result.images), "GEMINI_MULTI_IMAGE_MIMES").toEqual([
-      ["<svg/>", "image/svg+xml"],
+      [SVG_DOC, "image/svg+xml"],
       ["preview", "image/png"],
     ]);
   });

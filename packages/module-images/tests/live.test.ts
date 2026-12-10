@@ -443,6 +443,39 @@ describe("live: gemini-nano-banana-3 answers (#5782, #5783)", () => {
   );
 });
 
+describe("live: gemini-nano-banana-3 layered SVG (#5784)", () => {
+  live(
+    "gemini-nano-banana-3 makes a layered SVG with its web fonts embedded, beside a PNG preview",
+    async () => {
+      const started = performance.now();
+      const result = await geminiProvider.generate(
+        "gemini-nano-banana-3",
+        {
+          prompt:
+            "A flat vector badge for the harbour of Ithaca: a small boat, waves, and the title 'ITHACA HARBOUR'.",
+          format: "svg",
+          aspect: "1:1",
+          resolution: "1K",
+        },
+        GEMINI_KEY,
+      );
+      const svgPart = result.images.find((i) => i.mime === "image/svg+xml");
+      const preview = result.images.find((i) => i.mime === "image/png");
+      expect(svgPart).toBeDefined();
+      expect(preview && isPng(preview.data)).toBe(true);
+      const svg = Buffer.from(svgPart!.data).toString();
+      console.log(
+        `layered SVG in ${Math.round(performance.now() - started)} ms: ${svg.length} chars, ` +
+          `${(svg.match(/<text\b/g) ?? []).length} <text>, ${(svg.match(/<g\b/g) ?? []).length} <g>, ` +
+          `${(svg.match(/data:font\//g) ?? []).length} embedded font(s); note: ${result.note ?? "none"}`,
+      );
+      expect(svg).not.toContain("@import");
+      expect(svg).toMatch(/<text\b/);
+    },
+    TIMEOUT * 2,
+  );
+});
+
 describe("live: openai image models", () => {
   for (const model of [
     "gpt-image-2.6-sunburst",

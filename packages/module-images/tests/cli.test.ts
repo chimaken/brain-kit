@@ -599,9 +599,9 @@ describe("brain image — static SVG on GPT Image 2.6 (#3784)", () => {
     });
   }
 
-  test("SVG on Gemini refuses before any request", async () => {
+  test("SVG on a Gemini model that makes none refuses before any request", async () => {
     process.env.GEMINI_API_KEY = "placeholder-never-sent";
-    expect(await run(["x", "--format", "svg", "--provider", "gemini"])).toBe(1);
+    expect(await run(["x", "--format", "svg", "--model", "gemini-3.1-flash-image"])).toBe(1);
     expect(calls).toHaveLength(0);
     expect(out.join("\n")).toMatch(/SVG/);
   });
@@ -626,8 +626,10 @@ describe("brain image — static SVG on GPT Image 2.6 (#3784)", () => {
       '<svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="https://example.com/x.png"/></svg>',
     ],
     [
-      "an embedded raster",
-      '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,AAAA"/></svg>',
+      // A PNG, JPEG or WebP raster layer is admitted since #5784; an embedded
+      // SVG, which could carry anything, is not.
+      "an embedded SVG image",
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,AAAA"/></svg>',
     ],
     [
       "a javascript: link",
@@ -901,6 +903,119 @@ describe("brain image — Nano Banana 3 is the default (#5779)", () => {
   });
 });
 
+const LAYERED_FONT = Buffer.from([0x77, 0x4f, 0x46, 0x32, 9, 9]).toString("base64");
+const LAYERED_SVG = (extra = "") =>
+  '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+  "<defs><style>@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@800');" +
+  ".t { font-family: 'Montserrat', sans-serif; }</style></defs>" +
+  `<g id="layer-title"><text class="t">ITHACA HARBOUR</text></g>${extra}</svg>`;
+/** Answers the Interactions call with `answer` and Google Fonts with a tiny WOFF2. */
+function serveLayered(answer: unknown) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init: init ?? {} });
+    if (url.startsWith("https://fonts.googleapis.com/")) {
+      return new Response(
+        "@font-face { font-family: 'Montserrat'; src: url(https://fonts.gstatic.com/l/font?kit=k) format('woff2'); }",
+      );
+    }
+    if (url.startsWith("https://fonts.gstatic.com/")) {
+      return new Response(Buffer.from(LAYERED_FONT, "base64"));
+    }
+    return new Response(JSON.stringify(answer), {
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+  return calls;
+}
+const layeredAnswer = (svg: string) => ({
+  steps: [
+    { type: "processing_call", content: [{ type: "text", text: "print('layering')" }] },
+    { type: "processing_result", content: [{ type: "text", text: "ok" }] },
+    {
+      type: "model_output",
+      content: [
+        { type: "image", data: Buffer.from(svg).toString("base64"), mime_type: "image/svg+xml" },
+      ],
+    },
+    { type: "thought", content: [{ type: "text", text: "checking" }] },
+    { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
+  ],
+  usage: { total_input_tokens: 26, total_output_tokens: 5396, total_thought_tokens: 4489 },
+});
+
+describe("brain image — layered SVG on Nano Banana 3 (#5784)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+  });
+
+  test("with both keys, --format svg goes to Nano Banana 3 and writes the .svg and its .png preview", async () => {
+    const sent = serveLayered(layeredAnswer(LAYERED_SVG()));
+    expect(await run(["the Ithaca harbour badge", "--format", "svg", "--out", "badge.svg"])).toBe(
+      0,
+    );
+    expect(JSON.parse(sent[0].init.body as string), "IMAGE_SVG_NB3_TASK").toMatchObject({
+      model: NB3,
+      generation_config: { image_config: { task: "svg_layering" } },
+    });
+    const r = report();
+    expect(r, "IMAGE_SVG_NB3_OUTPUTS").toMatchObject({
+      model: NB3,
+      outputs: ["badge.svg", "badge-2.png"],
+      costUsd: null,
+      renamed: null,
+    });
+    const svg = readFileSync(join(root, "badge.svg"), "utf8");
+    expect(svg).toContain("data:font/woff2;base64,");
+    expect(svg).toContain('<g id="layer-title">');
+  });
+
+  test("an SVG from a reference image goes to Nano Banana 3 and sends the image", async () => {
+    const sent = serveLayered(layeredAnswer(LAYERED_SVG()));
+    expect(
+      await run(["layer this", "--format", "svg", "--ref", "photos/house.png", "--out", "h.svg"]),
+    ).toBe(0);
+    const body = JSON.parse(sent[0].init.body as string);
+    expect(body.model).toBe(NB3);
+    expect(body.input.map((part: { type: string }) => part.type)).toEqual(["text", "image"]);
+  });
+
+  test("an SVG that is not static writes nothing and exits 1", async () => {
+    serveLayered(layeredAnswer(LAYERED_SVG("<script>alert(1)</script>")));
+    expect(await run(["x", "--format", "svg", "--out", "bad.svg"])).toBe(1);
+    expect(existsSync(join(root, "bad.svg")), "IMAGE_SVG_NB3_NOTHING_WRITTEN").toBe(false);
+    expect(existsSync(join(root, "bad-2.png"))).toBe(false);
+    expect(out.join("\n")).toMatch(/not static/);
+  });
+
+  test("--format svg pinned to GPT Image 2.6 Sunburst behaves as before", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({ data: [{ b64_json: Buffer.from(svg).toString("base64") }] }),
+        {
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }) as typeof fetch;
+    expect(await run(["x", "--format", "svg", "--model", SUNBURST, "--out", "s.svg"])).toBe(0);
+    expect(calls[0].url, "IMAGE_SVG_SUNBURST_UNCHANGED").toEndWith("/images/generations");
+    expect(sentJson()).toMatchObject({ model: SUNBURST, output_format: "svg" });
+    expect(
+      await run(["x", "--format", "svg", "--model", SUNBURST, "--ref", "photos/house.png"]),
+    ).toBe(1);
+    expect(out.join("\n")).toContain(`${SUNBURST} authors SVG on new images only`);
+  });
+
+  test("a dry run picks Nano Banana 3 and leaves the cost unknown", async () => {
+    expect(await run(["x", "--format", "svg", "--dry-run"])).toBe(0);
+    expect(report()).toMatchObject({ model: NB3, estimatedCostUsd: null });
+  });
+});
+
 describe("brain image — --thinking (#5783)", () => {
   beforeEach(() => {
     process.env.GEMINI_API_KEY = "placeholder-never-sent";
@@ -956,6 +1071,7 @@ describe("brain image — --thinking (#5783)", () => {
 });
 
 describe("brain image — every image an interaction returns (#5782)", () => {
+  const SVG_DOC = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
   const b64 = (text: string) => Buffer.from(text).toString("base64");
   let answer: unknown;
   beforeEach(() => {
@@ -992,10 +1108,10 @@ describe("brain image — every image an interaction returns (#5782)", () => {
   });
 
   test("an SVG and its PNG preview are a .svg and a .png", async () => {
-    answer = images(["<svg/>", "image/svg+xml"], ["preview", "image/png"]);
+    answer = images([SVG_DOC, "image/svg+xml"], ["preview", "image/png"]);
     expect(await run(["the Ithaca crest", "--out", "crest.svg"])).toBe(0);
     expect(report().outputs, "IMAGE_MULTI_EXTENSIONS").toEqual(["crest.svg", "crest-2.png"]);
-    expect(read("crest.svg")).toBe("<svg/>");
+    expect(read("crest.svg")).toBe(SVG_DOC);
     expect(read("crest-2.png")).toBe("preview");
   });
 

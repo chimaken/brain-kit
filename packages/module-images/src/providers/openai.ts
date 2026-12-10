@@ -78,6 +78,7 @@ const GPT_IMAGE = {
   approxCostUsd1K: null,
   qualityControl: true,
   thinkingLevels: [],
+  svgFromReferences: false,
   // Any bucket becomes exact pixels on the 16px grid (`aspectToOpenAiSize`).
   resolutions: STANDARD_RESOLUTIONS,
   // No aspect parameter: a ratio becomes exact pixels, up to 3:1.

@@ -17,6 +17,8 @@
 import { resolveEnv } from "../config/env.js";
 import { providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
 import { GEMINI_ASPECTS, NANO_BANANA_3_ASPECTS } from "../shape.js";
+import { staticSvgProblem } from "../svg.js";
+import { embedGoogleFonts } from "../svg-fonts.js";
 import {
   ImageProviderError,
   STANDARD_RESOLUTIONS,
@@ -36,6 +38,7 @@ const GEMINI_IMAGE = {
   presetSizes: [],
   strongTextRendering: false,
   watermarked: true,
+  svgFromReferences: false,
 } satisfies Partial<ModelCapabilities>;
 
 const MODELS: ModelCapabilities[] = [
@@ -47,7 +50,7 @@ const MODELS: ModelCapabilities[] = [
     id: "gemini-nano-banana-3",
     ...GEMINI_IMAGE,
     summary:
-      "Nano Banana 3 — the default; PNG or JPEG, real transparency, 14 references, 1K to 8K, ratios to 8:1",
+      "Nano Banana 3 — the default; PNG, JPEG or layered SVG, real transparency, 14 references, 1K to 8K, ratios to 8:1",
     // `response_format.background: "transparent"` returns RGBA PNG (#5780).
     transparentBackground: true,
     // 8K is up to 8192x8192 (~67 MP), the guide's upscale input ceiling (#5781).
@@ -58,7 +61,10 @@ const MODELS: ModelCapabilities[] = [
     thinkingLevels: ["minimal", "medium", "high"],
     resolutions: ["1K", "2K", "4K", "8K"],
     aspectRatios: NANO_BANANA_3_ASPECTS,
-    outputFormats: ["png", "jpeg"],
+    // svg is `image_config.task: "svg_layering"`: an editable layered SVG
+    // and its flattened PNG preview (#5784).
+    outputFormats: ["png", "jpeg", "svg"],
+    svgFromReferences: true,
     // The API answers JPEG for an opaque image unless asked otherwise; the
     // maintainer chose PNG as the default output (2026-12-10, #5779), so a
     // request that states no format asks for it explicitly.
@@ -210,8 +216,7 @@ interface InteractionResponse {
  * ever starts appearing, then the one that actually arrives.
  *
  * Layer decomposition, segmentation, upscale and layered SVG answer with
- * several image parts, in z-order; every one is kept, in order (#5782). A
- * `thought` step may carry draft images too, and those are never kept.
+ * several image parts, in z-order; every one is kept, in order (#5782).
  */
 type ImagePart = InteractionContent & { data: string };
 
@@ -222,8 +227,11 @@ function extract(body: InteractionResponse): { images: ImagePart[]; text?: strin
       text: body.output_text,
     };
   }
+  // Only the answer: a layered SVG also brings `processing_call` and
+  // `processing_result` steps (seen live, #5784), and a `thought` step may
+  // carry draft images. A step with no type is read as the answer.
   const parts = (body.steps ?? [])
-    .filter((s) => s.type !== "thought")
+    .filter((s) => s.type === undefined || s.type === "model_output")
     .flatMap((s) => s.content ?? []);
   const text =
     body.output_text ||
@@ -279,6 +287,19 @@ export const geminiProvider: Provider = {
         retryable: false,
       });
     }
+    const svg = req.format === "svg";
+    if (svg && !caps?.outputFormats.includes("svg")) {
+      throw new ImageProviderError(
+        `${model} makes no SVG; gemini-nano-banana-3 makes a layered one.`,
+        { retryable: false },
+      );
+    }
+    if (svg && req.transparent) {
+      throw new ImageProviderError(
+        "A layered SVG has no transparent-background option. Drop transparency, or ask for png.",
+        { retryable: false },
+      );
+    }
     if (req.thinking && !caps?.thinkingLevels.includes(req.thinking)) {
       throw new ImageProviderError(
         `${model} does not take thinking level ${req.thinking}` +
@@ -292,7 +313,8 @@ export const geminiProvider: Provider = {
     // A model whose default is not the API's own JPEG asks for it by name.
     const defaultFormat = caps?.defaultFormat;
     const format = req.format ?? (defaultFormat === "jpeg" ? undefined : defaultFormat);
-    if (format) responseFormat.mime_type = `image/${format}`;
+    // A layered SVG is asked for as a task, not a mime type (#5784).
+    if (format && format !== "svg") responseFormat.mime_type = `image/${format}`;
     if (req.transparent) responseFormat.background = "transparent";
     if (req.aspect) responseFormat.aspect_ratio = req.aspect;
     if (req.resolution) responseFormat.image_size = req.resolution;
@@ -310,7 +332,14 @@ export const geminiProvider: Provider = {
           input,
           response_format: responseFormat,
           // Unset, nothing is sent and the API's own default applies (#5783).
-          ...(req.thinking ? { generation_config: { thinking_level: req.thinking } } : {}),
+          ...(req.thinking || svg
+            ? {
+                generation_config: {
+                  ...(req.thinking ? { thinking_level: req.thinking } : {}),
+                  ...(svg ? { image_config: { task: "svg_layering" } } : {}),
+                },
+              }
+            : {}),
         }),
       },
     );
@@ -346,11 +375,22 @@ export const geminiProvider: Provider = {
       );
     }
 
+    const decoded: { data: Uint8Array; mime: string }[] = images.map((image) => ({
+      data: Uint8Array.from(Buffer.from(image.data, "base64")),
+      mime: image.mime_type ?? "image/jpeg",
+    }));
+    const notes = text ? [text] : [];
+    for (const image of decoded) {
+      if (image.mime !== "image/svg+xml") continue;
+      const checked = await staticLayeredSvg(image.data);
+      image.data = checked.data;
+      if (checked.dropped.length) {
+        notes.push(`web font not embedded, text falls back: ${checked.dropped.join("; ")}`);
+      }
+    }
+
     return {
-      images: images.map((image) => ({
-        data: Uint8Array.from(Buffer.from(image.data, "base64")),
-        mime: image.mime_type ?? "image/jpeg",
-      })),
+      images: decoded,
       provider: "gemini",
       model,
       // The reported tokens price every answer they cover, thinking included:
@@ -363,7 +403,34 @@ export const geminiProvider: Provider = {
         (images.length === 1 ? estimateGeminiCost(model, req.resolution) : undefined),
       costIsEstimate: true,
       usage: body.usage,
-      note: text,
+      note: notes.length ? notes.join(" — ") : undefined,
     };
   },
 };
+
+/**
+ * A layered SVG made safe to write, or a refusal (#5784): its Google web
+ * fonts are embedded, then the whole document must pass the static check
+ * every SVG in the brain passes. The call has been paid for either way.
+ */
+async function staticLayeredSvg(
+  data: Uint8Array,
+): Promise<{ data: Uint8Array; dropped: string[] }> {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+  } catch {
+    throw new ImageProviderError("Gemini returned an SVG that is not UTF-8; nothing was written.", {
+      retryable: false,
+    });
+  }
+  const fonts = await embedGoogleFonts(text);
+  const problem = staticSvgProblem(fonts.svg);
+  if (problem) {
+    throw new ImageProviderError(
+      `Gemini returned an SVG that is not static (${problem}); nothing was written. Ask again, or ask for png.`,
+      { retryable: false },
+    );
+  }
+  return { data: new TextEncoder().encode(fonts.svg), dropped: fonts.dropped };
+}

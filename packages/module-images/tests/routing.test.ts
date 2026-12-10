@@ -546,7 +546,6 @@ describe("Nano Banana 3 is the default (#5779)", () => {
         { request: { prompt: "x", markup: img(), references: [img()] }, available: ALL },
       ],
       ["GIF", { request: { prompt: "x", format: "gif" }, available: ALL }],
-      ["SVG", { request: { prompt: "x", format: "svg" }, available: ALL }],
       ["WebP", { request: { prompt: "x", format: "webp" }, available: ALL }],
       [
         "transparent WebP",
@@ -719,5 +718,57 @@ describe("--thinking is a Gemini setting each model takes its own levels of (#57
 
   test("unset, routing is unchanged", () => {
     expect(picked(route({ request: { prompt: "x" }, available: ALL })).model.id).toBe(NB3);
+  });
+});
+
+describe("SVG: layered on Nano Banana 3, static on GPT Image 2.6 (#5784)", () => {
+  const reason = (d: ReturnType<typeof route>) => {
+    expect(d.kind).toBe("impossible");
+    return (d as { reason: string }).reason;
+  };
+
+  test("with both keys or Gemini alone it goes to Nano Banana 3; with OpenAI alone, to Sunburst", () => {
+    const svg = { prompt: "x", format: "svg" } as const;
+    expect(picked(route({ request: svg, available: ALL })).model.id, "ROUTE_SVG_NB3").toBe(NB3);
+    expect(picked(route({ request: svg, available: GEMINI_ONLY })).model.id).toBe(NB3);
+    expect(picked(route({ request: svg, available: OPENAI_ONLY })).model.id).toBe(SUNBURST);
+    expect(picked(route({ request: svg, available: ALL, pinnedModel: SUNBURST })).model.id).toBe(
+      SUNBURST,
+    );
+  });
+
+  test("an SVG from a reference narrows to Nano Banana 3, and a GPT Image pin is refused", () => {
+    const fromRef = { prompt: "x", format: "svg", references: [img()] } as const;
+    expect(picked(route({ request: fromRef, available: ALL })).model.id, "ROUTE_SVG_REF").toBe(NB3);
+    expect(reason(route({ request: fromRef, available: ALL, pinnedModel: SUNBURST }))).toContain(
+      `${SUNBURST} authors SVG on new images only`,
+    );
+    expect(reason(route({ request: fromRef, available: OPENAI_ONLY }))).toContain("GEMINI_API_KEY");
+  });
+
+  test("a mask or transparency with SVG is refused on every model", () => {
+    expect(
+      reason(
+        route({
+          request: { prompt: "x", format: "svg", mask: img(), references: [img()] },
+          available: ALL,
+        }),
+      ),
+    ).toContain("SVG takes no mask");
+    expect(
+      reason(route({ request: { prompt: "x", format: "svg", transparent: true }, available: ALL })),
+    ).toContain("not SVG");
+  });
+
+  test("a Gemini model without SVG is refused, naming the ones with it", () => {
+    expect(
+      reason(
+        route({
+          request: { prompt: "x", format: "svg" },
+          available: ALL,
+          pinnedModel: "gemini-3.1-flash-image",
+        }),
+      ),
+    ).toContain("SVG comes from Nano Banana 3 (layered) or GPT Image 2.6 (static)");
   });
 });
