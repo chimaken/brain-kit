@@ -39,7 +39,7 @@ const FONT_MIME: Record<string, string> = {
   opentype: "font/otf",
 };
 
-export interface EmbeddedFonts {
+interface EmbeddedFonts {
   svg: string;
   /** Stylesheets inlined, as the URLs the SVG named. */
   embedded: string[];

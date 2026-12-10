@@ -167,7 +167,7 @@ export type ProviderId = "openai" | "gemini";
 export type SearchType = "web_search" | "image_search";
 
 /** A Google Search suggestion: the query and the Google Search link to show for it. */
-export interface SearchSuggestion {
+interface SearchSuggestion {
   query: string;
   url: string;
 }
