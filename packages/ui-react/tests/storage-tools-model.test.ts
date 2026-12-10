@@ -22,7 +22,7 @@ import {
 } from "./fixtures/storage-volumes.js";
 
 const format = storageFormat("UTC");
-const git = brainRoots[1]!;
+const gitRoot = brainRoots[1]!;
 const brainIds = brainRoots.map((root) => root.id);
 const before = capacity(ITHACA, brainIds, 161 * GB, 14_600_000_000);
 const after = capacity(ITHACA, brainIds, 161 * GB, 16_400_000_000);
@@ -31,19 +31,19 @@ describe("measured change", () => {
   test("an unattributed before → after difference on the scope's volume", () => {
     expect(
       toolChange(
-        receipt({ before: observe([before], [git]), after: observe([after], [git]) }),
+        receipt({ before: observe([before], [gitRoot]), after: observe([after], [gitRoot]) }),
         format,
       ),
     ).toEqual({ delta: "+1.8 GB" });
     expect(
       toolChange(
-        receipt({ before: observe([after], [git]), after: observe([before], [git]) }),
+        receipt({ before: observe([after], [gitRoot]), after: observe([before], [gitRoot]) }),
         format,
       ),
     ).toEqual({ delta: "−1.8 GB" });
     expect(
       toolChange(
-        receipt({ before: observe([after], [git]), after: observe([after], [git]) }),
+        receipt({ before: observe([after], [gitRoot]), after: observe([after], [gitRoot]) }),
         format,
       ),
     ).toEqual({ delta: "0 bytes" });
@@ -51,39 +51,49 @@ describe("measured change", () => {
 
   test("each missing measurement has its reason, never unknown → unknown or 0", () => {
     expect(toolChange(null)).toEqual({ notMeasured: "before measurement missing" });
-    expect(toolChange(receipt({ after: observe([after], [git]) }))).toEqual({
+    expect(toolChange(receipt({ after: observe([after], [gitRoot]) }))).toEqual({
       notMeasured: "before measurement missing",
     });
-    expect(toolChange(receipt({ before: observe([before], [git]) }))).toEqual({
+    expect(toolChange(receipt({ before: observe([before], [gitRoot]) }))).toEqual({
       notMeasured: "after measurement missing",
     });
     const unknown = capacity(ITHACA, brainIds, 161 * GB, null);
     expect(
-      toolChange(receipt({ before: observe([unknown], [git]), after: observe([after], [git]) })),
+      toolChange(
+        receipt({ before: observe([unknown], [gitRoot]), after: observe([after], [gitRoot]) }),
+      ),
     ).toEqual({ notMeasured: "measurement incomplete" });
     expect(
-      toolChange(receipt({ before: observe([before], [git]), after: observe([unknown], [git]) })),
+      toolChange(
+        receipt({ before: observe([before], [gitRoot]), after: observe([unknown], [gitRoot]) }),
+      ),
     ).toEqual({ notMeasured: "measurement incomplete" });
   });
 
   test("a different volume or root set after the run is a changed volume", () => {
     const moved = capacity(SCHERIA, brainIds, 161 * GB, 16 * GB);
     expect(
-      toolChange(receipt({ before: observe([before], [git]), after: observe([moved], [git]) })),
+      toolChange(
+        receipt({ before: observe([before], [gitRoot]), after: observe([moved], [gitRoot]) }),
+      ),
     ).toEqual({ notMeasured: "volume changed" });
     const grown = capacity(ITHACA, [...brainIds, appRoots[0]!.id], 161 * GB, 16 * GB);
     expect(
-      toolChange(receipt({ before: observe([before], [git]), after: observe([grown], [git]) })),
+      toolChange(
+        receipt({ before: observe([before], [gitRoot]), after: observe([grown], [gitRoot]) }),
+      ),
     ).toEqual({ notMeasured: "volume changed" });
     const resized = capacity(ITHACA, brainIds, 200 * GB, 16 * GB);
     expect(
-      toolChange(receipt({ before: observe([before], [git]), after: observe([resized], [git]) })),
+      toolChange(
+        receipt({ before: observe([before], [gitRoot]), after: observe([resized], [gitRoot]) }),
+      ),
     ).toEqual({ notMeasured: "volume changed" });
   });
 
   test("a scope spread over two volumes is never summed", () => {
     const other = capacity(SCHERIA, [appRoots[0]!.id], 250 * GB, 48 * GB);
-    const stores = [git, appRoots[0]!];
+    const stores = [gitRoot, appRoots[0]!];
     expect(
       toolChange(
         receipt({
@@ -98,7 +108,7 @@ describe("measured change", () => {
 });
 
 describe("headroom", () => {
-  const ran = receipt({ before: observe([before], [git]), after: observe([after], [git]) });
+  const ran = receipt({ before: observe([before], [gitRoot]), after: observe([after], [gitRoot]) });
   const fresh = guidance([pressure(ITHACA, "low", evidence(ITHACA, 161 * GB, 1_700_000_000))]);
 
   test("packingRequiredBytes from the latest receipt against fresh evidence", () => {
@@ -133,7 +143,9 @@ describe("headroom", () => {
 describe("the row", () => {
   test("a finished run reads its time, change and effect", () => {
     const view = toolRowView(
-      packRow(receipt({ before: observe([before], [git]), after: observe([after], [git]) })),
+      packRow(
+        receipt({ before: observe([before], [gitRoot]), after: observe([after], [gitRoot]) }),
+      ),
       null,
       format,
     );

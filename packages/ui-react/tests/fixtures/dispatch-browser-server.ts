@@ -20,7 +20,7 @@ import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 import { type CreateAppOptions } from "../../../ui-server/src/app";
 import { createFixtureApp as createApp } from "../../../ui-server/tests/helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../../../ui-server/src/config/env.js";
+import { testServerConfig } from "../../../ui-server/tests/helpers/test-config.js";
 import { createStaticBackendRegistry } from "../../../ui-server/src/agent/backend.js";
 import { createSilentObservability } from "../../../ui-server/src/observability/index.js";
 import { createInboxIntake } from "../../../ui-server/src/inbox/intake.js";
@@ -59,9 +59,15 @@ const fixture: InboxDispatchFixture = { classificationKey: "fixture-classificati
   },
   select: async () => ({ backend, profileId: "fixture", model: "fixture-model", billingMode: "subscription" }) };
 const app = await createApp({
-  config: resolveServerConfig({ AUTH_MODE: "none", HOST: "127.0.0.1", DB_PATH: join(dir, "ui.sqlite"), BRAIN_PATH: brain,
-    BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "1", ALLOWED_ORIGINS: sceneOrigin,
-    BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(dir, "run/inbox-poke.token"), BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "100" }),
+  config: testServerConfig(
+    { brain, db: join(dir, "ui.sqlite") },
+    {
+      BRAIN_UI_PRICING_DISCOVERY: "1",
+      ALLOWED_ORIGINS: sceneOrigin,
+      BRAIN_UI_INBOX_POKE_TOKEN_FILE: join(dir, "run/inbox-poke.token"),
+      BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "100",
+    },
+  ),
   observability: createSilentObservability(),
   registry: createStaticBackendRegistry([backend], backend.id),
   [INBOX_DISPATCH_FIXTURE]: fixture,

@@ -18,8 +18,8 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
@@ -150,17 +150,14 @@ async function startHost(db: string): Promise<Host> {
     },
   };
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(scratch!, db),
-      AUTH_MODE: "password",
-      BRAIN_UI_PASSWORD_HASH: passwordHash,
-      COOKIE_SECRET: "odysseus-auth-expiry-cookie-secret-0123456789",
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(scratch!, db) },
+      {
+        AUTH_MODE: "password",
+        BRAIN_UI_PASSWORD_HASH: passwordHash,
+        COOKIE_SECRET: "odysseus-auth-expiry-cookie-secret-0123456789",
+      },
+    ),
     staticRoot: assets,
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),

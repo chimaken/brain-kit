@@ -15,7 +15,7 @@ import { join } from "node:path";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 import { createFixtureApp as createApp } from "../../../ui-server/tests/helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../../../ui-server/src/config/env.js";
+import { testServerConfig } from "../../../ui-server/tests/helpers/test-config.js";
 import { createStaticBackendRegistry } from "../../../ui-server/src/agent/backend.js";
 import { createSilentObservability } from "../../../ui-server/src/observability/index.js";
 import { createGovernanceWrites } from "../../../ui-server/src/governance/event-writes.js";
@@ -63,8 +63,10 @@ const backend: AgentBackend = { id: "pi", capabilities: { resume: true, permissi
     end(`The crew rows on: ${prompt}`, "success");
   } };
 const app = await createApp({
-  config: resolveServerConfig({ AUTH_MODE: "none", HOST: "127.0.0.1", NODE_ENV: "test", DB_PATH: join(dir, "ui.sqlite"), BRAIN_PATH: brain,
-    BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0", ALLOWED_ORIGINS: sceneOrigin }),
+  config: testServerConfig(
+    { brain, db: join(dir, "ui.sqlite") },
+    { ALLOWED_ORIGINS: sceneOrigin },
+  ),
   observability: createSilentObservability(),
   registry: createStaticBackendRegistry([backend], backend.id),
 });

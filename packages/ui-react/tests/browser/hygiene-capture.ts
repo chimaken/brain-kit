@@ -8,6 +8,7 @@ export async function hygieneCapture(
   capture: (path: string) => Promise<Uint8Array>,
 ): Promise<string> {
   if (!/^[a-z0-9-]+\.png$/.test(name)) throw new Error("Invalid hygiene capture name");
+  // tmp-path: deliberate shared local-review capture location asserted by hygiene-screenshot-retention.test.ts
   const path = resolve(tmpdir(), name);
   const bytes = await capture(path);
   const base = resolve("../../tmp/hygiene-proof");

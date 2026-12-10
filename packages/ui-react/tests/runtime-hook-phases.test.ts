@@ -3,6 +3,7 @@ import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runtimeHookPhases } from "./fixtures/runtime-hook-phases.ts";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 
 const records: Array<Record<string, unknown>> = [];
 let restore: (() => void) | undefined;
@@ -208,7 +209,7 @@ test("a real inherited pipe stays pending after parent exit until its owned desc
             () => readFile(`/proc/${descendantPid}/stat`, "utf8"),
             owned.start,
           );
-        const deadline = performance.now() + 1_000;
+        const deadline = performance.now() + watchdogMs(1_000);
         while (!(await stopped()) && performance.now() < deadline) await Bun.sleep(5);
         expect(await stopped(), "the recorded owned descendant has terminated").toBe(true);
       }
@@ -308,7 +309,7 @@ test("an owned process disappearing after procfs open is stopped without hiding 
   const stdout = new Response(child.stdout).text();
   const stderr = new Response(child.stderr).text();
   try {
-    const deadline = performance.now() + 1_000;
+    const deadline = performance.now() + watchdogMs(1_000);
     while (true) {
       try {
         expect(await readFile(ready, "utf8"), "OWNED_CHILD_ACKNOWLEDGED_READINESS").toBe(

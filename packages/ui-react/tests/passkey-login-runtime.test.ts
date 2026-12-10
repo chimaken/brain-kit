@@ -14,8 +14,8 @@ import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import {
   createRecordingObservability,
   createStaticBackendRegistry,
-  resolveServerConfig,
 } from "@schlessera/brain-ui-server";
+import { testServerConfig } from "../../ui-server/tests/helpers/test-config.js";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.ts";
@@ -79,18 +79,15 @@ const backend: AgentBackend = {
 /** One host on the shared database and port; `allowPassword` keeps password login beside a passkey. */
 async function startHost(allowPassword: boolean): Promise<Host> {
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(scratch, "ithaca.db"),
-      AUTH_MODE: "password",
-      BRAIN_UI_PASSWORD_HASH: passwordHash,
-      COOKIE_SECRET: "odysseus-passkey-login-cookie-secret-0123456789",
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      ...(allowPassword ? { BRAIN_UI_ALLOW_PASSWORD: "1" } : {}),
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(scratch, "ithaca.db") },
+      {
+        AUTH_MODE: "password",
+        BRAIN_UI_PASSWORD_HASH: passwordHash,
+        COOKIE_SECRET: "odysseus-passkey-login-cookie-secret-0123456789",
+        ...(allowPassword ? { BRAIN_UI_ALLOW_PASSWORD: "1" } : {}),
+      },
+    ),
     staticRoot: assets,
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),
