@@ -12,6 +12,7 @@ const USAGE = `brain google <command> [--json]
   status                                           Report policy, home, identity and scopes
   connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
                                                    Connect a Desktop OAuth client
+  disconnect [--yes]                               Revoke the grant at Google and empty the home
   gmail search <query…> [--view V] [--limit N]
   gmail read thread|message|draft <id> [--view V]
   gmail labels
@@ -36,6 +37,11 @@ views (default content). Google approvals use the controlling terminal and
 decline without one. Search returns one page; --cursor refuses because host
 cursors require a server conversation.
 
+Disconnect revokes the grant at Google, then deletes the home's Google files,
+even when Google cannot be reached. It lists them and asks on the controlling
+terminal; --yes skips the question, and without a terminal it refuses. A host
+home is refused: the server's disconnect action purges the server's data too.
+
 The home is BRAIN_UI_GOOGLE_HOME when set, else BRAIN_GOOGLE_HOME,
 else $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google.
 Set BRAIN_UI_GOOGLE_TOKEN_KEY for the host home, or BRAIN_GOOGLE_TOKEN_KEY
@@ -47,7 +53,7 @@ error: { code, reason, message } }; a modify that stopped part way adds
 partial, and a draft write whose outcome is unknown or whose undo record
 could not be kept adds the draft_id Google returned. Otherwise successes
 print their data and refusals print their message on stderr. Commands
-exit 0 or 1.`;
+exit 0 or 1; disconnect exits 1 unless its status is complete.`;
 
 /** A test's standalone service factory. */
 export const googleCommandDeps: { create: (root: string) => StandaloneGoogle } = {
@@ -98,8 +104,8 @@ function human(envelope: GoogleEnvelope): void {
 }
 
 export const googleCommand: CoreCommand = {
-  flags: { boolean: ["remote", "write"], value: ["add", "auth-url", "bcc", "body", "cc", "credentials", "cursor", "limit", "remove", "subject", "to", "view"] },
-  summary: "Google Workspace: status, connect, Gmail reads and reversible writes under the governance policy",
+  flags: { boolean: ["remote", "write", "yes"], value: ["add", "auth-url", "bcc", "body", "cc", "credentials", "cursor", "limit", "remove", "subject", "to", "view"] },
+  summary: "Google Workspace: status, connect, disconnect, Gmail reads and reversible writes under the governance policy",
   helpBlock: USAGE,
   async run(args, cli) {
     const { args: positional, flags } = parseArgs(args);
@@ -132,6 +138,11 @@ export const googleCommand: CoreCommand = {
         });
         break;
       }
+      case "disconnect":
+        only(flags, ["yes"], "disconnect");
+        if (rest.length) throw new UsageError("brain google disconnect takes no arguments.");
+        envelope = await service().disconnect({ yes: flags.yes === true });
+        break;
       case "gmail": {
         const [verb, ...words] = rest;
         if (verb === "send" || verb === "trash") {
@@ -194,6 +205,8 @@ export const googleCommand: CoreCommand = {
     }
     if (cli.json) console.log(safeJson(envelope));
     else human(envelope);
+    // A disconnect that left the grant at Google or a file in the home has a step left for the owner.
+    if (envelope.ok && envelope.operation === "disconnect") return (envelope.data as { status?: unknown }).status === "complete" ? 0 : 1;
     return envelope.ok ? 0 : 1;
   },
 };

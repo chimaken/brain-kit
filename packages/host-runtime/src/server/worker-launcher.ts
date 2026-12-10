@@ -112,6 +112,7 @@ import {
   workerFilesystemFilterRefusal,
 } from "./worker-filesystem-filter.js";
 import { workerEnvironmentArgs } from "./worker-environment.js";
+import { privateHomeMasks, WORKER_BIND_ROLES } from "./worker-private-homes.js";
 import {
   PROVIDER_RELAY_KEYS_NAME,
   PROVIDER_RELAY_SOCKET_NAME,
@@ -398,6 +399,13 @@ export interface MaintenanceEnvelope {
   writeFiles?: readonly string[];
   /** Host-selected writable storage within an otherwise read-only mirror. */
   writeDirectories?: readonly string[];
+  /**
+   * The launch runs as the separate worker identity, not as the server
+   * (`maintenanceLaunch`). A private home behind a directory that identity
+   * cannot search stays out of its reach inside a bind that keeps that
+   * directory (#5565); absent, the launch runs as the server.
+   */
+  separateIdentity?: boolean;
 }
 
 export interface RestrictedEnvelope {
@@ -520,6 +528,49 @@ function restrictedMounts(envelope: RestrictedEnvelope, brain: string): string[]
     );
   argv.push("--ro-bind", inference, WORKER_INFERENCE_DIR);
   return argv;
+}
+
+/**
+ * Whether a launch runs as the separate worker identity (#5565): an agent
+ * worker does whenever the host configures one, a maintenance worker only
+ * when it says so, and a Git transport never. A malformed configuration
+ * proves nothing, so the launch is judged as the server's.
+ */
+function separateWorkerIdentity(input: WorkerLaunch): boolean {
+  if (input.transport || (input.maintenance && input.maintenance.separateIdentity !== true))
+    return false;
+  try {
+    return Boolean(workerIdentityHelper());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The separate worker identity's uid, as a real probe of this brain verified
+ * it (`verifiedWorkerIdentity`), or nothing: a configured or inferred uid
+ * proves nothing about who may pass a directory (#5565).
+ */
+function verifiedWorkerUid(brain: string): number | undefined {
+  try {
+    return verifiedWorkerIdentity(brain)?.workerUid;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What each of a Git transport's own binds is, by every name it resolves to (#5540). */
+function transportBindRoles(envelope: NonNullable<WorkerLaunch["transport"]>): Map<string, string> {
+  const roles = new Map<string, string>();
+  const name = (paths: readonly string[], role: string) => {
+    for (const path of paths)
+      for (const resolved of [normalize(path), ...(existsSync(path) ? [realpathSync(path)] : [])])
+        if (!roles.has(resolved)) roles.set(resolved, role);
+  };
+  name([envelope.mirror], WORKER_BIND_ROLES.transportMirror);
+  name(envelope.writePaths ?? [], WORKER_BIND_ROLES.transportRemote);
+  name(envelope.readPaths, WORKER_BIND_ROLES.transportRead);
+  return roles;
 }
 
 /** No bind, including a system bind, may expose the brain or an ancestor of it. */
@@ -1328,6 +1379,24 @@ export function workerCommand(
     argv.push("--size", String(input.stateBytes), "--tmpfs", WORKER_STATE);
   // HOME writes must fail with EROFS without consuming transcript/state space (#2984).
   if (emptyHome) argv.push("--tmpfs", WORKER_EMPTY_HOME, "--remount-ro", WORKER_EMPTY_HOME);
+  // No bind of the finished plan may show a private home any host in this
+  // process named (#5540, #5565), whatever envelope, backend or registry
+  // asked for it: a bind that is one, or reaches one now behind a symbolic
+  // link, at its place or where it now resolves, refuses the launch, whatever
+  // path a caller canonicalized (#5580), as does one that holds one where the
+  // server cannot look at the bind's source or the home (#5589); one that
+  // holds one gets the home's mask after every other mount, unless the table
+  // already hides it there, except in a Git transport, where it refuses: a
+  // mask never changes what the transport does.
+  const separateIdentity = separateWorkerIdentity(input);
+  const workerUid = separateIdentity ? verifiedWorkerUid(brain) : undefined;
+  argv.push(
+    ...privateHomeMasks(brain, argv, {
+      separateIdentity,
+      ...(workerUid === undefined ? {} : { workerUid }),
+      ...(transport ? { transport: true, roles: transportBindRoles(transport) } : {}),
+    }),
+  );
   // The last mount option: once it is read-only in the sandbox's table,
   // bubblewrap has built every bind, mask and HOME of this launch (#4301).
   if (seal) argv.push("--tmpfs", WORKER_NAMESPACE_SEAL, "--remount-ro", WORKER_NAMESPACE_SEAL);

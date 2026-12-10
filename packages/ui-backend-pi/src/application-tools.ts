@@ -47,7 +47,8 @@ export function routedApplicationTool(kit: BrainToolKit, schema: ApplicationSche
         if (receipt === undefined && operation !== "write") throw new Error("Read brain_read_base or read_file first and use that document's exact base hash.");
         Object.assign(input, { expectedBaseHash: receipt ?? null });
       }
-      const pending = bridge.applyBrain(input as Parameters<NonNullable<BackendBridge["applyBrain"]>>[0]);
+      // The call's own id, so a card the host raises for this application names it (#5126).
+      const pending = bridge.applyBrain(input as Parameters<NonNullable<BackendBridge["applyBrain"]>>[0], id);
       turn.pendingMutations?.add(pending);
       let result;
       try { result = await pending; }

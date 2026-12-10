@@ -123,6 +123,8 @@ import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stor
 import * as gReadAnswered from "../../stories/google/GoogleReadAnsweredLine.stories.js";
 import * as gReadGrants from "../../stories/google/GoogleReadGrantList.stories.js";
 import * as gUnreadable from "../../stories/google/GoogleUnreadableApprovalCard.stories.js";
+import * as gTraining from "../../stories/google/GoogleTrainingWarningCard.stories.js";
+import * as gNote from "../../stories/google/GoogleNoteBodyCard.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
 import * as iconButton from "../../stories/primitives/IconButton.stories.js";
@@ -661,7 +663,8 @@ const GITHUB: [story: unknown, name: string, width: 320 | 760 | 1280, height: nu
 // widths, both themes. A structured list in each layout, the content list
 // and an open row, the hidden-character markers, the folded thread (at rest:
 // its story presses nothing) and its quoted history, every on-demand body
-// state and the label overflow. Focus, targets and the structured view's
+// state (and the one that waits on the chat's session grant at both widths)
+// and the label overflow. Focus, targets and the structured view's
 // no-sender guarantee are the stories' own play functions; these catch a
 // lost provenance rule, a column that stopped moving at 560px or a marker
 // chip that lost its frame.
@@ -674,8 +677,11 @@ const GMAIL: [story: unknown, name: string, width: 320 | 760 | 1280, height: num
   [gmThread.FiveMessagesFoldedAtRest, "gmail-thread-folded", 760, 760],
   [gmThread.QuotedHistoryOpenNarrow, "gmail-thread-quoted-open-phone", 320, 1300],
   [gmMessage.RtlOverrideInBody, "gmail-message-hidden-chars", 760, 520],
-  [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 2600],
+  [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 3000],
   [gmLabels.OverflowExpandedNarrow, "gmail-labels-phone", 320, 160],
+  // #5542: the rest waits on this chat's session grant for reading emails, at both widths.
+  [gmMessage.TruncatedNeedsGrant, "gmail-detail-needs-grant", 760, 640],
+  [gmMessage.TruncatedNeedsGrantNarrow, "gmail-detail-needs-grant-phone", 320, 900],
 ];
 
 // Google's read approval (#5208, card design D1–D7), on the same matrix:
@@ -772,6 +778,35 @@ const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 12
   [gReadGrants.Empty, "google-read-grants-empty", 760, 200],
   [gReadGrants.EmptyNarrow, "google-read-grants-empty-phone", 320, 200],
 ];
+// Brain's training warning (#5127), on the same matrix: the pending card for a
+// known provider on a subscription and an unknown gateway with a long address,
+// and the answered line for each answer. These catch a fact row that lost its
+// caption, an address that escaped at 320px or a line that grew a second row.
+const GOOGLE_TRAINING: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gTraining.Subscription, "google-training-subscription", 760, 520],
+  [gTraining.SubscriptionNarrow, "google-training-subscription-phone", 320, 700],
+  [gTraining.UnknownGatewayNarrow, "google-training-gateway-phone", 320, 760],
+  [gTraining.Confirmed, "google-training-confirmed", 760, 120],
+  [gTraining.NotSentNarrow, "google-training-not-sent-phone", 320, 120],
+  [gTraining.ConfirmedOpenNarrow, "google-training-confirmed-open-phone", 320, 760],
+];
+// Brain's note card (#5126), on the same matrix: the pending card for a named
+// note, for an update spread over several fields and for a deep path that
+// must wrap at 320px, the unchecked write, and the answered line for each
+// answer. These catch a fact that lost its caption, a path that escaped the
+// card, a preview that grew the card instead of scrolling, or a line that
+// grew a second row.
+const GOOGLE_NOTE: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gNote.Pending, "google-note-pending", 760, 820],
+  [gNote.PendingNarrow, "google-note-pending-phone", 320, 1040],
+  [gNote.FieldsNarrow, "google-note-fields-phone", 320, 1040],
+  [gNote.DeepPathNarrow, "google-note-deep-path-phone", 320, 1100],
+  [gNote.Unverified, "google-note-unverified", 760, 760],
+  [gNote.UnverifiedNarrow, "google-note-unverified-phone", 320, 980],
+  [gNote.Written, "google-note-written", 760, 120],
+  [gNote.NotWrittenNarrow, "google-note-not-written-phone", 320, 120],
+  [gNote.WrittenOpenNarrow, "google-note-written-open-phone", 320, 1100],
+];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {
   const frameBefore = { width: window.innerWidth, height: window.innerHeight };
@@ -786,7 +821,7 @@ async function inTallViewport(width: number, height: number, body: () => Promise
   expectFullScale();
 }
 for (const light of [false, true]) {
-  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED]) {
+  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED, ...GOOGLE_TRAINING, ...GOOGLE_NOTE]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));

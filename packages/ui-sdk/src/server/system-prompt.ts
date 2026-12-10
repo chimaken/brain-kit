@@ -359,7 +359,9 @@ function googleToolsLine(tools: GoogleToolsBrief): string {
   A read may wait for the owner's approval. Change mail only with \`${tools.modify}\`,
   \`${tools.trash}\`, \`${tools.draft}\` and \`${tools.send}\`. Save facts, a summary
   and short quotes from mail into notes; copy a whole mail only when the owner
-  asks for it and approves its card.
+  asks for it and approves its card. To name the mail, end the note with
+  \`Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>\`;
+  Gmail ids go only in that line.
   If these tools answer unavailable, policy_denied or approval_denied, report
   what they said and stop.`;
 }

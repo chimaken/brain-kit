@@ -312,6 +312,43 @@ passes its origin to `startInferenceRelay` as the new internal
 origin, and a turn without a relay refuses to start. The first-party
 Claude and pi backends implement all three.
 
+`StartTurnRequest` gains optional `@internal inferenceRelayOrigin(origin:
+string, billing: BillingMode | null): void` (#5550; `null` since #5573). The server supplies it only for
+a turn whose relay egress it prepared; a backend calls it once its host
+inference relay has started, before any model request, with the one exact
+origin that relay forwards to, whatever the provider folders, and the billing
+class of what it sends there (`subscription` for a login, `api` for a key):
+the credential its requests carry after configured header precedence,
+classified from the credential resolution itself (#5573), never from a
+profile the turn does not run nor a credential type observed apart from that
+resolution: a resumed pi session reports its saved model. A credential with
+no class, such as one that would send a login and a key together, is
+reported as `null`: the turn runs, and the server names no Google training
+recipient for it, so its Google calls are refused, naming that credential as
+the cause. Pi's relays classify every request the same way and refuse one
+whose credential changed shape or class during the turn; a Claude relay reads
+the profile's credential once, so its requests keep the reported class. The
+server names the turn's Google training recipient from that report alone: a
+turn that never reports sends no Google result to its model, and a second
+report that differs leaves it with none for good, withdrawing an open
+training warning and refusing calls already admitted. It is never serialized
+into a worker. The first-party Claude and pi backends report it; pi's web
+model access (`piWebModelAccess`) is bound to the same origin and credential
+class, and refuses a web-model call that would reach another.
+
+`PermissionRequest` gains optional `@internal withdrawal: { signal, deliverable?() }`
+(#5550), host-only and never sent to a client: aborting `signal` expires an
+open card (`operation_cancelled`), and a card whose `deliverable()` is false
+when it would first be delivered expires at once instead of waiting for a
+reconnect. A card already delivered stays pending across a disconnect and is
+redelivered on reconnect, as every approval is (#5573). The training warning
+uses it, aborting only when the turn's recipient changes.
+
+The server's `BackendRegistry` gains optional `runProfile(backendId,
+profileId)`: the profile a turn runs (the pinned one, or with none the
+backend's own first roster entry, which the preferred default never reorders).
+A turn whose pin was dropped names that profile to its backend.
+
 <a id="consumer-frames-without-pong-breaking-3389"></a>
 
 ## Consumer frames without `pong` (breaking before 1.0, #3389)
@@ -669,9 +706,18 @@ payload contract changes here.
   (`GmailThreadProps`), `GmailMessage` (`GmailMessageProps`, with
   `GmailStructuredMessage`, `GmailContentMessage`, `GmailAttachment`, and
   `GmailBodyDetail` whose `GmailDetailState` is `"idle" | "loading" |
-  "loaded" | "error" | "rate-limited" | "unavailable" | "gone"`) and
-  `GmailLabels` (`GmailLabelsProps`). Shared types: `GmailDate`
-  (`{ short, full, iso? }`), `GmailFlags`, `GmailLabel` and `GmailSizeBucket`.
+  "loaded" | "error" | "rate-limited" | "unavailable" | "gone" |
+  "needs-grant"`) and `GmailLabels` (`GmailLabelsProps`). Shared types:
+  `GmailDate` (`{ short, full, iso? }`), `GmailFlags`, `GmailLabel` and
+  `GmailSizeBucket`.
+- `needs-grant` (additive, 0.46.0, #5542) is the rest of a cut body waiting on
+  the chat's session grant for reading emails: Google asked to approve the
+  display route's read and the chat holds no grant to answer with (403
+  `approval_denied`, reason `no_session_grant`). The section says the rest
+  shows once the chat holds that grant, given by "Allow for this session" on a
+  Google read card, and offers Try again; it never says Gmail failed or didn't
+  answer. ui-react draws only that refusal so; every other `approval_denied`
+  stays `error`.
 - A structured view has no slot for anything a sender wrote. A content view
   renders every sender-controlled string as untrusted text; a link opens only
   through the full-address interstitial. When `bodyTruncated` is true the body
@@ -1062,7 +1108,8 @@ without it the output is unchanged. Shapes are documented in
 [the MCP component](mcp.md#host-gmail-tools-additive-0460-4207).
 `@schlessera/brain-ui-server`'s exported `GOVERNANCE_EVENT_SCHEMAS` gains the
 `google_call` kind and the `taint` source `google_result`
-([governance events](../http-api.md)). No existing export changes.
+([governance events](../http-api.md)), and since #5537 and #5553 the
+`google_mark_unreadable` kind. No existing export changes.
 
 ## Google read approvals
 
@@ -1111,11 +1158,14 @@ and the grant list's routes are in [the HTTP component](http.md#google-read-gran
 - `GoogleReadAnswered` (`GOOGLE_READ_ANSWERED_SCHEMA`,
   `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ id, sessionId,
   turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval,
-  withheld? }`, where `at` is epoch milliseconds, `answeredBy` is `{ kind:
-  "grant", id } | { kind: "search" } | { kind: "write" }` (`write` additive,
-  #5517), `approval` is a `GoogleReadApproval` and optional `withheld`
-  (additive, #5576) is `{ reason }`, a host reason token of 1 to 64
-  characters of `a`–`z`, `0`–`9` and `_`, on an answer whose request never left.
+  sourceToolUseId?, withheld? }`, where `at` is epoch milliseconds,
+  `answeredBy` is `{ kind: "grant", id } | { kind: "search" } | { kind:
+  "write" }` (`write` additive, #5517), `approval` is a `GoogleReadApproval`,
+  the optional `sourceToolUseId` (additive, #5343) is the causing tool call's
+  id, 1 to 256 characters (a value outside that is dropped on parse, not
+  refused), and optional `withheld` (additive, #5576) is `{ reason }`, a host
+  reason token of 1 to 64 characters of `a`–`z`, `0`–`9` and `_`, on an answer
+  whose request never left.
 
 The string arguments, `labels`, `message`, `question` and the item's
 `subject` and `sender` are marked `untrusted: true` in their JSON Schema.
@@ -1138,12 +1188,13 @@ reads:
 - On the backend seam (`GooglePermissionRequest`,
   `packages/ui-sdk/src/server/backend.ts`), from `/server`:
   `GooglePermissionRequest` is a `PermissionRequest` with `kind: "google"` and
-  a `GoogleReadApproval` or, for a Gmail write, a `GoogleMailApproval`
+  a `GoogleReadApproval`, Brain's training warning (#5127, below) or, for a
+  Gmail write, a `GoogleMailApproval`
   ([Google write engine contracts](#google-write-engine-contracts-additive-4211))
   as its `input`. `PermissionRequest.kind` and the `permission_denied` activity
   event's `requestKind` include `"google"`. `PermissionDecision`'s allow branch
   gains `forSession?`, and its deny branch gains `userDenied?`, set when the
-  owner answered a Google read card with a deny. A read card's deny without
+  owner answered a Google read card or the training warning with a deny. A read card's deny without
   it, or on a read card that offers no `DENY_ONCE`, is declined as unanswered.
   A mail card's deny declines the write whether or not it carries `userDenied`.
 - A Google request the client cannot read (`UnreadableGoogleApproval`,
@@ -1225,6 +1276,118 @@ carry the read approvals:
   `SessionChat.googleGrantCallsSettled` (`string[]`) names the subagent calls
   whose result arrived after they caused a card answered "Allow for this
   session"; the grant list reads again on each.
+
+## Google training warning (additive, #5127)
+
+Brain's warning before a Google result first reaches a model provider the
+owner has not confirmed, for this Google account, as one that does not train
+on their data (ruling 7, Nov 30 Q7). What the host sends and accepts is in
+[the wire component](wire.md#google-training-warning-additive-5127), and the
+confirmation routes are in [the HTTP component](http.md#google-training-confirmations-additive-5127).
+
+`@schlessera/brain-ui-sdk/tool-contracts` (re-exported from `/server` and
+`/client`) exports, from `packages/ui-sdk/src/tool-contracts/google.ts`:
+
+- `GoogleTrainingModelRecipient` (`GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA`):
+  strict `{ kind: "model", backend, origin, billing, vendor }`, where
+  `backend` is a lowercase id, `origin` an exact `http(s)` origin, `billing`
+  one of `GOOGLE_TRAINING_BILLING` (`"subscription"`, `"api"`, `"unknown"`)
+  and `vendor` a lowercase provider-policy name or `null`.
+- `GoogleTrainingRecipient` (`GOOGLE_TRAINING_RECIPIENT_SCHEMA`): a model
+  recipient, or strict `{ kind: "voice", provider }`, where `provider` is one
+  of `GOOGLE_TRAINING_VOICE_PROVIDERS` (`"gpt-live"`, `"gemini-live"`).
+- `googleTrainingRecipientKey(recipient)`: the string a confirmation is stored
+  under; every identity field takes part and `vendor` does not.
+- `GoogleTrainingWarning` (`GOOGLE_TRAINING_WARNING_SCHEMA`): strict
+  `{ request: "training", recipient: GoogleTrainingModelRecipient, account }`.
+- The answer: `GOOGLE_TRAINING_PROCEED` (`"PROCEED"`) and
+  `GOOGLE_TRAINING_ANSWER_SCHEMA`, strict `{ choice: "PROCEED" }`.
+- `GooglePermissionInput` (`GOOGLE_PERMISSION_INPUT_SCHEMA`): a
+  `GoogleReadApproval`, a `GoogleTrainingWarning` or, since #5126, a
+  `GoogleNoteBody`, every payload a `google` card carries.
+- `GoogleTrainingConfirmation` (`GOOGLE_TRAINING_CONFIRMATION_SCHEMA`): strict
+  `{ id, recipient, account, confirmedAt }`, `confirmedAt` in epoch
+  milliseconds.
+- `GOOGLE_TRAINING_LIMITS` (`{ backendChars: 64, originChars: 2048,
+  vendorChars: 64, accountChars: 320, idChars: 200 }`) and
+  `GOOGLE_TRAINING_REFUSAL_REASONS` (`"training_unconfirmed"`,
+  `"training_declined"`, `"training_recipient_unknown"`,
+  `"training_record_unavailable"`).
+
+On the backend seam (`GooglePermissionRequest`,
+`packages/ui-sdk/src/server/backend.ts`), `GooglePermissionRequest.input` is
+now a `GooglePermissionInput` or, for a Gmail write, a `GoogleMailApproval`,
+and `/schemas` validates a `google` card's `input` as exactly one of
+`GOOGLE_PERMISSION_INPUT_SCHEMA` and `GOOGLE_MAIL_APPROVAL_SCHEMA`.
+
+`@schlessera/brain-ui-kit` exports `GoogleTrainingWarningCard`
+(`GoogleTrainingWarningCardProps`,
+`packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx`): a required
+`recipient` (`GoogleTrainingRecipientView`, `{ backend, vendor, origin,
+billing }`) and `account`, and optional `answer` (`GoogleTrainingAnswer`,
+`"proceed" | "decline"`), `closed` (`GoogleReadClosure`) and
+`onAnswer(answer)`; and `trainingRecipientName(recipient)`, the name the card
+gives the recipient.
+
+`@schlessera/brain-ui-react` adds no export name. A `google` card whose input
+is a training warning draws `GoogleTrainingWarningCard`, and
+`ToolCall.googleAnswer.choice` (display only) is then `"PROCEED"` or
+`"DONT_SEND"`, which is never sent.
+
+## Google note rule (additive, #5126)
+
+`@schlessera/brain-ui-sdk/tool-contracts` adds, for
+[the note rule](mcp.md#the-note-rule-additive-5126) and its
+[card](wire.md#google-note-card-additive-5126):
+
+- `GOOGLE_NOTE_RUN_WORDS` (40): the longest verbatim run of normalised words a
+  write may share with one Google content result's body before the owner is
+  asked.
+- `GOOGLE_NOTE_SOURCE_LINE`: the source line's format, as the fixed system
+  brief states it.
+- `GOOGLE_NOTE_LIMITS` (`{ pathChars: 1024, previewChars: 32768,
+  previewParts: 64, fieldChars: 256 }`): the path, and the preview's
+  characters, fields and field names.
+- `GOOGLE_NOTE_CHECKS` (`["copy", "unverified"]`): what the card asks about.
+- `GoogleNoteBody` (`GOOGLE_NOTE_BODY_SCHEMA`): strict `{ request:
+  "note_body", check, path: string | null, words, preview, omitted }`.
+  `words` is an integer of at least `GOOGLE_NOTE_RUN_WORDS`; `preview` is 1
+  to 64 `{ field, text }` parts holding together at most 32,768 characters;
+  `omitted` a non-negative integer.
+- The answer: `GOOGLE_NOTE_BODY_ALLOW` (`"WRITE_ONCE"`) and
+  `GOOGLE_NOTE_BODY_ANSWER_SCHEMA`, strict `{ choice: "WRITE_ONCE" }`.
+
+`GooglePermissionInput` now includes `GoogleNoteBody`.
+
+On the backend seam (`BackendBridge`, `packages/ui-sdk/src/server/backend.ts`),
+the optional `googleNoteRule(write: { toolUseId, toolName, input })` resolves
+null when the write may go on as given, or the refusal the model is told. A
+backend asks it before a native write, an edit or a shell command runs, and
+again on the input that will run whenever a permission answer or a rewrite
+hook replaced it; a host without it leaves every write as before.
+`applyBrain(input, sourceToolUseId?)` gains an optional second argument: the
+runtime-issued id of the tool call the application carries out, which a card
+the host raises for it names. Display correlation only, never authority; a
+backend that leaves it out still applies.
+
+`@schlessera/brain-ui-sdk/internal` adds `decodeCharacterReferences(text)`
+(`packages/ui-sdk/src/server/character-references.ts`), first-party sharing
+under the internal entry's classification: every HTML character reference
+decoded once, closed or not.
+
+`@schlessera/brain-ui-kit` exports `GoogleNoteBodyCard`
+(`GoogleNoteBodyCardProps`, `packages/ui-kit/src/google/GoogleNoteBodyCard.tsx`):
+a required `check` (`GoogleNoteCheck`, `"copy" | "unverified"`), `path`
+(string or null), `words`, `preview` (`GoogleNotePreviewPart[]`, `{ field,
+text }`) and `omitted`, and optional `answer` (`GoogleNoteBodyAnswer`,
+`"write" | "decline"`), `closed` (`GoogleReadClosure`) and `onAnswer(answer)`.
+A `GoogleNoteBody` without its `request` is its props.
+
+`@schlessera/brain-ui-react` adds no export name. A `google` card whose input
+is a note card draws `GoogleNoteBodyCard`, the write it shows included, in the
+transcript, a step's drill-in and the Actions pane, and
+`ToolCall.googleAnswer.choice` (display only) is then `"WRITE_ONCE"` or
+`"DONT_WRITE"`, which is never sent.
 
 ## Per-review line-comment counts (additive, 0.45.0, #4147)
 

@@ -2,12 +2,19 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { McpApproval } from "@schlessera/brain-common/internal/google-mcp";
 import { googleAccountsMatch, type GoogleError, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA,
+import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA, GOOGLE_READ_ANSWERED_SCHEMA,
   type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleAvailabilityStatus, GoogleCredential } from "./credential.js";
 import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleReadGrantContext, GoogleReadGrants } from "./read-grants.js";
 import { errorClass, type GoogleItemGaps } from "./read-items.js";
+
+/**
+ * What an approval needs of the read Google asks about: a turn's call, or the owner's message-body display route
+ * (#5278), which has no turn, offers no card and so answers only with the chat's session grant.
+ */
+export type GoogleReadApprovalTurn = Pick<GoogleToolsTurn, "turnId" | "sourceToolUseId" | "signal" | "principalId" | "sessionId" | "posture"
+  | "policy" | "policyHash" | "requestPermission" | "isCurrent" | "toolName">;
 
 export interface GoogleReadApprovalAudit {
   tool: string; answeredBy: "card" | "grant" | "search" | "write" | "none"; choice: string | null; reason: string | null;
@@ -237,7 +244,7 @@ export function createGoogleReadApprovals(options: {
 }) {
   const storage = options.storage;
   const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
-  const current = (turn: GoogleToolsTurn, signal?: AbortSignal): boolean => {
+  const current = (turn: GoogleReadApprovalTurn, signal?: AbortSignal): boolean => {
     try { return !signal?.aborted && !turn.signal?.aborted && turn.isCurrent?.() === true && options.principal(turn.principalId) === "owner"; }
     catch { return false; }
   };
@@ -282,7 +289,7 @@ export function createGoogleReadApprovals(options: {
    * may say `not_returned` for mail that result returned. The card then names
    * nothing and says so; it never names the wrong mail.
    */
-  function itemFor(request: McpApproval, turn: GoogleToolsTurn): GoogleReadApproval["item"] {
+  function itemFor(request: McpApproval, turn: GoogleReadApprovalTurn): GoogleReadApproval["item"] {
     const kind = request.operation === "gmail.thread.get" ? "thread" : request.operation === "gmail.message.get" ? "message" : null;
     const id = kind && request.arguments[kind === "thread" ? "threadId" : "messageId"];
     if (!storage || !kind || typeof id !== "string") return undefined;
@@ -304,7 +311,7 @@ export function createGoogleReadApprovals(options: {
    * `write`: the call's own reads when the call is a write (#5517). `continuation`: the read's requests (#5576), told of
    * each allowing answer, so one whose request never leaves is recorded withheld.
    */
-  async function approve(request: McpApproval, turn: GoogleToolsTurn | undefined, audit: GoogleReadApprovalAudit[], signal: AbortSignal,
+  async function approve(request: McpApproval, turn: GoogleReadApprovalTurn | undefined, audit: GoogleReadApprovalAudit[], signal: AbortSignal,
     write?: GoogleWriteReads, continuation?: GoogleReadContinuation): Promise<string | null> {
     const entry: GoogleReadApprovalAudit = { tool: request.tool, answeredBy: "none", choice: null, reason: null };
     audit.push(entry);
@@ -327,8 +334,9 @@ export function createGoogleReadApprovals(options: {
       // Only a grant and an answered record need this context; without it the owner's card
       // is still raised, without the session choice.
       let c: GoogleReadGrantContext | null = null;
+      let grantsUnknown = false;
       try { c = await context(turn); }
-      catch { report("Google read grant storage failed; this read offers no session grant."); }
+      catch { grantsUnknown = true; report("Google read grant storage failed; this read offers no session grant."); }
       if (!current(turn, signal)) return decline("stale_authority");
       // The host's current policy is compared even without a grant context: a card raised
       // for a turn whose policy was already edited still refuses a further edit while it waits.
@@ -369,8 +377,11 @@ export function createGoogleReadApprovals(options: {
         if (stop) return decline(stop);
         // Without session storage there can be no honest answered chat item.
         if (!storage || !c) return decline("answer_recording_unavailable");
+        // The causing call's id (#5343) lets a client draw one call's answers as one line; never authority. One
+        // the record cannot carry is left out, so the live record is the one stored.
+        const source = GOOGLE_READ_ANSWERED_SCHEMA.shape.sourceToolUseId.parse(turn.sourceToolUseId);
         const answer: GoogleReadAnswered = { id: randomUUID(), sessionId: c.sessionId, turnId: turn.turnId, at: options.now(),
-          operation: request.operation, tool: request.tool, choice: "ALLOW_ONCE", answeredBy, approval };
+          operation: request.operation, tool: request.tool, choice: "ALLOW_ONCE", answeredBy, approval, ...(source ? { sourceToolUseId: source } : {}) };
         // Recorded pending, and selected only once the credential's check passes (#5388): a failure before the
         // select leaves a row the owner is never shown, even when its delete fails too.
         try {
@@ -413,7 +424,9 @@ export function createGoogleReadApprovals(options: {
         });
         return "ALLOW_ONCE";
       }
-      if (turn.posture !== "interactive" || !turn.requestPermission || !stable()) return decline("no_card");
+      if (!stable()) return decline("no_card");
+      // With the grants unreadable a card-less read cannot tell "no grant" from "a grant it could not check" (#5542).
+      if (turn.posture !== "interactive" || !turn.requestPermission) return decline(grantsUnknown ? "grant_storage_failed" : "no_card");
       approval.sessionGrant = !!c && !!storage && approval.choices.includes("ALLOW_ONCE");
       const item = itemFor(request, turn);
       if (item) approval.item = item;

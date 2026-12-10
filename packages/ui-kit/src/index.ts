@@ -428,6 +428,16 @@ export {
   type GoogleReadGrantState,
 } from "./google/GoogleReadAnsweredLine.js";
 export { GoogleReadGrantList, type GoogleReadGrant, type GoogleReadGrantListProps } from "./google/GoogleReadGrantList.js";
+/* Brain's warning before a Gmail result first reaches a model provider the owner has not confirmed (#5127). */
+export {
+  GoogleTrainingWarningCard,
+  trainingRecipientName,
+  type GoogleTrainingAnswer,
+  type GoogleTrainingRecipientView,
+  type GoogleTrainingWarningCardProps,
+} from "./google/GoogleTrainingWarningCard.js";
+/* Brain's card before a write puts a whole mail from the chat into the brain (#5126). */
+export { GoogleNoteBodyCard, type GoogleNoteBodyAnswer, type GoogleNoteBodyCardProps } from "./google/GoogleNoteBodyCard.js";
 export type { GmailDate, GmailFlags, GmailLabel, GmailSizeBucket } from "./google/shared.js";
 /* The shared pure helper every Google component reveals hidden characters with (G4). */
 export { invisibleSegments, revealInvisibles, type InvisibleSegment } from "./google/reveal-invisibles.js";

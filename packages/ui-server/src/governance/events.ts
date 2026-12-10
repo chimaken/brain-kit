@@ -500,11 +500,20 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
    * Additive (#4207): one host Google call and how it ended (plan §6 step 13),
    * a model's tool call or the owner's display read. Never safety evidence:
    * the safety projection reads only taint records, and nothing Google
-   * returned is in it.
+   * returned is in it. Additive (#5573): `callId`, the call's own opaque id
+   * (absent on lines recorded before it), and the outcome `withheld`, which
+   * corrects the same call's earlier `returned` line; optional `cause`, why a
+   * refusal's reason holds where the reason alone does not say:
+   * `credential_unclassified` for `training_recipient_unknown` when the turn's
+   * relay credential has no billing class.
    */
   google_call: kind(
     1,
     z.strictObject({
+      callId: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,128}$/)
+        .optional(),
       tool: z.string().min(1).max(200),
       operation: z
         .string()
@@ -512,13 +521,12 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         .max(64)
         .nullable(),
       view: z.enum(["structured", "content"]).nullable(),
-      outcome: z.enum(["returned", "refused"]),
+      outcome: z.enum(["returned", "refused", "withheld"]),
       code: z
         .string()
         .regex(/^[a-z_]{1,64}$/)
         .nullable(),
       reason: z.string().max(64).nullable(),
-      callId: googleCallId.optional(),
       effect: z.enum(["read", "reversible", "irreversible"]).optional(),
       target: text.nullable().optional(),
       decision: googleDecision.optional(),
@@ -575,6 +583,23 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         })
         .refine((omitted) => omitted.count === omitted.causes.length)
         .optional(),
+      cause: z.enum(["credential_unclassified"]).optional(),
+    }),
+  ),
+  /**
+   * Additive (#5537, #5553): a read of a chat's Google data mark (#5124) that
+   * failed, so the reader restricted that chat as one holding Google data: a
+   * turn's Activity kept no model text (`activity_turn`), or a Google
+   * disconnect's deletion of the chat was refused (`chat_deletion`). It names
+   * the chat and the error, never anything Google returned.
+   */
+  google_mark_unreadable: kind(
+    1,
+    z.strictObject({
+      read: z.enum(["activity_turn", "chat_deletion"]),
+      sessionId: z.string().min(1).max(2048),
+      errorClass: z.string().min(1).max(64),
+      message: z.string().max(500),
     }),
   ),
   /** A provider a worker command needed but could not reach without a key (#1666). */

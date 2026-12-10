@@ -16,7 +16,8 @@ import { cards, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
  * what the model saw, behind a provenance rule. When the payload cut it, one
  * line says how much Brain read, and the rest loads on demand through the
  * detail section GitHub uses, in its idle, loading, loaded, error,
- * rate-limited, unavailable and gone states.
+ * rate-limited, unavailable and gone states, and the state of its own for a
+ * read that waits on this chat's session grant for reading emails.
  */
 const meta = preview.meta({
   title: "Gmail/GmailMessage",
@@ -26,6 +27,10 @@ const meta = preview.meta({
 });
 
 const READ_LINE = "Brain read the first 32,768 of 49,152 characters.";
+
+/** The needs-grant notice, spelled out: the grant list's and the read card's own words (#5542). */
+const GRANT_NOTE =
+  'The rest of this message shows once this chat holds a session grant for reading emails. Choose "Allow for this session" on a Google read card for an email in this chat, then try again.';
 
 /** The body a removed control hands focus to: a labelled group that takes focus from script only. */
 const bodyRegion = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>("[data-gmail-message-body]")!;
@@ -299,6 +304,56 @@ export const TruncatedGone = meta.story({
 });
 export const TruncatedGoneNarrow = TruncatedGone.extend({ ...narrow });
 
+/**
+ * Needs the session grant (#5542): Google asked to approve the read, and
+ * this chat holds no session grant for reading emails to answer with. Gmail
+ * did answer, so the section never says it failed or didn't answer: it says
+ * how to give the grant, and keeps Try again.
+ */
+export const TruncatedNeedsGrant = meta.story({
+  // The first 600 characters of the herds: a state past idle shows all Brain read, unclamped, and this keeps it one screen.
+  args: { view: "content", message: { ...cut("needs-grant"), untrusted: { ...herdsMessage.untrusted, body: herdsMessage.untrusted.body!.slice(0, 600), bodyLength: 49_152 - 32_768 + 600 } } },
+  ...desktop,
+  play: async ({ args, canvas, canvasElement, userEvent, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters));
+    const section = canvasElement.querySelector<HTMLElement>("[data-gmail-detail='needs-grant']");
+    await expect(section, "GMAIL_NEEDS_GRANT_STORY_STATE").not.toBeNull();
+    await expect(canvas.getByRole("status"), "GMAIL_NEEDS_GRANT_STORY_ANNOUNCED").toHaveTextContent(GRANT_NOTE);
+    await expect(canvas.getByText(GRANT_NOTE, { ignore: "[role='status']" }), "GMAIL_NEEDS_GRANT_STORY_NOTE").toBeVisible();
+    await expect(section!.textContent ?? "", "GMAIL_NEEDS_GRANT_STORY_NOT_A_FAILURE").not.toMatch(/didn't answer|Couldn't load|answered/);
+    await expect(canvas.getByText("Brain read the first 600 of 16,984 characters.")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect((args.message as GmailContentMessage).detail!.onRetry, "GMAIL_NEEDS_GRANT_STORY_RETRY").toHaveBeenCalled();
+  },
+});
+export const TruncatedNeedsGrantNarrow = TruncatedNeedsGrant.extend({ ...narrow });
+
+/**
+ * Needs the session grant, then granted, as the host drives it from the
+ * keyboard: Try again asks again, and with the grant in place the rest
+ * loads. Try again goes as soon as the load starts, so focus moves to the
+ * message body and stays there when the rest arrives.
+ */
+export const TruncatedNeedsGrantThenLoads = meta.story({
+  ...desktop,
+  render: function GrantThenLoad() {
+    const [state, setState] = useState<GmailDetailState>("needs-grant");
+    return <GmailMessage view="content" message={{ ...herdsMessage, detail: { state, rest: state === "loaded" ? herdsRest : null, onRetry: () => { setState("loading"); setTimeout(() => setState("loaded"), 50); } } }} />;
+  },
+  play: async ({ canvas, canvasElement, userEvent, parameters }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent(GRANT_NOTE);
+    const retry = canvas.getByRole("button", { name: "Try again" });
+    retry.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(canvasElement.querySelector("[data-gmail-detail='loaded']"), "GMAIL_NEEDS_GRANT_STORY_THEN_LOADS").not.toBeNull());
+    await expect(canvas.getByText("Loaded for you · Brain hasn't read this")).toBeVisible();
+    await expect(canvas.getByText(READ_LINE)).toBeVisible();
+    await expect(document.activeElement, "focus moved to the message body, not the page").toBe(bodyRegion(canvasElement));
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
+  },
+});
+export const TruncatedNeedsGrantThenLoadsNarrow = TruncatedNeedsGrantThenLoads.extend({ ...narrow });
+
 /** A later message in a thread whose reading budget was spent: Brain read none of it. */
 export const TruncatedNoneRead = meta.story({
   args: { view: "content", message: { ...unreadBudgetMessage, detail: { state: "idle", onLoad: fn() } } },
@@ -365,11 +420,11 @@ export const EveryDetailState = meta.story({
   play: async ({ canvasElement, parameters }) => {
     // Only the idle body's "Show what Brain read": these sections get no handlers, so their buttons are not controls.
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    await expect(cards(canvasElement).map((c) => c.querySelector("[data-gmail-detail]")?.getAttribute("data-gmail-detail"))).toEqual(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone"]);
+    await expect(cards(canvasElement).map((c) => c.querySelector("[data-gmail-detail]")?.getAttribute("data-gmail-detail"))).toEqual(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone", "needs-grant"]);
   },
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, width: "100%" }}>
-      {(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone"] as const).map((state) => (
+      {(["idle", "loading", "loaded", "error", "rate-limited", "unavailable", "gone", "needs-grant"] as const).map((state) => (
         <GmailMessage
           key={state}
           view="content"

@@ -8,14 +8,15 @@
  * never run. The parent-repository case uses a private `/root` tmpfs so its
  * homes fold into a host mask before Git binds their parent back. Prints one JSON line.
  */
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GOOGLE_TOKEN_FILE } from "@schlessera/brain-common/internal/google-token";
 import { gitResult } from "../../../core/tests/git-fixture.js";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { brainGitSync, runMaintenanceWorker } from "../../../host-runtime/src/server/maintenance-worker.js";
 import { parseMountinfo, WORKER_NAMESPACE_SEAL } from "../../../host-runtime/src/server/namespace-qualification.js";
-import { workerCommand } from "../../../host-runtime/src/server/worker-launcher.js";
+import { workerCommand, type WorkerLaunch } from "../../../host-runtime/src/server/worker-launcher.js";
+import { privateHomeMasks, registerWorkerPrivateHomes, WorkerPrivateHomeError, type WorkerFilesystemReads } from "../../../host-runtime/src/server/worker-private-homes.js";
 import { unqualifiedLaunches, workerPrivateStateProviders, type WorkerPrivateStateEvent } from "../../../host-runtime/src/server/worker-private-state.js";
 import { createFixtureWorkerStartupView } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { createHostBoundary } from "../../src/brain/host-boundary.js";
@@ -33,6 +34,8 @@ const directories: [path: string, mode: number][] = [
   ["/opt/ithaca-server-home", 0o755], ["/opt/ithaca-server-home/.local", 0o755], ["/opt/ithaca-server-home/.local/share", 0o755],
   ["/opt/ithaca-server-home/.local/share/brain", 0o755], ["/opt/ithaca-server-home/.local/share/brain/google", 0o700],
   ["/opt/state", 0o755],
+  // #5589 review F2: Penelope's home alone lies behind a server-owned 0700 directory; her brain and HOME lie apart.
+  ["/opt/penelope", 0o700], ["/opt/penelope/google-home", 0o700], ["/opt/penelope-brain", 0o755], ["/opt/penelope-server-home", 0o755],
   ...(process.argv[2] === "parent" ? [
     ["/root/odysseus", 0o700], ["/root/odysseus/brain", 0o755], ["/root/odysseus/brain/.brain/scratch", 0o755], ["/root/odysseus/google-home", 0o700],
     ["/root/odysseus/.local/share/brain/google", 0o700], ["/root/odysseus/private-state", 0o700], ["/root/odysseus/native-private", 0o700],
@@ -49,20 +52,50 @@ function plan(brain: string, serverHome: string, maskPaths: readonly string[], e
   } catch (error) { return { ok: false as const, error: error instanceof Error ? error.message : String(error) }; }
 }
 
-function boot(root: string, serverHome: string) {
-  const brain = join(root, "brain"), home = join(root, "google-home");
+/**
+ * #5565: a launch planned before and after the brain's host registers the
+ * homes boot named. Today's launches, laid with boot's own masks, plan the
+ * same argv: the check adds no mask a separate identity could not lay.
+ */
+function unchanged(brain: string, homes: Parameters<typeof registerWorkerPrivateHomes>[1]["homes"], input: () => WorkerLaunch) {
+  const planned = () => { try { return { argv: workerCommand(input()) }; } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; } };
+  const before = planned();
+  const dispose = registerWorkerPrivateHomes(brain, { homes });
+  let after: ReturnType<typeof planned>;
+  try { after = planned(); } finally { dispose(); }
+  return { ok: "argv" in after, same: JSON.stringify(after) === JSON.stringify(before), ...("error" in after ? { error: after.error } : {}) };
+}
+
+/**
+ * Boot for a brain under `root` (or at `brain`), its home and the server's
+ * HOME. `reads` declares how a directory's filesystem reads, as a test may
+ * (`WorkerFilesystemReads`); the namespace's own otherwise.
+ */
+function boot(root: string, serverHome: string, options: { brain?: string; reads?: WorkerFilesystemReads } = {}) {
+  const brain = options.brain ?? join(root, "brain"), home = join(root, "google-home");
   const layout = googleHostLayout({ brainPath: brain, dbPath, serverHome });
-  const masks = googleWorkerMasks(home, layout, { hold: true });
+  const masks = googleWorkerMasks(home, layout, { hold: true, ...options.reads });
   // What the app hands every maintenance worker: its operational state's masks, then the Google masks.
   const list = [...operationalStateMasks({ brainPath: brain, dbPath, privateStatePaths: [] }), ...masks.paths];
   return { brain, serverHome, layout, masks, result: {
     home, standalone: join(serverHome, ".local/share/brain/google"), masks: masks.paths, unreachable: masks.home.unreachable === true, held: typeof masks.home.descriptor === "number",
-    check: checkGoogleHome(home, googleHomeAreas(layout), { mask: masks.home }),
+    check: checkGoogleHome(home, googleHomeAreas(layout), { mask: masks.home, ...options.reads }),
     plan: plan(brain, serverHome, [...new Set([...list, ...masks.serverPaths])], masks.serverPaths),
     // Preserve the old widening-control argv byte-for-byte, using only the separate identity's list.
     separatePlan: plan(brain, serverHome, list),
     // The control: the same list with the home's mask, which the launcher must widen over the brain.
     control: plan(brain, serverHome, [...list, home]),
+    registered: {
+      // An agent worker runs as the separate identity, with the separate identity's list.
+      agent: unchanged(brain, masks.homes, () => ({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
+        sandbox: { brain, profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [], readPaths: [process.execPath], maskPaths: list } })),
+      // Credential-free maintenance the helper runs, with the same list.
+      separateMaintenance: unchanged(brain, masks.homes, () => ({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
+        maintenance: { network: false, credentials: false, readPaths: [process.execPath], maskPaths: list, separateIdentity: true } })),
+      // Credentialed maintenance runs as the server, with the exact masks.
+      serverMaintenance: unchanged(brain, masks.homes, () => ({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
+        maintenance: { network: false, credentials: true, home: { path: serverHome }, readPaths: [process.execPath], maskPaths: [...new Set([...list, ...masks.serverPaths])], exactMaskPaths: masks.serverPaths } })),
+    },
   } };
 }
 
@@ -155,10 +188,43 @@ async function qualified(booted: ReturnType<typeof boot>, synchronous = false, p
 }
 
 const closed = boot("/opt/odysseus", "/opt/odysseus-server-home"), open = boot("/opt/ithaca", "/opt/ithaca-server-home");
+
+/**
+ * #5589 review F2: boot and the launcher judge a barrier by one rule. A
+ * directory the worker identity cannot search hides a home only on a
+ * filesystem whose kernel enforces its mode bits; `uncreditedAt` declares
+ * one directory a FUSE mount without `default_permissions`, where it does
+ * not, the rest as the namespace reads them. The planner's answer for the
+ * root bind of an agent launch is read the same way, at the place boot left.
+ */
+const FUSE_SUPER_MAGIC = 0x65735546;
+const uncreditedAt = (directory: string): WorkerFilesystemReads => ({
+  statfs: path => ({ type: path === directory ? FUSE_SUPER_MAGIC : statfsSync(path).type }), mountinfo: () => "" });
+function rootBindPlan(brain: string, home: string, name: string, reads: WorkerFilesystemReads = {}) {
+  const dispose = registerWorkerPrivateHomes(brain, { homes: [{ path: home, name }] });
+  try { return privateHomeMasks(brain, ["--ro-bind", "/", "/"], { separateIdentity: true, ...reads }); }
+  catch (error) { return error instanceof WorkerPrivateHomeError ? `refused: ${error.reason}` : String(error); }
+  finally { dispose(); }
+}
+const penelope = process.argv[2] ? undefined : (() => {
+  const brain = "/opt/penelope-brain", serverHome = "/opt/penelope-server-home", reads = uncreditedAt("/opt/penelope");
+  const credited = boot("/opt/penelope", serverHome, { brain }), uncredited = boot("/opt/penelope", serverHome, { brain, reads });
+  // Odysseus's home behind an uncredited directory that also holds his brain: no mask there is safe to lay.
+  const overBrain = boot("/opt/odysseus", "/opt/odysseus-server-home", { reads: uncreditedAt("/opt/odysseus") });
+  const home = credited.result.home, name = credited.masks.homes[0]?.name ?? "";
+  const result = {
+    credited: credited.result, uncredited: uncredited.result, overBrain: overBrain.result,
+    planner: { credited: rootBindPlan(brain, home, name), uncredited: rootBindPlan(brain, home, name, reads) },
+    // Boot found the barrier credited; it is no longer: the check refuses as the launcher does.
+    restated: checkGoogleHome(home, googleHomeAreas(credited.layout), { mask: credited.masks.home, ...reads }),
+  };
+  credited.masks.close(); uncredited.masks.close(); overBrain.masks.close();
+  return result;
+})();
 const parent = process.argv[2] === "parent" ? boot("/root/odysseus", "/root/odysseus") : undefined;
 const launch = parent ? await qualified(parent, false, true) : process.argv[2] ? await qualified(process.argv[2] === "open" ? open : closed, process.argv[2] === "sync") : undefined;
 // Opened to the worker identity after boot: the home boot left unmasked is reachable now.
 chmodSync("/opt/odysseus", 0o755);
 const reopened = checkGoogleHome(closed.result.home, googleHomeAreas(closed.layout), { mask: closed.masks.home });
 closed.masks.close(); open.masks.close(); parent?.masks.close();
-console.log(JSON.stringify({ uid: process.getuid?.(), closed: closed.result, open: open.result, reopened, launch }));
+console.log(JSON.stringify({ uid: process.getuid?.(), closed: closed.result, open: open.result, reopened, launch, penelope }));

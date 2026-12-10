@@ -562,6 +562,33 @@ retryable: true }`, changing nothing, while any safety producer or collection
 is open. Each recovery is recorded with its trigger, actor, time and the cause
 it cleared. Affected chats keep their gaps.
 
+<a id="google-status"></a>
+
+### Google availability
+
+Since 0.46.0 (#5124, #5571), for the current Google owner, authenticated
+`GET /api/status` gains optional `google`: `{ state, reason, revocation,
+disconnect }`. `state` is `available` or `unavailable`, `reason` why it is
+unavailable (for example `token_missing`, `revoked` or `disconnected`),
+`revocation` the `{ cause, at, kept }` of a definite revocation, or `null`, and
+`disconnect` the owner's disconnect kept in the Google home, `{ phase, cause,
+at }`, or `null`, as `brain google status` reports them
+([CLI](cli.md#google-commands-additive-0460-4208)). After Google refuses the
+connected grant's refresh as revoked, no Google call runs with that grant, its
+data stays until the owner confirms the purge through the
+[disconnect action](#google-disconnect), and reconnecting clears the
+restriction. While a disconnect is kept, `reason` is `disconnected` whatever
+the home still holds: `phase` is `started` (it did not reach its end) or
+`ended`, `cause` the step that did not finish (`revocation_failed`,
+`token_not_removed`) or `null`, and a record that cannot be read is `{ phase:
+null, cause: "record_unreadable", at: null }`, which restricts too. Only a
+completed connect clears it. A connect that started replacing the token and
+has not published its connection marker closes Google too, whatever records
+the home keeps (since #5594): `reason` is `connect_incomplete` unless another
+reason already makes Google unavailable, and no Google call runs until a
+connect completes. Other principals never receive the field; it carries no
+token, secret or mail.
+
 <a id="account-bound-safety-history-additive-3952"></a>
 
 ### A chat's safety history belongs to its account (additive, #3952)
@@ -1898,7 +1925,15 @@ session, principal, brain, account identity and operation. It expires after
 disconnect, reconnection or authority loss. Taint does not end a read grant.
 A grant is created only by an on-screen read card, before its `ALLOW_ONCE`
 answer is dispatched; the initial card answer does not consume an automatic
-answer. Concurrent requests reserve from the 100-answer limit atomically.
+answer. A grant for reading emails (`gmail.message.get`) also answers Google
+for the chat's display-only message-body route (#5278,
+[the route](../http-api.md#gmail-message-body-internal-0460-4207)), one
+automatic answer each, under the same checks as a turn's read; that route
+raises no card, so without such a grant it refuses `approval_denied`
+(`no_session_grant`) and Google gets no answer; when the chat's grants cannot
+be read it refuses `approval_denied` (`approval`) instead, or `not_found`
+while any label is hidden (#5542).
+Concurrent requests reserve from the 100-answer limit atomically.
 A failed/uncertain dispatch is not refunded. Deletion scrubs grants, and
 handoff, fork and import carry none.
 
@@ -1907,3 +1942,177 @@ array of `GoogleReadAnswered` records (see [wire](wire.md#google-read-approvals-
 Only the current Google owner who owns the chat receives the records;
 other callers receive an empty array. They never join `messages` or provider
 history. WebSocket session resume replays the corresponding frames by stable id.
+
+<a id="google-disconnect"></a>
+
+## Google disconnect
+
+Since 0.46.0 (#5124), the owner disconnects the host's Google account through
+one server action in two steps (`createGoogleDisconnect`,
+`packages/ui-server/src/google/disconnect.ts`). Both routes require the
+current Google owner and return `Cache-Control: private, no-store`; missing
+authentication is 401, any other principal is 403, and a failure the host
+cannot place is a scoped 503 that asks for a new preview.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/google/disconnect` | none | `{ credential, chats, unfinished, purges, unreachable }` |
+| `POST /api/google/disconnect` | strict JSON `{ reviewed: string[], keep: string[] }` | `{ status, account, revocation, token, intent, home, stores, chats, unreachable }` |
+
+The preview's `credential` is `{ state, reason, account, revocation }`, as
+[`/api/status`](#google-status) reports it. `chats` lists every live chat
+marked as holding Google data, oldest mark first: `{ sessionId, title,
+markedAt }`. A chat is marked, content-free, before its first Google tool
+result of either view reaches the turn; a result whose chat cannot be marked
+is withheld (`recording_unavailable` / `chat_not_marked`). Chat deletion
+removes the mark with the chat. `unfinished` lists every chat an earlier
+disconnect deleted whose cleanup has not finished, `{ sessionId, operationId,
+cleanup }` with `cleanup` `pending`, `partial` or `unknown`; confirm continues
+each under its own operation, which needs no new review. `purges` lists what
+confirm empties, in order:
+`google_home` (the token file and the rest of the home's Google files), then
+`google_read_grants`, `google_read_answers`, `google_read_items`,
+`google_read_item_gaps`, `google_note_prints` (the note rule's record, #5126)
+and `google_call_events`. `unreachable` is
+`provider_copies`, `backups`, `exports` and `note_history`.
+
+Confirm names the chats the preview listed (`reviewed`) and those of them the
+owner keeps (`keep`). A `keep` entry not in `reviewed` is 400 `reason:
+"invalid"`, and a chat marked since the preview is 409 `reason: "stale"`; a
+disconnect already running is 409 `reason: "busy"`. Each changes nothing.
+Otherwise confirm, in order:
+
+1. closes Google admission on the host, in the same step as the check above.
+   Every new Gmail call and message-body read refuses `unavailable` /
+   `disconnected`, sends Google nothing and records nothing, its audit line
+   included. Every call already running is cancelled, a read or training card
+   it waits on is withdrawn, and its result is withheld: from then on it
+   records no mark, taint, named item, cursor or audit line, and returns no
+   result, however long one of its writes was held (each write and each answer
+   checks the fence first, #5571), and a mark it was already writing is
+   reported in step 5. Confirm waits for those calls to end (at most 30
+   seconds). In the same step it keeps the disconnect in the Google home
+   (`disconnect.json`, content-free, #5571): from then on, a restart included,
+   every call refuses `disconnected` and no Google request is sent, until a
+   connect completes and removes it: last, once the new token and connection
+   marker are in place, so a connect that fails part-way leaves Google
+   closed. Admission reopens by itself only once a
+   connect completed after the disconnect, which publishes a new connection
+   marker; a grant put back by hand, or one that becomes readable again, never
+   reopens it;
+2. revokes the token file's grant at Google's OAuth revocation endpoint,
+   unless Google already refused this grant's refresh (a readable kept
+   record, or this process saw the refusal), which sends nothing. A kept
+   record that cannot be read still restricts reads but proves nothing about
+   the grant, even after a call already loaded it, so the grant is revoked.
+   Without the token key the token cannot be opened, and the revocation is
+   `failed` with the key's reason;
+3. removes the token file and the home's other Google files whenever the home
+   passes its placement check, even when the revocation failed or the key is
+   missing, but never the kept disconnect, which then records how this step
+   ended. It forgets what the host holds in memory from the account
+   (transports, label lists, the tool catalog, search cursors, access tokens,
+   refresh tokens Google issued in place of the stored one and the token
+   reader's decrypted record; a refresh still running is aborted and stores
+   nothing). A gap marker held in memory because it could not be saved stays:
+   it belongs to a marked chat, which step 5 deletes, refusing its later
+   writes, or the owner keeps, whose record it still describes;
+4. empties each store in `purges`. Read grants and the `google_call` audit
+   events go whatever is kept; a kept chat's own answered reads, named items
+   and gap marker stay with it, and so does its note rule record, so a whole
+   mail it holds still asks before it enters a note. The `google_result` taint stays: it holds no
+   value from the account, and a kept chat's later writes still ask;
+5. deletes every marked chat the owner reviewed and did not keep through the
+   [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the
+   calling Google owner, each recorded as the disconnect's own before it starts
+   (#5571), and continues each `unfinished` deletion under its own. Its
+   operation key starts `google-disconnect:`, but that is a name only: any
+   caller chooses its own key on `POST /api/chat-deletions`, and a deletion
+   the disconnect did not record is never listed or continued. A kept chat's
+   content is never rewritten and it keeps its mark; only its read grants and
+   `google_call` audit lines go, as every chat's do. A chat marked by a call
+   step 1 cancelled, after the owner's review, is not deleted: its result was
+   withheld, and the next preview lists it.
+   Since #5553 such a deletion takes its authority from the disconnect's own
+   owner check, not from the caller's ordinary chat-deletion rights: at the
+   moment of each delete, the caller must still be the host's Google owner (an
+   owner login, or the ambient principal of a no-auth or Tailscale host), and
+   it reaches a chat marked as holding Google data, whichever device or login
+   of that owner made it. Ordinary chat deletion keeps its rule, so an ambient
+   caller still cannot delete a chat outside a disconnect. Both checks run
+   again when the deletion commits, so a caller whose Google ownership ended
+   after the catalog's own check (a revoked owner login, a pruned ambient
+   principal) deletes nothing and the chat is listed as `unauthorized`. A mark
+   the commit cannot read refuses that chat as `unavailable`, as an unmarked
+   one is, and records the cause as the governance event
+   `google_mark_unreadable` (`read` `chat_deletion`,
+   [governance events](../http-api.md#governance-event-kinds)); the next
+   preview and confirm try it again.
+
+Activity keeps no Google tool input or output (#5125), and in a chat that holds
+Google data no subagent transcript, description or summary, no subagent
+call's input, output or failure reason and no runtime failure text (#5537,
+[Host Gmail tools](mcp.md#host-gmail-tools-additive-0460-4207)), so the purge
+has nothing to remove there. Activity, like chat deletion, still keeps other
+tools' input and output, which a model can write from mail.
+
+The answer's `status` is `complete`, `revocation_failed` (every local step
+finished, but the grant may still stand at Google) or `partial` (a local step
+did not finish, the disconnect could not be kept in the Google home (`intent`
+is `failed`), or a listed chat's deletion did not; preview and confirm
+again). `complete` needs every listed chat's cleanup finished. `revocation` is `{ state, reason,
+manualStep }`, with `state` `revoked`, `already_invalid`, `already_revoked`,
+`no_token` or `failed`; a failure names Google's account connections page in
+`manualStep`. `token` is `removed`, `absent` or `failed`. `intent` is `kept`
+when the disconnect is kept in the Google home, so Google stays closed after a
+restart until a connect completes, or `failed` when it could not be written,
+which makes the answer `partial`: then only the running host keeps Google
+closed, and after a restart only the token file's removal does. `home` is `{
+removed, failed }` with file names and error codes only. `stores` is `[{
+store, outcome: "purged" | "failed" }]`. `chats` is `{ deleted, kept, failed
+}`: `kept` entries are `{ sessionId, holdsGoogleData: true }`, because a kept
+chat still holds its Google data, and `failed` entries are `{ sessionId,
+reason }`, where `reason` is a lifecycle refusal (`unauthorized`,
+`unavailable`, `busy`, `unsupported`, `stale`), an unfinished cleanup
+(`partial`, `unknown`, `pending`; the next confirm continues it),
+`unreviewed` (marked by a call the disconnect cancelled, after the review;
+the next preview lists it), or `deletion_failed` when the lifecycle could not
+run.
+
+## Google training confirmations (additive, #5127)
+
+The owner's "does not train on my data" confirmations (ruling 7, Nov 30 Q7:
+warn and confirm per combination; [wire](wire.md#google-training-warning-additive-5127)).
+Both routes are internal UI transport for the Settings panel (#4218): the
+[HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
+payloads carry no compatibility guarantee, while the authority rules below are
+security properties. Both require the brain's current Google owner. They
+return `Cache-Control: private, no-store`; missing authentication is 401, any
+other principal is 403, and a storage failure is a scoped 503. HTTP never
+creates a confirmation: only the owner's Proceed on a warning card does.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/google/training-confirmations` | none | `{ confirmations: [{ id, recipient, account, confirmedAt }] }` |
+| `POST /api/google/training-confirmations/withdraw` | strict JSON `{ id: string }` | `{ withdrawn: boolean }`; malformed input is 400 |
+
+`recipient` is `GoogleTrainingRecipient` (`@schlessera/brain-ui-sdk/tool-contracts`):
+`{ kind: "model", backend, origin, billing, vendor }` or
+`{ kind: "voice", provider: "gpt-live" | "gemini-live" }`. A model recipient
+is identified by the backend, the exact origin the turn's host inference relay
+reported forwarding to and the billing class of what that relay sent there
+(`StartTurnRequest.inferenceRelayOrigin`, #5550): `subscription` or `api`, the
+class of the credential its requests carried after configured header
+precedence (#5573), never the owner's billing override nor a profile the turn
+did not run;
+`unknown` appears only on confirmations recorded before #5550. `vendor` is the provider-policy name of a
+built-in first-party origin, for display only, and never part of the identity.
+`account` is the Google account address as the mailbox parser normalizes it.
+`confirmedAt` is epoch milliseconds. Confirmations are scoped to the brain and
+listed oldest first; a stored row that no longer parses, or whose recipient no
+longer matches its key, is skipped, reported in the host log and covers
+nothing. A withdrawal deletes the row; the next Google call reads the table
+again, so it applies to that call. An unknown id answers `{ withdrawn: false }`.
+The host itself deletes a confirmation it was writing when the turn's model
+recipient changed, or when the write or its read-back failed (#5573); one it
+cannot delete stays listed and covers only the recipient it names.

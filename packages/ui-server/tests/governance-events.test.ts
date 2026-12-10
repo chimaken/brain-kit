@@ -47,6 +47,7 @@ const SAMPLE_PAYLOADS: { [K in GovernanceEventKind]: GovernanceEventPayload<K> }
   taint_exposure: { occurrenceId: "ithaca-exposure", state: "interrupted_unknown" },
   google_reversible_action: { callId: "call-ithaca", tool: "gmail_modify", operation: "gmail.modify", effect: "reversible", target: "abcdef123", tainted: false, decision: "approved", admission: null, inverseId: "inverse-ithaca" },
   google_call: { tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null },
+  google_mark_unreadable: { read: "activity_turn", sessionId: "sess-ithaca", errorClass: "SQLiteError:SQLITE_ERROR", message: "no such table: google_chat_markers" },
   egress_connection: { host: "ithaca.invalid", port: 443, method: "CONNECT", bytes: 100, accounting: "opaque_bytes", durationMs: 5, outcome: "completed" },
   network_grant: { grantId: "ng_ithaca", scope: "origin", origin: "https://ithaca.invalid:443", transport: "http", scheme: "https", host: "ithaca.invalid", port: 443, grantedClasses: ["web_fetch"], historyGeneration: "1", toolUseId: "ithaca-card", principalId: "principal-ithaca" },
   network_grant_revoked: { grantId: "ng_ithaca", principalId: "principal-ithaca" },

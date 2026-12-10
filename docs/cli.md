@@ -410,8 +410,9 @@ change's inverse kept in `BRAIN_GOOGLE_LEDGER`.
 
 | Command | Behavior |
 |---|---|
-| `google status` | Local policy, home and token-file checks, connected identity and granted scopes, and whether they hold the Gmail write scope; warns on broader scopes |
+| `google status` | Local policy, home and token-file checks, connected identity and granted scopes, and whether they hold the Gmail write scope; warns on broader scopes; reports a definite revocation's cause |
 | `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect, read-only; `--write` also asks for the Gmail write scope every Gmail write needs |
+| `google disconnect [--yes]` | Revokes the grant at Google and deletes the home's Google files, after confirmation; refuses a host home |
 | `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
 | `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
 | `google gmail labels` | Structured labels, with hidden labels omitted |
@@ -457,6 +458,9 @@ For a remote shell, `connect --remote` prints the URL and saves an encrypted,
 mode-0600 attempt for ten minutes. Finish with the same command plus
 `--auth-url 'http://127.0.0.1:PORT/?state=…&code=…'`, pasting
 the redirected URL even if the browser could not reach that loopback address.
+A URL pasted with shell escapes, such as the backslash zsh's paste helpers put
+before `?`, `=` and `&`, is accepted. Reading the URL with `read -r url` and
+passing `--auth-url "$url"` avoids the escaping altogether.
 An attempt started with `--write` must be finished with `--write`: a finish
 that asks for another scope set refuses `pending_changed`. An attempt is
 single-use, including refusals.
@@ -468,19 +472,60 @@ are reloaded and earlier search cursors refuse `unavailable` /
 `connection_changed`, telling the model to search again without the cursor.
 Starting a pending remote attempt does not change the generation. Before token
 publication, connect replaces the old generation with an invalid `connecting`
-marker; a failed token or generation publication leaves it unknown, so the host
-cannot reuse earlier cache state. A missing marker uses a stable legacy
-generation: homes connected before this change retain caching and pagination,
-bound to the token's stored identity, until their next completed connect.
-An unreadable, malformed, symlinked or oversized marker keeps fresh reads
-available but reloads the MCP catalog and labels on every call and offers no
-cursor. The host warns once on entering that state, naming `brain google connect`
-as the repair. Completing connect restores caching and pagination without a
+marker; a failed token or generation publication leaves it there, so the host
+cannot reuse earlier cache state, and Google stays closed: until a connect
+completes, `brain google status` and the host report `connect_incomplete` and
+no read reaches Google, whichever token the home holds. A missing marker uses
+a stable legacy generation: homes connected before this change retain caching
+and pagination, bound to the token's stored identity, until their next
+completed connect. Any other unreadable, malformed, symlinked or oversized
+marker keeps fresh reads available but reloads the MCP catalog and labels on
+every call and offers no cursor. The host warns once on entering that state,
+naming `brain google connect` as the repair. Completing connect restores caching and pagination without a
 server restart. When the host observes changed keys or a missing token, it drops
 the previous account's page tokens immediately.
-The host never writes the generation file. Replacing a token file by hand is
+The host never writes the generation file; only the owner's disconnect removes it. Replacing a token file by hand is
 unsupported: restart the server or wait for the five-minute label cache and
 30-minute cursor lifetime to expire.
+
+**Disconnect.** `brain google disconnect` asks Google to revoke the stored
+grant, then deletes the token file and every other Google file in the home:
+the connection generation, a pending remote attempt, a recorded revocation and
+leftovers of interrupted writes. It deletes them even when Google cannot be
+reached or refuses; the answer then says `revocation_failed` and names the
+page where you remove brain-kit's access by hand. Before it runs, it lists the
+account and those files on the controlling terminal and asks you to type
+`yes`. `--yes` skips the question for scripts; without a terminal and without
+`--yes` it refuses and changes nothing. Before it revokes, it records the
+disconnect in the home (`disconnect.json`, content-free), which it keeps:
+until you connect again, `brain google status` reports `disconnected` and
+every read refuses without contacting Google, even if the token file could
+not be deleted. Connect removes it last, once the new token and connection
+generation are in place, so a connect that fails part-way leaves Google closed
+until the next one completes. The answer's `intent` says whether that record
+was written; when it was not, the disconnect is `partial`.
+It cannot reach copies a model provider holds, backups, exports, notes and
+their git history, or output you saved from `brain google`. It exits `1`
+unless everything finished.
+
+A host home (`BRAIN_UI_GOOGLE_HOME` set) is refused with `host_home`: the
+server holds chats and stores this command cannot reach. Disconnect the host
+through the server's disconnect action (`POST /api/google/disconnect`, after
+`GET /api/google/disconnect` lists what it will do), which also deletes every
+chat marked as holding Google data unless you keep it; a kept chat still holds
+its Google data ([the action](integration-contract/http.md#google-disconnect)).
+The server records its disconnect in its home the same way, so `brain google`
+run against the host's home refuses `disconnected` too, and the server stays
+disconnected across restarts until `brain google connect` completes.
+
+**Revocation.** When Google refuses to refresh the stored grant because access
+was revoked, including the refresh an expired or revoked token's HTTP 401 sets
+off, the account is restricted: no Google call runs with that grant, and the
+data stays until you disconnect. The refusal is recorded beside the token file,
+so it survives a restart, and `brain google status` and the host's status
+report it as `revoked` with its cause. Connecting again clears it. A kept
+record that cannot be read restricts too, but it proves nothing about the grant
+at Google, so `brain google disconnect` still revokes the grant then.
 
 **Reads.** The default view is `content`; `structured` withholds mail text.
 Google's approval requests and display choices appear on the controlling

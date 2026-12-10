@@ -97,6 +97,8 @@ export "./internal" (./src/internal.ts)
   WORKER_WORKTREE_ROOT
   WORKER_XDG_DIRS
   type WorkerDataTree
+  type WorkerFilesystemReads
+  type WorkerHomeSetting
   WorkerHostError
   type WorkerHostProbe
   type WorkerLaunch
@@ -106,6 +108,7 @@ export "./internal" (./src/internal.ts)
   type WorkerNoteFacts
   type WorkerNoteLimit
   type WorkerOutputStorage
+  WorkerPrivateHomeError
   WorkerPrivateStateError
   type WorkerPrivateStateEvent
   type WorkerPrivateStateProvider
@@ -143,6 +146,7 @@ export "./internal" (./src/internal.ts)
   hostMaintenanceTempLimits
   hostOutputStagingLimits
   isManagedWorkerStartupView
+  kernelEnforcesPermissions
   kernelRealpath
   launchAgentWorker
   launchAgentWorkerAsync
@@ -182,6 +186,7 @@ export "./internal" (./src/internal.ts)
   processStateLedger
   recoveredWorkerFile
   recoveredWorkerFiles
+  registerWorkerPrivateHomes
   registerWorkerPrivateState
   relayedProviderKeys
   removeMetadataFile
@@ -220,6 +225,7 @@ export "./internal" (./src/internal.ts)
   workerMaskCover
   workerNoteLimits
   workerOutwardNote
+  workerPrivateHomeRefusal
   workerProfile
   workerSandboxNote
   workerSandboxWarnings

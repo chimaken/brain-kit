@@ -38,6 +38,7 @@ import { GOOGLE_SAFETY, googleModifyPrepared, googlePolicy } from "./helpers/goo
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { ACCOUNT, BOW, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.js";
 import { accountCall } from "../../common/src/google/mcp/concurrency.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); });
@@ -137,7 +138,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   let identified = true;
   const store = createGoogleReadGrants(db);
   const production = createGmailWriteFactories({ db, brainId: "brain", ...(options.noLedger ? {} : { ledger: () => ledger }) });
-  const host = createGoogleToolsHost({ fetch: fetchMcp, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
+  const host = createGoogleToolsHost({ training: TRAINING_CONFIRMED, fetch: fetchMcp, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
     credential: { status: async () => structuredClone(status),
       accessToken: async (_signal, _account, issued) => {
         onToken();
