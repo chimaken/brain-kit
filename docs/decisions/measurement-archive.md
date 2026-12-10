@@ -55,7 +55,8 @@ changing commit. It keeps the source commit a measurement recorded about itself
 created in.
 [`SHA256SUMS`](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/SHA256SUMS)
 checks the bytes with `sha256sum -c`. The archive content passed
-`scripts/checks/check-leakage.ts` before it was committed.
+[the leakage check](https://github.com/schlessera/brain-kit/blob/9adc62e70b4f5eac9b5e3ef779552cd1858a6bd2/scripts/check-leakage.ts)
+before it was committed.
 
 When something else is archived later, add it as a new commit on top of the
 branch. Never rebase, squash or force-push the branch: every cited commit must

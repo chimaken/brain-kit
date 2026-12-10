@@ -49,7 +49,8 @@ export function TurnJournal({
   const [otherSequence, setOtherSequence] = useState<number | null>(null);
   const wrapper = useRef<HTMLDivElement>(null),
     heading = useRef<HTMLHeadingElement>(null),
-    trigger = useRef<HTMLElement | null>(null);
+    trigger = useRef<HTMLElement | null>(null),
+    liveRegion = useRef<HTMLSpanElement>(null);
   const state = summary?.state ?? "unrecorded";
   const readable =
     !!sessionId && !!turnId && state !== "unknown" && state !== "unrecorded" && state !== "expired";
@@ -205,6 +206,10 @@ export function TurnJournal({
     live && turnId && cardSession === sessionId && ["complete", "partial"].includes(state)
       ? `Turn journal: ${changes} · ${cost}. ${state === "partial" ? "Incomplete." : ""}`
       : "";
+  useEffect(() => {
+    const node = liveRegion.current;
+    if (node && node.textContent !== announcement) node.textContent = announcement;
+  }, [live, announcement]);
   // Each change lands in one group: metadata-only index entries, then ignored paths, then other entries.
   const kept = (change: TurnJournalChange) =>
     !change.before?.metadataOnly &&
@@ -271,11 +276,7 @@ export function TurnJournal({
   const lastPause = summary?.scope?.receipts.findLast((receipt) => receipt.state === "paused");
   return (
     <div ref={wrapper} className="mt-3 min-w-0" data-turn-journal={turnId ?? "unrecorded"}>
-      {live && (
-        <span className="sr-only" role="status" aria-live="polite">
-          {announcement}
-        </span>
-      )}
+      {live && <span ref={liveRegion} className="sr-only" role="status" aria-live="polite" />}
       {turnId &&
         cardSession &&
         summary?.scope?.receipts.map((receipt) =>

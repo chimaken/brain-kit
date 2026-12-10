@@ -132,7 +132,7 @@ export function lintGate(root: string): number {
   console.error("bun:sqlite's Database available outside packages/ui-server/src/db/:");
   for (const f of findings)
     console.error(`  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: ${f.message}`);
-  console.error(`\n${findings.length} finding(s); see scripts/check-sqlite-open.ts.`);
+  console.error(`\n${findings.length} finding(s); see scripts/checks/check-sqlite-open.ts.`);
   return 1;
 }
 

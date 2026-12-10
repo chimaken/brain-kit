@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Callout } from "@schlessera/brain-ui-kit";
 import { stateRoomCopy, stateRoomWarning } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
@@ -37,15 +37,9 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
   const localCapture = useVoiceStore((s) => s.local);
   const { status } = useWorkerHostStatus();
   const [now, setNow] = useState(Date.now);
-  const announcedAllowance = useChatStore((s) =>
-    sessionId ? s.stateRoomAnnouncements[sessionId] : undefined,
-  );
+  const live = useRef<HTMLDivElement>(null);
+  const announcedObservation = useRef<typeof observation>(undefined);
   const observation = room?.observation;
-  const [announcedFor, setAnnouncedFor] = useState<{
-    sessionId: string;
-    observation: NonNullable<typeof observation>;
-    text: string;
-  } | null>(null);
   const reportedAllowance = backendId ? backends[backendId]?.stateRoomAllowance : undefined;
   // A newer host configuration invalidates an old ratio. An older roster
   // cannot invalidate a newer actual admission observation.
@@ -72,40 +66,6 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
   );
   const voiceActive = voiceMode !== "idle" || localCapture !== "idle";
 
-  const shouldAnnounce = Boolean(
-    visible &&
-    sessionId &&
-    observation &&
-    !voiceActive &&
-    !room?.historical &&
-    !Object.is(announcedAllowance, observation.allowanceBytes),
-  );
-  if (
-    shouldAnnounce &&
-    sessionId &&
-    observation &&
-    (announcedFor?.sessionId !== sessionId || announcedFor.observation !== observation)
-  ) {
-    setAnnouncedFor({ sessionId, observation, text: stateRoomCopy(observation) });
-  } else if (
-    announcedFor !== null &&
-    (!visible ||
-      voiceActive ||
-      room?.historical ||
-      announcedFor.sessionId !== sessionId ||
-      announcedFor.observation !== observation)
-  ) {
-    setAnnouncedFor(null);
-  }
-  const announcement =
-    visible &&
-    !voiceActive &&
-    !room?.historical &&
-    announcedFor?.sessionId === sessionId &&
-    announcedFor.observation === observation
-      ? announcedFor.text
-      : "";
-
   useEffect(() => {
     if (sessionId && observation && changedAllowance)
       root.stores.chat.getState().invalidateStateRoom(sessionId, observation.observedAt);
@@ -115,13 +75,28 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!visible || !sessionId || !observation) return;
+    const node = live.current;
+    if (!visible || !sessionId || !observation) {
+      if (node) node.textContent = "";
+      return;
+    }
     const alreadyAnnounced =
       root.stores.chat.getState().stateRoomAnnouncements[sessionId] === observation.allowanceBytes;
-    if (!alreadyAnnounced) {
-      root.stores.chat.getState().markStateRoomAnnounced(sessionId, observation.allowanceBytes);
+    if (voiceActive || room?.historical) {
+      if (!alreadyAnnounced)
+        root.stores.chat.getState().markStateRoomAnnounced(sessionId, observation.allowanceBytes);
+      announcedObservation.current = observation;
+      if (node) node.textContent = "";
+      return;
     }
-  }, [visible, sessionId, observation, root]);
+    if (!alreadyAnnounced) {
+      if (node) node.textContent = stateRoomCopy(observation);
+      announcedObservation.current = observation;
+      root.stores.chat.getState().markStateRoomAnnounced(sessionId, observation.allowanceBytes);
+    } else if (announcedObservation.current !== observation) {
+      if (node) node.textContent = "";
+    }
+  }, [visible, voiceActive, sessionId, observation, room?.historical, root]);
 
   if (!visible || !observation || !sessionId) return null;
   const blockedProfile =
@@ -139,13 +114,12 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
   return (
     <div data-state-room-notice="" className="mx-auto mb-3 w-full max-w-3xl">
       <div
+        ref={live}
         className="sr-only"
         role="status"
         aria-live={voiceActive ? "off" : "polite"}
         data-state-room-announcement=""
-      >
-        {announcement}
-      </div>
+      />
       <Callout tone="amber" variant="boxed">
         <div className="text-base leading-relaxed text-foreground">
           <p>{stateRoomCopy(observation)}</p>

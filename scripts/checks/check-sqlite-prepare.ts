@@ -270,7 +270,7 @@ export function lintGate(root: string): number {
     for (const entry of unmatched) console.error(`  ${entry.file} ${entry.match}: ${entry.reason}`);
   }
   console.error(
-    `\n${findings.length + unmatched.length} finding(s); see scripts/check-sqlite-prepare.ts.`,
+    `\n${findings.length + unmatched.length} finding(s); see scripts/checks/check-sqlite-prepare.ts.`,
   );
   return 1;
 }

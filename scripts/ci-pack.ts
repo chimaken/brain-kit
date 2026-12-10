@@ -663,7 +663,7 @@ async function ciPack(root: string, work: string): Promise<void> {
   // against the tarball-consumer install (which holds only declared
   // dependencies) closes both holes. The @types packages are the
   // consumer-side typing setup our optional peers and React peer deps
-  // document. See scripts/check-dist-types.ts.
+  // document. See scripts/checks/check-dist-types.ts.
   await phase(
     "Typecheck the published type surface (dist .d.ts, consumer conditions)",
     async () => {

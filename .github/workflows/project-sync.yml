@@ -1,5 +1,5 @@
 # Keep the "brain-kit roadmap" board in step with the issues, without anyone
-# remembering to run scripts/sync-project.ts.
+# remembering to run scripts/github/sync-project.ts.
 #
 # Status is derived from labels (docs/process/github.md, "The project board").
 # An issue or PR event syncs every brain-kit issue updated since the last

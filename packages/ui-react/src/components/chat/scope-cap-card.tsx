@@ -57,7 +57,8 @@ export function ScopeCapCard({
     [submissionId, setSubmissionId] = useState<string | undefined>(undefined),
     [lastAction, setLastAction] = useState<"continue" | "stop">("stop"),
     [focusSeq, setFocusSeq] = useState(0);
-  const row = useRef<HTMLParagraphElement>(null);
+  const row = useRef<HTMLParagraphElement>(null),
+    live = useRef<HTMLSpanElement>(null);
   const paused = receipt.state === "paused";
   const canContinue = receipt.newCap !== undefined && !blockedBy;
   const staleContinue = lastAction === "continue" && !canContinue;
@@ -122,6 +123,10 @@ export function ScopeCapCard({
       setAnnouncement("This scope limit was answered from another device.");
   }
   useEffect(() => {
+    const node = live.current;
+    if (node && node.textContent !== announcement) node.textContent = announcement;
+  }, [announcement]);
+  useEffect(() => {
     if (focusSeq > 0 && root.stores.chat.getState().activeSessionId === sessionId) {
       row.current?.focus();
     }
@@ -164,9 +169,7 @@ export function ScopeCapCard({
   const disabled = !connected || activeSession !== sessionId || pending;
   return (
     <div className="brain-scope-card min-w-0 break-words" data-scope-event={receipt.eventId}>
-      <span className="sr-only" role="status" aria-live="polite">
-        {announcement}
-      </span>
+      <span ref={live} className="sr-only" role="status" aria-live="polite" />
       {paused ? (
         <>
           {blockedBy && (
