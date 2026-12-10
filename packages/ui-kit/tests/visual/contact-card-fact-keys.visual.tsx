@@ -213,6 +213,8 @@ for (const theme of ["dark", "light"]) {
     ["NaN", NaN],
     ["positive infinity", Infinity],
     ["negative infinity", -Infinity],
+    ["numeric string", "72" as unknown as number],
+    ["null", null as unknown as number],
   ] as const) {
     test(`${theme} ${label}: invalid width normalizes to the 84px floor`, () => {
       const input = [
