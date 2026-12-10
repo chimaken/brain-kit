@@ -24,7 +24,7 @@ import {
   reportOwnedGitFailure,
 } from "../src/brain/maintenance-git-source.js";
 const entry = resolve(import.meta.dir, "../src/brain/maintenance-git-source.ts");
-const git = Bun.which("git")!;
+const gitBinary = Bun.which("git")!;
 function fixture(run: (root: string, home: string) => void) {
   const base = mkdtempSync(join(tmpdir(), "git-source-test-")),
     root = join(base, "brain"),
@@ -32,7 +32,7 @@ function fixture(run: (root: string, home: string) => void) {
   mkdirSync(root);
   mkdirSync(home);
   try {
-    const init = Bun.spawnSync([git, "init", "-q", root], {
+    const init = Bun.spawnSync([gitBinary, "init", "-q", root], {
       env: { PATH: "/usr/bin:/bin", HOME: home },
       stdout: "pipe",
       stderr: "pipe",
@@ -43,7 +43,13 @@ function fixture(run: (root: string, home: string) => void) {
     rmSync(base, { recursive: true, force: true });
   }
 }
-function collect(root: string, home: string, maximum = 1024 ** 2, expected?: string, binary = git) {
+function collect(
+  root: string,
+  home: string,
+  maximum = 1024 ** 2,
+  expected?: string,
+  binary = gitBinary,
+) {
   const info = lstatSync(root),
     identity = expected ?? `${info.dev}:${info.ino}`;
   const child = Bun.spawnSync(
@@ -102,7 +108,7 @@ test("foreign root refuses before executing the fixed Git runtime", () =>
 test("never enumerates an outside-brain configured hook path", () =>
   fixture((root, home) => {
     writeFileSync(join(home, "odysseus-host-hook"), "Odysseus host private input");
-    const set = Bun.spawnSync([git, "-C", root, "config", "core.hooksPath", home], {
+    const set = Bun.spawnSync([gitBinary, "-C", root, "config", "core.hooksPath", home], {
       env: { PATH: "/usr/bin:/bin", HOME: home },
       stdout: "pipe",
       stderr: "pipe",

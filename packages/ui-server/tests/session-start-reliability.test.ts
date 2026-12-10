@@ -7,6 +7,7 @@ import { makeFakeBackend } from "./helpers/fake-backend";
 import { testAuthorization, testPrincipal } from "./helpers/principal";
 import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
+import { until } from "../../../tests/helpers/until";
 
 function gate() {
   let release!: () => void;
@@ -14,13 +15,6 @@ function gate() {
     release = resolve;
   });
   return { promise, release };
-}
-async function until(check: () => boolean) {
-  for (let i = 0; i < 200; i++) {
-    if (check()) return;
-    await Bun.sleep(5);
-  }
-  throw new Error("condition timed out");
 }
 const hosts: WsHost[] = [];
 afterEach(() => {

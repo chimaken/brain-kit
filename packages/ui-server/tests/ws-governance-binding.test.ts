@@ -13,6 +13,7 @@ import {
   testHost,
   useTestDb,
 } from "./helpers/test-host";
+import { until } from "../../../tests/helpers/until";
 
 const TEST_DB = `/tmp/brain-ui-governance-binding-${process.pid}.db`;
 beforeEach(() => {
@@ -67,12 +68,11 @@ test("a new conversation's governance events written before session_info join it
     text: "Plot a course for Ithaca",
     attachments: [],
   });
-  for (
-    let i = 0;
-    i < 200 && (!frames.some((f) => f.type === "result") || testHost().coordinator.isTurnActive());
-    i++
-  )
-    await Bun.sleep(5);
+  await until(
+    () => frames.some((f) => f.type === "result") && !testHost().coordinator.isTurnActive(),
+    "turn result frame and idle coordinator",
+    1_000,
+  );
 
   expect(turnId).not.toBe("");
   const events = queryGovernanceEvents(getDb(), { sessionId: "sess-ithaca", limit: 10 });

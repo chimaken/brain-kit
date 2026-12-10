@@ -35,6 +35,7 @@ import {
   type MediaFlow,
   type Parity,
 } from "./helpers/media-flow.js";
+import { until } from "../../../tests/helpers/until";
 
 const flows: MediaFlow[] = [];
 afterEach(async () => {
@@ -145,17 +146,24 @@ async function destination(f: MediaFlow, card: any, optionId: string, to: string
   return previewed.body;
 }
 const receiptOf = async (
-  f: MediaFlow,
+  _f: MediaFlow,
   device: Awaited<ReturnType<MediaFlow["device"]>>,
   cardId: string,
 ) => {
-  const end = Date.now() + 10_000;
-  while (Date.now() < end) {
-    const item = device.item(cardId);
-    if (item?.status === "resolved" && item.hygiene?.outcome) return item.hygiene.outcome;
-    await Bun.sleep(25);
-  }
-  throw new Error(`no receipt replicated for ${cardId}`);
+  let outcome: any;
+  await until(
+    () => {
+      const item = device.item(cardId);
+      if (item?.status === "resolved" && item.hygiene?.outcome) {
+        outcome = item.hygiene.outcome;
+        return true;
+      }
+      return false;
+    },
+    `replicated receipt for ${cardId}`,
+    10_000,
+  );
+  return outcome;
 };
 
 test("sync reports only the count, and review selects each media finding the CLI selects, with the same count", async () => {
@@ -468,8 +476,7 @@ test("stale premise: a config edited after the Move preview makes the apply stal
 /** Run until the server halts at its interrupt step, then kill it there and boot it again. */
 async function interrupted(f: MediaFlow, port: number, decide: () => void) {
   decide();
-  const end = Date.now() + 10_000;
-  while (!f.interrupted() && Date.now() < end) await Bun.sleep(25);
+  await until(() => f.interrupted(), "MEDIA_FLOW_INTERRUPTED", 10_000).catch(() => {});
   expect(f.interrupted(), "MEDIA_FLOW_INTERRUPTED").toBe(true);
   const written = f.bytes();
   await f.kill();

@@ -21,7 +21,7 @@ import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createBoatProvider } from "../../compute-boat/src/provider.js";
 import { fakeBoat } from "../../compute-boat/tests/helpers/fake-boat.js";
 import { createApp } from "../src/app.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -71,19 +71,16 @@ async function hosted(backendId: "claude" | "pi", scripts: Script[]) {
   const native = createNativeJournalFixture(brain, root),
     broker = native.serve();
   const app = await createApp({
-    config: resolveServerConfig({
-      BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-      BRAIN_PATH: brain,
-      DB_PATH: resolve(root, "ui.db"),
-      HOST: "127.0.0.1",
-      AUTH_MODE: "password",
-      NODE_ENV: "test",
-      BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
-      COOKIE_SECRET: "odysseus-compute-cookie-secret-0123456789",
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      BRAIN_UI_COMPUTE_KEYS: "boat=BOAT_CI_KEY",
-    }),
+    config: testServerConfig(
+      { brain, db: resolve(root, "ui.db") },
+      {
+        BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
+        AUTH_MODE: "password",
+        BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
+        COOKIE_SECRET: "odysseus-compute-cookie-secret-0123456789",
+        BRAIN_UI_COMPUTE_KEYS: "boat=BOAT_CI_KEY",
+      },
+    ),
     registry: createStaticBackendRegistry([backend], backend.id),
     observability: createRecordingObservability(),
     computeOverrides: {

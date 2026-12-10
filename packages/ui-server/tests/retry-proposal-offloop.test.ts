@@ -18,6 +18,7 @@ import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { testAuthorization, testPrincipal } from "./helpers/principal.js";
 import { watchWriteSites } from "./helpers/write-sites.js";
 import * as probe from "./fixtures/write-worker-probe.js";
+import { until } from "../../../tests/helpers/until";
 
 const failure: TurnFailure = {
   errorClass: "server_error",
@@ -302,12 +303,11 @@ test("dispatch waits for the reservation receipt and duplicate frames never disp
     await Promise.all([first, duplicate]);
     await slow;
     expect(early, "RETRY_COMMITTED_BEFORE_RECEIPT_AND_DISPATCH").toEqual([]);
-    for (
-      let i = 0;
-      i < 200 && (host.coordinator.activeRuns() || host.coordinator.startingSessions);
-      i++
-    )
-      await Bun.sleep(5);
+    const activeHost = host;
+    await until(
+      () => !activeHost.coordinator.activeRuns() && !activeHost.coordinator.startingSessions,
+      "retry dispatch to finish",
+    );
     expect(calls, "RETRY_DUPLICATE_DISPATCHES_ONCE").toEqual([request.text]);
     expect(receipts, "RETRY_DUPLICATE_REPLAYS_COMMITTED_RECEIPT").toEqual(["accepted", "accepted"]);
     expect(f.failures).toEqual([]);

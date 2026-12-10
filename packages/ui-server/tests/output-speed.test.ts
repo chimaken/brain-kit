@@ -16,6 +16,7 @@ import { createSessionCatalog, type SessionCatalog } from "../src/ws/session-cat
 import { outputSpeedBilling } from "../src/ws/session-run/billing";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { testAuthorization } from "./helpers/principal";
+import { until } from "../../../tests/helpers/until";
 
 const AUTHORIZATION = testAuthorization();
 
@@ -67,12 +68,11 @@ test("a new WebSocket chat requesting fast runs and stores fast; a message to a 
     attachments: [],
     outputSpeed: "fast",
   });
-  for (let tries = 0; requests.length < 1 && tries < 200; tries++) await Bun.sleep(1);
-  for (let tries = 0; catalog.recorded.length < 1 && tries < 200; tries++) await Bun.sleep(1);
+  await until(() => requests.length >= 1, "first WebSocket chat request");
+  await until(() => catalog.recorded.length >= 1, "recorded fast output speed");
   expect(requests[0]!.outputSpeed, "WS_NEW_CHAT_RUNS_FAST").toBe("fast");
   expect(catalog.recorded, "WS_NEW_CHAT_STORES_FAST").toEqual([["ithaca-ws", "fast"]]);
-  for (let tries = 0; host.coordinator.bySession.has("ithaca-ws") && tries < 500; tries++)
-    await Bun.sleep(1);
+  await until(() => !host.coordinator.bySession.has("ithaca-ws"), "first session finishes");
   await handleChatMessage(host, ws, {
     authorization: AUTHORIZATION,
     text: "Penelope asks.",
@@ -80,7 +80,7 @@ test("a new WebSocket chat requesting fast runs and stores fast; a message to a 
     sessionId: "ithaca-ws",
     outputSpeed: "standard",
   });
-  for (let tries = 0; requests.length < 2 && tries < 200; tries++) await Bun.sleep(1);
+  await until(() => requests.length >= 2, "resumed WebSocket chat request");
   expect(requests[1]!.outputSpeed, "WS_RESUME_KEEPS_STORED_FAST").toBe("fast");
 });
 
@@ -532,12 +532,10 @@ test("a failed stored-speed read on resume settles queued follow-ups and release
     attachments: [],
     sessionId: "ithaca-broken",
   });
-  for (
-    let tries = 0;
-    !host.coordinator.startingBySession.has("ithaca-broken") && tries < 200;
-    tries++
-  )
-    await Bun.sleep(1);
+  await until(
+    () => host.coordinator.startingBySession.has("ithaca-broken"),
+    "broken session starting slot",
+  );
   await handleChatMessage(host, ws as Socket, {
     authorization,
     text: "Telemachus follows up.",
@@ -556,7 +554,7 @@ test("a failed stored-speed read on resume settles queued follow-ups and release
     sent.filter((message) => message.type === "error").length,
     "FAILED_READ_REPORTED",
   ).toBeGreaterThan(0);
-  for (let tries = 0; released < retained && tries < 200; tries++) await Bun.sleep(1);
+  await until(() => released >= retained, "EVERY_QUEUED_LEASE_RELEASED").catch(() => {});
   expect(retained, "FOLLOW_UP_WAS_QUEUED_DURING_ROUTING").toBeGreaterThan(0);
   expect(released, "EVERY_QUEUED_LEASE_RELEASED").toBe(retained);
 });

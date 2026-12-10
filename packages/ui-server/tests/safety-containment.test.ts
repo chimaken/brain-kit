@@ -26,6 +26,7 @@ import {
 import { emitTurnError } from "../src/ws/bridge-capabilities/turn-error";
 import { holdSafetyRecovery } from "./helpers/hold-safety-recovery";
 import { failurePresentation, refusalReason } from "../../ui-react/src/lib/turn-failure";
+import { until } from "../../../tests/helpers/until";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -126,13 +127,6 @@ function captureStderr() {
         }),
     restore: () => Object.defineProperty(process.stderr, "write", descriptor),
   };
-}
-async function until(check: () => boolean, ms = 10000) {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error("condition not reached");
-    await Bun.sleep(25);
-  }
 }
 
 test("a failed safetyBegin refuses only that turn: the same chat and another chat still run", async () => {
@@ -282,7 +276,7 @@ test("an unwritable evidence store restricts the brain, new turns run restricted
     voyage.controller.abort();
     f.db.exec("DROP TRIGGER no_chat_fact; DROP TRIGGER no_brain_fact; DROP TRIGGER no_evidence;");
     await f.writes.safetyEnd("voyage");
-    await until(() => !f.writes.recordingStatus().latched);
+    await until(() => !f.writes.recordingStatus().latched, "safety latch to clear", 10_000);
     expect(failed(f)).toBe(0);
     const gaps = Object.fromEntries(
       (
@@ -385,7 +379,7 @@ test("a durable brain latch keeps its first cause, counts later ones and clears 
     expect(f.writes.recordingAvailable("siege", null)).toBe(true);
     f.db.exec("DROP TRIGGER no_chat_fact");
     await f.writes.safetyEnd("voyage");
-    await until(() => failed(f) === 0);
+    await until(() => failed(f) === 0, "safety latch failure flag to clear", 10_000);
     expect(f.writes.recordingStatus()).toMatchObject({
       latched: false,
       cause: null,
@@ -770,6 +764,8 @@ test("a producer refused under a brain latch still leaves its own chat a durable
             failure: string | null;
           }
         ).failure,
+      "safety collection failure to be recorded",
+      10_000,
     );
     await f.writes.safetyEnd("voyage");
     expect(await attemptSafetyRecovery(f.db)).toBe(true);
@@ -1215,7 +1211,11 @@ test("serving-phase automatic and owner safety recovery commit through writer wi
     );
     const automatic = appChanges(f.db);
     scheduleSafetyRecovery(f.db);
-    await until(() => !f.writes.recordingStatus().latched);
+    await until(
+      () => !f.writes.recordingStatus().latched,
+      "automatic recovery to clear latch",
+      10_000,
+    );
     expect(failed(f)).toBe(0);
     expect(appChanges(f.db) - automatic, "AUTOMATIC_RECOVERY_ZERO_APP_WRITES").toBe(0);
     expect(
@@ -1315,7 +1315,7 @@ test("serving-phase safety recovery retries when writer is temporarily unavailab
     // Automatic retry clears once the worker becomes available again, still with zero app writes.
     failRecover = false;
     scheduleSafetyRecovery(db);
-    await until(() => !writes.recordingStatus().latched);
+    await until(() => !writes.recordingStatus().latched, "retried recovery to clear latch", 10_000);
     expect(attempts).toBeGreaterThanOrEqual(2);
     expect(appChanges(db) - before, "RETRIED_RECOVERY_ZERO_APP_WRITES").toBe(0);
   } finally {
@@ -1472,7 +1472,11 @@ test("scheduleSafetyRecovery called while a completing attempt is still inFlight
       safetyFailureCause(new Error("first storm"), "record", null),
     );
     scheduleSafetyRecovery(db);
-    await until(() => recoverCalls >= 2 && !writes.recordingStatus().latched);
+    await until(
+      () => recoverCalls >= 2 && !writes.recordingStatus().latched,
+      "second recovery to clear latch",
+      10_000,
+    );
     expect(inFlightWhenRescheduled, "RESCHEDULE_HIT_INFLIGHT_WINDOW").toBe(true);
     expect(writes.recordingStatus().latched, "SECOND_LATCH_RECOVERED_AUTOMATICALLY").toBe(false);
     expect(recoverCalls, "SECOND_RECOVERY_RAN").toBeGreaterThanOrEqual(2);

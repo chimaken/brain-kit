@@ -5,6 +5,7 @@ import { httpContractApp } from "./helpers/http-contract-app";
 import { MAX_TRANSCRIPTION_BYTES } from "../src/routes/transcriptions";
 import { createDeepgramSpeechProvider } from "../src/voice/speech-providers";
 import { seedServingDb } from "./helpers/serving-seed.js";
+import { until } from "../../../tests/helpers/until";
 
 const audio = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -32,8 +33,8 @@ function fake(call: NonNullable<SpeechProvider["transcribeRecording"]>): SpeechP
 }
 
 /** Waits for the provider's first call: the claim that dispatches it commits on the write worker first. */
-async function providerCalled(calls: () => number, deadline = Date.now() + 5_000) {
-  while (calls() === 0 && Date.now() < deadline) await Bun.sleep(5);
+async function providerCalled(calls: () => number, ms = 5_000) {
+  await until(() => calls() > 0, "provider call", ms).catch(() => {});
 }
 
 test("concurrent real route requests dispatch exactly once and repeated done reuses one transcript", async () => {

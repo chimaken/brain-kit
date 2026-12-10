@@ -9,6 +9,7 @@ import { createReferenceSources } from "../src/brain/reference-source";
 import { createReferenceTransport, REFERENCE_GIT_CONFIG } from "../src/brain/reference-transport";
 import { referencePoolDouble } from "./helpers/reference-pool-double";
 import { privateMaintenanceTest } from "./helpers/private-maintenance-test.js";
+import { git } from "../../core/tests/git-fixture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const TOKEN = "fixture-reference-token-never-for-source-evaluation";
@@ -16,33 +17,6 @@ const BASIC = `Basic ${Buffer.from(`x-access-token:${TOKEN}`).toString("base64")
 const FILES = 1_200;
 let fixture: string, brain: string, server: ReturnType<typeof Bun.serve>;
 const received: { path: string; authorized: boolean }[] = [];
-
-function git(cwd: string, ...args: string[]): string {
-  const result = Bun.spawnSync(
-    [
-      "/usr/bin/git",
-      "-C",
-      cwd,
-      "-c",
-      "user.name=Odysseus",
-      "-c",
-      "user.email=odysseus@ithaca.example",
-      ...args,
-    ],
-    {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        PATH: "/usr/bin:/bin",
-        HOME: "/nonexistent",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: "/dev/null",
-      },
-    },
-  );
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return result.stdout.toString().trim();
-}
 
 /** One bare Odysseus repository with more than a thousand files on `main`. */
 function repository(name: string, title: string): string {

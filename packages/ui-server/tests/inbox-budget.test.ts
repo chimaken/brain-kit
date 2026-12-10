@@ -19,6 +19,7 @@ import {
 import { createActivityStore } from "../src/activity/store.js";
 
 import { resolveServerConfig } from "../src/config/env.js";
+import { until } from "../../../tests/helpers/until";
 
 // The runtime must check the same durable ledger inside each real claim.
 test("in-flight reservations prevent a second runtime from starting over-cap work", async () => {
@@ -900,9 +901,11 @@ test("two processes race over-cap claims; one actual start and one FYI survive a
       { stdout: "pipe", stderr: "pipe" },
     );
     children.push(child);
-    const deadline = Date.now() + 5000;
-    while (!existsSync(ready) && Date.now() < deadline && child.exitCode === null)
-      await Bun.sleep(5);
+    await until(
+      () => existsSync(ready) || child.exitCode !== null,
+      `worker ${name} ready`,
+      5000,
+    ).catch(() => {});
     expect(existsSync(ready)).toBe(true);
     return child;
   }

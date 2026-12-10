@@ -15,6 +15,7 @@ import {
 } from "../src/brain/writer-gate.js";
 import { createUiDb } from "../src/db/client.js";
 import { acquireHostCredentialExclusion } from "@schlessera/brain-ui-sdk/internal";
+import { until } from "../../../tests/helpers/until";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-host-gate-")),
@@ -91,8 +92,7 @@ function fixture() {
   };
 }
 async function ready(path: string) {
-  const deadline = performance.now() + 5000;
-  while (!existsSync(path) && performance.now() < deadline) await Bun.sleep(5);
+  await until(() => existsSync(path), "ACTUAL_HOST_CHILD_ENTERED", 5000).catch(() => {});
   expect(existsSync(path), "ACTUAL_HOST_CHILD_ENTERED").toBe(true);
 }
 
@@ -530,8 +530,9 @@ for (const method of ["run", "launch"] as const) {
           return error;
         },
       );
-      const deadline = performance.now() + 5000;
-      while (!credentialWait && performance.now() < deadline) await Bun.sleep(5);
+      await until(() => credentialWait, "ACTUAL_HOST_CREDENTIAL_EXCLUSION_BLOCKED", 5000).catch(
+        () => {},
+      );
       expect(credentialWait, "ACTUAL_HOST_CREDENTIAL_EXCLUSION_BLOCKED").toBe(true);
       expect(f.gate.holders(), "WRITER_ADMITTED_BEFORE_HOST_CREDENTIAL_WAIT").toHaveLength(1);
       expect(existsSync(f.ready)).toBe(false);
@@ -539,8 +540,9 @@ for (const method of ["run", "launch"] as const) {
       held.release();
       // Release a wrongly spawned fixture child so the negative control fails
       // on its named assertion rather than a harness timeout.
-      const finishBy = performance.now() + 5000;
-      while (!settled && !existsSync(f.ready) && performance.now() < finishBy) await Bun.sleep(5);
+      await until(() => settled || existsSync(f.ready), "host credential wait settles", 5000).catch(
+        () => {},
+      );
       if (existsSync(f.ready)) writeFileSync(f.release, "unexpected host child released");
       const result = await outcome;
       if (method === "launch" && !(result instanceof Error)) {

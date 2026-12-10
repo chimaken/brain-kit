@@ -23,6 +23,7 @@ import type { WSContext } from "../src/ws/clients";
 import { createWsHandlers } from "../src/ws/connection";
 import { requireTurnFreeSpace } from "./helpers/turn-free-space.js";
 import { seedServingDb } from "./helpers/serving-seed.js";
+import { until } from "../../../tests/helpers/until";
 
 // Obviously fake: the shape Claude Code accepts, the bytes of no real token.
 const FIRST_TOKEN = `sk-ant-oat01-${"a".repeat(95)}AA`;
@@ -139,13 +140,13 @@ async function sendTurn(app: BrainUiApp): Promise<Array<Record<string, unknown>>
     { data: JSON.stringify({ type: "chat_message", text: "Reply with ok." }) } as MessageEvent,
     ws,
   );
-  const deadline = Date.now() + 60_000;
   const frames = () => sent.map((frame) => JSON.parse(frame) as Record<string, unknown>);
-  while (!frames().some((frame) => frame.type === "result" || frame.type === "error")) {
-    if (Date.now() > deadline) throw new Error("the turn did not end");
-    await Bun.sleep(20);
-  }
-  while (app.isTurnActive() && Date.now() < deadline) await Bun.sleep(20);
+  await until(
+    () => frames().some((frame) => frame.type === "result" || frame.type === "error"),
+    "the turn to end",
+    60_000,
+  );
+  await until(() => !app.isTurnActive(), "the turn to become inactive", 60_000);
   return frames();
 }
 

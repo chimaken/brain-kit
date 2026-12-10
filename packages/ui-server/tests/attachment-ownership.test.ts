@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -143,13 +144,6 @@ async function harness() {
     });
     ws.addEventListener("error", () => reject(new Error("socket failed")));
   });
-  const until = async (condition: () => boolean, what: string) => {
-    for (let i = 0; i < 400; i++) {
-      if (condition()) return;
-      await Bun.sleep(5);
-    }
-    throw new Error(`timed out waiting for ${what}`);
-  };
   const refs = (fileId: string) =>
     (
       t.app.db
@@ -163,7 +157,7 @@ async function harness() {
     upload,
     save,
     frames,
-    until,
+    until: (condition: () => boolean, what: string) => until(condition, what, 2_000),
     refs,
     send: (frame: object) => ws.send(JSON.stringify(frame)),
   };

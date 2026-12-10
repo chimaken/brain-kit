@@ -14,6 +14,7 @@ import { WsHost } from "../../src/ws/host";
 import { createSessionCatalog } from "../../src/ws/session-catalog";
 import { makeFakeBackend } from "./fake-backend";
 import { testPrincipal } from "./principal";
+import { until } from "../../../../tests/helpers/until";
 
 export async function contextualRefusals(
   provider: "gemini" | "gpt",
@@ -35,13 +36,6 @@ export async function contextualRefusals(
   },
   registerCleanup: (cleanup: () => void | Promise<void>) => void,
 ) {
-  const until = async (check: () => boolean) => {
-    const end = Date.now() + 2000;
-    while (!check()) {
-      if (Date.now() > end) throw new Error("refusal lifecycle barrier timed out");
-      await Bun.sleep(1);
-    }
-  };
   const db = createUiDb(":memory:");
   const turns: StartTurnRequest[] = [],
     releases: (() => void)[] = [];

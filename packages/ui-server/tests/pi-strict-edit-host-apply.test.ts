@@ -17,7 +17,8 @@ import { join, resolve } from "node:path";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { createPiBackend } from "../../ui-backend-pi/src/backend.js";
 import { createFixtureApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
+import { until } from "../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -183,16 +184,7 @@ test(`strict pi: ${EDITS} sequential edit_file host applies each return to the m
       model: `anthropic/${MODEL}`,
     });
     app = await createFixtureApp({
-      config: resolveServerConfig({
-        BRAIN_PATH: brain,
-        DB_PATH: join(root, "ui.db"),
-        HOST: "127.0.0.1",
-        AUTH_MODE: "none",
-        NODE_ENV: "test",
-        BRAIN_UI_MODEL_DISCOVERY: "0",
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-        PI_CODING_AGENT_DIR: agent,
-      }),
+      config: testServerConfig({ brain, db: join(root, "ui.db") }, { PI_CODING_AGENT_DIR: agent }),
       registry: createStaticBackendRegistry([backend], backend.id),
       observability: createRecordingObservability(),
     });
@@ -234,18 +226,14 @@ test(`strict pi: ${EDITS} sequential edit_file host applies each return to the m
         )
         .at(-1)?.journal;
     // Bounded watchdog: a turn that stops making model requests fails here, with its scope state.
-    let seen = 0,
-      progressAt = Date.now();
     while (!frames.some((frame) => frame.type === "result")) {
-      if (requests !== seen) {
-        seen = requests;
-        progressAt = Date.now();
-      }
-      if (Date.now() - progressAt > STEP_MS)
-        throw new Error(
+      const seen = requests;
+      await until(
+        () => frames.some((frame) => frame.type === "result") || requests !== seen,
+        () =>
           `STRICT_PI_EDIT_STALLED after ${results.length} answered edits: ${JSON.stringify({ scope: journal()?.scope, errors: frames.filter((frame) => frame.type === "error") })}`,
-        );
-      await Bun.sleep(50);
+        STEP_MS,
+      );
     }
     const session = frames.find(
       (frame): frame is Extract<ServerMessage, { type: "session_info" }> =>

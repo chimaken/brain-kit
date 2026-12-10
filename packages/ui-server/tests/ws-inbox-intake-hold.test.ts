@@ -20,6 +20,7 @@ import { WsHost } from "../src/ws/host.js";
 import { runSession } from "../src/ws/run-session.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
+import { until } from "../../../tests/helpers/until";
 
 test.each(["journal", "scope"] as const)(
   "a %s hold that begins at inbox_add's receipt check waits and accepts one item after it (#2869)",
@@ -105,8 +106,11 @@ test.each(["journal", "scope"] as const)(
           throw error;
         },
       );
-      for (let turn = 0; turn < 400 && !state.held && outcome === undefined; turn++)
-        await new Promise((resolve) => setTimeout(resolve, 5));
+      await until(
+        () => state.held || outcome !== undefined,
+        "WS_INBOX_HOLD_RAISED_AT_RECEIPT",
+        2_000,
+      );
       expect(state.raised, "WS_INBOX_HOLD_RAISED_AT_RECEIPT").toBe(true);
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(outcome, "WS_INBOX_HOLD_WAITS_RATHER_THAN_REFUSING").toBeUndefined();

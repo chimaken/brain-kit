@@ -9,6 +9,7 @@ import { createHostExecution } from "../src/brain/host-execution.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { createGovernedTurns } from "../src/brain/governed-turn.js";
 import { launchAgentWorker } from "../../host-runtime/src/server/worker-launcher.js";
+import { until } from "../../../tests/helpers/until";
 installFixtureNativeStartupViews();
 async function collect(stream: NodeJS.ReadableStream) {
   let text = "";
@@ -50,13 +51,8 @@ test("a never-governed host fallback cannot evade peer accounting during transit
     next: ReturnType<typeof launchAgentWorker> | undefined,
     nextOutput: Promise<string[]> | undefined,
     refusal: unknown;
-  const ready = async (path: string) => {
-    const deadline = Date.now() + 5000;
-    while (!existsSync(join(brain, path))) {
-      if (Date.now() >= deadline) throw Error(`readiness timeout ${path}`);
-      await Bun.sleep(5);
-    }
-  };
+  const ready = (path: string) =>
+    until(() => existsSync(join(brain, path)), `readiness ${path}`, 5000);
   try {
     expect(fallback.isolated()).toBe(false);
     old = await fallback.launch({

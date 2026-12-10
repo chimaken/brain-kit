@@ -26,6 +26,7 @@ import * as piInternal from "../../ui-backend-pi/src/internal.js";
 import type { WebBroker, WebReceipt } from "../src/web-tools/broker.js";
 import { createHostWebTools } from "../src/web-tools/host.js";
 import { createWebAccess } from "../src/ws/bridge-capabilities/web.js";
+import { until } from "../../../tests/helpers/until";
 
 const jwt = (account: string, label: string) =>
   [
@@ -518,17 +519,17 @@ test("a cancelled subscription search stops the relayed request and stops the re
   slow = true;
   const controller = new AbortController();
   const pending = search(turnModel(), { signal: controller.signal });
-  for (let wait = 0; wait < 500 && !requests.length; wait++) await Bun.sleep(20);
+  await until(() => requests.length > 0, "WEB_SUBSCRIPTION_REQUEST_STARTED", 10_000);
   expect(requests.length, "WEB_SUBSCRIPTION_REQUEST_STARTED").toBe(1);
   controller.abort();
   const envelope = await pending;
   expect(envelope.ok, "WEB_SUBSCRIPTION_CANCEL_SETTLES").toBe(false);
-  for (let wait = 0; wait < 100 && !aborted; wait++) await Bun.sleep(20);
+  await until(() => aborted > 0, "WEB_SUBSCRIPTION_CANCEL_REACHES_PROVIDER", 2_000);
   expect(aborted, "WEB_SUBSCRIPTION_CANCEL_REACHES_PROVIDER").toBe(1);
   // The relay's socket is gone from the executor's route once the turn's call is done.
   expect(lentInto).toHaveLength(1);
   const link = join(lentInto[0]!, "inference.sock");
-  for (let wait = 0; wait < 100 && existsSync(link); wait++) await Bun.sleep(20);
+  await until(() => !existsSync(link), "WEB_SUBSCRIPTION_RELAY_STOPPED", 2_000);
   expect(existsSync(link), "WEB_SUBSCRIPTION_RELAY_STOPPED").toBe(false);
 }, 60_000);
 

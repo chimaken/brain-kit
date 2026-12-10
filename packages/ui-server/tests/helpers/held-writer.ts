@@ -7,6 +7,7 @@ import { spyOn } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { SqliteWriter } from "../../src/db/write-worker.js";
 import * as controls from "./dialogue-test-writes.js";
+import { until } from "../../../../tests/helpers/until";
 
 export async function heldWriter(writer: SqliteWriter, path: string) {
   const control = writer.channel({ url: controls.url, setup: controls.setup }, {});
@@ -24,11 +25,7 @@ export async function heldWriter(writer: SqliteWriter, path: string) {
       Atomics.store(gate, 0, 0);
       Atomics.store(gate, 1, 0);
       held = control.call("holdUntilReleased", gate);
-      const deadline = Date.now() + 2000;
-      while (!Atomics.load(gate, 1)) {
-        if (Date.now() > deadline) throw Error("Ithaca writer did not hold");
-        await Bun.sleep(1);
-      }
+      await until(() => Atomics.load(gate, 1) !== 0, "Ithaca writer did not hold", 2_000);
     },
     /** Resolves once every one of `names` has been posted to the worker, where they queue behind the hold. */
     posted(...names: string[]): Promise<void> {
@@ -88,7 +85,7 @@ export async function heldWriter(writer: SqliteWriter, path: string) {
           .query("UPDATE principals SET expires_at = ? WHERE id = ?")
           .run(stamped + 1, principalId),
       );
-      while (Date.now() <= stamped + 1) await Bun.sleep(1);
+      await until(() => Date.now() > stamped + 1, "clock past principal expiry", 1_000);
       return stamped;
     },
     release,

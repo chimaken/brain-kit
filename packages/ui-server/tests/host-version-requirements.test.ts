@@ -26,7 +26,8 @@ import { backendModule as claudeDescriptor } from "@schlessera/brain-backend-cla
 import type { BackendModuleContext, BackendRuntimeReport } from "@schlessera/brain-ui-sdk/server";
 import { createBrainClient, probeBrainCliVersion } from "../src/brain/client";
 import { createRecordingObservability } from "../src/observability";
-import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
+import { until } from "../../../tests/helpers/until";
 import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { hostProcessAlive, waitForHostProcesses } from "./helpers/host-processes";
@@ -56,14 +57,7 @@ function fixture(version = MIN_BRAIN_CLI_VERSION) {
     });
   }
   install(version);
-  const config = resolveServerConfig({
-    AUTH_MODE: "none",
-    HOST: "127.0.0.1",
-    NODE_ENV: "test",
-    DB_PATH: join(directory, "ui.db"),
-    BRAIN_PATH: root,
-    BRAIN_UI_PRICING_DISCOVERY: "0",
-  });
+  const config = testServerConfig({ brain: root, db: join(directory, "ui.db") });
   const native = createNativeAppFixture(root);
   closeNative.push(native.close);
   config.nativeBrain = native.nativeBrain;
@@ -208,13 +202,15 @@ describe("host version requirements at app startup", () => {
           db.close();
         }
       };
-      let run = read();
-      for (
-        const deadline = Date.now() + 5_000;
-        !run?.outcome && Date.now() < deadline;
-        run = read()
-      )
-        await Bun.sleep(10);
+      let run: Run | null = null;
+      await until(
+        () => {
+          run = read();
+          return Boolean(run?.outcome);
+        },
+        () => `APP_UI_SYNC_RUN: ${JSON.stringify(run)}`,
+        5_000,
+      );
       expect(run, "APP_UI_SYNC_RUN").toMatchObject({ outcome: "error" });
       expect(run!.outcome_reason ?? "").toContain("incompatible");
       expect(
@@ -293,15 +289,10 @@ describe("real descriptor-backed host forwarding", () => {
     const claude = join(f.root, "claude");
     writeFileSync(claude, "#!/bin/sh\necho '2.0.0 (Claude Code)'\n");
     chmodSync(claude, 0o755);
-    const config = resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      DB_PATH: f.config.dbPath,
-      BRAIN_PATH: f.root,
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      CLAUDE_CODE_PATH: claude,
-    });
+    const config = testServerConfig(
+      { brain: f.root, db: f.config.dbPath },
+      { CLAUDE_CODE_PATH: claude },
+    );
     await expect(
       createApp({
         config,
@@ -380,8 +371,12 @@ describe("explicit probes retain bounded wrapper cleanup", () => {
         if (clock) await clock.expire();
         expect((await pending)?.message).toContain(timesOut ? "within 5 s" : "exited 4");
         clock?.assertSettled();
-        const until = Date.now() + 2_000;
-        while (pids.some(hostProcessAlive) && Date.now() < until) await Bun.sleep(10);
+        await until(
+          () => !pids.some(hostProcessAlive),
+          () =>
+            `VERSION_PROBE_EXPLICIT_WRAPPER_CHILD_REAPED: ${JSON.stringify(pids.filter(hostProcessAlive))}`,
+          2_000,
+        );
         expect(
           pids.filter(hostProcessAlive),
           "VERSION_PROBE_EXPLICIT_WRAPPER_CHILD_REAPED",

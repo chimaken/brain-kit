@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { generateSignedCookie } from "hono/cookie";
 import type { ServerMessage, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { serverHelloSchema } from "@schlessera/brain-ui-sdk/schemas";
@@ -136,13 +137,6 @@ async function harness() {
     });
     ws.addEventListener("error", () => reject(new Error("socket failed")));
   });
-  const until = async (condition: () => boolean, what: string) => {
-    for (let i = 0; i < 400; i++) {
-      if (condition()) return;
-      await Bun.sleep(5);
-    }
-    throw new Error(`timed out waiting for ${what}`);
-  };
   return {
     t,
     held,
@@ -152,7 +146,7 @@ async function harness() {
     bind,
     frames,
     send: (frame: object) => ws.send(JSON.stringify(frame)),
-    until,
+    until: (condition: () => boolean, what: string) => until(condition, what, 2_000),
   };
 }
 

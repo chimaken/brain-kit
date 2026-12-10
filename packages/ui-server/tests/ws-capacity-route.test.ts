@@ -8,7 +8,7 @@ import { createStaticBackendRegistry } from "../src/agent/backend";
 import type { AppEnv } from "../src/app-env";
 import { type BrainUiApp } from "../src/app";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
 import { createRecordingObservability } from "../src/observability/index";
 import type { WSContext } from "../src/ws/clients";
 import { createWsUpgrade } from "../src/ws/connection";
@@ -34,15 +34,10 @@ describe("the /ws route at connection capacity", () => {
   test("refuses over HTTP before asking Bun to upgrade the connection", async () => {
     const observability = createRecordingObservability();
     const backend = makeFakeBackend({ id: "fake" });
-    const config = resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      DB_PATH: ":memory:",
-      BRAIN_PATH: brainPath,
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      BRAIN_UI_WS_MAX_CONNECTIONS: "1",
-    });
+    const config = testServerConfig(
+      { brain: brainPath, db: ":memory:" },
+      { BRAIN_UI_WS_MAX_CONNECTIONS: "1" },
+    );
     app = await createApp({
       config,
       observability,
@@ -91,14 +86,7 @@ describe("the /ws route at connection capacity", () => {
 
   test("a failed Bun upgrade releases its pending authorization", async () => {
     const backend = makeFakeBackend({ id: "fake" });
-    const config = resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      DB_PATH: ":memory:",
-      BRAIN_PATH: brainPath,
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    });
+    const config = testServerConfig({ brain: brainPath, db: ":memory:" });
     app = await createApp({
       config,
       registry: createStaticBackendRegistry([backend], backend.id),

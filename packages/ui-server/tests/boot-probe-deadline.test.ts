@@ -1,5 +1,7 @@
 /** Real subprocess regressions for the five-second boot deadline (#286). */
 import { afterEach, describe, expect, test } from "bun:test";
+import { watchdogMs } from "../../../scripts/test-deadlines";
+import { until } from "../../../tests/helpers/until";
 import {
   chmodSync,
   existsSync,
@@ -86,8 +88,11 @@ async function cleanupDescendant(
     inheritedEndpoints(dir, pid);
     terminate(pid);
   }
-  const until = performance.now() + 1_000;
-  while (existsSync(entry) && performance.now() < until) await Bun.sleep(10);
+  await until(
+    () => !existsSync(entry),
+    "owned inherited-pipe descendant disappears after teardown",
+    1_000,
+  ).catch(() => {});
   // This observes non-child disappearance; it is not a direct-child wait/reap.
   expect(existsSync(entry), "owned inherited-pipe descendant disappears after teardown").toBe(
     false,
@@ -316,33 +321,38 @@ class PrimaryDeadline {
     return work;
   }
   async ready(): Promise<void> {
-    const until = performance.now() + 2_000;
-    while (performance.now() < until) {
-      const pipeReady =
-        this.stdout.includes(this.f.output) &&
-        this.reads[0]! >= 2 &&
-        this.pending.every((n) => n === 1) &&
-        this.eof.every((done) => !done);
-      let nativeReady = false;
-      if (this.target && pipeReady) {
-        if (inheritedDirs.has(this.f.dir)) {
-          if (this.exited && existsSync(join(this.f.dir, "descendant.owner.pid"))) {
-            const pid = descendantPid(this.f.dir);
-            inheritedEndpoints(this.f.dir, pid);
-            nativeReady = existsSync(`/proc/${pid}`);
-          }
-        } else {
-          try {
-            nativeReady = readlinkSync(`/proc/${this.target.pid}/exe`).endsWith("/sleep");
-          } catch {
-            /* Await native exec. */
+    await until(
+      () => {
+        const pipeReady =
+          this.stdout.includes(this.f.output) &&
+          this.reads[0]! >= 2 &&
+          this.pending.every((n) => n === 1) &&
+          this.eof.every((done) => !done);
+        let nativeReady = false;
+        if (this.target && pipeReady) {
+          if (inheritedDirs.has(this.f.dir)) {
+            if (this.exited && existsSync(join(this.f.dir, "descendant.owner.pid"))) {
+              const pid = descendantPid(this.f.dir);
+              inheritedEndpoints(this.f.dir, pid);
+              nativeReady = existsSync(`/proc/${pid}`);
+            }
+          } else {
+            try {
+              nativeReady = readlinkSync(`/proc/${this.target.pid}/exe`).endsWith("/sleep");
+            } catch {
+              /* Await native exec. */
+            }
           }
         }
-      }
-      if ((pipeReady && nativeReady) || this.settled) break;
-      this.polls++;
-      await Bun.sleep(1);
-    }
+        if ((pipeReady && nativeReady) || this.settled) return true;
+        this.polls++;
+        return false;
+      },
+      "probe subprocess readiness",
+      2_000,
+    ).catch((error) => {
+      if (!(error instanceof Error && error.message.startsWith("until: timed out"))) throw error;
+    });
     expect(this.settled, "native pending work cannot complete before deadline").toBe(false);
     expect(this.stdout, "actual version bytes delivered").toContain(this.f.output);
     expect(this.reads[0], "stdout entered its subsequent read").toBeGreaterThanOrEqual(2);
@@ -564,16 +574,20 @@ describe("boot probe deadline", () => {
           const helper = result.helpers[0]!;
           const pid = helper.pid;
           expect(pid).toBeGreaterThan(0);
-          const until = performance.now() + 500;
           let alive = true;
-          while (alive && performance.now() < until) {
-            try {
-              process.kill(pid, 0);
-              await Bun.sleep(10);
-            } catch {
-              alive = false;
-            }
-          }
+          await until(
+            () => {
+              try {
+                process.kill(pid, 0);
+                return false;
+              } catch {
+                alive = false;
+                return true;
+              }
+            },
+            "hung helper process exits",
+            500,
+          ).catch(() => {});
           expect(alive).toBe(false);
           await helper.exited;
           expect(helper.signalCode, "the bounded cleanup killed the helper").toBe("SIGKILL");
@@ -625,8 +639,7 @@ describe("boot probe deadline", () => {
       const result = await probe(kind, f, killer);
       const pid = readFileSync(join(f.dir, "probe.pid"), "utf8").trim();
       const record = join(f.dir, "killer.log");
-      const until = performance.now() + 500;
-      while (!existsSync(record) && performance.now() < until) await Bun.sleep(10);
+      await until(() => existsSync(record), "killer log written", 500).catch(() => {});
       expect(existsSync(record)).toBe(true);
       expect(readFileSync(record, "utf8").trim()).toBe(`${pid} KILL alive`);
       expect(result.elapsed).toBeGreaterThanOrEqual(4_950);
@@ -661,10 +674,11 @@ describe("primary deadline ownership and restoration", () => {
   });
 
   test("cleanup disappearance failure still settles native work and restores descriptors", async () => {
+    const witnessSleepSeconds = Math.ceil(watchdogMs(1_000) / 1_000) + 10;
     const f = fixture(
       MIN_BRAIN_CLI_VERSION,
       (dir) =>
-        `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' "$stdout_endpoint" > '${dir}/1.endpoint'\nprintf '%s\\n' "$stderr_endpoint" > '${dir}/2.endpoint'\nsleep 8 &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`,
+        `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' "$stdout_endpoint" > '${dir}/1.endpoint'\nprintf '%s\\n' "$stderr_endpoint" > '${dir}/2.endpoint'\nsleep ${witnessSleepSeconds} &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`,
     );
     inheritedDirs.add(f.dir);
     delete f.wrapper;
@@ -761,16 +775,19 @@ for (const [direction, shift] of [
       });
       const nativeStarted = performance.now();
       work = probe("brain", f, undefined, false);
-      const until = performance.now() + 2_000;
       let ready = false;
-      while (!ready && performance.now() < until) {
-        try {
-          ready = !!target && readlinkSync(`/proc/${target.pid}/exe`).endsWith("/sleep");
-        } catch {
-          /* Await native exec. */
-        }
-        if (!ready) await Bun.sleep(1);
-      }
+      await until(
+        () => {
+          try {
+            ready = !!target && readlinkSync(`/proc/${target.pid}/exe`).endsWith("/sleep");
+          } catch {
+            /* Await native exec. */
+          }
+          return ready;
+        },
+        "native target completed its TERM trap and version output before the jump",
+        2_000,
+      ).catch(() => {});
       expect(
         ready,
         "native target completed its TERM trap and version output before the jump",

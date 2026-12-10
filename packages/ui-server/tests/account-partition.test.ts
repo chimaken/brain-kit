@@ -3,7 +3,7 @@ import { tempDirs } from "../../../tests/helpers/temp";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env";
+import { testServerConfig } from "./helpers/test-config";
 import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createRecordingObservability } from "../src/observability/index";
 import { accountScope } from "../src/middleware/account-partition";
@@ -28,21 +28,19 @@ async function host(options: { db: string; brain: string; mode?: Mode }) {
   const backend = makeFakeBackend({ id: "fake" });
   const mode = options.mode ?? "password";
   return createApp({
-    config: resolveServerConfig({
-      AUTH_MODE: mode,
-      ...(mode === "password"
-        ? {
-            BRAIN_UI_PASSWORD_HASH: passwordHash,
-            COOKIE_SECRET: "odysseus-cookie-secret-0123456789abcdef",
-          }
-        : {}),
-      ...(mode === "proxy" ? { TRUST_PROXY: "1", PROXY_AUTH_HEADER: "x-forwarded-user" } : {}),
-      HOST: "127.0.0.1",
-      DB_PATH: join(scratch, options.db),
-      BRAIN_PATH: join(scratch, options.brain),
-      BRAIN_UI_MODEL_DISCOVERY: "0",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    }),
+    config: testServerConfig(
+      { brain: join(scratch, options.brain), db: join(scratch, options.db) },
+      {
+        AUTH_MODE: mode,
+        ...(mode === "password"
+          ? {
+              BRAIN_UI_PASSWORD_HASH: passwordHash,
+              COOKIE_SECRET: "odysseus-cookie-secret-0123456789abcdef",
+            }
+          : {}),
+        ...(mode === "proxy" ? { TRUST_PROXY: "1", PROXY_AUTH_HEADER: "x-forwarded-user" } : {}),
+      },
+    ),
     observability: createRecordingObservability(),
     registry: createStaticBackendRegistry([backend], backend.id),
   });

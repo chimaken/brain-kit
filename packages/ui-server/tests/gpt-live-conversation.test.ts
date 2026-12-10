@@ -1,5 +1,6 @@
 /** Real primary WebSocket transport redirected to a loopback fixture, no keys/network. */
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { contextualStatus } from "./helpers/contextual-status";
 import { contextualRefusals } from "./helpers/contextual-refusals";
 import type {
@@ -41,13 +42,6 @@ afterEach(async () => {
   cleanup = undefined;
   Object.defineProperty(globalThis, "WebSocket", descriptor);
 });
-async function until(check: () => boolean): Promise<void> {
-  const end = Date.now() + 2000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error("transport condition timed out");
-    await Bun.sleep(1);
-  }
-}
 async function fixture(ack = true, consume = true, contextualTasks = false) {
   const sent: any[] = [];
   const received: LiveConversationEvent[] = [];

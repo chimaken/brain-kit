@@ -1,5 +1,6 @@
 /** Real Bun WebSocket transport, loopback only. No vendor session or key. */
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { contextualStatus } from "./helpers/contextual-status";
 import { contextualRefusals } from "./helpers/contextual-refusals";
 import { createGeminiConversationProvider } from "../src/voice/gemini-conversation";
@@ -34,13 +35,6 @@ afterEach(async () => {
   cleanup = undefined;
   Object.defineProperty(globalThis, "WebSocket", original);
 });
-async function until(check: () => boolean): Promise<void> {
-  const end = Date.now() + 2000;
-  while (!check()) {
-    if (Date.now() > end) throw new Error("transport condition timed out");
-    await Bun.sleep(1);
-  }
-}
 type Wire = "text" | "binary" | "arraybuffer";
 async function fixture(
   ack = true,

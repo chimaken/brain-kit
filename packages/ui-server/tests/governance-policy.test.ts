@@ -13,6 +13,7 @@ import { createPrincipal, revokePrincipal } from "../src/db/principals";
 import { createSessionProfiles } from "../src/ws/session-profiles";
 import { createSessionProfileRoutes } from "../src/routes/session-profiles";
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   existsSync,
   mkdirSync,
@@ -759,11 +760,11 @@ test.each(["missing", "legacy", "ancestor"] as const)(
       return text;
     }
     async function ready(path: string) {
-      const deadline = Date.now() + 5000;
-      while (!existsSync(join(f.brain, path))) {
-        if (Date.now() >= deadline) throw Error(`Native peer readiness timed out: ${path}`);
-        await Bun.sleep(5);
-      }
+      await until(
+        () => existsSync(join(f.brain, path)),
+        `Native peer readiness timed out: ${path}`,
+        5_000,
+      );
     }
     const oldOutput = Promise.all([collect(old.stdout), collect(old.stderr)]);
     let admitted: Awaited<ReturnType<typeof f.turns.begin>> | undefined;
@@ -899,11 +900,11 @@ test("a live peer retaining a descendant permits shared admission of its pinned 
   const oldOutput = Promise.all([collect(old.stdout), collect(old.stderr)]);
   let hold: Awaited<ReturnType<typeof f.turns.begin>> | undefined;
   try {
-    const deadline = Date.now() + 5000;
-    while (!existsSync(join(f.brain, "older-ready.md"))) {
-      if (Date.now() >= deadline) throw Error("Pinned peer readiness timed out");
-      await Bun.sleep(5);
-    }
+    await until(
+      () => existsSync(join(f.brain, "older-ready.md")),
+      "Pinned peer readiness timed out",
+      5_000,
+    );
     f.write("providers: [{ paths: [group/private/**], allow: [anthropic] }]");
     hold = await f.turns.begin("shared-pinned-ancestor", new AbortController().signal);
     expect(hold.sandbox.profile, hold.sandbox.fallbackReason).toBe("governed");

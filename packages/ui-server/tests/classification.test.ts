@@ -6,6 +6,7 @@
  * classifier that never answers.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { tempDirs } from "../../../tests/helpers/temp";
 import { Database } from "bun:sqlite";
 import { join } from "path";
@@ -992,9 +993,7 @@ describe("a turn that did not succeed never reaches the pass", () => {
           sessionId: string;
         }>
       ).map((row) => row.sessionId);
-    for (let attempt = 0; attempt < 200 && recorded().length === 0; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
+    await until(() => recorded().length > 0, "recorded classification confidence", 1_000);
     // Only the successful turn's session is there — the other two ran first
     // and had strictly longer to write a row.
     expect(new Set(recorded())).toEqual(new Set(["ok"]));

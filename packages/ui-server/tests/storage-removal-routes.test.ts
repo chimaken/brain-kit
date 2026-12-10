@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { httpContractApp } from "./helpers/http-contract-app";
 import { seedServingDb } from "./helpers/serving-seed.js";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 
 test("attachment removal exposes an owner capability without deleting on read", async () => {
   const fixture = await httpContractApp();
@@ -121,7 +122,8 @@ test("mounted removal enforces human authority, origin, exact review and durable
     const confirmed = { id: request.id, fingerprint: review.review.fingerprint };
     expect((await post("/api/storage/removals", confirmed)).status).toBe(202);
     let result: any;
-    for (let i = 0; i < 300; i++) {
+    const deadline = Date.now() + watchdogMs(6_000);
+    while (Date.now() < deadline) {
       const response = await f.fetch(`/api/storage/removals/${request.id}`, {
         headers: { cookie: ownerCookie },
       });

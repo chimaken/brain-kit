@@ -9,13 +9,13 @@ import { createStorageCoordinator } from "../src/storage/coordinator.js";
 import { createStorageHistory } from "../src/storage/history-store.js";
 import { hashScope } from "../src/storage/history-model.js";
 import { processAlive, processStart } from "../src/brain/writer-gate.js";
+import { until } from "../../../tests/helpers/until";
 const cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const close of cleanup.splice(0).reverse()) close();
 });
 const driver = resolve(import.meta.dir, "fixtures/storage-shared-process.ts");
 const preload = resolve(import.meta.dir, "../../../scripts/test-network-child-preload.ts");
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-shared-scan-")),
     brain = join(root, "brain"),
@@ -39,18 +39,25 @@ function child(root: string, mode: string, marker = "") {
   });
 }
 async function marker(path: string, process: ReturnType<typeof child>) {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline && process.exitCode === null) {
-    try {
-      const value = JSON.parse(readFileSync(path, "utf8"));
-      if (Number.isSafeInteger(value.pid) && value.pid > 0 && /^\d+$/.test(value.start))
-        return value as { pid: number; start: string; lease: string };
-    } catch {
-      /* publication not complete */
-    }
-    await sleep(10);
-  }
-  throw Error("STORAGE_SHARED_CHILD_DID_NOT_PUBLISH_PID");
+  const found: { value: { pid: number; start: string; lease: string } | null } = { value: null };
+  await until(
+    () => {
+      try {
+        const value = JSON.parse(readFileSync(path, "utf8"));
+        if (Number.isSafeInteger(value.pid) && value.pid > 0 && /^\d+$/.test(value.start)) {
+          found.value = value as { pid: number; start: string; lease: string };
+          return true;
+        }
+      } catch {
+        /* publication not complete */
+      }
+      return process.exitCode !== null;
+    },
+    "STORAGE_SHARED_CHILD_DID_NOT_PUBLISH_PID",
+    10_000,
+  );
+  if (!found.value) throw Error("STORAGE_SHARED_CHILD_DID_NOT_PUBLISH_PID");
+  return found.value;
 }
 function running(pid: number, start: string) {
   if (!processAlive(pid, start)) return false;
@@ -68,11 +75,14 @@ function collectingChild(root: string, mode = "collect", barrier = "") {
     for await (const bytes of process.stdout) output += Buffer.from(bytes).toString("utf8");
   })();
   const errors = new Response(process.stderr).text();
-  const deadline = Date.now() + 10_000;
   return {
     process,
     async waitFor(predicate: () => boolean) {
-      while (!predicate() && process.exitCode === null && Date.now() < deadline) await sleep(10);
+      await until(
+        () => predicate() || process.exitCode !== null,
+        "STORAGE_SHARED_CALLER_STATE",
+        10_000,
+      );
       expect(predicate(), "STORAGE_SHARED_CALLER_STATE").toBe(true);
     },
     ready() {
@@ -247,8 +257,11 @@ for (const phase of ["registered", "before-register"])
       expect(running(worker.pid, worker.start)).toBe(true);
       process.kill("SIGKILL");
       expect(await process.exited).not.toBe(0);
-      const deadline = Date.now() + 3500;
-      while (running(worker.pid, worker.start) && Date.now() < deadline) await sleep(20);
+      await until(
+        () => !running(worker!.pid, worker!.start),
+        "STORAGE_PARENT_DEATH_REAPS_READER",
+        3_500,
+      );
       expect(running(worker.pid, worker.start), "STORAGE_PARENT_DEATH_REAPS_READER").toBe(false);
       const lease = f.shared.acquire(
         "odysseus-owner",

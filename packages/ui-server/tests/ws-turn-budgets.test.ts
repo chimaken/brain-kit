@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -167,15 +167,7 @@ for (const adapter of ["claude", "pi"] as const)
       });
       let budgetDb: Database | undefined;
       const app = await createApp({
-        config: resolveServerConfig({
-          BRAIN_PATH: brain,
-          DB_PATH: resolve(root, "ui.db"),
-          HOST: "127.0.0.1",
-          AUTH_MODE: "none",
-          NODE_ENV: "test",
-          BRAIN_UI_MODEL_DISCOVERY: "0",
-          BRAIN_UI_PRICING_DISCOVERY: "0",
-        }),
+        config: testServerConfig({ brain, db: resolve(root, "ui.db") }),
         registry: createStaticBackendRegistry([backend], backend.id),
         observability: createRecordingObservability(),
       });

@@ -1,5 +1,6 @@
 /** Observe real host processes despite the worker's private PID namespace. */
 import { readdirSync, readFileSync } from "node:fs";
+import { until } from "../../../../tests/helpers/until";
 
 export interface HostProcess {
   readonly pid: number;
@@ -57,13 +58,16 @@ export async function waitForHostProcesses(
   argument: string,
   also?: string,
 ): Promise<HostProcess[]> {
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    const pids = hostProcessesWithArg(argument, also);
-    if (pids.length) return pids;
-    await Bun.sleep(10);
-  }
-  throw new Error("Fixture child did not start");
+  let pids: HostProcess[] = [];
+  await until(
+    () => {
+      pids = hostProcessesWithArg(argument, also);
+      return pids.length > 0;
+    },
+    "Fixture child did not start",
+    5_000,
+  );
+  return pids;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { test, expect } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -226,11 +227,7 @@ test("slow FULL writer keeps the app loop responsive and preserves submission or
   try {
     await c.call("dialogueOpen", opening);
     hold = q.call("hold", control);
-    const deadline = Date.now() + 2000;
-    while (!Atomics.load(control, 1)) {
-      if (Date.now() > deadline) throw Error("worker did not enter hold");
-      await Bun.sleep(1);
-    }
+    await until(() => Atomics.load(control, 1) !== 0, "worker did not enter hold", 2_000);
     const a = c.call("dialogueAppend", fragment(0, "first")),
       b = c.call("dialogueAppend", fragment(1, "second"));
     const server = Bun.serve({
@@ -450,11 +447,7 @@ test("native pending pressure is distinct from storage failure and keeps its fin
   try {
     await journal.open(opening);
     hold = q.call("hold", control);
-    const deadline = Date.now() + 2000;
-    while (!Atomics.load(control, 1)) {
-      if (Date.now() > deadline) throw Error("writer did not hold");
-      await Bun.sleep(1);
-    }
+    await until(() => Atomics.load(control, 1) !== 0, "writer did not hold", 2_000);
     for (let i = 0; i < 257; i++) {
       const e = fragment(i).evidence;
       if (e.kind !== "voice") throw Error("voice required");

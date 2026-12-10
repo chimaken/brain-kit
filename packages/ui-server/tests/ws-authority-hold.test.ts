@@ -24,6 +24,7 @@ import { WsHost } from "../src/ws/host.js";
 import type { TurnJournal } from "../src/brain/turn-journal.js";
 import type { TurnScope } from "../src/brain/turn-scope.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
+import { until } from "../../../tests/helpers/until";
 
 const { createFixtureHostBoundary } = installNativeHostFixtures();
 
@@ -186,12 +187,10 @@ const raft = (path: string) => ({
  * effect already answered.
  */
 async function waitingOn(idles: number[], seen: number, settled: () => boolean) {
-  for (
-    let turn = 0;
-    turn < 1000 && !settled() && idles.slice(seen).every((holds) => holds === 0);
-    turn++
-  )
-    await new Promise((resolve) => setImmediate(resolve));
+  await until(
+    () => settled() || idles.slice(seen).some((holds) => holds > 0),
+    "bridge to await journal under hold or settle",
+  );
 }
 
 test("a write overlapping a journal observation that began after idle() waits and commits after it (#2853)", async () => {
@@ -248,8 +247,11 @@ test("a write overlapping a scope pause waits and commits once the pause is answ
       });
       // A pause has no event; the route rechecks it. Two checks that saw it
       // mean the route waited through one recheck and still did not commit.
-      for (let turn = 0; turn < 200 && state.whilePaused < 2 && result === undefined; turn++)
-        await new Promise((resolve) => setTimeout(resolve, 5));
+      await until(
+        () => state.whilePaused >= 2 || result !== undefined,
+        "route to recheck scope pause",
+        1_000,
+      );
       expect(
         existsSync(join(root, "notes/paused-raft.md")),
         "AUTHORITY_PAUSE_NOTHING_COMMITS_WHILE_PAUSED",
@@ -398,8 +400,11 @@ test.each(["journal", "scope"] as const)(
         // The route met the hold under the lock and is waiting on it again.
         if (kind === "journal") await waitingOn(idles, seen, () => result !== undefined);
         else
-          for (let turn = 0; turn < 200 && state.whilePaused < 2 && result === undefined; turn++)
-            await new Promise((resolve) => setTimeout(resolve, 5));
+          await until(
+            () => state.whilePaused >= 2 || result !== undefined,
+            "route to recheck locked scope pause",
+            1_000,
+          );
         expect(locks, "AUTHORITY_LOCKED_HOLD_BEGAN_UNDER_LOCK").toBeGreaterThan(0);
         expect(
           existsSync(join(root, `notes/${kind}-locked-raft.md`)),

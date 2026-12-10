@@ -5,8 +5,8 @@
  * was found — while the public `/api/health` stays as it was.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MEASURED_RUNTIME } from "@schlessera/brain-backend-claude";
@@ -17,16 +17,14 @@ import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
 import { resolveServerConfig } from "../src/config/env";
 import { createRecordingObservability } from "../src/observability/index";
 import { createTestApp } from "./helpers/test-app";
+import { testServerConfig } from "./helpers/test-config";
+import { tempDirs } from "../../../tests/helpers/temp";
+import { until } from "../../../tests/helpers/until";
 
-const scratch: string[] = [];
-
-afterEach(() => {
-  for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const tempDir = tempDirs();
 
 function fakeClaude(output: string, exitCode = 0): string {
-  const dir = mkdtempSync(join(tmpdir(), "boot-claude-"));
-  scratch.push(dir);
+  const dir = tempDir("boot-claude-");
   const path = join(dir, "claude");
   writeFileSync(path, `#!/bin/sh\necho ${JSON.stringify(output)}\nexit ${exitCode}\n`);
   chmodSync(path, 0o755);
@@ -35,25 +33,19 @@ function fakeClaude(output: string, exitCode = 0): string {
 
 describe("boot", () => {
   test("refuses when the binary a turn would spawn does not exist", async () => {
-    const missing = join(tmpdir(), `no-such-claude-${process.pid}`);
+    const missing = join(tempDir("boot-missing-"), "no-such-claude");
     await expect(createTestApp({ env: { CLAUDE_CODE_PATH: missing } })).rejects.toThrow(missing);
   });
 
   test("a refused boot opens nothing: no database is created", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "boot-refused-"));
-    scratch.push(dir);
+    const dir = tempDir("boot-refused-");
     const brainPath = join(dir, "brain");
     mkdirSync(brainPath);
     const dbPath = join(dir, "ui.db");
-    const config = resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      BRAIN_PATH: brainPath,
-      DB_PATH: dbPath,
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      CLAUDE_CODE_PATH: join(dir, "no-such-claude"),
-    });
+    const config = testServerConfig(
+      { brain: brainPath, db: dbPath },
+      { CLAUDE_CODE_PATH: join(dir, "no-such-claude") },
+    );
     await expect(createApp({ config })).rejects.toThrow("no-such-claude");
     expect(existsSync(dbPath)).toBe(false);
   });
@@ -153,8 +145,7 @@ describe("a runtime other than the measured one", () => {
 describe("asynchronous startup resource ordering", () => {
   for (const succeeds of [false, true]) {
     test(`a pending required probe opens no resources; ${succeeds ? "successful" : "refused"} startup ${succeeds ? "then serves" : "never serves"}`, async () => {
-      const dir = mkdtempSync(join(tmpdir(), "async-startup-"));
-      scratch.push(dir);
+      const dir = tempDir("async-startup-");
       const brainPath = join(dir, "brain");
       mkdirSync(brainPath);
       const dbPath = join(dir, "ui.db");
@@ -166,15 +157,7 @@ describe("asynchronous startup resource ordering", () => {
         `#!/bin/sh\ntouch '${marker}'\nsleep 0.3\ntouch '${completedProbe}'\necho '2.0.0 (Claude Code)'\nexit ${succeeds ? 0 : 2}\n`,
       );
       chmodSync(path, 0o755);
-      const config = resolveServerConfig({
-        AUTH_MODE: "none",
-        HOST: "127.0.0.1",
-        NODE_ENV: "test",
-        BRAIN_PATH: brainPath,
-        DB_PATH: dbPath,
-        BRAIN_UI_PRICING_DISCOVERY: "0",
-        CLAUDE_CODE_PATH: path,
-      });
+      const config = testServerConfig({ brain: brainPath, db: dbPath }, { CLAUDE_CODE_PATH: path });
       let app: Awaited<ReturnType<typeof createApp>> | undefined;
       let server: ReturnType<typeof Bun.serve> | undefined;
       const startup = createApp({ config }).then((ready) => {
@@ -193,16 +176,20 @@ describe("asynchronous startup resource ordering", () => {
       );
       try {
         expect(startup).toBeInstanceOf(Promise);
-        const until = Date.now() + 2_000;
-        while (!existsSync(marker) && Date.now() < until) await Bun.sleep(5);
+        await until(() => existsSync(marker), "probe started", 2_000);
         expect(existsSync(marker)).toBe(true);
         let pendingObservations = 0;
-        while (!existsSync(completedProbe) && Date.now() < until) {
-          pendingObservations++;
-          expect(existsSync(dbPath)).toBe(false);
-          expect(server).toBeUndefined();
-          await Bun.sleep(5);
-        }
+        await until(
+          () => {
+            if (existsSync(completedProbe)) return true;
+            pendingObservations++;
+            expect(existsSync(dbPath)).toBe(false);
+            expect(server).toBeUndefined();
+            return false;
+          },
+          "probe completed",
+          2_000,
+        );
         expect(pendingObservations).toBeGreaterThan(0);
         expect(existsSync(completedProbe)).toBe(true);
         const error = await outcome;
@@ -227,24 +214,20 @@ describe("asynchronous startup resource ordering", () => {
   }
 
   test("invalid subscription configuration boots and still invokes the required runtime probe", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "async-validation-"));
-    scratch.push(dir);
+    const dir = tempDir("async-validation-");
     mkdirSync(join(dir, "brain"));
     const marker = join(dir, "invoked");
     const path = join(dir, "claude");
     writeFileSync(path, `#!/bin/sh\ntouch '${marker}'\necho '2.0.0 (Claude Code)'\n`);
     chmodSync(path, 0o755);
     const dbPath = join(dir, "ui.db");
-    const config = resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      BRAIN_PATH: join(dir, "brain"),
-      DB_PATH: dbPath,
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      CLAUDE_CODE_PATH: path,
-      BRAIN_UI_CLAUDE_TOKEN_MINTED_AT: "last spring",
-    });
+    const config = testServerConfig(
+      { brain: join(dir, "brain"), db: dbPath },
+      {
+        CLAUDE_CODE_PATH: path,
+        BRAIN_UI_CLAUDE_TOKEN_MINTED_AT: "last spring",
+      },
+    );
     const app = await createApp({ config });
     try {
       expect(existsSync(marker)).toBe(true);
@@ -259,20 +242,14 @@ describe("asynchronous startup resource ordering", () => {
 
 describe("backend-owned compatibility checks", () => {
   test("a constrained below-floor Claude probe refuses before opening resources", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "boot-runtime-floor-"));
-    scratch.push(dir);
+    const dir = tempDir("boot-runtime-floor-");
     const brainPath = join(dir, "brain");
     mkdirSync(brainPath);
     const dbPath = join(dir, "ui.db");
-    const config = resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      BRAIN_PATH: brainPath,
-      DB_PATH: dbPath,
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-      CLAUDE_CODE_PATH: fakeClaude("2.1.282 (Claude Code)"),
-    });
+    const config = testServerConfig(
+      { brain: brainPath, db: dbPath },
+      { CLAUDE_CODE_PATH: fakeClaude("2.1.282 (Claude Code)") },
+    );
     await expect(
       createApp({ config, versionRequirements: { backends: { claude: { runtime: "2.1.283" } } } }),
     ).rejects.toThrow(/host.*2\.1\.283/);

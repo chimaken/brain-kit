@@ -6,6 +6,7 @@
  * Runs under real bubblewrap through the managed native app fixture.
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -26,26 +27,6 @@ let root: string, brain: string;
 const cleanup: Array<() => Promise<void>> = [];
 const saved = Object.getOwnPropertyDescriptor(process.env, SETTING);
 
-function git(...args: string[]) {
-  const result = Bun.spawnSync(["git", "-C", brain, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: {
-      PATH: "/usr/bin:/bin",
-      HOME: root,
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_AUTHOR_NAME: "Penelope",
-      GIT_AUTHOR_EMAIL: "penelope@ithaca.example",
-      GIT_COMMITTER_NAME: "Penelope",
-      GIT_COMMITTER_EMAIL: "penelope@ithaca.example",
-      GIT_AUTHOR_DATE: "2026-07-12T09:00:00Z",
-      GIT_COMMITTER_DATE: "2026-07-12T09:00:00Z",
-    },
-  });
-  if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
-  return result.stdout.toString().trim();
-}
-
 beforeAll(async () => {
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
   root = mkdtempSync(join(ROOT, "tmp/maintenance-git-space-"));
@@ -58,17 +39,28 @@ beforeAll(async () => {
   );
   writeFileSync(join(brain, "brain.config.json"), "{}\n");
   writeFileSync(join(brain, ".gitignore"), ".brain/\n");
-  git("init", "--quiet", "--initial-branch=main");
-  git("config", "gc.auto", "0");
-  git("add", "-A");
-  git("commit", "--quiet", "-m", "Chart the harbour");
+  git(brain, "init", "--quiet", "--initial-branch=main");
+  git(brain, "config", "gc.auto", "0");
+  git(brain, "add", "-A");
+  git(
+    brain,
+    "-c",
+    "user.name=Penelope",
+    "-c",
+    "user.email=penelope@ithaca.example",
+    "commit",
+    "--quiet",
+    "--date=2026-07-12T09:00:00Z",
+    "-m",
+    "Chart the harbour",
+  );
   // A brain with history already has a pack; git before 2.47 refuses an incremental repack without one.
-  git("repack", "-d", "--quiet");
+  git(brain, "repack", "-d", "--quiet");
   // Loose objects a content repo collects: large binaries git's gc never counts.
   for (let index = 0; index < LOOSE_BLOBS; index++) {
     const file = join(root, `chart-${index}.bin`);
     writeFileSync(file, randomBytes(BLOB_BYTES));
-    git("hash-object", "-w", file);
+    git(brain, "hash-object", "-w", file);
     rmSync(file);
   }
   const index = Bun.spawn([process.execPath, BRAIN_CLI, "index", "--json"], {

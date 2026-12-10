@@ -24,14 +24,7 @@ import {
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { fakeLiveProvider } from "./helpers/live-conversation";
 import { testPrincipal } from "./helpers/principal";
-
-async function until(cond: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now();
-  while (!cond()) {
-    if (Date.now() - start > timeoutMs) throw new Error("until: timed out");
-    await new Promise((r) => setTimeout(r, 5));
-  }
-}
+import { until } from "../../../tests/helpers/until";
 
 const STEWARD =
   "---\nschema: 1\nname: Ithaca steward\nvoices:\n  fake-live: Calypso\n---\nCalm, brief, plain words.\n";

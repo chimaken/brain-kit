@@ -23,6 +23,7 @@ import {
   launchAgentWorker,
   prepareWorkerSandbox,
 } from "../../host-runtime/src/server/worker-launcher.js";
+import { until } from "../../../tests/helpers/until";
 
 const OWNER = join(import.meta.dir, "helpers/host-fallback-owner.ts");
 async function collect(stream: NodeJS.ReadableStream) {
@@ -73,15 +74,21 @@ const verifyFolderFallback = async (
   ]);
   const at = (name: string) => join(brain, name);
   const ready = async (...names: string[]) => {
-    const deadline = Date.now() + 10_000;
-    for (;;) {
-      const found = names.find((name) => existsSync(at(name)));
-      if (found) return found;
-      if (Date.now() > deadline)
-        throw Error(
-          `owned readiness timeout ${names.join("|")}: ${(await Promise.race([ownerOutput, Bun.sleep(100).then(() => [])])).join("")}`,
-        );
-      await Bun.sleep(5);
+    let found: string | undefined;
+    try {
+      await until(
+        () => {
+          found = names.find((name) => existsSync(at(name)));
+          return found !== undefined;
+        },
+        `owned readiness ${names.join("|")}`,
+        10_000,
+      );
+      return found!;
+    } catch {
+      throw Error(
+        `owned readiness timeout ${names.join("|")}: ${(await Promise.race([ownerOutput, Bun.sleep(100).then(() => [])])).join("")}`,
+      );
     }
   };
   let old: number | undefined,

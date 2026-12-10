@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { constants } from "node:zlib";
 import { png as encodePng } from "./markup-images.js";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 
 const REPO = resolve(import.meta.dir, "../../../..");
 const CORE_CLI = join(REPO, "packages/core/src/cli/brain.ts");
@@ -377,8 +378,8 @@ export function createMediaFlow(
   }
 
   /** Wait until the review read satisfies `check`; the review settles after the socket acknowledges. */
-  async function until(check: (read: any) => boolean, what: string, deadlineMs = 20_000) {
-    const end = Date.now() + deadlineMs;
+  async function awaitReview(check: (read: any) => boolean, what: string, deadlineMs = 20_000) {
+    const end = Date.now() + watchdogMs(deadlineMs);
     let last: any;
     while (Date.now() < end) {
       last = await read();
@@ -494,7 +495,7 @@ export function createMediaFlow(
     preview,
     undo,
     device,
-    until,
+    until: awaitReview,
     parity,
     bytes,
     text,

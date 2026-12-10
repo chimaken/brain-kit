@@ -23,6 +23,7 @@ import { referencePoolDouble } from "./helpers/reference-pool-double.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { watchWriteSites } from "./helpers/write-sites.js";
 import * as probe from "./fixtures/write-worker-probe.js";
+import { until } from "../../../tests/helpers/until";
 
 const AT = Date.parse("2026-07-12T12:00:00Z");
 const REPOSITORY = "https://github.com/odysseus/ithaca",
@@ -185,8 +186,11 @@ async function reached(condition: () => boolean, work: Promise<unknown>) {
       failure = error;
     },
   );
-  const deadline = performance.now() + 5000;
-  while (!condition() && !finished && performance.now() < deadline) await Bun.sleep(1);
+  await until(
+    () => condition() || finished,
+    "REFERENCE_OPERATION_REACHED_POOL_BOUNDARY",
+    5000,
+  ).catch(() => {});
   if (failure) throw failure;
   expect(condition(), "REFERENCE_OPERATION_REACHED_POOL_BOUNDARY").toBe(true);
 }

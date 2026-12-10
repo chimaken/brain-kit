@@ -25,7 +25,7 @@ test("persistent alias failure refuses app boot with its cause; later admission 
         return original(path,options);
       }}));
       const {createFixtureApp} = await import(${JSON.stringify(resolve(import.meta.dir, "helpers/native-app-fixture.ts"))});
-      const {resolveServerConfig} = await import(${JSON.stringify(resolve(import.meta.dir, "../src/config/env.ts"))});
+      const {testServerConfig} = await import(${JSON.stringify(resolve(import.meta.dir, "helpers/test-config.ts"))});
       const {createStaticBackendRegistry} = await import(${JSON.stringify(resolve(import.meta.dir, "../src/agent/backend.ts"))});
       const {makeFakeBackend} = await import(${JSON.stringify(resolve(import.meta.dir, "helpers/fake-backend.ts"))});
       const {createPrincipal} = await import(${JSON.stringify(resolve(import.meta.dir, "../src/db/principals.ts"))});
@@ -33,7 +33,7 @@ test("persistent alias failure refuses app boot with its cause; later admission 
       const {seedServingDb} = await import(${JSON.stringify(resolve(import.meta.dir, "helpers/serving-seed.ts"))});
       const {runSession} = await import(${JSON.stringify(resolve(import.meta.dir, "../src/ws/run-session.ts"))});
       const backend = makeFakeBackend({id:"offline",startTurn:async ({bridge})=>{calls++;bridge.emit({type:"session_info",sessionId:"sess-ithaca",isNew:true});bridge.emit({type:"result",sessionId:"sess-ithaca",durationMs:1,numTurns:1,isError:false});}});
-      const options = {config:resolveServerConfig({BRAIN_PATH:${JSON.stringify(brain)},DB_PATH:${JSON.stringify(dbPath)},AUTH_MODE:"none",HOST:"127.0.0.1",NODE_ENV:"test",BRAIN_UI_MODEL_DISCOVERY:"0",BRAIN_UI_PRICING_DISCOVERY:"0"}),registry:createStaticBackendRegistry([backend],backend.id)};
+      const options = {config:testServerConfig({brain:${JSON.stringify(brain)},db:${JSON.stringify(dbPath)}}),registry:createStaticBackendRegistry([backend],backend.id)};
       let bootError;
       try { const unexpected = await createFixtureApp(options); await unexpected.close(); }
       catch(error) { bootError = {name:error.name,message:error.message,reason:error.status?.reason,cause:error.cause?.message,sameCause:error.cause===ioFailure,causeInStatus:Object.keys(error.status??{}).includes("cause")}; }

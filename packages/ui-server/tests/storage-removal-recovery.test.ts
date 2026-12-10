@@ -2,10 +2,14 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { storageRemovalFixture } from "./helpers/storage-removal-fixture.js";
+import { until } from "../../../tests/helpers/until";
 const entry = join(import.meta.dir, "fixtures/storage-removal-worker.ts");
 async function reached(marker: string, child: ReturnType<typeof Bun.spawn>) {
-  for (let index = 0; index < 1000 && !existsSync(marker) && child.exitCode === null; index++)
-    await Bun.sleep(5);
+  await until(
+    () => existsSync(marker) || child.exitCode !== null,
+    `child marker ${marker} or exit`,
+    5_000,
+  );
   expect(existsSync(marker), "STORAGE_REMOVAL_REAL_CHILD_BOUNDARY").toBe(true);
 }
 for (const phase of ["after-retain", "after-intent", "after-unlink", "after-ack"])
@@ -74,13 +78,15 @@ test("an actual other-process writer finishes before removal validation while ne
   try {
     await reached(marker, child);
     await f.removal.start("odysseus", id, reviewed.review.fingerprint);
-    for (
-      let i = 0;
-      i < 500 &&
-      !(f.db.query("SELECT count(*) AS n FROM writer_gate_turn_waiters").get() as { n: number }).n;
-      i++
-    )
-      await Bun.sleep(5);
+    await until(
+      () =>
+        Boolean(
+          (f.db.query("SELECT count(*) AS n FROM writer_gate_turn_waiters").get() as { n: number })
+            .n,
+        ),
+      "STORAGE_REMOVAL_QUEUED_EXCLUSIVE",
+      2_500,
+    );
     expect(
       (f.db.query("SELECT count(*) AS n FROM writer_gate_turn_waiters").get() as { n: number }).n,
       "STORAGE_REMOVAL_QUEUED_EXCLUSIVE",

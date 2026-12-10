@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { git } from "../../core/tests/git-fixture";
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { generateSignedCookie } from "hono/cookie";
@@ -35,33 +36,10 @@ test("mounted owner code revert restores files, preserves later work on retry an
     ).toEqual({ id: "fixture-session" });
     const checkout = join(f.brainPath, "workspaces", "argo");
     mkdirSync(checkout, { recursive: true });
-    const git = (...args: string[]) => {
-      const result = Bun.spawnSync(
-        [
-          "git",
-          "-C",
-          checkout,
-          "-c",
-          "user.name=Odysseus",
-          "-c",
-          "user.email=odysseus@ithaca.example",
-          ...args,
-        ],
-        {
-          env: {
-            PATH: "/usr/bin:/bin",
-            HOME: "/nonexistent",
-            GIT_CONFIG_GLOBAL: "/dev/null",
-            GIT_CONFIG_NOSYSTEM: "1",
-          },
-        },
-      );
-      expect(result.exitCode, result.stderr.toString()).toBe(0);
-    };
-    git("init", "-q", "-b", "main");
+    git(checkout, "init", "-q", "-b", "main");
     writeFileSync(join(checkout, "chart.md"), "Ithaca\n");
-    git("add", ".");
-    git("commit", "-qm", "Set sail");
+    git(checkout, "add", ".");
+    git(checkout, "commit", "-qm", "Set sail");
     const journal = f.app.wsHost.journal!;
     await journal.begin(
       "sail",

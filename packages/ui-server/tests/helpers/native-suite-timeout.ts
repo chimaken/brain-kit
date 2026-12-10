@@ -9,7 +9,8 @@ import * as output from "../../../host-runtime/src/server/worker-native-output.j
 import { installNativeHostFixtures } from "./native-host-fixture.js";
 import { installNativeBrainClientFixtures } from "./native-brain-client-fixture.js";
 import { installRegressionScopes, ownClose, ownInvocation } from "./native-suite-cleanup.js";
-import { resolveServerConfig } from "../../src/config/env.js";
+import { testServerConfig } from "./test-config.js";
+import { until } from "../../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../../src/agent/backend.js";
 import { makeFakeBackend } from "./fake-backend.js";
 
@@ -114,14 +115,7 @@ export function registerTimeoutControl(directory: string) {
     observer.mockRestore();
     const backend = makeFakeBackend({ id: "fake" });
     const registry = createStaticBackendRegistry([backend], backend.id);
-    const config = resolveServerConfig({
-      AUTH_MODE: "none",
-      HOST: "127.0.0.1",
-      NODE_ENV: "test",
-      BRAIN_PATH: brain,
-      DB_PATH: ":memory:",
-      BRAIN_UI_PRICING_DISCOVERY: "0",
-    });
+    const config = testServerConfig({ brain, db: ":memory:" });
     for (let index = 0; index < 2; index++) {
       const pending = native.createFixtureApp({ config, registry });
       scope.defer(async () => {
@@ -167,8 +161,7 @@ export function registerTimeoutControl(directory: string) {
       heldTest,
     ]);
     await invocation.child.ready;
-    const end = performance.now() + 5_000;
-    while (!existsSync(checkpoint) && performance.now() < end) await Bun.sleep(10);
+    await until(() => existsSync(checkpoint), "HELD_CHILD_SETUP_CHECKPOINT", 5_000);
     expect(existsSync(checkpoint), "HELD_CHILD_SETUP_CHECKPOINT").toBe(true);
     const receipt = JSON.parse(readFileSync(checkpoint, "utf8"));
     descendant = receipt.pid;
