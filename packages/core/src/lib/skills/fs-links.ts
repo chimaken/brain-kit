@@ -8,7 +8,15 @@
  * NTFS junction, no child process. See sync.ts fidelity notes.
  */
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from "fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+} from "fs";
 import { dirname, isAbsolute, join, resolve } from "path";
 
 /** True when the path exists and is itself a symlink (does not follow). */
@@ -59,7 +67,7 @@ export function makeLink(target: string, link: string, isDir: boolean): boolean 
 }
 
 /** What {@link linkSkillsInto} did, by skill or entry name. */
-export interface LinkSkillsResult {
+interface LinkSkillsResult {
   /** Linked, or re-pointed from an old target, this run. */
   linked: string[];
   /** Symlinks in the directory that name no wanted skill, removed. */
@@ -76,7 +84,10 @@ export interface LinkSkillsResult {
  * a real file or directory at the path is never clobbered, and any other
  * symlink in `dir` is pruned. Real directories are never touched.
  */
-export function linkSkillsInto(dir: string, entries: { name: string; target: string }[]): LinkSkillsResult {
+export function linkSkillsInto(
+  dir: string,
+  entries: { name: string; target: string }[],
+): LinkSkillsResult {
   const result: LinkSkillsResult = { linked: [], pruned: [], skipped: [], failed: [] };
   mkdirSync(dir, { recursive: true });
 

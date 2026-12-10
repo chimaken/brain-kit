@@ -132,7 +132,7 @@ on, links to or describes them.
   (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`).
   `bun run lint` checks every citation under `docs/` on every PR: the file must
   exist and contain the anchor, and a `path:line` into a live file fails
-  (`bun scripts/check-citations.ts --write` converts one whose anchor is still
+  (`bun scripts/checks/check-citations.ts --write` converts one whose anchor is still
   there). Historical evidence is a GitHub permalink pinned to a full
   40-character commit SHA. The rules are in
   [docs/decisions/README.md](docs/decisions/README.md#citing-code)
@@ -189,7 +189,7 @@ write one, and which kind of test proves which claim:
   the [fast lane](docs/decisions/ci-utility.md#fast-lane-outside-the-core-packages)
   instead of ready confirmation. A PR touching any of them needs a
   [recorded independent review](docs/decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)
-  before `integrate.ts confirm` will proceed.
+  before the merge workflow (`.github/workflows/merge.yml`) will merge it.
   Subsequent pushes need a new confirmation request; every selected job must pass, and
   missing, cancelled or unexpectedly skipped jobs are not green. Policy:
   [the CI decision](docs/decisions/ci-utility.md) and

@@ -36,6 +36,9 @@ test("setting one field leaves the rest of the frontmatter byte-identical", asyn
     setSystemTime();
   }
   expect(readFileSync(join(brain.root, "notes/demo.md"), "utf8")).toBe(
-    SOURCE.replace("status: active", "status: draft").replace("updated: 2026-01-05", "updated: 2026-07-12")
+    SOURCE.replace("status: active", "status: draft").replace(
+      "updated: 2026-01-05",
+      "updated: 2026-07-12",
+    ),
   );
 });

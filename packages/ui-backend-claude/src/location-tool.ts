@@ -8,7 +8,11 @@ import {
   type LocationFix,
   type ReverseGeocodeConfig,
 } from "@schlessera/brain-ui-sdk/server";
-import { BRIDGE_TOOL_POSTURE, handleGetCurrentLocation, type LocationHandlerOptions } from "@schlessera/brain-ui-sdk/server";
+import {
+  BRIDGE_TOOL_POSTURE,
+  handleGetCurrentLocation,
+  type LocationHandlerOptions,
+} from "@schlessera/brain-ui-sdk/server";
 
 import { resolveEnv } from "./config/env.js";
 
@@ -30,10 +34,7 @@ export interface LocationToolOptions {
   reverseGeocode?: LocationHandlerOptions["reverseGeocode"];
 }
 
-export function createLocationTool(
-  handler: LocationHandler,
-  options: LocationToolOptions = {}
-) {
+export function createLocationTool(handler: LocationHandler, options: LocationToolOptions = {}) {
   return tool(
     SHARED_TOOL_NAME,
     GET_CURRENT_LOCATION_DESCRIPTION,
@@ -46,12 +47,9 @@ export function createLocationTool(
           { getLocation: handler } as BackendBridge,
           {
             reverseGeocodeConfig:
-              options.reverseGeocodeConfig ??
-              resolveLocationReverseGeocodeConfig(),
-            ...(options.reverseGeocode
-              ? { reverseGeocode: options.reverseGeocode }
-              : {}),
-          }
+              options.reverseGeocodeConfig ?? resolveLocationReverseGeocodeConfig(),
+            ...(options.reverseGeocode ? { reverseGeocode: options.reverseGeocode } : {}),
+          },
         );
         return {
           content: [{ type: "text" as const, text: JSON.stringify(payload) }],
@@ -61,23 +59,17 @@ export function createLocationTool(
           content: [
             {
               type: "text" as const,
-              text:
-                err instanceof Error
-                  ? err.message
-                  : "get_current_location failed",
+              text: err instanceof Error ? err.message : "get_current_location failed",
             },
           ],
           isError: true,
         };
       }
-    }
+    },
   );
 }
 
 export { GET_CURRENT_LOCATION_DESCRIPTION, GET_CURRENT_LOCATION_INPUT_SCHEMA };
 
 /** The exact MCP-prefixed tool name Claude sees in the stream. */
-export const GET_LOCATION_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(
-  SHARED_TOOL_NAME,
-  "claude"
-);
+export const GET_LOCATION_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(SHARED_TOOL_NAME, "claude");

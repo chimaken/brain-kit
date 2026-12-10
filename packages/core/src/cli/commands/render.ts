@@ -7,7 +7,12 @@ import {
   lintDocument,
   type RenderContentType,
 } from "@schlessera/brain-render-template";
-import { allowHostProblem, documentTitle, isFullDocument, prepareStaticDocument } from "@schlessera/brain-render-template/internal";
+import {
+  allowHostProblem,
+  documentTitle,
+  isFullDocument,
+  prepareStaticDocument,
+} from "@schlessera/brain-render-template/internal";
 import { DOCUMENT_KINDS, readSkeleton, resolveKind } from "@schlessera/brain-render-template/kinds";
 
 import { collectModuleRenderers } from "../../lib/module-renderers.js";
@@ -108,7 +113,11 @@ async function readStdin(): Promise<string> {
  * `(?![A-Za-z])` keeps `/Type /Pages` tree nodes out of the count.
  */
 export function countPdfPages(pdf: Uint8Array): number {
-  return Buffer.from(pdf).toString("latin1").match(/\/Type\s*\/Page(?![A-Za-z])/g)?.length ?? 0;
+  return (
+    Buffer.from(pdf)
+      .toString("latin1")
+      .match(/\/Type\s*\/Page(?![A-Za-z])/g)?.length ?? 0
+  );
 }
 
 function kindsTable(): string {
@@ -132,21 +141,22 @@ function blocksText(names: string[]): string {
   const unknown = names.filter((n) => !DOCUMENT_BLOCKS.some((b) => b.name === n));
   if (unknown.length > 0) {
     throw new UsageError(
-      `Unknown block: ${unknown.join(", ")}. Blocks: ${DOCUMENT_BLOCKS.map((b) => b.name).join(", ")}`
+      `Unknown block: ${unknown.join(", ")}. Blocks: ${DOCUMENT_BLOCKS.map((b) => b.name).join(", ")}`,
     );
   }
-  const chosen = names.length ? DOCUMENT_BLOCKS.filter((b) => names.includes(b.name)) : DOCUMENT_BLOCKS;
+  const chosen = names.length
+    ? DOCUMENT_BLOCKS.filter((b) => names.includes(b.name))
+    : DOCUMENT_BLOCKS;
   const header = names.length
     ? []
     : [
-        "Switches on <body>: data-accent=\"amber|teal|blue|purple|graphite\", class=\"doc--editorial\" (serif display), class=\"doc--compact\" (tighter).",
+        'Switches on <body>: data-accent="amber|teal|blue|purple|graphite", class="doc--editorial" (serif display), class="doc--compact" (tighter).',
         "One opener at most, as the first element in <body>. Blocks keep together across pages; long lists and tables split only between items. Columns stack under 600px.",
         "",
       ];
-  return [
-    ...header,
-    ...chosen.map((b) => `## ${b.name} (${b.group})\n${b.use}\n${b.html}\n`),
-  ].join("\n");
+  return [...header, ...chosen.map((b) => `## ${b.name} (${b.group})\n${b.use}\n${b.html}\n`)].join(
+    "\n",
+  );
 }
 
 /**
@@ -170,17 +180,29 @@ function runReference(pos: string[], flags: Record<string, string | boolean>, js
     emit(
       json,
       {
-        kinds: DOCUMENT_KINDS.map(({ name, aliases, label, use, opener, blocks, accent, switches, format }) => ({
-          name, aliases, label, use, opener, blocks, accent, switches, format,
-        })),
+        kinds: DOCUMENT_KINDS.map(
+          ({ name, aliases, label, use, opener, blocks, accent, switches, format }) => ({
+            name,
+            aliases,
+            label,
+            use,
+            opener,
+            blocks,
+            accent,
+            switches,
+            format,
+          }),
+        ),
       },
-      () => console.log(kindsTable())
+      () => console.log(kindsTable()),
     );
     return;
   }
   const kind = resolveKind(name);
   if (!kind) {
-    throw new UsageError(`Unknown kind "${name}". Kinds: ${DOCUMENT_KINDS.map((k) => k.name).join(", ")}`);
+    throw new UsageError(
+      `Unknown kind "${name}". Kinds: ${DOCUMENT_KINDS.map((k) => k.name).join(", ")}`,
+    );
   }
   if (flags.scaffold !== true) {
     throw new UsageError(`--kind ${kind.name} needs --scaffold to print its skeleton`);
@@ -196,7 +218,8 @@ export function validateRenderInput(args: string[], root: string): void {
   const { args: pos, flags } = parseArgs(args);
   if (flags.kind !== undefined || flags.blocks === true) return;
   const input = pos[0] && brainRelativeArgument(root, pos[0]);
-  if (!input) throw new UsageError("Usage: brain render <path|-> [--format pdf|png|html] [--out <path>]");
+  if (!input)
+    throw new UsageError("Usage: brain render <path|-> [--format pdf|png|html] [--out <path>]");
   if (input === "-") return;
   const abs = resolveWritable(root, input);
   if (!abs) throw new UsageError(`Path is not inside the brain: ${input}`);
@@ -261,7 +284,8 @@ export const renderCommand: CoreCommand = {
       (fromStdin ? undefined : sourceLabel);
 
     // --- resolve the output path
-    const outFlag = typeof flags.out === "string" ? brainRelativeArgument(root, flags.out) : undefined;
+    const outFlag =
+      typeof flags.out === "string" ? brainRelativeArgument(root, flags.out) : undefined;
     if (outFlag && flags.scratch === true) {
       throw new UsageError("--out and --scratch are exclusive");
     }
@@ -271,7 +295,10 @@ export const renderCommand: CoreCommand = {
     // two renders must never replace each other under a link already shared.
     const toScratch = flags.scratch === true || (!outFlag && fromStdin);
     const outRel = toScratch
-      ? join(SCRATCH_DIR, scratchName(fromStdin ? "render" : basename(input).replace(/\.[^.]+$/, ""), format))
+      ? join(
+          SCRATCH_DIR,
+          scratchName(fromStdin ? "render" : basename(input).replace(/\.[^.]+$/, ""), format),
+        )
       : (outFlag ?? input.replace(/\.[^./\\]+$/, "") + "." + format);
     const outAbs = resolveWritable(root, outRel);
     if (!outAbs) {
@@ -308,35 +335,65 @@ export const renderCommand: CoreCommand = {
     }
 
     // A complete HTML document keeps its own <title>, and the envelope says so.
-    const ownTitle = contentType === "html" && isFullDocument(content) ? documentTitle(content) : undefined;
+    const ownTitle =
+      contentType === "html" && isFullDocument(content) ? documentTitle(content) : undefined;
     const runningTitle = flags["no-running-title"] === true ? false : undefined;
 
     const declarations = collectModuleRenderers(cli.brain.modules);
     const entries = new Map<string, Promise<{ toStatic?: unknown; needsBrowser?: unknown }>>();
-    const prepared = await prepareStaticDocument({ content, contentType, title, allowHosts, runningTitle }, {
-      path: fromStdin ? undefined : sourceLabel,
-      rendererFor: async (language) => {
-        const declaration = declarations.find((entry) => entry.static && entry.fences?.includes(language));
-        if (!declaration?.static) return null;
-        const mod = cli.brain.modules.find((mod) => mod.manifest.name === declaration.module)!;
-        let entry = entries.get(declaration.static);
-        if (!entry) { entry = import(Bun.resolveSync(declaration.static, mod.dir)); entries.set(declaration.static, entry); }
-        const loaded = await entry;
-        if (typeof loaded.toStatic !== "function") throw new Error("missing named export toStatic");
-        return { needsBrowser: loaded.needsBrowser === true, toStatic: loaded.toStatic as (source: string, options: { theme: "print"; path?: string }) => Promise<string> };
+    const prepared = await prepareStaticDocument(
+      { content, contentType, title, allowHosts, runningTitle },
+      {
+        path: fromStdin ? undefined : sourceLabel,
+        rendererFor: async (language) => {
+          const declaration = declarations.find(
+            (entry) => entry.static && entry.fences?.includes(language),
+          );
+          if (!declaration?.static) return null;
+          const mod = cli.brain.modules.find((mod) => mod.manifest.name === declaration.module)!;
+          let entry = entries.get(declaration.static);
+          if (!entry) {
+            entry = import(Bun.resolveSync(declaration.static, mod.dir));
+            entries.set(declaration.static, entry);
+          }
+          const loaded = await entry;
+          if (typeof loaded.toStatic !== "function")
+            throw new Error("missing named export toStatic");
+          return {
+            needsBrowser: loaded.needsBrowser === true,
+            toStatic: loaded.toStatic as (
+              source: string,
+              options: { theme: "print"; path?: string },
+            ) => Promise<string>,
+          };
+        },
+        localSvg: async (source) => {
+          if (!/\.svg$/i.test(source) || /^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(source)) return null;
+          let decoded: string;
+          try {
+            decoded = decodeURIComponent(source);
+          } catch {
+            return null;
+          }
+          const image = resolveWritable(root, join(fromStdin ? "." : dirname(input), decoded));
+          if (!image) return null;
+          let svg: string;
+          try {
+            if (!statSync(image).isFile()) return null;
+            svg = readFileSync(image, "utf8");
+          } catch {
+            return null;
+          }
+          if (
+            lintDocument(buildHtmlDocument({ content: svg, contentType: "html" })).some((warning) =>
+              ["script", "network-resource", "remote-image"].includes(warning.code),
+            )
+          )
+            return null;
+          return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+        },
       },
-      localSvg: async (source) => {
-        if (!/\.svg$/i.test(source) || /^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(source)) return null;
-        let decoded: string;
-        try { decoded = decodeURIComponent(source); } catch { return null; }
-        const image = resolveWritable(root, join(fromStdin ? "." : dirname(input), decoded));
-        if (!image) return null;
-        let svg: string;
-        try { if (!statSync(image).isFile()) return null; svg = readFileSync(image, "utf8"); } catch { return null; }
-        if (lintDocument(buildHtmlDocument({ content: svg, contentType: "html" })).some((warning) => ["script", "network-resource", "remote-image"].includes(warning.code))) return null;
-        return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
-      },
-    });
+    );
     const { html } = prepared;
     const warnings = prepared.warnings.map((w) => w.message);
 
@@ -407,16 +464,21 @@ export const renderCommand: CoreCommand = {
         warnings,
       },
       () => {
-        const size = pages === null ? formatBytes(bytes) : `${pages} page${pages === 1 ? "" : "s"}, ${formatBytes(bytes)}`;
+        const size =
+          pages === null
+            ? formatBytes(bytes)
+            : `${pages} page${pages === 1 ? "" : "s"}, ${formatBytes(bytes)}`;
         console.log(`Rendered ${sourceLabel} → ${outputRel} (${format}, ${size})`);
         if (scratchOutput) {
-          console.log("  in the scratch area: openable in the UI, never committed, pruned after 7 days");
+          console.log(
+            "  in the scratch area: openable in the UI, never committed, pruned after 7 days",
+          );
         }
         if (allowHosts.length > 0) {
           console.log(`  Images allowed from: ${allowHosts.join(", ")}`);
         }
         for (const warning of warnings) console.log(`  warning: ${warning}`);
-      }
+      },
     );
   },
 };

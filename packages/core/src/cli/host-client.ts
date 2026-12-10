@@ -17,9 +17,20 @@ export class HostResponseTooLargeError extends Error {}
 /** Normalize `--server`; throws UsageError. HTTP is allowed only on loopback. */
 export function serverOrigin(value: string): string {
   let url: URL;
-  try { url = new URL(value); } catch { throw new UsageError("--server must be an HTTP(S) origin"); }
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
-      url.pathname !== "/" || url.search || url.hash) throw new UsageError("--server must be an HTTP(S) origin without credentials, path or query");
+  try {
+    url = new URL(value);
+  } catch {
+    throw new UsageError("--server must be an HTTP(S) origin");
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  )
+    throw new UsageError("--server must be an HTTP(S) origin without credentials, path or query");
   if (url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
     throw new UsageError("Host credentials require HTTPS; HTTP is allowed only on loopback");
   }
@@ -35,13 +46,17 @@ export async function credentialCookie(path: string, audience: string): Promise<
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > 4096 || (info.mode & 0o077) !== 0) throw new Error("Invalid credential file");
+    if (!info.isFile() || info.size > 4096 || (info.mode & 0o077) !== 0)
+      throw new Error("Invalid credential file");
     const parsed = credentialSchema.parse(JSON.parse(await file.readFile("utf8")));
     if (serverOrigin(parsed.server) !== audience) throw new Error("Wrong credential audience");
     const cookie = decodeURIComponent(parsed.cookie);
-    if (!/^[A-Za-z0-9_-]{22}\.[A-Za-z0-9+/]{43}=$/.test(cookie)) throw new Error("Invalid credential");
+    if (!/^[A-Za-z0-9_-]{22}\.[A-Za-z0-9+/]{43}=$/.test(cookie))
+      throw new Error("Invalid credential");
     return `brain_ui_session=${encodeURIComponent(cookie)}`;
-  } finally { await file.close(); }
+  } finally {
+    await file.close();
+  }
 }
 
 /** Read and parse a JSON response, refusing more than `maxBytes`. */
@@ -60,11 +75,17 @@ export async function readBoundedJson(response: Response, maxBytes: number): Pro
       text += decoder.decode(value, { stream: true });
     }
     return JSON.parse(text + decoder.decode());
-  } finally { await reader.cancel().catch(() => {}); }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 
 /** One request with the shared rules: manual redirects, 10-second timeout. */
-export function hostFetch(origin: string, path: string, init: { method: "GET" | "POST"; cookie?: string; body?: unknown }): Promise<Response> {
+export function hostFetch(
+  origin: string,
+  path: string,
+  init: { method: "GET" | "POST"; cookie?: string; body?: unknown },
+): Promise<Response> {
   return fetch(`${origin}${path}`, {
     method: init.method,
     redirect: "manual",

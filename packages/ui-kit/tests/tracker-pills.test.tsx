@@ -21,7 +21,9 @@ import { trackerEveryAction, trackerMixed, trackerTwenty } from "../fixtures/tra
 
 function draw(events: readonly TrackerEvent[], expanded?: boolean): Document {
   const { document } = new Window();
-  document.body.innerHTML = renderToStaticMarkup(<TrackerPillList events={events} expanded={expanded} />);
+  document.body.innerHTML = renderToStaticMarkup(
+    <TrackerPillList events={events} expanded={expanded} />,
+  );
   return document as unknown as Document;
 }
 
@@ -34,7 +36,11 @@ describe("trackerItem: identity comes from the url alone", () => {
       github: { repo: "ithaca/hall", number: 12, type: "issue" },
     });
     const pull = trackerItem("https://github.com/ithaca/pylos-voyage/pull/21/files?w=1#diff");
-    expect(pull.ok && pull.github).toEqual({ repo: "ithaca/pylos-voyage", number: 21, type: "pull" });
+    expect(pull.ok && pull.github).toEqual({
+      repo: "ithaca/pylos-voyage",
+      number: 21,
+      type: "pull",
+    });
   });
 
   test("anything that is not exactly that shape yields the host and nothing else", () => {
@@ -81,7 +87,12 @@ describe("trackerTone: the approved table", () => {
       ["reviewed", "commented", "neutral"],
       ["reviewed", undefined, "neutral"],
     ];
-    for (const [action, qualifier, tone] of table) expect([action, qualifier, trackerTone(action, qualifier)]).toEqual([action, qualifier, tone]);
+    for (const [action, qualifier, tone] of table)
+      expect([action, qualifier, trackerTone(action, qualifier)]).toEqual([
+        action,
+        qualifier,
+        tone,
+      ]);
   });
 
   test("each pill carries its tone and prints its action as a word", () => {
@@ -125,7 +136,10 @@ describe("runs", () => {
   test("a run header names the derived host and repository, and labels its list", () => {
     const doc = draw(trackerMixed);
     const headers = [...doc.querySelectorAll("[data-tracker-run]")];
-    expect(headers.map((h) => h.textContent)).toEqual(["github.com · ithaca/hall", "tracker.ogygia-shipyard.example"]);
+    expect(headers.map((h) => h.textContent)).toEqual([
+      "github.com · ithaca/hall",
+      "tracker.ogygia-shipyard.example",
+    ]);
     for (const header of headers) {
       expect(doc.querySelector(`ul[aria-labelledby="${header.id}"]`)).not.toBeNull();
     }
@@ -144,7 +158,11 @@ describe("a pill", () => {
     ]);
     for (const a of anchors) {
       expect(a.getAttribute("target")).toBe("_blank");
-      expect(a.getAttribute("rel")!.split(" ").sort()).toEqual(["nofollow", "noopener", "noreferrer"]);
+      expect(a.getAttribute("rel")!.split(" ").sort()).toEqual([
+        "nofollow",
+        "noopener",
+        "noreferrer",
+      ]);
       expect(a.getAttribute("referrerpolicy")).toBe("no-referrer");
       expect(a.querySelector("[data-tracker-open]")!.textContent).toBe("↗");
     }
@@ -152,7 +170,9 @@ describe("a pill", () => {
 
   test("prints `#n` for an issue, `PR n` for a pull request, and no number off GitHub", () => {
     const doc = draw(trackerMixed);
-    const numbers = [...doc.querySelectorAll("a")].map((a) => a.querySelector("[data-tracker-number]")?.textContent ?? null);
+    const numbers = [...doc.querySelectorAll("a")].map(
+      (a) => a.querySelector("[data-tracker-number]")?.textContent ?? null,
+    );
     expect(numbers).toEqual(["#12", "PR 21", "#9", null]);
   });
 
@@ -174,11 +194,20 @@ describe("a pill", () => {
   });
 
   test("carries the whole qualifier in its name when the drawn one is cut", () => {
-    const doc = draw([{ url: "https://github.com/ithaca/hall/pull/23", action: "reviewed", qualifier: "changes requested", title: "Bar the hall doors" }]);
+    const doc = draw([
+      {
+        url: "https://github.com/ithaca/hall/pull/23",
+        action: "reviewed",
+        qualifier: "changes requested",
+        title: "Bar the hall doors",
+      },
+    ]);
     expect(doc.querySelector("a")!.getAttribute("aria-label")).toBe(
-      "Open pull request ithaca/hall 23 on github.com, reviewed, changes requested"
+      "Open pull request ithaca/hall 23 on github.com, reviewed, changes requested",
     );
-    expect(doc.querySelector("[data-tracker-action]")!.textContent).toBe("reviewed changes requeste…");
+    expect(doc.querySelector("[data-tracker-action]")!.textContent).toBe(
+      "reviewed changes requeste…",
+    );
   });
 });
 
@@ -189,7 +218,9 @@ describe("the withheld pill", () => {
     expect(withheld.querySelector("a, [tabindex], button")).toBeNull();
     expect(withheld.querySelector("[data-tracker-open]")).toBeNull();
     expect(withheld.textContent).toContain("withheld");
-    expect(withheld.textContent).toContain("Withheld link, address refused. Title by the brain: Raft repair estimate");
+    expect(withheld.textContent).toContain(
+      "Withheld link, address refused. Title by the brain: Raft repair estimate",
+    );
     expect(doc.body.textContent).not.toContain("odysseus:nobody");
     expect([...doc.querySelectorAll("[data-tracker-refusal]")].map((p) => p.textContent)).toEqual([
       "1 address withheld: the address carries a sign-in name or password.",
@@ -201,9 +232,11 @@ describe("the list", () => {
   test("states its count and always carries the honesty line", () => {
     for (const events of [trackerMixed, trackerEveryAction.slice(0, 1)]) {
       const doc = draw(events);
-      expect(doc.querySelector("section")!.getAttribute("aria-label")).toBe(`Tracker changes, ${events.length}`);
+      expect(doc.querySelector("section")!.getAttribute("aria-label")).toBe(
+        `Tracker changes, ${events.length}`,
+      );
       expect(doc.querySelector("[data-tracker-honesty]")!.textContent).toBe(
-        "Changes as reported by the brain · tracker not checked"
+        "Changes as reported by the brain · tracker not checked",
       );
     }
     expect(draw(trackerEveryAction.slice(0, 1)).body.textContent).toContain("Tracker · 1 change");

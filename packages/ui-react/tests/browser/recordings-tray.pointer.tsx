@@ -21,7 +21,7 @@ import { deepgramDiscovery } from "../fixtures/dictation-discovery.js";
 // capture, focus, and axe proof stay 1x in `recordings-tray.offline.tsx` (`ui-react-layout`).
 
 const TEXT = "Ask Penelope whether the loom order arrived.";
-const wait = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
+const wait = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 let styles: HTMLStyleElement;
 let outerViewport: { width: number; height: number } | undefined;
 
@@ -51,7 +51,9 @@ async function settled() {
       () =>
         document
           .getAnimations()
-          .some(a => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity),
+          .some(
+            (a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity,
+          ),
       { message: "entrances settled" },
     )
     .toBe(false);
@@ -71,13 +73,15 @@ async function tap(el: Element) {
 
 function button(host: HTMLElement, name: string) {
   return [...host.querySelectorAll<HTMLElement>("button,[role=button]")].find(
-    el => el.getClientRects().length > 0 && (el.getAttribute("aria-label") ?? el.textContent ?? "").includes(name),
+    (el) =>
+      el.getClientRects().length > 0 &&
+      (el.getAttribute("aria-label") ?? el.textContent ?? "").includes(name),
   )!;
 }
 
 function fixture(ctx: TestContext) {
   const net = installFaultNetwork({
-    routes: url =>
+    routes: (url) =>
       url.pathname.endsWith("/sessions") ? Response.json({ sessions: [] }) : Response.json({}),
   });
   const root = createBrainUiRoot({ storage: null, request: net.request });
@@ -146,7 +150,7 @@ function fixture(ctx: TestContext) {
   ) => {
     await navigator.locks.request("brain-ui:recording", async () => {});
     const sink = root.recordings!.sink();
-    const previous = new Set((await root.recordings!.list("account:odysseus")).map(r => r.id));
+    const previous = new Set((await root.recordings!.list("account:odysseus")).map((r) => r.id));
     const clock = vi.spyOn(Date, "now").mockReturnValue(new Date(timestamp).getTime());
     await sink.begin!({ mimeType: "audio/webm;codecs=opus" });
     clock.mockRestore();
@@ -157,7 +161,7 @@ function fixture(ctx: TestContext) {
       data: new Blob([new Uint8Array(generateWav(AUDIO_FIXTURES.note10s))], { type: "audio/wav" }),
     });
     await sink.end!(state === "interrupted" ? "interrupted" : "user");
-    const row = (await root.recordings!.list("account:odysseus")).find(r => !previous.has(r.id))!;
+    const row = (await root.recordings!.list("account:odysseus")).find((r) => !previous.has(r.id))!;
     const { partition: _, ...index } = row;
     await partitions.open(row.partition).put(`recording:index:${row.id}`, {
       ...index,
@@ -176,7 +180,7 @@ function fixture(ctx: TestContext) {
 }
 
 for (const width of [320, 390, 900, 1280]) {
-  test(`tray pointer targets, coarse wrapped row gap, and native retry/discard tap at ${width}px`, async ctx => {
+  test(`tray pointer targets, coarse wrapped row gap, and native retry/discard tap at ${width}px`, async (ctx) => {
     const mode = inject("railPointer");
     const coarse = mode !== "fine";
     expect(matchMedia("(any-pointer: coarse)").matches).toBe(coarse);
@@ -206,7 +210,9 @@ for (const width of [320, 390, 900, 1280]) {
     // Expand tray via real pointer / rankTap.
     await tap(c.host.querySelector("[data-recordings-tray] button")!);
     await expect
-      .poll(() => c.host.querySelector("[data-recordings-tray] button")?.getAttribute("aria-expanded"))
+      .poll(() =>
+        c.host.querySelector("[data-recordings-tray] button")?.getAttribute("aria-expanded"),
+      )
       .toBe("true");
     await settled();
 
@@ -215,12 +221,19 @@ for (const width of [320, 390, 900, 1280]) {
     // `[data-recordings-tray]` (tray toggle, interrupted row + delete confirm, and
     // transcript-ready row) meets the 44px touch floor and `.bk-hit` edge ownership,
     // and wrapped action rows honor `any-pointer-coarse:gap-y-4`.
-    const interruptedNode = c.host.querySelector<HTMLElement>(`[data-recording-focus="${interruptedRow.id}"]`)!;
+    const interruptedNode = c.host.querySelector<HTMLElement>(
+      `[data-recording-focus="${interruptedRow.id}"]`,
+    )!;
     const readyNode = c.host.querySelector<HTMLElement>(`[data-recording-focus="${readyRow.id}"]`)!;
     await tap(button(interruptedNode, "Discard recording"));
     await settled();
-    const interruptedDeleteGroup = interruptedNode.querySelector<HTMLElement>('[role="group"][aria-label^="Delete "]')!;
-    expect(interruptedDeleteGroup, "native tap opens interrupted-row Discard confirmation").not.toBeNull();
+    const interruptedDeleteGroup = interruptedNode.querySelector<HTMLElement>(
+      '[role="group"][aria-label^="Delete "]',
+    )!;
+    expect(
+      interruptedDeleteGroup,
+      "native tap opens interrupted-row Discard confirmation",
+    ).not.toBeNull();
     expect(
       getComputedStyle(interruptedDeleteGroup.querySelector<HTMLElement>(".flex-wrap")!).rowGap,
       "interrupted delete confirm row uses any-pointer-coarse:gap-y-4",
@@ -228,7 +241,10 @@ for (const width of [320, 390, 900, 1280]) {
     for (const el of c.host.querySelectorAll<HTMLElement>(
       "[data-recordings-tray] button,[data-recordings-tray] [role=button]",
     )) {
-      expect(touchFloor(el), `44px tray target (interrupted confirm open): ${describeHit(el)}`).toBe("met");
+      expect(
+        touchFloor(el),
+        `44px tray target (interrupted confirm open): ${describeHit(el)}`,
+      ).toBe("met");
     }
     await tap(button(interruptedDeleteGroup, "Keep"));
     await settled();
@@ -250,16 +266,21 @@ for (const width of [320, 390, 900, 1280]) {
     // Exercise Discard confirmation -> Keep -> Discard -> Delete on the ready row via native tap.
     await tap(button(readyNode, "Discard recording"));
     await settled();
-    const deleteGroup = readyNode.querySelector<HTMLElement>('[role="group"][aria-label^="Delete "]')!;
+    const deleteGroup = readyNode.querySelector<HTMLElement>(
+      '[role="group"][aria-label^="Delete "]',
+    )!;
     expect(deleteGroup, "native tap opens Discard confirmation").not.toBeNull();
     const deleteActions = deleteGroup.querySelector<HTMLElement>(".flex-wrap")!;
-    expect(getComputedStyle(deleteActions).rowGap, "delete confirm row uses any-pointer-coarse:gap-y-4").toBe(
-      coarse ? "16px" : "8px",
-    );
+    expect(
+      getComputedStyle(deleteActions).rowGap,
+      "delete confirm row uses any-pointer-coarse:gap-y-4",
+    ).toBe(coarse ? "16px" : "8px");
     for (const el of c.host.querySelectorAll<HTMLElement>(
       "[data-recordings-tray] button,[data-recordings-tray] [role=button]",
     )) {
-      expect(touchFloor(el), `44px tray target (ready confirm open): ${describeHit(el)}`).toBe("met");
+      expect(touchFloor(el), `44px tray target (ready confirm open): ${describeHit(el)}`).toBe(
+        "met",
+      );
     }
     await tap(button(deleteGroup, "Keep"));
     await settled();
@@ -268,7 +289,9 @@ for (const width of [320, 390, 900, 1280]) {
     await tap(button(readyNode, "Discard recording"));
     await settled();
     await tap(button(readyNode, "Delete recording"));
-    await expect.poll(() => c.host.querySelector(`[data-recording-focus="${readyRow.id}"]`)).toBeNull();
+    await expect
+      .poll(() => c.host.querySelector(`[data-recording-focus="${readyRow.id}"]`))
+      .toBeNull();
 
     // Enable dictation discovery to verify native Retry tap and Upload confirmation's
     // `any-pointer-coarse:gap-y-4` row separation (vertical `.bk-hit` overlap between
@@ -281,17 +304,20 @@ for (const width of [320, 390, 900, 1280]) {
     await expect.poll(() => button(interruptedNode, "Retry transcription of")).toBeTruthy();
     await tap(button(interruptedNode, "Retry transcription of"));
     await settled();
-    const uploadGroup = interruptedNode.querySelector<HTMLElement>('[role="group"][aria-label^="Upload "]')!;
+    const uploadGroup = interruptedNode.querySelector<HTMLElement>(
+      '[role="group"][aria-label^="Upload "]',
+    )!;
     expect(uploadGroup, "native tap opens Retry upload confirmation").not.toBeNull();
     const uploadActions = uploadGroup.querySelector<HTMLElement>(".flex-wrap")!;
-    expect(getComputedStyle(uploadActions).rowGap, "upload confirm row uses any-pointer-coarse:gap-y-4").toBe(
-      coarse ? "16px" : "8px",
-    );
+    expect(
+      getComputedStyle(uploadActions).rowGap,
+      "upload confirm row uses any-pointer-coarse:gap-y-4",
+    ).toBe(coarse ? "16px" : "8px");
     await tap(button(uploadGroup, "Cancel"));
     await settled();
   });
 
-  test(`local recording sheet pointer targets, coarse row gap, and native tap at ${width}px`, async ctx => {
+  test(`local recording sheet pointer targets, coarse row gap, and native tap at ${width}px`, async (ctx) => {
     const coarse = inject("railPointer") !== "fine";
     await sizeViewport(width, 900);
     expect(window.innerWidth, "actual sheet cell width").toBe(width);
@@ -318,9 +344,10 @@ for (const width of [320, 390, 900, 1280]) {
 
     const sheet = c.host.querySelector<HTMLElement>("[data-local-recording-sheet]")!;
     const mainRow = sheet.querySelector<HTMLElement>(".flex-wrap")!;
-    expect(getComputedStyle(mainRow).rowGap, "sheet action row uses any-pointer-coarse:gap-y-4").toBe(
-      coarse ? "16px" : "8px",
-    );
+    expect(
+      getComputedStyle(mainRow).rowGap,
+      "sheet action row uses any-pointer-coarse:gap-y-4",
+    ).toBe(coarse ? "16px" : "8px");
     for (const control of sheet.querySelectorAll<HTMLElement>("button,[role=button]")) {
       expect(touchFloor(control), `44px sheet target: ${describeHit(control)}`).toBe("met");
     }
@@ -328,9 +355,10 @@ for (const width of [320, 390, 900, 1280]) {
     await tap(button(sheet, "Discard"));
     await settled();
     const confirmRow = sheet.querySelector<HTMLElement>(".flex-wrap")!;
-    expect(getComputedStyle(confirmRow).rowGap, "sheet confirm row uses any-pointer-coarse:gap-y-4").toBe(
-      coarse ? "16px" : "8px",
-    );
+    expect(
+      getComputedStyle(confirmRow).rowGap,
+      "sheet confirm row uses any-pointer-coarse:gap-y-4",
+    ).toBe(coarse ? "16px" : "8px");
     for (const control of sheet.querySelectorAll<HTMLElement>("button,[role=button]")) {
       expect(touchFloor(control), `44px sheet confirm target: ${describeHit(control)}`).toBe("met");
     }

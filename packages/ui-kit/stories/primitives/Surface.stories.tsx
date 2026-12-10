@@ -22,7 +22,14 @@ const meta = preview.meta({
   title: "Primitives/Surface",
   component: Surface,
   decorators: [stage],
-  args: { label: "Route home", meta: "3 legs", emphasis: "hairline", pad: 12, radius: 14, children: body },
+  args: {
+    label: "Route home",
+    meta: "3 legs",
+    emphasis: "hairline",
+    pad: 12,
+    radius: 14,
+    children: body,
+  },
   argTypes: {
     tone: { control: "select", options: TONES },
     emphasis: { control: "select", options: EMPHASIS },
@@ -61,7 +68,13 @@ export const NeedsDecision = Default.extend({
 
 /** dashed: stale, or an unverified premise. */
 export const Unverified = Default.extend({
-  args: { emphasis: "dashed", tone: "gold", label: "Oracle at Aeaea", meta: "unverified", labelIcon: "unverified" },
+  args: {
+    emphasis: "dashed",
+    tone: "gold",
+    label: "Oracle at Aeaea",
+    meta: "unverified",
+    labelIcon: "unverified",
+  },
 });
 
 /** No label at all: the header row disappears and the body takes the full pad. */
@@ -154,9 +167,9 @@ export const Operable = Default.extend({
 
     // Hover is the tone one step up, in the tone's OWN hue. Neutral has no hue
     // to step, so it resolves to `raised` — D20's literal value.
-    await expect(canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg")).toBe(
-      "var(--bk-surface-hover-tint-neutral)",
-    );
+    await expect(
+      canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg"),
+    ).toBe("var(--bk-surface-hover-tint-neutral)");
   },
 });
 
@@ -165,9 +178,9 @@ export const Operable = Default.extend({
 export const OperableToned = Operable.extend({
   args: { tone: "amber", tint: true },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg")).toBe(
-      "var(--bk-surface-hover-tint-amber)",
-    );
+    await expect(
+      canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg"),
+    ).toBe("var(--bk-surface-hover-tint-amber)");
   },
 });
 

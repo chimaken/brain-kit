@@ -60,8 +60,6 @@ import {
 // The walker the `turn_temp` bridge tool uses lives in the SDK with that tool
 // (#5256); these names keep their home here for the host's own callers.
 export {
-  linkedTurnTempPaths,
-  linkTarget,
   purgeTurnTemp,
   TURN_TEMP_ROOT,
   TURN_TEMP_WALK_LIMIT,
@@ -69,21 +67,17 @@ export {
   turnTempSpace,
   turnTempUsage,
   within,
-  type TurnTempEntry,
-  type TurnTempPurgeResult,
-  type TurnTempPurgeSkip,
-  type TurnTempSpace,
 } from "@schlessera/brain-ui-sdk/internal";
 export { type TurnTempAccess } from "@schlessera/brain-ui-sdk/server";
 
 /** Where promoted files go, brain-relative; each turn gets its own directory below it. */
-export const PROMOTED_SCRATCH_DIR = `${BRAIN_SCRATCH_DIR}/turns`;
+const PROMOTED_SCRATCH_DIR = `${BRAIN_SCRATCH_DIR}/turns`;
 /** A single linked file larger than this stays in turn temp, and its link is left as written. */
-export const PROMOTION_FILE_MAX_BYTES = 128 * 1024 * 1024;
+const PROMOTION_FILE_MAX_BYTES = 128 * 1024 * 1024;
 /** What one turn may promote in total. */
-export const PROMOTION_TURN_MAX_BYTES = 256 * 1024 * 1024;
+const PROMOTION_TURN_MAX_BYTES = 256 * 1024 * 1024;
 /** How many files one turn may promote. */
-export const PROMOTION_TURN_MAX_FILES = 64;
+const PROMOTION_TURN_MAX_FILES = 64;
 const COPY_CHUNK = 1024 * 1024;
 
 export type TurnTempPromotionRecord = Extract<
@@ -442,7 +436,7 @@ export function createTurnTempPromoter(options: TurnTempPromoterOptions) {
 }
 
 /** The share of the turn-temp allowance past which the agent is warned once (#1703). */
-export const TURN_TEMP_WARN_RATIO = 0.8;
+const TURN_TEMP_WARN_RATIO = 0.8;
 /**
  * What to tell the agent about its turn temp after a step (#1703): once when
  * it passes `TURN_TEMP_WARN_RATIO` of the allowance, and once each time it
@@ -490,7 +484,7 @@ export function turnTempLimit(allowanceBytes: number, tool?: string): WorkerNote
 }
 
 /** The out-of-space message: names the limit and the tool that frees it. */
-export function turnTempFullMessage(allowanceBytes: number, tool: string): string {
+function turnTempFullMessage(allowanceBytes: number, tool: string): string {
   return (
     `Turn temp is full: its ${mib(allowanceBytes)} allowance (\`/tmp\`, \`$BRAIN_WORKER_SCRATCH\` and the XDG directories) ` +
     "is used up, so writes there fail with `ENOSPC` (`No space left on device`). " +

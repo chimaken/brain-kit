@@ -45,5 +45,5 @@ const host = document.getElementById("scene")!;
 createRoot(host).render(
   <BrainUiProvider root={ui}>
     <ActivityPage />
-  </BrainUiProvider>
+  </BrainUiProvider>,
 );

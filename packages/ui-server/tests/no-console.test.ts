@@ -79,7 +79,7 @@ describe("console discipline", () => {
     expect(
       offenders,
       "report through the injected Observability (logger.emit / counter.add) " +
-        "instead of console — see src/observability/index.ts"
+        "instead of console — see src/observability/index.ts",
     ).toEqual([]);
   });
 

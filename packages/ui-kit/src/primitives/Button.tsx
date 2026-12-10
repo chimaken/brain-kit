@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent } from "react";
+import type { CSSProperties, KeyboardEvent, Ref } from "react";
 
 import { Icon, type IconName } from "./Icon.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -65,6 +65,8 @@ export interface ButtonProps {
   /** Centres the content even when `block`. */
   center?: boolean;
   onClick?: () => void;
+  /** Receives the button's element, for a caller that must move focus to it. */
+  buttonRef?: Ref<HTMLDivElement>;
   /**
    * Under a coarse pointer, extend the tap target to 44px past the paint
    * without changing the visible size (`.bk-hit`, #3252). Use it instead of a
@@ -102,8 +104,16 @@ interface Skin {
 const SKINS: Record<ButtonTone, Skin> = {
   // primary and affirm are filled surfaces taking near-black text, so they take
   // the `fill` role; the four outline tones are text, and take `ink`.
-  primary: { background: accent.amber.fill, color: color.onFill, border: `1px solid ${token("button-border-primary")}` },
-  affirm: { background: accent.teal.fill, color: color.onFill, border: `1px solid ${token("button-border-affirm")}` },
+  primary: {
+    background: accent.amber.fill,
+    color: color.onFill,
+    border: `1px solid ${token("button-border-primary")}`,
+  },
+  affirm: {
+    background: accent.teal.fill,
+    color: color.onFill,
+    border: `1px solid ${token("button-border-affirm")}`,
+  },
   ghost: { background: "transparent", color: color.inkDim, border: `1px solid ${color.edge}` },
   quiet: { background: "transparent", color: color.inkMute, border: `1px solid ${color.edge}` },
   danger: {
@@ -163,6 +173,10 @@ const PADS = { sm: "6px 12px", md: "9px 13px", lg: "13px 14px" };
 const SIZES = { sm: 11.5, md: 12.5, lg: 13.5 };
 
 export function Button(p: ButtonProps) {
+  return <ButtonView {...p} />;
+}
+
+function ButtonView({ buttonRef, ...p }: ButtonProps) {
   const tone = p.tone || "primary";
   // Note the source's own inconsistency, preserved: `data-props` defaults
   // `size` to "lg" for the editor, while renderVals() falls back to "md". The
@@ -239,6 +253,7 @@ export function Button(p: ButtonProps) {
 
   return (
     <div
+      ref={buttonRef}
       data-bk-button=""
       style={box}
       className={interactive ? (p.reach ? "bk-control bk-hit" : "bk-control") : undefined}

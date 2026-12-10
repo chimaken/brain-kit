@@ -8,7 +8,8 @@ import type { PrivateIndexTimers } from "../../src/brain/private-index-cache";
 export function privateIndexClock() {
   type Handle = ReturnType<typeof setTimeout>;
   const pending = new Map<Handle, { due: number; callback: () => void }>();
-  let now = Date.parse("2026-07-12T00:00:00Z"), registrations = 0;
+  let now = Date.parse("2026-07-12T00:00:00Z"),
+    registrations = 0;
   const timers: PrivateIndexTimers = {
     setTimeout(callback, delay) {
       if (++registrations > 32) throw new Error("private-index timer registration budget exceeded");
@@ -23,12 +24,16 @@ export function privateIndexClock() {
   return {
     /** What the cache under test is built with. */
     options: { now: () => now, timers },
-    deadlines: () => [...pending.values()].map(timer => timer.due).sort((a, b) => a - b),
-    get now() { return now; },
+    deadlines: () => [...pending.values()].map((timer) => timer.due).sort((a, b) => a - b),
+    get now() {
+      return now;
+    },
     async advance(ms: number) {
       const target = now + ms;
       for (let delivered = 0; ; delivered++) {
-        const next = [...pending].filter(([, timer]) => timer.due <= target).sort((a, b) => a[1].due - b[1].due)[0];
+        const next = [...pending]
+          .filter(([, timer]) => timer.due <= target)
+          .sort((a, b) => a[1].due - b[1].due)[0];
         if (!next) break;
         if (delivered >= 32) throw new Error("private-index timer delivery budget exceeded");
         const [handle, timer] = next;
@@ -37,7 +42,7 @@ export function privateIndexClock() {
         timer.callback();
         // Fixture checkpoint release is synchronous; drain trim's promise chain
         // before delivering another callback or inspecting its released views.
-        await new Promise<void>(resolve => setImmediate(resolve));
+        await new Promise<void>((resolve) => setImmediate(resolve));
       }
       now = target;
     },

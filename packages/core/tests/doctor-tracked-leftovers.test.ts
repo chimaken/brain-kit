@@ -21,12 +21,25 @@ function repo(files: Record<string, string>): string {
   temps.push(root);
   writeFileSync(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
   );
   for (const [rel, text] of Object.entries(files)) writeFileSync(join(root, rel), text);
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A", "--", ".", ":!node_modules");
-  git(root, "-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.test", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+  git(
+    root,
+    "-c",
+    "user.name=Odysseus",
+    "-c",
+    "user.email=odysseus@example.test",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "fixture",
+  );
   return root;
 }
 
@@ -43,7 +56,7 @@ test("a committed cv.aux warns and shows the untracking command", async () => {
   expect(check.status).toBe("warn");
   expect(check.detail).toBe("2 committed tool leftover(s): cv.aux, my cv.out");
   expect(check.fix).toBe(
-    "untrack them (the files stay on disk), then commit: git --literal-pathspecs rm --cached -- cv.aux 'my cv.out'"
+    "untrack them (the files stay on disk), then commit: git --literal-pathspecs rm --cached -- cv.aux 'my cv.out'",
   );
 });
 
@@ -81,7 +94,10 @@ test("a leftover named like pathspec magic untracks only itself", async () => {
 
 test("leftovers named as a glob or holding a newline are found and untracked, and nothing else", async () => {
   const names = ["*.aux", "line\nbreak.aux", "line\nbreak.jpg:Zone.Identifier"];
-  const root = repo({ "README.md": "# Readme\n", ...Object.fromEntries(names.map((n) => [n, "x"])) });
+  const root = repo({
+    "README.md": "# Readme\n",
+    ...Object.fromEntries(names.map((n) => [n, "x"])),
+  });
   const before = tracked(root);
   expect(before).toEqual(expect.arrayContaining(names));
   expect((await leftoversCheck(root)).detail).toStartWith("3 committed tool leftover(s): ");

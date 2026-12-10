@@ -8,9 +8,16 @@
 import { expect, test } from "bun:test";
 
 import type { CompletionProvider } from "../packages/core/src/lib/seams";
-import { createActivityStore, rowToRunRollup } from "../packages/ui-server/src/activity/store";
+import {
+  createActivityStore,
+  rowToRunRollup,
+  type RunRollupDbRow,
+} from "../packages/ui-server/src/activity/store";
 import { createUiDb } from "../packages/ui-server/src/db/client";
-import { createLabeller, type LabelCompletionProvider } from "../packages/ui-server/src/labels/index";
+import {
+  createLabeller,
+  type LabelCompletionProvider,
+} from "../packages/ui-server/src/labels/index";
 
 test("a core CompletionProvider is a LabelCompletionProvider, and its calls are unpriced runs", async () => {
   const core: CompletionProvider = {
@@ -23,8 +30,16 @@ test("a core CompletionProvider is a LabelCompletionProvider, and its calls are 
   const store = createActivityStore(db, { writer: "test" });
   const labeller = createLabeller({ options: { provider, billing: "api" }, activity: { store } });
 
-  expect(await labeller.label("follow-up:a", "Keep the bag of winds shut", "sess-ithaca")).toBe("Bag of winds");
-  const runs = db.query("SELECT * FROM activity_run_rollups").all().map(rowToRunRollup);
+  expect(await labeller.label("follow-up:a", "Keep the bag of winds shut", "sess-ithaca")).toBe(
+    "Bag of winds",
+  );
+  const runs = (db.query("SELECT * FROM activity_run_rollups").all() as RunRollupDbRow[]).map(
+    rowToRunRollup,
+  );
   expect(runs).toHaveLength(1);
-  expect(runs[0]).toMatchObject({ name: "pill label", sessionId: "sess-ithaca", effectiveCostUsd: null });
+  expect(runs[0]).toMatchObject({
+    name: "pill label",
+    sessionId: "sess-ithaca",
+    effectiveCostUsd: null,
+  });
 });

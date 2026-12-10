@@ -51,7 +51,8 @@ const FALLBACK: RelatedFileItem[] = [
 ];
 
 export function RelatedFiles(p: RelatedFilesProps) {
-  if (p.items && !Array.isArray(p.items)) warnOnce("RelatedFiles: `items` is not an array; no files will render.");
+  if (p.items && !Array.isArray(p.items))
+    warnOnce("RelatedFiles: `items` is not an array; no files will render.");
   const src = p.items || FALLBACK;
   const label = p.label ?? "Files read";
   const meta = p.meta ?? "3 of 4,812";

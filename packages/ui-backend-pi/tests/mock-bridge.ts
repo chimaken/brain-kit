@@ -17,10 +17,12 @@ export interface MockBridge {
  * A BackendBridge stub for unit tests. `decision` controls what
  * requestPermission resolves to; `askUser` (when set) enables the ask_user tool.
  */
-export function makeMockBridge(opts: {
-  decision?: PermissionDecision;
-  askUser?: AskUserResult;
-} = {}): MockBridge {
+export function makeMockBridge(
+  opts: {
+    decision?: PermissionDecision;
+    askUser?: AskUserResult;
+  } = {},
+): MockBridge {
   const emitted: ServerMessage[] = [];
   const permissionCalls: PermissionRequest[] = [];
   const askUserCalls: Array<{ requestId: string }> = [];

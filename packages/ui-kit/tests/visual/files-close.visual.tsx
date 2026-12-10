@@ -7,11 +7,13 @@ import { BrainUiProvider, useRootStore } from "../../../ui-react/src/root-contex
 import { FilePanel } from "../../../ui-react/src/components/files/file-panel.js";
 import { fileTree } from "../../fixtures/files.js";
 
-const entries = fileTree.filter((node) => node.depth === 0).map((node) => ({
-  name: node.label,
-  path: node.label,
-  type: "dir" as const,
-}));
+const entries = fileTree
+  .filter((node) => node.depth === 0)
+  .map((node) => ({
+    name: node.label,
+    path: node.label,
+    type: "dir" as const,
+  }));
 
 function Files() {
   const open = useRootStore("ui", (state) => state.filePanelOpen);
@@ -29,24 +31,36 @@ for (const theme of ["dark", "light"]) {
         const previousUrl = window.location.href;
         const style = document.createElement("style");
         const host = document.createElement("div");
-        const ui = createBrainUiRoot({ storage: null, request: async () => {
-          throw new Error("The seeded public Files fixture must not request data");
-        } });
+        const ui = createBrainUiRoot({
+          storage: null,
+          request: async () => {
+            throw new Error("The seeded public Files fixture must not request data");
+          },
+        });
         const react = createRoot(host);
         try {
           await page.viewport(width, 800);
           document.documentElement.dataset.theme = theme;
           style.textContent = await commands.formConsumerStyles();
-          style.textContent += "\n*, *::before, *::after { animation: none !important; transition: none !important; }";
+          style.textContent +=
+            "\n*, *::before, *::after { animation: none !important; transition: none !important; }";
           document.head.append(style);
           document.body.append(host);
           ui.stores.file.setState({ dirCache: { "": entries } });
           ui.stores.ui.getState().setFilePanelOpen(true);
-          flushSync(() => react.render(<BrainUiProvider root={ui}><Files /></BrainUiProvider>));
+          flushSync(() =>
+            react.render(
+              <BrainUiProvider root={ui}>
+                <Files />
+              </BrainUiProvider>,
+            ),
+          );
 
           // A populated, actually open FilePanel is the positive control.
           expect(entries.length).toBeGreaterThan(0);
-          await expect.poll(() => host.querySelectorAll('[role="treeitem"]').length).toBe(entries.length);
+          await expect
+            .poll(() => host.querySelectorAll('[role="treeitem"]').length)
+            .toBe(entries.length);
           expect(host.textContent).toContain("voyage");
           expect(ui.stores.ui.getState().filePanelOpen).toBe(true);
           expect(window.matchMedia("(min-width: 900px)").matches).toBe(width >= 900);

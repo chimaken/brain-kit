@@ -91,7 +91,7 @@ describe("config/env descriptor", () => {
         "XDG_BIN_HOME",
         "XDG_DATA_HOME",
         "XDG_STATE_HOME",
-      ].sort()
+      ].sort(),
     );
   });
 });

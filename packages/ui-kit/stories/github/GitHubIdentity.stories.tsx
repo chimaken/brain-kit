@@ -1,7 +1,16 @@
 import preview from "#.storybook/preview";
 import { expect, waitFor } from "storybook/test";
 
-import { antinous, brainBot, eurycleia, ghost, longLogin, penelope, philoetius, telemachus } from "../../fixtures/github.js";
+import {
+  antinous,
+  brainBot,
+  eurycleia,
+  ghost,
+  longLogin,
+  penelope,
+  philoetius,
+  telemachus,
+} from "../../fixtures/github.js";
 import { GitHubIdentity, GitHubParticipants } from "../../src/github/GitHubIdentity.js";
 import { Row, stage } from "../_stage.js";
 import { avatarsLoaded, desktop, narrow, withAvatar } from "./_github.js";
@@ -50,9 +59,15 @@ export const States = meta.story({
     await avatarsLoaded(canvasElement);
     const imgs = [...canvasElement.querySelectorAll("img")];
     // Only the same-origin avatars render an image; the GitHub URL makes no element at all.
-    await expect(imgs.map((img) => img.getAttribute("src")!).every((src) => new URL(src, document.baseURI).origin === location.origin)).toBe(true);
+    await expect(
+      imgs
+        .map((img) => img.getAttribute("src")!)
+        .every((src) => new URL(src, document.baseURI).origin === location.origin),
+    ).toBe(true);
     await expect(imgs.some((img) => img.src.includes("githubusercontent"))).toBe(false);
-    await waitFor(() => expect(canvasElement.querySelectorAll("[data-avatar-state='loaded']")).toHaveLength(2));
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll("[data-avatar-state='loaded']")).toHaveLength(2),
+    );
   },
 });
 export const StatesNarrow = States.extend({ ...narrow });
@@ -80,8 +95,24 @@ export const Participants = meta.story({
   ...desktop,
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <GitHubParticipants people={[withAvatar(telemachus, "telemachus"), withAvatar(philoetius, "philoetius"), eurycleia, withAvatar(antinous, "antinous")]} count={4} />
-      <GitHubParticipants people={[withAvatar(telemachus, "telemachus"), withAvatar(philoetius, "philoetius"), withAvatar(antinous, "antinous"), withAvatar(longLogin, "eurymachus")]} count={11} />
+      <GitHubParticipants
+        people={[
+          withAvatar(telemachus, "telemachus"),
+          withAvatar(philoetius, "philoetius"),
+          eurycleia,
+          withAvatar(antinous, "antinous"),
+        ]}
+        count={4}
+      />
+      <GitHubParticipants
+        people={[
+          withAvatar(telemachus, "telemachus"),
+          withAvatar(philoetius, "philoetius"),
+          withAvatar(antinous, "antinous"),
+          withAvatar(longLogin, "eurymachus"),
+        ]}
+        count={11}
+      />
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -91,4 +122,3 @@ export const Participants = meta.story({
   },
 });
 export const ParticipantsNarrow = Participants.extend({ ...narrow });
-

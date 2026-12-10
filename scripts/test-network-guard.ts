@@ -7,7 +7,15 @@
  * before any test code loads ({@link isolateHostEnvironment}).
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isIP, Socket } from "node:net";
@@ -15,7 +23,8 @@ import { inheritWorkspaceLease } from "./workspace-lease.mjs";
 
 /** Where a guard keeps its shared directory: `<parent>/brain-test-guard-XXXXXX`, holding a file `guard` with exactly the marker. */
 const GUARD_DIR = /^brain-test-guard-[A-Za-z0-9]{6}$/;
-const GUARD_MARKER = "brain-kit offline test guard: the directory holding this file belongs to the test process that made it\n";
+const GUARD_MARKER =
+  "brain-kit offline test guard: the directory holding this file belongs to the test process that made it\n";
 /** The variable naming that directory to a guarded descendant. */
 const GUARD_DIR_ENV = "BRAIN_TEST_GUARD_DIR";
 
@@ -46,7 +55,8 @@ function holdsExactly(path: string, text: string): boolean {
 function isGuardDir(dir: string | undefined): dir is string {
   if (!dir || !GUARD_DIR.test(basename(dir))) return false;
   const stats = lstatOrNull(dir);
-  if (!stats?.isDirectory() || (stats.mode & 0o777) !== 0o700 || stats.uid !== process.getuid?.()) return false;
+  if (!stats?.isDirectory() || (stats.mode & 0o777) !== 0o700 || stats.uid !== process.getuid?.())
+    return false;
   return holdsExactly(join(dir, "guard"), GUARD_MARKER);
 }
 
@@ -59,11 +69,21 @@ function isGuardDir(dir: string | undefined): dir is string {
  * fixture). `tests/test-network-guard.test.ts` holds both equal to ui-sdk's.
  */
 export const GUARD_HOST_ONLY_ENV: readonly string[] = Object.freeze([
-  "APIFY_TOKEN", "BRAIN_APIFY_LEDGER", "BRAIN_UI_GITHUB_TOOLS_TOKEN", "BRAIN_UI_MODULE_GITHUB_TOKEN",
-  "BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER",
+  "APIFY_TOKEN",
+  "BRAIN_APIFY_LEDGER",
+  "BRAIN_UI_GITHUB_TOOLS_TOKEN",
+  "BRAIN_UI_MODULE_GITHUB_TOKEN",
+  "BRAIN_UI_GOOGLE_HOME",
+  "BRAIN_UI_GOOGLE_TOKEN_KEY",
+  "BRAIN_GOOGLE_LEDGER",
 ]);
-export const GUARD_HOST_ONLY_ENV_PREFIXES: readonly string[] = Object.freeze(["BRAIN_UI_GOOGLE_", "BRAIN_GOOGLE_"]);
-const isHostOnlyEnv = (name: string) => GUARD_HOST_ONLY_ENV.includes(name) || GUARD_HOST_ONLY_ENV_PREFIXES.some(prefix => name.startsWith(prefix));
+export const GUARD_HOST_ONLY_ENV_PREFIXES: readonly string[] = Object.freeze([
+  "BRAIN_UI_GOOGLE_",
+  "BRAIN_GOOGLE_",
+]);
+const isHostOnlyEnv = (name: string) =>
+  GUARD_HOST_ONLY_ENV.includes(name) ||
+  GUARD_HOST_ONLY_ENV_PREFIXES.some((prefix) => name.startsWith(prefix));
 
 /**
  * The XDG base directories, and the guard's empty stand-in for each. The
@@ -71,7 +91,12 @@ const isHostOnlyEnv = (name: string) => GUARD_HOST_ONLY_ENV.includes(name) || GU
  * (plan §10), so a test that inherited a desktop session's bases would
  * otherwise reach the maintainer's own.
  */
-const XDG_BASES = Object.freeze({ XDG_CONFIG_HOME: "config", XDG_DATA_HOME: "data", XDG_STATE_HOME: "state", XDG_CACHE_HOME: "cache" });
+const XDG_BASES = Object.freeze({
+  XDG_CONFIG_HOME: "config",
+  XDG_DATA_HOME: "data",
+  XDG_STATE_HOME: "state",
+  XDG_CACHE_HOME: "cache",
+});
 type XdgBase = keyof typeof XDG_BASES;
 
 /**
@@ -105,7 +130,10 @@ type XdgBase = keyof typeof XDG_BASES;
  * dotenv file supplied does not, and a forged path names nothing a guard did
  * not write.
  */
-export function isolateHostEnvironment(env: Record<string, string | undefined>, parent: string): { dir: string; xdg: Readonly<Record<XdgBase, string>>; dispose(): void } {
+export function isolateHostEnvironment(
+  env: Record<string, string | undefined>,
+  parent: string,
+): { dir: string; xdg: Readonly<Record<XdgBase, string>>; dispose(): void } {
   const inherited = env[GUARD_DIR_ENV];
   const descendant = isGuardDir(inherited);
   const chosen = env[CHOSEN_ENV];
@@ -119,14 +147,17 @@ export function isolateHostEnvironment(env: Record<string, string | undefined>, 
     dir = mkdtempSync(join(parent, "brain-test-guard-"));
     // 0700 whatever the umask: a descendant checks the mode before it shares it.
     chmodSync(dir, 0o700);
-    for (const kind of Object.values(XDG_BASES)) mkdirSync(join(dir, "xdg", kind), { recursive: true, mode: 0o700 });
+    for (const kind of Object.values(XDG_BASES))
+      mkdirSync(join(dir, "xdg", kind), { recursive: true, mode: 0o700 });
     mkdirSync(join(dir, CHOSEN_DIR), { mode: 0o700 });
     chmodSync(join(dir, CHOSEN_DIR), 0o700);
     writeFileSync(join(dir, "guard"), GUARD_MARKER, { mode: 0o600 });
     const made = dir;
     dispose = () => rmSync(made, { recursive: true, force: true });
   }
-  const xdg = Object.fromEntries(Object.entries(XDG_BASES).map(([name, kind]) => [name, join(dir, "xdg", kind)])) as Record<XdgBase, string>;
+  const xdg = Object.fromEntries(
+    Object.entries(XDG_BASES).map(([name, kind]) => [name, join(dir, "xdg", kind)]),
+  ) as Record<XdgBase, string>;
   for (const name of Object.keys(XDG_BASES) as XdgBase[]) if (name in env) env[name] = xdg[name];
   if (descendant) Object.assign(env, readChosenEnv(chosen, dir));
   env[GUARD_DIR_ENV] = dir;
@@ -140,7 +171,8 @@ const CHOSEN_DIR = "chosen";
 let chosenFiles = 0;
 
 /** The names a chosen-environment file may restore: host-only names and the XDG bases. */
-const restorable = (name: string) => isHostOnlyEnv(name) || Object.prototype.hasOwnProperty.call(XDG_BASES, name);
+const restorable = (name: string) =>
+  isHostOnlyEnv(name) || Object.prototype.hasOwnProperty.call(XDG_BASES, name);
 
 /**
  * Writes the host-only names and XDG bases `env` holds into a new 0600 file
@@ -154,13 +186,25 @@ const restorable = (name: string) => isHostOnlyEnv(name) || Object.prototype.has
  * there is no record and the child keeps none of the values, as a Bun a
  * shell starts keeps none; the spawn itself goes ahead.
  */
-export function recordChosenEnv(env: Readonly<Record<string, string | undefined>>, dir: string): string | undefined {
+export function recordChosenEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  dir: string,
+): string | undefined {
   const guardOwn = (name: string, value: string) =>
-    Object.prototype.hasOwnProperty.call(XDG_BASES, name) && value === join(dir, "xdg", XDG_BASES[name as XdgBase]);
-  const chosen = Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] =>
-    typeof entry[1] === "string" && restorable(entry[0]) && !guardOwn(entry[0], entry[1])));
+    Object.prototype.hasOwnProperty.call(XDG_BASES, name) &&
+    value === join(dir, "xdg", XDG_BASES[name as XdgBase]);
+  const chosen = Object.fromEntries(
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        typeof entry[1] === "string" && restorable(entry[0]) && !guardOwn(entry[0], entry[1]),
+    ),
+  );
   if (Object.keys(chosen).length === 0) return undefined;
-  const path = join(dir, CHOSEN_DIR, `${process.pid}-${++chosenFiles}-${randomBytes(8).toString("hex")}.json`);
+  const path = join(
+    dir,
+    CHOSEN_DIR,
+    `${process.pid}-${++chosenFiles}-${randomBytes(8).toString("hex")}.json`,
+  );
   try {
     writeFileSync(path, JSON.stringify(chosen), { mode: 0o600, flag: "wx" });
   } catch {
@@ -178,34 +222,56 @@ export function recordChosenEnv(env: Readonly<Record<string, string | undefined>
 export function readChosenEnv(path: string | undefined, dir: string): Record<string, string> {
   const records = join(dir, CHOSEN_DIR);
   if (!path || dirname(path) !== records) return {};
-  const own = (stats: ReturnType<typeof lstatOrNull>, mode: number) => stats !== null && stats.uid === process.getuid?.() && (stats.mode & 0o777) === mode;
-  const folder = lstatOrNull(records), file = lstatOrNull(path);
-  if (!folder?.isDirectory() || !own(folder, 0o700) || !file?.isFile() || !own(file, 0o600)) return {};
+  const own = (stats: ReturnType<typeof lstatOrNull>, mode: number) =>
+    stats !== null && stats.uid === process.getuid?.() && (stats.mode & 0o777) === mode;
+  const folder = lstatOrNull(records),
+    file = lstatOrNull(path);
+  if (!folder?.isDirectory() || !own(folder, 0o700) || !file?.isFile() || !own(file, 0o600))
+    return {};
   let parsed: unknown;
-  try { parsed = JSON.parse(readFileSync(path, "utf8")); } catch { return {}; }
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return {};
+  }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-  return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string" && restorable(entry[0])));
+  return Object.fromEntries(
+    Object.entries(parsed).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && restorable(entry[0]),
+    ),
+  );
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-const socketLoopback = (host: string) => host === "localhost" || host === "::1" || isIP(host) === 4 && host.startsWith("127.");
+const socketLoopback = (host: string) =>
+  host === "localhost" || host === "::1" || (isIP(host) === 4 && host.startsWith("127."));
 let installed: { assertNoEscapes(): void; disposeGuardDir(): void } | undefined;
 
 /** Test-owned repositories must not acquire detached writers behind a fixture. */
-function testGitEnvironment(env: Record<string, string | undefined>): Record<string, string | undefined> {
+function testGitEnvironment(
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
   const count = Number(env.GIT_CONFIG_COUNT ?? 0);
   if (!Number.isSafeInteger(count) || count < 0 || count > 2_147_483_645) {
     throw new Error("Test Git environment requires a valid GIT_CONFIG_COUNT");
   }
   // Repeated preload/child propagation must not grow the inherited config.
-  if (count >= 2 && env[`GIT_CONFIG_KEY_${count - 2}`] === "maintenance.auto" &&
+  if (
+    count >= 2 &&
+    env[`GIT_CONFIG_KEY_${count - 2}`] === "maintenance.auto" &&
     env[`GIT_CONFIG_VALUE_${count - 2}`] === "false" &&
-    env[`GIT_CONFIG_KEY_${count - 1}`] === "gc.auto" && env[`GIT_CONFIG_VALUE_${count - 1}`] === "0") return { ...env };
-  return { ...env,
+    env[`GIT_CONFIG_KEY_${count - 1}`] === "gc.auto" &&
+    env[`GIT_CONFIG_VALUE_${count - 1}`] === "0"
+  )
+    return { ...env };
+  return {
+    ...env,
     GIT_CONFIG_COUNT: String(count + 2),
-    [`GIT_CONFIG_KEY_${count}`]: "maintenance.auto", [`GIT_CONFIG_VALUE_${count}`]: "false",
-    [`GIT_CONFIG_KEY_${count + 1}`]: "gc.auto", [`GIT_CONFIG_VALUE_${count + 1}`]: "0",
+    [`GIT_CONFIG_KEY_${count}`]: "maintenance.auto",
+    [`GIT_CONFIG_VALUE_${count}`]: "false",
+    [`GIT_CONFIG_KEY_${count + 1}`]: "gc.auto",
+    [`GIT_CONFIG_VALUE_${count + 1}`]: "0",
   };
 }
 
@@ -236,12 +302,13 @@ function testGitEnvironment(env: Record<string, string | undefined>): Record<str
  * text may be a quoted value or the argument of another option, and Bun
  * takes the flag twice without complaint.
  */
-export function testBunOptions(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
+export function testBunOptions(
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
   const options = env.BUN_OPTIONS?.trim() ?? "";
   if (options === "--no-env-file") return { ...env };
   return { ...env, BUN_OPTIONS: options ? `${options} --no-env-file` : "--no-env-file" };
 }
-
 
 /** Set while the guard is installed, so maintainer-only scripts can refuse to run under it. */
 export const NETWORK_GUARD_INSTALLED = Symbol.for("brain-kit.test-network-guard.installed");
@@ -251,7 +318,10 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
   (globalThis as Record<symbol, unknown>)[NETWORK_GUARD_INSTALLED] = true;
   Object.assign(process.env, testGitEnvironment(process.env));
   // A launcher-owned resource root outlives this process and is removed with the run.
-  const guardDir = isolateHostEnvironment(process.env, process.env.BRAIN_TEST_RESOURCE_ROOT ?? tmpdir());
+  const guardDir = isolateHostEnvironment(
+    process.env,
+    process.env.BRAIN_TEST_RESOURCE_ROOT ?? tmpdir(),
+  );
   const escapes: string[] = [];
   let reported = 0;
   const message = () => `Offline test guard: attempted real network access\n${escapes.join("\n")}`;
@@ -261,7 +331,8 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
   }
   function permitted(url: URL): void {
     if (/mcp\.googleapis\.com$/i.test(url.hostname)) refuse("fetch Google Workspace MCP endpoint");
-    if (url.hostname === "oauth2.googleapis.com" && url.pathname === "/token") refuse("fetch Google OAuth token endpoint");
+    if (url.hostname === "oauth2.googleapis.com" && url.pathname === "/token")
+      refuse("fetch Google OAuth token endpoint");
     if (!["http:", "https:"].includes(url.protocol) || !LOOPBACK.has(url.hostname)) {
       refuse(`fetch ${url.href}`);
     }
@@ -277,11 +348,19 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
       // direct Socket/TLSSocket callers use the public overloads instead.
       const values = Array.isArray(args[0]) ? args[0] : args;
       const first = values[0];
-      const options = (typeof first === "object" && first !== null ? first
-        : typeof first === "string" && Number.isNaN(Number(first)) ? { path: first }
-        : { port: first, host: typeof values[1] === "string" ? values[1] : "localhost" }) as {
-          host?: string; port?: unknown; path?: string; socket?: unknown; fd?: number;
-        };
+      const options = (
+        typeof first === "object" && first !== null
+          ? first
+          : typeof first === "string" && Number.isNaN(Number(first))
+            ? { path: first }
+            : { port: first, host: typeof values[1] === "string" ? values[1] : "localhost" }
+      ) as {
+        host?: string;
+        port?: unknown;
+        path?: string;
+        socket?: unknown;
+        fd?: number;
+      };
       // Unix paths and adoption/TLS upgrades of an existing socket open no
       // new TCP destination. SNI on an adopted socket is not its address.
       if (!options.path && !options.socket && options.fd == null) {
@@ -294,7 +373,9 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
   const nativeBunConnect = Bun.connect;
   Object.defineProperty(Bun, "connect", {
     ...Object.getOwnPropertyDescriptor(Bun, "connect"),
-    value: async function offlineBunConnect(options: Bun.TCPSocketConnectOptions<unknown> | Bun.UnixSocketOptions<unknown>) {
+    value: async function offlineBunConnect(
+      options: Bun.TCPSocketConnectOptions<unknown> | Bun.UnixSocketOptions<unknown>,
+    ) {
       if ("hostname" in options && !socketLoopback(options.hostname)) {
         refuse(`Bun.connect ${options.hostname}:${options.port}`);
       }
@@ -303,20 +384,27 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
   });
 
   const nativeFetch = globalThis.fetch;
-  globalThis.fetch = Object.assign(async function offlineFetch(input: Parameters<typeof fetch>[0], init?: RequestInit) {
+  globalThis.fetch = Object.assign(async function offlineFetch(
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) {
     let request = new Request(input, init);
     permitted(new URL(request.url));
     // A loopback destination routed through an external proxy is not local.
-    if ((init as RequestInit & { proxy?: unknown } | undefined)?.proxy) refuse(`fetch proxy for ${request.url}`);
+    if ((init as (RequestInit & { proxy?: unknown }) | undefined)?.proxy)
+      refuse(`fetch proxy for ${request.url}`);
     const mode = request.redirect;
     // A Unix socket never leaves the host; `new Request` drops Bun's `unix`
     // option, so every hop passes it on or a socket request becomes TCP.
-    const unix = (init as RequestInit & { unix?: string } | undefined)?.unix;
+    const unix = (init as (RequestInit & { unix?: string }) | undefined)?.unix;
     for (let hop = 0; ; hop++) {
       const replay = request.clone();
       let replayBody = replay.body;
       try {
-        const response = await nativeFetch(request, { redirect: "manual", ...(unix ? { unix } : {}) } as RequestInit);
+        const response = await nativeFetch(request, {
+          redirect: "manual",
+          ...(unix ? { unix } : {}),
+        } as RequestInit);
         const location = REDIRECTS.has(response.status) ? response.headers.get("location") : null;
         if (mode === "manual" || location === null) {
           if (hop) Object.defineProperty(response, "redirected", { value: true });
@@ -329,12 +417,21 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
         permitted(next);
         const headers = new Headers(request.headers);
         if (next.origin !== new URL(request.url).origin) {
-          for (const name of ["authorization", "cookie", "proxy-authorization"]) headers.delete(name);
+          for (const name of ["authorization", "cookie", "proxy-authorization"])
+            headers.delete(name);
         }
-        const rewrite = (response.status === 303 && request.method !== "HEAD") ||
+        const rewrite =
+          (response.status === 303 && request.method !== "HEAD") ||
           ([301, 302].includes(response.status) && request.method === "POST");
         if (rewrite) {
-          for (const name of ["content-type", "content-length", "content-encoding", "content-language", "content-location"]) headers.delete(name);
+          for (const name of [
+            "content-type",
+            "content-length",
+            "content-encoding",
+            "content-language",
+            "content-location",
+          ])
+            headers.delete(name);
         }
         request = new Request(next, {
           method: rewrite ? "GET" : replay.method,
@@ -372,7 +469,13 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
         // in BUN_OPTIONS still loads, and the child's guard sanitizes what it
         // holds either way.
         const index = ["test", "run"].includes(cmd[1] ?? "") ? 2 : 1;
-        const guarded = [...cmd.slice(0, index), "--no-env-file", "--preload", childPreload, ...cmd.slice(index)];
+        const guarded = [
+          ...cmd.slice(0, index),
+          "--no-env-file",
+          "--preload",
+          childPreload,
+          ...cmd.slice(index),
+        ];
         args[0] = Array.isArray(first) ? guarded : { ...first, cmd: guarded };
       }
       // Resource ownership follows children even when a test replaces env or
@@ -381,8 +484,12 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
       // The trusted worker bootstrap refuses inherited authority. Keep the
       // actual output owner in its ancestor, never pass its writable lock fd
       // into a pipe-only boundary. This is test coordination, not a worker flag.
-      const pipeOnly = /\/host-runtime\/(src|dist)\/server\/worker-entry\.(ts|js)$/.test(cmd[1] ?? "");
-      const options = (Array.isArray(first) ? args[1] ?? {} : args[0]) as { env?: Record<string, string | undefined> };
+      const pipeOnly = /\/host-runtime\/(src|dist)\/server\/worker-entry\.(ts|js)$/.test(
+        cmd[1] ?? "",
+      );
+      const options = (Array.isArray(first) ? (args[1] ?? {}) : args[0]) as {
+        env?: Record<string, string | undefined>;
+      };
       // Fixture helpers often replace env completely, including provider-history
       // probes. Carry test Git policy through those children as well as shells.
       // Every child carries `--no-env-file` to the Bun it starts.
@@ -396,7 +503,11 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
         if (chosen) childEnv[CHOSEN_ENV] = chosen;
         else delete childEnv[CHOSEN_ENV];
       }
-      const inherited = inheritWorkspaceLease({ ...options, env: childEnv }, defaultStderr, pipeOnly);
+      const inherited = inheritWorkspaceLease(
+        { ...options, env: childEnv },
+        defaultStderr,
+        pipeOnly,
+      );
       if (Array.isArray(first)) args[1] = inherited;
       else args[0] = inherited;
       const result = Reflect.apply(native, Bun, args);
@@ -416,12 +527,17 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
     apply(target, self, args: unknown[]) {
       const shell = Reflect.apply(target, self, args) as Shell;
       // A Bun the command starts reads no `.env`, whichever environment it is given (#4489).
-      Reflect.apply(shell.env as (value: unknown) => Shell, shell, [testBunOptions(defaults.env ?? process.env)]);
+      Reflect.apply(shell.env as (value: unknown) => Shell, shell, [
+        testBunOptions(defaults.env ?? process.env),
+      ]);
       const native = shell.env as (value: unknown) => Shell;
       Object.defineProperty(shell, "env", {
-        configurable: true, writable: true,
+        configurable: true,
+        writable: true,
         value(this: Shell, value: unknown) {
-          return Reflect.apply(native, this, [testBunOptions((value as Env | undefined) ?? process.env)]);
+          return Reflect.apply(native, this, [
+            testBunOptions((value as Env | undefined) ?? process.env),
+          ]);
         },
       });
       return shell;
@@ -438,7 +554,10 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
       return Reflect.get(target, key, receiver);
     },
   });
-  Object.defineProperty(Bun, "$", { ...Object.getOwnPropertyDescriptor(Bun, "$"), value: guardedShell });
+  Object.defineProperty(Bun, "$", {
+    ...Object.getOwnPropertyDescriptor(Bun, "$"),
+    value: guardedShell,
+  });
 
   installed = {
     assertNoEscapes() {

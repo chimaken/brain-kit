@@ -57,7 +57,7 @@ describe("GoogleJournalCalls", () => {
     const doc = draw({ calls: [call({ operation: "gmail.draft.save", target: "r-8f2c41d9e0b7a6c5" })] });
     expect(doc.querySelector("li")?.textContent).toBe("Gmail draft save · Allowed · r-8f2c41d9e0b7a6c5");
     const target = doc.querySelector<HTMLElement>("[data-google-journal-target]")!;
-    // The paint is `.bk-google-mono-id` in tokens.css; the stories measure it.
+    // The paint is `.bk-google-mono-id` in components.css; the stories measure it.
     expect(target.className).toBe("bk-google-mono-id");
   });
 

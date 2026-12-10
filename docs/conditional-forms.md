@@ -63,7 +63,7 @@ cap. No additional total-items setting exists.
 
 ## Always-loaded schema cost
 
-Run `bun scripts/measure-form-schemas.ts` without credentials. It lists the
+Run `bun scripts/measure/measure-form-schemas.ts` without credentials. It lists the
 actual Claude MCP server's tools in memory and serializes their prefixed names,
 descriptions and input schemas as Anthropic tool definitions. This measures
 characters; token counts below are **estimates** using `ceil(characters / 4)`,

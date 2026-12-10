@@ -1,4 +1,4 @@
-import { startCronSpan } from "../cron/activity.js";
+import { scheduledJobsPrincipalThroughWrites, startCronSpan } from "../cron/activity.js";
 import type { JournalScrubResult } from "./journal-scrub.js";
 import {
   FINISH_REFERENCE_CLEANUP,
@@ -99,7 +99,7 @@ const DISPOSABLE_INDEX_PATHS = JSON.stringify(INDEX_FAMILY_PATHS);
  * metadata-only (by flag or, for history recorded before #2873, by index
  * family path) or ignored, and the entry is not an `other` kind. The client's
  * grouping applies the same rule to presented details (`const kept`,
- * `packages/ui-react/src/components/chat/turn-journal.tsx:68`). Binds the
+ * `packages/ui-react/src/components/chat/turn-journal.tsx`). Binds the
  * index family paths, then the publication copy glob.
  */
 const KEPT_CHANGE = `NOT (path IN (SELECT value FROM json_each(?)) OR path GLOB ?)
@@ -114,6 +114,7 @@ type TurnRow = {
   turn_id: string;
   session_id: string | null;
   actor: "interactive" | "voice" | "user";
+  principal_id: string | null;
   kind: "turn" | "revert";
   source_turn_id: string | null;
   model: string | null;
@@ -303,7 +304,12 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     objectsRoot: options.objectsRoot,
     ...(options.capBytes !== undefined ? { capBytes: options.capBytes } : {}),
   });
-  if (writer.offloop) installEscapeGuard(db);
+  // A connection that is read-only at SQLite (the hosted app's, #5262) can
+  // change no journal row, so it needs no guard of its own.
+  const guarded = () =>
+    writer.offloop &&
+    (db.query("PRAGMA query_only").get() as { query_only: number }).query_only !== 1;
+  if (guarded()) installEscapeGuard(db);
   let recoveryStatus: JournalRecoveryStatus = { unresolvedRecords: 0, firstCause: null };
   const recoverAtOpen = async (
     step: string,
@@ -347,7 +353,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   /** Startup recovery settles before later writes; deferred storage work retries on the next open. */
   const ready = (async () => {
     await ledger.ready;
-    if (writer.offloop) installEscapeGuard(db);
+    if (guarded()) installEscapeGuard(db);
     recoveryStatus = await ledger.call("recover");
     // Governance events live in the UI database; a commit split between the
     // two files is completed from the journal's rows (#2789).
@@ -1567,10 +1573,31 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   let maintaining: Promise<void> | undefined,
     idleTimer: ReturnType<typeof setInterval> | undefined,
     closing = false;
-  // Closing abandons an idle pass rather than waiting for its native work.
+  // Closing aborts an idle pass's native work rather than waiting for it to
+  // finish, then waits only for the pass to release the checkpoint it took,
+  // so no lease outlives the journal.
   const shutdown = new AbortController();
   async function scrub(): Promise<JournalScrubResult> {
-    const span = startCronSpan(db, cleanupActivity, "journal-scrub");
+    // The principal its runs are attributed to, resolved without writing the
+    // read-only app connection (#5507). A failure here has no span to carry
+    // it, so the log records it, and the pass fails as any other scrub does.
+    let principal: Awaited<ReturnType<typeof scheduledJobsPrincipalThroughWrites>>;
+    try {
+      principal = await scheduledJobsPrincipalThroughWrites(db);
+    } catch (error) {
+      options.log?.emit({
+        severityText: "WARN",
+        body: "Journal maintenance scrub failed",
+        attributes: {
+          site: "journal.scrub.principal",
+          at: now(),
+          errorClass: error instanceof Error ? error.name : "Error",
+          message: String(error).slice(0, 2000),
+        },
+      });
+      throw error;
+    }
+    const span = startCronSpan(db, cleanupActivity, "journal-scrub", undefined, principal);
     try {
       const result =
         active.size || holds
@@ -2007,6 +2034,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       metadata: {
         sessionId: string | null;
         actor: "interactive" | "voice" | "user";
+        principalId?: string | null;
         model: string | null;
         profile: "strict" | "governed";
         policyHash: string | null;
@@ -2043,13 +2071,18 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
           await expireBacklog();
           end?.();
           end = steps?.("turn_insert");
+          const recordedPrincipalId =
+            typeof metadata.principalId === "string" && metadata.principalId.length > 0
+              ? metadata.principalId
+              : null;
           await retain(() =>
             write([
               statement(
-                "INSERT INTO turn_journal_turns (turn_id,session_id,actor,model,profile,policy_hash,pid,pid_start,started_at,state) VALUES (?,?,?,?,?,?,?,?,?,'recording') ON CONFLICT(turn_id) DO UPDATE SET started_at=excluded.started_at WHERE turn_journal_turns.kind='revert' AND turn_journal_turns.ended_at IS NULL",
+                "INSERT INTO turn_journal_turns (turn_id,session_id,actor,principal_id,model,profile,policy_hash,pid,pid_start,started_at,state) VALUES (?,?,?,?,?,?,?,?,?,?,'recording') ON CONFLICT(turn_id) DO UPDATE SET started_at=excluded.started_at,principal_id=COALESCE(turn_journal_turns.principal_id,excluded.principal_id) WHERE turn_journal_turns.kind='revert' AND turn_journal_turns.ended_at IS NULL",
                 turnId,
                 metadata.sessionId,
                 metadata.actor,
+                recordedPrincipalId,
                 metadata.model,
                 metadata.profile,
                 metadata.policyHash,
@@ -2747,6 +2780,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       turnId: string,
       sourceTurnId: string,
       versions: readonly (JournalVersion | null)[],
+      principalId?: string | null,
     ): Promise<void> {
       const source = db
         .query(
@@ -2754,11 +2788,14 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
         )
         .get(sourceTurnId) as TurnRow | null;
       if (!source) throw new JournalStorageUnavailable("source journal is unavailable");
+      const recordedPrincipalId =
+        typeof principalId === "string" && principalId.length > 0 ? principalId : null;
       await write([
         statement(
-          "INSERT INTO turn_journal_turns (turn_id,session_id,actor,model,profile,policy_hash,pid,pid_start,started_at,state,kind,source_turn_id) VALUES (?,?,'user',NULL,?,?,?,?,?,'recording','revert',?)",
+          "INSERT INTO turn_journal_turns (turn_id,session_id,actor,principal_id,model,profile,policy_hash,pid,pid_start,started_at,state,kind,source_turn_id) VALUES (?,?,'user',?,NULL,?,?,?,?,?,'recording','revert',?)",
           turnId,
           source.session_id,
+          recordedPrincipalId,
           source.profile,
           source.policy_hash,
           SELF.pid,
@@ -2882,6 +2919,15 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
               .all(turnId) as { checkout: string }[]
           ).map((row) => row.checkout)
         : [];
+    },
+    /** The principal recorded for this session turn, or null when absent or unattributed. */
+    turnPrincipal(sessionId: string, turnId: string): string | null {
+      const row = db
+        .query("SELECT principal_id FROM turn_journal_turns WHERE turn_id=? AND session_id=?")
+        .get(turnId, sessionId) as { principal_id: unknown } | null;
+      return typeof row?.principal_id === "string" && row.principal_id.length > 0
+        ? row.principal_id
+        : null;
     },
     details(sessionId: string, turnId: string): TurnJournalDetails | null {
       const row = db

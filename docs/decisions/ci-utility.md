@@ -314,7 +314,7 @@ execution overlapped other check:pr processes for 398 samples. Brief prototype
 checks also ran during private N=4/N=8. Runs were sequential and shared the host;
 these are trends, not a randomized speedup estimate. Full uptime, per-worker
 phases, inventories, hashes and historical receipts live in
-[the sanitized evidence](../process/evidence/local-import-graph-2708.json).
+[the sanitized evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/local-import-graph-2708.json).
 The earlier 439-file comparison stopped on the separately repaired #2721;
 it remains historical evidence, not a new queue flake.
 
@@ -435,7 +435,7 @@ One-second samples observed 0–1 other check:pr processes, 8–20 test wrappers
 0–2 builds and 0–3 native hosted proofs; nested wrappers and this task's separate
 inventory build are included, so these are process counts, not independent run
 counts. Source-bound per-worker observations, inventories, load and limitations
-are in [the sanitized refresh evidence](../process/evidence/unit-weight-refresh-2736.json).
+are in [the sanitized refresh evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/unit-weight-refresh-2736.json).
 
 **Default feedback stays opt-in.** The failed 599-second duration cannot qualify
 a setting at or below 900 seconds. The incomplete after-balance, different
@@ -479,7 +479,7 @@ is 1203.034 seconds. This is a failed attempt, not a successful qualification.
 **Feedback remains opt-in.** Minimum available RAM is 30.437 GiB and whole-host
 CPU is 18.535%; concurrent proof and focused pressure diagnostics overlap the
 run, so these are shared-host observations rather than a controlled speedup.
-The [source-bound receipt](../process/evidence/rollback-writer-readiness-2747.json)
+The [source-bound receipt](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/rollback-writer-readiness-2747.json)
 records phase timings, per-worker reports, reference coverage, load and limits.
 The earlier failed #2736 receipt remains unchanged; local observations never
 replace the reviewed hosted timing weights.
@@ -536,7 +536,7 @@ assertions, plus independent backoff-boundary, restoration and cleanup
 controls. Minimum available RAM is 23.319 GiB and whole-host CPU is 26.971%.
 Provider credential variable names are omitted only from the replay command's
 environment to isolate the separate #2769 assumption; offline guards remain
-unchanged. The [source-bound evidence](../process/evidence/runtime-test-costs-2793.json)
+unchanged. The [source-bound evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/runtime-test-costs-2793.json)
 records source epochs, per-file measurements, mutations, partial coverage,
 phase timings and shared-host limits. **Feedback remains opt-in.** Local
 measurements do not update hosted weights.
@@ -1269,7 +1269,7 @@ at most the sixty-minute cap. Old code can still renew or release any lease
 by id and actor, so the protection is complete once every caller's checkout
 includes it.
 
-The shared command is `bun scripts/integrate.ts`. Its authoritative state is
+The shared command is `bun scripts/merge/integrate.ts`. Its authoritative state is
 `reservation.json` in `refs/heads/brain-integration-reservation` on origin.
 Each update is a commit parented by the inspected remote state and pushed with
 an exact `--force-with-lease` comparison, including absent-ref acquisition.
@@ -1428,7 +1428,7 @@ Each implementation task is tracked separately:
 
 #### Lane and qualification gates
 
-`bun scripts/integrate.ts acquire`, `confirm` and `merge` classify the
+`bun scripts/merge/integrate.ts acquire`, `confirm` and `merge` classify the
 candidate from its merge base with the exact base to its exact head, using `classify` from
 `scripts/proof-system.ts`, and hold only a proof-system candidate. Both gates
 and `lane --json` live in `scripts/proof-system-lane.ts`; neither lists a
@@ -1454,7 +1454,7 @@ glob.
   all nine later runs it reads are unsettled and older squashes were not read,
   the lane is `unknown` and refused. The refusal names the blocking squash and
   the run found at each squash it read, and says `1 more green main run
-  required`. `bun scripts/integrate.ts lane --json` prints the same decision
+  required`. `bun scripts/merge/integrate.ts lane --json` prints the same decision
   (`state`, `ownGreen`, `required`, `window`, `decisive`) with that refusal,
   or `null` when the lane is open. `acquire` and `confirm` check before taking the
   reservation or requesting candidate CI, and the merge checks again, because a
@@ -1501,7 +1501,7 @@ compare-and-swap. A write to either file preserves the other. It holds the
 first bad SHA, the failing tests and categories with the estimator's reasons,
 the opening run, the incident issue, the declared fix PRs, the squashes already
 reported, and a bounded ledger of suspected flakes.
-`bun scripts/integrate.ts main-status --json` reads it, and
+`bun scripts/merge/integrate.ts main-status --json` reads it, and
 `declare-fix <pr>` adds a fix. It is leakage-screened like the reservation.
 
 The estimator is deterministic. It decides from the failing test's membership
@@ -1522,17 +1522,17 @@ main run that printed the same open record as included. The first step of a
 non-draft PR run refuses with `main red at <sha>, incident #<n>` when its merge
 ref contains the bad commit and the PR is not a declared fix. Draft runs keep
 their cheap gates. One ancestry rule decides every refusal and cancellation
-(`gateDecision`, `scripts/red-main.ts`): proof is doomed only when the
+(`gateDecision`, `scripts/red-main/red-main.ts`): proof is doomed only when the
 tree it tests contains the bad commit and its PR is not a declared fix
 ([#3321](https://github.com/schlessera/brain-kit/issues/3321)). The coordinator
 cancels a queued or running PR proof run only when its PR's base or head, as
 recorded when the run was created, descends from the bad commit
-(`cancelDoomed`, `scripts/red-main-coordinator.ts`). A run whose base
+(`cancelDoomed`, `scripts/red-main/red-main-coordinator.ts`). A run whose base
 GitHub did not record, or whose ancestry cannot be determined, is left alone.
 So proof for a PR against an integration or release branch forked before the
 bad commit keeps running. `integrate.ts` applies the same rule to the
 candidate's base and head before confirming or merging, and refuses when
-ancestry is unknown (`refuseWhileRed`, `scripts/integrate.ts`). A non-fix squash
+ancestry is unknown ([`refuseWhileRed`](https://github.com/schlessera/brain-kit/blob/28005c2a81da3c582f3f364bc57d414d9c154c25/scripts/integrate.ts)). A non-fix squash
 that lands while red is reported once on its PR and on the incident, and
 recorded as an `incident` event through `scripts/ci-timings.ts record` in the
 coordinator's `red-main-events` artifact.
@@ -1550,7 +1550,7 @@ that merge; the coordinator ignores fix probes.
 ### Expedited red-main fixes
 
 [#2940](https://github.com/schlessera/brain-kit/issues/2940) implements answer 7
-of the proof-system lane ruling. `bun scripts/integrate.ts confirm <pr>
+of the proof-system lane ruling. `bun scripts/merge/integrate.ts confirm <pr>
 --fixes-main-run <run-id> --issues owner/repo#N,...` requires an open red-main
 record whose opening run is `<run-id>`, declares the PR a fix and acquires the
 ordinary exact-candidate reservation. It then dispatches `red-main-probe.yml`
@@ -1630,7 +1630,7 @@ orchestrators work the incident, following the 2026-10-25 direction that they
 work it like any other issue. All coordination goes through the record and
 the incident issue; agents never message each other.
 
-- **One fix claim, written atomically.** `bun scripts/red-main-incident.ts
+- **One fix claim, written atomically.** `bun scripts/red-main/red-main-incident.ts
   claim` writes `open.claim` into `red-main.json` through the same
   compare-and-swap: the claimant's worker and orchestrator IDs (opaque
   tokens), when it claimed and last renewed, and an expiry one hour after the
@@ -1703,7 +1703,7 @@ Runner-slot wait is [#2952](https://github.com/schlessera/brain-kit/issues/2952)
 
 #### How the request runs
 
-`bun scripts/request-heavy-feedback.ts <pr>` reads the live head and
+`bun scripts/merge/request-heavy-feedback.ts <pr>` reads the live head and
 dispatches `.github/workflows/heavy-feedback.yml` from the default branch with
 the PR number and that SHA. It prints the run URL, or the run identity with
 `--json`. A dispatch can only start a workflow file that exists on the default
@@ -1781,7 +1781,7 @@ stay pre-merge; heavy categories move to the squash's own main run.
   longer runs `runtime`, `runtime_host`, `browser`, `layout`, `captures` or
   `endurance`. The exclusion lives in one place
   (`proofSelections`, `scripts/ci-plan.ts`), which applies
-  the post-merge categories (`POST_MERGE_CATEGORIES`, `scripts/red-main.ts`). Candidate admission,
+  the post-merge categories (`POST_MERGE_CATEGORIES`, `scripts/red-main/red-main.ts`). Candidate admission,
   the aggregate and the merge path validate that same selection, so none of
   them can require a post-merge category.
 - **Main squashes** keep complete affected proof in every category, never
@@ -1792,9 +1792,9 @@ stay pre-merge; heavy categories move to the squash's own main run.
 - **Red main is held per family.** A record whose failures all sit in
   post-merge categories dooms no pre-merge proof. The hosted gate, doomed-run
   cancellation and `integrate.ts` admit candidates
-  (`gateDecision`, `scripts/red-main.ts`), and the coordinator does not
+  (`gateDecision`, `scripts/red-main/red-main.ts`), and the coordinator does not
   report such a landing as a bypass (`detectLanded`,
-  `scripts/red-main-coordinator.ts`). A failure in any fast category
+  `scripts/red-main/red-main-coordinator.ts`). A failure in any fast category
   keeps the global refusal described under
   [red-main record](#red-main-record-and-coordinator), and so does an empty
   set. Recovery is unchanged: one incident, an assessed fix or revert PR
@@ -1802,7 +1802,7 @@ stay pre-merge; heavy categories move to the squash's own main run.
   included the set.
 - **Local receipts.** A skipped, timed-out or preempted local check mapped only
   to post-merge categories is not a merge refusal, because the squash's main
-  run proves it (`uncoveredChecks`, `scripts/check-receipt.ts`).
+  run proves it (`uncoveredChecks`, `scripts/checks/check-receipt.ts`).
   Fast-category and unmapped checks still refuse.
 
 **Why.** The #2937 escape audit found no selection misses: the selected fast
@@ -1861,12 +1861,12 @@ Proof content does not change.
   `unit_shards`. The `unit` matrix is that output, and each partition's divisor
   is the matrix size. The hosted aggregate plans again and refuses a published
   set that differs from the plan (`selections.unit`,
-  `scripts/candidate-proof.ts`). The merge path accepts only a job inventory
+  `scripts/merge/candidate-proof.ts`). The merge path accepts only a job inventory
   that matches the confirmed set, bounded by the confirmation cap
-  (`unitPartitionLimit("confirmation")`, `scripts/integration-proof.ts`).
+  (`unitPartitionLimit("confirmation")`, `scripts/merge/integration-proof.ts`).
   `bun run lint` refuses a literal matrix, a second matrix dimension or a
   literal divisor (`The unit partition count has one owner`,
-  `scripts/check-ci-workflows.ts`). The weight refresh takes its job
+  `scripts/checks/check-ci-workflows.ts`). The weight refresh takes its job
   count from the same table.
 - **Fewer files than partitions.** A selected inventory smaller than the cap
   gets one partition per file. No partition is empty and no file runs twice
@@ -1914,7 +1914,7 @@ PRs below.
   `packages/core/`. Every other PR, and every epic landing, keeps
   [ready confirmation](#hybrid-post-merge-heavy-proof) through
   `integrate.ts confirm`. The path rule has one owner in code
-  (`touchesCorePackages`, `scripts/fast-lane.ts`), which the
+  (`touchesCorePackages`, `scripts/merge/fast-lane.ts`), which the
   [review requirement](#recorded-independent-review-of-core-package-prs) also
   reads.
 - **What it skips.** The explicit ready-candidate run (`verify`, `pack`,
@@ -1960,31 +1960,31 @@ most changes before they landed.
   [fast lane](#fast-lane-outside-the-core-packages): a PR whose diff against
   its base touches `packages/ui-react/`, `packages/ui-kit/`,
   `packages/ui-server/` or `packages/core/`. The same predicate decides both
-  (`touchesCorePackages`, `scripts/fast-lane.ts`). A fast-lane PR is
+  (`touchesCorePackages`, `scripts/merge/fast-lane.ts`). A fast-lane PR is
   never asked, and its comments are not read
-  (`reviewGate`, `scripts/review-receipt.ts`).
+  (`reviewGate`, `scripts/merge/review-receipt.ts`).
 - **What counts as independent.** A reviewer that did not write the change and
   is given only the PR and its issue, never the author's summary or reasoning.
   In practice that is a fresh agent context or a human.
 - **The record.** One PR comment carrying a fixed block, written and posted by
-  `bun scripts/review-receipt.ts post`. It names the reviewed head, the base,
+  `bun scripts/merge/review-receipt.ts post`. It names the reviewed head, the base,
   and the reviewer as `agent` or `human` and nothing more: an unknown field
   refuses. Each finding has exactly one disposition: `fixed` naming the commit,
   `filed` naming the issue or `rejected` with the reason. A review with no
   findings says so explicitly. The comment passes the leakage gate before it is
   posted. Only the newest record counts, and an unreadable newest record
-  refuses (`newestReview`, `scripts/review-receipt.ts`).
+  refuses (`newestReview`, `scripts/merge/review-receipt.ts`).
 - **The gate.** `integrate.ts confirm` and `merge` refuse a core-package
-  candidate (`reviewRefusal`, `scripts/review-receipt.ts`) when:
+  candidate (`reviewRefusal`, `scripts/merge/review-receipt.ts`) when:
   - no record exists;
   - the newest record has a finding without a disposition, or answers one as
     `fixed` in a commit the candidate head does not contain;
   - the candidate head contains a non-merge commit, not reachable from the
     base, that the reviewed head does not contain
-    (`unreviewedCommits`, `scripts/review-receipt.ts`);
+    (`unreviewedCommits`, `scripts/merge/review-receipt.ts`);
   - the candidate head contains a merge commit, in neither the base nor the
     reviewed head, that is not a clean merge
-    (`alteredMerges`, `scripts/review-receipt.ts`).
+    (`alteredMerges`, `scripts/merge/review-receipt.ts`).
 
   `confirm` checks before it takes the reservation or requests candidate CI,
   like the check receipt, and the merge reads the record again.
@@ -2138,9 +2138,9 @@ except splitting the change.
   that is not the planned count (`determinismPartition`,
   `scripts/ci-proof.ts`). The hosted aggregate refuses a published set
   that differs from the planned one (`validateSelections`,
-  `scripts/candidate-proof.ts`). The merge path requires one successful
+  `scripts/merge/candidate-proof.ts`). The merge path requires one successful
   `determinism (n)` job for every published number and no other
-  (`name in PLANNED_MATRICES`, `scripts/integration-proof.ts`). `bun run lint` refuses a literal
+  (`name in PLANNED_MATRICES`, `scripts/merge/integration-proof.ts`). `bun run lint` refuses a literal
   matrix, a literal divisor, a shared artifact name or a step limit other
   than the owner's.
 
@@ -2179,7 +2179,7 @@ the step limit stays at 40 minutes and the budget drops to the capacity. A
 test asserts that capacity times the recorded ratio fits the step limit. Ten
 partitions hold 3,000 weighted seconds at the floor. The largest observed
 selection plans nine. The merge path bounds a run's job inventory by every
-proof job at its widest matrix (`MAX_RUN_JOBS`, `scripts/integration-proof.ts`),
+proof job at its widest matrix (`MAX_RUN_JOBS`, `scripts/merge/integration-proof.ts`),
 so the maximum here and that bound cannot drift apart.
 
 **Accepted cost.** Five repetitions now fit only while one pass weighs at most
@@ -2366,7 +2366,7 @@ and 9 of 16 with burners inside it. A further pass cost the spec's own time,
   reads its pairs from the same plan (`browserDeterminismPartition`,
   `scripts/ci-proof.ts`), the hosted aggregate refuses a published set that
   differs from the planned one (`validateSelections`,
-  `scripts/candidate-proof.ts`), and the merge path requires one successful
+  `scripts/merge/candidate-proof.ts`), and the merge path requires one successful
   `browser_determinism (n)` job for every published number and no other.
   `bun run lint` refuses a literal matrix, a literal divisor, a shared
   artifact name or a step limit other than the owner's.
@@ -2521,7 +2521,7 @@ jobs retain their written durations.
   (`watchdogMs`, `scripts/test-deadlines.ts`), which multiplies by the
   factor the command sets in `BRAIN_TEST_DEADLINE_FACTOR` and by one
   everywhere else. The 27-second watchdog is the first to read it
-  (`watchdogMs(27_000)`, `tests/integration-command.test.ts`).
+  ([`watchdogMs(27_000)`](https://github.com/schlessera/brain-kit/blob/28005c2a81da3c582f3f364bc57d414d9c154c25/scripts/tests/integration-command.test.ts)).
 
 Verified against Bun 1.4.2, the version CI pins. The last `--timeout` on the
 command line wins, so the scaled cap follows the script's own. Neither

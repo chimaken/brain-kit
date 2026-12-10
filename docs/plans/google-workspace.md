@@ -1076,7 +1076,7 @@ management with the hosted and standalone MCP write implementations in #4213/#42
 
 | Landing | Contents |
 | --- | --- |
-| G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
+| G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/github/sync-project.ts`. |
 | G1a: foundation, no roster change | A read-only spike against Google's MCP servers (#5122); this plan and the decision record amended for the transport and the data rules (#5123); catalog, classifier, address parsing, structured projections; policy block, decision function and `brain policy check`; the MCP transport with its request layer, allow-list, approval retry, Gmail read codecs, fake MCP server and the test-guard refusal; the token file, credential isolation and the native proof. |
 | G1b: Gmail reads | The six Gmail tools on both backends (write slots reserved for #4213/#4214); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
 | G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and trash; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
@@ -1095,8 +1095,8 @@ card, and the event card) needs G2's write engine and lands after it.
 ### Branch mechanics
 
 The maintainer chose integration branches on 2026-11-17. The repo's merge helper
-(`scripts/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
-`scripts/merge-gates.ts`), while CI's candidate proof and the review receipt
+(`scripts/merge/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
+`scripts/merge/merge-gates.ts`), while CI's candidate proof and the review receipt
 accept any base. G0 records this as a ruled exception to the stack rules in
 `docs/process/github.md`:
 

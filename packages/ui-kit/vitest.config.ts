@@ -1,9 +1,19 @@
 import { clientTurnServer } from "../ui-react/tests/browser/client-turn-server-command.ts";
 import { recordingProof } from "../ui-react/tests/browser/offline/recording-proof.ts";
 import { conversationServer } from "../ui-react/tests/browser/conversation-server-command.ts";
-import { diagramArtifact, diagramFontStyles, diagramRasterComparison, diagramRepaintParity, fullRasterChromiumArgs } from "../ui-react/tests/browser/diagram-export-command.ts";
+import {
+  diagramArtifact,
+  diagramFontStyles,
+  diagramRasterComparison,
+  diagramRepaintParity,
+  fullRasterChromiumArgs,
+} from "../ui-react/tests/browser/diagram-export-command.ts";
 import { diagramCapture, diagramFixture } from "../ui-react/tests/browser/diagram-proof-command.ts";
-import { mermaidMedia, mermaidOutput, mermaidScreenComparison } from "../ui-react/tests/browser/mermaid-proof-command.ts";
+import {
+  mermaidMedia,
+  mermaidOutput,
+  mermaidScreenComparison,
+} from "../ui-react/tests/browser/mermaid-proof-command.ts";
 import { consumerParityViewport } from "./tests/visual/consumer-parity-viewport.ts";
 import { artifactParityRoute } from "./tests/visual/artifact-parity-route.ts";
 import { storageServer } from "../ui-react/tests/browser/storage-server-command.ts";
@@ -11,10 +21,15 @@ import { safetyServer } from "../ui-react/tests/browser/safety-server-command.ts
 import { policyServer } from "../ui-react/tests/browser/policy-server-command.ts";
 import { hygieneLoop } from "../ui-react/tests/browser/hygiene-loop-command.ts";
 import { hygieneLifecycleFailures } from "../ui-react/tests/browser/hygiene-lifecycle-failures.ts";
-import { hygieneContextLifecycle, hygieneLifecycle, hygieneLifecycleCleanup } from "../ui-react/tests/browser/hygiene-lifecycle-command.ts";
+import {
+  hygieneContextLifecycle,
+  hygieneLifecycle,
+  hygieneLifecycleCleanup,
+} from "../ui-react/tests/browser/hygiene-lifecycle-command.ts";
 import { hygieneServer } from "../ui-react/tests/browser/hygiene-server-command.ts";
 import { dispatchActions } from "../ui-react/tests/browser/dispatch-actions-command.ts";
 import { safetyGapChats } from "../ui-react/tests/browser/safety-gap-command.ts";
+import { keyboardHintsLive } from "../ui-react/tests/browser/keyboard-hints-live-command.ts";
 import { transcriptionHttp } from "../ui-react/tests/browser/offline/transcription-http.ts";
 import path from "node:path";
 import { MeasuredBrowserSequencer } from "../../scripts/browser-sequencer.ts";
@@ -26,8 +41,20 @@ import { defineConfig, mergeConfig } from "vitest/config";
 
 import { requestLog, startRequestLog } from "./tests/visual/request-log.ts";
 import { grantMicrophone } from "./tests/visual/microphone-permission.ts";
-import { formViewport, formConsumerStyles, htmlPreviewFixture, overlayImageFixture, overlayImageRelease, codeHighlightFailure, codeHighlightFailureCount } from "./tests/visual/form-browser.ts";
-import { browserIsolationSnapshot, browserIsolationCheckViewport, browserIsolationRestoreMotion } from "./tests/visual/browser-isolation-command.ts";
+import {
+  formViewport,
+  formConsumerStyles,
+  htmlPreviewFixture,
+  overlayImageFixture,
+  overlayImageRelease,
+  codeHighlightFailure,
+  codeHighlightFailureCount,
+} from "./tests/visual/form-browser.ts";
+import {
+  browserIsolationSnapshot,
+  browserIsolationCheckViewport,
+  browserIsolationRestoreMotion,
+} from "./tests/visual/browser-isolation-command.ts";
 import { chromiumTextArgs } from "./tests/visual/chromium-text-args.ts";
 
 /**
@@ -42,18 +69,43 @@ import { chromiumTextArgs } from "./tests/visual/chromium-text-args.ts";
  * WebKit takes no Chromium flags and keeps the bare provider.
  */
 const chromiumProvider = (options: NonNullable<Parameters<typeof playwright>[0]> = {}) =>
-  playwright({ ...options, launchOptions: { ...options.launchOptions, args: [...chromiumTextArgs, ...(options.launchOptions?.args ?? [])] } });
+  playwright({
+    ...options,
+    launchOptions: {
+      ...options.launchOptions,
+      args: [...chromiumTextArgs, ...(options.launchOptions?.args ?? [])],
+    },
+  });
 import { dictationThemeStyles, dictationMotion } from "./tests/visual/dictation-motion.ts";
-import { moduleSettingsScreenshot, moduleSettingsImportGate } from "./tests/visual/module-settings-browser.ts";
+import {
+  moduleSettingsScreenshot,
+  moduleSettingsImportGate,
+} from "./tests/visual/module-settings-browser.ts";
 import { dictationPointer } from "./tests/visual/dictation-pointer.ts";
 import { focusCapture } from "./tests/visual/focus-browser.ts";
 import { statusCapture } from "./tests/visual/status-indicator-browser.ts";
 import { buttonPointer, buttonCapture } from "./tests/visual/button-browser.ts";
-import { ghostMedia, ghostPixels, ghostMaskPixels, ghostTrace } from "./tests/visual/ghost-browser.ts";
+import {
+  ghostMedia,
+  ghostPixels,
+  ghostMaskPixels,
+  ghostTrace,
+} from "./tests/visual/ghost-browser.ts";
 import { rankTap, rankTouch } from "./tests/visual/rank-pointer.ts";
 import { sheetInput } from "./tests/visual/sheet-pointer.ts";
-import { overlayMouse, parkPointer, destinationPaint, destinationMotion, destinationSafeArea, destinationFilesImportGate } from "./tests/visual/overlay-pointer.ts";
-import { rankFooterFonts, rankFooterDrag, rankFooterCapture } from "./tests/visual/rank-footer-browser.ts";
+import {
+  overlayMouse,
+  parkPointer,
+  destinationPaint,
+  destinationMotion,
+  destinationSafeArea,
+  destinationFilesImportGate,
+} from "./tests/visual/overlay-pointer.ts";
+import {
+  rankFooterFonts,
+  rankFooterDrag,
+  rankFooterCapture,
+} from "./tests/visual/rank-footer-browser.ts";
 import { designFontUsage } from "./tests/visual/design-font-browser.ts";
 import { canvasEncodingLoad } from "./tests/visual/canvas-encoding-load.ts";
 import { coldCapture } from "../ui-react/tests/browser/offline/cold-capture/commands.ts";
@@ -112,6 +164,7 @@ const RAIL_THREE_LANE_SPECS = [
   "tests/visual/google-targets.visual.tsx",
   "tests/visual/native-buttons.visual.tsx",
   "tests/visual/filter-row-targets.visual.tsx",
+  "tests/visual/composer-targets.visual.tsx",
   "tests/visual/side-rail-targets.visual.tsx",
   "tests/visual/button-hover-contrast.visual.tsx",
   "tests/visual/overlay-targets.visual.tsx",
@@ -144,6 +197,7 @@ const RAIL_TWO_LANE_SPECS = [
   "../ui-react/tests/browser/working-sessions.pointer.tsx",
   "../ui-react/tests/browser/session-drafts.pointer.tsx",
   "../ui-react/tests/browser/overlay-stacking.pointer.tsx",
+  "../ui-react/tests/browser/framed-diagram-controls.pointer.tsx",
 ];
 
 // Pointer-independent navigation-reach specs that share `navigation-reach-fixture.tsx`
@@ -169,12 +223,42 @@ const railProject = (mode: "fine" | "coarse" | "mixed") => ({
       ...(mode === "mixed" ? [] : RAIL_TWO_LANE_SPECS),
       ...(mode === "fine" ? RAIL_FINE_ONLY_SPECS : []),
     ],
-    provide: { railPointer: mode, keyboardHintsLive: false, expectedReducedMotion: "reduce" as const },
+    provide: {
+      railPointer: mode,
+      keyboardHintsLive: false,
+      expectedReducedMotion: "reduce" as const,
+    },
     browser: {
       enabled: true,
-      commands: { sheetInput, rankTouch, rankTap, formViewport, formConsumerStyles, htmlPreviewFixture, overlayImageFixture, overlayImageRelease, buttonPointer, focusCapture, overlayMouse, destinationPaint, destinationMotion, destinationSafeArea, destinationFilesImportGate, dictationMotion },
+      commands: {
+        sheetInput,
+        rankTouch,
+        rankTap,
+        formViewport,
+        formConsumerStyles,
+        htmlPreviewFixture,
+        overlayImageFixture,
+        overlayImageRelease,
+        buttonPointer,
+        focusCapture,
+        overlayMouse,
+        parkPointer,
+        destinationPaint,
+        destinationMotion,
+        destinationSafeArea,
+        destinationFilesImportGate,
+        dictationMotion,
+      },
       provider: chromiumProvider({
-        launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`, "--autoplay-policy=no-user-gesture-required", `--blink-settings=availablePointerTypes=${mode === "mixed" ? 6 : mode === "coarse" ? 2 : 4},primaryPointerType=${mode === "coarse" ? 2 : 4}`] },
+        launchOptions: {
+          args: [
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+            `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`,
+            "--autoplay-policy=no-user-gesture-required",
+            `--blink-settings=availablePointerTypes=${mode === "mixed" ? 6 : mode === "coarse" ? 2 : 4},primaryPointerType=${mode === "coarse" ? 2 : 4}`,
+          ],
+        },
         contextOptions: { reducedMotion: "reduce" },
       }),
       headless: true,
@@ -188,19 +272,39 @@ export default mergeConfig(
   defineConfig({
     // The story addon inserts preview-head.html into its runner HTML. Its
     // network font links would compete with the shared locked offline faces.
-    plugins: [{
-      name: "locked-preview-fonts",
-      transformIndexHtml: {
-        order: "post",
-        handler: (html) => html.replace(/<link\b[^>]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com(?:\/[^\"]*)?"[^>]*>/g, ""),
+    plugins: [
+      {
+        name: "locked-preview-fonts",
+        transformIndexHtml: {
+          order: "post",
+          handler: (html) =>
+            html.replace(
+              /<link\b[^>]*href="https:\/\/fonts\.(?:googleapis|gstatic)\.com(?:\/[^\"]*)?"[^>]*>/g,
+              "",
+            ),
+        },
       },
-    }],
+    ],
     test: {
       sequence: { sequencer: MeasuredBrowserSequencer },
-      provide: { proofWorkerMode: "selected-zero-v1", browserIsolation: "full" as const, expectedReducedMotion: "no-preference" as const },
-      setupFiles: ["./tests/visual/worker-boundary-setup.ts", "./tests/visual/design-font-setup.ts", "./tests/visual/browser-isolation-setup.ts"],
+      provide: {
+        proofWorkerMode: "selected-zero-v1",
+        browserIsolation: "full" as const,
+        expectedReducedMotion: "no-preference" as const,
+      },
+      setupFiles: [
+        "./tests/visual/worker-boundary-setup.ts",
+        "./tests/visual/design-font-setup.ts",
+        "./tests/visual/browser-isolation-setup.ts",
+      ],
       browser: {
-        commands: { designFonts: rankFooterFonts, designFontUsage, browserIsolationSnapshot, browserIsolationCheckViewport, browserIsolationRestoreMotion },
+        commands: {
+          designFonts: rankFooterFonts,
+          designFontUsage,
+          browserIsolationSnapshot,
+          browserIsolationCheckViewport,
+          browserIsolationRestoreMotion,
+        },
         // A screenshot mismatch writes its reference, actual and diff images
         // to `<root>/<attachmentsDir>/<spec dir relative to root>`. A
         // `../ui-react` spec's directory climbs out of the attachments
@@ -209,8 +313,23 @@ export default mergeConfig(
         // so every mismatch lands under .vitest-attachments (#4969).
         expect: {
           toMatchScreenshot: {
-            resolveDiffPath: ({ arg, ext, root, attachmentsDir, browserName, platform, testFileDirectory, testFileName }) =>
-              path.resolve(root, attachmentsDir, path.relative(path.resolve(root, ".."), path.resolve(root, testFileDirectory)), testFileName, `${arg}-${browserName}-${platform}${ext}`),
+            resolveDiffPath: ({
+              arg,
+              ext,
+              root,
+              attachmentsDir,
+              browserName,
+              platform,
+              testFileDirectory,
+              testFileName,
+            }) =>
+              path.resolve(
+                root,
+                attachmentsDir,
+                path.relative(path.resolve(root, ".."), path.resolve(root, testFileDirectory)),
+                testFileName,
+                `${arg}-${browserName}-${platform}${ext}`,
+              ),
           },
         },
       },
@@ -222,9 +341,26 @@ export default mergeConfig(
             provide: { expectedReducedMotion: "reduce" as const },
             include: ["../ui-react/tests/browser/diagrams-*.layout.tsx"],
             browser: {
-              enabled: true, screenshotFailures: false,
-              commands: { diagramRasterComparison, diagramRepaintParity, diagramFontStyles, diagramArtifact, mermaidScreenComparison, diagramCapture, diagramFixture, overlayMouse, mermaidMedia, mermaidOutput, formConsumerStyles, formViewport },
-              provider: chromiumProvider({ contextOptions: { reducedMotion: "reduce" }, launchOptions: { args: fullRasterChromiumArgs } }),
+              enabled: true,
+              screenshotFailures: false,
+              commands: {
+                diagramRasterComparison,
+                diagramRepaintParity,
+                diagramFontStyles,
+                diagramArtifact,
+                mermaidScreenComparison,
+                diagramCapture,
+                diagramFixture,
+                overlayMouse,
+                mermaidMedia,
+                mermaidOutput,
+                formConsumerStyles,
+                formViewport,
+              },
+              provider: chromiumProvider({
+                contextOptions: { reducedMotion: "reduce" },
+                launchOptions: { args: fullRasterChromiumArgs },
+              }),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -237,8 +373,22 @@ export default mergeConfig(
             provide: { expectedReducedMotion: "reduce" as const },
             include: ["../ui-react/tests/browser/diagrams-*.layout.tsx"],
             browser: {
-              enabled: true, screenshotFailures: false,
-              commands: { diagramRasterComparison, diagramRepaintParity, diagramFontStyles, diagramArtifact, mermaidScreenComparison, diagramCapture, diagramFixture, overlayMouse, mermaidMedia, mermaidOutput, formConsumerStyles, formViewport },
+              enabled: true,
+              screenshotFailures: false,
+              commands: {
+                diagramRasterComparison,
+                diagramRepaintParity,
+                diagramFontStyles,
+                diagramArtifact,
+                mermaidScreenComparison,
+                diagramCapture,
+                diagramFixture,
+                overlayMouse,
+                mermaidMedia,
+                mermaidOutput,
+                formConsumerStyles,
+                formViewport,
+              },
               provider: playwright({ contextOptions: { reducedMotion: "reduce" } }),
               headless: true,
               instances: [{ browser: "webkit" }],
@@ -249,7 +399,10 @@ export default mergeConfig(
           extends: true,
           test: {
             name: "ui-react-layout",
-            provide: { proofWorkerMode: "fresh-worker-runtime-v1", expectedReducedMotion: "reduce" as const },
+            provide: {
+              proofWorkerMode: "fresh-worker-runtime-v1",
+              expectedReducedMotion: "reduce" as const,
+            },
             // Measurements of the real consumer, kept out of Bun's test glob,
             // and the offline fault harness's self-tests (#1016).
             include: [
@@ -264,14 +417,63 @@ export default mergeConfig(
             browser: {
               enabled: true,
               screenshotFailures: false,
-              commands: { clientTurnServer, safetyServer, recordingProof, rankTap, conversationServer, mermaidMedia, mermaidOutput, mermaidScreenComparison, buttonCapture, overlayMouse, parkPointer, dictationMotion, policyServer, storageServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, safetyGapChats, sheetInput, focusCapture, formViewport, formConsumerStyles, overlayImageFixture, overlayImageRelease, destinationSafeArea, destinationMotion, destinationPaint, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
+              commands: {
+                clientTurnServer,
+                safetyServer,
+                recordingProof,
+                rankTap,
+                conversationServer,
+                mermaidMedia,
+                mermaidOutput,
+                mermaidScreenComparison,
+                buttonCapture,
+                overlayMouse,
+                parkPointer,
+                dictationMotion,
+                policyServer,
+                storageServer,
+                hygieneLoop,
+                hygieneServer,
+                hygieneLifecycle,
+                hygieneContextLifecycle,
+                hygieneLifecycleCleanup,
+                hygieneLifecycleFailures,
+                dispatchActions,
+                safetyGapChats,
+                sheetInput,
+                focusCapture,
+                formViewport,
+                formConsumerStyles,
+                overlayImageFixture,
+                overlayImageRelease,
+                destinationSafeArea,
+                destinationMotion,
+                destinationPaint,
+                rankFooterFonts,
+                codeHighlightFailure,
+                codeHighlightFailureCount,
+                offlineScene,
+                coldCapture,
+                shareReview,
+                transcriptionHttp,
+                startRequestLog,
+                requestLog,
+                grantMicrophone,
+              },
               // The fake microphone plays the generated 10-second fixture
               // (#1016). Chromium reads the file at launch, so it is written
               // when this config loads; the fake UI grants the permission.
               // Audio contexts start without a gesture, as the injected
               // microphone and the tone check need.
               provider: chromiumProvider({
-                launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`, "--autoplay-policy=no-user-gesture-required"] },
+                launchOptions: {
+                  args: [
+                    "--use-fake-ui-for-media-stream",
+                    "--use-fake-device-for-media-stream",
+                    `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`,
+                    "--autoplay-policy=no-user-gesture-required",
+                  ],
+                },
                 contextOptions: { reducedMotion: "reduce" },
               }),
               headless: true,
@@ -283,21 +485,58 @@ export default mergeConfig(
           extends: true,
           test: {
             name: "ui-react-endurance",
-            provide: { proofWorkerMode: "fresh-worker-runtime-v1", expectedReducedMotion: "reduce" as const },
+            provide: {
+              proofWorkerMode: "fresh-worker-runtime-v1",
+              expectedReducedMotion: "reduce" as const,
+            },
             // Real-time native media proof has its own scheduling and discovery;
             // keep the same offline launch, commands and lifecycle as layout.
             include: ["../ui-react/tests/browser/**/*.endurance.tsx"],
             browser: {
               enabled: true,
               screenshotFailures: false,
-              commands: { recordingProof, buttonCapture, overlayMouse, dictationMotion, policyServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, sheetInput, focusCapture, formViewport, formConsumerStyles, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
+              commands: {
+                recordingProof,
+                buttonCapture,
+                overlayMouse,
+                dictationMotion,
+                policyServer,
+                hygieneLoop,
+                hygieneServer,
+                hygieneLifecycle,
+                hygieneContextLifecycle,
+                hygieneLifecycleCleanup,
+                hygieneLifecycleFailures,
+                dispatchActions,
+                sheetInput,
+                focusCapture,
+                formViewport,
+                formConsumerStyles,
+                rankFooterFonts,
+                codeHighlightFailure,
+                codeHighlightFailureCount,
+                offlineScene,
+                coldCapture,
+                shareReview,
+                transcriptionHttp,
+                startRequestLog,
+                requestLog,
+                grantMicrophone,
+              },
               // The fake microphone plays the generated 10-second fixture
               // (#1016). Chromium reads the file at launch, so it is written
               // when this config loads; the fake UI grants the permission.
               // Audio contexts start without a gesture, as the injected
               // microphone and the tone check need.
               provider: chromiumProvider({
-                launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`, "--autoplay-policy=no-user-gesture-required"] },
+                launchOptions: {
+                  args: [
+                    "--use-fake-ui-for-media-stream",
+                    "--use-fake-device-for-media-stream",
+                    `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`,
+                    "--autoplay-policy=no-user-gesture-required",
+                  ],
+                },
                 contextOptions: { reducedMotion: "reduce" },
               }),
               headless: true,
@@ -319,15 +558,53 @@ export default mergeConfig(
             // fail on the first story import because bun's runner has no Vite and
             // cannot resolve `#.storybook/preview`. Two runners, two extensions.
             include: ["tests/visual/**/*.visual.tsx"],
-            exclude: ["tests/visual/native-buttons.visual.tsx", "tests/visual/filter-row-targets.visual.tsx", "tests/visual/google-targets.visual.tsx", "tests/visual/rank-footer-touch.visual.tsx", "tests/visual/module-settings.visual.tsx", "tests/visual/subjects.visual.tsx", "tests/visual/dictation-panel.visual.tsx", "tests/visual/side-rail-targets.visual.tsx", "tests/visual/button-hover-contrast.visual.tsx", "tests/visual/overlay-targets.visual.tsx", "tests/visual/session-strip.visual.tsx", "tests/visual/pending-follow-ups.visual.tsx", "tests/visual/palette-reasons.visual.tsx", "tests/visual/status-indicator-targets.visual.tsx"],
+            exclude: [
+              "tests/visual/native-buttons.visual.tsx",
+              "tests/visual/filter-row-targets.visual.tsx",
+              "tests/visual/google-targets.visual.tsx",
+              "tests/visual/composer-targets.visual.tsx",
+              "tests/visual/rank-footer-touch.visual.tsx",
+              "tests/visual/module-settings.visual.tsx",
+              "tests/visual/subjects.visual.tsx",
+              "tests/visual/dictation-panel.visual.tsx",
+              "tests/visual/side-rail-targets.visual.tsx",
+              "tests/visual/button-hover-contrast.visual.tsx",
+              "tests/visual/overlay-targets.visual.tsx",
+              "tests/visual/session-strip.visual.tsx",
+              "tests/visual/pending-follow-ups.visual.tsx",
+              "tests/visual/palette-reasons.visual.tsx",
+              "tests/visual/status-indicator-targets.visual.tsx",
+            ],
             browser: {
               enabled: true,
               // The link card's no-request proof reads the network from
               // Playwright (`tests/visual/request-log.ts`).
-              commands: { sheetInput, startRequestLog, requestLog, rankTouch, statusCapture, rankFooterFonts, rankFooterDrag, rankFooterCapture, formViewport, formConsumerStyles, buttonPointer, buttonCapture, focusCapture, ghostMedia, ghostPixels, ghostMaskPixels, ghostTrace, canvasEncodingLoad, dictationMotion },
+              commands: {
+                sheetInput,
+                startRequestLog,
+                requestLog,
+                rankTouch,
+                statusCapture,
+                rankFooterFonts,
+                rankFooterDrag,
+                rankFooterCapture,
+                formViewport,
+                formConsumerStyles,
+                buttonPointer,
+                buttonCapture,
+                focusCapture,
+                ghostMedia,
+                ghostPixels,
+                ghostMaskPixels,
+                ghostTrace,
+                canvasEncodingLoad,
+                dictationMotion,
+              },
               // Chromium's own web-test mode retains native encoding without
               // waiting for idle periods that can exceed a functional poll (#940).
-              provider: chromiumProvider({ launchOptions: { args: ["--enable-blink-features=NoIdleEncodingForWebTests"] } }),
+              provider: chromiumProvider({
+                launchOptions: { args: ["--enable-blink-features=NoIdleEncodingForWebTests"] },
+              }),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -343,7 +620,15 @@ export default mergeConfig(
             include: ["tests/visual/dictation-panel.visual.tsx"],
             browser: {
               enabled: true,
-              commands: { sheetInput, formViewport, formConsumerStyles, dictationPointer, dictationThemeStyles, dictationMotion, rankTouch },
+              commands: {
+                sheetInput,
+                formViewport,
+                formConsumerStyles,
+                dictationPointer,
+                dictationThemeStyles,
+                dictationMotion,
+                rankTouch,
+              },
               provider: chromiumProvider({}),
               headless: true,
               instances: [{ browser: "chromium" }],
@@ -376,7 +661,12 @@ export default mergeConfig(
             include: ["tests/visual/module-settings.visual.tsx"],
             browser: {
               enabled: true,
-              commands: { formViewport, formConsumerStyles, moduleSettingsScreenshot, moduleSettingsImportGate },
+              commands: {
+                formViewport,
+                formConsumerStyles,
+                moduleSettingsScreenshot,
+                moduleSettingsImportGate,
+              },
               provider: chromiumProvider({}),
               headless: true,
               instances: [{ browser: "chromium" }],
@@ -400,14 +690,16 @@ export default mergeConfig(
         {
           extends: true,
           test: {
-            // Touch emulation does not restore fine-pointer media on disable.
-            // Own its browser lifetime so live hint proof cannot affect other files.
             name: "keyboard-hints-live",
             include: ["../ui-react/tests/browser/keyboard-hints.pointer.tsx"],
-            provide: { railPointer: "fine", keyboardHintsLive: true, expectedReducedMotion: "reduce" as const },
+            provide: {
+              railPointer: "fine",
+              keyboardHintsLive: true,
+              expectedReducedMotion: "reduce" as const,
+            },
             browser: {
               enabled: true,
-              commands: { dictationPointer, formViewport, formConsumerStyles, rankTouch, rankTap },
+              commands: { keyboardHintsLive },
               provider: chromiumProvider({ contextOptions: { reducedMotion: "reduce" } }),
               headless: true,
               instances: [{ browser: "chromium" }],
@@ -416,5 +708,5 @@ export default mergeConfig(
         },
       ],
     },
-  })
+  }),
 );

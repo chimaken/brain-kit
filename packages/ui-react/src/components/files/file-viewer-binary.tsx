@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react";
+import { createElement, useState, type ComponentType } from "react";
 import { FileWarning, Download } from "../icons.js";
 import type { FileContentResponse } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
@@ -23,13 +23,21 @@ export const BINARY_PREVIEWERS: Readonly<Record<string, ComponentType<BinaryPrev
   "video/*": VideoPreview,
 };
 
-export function binaryPreviewerFor(mime: string | undefined): ComponentType<BinaryPreviewProps> | null {
+export function binaryPreviewerFor(
+  mime: string | undefined,
+): ComponentType<BinaryPreviewProps> | null {
   if (!mime) return null;
   const type = mime.split(";")[0]!.trim().toLowerCase();
   return BINARY_PREVIEWERS[type] ?? BINARY_PREVIEWERS[`${type.split("/")[0]}/*`] ?? null;
 }
 
-export function FileViewerBinary({ content, onCheckFailure }: { content: FileContentResponse; onCheckFailure?: () => Promise<boolean> }) {
+export function FileViewerBinary({
+  content,
+  onCheckFailure,
+}: {
+  content: FileContentResponse;
+  onCheckFailure?: () => Promise<boolean>;
+}) {
   const root = useBrainUiRoot();
   const rawUrl = `${root.apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`;
   const filename = content.path.split("/").pop() ?? content.path;
@@ -42,19 +50,22 @@ export function FileViewerBinary({ content, onCheckFailure }: { content: FileCon
     return <PreviewUnavailable content={content} rawUrl={rawUrl} filename={filename} />;
   }
   // One previewer per revision: a late failure from the file shown before can
-  // only mark that file, never the one that replaced it.
-  return (
-    <Previewer
-      key={revision}
-      content={content}
-      rawUrl={rawUrl}
-      filename={filename}
-      onUnsupported={() => {
-        if (!onCheckFailure) setUnsupported(revision);
-        else void onCheckFailure().then(available => { if (available) setUnsupported(revision); });
-      }}
-    />
-  );
+  // only mark that file, never the one that replaced it. `Previewer` comes
+  // from the static `BINARY_PREVIEWERS` table, so its identity is stable
+  // across renders; it is created by reference, not declared here.
+  return createElement(Previewer, {
+    key: revision,
+    content,
+    rawUrl,
+    filename,
+    onUnsupported: () => {
+      if (!onCheckFailure) setUnsupported(revision);
+      else
+        void onCheckFailure().then((available) => {
+          if (available) setUnsupported(revision);
+        });
+    },
+  });
 }
 
 function ImagePreview({ content, rawUrl, filename, onUnsupported }: BinaryPreviewProps) {
@@ -111,7 +122,15 @@ function VideoPreview({ content, rawUrl, filename, onUnsupported }: BinaryPrevie
   );
 }
 
-function PreviewUnavailable({ content, rawUrl, filename }: { content: FileContentResponse; rawUrl: string; filename: string }) {
+function PreviewUnavailable({
+  content,
+  rawUrl,
+  filename,
+}: {
+  content: FileContentResponse;
+  rawUrl: string;
+  filename: string;
+}) {
   return (
     <div className="m-6 flex flex-col items-start gap-3 rounded-lg border border-border bg-surface p-6">
       <div className="flex items-center gap-2 text-foreground">

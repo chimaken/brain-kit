@@ -55,8 +55,19 @@ export function jsonBytes(value: unknown): number {
 
 // These strings identify protocol objects rather than display text.
 const IDENTITY_FIELDS = new Set([
-  "id", "type", "kind", "role", "name", "sessionId", "turnId", "draftId",
-  "requestId", "toolUseId", "parentToolUseId", "providerId", "backendId",
+  "id",
+  "type",
+  "kind",
+  "role",
+  "name",
+  "sessionId",
+  "turnId",
+  "draftId",
+  "requestId",
+  "toolUseId",
+  "parentToolUseId",
+  "providerId",
+  "backendId",
 ]);
 
 /**
@@ -64,7 +75,12 @@ const IDENTITY_FIELDS = new Set([
  * `stringCap` and head-clipping any array longer than `arrayLimit`. Returns a
  * freshly built deep clone; short strings/numbers/booleans pass through.
  */
-function shrinkWalk(value: unknown, stringCap: number, arrayLimit: number, opaque = false): unknown {
+function shrinkWalk(
+  value: unknown,
+  stringCap: number,
+  arrayLimit: number,
+  opaque = false,
+): unknown {
   if (typeof value === "string") {
     if (value.length <= stringCap) return value;
     let headLen = Math.max(0, stringCap - STRING_ELISION_RESERVE);
@@ -86,21 +102,32 @@ function shrinkWalk(value: unknown, stringCap: number, arrayLimit: number, opaqu
     // its records recursively, while preserving fields on protocol objects.
     const keys = Object.keys(src);
     for (const k of opaque ? keys.slice(0, arrayLimit) : keys) {
-      out[k] = !opaque && IDENTITY_FIELDS.has(k) && typeof src[k] === "string"
-        ? src[k]
-        : shrinkWalk(src[k], stringCap, arrayLimit, opaque || k === "input");
+      out[k] =
+        !opaque && IDENTITY_FIELDS.has(k) && typeof src[k] === "string"
+          ? src[k]
+          : shrinkWalk(src[k], stringCap, arrayLimit, opaque || k === "input");
     }
     // History parts refer to toolCalls by array index. Head clipping preserves
     // retained indices, but references to removed tools must go with them.
-    if (!opaque && (src.role === "assistant" || src.role === "user") && Array.isArray(out.toolCalls)) {
+    if (
+      !opaque &&
+      (src.role === "assistant" || src.role === "user") &&
+      Array.isArray(out.toolCalls)
+    ) {
       const toolCount = out.toolCalls.length;
       if (Array.isArray(out.parts)) {
-        out.parts = out.parts.filter((part) =>
-          !part || part.kind !== "tool" ||
-          (Number.isInteger(part.toolIndex) && part.toolIndex >= 0 && part.toolIndex < toolCount)
+        out.parts = out.parts.filter(
+          (part) =>
+            !part ||
+            part.kind !== "tool" ||
+            (Number.isInteger(part.toolIndex) && part.toolIndex >= 0 && part.toolIndex < toolCount),
         );
       }
-      if (Array.isArray(src.toolCalls) && src.toolCalls.length > toolCount && typeof out.content === "string") {
+      if (
+        Array.isArray(src.toolCalls) &&
+        src.toolCalls.length > toolCount &&
+        typeof out.content === "string"
+      ) {
         const notice = `\n…[${src.toolCalls.length - toolCount} tool calls elided]`;
         out.content += notice;
         if (Array.isArray(out.parts)) out.parts.push({ kind: "text", text: notice });

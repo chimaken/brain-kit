@@ -25,6 +25,10 @@ somebody already learn the hard way?*
 | [incremental-build.md](incremental-build.md) | Why a repeat `bun run build` reuses a package whose recorded fingerprint of its inputs and outputs still matches, what the fingerprint covers and how it fails closed. Supersedes part of ci-build-cache-removal.md. |
 | [ci-build-cache-removal.md](ci-build-cache-removal.md) | Why the dormant isolated CI build cache was deleted rather than qualified, and what replaces it. Supersedes isolated-ci-build.md. |
 | [tsc-build-references.md](tsc-build-references.md) | Why build configs drop the `"bun"` condition and read siblings' emitted `.d.ts` through incremental `tsc -b` project references, what the three-package pilot measured on TypeScript 6.0.3, and what the repo-wide rollout must adjust. |
+| [lease-retirement.md](lease-retirement.md) | Why the client-side integration lease and its commands retired once the merge workflow had merged real PRs, what replaced its readers, and why one landing may be a merge commit. |
+| [red-main-record-ref.md](red-main-record-ref.md) | Why the red-main record moved from the reservation ref to its own ref, how the current record carries over, and how a write from an older checkout is kept. |
+| [merge-queue.md](merge-queue.md) | Why real merges queue FIFO with `queue: max` while dry runs use a per-run group and stale queued PRs auto-refresh via a verified clean merge of `main` (#5620). Amends server-side-merge.md and lease-retirement.md. |
+| [merge-workflow-expedited-fixes.md](merge-workflow-expedited-fixes.md) | Why the expedited red-main fix path runs in the merge workflow from the same code as `integrate.ts`, and why the merge app's token carries Actions write. Amends server-side-merge.md. |
 | [server-side-merge.md](server-side-merge.md) | Why merges queue in one concurrency-serialized GitHub Actions workflow that runs the same gates as `integrate.ts` and squashes with an app token, why the CI workflows share composite actions, and how the client-side lease retires (Re-ruling 10). |
 | [shared-ci-build.md](shared-ci-build.md) | Why one CI job builds every package once and the packaging, browser, layout, endurance and browser-repetition jobs unpack its archive instead of compiling again. |
 | [isolated-ci-build.md](isolated-ci-build.md) | Superseded historical record: the dormant fixed CI build operation, its activation deferral and ordinary-build fallback. |
@@ -49,6 +53,7 @@ somebody already learn the hard way?*
 | [scheduled-tasks.md](scheduled-tasks.md) | Why scheduled work uses one Queue path, bounded recurring approval, Markdown definitions with host-owned runtime state, occurrence limits, catch-up/recovery and authenticated consumer contracts. |
 | [policy-write-boundary.md](policy-write-boundary.md) | Why every agent writer enters an isolated worker before initialization, authoritative edits use bounded server validation with existing approvals, and initial backend hosting requires verified Linux or qualifying WSL2 profiles. |
 | [worker-writable-areas.md](worker-writable-areas.md) | Why hosted workers get `.brain/scratch/`, an existing `workspaces/`, turn temp and per-turn XDG directories as their named writable areas while HOME stays read-only, how pre-existing hard links and redirects are refused, and why the agent's note is generated from the same layout as the mounts. |
+| [state-boundary-admission.md](state-boundary-admission.md) | Why governed admission proves state isolation by filesystem or Btrfs subvolume identity where one exists and falls back to the directory walk otherwise, with the two refuted shortcuts and synchronous-maintenance non-coverage (#4301). |
 | [container-fresh-proc.md](container-fresh-proc.md) | Why the agent worker keeps a fresh `/proc` in a container rather than binding the container's or dropping its PID namespace, what Docker must allow at each launcher step, and what `systempaths=unconfined` costs. |
 | [storage-guidance.md](storage-guidance.md) | Layered bounded capacity history, qualified exhaustion scenarios, warning recovery and owner-only Critical notifications. |
 | [native-brain-storage.md](native-brain-storage.md) | Why hosted governed mode requires short-lived native Btrfs checkpoints, changed-only retained undo and a separately bounded managed store. |
@@ -63,6 +68,7 @@ somebody already learn the hard way?*
 | [action-notifications.md](action-notifications.md) | Why Action notices use fixed cross-thread batches, client-local quiet/digest schedules, new waiting episodes and durable per-destination submission/coverage history. |
 | [hygiene-review.md](hygiene-review.md) | Why async hygiene review orders eligible findings by severity/known urgency, merges equivalent source reports and invalidates dispositions only on relevant evidence changes. |
 | [agent-observability.md](agent-observability.md) | Runs, spans, the Activity surface, the failure inbox and the digest. |
+| [sqlite-read-only-app-connection.md](sqlite-read-only-app-connection.md) | Why the hosted app's own SQLite connection is read-only once its write worker opens, so it never races the worker for the WAL file, and why `takeTurns` and the app-write audit were retired (Re-ruling 6). Supersedes part of sqlite-write-worker.md. |
 | [sqlite-write-worker.md](sqlite-write-worker.md) | Why journal, Activity and native-lease commits run at `synchronous=FULL` on a per-database write worker thread, in submission order, while the event loop awaits them. |
 | [cost-tracking.md](cost-tracking.md) | List price versus effective cost, and why unknown cost is never rendered as zero. |
 | [apify-capability.md](apify-capability.md) | Explicit Apify activation and discovery consent, pinned upstream evidence, and the selected bounded execution contract. |
@@ -237,13 +243,13 @@ confidently wrong. So name the symbol and the file, and no line:
   the record never described.
 
 **`bun run lint` checks every citation under `docs/` on every PR**
-(`scripts/check-citations.ts`). A symbol-only citation passes while its file
+(`scripts/checks/check-citations.ts`). A symbol-only citation passes while its file
 exists and contains its anchor, so moving code within a file never fails a
 merge, and renaming or deleting the symbol, or moving the file, does. It fails:
 
 - **A `path:line` into a live tree file**, in a code span or in prose, and a
   line fragment in any link that is not a pinned permalink.
-  `bun scripts/check-citations.ts --write` converts each line citation whose
+  `bun scripts/checks/check-citations.ts --write` converts each line citation whose
   file still contains its anchor; repair the rest by hand.
 - **An anchor its file no longer contains**, and a path it cannot resolve.
 - **A citation into a private repository**, in any spelling, including a
@@ -258,5 +264,5 @@ and source comments and repository-root documentation, which follow the same
 convention without a gate. A line citation it cannot resolve (a dependency's
 installed source, a quotation, code a record describes as it was before the
 change it decided) fails unless `CITATION_EXCEPTIONS` in
-`scripts/check-citations.ts` lists it with its reason; an entry that no longer
+`scripts/checks/check-citations.ts` lists it with its reason; an entry that no longer
 matches a citation fails too. Prefer a pinned permalink to a new exception.

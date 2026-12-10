@@ -5,7 +5,7 @@ installed `gh` help; use their help again if an interface changes.
 Use finite queries/log exports and bounded waits, with user updates during
 monitoring. Write commands plainly: where `rtk` is installed, its hook
 compresses their output without being asked, and a `rtk proxy` or `rtk bypass`
-prefix switches that off. `bun scripts/pr-status.ts <pr>` reads a pull
+prefix switches that off. `bun scripts/github/pr-status.ts <pr>` reads a pull
 request's head, live base, checks, `proof` and failures in one line of JSON;
 the raw `gh` commands below are what it reads, for when you need more than it
 prints. The CI policy these commands check is
@@ -42,11 +42,12 @@ runtimes, failures/cancellations and unexpected skips leave proof unfinished.
 Keep drafts cheap and batch pushes. Ready synchronize runs fast feedback and
 leaves `proof` nonpassing; convert to draft and mark ready after the final push
 to request candidate confirmation. Open/reopen ready events also request it.
-For heavy iteration on a draft, run `bun scripts/request-heavy-feedback.ts
+For heavy iteration on a draft, run `bun scripts/merge/request-heavy-feedback.ts
 <pr>` (`--json` prints the run identity). It dispatches the PR's affected heavy
-categories at its live head without the reservation, and refuses a ready,
-closed, foreign or moved head. A newer request or push cancels the earlier run,
-and admission waits while a ready confirmation holds the reservation. Its
+categories at its live head, and refuses a ready, closed, foreign or moved
+head. A newer request or push cancels the earlier run, and admission waits
+while a real merge workflow run is queued or in progress (dry runs do not block
+admission). Its
 aggregate, `draft heavy feedback`, is feedback only: the merge gate never reads
 it, and exact-head ready confirmation remains the only `proof`. Use long local
 suites only to debug a specific failure.
@@ -89,7 +90,7 @@ blocks with shell error checking enabled; a failed comparison stops the merge
 decision. PR `baseRefOid` is not a substitute for the live Git reference.
 
 ```sh
-bun scripts/pr-status.ts <pr>
+bun scripts/github/pr-status.ts <pr>
 git fetch origin main
 git show --no-patch --format='%H %P %T' <liveBase>
 ```
@@ -154,7 +155,7 @@ For GitHub Actions, follow the check's run link and inspect its SHA, event,
 attempt, jobs and failed steps. These commands help locate and diagnose it:
 
 ```sh
-bun scripts/pr-status.ts <pr> --failures --logs <dir>
+bun scripts/github/pr-status.ts <pr> --failures --logs <dir>
 gh run view <run-id> --repo schlessera/brain-kit --json headSha,status,conclusion,jobs,url,attempt
 gh run view <run-id> --repo schlessera/brain-kit --attempt <attempt-number> --log-failed
 ```
@@ -273,47 +274,82 @@ Reconcile any different integrated tree and verify automatic main-push proof,
 then read back issue closure and milestone assignments for every delivered
 slice. Queued PRs require actual merge-group and eventual landing evidence.
 
-## Reservation before expensive confirmation
+## Merging through the merge workflow
 
-For ordinary PRs, use `bun scripts/integrate.ts confirm <pr> --issues
-owner/repo#N,...` before requesting full confirmation. The explicit comma-separated
-list accepts at most 100 references, must name at least one issue including
-every closing issue, and checks every listed issue against the PR release
-milestone. It refuses an empty or incomplete list, or a milestone mismatch,
-before taking a lease or spending candidate CI (#3850). It acquires the remote
-exact PR/head/base reservation, renews every minute, waits for actual complete
-candidate proof, and uses the shared merge path. It first waits for the
-newest exact-head contract run and refuses, before taking a lease or spending
-candidate CI, when that run is missing, cancelled or failed. A body edit or a
-label change starts a fresh one. Edit the body before pushing so that one push
-does not start two racing contract runs (#3573). `inspect` shows ownership;
-busy callers have bounded retries, never a FIFO queue. Separate `acquire`
-requires minute `renew` and explicit `merge --lease`; `release` abandons it.
-The lease lasts five minutes with an absolute sixty-minute cap including
-queue, proof and merge. `acquire` prints a holder token once; `renew`,
-`release` and `merge --lease` need it (`--token`), so only the holding process
-can end or extend a live lease. A transient renewal failure is retried next
-tick, and a failed `renew <id>` keeps the lease; retry it within the minute.
-Do not reacquire to extend an old proof window; a new
-candidate/lease needs new confirmation. Maintainer `revoke '<reason>'` records
-actor/time/reason and immediately removes the old authority without waiving
-proof. Native candidates need separately qualified prefix integration; this
-ordinary command rejects them. See the [binding decision](../../../../docs/decisions/ci-utility.md#exact-candidate-integration-reservation).
+Every merge goes through `.github/workflows/merge.yml`
+([decision](../../../../docs/decisions/server-side-merge.md),
+[queue amendment](../../../../docs/decisions/merge-queue.md)). Real merges queue
+FIFO in its `merge-main` group (`queue: max` keeps up to 100 pending runs
+without cancelling waiting merges; excess dispatches above 100 are cancelled by
+GitHub), run main's gate code, and squash with the merge app's token, so the
+squash gets its main-push run. Read-only dry runs use a per-run concurrency
+group so they run immediately in parallel without waiting behind or displacing
+a real merge. The client-side lease (`integrate.ts confirm`, `acquire`, `merge`)
+retired (#5259). Dispatch it with the exact head and every delivered or advanced
+issue, dry run first:
 
-The merge path also reads the `check:pr` receipt from the PR body. It refuses
-a PR with no receipt (`confirm` says so before acquiring), and one whose
-skipped, timed-out or preempted checks map to hosted categories the exact-head
-proof did not run, naming each. Rerun the check locally and paste the new
-receipt, or get the category selected; never edit a receipt by hand
-([local check receipts](../../../../docs/decisions/ci-utility.md#local-check-receipts)).
+```sh
+gh workflow run merge.yml --repo schlessera/brain-kit -f pr=<pr> -f head_sha=<verified-head> \
+  -f issues=schlessera/brain-kit#<n>,...                 # dry run: the decision, no merge
+gh workflow run merge.yml --repo schlessera/brain-kit -f pr=<pr> -f head_sha=<verified-head> \
+  -f issues=schlessera/brain-kit#<n>,... -f dry_run=false
+gh run list --repo schlessera/brain-kit --workflow merge.yml --limit 5
+```
 
-The merge path also reads the recorded independent review of a PR that touches
-`packages/ui-react/`, `packages/ui-kit/`, `packages/ui-server/` or
-`packages/core/`
-([ruling](../../../../docs/decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)).
-`confirm` refuses before it takes the reservation, and the merge checks again.
-`bun scripts/review-receipt.ts check <pr>` prints the same decision without
-changing anything. Each refusal has one remedy:
+The issue list accepts at most 100 references and must name every closing
+issue; each one must carry the PR's release milestone (#3850). Before it
+squashes, the workflow checks, from the same code `integrate.ts` used:
+
+- **The exact candidate (and server-side clean refresh).** The PR is open, from
+  this repository, and at the requested head. When `main` moved while a real
+  merge waited in the FIFO queue, the workflow checks all non-base gates and
+  `git merge-tree` before writing anything, refreshes the PR branch with a clean
+  two-parent merge of `main`'s live tip (`update-branch` pinned to
+  `expected_head_sha`), verifies the new commit's parents and tree, waits for
+  fresh `contract.yml` and `ci.yml` runs (and requests ready confirmation
+  automatically for core-package PRs), and lands the verified refreshed head. A
+  merge conflict, a moved head or a non-ordinary candidate refuses without
+  writing — resolve locally, push and dispatch again for the new head.
+- **Red main.** While main is red in a fast category (or with an unknown
+  failure set), every PR that is not a declared fix is refused. Red confined
+  to post-merge categories (runtime, runtime_host, browser, layout, captures,
+  endurance) refuses nothing
+  ([hybrid ruling](../../../../docs/decisions/ci-utility.md#hybrid-post-merge-heavy-proof)).
+  Do not retry; follow [the red-main incident steps](red-main.md) and resume
+  when `bun scripts/merge/integrate.ts main-status` reports green.
+- **Milestones**, before and after the squash.
+- **The `check:pr` receipt.** A PR with no receipt is refused, and so is one
+  whose skipped, timed-out or preempted checks map to hosted categories the
+  exact-head proof did not run, naming each. Rerun the check locally and paste
+  the new receipt, or get the category selected; never edit a receipt by hand
+  ([local check receipts](../../../../docs/decisions/ci-utility.md#local-check-receipts)).
+- **The recorded independent review** of a PR that touches
+  `packages/ui-react/`, `packages/ui-kit/`, `packages/ui-server/` or
+  `packages/core/` ([ruling](../../../../docs/decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)).
+  `bun scripts/merge/review-receipt.ts check <pr>` prints the same decision without
+  changing anything.
+- **The proof-system lane.** A proof-system candidate
+  (`bun scripts/proof-system.ts classify --base <merge-base> --head <head>`)
+  waits until the last proof-system squash on main has a completed main-push
+  run of its own and the newest completed main run from that squash on is
+  green, and until its PR body has an `## Off-main qualification` section
+  linking a replay or dispatch run on the exact head, or on an ancestor with no
+  proof-system change after it. Read the window with
+  `bun scripts/merge/integrate.ts lane --json`; product candidates and declared
+  red-main fixes are never held
+  ([proof-system lane](../../../../docs/decisions/ci-utility.md#lane-and-qualification-gates)).
+- **The hosted evidence.** A PR outside the core packages takes the
+  [fast lane](../../../../docs/decisions/ci-utility.md#fast-lane-outside-the-core-packages):
+  the newest exact-head CI run has no failed or cancelled job except `proof`,
+  and the newest contract run passed (`gh pr diff <pr> --name-only | bun
+  scripts/merge/fast-lane.ts` prints the lane). A core-package PR needs exact-head
+  ready confirmation; add `-f confirm=true` and the workflow requests it and
+  waits for it inside the queue, so no other merge moves main meanwhile. A
+  body edit or a label change starts a fresh contract run; edit the body
+  before pushing so one push does not start two racing contract runs (#3573).
+
+Each refusal fails the run, and its log names the gate. The review refusals
+have one remedy each:
 
 | Refusal | Remedy |
 | --- | --- |
@@ -328,104 +364,24 @@ Refresh a reviewed branch by merging `origin/main` and pushing. A rebase
 rewrites the reviewed commits and discards the record's coverage. A refresh
 that needed a conflict resolution also needs a new review.
 
-A proof-system candidate (`bun scripts/proof-system.ts classify --base <merge-base>
---head <head>`) waits its turn in the proof-system lane. `acquire`, `confirm` (both before
-acquiring) and `merge` refuse it until the last proof-system squash on main
-has a completed main-push run of its own and the newest completed main run
-from that squash on is green: its own green run opens the lane, and after a
-failure the next green main run reopens it. They also refuse it until its PR
-body has an `## Off-main qualification` section linking a replay or dispatch
-run on the exact head, or on an ancestor with no proof-system change after it.
-Read the window with `bun scripts/integrate.ts lane --json` instead of polling
-runs; product candidates and declared red-main fixes are never held
-([proof-system lane](../../../../docs/decisions/ci-utility.md#lane-and-qualification-gates)).
-
-While main is red, a declared fix for the open record, forward fix or
-targeted revert alike, may use `bun scripts/integrate.ts confirm <pr>
---fixes-main-run <run-id> --issues owner/repo#N,...`. It dispatches fix probes
-that must show the record's failing test files red on the exact base and green
-on the exact head, waits for the exact-head fast invariants and squashes under
-the reservation. It refuses category-level failures; use ordinary confirmation
-for those, and the fix's own main run proves a post-merge category. Never merge a red-main fix any other way
+While main is red, a fix or targeted revert PR for the incident is declared
+with `bun scripts/merge/integrate.ts declare-fix <pr>` and merges through the same
+workflow. A declared fix of test-level failures may instead use the expedited
+proof, `-f fixes_main_run=<run-id>`
+([decision](../../../../docs/decisions/merge-workflow-expedited-fixes.md)): the
+workflow declares it, dispatches fix probes that must show the record's
+failing test files red on the exact base and green on the exact head, waits
+for the exact-head fast invariants and squashes. It refuses category-level
+failures; use ordinary confirmation for those, and the fix's own main run
+proves a post-merge category. Never merge a red-main fix any other way
 ([expedited red-main fixes](../../../../docs/decisions/ci-utility.md#expedited-red-main-fixes)).
 
-While main is red in a fast category (or with an unknown failure set),
-`confirm` and `merge` refuse every PR that is not a declared fix, and hosted
-proof containing the bad commit is refused or cancelled. Red confined to
-post-merge categories (runtime, runtime_host, browser, layout, captures,
-endurance) refuses nothing
-([hybrid ruling](../../../../docs/decisions/ci-utility.md#hybrid-post-merge-heavy-proof)). Do not retry it; follow [the red-main incident steps](red-main.md)
-and resume when `main-status` reports green. A fix or targeted revert PR for
-the incident is declared with `bun scripts/integrate.ts declare-fix <pr>` and
-then uses this same reservation and merge procedure.
-
-## Fast lane
-
-A PR whose diff touches nothing under `packages/ui-react/`, `packages/ui-kit/`,
-`packages/ui-server/` or `packages/core/` may skip ready-candidate confirmation
-([ruling](../../../../docs/decisions/ci-utility.md#fast-lane-outside-the-core-packages)).
-Check the paths against the PR's actual base, not your local branch:
-
-```sh
-gh pr diff <pr> --name-only | bun scripts/fast-lane.ts
-```
-
-It prints `"lane":"full"` with the core-package paths, or `"lane":"fast"`.
-The same predicate decides which PRs need a recorded independent review. On
-the full lane, use `integrate.ts confirm` as above. Otherwise:
-
-1. Paste the `check:pr` receipt and set the milestones, exactly as for any
-   other merge.
-2. Wait until the newest CI run on the exact head has no failed or cancelled
-   job apart from the feedback `proof` job, and until main is not red.
-3. Take the lease, so the merge cannot race another session's confirmation:
-   `bun scripts/integrate.ts acquire <pr>` (it prints a lease id and a holder
-   token). If another session holds it, wait. Never merge past a live lease.
-   For a proof-system candidate, `acquire` first enforces the stability window
-   and off-main qualification, with the same declared red-main fix exemption
-   as `confirm`; the fast lane skips neither gate.
-   `acquire` needs the PR's recorded base to be main's current tip. If main has
-   moved, merge `origin/main` into the branch, push, and repeat step 2 on the
-   new head ("An open ordinary exact-main candidate is required" means this).
-4. `gh pr ready <pr>`, then
-   `gh pr merge <pr> --squash --match-head-commit <verified-head>`, then
-   `bun scripts/integrate.ts release <lease-id> --token <holder-token>`.
-5. Verify the merge as in **Merge and verify** below, and watch the squash's
-   main run until it is green. A red run is an ordinary red-main incident.
-
-## Server-side merge workflow
-
-`.github/workflows/merge.yml` is available alongside `integrate.ts`
-([decision](../../../../docs/decisions/server-side-merge.md)). It needs no
-lease, renewal or local checkout. Dispatch it with the exact head and every
-delivered or advanced issue:
-
-```sh
-gh workflow run merge.yml --repo schlessera/brain-kit -f pr=<pr> -f head_sha=<verified-head> \
-  -f issues=schlessera/brain-kit#<n>,... -f dry_run=false
-gh run list --repo schlessera/brain-kit --workflow merge.yml --limit 3
-```
-
-The workflow runs these gates, from the same code as `integrate.ts`, before it
-squashes:
-
-- exact-main candidate and exact head;
-- no live client-side lease;
-- main not red for this candidate;
-- milestones;
-- the `check:pr` receipt and its coverage;
-- the recorded review for a core-package PR;
-- the proof-system lane and off-main qualification;
-- the fast-lane evidence, or exact-head confirmation for a core-package PR.
-  Add `-f confirm=true` to have the workflow request confirmation and wait for
-  it inside the queue.
-
-Leave `dry_run` at its default to see the decision without merging.
-
-A refusal fails the run, and its log names the gate. A moved head or base
-means: merge main, push, and dispatch again. A real merge runs only from main,
-and only once the merge app's secrets exist. Then verify the squash as in
-**Merge and verify** below.
+After a merge, the log's `{"merged":true,...}` line names the squash (plus
+`updatedFrom` when the workflow auto-refreshed a stale base onto main), and its
+`issues` field lists the closing issues GitHub closed and any it left `open`.
+Close an open one by hand once delivery is verified, and report the gap: the
+merge app needs Issues write for GitHub to close them. Native stack candidates
+are not supported by the workflow; follow [Stacked PR evidence](#stacked-pr-evidence).
 
 ## Merge and verify
 
@@ -442,7 +398,7 @@ Immediately re-read head/state/reviews/checks and query live main again.
 Keep the verified head/base/tree from the passing combined-state inspection:
 
 ```sh
-bun scripts/pr-status.ts <pr> --expect-head "$verified_head" --expect-base "$verified_base"
+bun scripts/github/pr-status.ts <pr> --expect-head "$verified_head" --expect-base "$verified_base"
 git fetch origin main
 ```
 
@@ -463,8 +419,8 @@ passing head, a ready PR and satisfied branch rules. A completed partial
 slice uses `Refs` and states remaining acceptance/verification work.
 
 ```sh
-bun scripts/integrate.ts merge <pr> --lease <owned-lease-id> --token <holder-token> \
-  --issues schlessera/brain-kit#<advanced-issue>
+gh workflow run merge.yml --repo schlessera/brain-kit -f pr=<pr> -f head_sha="$verified_head" \
+  -f issues=schlessera/brain-kit#<advanced-issue> -f dry_run=false
 gh pr view <pr> --repo schlessera/brain-kit \
   --json state,mergeCommit,mergedAt,headRefOid,url
 git fetch origin
@@ -476,12 +432,11 @@ test "$(git rev-parse <merge-commit-sha>^{tree})" \
   = "$verified_tree"
 ```
 
-The shared command independently verifies selected jobs, actual checkout
-identities, milestones and final live ownership before its matching-head
-squash. A successful squash returns exit 2: reconcile automatic main jobs and
-checkout evidence separately even if a workflow summary is already green.
-Direct `gh pr merge` is not the cooperative merge procedure, except under a
-held lease on the [fast lane](#fast-lane). Preserve branches
+The merge workflow independently verifies the selected jobs, the actual
+checkout identities and the milestones before its matching-head squash, and
+the squash's parent and tree after it. A green merge run is not main proof:
+reconcile the squash's own main-push jobs and checkout evidence separately.
+Direct `gh pr merge` is not the merge procedure. Preserve branches
 while a worktree/worker needs them. Follow a
 required merge queue's accepted strategy and monitor queue checks and
 **actual merge**: enqueued does not mean merged. For a queue, inspect the

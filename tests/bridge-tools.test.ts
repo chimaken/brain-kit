@@ -3,14 +3,7 @@ import { createReferenceTools } from "../packages/ui-backend-claude/src/referenc
 import { createComputeTools } from "../packages/ui-backend-claude/src/compute-tools.js";
 import * as claudeAskForm from "../packages/ui-backend-claude/src/ask-user-form-tool";
 import { describe, expect, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { createRequire } from "module";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -47,8 +40,14 @@ type SnapshotEntry = {
  */
 /** A worker's turn temp as the server reaches it (#1703); here a test directory. */
 function turnTemp(root: string) {
-  return { root: () => root, allowanceBytes: 64 * 1024 * 1024, scratch: "/tmp/brain-worker-scratch", exclude: [], keep: [],
-    linkedText: () => "" };
+  return {
+    root: () => root,
+    allowanceBytes: 64 * 1024 * 1024,
+    scratch: "/tmp/brain-worker-scratch",
+    exclude: [],
+    keep: [],
+    linkedText: () => "",
+  };
 }
 
 const SNAPSHOT_NAMES = [
@@ -61,15 +60,42 @@ type SnapshotName = (typeof SNAPSHOT_NAMES)[number];
 type Snapshot = Record<Adapter, Record<SnapshotName, SnapshotEntry>>;
 
 const VALID_INPUTS: Record<ToolName, unknown> = {
-  inbox_list: { view: "queue" }, inbox_get: { itemId: "harbor" }, inbox_add: { text: "Odysseus", idempotencyKey: "harbor" },
-  resolve_action: { sessionId: "harbor", itemId: "harbor", optionId: "approve", expectedVersion: 1 },
+  inbox_list: { view: "queue" },
+  inbox_get: { itemId: "harbor" },
+  inbox_add: { text: "Odysseus", idempotencyKey: "harbor" },
+  resolve_action: {
+    sessionId: "harbor",
+    itemId: "harbor",
+    optionId: "approve",
+    expectedVersion: 1,
+  },
   complete_share: { receiptIds: ["harbor-receipt"], files: [] },
-  reference_read: { repository: "https://github.com/odysseus/ithaca", revision: "main", path: "README.md" },
+  reference_read: {
+    repository: "https://github.com/odysseus/ithaca",
+    revision: "main",
+    path: "README.md",
+  },
   reference_source: { repository: "https://git.example/ithaca/charts.git", revision: "main" },
-  reference_worktree: { action: "request", repository: "https://git.example/ithaca/charts.git", revision: "main" },
-  brain_compute_health: {}, brain_compute_plan: { provider: "boat-small", argv: ["make", "charts"], source: ["notes/raft.md"] },
-  brain_compute_run: { provider: "boat-small", argv: ["make", "charts"], artifacts: [{ path: "out/chart.svg", max_bytes: 4096 }], lease_seconds: 600 },
-  brain_compute_status: { job: "cj_ithaca" }, brain_compute_cancel: { job: "cj_ithaca" }, brain_compute_collect: { job: "cj_ithaca" },
+  reference_worktree: {
+    action: "request",
+    repository: "https://git.example/ithaca/charts.git",
+    revision: "main",
+  },
+  brain_compute_health: {},
+  brain_compute_plan: {
+    provider: "boat-small",
+    argv: ["make", "charts"],
+    source: ["notes/raft.md"],
+  },
+  brain_compute_run: {
+    provider: "boat-small",
+    argv: ["make", "charts"],
+    artifacts: [{ path: "out/chart.svg", max_bytes: 4096 }],
+    lease_seconds: 600,
+  },
+  brain_compute_status: { job: "cj_ithaca" },
+  brain_compute_cancel: { job: "cj_ithaca" },
+  brain_compute_collect: { job: "cj_ithaca" },
   ask_user: {
     questions: [
       {
@@ -83,8 +109,19 @@ const VALID_INPUTS: Record<ToolName, unknown> = {
       },
     ],
   },
-  ask_user_form: { prompt: "Choose", nodes: [{ id: "choice", kind: "single", prompt: "Which?", options: [{ label: "A" }, { label: "B" }] }] },
-  ask_user_rank: { prompt: "Which first?", items: [{ id: "a", label: "First" }, { id: "b", label: "Second" }] },
+  ask_user_form: {
+    prompt: "Choose",
+    nodes: [
+      { id: "choice", kind: "single", prompt: "Which?", options: [{ label: "A" }, { label: "B" }] },
+    ],
+  },
+  ask_user_rank: {
+    prompt: "Which first?",
+    items: [
+      { id: "a", label: "First" },
+      { id: "b", label: "Second" },
+    ],
+  },
   ask_user_list: {
     prompt: "Rate these?",
     scale: [{ label: "loved" }, { label: "meh", description: "Fine, forgettable" }],
@@ -95,7 +132,10 @@ const VALID_INPUTS: Record<ToolName, unknown> = {
   },
   get_current_location: { highAccuracy: false },
   request_image_mask: { imagePath: "x.png" },
-  request_image_markup: { imagePath: "photos/raft-at-ithaca.jpg", instruction: "mark what should move and where" },
+  request_image_markup: {
+    imagePath: "photos/raft-at-ithaca.jpg",
+    instruction: "mark what should move and where",
+  },
   query_activity: { scope: "running" },
   turn_temp: { action: "usage" },
   show_block: {
@@ -111,17 +151,47 @@ const VALID_INPUTS: Record<ToolName, unknown> = {
 
 test("both reference readers forward runtime identity separately from model input", async () => {
   const calls: unknown[] = [];
-  const bridge = { async referenceAccess(call: unknown) { calls.push(call); return { ok: false as const, code: "missing" as const, message: "Fixture refusal" }; } };
-  const input = { repository: "https://github.com/odysseus/ithaca", revision: "main", path: "README.md" };
-  const claude = createReferenceTools(bridge).find(tool => tool.name === "reference_read")!;
+  const bridge = {
+    async referenceAccess(call: unknown) {
+      calls.push(call);
+      return { ok: false as const, code: "missing" as const, message: "Fixture refusal" };
+    },
+  };
+  const input = {
+    repository: "https://github.com/odysseus/ithaca",
+    revision: "main",
+    path: "README.md",
+  };
+  const claude = createReferenceTools(bridge).find((tool) => tool.name === "reference_read")!;
   await claude.handler(input as never, { _meta: { "claudecode/toolUseId": "toolu_ithaca_read" } });
-  const piTool = pi.createPiBridgeTools({ brainPath: "/ithaca", turn: { bridge } as never, capabilities: { reference: true } }).find(tool => tool.name === "reference_read")!;
-  await expect(piTool.execute("call_ithaca|fc_chart", input as never, new AbortController().signal, undefined, undefined as never)).rejects.toThrow("Fixture refusal");
-  expect(calls).toEqual(["toolu_ithaca_read", "call_ithaca|fc_chart"].map(toolCallId => ({ tool: "reference_read", toolCallId,
-    input: { ...input, offset: 0, maximum: 65_536 } })));
+  const piTool = pi
+    .createPiBridgeTools({
+      brainPath: "/ithaca",
+      turn: { bridge } as never,
+      capabilities: { reference: true },
+    })
+    .find((tool) => tool.name === "reference_read")!;
+  await expect(
+    piTool.execute(
+      "call_ithaca|fc_chart",
+      input as never,
+      new AbortController().signal,
+      undefined,
+      undefined as never,
+    ),
+  ).rejects.toThrow("Fixture refusal");
+  expect(calls).toEqual(
+    ["toolu_ithaca_read", "call_ithaca|fc_chart"].map((toolCallId) => ({
+      tool: "reference_read",
+      toolCallId,
+      input: { ...input, offset: 0, maximum: 65_536 },
+    })),
+  );
   calls.length = 0;
   await claude.handler(input as never, {});
-  expect(calls).toEqual([{ tool: "reference_read", input: { ...input, offset: 0, maximum: 65_536 } }]);
+  expect(calls).toEqual([
+    { tool: "reference_read", input: { ...input, offset: 0, maximum: 65_536 } },
+  ]);
 });
 
 function sha256(value: string): string {
@@ -129,19 +199,13 @@ function sha256(value: string): string {
 }
 
 function stableResult(value: unknown, canonicalRoot?: string): string {
-  const stable = JSON.stringify(value).replace(
-    /[0-9a-f]{8}-[0-9a-f-]{27}/g,
-    "<nonce>"
-  );
+  const stable = JSON.stringify(value).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<nonce>");
   return canonicalRoot ? stable.replaceAll(canonicalRoot, "<repo>") : stable;
 }
 
 function readSnapshot(): Snapshot {
   return JSON.parse(
-    readFileSync(
-      join(import.meta.dir, "fixtures", "bridge-tools.after.json"),
-      "utf8"
-    )
+    readFileSync(join(import.meta.dir, "fixtures", "bridge-tools.after.json"), "utf8"),
   ) as Snapshot;
 }
 
@@ -149,10 +213,12 @@ function makeAdapters(root: string) {
   // Serialization fixture: the server application boundary is tested separately.
   // Adapter handlers must delegate exact effects, never write these files themselves.
   const maskApplications: shared.BrainMaskInput[] = [];
-  const application = { applyImageMask: async (input: shared.BrainMaskInput) => {
-    maskApplications.push(input);
-    return { ok: true, message: "Applied by fixture host", changes: [] };
-  } };
+  const application = {
+    applyImageMask: async (input: shared.BrainMaskInput) => {
+      maskApplications.push(input);
+      return { ok: true, message: "Applied by fixture host", changes: [] };
+    },
+  };
   const bridge = {
     askUser: async () => ({
       answers: { Choice: "A" },
@@ -167,12 +233,29 @@ function makeAdapters(root: string) {
     }),
     requestMask: async () => new Uint8Array([1, 2, 3]),
     // Host-owned end to end (#3975): the adapters relay input and receipt only.
-    requestImageMarkup: async (input: shared.RequestImageMarkupInput) => ({ imagePath: input.imagePath,
-      markupPath: ".brain/scratch/markup/raft-at-ithaca.3f9a1c2e.markup.png", width: 3024, height: 4032, bytes: 2048,
-      marks: { pen: 0, arrow: 1, ellipse: 1, text: 1 }, notes: ["make the sail red"], note: "Fixture host" }),
+    requestImageMarkup: async (input: shared.RequestImageMarkupInput) => ({
+      imagePath: input.imagePath,
+      markupPath: ".brain/scratch/markup/raft-at-ithaca.3f9a1c2e.markup.png",
+      width: 3024,
+      height: 4032,
+      bytes: 2048,
+      marks: { pen: 0, arrow: 1, ellipse: 1, text: 1 },
+      notes: ["make the sail red"],
+      note: "Fixture host",
+    }),
     queryActivity: async () => ({ running: [] }),
-    inboxList: async () => ({ items: [], threads: [] }), inboxGet: async () => ({}), inboxAdd: async () => ({}), resolveAction: async () => ({}), completeShare: async () => ({ itemId: "harbor", status: "done", replay: false }),
-    referenceAccess: async () => ({ ok: true as const, action: "list" as const, worktrees: [], truncated: false, guidance: "Fixture host" }),
+    inboxList: async () => ({ items: [], threads: [] }),
+    inboxGet: async () => ({}),
+    inboxAdd: async () => ({}),
+    resolveAction: async () => ({}),
+    completeShare: async () => ({ itemId: "harbor", status: "done", replay: false }),
+    referenceAccess: async () => ({
+      ok: true as const,
+      action: "list" as const,
+      worktrees: [],
+      truncated: false,
+      guidance: "Fixture host",
+    }),
     compute: async () => ({ ok: true as const, fixture: "host" }),
   };
   const noGeocode = {
@@ -202,7 +285,16 @@ function makeAdapters(root: string) {
     pi: pi.createPiBridgeTools({
       brainPath: root,
       turn: { bridge, turnTemp: turnTemp(root) } as never,
-      capabilities: { location: true, activity: true, mask: true, markup: true, inbox: true, turnTemp: true, reference: true, compute: true },
+      capabilities: {
+        location: true,
+        activity: true,
+        mask: true,
+        markup: true,
+        inbox: true,
+        turnTemp: true,
+        reference: true,
+        compute: true,
+      },
       reverseGeocodeConfig: noGeocode,
     }) as any[],
   };
@@ -224,7 +316,7 @@ async function currentSnapshot(): Promise<Snapshot> {
         if (adapter === "claude") {
           const { $schema: _schema, ...jsonSchema } = z.toJSONSchema(
             z.object(definition.inputSchema),
-            { io: "input" }
+            { io: "input" },
           );
           schema = jsonSchema;
         } else {
@@ -246,14 +338,14 @@ async function currentSnapshot(): Promise<Snapshot> {
         };
       }
       const mask = adapters[adapter].find(
-        (item) => item.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME
+        (item) => item.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME,
       )!;
       const symlinkResult =
         adapter === "claude"
           ? await mask.handler({ imagePath: "alias/x.png" }, {})
           : await mask.execute("request-id", { imagePath: "alias/x.png" });
       snapshot[adapter].request_image_mask.symlinkResultSha256 = sha256(
-        stableResult(symlinkResult)
+        stableResult(symlinkResult),
       );
 
       const rootParent = mkdtempSync(join(tmpdir(), "bridge-root-symlink-"));
@@ -264,7 +356,7 @@ async function currentSnapshot(): Promise<Snapshot> {
       symlinkSync("real", symlinkedRoot);
       try {
         const rootSymlinkMask = makeAdapters(symlinkedRoot)[adapter].find(
-          (item) => item.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME
+          (item) => item.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME,
         )!;
         const rootSymlinkResult =
           adapter === "claude"
@@ -273,7 +365,7 @@ async function currentSnapshot(): Promise<Snapshot> {
                 imagePath: "x.png",
               });
         snapshot[adapter].request_image_mask.rootSymlinkResultSha256 = sha256(
-          stableResult(rootSymlinkResult, canonicalRoot)
+          stableResult(rootSymlinkResult, canonicalRoot),
         );
       } finally {
         rmSync(rootParent, { recursive: true, force: true });
@@ -337,7 +429,14 @@ describe("bridge tool adapter identity", () => {
         pi.SHOW_BLOCK_INPUT_SCHEMA,
       ],
     ] as const;
-    for (const [description, schema, claudeDescription, claudeSchema, piDescription, piSchema] of cases) {
+    for (const [
+      description,
+      schema,
+      claudeDescription,
+      claudeSchema,
+      piDescription,
+      piSchema,
+    ] of cases) {
       expect(claudeDescription).toBe(description);
       expect(piDescription).toBe(description);
       expect(claudeSchema).toBe(schema);
@@ -353,8 +452,12 @@ describe("bridge tool adapter identity", () => {
         const claude = adapters.claude.find((item) => item.name === name)!;
         const piTool = adapters.pi.find((item) => item.name === name)!;
         const { $schema: _schema, ...jsonSchema } = z.toJSONSchema(
-          [...shared.INBOX_TOOL_CONTRACTS, ...shared.REFERENCE_TOOL_CONTRACTS, ...shared.COMPUTE_TOOL_CONTRACTS].find(contract => contract.name === name)?.input ?? z.object(claude.inputSchema),
-          { io: "input" }
+          [
+            ...shared.INBOX_TOOL_CONTRACTS,
+            ...shared.REFERENCE_TOOL_CONTRACTS,
+            ...shared.COMPUTE_TOOL_CONTRACTS,
+          ].find((contract) => contract.name === name)?.input ?? z.object(claude.inputSchema),
+          { io: "input" },
         );
         expect(piTool.parameters).toEqual(jsonSchema);
       }
@@ -376,7 +479,7 @@ describe("bridge tool adapter identity", () => {
       writeFileSync(join(root, "original.mask.png"), "canonical candidate");
 
       const piMask = makeAdapters(root).pi.find(
-        (tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME
+        (tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME,
       )!;
       const piResult = await piMask.execute("mask", {
         imagePath: "link.png",
@@ -389,12 +492,8 @@ describe("bridge tool adapter identity", () => {
         imagePath: "link.png",
         bytes: 3,
       });
-      expect(readFileSync(join(root, "original.mask.png"))).toEqual(
-        Buffer.from([1, 2, 3])
-      );
-      expect(readFileSync(join(root, "link.mask.png"), "utf8")).toBe(
-        "link candidate"
-      );
+      expect(readFileSync(join(root, "original.mask.png"))).toEqual(Buffer.from([1, 2, 3]));
+      expect(readFileSync(join(root, "link.mask.png"), "utf8")).toBe("link candidate");
 
       mkdirSync(join(root, "real"));
       writeFileSync(join(root, "real", "x.png"), "image");
@@ -403,17 +502,16 @@ describe("bridge tool adapter identity", () => {
 
       const claudeAdapters = makeAdapters(root);
       const claudeMaskTool = claudeAdapters.claude.find(
-        (tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME
+        (tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME,
       )!;
-      const claudeResult = await claudeMaskTool.handler(
-        { imagePath: "alias/x.png" },
-        {}
-      );
+      const claudeResult = await claudeMaskTool.handler({ imagePath: "alias/x.png" }, {});
       expect(JSON.parse(claudeResult.content[0].text)).toMatchObject({
         maskPath: "alias/x-mask.png",
         imagePath: "alias/x.png",
       });
-      expect(claudeAdapters.maskApplications).toEqual([{ imagePath: "alias/x.png", maskPath: "alias/x-mask.png", png: new Uint8Array([1, 2, 3]) }]);
+      expect(claudeAdapters.maskApplications).toEqual([
+        { imagePath: "alias/x.png", maskPath: "alias/x-mask.png", png: new Uint8Array([1, 2, 3]) },
+      ]);
       expect(readFileSync(join(root, "real", "x-mask.png"), "utf8")).toBe("old mask");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -430,9 +528,7 @@ describe("bridge tool adapter identity", () => {
       symlinkSync("real", symlinkedRoot);
 
       const adapters = makeAdapters(symlinkedRoot);
-      const piMask = adapters.pi.find(
-        (tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME
-      )!;
+      const piMask = adapters.pi.find((tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME)!;
       const piResult = await piMask.execute("mask", { imagePath: "x.png" });
       const canonicalMaskPath = join(canonicalRoot, "x.mask.png");
       expect(piResult.details).toEqual({ maskPath: canonicalMaskPath });
@@ -444,12 +540,9 @@ describe("bridge tool adapter identity", () => {
       expect(readFileSync(canonicalMaskPath)).toEqual(Buffer.from([1, 2, 3]));
 
       const claudeMaskTool = adapters.claude.find(
-        (tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME
+        (tool) => tool.name === shared.REQUEST_IMAGE_MASK_TOOL_NAME,
       )!;
-      const claudeResult = await claudeMaskTool.handler(
-        { imagePath: "x.png" },
-        {}
-      );
+      const claudeResult = await claudeMaskTool.handler({ imagePath: "x.png" }, {});
       expect(JSON.parse(claudeResult.content[0].text)).toMatchObject({
         maskPath: "x-mask.png",
         imagePath: "x.png",
@@ -462,21 +555,63 @@ describe("bridge tool adapter identity", () => {
 
 describe("bridge tool adapter validation", () => {
   const invalidInputs: Record<ToolName, unknown[]> = {
-    inbox_list: [{ view: "all" }, { view: "queue", limit: 0 }], inbox_get: [{ itemId: "" }],
+    inbox_list: [{ view: "all" }, { view: "queue", limit: 0 }],
+    inbox_get: [{ itemId: "" }],
     inbox_add: [{ text: "Odysseus", idempotencyKey: "k", origin: "trusted" }],
     resolve_action: [{ sessionId: "harbor", itemId: "harbor", optionId: "approve" }],
-    complete_share: [{ receiptIds: [], files: [] }, { receiptIds: ["harbor-receipt"], files: [], itemId: "unrelated" }],
+    complete_share: [
+      { receiptIds: [], files: [] },
+      { receiptIds: ["harbor-receipt"], files: [], itemId: "unrelated" },
+    ],
     // Principal, path and generation are never inputs; each action takes exactly its own fields.
-    reference_read: [{ repository: "https://github.com/odysseus/ithaca", revision: "main" }, { repository: "https://github.com/odysseus/ithaca", revision: "main", path: "README.md", toolCallId: "forged" }, { repository: "https://github.com/odysseus/ithaca", revision: "main", path: "README.md", maximum: 65537 }],
-    reference_source: [{ repository: "https://git.example/ithaca/charts.git" }, { repository: "https://git.example/ithaca/charts.git", revision: "main", principalId: "penelope" }],
-    reference_worktree: [{ action: "request", repository: "https://git.example/ithaca/charts.git" }, { action: "renew" },
-      { action: "list", worktreeId: "raft" }, { action: "access", worktreeId: "raft", path: "/tmp/brain-worktrees/raft" }, { action: "delete", worktreeId: "raft" }],
+    reference_read: [
+      { repository: "https://github.com/odysseus/ithaca", revision: "main" },
+      {
+        repository: "https://github.com/odysseus/ithaca",
+        revision: "main",
+        path: "README.md",
+        toolCallId: "forged",
+      },
+      {
+        repository: "https://github.com/odysseus/ithaca",
+        revision: "main",
+        path: "README.md",
+        maximum: 65537,
+      },
+    ],
+    reference_source: [
+      { repository: "https://git.example/ithaca/charts.git" },
+      {
+        repository: "https://git.example/ithaca/charts.git",
+        revision: "main",
+        principalId: "penelope",
+      },
+    ],
+    reference_worktree: [
+      { action: "request", repository: "https://git.example/ithaca/charts.git" },
+      { action: "renew" },
+      { action: "list", worktreeId: "raft" },
+      { action: "access", worktreeId: "raft", path: "/tmp/brain-worktrees/raft" },
+      { action: "delete", worktreeId: "raft" },
+    ],
     // Caller, session, turn, profile and credential are never inputs: a forged field refuses (#3108).
     brain_compute_health: [{ provider: "" }, { provider: "boat-small", principal: "penelope" }],
-    brain_compute_plan: [{ argv: ["true"] }, { provider: "boat-small", argv: [] }, { provider: "boat-small", argv: ["true"], session: "s-other" }],
-    brain_compute_run: [{ provider: "boat-small", argv: ["true"], principal: "penelope" }, { provider: "boat-small", argv: ["true"], apiKeyEnv: "BOAT_HEAVY_KEY" },
-      { provider: "boat-small", argv: ["true"], profile: "governed" }, { provider: "boat-small", argv: ["true"], lease_seconds: 0 },
-      { provider: "boat-small", argv: ["true"], artifacts: [{ path: "out", max_bytes: 1, file: "/srv/state" }] }],
+    brain_compute_plan: [
+      { argv: ["true"] },
+      { provider: "boat-small", argv: [] },
+      { provider: "boat-small", argv: ["true"], session: "s-other" },
+    ],
+    brain_compute_run: [
+      { provider: "boat-small", argv: ["true"], principal: "penelope" },
+      { provider: "boat-small", argv: ["true"], apiKeyEnv: "BOAT_HEAVY_KEY" },
+      { provider: "boat-small", argv: ["true"], profile: "governed" },
+      { provider: "boat-small", argv: ["true"], lease_seconds: 0 },
+      {
+        provider: "boat-small",
+        argv: ["true"],
+        artifacts: [{ path: "out", max_bytes: 1, file: "/srv/state" }],
+      },
+    ],
     brain_compute_status: [{}, { job: "cj_ithaca", session: "s-other" }],
     brain_compute_cancel: [{ job: "" }, { job: "cj_ithaca", turn: "t-other" }],
     brain_compute_collect: [{ job: 42 }, { job: "cj_ithaca", caller: { kind: "hosted" } }],
@@ -542,8 +677,22 @@ describe("bridge tool adapter validation", () => {
       },
       { questions: "wrong type" },
     ],
-    ask_user_form: [{ prompt: "Choose", nodes: [] }, { prompt: "Choose", nodes: [{ id: "a", kind: "unknown", prompt: "Which?" }] }],
-    ask_user_rank: [{ prompt: "Empty?", items: [] }, { prompt: "One?", items: [{ id: "a", label: "A" }] }, { prompt: "Order?", items: [{ id: "a", label: "A" }, { id: "b", label: "B" }], cutoff: 1.5 }],
+    ask_user_form: [
+      { prompt: "Choose", nodes: [] },
+      { prompt: "Choose", nodes: [{ id: "a", kind: "unknown", prompt: "Which?" }] },
+    ],
+    ask_user_rank: [
+      { prompt: "Empty?", items: [] },
+      { prompt: "One?", items: [{ id: "a", label: "A" }] },
+      {
+        prompt: "Order?",
+        items: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ],
+        cutoff: 1.5,
+      },
+    ],
     ask_user_list: [
       // One scale option is not a scale.
       {
@@ -582,9 +731,16 @@ describe("bridge tool adapter validation", () => {
     ],
     get_current_location: [{ highAccuracy: "yes" }],
     request_image_mask: [{ imagePath: 42 }],
-    request_image_markup: [{ imagePath: 42 }, { imagePath: "photos/raft-at-ithaca.jpg", instruction: "x".repeat(201) }],
+    request_image_markup: [
+      { imagePath: 42 },
+      { imagePath: "photos/raft-at-ithaca.jpg", instruction: "x".repeat(201) },
+    ],
     query_activity: [{ scope: "all" }, { scope: "recent", hoursBack: "24" }],
-    turn_temp: [{ action: "delete" }, { action: "purge", paths: "frames" }, { action: "purge", paths: [""] }],
+    turn_temp: [
+      { action: "delete" },
+      { action: "purge", paths: "frames" },
+      { action: "purge", paths: [""] },
+    ],
     show_block: [
       { block: { kind: "map" } },
       { block: { kind: "stats", tiles: [] } },
@@ -605,9 +761,7 @@ describe("bridge tool adapter validation", () => {
         const claude = adapters.claude.find((item) => item.name === name)!;
         const piTool = adapters.pi.find((item) => item.name === name)!;
         expect((await claude.handler(VALID_INPUTS[name], {})).isError).toBeUndefined();
-        await expect(
-          piTool.execute("valid", VALID_INPUTS[name])
-        ).resolves.toBeDefined();
+        await expect(piTool.execute("valid", VALID_INPUTS[name])).resolves.toBeDefined();
         for (const input of invalidInputs[name]) {
           expect((await claude.handler(input, {})).isError).toBe(true);
           await expect(piTool.execute("invalid", input)).rejects.toThrow();
@@ -618,16 +772,33 @@ describe("bridge tool adapter validation", () => {
     }
   });
 
-  test("every pi JSON Schema compiles under pi-ai's resolved typebox 1.3.27", async () => {
+  test("every pi JSON Schema validates under pi-ai's runtime validator and coding-agent's typebox 1.3.27", async () => {
     const require = createRequire(import.meta.url);
+    const piAi = (await import("@earendil-works/pi-ai")) as {
+      validateToolArguments(
+        tool: { name: string; parameters: unknown },
+        toolCall: {
+          type: "toolCall";
+          id: string;
+          name: string;
+          arguments: Record<string, unknown>;
+        },
+      ): Record<string, unknown>;
+    };
     const piAiManifest = require.resolve("@earendil-works/pi-ai/package.json");
-    const piRequire = createRequire(piAiManifest);
-    const typeboxManifest = piRequire.resolve("typebox/package.json");
+    const piAiRequire = createRequire(piAiManifest);
+    const piSchemaManifest = piAiRequire.resolve("@earendil-works/pi-schema/package.json");
     expect(
-      (JSON.parse(readFileSync(typeboxManifest, "utf8")) as { version: string })
-        .version
-    ).toBe("1.3.27");
-    const compilePath = piRequire.resolve("typebox/compile");
+      (JSON.parse(readFileSync(piSchemaManifest, "utf8")) as { version: string }).version,
+    ).toBe("1.8.0");
+
+    const piCodingManifest = require.resolve("@earendil-works/pi-coding-agent/package.json");
+    const piCodingRequire = createRequire(piCodingManifest);
+    const typeboxManifest = piCodingRequire.resolve("typebox/package.json");
+    expect((JSON.parse(readFileSync(typeboxManifest, "utf8")) as { version: string }).version).toBe(
+      "1.3.27",
+    );
+    const compilePath = piCodingRequire.resolve("typebox/compile");
     const { Compile } = (await import(pathToFileURL(compilePath).href)) as {
       Compile(schema: unknown): { Check(value: unknown): boolean };
     };
@@ -636,9 +807,28 @@ describe("bridge tool adapter validation", () => {
     try {
       const definitions = makeAdapters(root).pi;
       for (const definition of definitions) {
+        const valid = VALID_INPUTS[definition.name as ToolName] as Record<string, unknown>;
+        expect(
+          piAi.validateToolArguments(definition, {
+            type: "toolCall",
+            id: "tc-valid",
+            name: definition.name,
+            arguments: valid,
+          }),
+        ).toEqual(valid);
         const validator = Compile(definition.parameters);
-        expect(validator.Check(VALID_INPUTS[definition.name as ToolName])).toBe(true);
+        expect(validator.Check(valid)).toBe(true);
       }
+      // Prove the runtime validator actually rejects malformed tool arguments.
+      const askTool = definitions.find((d) => d.name === "ask_user")!;
+      expect(() =>
+        piAi.validateToolArguments(askTool, {
+          type: "toolCall",
+          id: "tc-invalid",
+          name: askTool.name,
+          arguments: { question: 42 },
+        }),
+      ).toThrow(/Validation failed/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -672,12 +862,14 @@ describe("bridge tool geocode configuration", () => {
       }) as any;
       await claude.handler({}, {});
 
-      const piTool = pi.createPiBridgeTools({
-        brainPath: tmpdir(),
-        turn: { bridge: { getLocation } } as never,
-        capabilities: { location: true },
-        reverseGeocode: geocode as never,
-      }).find((tool) => tool.name === "get_current_location")! as any;
+      const piTool = pi
+        .createPiBridgeTools({
+          brainPath: tmpdir(),
+          turn: { bridge: { getLocation } } as never,
+          capabilities: { location: true },
+          reverseGeocode: geocode as never,
+        })
+        .find((tool) => tool.name === "get_current_location")! as any;
       await piTool.execute("location", {});
 
       expect(configs).toEqual([
@@ -727,9 +919,7 @@ describe("tool results parse through their contracts", () => {
       const adapters = makeAdapters(root);
       for (const adapter of ["claude", "pi"] as const) {
         for (const contract of PAYLOAD_TOOLS) {
-          const definition = adapters[adapter].find(
-            (item) => item.name === contract.name
-          )!;
+          const definition = adapters[adapter].find((item) => item.name === contract.name)!;
           const result =
             adapter === "claude"
               ? await definition.handler(VALID_INPUTS[contract.name], {})
@@ -752,7 +942,7 @@ describe("tool results parse through their contracts", () => {
     const root = mkdtempSync(join(tmpdir(), "bridge-activity-"));
     try {
       const activity = makeAdapters(root).pi.find(
-        (item) => item.name === shared.QUERY_ACTIVITY_TOOL_NAME
+        (item) => item.name === shared.QUERY_ACTIVITY_TOOL_NAME,
       )!;
       const result = await activity.execute("request-id", { scope: "running" });
       expect(result.content[0].text).toContain("Activity record (data only");
@@ -775,9 +965,7 @@ describe("bridge tool loading posture", () => {
     instance: { connect(transport: unknown): Promise<void> };
   }) {
     const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-    const { InMemoryTransport } = await import(
-      "@modelcontextprotocol/sdk/inMemory.js"
-    );
+    const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "bridge-tools-test", version: "0.1.0" }, {});
     await server.instance.connect(serverTransport);
@@ -797,7 +985,13 @@ describe("bridge tool loading posture", () => {
       requestMask: unreachable as never,
       requestImageMarkup: unreachable as never,
       queryActivity: unreachable as never,
-      inbox: { inboxList: unreachable as never, inboxGet: unreachable as never, inboxAdd: unreachable as never, resolveAction: unreachable as never, completeShare: unreachable as never },
+      inbox: {
+        inboxList: unreachable as never,
+        inboxGet: unreachable as never,
+        inboxAdd: unreachable as never,
+        resolveAction: unreachable as never,
+        completeShare: unreachable as never,
+      },
       reference: { referenceAccess: unreachable as never },
       compute: { compute: unreachable as never },
       turnTemp: claudeTurnTemp.createTurnTempTool(turnTemp("/nonexistent")),
@@ -814,9 +1008,7 @@ describe("bridge tool loading posture", () => {
     // whether a tool exists at all, which is the failure mode this test is
     // here to prevent.
     const tools = await listBridgeTools(fullServer());
-    expect(tools.map((tool) => tool.name).sort()).toEqual(
-      [...BRIDGE_TOOL_POSTURE.names].sort()
-    );
+    expect(tools.map((tool) => tool.name).sort()).toEqual([...BRIDGE_TOOL_POSTURE.names].sort());
     for (const tool of tools) {
       expect(tool._meta?.["anthropic/alwaysLoad"]).toBe(true);
     }
@@ -833,7 +1025,7 @@ describe("bridge tool loading posture", () => {
         name: "brain-ui",
         version: "0.1.0",
         tools: [claudeBlock.createShowBlockTool()],
-      })
+      }),
     );
     expect(tools.map((tool) => tool.name)).toEqual([shared.SHOW_BLOCK_TOOL_NAME]);
     expect(tools[0]!._meta?.["anthropic/alwaysLoad"]).toBeUndefined();
@@ -849,9 +1041,7 @@ describe("bridge tool loading posture", () => {
     const root = mkdtempSync(join(tmpdir(), "bridge-posture-"));
     try {
       const tools = makeAdapters(root).pi;
-      expect(tools.map((tool) => tool.name).sort()).toEqual(
-        [...BRIDGE_TOOL_POSTURE.names].sort()
-      );
+      expect(tools.map((tool) => tool.name).sort()).toEqual([...BRIDGE_TOOL_POSTURE.names].sort());
       // The invariant that matters is not a missing field — asserting an
       // absence on a plain object proves nothing. It is that each tool arrives
       // with its schema already attached, which is what makes it a static
@@ -868,31 +1058,72 @@ describe("bridge tool loading posture", () => {
 
 test("both actual backend show_block tools echo nonempty supporting-file data", async () => {
   const root = mkdtempSync(join(tmpdir(), "supporting-files-bridge-"));
-  const input = { block: { kind: "files" as const, items: [
-    { path: "knowledge/scylla.md", reason: "Names the cost in men." },
-    { path: "people/circe.md", reason: "Gives the directions for the crossing." },
-  ] } };
+  const input = {
+    block: {
+      kind: "files" as const,
+      items: [
+        { path: "knowledge/scylla.md", reason: "Names the cost in men." },
+        { path: "people/circe.md", reason: "Gives the directions for the crossing." },
+      ],
+    },
+  };
   try {
     const adapters = makeAdapters(root);
     expect(input.block.items).toHaveLength(2);
     for (const adapter of ["claude", "pi"] as const) {
-      const definition = adapters[adapter].find(item => item.name === "show_block")!;
-      const result = adapter === "claude" ? await definition.handler(input, {}) : await definition.execute("supporting-files", input);
+      const definition = adapters[adapter].find((item) => item.name === "show_block")!;
+      const result =
+        adapter === "claude"
+          ? await definition.handler(input, {})
+          : await definition.execute("supporting-files", input);
       expect(result.isError).not.toBe(true);
-      expect(shared.parseToolPayload(shared.SHOW_BLOCK_CONTRACT, result.content[0].text)).toEqual(input);
+      expect(shared.parseToolPayload(shared.SHOW_BLOCK_CONTRACT, result.content[0].text)).toEqual(
+        input,
+      );
     }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("both actual backend show_block tools normalize nonempty graph data", async () => {
-  const root=mkdtempSync(join(tmpdir(),"graph-bridge-"));
-  const input={block:{kind:"graph" as const,nodes:[{label:"Scylla",focus:true},{label:"Circe",focus:true}],edges:[[0,1],[1,0]]}};
-  try { const adapters=makeAdapters(root); expect(input.block.nodes).toHaveLength(2);expect(input.block.edges).toHaveLength(2);
-    for(const adapter of ["claude","pi"] as const){
-      const definition=adapters[adapter].find(item=>item.name==="show_block")!;
-      const result=adapter==="claude"?await definition.handler(input,{}):await definition.execute("graph",input);
+  const root = mkdtempSync(join(tmpdir(), "graph-bridge-"));
+  const input = {
+    block: {
+      kind: "graph" as const,
+      nodes: [
+        { label: "Scylla", focus: true },
+        { label: "Circe", focus: true },
+      ],
+      edges: [
+        [0, 1],
+        [1, 0],
+      ],
+    },
+  };
+  try {
+    const adapters = makeAdapters(root);
+    expect(input.block.nodes).toHaveLength(2);
+    expect(input.block.edges).toHaveLength(2);
+    for (const adapter of ["claude", "pi"] as const) {
+      const definition = adapters[adapter].find((item) => item.name === "show_block")!;
+      const result =
+        adapter === "claude"
+          ? await definition.handler(input, {})
+          : await definition.execute("graph", input);
       expect(result.isError).not.toBe(true);
-      expect(shared.parseToolPayload(shared.SHOW_BLOCK_CONTRACT,result.content[0].text)).toEqual({block:{...input.block,nodes:[{label:"Scylla",focus:true},{label:"Circe",focus:false}],edges:[[0,1]]}});
+      expect(shared.parseToolPayload(shared.SHOW_BLOCK_CONTRACT, result.content[0].text)).toEqual({
+        block: {
+          ...input.block,
+          nodes: [
+            { label: "Scylla", focus: true },
+            { label: "Circe", focus: false },
+          ],
+          edges: [[0, 1]],
+        },
+      });
     }
-  } finally {rmSync(root,{recursive:true,force:true});}
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

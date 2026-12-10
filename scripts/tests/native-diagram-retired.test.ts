@@ -23,13 +23,23 @@ const RETIRED = [
 test("no script or test pins the retired native diagram qualification", () => {
   // Two patterns: Bun's glob matches nothing when a brace alternative holds a `/`.
   // JSON too: an audit record or manifest can carry a pin as well as code can.
-  const files = ["{scripts,tests}/**/*.{ts,tsx,mjs,js,json}", "packages/*/{tests,scripts}/**/*.{ts,tsx,mjs,js,json}"]
+  const files = [
+    "{scripts,tests}/**/*.{ts,tsx,mjs,js,json}",
+    "packages/*/{tests,scripts}/**/*.{ts,tsx,mjs,js,json}",
+  ]
     .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: root, dot: false })])
-    .filter((file) => !file.includes("node_modules") && file !== "scripts/tests/native-diagram-retired.test.ts");
+    .filter(
+      (file) =>
+        !file.includes("node_modules") && file !== "scripts/tests/native-diagram-retired.test.ts",
+    );
   // The scan must see the files the binding lived in, or an empty glob passes vacuously.
   expect(files, "SCAN_COVERS_THE_PROOF_SCRIPTS").toContain("scripts/browser-input-closure.ts");
   // The Worker audit manifest that last carried one went with retention (#4107); a JSON record must still be scanned.
   expect(files, "SCAN_COVERS_JSON_RECORDS").toContain("scripts/test-shard-costs.json");
-  const pinned = files.flatMap((file) => RETIRED.filter((hash) => readFileSync(join(root, file), "utf8").includes(hash)).map((hash) => `${file}: ${hash.slice(0, 8)}`));
+  const pinned = files.flatMap((file) =>
+    RETIRED.filter((hash) => readFileSync(join(root, file), "utf8").includes(hash)).map(
+      (hash) => `${file}: ${hash.slice(0, 8)}`,
+    ),
+  );
   expect(pinned, "NATIVE_DIAGRAM_QUALIFICATION_STAYS_RETIRED").toEqual([]);
 });

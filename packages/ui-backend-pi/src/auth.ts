@@ -86,16 +86,16 @@ export interface PiAuthRuntime {
       signal?: AbortSignal;
       prompt(prompt: AuthPrompt): Promise<string>;
       notify(event: AuthEvent): void;
-    }
+    },
   ): Promise<unknown>;
   logout(providerId: string): Promise<void>;
   getProviderAuthStatus(providerId: string): {
     configured: boolean;
     source?: string;
   };
-  getProvider(providerId: string):
-    | { auth?: { oauth?: { name?: string } } }
-    | undefined;
+  getProvider(providerId: string): { auth?: { oauth?: { name?: string } } } | undefined;
+  /** Drain in-flight credential writes (pi-coding-agent 1.8.0+). */
+  settleCredentialWrites?(): Promise<void>;
 }
 
 export interface CreatePiAuthOptions {
@@ -124,6 +124,26 @@ const WEB_LOGIN_PROVIDERS = new Set(["openai-codex"]);
  */
 export function hasStoredCredential(providerId: string): boolean {
   return readStoredCredential(providerId) !== undefined;
+}
+
+const CREDENTIAL_SETTLE_TIMEOUT_MS = 5_000;
+
+async function settleAuthWrites(runtime: PiAuthRuntime): Promise<void> {
+  if (typeof runtime.settleCredentialWrites !== "function") return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      runtime.settleCredentialWrites(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CREDENTIAL_SETTLE_TIMEOUT_MS);
+        timer.unref?.();
+      }),
+    ]);
+  } catch {
+    // Best-effort settlement: never break login/logout completion on a drain failure.
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
@@ -189,7 +209,7 @@ export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
       if (!WEB_LOGIN_PROVIDERS.has(providerId)) {
         throw new Error(
           `Provider "${providerId}" cannot be signed in from the web UI. ` +
-            "Use `pi login` on the host instead."
+            "Use `pi login` on the host instead.",
         );
       }
       // Resolve the runtime BEFORE claiming the provider slot: with an await
@@ -234,8 +254,8 @@ export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
             return Promise.reject(
               new Error(
                 `This provider's login needs an interactive "${prompt.type}" prompt, ` +
-                  "which the web flow cannot answer. Use `pi login` on the host instead."
-              )
+                  "which the web flow cannot answer. Use `pi login` on the host instead.",
+              ),
             );
           },
           notify: (event) => {
@@ -252,7 +272,7 @@ export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
             }
           },
         })
-        .then(() => {
+        .then(async () => {
           if (state.flow.status === "cancelled") {
             // The user approved at the provider in the same instant they hit
             // Cancel here: the credential is already persisted, but the UI
@@ -260,13 +280,15 @@ export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
             // NEWER flow for this provider is underway, whose credential this
             // logout would destroy.
             if (!pendingByProvider.has(providerId)) {
-              runtime.logout(providerId).catch(() => {});
+              await runtime.logout(providerId).catch(() => {});
+              await settleAuthWrites(runtime);
               options.log?.("info", "pi oauth login cancelled after approval; credential removed", {
                 providerId,
               });
             }
             return;
           }
+          await settleAuthWrites(runtime);
           settle(state, "success");
           options.log?.("info", "pi oauth login completed", { providerId });
         })
@@ -307,6 +329,7 @@ export function createPiAuth(options: CreatePiAuthOptions = {}): PiAuth {
       if (pending) this.cancelFlow(pending);
       const runtime = await getRuntime();
       await runtime.logout(providerId);
+      await settleAuthWrites(runtime);
     },
   };
 }

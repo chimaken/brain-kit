@@ -57,13 +57,27 @@ function runnerLikeBackend(options: { refuseEveryFollowUp?: boolean; settleLater
       const sessionId = req.sessionId ?? "s-ithaca";
       prompts.push({ sessionId: req.sessionId, prompt: req.prompt });
       let resolveDone!: () => void;
-      const done = new Promise<void>((resolve) => { resolveDone = resolve; });
+      const done = new Promise<void>((resolve) => {
+        resolveDone = resolve;
+      });
       live.set(sessionId, { finish: resolveDone });
       req.signal.addEventListener("abort", () => resolveDone(), { once: true });
-      req.bridge.emit({ type: "session_info", sessionId, isNew: !req.sessionId, providerId: "default" });
+      req.bridge.emit({
+        type: "session_info",
+        sessionId,
+        isNew: !req.sessionId,
+        providerId: "default",
+      });
       try {
         await done;
-        req.bridge.emit({ type: "result", sessionId, costUsd: 0, durationMs: 1, numTurns: 1, isError: false });
+        req.bridge.emit({
+          type: "result",
+          sessionId,
+          costUsd: 0,
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
       } finally {
         live.delete(sessionId);
       }
@@ -72,12 +86,18 @@ function runnerLikeBackend(options: { refuseEveryFollowUp?: boolean; settleLater
       attempts.push(req);
       if (options.settleLater) await new Promise<void>((resolve) => pendingRefusals.push(resolve));
       if (options.refuseEveryFollowUp || !live.has(req.sessionId)) {
-        throw new BackendRequestError(`No running turn for session ${req.sessionId} to deliver a follow-up to.`);
+        throw new BackendRequestError(
+          `No running turn for session ${req.sessionId} to deliver a follow-up to.`,
+        );
       }
       followUps.push(req);
     },
-    async listSessions() { return []; },
-    async getHistory() { return []; },
+    async listSessions() {
+      return [];
+    },
+    async getHistory() {
+      return [];
+    },
   };
   return { backend, live, prompts, followUps, attempts, pendingRefusals };
 }
@@ -94,7 +114,10 @@ function holdTurnStarts() {
   return {
     held,
     releaseNext: () => held.shift()!(),
-    restore: () => { replay.begin = begin; for (const resolve of held.splice(0)) resolve(); },
+    restore: () => {
+      replay.begin = begin;
+      for (const resolve of held.splice(0)) resolve();
+    },
   };
 }
 
@@ -106,11 +129,17 @@ function client() {
 }
 
 const errors = (sent: ServerMessage[]) =>
-  sent.filter((frame): frame is Extract<ServerMessage, { type: "error" }> => frame.type === "error");
+  sent.filter(
+    (frame): frame is Extract<ServerMessage, { type: "error" }> => frame.type === "error",
+  );
 
 const queued = (sent: ServerMessage[], sessionId: string) =>
-  sent.filter((frame) =>
-    frame.type === "status" && frame.status === "queued" && (frame as { sessionId?: string }).sessionId === sessionId);
+  sent.filter(
+    (frame) =>
+      frame.type === "status" &&
+      frame.status === "queued" &&
+      (frame as { sessionId?: string }).sessionId === sessionId,
+  );
 
 const ledger: LocalExchange = {
   id: "x-ledger",
@@ -132,86 +161,204 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
   });
 
   test("async admission queues a follow-up until the backend actually owns its turn", async () => {
-    const fake = runnerLikeBackend(); setBackendForTests(fake.backend);
-    const host = testHost(), previous = host.governedTurns;
-    let entered = false, release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    Object.defineProperty(host, "governedTurns", { configurable: true, value: {
-      async begin(_id: string, signal: AbortSignal) { entered = true; await gate; signal.throwIfAborted(); throw Error("Fixture admission released without a worker"); },
-    } });
+    const fake = runnerLikeBackend();
+    setBackendForTests(fake.backend);
+    const host = testHost(),
+      previous = host.governedTurns;
+    let entered = false,
+      release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    Object.defineProperty(host, "governedTurns", {
+      configurable: true,
+      value: {
+        async begin(_id: string, signal: AbortSignal) {
+          entered = true;
+          await gate;
+          signal.throwIfAborted();
+          throw Error("Fixture admission released without a worker");
+        },
+      },
+    });
     const { ws } = client();
     try {
-      await handleClientMessage(ws, { type: "chat_message", text: "Prepare the Ithaca harbor", sessionId: "s-ithaca" });
+      await handleClientMessage(ws, {
+        type: "chat_message",
+        text: "Prepare the Ithaca harbor",
+        sessionId: "s-ithaca",
+      });
       await waitFor(() => entered);
-      await handleClientMessage(ws, { type: "chat_message", text: "Count the returning ships", sessionId: "s-ithaca" });
+      await handleClientMessage(ws, {
+        type: "chat_message",
+        text: "Count the returning ships",
+        sessionId: "s-ithaca",
+      });
       await Promise.resolve();
       expect(fake.attempts, "ASYNC_ADMISSION_NEVER_INJECTS_INTO_ABSENT_BACKEND").toEqual([]);
-      expect(host.coordinator.bySession.get("s-ithaca")?.queue.map(item => item.text)).toEqual(["Count the returning ships"]);
+      expect(host.coordinator.bySession.get("s-ithaca")?.queue.map((item) => item.text)).toEqual([
+        "Count the returning ships",
+      ]);
       expect(fake.prompts).toEqual([]);
     } finally {
-      host.coordinator.cancelAll("Fixture cancelled admission"); release();
+      host.coordinator.cancelAll("Fixture cancelled admission");
+      release();
       await Promise.allSettled([...host.turnTasks]);
       Object.defineProperty(host, "governedTurns", { configurable: true, value: previous });
     }
   });
 
   test("cancelled async admission leaves local context pending and source unrecorded", async () => {
-    const fake = runnerLikeBackend(); setBackendForTests(fake.backend);
-    const host = testHost(), previous = host.governedTurns;
-    let entered = false, release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    Object.defineProperty(host, "governedTurns", { configurable: true, value: {
-      async begin(_id: string, signal: AbortSignal) { entered = true; await gate; signal.throwIfAborted(); throw Error("Fixture admission released without a worker"); },
-    } });
+    const fake = runnerLikeBackend();
+    setBackendForTests(fake.backend);
+    const host = testHost(),
+      previous = host.governedTurns;
+    let entered = false,
+      release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    Object.defineProperty(host, "governedTurns", {
+      configurable: true,
+      value: {
+        async begin(_id: string, signal: AbortSignal) {
+          entered = true;
+          await gate;
+          signal.throwIfAborted();
+          throw Error("Fixture admission released without a worker");
+        },
+      },
+    });
     const { ws } = client();
     try {
-      await handleClientMessage(ws, { type: "local_exchange", sessionId: "s-ithaca", exchange: ledger });
-      await handleClientMessage(ws, { type: "chat_message", text: "Plan the return to Ithaca", sessionId: "s-ithaca" });
+      await handleClientMessage(ws, {
+        type: "local_exchange",
+        sessionId: "s-ithaca",
+        exchange: ledger,
+      });
+      await handleClientMessage(ws, {
+        type: "chat_message",
+        text: "Plan the return to Ithaca",
+        sessionId: "s-ithaca",
+      });
       await waitFor(() => entered);
-      host.coordinator.cancelAll("Fixture cancelled admission"); release();
+      host.coordinator.cancelAll("Fixture cancelled admission");
+      release();
       await Promise.allSettled([...host.turnTasks]);
-      expect(getDb().query("SELECT delivered_at FROM local_exchanges WHERE exchange_id=?").get(ledger.id), "ASYNC_CANCELLED_ADMISSION_PRESERVES_UNSENT_LOCAL_CONTEXT").toEqual({ delivered_at: null });
-      expect(getDb().query("SELECT count(*) AS n FROM message_sources WHERE session_id=?").get("s-ithaca"), "ASYNC_CANCELLED_ADMISSION_RECORDS_NO_UNDELIVERED_MESSAGE_SOURCE").toEqual({ n: 0 });
+      expect(
+        getDb()
+          .query("SELECT delivered_at FROM local_exchanges WHERE exchange_id=?")
+          .get(ledger.id),
+        "ASYNC_CANCELLED_ADMISSION_PRESERVES_UNSENT_LOCAL_CONTEXT",
+      ).toEqual({ delivered_at: null });
+      expect(
+        getDb()
+          .query("SELECT count(*) AS n FROM message_sources WHERE session_id=?")
+          .get("s-ithaca"),
+        "ASYNC_CANCELLED_ADMISSION_RECORDS_NO_UNDELIVERED_MESSAGE_SOURCE",
+      ).toEqual({ n: 0 });
       expect(fake.prompts).toEqual([]);
     } finally {
-      host.coordinator.cancelAll("Fixture cancelled admission"); release();
+      host.coordinator.cancelAll("Fixture cancelled admission");
+      release();
       await Promise.allSettled([...host.turnTasks]);
       Object.defineProperty(host, "governedTurns", { configurable: true, value: previous });
     }
   });
 
-  for (const invalidation of ["revocation", "expiry"] as const) test(`${invalidation} during native admission refuses the backend and preserves another principal's queued turn`, async () => {
-    const fake = runnerLikeBackend(); setBackendForTests(fake.backend);
-    const host = testHost(), previous = host.governedTurns, policy = createGovernancePolicyReader(process.cwd()).load();
-    let entered = false, release!: () => void, ended = 0, first = true;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    Object.defineProperty(host, "governedTurns", { configurable: true, value: {
-      async begin() { if (first) { first = false; entered = true; await gate; } return { sandbox: { profile: "strict", areas: [] }, policy, async end() { ended++; return null; } }; },
-    } });
-    const own = host.coordinator.openAuthorization({ principalId: "test-principal", expiresAt: Date.now() + 60000, valid: true });
-    const other = host.coordinator.openAuthorization({ principalId: "penelope-principal", expiresAt: Date.now() + 60000, valid: true });
-    const { ws } = client();
-    try {
-      await handleClientMessage(ws, { type: "local_exchange", sessionId: "s-ithaca", exchange: ledger });
-      await handleChatMessage(host, ws, { authorization: own, text: "Odysseus plans the return", sessionId: "s-ithaca", attachments: [] });
-      await waitFor(() => entered);
-      await handleChatMessage(host, ws, { authorization: other, text: "Penelope counts the ships", sessionId: "s-ithaca", attachments: [], requestId: "penelope-valid-followup" });
-      const authorization = host.coordinator.bySession.get("s-ithaca")!.authorization;
-      if (invalidation === "revocation") host.revokePrincipals([authorization.principalId], 4001, "Fixture principal revoked");
-      else Object.defineProperty(authorization, "expiresAt", { value: Date.now() - 1 });
-      release();
-      await waitFor(() => fake.prompts.length > 0 || !isTurnActive());
-      expect(fake.prompts.map(item => item.prompt.split("\n")[0]), "NATIVE_ADMISSION_RECHECKS_AUTHORITY_BEFORE_BACKEND").toEqual(["Penelope counts the ships"]);
-      expect(fake.prompts[0]!.prompt, "NATIVE_REVOKED_ADMISSION_LEAVES_CONTEXT_FOR_VALID_QUEUED_PRINCIPAL").toContain("ships: 12");
-      expect(ended, "NATIVE_REVOKED_ADMISSION_RELEASES_GOVERNED_HOLD").toBe(1);
-      fake.live.get("s-ithaca")!.finish(); await waitFor(() => !isTurnActive());
-      expect(ended).toBe(2);
-    } finally {
-      host.coordinator.cancelAll("Fixture ended"); release(); for (const turn of fake.live.values()) turn.finish();
-      await Promise.allSettled([...host.turnTasks]); own.release(); other.release();
-      Object.defineProperty(host, "governedTurns", { configurable: true, value: previous });
-    }
-  });
+  for (const invalidation of ["revocation", "expiry"] as const)
+    test(`${invalidation} during native admission refuses the backend and preserves another principal's queued turn`, async () => {
+      const fake = runnerLikeBackend();
+      setBackendForTests(fake.backend);
+      const host = testHost(),
+        previous = host.governedTurns,
+        policy = createGovernancePolicyReader(process.cwd()).load();
+      let entered = false,
+        release!: () => void,
+        ended = 0,
+        first = true;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      Object.defineProperty(host, "governedTurns", {
+        configurable: true,
+        value: {
+          async begin() {
+            if (first) {
+              first = false;
+              entered = true;
+              await gate;
+            }
+            return {
+              sandbox: { profile: "strict", areas: [] },
+              policy,
+              async end() {
+                ended++;
+                return null;
+              },
+            };
+          },
+        },
+      });
+      const own = host.coordinator.openAuthorization({
+        principalId: "test-principal",
+        expiresAt: Date.now() + 60000,
+        valid: true,
+      });
+      const other = host.coordinator.openAuthorization({
+        principalId: "penelope-principal",
+        expiresAt: Date.now() + 60000,
+        valid: true,
+      });
+      const { ws } = client();
+      try {
+        await handleClientMessage(ws, {
+          type: "local_exchange",
+          sessionId: "s-ithaca",
+          exchange: ledger,
+        });
+        await handleChatMessage(host, ws, {
+          authorization: own,
+          text: "Odysseus plans the return",
+          sessionId: "s-ithaca",
+          attachments: [],
+        });
+        await waitFor(() => entered);
+        await handleChatMessage(host, ws, {
+          authorization: other,
+          text: "Penelope counts the ships",
+          sessionId: "s-ithaca",
+          attachments: [],
+          requestId: "penelope-valid-followup",
+        });
+        const authorization = host.coordinator.bySession.get("s-ithaca")!.authorization;
+        if (invalidation === "revocation")
+          host.revokePrincipals([authorization.principalId], 4001, "Fixture principal revoked");
+        else Object.defineProperty(authorization, "expiresAt", { value: Date.now() - 1 });
+        release();
+        await waitFor(() => fake.prompts.length > 0 || !isTurnActive());
+        expect(
+          fake.prompts.map((item) => item.prompt.split("\n")[0]),
+          "NATIVE_ADMISSION_RECHECKS_AUTHORITY_BEFORE_BACKEND",
+        ).toEqual(["Penelope counts the ships"]);
+        expect(
+          fake.prompts[0]!.prompt,
+          "NATIVE_REVOKED_ADMISSION_LEAVES_CONTEXT_FOR_VALID_QUEUED_PRINCIPAL",
+        ).toContain("ships: 12");
+        expect(ended, "NATIVE_REVOKED_ADMISSION_RELEASES_GOVERNED_HOLD").toBe(1);
+        fake.live.get("s-ithaca")!.finish();
+        await waitFor(() => !isTurnActive());
+        expect(ended).toBe(2);
+      } finally {
+        host.coordinator.cancelAll("Fixture ended");
+        release();
+        for (const turn of fake.live.values()) turn.finish();
+        await Promise.allSettled([...host.turnTasks]);
+        own.release();
+        other.release();
+        Object.defineProperty(host, "governedTurns", { configurable: true, value: previous });
+      }
+    });
 
   test("a resumed turn still starting queues the follow-up, which runs after it", async () => {
     const fake = runnerLikeBackend();
@@ -219,12 +366,20 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     const hold = holdTurnStarts();
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Plot the course past the Sirens", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Plot the course past the Sirens",
+      sessionId: "s-ithaca",
+    });
     // Registered as the session's running turn, but not handed to the backend.
     await waitFor(() => hold.held.length === 1 && testHost().coordinator.bySession.has("s-ithaca"));
     expect(fake.live.has("s-ithaca")).toBe(false);
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Wax for the crew's ears", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Wax for the crew's ears",
+      sessionId: "s-ithaca",
+    });
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(errors(sent).map((frame) => frame.code)).toEqual([]);
@@ -254,10 +409,19 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Leave Troy", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Leave Troy",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
     // Sent with a thinking level, so it queues behind the running turn.
-    await handleClientMessage(ws, { type: "chat_message", text: "Stop at Ismarus", sessionId: "s-ithaca", thinkingLevel: "low" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Stop at Ismarus",
+      sessionId: "s-ithaca",
+      thinkingLevel: "low",
+    });
     expect(queued(sent, "s-ithaca")).toHaveLength(1);
 
     const hold = holdTurnStarts();
@@ -266,7 +430,11 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     await waitFor(() => hold.held.length === 1);
     expect(fake.live.has("s-ithaca")).toBe(false);
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Count the ships", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Count the ships",
+      sessionId: "s-ithaca",
+    });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(errors(sent).map((frame) => frame.code)).toEqual([]);
     expect(fake.attempts).toEqual([]);
@@ -276,7 +444,11 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     await waitFor(() => fake.prompts.length === 2);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => fake.prompts.length === 3);
-    expect(fake.prompts.map((entry) => entry.prompt)).toEqual(["Leave Troy", "Stop at Ismarus", "Count the ships"]);
+    expect(fake.prompts.map((entry) => entry.prompt)).toEqual([
+      "Leave Troy",
+      "Stop at Ismarus",
+      "Count the ships",
+    ]);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => !isTurnActive());
   });
@@ -286,12 +458,23 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail for Aeolia", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail for Aeolia",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Keep the bag of winds shut", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Keep the bag of winds shut",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.followUps.length === 1);
 
-    expect(fake.followUps[0]).toMatchObject({ sessionId: "s-ithaca", prompt: "Keep the bag of winds shut" });
+    expect(fake.followUps[0]).toMatchObject({
+      sessionId: "s-ithaca",
+      prompt: "Keep the bag of winds shut",
+    });
     expect(queued(sent, "s-ithaca")).toHaveLength(0);
     expect(errors(sent)).toEqual([]);
     fake.live.get("s-ithaca")!.finish();
@@ -304,12 +487,24 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail for Aeaea", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail for Aeaea",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
     // A figure the agent has not seen yet rides on the refused prompt; the
     // queued turn must still carry it.
-    await handleClientMessage(ws, { type: "local_exchange", sessionId: "s-ithaca", exchange: ledger });
-    await handleClientMessage(ws, { type: "chat_message", text: "Send Eurylochus ahead", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "local_exchange",
+      sessionId: "s-ithaca",
+      exchange: ledger,
+    });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Send Eurylochus ahead",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => queued(sent, "s-ithaca").length + errors(sent).length > 0);
 
     expect(errors(sent).map((frame) => frame.code)).toEqual([]);
@@ -338,12 +533,25 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail for Scylla", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail for Scylla",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Hug the cliff", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Hug the cliff",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.pendingRefusals.length === 1);
     // Sent while the first follow-up is still being delivered; it queues.
-    await handleClientMessage(ws, { type: "chat_message", text: "Then row hard", sessionId: "s-ithaca", thinkingLevel: "low" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Then row hard",
+      sessionId: "s-ithaca",
+      thinkingLevel: "low",
+    });
     expect(queued(sent, "s-ithaca")).toHaveLength(1);
     fake.pendingRefusals.shift()!();
     await waitFor(() => queued(sent, "s-ithaca").length === 2);
@@ -353,7 +561,11 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     await waitFor(() => fake.prompts.length === 2);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => fake.prompts.length === 3);
-    expect(fake.prompts.map((entry) => entry.prompt)).toEqual(["Sail for Scylla", "Hug the cliff", "Then row hard"]);
+    expect(fake.prompts.map((entry) => entry.prompt)).toEqual([
+      "Sail for Scylla",
+      "Hug the cliff",
+      "Then row hard",
+    ]);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => !isTurnActive());
   });
@@ -363,10 +575,22 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail for Charybdis", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail for Charybdis",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Keep to the left", sessionId: "s-ithaca" });
-    await handleClientMessage(ws, { type: "chat_message", text: "Then lower the sail", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Keep to the left",
+      sessionId: "s-ithaca",
+    });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Then lower the sail",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.pendingRefusals.length === 2);
     fake.pendingRefusals.shift()!();
     fake.pendingRefusals.shift()!();
@@ -376,7 +600,11 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     await waitFor(() => fake.prompts.length === 2);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => fake.prompts.length === 3);
-    expect(fake.prompts.map((entry) => entry.prompt)).toEqual(["Sail for Charybdis", "Keep to the left", "Then lower the sail"]);
+    expect(fake.prompts.map((entry) => entry.prompt)).toEqual([
+      "Sail for Charybdis",
+      "Keep to the left",
+      "Then lower the sail",
+    ]);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => !isTurnActive());
   });
@@ -386,10 +614,22 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail for the Laestrygonians", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail for the Laestrygonians",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Moor outside the harbour", sessionId: "s-ithaca" });
-    await handleClientMessage(ws, { type: "chat_message", text: "Then send scouts", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Moor outside the harbour",
+      sessionId: "s-ithaca",
+    });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Then send scouts",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.pendingRefusals.length === 2);
     // The later one is refused first, and the turn ends before the earlier
     // one's answer: the slot must not start the later one yet.
@@ -418,11 +658,24 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail for Aeaea", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail for Aeaea",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Count the crew", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Count the crew",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.pendingRefusals.length === 1);
-    await handleClientMessage(ws, { type: "chat_message", text: "Ask Circe for the way", sessionId: "s-ithaca", requestId: "req-circe" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Ask Circe for the way",
+      sessionId: "s-ithaca",
+      requestId: "req-circe",
+    });
     fake.pendingRefusals.shift()!();
     await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -433,7 +686,11 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     await waitFor(() => fake.prompts.length === 2);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => fake.prompts.length === 3);
-    expect(fake.prompts.map((entry) => entry.prompt)).toEqual(["Sail for Aeaea", "Count the crew", "Ask Circe for the way"]);
+    expect(fake.prompts.map((entry) => entry.prompt)).toEqual([
+      "Sail for Aeaea",
+      "Count the crew",
+      "Ask Circe for the way",
+    ]);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => !isTurnActive());
   });
@@ -443,11 +700,24 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail past the Sirens", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail past the Sirens",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Bind me to the mast", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Bind me to the mast",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.pendingRefusals.length === 1);
-    await handleClientMessage(ws, { type: "chat_message", text: "Then row on", sessionId: "s-ithaca", thinkingLevel: "low" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Then row on",
+      sessionId: "s-ithaca",
+      thinkingLevel: "low",
+    });
     fake.live.get("s-ithaca")!.finish();
     // The slot now waits for the first follow-up's answer; a cancel ends it.
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -462,16 +732,29 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws, sent } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Sail for Ithaca", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Sail for Ithaca",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Wake me at the harbour", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Wake me at the harbour",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.pendingRefusals.length === 1);
-    testHost().catalog.clearRetryRequest = () => { throw new Error("The session store is unavailable."); };
+    testHost().catalog.clearRetryRequest = () => {
+      throw new Error("The session store is unavailable.");
+    };
     fake.pendingRefusals.shift()!();
 
     await waitFor(() => errors(sent).length > 0);
     expect(errors(sent)).toEqual([
-      expect.objectContaining({ code: "FOLLOWUP_FAILED", message: "The session store is unavailable." }),
+      expect.objectContaining({
+        code: "FOLLOWUP_FAILED",
+        message: "The session store is unavailable.",
+      }),
     ]);
     fake.live.get("s-ithaca")!.finish();
     await waitFor(() => !isTurnActive());
@@ -479,8 +762,9 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
 
   test("the exchanges a refused follow-up holds count against the queue budget", () => {
     const entry = { text: "Count the crew", attachments: [] };
-    expect(queuedFollowUpBytes({ ...entry, refusedFollowUp: { exchanges: [ledger] } }))
-      .toBeGreaterThan(queuedFollowUpBytes(entry) + ledger.context.length);
+    expect(
+      queuedFollowUpBytes({ ...entry, refusedFollowUp: { exchanges: [ledger] } }),
+    ).toBeGreaterThan(queuedFollowUpBytes(entry) + ledger.context.length);
   });
 
   test("a follow-up refused after its turn was cancelled does not run in the next one", async () => {
@@ -488,48 +772,85 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     setBackendForTests(fake.backend);
     const { ws } = client();
 
-    await handleClientMessage(ws, { type: "chat_message", text: "Land on Thrinacia", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Land on Thrinacia",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
-    await handleClientMessage(ws, { type: "chat_message", text: "Take the cattle", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Take the cattle",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.pendingRefusals.length === 1);
     await handleClientMessage(ws, { type: "cancel", sessionId: "s-ithaca" });
     await waitFor(() => !isTurnActive());
     // A new request takes the session before the old delivery settles.
-    await handleClientMessage(ws, { type: "chat_message", text: "Leave the cattle alone", sessionId: "s-ithaca" });
+    await handleClientMessage(ws, {
+      type: "chat_message",
+      text: "Leave the cattle alone",
+      sessionId: "s-ithaca",
+    });
     await waitFor(() => fake.live.has("s-ithaca"));
     fake.pendingRefusals.shift()!();
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     fake.live.get("s-ithaca")!.finish();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(fake.prompts.map((entry) => entry.prompt)).toEqual(["Land on Thrinacia", "Leave the cattle alone"]);
+    expect(fake.prompts.map((entry) => entry.prompt)).toEqual([
+      "Land on Thrinacia",
+      "Leave the cattle alone",
+    ]);
     await waitFor(() => !isTurnActive());
   });
 });
 
 describe("a cancel accepted while the per-turn host probe runs (#2416)", () => {
-  beforeEach(() => { resetForTests(); closeDb(); });
-  afterEach(() => { resetForTests(); closeDb(); });
+  beforeEach(() => {
+    resetForTests();
+    closeDb();
+  });
+  afterEach(() => {
+    resetForTests();
+    closeDb();
+  });
 
   test("stops admission before the backend starts the turn", async () => {
-    const fake = runnerLikeBackend(); setBackendForTests(fake.backend);
+    const fake = runnerLikeBackend();
+    setBackendForTests(fake.backend);
     const host = testHost();
-    let entered = false, release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered = false,
+      release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     // The real probe is awaited; hold it so the cancel lands while it runs.
-    const probe = spyOn(workerHostBoundary, "probeAsync").mockImplementation(async () => { entered = true; await gate; return { ok: true }; });
+    const probe = spyOn(workerHostBoundary, "probeAsync").mockImplementation(async () => {
+      entered = true;
+      await gate;
+      return { ok: true };
+    });
     const { ws, sent } = client();
     try {
-      await handleClientMessage(ws, { type: "chat_message", text: "Sail past the Sirens", sessionId: "s-ithaca" });
+      await handleClientMessage(ws, {
+        type: "chat_message",
+        text: "Sail past the Sirens",
+        sessionId: "s-ithaca",
+      });
       await waitFor(() => entered);
       await handleClientMessage(ws, { type: "cancel", sessionId: "s-ithaca" });
       release();
       // Settles cancelled, or (the defect) reaches the backend, which then holds the turn.
       await waitFor(() => !isTurnActive() || fake.prompts.length > 0);
       expect(fake.prompts, "CANCEL_DURING_PROBE_NEVER_STARTS_TURN").toEqual([]);
-      expect(sent.some(frame => frame.type === "status" && frame.status === "cancelled"), "CANCEL_DURING_PROBE_SETTLES_CANCELLED").toBe(true);
+      expect(
+        sent.some((frame) => frame.type === "status" && frame.status === "cancelled"),
+        "CANCEL_DURING_PROBE_SETTLES_CANCELLED",
+      ).toBe(true);
     } finally {
-      release(); host.coordinator.cancelAll("Fixture finished");
+      release();
+      host.coordinator.cancelAll("Fixture finished");
       await Promise.allSettled([...host.turnTasks]);
       probe.mockRestore();
     }

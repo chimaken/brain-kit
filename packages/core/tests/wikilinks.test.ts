@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createWikiLinkResolver } from "../src/lib/indexer/links";
 
-import {
-  extractWikiLinks,
-  resolveWikiLink,
-  resolveAlias,
-} from "../src/lib/indexer";
+import { extractWikiLinks, resolveWikiLink, resolveAlias } from "../src/lib/indexer";
 
 // Neutral corpus for the fictional persona "Odysseus" (king of Ithaca:
 // health, raft preparations and night navigation). No personal slugs.
@@ -67,12 +63,18 @@ describe("resolveWikiLink", () => {
   test("a namesake subdirectory with multiple matches stays ambiguous", () => {
     const paths = ["studies/navigation/north/log.md", "studies/navigation/south/log.md"];
     for (const order of [paths, paths.toReversed()]) {
-      expect(resolveWikiLink("log", new Map(order.map((p) => [p, p])), "studies/navigation.md")).toBeNull();
+      expect(
+        resolveWikiLink("log", new Map(order.map((p) => [p, p])), "studies/navigation.md"),
+      ).toBeNull();
     }
   });
 
   test("a new corpus snapshot sees added ambiguity and configured anchor priority", () => {
-    const map = new Map([["active/demo/log.md", "Log"], ["active/demo/_index.md", "Index"], ["active/demo/status.md", "Status"]]);
+    const map = new Map([
+      ["active/demo/log.md", "Log"],
+      ["active/demo/_index.md", "Index"],
+      ["active/demo/status.md", "Status"],
+    ]);
     const first = createWikiLinkResolver(map, ["status.md", "_index.md"]);
     expect(first("log")).toBe("active/demo/log.md");
     expect(first("demo/")).toBe("active/demo/status.md");
@@ -106,18 +108,18 @@ describe("resolveWikiLink", () => {
   });
 
   test("ambiguous basename resolves to same-directory sibling", () => {
-    expect(
-      resolveWikiLink("research", fileMap, "projects/active/canoe-rack/status.md")
-    ).toBe("projects/active/canoe-rack/research.md");
-    expect(
-      resolveWikiLink("research", fileMap, "projects/active/raft/status.md")
-    ).toBe("projects/active/raft/research.md");
+    expect(resolveWikiLink("research", fileMap, "projects/active/canoe-rack/status.md")).toBe(
+      "projects/active/canoe-rack/research.md",
+    );
+    expect(resolveWikiLink("research", fileMap, "projects/active/raft/status.md")).toBe(
+      "projects/active/raft/research.md",
+    );
   });
 
   test("ambiguous basename resolves into namesake subdirectory", () => {
-    expect(
-      resolveWikiLink("observation-log", fileMap, "studies/navigation.md")
-    ).toBe("studies/navigation/observation-log.md");
+    expect(resolveWikiLink("observation-log", fileMap, "studies/navigation.md")).toBe(
+      "studies/navigation/observation-log.md",
+    );
   });
 
   test("ambiguous basename without disambiguating source returns null", () => {
@@ -127,7 +129,7 @@ describe("resolveWikiLink", () => {
 
   test("qualified path link resolves by suffix", () => {
     expect(resolveWikiLink("raft/research", fileMap, "me/identity.md")).toBe(
-      "projects/active/raft/research.md"
+      "projects/active/raft/research.md",
     );
   });
 
@@ -142,7 +144,7 @@ describe("resolveWikiLink", () => {
     ]);
     // status.md only counts as an anchor when the taxonomy's dirAnchors say so.
     expect(
-      resolveWikiLink("canoe-rack", withStatus, "me/identity.md", ["_index.md", "status.md"])
+      resolveWikiLink("canoe-rack", withStatus, "me/identity.md", ["_index.md", "status.md"]),
     ).toBe("projects/active/canoe-rack/status.md");
   });
 
@@ -152,14 +154,14 @@ describe("resolveWikiLink", () => {
       ["studies/_index.md", "Studies Index"],
       ["projects/active/raft/status.md", "Raft"],
     ]);
-    expect(
-      resolveWikiLink("_index", maps, "projects/active/raft/status.md")
-    ).toBe("projects/active/_index.md");
+    expect(resolveWikiLink("_index", maps, "projects/active/raft/status.md")).toBe(
+      "projects/active/_index.md",
+    );
   });
 
   test("heading fragments are stripped before resolving", () => {
     expect(resolveWikiLink("identity#background", fileMap, "studies/_index.md")).toBe(
-      "me/identity.md"
+      "me/identity.md",
     );
   });
 });
@@ -172,11 +174,11 @@ describe("resolveWikiLink — directory links (bare name and trailing slash)", (
       ["me/identity.md", "Identity"],
     ]);
     expect(resolveWikiLink("projects/active/raft/", maps, "me/identity.md")).toBe(
-      "projects/active/raft/_index.md"
+      "projects/active/raft/_index.md",
     );
     // Heading fragments are still stripped ahead of the trailing-slash check.
     expect(resolveWikiLink("projects/active/raft/#plans", maps, "me/identity.md")).toBe(
-      "projects/active/raft/_index.md"
+      "projects/active/raft/_index.md",
     );
   });
 
@@ -187,13 +189,9 @@ describe("resolveWikiLink — directory links (bare name and trailing slash)", (
       ["me/identity.md", "Identity"],
     ]);
     // Bare name → the registry file wins (basename match).
-    expect(resolveWikiLink("raft", maps, "me/identity.md")).toBe(
-      "projects/active/raft.md"
-    );
+    expect(resolveWikiLink("raft", maps, "me/identity.md")).toBe("projects/active/raft.md");
     // Trailing slash → the directory anchor, never the same-named file.
-    expect(resolveWikiLink("raft/", maps, "me/identity.md")).toBe(
-      "projects/active/raft/_index.md"
-    );
+    expect(resolveWikiLink("raft/", maps, "me/identity.md")).toBe("projects/active/raft/_index.md");
   });
 
   test("directory links honor dirAnchors order", () => {
@@ -205,7 +203,10 @@ describe("resolveWikiLink — directory links (bare name and trailing slash)", (
     expect(resolveWikiLink("projects/active/canoe-rack/", maps, "me/identity.md")).toBeNull();
     // With status.md configured as an anchor → resolves.
     expect(
-      resolveWikiLink("projects/active/canoe-rack/", maps, "me/identity.md", ["_index.md", "status.md"])
+      resolveWikiLink("projects/active/canoe-rack/", maps, "me/identity.md", [
+        "_index.md",
+        "status.md",
+      ]),
     ).toBe("projects/active/canoe-rack/status.md");
   });
 });
@@ -223,7 +224,7 @@ describe("resolveAlias", () => {
     ]);
     expect(resolveAlias("log", aliasMap)).toBeNull();
     expect(resolveAlias("log", aliasMap, "studies/navigation/notes.md")).toBe(
-      "studies/navigation/observation-log.md"
+      "studies/navigation/observation-log.md",
     );
   });
 });

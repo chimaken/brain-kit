@@ -18,13 +18,7 @@ function parseTags(raw: string): string[] {
  * response from a form the user has already left cannot land in the one
  * they are looking at.
  */
-export function AddPanel({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
+export function AddPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const api = useBrainApi();
   const [content, setContent] = useState("");
   const [title, setTitle] = useState("");
@@ -35,16 +29,16 @@ export function AddPanel({
   const [savedPath, setSavedPath] = useState("");
   const [indexed, setIndexed] = useState<boolean | undefined>();
   const [indexing, setIndexing] = useState(false);
-  const operation = useRef({ epoch: 0 }).current;
+  const operationRef = useRef({ epoch: 0 });
   // Types already in the brain, offered as completions — `brain add` accepts
   // any string, so this is a hint list, not a closed set.
   const [knownTypes, setKnownTypes] = useState<string[]>([]);
 
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    operation.epoch++;
+  const [session, setSession] = useState({ open, api });
+  if (open && (!session.open || session.api !== api)) {
+    setSession({ open, api });
     setKnownTypes([]);
     setSavedPath("");
     setIndexed(undefined);
@@ -55,6 +49,14 @@ export function AddPanel({
     setTags("");
     setError("");
     setState("editing");
+  } else if (!open && session.open) {
+    setSession({ open, api });
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const operation = operationRef.current;
+    operation.epoch++;
 
     const t = setTimeout(() => contentRef.current?.focus(), 120);
 
@@ -73,11 +75,12 @@ export function AddPanel({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [open, operation, api]);
+  }, [open, api]);
 
   async function handleSave() {
     const body = content.trim();
     if (!body || (state !== "editing" && state !== "error")) return;
+    const operation = operationRef.current;
     const current = ++operation.epoch;
 
     setState("saving");
@@ -102,6 +105,7 @@ export function AddPanel({
 
   async function retryIndex() {
     if (indexing) return;
+    const operation = operationRef.current;
     const current = ++operation.epoch;
     setIndexing(true);
     setError("");
@@ -109,14 +113,15 @@ export function AddPanel({
       await api.brainIndex();
       if (current === operation.epoch) setIndexed(true);
     } catch (err) {
-      if (current === operation.epoch) setError(err instanceof Error ? err.message : "Indexing failed.");
+      if (current === operation.epoch)
+        setError(err instanceof Error ? err.message : "Indexing failed.");
     } finally {
       if (current === operation.epoch) setIndexing(false);
     }
   }
 
   function handleAddAnother() {
-    operation.epoch++;
+    operationRef.current.epoch++;
     setSavedPath("");
     setIndexed(undefined);
     setIndexing(false);

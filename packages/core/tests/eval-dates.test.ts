@@ -55,7 +55,9 @@ describe("selectors", () => {
   });
 
   test("past the deadline it selects nothing, and the run is refused", async () => {
-    const { code, stdout, stderr } = await evalRun(writeSet("due-late.jsonl", [{ now: "2026-09-01" }, DUE_NEXT]));
+    const { code, stdout, stderr } = await evalRun(
+      writeSet("due-late.jsonl", [{ now: "2026-09-01" }, DUE_NEXT]),
+    );
     expect(stderr).toContain("1 selector(s) select no document");
     expect(stderr).toContain("due-next:");
     expect(code).toBe(2);
@@ -72,10 +74,16 @@ describe("selectors", () => {
   });
 
   test("the header wins over --now, and the ignored flag is reported", async () => {
-    const { code, out } = await evalRun(writeSet("due-both.jsonl", [{ now: "2026-07-12" }, DUE_NEXT]), "--now", "2026-09-01");
+    const { code, out } = await evalRun(
+      writeSet("due-both.jsonl", [{ now: "2026-07-12" }, DUE_NEXT]),
+      "--now",
+      "2026-09-01",
+    );
     expect(code).toBe(0);
     expect(out.meta.now).toBe("2026-07-12T00:00:00.000Z");
-    expect(out.warnings).toEqual(["--now 2026-09-01 ignored: the set's header pins now to 2026-07-12"]);
+    expect(out.warnings).toEqual([
+      "--now 2026-09-01 ignored: the set's header pins now to 2026-07-12",
+    ]);
   });
 
   test("type, order and take: the next two context reviews, soonest first", async () => {
@@ -83,12 +91,22 @@ describe("selectors", () => {
       id: "reviews",
       q: "what should I review",
       class: "time",
-      expect: { select: { type: "context", field: "next_review", after: "now", order: "asc", take: 2 } },
+      expect: {
+        select: { type: "context", field: "next_review", after: "now", order: "asc", take: 2 },
+      },
     };
-    const { code, out } = await evalRun(writeSet("reviews.jsonl", [{ now: "2026-07-12" }, reviews]));
+    const { code, out } = await evalRun(
+      writeSet("reviews.jsonl", [{ now: "2026-07-12" }, reviews]),
+    );
     expect(code).toBe(0);
-    expect(out.per_query[0].expected).toEqual(["context/current-focus.md", "context/reading-list.md"]);
-    const latest = { ...reviews, expect: { select: { ...reviews.expect.select, after: undefined, order: "desc", take: 1 } } };
+    expect(out.per_query[0].expected).toEqual([
+      "context/current-focus.md",
+      "context/reading-list.md",
+    ]);
+    const latest = {
+      ...reviews,
+      expect: { select: { ...reviews.expect.select, after: undefined, order: "desc", take: 1 } },
+    };
     const desc = await evalRun(writeSet("reviews-desc.jsonl", [{ now: "2026-07-12" }, latest]));
     expect(desc.out.per_query[0].expected).toEqual(["context/reading-list.md"]);
   });
@@ -109,32 +127,50 @@ describe("stale vs current", () => {
 
   test("a stale path ranking first reports current_first = 0", async () => {
     const { code, out } = await evalRun(
-      writeSet("stale.jsonl", [{ ...BIO, expected: ["me/basics/FACTS.md"], stale: ["me/basics/short-bio.md"] }])
+      writeSet("stale.jsonl", [
+        { ...BIO, expected: ["me/basics/FACTS.md"], stale: ["me/basics/short-bio.md"] },
+      ]),
     );
     expect(code).toBe(0);
     expect(out.per_query[0]).toMatchObject({ rank: 4, current_first: false });
-    expect(out.rows.find((r: { class: string | null }) => r.class === "stale-vs-current").current_first).toBe(0);
+    expect(
+      out.rows.find((r: { class: string | null }) => r.class === "stale-vs-current").current_first,
+    ).toBe(0);
   });
 
   test("swapping stale and expected reports current_first = 1", async () => {
     const { code, out } = await evalRun(
-      writeSet("stale-swapped.jsonl", [{ ...BIO, expected: ["me/basics/short-bio.md"], stale: ["me/basics/FACTS.md"] }])
+      writeSet("stale-swapped.jsonl", [
+        { ...BIO, expected: ["me/basics/short-bio.md"], stale: ["me/basics/FACTS.md"] },
+      ]),
     );
     expect(code).toBe(0);
     expect(out.per_query[0]).toMatchObject({ rank: 1, current_first: true });
-    expect(out.rows.find((r: { class: string | null }) => r.class === "stale-vs-current").current_first).toBe(1);
+    expect(
+      out.rows.find((r: { class: string | null }) => r.class === "stale-vs-current").current_first,
+    ).toBe(1);
   });
 
   test("queries without stale paths report current_first as null", async () => {
-    const { out } = await evalRun(writeSet("plain.jsonl", [{ ...BIO, expected: ["me/basics/short-bio.md"] }]));
+    const { out } = await evalRun(
+      writeSet("plain.jsonl", [{ ...BIO, expected: ["me/basics/short-bio.md"] }]),
+    );
     expect(out.per_query[0].current_first).toBeNull();
-    expect(out.rows.map((r: { class: string | null }) => r.class)).toEqual([null, "stale-vs-current"]);
-    expect(out.rows.map((r: { current_first: number | null }) => r.current_first)).toEqual([null, null]);
+    expect(out.rows.map((r: { class: string | null }) => r.class)).toEqual([
+      null,
+      "stale-vs-current",
+    ]);
+    expect(out.rows.map((r: { current_first: number | null }) => r.current_first)).toEqual([
+      null,
+      null,
+    ]);
   });
 
   test("a stale path that does not exist is refused like an expected one", async () => {
     const { code, stderr } = await evalRun(
-      writeSet("stale-missing.jsonl", [{ ...BIO, expected: ["me/basics/FACTS.md"], stale: ["me/basics/gone.md"] }])
+      writeSet("stale-missing.jsonl", [
+        { ...BIO, expected: ["me/basics/FACTS.md"], stale: ["me/basics/gone.md"] },
+      ]),
     );
     expect(stderr).toContain("bio: me/basics/gone.md");
     expect(code).toBe(2);
@@ -149,8 +185,14 @@ describe("now reaches search", () => {
     flip = makeTempBrain();
     const doc = (type: string, title: string, updated: string, body: string) =>
       `---\ntitle: ${title}\ntype: ${type}\ncreated: ${updated}\nupdated: ${updated}\n---\n\n${body}\n`;
-    writeFileSync(join(flip, "context", "ferry.md"), doc("context", "Crossing", "2026-07-11", "harbour ferry timetable"));
-    writeFileSync(join(flip, "me", "ferry.md"), doc("identity", "Commute", "2026-07-12", "harbour ferry timetable notes"));
+    writeFileSync(
+      join(flip, "context", "ferry.md"),
+      doc("context", "Crossing", "2026-07-11", "harbour ferry timetable"),
+    );
+    writeFileSync(
+      join(flip, "me", "ferry.md"),
+      doc("identity", "Commute", "2026-07-12", "harbour ferry timetable notes"),
+    );
     expect((await runCli(flip, ["index", "--json"])).code).toBe(0);
     mkdirSync(join(flip, "evals"), { recursive: true });
   });
@@ -161,7 +203,16 @@ describe("now reaches search", () => {
     const run = async (now: string) => {
       const path = join(flip, "evals", `ferry-${now}.jsonl`);
       writeFileSync(path, [{ now }, query].map((l) => JSON.stringify(l)).join("\n"));
-      const res = await runCli(flip, ["eval", "--mode", "fts", "--rerank", "heuristic", "--json", "--set", path]);
+      const res = await runCli(flip, [
+        "eval",
+        "--mode",
+        "fts",
+        "--rerank",
+        "heuristic",
+        "--json",
+        "--set",
+        path,
+      ]);
       expect(res.code).toBe(0);
       return JSON.parse(res.stdout).per_query[0].rank;
     };
@@ -176,10 +227,13 @@ describe("selectors over a brain with notes the indexer skips", () => {
   let messy: string;
   beforeAll(async () => {
     messy = makeTempBrain();
-    writeFileSync(join(messy, "notes", "draft.md"), "---\ndeadline: 2026-07-20\n---\n\nhalf an idea\n");
+    writeFileSync(
+      join(messy, "notes", "draft.md"),
+      "---\ndeadline: 2026-07-20\n---\n\nhalf an idea\n",
+    );
     writeFileSync(
       join(messy, "notes", "typo.md"),
-      "---\ntitle: Typo\ntype: note\ncreated: 2026-07-01\nupdated: 2026-07-01\ndeadline: 2026-07-32\n---\n\nbody\n"
+      "---\ntitle: Typo\ntype: note\ncreated: 2026-07-01\nupdated: 2026-07-01\ndeadline: 2026-07-32\n---\n\nbody\n",
     );
     expect((await runCli(messy, ["index", "--json"])).code).toBe(0);
     mkdirSync(join(messy, "evals"), { recursive: true });

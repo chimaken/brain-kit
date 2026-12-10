@@ -9,11 +9,7 @@
  * closing row the live one did.
  */
 
-import {
-  SHOW_BLOCK_CONTRACT,
-  parseToolPayload,
-  type Block,
-} from "@schlessera/brain-ui-sdk/client";
+import { SHOW_BLOCK_CONTRACT, parseToolPayload, type Block } from "@schlessera/brain-ui-sdk/client";
 import type { VoiceMode } from "@schlessera/brain-ui-sdk/protocol";
 
 import type { ChatMessage } from "../stores/chat-state.js";
@@ -64,7 +60,10 @@ export function suggestionsOf(message: ChatMessage): SuggestionsBlock | null {
  * user's own question, and generic filler are dropped. The schema already
  * trimmed them, bounded them and capped them at two.
  */
-export function keptSuggestions(block: SuggestionsBlock, userPrompt: string | undefined): SuggestionsItem[] {
+export function keptSuggestions(
+  block: SuggestionsBlock,
+  userPrompt: string | undefined,
+): SuggestionsItem[] {
   const asked = userPrompt ? fold(userPrompt) : null;
   const seen = new Set<string>();
   const kept: SuggestionsItem[] = [];
@@ -115,7 +114,10 @@ function promptOf(message: ChatMessage, messages: readonly ChatMessage[]): ChatM
  * The chips the closing row draws under `message`, or none. One rule for
  * live and replay; each branch is a suppression case from #40 §3.
  */
-export function visibleSuggestions(message: ChatMessage, context: SuggestionsContext): SuggestionsItem[] {
+export function visibleSuggestions(
+  message: ChatMessage,
+  context: SuggestionsContext,
+): SuggestionsItem[] {
   if (message.role !== "assistant") return [];
   // S7: the flip. Any message after this one — a user message, or a newer
   // answer — means the row is gone for good.
@@ -123,7 +125,12 @@ export function visibleSuggestions(message: ChatMessage, context: SuggestionsCon
   // S1: nothing until the turn has ended.
   if (message.isStreaming || context.running) return [];
   // S3: the turn is waiting on the reader's answer.
-  if (message.askUserExchanges?.some((exchange) => !exchange.answers && !exchange.order && !exchange.formAnswers)) return [];
+  if (
+    message.askUserExchanges?.some(
+      (exchange) => !exchange.answers && !exchange.order && !exchange.formAnswers,
+    )
+  )
+    return [];
   // S4: an answer that ends in a question has already asked what is next.
   if (endsWithQuestion(message)) return [];
   // S5, S6: voice owns the composer.

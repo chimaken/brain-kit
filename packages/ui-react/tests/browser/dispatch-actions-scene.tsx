@@ -21,12 +21,18 @@ const trace: Array<{ event: string; approval: boolean; trusted?: boolean; target
 (window as unknown as { __dispatchTrace: typeof trace }).__dispatchTrace = trace;
 const approvalSelector = '[role="button"][aria-label="Approve: write_file notes/ithaca-loom.md"]';
 const hasApproval = () => document.querySelector(approvalSelector) !== null;
-const record = (event: string, trusted?: boolean) => trace.push({ event, approval: hasApproval(), ...(trusted === undefined ? {} : { trusted }) });
+const record = (event: string, trusted?: boolean) =>
+  trace.push({ event, approval: hasApproval(), ...(trusted === undefined ? {} : { trusted }) });
 for (const event of ["pointerdown", "pointerup", "click"]) {
-  document.addEventListener(event, e => {
-    record(`input:${event}`, e.isTrusted);
-    trace[trace.length - 1]!.target = e.target instanceof Element && e.target.closest(approvalSelector) !== null;
-  }, true);
+  document.addEventListener(
+    event,
+    (e) => {
+      record(`input:${event}`, e.isTrusted);
+      trace[trace.length - 1]!.target =
+        e.target instanceof Element && e.target.closest(approvalSelector) !== null;
+    },
+    true,
+  );
 }
 let paintedApproval = false;
 new MutationObserver(() => {
@@ -52,5 +58,5 @@ ui.connection.send = (msg) => {
 createRoot(document.getElementById("scene")!).render(
   <BrainUiProvider root={ui}>
     <ActivityPage />
-  </BrainUiProvider>
+  </BrainUiProvider>,
 );

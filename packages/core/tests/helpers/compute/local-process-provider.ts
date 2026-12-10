@@ -8,17 +8,32 @@
  */
 
 import type { Subprocess } from "bun";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { watchdogMs } from "../../../../../scripts/test-deadlines";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
-import type { ComputeCapabilities, ComputeContext, ComputeProvider, SandboxRef } from "../../../src/lib/seams";
+import type {
+  ComputeCapabilities,
+  ComputeContext,
+  ComputeProvider,
+  SandboxRef,
+} from "../../../src/lib/seams";
 
 const SCRIPT = [
   'src="$0"; out="$1"; shift',
   'cd "$src" || exit 127',
   '"$@" >"$out/stdout" 2>"$out/stderr"',
   "code=$?",
-  "printf '%s' \"$code\" >\"$out/exit.tmp\"",
+  'printf \'%s\' "$code" >"$out/exit.tmp"',
   'mv "$out/exit.tmp" "$out/exit"',
 ].join("\n");
 
@@ -35,7 +50,10 @@ export interface LocalCompute {
   dispose(): Promise<void>;
 }
 
-const pidOf = (data: unknown) => (typeof data === "object" && data !== null && typeof (data as { pid?: unknown }).pid === "number" ? (data as { pid: number }).pid : undefined);
+const pidOf = (data: unknown) =>
+  typeof data === "object" && data !== null && typeof (data as { pid?: unknown }).pid === "number"
+    ? (data as { pid: number }).pid
+    : undefined;
 
 /** Whether any process in the group still runs. */
 function groupAlive(pid: number | undefined): boolean {
@@ -78,13 +96,16 @@ export function localProcessCompute(workRoot: string): LocalCompute {
   let sequence = 0;
 
   const dirOf = (ref: SandboxRef) => join(workRoot, ref.id);
-  const alive = (ref: SandboxRef) => existsSync(dirOf(ref)) && !existsSync(join(dirOf(ref), ".retain-until"));
+  const alive = (ref: SandboxRef) =>
+    existsSync(dirOf(ref)) && !existsSync(join(dirOf(ref), ".retain-until"));
   const enter = (method: Method, ctx: ComputeContext) => {
     if (ctx.signal.aborted) return { kind: "failed" as const, reason: "aborted before starting" };
-    if (transport.delete(method)) return { kind: "uncertain" as const, reason: `ssh channel closed during ${method}` };
+    if (transport.delete(method))
+      return { kind: "uncertain" as const, reason: `ssh channel closed during ${method}` };
     return undefined;
   };
-  const leave = <T>(method: Method, outcome: T) => (lost.delete(method) ? { kind: "uncertain" as const, reason: `${method} reply lost` } : outcome);
+  const leave = <T>(method: Method, outcome: T) =>
+    lost.delete(method) ? { kind: "uncertain" as const, reason: `${method} reply lost` } : outcome;
   const inside = (base: string, rel: string) => {
     const path = normalize(join(base, rel));
     if (!path.startsWith(`${base}/`)) throw new Error(`${rel} escapes the sandbox`);
@@ -96,9 +117,16 @@ export function localProcessCompute(workRoot: string): LocalCompute {
     const proc = procs.get(key);
     const group = proc?.pid ?? pid;
     if (group === undefined) return;
-    try { process.kill(-group, "SIGKILL"); } catch { /* already gone */ }
+    try {
+      process.kill(-group, "SIGKILL");
+    } catch {
+      /* already gone */
+    }
     if (proc) await proc.exited;
-    else for (let i = 0; i < 100 && groupAlive(group); i++) await Bun.sleep(10);
+    else {
+      const deadline = Date.now() + watchdogMs(1_000);
+      while (groupAlive(group) && Date.now() < deadline) await Bun.sleep(10);
+    }
     procs.delete(key);
   }
 
@@ -106,7 +134,9 @@ export function localProcessCompute(workRoot: string): LocalCompute {
     id: "local-process",
     capabilities,
     async health() {
-      return existsSync(workRoot) ? { kind: "ok" } : { kind: "unavailable", reason: "work root missing" };
+      return existsSync(workRoot)
+        ? { kind: "ok" }
+        : { kind: "unavailable", reason: "work root missing" };
     },
     async allocate(req, ctx) {
       const fault = enter("allocate", ctx);
@@ -115,12 +145,19 @@ export function localProcessCompute(workRoot: string): LocalCompute {
       mkdirSync(join(dir, "src"));
       mkdirSync(join(dir, "cmd"));
       writeFileSync(join(dir, ".key"), req.key);
-      return leave("allocate", { kind: "ok" as const, sandbox: { id: dir.slice(workRoot.length + 1) } });
+      return leave("allocate", {
+        kind: "ok" as const,
+        sandbox: { id: dir.slice(workRoot.length + 1) },
+      });
     },
     async find(key) {
       for (const name of readdirSync(workRoot)) {
         const marker = join(workRoot, name, ".key");
-        if (existsSync(marker) && readFileSync(marker, "utf8") === key && !existsSync(join(workRoot, name, ".retain-until"))) {
+        if (
+          existsSync(marker) &&
+          readFileSync(marker, "utf8") === key &&
+          !existsSync(join(workRoot, name, ".retain-until"))
+        ) {
           return { kind: "ok", sandbox: { id: name } };
         }
       }
@@ -143,7 +180,9 @@ export function localProcessCompute(workRoot: string): LocalCompute {
       const id = `c${++sequence}`;
       const out = join(dirOf(ref), "cmd", id);
       mkdirSync(out);
-      const src = command.cwd ? inside(join(dirOf(ref), "src"), command.cwd) : join(dirOf(ref), "src");
+      const src = command.cwd
+        ? inside(join(dirOf(ref), "src"), command.cwd)
+        : join(dirOf(ref), "src");
       const proc = Bun.spawn(["sh", "-c", SCRIPT, src, out, ...command.argv], {
         env: { PATH: "/usr/bin:/bin", ...command.env },
         stdio: ["ignore", "ignore", "ignore"],
@@ -151,22 +190,51 @@ export function localProcessCompute(workRoot: string): LocalCompute {
       });
       procs.set(`${ref.id}/${id}`, proc);
       writeFileSync(join(out, "pid"), String(proc.pid));
-      return leave("exec", { kind: "ok" as const, handle: { sandbox: { id: ref.id }, id, data: { pid: proc.pid } } });
+      return leave("exec", {
+        kind: "ok" as const,
+        handle: { sandbox: { id: ref.id }, id, data: { pid: proc.pid } },
+      });
     },
     async poll(handle, ctx) {
       const fault = enter("poll", ctx);
       if (fault) return fault;
       const out = join(workRoot, handle.sandbox.id, "cmd", handle.id);
-      const read = (name: string) => (existsSync(join(out, name)) ? readFileSync(join(out, name), "utf8") : "");
-      if (existsSync(join(out, "killed"))) return { kind: "exited", code: null, signal: "SIGKILL", reason: "killed", stdout: read("stdout"), stderr: read("stderr") };
+      const read = (name: string) =>
+        existsSync(join(out, name)) ? readFileSync(join(out, name), "utf8") : "";
+      if (existsSync(join(out, "killed")))
+        return {
+          kind: "exited",
+          code: null,
+          signal: "SIGKILL",
+          reason: "killed",
+          stdout: read("stdout"),
+          stderr: read("stderr"),
+        };
       if (existsSync(join(out, "exit"))) {
         await procs.get(`${handle.sandbox.id}/${handle.id}`)?.exited;
-        return leave("poll", { kind: "exited" as const, code: Number(read("exit")), signal: null, reason: "exited" as const, stdout: read("stdout"), stderr: read("stderr") });
+        return leave("poll", {
+          kind: "exited" as const,
+          code: Number(read("exit")),
+          signal: null,
+          reason: "exited" as const,
+          stdout: read("stdout"),
+          stderr: read("stderr"),
+        });
       }
       const proc = procs.get(`${handle.sandbox.id}/${handle.id}`);
-      if (proc ? proc.exitCode === null && proc.signalCode === null : groupAlive(pidOf(handle.data))) return { kind: "running" };
+      if (
+        proc ? proc.exitCode === null && proc.signalCode === null : groupAlive(pidOf(handle.data))
+      )
+        return { kind: "running" };
       if (!existsSync(out)) return { kind: "failed", reason: "no such command" };
-      return { kind: "exited", code: null, signal: proc?.signalCode ?? null, reason: "signal", stdout: read("stdout"), stderr: read("stderr") };
+      return {
+        kind: "exited",
+        code: null,
+        signal: proc?.signalCode ?? null,
+        reason: "signal",
+        stdout: read("stdout"),
+        stderr: read("stderr"),
+      };
     },
     async kill(handle) {
       const out = join(workRoot, handle.sandbox.id, "cmd", handle.id);
@@ -181,7 +249,8 @@ export function localProcessCompute(workRoot: string): LocalCompute {
         kind: "ok",
         artifacts: request.paths.map(({ path, maxBytes }) => {
           const abs = inside(src, path);
-          if (!existsSync(abs) || !statSync(abs).isFile()) return { path, status: "missing" as const };
+          if (!existsSync(abs) || !statSync(abs).isFile())
+            return { path, status: "missing" as const };
           const bytes = statSync(abs).size;
           if (bytes > maxBytes) return { path, status: "too_large" as const, bytes };
           return { path, status: "collected" as const, data: new Uint8Array(readFileSync(abs)) };

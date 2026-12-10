@@ -1,5 +1,8 @@
 import type { VoicePermissionReceipt } from "../voice/conversation-permissions.js";
-import type { GoogleReadAnswered, PolicyChangeReview } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type {
+  GoogleReadAnswered,
+  PolicyChangeReview,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createStore } from "zustand/vanilla";
 import type {
   SharedFileMeta,
@@ -392,7 +395,9 @@ export interface GoogleReadGrantsView {
   verified: boolean;
   ending: readonly string[];
   /** A grant ended from a line before any list named it has no `operation`: no row draws it. */
-  ended: readonly (Omit<GoogleReadGrantRow, "operation"> & { operation: GoogleReadGrantRow["operation"] | null })[];
+  ended: readonly (Omit<GoogleReadGrantRow, "operation"> & {
+    operation: GoogleReadGrantRow["operation"] | null;
+  })[];
 }
 
 export interface SessionChat {
@@ -475,22 +480,39 @@ export interface PendingTurnRetry {
 
 export interface ChatState {
   /** Explicit UI history target routing; never inferred from an opaque backend ID. */
-  historyOwners: Record<string,string>;
-  setHistoryOwner(key:string,ownerId:string|null):void;
+  historyOwners: Record<string, string>;
+  setHistoryOwner(key: string, ownerId: string | null): void;
   stateRooms: Record<string, { observation: StateRoomObservation; historical: boolean }>;
-  stateRoomPreferences: Record<string, { dismissedAllowance?: number; invalidatedAt?: number; backendId?: string; measuredAt?: number }>;
+  stateRoomPreferences: Record<
+    string,
+    { dismissedAllowance?: number; invalidatedAt?: number; backendId?: string; measuredAt?: number }
+  >;
   stateRoomAnnouncements: Record<string, number>;
-  setStateRoom(sessionId: string, observation: StateRoomObservation | undefined, historical?: boolean): void;
+  setStateRoom(
+    sessionId: string,
+    observation: StateRoomObservation | undefined,
+    historical?: boolean,
+  ): void;
   dismissStateRoom(sessionId: string, allowanceBytes: number): void;
   invalidateStateRoom(sessionId: string, observedAt: number): void;
   markStateRoomAnnounced(sessionId: string, allowanceBytes: number): void;
   /** Ephemeral correlated chat acknowledgements; never written to browser storage. */
-  scopeDecisionReceipts: Record<string, import("@schlessera/brain-ui-sdk/protocol").ServerScopeDecisionReceipt>;
-  setScopeDecisionReceipt(receipt: import("@schlessera/brain-ui-sdk/protocol").ServerScopeDecisionReceipt): void;
+  scopeDecisionReceipts: Record<
+    string,
+    import("@schlessera/brain-ui-sdk/protocol").ServerScopeDecisionReceipt
+  >;
+  setScopeDecisionReceipt(
+    receipt: import("@schlessera/brain-ui-sdk/protocol").ServerScopeDecisionReceipt,
+  ): void;
   chatReceipts: Record<string, { state: "accepted" | "refused"; sessionId?: string }>;
   setChatReceipt(requestId: string, state: "accepted" | "refused", sessionId?: string): void;
   clearChatReceipt(requestId: string): void;
-  setMessageEffort(key: ChatKey, requestId: string, thinkingLevel: ThinkingLevel, effectiveThinkingLevel?: ThinkingLevel): void;
+  setMessageEffort(
+    key: ChatKey,
+    requestId: string,
+    thinkingLevel: ThinkingLevel,
+    effectiveThinkingLevel?: ThinkingLevel,
+  ): void;
   turnRetries: Record<string, PendingTurnRetry>;
   setTurnRetry(sessionId: string, retry: PendingTurnRetry | null): void;
   setRetryHandle(key: ChatKey, retryOfTurnId: string | undefined): void;
@@ -532,6 +554,20 @@ export interface ChatState {
    * and its review block (D52 §5) stands in for it.
    */
   withdrawSend: (key: ChatKey, requestId: string) => void;
+  /**
+   * Messages this client drew as ordinary sends that the host queued
+   * instead (#1002): each one's user message and the empty reply opened
+   * for it leave the session's transcript.
+   */
+  withdrawQueued: (sessionId: string, requestIds: ReadonlySet<string>) => void;
+  /** Another client's message counts files the report cannot carry: the last message says how many. */
+  noteAttachmentCount: (sessionId: string, attachmentCount: number) => void;
+  /** A live failure or runtime notice has been announced once: a replay of it is not live. */
+  settleAnnouncement: (
+    key: ChatKey,
+    messageId: string,
+    flag: "failureLive" | "runtimeNoticeLive",
+  ) => void;
   /** The session in view; null = the draft / new-chat view. */
   activeSessionId: string | null;
   /** Sessions whose history restoration failed, until history for them arrives (#1328). */
@@ -568,7 +604,7 @@ export interface ChatState {
     attachments?: MessageAttachment[],
     effort?: { requestId: string; thinkingLevel?: ThinkingLevel },
     files?: SharedFileMeta[],
-    attachmentFiles?: AttachmentFile[]
+    attachmentFiles?: AttachmentFile[],
   ) => void;
   startAssistantMessage: (key: ChatKey, turnId?: string, requestId?: string) => void;
   appendText: (key: ChatKey, text: string) => void;
@@ -584,7 +620,7 @@ export interface ChatState {
   markLocalExchange: (
     exchangeId: string,
     saved: LocalExchangeState["saved"],
-    reason?: string
+    reason?: string,
   ) => void;
   startToolCall: (key: ChatKey, toolUseId: string, toolName: string) => void;
   appendToolInput: (key: ChatKey, partialJson: string) => void;
@@ -592,7 +628,7 @@ export interface ChatState {
     key: ChatKey,
     toolUseId: string,
     toolName: string,
-    input: Record<string, unknown>
+    input: Record<string, unknown>,
   ) => void;
   /** Ephemeral active session network grants pushed by the host or read via REST (#3595). */
   networkGrants: Record<string, NetworkGrantView[]>;
@@ -607,8 +643,16 @@ export interface ChatState {
   /** A tool result arrived: kept when it settles a call that caused a session-grant card and is not a flat tool call (#5215). */
   noteGoogleGrantCallResult: (key: ChatKey, toolUseId: string) => void;
   /** `ending` while this screen's end is on its way, `ended` once the host answered it, `live` when it failed. */
-  markGoogleReadGrant: (sessionId: string, grantId: string, state: "ending" | "ended" | "live") => void;
-  markNetworkApprovalSending: (key: ChatKey, toolUseId: string, scope?: NetworkApprovalScope) => void;
+  markGoogleReadGrant: (
+    sessionId: string,
+    grantId: string,
+    state: "ending" | "ended" | "live",
+  ) => void;
+  markNetworkApprovalSending: (
+    key: ChatKey,
+    toolUseId: string,
+    scope?: NetworkApprovalScope,
+  ) => void;
   resetNetworkApprovalSending: (key: ChatKey, toolUseId: string) => void;
   applyToolResolution: (msg: ServerToolResolution) => void;
   requestToolApproval: (
@@ -624,17 +668,25 @@ export interface ChatState {
     /** Display-only facts the host verified for the card (#4154). */
     display?: ApprovalDisplay,
     /** Display correlation and Network approval card metadata. */
-    meta?: ToolApprovalMeta
+    meta?: ToolApprovalMeta,
   ) => void;
   applyVoicePermission: (receipt: VoicePermissionReceipt) => void;
-  resolveToolApproval: (key: ChatKey, toolUseId: string, approved: boolean, googleAnswer?: { choice: string; forSession?: boolean }) => void;
+  resolveToolApproval: (
+    key: ChatKey,
+    toolUseId: string,
+    approved: boolean,
+    googleAnswer?: { choice: string; forSession?: boolean },
+  ) => void;
   /**
    * Make restored approval cards read-only, each with the host fact that
    * closed it (#1072, D52 §4 R3). Only a restored card that is not already
    * closed takes one, except `unlisted`, which a reason replaces. Nothing is
    * sent.
    */
-  closeRestoredApprovals: (key: ChatKey, closures: ReadonlyArray<{ toolUseId: string; closure: RestoredApprovalClosure }>) => void;
+  closeRestoredApprovals: (
+    key: ChatKey,
+    closures: ReadonlyArray<{ toolUseId: string; closure: RestoredApprovalClosure }>,
+  ) => void;
   /**
    * The principal is no longer authorized (a 401/403 read or a revocation):
    * every restored card in every buffer reads `no longer yours to answer`,
@@ -643,19 +695,56 @@ export interface ChatState {
   revokeRestoredApprovals: () => void;
   /** An envelope that counts lists these again: an `unlisted` card takes a decision again. */
   reopenRestoredApprovals: (key: ChatKey, toolUseIds: readonly string[]) => void;
-  setToolResult: (key: ChatKey, toolUseId: string, output: string, isError: boolean, policyChange?: PolicyChangeReview, hostStop?: HostStopCause) => void;
-  setAskUserRequest: (key: ChatKey, requestId: string, questions: AskUserQuestion[], turnId?: string) => void;
+  setToolResult: (
+    key: ChatKey,
+    toolUseId: string,
+    output: string,
+    isError: boolean,
+    policyChange?: PolicyChangeReview,
+    hostStop?: HostStopCause,
+  ) => void;
+  setAskUserRequest: (
+    key: ChatKey,
+    requestId: string,
+    questions: AskUserQuestion[],
+    turnId?: string,
+  ) => void;
   /** An `ask_user_list` request: the same exchange slot, holding a list. */
-  setAskUserListRequest: (key: ChatKey, requestId: string, list: AskUserListSpec, turnId?: string) => void;
-  setAskUserRankRequest: (key: ChatKey, requestId: string, rank: AskUserRankSpec, turnId?: string) => void;
-  setAskUserFormRequest: (key: ChatKey, requestId: string, form: AskUserFormSpec, turnId?: string) => void;
-  submitAskUserFormAnswers: (key: ChatKey, requestId: string, formAnswers: AskUserFormAnswers, visibleNodes: string[]) => void;
-  submitAskUserRankOrder: (key: ChatKey, requestId: string, order: string[], unchanged: boolean) => void;
+  setAskUserListRequest: (
+    key: ChatKey,
+    requestId: string,
+    list: AskUserListSpec,
+    turnId?: string,
+  ) => void;
+  setAskUserRankRequest: (
+    key: ChatKey,
+    requestId: string,
+    rank: AskUserRankSpec,
+    turnId?: string,
+  ) => void;
+  setAskUserFormRequest: (
+    key: ChatKey,
+    requestId: string,
+    form: AskUserFormSpec,
+    turnId?: string,
+  ) => void;
+  submitAskUserFormAnswers: (
+    key: ChatKey,
+    requestId: string,
+    formAnswers: AskUserFormAnswers,
+    visibleNodes: string[],
+  ) => void;
+  submitAskUserRankOrder: (
+    key: ChatKey,
+    requestId: string,
+    order: string[],
+    unchanged: boolean,
+  ) => void;
   submitAskUserListAnswers: (
     key: ChatKey,
     requestId: string,
     answers: Record<string, string>,
-    notes?: Record<string, string>
+    notes?: Record<string, string>,
   ) => void;
   submitAskUserAnswers: (
     key: ChatKey,
@@ -663,7 +752,7 @@ export interface ChatState {
     answers: Record<string, string>,
     annotations?: Record<string, AskUserAnnotation>,
     /** `true` when the answer was taken from the composer, not an option. */
-    typed?: boolean
+    typed?: boolean,
   ) => void;
   cancelAskUser: (key: ChatKey, requestId: string) => void;
   /**
@@ -705,7 +794,7 @@ export interface ChatState {
     key: ChatKey,
     failure: TurnFailure,
     turnId?: string,
-    replace?: boolean
+    replace?: boolean,
   ) => void;
   /** Show (or with null, clear) the retry the streaming turn is waiting on. */
   setRetry: (key: ChatKey, retry: TurnRetry | null) => void;
@@ -756,11 +845,7 @@ export interface ChatState {
    * transcript is dropped.
    */
   clearMessages: () => void;
-  setRunState: (
-    sessionId: string,
-    state: "streaming" | "queued" | "idle",
-    note?: string
-  ) => void;
+  setRunState: (sessionId: string, state: "streaming" | "queued" | "idle", note?: string) => void;
   /** Record which backend owns a session (idempotent). */
   setSessionBackend: (sessionId: string, backendId: string) => void;
 
@@ -788,7 +873,9 @@ const EMPTY_CHAT: SessionChat = Object.freeze({
  * or its transcript is confirmed. Derived from the buffer, so a session whose
  * buffer was evicted is restoring again when it is selected again.
  */
-export function restorationOf(state: Pick<ChatState, "activeSessionId" | "buffers" | "restoreFailures">): Restoration | null {
+export function restorationOf(
+  state: Pick<ChatState, "activeSessionId" | "buffers" | "restoreFailures">,
+): Restoration | null {
   const sessionId = state.activeSessionId;
   if (!sessionId || state.buffers[sessionId]?.historyConfirmed) return null;
   const failure = state.restoreFailures[sessionId];
@@ -811,13 +898,15 @@ export function localExchangesForDraft(state: ChatState): LocalExchange[] {
   return (state.draft?.messages ?? []).flatMap((message) => {
     const exchange = message.localExchange;
     if (!exchange || (exchange.saved !== "draft" && exchange.saved !== "pending")) return [];
-    return [{
-      id: exchange.id,
-      command: exchange.command,
-      prompt: exchange.prompt,
-      answer: exchange.answer,
-      context: exchange.context,
-    }];
+    return [
+      {
+        id: exchange.id,
+        command: exchange.command,
+        prompt: exchange.prompt,
+        answer: exchange.answer,
+        context: exchange.context,
+      },
+    ];
   });
 }
 
@@ -833,8 +922,15 @@ export function anyStreaming(state: ChatShellState): boolean {
  * not keep the grant. Both approval surfaces and the Actions receipt read
  * this one rule, so the button and the receipt cannot disagree.
  */
-export function offersAlwaysAllow(tool: Pick<ToolCall, "approvalKind" | "approvalRememberable">): boolean {
-  return tool.approvalKind !== "google" && tool.approvalKind !== "command" && tool.approvalKind !== "policy" && tool.approvalRememberable !== false;
+export function offersAlwaysAllow(
+  tool: Pick<ToolCall, "approvalKind" | "approvalRememberable">,
+): boolean {
+  return (
+    tool.approvalKind !== "google" &&
+    tool.approvalKind !== "command" &&
+    tool.approvalKind !== "policy" &&
+    tool.approvalRememberable !== false
+  );
 }
 
 const networkApprovalToolCache = new WeakMap<PendingNetworkApproval, ToolCall>();
@@ -868,7 +964,9 @@ function projectNetworkApprovalTool(item: PendingNetworkApproval): ToolCall {
  * scroll position — the Actions pane lists it beside the inbox). The key is
  * the buffer's, so the decision can be resolved on the right transcript.
  */
-export function pendingApprovals(state: Pick<ChatState, "buffers" | "draft">): Array<{ key: ChatKey; tool: ToolCall }> {
+export function pendingApprovals(
+  state: Pick<ChatState, "buffers" | "draft">,
+): Array<{ key: ChatKey; tool: ToolCall }> {
   const out: Array<{ key: ChatKey; tool: ToolCall }> = [];
   const scan = (key: ChatKey, chat: SessionChat | null) => {
     if (!chat) return;
@@ -890,15 +988,22 @@ export function pendingApprovals(state: Pick<ChatState, "buffers" | "draft">): A
  * closure (#1072) has made it read-only.
  */
 export function awaitsDecision(tool: ToolCall): boolean {
-  return tool.status === "pending_approval" && !tool.readOnly && (!tool.voicePermission || tool.voicePermission.phase === "pending");
+  return (
+    tool.status === "pending_approval" &&
+    !tool.readOnly &&
+    (!tool.voicePermission || tool.voicePermission.phase === "pending")
+  );
 }
-
 
 /**
  * One root's chat store, composed of slices that share its buffers (#1361):
  * session, status, messages, streaming, approvals, ask-user and transcript.
  */
-export function createChatStore(env: StoreEnvironment, provider: StoreApi<ProviderState>, composerDrafts?: StoreApi<{ newChat(): void }>) {
+export function createChatStore(
+  env: StoreEnvironment,
+  provider: StoreApi<ProviderState>,
+  composerDrafts?: StoreApi<{ newChat(): void }>,
+) {
   const persistence = createChatPersistence(env);
   return createStore<ChatState>((set, get) => {
     const ctx = createChatSliceContext(set, get);

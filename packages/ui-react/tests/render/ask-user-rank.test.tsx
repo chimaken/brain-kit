@@ -1,4 +1,5 @@
-import { unregisterAskUserRankDom } from "./ask-user-rank-dom.js";
+import { registerAskUserRankDom, unregisterAskUserRankDom } from "./ask-user-rank-dom.js";
+registerAskUserRankDom();
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { AskUserRankExchangeCard } from "../../src/components/chat/ask-user-rank-card.js";
@@ -17,15 +18,31 @@ afterAll(() => useChatStore.setState(useChatStore.getInitialState(), true));
 afterAll(unregisterAskUserRankDom);
 beforeEach(() => {
   flushChatDeltas();
-  useChatStore.setState({ buffers: {}, draft: null, pendingDraftId: null, activeSessionId: null, runStates: {} });
+  useChatStore.setState({
+    buffers: {},
+    draft: null,
+    pendingDraftId: null,
+    activeSessionId: null,
+    runStates: {},
+  });
   useUIStore.setState({ singleKeyShortcuts: true });
 });
-const RANK: AskUserRankSpec = { prompt: "Which first?", items: Array.from({ length: 6 }, (_, i) => ({ id: `id-${i}`, label: `Journey ${i}` })) };
+const RANK: AskUserRankSpec = {
+  prompt: "Which first?",
+  items: Array.from({ length: 6 }, (_, i) => ({ id: `id-${i}`, label: `Journey ${i}` })),
+};
 const IDS = RANK.items.map((item) => item.id);
 const noop = () => {};
 function mount(rank = RANK) {
   const sent: { order: string[]; unchanged: boolean }[] = [];
-  const view = render(<AskUserRankExchangeCard requestId="r" rank={rank} onSubmit={(_, order, unchanged) => sent.push({ order, unchanged })} onCancel={noop} />);
+  const view = render(
+    <AskUserRankExchangeCard
+      requestId="r"
+      rank={rank}
+      onSubmit={(_, order, unchanged) => sent.push({ order, unchanged })}
+      onCancel={noop}
+    />,
+  );
   return { ...view, sent };
 }
 describe("ranking exchange", () => {
@@ -44,7 +61,9 @@ describe("ranking exchange", () => {
     expect(view.container.querySelectorAll("[data-rank-actions]")).toHaveLength(1);
     fireEvent.click(view.getByRole("button", { name: "Journey 0, position 1 of 6" }));
     expect(view.getByRole("button", { name: "Journey 5, position 1 of 6" })).toBeDefined();
-    expect(view.container.querySelector("[aria-live]")?.textContent).toBe("Journey 5 moved to 1 of 6.");
+    expect(view.container.querySelector("[aria-live]")?.textContent).toBe(
+      "Journey 5 moved to 1 of 6.",
+    );
     fireEvent.click(view.getByRole("button", { name: "Submit order" }));
     expect(view.sent).toEqual([{ order: [IDS[5]!, ...IDS.slice(0, 5)], unchanged: false }]);
   });
@@ -59,7 +78,9 @@ describe("ranking exchange", () => {
     expect(pick.getAttribute("aria-label")).toBe("Journey 2, position 1 of 6, picked up");
     fireEvent.keyDown(pick, { key: "Escape" });
     expect(pick.getAttribute("aria-label")).toBe("Journey 2, position 3 of 6");
-    expect(view.container.querySelector("[aria-live]")?.textContent).toBe("Move cancelled. Journey 2 stays at 3.");
+    expect(view.container.querySelector("[aria-live]")?.textContent).toBe(
+      "Move cancelled. Journey 2 stays at 3.",
+    );
     fireEvent.keyDown(pick, { key: "Alt", altKey: true });
     fireEvent.keyDown(pick, { key: "ArrowUp", altKey: true });
     fireEvent.click(view.getByRole("button", { name: "Submit order" }));
@@ -69,7 +90,9 @@ describe("ranking exchange", () => {
     const view = mount({ ...RANK, cutoff: 2 });
     fireEvent.click(view.getByRole("button", { name: "Journey 5, position 6 of 6, not ranked" }));
     fireEvent.click(view.getByRole("button", { name: "Journey 0, position 1 of 6" }));
-    expect(view.container.querySelector("[aria-live]")?.textContent).toContain("Journey 1 dropped below the top 2");
+    expect(view.container.querySelector("[aria-live]")?.textContent).toContain(
+      "Journey 1 dropped below the top 2",
+    );
     expect(view.container.textContent).toContain("only your top 2 count");
     fireEvent.click(view.getByRole("button", { name: "Submit order" }));
     expect(view.sent[0]?.order).toEqual([IDS[5]!, ...IDS.slice(0, 5)]);
@@ -78,12 +101,24 @@ describe("ranking exchange", () => {
     const view = mount();
     const pick = view.getByRole("button", { name: "Journey 2, position 3 of 6" });
     fireEvent.keyDown(pick, { key: "1" });
-    expect([...view.container.querySelectorAll<HTMLElement>("[data-rank-row]")].map((row) => row.dataset.rankRow)).toEqual([IDS[2]!, IDS[0]!, IDS[1]!, ...IDS.slice(3)]);
+    expect(
+      [...view.container.querySelectorAll<HTMLElement>("[data-rank-row]")].map(
+        (row) => row.dataset.rankRow,
+      ),
+    ).toEqual([IDS[2]!, IDS[0]!, IDS[1]!, ...IDS.slice(3)]);
     fireEvent.click(view.getByRole("button", { name: "Reset" }));
-    expect([...view.container.querySelectorAll<HTMLElement>("[data-rank-row]")].map((row) => row.dataset.rankRow)).toEqual(IDS);
+    expect(
+      [...view.container.querySelectorAll<HTMLElement>("[data-rank-row]")].map(
+        (row) => row.dataset.rankRow,
+      ),
+    ).toEqual(IDS);
     expect(view.getByRole("button", { name: "Keep this order" })).toBeDefined();
     fireEvent.click(view.getByRole("button", { name: /Undo/ }));
-    expect([...view.container.querySelectorAll<HTMLElement>("[data-rank-row]")].map((row) => row.dataset.rankRow)).toEqual([IDS[2]!, IDS[0]!, IDS[1]!, ...IDS.slice(3)]);
+    expect(
+      [...view.container.querySelectorAll<HTMLElement>("[data-rank-row]")].map(
+        (row) => row.dataset.rankRow,
+      ),
+    ).toEqual([IDS[2]!, IDS[0]!, IDS[1]!, ...IDS.slice(3)]);
     expect(view.getByRole("button", { name: "Submit order" })).toBeDefined();
     fireEvent.keyDown(pick, { key: "3" });
     expect(view.getByRole("button", { name: "Keep this order" })).toBeDefined();
@@ -99,13 +134,37 @@ describe("ranking exchange", () => {
   });
   test("answered history renders the persisted order through the real handler and message bubble", () => {
     const order = [IDS[2]!, IDS[0]!, IDS[5]!, IDS[1]!, IDS[3]!, IDS[4]!];
-    const history: SessionHistoryMessage = { role: "assistant", content: "", toolCalls: [{ id: "tool-1", name: "mcp__brain-ui__ask_user_rank", input: RANK as unknown as Record<string, unknown>, output: JSON.stringify({ order, unchanged: false }), isError: false }] };
-    act(() => handleServerMessage({ type: "session_history", sessionId: "s", messages: [history] }));
+    const history: SessionHistoryMessage = {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "tool-1",
+          name: "mcp__brain-ui__ask_user_rank",
+          input: RANK as unknown as Record<string, unknown>,
+          output: JSON.stringify({ order, unchanged: false }),
+          isError: false,
+        },
+      ],
+    };
+    act(() =>
+      handleServerMessage({ type: "session_history", sessionId: "s", messages: [history] }),
+    );
     const message = useChatStore.getState().buffers.s!.messages[0]!;
     expect(message.askUserExchanges?.[0]?.order).toEqual(order);
-    const view = render(<MessageBubble message={message} onToolApproval={noop} onAskUserSubmit={noop} onAskUserListSubmit={noop} onAskUserCancel={noop} />);
+    const view = render(
+      <MessageBubble
+        message={message}
+        onToolApproval={noop}
+        onAskUserSubmit={noop}
+        onAskUserListSubmit={noop}
+        onAskUserCancel={noop}
+      />,
+    );
     expect(view.container.querySelector("[data-state=answered]")).not.toBeNull();
-    expect([...view.container.querySelectorAll(".bk-rank-label")].map((node) => node.textContent)).toEqual(order.map((id) => RANK.items.find((item) => item.id === id)!.label));
+    expect(
+      [...view.container.querySelectorAll(".bk-rank-label")].map((node) => node.textContent),
+    ).toEqual(order.map((id) => RANK.items.find((item) => item.id === id)!.label));
     expect(view.container.textContent).toContain("Ranked 6");
   });
 });

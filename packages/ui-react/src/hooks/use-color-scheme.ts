@@ -17,17 +17,30 @@ import { documentColorScheme, type ColorScheme } from "../lib/light-dark.js";
 export function useColorScheme(): ColorScheme {
   const preference = useUIStore((s) => s.theme);
   const osDark = useMediaQuery("(prefers-color-scheme: dark)");
-  const [scheme, setScheme] = useState<ColorScheme>(() => expected(preference, osDark));
+  const derived = expected(preference, osDark);
+  const [measured, setMeasured] = useState<{
+    preference: typeof preference;
+    osDark: boolean;
+    scheme: ColorScheme;
+  } | null>(null);
   useEffect(() => {
     // `useApplyTheme` writes `data-theme` in the app root's effect, which runs
     // after this one; the store says what it will write, and the document is
     // re-read on the next frame in case a host wrote something else.
-    setScheme(expected(preference, osDark));
     if (typeof requestAnimationFrame !== "function") return;
-    const frame = requestAnimationFrame(() => setScheme(documentColorScheme()));
+    const frame = requestAnimationFrame(() => {
+      const next = documentColorScheme();
+      setMeasured((prev) =>
+        prev && prev.preference === preference && prev.osDark === osDark && prev.scheme === next
+          ? prev
+          : { preference, osDark, scheme: next },
+      );
+    });
     return () => cancelAnimationFrame(frame);
   }, [preference, osDark]);
-  return scheme;
+  return measured && measured.preference === preference && measured.osDark === osDark
+    ? measured.scheme
+    : derived;
 }
 
 function expected(preference: "system" | "light" | "dark", osDark: boolean): ColorScheme {

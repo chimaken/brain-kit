@@ -69,7 +69,7 @@ export interface NetworkApprovalCardProps {
  * the card prints, whatever scopes the host offered.
  */
 export function networkAllowKeyChoice(
-  p: Pick<NetworkApprovalCardProps, "scopes" | "managedReference" | "hideSessionButton">
+  p: Pick<NetworkApprovalCardProps, "scopes" | "managedReference" | "hideSessionButton">,
 ): NetworkApprovalScopeChoice | "legacy" | null {
   if (p.managedReference) return "once";
   if (p.scopes !== undefined && p.scopes.length === 0) return "legacy";
@@ -84,7 +84,7 @@ export function networkAllowKeyChoice(
 export function defaultNetworkOutcomeLabel(
   state: NetworkApprovalState,
   originLabel: string,
-  grantedScope?: NetworkApprovalScopeChoice | "legacy"
+  grantedScope?: NetworkApprovalScopeChoice | "legacy",
 ): string {
   if (state === "granted") {
     if (grantedScope === "once") return `Allowed once · ${originLabel}`;
@@ -107,16 +107,14 @@ export function defaultNetworkOutcomeLabel(
  */
 export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
   const state = p.state ?? "pending";
-  const terminal = state === "granted" || state === "withdrawn" || state === "expired" || state === "unknown";
+  const terminal =
+    state === "granted" || state === "withdrawn" || state === "expired" || state === "unknown";
 
   if (terminal) {
-    const label = p.outcomeLabel || defaultNetworkOutcomeLabel(state, p.originLabel, p.grantedScope);
+    const label =
+      p.outcomeLabel || defaultNetworkOutcomeLabel(state, p.originLabel, p.grantedScope);
     const toneColor =
-      state === "granted"
-        ? accent.teal.ink
-        : state === "unknown"
-          ? accent.red.ink
-          : color.inkMute;
+      state === "granted" ? accent.teal.ink : state === "unknown" ? accent.red.ink : color.inkMute;
     const iconName = state === "granted" ? "resolved" : state === "unknown" ? "failed" : "approval";
     const rowStyle: CSSProperties = {
       display: "flex",
@@ -151,7 +149,8 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
   const offersSession = !p.managedReference && !p.hideSessionButton && scopes.includes("session");
   // The allow key is printed on the choice it makes, whichever that is (#5579).
   const allowKey = networkAllowKeyChoice(p);
-  const keyOn = (choice: NetworkApprovalScopeChoice | "legacy") => (p.shortcuts && allowKey === choice ? ` ${p.shortcuts.allow}` : "");
+  const keyOn = (choice: NetworkApprovalScopeChoice | "legacy") =>
+    p.shortcuts && allowKey === choice ? ` ${p.shortcuts.allow}` : "";
   const count = p.connectionCount ?? 1;
   const armed = state === "armed";
   const sending = state === "sending";
@@ -275,7 +274,15 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
       <div style={head}>
         <Icon icon="approval" size={14} color={accent.amber.ink} />
         <span style={titleStyle}>{heading}</span>
-        <span style={{ flex: "none", width: 116, display: "flex", justifyContent: "flex-end", whiteSpace: "nowrap" }}>
+        <span
+          style={{
+            flex: "none",
+            width: 116,
+            display: "flex",
+            justifyContent: "flex-end",
+            whiteSpace: "nowrap",
+          }}
+        >
           <Chip label={badgeText} tone="amber" variant="soft" mono={false} />
         </span>
       </div>
@@ -303,7 +310,9 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
         {offersOnce ? (
           <Button
             label={sending ? "Sending…" : `Allow once${keyOn("once")}`}
-            ariaLabel={sending ? `Sending approval for ${p.originLabel}` : `Allow once for ${p.originLabel}`}
+            ariaLabel={
+              sending ? `Sending approval for ${p.originLabel}` : `Allow once for ${p.originLabel}`
+            }
             tone="primary"
             size="md"
             center

@@ -27,29 +27,30 @@ when changing what packages ship, dependencies, versions or publishing.
 
 ## The run at a glance
 
-1. `bun scripts/issue-queue.ts candidates`; take the first that passes the
+1. `bun scripts/github/issue-queue.ts candidates`; take the first that passes the
    checks in [Select and claim](#select-and-claim).
-2. `bun scripts/issue-queue.ts claim <n> --branch <type>/<n>-<slug>`.
+2. `bun scripts/github/issue-queue.ts claim <n> --branch <type>/<n>-<slug>`.
 3. Read the issue and decide readiness ([Establish readiness](#establish-readiness)).
    Not ready: label, comment, then step 9.
 4. Create the issue checkout ([Prepare the issue checkout](#prepare-the-issue-checkout)).
 5. Implement, with failing-first and mutation receipts
    ([Implement the scoped issue](#implement-the-scoped-issue)).
 6. `bun run check:pr`, open the pull request, read its state with
-   `bun scripts/pr-status.ts <pr>` ([PR, CI and merge](#pr-ci-and-merge)).
+   `bun scripts/github/pr-status.ts <pr>` ([PR, CI and merge](#pr-ci-and-merge)).
 7. If the PR touches a core package, get an independent review and record it
    ([Independent review](#independent-review)).
-8. Confirm and merge through `bun scripts/integrate.ts`.
-9. Report the outcome on the issue and `bun scripts/issue-queue.ts release <n>`
+8. Merge through the merge workflow, `.github/workflows/merge.yml`
+   ([reference](references/ci-and-merge.md#merging-through-the-merge-workflow)).
+9. Report the outcome on the issue and `bun scripts/github/issue-queue.ts release <n>`
    ([Finish or hand off](#finish-or-hand-off)).
 
 ### Spending few tokens
 
-- `bun scripts/issue-queue.ts` and `bun scripts/pr-status.ts` print one line of
+- `bun scripts/github/issue-queue.ts` and `bun scripts/github/pr-status.ts` print one line of
   JSON each and replace the `gh ... | jq` pipelines an agent would otherwise
   write and read. `pr-status <pr> --failures --logs <dir>` saves a failed job's
   log and prints only its failing lines.
-- Read an issue once: `bun scripts/issue-queue.ts show <n> --thread <file>`,
+- Read an issue once: `bun scripts/github/issue-queue.ts show <n> --thread <file>`,
   then read the file.
 - Send long output to a file and read its end:
   `bun run check:pr --base origin/main > <file> 2>&1; echo "exit $?"; tail -n 30 <file>`.
@@ -81,7 +82,7 @@ candidate remains, stop without tracker mutations.
 The read-only selection, with those rules applied in code:
 
 ```sh
-bun scripts/issue-queue.ts candidates
+bun scripts/github/issue-queue.ts candidates
 ```
 
 It prints one line: `candidates` in pick-up order, each with
@@ -101,7 +102,7 @@ active work, including `Refs` links and issue-number branches: a candidate's
 are yours to read. An unassigned issue with a live implementation PR is not
 free work. Skip it before
 claiming; do not duplicate/resume another worker's PR without authorization.
-Run `bun scripts/collisions.ts --json --paths <cited files...>` for the
+Run `bun scripts/github/collisions.ts --json --paths <cited files...>` for the
 candidate's cited files. Among candidates of the same priority, prefer one with no
 `path`/`closure`/`unknown` report. A report is detection, not a lock or a
 reason to skip priority order; name any collision in the claim comment.
@@ -109,7 +110,7 @@ reason to skip priority order; name any collision in the claim comment.
 Choose the branch name, then claim:
 
 ```sh
-bun scripts/issue-queue.ts claim <number> --branch <type>/<number>-<slug> [--note "<collisions, or none>"] [--stack-reviewed]
+bun scripts/github/issue-queue.ts claim <number> --branch <type>/<number>-<slug> [--note "<collisions, or none>"] [--stack-reviewed]
 ```
 
 The command re-reads the issue and claims only while it still qualifies. It
@@ -162,9 +163,8 @@ Before claiming, record and verify:
 | Any genuine `needs:` label or another owner's assignment is present | Reject |
 | All declared blockers are delivered/closed | Reconcile normally; use `main` if the parent already merged |
 
-Proof coordination or a #2111 reservation does not waive these checks. One
-reservation covers its exact candidate, not every layer in a stack. Do not
-claim a reservation exists or its unresolved lifecycle is implemented. Honor
+Proof coordination or a merge workflow run does not waive these checks. One
+merge covers its exact candidate, not every layer in a stack. Honor
 explicit session instructions while recording exactly which evidence they
 permit retaining; never relabel an older tested tree as the current candidate.
 
@@ -302,21 +302,19 @@ leave selected hosted proof incomplete. Never delete tests, weaken offline
 harnesses or rerun a real failure to obtain green. Keep drafts cheap and batch
 pushes. For heavy iteration on a draft (native, runtime, browser, layout,
 endurance or complete unit categories), request hosted feedback with
-`bun scripts/request-heavy-feedback.ts <pr>` instead of running long suites
-locally. It needs no reservation, a newer push or request cancels it, and its
+`bun scripts/merge/request-heavy-feedback.ts <pr>` instead of running long suites
+locally. A newer push or request cancels it, and its
 `draft heavy feedback` result is never `proof`. A ready PR synchronize event runs fast feedback with a deliberately
-nonpassing final gate. Before `confirm`, run `bun scripts/collisions.ts --json --pr <pr>`
-and record its collisions (or none) with the PR head in the PR. For ordinary candidates, acquire the exact-candidate integration reservation
-with `bun scripts/integrate.ts confirm <pr> --issues owner/repo#N,...` before
-requesting expensive confirmation; it handles the draft-to-ready transition,
-minute renewal and shared proof-checked merge. The PR body must carry the
+nonpassing final gate. Before merging, run `bun scripts/github/collisions.ts --json --pr <pr>`
+and record its collisions (or none) with the PR head in the PR. Merge through
+the merge workflow ([reference](references/ci-and-merge.md#merging-through-the-merge-workflow)):
+a PR outside the core packages on its fast-lane evidence, a core-package PR
+with `-f confirm=true`, which requests candidate confirmation of the fast
+categories and waits for it in the merge queue. The PR body must carry the
 `check:pr` receipt; skipped or timed-out local checks need exact-head hosted
 coverage. A PR that touches a core package also needs its
-[independent review](#independent-review) recorded first. A declared red-main fix may use `--fixes-main-run <run-id>`. Hold competing confirmation and
-main merges while another lease is live. See the CI reference for explicit
-acquire/renew/release/revoke, expiry, hard cap and unsupported native candidates.
-After the last push, convert to draft and mark ready under that reservation to
-request candidate confirmation of the fast categories; opening/reopening ready also requests it. Heavy
+[independent review](#independent-review) recorded first. A declared red-main fix may use `-f fixes_main_run=<run-id>`. Native stack candidates
+are not supported by the workflow. Heavy
 runtime/browser/layout/capture/endurance proof runs on your squash's main run, and a red result there is
 yours to fix through the incident workflow ([hybrid ruling](../../../docs/decisions/ci-utility.md#hybrid-post-merge-heavy-proof)). After cheap gates independent categories run concurrently; per-PR
 cancellation cannot cancel another PR. Measure queue/elapsed time and wasted
@@ -340,7 +338,7 @@ type/area/`contract` labels; do not copy readiness labels onto the PR.
 - Include behavior, rationale, validation/mutation receipts, changesets or
   justified absence, and material gaps.
 - Follow [CI and merge](references/ci-and-merge.md). Read
-  `bun scripts/pr-status.ts <pr>` for the **current head SHA**: its checks,
+  `bun scripts/github/pr-status.ts <pr>` for the **current head SHA**: its checks,
   the `proof` result, the receipt and whether the merge commit is current;
   `--failures --logs <dir>` names what failed. Inspect the provider's results
   and logs behind it, fix relevant
@@ -354,8 +352,9 @@ type/area/`contract` labels; do not copy readiness labels onto the PR.
   under the GitHub skill. This applies to every merge, including docs/test/CI
   work and `Refs` slices; choose the confirmed upcoming release for unreleased
   work and preserve the initial release of unchanged shipped behavior. Then
-  use `bun scripts/integrate.ts merge <pr> --lease <id> --token <token> --issues owner/repo#N,...`
-  for the shared reservation-checked ordinary squash, or follow the stack
+  dispatch `.github/workflows/merge.yml` with `dry_run=false`
+  ([reference](references/ci-and-merge.md#merging-through-the-merge-workflow)),
+  or follow the stack
   merge/evidence procedure for native stacked PRs. Respect a merge queue and
   monitor actual completion. Do not ask again for permission included in
   the end-to-end request.
@@ -364,15 +363,15 @@ type/area/`contract` labels; do not copy readiness labels onto the PR.
 
 A PR whose diff touches `packages/ui-react/`, `packages/ui-kit/`,
 `packages/ui-server/` or `packages/core/` needs a recorded independent review
-before `integrate.ts confirm` takes the reservation
+before the merge workflow will merge it
 ([ruling](../../../docs/decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)).
-`bun scripts/review-receipt.ts check <pr>` prints whether this PR needs one
+`bun scripts/merge/review-receipt.ts check <pr>` prints whether this PR needs one
 (`required`) and, if so, why the merge path would refuse its current head
 (`refusal`, or null). A PR outside those packages needs none: skip this
-section. An expedited red-main fix (`--fixes-main-run`) is exempt.
+section. An expedited red-main fix (`fixes_main_run`) is exempt.
 
 **When to request it.** After the implementation is complete, `check:pr`
-passes and the branch is pushed, and before `confirm`. Requesting it earlier
+passes and the branch is pushed, and before the merge. Requesting it earlier
 wastes it, because every later commit needs another review. Draft CI and
 hosted heavy feedback can run meanwhile.
 
@@ -407,8 +406,8 @@ dropping or rewording a finding you disagree with. Save the array to a file and
 post it at the head the reviewer read (`--reviewer human` for a human):
 
 ```sh
-bun scripts/review-receipt.ts post <pr> --reviewer agent --head <reviewed-sha> --findings <file>
-bun scripts/review-receipt.ts post <pr> --reviewer agent --head <reviewed-sha> --no-findings
+bun scripts/merge/review-receipt.ts post <pr> --reviewer agent --head <reviewed-sha> --findings <file>
+bun scripts/merge/review-receipt.ts post <pr> --reviewer agent --head <reviewed-sha> --no-findings
 ```
 
 The command validates the record, runs it through the leakage gate and posts
@@ -436,31 +435,31 @@ plus any later merges of the base.
   The earlier record stays on the PR, so the new reviewer can see what was
   found and how it was answered.
 - Merging `origin/main` into the branch needs no new review, as long as the
-  merge is clean. While you wait for the lease, refresh by merge and push,
-  never by rebase.
+  merge is clean. While you wait to merge, refresh by merge and push, never
+  by rebase.
 - A merge that conflicts needs a review of the resolved head: the resolution
   is code nobody read. So does any edit added to a merge commit. Commit a
   follow-up change on its own, never inside the merge.
 - Findings that are only filed or rejected add no commit, so they need no new
   review.
 
-Run `bun scripts/review-receipt.ts check <pr>` again before `confirm`. Never
+Run `bun scripts/merge/review-receipt.ts check <pr>` again before the merge. Never
 write or edit the block by hand, and never record a review that did not happen.
 
 ## Main is red
 
 When any command prints `main red at <sha>` (the hosted gate, a cancelled
-proof run or an `integrate.ts` refusal), or `bun scripts/integrate.ts
+proof run or a merge workflow refusal), or `bun scripts/merge/integrate.ts
 main-status --json` reports `"red": true`, follow
 [the red-main incident steps](references/red-main.md). A record whose
 failures are all post-merge categories blocks nothing: the gate admits proof
 and merges, and you only work the incident if you own it. Otherwise, in short: stop
 requesting proof for non-fix PRs; find the one incident issue named in the
-record and link duplicates there; try `bun scripts/red-main-incident.ts claim`
+record and link duplicates there; try `bun scripts/red-main/red-main-incident.ts claim`
 — exactly one orchestrator wins it; the claimant assesses the cause, records
 its choice of a fix PR or a targeted revert PR (or explicit uncertainty) with
 the rationale, declares the PR and merges it through the normal route;
-everyone else posts evidence with `bun scripts/red-main-incident.ts evidence`.
+everyone else posts evidence with `bun scripts/red-main/red-main-incident.ts evidence`.
 Keep coding and running fast checks meanwhile, and resume proof when
 `main-status` reports green. Never open a second incident. This does not end
 or replace work on your own claimed issue.
@@ -494,7 +493,7 @@ a blocked open item to `Backlog` when project access is available.
 **Cleanup runs on every exit after claiming**, including readiness rejection,
 implementation/CI/merge blockers and an explicit stop. Re-read the issue; if
 it is still open and this invocation still owns the claim, remove only its
-own assignment with `bun scripts/issue-queue.ts release <number>`, which
+own assignment with `bun scripts/github/issue-queue.ts release <number>`, which
 verifies it is gone and leaves a closed issue's assignment as history. Do not
 remove another worker's assignment or release a contested shared-account
 claim. Keep resumable code/PRs and links. If an API failure prevents comments,

@@ -1,5 +1,6 @@
 import { existsSync, lstatSync } from "fs";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { openSqlite } from "../db/open.js";
 import { MIN_BRAIN_SCHEMA_VERSION } from "../db/brain-db.js";
 import {
   allowedCode,
@@ -201,7 +202,7 @@ export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCh
     try {
       // openBrainDb's own check, inline so a lock is told from a bad schema:
       // its reader returns 0 for any failure, a busy one included.
-      db = new Database(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
+      db = openSqlite(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
       const row = db
         .query<{ value: string }, []>(
           "SELECT value FROM index_metadata WHERE key = 'schema_version'",
@@ -283,11 +284,12 @@ export const INDEX_DIRECTORY_CLI_VERSION = "0.44.0";
 export const HYGIENE_MEDIA_CLI_VERSION = "0.45.0";
 
 /**
- * First core release with every required command and the .brain-index directory
- * (0.44.0); hygiene requires 0.41.0 and scratch pin input requires 0.42.0.
+ * First core release with every required command: media hygiene review
+ * (0.45.0); the .brain-index directory requires 0.44.0, scratch pin input
+ * requires 0.42.0 and hygiene requires 0.41.0.
  * tests/cli-inventory.test.ts guards this floor as invocations change.
  */
-export const MIN_BRAIN_CLI_VERSION = "0.44.0";
+export const MIN_BRAIN_CLI_VERSION = "0.45.0";
 
 /**
  * argv prefix for invoking the brain CLI inside `brainPath`.

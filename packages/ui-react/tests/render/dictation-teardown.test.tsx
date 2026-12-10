@@ -3,7 +3,11 @@
 // existed when the effect was set up: every start() below happens after mount.
 // The ASR client is a fake registered on the root and the session request is a
 // deferred promise, so no microphone prompt and no network are involved.
-import { unregisterDictationTeardownDom } from "./dictation-teardown-dom.js";
+import {
+  registerDictationTeardownDom,
+  unregisterDictationTeardownDom,
+} from "./dictation-teardown-dom.js";
+registerDictationTeardownDom();
 
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
@@ -34,9 +38,15 @@ class FakeClient implements AsrClient {
   started = 0;
   stopped = 0;
   drained = 0;
-  async start() { this.started++; }
-  stop() { this.stopped++; }
-  async drainAndStop() { this.drained++; }
+  async start() {
+    this.started++;
+  }
+  stop() {
+    this.stopped++;
+  }
+  async drainAndStop() {
+    this.drained++;
+  }
 }
 
 /** A root whose session request stays pending until the test resolves it. */
@@ -83,7 +93,9 @@ async function startCapture(
   target: ReturnType<typeof dictationRoot>,
 ) {
   let started!: Promise<void>;
-  act(() => { started = hook.result.current.start(); });
+  act(() => {
+    started = hook.result.current.start();
+  });
   expect(target.requests).toHaveLength(1);
   await act(async () => {
     target.requests[0].resolve(session);
@@ -99,7 +111,9 @@ test("unmount aborts a pending session request and no client opens after it reso
   const a = dictationRoot();
   const hook = mount(a.root);
   let started!: Promise<void>;
-  act(() => { started = hook.result.current.start(); });
+  act(() => {
+    started = hook.result.current.start();
+  });
   expect(a.requests).toHaveLength(1);
   expect(a.requests[0].signal.aborted).toBe(false);
 
@@ -147,7 +161,9 @@ test("a root change while the session is pending aborts it and opens nothing on 
   const b = dictationRoot();
   const hook = mount(a.root);
   let started!: Promise<void>;
-  act(() => { started = hook.result.current.start(); });
+  act(() => {
+    started = hook.result.current.start();
+  });
   expect(a.requests).toHaveLength(1);
 
   act(() => hook.switchRoot(b.root));
@@ -163,7 +179,9 @@ test("Stop still drains the live client into review after the refactor", async (
   const a = dictationRoot();
   const hook = mount(a.root);
   const client = await startCapture(hook, a);
-  act(() => { a.root.stores.voice.getState().appendFinal("hello"); });
+  act(() => {
+    a.root.stores.voice.getState().appendFinal("hello");
+  });
 
   await act(() => hook.result.current.stop());
   expect(client.drained).toBe(1);

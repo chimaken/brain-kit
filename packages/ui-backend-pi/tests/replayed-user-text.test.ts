@@ -51,7 +51,7 @@ function resizeNote(): string {
 }
 
 /**
- * Store one user message the way `AgentSession.prompt` does in pi 0.87.1:
+ * Store one user message the way `AgentSession.prompt` does in pi 1.8.0:
  * one text part holding the prompt, then a blank line and one note per image
  * it normalised, then the images. Read it back through the reader the
  * backend replays history with.
@@ -95,7 +95,10 @@ describe("pi replays a user message as the text the client sent", () => {
         sessionId: "S",
         subscribe: (_listener: (event: AgentSessionEvent) => void) => () => {},
         async prompt(text, options) {
-          prompts.push({ text, images: (options as { images?: unknown[] } | undefined)?.images ?? [] });
+          prompts.push({
+            text,
+            images: (options as { images?: unknown[] } | undefined)?.images ?? [],
+          });
         },
         async abort() {},
         getSessionStats: () => ({ cost: 0 }),
@@ -105,7 +108,12 @@ describe("pi replays a user message as the text the client sent", () => {
         brainPath: brain.root,
         sessionFactory: { newSession: async () => session, openSession: async () => session },
       });
-      const client: ClientEnvironment = { formFactor: "phone", viewportWidth: 390, locale: "en-GB", timeZone: "Europe/Berlin" };
+      const client: ClientEnvironment = {
+        formFactor: "phone",
+        viewportWidth: 390,
+        locale: "en-GB",
+        timeZone: "Europe/Berlin",
+      };
       await backend.startTurn({
         prompt: "What is in this picture?",
         attachments: [{ mediaType: "image/png", data: PNG_1PX }],
@@ -132,7 +140,10 @@ describe("pi replays a user message as the text the client sent", () => {
 
   test("an image-only message with a converted, resized image replays as empty text", async () => {
     const replayed = await replayUserText([
-      { type: "text", text: `\n\n[Image converted from image/heic to image/jpeg.]\n${resizeNote()}` },
+      {
+        type: "text",
+        text: `\n\n[Image converted from image/heic to image/jpeg.]\n${resizeNote()}`,
+      },
       { type: "image", data: PNG_1PX, mimeType: "image/jpeg" },
     ]);
     expect(replayed).toBe("");

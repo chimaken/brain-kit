@@ -3,7 +3,8 @@
 // the desktop palette, each mounted as the app mounts it on a root whose
 // socket is fake. The entry stays disabled and names what to fix; pressing
 // it opens no review, so no `handoff preparation` summary is asked for.
-import { unregisterHandoffEntryDom } from "./handoff-entry-dom.js";
+import { registerHandoffEntryDom, unregisterHandoffEntryDom } from "./handoff-entry-dom.js";
+registerHandoffEntryDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
@@ -25,22 +26,27 @@ import { composeHandoffText } from "@schlessera/brain-ui-sdk/protocol";
 const motionElements = new Map<string, ReturnType<typeof motionElement>>();
 function motionElement(tag: string) {
   return forwardRef<HTMLElement, Record<string, unknown>>(
-    ({ initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props }, ref) =>
-      createElement(tag, { ...props, ref })
+    (
+      { initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props },
+      ref,
+    ) => createElement(tag, { ...props, ref }),
   );
 }
 mock.module("framer-motion", () => ({
   useReducedMotion: () => true,
   AnimatePresence: ({ children }: { children?: ReactNode }) => children,
-  motion: new Proxy({}, {
-    get: (_target, tag: string) => {
-      const existing = motionElements.get(tag);
-      if (existing) return existing;
-      const element = motionElement(tag);
-      motionElements.set(tag, element);
-      return element;
+  motion: new Proxy(
+    {},
+    {
+      get: (_target, tag: string) => {
+        const existing = motionElements.get(tag);
+        if (existing) return existing;
+        const element = motionElement(tag);
+        motionElements.set(tag, element);
+        return element;
+      },
     },
-  }),
+  ),
 }));
 
 afterEach(cleanup);
@@ -54,26 +60,49 @@ class FakeSocket {
   onclose: ((event: CloseEvent) => void) | null = null;
   onerror: (() => void) | null = null;
   readonly sent: string[] = [];
-  constructor() { FakeSocket.instances.push(this); }
-  send(data: string): void { this.sent.push(data); }
+  constructor() {
+    FakeSocket.instances.push(this);
+  }
+  send(data: string): void {
+    this.sent.push(data);
+  }
   close(code = 1000): void {
     if (this.readyState === 3) return;
     this.readyState = 3;
     this.onclose?.({ code } as CloseEvent);
   }
-  open(): void { this.readyState = 1; this.onopen?.(); }
-  frames(): Array<Record<string, any>> { return this.sent.map((raw) => JSON.parse(raw)); }
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  frames(): Array<Record<string, any>> {
+    return this.sent.map((raw) => JSON.parse(raw));
+  }
 }
 
 const AVAILABLE = [{ id: "claude", label: "Claude Opus", backendId: "claude" }];
 const CODEX = { id: "codex", label: "Codex", backendId: "pi" };
 const BACKENDS = {
-  claude: { id: "claude", capabilities: { concurrentSessions: true, followUp: false, autonomous: true } },
+  claude: {
+    id: "claude",
+    capabilities: { concurrentSessions: true, followUp: false, autonomous: true },
+  },
   pi: { id: "pi", capabilities: { concurrentSessions: true, followUp: true, autonomous: false } },
 };
 // Set up on pi, but missing its credential (#1044).
-const PROXY = { id: "ithaca-proxy", label: "Ithaca proxy", reason: "needs-credentials" as const, backendId: "pi" };
-const SESSION = { id: "ithaca", title: "Return to Ithaca", lastActiveAt: Date.now(), numTurns: 1, backendId: "claude" };
+const PROXY = {
+  id: "ithaca-proxy",
+  label: "Ithaca proxy",
+  reason: "needs-credentials" as const,
+  backendId: "pi",
+};
+const SESSION = {
+  id: "ithaca",
+  title: "Return to Ithaca",
+  lastActiveAt: Date.now(),
+  numTurns: 1,
+  backendId: "claude",
+};
 
 let unavailable: Array<typeof PROXY> = [PROXY];
 const realFetch = globalThis.fetch;
@@ -81,9 +110,16 @@ const realWebSocket = globalThis.WebSocket;
 beforeEach(() => {
   unavailable = [PROXY];
   // The roster loads on mount: answer it with the same fixture the store holds.
-  globalThis.fetch = (async () => Response.json({
-    entries: [], providers: AVAILABLE, backends: BACKENDS, unavailable, slugs: {}, models: [], sessions: [SESSION],
-  })) as unknown as typeof fetch;
+  globalThis.fetch = (async () =>
+    Response.json({
+      entries: [],
+      providers: AVAILABLE,
+      backends: BACKENDS,
+      unavailable,
+      slugs: {},
+      models: [],
+      sessions: [SESSION],
+    })) as unknown as typeof fetch;
   globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
 });
 afterEach(() => {
@@ -92,7 +128,9 @@ afterEach(() => {
 });
 
 const roots: BrainUiRoot[] = [];
-afterEach(() => { for (const root of roots.splice(0)) root.dispose(); });
+afterEach(() => {
+  for (const root of roots.splice(0)) root.dispose();
+});
 
 const tick = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
 
@@ -109,7 +147,13 @@ async function mount(ui: React.ReactNode) {
   const socket = FakeSocket.instances.at(-1)!;
   act(() => {
     socket.open();
-    root.stores.provider.setState({ available: AVAILABLE, unavailable, backends: BACKENDS, pinnedId: "claude", loaded: true });
+    root.stores.provider.setState({
+      available: AVAILABLE,
+      unavailable,
+      backends: BACKENDS,
+      pinnedId: "claude",
+      loaded: true,
+    });
     const chat = root.stores.chat.getState();
     chat.setActiveSession(SESSION.id);
     chat.setSessionBackend(SESSION.id, "claude");
@@ -118,16 +162,27 @@ async function mount(ui: React.ReactNode) {
     chat.appendText(SESSION.id, "Sail past the Sirens.");
     chat.finishAssistantMessage(SESSION.id);
   });
-  const view = render(<BrainUiProvider root={root}>{ui}<HandoffSheet /></BrainUiProvider>);
+  const view = render(
+    <BrainUiProvider root={root}>
+      {ui}
+      <HandoffSheet />
+    </BrainUiProvider>,
+  );
   await tick();
   return { root, socket, view };
 }
 
 /** Nothing asked for the review's priced summary, and nothing opened it. */
 function expectNoReview(root: BrainUiRoot, socket: FakeSocket) {
-  expect(socket.frames().filter((f) => f.type === "handoff_prepare"), "no handoff preparation summary").toEqual([]);
+  expect(
+    socket.frames().filter((f) => f.type === "handoff_prepare"),
+    "no handoff preparation summary",
+  ).toEqual([]);
   expect(root.stores.handoff.getState().sheet).toBeNull();
-  expect(document.querySelector('[aria-label="Cancel handoff"]'), "the review sheet is not drawn").toBeNull();
+  expect(
+    document.querySelector('[aria-label="Cancel handoff"]'),
+    "the review sheet is not drawn",
+  ).toBeNull();
 }
 
 const entryPoints = {
@@ -143,7 +198,9 @@ const entryPoints = {
   async "a session row's overflow in the Sessions pane"() {
     // The wide Sessions pane: the drawer below 1280 draws the same rows from
     // the same `useSessionListProps`, inside a sliding panel.
-    const ctx = await mount(<SessionsPane empty={false} onResume={() => {}} onOpenTracker={() => {}} />);
+    const ctx = await mount(
+      <SessionsPane empty={false} onResume={() => {}} onOpenTracker={() => {}} />,
+    );
     const body = within(document.body);
     fireEvent.click(body.getByRole("button", { name: `More for ${SESSION.title}` }));
     await tick();
@@ -154,8 +211,9 @@ const entryPoints = {
     const ctx = await mount(<DesktopPalette />);
     act(() => ctx.root.stores.ui.getState().setPaletteOpen(true));
     await tick();
-    const entry = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((row) => row.textContent?.includes("Continue on another backend"))!;
+    const entry = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+      row.textContent?.includes("Continue on another backend"),
+    )!;
     return { ...ctx, entry };
   },
 };
@@ -201,7 +259,13 @@ for (const [where, open] of Object.entries(entryPoints)) {
 describe("useBackendName", () => {
   function Names({ ids }: { ids: Array<string | undefined> }) {
     const name = useBackendName();
-    return <ul>{ids.map((id) => <li key={String(id)}>{name(id)}</li>)}</ul>;
+    return (
+      <ul>
+        {ids.map((id) => (
+          <li key={String(id)}>{name(id)}</li>
+        ))}
+      </ul>
+    );
   }
   const claudeProxy = { ...PROXY, id: "claude-proxy", label: "Claude proxy", backendId: "claude" };
 
@@ -209,9 +273,17 @@ describe("useBackendName", () => {
     const root = createBrainUiRoot({ storage: null, storagePrefix: "handoff-entry-names" });
     roots.push(root);
     root.stores.provider.setState({ available: AVAILABLE, unavailable: [claudeProxy, PROXY] });
-    const view = render(<BrainUiProvider root={root}><Names ids={["claude", "pi", "codex", undefined]} /></BrainUiProvider>);
-    expect([...view.container.querySelectorAll("li")].map((li) => li.textContent))
-      .toEqual(["Claude Opus", "Ithaca proxy", "codex", "another backend"]);
+    const view = render(
+      <BrainUiProvider root={root}>
+        <Names ids={["claude", "pi", "codex", undefined]} />
+      </BrainUiProvider>,
+    );
+    expect([...view.container.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "Claude Opus",
+      "Ithaca proxy",
+      "codex",
+      "another backend",
+    ]);
   });
 
   test("the handoff card names its source's backend as before when a profile there can run", () => {
@@ -219,8 +291,18 @@ describe("useBackendName", () => {
     roots.push(root);
     root.stores.provider.setState({ available: AVAILABLE, unavailable: [claudeProxy] });
     root.stores.chat.getState().setActiveSession("dst");
-    root.stores.handoff.getState().addLink("src", { sessionId: "dst", title: null }, { sessionId: "src", title: "Ithaca return", backendId: "claude" });
-    const view = render(<BrainUiProvider root={root}><HandoffCard content={composeHandoffText("Odysseus is sailing home.", [])} /></BrainUiProvider>);
+    root.stores.handoff
+      .getState()
+      .addLink(
+        "src",
+        { sessionId: "dst", title: null },
+        { sessionId: "src", title: "Ithaca return", backendId: "claude" },
+      );
+    const view = render(
+      <BrainUiProvider root={root}>
+        <HandoffCard content={composeHandoffText("Odysseus is sailing home.", [])} />
+      </BrainUiProvider>,
+    );
     expect(view.container.textContent).toContain("Ithaca return · Claude Opus");
     expect(view.container.textContent).not.toContain("Claude proxy");
   });

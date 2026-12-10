@@ -1,5 +1,5 @@
 /**
- * Fixtures for scripts/check-module-casts.ts — the lint that keeps first-party
+ * Fixtures for scripts/checks/check-module-casts.ts — the lint that keeps first-party
  * modules from papering over the module-contract generic with a cast (the
  * companion to packages/core/tests/module-author-typing.test.ts, which is why
  * it lives here rather than in the repo-root tests/).
@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { scanText } from "../../../scripts/check-module-casts";
+import { scanText } from "../../../scripts/checks/check-module-casts";
 
 function lines(text: string): number[] {
   return scanText("fixture.ts", text).map((f) => f.line);
@@ -43,7 +43,7 @@ describe("check-module-casts", () => {
     expect(lines(fixture)).toEqual([1, 3]);
     // The report collapses the break so each finding stays one line.
     expect(scanText("fixture.ts", fixture)[0]!.text).toBe(
-      "ctx.config as SomeExtremelyLongModuleConfigurationTypeName"
+      "ctx.config as SomeExtremelyLongModuleConfigurationTypeName",
     );
   });
 

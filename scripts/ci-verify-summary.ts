@@ -9,19 +9,35 @@ const lines = [
 let complete = false;
 try {
   const raw = readFileSync(process.env.CI_COMMAND_RECEIPTS ?? "tmp/verify-commands.jsonl", "utf8");
-  const events = raw.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
-  const starts = events.filter(e => e.event === "start");
-  const finishes = events.filter(e => e.event === "finish");
-  const ends = events.filter(e => e.event === "finish" || e.event === "interrupted");
-  complete = events.at(-1)?.event === "complete" && starts.length === finishes.length &&
-    new Set(starts.map(e => e.id)).size === starts.length &&
-    starts.every(start => finishes.filter(end => end.id === start.id && end.exitCode === 0 && !end.signal).length === 1);
+  const events = raw
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const starts = events.filter((e) => e.event === "start");
+  const finishes = events.filter((e) => e.event === "finish");
+  const ends = events.filter((e) => e.event === "finish" || e.event === "interrupted");
+  complete =
+    events.at(-1)?.event === "complete" &&
+    starts.length === finishes.length &&
+    new Set(starts.map((e) => e.id)).size === starts.length &&
+    starts.every(
+      (start) =>
+        finishes.filter((end) => end.id === start.id && end.exitCode === 0 && !end.signal)
+          .length === 1,
+    );
   lines.push(`Command completion evidence: ${complete ? "complete" : "missing or nonpassing"}`);
   for (const start of starts) {
-    const end = ends.find(e => e.id === start.id);
+    const end = ends.find((e) => e.id === start.id);
     if (!end) lines.push(`Missing end receipt: ${start.name}; completion unknown`);
-    else if (end.event === "interrupted") lines.push(`Command ${start.name}: interrupted (exit ${end.exitCode}, signal ${end.signal ?? "none"})`);
-    else if (end.signal) lines.push(`Command ${start.name}: terminated by signal ${end.signal} (exit ${end.exitCode})`);
+    else if (end.event === "interrupted")
+      lines.push(
+        `Command ${start.name}: interrupted (exit ${end.exitCode}, signal ${end.signal ?? "none"})`,
+      );
+    else if (end.signal)
+      lines.push(
+        `Command ${start.name}: terminated by signal ${end.signal} (exit ${end.exitCode})`,
+      );
     else if (end.exitCode !== 0) lines.push(`Command ${start.name}: failed (exit ${end.exitCode})`);
     else lines.push(`Command ${start.name}: finished successfully`);
   }

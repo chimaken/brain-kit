@@ -67,7 +67,7 @@ export class OwnerSafetyReviews {
   }
   /** Standing-rule support is offered outside the legacy strict DTO. */
   futureRules(principal: Principal): boolean {
-    return this.authorized(principal) && !!this.trust;
+    return this.authorized(principal) && !!this.trust?.futureRulesAvailable();
   }
   capabilities(principal: Principal): SafetyCapabilities {
     const review = this.authorized(principal);

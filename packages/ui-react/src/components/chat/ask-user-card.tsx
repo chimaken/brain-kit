@@ -12,10 +12,7 @@ import {
   Surface,
   type AskUserOption as KitAskUserOption,
 } from "@schlessera/brain-ui-kit";
-import type {
-  AskUserQuestion,
-  AskUserAnnotation,
-} from "@schlessera/brain-ui-sdk/protocol";
+import type { AskUserQuestion, AskUserAnnotation } from "@schlessera/brain-ui-sdk/protocol";
 import { BrainMarkdown } from "./brain-markdown.js";
 import { formatRelativeTime } from "../../lib/format-time.js";
 import { reaskMessage } from "./ask-user-typed.js";
@@ -47,9 +44,11 @@ function defaultState(): PerQuestionState {
  * in the ask_user contract; selection is the fallback once focus has moved on. */
 function previewFor(
   question: AskUserQuestion,
-  state: Pick<PerQuestionState, "focused" | "selected">
+  state: Pick<PerQuestionState, "focused" | "selected">,
 ): string | undefined {
-  const focused = state.focused ? question.options.find((o) => o.label === state.focused) : undefined;
+  const focused = state.focused
+    ? question.options.find((o) => o.label === state.focused)
+    : undefined;
   if (focused?.preview) return focused.preview;
   if (state.selected.length === 1 && state.selected[0] !== OTHER_LABEL) {
     return question.options.find((o) => o.label === state.selected[0])?.preview;
@@ -60,7 +59,7 @@ function previewFor(
 /** The answer the exchange recorded for one question, as the card shows it. */
 function recordedAnswer(
   question: AskUserQuestion,
-  answers: Record<string, string> | undefined
+  answers: Record<string, string> | undefined,
 ): string {
   return answers?.[question.question] ?? "";
 }
@@ -73,7 +72,7 @@ function recordedAnswer(
  */
 export function recordedAnswers(
   question: AskUserQuestion,
-  answers: Record<string, string> | undefined
+  answers: Record<string, string> | undefined,
 ): string[] {
   const answer = recordedAnswer(question, answers);
   if (!question.multiSelect) return [answer];
@@ -130,7 +129,7 @@ export function AskUserCard({
   onSubmit: (
     requestId: string,
     answers: Record<string, string>,
-    annotations?: Record<string, AskUserAnnotation>
+    annotations?: Record<string, AskUserAnnotation>,
   ) => void;
   onCancel: (requestId: string) => void;
   /**
@@ -143,9 +142,7 @@ export function AskUserCard({
   const root = useBrainUiRoot();
   const prompt = endedPrompt ?? `${root.config.assistantName} needs your input`;
 
-  const [state, setState] = useState<PerQuestionState[]>(() =>
-    questions.map(() => defaultState())
-  );
+  const [state, setState] = useState<PerQuestionState[]>(() => questions.map(() => defaultState()));
   // "Ask again" on a dismissed card: pending again, locally.
   const [reopened, setReopened] = useState(false);
 
@@ -189,7 +186,7 @@ export function AskUserCard({
               ? []
               : [label],
         };
-      })
+      }),
     );
   }
 
@@ -199,7 +196,7 @@ export function AskUserCard({
 
   function answerFor(s: PerQuestionState): string[] {
     return s.selected.flatMap((label) =>
-      label === OTHER_LABEL ? (s.otherText.trim() ? [s.otherText.trim()] : []) : [label]
+      label === OTHER_LABEL ? (s.otherText.trim() ? [s.otherText.trim()] : []) : [label],
     );
   }
 
@@ -239,11 +236,7 @@ export function AskUserCard({
       setReopened(false);
       return;
     }
-    onSubmit(
-      requestId,
-      answers,
-      Object.keys(annotations).length ? annotations : undefined
-    );
+    onSubmit(requestId, answers, Object.keys(annotations).length ? annotations : undefined);
   }
 
   /**
@@ -259,7 +252,7 @@ export function AskUserCard({
       return;
     }
     setState((prev) =>
-      prev.map((s, i) => (i === qi ? { ...s, otherOpen: false, otherText: trimmed } : s))
+      prev.map((s, i) => (i === qi ? { ...s, otherOpen: false, otherText: trimmed } : s)),
     );
   }
 
@@ -275,28 +268,53 @@ export function AskUserCard({
         questions={questions.map((q, qi) => {
           const s = state[qi] ?? defaultState();
           const preview = previewFor(q, s);
-          const picked = !q.multiSelect && s.selected.length === 1
-            ? q.options.find((o) => o.label === s.selected[0]) : undefined;
+          const picked =
+            !q.multiSelect && s.selected.length === 1
+              ? q.options.find((o) => o.label === s.selected[0])
+              : undefined;
           return {
-            header: q.header, question: q.question, multi: q.multiSelect,
+            header: q.header,
+            question: q.question,
+            multi: q.multiSelect,
             answer: answered
-              ? recordedAnswers(q, answered).map((text) => q.options.some((o) => o.label === text) ? text : quoted(text)).join(" · ")
+              ? recordedAnswers(q, answered)
+                  .map((text) => (q.options.some((o) => o.label === text) ? text : quoted(text)))
+                  .join(" · ")
               : answerFor(s).join(MULTI_JOIN),
             annotation: picked?.preview ? { preview: picked.preview } : undefined,
             options: [
-              ...q.options.map((o) => ({ title: o.label, subtitle: o.description,
-                selected: s.selected.includes(o.label), onClick: () => pick(qi, o.label), onFocus: () => focus(qi, o.label) })),
-              { title: OTHER_LABEL, subtitle: s.otherText || "Provide a custom answer.",
-                italic: !s.otherText, dim: !s.otherText, selected: s.selected.includes(OTHER_LABEL),
-                onClick: () => pick(qi, OTHER_LABEL), onFocus: () => focus(qi, null) },
+              ...q.options.map((o) => ({
+                title: o.label,
+                subtitle: o.description,
+                selected: s.selected.includes(o.label),
+                onClick: () => pick(qi, o.label),
+                onFocus: () => focus(qi, o.label),
+              })),
+              {
+                title: OTHER_LABEL,
+                subtitle: s.otherText || "Provide a custom answer.",
+                italic: !s.otherText,
+                dim: !s.otherText,
+                selected: s.selected.includes(OTHER_LABEL),
+                onClick: () => pick(qi, OTHER_LABEL),
+                onFocus: () => focus(qi, null),
+              },
             ],
-            otherOpen: s.otherOpen, otherText: s.otherText,
-            onOtherChange: (otherText: string) => setState((prev) => prev.map((value, i) => i === qi ? { ...value, otherText } : value)),
+            otherOpen: s.otherOpen,
+            otherText: s.otherText,
+            onOtherChange: (otherText: string) =>
+              setState((prev) =>
+                prev.map((value, i) => (i === qi ? { ...value, otherText } : value)),
+              ),
             onOtherSubmit: (text: string) => takeOther(qi, text),
             preview: preview ? <PreviewPane content={preview} /> : undefined,
           };
         })}
-        answerMeta={answeredAt === undefined ? "you answered" : `you answered · ${formatRelativeTime(answeredAt)}`}
+        answerMeta={
+          answeredAt === undefined
+            ? "you answered"
+            : `you answered · ${formatRelativeTime(answeredAt)}`
+        }
         lapsedNote={lapsedNote ?? DISMISSED_NOTE}
         onSubmit={(answers, annotations) => {
           if (reopened) {
@@ -304,7 +322,7 @@ export function AskUserCard({
             setReopened(false);
           } else onSubmit(requestId, answers, annotations);
         }}
-        onDismiss={() => reopened ? setReopened(false) : onCancel(requestId)}
+        onDismiss={() => (reopened ? setReopened(false) : onCancel(requestId))}
         onAskAgain={onReask ? () => setReopened(true) : undefined}
       />
     );
@@ -389,7 +407,11 @@ export function AskUserCard({
               options={options}
               otherOpen={s.otherOpen}
               otherText={s.otherText}
-              onOtherChange={(otherText) => setState((prev) => prev.map((value, i) => i === qi ? { ...value, otherText } : value))}
+              onOtherChange={(otherText) =>
+                setState((prev) =>
+                  prev.map((value, i) => (i === qi ? { ...value, otherText } : value)),
+                )
+              }
               otherPlaceholder="Type your answer…"
               onOtherSubmit={(text) => takeOther(qi, text)}
               showActions={isLast}

@@ -61,9 +61,16 @@ export function computeSummary(config: CliContext["brain"]["config"]): Record<st
       hourlyCeilingUsd: entry.hourlyCeilingUsd ?? null,
       retainOnRelease: entry.retainOnRelease ?? null,
     };
-    summary[id] = typeof entry.provider === "string"
-      ? { provider: entry.provider, byValue: false, apiKeyEnv: entry.apiKeyEnv ?? null, options: entry.options ?? null, ...limits }
-      : { provider: null, byValue: true, apiKeyEnv: null, options: null, ...limits };
+    summary[id] =
+      typeof entry.provider === "string"
+        ? {
+            provider: entry.provider,
+            byValue: false,
+            apiKeyEnv: entry.apiKeyEnv ?? null,
+            options: entry.options ?? null,
+            ...limits,
+          }
+        : { provider: null, byValue: true, apiKeyEnv: null, options: null, ...limits };
   }
   return { enabled: true, providers: summary };
 }
@@ -104,7 +111,9 @@ export const configCommand: CoreCommand = {
         console.log(`Config OK: ${cli.brain.configPath ?? "(none — core defaults)"}`);
         console.log(`Types: ${Object.keys(cli.brain.taxonomy.types).join(", ")}`);
         console.log(`Inbox: ${cli.brain.taxonomy.inboxType()}`);
-        console.log(`Modules: ${cli.brain.modules.map((m) => m.manifest.name).join(", ") || "(none)"}`);
+        console.log(
+          `Modules: ${cli.brain.modules.map((m) => m.manifest.name).join(", ") || "(none)"}`,
+        );
       });
       return;
     }
@@ -112,11 +121,29 @@ export const configCommand: CoreCommand = {
     if (sub === "get") {
       const dotted = pos[1];
       if (!dotted) throw new UsageError("Usage: brain config get <dotted.path>");
-      const effective = { ...cli.brain.config, ...(cli.brain.config?.modules ? { modules: Object.fromEntries(cli.brain.modules.map((m) => [m.key, {
-        ...(m.config as Record<string, unknown>),
-        ...(typeof (cli.brain.config?.modules?.[m.key] as Record<string, unknown> | undefined)?.enabled === "boolean"
-          ? { enabled: (cli.brain.config!.modules![m.key] as Record<string, unknown>).enabled } : {}),
-      }])) } : {}) };
+      const effective = {
+        ...cli.brain.config,
+        ...(cli.brain.config?.modules
+          ? {
+              modules: Object.fromEntries(
+                cli.brain.modules.map((m) => [
+                  m.key,
+                  {
+                    ...(m.config as Record<string, unknown>),
+                    ...(typeof (
+                      cli.brain.config?.modules?.[m.key] as Record<string, unknown> | undefined
+                    )?.enabled === "boolean"
+                      ? {
+                          enabled: (cli.brain.config!.modules![m.key] as Record<string, unknown>)
+                            .enabled,
+                        }
+                      : {}),
+                  },
+                ]),
+              ),
+            }
+          : {}),
+      };
       const value = getPath(effective, dotted);
       // Always JSON — skills consume this programmatically.
       console.log(JSON.stringify(value ?? null, null, 2));
@@ -125,23 +152,41 @@ export const configCommand: CoreCommand = {
 
     if (sub === "media") {
       // Loaded only for this verb: the edit's dependencies stay out of every other one.
-      const { applyMediaConfigChange, MEDIA_CONFIG_OPS, planMediaConfigChange } = await import("../../lib/media-config.js");
-      const op = pos[1], pattern = pos[2];
-      if (!MEDIA_CONFIG_OPS.includes(op as (typeof MEDIA_CONFIG_OPS)[number]) || pattern === undefined || pos.length !== 3) {
-        throw new UsageError("Usage: brain config media <add-track|remove-track|add-ignore|remove-ignore> <pattern> [--dry-run | --expect-sha <sha256> [--expect-approval <digest>]]");
+      const { applyMediaConfigChange, MEDIA_CONFIG_OPS, planMediaConfigChange } =
+        await import("../../lib/media-config.js");
+      const op = pos[1],
+        pattern = pos[2];
+      if (
+        !MEDIA_CONFIG_OPS.includes(op as (typeof MEDIA_CONFIG_OPS)[number]) ||
+        pattern === undefined ||
+        pos.length !== 3
+      ) {
+        throw new UsageError(
+          "Usage: brain config media <add-track|remove-track|add-ignore|remove-ignore> <pattern> [--dry-run | --expect-sha <sha256> [--expect-approval <digest>]]",
+        );
       }
-      if (cli.configError) throw new UsageError(`Invalid brain.config: ${cli.configError}; no changes made`);
-      const configPath = cli.brain.configPath === null ? null : relative(cli.brain.root, cli.brain.configPath).split(sep).join("/");
+      if (cli.configError)
+        throw new UsageError(`Invalid brain.config: ${cli.configError}; no changes made`);
+      const configPath =
+        cli.brain.configPath === null
+          ? null
+          : relative(cli.brain.root, cli.brain.configPath).split(sep).join("/");
       const ctx = { root: cli.brain.root, policy: mediaPolicy(cli.brain.config), configPath };
       const kind = op as (typeof MEDIA_CONFIG_OPS)[number];
       let result;
       if (flags["dry-run"] === true) result = planMediaConfigChange(ctx, kind, pattern);
       else {
-        const sha = flags["expect-sha"], approval = flags["expect-approval"];
+        const sha = flags["expect-sha"],
+          approval = flags["expect-approval"];
         if (typeof sha !== "string" || (approval !== undefined && typeof approval !== "string")) {
-          throw new UsageError("Preview with --dry-run first, then apply with --expect-sha <config sha256> [--expect-approval <approvalDigest>]");
+          throw new UsageError(
+            "Preview with --dry-run first, then apply with --expect-sha <config sha256> [--expect-approval <approvalDigest>]",
+          );
         }
-        result = applyMediaConfigChange(ctx, kind, pattern, { sha256: sha, ...(typeof approval === "string" ? { approval } : {}) });
+        result = applyMediaConfigChange(ctx, kind, pattern, {
+          sha256: sha,
+          ...(typeof approval === "string" ? { approval } : {}),
+        });
       }
       emit(cli.json, result, () => console.log(JSON.stringify(result, null, 2)));
       return ["preview", "applied"].includes(result.status) ? 0 : 1;

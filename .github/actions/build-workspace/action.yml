@@ -1,0 +1,22 @@
+name: Build and upload shared workspace artifact
+description: >-
+  Builds every package once with peak-memory reporting, packs dist/ and build
+  info into tmp/workspace-build.tar, and uploads the unzipped archive for
+  downstream jobs (#5257).
+runs:
+  using: composite
+  steps:
+    - name: Build every package once, with its peak memory
+      shell: bash
+      run: |
+        if [ -x /usr/bin/time ]; then /usr/bin/time -v bun run build --jobs=2; else bun run build --jobs=2; fi
+    - name: Pack dist/ and build info for the downstream jobs
+      shell: bash
+      run: bun scripts/workspace-build-artifact.ts pack tmp/workspace-build.tar
+    - name: Shared workspace build
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        path: tmp/workspace-build.tar
+        archive: false
+        if-no-files-found: error
+        retention-days: 1

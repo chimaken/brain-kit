@@ -6,10 +6,15 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { enterActEnvironment, restoreActEnvironment } from "../act-environment.js";
 import { act } from "react";
 
-if (!GlobalRegistrator.isRegistered) {
-  GlobalRegistrator.register();
+/** Registers happy-dom; called at import and again by a repeated evaluation of the test file. */
+export function registerAskUserRankDom(): void {
+  if (!GlobalRegistrator.isRegistered) {
+    GlobalRegistrator.register();
+  }
+  enterActEnvironment();
 }
-enterActEnvironment();
+
+registerAskUserRankDom();
 
 export async function unregisterAskUserRankDom(): Promise<void> {
   try {

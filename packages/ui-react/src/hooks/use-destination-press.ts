@@ -15,12 +15,17 @@ import type { Destination, DestinationPress } from "../stores/ui-state.js";
  * to without remounting, is taken as already answered: each root counts its
  * presses from zero, so the count alone cannot tell two roots' presses apart.
  */
-export function useDestinationPress(destination: Destination, onPress: (press: DestinationPress) => void) {
+export function useDestinationPress(
+  destination: Destination,
+  onPress: (press: DestinationPress) => void,
+) {
   const store = useBrainUiRoot().stores.ui;
   const press = useUIStore((s) => s.destinationPress);
   const seen = useRef({ store, press });
   const handler = useRef(onPress);
-  handler.current = onPress;
+  useEffect(() => {
+    handler.current = onPress;
+  }, [onPress]);
   useEffect(() => {
     if (seen.current.store !== store) {
       seen.current = { store, press };

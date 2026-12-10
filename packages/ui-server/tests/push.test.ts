@@ -205,16 +205,13 @@ describe("push sender", () => {
       activity: { store, stream, pushSender: sender },
     });
     try {
-      applyPrincipalRevocation(
-        host,
-        revokePrincipal(db, principalA.id, Date.now())
-      );
+      applyPrincipalRevocation(host, revokePrincipal(db, principalA.id, Date.now()));
 
       expect(
         sender.subscriptions().map((subscription) => ({
           endpoint: subscription.endpoint,
           principalId: subscription.principalId,
-        }))
+        })),
       ).toEqual([
         { endpoint: SUB(1).endpoint, principalId: null },
         { endpoint: SUB(2).endpoint, principalId: principalB.id },
@@ -251,10 +248,7 @@ describe("push sender", () => {
     const live = createOwner(db, "Live device");
     sender.subscribe(SUB(1), expired.id);
     sender.subscribe(SUB(2), live.id);
-    db.query("UPDATE principals SET expires_at = ? WHERE id = ?").run(
-      Date.now() - 1,
-      expired.id
-    );
+    db.query("UPDATE principals SET expires_at = ? WHERE id = ?").run(Date.now() - 1, expired.id);
 
     failRun(store, "run-expired");
     notifier.tick();
@@ -268,7 +262,7 @@ describe("push sender", () => {
     db.query(
       `INSERT INTO push_subscriptions
          (endpoint, p256dh, auth, label, created_at)
-       VALUES (?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?)`,
     ).run(SUB(1).endpoint, SUB(1).keys.p256dh, SUB(1).keys.auth, "legacy", Date.now());
 
     failRun(store, "run-legacy");
@@ -279,10 +273,8 @@ describe("push sender", () => {
 
     expect(sender.subscribe(SUB(1), principal.id, "re-registered")).toBe(true);
     expect(
-      sender
-        .subscriptions()
-        .find((subscription) => subscription.endpoint === SUB(1).endpoint)
-        ?.principalId
+      sender.subscriptions().find((subscription) => subscription.endpoint === SUB(1).endpoint)
+        ?.principalId,
     ).toBe(principal.id);
     expect(await sender.deliverPending(notifier)).toBe(1);
     expect(sent.map((entry) => entry.endpoint)).toEqual([SUB(1).endpoint]);
@@ -308,10 +300,8 @@ describe("push routes", () => {
     expect(list.subscriptions[0].label).toBe("phone");
     expect(JSON.stringify(list)).not.toContain("push.example");
     expect(
-      sender
-        .subscriptions()
-        .find((subscription) => subscription.endpoint === SUB(1).endpoint)
-        ?.principalId
+      sender.subscriptions().find((subscription) => subscription.endpoint === SUB(1).endpoint)
+        ?.principalId,
     ).toBe(principal.id);
 
     const un = await app.request("/push/unsubscribe", {
@@ -350,13 +340,31 @@ describe("push routes", () => {
 
 describe("push subscription behind a held writer", () => {
   async function hosted() {
-    const root = mkdtempSync(join(tmpdir(), "odysseus-push-writer-")), path = join(root, "ui.db");
-    const db = createUiDb(path), writer = openSqliteWriter(db), held = await heldWriter(writer, path);
+    const root = mkdtempSync(join(tmpdir(), "odysseus-push-writer-")),
+      path = join(root, "ui.db");
+    const db = createUiDb(path),
+      writer = openSqliteWriter(db),
+      held = await heldWriter(writer, path);
     const sender = createPushSender(db, { writer, send: async () => {} });
     const principal = createOwner(db, "Telemachus' phone");
-    return { db, sender, principal, held, async close() { await held.close(); await sender.close(); await writer.close(); db.close(); rmSync(root, { recursive: true, force: true }); } };
+    return {
+      db,
+      sender,
+      principal,
+      held,
+      async close() {
+        await held.close();
+        await sender.close();
+        await writer.close();
+        db.close();
+        rmSync(root, { recursive: true, force: true });
+      },
+    };
   }
-  const device = { endpoint: "https://push.example.test/ithaca", keys: { p256dh: "opaque-key", auth: "opaque-auth" } };
+  const device = {
+    endpoint: "https://push.example.test/ithaca",
+    keys: { p256dh: "opaque-key", auth: "opaque-auth" },
+  };
 
   test("a login that expires while the subscription waits for the writer binds nothing (#4176)", async () => {
     const f = await hosted();
@@ -369,8 +377,13 @@ describe("push subscription behind a held writer", () => {
       await f.held.expireWhileQueued(f.principal.id);
       f.held.release();
       expect(await pending, "PUSH_SUBSCRIBE_EXPIRY_CHECKED_AT_COMMIT").toBe(false);
-      expect(f.db.query("SELECT COUNT(*) AS n FROM push_subscriptions").get(), "NO_DEVICE_BOUND").toEqual({ n: 0 });
-    } finally { await f.close(); }
+      expect(
+        f.db.query("SELECT COUNT(*) AS n FROM push_subscriptions").get(),
+        "NO_DEVICE_BOUND",
+      ).toEqual({ n: 0 });
+    } finally {
+      await f.close();
+    }
   });
 
   test("a subscription behind a held writer still records the stamped time (#4176)", async () => {
@@ -384,9 +397,13 @@ describe("push subscription behind a held writer", () => {
       while (Date.now() <= stamped) await Bun.sleep(1);
       f.held.release();
       expect(await pending).toBe(true);
-      const row = f.db.query("SELECT created_at AS at, principal_id AS principal FROM push_subscriptions").get() as { at: number; principal: string };
+      const row = f.db
+        .query("SELECT created_at AS at, principal_id AS principal FROM push_subscriptions")
+        .get() as { at: number; principal: string };
       expect(row.principal).toBe(f.principal.id);
       expect(row.at, "PUSH_SUBSCRIBE_CREATED_AT_IS_THE_STAMP").toBeLessThanOrEqual(stamped);
-    } finally { await f.close(); }
+    } finally {
+      await f.close();
+    }
   });
 });

@@ -36,7 +36,7 @@ removed from required proof.
 
 ## Attributed source inventory
 
-The [source-site inventory](evidence/test-wait-sites.tsv) records immutable source
+The [source-site inventory](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-sites.tsv) records immutable source
 `5dc2595ca07042f2e2024c95bbc361f31637559f`: 597 executable-shaped call-site **lines**
 in 248 files: 435 default, 84 runtime, 71 browser/layout and 7 experiment. These
 are search domains, not disjoint CI jobs: runtime files can also be part of Bun's
@@ -51,9 +51,9 @@ observation windows; fixed-count event-loop yields are not condition polls. All
 execution counts and actual elapsed times in this source snapshot are explicitly
 unmeasured. Focused execution receipts belong in the delivery PR. Named aliases (`wait`, `settle`, `pause`, `delay`) must also be followed
 to their callers when measuring a file; counting their definitions once is wrong.
-The [reviewed role annotations](evidence/test-wait-role-corrections.json) correct
+The [reviewed role annotations](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-role-corrections.json) correct
 specific historical classifications without changing that snapshot's source
-identity. [Executed observations](evidence/test-wait-observations.json) keep each
+identity. [Executed observations](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-observations.json) keep each
 measurement's checkout and file hash separate from the search inventory.
 
 Reproduce the candidate search with `git grep -n -E
@@ -189,7 +189,7 @@ recovery cancels the remaining real reconnect timer through its original
 handle. Before closing each context, the fixture reads back complete timer
 and per-socket `onclose` descriptors, including their current original
 handlers. Restoration checks run independently of the restoration actions.
-The [source-bound measurements](evidence/runtime-test-costs-2793.json) record
+The [source-bound measurements](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/runtime-test-costs-2793.json) record
 the profiling and mutation controls for [#2793](https://github.com/schlessera/brain-kit/issues/2793).
 
 The rendering helper (`finishRender`,
@@ -261,7 +261,7 @@ cycle. The fifteen-case native comparison passes with both widths and
 all ten cycles; all 1,836 original assertion executions remain across the same
 85 assertion sites, with forty added scope and receipt checks. No remaining negative window is shortened.
 
-The [source-bound queue study](evidence/test-wait-continuity-queue.json) records
+The [source-bound queue study](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-continuity-queue.json) records
 107 versus 87 negative observations. The twenty queue boundaries saved
 9.703 seconds in the sequential local pair; total test-body time was lower by
 11.808 seconds and whole-command time by 17.280 seconds, including build/setup
@@ -274,7 +274,7 @@ The following native-horizon study records their operational bases and margins.
 
 ### Native continuity horizons
 
-The [source-bound native-horizon study](evidence/test-wait-continuity-horizons.json)
+The [source-bound native-horizon study](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-continuity-horizons.json)
 attributes all 87 observations to seven boundaries. Every window is retained;
 none is replaced by an intermediate receipt or by stable geometry. The two IME
 sites use 1000 ms rather than 500 ms, since native composition changes the draft
@@ -437,7 +437,7 @@ this document holds the durable rule and source attribution, not work status.
 
 ## Reading executed observations
 
-The [measurement sample](evidence/test-wait-observations.json) records ten full
+The [measurement sample](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-observations.json) records ten full
 files at their actual source identities. It is historical evidence, not a list
 of all tests or a repository-wide cost total. Each observation names its original
 line and column or helper anchor, the scenario contexts captured when it began,
@@ -499,7 +499,7 @@ an expensive negative window is not automatically an endurance scenario.
 
 ## Default-test observations with native network isolation
 
-The [additional default-test sample](evidence/test-wait-default-observations.json)
+The [additional default-test sample](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-default-observations.json)
 records frozen source `04a659593379a0c8da9c049fa649124d6fd54f70`: 70 complete
 files and five selected enrichment cases, plus a separate imported-await
 observation of the already measured scrape client. These are 72 runs across
@@ -637,7 +637,7 @@ The receipt diagnoses recurrence; it does not establish a cause for #1946.
 
 ## Native fixtures, renderer effects and experiment transports
 
-The [native observation sample](evidence/test-wait-native-observations.json)
+The [native observation sample](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-native-observations.json)
 retains a separate frozen `04a659593379a0c8da9c049fa649124d6fd54f70` identity.
 It records 103 command observations across 101 files, plus four unmodified
 selected location controls. Ninety-nine observed commands passed and four failed;
@@ -736,7 +736,7 @@ expense alone is not an exception or a reason to move proof to endurance.
 
 ## Browser, callback and source-bound horizon observations
 
-The [browser observations](evidence/test-wait-browser-observations.json) retain
+The [browser observations](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-browser-observations.json) retain
 70 selected project/file commands at frozen source
 `04a659593379a0c8da9c049fa649124d6fd54f70`, plus four explicitly overlapping
 leaf-observer supplements. The initial commands passed 5,599 case executions;
@@ -749,7 +749,7 @@ source hashes, per-case outcomes/body times, per-site observations and resources
 are recorded separately. Scenario-indexed observation arrays use the columns
 and label table supplied in each record.
 
-The [completion observations](evidence/test-wait-completion-observations.json)
+The [completion observations](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-completion-observations.json)
 cover ten callback supplements, seven native host callers, five direct native
 browser files, one selected artifact-frame case, the tracker counter repeat,
 one selected delegated-cgroup case and one unchanged containment control.
@@ -871,7 +871,7 @@ ten-command totals. Their capture points establish callback counts, not callback
 duration or later teardown completion. Original source, log and artifact hashes
 retain the association; file timestamps alone are not execution attestation.
 
-The [child source basis](evidence/test-wait-child-basis.json) gives causal roles
+The [child source basis](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-child-basis.json) gives causal roles
 for all 75 embedded-program rows and sixteen additional reviews covering 29
 imported, helper, race and control-input rows. The original 731-row artifact is
 unchanged. A fixture that keeps a process alive for cancellation has no required
@@ -891,7 +891,7 @@ to another tier.
 
 ## Positive HTML navigation completion
 
-The [native navigation experiment](evidence/test-wait-html-navigation-boundaries.json)
+The [native navigation experiment](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-html-navigation-boundaries.json)
 separates three positive navigation halves from the seven denied-action windows.
 Each fixture makes one synchronous location assignment; the attacker destination
 is static HTML with no scripts or subresources. After the original actual-hit
@@ -932,7 +932,7 @@ separate from the demonstrated positive-navigation completion boundary.
 
 ## Native popup denial completion
 
-The [popup experiment](evidence/test-wait-html-popup-boundaries.json) covers only
+The [popup experiment](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-html-popup-boundaries.json) covers only
 the fixture's single `window.open` call in each context. The original pointer
 and click acknowledgements remain. Completion requires both the call returning
 null and the exact destination's native sandbox-denial message on the initiating
@@ -972,7 +972,7 @@ the following experiment addresses only the single form submission.
 
 ## Native form denial completion
 
-The [form experiment](evidence/test-wait-html-form-boundaries.json) keeps the
+The [form experiment](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-html-form-boundaries.json) keeps the
 original native submit call, GET method and fields. Its return marker and the
 exact destination's sandbox-denial message establish that Chrome rejected this
 submission before scheduling it. Both contexts submit the same URL, so each
@@ -1008,7 +1008,7 @@ the denied frame-to-top assignment; download proof remains independent.
 
 ## Native frame-to-top denial completion
 
-The [frame-to-top experiment](evidence/test-wait-html-top-boundary.json) leaves
+The [frame-to-top experiment](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-html-top-boundary.json) leaves
 the original uncaught location setter unchanged. A passive observer on the app
 Page requires its native `SecurityError`, exact attacker destination and
 permission-denial text. In the observed Chrome implementation, that exception
@@ -1120,7 +1120,7 @@ unrelated evidence gaps.
 
 ## Query deadline and late-database completion
 
-The [search deadline evidence](evidence/test-wait-search-deadlines.json) records
+The [search deadline evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-search-deadlines.json) records
 eight commands at source `bb4578a7`. The private search tests drive production's
 actual timeout registrations at 19/20 ms and, in a separate added control,
 2999/3000 ms. Real SQLite, provider promises, FTS fallback, hybrid fusion and
@@ -1152,7 +1152,7 @@ provider conformance proof is replaced.
 
 ## Native robots-policy completion
 
-The [robots completion evidence](evidence/test-wait-browser-robots-completion.json)
+The [robots completion evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-browser-robots-completion.json)
 records five commands at source `a2b0cdb2`. The original 800 ms native robots
 fetch remains. The test waits for its original `forUrl` promise, the original
 matching main-frame interception handler, and destruction of the same native
@@ -1185,7 +1185,7 @@ establish that eligibility. The separate pacing evidence below covers both roles
 
 ## Native pacing cancellation and subsequent eligibility
 
-The [pacing completion evidence](evidence/test-wait-browser-pacing-completion.json)
+The [pacing completion evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-browser-pacing-completion.json)
 records six commands at source `ec381c94`, after the robots change. The pacing
 case retains its original native sleep, 300 ms page budget, Chrome interception,
 HTTP requests and capacity assertions. Synchronous timer observers return the
@@ -1300,7 +1300,7 @@ source-row overlap is explicit in the artifact rather than counted as new work.
 
 ## Consumed drafts: the native recreation fault
 
-The [consumed-draft observations](evidence/test-wait-consumed-draft-observations.json)
+The [consumed-draft observations](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-consumed-draft-observations.json)
 keep a concrete failure and its controls separate from a clock-equivalence claim.
 Changing `beginSend` to clear consumed words only for an unbound draft made the
 original phone runtime case fail its final host-absence assertion. After the
@@ -1341,7 +1341,7 @@ final callback counts are inferred. The 11.85-second command is not 240 seconds
 of accumulated sleep. The observer preserves native handles and protocol output;
 ordinary diagnostic file writes add disclosed overhead without new authority.
 
-The [politeness boundary observations](evidence/test-wait-politeness-boundaries.json)
+The [politeness boundary observations](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-politeness-boundaries.json)
 retain two native Chrome cases and their 820 ms and 1,300 ms no-late-request
 windows at their recorded source. Their handlers finished before awaited page closure, while the delayed
 robots fetch completed after closure in the first case. Those are distinct
@@ -1373,7 +1373,7 @@ waits remain unchanged and no numerical minimum or savings is inferred.
 
 ## Consumed host-draft completion
 
-The [combined draft evidence](evidence/test-wait-consumed-draft-completion.json)
+The [combined draft evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-consumed-draft-completion.json)
 records a native three-case comparison and actual registered-client controls at
 source `1b2a2e81`. The browser captures the existing saved draft reference before
 Enter, requires a positive acknowledged revision, and observes one new accepted
@@ -1452,7 +1452,7 @@ invented numerical minimum.
 
 ## Native sandbox download completion
 
-The [download completion evidence](evidence/test-wait-html-download-completion.json)
+The [download completion evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-html-download-completion.json)
 records six commands at source `1b2a2e81`, following the earlier HTML navigation,
 popup, form and top-frame work. All twelve expanded native cases and all original
 matcher expressions remain. The two remaining 1500 ms download observations now
@@ -1517,7 +1517,7 @@ remain historical evidence for their recorded sources. They are not mutation
 proof for this changed server policy. Current tests retain #1968's current-turn
 identity checks, queued-history cases and every final product assertion.
 
-The [slot-completion evidence](evidence/test-wait-continuity-slot-completion.json)
+The [slot-completion evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-continuity-slot-completion.json)
 records five native commands at source `1b2a2e81`. Only the two newer-turn
 snapshot preparations replace their fixed 500 ms window and following two
 frames. The original non-streaming UI predicate remains; a fresh native idle
@@ -1575,7 +1575,7 @@ later observation windows are unchanged.
 
 ## Continuity newer-turn preparation
 
-The [preparation evidence](evidence/test-wait-continuity-preparation.json)
+The [preparation evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-continuity-preparation.json)
 records a subsequent, narrow change at source `65d05a55`: the two newer-turn
 preparations await their actual resync response before the existing finite-render
 helper. At that recorded source, all three released-history negative windows
@@ -1642,7 +1642,7 @@ whole-file/whole-CI saving or justified minimum for the remaining native windows
 
 ## Continuity snapshot recovery preparation
 
-The [recovery evidence](evidence/test-wait-continuity-recovery.json) records the
+The [recovery evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-continuity-recovery.json) records the
 three held-snapshot recoveries at source `44d2aab6`. They await acknowledgement
 of the current draft edit, admission of the actual current-socket resume and
 connect-snapshot reads to their held backend gate, and finite rendering. At that
@@ -1692,7 +1692,7 @@ minimum for the remaining native windows.
 
 ## Continuity snapshot drop preparation
 
-The [drop evidence](evidence/test-wait-continuity-drop.json) records a narrow
+The [drop evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-continuity-drop.json) records a narrow
 change at source `7e5bfa2a`: three snapshot drop preparations use the existing
 finite-render helper after the original native offline, status and visible-banner
 checkpoints. Scene drop observations remain unchanged, as do all three snapshot
@@ -1740,7 +1740,7 @@ whole-CI gain is established.
 
 ## Rejected snapshot selection observer
 
-The [fifth study](evidence/test-wait-continuity-selection-completion.json)
+The [fifth study](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-continuity-selection-completion.json)
 remains immutable historical evidence for candidate `18451a1a`. The 2026-10-15
 complexity review withdrew that implementation from PR #1961. At withdrawal, the
 runtime test and fixture returned byte-for-byte to `d7b10393`, retaining the first four
@@ -1782,7 +1782,7 @@ global quiescence either.
 
 ## Receipt watchdog registration and native completion
 
-The [receipt watchdog evidence](evidence/test-wait-answer-receipt-watchdog.json)
+The [receipt watchdog evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-answer-receipt-watchdog.json)
 records a source-frozen study at `c9522333`. The lost-receipt case still answers
 through the real browser UI, drops the first actual host receipt, observes the
 original Awaiting and Answered states, and requires one backend settlement.
@@ -1853,7 +1853,7 @@ and the new mandatory fixture build are outside this historical timing pair.
 
 ## Renderer phase scheduling with browser doubles
 
-The [phase-clock evidence](evidence/test-wait-renderer-phase-clock.json) records
+The [phase-clock evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-renderer-phase-clock.json) records
 #1947's paired study on base `4e4a663f`, using Bun 1.4.2 on one shared Linux
 host. Production renderer/semaphore bytes are identical in both arms. The
 all-double policy fixture retains its original 15 cases and 82 expectations,
@@ -1906,7 +1906,7 @@ restored before the passing paired candidate run.
 
 ## Expanded replay-card preparation
 
-The [replay-card evidence](evidence/test-wait-replay-card-readiness.json) records
+The [replay-card evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-replay-card-readiness.json) records
 #1948 at source `11655e165`. All sixteen finished/live, split-run/text, width and
 theme cells remain. The separate two-cell suffix body, transient-removal
 observer, native painted frames, geometry, scroll, focus and no-send proof are
@@ -1960,7 +1960,7 @@ caches and the lockfile are unchanged.
 
 ## Cold-capture Record readiness
 
-The [cold-capture receipt](evidence/test-wait-cold-capture-readiness.json)
+The [cold-capture receipt](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/test-wait-cold-capture-readiness.json)
 attributes the original command to `abe5086df48883bc270a36edb127b05519398332`
 and records the candidate command hash, exact control diffs and native logs.
 Storage recovery enables the Record control; the earlier locked-inventory

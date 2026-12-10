@@ -89,7 +89,9 @@ const CALLS: PlannedCall[] = [
 
 function sse(events: unknown[]): Response {
   const body = events
-    .map((event) => `event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .map(
+      (event) => `event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`,
+    )
     .join("");
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
@@ -112,7 +114,11 @@ function reply(block: unknown, stopReason: string, delta?: unknown): Response {
     { type: "content_block_start", index: 0, content_block: block },
     ...(delta ? [{ type: "content_block_delta", index: 0, delta }] : []),
     { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 1 } },
+    {
+      type: "message_delta",
+      delta: { stop_reason: stopReason, stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
     { type: "message_stop" },
   ]);
 }
@@ -131,7 +137,8 @@ beforeAll(() => {
       const names = (body.tools ?? []).map((t) => t.name);
       const next = pending[0];
       // Side requests (titles, summaries) offer no tools; answer them plainly.
-      if (!next || !names.includes(next.name)) return reply({ type: "text", text: "" }, "end_turn", { type: "text_delta", text: "ok" });
+      if (!next || !names.includes(next.name))
+        return reply({ type: "text", text: "" }, "end_turn", { type: "text_delta", text: "ok" });
       offered.push(names);
       pending.shift();
       return reply({ type: "tool_use", id: next.id, name: next.name, input: {} }, "tool_use", {
@@ -209,7 +216,12 @@ test("each ask tool hands the bridge the tool_use id the model sent", async () =
   // about ids it delivered, not about calls that never happened.
   expect(resultSubtype).toBe("success");
   expect(toolUses).toEqual(CALLS.map((c) => c.id));
-  expect(seen.map((s) => s.tool)).toEqual(["ask_user", "ask_user_list", "ask_user_rank", "ask_user_form"]);
+  expect(seen.map((s) => s.tool)).toEqual([
+    "ask_user",
+    "ask_user_list",
+    "ask_user_rank",
+    "ask_user_form",
+  ]);
   expect(seen.map((s) => s.requestId)).toEqual(CALLS.map((c) => c.id));
 }, 60_000);
 

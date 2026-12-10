@@ -38,15 +38,33 @@ export function GitHubRef(p: GitHubRefProps) {
   if (p.title !== undefined) {
     return (
       <div
-        style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "2px 8px", padding: "6px 10px", borderRadius: 8, border: `1px solid ${color.line}`, minWidth: 0 }}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "2px 8px",
+          padding: "6px 10px",
+          borderRadius: 8,
+          border: `1px solid ${color.line}`,
+          minWidth: 0,
+        }}
         data-github-ref=""
       >
-        {p.state && p.kind ? <GitHubStateChip state={p.state} kind={p.kind} variant="inline" /> : null}
+        {p.state && p.kind ? (
+          <GitHubStateChip state={p.state} kind={p.kind} variant="inline" />
+        ) : null}
         <span style={META}>
           <Field>{p.repo}</Field>
           {p.number ? ` #${p.number}` : ""}
         </span>
-        <span style={{ font: `500 12.5px/1.4 ${font.body}`, color: color.ink, minWidth: 0, flex: "1 1 10em" }}>
+        <span
+          style={{
+            font: `500 12.5px/1.4 ${font.body}`,
+            color: color.ink,
+            minWidth: 0,
+            flex: "1 1 10em",
+          }}
+        >
           <Field>{p.title}</Field>
         </span>
         <GitHubLink href={href} name={text} />
@@ -55,7 +73,11 @@ export function GitHubRef(p: GitHubRefProps) {
   }
   return (
     <>
-      <span style={{ ...META, minWidth: 0 }} data-github-ref="" {...(kind ? {} : { "data-github-ref-kind": "unknown" })}>
+      <span
+        style={{ ...META, minWidth: 0 }}
+        data-github-ref=""
+        {...(kind ? {} : { "data-github-ref-kind": "unknown" })}
+      >
         {kind ? `${kind} · ` : null}
         <Field>{p.repo}</Field>
         {p.number ? ` #${p.number}` : ""}

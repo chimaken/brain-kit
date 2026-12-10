@@ -4,8 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { captureSurface } from "../../scripts/capture-turn-surface.js";
-import { observedSkills } from "../../scripts/turn-surface-skills.js";
+import { captureSurface } from "../../scripts/measure/capture-turn-surface.js";
+import { observedSkills } from "../../scripts/measure/turn-surface-skills.js";
 import { requireWorkerHostAsync } from "../../packages/host-runtime/src/server/worker-launcher.js";
 
 const networkInterfaces = readFileSync("/proc/net/dev", "utf8").trim().split("\n").slice(2).map(line => line.split(":")[0]!.trim());

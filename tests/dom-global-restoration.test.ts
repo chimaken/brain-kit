@@ -9,7 +9,15 @@ const files = [
   "packages/ui-react/tests/asr-deepgram.test.ts",
   "packages/ui-kit/tests/ghost-text.test.tsx",
 ];
-const keys = ["window", "document", "navigator", "HTMLElement", "IS_REACT_ACT_ENVIRONMENT", "WebSocket", "MediaRecorder"];
+const keys = [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "IS_REACT_ACT_ENVIRONMENT",
+  "WebSocket",
+  "MediaRecorder",
+];
 
 // Run the actual ordered suites with native, absent and readonly descriptors.
 // The receipt compares values/getters by identity inside the same child.
@@ -18,7 +26,9 @@ for (const initial of ["native", "absent", "readonly"] as const) {
     const scratch = await mkdtemp(resolve(tmpdir(), "odysseus-dom-descriptors-"));
     try {
       const preload = resolve(scratch, "descriptors.ts");
-      await writeFile(preload, `
+      await writeFile(
+        preload,
+        `
 import { afterAll } from "bun:test";
 const keys = ${JSON.stringify(keys)};
 const initial = ${JSON.stringify(initial)};
@@ -36,18 +46,29 @@ afterAll(() => {
   });
   console.log("DOM_DESCRIPTOR_RECEIPT " + JSON.stringify(restored));
 });
-`);
+`,
+      );
       const child = Bun.spawn([process.execPath, "run", "test", "--preload", preload, ...files], {
-        cwd: root, stdout: "pipe", stderr: "pipe",
+        cwd: root,
+        stdout: "pipe",
+        stderr: "pipe",
       });
       const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
       ]);
       expect(exitCode, stdout + stderr).toBe(0);
-      expect(stderr).toMatch(/\b68 pass\b/);
-      const receipts = stdout.split("\n").filter(line => line.startsWith("DOM_DESCRIPTOR_RECEIPT "));
+      expect(stderr).toMatch(/\b73 pass\b/);
+      const receipts = stdout
+        .split("\n")
+        .filter((line) => line.startsWith("DOM_DESCRIPTOR_RECEIPT "));
       expect(receipts).toHaveLength(1);
-      expect(JSON.parse(receipts[0]!.slice("DOM_DESCRIPTOR_RECEIPT ".length))).toEqual(keys.map(key => ({ key, equal: true })));
-    } finally { await rm(scratch, { recursive: true, force: true }); }
+      expect(JSON.parse(receipts[0]!.slice("DOM_DESCRIPTOR_RECEIPT ".length))).toEqual(
+        keys.map((key) => ({ key, equal: true })),
+      );
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
   }, 30_000);
 }

@@ -107,7 +107,12 @@ export function ApprovalCard(p: ApprovalCardProps) {
     color: color.ink,
     flexWrap: p.wrapHeader ? "wrap" : undefined,
   };
-  const toolStyle: CSSProperties = { flex: p.wrapHeader ? "0 1 auto" : "none", minWidth: 0, overflowWrap: "anywhere", fontWeight: 600 };
+  const toolStyle: CSSProperties = {
+    flex: p.wrapHeader ? "0 1 auto" : "none",
+    minWidth: 0,
+    overflowWrap: "anywhere",
+    fontWeight: 600,
+  };
   const targetStyle: CSSProperties = {
     flex: p.wrapHeader ? "1 1 140px" : 1,
     minWidth: 0,
@@ -127,16 +132,30 @@ export function ApprovalCard(p: ApprovalCardProps) {
     font: `400 10.5px/1.5 ${font.mono}`,
     color: accent.gold.ink,
   };
-  const actions: CSSProperties = { display: "flex", gap: 8, flexWrap: p.wrapActions ? "wrap" : undefined };
+  const actions: CSSProperties = {
+    display: "flex",
+    gap: 8,
+    flexWrap: p.wrapActions ? "wrap" : undefined,
+  };
   /** Allow takes the remaining width; Deny is content-sized with the floor.
    * `width: auto` because `Button`'s block default would otherwise claim the
    * whole row. The row's default `align-items: stretch` gives Allow Deny's
    * height, so the floor levels both. */
-  const allowMount: CSSProperties = { flex: p.wrapActions ? "1 1 160px" : "1 1 auto", minWidth: 0, width: "auto", minHeight: p.wrapActions ? 44 : undefined };
+  const allowMount: CSSProperties = {
+    flex: p.wrapActions ? "1 1 160px" : "1 1 auto",
+    minWidth: 0,
+    width: "auto",
+    minHeight: p.wrapActions ? 44 : undefined,
+  };
   const denyMount: CSSProperties = { flex: "0 0 auto", minWidth: 96, minHeight: 44, width: "auto" };
-  const alwaysNoteStyle: CSSProperties = { marginTop: 5, font: `400 11px/1.5 ${font.body}`, color: color.inkMute };
+  const alwaysNoteStyle: CSSProperties = {
+    marginTop: 5,
+    font: `400 11px/1.5 ${font.body}`,
+    color: color.inkMute,
+  };
 
-  const diff = p.diff ?? "- seats: 40\n+ seats: 24\n- format: talk (45 min)\n+ format: workshop (90 min)";
+  const diff =
+    p.diff ?? "- seats: 40\n+ seats: 24\n- format: talk (45 min)\n+ format: workshop (90 min)";
   const risk = p.risk ?? "overwrites a field referenced by 2 other docs";
 
   return (
@@ -149,7 +168,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
           <Chip label={p.badge || "Approval needed"} tone="amber" variant="soft" mono={false} />
         </span>
       </div>
-      {p.top ? <div style={topWrap} data-kit-approval-top="">{p.top}</div> : null}
+      {p.top ? (
+        <div style={topWrap} data-kit-approval-top="">
+          {p.top}
+        </div>
+      ) : null}
       {diff ? (
         <div style={diffWrap}>
           <DiffBlock text={diff} variant="inset" />
@@ -165,7 +188,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
       <div style={actions} data-kit-approval-actions>
         <Button
           label={`${p.allowLabel || "Allow"}${p.shortcuts?.allow ? ` ${p.shortcuts.allow}` : ""}`}
-          ariaLabel={p.shortcuts ? [p.allowLabel || "Allow", p.allowEffect].filter(Boolean).join(", ") : undefined}
+          ariaLabel={
+            p.shortcuts
+              ? [p.allowLabel || "Allow", p.allowEffect].filter(Boolean).join(", ")
+              : undefined
+          }
           tone="primary"
           size="md"
           center
@@ -173,13 +200,32 @@ export function ApprovalCard(p: ApprovalCardProps) {
           style={allowMount}
           onClick={p.onAllow}
         />
-        <Button label={`${p.denyLabel || "Deny"}${p.shortcuts ? ` ${p.shortcuts.deny}` : ""}`} ariaLabel={p.shortcuts ? p.denyLabel || "Deny" : undefined} tone="danger" size="md" center style={denyMount} onClick={p.onDeny} />
+        <Button
+          label={`${p.denyLabel || "Deny"}${p.shortcuts ? ` ${p.shortcuts.deny}` : ""}`}
+          ariaLabel={p.shortcuts ? p.denyLabel || "Deny" : undefined}
+          tone="danger"
+          size="md"
+          center
+          style={denyMount}
+          onClick={p.onDeny}
+        />
       </div>
       {p.onAlwaysAllow ? (
         <div style={{ marginTop: 8 }} data-kit-approval-always="">
-          <Button label={p.alwaysLabel || "Always allow"} effect="write_policy" tone="quiet" size="md" center
-            style={{ minHeight: 44 }} onClick={p.onAlwaysAllow} />
-          {p.alwaysNote ? <div style={alwaysNoteStyle} data-kit-approval-always-note="">{p.alwaysNote}</div> : null}
+          <Button
+            label={p.alwaysLabel || "Always allow"}
+            effect="write_policy"
+            tone="quiet"
+            size="md"
+            center
+            style={{ minHeight: 44 }}
+            onClick={p.onAlwaysAllow}
+          />
+          {p.alwaysNote ? (
+            <div style={alwaysNoteStyle} data-kit-approval-always-note="">
+              {p.alwaysNote}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

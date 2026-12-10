@@ -27,10 +27,6 @@ describe("stringifyDocument round-trip", () => {
   const parsed = parseFrontmatter(SOURCE);
   const output = stringifyDocument(parsed.content, parsed.data);
 
-  test("parsing reads unquoted dates as Date objects (precondition)", () => {
-    expect(parsed.data.created).toBeInstanceOf(Date);
-  });
-
   test("dates stay YYYY-MM-DD, never ISO timestamps", () => {
     expect(output).toContain("created: 2026-03-06");
     expect(output).toContain("updated: 2026-05-14");

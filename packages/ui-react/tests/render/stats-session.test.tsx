@@ -3,7 +3,8 @@
 // again from replayed history, and marked on screen when it is not kept.
 // The root talks to a fake socket, so what is asserted is the frames this
 // client actually sent and the store they left behind.
-import { unregisterStatsSessionDom } from "./stats-session-dom.js";
+import { registerStatsSessionDom, unregisterStatsSessionDom } from "./stats-session-dom.js";
+registerStatsSessionDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";
@@ -82,46 +83,103 @@ function sentFrames(socket: FakeSocket): ClientMessage[] {
 function draw(root: BrainUiRoot, message: ChatMessage) {
   return render(
     <BrainUiProvider root={root}>
-      <MessageBubble message={message} onToolApproval={() => {}} onAskUserSubmit={() => {}} onAskUserCancel={() => {}} onAskUserListSubmit={() => {}} />
-    </BrainUiProvider>
+      <MessageBubble
+        message={message}
+        onToolApproval={() => {}}
+        onAskUserSubmit={() => {}}
+        onAskUserCancel={() => {}}
+        onAskUserListSubmit={() => {}}
+      />
+    </BrainUiProvider>,
   ).container;
 }
 
-test("an outside connection lease reconnects after warm auth restoration",async()=>{
- const root=statsRoot();
- try {
-  root.localWork={snapshotNow:async()=>{},lock(){},resume:async()=>true,dispose(){}} as LocalWork;
-  root.stores.connection.getState().setVpnStatus("connected","odysseus-key");
-  const release=root.connection.connect(); const first=FakeSocket.instances.at(-1)!; first.open();
-  const count=FakeSocket.instances.length;
-  await root.authLock.expire(); root.authLock.dropContext();
-  expect(first.readyState,"the outside owner's old socket is closed").toBe(3);
-  expect(await root.authLock.signedIn("odysseus-key")).toBe(true); await Promise.resolve();
-  expect(FakeSocket.instances.length,"surviving connection owner gets a replacement socket").toBe(count+1);
-  const second=FakeSocket.instances.at(-1)!; expect(second).not.toBe(first); second.open();
-  expect(root.stores.connection.getState().wsStatus).toBe("connected");
-  release(); expect(second.readyState,"one release still closes the one outside lease").toBe(3);
- } finally {root.dispose();}
+test("an outside connection lease reconnects after warm auth restoration", async () => {
+  const root = statsRoot();
+  try {
+    root.localWork = {
+      snapshotNow: async () => {},
+      lock() {},
+      resume: async () => true,
+      dispose() {},
+    } as LocalWork;
+    root.stores.connection.getState().setVpnStatus("connected", "odysseus-key");
+    const release = root.connection.connect();
+    const first = FakeSocket.instances.at(-1)!;
+    first.open();
+    const count = FakeSocket.instances.length;
+    await root.authLock.expire();
+    root.authLock.dropContext();
+    expect(first.readyState, "the outside owner's old socket is closed").toBe(3);
+    expect(await root.authLock.signedIn("odysseus-key")).toBe(true);
+    await Promise.resolve();
+    expect(
+      FakeSocket.instances.length,
+      "surviving connection owner gets a replacement socket",
+    ).toBe(count + 1);
+    const second = FakeSocket.instances.at(-1)!;
+    expect(second).not.toBe(first);
+    second.open();
+    expect(root.stores.connection.getState().wsStatus).toBe("connected");
+    release();
+    expect(second.readyState, "one release still closes the one outside lease").toBe(3);
+  } finally {
+    root.dispose();
+  }
 });
 
-test("a stats operation spanning lock and restore cannot publish old figures or finish the new reply",async()=>{
- const root=statsRoot(); let release!:()=>void;
- const gate=new Promise<void>(yes=>release=yes); let corpusRead=false;
- Object.assign(root.api,{brainStats:async()=>{corpusRead=true;return corpusStats();},brainStatsHistory:async()=>({dates:[]}),status:async()=>{await gate;throw new Error("old read interrupted");}});
- try {
-  root.localWork={snapshotNow:async()=>{},lock(){},resume:async()=>true,dispose(){}} as LocalWork;
-  root.stores.connection.getState().setVpnStatus("connected","odysseus-key");
-  root.stores.chat.getState().setActiveSession("odysseus-ithaca");
-  const pending=runStats(root,"odysseus-ithaca"); await Promise.resolve();
-  expect(corpusRead,"the old corpus figures already arrived").toBe(true);
-  await root.authLock.expire(); root.authLock.dropContext(); expect(await root.authLock.signedIn("odysseus-key")).toBe(true);
-  const chat=root.stores.chat.getState(); chat.setActiveSession("odysseus-ithaca"); chat.startAssistantMessage("odysseus-ithaca"); chat.appendText("odysseus-ithaca","Nestor counts the ships");
-  release(); await pending;
-  const reply=root.stores.chat.getState().buffers["odysseus-ithaca"]!.messages.at(-1)!;
-  expect(reply.statsAnswer,"old composite stats cannot publish after warm restore").toBeUndefined();
-  expect(reply.localExchange).toBeUndefined(); expect(reply.content).toBe("Nestor counts the ships");
-  expect(root.stores.chat.getState().buffers["odysseus-ithaca"]!.isStreaming,"old finally cannot finish the new reply").toBe(true);
- } finally {release();root.dispose();}
+test("a stats operation spanning lock and restore cannot publish old figures or finish the new reply", async () => {
+  const root = statsRoot();
+  let release!: () => void;
+  const gate = new Promise<void>((yes) => (release = yes));
+  let corpusRead = false;
+  Object.assign(root.api, {
+    brainStats: async () => {
+      corpusRead = true;
+      return corpusStats();
+    },
+    brainStatsHistory: async () => ({ dates: [] }),
+    status: async () => {
+      await gate;
+      throw new Error("old read interrupted");
+    },
+  });
+  try {
+    root.localWork = {
+      snapshotNow: async () => {},
+      lock() {},
+      resume: async () => true,
+      dispose() {},
+    } as LocalWork;
+    root.stores.connection.getState().setVpnStatus("connected", "odysseus-key");
+    root.stores.chat.getState().setActiveSession("odysseus-ithaca");
+    const pending = runStats(root, "odysseus-ithaca");
+    await Promise.resolve();
+    expect(corpusRead, "the old corpus figures already arrived").toBe(true);
+    await root.authLock.expire();
+    root.authLock.dropContext();
+    expect(await root.authLock.signedIn("odysseus-key")).toBe(true);
+    const chat = root.stores.chat.getState();
+    chat.setActiveSession("odysseus-ithaca");
+    chat.startAssistantMessage("odysseus-ithaca");
+    chat.appendText("odysseus-ithaca", "Nestor counts the ships");
+    release();
+    await pending;
+    const reply = root.stores.chat.getState().buffers["odysseus-ithaca"]!.messages.at(-1)!;
+    expect(
+      reply.statsAnswer,
+      "old composite stats cannot publish after warm restore",
+    ).toBeUndefined();
+    expect(reply.localExchange).toBeUndefined();
+    expect(reply.content).toBe("Nestor counts the ships");
+    expect(
+      root.stores.chat.getState().buffers["odysseus-ithaca"]!.isStreaming,
+      "old finally cannot finish the new reply",
+    ).toBe(true);
+  } finally {
+    release();
+    root.dispose();
+  }
 });
 
 describe("/stats in a draft conversation", () => {
@@ -139,20 +197,31 @@ describe("/stats in a draft conversation", () => {
       chat.addUserMessage(null, "Why so many orphans?", "typed");
       chat.startAssistantMessage(null);
       const draftId = chat.startDraftTurn();
-      expect(root.connection.send({ type: "chat_message", text: "Why so many orphans?", draftId })).toBe(true);
+      expect(
+        root.connection.send({ type: "chat_message", text: "Why so many orphans?", draftId }),
+      ).toBe(true);
 
       const message = sentFrames(socket).find((frame) => frame.type === "chat_message");
       if (message?.type !== "chat_message") throw new Error("no chat_message sent");
       expect(message.localExchanges).toHaveLength(1);
       const [exchange] = message.localExchanges!;
-      expect(exchange).toMatchObject({ id: answered.localExchange!.id, command: "stats", prompt: "Stats" });
+      expect(exchange).toMatchObject({
+        id: answered.localExchange!.id,
+        command: "stats",
+        prompt: "Stats",
+      });
       // The agent gets the figures the reader was shown, as text.
       expect(exchange!.context).toContain("3,118");
       expect(exchange!.answer).toEqual(answered.statsAnswer);
 
       act(() => {
         socket.deliver({ type: "session_info", sessionId: "s1", isNew: true, draftId });
-        socket.deliver({ type: "local_exchange_result", sessionId: "s1", exchangeId: exchange!.id, saved: true });
+        socket.deliver({
+          type: "local_exchange_result",
+          sessionId: "s1",
+          exchangeId: exchange!.id,
+          saved: true,
+        });
       });
       const session = root.stores.chat.getState().buffers.s1!;
       expect(session.messages.map((m) => [m.role, m.content])).toEqual([
@@ -178,15 +247,27 @@ describe("/stats in an existing session", () => {
       const socket = connected(root);
       root.stores.chat.getState().setActiveSession("s1");
       // Its history is here: nothing is recorded into a session still restoring (#1328).
-      act(() => { socket.deliver({ type: "session_history", sessionId: "s1", messages: [] }); socket.deliver({ type: "status", sessionId: "s1", status: "idle" }); });
+      act(() => {
+        socket.deliver({ type: "session_history", sessionId: "s1", messages: [] });
+        socket.deliver({ type: "status", sessionId: "s1", status: "idle" });
+      });
       await runStats(root, "s1");
       const frame = sentFrames(socket).find((f) => f.type === "local_exchange");
       if (frame?.type !== "local_exchange") throw new Error("no local_exchange sent");
       expect(frame.sessionId).toBe("s1");
       expect(frame.exchange.context).toContain("3,118");
-      expect(root.stores.chat.getState().buffers.s1!.messages.at(-1)!.localExchange?.saved).toBe("pending");
+      expect(root.stores.chat.getState().buffers.s1!.messages.at(-1)!.localExchange?.saved).toBe(
+        "pending",
+      );
 
-      act(() => socket.deliver({ type: "local_exchange_result", sessionId: "s1", exchangeId: frame.exchange.id, saved: true }));
+      act(() =>
+        socket.deliver({
+          type: "local_exchange_result",
+          sessionId: "s1",
+          exchangeId: frame.exchange.id,
+          saved: true,
+        }),
+      );
       const message = root.stores.chat.getState().buffers.s1!.messages.at(-1)!;
       expect(message.localExchange?.saved).toBe("saved");
       expect(draw(root, message).querySelector("[data-local-exchange-unsaved]")).toBeNull();
@@ -219,7 +300,10 @@ describe("/stats in an existing session", () => {
       const socket = connected(root);
       root.stores.chat.getState().setActiveSession("s1");
       // Its history is here: nothing is recorded into a session still restoring (#1328).
-      act(() => { socket.deliver({ type: "session_history", sessionId: "s1", messages: [] }); socket.deliver({ type: "status", sessionId: "s1", status: "idle" }); });
+      act(() => {
+        socket.deliver({ type: "session_history", sessionId: "s1", messages: [] });
+        socket.deliver({ type: "status", sessionId: "s1", status: "idle" });
+      });
       await runStats(root, "s1");
       const frame = sentFrames(socket).find((f) => f.type === "local_exchange");
       if (frame?.type !== "local_exchange") throw new Error("no local_exchange sent");
@@ -230,7 +314,7 @@ describe("/stats in an existing session", () => {
           exchangeId: frame.exchange.id,
           saved: false,
           reason: "The server could not store it.",
-        })
+        }),
       );
       const message = root.stores.chat.getState().buffers.s1!.messages.at(-1)!;
       const note = draw(root, message).querySelector("[data-local-exchange-unsaved]");
@@ -248,7 +332,10 @@ describe("a replayed /stats exchange", () => {
       const socket = connected(root);
       root.stores.chat.getState().setActiveSession("s1");
       // Its history is here: nothing is recorded into a session still restoring (#1328).
-      act(() => { socket.deliver({ type: "session_history", sessionId: "s1", messages: [] }); socket.deliver({ type: "status", sessionId: "s1", status: "idle" }); });
+      act(() => {
+        socket.deliver({ type: "session_history", sessionId: "s1", messages: [] });
+        socket.deliver({ type: "status", sessionId: "s1", status: "idle" });
+      });
       await runStats(root, "s1");
       const live = root.stores.chat.getState().buffers.s1!.messages.at(-1)!;
       const messages: SessionHistoryMessage[] = [
@@ -269,7 +356,9 @@ describe("a replayed /stats exchange", () => {
       expect(replayed[1]!.statsAnswer).toEqual(live.statsAnswer);
       expect(replayed[1]!.localExchange?.saved).toBe("saved");
       const drawn = draw(root, replayed[1]!);
-      const kinds = [...drawn.querySelectorAll("[data-stats-section]")].map((el) => el.getAttribute("data-stats-section"));
+      const kinds = [...drawn.querySelectorAll("[data-stats-section]")].map((el) =>
+        el.getAttribute("data-stats-section"),
+      );
       expect(kinds).toEqual(live.statsAnswer!.map((section) => section.kind));
       expect(kinds.length).toBeGreaterThan(0);
     } finally {
@@ -287,15 +376,24 @@ describe("a replayed /stats exchange", () => {
           type: "session_history",
           sessionId: "s1",
           messages: [
-            { role: "assistant", content: "", toolCalls: [], localAnswer: { exchangeId: "x1", command: "stats", answer: "nope" } },
             {
               role: "assistant",
               content: "",
               toolCalls: [],
-              localAnswer: { exchangeId: "x2", command: "stats", answer: [{ kind: "tiles" }, { kind: "unknown" }] },
+              localAnswer: { exchangeId: "x1", command: "stats", answer: "nope" },
+            },
+            {
+              role: "assistant",
+              content: "",
+              toolCalls: [],
+              localAnswer: {
+                exchangeId: "x2",
+                command: "stats",
+                answer: [{ kind: "tiles" }, { kind: "unknown" }],
+              },
             },
           ],
-        })
+        }),
       );
       const [unreadable, partial] = root.stores.chat.getState().buffers.s1!.messages;
       expect(unreadable!.statsAnswer).toBeUndefined();

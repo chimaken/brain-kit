@@ -8,7 +8,7 @@
  * on an error, not for availability or quality. Naming one explicitly gets a
  * migration error instead of a silent substitute.
  */
-export const RETIRED_MODELS: Readonly<Record<string, string>> = {
+const RETIRED_MODELS: Readonly<Record<string, string>> = {
   "gpt-image-2": "gpt-image-2.6-sunburst",
   "gpt-image-1.5": "gpt-image-2.6-sunburst",
 };

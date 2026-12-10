@@ -16,11 +16,7 @@ export function FileViewerRaw({ content, fileName }: { content: string; fileName
           />
           Wrap
         </label>
-        <CopyButton
-          label="Copy file content"
-          showLabel
-          getText={() => content}
-        />
+        <CopyButton label="Copy file content" showLabel getText={() => content} />
       </div>
       <pre
         className={

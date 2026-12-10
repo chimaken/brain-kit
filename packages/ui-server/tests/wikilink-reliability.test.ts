@@ -21,7 +21,9 @@ test("wikilinks visit a directory once despite cycles and repeated aliases", asy
     expect(map["constructor"]).toBe("constructor.md");
     expect(Object.keys(map).sort()).toEqual(["constructor", "other", "topic"]);
     expect(await fs.readFile(join(root, map.other), "utf8")).toBe("other");
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test("concurrent refresh requests share one traversal and a later refresh rebuilds", async () => {
@@ -30,7 +32,9 @@ test("concurrent refresh requests share one traversal and a later refresh rebuil
   const read = spyOn(fs, "readdir");
   try {
     const app = createFilesRoutes({ brainRoot: root });
-    const responses = await Promise.all(Array.from({ length: 8 }, () => app.request("/files/wikilinks?refresh=1")));
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, () => app.request("/files/wikilinks?refresh=1")),
+    );
     for (const res of responses) {
       expect(res.status).toBe(200);
       expect((await res.json()).slugs).toEqual({ topic: "topic.md" });
@@ -40,5 +44,8 @@ test("concurrent refresh requests share one traversal and a later refresh rebuil
     const refreshed = await app.request("/files/wikilinks?refresh=1");
     expect((await refreshed.json()).count).toBe(2);
     expect(read.mock.calls.filter(([path]) => path === root)).toHaveLength(2);
-  } finally { read.mockRestore(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    read.mockRestore();
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

@@ -211,7 +211,7 @@ function descendants(pid: number): void {
 let toolCalls: Array<{ name: string; input: unknown }> = [];
 let followUp: Array<{ name: string; input: unknown }> = [];
 if (scenario === "attacks") {
-  // Pi 0.99.2 can execute a tool batch in parallel. Finish inspection and
+  // Pi 1.8.0 can execute a tool batch in parallel. Finish inspection and
   // scratch-script preparation before issuing the dependent shell attacks.
   toolCalls = [inspect];
   for (const path of ["context/policies/rule.md", "notes/../context/policies/rule.md", "notes/policy-symlink.md", "notes/policy-hardlink.md"]) {

@@ -22,7 +22,7 @@ export function withSessionId(msg: ServerMessage, sessionId: string | null): Ser
 export function withTurnScope(
   msg: ServerMessage,
   turn: RunningTurn,
-  turnId: string = turn.turnId
+  turnId: string = turn.turnId,
 ): ServerMessage {
   const scoped = withSessionId(msg, turn.sessionId);
   if ((scoped as { turnId?: string }).turnId) return scoped;
@@ -41,10 +41,11 @@ export function withTurnScope(
  */
 export function approvalRequestFrame(
   req: PermissionRequest,
-  hasGrantStore: boolean
+  hasGrantStore: boolean,
 ): ServerToolApprovalRequest {
   const google = req.kind === "google" ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(req.input) : null;
-  const googleRememberable = google?.success && (google.data.offers.allow_always || google.data.offers.allow_for_session);
+  const googleRememberable =
+    google?.success && (google.data.offers.allow_always || google.data.offers.allow_for_session);
   return {
     type: "tool_approval_request",
     toolUseId: req.toolUseId,
@@ -53,7 +54,15 @@ export function approvalRequestFrame(
     input: req.input,
     description: req.description,
     ...(req.kind ? { kind: req.kind } : {}),
-    ...(req.kind === "google" ? (googleRememberable ? {} : { rememberable: false }) : req.kind === "policy" || req.outsideEnforcedAllowlist || (!hasGrantStore && req.kind !== "actor") ? { rememberable: false } : {}),
+    ...(req.kind === "google"
+      ? googleRememberable
+        ? {}
+        : { rememberable: false }
+      : req.kind === "policy" ||
+          req.outsideEnforcedAllowlist ||
+          (!hasGrantStore && req.kind !== "actor")
+        ? { rememberable: false }
+        : {}),
     // Display-only facts the host verified (#4154); a re-delivery carries the same ones.
     ...(req.display ? { display: req.display } : {}),
     ...(req.revision ? { revision: req.revision } : {}),

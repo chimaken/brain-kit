@@ -17,7 +17,11 @@ import type {
 } from "@schlessera/brain-ui-sdk";
 import { subscriptionAuthAction } from "@schlessera/brain-ui-sdk";
 import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
-import { listArchivedSessions, restoreArchivedSession, transcriptPaths } from "./transcript-archive.js";
+import {
+  listArchivedSessions,
+  restoreArchivedSession,
+  transcriptPaths,
+} from "./transcript-archive.js";
 import { isSessionId } from "./worker-state.js";
 import { hostRefusal } from "./host-refusal.js";
 import { usageLimitText } from "./usage-limit.js";
@@ -47,8 +51,7 @@ export interface History {
 
 export function createHistory(deps: HistoryDeps): History {
   const listSessionsFn = deps.listSessionsFn ?? sdkListSessions;
-  const getSessionMessagesFn =
-    deps.getSessionMessagesFn ?? sdkGetSessionMessages;
+  const getSessionMessagesFn = deps.getSessionMessagesFn ?? sdkGetSessionMessages;
   const dir = deps.brainPath;
 
   async function listSessions(): Promise<ChatSession[]> {
@@ -69,37 +72,58 @@ export function createHistory(deps: HistoryDeps): History {
 
     const live = humanSessions.map((s) => ({
       id: s.sessionId,
-      title: s.customTitle || s.summary || (s.firstPrompt ? stripHostContextFromTitle(s.firstPrompt) : null) || null,
+      title:
+        s.customTitle ||
+        s.summary ||
+        (s.firstPrompt ? stripHostContextFromTitle(s.firstPrompt) : null) ||
+        null,
       createdAt: s.createdAt || s.lastModified,
       lastActiveAt: s.lastModified,
       totalCostUsd: 0,
       numTurns: 0,
     }));
-    const ids = new Set(sdkSessions.map(s => s.sessionId));
+    const ids = new Set(sdkSessions.map((s) => s.sessionId));
     // Archive trouble degrades to the live list, as SDK trouble does above.
     let archived: ReturnType<typeof listArchivedSessions> = [];
-    try { archived = listArchivedSessions(deps); }
-    catch (error) { console.warn("Claude transcript archive listing failed", error); }
-    const listed = [...live, ...archived.filter(s => !ids.has(s.id)).map(s => ({
-      ...s, totalCostUsd: 0, numTurns: 0,
-    }))];
+    try {
+      archived = listArchivedSessions(deps);
+    } catch (error) {
+      console.warn("Claude transcript archive listing failed", error);
+    }
+    const listed = [
+      ...live,
+      ...archived
+        .filter((s) => !ids.has(s.id))
+        .map((s) => ({
+          ...s,
+          totalCostUsd: 0,
+          numTurns: 0,
+        })),
+    ];
     // After the awaits: a session retired while the SDK listed is not listed.
     return deps.retirement ? deps.retirement.filter(listed) : listed;
   }
 
-  async function getHistory(
-    sessionId: string
-  ): Promise<SessionHistoryMessage[]> {
+  async function getHistory(sessionId: string): Promise<SessionHistoryMessage[]> {
     // A retired chat reads as an unknown one, and its archive is never restored.
     if (deps.retirement?.isRetired(sessionId)) return [];
     // A removal waits for this read; the read never publishes what it found once retired.
-    const release = deps.retirement && isSessionId(sessionId) ? deps.retirement.hold(sessionId) : undefined;
+    const release =
+      deps.retirement && isSessionId(sessionId) ? deps.retirement.hold(sessionId) : undefined;
     try {
       if (isSessionId(sessionId)) restoreArchivedSession(sessionId, deps);
       const root = dirname(dirname(transcriptPaths(dir, deps.env).live));
-      const history = await buildSessionHistory(sessionId, getSessionMessagesFn, dir, deps.env, sessionReplay(root, dir, sessionId).texts());
+      const history = await buildSessionHistory(
+        sessionId,
+        getSessionMessagesFn,
+        dir,
+        deps.env,
+        sessionReplay(root, dir, sessionId).texts(),
+      );
       return deps.retirement?.isRetired(sessionId) ? [] : history;
-    } finally { release?.(); }
+    } finally {
+      release?.();
+    }
   }
 
   return { listSessions, getHistory };
@@ -117,7 +141,7 @@ export async function buildSessionHistory(
   getSessionMessagesFn: typeof sdkGetSessionMessages,
   dir: string,
   env?: Record<string, string | undefined>,
-  displayText: (id: string, part: number, text: string) => string = (_id, _part, text) => text
+  displayText: (id: string, part: number, text: string) => string = (_id, _part, text) => text,
 ): Promise<SessionHistoryMessage[]> {
   const history = await getSessionMessagesFn(sessionId, { dir });
   const taskNotices = taskNotificationMessages(dir, sessionId, env);
@@ -162,7 +186,10 @@ export async function buildSessionHistory(
         : typeof content === "string"
           ? content
           : "";
-      const text = (userText ??= context.userTexts())(String((entry as { uuid?: unknown }).uuid ?? ""), wire);
+      const text = (userText ??= context.userTexts())(
+        String((entry as { uuid?: unknown }).uuid ?? ""),
+        wire,
+      );
       const attachmentCount = Array.isArray(content)
         ? content.filter((b) => isBlock(b) && b.type === "image").length
         : 0;
@@ -213,7 +240,13 @@ export async function buildSessionHistory(
           // request says more than an unspecified notice.
           if (!last.failure && last.runtimeNotice?.cause !== "aborted") last.runtimeNotice = notice;
         } else {
-          messages.push({ role: "assistant", content: "", toolCalls: [], parts: [], runtimeNotice: notice });
+          messages.push({
+            role: "assistant",
+            content: "",
+            toolCalls: [],
+            parts: [],
+            runtimeNotice: notice,
+          });
         }
         continue;
       }
@@ -267,15 +300,11 @@ export async function buildSessionHistory(
       const last = messages[messages.length - 1];
       if (last?.role === "assistant") {
         if (text) last.content += (last.content ? "\n\n" : "") + text;
-        if (thinking)
-          last.thinking =
-            (last.thinking ? last.thinking + "\n\n" : "") + thinking;
+        if (thinking) last.thinking = (last.thinking ? last.thinking + "\n\n" : "") + thinking;
         const offset = last.toolCalls.length;
         last.parts = [
           ...(last.parts ?? []),
-          ...parts.map((p) =>
-            p.kind === "tool" ? { ...p, toolIndex: p.toolIndex + offset } : p
-          ),
+          ...parts.map((p) => (p.kind === "tool" ? { ...p, toolIndex: p.toolIndex + offset } : p)),
         ];
         last.toolCalls.push(...toolCalls);
       } else {
@@ -308,7 +337,9 @@ function isBlock(block: unknown): block is Record<string, unknown> {
 /** The entry's `message.content`, read without assuming either is an object. */
 function messageContent(entry: unknown): unknown {
   const message = (entry as { message?: unknown }).message;
-  return typeof message === "object" && message !== null ? (message as { content?: unknown }).content : undefined;
+  return typeof message === "object" && message !== null
+    ? (message as { content?: unknown }).content
+    : undefined;
 }
 
 /**
@@ -321,9 +352,15 @@ function messageContent(entry: unknown): unknown {
  */
 const API_ERROR_TEXTS: ReadonlyArray<{ pattern: RegExp; errorClass: string }> = [
   { pattern: /^Not logged in\b/, errorClass: FIRST_PARTY_FAILURE_CLASSES.authentication_failed },
-  { pattern: /^Failed to authenticate\b/, errorClass: FIRST_PARTY_FAILURE_CLASSES.authentication_failed },
+  {
+    pattern: /^Failed to authenticate\b/,
+    errorClass: FIRST_PARTY_FAILURE_CLASSES.authentication_failed,
+  },
   { pattern: /^Invalid API key\b/, errorClass: FIRST_PARTY_FAILURE_CLASSES.authentication_failed },
-  { pattern: /^Credit balance is too low\b/, errorClass: FIRST_PARTY_FAILURE_CLASSES.billing_error },
+  {
+    pattern: /^Credit balance is too low\b/,
+    errorClass: FIRST_PARTY_FAILURE_CLASSES.billing_error,
+  },
   { pattern: /^API Error\b/, errorClass: FIRST_PARTY_FAILURE_CLASSES.unknown },
 ];
 
@@ -352,7 +389,8 @@ const RUNTIME_NOTICES: ReadonlyArray<{ text: string; cause: RuntimeNotice["cause
 export function runtimeNotice(message: unknown, content: unknown[]): RuntimeNotice | null {
   if ((message as { model?: unknown } | null)?.model !== SYNTHETIC_MODEL) return null;
   const blocks = content as Array<{ type?: unknown; text?: unknown }>;
-  if (blocks.length === 0 || !blocks.every((block) => isBlock(block) && block.type === "text")) return null;
+  if (blocks.length === 0 || !blocks.every((block) => isBlock(block) && block.type === "text"))
+    return null;
   const text = blocks
     .map((block) => (typeof block.text === "string" ? block.text : ""))
     .join("")

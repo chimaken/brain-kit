@@ -6,8 +6,20 @@
  * a maintenance worker's own included, waited for a worker to speak.
  */
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { availableParallelism } from "node:os";
-import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -22,7 +34,9 @@ import { mkfifoShim } from "./helpers/mkfifo-shim.js";
 import { holdWorkPool } from "../../ui-sdk/tests/helpers/work-pool.js";
 
 const cleanups: (() => void)[] = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
 
 test("many idle worker outputs leave asynchronous file I/O free", async () => {
   // Comfortably more pending reads than any CPU-sized pool holds.
@@ -32,7 +46,8 @@ test("many idle worker outputs leave asynchronous file I/O free", async () => {
     cleanups.push(() => pipes.closeChild());
     if (i % 2) {
       const { stdout, stderr } = pipes.streams();
-      stdout.on("data", () => {}); stderr.on("data", () => {});
+      stdout.on("data", () => {});
+      stderr.on("data", () => {});
     } else {
       const ends = pipes.take();
       cleanups.push(() => closeSync(ends.stdin));
@@ -45,7 +60,7 @@ test("many idle worker outputs leave asynchronous file I/O free", async () => {
     await writeFile(join(dir, "harbor.md"), "Ithaca\n");
     return readFile(join(dir, "harbor.md"), "utf8");
   })();
-  const stalled = new Promise<string>(resolve => setTimeout(() => resolve("stalled"), 5_000));
+  const stalled = new Promise<string>((resolve) => setTimeout(() => resolve("stalled"), 5_000));
   expect(await Promise.race([io, stalled])).toBe("Ithaca\n");
 });
 
@@ -59,13 +74,19 @@ function ownedTmp() {
   return {
     /** FIFO directories left behind, and descriptors still open on anything below them. */
     remains: () => ({
-      directories: readdirSync(dir).filter(name => name.startsWith("brain-worker-")),
-      descriptors: readdirSync("/proc/self/fd").flatMap(fd => {
-        try { const target = readlinkSync(`/proc/self/fd/${fd}`); return target.startsWith(dir) ? [target] : []; } catch { return []; }
+      directories: readdirSync(dir).filter((name) => name.startsWith("brain-worker-")),
+      descriptors: readdirSync("/proc/self/fd").flatMap((fd) => {
+        try {
+          const target = readlinkSync(`/proc/self/fd/${fd}`);
+          return target.startsWith(dir) ? [target] : [];
+        } catch {
+          return [];
+        }
       }),
     }),
     restore: () => {
-      if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous;
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
       rmSync(dir, { recursive: true, force: true });
     },
   };
@@ -78,45 +99,80 @@ function ownedTmp() {
  */
 function workerOutputs(launched?: (fd: number) => void) {
   const real = workerPipes.fifoStream;
-  let created = 0, ended = 0, end!: () => void;
-  const done = new Promise<void>(resolve => { end = resolve; });
-  const spy = spyOn(workerPipes, "fifoStream").mockImplementation(fd => {
+  let created = 0,
+    ended = 0,
+    end!: () => void;
+  const done = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  const spy = spyOn(workerPipes, "fifoStream").mockImplementation((fd) => {
     if (created++ === 0) launched?.(fd);
-    return real(fd).pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ flush: () => { if (++ended === 2) end(); } }));
+    return real(fd).pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        flush: () => {
+          if (++ended === 2) end();
+        },
+      }),
+    );
   });
   return { ended: done, restore: () => spy.mockRestore() };
 }
 
-const refusal = (work: () => unknown) => Promise.resolve().then(work).then(() => undefined, (error: unknown) => error as Error);
+const refusal = (work: () => unknown) =>
+  Promise.resolve()
+    .then(work)
+    .then(
+      () => undefined,
+      (error: unknown) => error as Error,
+    );
 
 test("a failed mkfifo refuses as the synchronous form does and releases its directory", async () => {
   const failing = mkfifoShim(() => 'echo "Odysseus: the harbour has no fifo" >&2; exit 1');
   const tmp = ownedTmp();
   try {
     for (const [create, createSync, expected] of [
-      [createWorkerPipesSteps, createWorkerPipes, "mkfifo failed: Odysseus: the harbour has no fifo\n"],
-      [createWorkerStatusPipeSteps, createWorkerStatusPipe, "Worker status pipe creation failed: Odysseus: the harbour has no fifo\n"],
+      [
+        createWorkerPipesSteps,
+        createWorkerPipes,
+        "mkfifo failed: Odysseus: the harbour has no fifo\n",
+      ],
+      [
+        createWorkerStatusPipeSteps,
+        createWorkerStatusPipe,
+        "Worker status pipe creation failed: Odysseus: the harbour has no fifo\n",
+      ],
     ] as const) {
       const awaited = await refusal(() => runWorkerStepsAsync<unknown>(create()));
       expect(awaited?.message, "ASYNC_FIFO_FAILURE_REFUSES").toBe(expected);
       expect((await refusal(createSync))?.message, "SYNC_FIFO_FAILURE_SAME_REFUSAL").toBe(expected);
       expect(tmp.remains(), "FAILED_FIFO_RELEASED").toEqual({ directories: [], descriptors: [] });
     }
-  } finally { tmp.restore(); failing.restore(); }
+  } finally {
+    tmp.restore();
+    failing.restore();
+  }
 });
 
 test("a partial FIFO setup closes every descriptor it opened, once, and keeps its original error", async () => {
   // Only stdin and stdout exist: the third channel's open fails after four descriptors are held.
-  const partial = mkfifoShim(real => `exec "${real}" "$1" "$2" "$3" "$4"`);
+  const partial = mkfifoShim((real) => `exec "${real}" "$1" "$2" "$3" "$4"`);
   const tmp = ownedTmp();
   try {
-    const awaited = await refusal(() => runWorkerStepsAsync(createWorkerPipesSteps())) as NodeJS.ErrnoException | undefined;
+    const awaited = (await refusal(() => runWorkerStepsAsync(createWorkerPipesSteps()))) as
+      | NodeJS.ErrnoException
+      | undefined;
     // A second close of a released descriptor would replace this with EBADF.
     expect(awaited?.code, "PARTIAL_FIFO_ORIGINAL_ERROR").toBe("ENOENT");
     expect(tmp.remains(), "PARTIAL_FIFO_RELEASED").toEqual({ directories: [], descriptors: [] });
-    expect(((await refusal(createWorkerPipes)) as NodeJS.ErrnoException | undefined)?.code, "SYNC_PARTIAL_FIFO_SAME_ERROR").toBe("ENOENT");
+    expect(
+      ((await refusal(createWorkerPipes)) as NodeJS.ErrnoException | undefined)?.code,
+      "SYNC_PARTIAL_FIFO_SAME_ERROR",
+    ).toBe("ENOENT");
     expect(tmp.remains()).toEqual({ directories: [], descriptors: [] });
-  } finally { tmp.restore(); partial.restore(); }
+  } finally {
+    tmp.restore();
+    partial.restore();
+  }
 });
 
 const ROOT = resolve(import.meta.dir, "../../..");
@@ -136,21 +192,38 @@ test("an asynchronous launch whose FIFOs cannot be created starts no worker", as
   const tmp = ownedTmp();
   const spawn = spyOn(Bun, "spawn");
   try {
-    const refused = await refusal(() => launchAgentWorkerAsync({ brainPath: f.brain, startupView, turnTempBytes: 1024 * 1024,
-      command: ["/bin/sh", "-c", "printf ithaca"], env: {} }));
+    const refused = await refusal(() =>
+      launchAgentWorkerAsync({
+        brainPath: f.brain,
+        startupView,
+        turnTempBytes: 1024 * 1024,
+        command: ["/bin/sh", "-c", "printf ithaca"],
+        env: {},
+      }),
+    );
     expect(refused?.message, "LAUNCH_REFUSES_WITHOUT_FIFOS").toContain("mkfifo failed");
     const started = spawn.mock.calls.map(([command]) => basename(String((command as string[])[0])));
     expect(started, "NO_WORKER_WITHOUT_FIFOS").toEqual(["mkfifo"]);
     expect(tmp.remains(), "LAUNCH_FIFOS_RELEASED").toEqual({ directories: [], descriptors: [] });
-  } finally { spawn.mockRestore(); tmp.restore(); failing.restore(); startupView.cleanup(); f.cleanup(); }
+  } finally {
+    spawn.mockRestore();
+    tmp.restore();
+    failing.restore();
+    startupView.cleanup();
+    f.cleanup();
+  }
 });
 
 test("an abort accepted while a maintenance launch awaits its FIFOs stops the worker and releases every pipe", async () => {
   const f = brainFixture();
   const startupView = createFixtureWorkerStartupView(f.brain);
   // mkfifo waits for the test: the abort lands while the FIFOs are being created.
-  const started = join(f.root, "mkfifo-started"), release = join(f.root, "mkfifo-release");
-  const held = mkfifoShim(real => `: > "${started}"; while [ ! -e "${release}" ]; do sleep 0.01; done; exec "${real}" "$@"`);
+  const started = join(f.root, "mkfifo-started"),
+    release = join(f.root, "mkfifo-release");
+  const held = mkfifoShim(
+    (real) =>
+      `: > "${started}"; while [ ! -e "${release}" ]; do sleep 0.01; done; exec "${real}" "$@"`,
+  );
   const tmp = ownedTmp();
   const controller = new AbortController();
   let run: Promise<Error | undefined> | undefined;
@@ -158,23 +231,42 @@ test("an abort accepted while a maintenance launch awaits its FIFOs stops the wo
   const outputs = workerOutputs();
   try {
     const startedAt = performance.now();
-    run = refusal(() => runMaintenanceWorker({ brainPath: f.brain, startupView, command: ["/bin/sh", "-c", "exec sleep 30"],
-      env: { PATH: "/usr/bin:/bin" }, credentials: false, tempDomain: { statePath: join(f.root, "maintenance-state.db") }, signal: controller.signal }));
-    while (!existsSync(started) && performance.now() - startedAt < 10_000) await Bun.sleep(5);
+    run = refusal(() =>
+      runMaintenanceWorker({
+        brainPath: f.brain,
+        startupView,
+        command: ["/bin/sh", "-c", "exec sleep 30"],
+        env: { PATH: "/usr/bin:/bin" },
+        credentials: false,
+        tempDomain: { statePath: join(f.root, "maintenance-state.db") },
+        signal: controller.signal,
+      }),
+    );
+    await until(() => existsSync(started), "ABORT_LANDS_DURING_MKFIFO", 10_000);
     expect(existsSync(started), "ABORT_LANDS_DURING_MKFIFO").toBe(true);
     controller.abort();
     // The pool is held through the worker's teardown and frees only after it: the launch settles after that.
-    const held = pool = holdWorkPool(f.root);
+    const held = (pool = holdWorkPool(f.root));
     writeFileSync(release, "");
     void outputs.ended.then(() => Bun.sleep(250)).then(held.release);
     const refused = await run;
     expect(refused, "ABORT_DURING_FIFOS_REJECTS").toBeInstanceOf(DOMException);
     expect(performance.now() - startedAt, "ABORT_DURING_FIFOS_STOPS_WORKER").toBeLessThan(10_000);
-    expect(tmp.remains(), "ABORT_DURING_FIFOS_RELEASES_PIPES").toEqual({ directories: [], descriptors: [] });
+    expect(tmp.remains(), "ABORT_DURING_FIFOS_RELEASES_PIPES").toEqual({
+      directories: [],
+      descriptors: [],
+    });
   } finally {
     // A failed assertion still settles the launch before its fixture goes.
-    controller.abort(); writeFileSync(release, ""); await pool?.release(); await run;
-    outputs.restore(); tmp.restore(); held.restore(); startupView.cleanup(); f.cleanup();
+    controller.abort();
+    writeFileSync(release, "");
+    await pool?.release();
+    await run;
+    outputs.restore();
+    tmp.restore();
+    held.restore();
+    startupView.cleanup();
+    f.cleanup();
   }
 });
 
@@ -187,20 +279,47 @@ test("an abort that lands while a finished maintenance command's pipes close sti
   // A real extra reader keeps this FIFO's release pending, independent of
   // whether foreign work overtakes a queued pool hold (#3995). It cannot
   // delay EOF: it holds no writing end.
-  const outputs = workerOutputs(fd => { held = openSync("/proc/self/fd/" + fd, constants.O_RDONLY | constants.O_NONBLOCK); });
-  const release = () => { if (held !== undefined) { closeSync(held); held = undefined; } };
+  const outputs = workerOutputs((fd) => {
+    held = openSync("/proc/self/fd/" + fd, constants.O_RDONLY | constants.O_NONBLOCK);
+  });
+  const release = () => {
+    if (held !== undefined) {
+      closeSync(held);
+      held = undefined;
+    }
+  };
   let run: Promise<Error | undefined> | undefined;
   try {
-    run = refusal(() => runMaintenanceWorker({ brainPath: f.brain, startupView, command: ["/bin/sh", "-c", "printf ithaca"],
-      env: { PATH: "/usr/bin:/bin" }, credentials: false, tempDomain: { statePath: join(f.root, "maintenance-state.db") }, signal: controller.signal }));
-    expect(await Promise.race([outputs.ended.then(() => "ended"), run]), "OUTPUT_EOF_PRECEDES_MAINTENANCE_SETTLEMENT").toBe("ended");
+    run = refusal(() =>
+      runMaintenanceWorker({
+        brainPath: f.brain,
+        startupView,
+        command: ["/bin/sh", "-c", "printf ithaca"],
+        env: { PATH: "/usr/bin:/bin" },
+        credentials: false,
+        tempDomain: { statePath: join(f.root, "maintenance-state.db") },
+        signal: controller.signal,
+      }),
+    );
+    expect(
+      await Promise.race([outputs.ended.then(() => "ended"), run]),
+      "OUTPUT_EOF_PRECEDES_MAINTENANCE_SETTLEMENT",
+    ).toBe("ended");
     expect(held, "ABORT_WAITS_FOR_OUTPUT_EOF_WITH_FIFO_HELD").toBeNumber();
     controller.abort();
     release();
     expect(await run, "ABORT_DURING_RELEASE_REFUSES").toBeInstanceOf(DOMException);
-    expect(tmp.remains(), "ABORT_DURING_RELEASE_RELEASES_PIPES").toEqual({ directories: [], descriptors: [] });
+    expect(tmp.remains(), "ABORT_DURING_RELEASE_RELEASES_PIPES").toEqual({
+      directories: [],
+      descriptors: [],
+    });
   } finally {
-    controller.abort(); release(); await run;
-    outputs.restore(); tmp.restore(); startupView.cleanup(); f.cleanup();
+    controller.abort();
+    release();
+    await run;
+    outputs.restore();
+    tmp.restore();
+    startupView.cleanup();
+    f.cleanup();
   }
 });

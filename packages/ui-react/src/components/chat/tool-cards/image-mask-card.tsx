@@ -102,7 +102,11 @@ function MaskThumb({
     : undefined;
   // The teal fill sits under the mask: where the PNG is transparent — the
   // editable region, the user's own answer — the teal shows through.
-  const fill: CSSProperties = { position: "absolute", inset: 0, background: "var(--bk-mask-region-fill)" };
+  const fill: CSSProperties = {
+    position: "absolute",
+    inset: 0,
+    background: "var(--bk-mask-region-fill)",
+  };
   const overlay: CSSProperties = {
     position: "absolute",
     inset: 0,

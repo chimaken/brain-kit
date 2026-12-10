@@ -2,7 +2,7 @@
  * G4 — the environment contract is documented, and the documentation is the
  * descriptor.
  *
- * `scripts/check-env-access.ts` guarantees a package reads the environment in
+ * `scripts/checks/check-env-access.ts` guarantees a package reads the environment in
  * exactly one file. That is worth little on its own: `ui-server` read 31
  * variables from 59 sites for a year while its README listed nine names and two
  * wildcards, and the only true list lived in a *different repo*'s
@@ -23,7 +23,7 @@ import {
   packagesWithEnv,
   renderBlock,
 } from "../scripts/env-docs.ts";
-import { scanPackages, scanSource } from "../scripts/check-env-access.ts";
+import { scanPackages, scanSource } from "../scripts/checks/check-env-access.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PACKAGES_DIR = join(ROOT, "packages");
@@ -44,7 +44,7 @@ function envReadsIn(file: string): Set<string> {
     file,
     readFileSync(file, "utf8"),
     ts.ScriptTarget.ESNext,
-    true
+    true,
   );
   const envIdentifiers = new Set<string>();
   const names = new Set<string>();
@@ -68,8 +68,7 @@ function envReadsIn(file: string): Set<string> {
     if (
       (ts.isParameter(node) || ts.isVariableDeclaration(node)) &&
       ts.isIdentifier(node.name) &&
-      (typeNamesEnv(node.type) ||
-        (node.initializer !== undefined && isEnvObject(node.initializer)))
+      (typeNamesEnv(node.type) || (node.initializer !== undefined && isEnvObject(node.initializer)))
     ) {
       envIdentifiers.add(node.name.text);
     }
@@ -120,14 +119,14 @@ describe("environment documentation", () => {
   });
 
   test("no published package reads import.meta.env, and the gate proves it", () => {
-    // Rule 4 (see scripts/check-env-access.ts): `process.env` has a chokepoint
+    // Rule 4 (see scripts/checks/check-env-access.ts): `process.env` has a chokepoint
     // it can be contained in; `import.meta.env` has none, because the value is
     // injected by whichever bundler the CONSUMER runs. Proven on a fixture,
     // then asserted over the real tree.
     const fixture = join(ROOT, "tests", "fixtures", "import-meta-env.fixture.ts");
     const found = scanSource(
       "packages/fixture/src/import-meta-env.ts",
-      readFileSync(fixture, "utf8")
+      readFileSync(fixture, "utf8"),
     ).filter((f) => f.rule === 4);
     // Direct, cast and bracketed spellings all count.
     expect(found.length).toBe(3);
@@ -136,7 +135,7 @@ describe("environment documentation", () => {
     expect(
       real.map((f) => `${f.file}:${f.line}`),
       "a published package is reading import.meta.env — take it through the " +
-        "package's boot configuration (e.g. configureBrainUi) instead"
+        "package's boot configuration (e.g. configureBrainUi) instead",
     ).toEqual([]);
   });
 
@@ -189,10 +188,7 @@ describe("environment documentation", () => {
       // has none — only the dynamic `readEnvVar(name)` escape hatch.)
       const pkg = await loadPackageEnv(dir);
       const envCore = join(PACKAGES_DIR, "common", "src", "env-core.ts");
-      const literals = new Set([
-        ...envReadsIn(pkg.envModule),
-        ...envReadsIn(envCore),
-      ]);
+      const literals = new Set([...envReadsIn(pkg.envModule), ...envReadsIn(envCore)]);
       const declared = new Set(pkg.vars.map((spec) => spec.name));
       expect([...literals].filter((name) => !declared.has(name)).sort()).toEqual([]);
     });

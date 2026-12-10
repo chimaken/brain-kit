@@ -30,13 +30,29 @@ export function PdfPreview({ content, rawUrl, filename, onUnsupported }: BinaryP
   const [doc, setDoc] = useState<PdfDocument | null>(null);
   // Bumped when the worker under the open document goes away, to open it again.
   const [attempt, setAttempt] = useState(0);
+  const [prevOpenKey, setPrevOpenKey] = useState({
+    rawUrl,
+    mtime: content.mtime,
+    root,
+    attempt,
+  });
+  if (
+    prevOpenKey.rawUrl !== rawUrl ||
+    !Object.is(prevOpenKey.mtime, content.mtime) ||
+    prevOpenKey.root !== root ||
+    prevOpenKey.attempt !== attempt
+  ) {
+    setPrevOpenKey({ rawUrl, mtime: content.mtime, root, attempt });
+    setDoc(null);
+  }
   const unsupported = useRef(onUnsupported);
-  unsupported.current = onUnsupported;
+  useEffect(() => {
+    unsupported.current = onUnsupported;
+  }, [onUnsupported]);
 
   useEffect(() => {
     let cancelled = false;
     let opened: PdfDocument | null = null;
-    setDoc(null);
     const reopen = () => {
       if (!cancelled) setAttempt((n) => n + 1);
     };
@@ -51,7 +67,7 @@ export function PdfPreview({ content, rawUrl, filename, onUnsupported }: BinaryP
       },
       () => {
         if (!cancelled) unsupported.current();
-      }
+      },
     );
     return () => {
       cancelled = true;
@@ -62,7 +78,10 @@ export function PdfPreview({ content, rawUrl, filename, onUnsupported }: BinaryP
 
   const pages = doc?.numPages;
   return (
-    <div className="flex flex-col items-center gap-3 px-3 py-4" aria-label={`PDF preview: ${filename}`}>
+    <div
+      className="flex flex-col items-center gap-3 px-3 py-4"
+      aria-label={`PDF preview: ${filename}`}
+    >
       <BinaryMeta
         content={content}
         rawUrl={rawUrl}
@@ -80,14 +99,24 @@ export function PdfPreview({ content, rawUrl, filename, onUnsupported }: BinaryP
   );
 }
 
-function PdfPages({ doc, filename, onFailed }: { doc: PdfDocument; filename: string; onFailed: () => void }) {
+function PdfPages({
+  doc,
+  filename,
+  onFailed,
+}: {
+  doc: PdfDocument;
+  filename: string;
+  onFailed: () => void;
+}) {
   const listRef = useRef<HTMLDivElement>(null);
   const width = useWidth(listRef);
   // Height over width of page 1, the shape every page takes until it is drawn.
   const [ratio, setRatio] = useState<number | null>(null);
   const [zoomed, setZoomed] = useState<number | null>(null);
   const failed = useRef(onFailed);
-  failed.current = onFailed;
+  useEffect(() => {
+    failed.current = onFailed;
+  }, [onFailed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +127,7 @@ function PdfPages({ doc, filename, onFailed }: { doc: PdfDocument; filename: str
       },
       () => {
         if (!cancelled) failed.current();
-      }
+      },
     );
     return () => {
       cancelled = true;
@@ -153,7 +182,9 @@ function PdfPage({
   const near = useNearViewport(boxRef);
   const [ratio, setRatio] = useState(placeholderRatio);
   const failed = useRef(onFailed);
-  failed.current = onFailed;
+  useEffect(() => {
+    failed.current = onFailed;
+  }, [onFailed]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -223,7 +254,9 @@ function PdfPageViewer({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const failed = useRef(onFailed);
-  failed.current = onFailed;
+  useEffect(() => {
+    failed.current = onFailed;
+  }, [onFailed]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -247,7 +280,11 @@ function PdfPageViewer({
   }, [doc, pageNumber]);
 
   return (
-    <ZoomViewer onClose={onClose} refitKey={size} label={`${filename}, page ${pageNumber} of ${doc.numPages}`}>
+    <ZoomViewer
+      onClose={onClose}
+      refitKey={size}
+      label={`${filename}, page ${pageNumber} of ${doc.numPages}`}
+    >
       <canvas
         ref={canvasRef}
         aria-hidden="true"
@@ -258,7 +295,12 @@ function PdfPageViewer({
   );
 }
 
-function draw(page: PDFPageProxy, canvas: HTMLCanvasElement, scale: number, onFailed: () => void): RenderTask {
+function draw(
+  page: PDFPageProxy,
+  canvas: HTMLCanvasElement,
+  scale: number,
+  onFailed: () => void,
+): RenderTask {
   const viewport = page.getViewport({ scale });
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
@@ -296,9 +338,12 @@ function useNearViewport(ref: RefObject<HTMLElement | null>): boolean {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const observer = new IntersectionObserver(([entry]) => setNear(entry?.isIntersecting ?? false), {
-      rootMargin: "100% 0px",
-    });
+    const observer = new IntersectionObserver(
+      ([entry]) => setNear(entry?.isIntersecting ?? false),
+      {
+        rootMargin: "100% 0px",
+      },
+    );
     observer.observe(el);
     return () => observer.disconnect();
   }, [ref]);

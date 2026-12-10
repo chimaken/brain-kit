@@ -14,7 +14,10 @@ import {
 } from "../src/components/settings/storage/storage-history.js";
 import { storageConsumerRows } from "../src/components/settings/storage/storage-consumers.js";
 import { toolRowView } from "../src/components/settings/storage/storage-tools.js";
-import { storageFormat, storageVolumes } from "../src/components/settings/storage/storage-volumes.js";
+import {
+  storageFormat,
+  storageVolumes,
+} from "../src/components/settings/storage/storage-volumes.js";
 import {
   HOUR,
   ITHACA,
@@ -44,7 +47,8 @@ function leaves(value: unknown, numbers: number[] = [], strings: string[] = []) 
   if (typeof value === "number") numbers.push(value);
   else if (typeof value === "string") strings.push(value);
   else if (Array.isArray(value)) for (const item of value) leaves(item, numbers, strings);
-  else if (value && typeof value === "object") for (const item of Object.values(value)) leaves(item, numbers, strings);
+  else if (value && typeof value === "object")
+    for (const item of Object.values(value)) leaves(item, numbers, strings);
   return { numbers, strings };
 }
 
@@ -62,7 +66,14 @@ describe("no combined total", () => {
       ]),
     ]);
     const volumes = storageVolumes({ guidance: response, inventory: snapshot, history, format });
-    const rows = [packRow(receipt({ before: observe([brain, app], [...brainRoots, ...appRoots]), after: observe([brain, app], [...brainRoots, ...appRoots]) }))];
+    const rows = [
+      packRow(
+        receipt({
+          before: observe([brain, app], [...brainRoots, ...appRoots]),
+          after: observe([brain, app], [...brainRoots, ...appRoots]),
+        }),
+      ),
+    ];
     const output = {
       volumes,
       charts: [ITHACA, SCHERIA].map((identity) => {
@@ -74,14 +85,25 @@ describe("no combined total", () => {
           app: appPoints(series),
           thresholds: historyThresholds(identity === ITHACA ? brain.total : app.total),
           scenarios: storageScenarios(view, format),
-          markers: storageMarkers({ series, identity, pressure: view, maintenance: rows, now: worldTime, format }),
+          markers: storageMarkers({
+            series,
+            identity,
+            pressure: view,
+            maintenance: rows,
+            now: worldTime,
+            format,
+          }),
         };
       }),
       tools: rows.map((row) => toolRowView(row, response, format)),
-      consumers: storageConsumerRows(page([...brainRoots, ...appRoots].map(node)), "allocated", { inventory: snapshot }),
+      consumers: storageConsumerRows(page([...brainRoots, ...appRoots].map(node)), "allocated", {
+        inventory: snapshot,
+      }),
     };
     const { numbers, strings } = leaves(output);
-    const sums = (["total", "used", "free", "available"] as const).map((key) => brain[key]! + app[key]!);
+    const sums = (["total", "used", "free", "available"] as const).map(
+      (key) => brain[key]! + app[key]!,
+    );
     for (const sum of sums) {
       expect(numbers).not.toContain(sum);
       expect(strings.some((text) => text.includes(format.bytes(sum)))).toBe(false);
@@ -89,20 +111,40 @@ describe("no combined total", () => {
     // The scope of the run spans both volumes: its change is not measured rather than summed.
     expect(output.tools[0]!.change).toEqual({ notMeasured: "measurement incomplete" });
     // Each volume keeps its own figures.
-    expect(volumes.map((volume) => volume.capacity?.total ?? null)).toEqual([app.total, brain.total]);
+    expect(volumes.map((volume) => volume.capacity?.total ?? null)).toEqual([
+      app.total,
+      brain.total,
+    ]);
   });
 });
 
 describe("unknown is never 0", () => {
-  const unknownCapacity = capacity(ITHACA, brainRoots.map((root) => root.id), null, null, { kind: "unknown" });
+  const unknownCapacity = capacity(
+    ITHACA,
+    brainRoots.map((root) => root.id),
+    null,
+    null,
+    { kind: "unknown" },
+  );
   const unknownHistory = historyOf([
     observation("six-hour", worldTime, [{ identity: ITHACA, available: null, app: null }]),
     observation("six-hour", worldTime - 6 * HOUR, [], true),
   ]);
-  const unknownPressure = pressure(ITHACA, "low", evidence(ITHACA, null, null, { availableChange: null, short: { ...evidence(ITHACA, 1, 1).short, state: "non-depleting", days: null } }));
+  const unknownPressure = pressure(
+    ITHACA,
+    "low",
+    evidence(ITHACA, null, null, {
+      availableChange: null,
+      short: { ...evidence(ITHACA, 1, 1).short, state: "non-depleting", days: null },
+    }),
+  );
 
   test("gauge figures and threshold bytes", () => {
-    const [volume] = storageVolumes({ guidance: guidance([unknownPressure]), inventory: inventory([unknownCapacity], brainRoots), format });
+    const [volume] = storageVolumes({
+      guidance: guidance([unknownPressure]),
+      inventory: inventory([unknownCapacity], brainRoots),
+      format,
+    });
     expect(volume!.capacity).toBeUndefined();
     expect(volume!.thresholdBytes).toBeNull();
     expect(volume!.trend).toBe("unknown");
@@ -131,8 +173,17 @@ describe("unknown is never 0", () => {
   });
 
   test("tool change and headroom", () => {
-    const unknown = capacity(ITHACA, brainRoots.map((root) => root.id), 161_000_000_000, null);
-    const run = receipt({ before: observe([unknown], [brainRoots[1]!]), after: observe([unknown], [brainRoots[1]!]), headroom: { requiredBytes: null, packingRequiredBytes: null, reservation: false, note: "" } });
+    const unknown = capacity(
+      ITHACA,
+      brainRoots.map((root) => root.id),
+      161_000_000_000,
+      null,
+    );
+    const run = receipt({
+      before: observe([unknown], [brainRoots[1]!]),
+      after: observe([unknown], [brainRoots[1]!]),
+      headroom: { requiredBytes: null, packingRequiredBytes: null, reservation: false, note: "" },
+    });
     const view = toolRowView(packRow(run), guidance([unknownPressure]), format);
     expect(view.change).toEqual({ notMeasured: "measurement incomplete" });
     expect(view.headroom).toEqual({ required: null, available: null });

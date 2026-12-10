@@ -33,8 +33,7 @@ try {
       await reset(p, true);
       await draft(p);
       const before = await composer(p);
-      if (!before.text || before.attachments !== 1)
-        throw Error("Draft input must be nonempty");
+      if (!before.text || before.attachments !== 1) throw Error("Draft input must be nonempty");
       async function navigate(label: string) {
         if (width === 900) {
           await palette(p, label);
@@ -49,13 +48,10 @@ try {
         } else await p.getByRole("tab", { name: label, exact: true }).click();
         await p.waitForTimeout(100);
       }
-      if (path === "disc")
-        await p.getByRole("button", { name: "New chat", exact: true }).click();
+      if (path === "disc") await p.getByRole("button", { name: "New chat", exact: true }).click();
       if (path === "drawer-new") {
         await navigate("Sessions");
-        await p
-          .getByRole("button", { name: "New conversation", exact: true })
-          .click();
+        await p.getByRole("button", { name: "New conversation", exact: true }).click();
       }
       if (path === "palette-new") await navigate("New chat");
       if (path === "drawer-resume") {
@@ -72,7 +68,7 @@ try {
             status: "thinking",
             sessionId: "odysseus-B",
             turnId: "fixture-background-turn",
-          })
+          }),
         );
         await navigate("Sessions");
         // #950 replaced the single `Session running…` row with the Working group.
@@ -85,10 +81,9 @@ try {
             settings: "Settings",
             actions: "Actions",
             graph: "Graph",
-          }[path]!
+          }[path]!,
         );
-        if (["files", "settings"].includes(path))
-          await p.keyboard.press("Escape");
+        if (["files", "settings"].includes(path)) await p.keyboard.press("Escape");
         else await navigate("Chat");
       }
       await p.waitForTimeout(200);
@@ -110,11 +105,11 @@ try {
           sessionId: sid,
           requestId: `send-${kind}`,
         }),
-      { sid, kind }
+      { sid, kind },
     );
     await p.waitForFunction(
       (id) => (window as any).probe.state().buffers[id]?.messages.length > 0,
-      sid
+      sid,
     );
     if (kind !== "running")
       await p.waitForFunction(
@@ -126,7 +121,7 @@ try {
                 .some((t: any) => t.status === "pending_approval")
             : !!b.askUser;
         },
-        { sid, kind }
+        { sid, kind },
       );
     const before = await summary(p);
     await p.evaluate(() => (window as any).probe.select("odysseus-view-B"));
@@ -144,10 +139,7 @@ try {
     await persist();
   }
   for (let i = 0; i < 12; i++)
-    await p.evaluate(
-      (id) => (window as any).probe.select(id),
-      `odysseus-idle-${i}`
-    );
+    await p.evaluate((id) => (window as any).probe.select(id), `odysseus-idle-${i}`);
   results.host.push({
     transition: "over-eight-live-buffers",
     state: await summary(p),
@@ -155,14 +147,11 @@ try {
   });
   await persist();
   await p.evaluate(() => (window as any).probe.select("odysseus-running"));
-  const socketsBefore = await p.evaluate(
-    () => (window as any).probeSockets.length
-  );
+  const socketsBefore = await p.evaluate(() => (window as any).probeSockets.length);
   await p.evaluate(() => (window as any).probeSockets.at(-1).close());
   await p.waitForFunction(
-    (n) =>
-      (window as any).probeSockets.length > n && (window as any).probe.ready(),
-    socketsBefore
+    (n) => (window as any).probeSockets.length > n && (window as any).probe.ready(),
+    socketsBefore,
   );
   await p.waitForTimeout(250);
   results.host.push({
@@ -191,9 +180,8 @@ try {
   await persist();
   for (const kind of ["approval", "ask", "list", "rank", "form"]) {
     await p.evaluate(
-      (id) =>
-        (window as any).probe.send({ type: "session_resume", sessionId: id }),
-      `odysseus-${kind}`
+      (id) => (window as any).probe.send({ type: "session_resume", sessionId: id }),
+      `odysseus-${kind}`,
     );
     await p.waitForTimeout(50);
   }
@@ -208,11 +196,10 @@ try {
     (window as any).probe.send({
       type: "session_resume",
       sessionId: "odysseus-ask",
-    })
+    }),
   );
   await p.waitForFunction(
-    () =>
-      (window as any).probe.state().buffers["odysseus-ask"]?.messages.length > 0
+    () => (window as any).probe.state().buffers["odysseus-ask"]?.messages.length > 0,
   );
   results.host.push({
     transition: "background-history-replay",
@@ -224,9 +211,8 @@ try {
   const n = await p.evaluate(() => (window as any).probeSockets.length);
   await p.evaluate(() => (window as any).probeSockets.at(-1).close());
   await p.waitForFunction(
-    (n) =>
-      (window as any).probeSockets.length > n && (window as any).probe.ready(),
-    n
+    (n) => (window as any).probeSockets.length > n && (window as any).probe.ready(),
+    n,
   );
   await p.waitForTimeout(250);
   results.host.push({
@@ -241,15 +227,13 @@ try {
       text: "queued voyage",
       sessionId: "odysseus-running",
       requestId: "queued-voyage",
-    })
+    }),
   );
   await p.waitForTimeout(100);
   results.host.push({
     transition: "live-queued-followup",
     state: await summary(p),
-    activity: await (
-      await fetch(`${origin}/api/activity/runs?session=odysseus-running`)
-    ).json(),
+    activity: await (await fetch(`${origin}/api/activity/runs?session=odysseus-running`)).json(),
     catalog: app.db
       .query("SELECT id,last_active_at FROM sessions WHERE id = ?")
       .get("odysseus-running"),
@@ -265,25 +249,20 @@ try {
           text: kind,
           sessionId: sid,
         }),
-      { sid, kind }
+      { sid, kind },
     );
     await p.waitForFunction(
       (id) => (window as any).probe.state().buffers[id]?.messages.length > 0,
-      sid
+      sid,
     );
     controls.get(sid)!.finish(kind === "failure");
-    await p.waitForFunction(
-      (id) => !(window as any).probe.state().runStates[id],
-      sid
-    );
+    await p.waitForFunction((id) => !(window as any).probe.state().runStates[id], sid);
     await p.waitForTimeout(100);
     results.host.push({
       kind,
       transition: "terminal",
       state: await summary(p),
-      activity: await (
-        await fetch(`${origin}/api/activity/runs?session=${sid}`)
-      ).json(),
+      activity: await (await fetch(`${origin}/api/activity/runs?session=${sid}`)).json(),
     });
     await p.reload();
     await p.waitForFunction("window.probe.ready()");
@@ -300,37 +279,28 @@ try {
     (window as any).probe.send({
       type: "cancel",
       sessionId: "odysseus-approval",
-    })
+    }),
   );
   await p.waitForTimeout(150);
   results.host.push({
     transition: "cancelled-pending-approval",
     state: await summary(p),
-    activity: await (
-      await fetch(`${origin}/api/activity/runs?session=odysseus-approval`)
-    ).json(),
+    activity: await (await fetch(`${origin}/api/activity/runs?session=odysseus-approval`)).json(),
   });
   await persist();
   await p.evaluate(() =>
-    (window as any).probe.send({ type: "session_resume", sessionId: "missing" })
+    (window as any).probe.send({ type: "session_resume", sessionId: "missing" }),
   );
   await p.waitForTimeout(200);
   results.host.push({
     transition: "missing-history",
     state: await summary(p),
-    wire: await p.evaluate(() =>
-      (window as any).probeWire.filter((f: any) => f.type === "error")
-    ),
+    wire: await p.evaluate(() => (window as any).probeWire.filter((f: any) => f.type === "error")),
   });
   results.requests = requests;
   results.starts = starts;
   await persist();
-  console.log(
-    "Live matrix saved",
-    results.draft.length,
-    results.host.length,
-    results.faults
-  );
+  console.log("Live matrix saved", results.draft.length, results.host.length, results.faults);
 } finally {
   await close();
 }

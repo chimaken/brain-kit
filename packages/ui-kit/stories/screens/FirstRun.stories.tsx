@@ -105,7 +105,13 @@ export const FirstRun = meta.story({
        * above the field, which is where the source puts it. */}
       <div style={{ padding: "0 16px 6px", flex: "none" }}>
         <Callout variant="boxed" tone="amber" icon="install" text={installPrompt.text}>
-          <Button label={installPrompt.label} tone="primary" size="sm" block={false} onClick={on.install} />
+          <Button
+            label={installPrompt.label}
+            tone="primary"
+            size="sm"
+            block={false}
+            onClick={on.install}
+          />
         </Callout>
       </div>
       <Composer variant="voice" hint={firstRunHint} onAttach={on.attach} onMic={on.mic} />
@@ -162,7 +168,10 @@ export const TheComposerIsVoice = FirstRun.extend({
     await expect(await canvas.findByText(firstRunHint)).toBeTruthy();
     // The empty state's heading is focusable by script, never a tab stop: the
     // moment to hand it focus is after a decision, and there are none here.
-    await expect(await canvas.findByRole("heading", { name: first.title })).toHaveAttribute("tabindex", "-1");
+    await expect(await canvas.findByRole("heading", { name: first.title })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
   },
 });
 
@@ -182,7 +191,8 @@ export const TheWholeScreenByKeyboard = FirstRun.extend({
       // walk stops at the first repeated shape — so a nameless stop is named
       // by its aria-label instead, or the disc would look like the attach
       // button coming round again.
-      const text = (active.textContent ?? "").trim().split("\n")[0] || active.getAttribute("aria-label") || "";
+      const text =
+        (active.textContent ?? "").trim().split("\n")[0] || active.getAttribute("aria-label") || "";
       const shape = `${active.getAttribute("role") ?? active.tagName.toLowerCase()}:${text.slice(0, 20)}`;
       if (stops.includes(shape)) break;
       stops.push(shape);

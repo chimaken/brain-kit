@@ -52,13 +52,7 @@ const REPO_DIRS = [
  * are stale by the time the plan is done — that is the point of a plan.
  */
 const DOC_ROOTS = ["docs"];
-const DOC_FILES = [
-  "README.md",
-  "ROADMAP.md",
-  "AGENTS.md",
-  "CONTRIBUTING.md",
-  "SECURITY.md",
-];
+const DOC_FILES = ["README.md", "ROADMAP.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md"];
 
 /**
  * Directories whose PATH CITATIONS are exempt — their links are still checked.
@@ -78,7 +72,7 @@ const DOC_FILES = [
  * plain defect, so the link test below covers every document.
  *
  * Every docs/ document's code citations are checked by a different rule,
- * `scripts/check-citations.ts` in `bun run lint`: each names an anchor its file
+ * `scripts/checks/check-citations.ts` in `bun run lint`: each names an anchor its file
  * still contains, by symbol and path, or is a commit-pinned permalink or a
  * listed exception. That check tracks the current tree on purpose, because
  * re-pointing a citation changes how the record points, not what it says.
@@ -114,7 +108,9 @@ const citationFiles = files.filter(
 const EXTERNAL = /^(https?:|mailto:|data:)/;
 
 /** Each doc's links, parsed once: code spans and fences hold none. */
-const linksOf = new Map(files.map((file) => [file, markdownLinks(readFileSync(join(ROOT, file), "utf8"))]));
+const linksOf = new Map(
+  files.map((file) => [file, markdownLinks(readFileSync(join(ROOT, file), "utf8"))]),
+);
 
 const anchorCache = new Map<string, Set<string>>();
 function anchorsOf(path: string): Set<string> {
@@ -129,22 +125,28 @@ function anchorsOf(path: string): Set<string> {
 describe("documentation paths", () => {
   test("D44 is a parsed heading in the design record", () => {
     const body = readFileSync(join(ROOT, "docs/decisions/design-kit/tool-loading.md"), "utf8");
-    expect(markdownAnchors(body).has(
-      "2026-09-22--d44-the-bridge-tools-are-always-loaded-not-deferred-behind-tool-search",
-    )).toBe(true);
+    expect(
+      markdownAnchors(body).has(
+        "2026-09-22--d44-the-bridge-tools-are-always-loaded-not-deferred-behind-tool-search",
+      ),
+    ).toBe(true);
   });
 
   test("D43's reproduction command ends before its explanatory prose", () => {
     const body = readFileSync(join(ROOT, "docs/decisions/design-kit/show-block-brief.md"), "utf8");
     const { children } = unified().use(remarkParse).parse(body);
-    const index = children.findIndex((node) => node.type === "code"
-      && node.value.startsWith("bun scripts/measure-show-block.ts --always-load"));
+    const index = children.findIndex(
+      (node) =>
+        node.type === "code" &&
+        node.value.startsWith("bun scripts/measure/measure-show-block.ts --always-load"),
+    );
     expect(index).toBeGreaterThanOrEqual(0);
     const command = children[index];
     expect(command?.type).toBe("code");
     if (command?.type !== "code") throw new Error("D43 reproduction command missing");
     expect(command.lang).toBe("sh");
-    expect(command.value).toBe(String.raw`bun scripts/measure-show-block.ts --always-load --reps 3 --only \
+    expect(command.value)
+      .toBe(String.raw`bun scripts/measure/measure-show-block.ts --always-load --reps 3 --only \
   compare-short,compare-long,trend,contact,table,steps,quote,bars`);
     const prose = children[index + 1];
     expect(prose?.type).toBe("paragraph");
@@ -188,7 +190,8 @@ describe("documentation paths", () => {
         if (EXTERNAL.test(url)) continue;
         const link = splitLink(url);
         if ("error" in link || !link.fragment) continue;
-        const resolved = link.path === "" ? join(ROOT, file) : normalize(join(ROOT, dirname(file), link.path));
+        const resolved =
+          link.path === "" ? join(ROOT, file) : normalize(join(ROOT, dirname(file), link.path));
         if (!resolved.endsWith(".md") || !existsSync(resolved)) continue;
         if (!anchorsOf(resolved).has(link.fragment)) broken.push(`${file} -> ${url}`);
       }
@@ -201,7 +204,7 @@ describe("documentation paths", () => {
     // file: `packages/*/src/**`, `packages/core/src/lib/module-*.ts`.
     const pattern = new RegExp(
       "`((?:" + REPO_DIRS.map((d) => d.replace(".", "\\.")).join("|") + ")/[^`\\s]+)`",
-      "g"
+      "g",
     );
     const broken: string[] = [];
     for (const file of citationFiles) {

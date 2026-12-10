@@ -47,7 +47,12 @@
  * and costs only bytes. How MANY bytes is the point of `BLEED_ACROSS` and
  * `BLEED_DOWN` being two numbers rather than one — see their comment.
  */
-import { detailFor, fetchCoastline, type BBox, type MapDetail } from "@schlessera/brain-ui-sdk/server";
+import {
+  detailFor,
+  fetchCoastline,
+  type BBox,
+  type MapDetail,
+} from "@schlessera/brain-ui-sdk/server";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -154,8 +159,15 @@ const BACKOFF_MS = 15_000;
 /** Retry while anything the tier promised is missing, not only when all of it
  * is. A partial result is a tier that timed out, and committing one bakes the
  * outage into the fixture. */
-function isEmpty(result: { coastline: unknown[]; roads: unknown[]; streets: unknown[]; partial: boolean }): boolean {
-  return result.partial || (!result.coastline.length && !result.roads.length && !result.streets.length);
+function isEmpty(result: {
+  coastline: unknown[];
+  roads: unknown[];
+  streets: unknown[];
+  partial: boolean;
+}): boolean {
+  return (
+    result.partial || (!result.coastline.length && !result.roads.length && !result.streets.length)
+  );
 }
 
 function harvest(location: Location, box: BBox) {
@@ -184,14 +196,16 @@ function bbox(location: Location): BBox {
   const dLat = (location.spanKm * BLEED_DOWN) / 2 / KM_PER_DEGREE_LAT;
   // Longitude degrees shrink with latitude; at 36-40 degrees that is a 20-25%
   // difference, which is the whole island at these spans.
-  const dLon = (location.spanKm * BLEED_ACROSS) / 2 / KM_PER_DEGREE_LAT / Math.cos((lat * Math.PI) / 180);
+  const dLon =
+    (location.spanKm * BLEED_ACROSS) / 2 / KM_PER_DEGREE_LAT / Math.cos((lat * Math.PI) / 180);
   return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
 }
 
 async function main() {
   const wanted = process.argv.slice(2);
   const todo = wanted.length ? LOCATIONS.filter((l) => wanted.includes(l.id)) : LOCATIONS;
-  if (!todo.length) throw new Error(`No such location. Known: ${LOCATIONS.map((l) => l.id).join(", ")}`);
+  if (!todo.length)
+    throw new Error(`No such location. Known: ${LOCATIONS.map((l) => l.id).join(", ")}`);
 
   const outDir = join(import.meta.dir, "..", "..", "fixtures", "geo");
   await mkdir(outDir, { recursive: true });
@@ -215,7 +229,9 @@ async function main() {
     let result = await harvest(location, box);
     for (let attempt = 1; attempt <= RETRIES && isEmpty(result); attempt += 1) {
       const wait = BACKOFF_MS * attempt;
-      console.log(`${location.id}: incomplete, retrying in ${wait / 1000}s (${attempt}/${RETRIES})`);
+      console.log(
+        `${location.id}: incomplete, retrying in ${wait / 1000}s (${attempt}/${RETRIES})`,
+      );
       await Bun.sleep(wait);
       result = await harvest(location, box);
     }
@@ -252,7 +268,9 @@ async function main() {
         `${String(result.land.length).padStart(3)} land · ` +
         `${String(verts).padStart(5)} verts · ${(bytes / 1024).toFixed(1)} KB gz · ` +
         `${result.toleranceM} m/px` +
-        (detailFor(box, Math.round(RENDER_WIDTH * BLEED_ACROSS)) === result.detail ? "" : " (forced)"),
+        (detailFor(box, Math.round(RENDER_WIDTH * BLEED_ACROSS)) === result.detail
+          ? ""
+          : " (forced)"),
     );
   }
 }

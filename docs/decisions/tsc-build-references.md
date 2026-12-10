@@ -165,7 +165,7 @@ Go for the repo-wide rollout. #5257 has to cover the following.
    per-project programs that run under `tsc -b`.
 5. **Share one artifact.** CI builds once with `tsc -b`, uploads `dist/` with
    the build info, and every shard downloads it instead of rebuilding.
-   Tarball-consumer probing (`scripts/check-dist-types.ts --root`) stays in
+   Tarball-consumer probing (`scripts/checks/check-dist-types.ts --root`) stays in
    `pack`.
 6. **Watch peak memory.** A single `tsc -b` over all 21 packages holds every
    program it builds. Measure it on the CI runner before you replace

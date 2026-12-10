@@ -5,24 +5,38 @@
  * and each component's `LoadingToReady`), in Chromium.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Window } from "happy-dom";
-import { StrictMode, act, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import {
+  StrictMode,
+  act,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { StreamingAnswer } from "../src/conversation/StreamingAnswer.js";
 import { ActionCard } from "../src/decisions/ActionCard.js";
 import { SearchResultCard } from "../src/evidence/SearchResultCard.js";
-import { FIRST_FRAME_MS, GhostText, HANDOFF_MS, ghostBlur, ghostString, useArrival } from "../src/internal/GhostText.js";
+import {
+  FIRST_FRAME_MS,
+  GhostText,
+  HANDOFF_MS,
+  ghostBlur,
+  ghostString,
+  useArrival,
+} from "../src/internal/GhostText.js";
 import { FileRow } from "../src/rows/FileRow.js";
 import { QueueItemRow } from "../src/rows/QueueItemRow.js";
 import { Placeholder } from "../src/states/Placeholder.js";
 import { LIGHT_TOKENS, PRINT_TOKENS, TOKENS, font } from "../src/tokens.js";
 import { contrast, parse } from "./_contrast.js";
+import { publishedTokensCss } from "../tools/published-css.js";
 
-const css = readFileSync(join(import.meta.dir, "..", "src", "tokens.css"), "utf8");
+const css = publishedTokensCss();
 const uncommented = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 function draw(node: ReactElement): Document {
@@ -63,7 +77,11 @@ describe("ghostString", () => {
     const path = ghostString(26, "search:0:path", true);
     expect(path).toContain("/");
     expect(path).toMatch(/\.[a-z]{2,9}$/);
-    expect(path.split(/[/.]/).map((w) => w.length)).toEqual(ghostString(26, "search:0:path").split(" ").map((w) => w.length));
+    expect(path.split(/[/.]/).map((w) => w.length)).toEqual(
+      ghostString(26, "search:0:path")
+        .split(" ")
+        .map((w) => w.length),
+    );
   });
 });
 
@@ -93,20 +111,30 @@ describe("GhostText", () => {
       expect(g.style.fontSize).toBe(`${c.size}px`);
       expect(g.style.filter).toBe(`blur(${c.blur}px)`);
       // happy-dom normalises the quotes; compare the first family's name.
-      expect(g.style.fontFamily.replace(/["']/g, "")).toStartWith(c.family.split(",")[0]!.replace(/["']/g, ""));
+      expect(g.style.fontFamily.replace(/["']/g, "")).toStartWith(
+        c.family.split(",")[0]!.replace(/["']/g, ""),
+      );
     }
   });
 
   test("`animate={false}` holds it still", () => {
-    expect(ghosts(draw(<GhostText role="mono" length={10} seed="s" animate={false} />))[0]!.hasAttribute("data-still")).toBe(true);
-    expect(ghosts(draw(<GhostText role="mono" length={10} seed="s" />))[0]!.hasAttribute("data-still")).toBe(false);
+    expect(
+      ghosts(draw(<GhostText role="mono" length={10} seed="s" animate={false} />))[0]!.hasAttribute(
+        "data-still",
+      ),
+    ).toBe(true);
+    expect(
+      ghosts(draw(<GhostText role="mono" length={10} seed="s" />))[0]!.hasAttribute("data-still"),
+    ).toBe(false);
   });
 });
 
 describe("the stylesheet", () => {
   test("ghost is a keyframe of its own, beside breathe, and breathe is untouched", () => {
     expect(uncommented.match(/@keyframes\s+ghost\s*\{/g)).toHaveLength(1);
-    expect(uncommented).toMatch(/\.bk-ghost-track\s*\{[^}]*animation:\s*ghost 2\.6s ease-in-out infinite;/);
+    expect(uncommented).toMatch(
+      /\.bk-ghost-track\s*\{[^}]*animation:\s*ghost 2\.6s ease-in-out infinite;/,
+    );
     expect(uncommented).toMatch(/\.bk-ghost-in\s*\{[^}]*animation:\s*ghost-in 600ms ease both;/);
     expect(uncommented).toMatch(/\.bk-ghost-out\s*\{[^}]*animation:\s*ghost-out 600ms ease both;/);
     expect(HANDOFF_MS).toBe(600);
@@ -116,11 +144,18 @@ describe("the stylesheet", () => {
     const start = uncommented.indexOf("@media (prefers-reduced-motion: reduce)");
     const block = uncommented.slice(start);
     // No sweep and no spectrum: plain blurred text in the base colour.
-    expect(block).toMatch(/\.bk-ghost\s*\{\s*animation:\s*none;\s*background-image:\s*none;\s*color:\s*var\(--bk-ghost-base\);/);
-    expect(block).toMatch(/\.bk-ghost-in,\s*\.bk-ghost-out,\s*\.bk-ghost-tail\s*\{\s*animation-duration:\s*0s;/);
+    expect(block).toMatch(
+      /\.bk-ghost\s*\{\s*animation:\s*none;\s*background-image:\s*none;\s*color:\s*var\(--bk-ghost-base\);/,
+    );
+    expect(block).toMatch(
+      /\.bk-ghost-in,\s*\.bk-ghost-out,\s*\.bk-ghost-tail\s*\{\s*animation-duration:\s*0s;/,
+    );
     // Inside the one reduce override block, not a second one.
     expect(uncommented.match(/@media \(prefers-reduced-motion: reduce\)/g)).toHaveLength(1);
-    expect(uncommented.match(/@media \(prefers-reduced-motion: no-preference\)/g), "one no-preference block").toHaveLength(1);
+    expect(
+      uncommented.match(/@media \(prefers-reduced-motion: no-preference\)/g),
+      "one no-preference block",
+    ).toHaveLength(1);
   });
 
   test("print hides every ghost and the print theme paints none", () => {
@@ -135,12 +170,12 @@ describe("the ghost tokens", () => {
   const names = ["ghost-base", "ghost-amber", "ghost-purple", "ghost-blue"] as const;
 
   test("exist in both themes", () => {
-    expect([TOKENS["ghost-base"], TOKENS["ghost-amber"], TOKENS["ghost-purple"], TOKENS["ghost-blue"]]).toEqual([
-      "#3a3d46",
-      "#e09f3e",
-      "#b197d4",
-      "#67b8e3",
-    ]);
+    expect([
+      TOKENS["ghost-base"],
+      TOKENS["ghost-amber"],
+      TOKENS["ghost-purple"],
+      TOKENS["ghost-blue"],
+    ]).toEqual(["#3a3d46", "#e09f3e", "#b197d4", "#67b8e3"]);
     expect(LIGHT_TOKENS["ghost-base"]).toBe("#c8bfac");
     for (const name of names) {
       expect(css).toContain(`--bk-${name}: light-dark(${LIGHT_TOKENS[name]}, ${TOKENS[name]});`);
@@ -190,7 +225,13 @@ describe("Placeholder loading", () => {
   test("each ghost line takes its role's font, not the surrounding one", () => {
     const doc = draw(
       <div style={{ fontSize: 16 }}>
-        <Placeholder variant="loading" ghost={[{ role: "sans", size: 12, length: 20 }, { role: "mono", length: 10 }]} />
+        <Placeholder
+          variant="loading"
+          ghost={[
+            { role: "sans", size: 12, length: 20 },
+            { role: "mono", length: 10 },
+          ]}
+        />
         <Placeholder variant="loading" lines={1} />
       </div>,
     );
@@ -234,12 +275,15 @@ class ArrivalClock {
   clearTimeout = (id: number) => {
     if (this.timers.delete(id)) this.cancelled.push(id);
   };
-  get pending() { return [...this.timers.keys()]; }
+  get pending() {
+    return [...this.timers.keys()];
+  }
   async advance(ms: number) {
     if (ms < 0) throw new Error("arrival clock cannot move backwards");
     const end = this.now + ms;
     for (;;) {
-      const next = [...this.timers].filter(([, timer]) => timer.at <= end)
+      const next = [...this.timers]
+        .filter(([, timer]) => timer.at <= end)
         .sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
       if (!next) break;
       this.now = next[1].at;
@@ -252,22 +296,38 @@ class ArrivalClock {
     this.now = end;
     await act(async () => {});
   }
-  discard() { this.timers.clear(); }
+  discard() {
+    this.timers.clear();
+  }
 }
 
-const GLOBALS = ["window", "document", "navigator", "HTMLElement", "IS_REACT_ACT_ENVIRONMENT", "setTimeout", "clearTimeout"] as const;
+const GLOBALS = [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "IS_REACT_ACT_ENVIRONMENT",
+  "setTimeout",
+  "clearTimeout",
+] as const;
 
 class HandoffEnvironment {
-  readonly saved = new Map(GLOBALS.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  readonly saved = new Map(
+    GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
+  );
   readonly clock = new ArrivalClock();
   readonly roots = new Set<() => Promise<void>>();
   private win = new Window();
   private disposed = false;
   constructor() {
     const values = {
-      window: this.win, document: this.win.document, navigator: this.win.navigator,
-      HTMLElement: this.win.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true,
-      setTimeout: this.clock.setTimeout, clearTimeout: this.clock.clearTimeout,
+      window: this.win,
+      document: this.win.document,
+      navigator: this.win.navigator,
+      HTMLElement: this.win.HTMLElement,
+      IS_REACT_ACT_ENVIRONMENT: true,
+      setTimeout: this.clock.setTimeout,
+      clearTimeout: this.clock.clearTimeout,
     };
     for (const [key, value] of Object.entries(values)) {
       Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -281,14 +341,15 @@ class HandoffEnvironment {
       const delivered = this.clock.delivered.length;
       // Cross every outstanding deadline after unmount. Missing cancellation
       // must expose a stale callback, even when React silently drops its update.
-      const last = Math.max(this.clock.now, ...this.clock.registered.map(timer => timer.at));
+      const last = Math.max(this.clock.now, ...this.clock.registered.map((timer) => timer.at));
       await this.clock.advance(last - this.clock.now + 600);
       expect(this.clock.delivered.length, "NO_CALLBACK_AFTER_UNMOUNT").toBe(delivered);
       expect(this.clock.pending, "NO_TIMER_AFTER_CLEANUP").toEqual([]);
     } finally {
       this.clock.discard();
-      try { await this.win.happyDOM.close(); }
-      finally {
+      try {
+        await this.win.happyDOM.close();
+      } finally {
         for (const [key, descriptor] of this.saved) {
           if (descriptor) Object.defineProperty(globalThis, key, descriptor);
           else Reflect.deleteProperty(globalThis, key);
@@ -299,8 +360,12 @@ class HandoffEnvironment {
 }
 
 let environment: HandoffEnvironment;
-beforeEach(() => { environment = new HandoffEnvironment(); });
-afterEach(async () => { await environment.dispose(); });
+beforeEach(() => {
+  environment = new HandoffEnvironment();
+});
+afterEach(async () => {
+  await environment.dispose();
+});
 
 /** Mounts `render(flag)` under StrictMode — double renders and double effects
  * included — and returns a way to flip the flag and read the DOM. */
@@ -351,12 +416,20 @@ async function mount(render: (loading: boolean, n: number) => ReactElement) {
       await owner.clock.advance(timer.at - owner.clock.now - 1);
       const currentOut = [...host.querySelectorAll(".bk-ghost-out")];
       const currentIn = [...host.querySelectorAll(".bk-ghost-in")];
-      expect(currentOut.length === out.length && currentOut.every((node, i) => node === out[i]), "OUTGOING_AT_599MS").toBe(true);
-      expect(currentIn.length === incoming.length && currentIn.every((node, i) => node === incoming[i]), "INCOMING_AT_599MS").toBe(true);
+      expect(
+        currentOut.length === out.length && currentOut.every((node, i) => node === out[i]),
+        "OUTGOING_AT_599MS",
+      ).toBe(true);
+      expect(
+        currentIn.length === incoming.length && currentIn.every((node, i) => node === incoming[i]),
+        "INCOMING_AT_599MS",
+      ).toBe(true);
       expect(owner.clock.delivered).not.toContain(timer.id);
       await owner.clock.advance(1);
       expect(owner.clock.delivered).toContain(timer.id);
-      expect(host.querySelectorAll(".bk-ghost-in, .bk-ghost-out"), "HANDOFF_AT_600MS").toHaveLength(0);
+      expect(host.querySelectorAll(".bk-ghost-in, .bk-ghost-out"), "HANDOFF_AT_600MS").toHaveLength(
+        0,
+      );
     },
     unmount,
   };
@@ -379,7 +452,9 @@ describe("Placeholder `arrived`", () => {
 
     await m.land();
     expect(box.getAttribute("aria-busy")).toBeNull();
-    expect(m.host.querySelector(".bk-ghost-in")!.textContent).toBe("Three venues are in the corpus.");
+    expect(m.host.querySelector(".bk-ghost-in")!.textContent).toBe(
+      "Three venues are in the corpus.",
+    );
     expect(m.host.querySelector(".bk-ghost-out")!.getAttribute("aria-hidden")).toBe("true");
     expect(m.host.querySelector(".bk-ghost-out")!.querySelectorAll(".bk-ghost")).toHaveLength(2);
 
@@ -450,7 +525,9 @@ describe("Placeholder `arrived`", () => {
 describe("arrival clock lifecycle", () => {
   test("mid-handoff reload cancels the old deadline and the next arrival gets 600ms", async () => {
     const m = await mount((loading) => (
-      <Placeholder variant="loading" arrived={!loading}><p>Penelope's reply</p></Placeholder>
+      <Placeholder variant="loading" arrived={!loading}>
+        <p>Penelope's reply</p>
+      </Placeholder>
     ));
     await m.land();
     const first = m.clock.registered[0]!;
@@ -483,10 +560,17 @@ describe("arrival clock lifecycle", () => {
       // A render-phase loading transition makes the actual arrival effect live
       // on its first commit, so StrictMode replays that effect's cleanup/setup.
       if (loading) setLoading(false);
-      return <p ref={frame} data-arriving={String(arriving)}>Odysseus arrives</p>;
+      return (
+        <p ref={frame} data-arriving={String(arriving)}>
+          Odysseus arrives
+        </p>
+      );
     }
     const m = await mount(() => <ArrivingOnMount />);
-    expect(m.clock.registered.map(timer => timer.delay), "STRICT_EFFECT_SETUP_TWICE").toEqual([600, 600]);
+    expect(
+      m.clock.registered.map((timer) => timer.delay),
+      "STRICT_EFFECT_SETUP_TWICE",
+    ).toEqual([600, 600]);
     expect(m.clock.cancelled, "STRICT_EFFECT_CLEANUP").toEqual([1]);
     expect(m.clock.pending).toEqual([2]);
     await m.clock.advance(599);
@@ -504,9 +588,14 @@ describe("arrival clock lifecycle", () => {
   // native timing proof is Chromium's (`tests/visual/ghost-handoff.visual.tsx`).
   function fade(duration = HANDOFF_MS) {
     let finish!: () => void;
-    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     const animation = {
-      animationName: "ghost-out", playState: "running", startTime: null as number | null, finished,
+      animationName: "ghost-out",
+      playState: "running",
+      startTime: null as number | null,
+      finished,
       effect: { getComputedTiming: () => ({ duration }) },
     };
     return { animation, finish };
@@ -527,7 +616,10 @@ describe("arrival clock lifecycle", () => {
     const out = fade();
     const m = await mountFrame([out.animation]);
     await m.land();
-    expect(m.clock.registered.map((timer) => timer.delay), "NO_600MS_TIMER_WITH_A_FADE").toEqual([FIRST_FRAME_MS]);
+    expect(
+      m.clock.registered.map((timer) => timer.delay),
+      "NO_600MS_TIMER_WITH_A_FADE",
+    ).toEqual([FIRST_FRAME_MS]);
     await m.clock.advance(HANDOFF_MS);
     expect(m.arriving(), "FADE_STARTED_LATE_STILL_RUNS").toBe("true");
     out.animation.startTime = 400; // Its first frame came, late.
@@ -562,17 +654,21 @@ describe("arrival clock lifecycle", () => {
   test("failed assertion cleanup restores every descriptor and the successor starts clean", async () => {
     const failed = environment;
     let host!: HTMLElement;
-    await expect((async () => {
-      try {
-        const m = await mount((loading) => <FileRow view={loading ? "loading" : "ready"} label="omens" />);
-        host = m.host;
-        await m.land();
-        expect(m.clock.pending).toEqual([1]);
-        expect("fixture", "INTENTIONAL_ASSERTION_FAILURE").toBe("failure");
-      } finally {
-        await failed.dispose();
-      }
-    })()).rejects.toThrow("INTENTIONAL_ASSERTION_FAILURE");
+    await expect(
+      (async () => {
+        try {
+          const m = await mount((loading) => (
+            <FileRow view={loading ? "loading" : "ready"} label="omens" />
+          ));
+          host = m.host;
+          await m.land();
+          expect(m.clock.pending).toEqual([1]);
+          expect("fixture", "INTENTIONAL_ASSERTION_FAILURE").toBe("failure");
+        } finally {
+          await failed.dispose();
+        }
+      })(),
+    ).rejects.toThrow("INTENTIONAL_ASSERTION_FAILURE");
     expect(failed.roots.size).toBe(0);
     expect(host.isConnected).toBe(false);
     expect(host.childNodes).toHaveLength(0);
@@ -580,10 +676,14 @@ describe("arrival clock lifecycle", () => {
     expect(failed.clock.cancelled).toEqual([1]);
     expect(failed.clock.delivered).toEqual([]);
     for (const [key, descriptor] of failed.saved) {
-      expect(Object.getOwnPropertyDescriptor(globalThis, key), `RESTORED_${key}`).toEqual(descriptor);
+      expect(Object.getOwnPropertyDescriptor(globalThis, key), `RESTORED_${key}`).toEqual(
+        descriptor,
+      );
     }
     environment = new HandoffEnvironment();
-    const successor = await mount((loading) => <FileRow view={loading ? "loading" : "ready"} label="loom" />);
+    const successor = await mount((loading) => (
+      <FileRow view={loading ? "loading" : "ready"} label="loom" />
+    ));
     expect(successor.clock.now).toBe(0);
     expect(successor.clock.registered).toEqual([]);
     expect(document.body.children).toHaveLength(1);
@@ -598,17 +698,51 @@ describe("arrival clock lifecycle", () => {
 
 describe("the five components", () => {
   const cases: [string, (loading: boolean) => ReactElement, string][] = [
-    ["QueueItemRow", (l) => <QueueItemRow view={l ? "loading" : "ready"} state="blocked" subject="index · omens/" />, "index · omens/"],
-    ["SearchResultCard", (l) => <SearchResultCard view={l ? "loading" : "ready"} path="knowledge/scylla.md" />, "knowledge/scylla.md"],
-    ["FileRow", (l) => <FileRow view={l ? "loading" : "ready"} label="omens" kind="file" />, "omens"],
-    ["ActionCard", (l) => <ActionCard state={l ? "loading" : "ready"} title="Sail past the sirens?" body="Wax for the crew." footMeta="run 7f2" />, "Sail past the sirens?"],
+    [
+      "QueueItemRow",
+      (l) => (
+        <QueueItemRow view={l ? "loading" : "ready"} state="blocked" subject="index · omens/" />
+      ),
+      "index · omens/",
+    ],
+    [
+      "SearchResultCard",
+      (l) => <SearchResultCard view={l ? "loading" : "ready"} path="knowledge/scylla.md" />,
+      "knowledge/scylla.md",
+    ],
+    [
+      "FileRow",
+      (l) => <FileRow view={l ? "loading" : "ready"} label="omens" kind="file" />,
+      "omens",
+    ],
+    [
+      "ActionCard",
+      (l) => (
+        <ActionCard
+          state={l ? "loading" : "ready"}
+          title="Sail past the sirens?"
+          body="Wax for the crew."
+          footMeta="run 7f2"
+        />
+      ),
+      "Sail past the sirens?",
+    ],
   ];
 
   const clickable: [string, (loading: boolean, onClick: () => void) => ReactElement][] = [
-    ["QueueItemRow", (l, onClick) => <QueueItemRow view={l ? "loading" : "ready"} onClick={onClick} />],
-    ["SearchResultCard", (l, onClick) => <SearchResultCard view={l ? "loading" : "ready"} onClick={onClick} />],
+    [
+      "QueueItemRow",
+      (l, onClick) => <QueueItemRow view={l ? "loading" : "ready"} onClick={onClick} />,
+    ],
+    [
+      "SearchResultCard",
+      (l, onClick) => <SearchResultCard view={l ? "loading" : "ready"} onClick={onClick} />,
+    ],
     ["FileRow", (l, onClick) => <FileRow view={l ? "loading" : "ready"} onClick={onClick} />],
-    ["ActionCard", (l, onClick) => <ActionCard state={l ? "loading" : "ready"} onClick={onClick} />],
+    [
+      "ActionCard",
+      (l, onClick) => <ActionCard state={l ? "loading" : "ready"} onClick={onClick} />,
+    ],
   ];
 
   for (const [name, render] of clickable) {
@@ -630,7 +764,13 @@ describe("the five components", () => {
   }
 
   test("a re-fetch that starts mid-handoff sizes from the newest value", async () => {
-    const m = await mount((loading, n) => <FileRow view={loading ? "loading" : "ready"} label={n ? "penelope-loom-notes.md" : "old"} kind="file" />);
+    const m = await mount((loading, n) => (
+      <FileRow
+        view={loading ? "loading" : "ready"}
+        label={n ? "penelope-loom-notes.md" : "old"}
+        kind="file"
+      />
+    ));
     await m.land();
     await m.settle();
     await m.reload();
@@ -638,12 +778,20 @@ describe("the five components", () => {
     await m.land(); // shows the 22-character name; the handoff is still running
     expect(outgoing(m.host)).toBeGreaterThan(0);
     await m.reload();
-    expect(ghosts(m.host as unknown as Document)[0]!.textContent).toHaveLength("penelope-loom-notes.md".length);
+    expect(ghosts(m.host as unknown as Document)[0]!.textContent).toHaveLength(
+      "penelope-loom-notes.md".length,
+    );
     await m.unmount();
   });
 
   test("the outgoing ghost keeps the shape it had while loading", async () => {
-    const m = await mount((loading) => <FileRow view={loading ? "loading" : "ready"} label={loading ? undefined : "a-much-longer-name.md"} kind="file" />);
+    const m = await mount((loading) => (
+      <FileRow
+        view={loading ? "loading" : "ready"}
+        label={loading ? undefined : "a-much-longer-name.md"}
+        kind="file"
+      />
+    ));
     expect(ghosts(m.host as unknown as Document)[0]!.textContent).toHaveLength(14);
     await m.land();
     expect(m.host.querySelector(".bk-ghost-out .bk-ghost")!.textContent).toHaveLength(14);
@@ -652,14 +800,28 @@ describe("the five components", () => {
 
   test("slots the caller already passes keep their space while loading, invisibly", () => {
     const doc = draw(
-      <ActionCard state="loading" rightChip="untrusted · relayed" rightMeta="3 / 3 attempts" footLink={{ label: "blocks queue item", onClick: () => {} }}>
+      <ActionCard
+        state="loading"
+        rightChip="untrusted · relayed"
+        rightMeta="3 / 3 attempts"
+        footLink={{ label: "blocks queue item", onClick: () => {} }}
+      >
         <p>evidence</p>
       </ActionCard>,
     );
-    const hidden = [...doc.querySelectorAll<HTMLElement>("[style]")].filter((e) => e.style.visibility === "hidden");
-    expect(hidden.map((e) => e.textContent)).toEqual(["untrusted · relayed", "3 / 3 attempts", "evidence", "blocks queue item"]);
+    const hidden = [...doc.querySelectorAll<HTMLElement>("[style]")].filter(
+      (e) => e.style.visibility === "hidden",
+    );
+    expect(hidden.map((e) => e.textContent)).toEqual([
+      "untrusted · relayed",
+      "3 / 3 attempts",
+      "evidence",
+      "blocks queue item",
+    ]);
     // A queue row re-fetched with its note keeps the note's line, as a ghost.
-    const queue = draw(<QueueItemRow view="loading" note="held by note-filer" link="waiting on your approval" />);
+    const queue = draw(
+      <QueueItemRow view="loading" note="held by note-filer" link="waiting on your approval" />,
+    );
     const lengths = ghosts(queue).map((g) => g.textContent!.length);
     expect(lengths).toContain("held by note-filer".length);
     expect(lengths).toContain("waiting on your approval".length);
@@ -678,14 +840,21 @@ describe("the five components", () => {
         </button>
       </ActionCard>
     ));
-    const reservedSlots = [...m.host.querySelectorAll<HTMLElement>("[inert]")].filter((e) => !e.closest(".bk-ghost-viewport"));
+    const reservedSlots = [...m.host.querySelectorAll<HTMLElement>("[inert]")].filter(
+      (e) => !e.closest(".bk-ghost-viewport"),
+    );
     expect(reservedSlots.length).toBe(3);
-    expect(reservedSlots.some((e) => e.querySelector("button")?.textContent === "Allow")).toBe(true);
-    const footLink = () => [...m.host.querySelectorAll("button")].find((b) => b.textContent === "blocks queue item")!;
+    expect(reservedSlots.some((e) => e.querySelector("button")?.textContent === "Allow")).toBe(
+      true,
+    );
+    const footLink = () =>
+      [...m.host.querySelectorAll("button")].find((b) => b.textContent === "blocks queue item")!;
     await act(async () => footLink().click());
     expect(followed).toBe(0);
     await m.land();
-    expect([...m.host.querySelectorAll("[inert]")].filter((e) => !e.closest(".bk-ghost-viewport"))).toHaveLength(0);
+    expect(
+      [...m.host.querySelectorAll("[inert]")].filter((e) => !e.closest(".bk-ghost-viewport")),
+    ).toHaveLength(0);
     await act(async () => footLink().click());
     expect(followed).toBe(1);
     await m.unmount();
@@ -704,14 +873,20 @@ describe("the five components", () => {
 
   test("the foot dot is reserved only when one is coming", async () => {
     // A card that showed no dot re-fetches without one: the foot text stays put.
-    const m = await mount((loading) => <ActionCard state={loading ? "loading" : "ready"} footMeta="run 7f2" />);
+    const m = await mount((loading) => (
+      <ActionCard state={loading ? "loading" : "ready"} footMeta="run 7f2" />
+    ));
     await m.land();
     await m.settle();
     await m.reload();
     expect(m.host.querySelector('[data-ghost-slot="dot"]')).toBeNull();
     await m.unmount();
     // One that the caller says has a dot keeps its slot.
-    expect(draw(<ActionCard state="loading" footMeta="run 7f2" footDot="amber" />).querySelector('[data-ghost-slot="dot"]')).not.toBeNull();
+    expect(
+      draw(<ActionCard state="loading" footMeta="run 7f2" footDot="amber" />).querySelector(
+        '[data-ghost-slot="dot"]',
+      ),
+    ).not.toBeNull();
   });
 
   for (const [name, render, text] of cases) {
@@ -720,7 +895,8 @@ describe("the five components", () => {
       const root = m.host.firstElementChild!;
       expect(root.getAttribute("aria-busy")).toBe("true");
       expect(m.host.querySelectorAll(".bk-ghost").length).toBeGreaterThan(0);
-      for (const g of m.host.querySelectorAll(".bk-ghost")) expect(g.getAttribute("aria-hidden")).toBe("true");
+      for (const g of m.host.querySelectorAll(".bk-ghost"))
+        expect(g.getAttribute("aria-hidden")).toBe("true");
       expect(m.host.textContent).not.toContain(text);
       // Never a control while there is nothing to act on.
       expect(m.host.querySelector('[tabindex="0"]')).toBeNull();
@@ -743,7 +919,8 @@ describe("the five components", () => {
   }
 
   test("data-dependent emphasis waits for the data", () => {
-    const queue = draw(<QueueItemRow view="loading" state="blocked" />).body.firstElementChild as HTMLElement;
+    const queue = draw(<QueueItemRow view="loading" state="blocked" />).body
+      .firstElementChild as HTMLElement;
     // happy-dom drops a var() inside a shorthand, so read the attribute.
     expect(queue.getAttribute("style")).toContain("border:1px solid var(--bk-color-line)");
     expect(queue.getAttribute("style")).toContain("background:var(--bk-color-surface)");
@@ -751,11 +928,13 @@ describe("the five components", () => {
 
     // Approval is bold: the plain loading frame pads one pixel more, so the
     // text sits where the 2px border will put it.
-    const card = draw(<ActionCard state="loading" kind="approval" />).body.firstElementChild as HTMLElement;
+    const card = draw(<ActionCard state="loading" kind="approval" />).body
+      .firstElementChild as HTMLElement;
     expect(card.getAttribute("style")).toContain("border:1px solid var(--bk-color-line)");
     expect(card.style.padding).toBe("13px");
     expect(card.querySelector('[data-ghost-slot="icon"]')).not.toBeNull();
-    const plain = draw(<ActionCard state="loading" kind="fyi" />).body.firstElementChild as HTMLElement;
+    const plain = draw(<ActionCard state="loading" kind="fyi" />).body
+      .firstElementChild as HTMLElement;
     expect(plain.style.padding).toBe("12px");
   });
 
@@ -765,12 +944,19 @@ describe("the five components", () => {
     const search = draw(<SearchResultCard view="loading" />);
     expect(search.querySelector("svg")).not.toBeNull();
     expect(search.querySelector("[data-ghost-slot]")).toBeNull();
-    expect(draw(<FileRow view="loading" kind="folder" />).querySelector("[data-ghost-slot]")).toBeNull();
-    expect(draw(<FileRow view="loading" />).querySelector('[data-ghost-slot="icon"]')).not.toBeNull();
+    expect(
+      draw(<FileRow view="loading" kind="folder" />).querySelector("[data-ghost-slot]"),
+    ).toBeNull();
+    expect(
+      draw(<FileRow view="loading" />).querySelector('[data-ghost-slot="icon"]'),
+    ).not.toBeNull();
   });
 
   test("list items share the block sweep instead of staggering text slots", () => {
-    for (const node of [<QueueItemRow key="queue" view="loading" index={2} />, <SearchResultCard key="search" view="loading" index={2} />]) {
+    for (const node of [
+      <QueueItemRow key="queue" view="loading" index={2} />,
+      <SearchResultCard key="search" view="loading" index={2} />,
+    ]) {
       expect(draw(node).querySelectorAll(".bk-ghost-track")).toHaveLength(1);
       expect(ghosts(draw(node)).every((g) => !g.style.animationDelay)).toBe(true);
     }
@@ -789,14 +975,18 @@ describe("StreamingAnswer", () => {
     const doc = draw(<StreamingAnswer text="" lines={3} />);
     const g = ghosts(doc);
     expect(g).toHaveLength(3);
-    expect(g.every((e) => e.getAttribute("data-ghost-role") === "sans" && e.style.fontSize === "13.5px")).toBe(true);
+    expect(
+      g.every((e) => e.getAttribute("data-ghost-role") === "sans" && e.style.fontSize === "13.5px"),
+    ).toBe(true);
     expect(doc.querySelector('[aria-busy="true"]')).not.toBeNull();
     // The phase line is still the live region.
     expect(doc.querySelectorAll("[aria-live]")).toHaveLength(1);
   });
 
   test("the ghost fades on the first token, behind the text, and the height holds", async () => {
-    const m = await mount((waiting) => <StreamingAnswer text={waiting ? "" : "Circe named them"} lines={3} />);
+    const m = await mount((waiting) => (
+      <StreamingAnswer text={waiting ? "" : "Circe named them"} lines={3} />
+    ));
     expect(m.host.querySelectorAll(".bk-ghost")).toHaveLength(3);
     const prose = () => m.host.querySelector<HTMLElement>('[style*="min-height"]')!;
     expect(prose().style.minHeight).toBe("5.10em");
@@ -830,11 +1020,13 @@ describe("StreamingAnswer", () => {
   });
 });
 
-
 describe("one compositor band per loading frame (#1126)", () => {
   const cases: [string, ReactElement][] = [
     ["FileRow", <FileRow key="FileRow" view="loading" />],
-    ["QueueItemRow", <QueueItemRow key="QueueItemRow" view="loading" note="Waiting for the crew" />],
+    [
+      "QueueItemRow",
+      <QueueItemRow key="QueueItemRow" view="loading" note="Waiting for the crew" />,
+    ],
     ["SearchResultCard", <SearchResultCard key="SearchResultCard" view="loading" />],
     ["ActionCard", <ActionCard key="ActionCard" state="loading" />],
     ["Placeholder", <Placeholder key="Placeholder" lines={5} />],

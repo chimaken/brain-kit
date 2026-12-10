@@ -16,7 +16,13 @@ import { AccountsList } from "./pi-accounts-list.js";
  * This is the container (S7): the request, the flow and its polling, the
  * cancel and the disconnect live here; `AccountsList` draws the rows.
  */
-export function PiAccountsSection({ active, onPresence }: { active: boolean; onPresence?: (present: boolean | null) => void }) {
+export function PiAccountsSection({
+  active,
+  onPresence,
+}: {
+  active: boolean;
+  onPresence?: (present: boolean | null) => void;
+}) {
   const root = useBrainUiRoot();
   const api = root.api;
   const lifetime = useRef(0);
@@ -29,9 +35,12 @@ export function PiAccountsSection({ active, onPresence }: { active: boolean; onP
   // The first render after root replacement must not poll the previous flow
   // through the new API, even before the reset effect has run.
   const flow = ownedFlow?.root === root ? ownedFlow.flow : null;
-  const setFlow = useCallback((flow: PiLoginFlow | null) => {
-    setOwnedFlow(flow ? { root, flow } : null);
-  }, [root]);
+  const setFlow = useCallback(
+    (flow: PiLoginFlow | null) => {
+      setOwnedFlow(flow ? { root, flow } : null);
+    },
+    [root],
+  );
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function stopPolling() {
@@ -41,32 +50,69 @@ export function PiAccountsSection({ active, onPresence }: { active: boolean; onP
     }
   }
 
-  const reload = useCallback(async (quiet = false) => {
-    const generation = lifetime.current;
-    const request = ++listRequest.current;
-    const current = () => generation === lifetime.current && request === listRequest.current;
-    try {
-      const { providers } = await api.piAuthProviders();
-      if (current()) { setProviders(providers); onPresence?.(providers.length > 0); }
-    } catch (err) {
-      if (!current()) return;
-      // Older servers without this endpoint simply hide the initial card.
-      if (quiet) { setProviders([]); onPresence?.(false); }
-      else setError(err instanceof Error ? err.message : "Could not load accounts");
-    }
-  }, [api, onPresence]);
+  const reload = useCallback(
+    async (quiet = false) => {
+      const generation = lifetime.current;
+      const request = ++listRequest.current;
+      const current = () => generation === lifetime.current && request === listRequest.current;
+      try {
+        const { providers } = await api.piAuthProviders();
+        if (current()) {
+          setProviders(providers);
+          onPresence?.(providers.length > 0);
+        }
+      } catch (err) {
+        if (!current()) return;
+        // Older servers without this endpoint simply hide the initial card.
+        if (quiet) {
+          setProviders([]);
+          onPresence?.(false);
+        } else setError(err instanceof Error ? err.message : "Could not load accounts");
+      }
+    },
+    [api, onPresence],
+  );
 
-  useEffect(() => {
-    lifetime.current++;
+  const [scope, setScope] = useState({ active, root, api, onPresence });
+  if (
+    scope.active !== active ||
+    scope.root !== root ||
+    scope.api !== api ||
+    scope.onPresence !== onPresence
+  ) {
+    setScope({ active, root, api, onPresence });
     setProviders([]);
-    onPresence?.(null);
     setError(null);
     setBusy(null);
-    setFlow(null);
-    if (active) void reload(true);
-    const invalidate = () => { lifetime.current++; };
+    setOwnedFlow(null);
+  }
+
+  useEffect(() => {
+    const generation = ++lifetime.current;
+    onPresence?.(null);
+    if (active) {
+      const request = ++listRequest.current;
+      const current = () => generation === lifetime.current && request === listRequest.current;
+      void api
+        .piAuthProviders()
+        .then(({ providers }) => {
+          if (current()) {
+            setProviders(providers);
+            onPresence?.(providers.length > 0);
+          }
+        })
+        .catch(() => {
+          if (!current()) return;
+          // Older servers without this endpoint simply hide the initial card.
+          setProviders([]);
+          onPresence?.(false);
+        });
+    }
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return invalidate;
-  }, [active, root, reload, setFlow, onPresence]);
+  }, [active, root, api, onPresence]);
 
   // Poll the pending flow until it settles. Chained timeouts rather than an
   // interval, so a slow response never stacks requests.
@@ -75,7 +121,8 @@ export function PiAccountsSection({ active, onPresence }: { active: boolean; onP
     const generation = lifetime.current;
     const request = flowRequest.current;
     let disposed = false;
-    const current = () => !disposed && generation === lifetime.current && request === flowRequest.current;
+    const current = () =>
+      !disposed && generation === lifetime.current && request === flowRequest.current;
     const delayMs = (flow.intervalSeconds ?? 5) * 1000;
     const tick = async () => {
       try {

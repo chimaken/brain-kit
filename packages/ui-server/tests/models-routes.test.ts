@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import type { Hono } from "hono";
-import {
-  createStaticBackendRegistry,
-  type BackendRegistry,
-} from "../src/agent/backend";
+import { createStaticBackendRegistry, type BackendRegistry } from "../src/agent/backend";
 import { createUiDb } from "../src/db/client";
 import {
   getBillingOverrides as readBillingOverrides,
@@ -45,7 +42,7 @@ beforeEach(() => {
       getHiddenModelIds,
       getBillingOverrides,
       getDefaultModelId: () => readDefaultModelId(db),
-    }
+    },
   );
   modelRoutes = createModelRoutes({ registry, db });
   providerRoutes = createProviderRoutes({ registry });
@@ -98,19 +95,13 @@ describe("model catalog routes", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(
-      body.models.find((m: { id: string }) => m.id === "claude-haiku-4-5").hidden
-    ).toBe(true);
+    expect(body.models.find((m: { id: string }) => m.id === "claude-haiku-4-5").hidden).toBe(true);
     expect(getHiddenModelIds()).toEqual(["claude-haiku-4-5"]);
 
     // The picker route reflects it immediately — the profile memo is dropped on
     // write, so this must not need a restart.
-    const providers = await (
-      await providerRoutes.request("/providers")
-    ).json();
-    expect(providers.providers.map((p: { id: string }) => p.id)).toEqual([
-      "claude-opus-5-5",
-    ]);
+    const providers = await (await providerRoutes.request("/providers")).json();
+    expect(providers.providers.map((p: { id: string }) => p.id)).toEqual(["claude-opus-5-5"]);
   });
 
   test("a hidden profile still resolves for sessions pinned to it", async () => {
@@ -122,7 +113,7 @@ describe("model catalog routes", () => {
 
     expect((await registry.getBackendForProfile("claude-haiku-4-5"))?.id).toBe("claude");
     expect(
-      (await registry.listAllProviders({ includeHidden: true })).map((p: { id: string }) => p.id)
+      (await registry.listAllProviders({ includeHidden: true })).map((p: { id: string }) => p.id),
     ).toContain("claude-haiku-4-5");
   });
 
@@ -336,10 +327,7 @@ describe("custom OpenRouter model routes", () => {
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(body.customModels).toEqual(["z.ai/glm-5.3-flash", "openai/gpt-oss-120b:nitro"]);
-    expect(readCustomModels(db)).toEqual([
-      "z.ai/glm-5.3-flash",
-      "openai/gpt-oss-120b:nitro",
-    ]);
+    expect(readCustomModels(db)).toEqual(["z.ai/glm-5.3-flash", "openai/gpt-oss-120b:nitro"]);
   });
 
   test("PUT /models/custom rejects ids that are not <org>/<model>", async () => {
@@ -385,7 +373,7 @@ describe("custom OpenRouter collision guard", () => {
           profiles: [{ id: "openrouter:z.ai/glm-5.3-flash", label: "Taken", vendor: "openrouter" }],
         }),
       ],
-      "pi"
+      "pi",
     );
     const routes = createModelRoutes({ registry: collidingRegistry, db });
     const response = await routes.request("/models/custom", {
@@ -413,7 +401,7 @@ describe("thinking override routes", () => {
           profiles: [{ id: "claude", label: "Claude", vendor: "anthropic" }],
         }),
       ],
-      "claude"
+      "claude",
     );
     return createModelRoutes({ registry, db });
   }
@@ -440,7 +428,7 @@ describe("thinking override routes", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ thinking: { "gpt-sol": "ultra" } }),
         })
-      ).status
+      ).status,
     ).toBe(400);
     expect(
       (
@@ -449,7 +437,7 @@ describe("thinking override routes", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ thinking: { claude: "high" } }),
         })
-      ).status
+      ).status,
     ).toBe(400);
   });
 });

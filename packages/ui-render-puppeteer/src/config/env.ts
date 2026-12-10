@@ -1,6 +1,6 @@
 /**
  * Environment chokepoint — the ONLY file in this package allowed to touch
- * `process.env` (enforced by `scripts/check-env-access.ts`).
+ * `process.env` (enforced by `scripts/checks/check-env-access.ts`).
  *
  * `resolveEnv()` reads at CALL time and returns a plain config object; never
  * capture the result at module scope. `ENV_VARS` is the runtime-introspectable
@@ -47,7 +47,7 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
 ];
 
 /** Statically-named environment configuration, resolved at call time. */
-export interface RendererEnv {
+interface RendererEnv {
   /** PUPPETEER_EXECUTABLE_PATH, when set. */
   puppeteerExecutablePath: string | undefined;
   /** BRAIN_UI_CHROME_PATH, when set. */

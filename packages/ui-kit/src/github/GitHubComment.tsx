@@ -46,15 +46,35 @@ export function GitHubComment(p: GitHubCommentProps) {
   const by = login ?? HOST_ACCOUNT.replace(/^The/, "the");
   const meta = p.preview ? <GitHubStateChip state="not-posted" variant="inline" /> : p.time;
   return (
-    <article style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }} aria-label={`${p.preview ? "Comment not posted" : "Comment"} by ${by}`} data-github-comment="">
-      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "2px 8px", minWidth: 0 }}>
+    <article
+      style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}
+      aria-label={`${p.preview ? "Comment not posted" : "Comment"} by ${by}`}
+      data-github-comment=""
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "2px 8px",
+          minWidth: 0,
+        }}
+      >
         {author ? <GitHubIdentity {...author} meta={meta} /> : <GitHubHostAccount meta={meta} />}
-        {p.preview ? null : <GitHubLink href={p.htmlUrl} name={`Comment by ${by}`} style={{ marginInlineStart: "auto" }} />}
+        {p.preview ? null : (
+          <GitHubLink
+            href={p.htmlUrl}
+            name={`Comment by ${by}`}
+            style={{ marginInlineStart: "auto" }}
+          />
+        )}
       </div>
       <div style={{ paddingInlineStart: 28 }}>
         <UntrustedText
           text={p.body}
-          {...(p.preview ? { ...DRAFT_SOURCE, author: null, caption: DRAFT_CAPTION } : { source: "GitHub", author: login, caption: false as const })}
+          {...(p.preview
+            ? { ...DRAFT_SOURCE, author: null, caption: DRAFT_CAPTION }
+            : { source: "GitHub", author: login, caption: false as const })}
           frame="rule"
           lines={6}
           expandLabel="Show whole comment"

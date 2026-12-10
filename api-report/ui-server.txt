@@ -1857,7 +1857,7 @@ signatures (every public export and the types it is made of)
   MAX_ARCHIVE_BYTES (packages/ui-server/src/skills/install.ts)
     const MAX_ARCHIVE_BYTES: number;
   MIN_BRAIN_CLI_VERSION (packages/ui-server/src/brain/client.ts)
-    const MIN_BRAIN_CLI_VERSION: "0.44.0";
+    const MIN_BRAIN_CLI_VERSION: "0.45.0";
   MIN_BRAIN_SCHEMA_VERSION (packages/ui-server/src/db/brain-db.ts)
     const MIN_BRAIN_SCHEMA_VERSION: 3;
   MaintenanceHost (packages/ui-sdk/src/server/host-types.ts)
@@ -3088,6 +3088,7 @@ signatures (every public export and the types it is made of)
             coveredPaths?: readonly string[];
             model: null | string;
             policyHash: null | string;
+            principalId?: null | string;
             profile: "governed" | "strict";
             sessionId: null | string;
             workspaceMissing?: boolean;
@@ -3161,7 +3162,7 @@ signatures (every public export and the types it is made of)
         releaseWorktree(turnId: string, worktreeId: string): Promise<void>;
         releasesSettled(): Promise<void>;
         removalCoverage(paths: readonly string[], signal?: AbortSignal, absent?: boolean): Promise<boolean[]>;
-        reserveRevert(turnId: string, sourceTurnId: string, versions: readonly (JournalVersion | null)[]): Promise<void>;
+        reserveRevert(turnId: string, sourceTurnId: string, versions: readonly (JournalVersion | null)[], principalId?: null | string): Promise<void>;
         restrictedCheckouts(turnId: string): string[];
         retainBefore(turnId: string, path: string, signal?: AbortSignal): Promise<JournalVersion | null>;
         scopeHold(turnId: string, requestedAt: number, toolUseId?: string, changedPaths?: null | number): ActivityTurnHold | undefined;
@@ -3170,6 +3171,7 @@ signatures (every public export and the types it is made of)
         toolEnded(turnId: string, toolUseId: string): Promise<void>;
         toolExecuted(turnId: string, toolUseId: string, path: ToolExecutionPath): void;
         toolStarted(turnId: string, toolUseId: string, name: string, start: boolean): void;
+        turnPrincipal(sessionId: string, turnId: string): null | string;
         version(sessionId: string, turnId: string, sequence: number, side: "after" | "before"): null | {
             bytes: (maxBytes: number) => Buffer<ArrayBufferLike>;
             selected: JournalVersion;

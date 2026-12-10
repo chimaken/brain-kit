@@ -77,7 +77,8 @@ const FALLBACK: DigestGroup[] = [
 ];
 
 export function DigestCard(p: DigestCardProps) {
-  if (p.groups && !Array.isArray(p.groups)) warnOnce("DigestCard: `groups` is not an array; no sections will render.");
+  if (p.groups && !Array.isArray(p.groups))
+    warnOnce("DigestCard: `groups` is not an array; no sections will render.");
   const src = p.groups || FALLBACK;
   const footnote = p.footnote ?? "nothing else needs you · next digest 04:30";
 

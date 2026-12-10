@@ -22,7 +22,7 @@
  * says, and the strategies compare dates in code.
  *
  * The questions live in {@link SYNC_JUDGE_QUESTIONS} and nowhere else, so the
- * CLI and `scripts/measure-sync-judge.ts` ask the same thing, batched the same
+ * CLI and `scripts/measure/measure-sync-judge.ts` ask the same thing, batched the same
  * way ({@link observeFiles}, {@link observePairs}) and gated by the same lines.
  */
 
@@ -50,10 +50,15 @@ import {
  * decision that drops a passage (same-fact, a supersede) needs more than one
  * that keeps both, which is also the default.
  */
-export const SYNC_JUDGE_THRESHOLDS = Object.freeze({ file: 0.8, sameFact: 0.8, supersedes: 0.85, distinct: 0.6 });
+export const SYNC_JUDGE_THRESHOLDS = Object.freeze({
+  file: 0.8,
+  sameFact: 0.8,
+  supersedes: 0.85,
+  distinct: 0.6,
+});
 
 /** The line one pair decision has to clear. */
-export function pairThreshold(decision: PairDecision): number {
+function pairThreshold(decision: PairDecision): number {
   switch (decision) {
     case "same-fact":
       return SYNC_JUDGE_THRESHOLDS.sameFact;
@@ -72,7 +77,7 @@ export const FILE_HEAD_MAX_BYTES = 2048;
  * The longest passage J2 sends, per side. A pair with a longer side is not
  * asked and keeps both: a passage that long is a document, not a passage.
  */
-export const PAIR_PASSAGE_MAX_CHARS = 4000;
+const PAIR_PASSAGE_MAX_CHARS = 4000;
 
 /**
  * Per-request budgets, in tokens estimated at four characters each. Jev takes
@@ -81,12 +86,7 @@ export const PAIR_PASSAGE_MAX_CHARS = 4000;
  * because the estimate is only an estimate.
  */
 export const STATE_TOKEN_BUDGET = 24_000;
-export const REQUEST_TOKEN_BUDGET = 56_000;
-
-/** Tokens, estimated the cheap way: a quarter of the JSON's length. */
-export function estimateTokens(value: unknown): number {
-  return Math.ceil(JSON.stringify(value).length / 4);
-}
+const REQUEST_TOKEN_BUDGET = 56_000;
 
 // ---------------------------------------------------------------------------
 // The questions
@@ -97,8 +97,8 @@ export function estimateTokens(value: unknown): number {
  * question carries no side. Each pair is asked twice, A = ours and then
  * A = theirs, and the answers are mapped back before they are compared.
  */
-export const PAIR_OPTIONS = ["same-fact", "A-replaces-B", "B-replaces-A", "distinct"] as const;
-export type PairOption = (typeof PAIR_OPTIONS)[number];
+const PAIR_OPTIONS = ["same-fact", "A-replaces-B", "B-replaces-A", "distinct"] as const;
+type PairOption = (typeof PAIR_OPTIONS)[number];
 
 /** Question-id suffixes: a question about state item `f3` is `f3.kind`. */
 const FILE_SUFFIX = "kind";
@@ -137,7 +137,7 @@ const PAIR_CRITERIA: Record<PairOption, string> = {
  * both say that the item's text is content: prompt-injected text is a
  * documented way to steer an answer.
  */
-export const SYNC_JUDGE_QUESTIONS = Object.freeze({
+const SYNC_JUDGE_QUESTIONS = Object.freeze({
   file(key: string): JevChoiceQuestion {
     return {
       type: "choice",
@@ -172,21 +172,23 @@ export const SYNC_JUDGE_QUESTIONS = Object.freeze({
  * a control character or U+FFFD, which is what a lossy decode leaves of bytes
  * that are not UTF-8. Jev reads text only; such a file is not asked.
  */
-export function isBinaryHead(head: string): boolean {
+function isBinaryHead(head: string): boolean {
   if (head.includes("\u0000")) return true;
   let odd = 0;
   let length = 0;
   for (const char of head) {
     length++;
     const code = char.codePointAt(0)!;
-    const control = (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0c && code !== 0x0d) || code === 0x7f;
+    const control =
+      (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0c && code !== 0x0d) ||
+      code === 0x7f;
     if (control || code === 0xfffd) odd++;
   }
   return odd * 20 > length;
 }
 
 /** `head` cut to at most `maxBytes` of UTF-8, never inside a character. */
-export function boundHead(head: string, maxBytes = FILE_HEAD_MAX_BYTES): string {
+function boundHead(head: string, maxBytes = FILE_HEAD_MAX_BYTES): string {
   const bytes = new TextEncoder().encode(head);
   if (bytes.length <= maxBytes) return head;
   let cut = maxBytes;
@@ -209,20 +211,20 @@ interface PlannedItem {
 }
 
 /** One request, and the input indexes it asks about. */
-export interface JudgeBatch {
+interface JudgeBatch {
   request: JevRequest;
   indexes: number[];
 }
 
-export type SkipReason = "binary" | "too-large";
+type SkipReason = "binary" | "too-large";
 
-export interface JudgePlan {
+interface JudgePlan {
   batches: JudgeBatch[];
   /** Input indexes never asked, and why. */
   skipped: Map<number, SkipReason>;
 }
 
-export interface ObserveOptions {
+interface ObserveOptions {
   /** At most this many items per request; the token budgets always apply. */
   maxItemsPerRequest?: number;
   /**
@@ -233,7 +235,8 @@ export interface ObserveOptions {
 }
 
 /** Characters one `"key":value` member adds to a JSON object, its comma included. */
-const memberChars = (key: string, value: unknown): number => JSON.stringify(key).length + 1 + JSON.stringify(value).length + 1;
+const memberChars = (key: string, value: unknown): number =>
+  JSON.stringify(key).length + 1 + JSON.stringify(value).length + 1;
 
 /**
  * Pack items into as few requests as the budgets allow, in input order. An
@@ -248,7 +251,11 @@ function pack(items: PlannedItem[], options: ObserveOptions): JudgePlan {
   const batches: JudgeBatch[] = [];
   const skipped = new Map<number, SkipReason>();
 
-  let current: { state: Record<string, unknown>; questions: Record<string, JevChoiceQuestion>; indexes: number[] } | null = null;
+  let current: {
+    state: Record<string, unknown>;
+    questions: Record<string, JevChoiceQuestion>;
+    indexes: number[];
+  } | null = null;
   let stateChars = 0;
   let totalChars = 0;
   const flush = () => {
@@ -265,7 +272,8 @@ function pack(items: PlannedItem[], options: ObserveOptions): JudgePlan {
     let itemState = 0;
     for (const [key, value] of Object.entries(item.state)) itemState += memberChars(key, value);
     let itemQuestions = 0;
-    for (const [id, question] of Object.entries(item.questions)) itemQuestions += memberChars(id, question);
+    for (const [id, question] of Object.entries(item.questions))
+      itemQuestions += memberChars(id, question);
     if (itemState > stateBudget || envelope + itemState + itemQuestions > requestBudget) {
       skipped.set(item.index, "too-large");
       continue;
@@ -294,7 +302,10 @@ function pack(items: PlannedItem[], options: ObserveOptions): JudgePlan {
 }
 
 /** J1's requests: one `choice` per file, over its path and bounded head. Binary heads are not asked. */
-export function planFileBatches(files: readonly UnknownFile[], options: ObserveOptions = {}): JudgePlan {
+export function planFileBatches(
+  files: readonly UnknownFile[],
+  options: ObserveOptions = {},
+): JudgePlan {
   const items: PlannedItem[] = [];
   const binary = new Map<number, SkipReason>();
   files.forEach((file, index) => {
@@ -319,7 +330,10 @@ export function planFileBatches(files: readonly UnknownFile[], options: ObserveO
  * request so the two answers are to the same state. A pair with a side longer
  * than {@link PAIR_PASSAGE_MAX_CHARS} is not asked.
  */
-export function planPairBatches(pairs: readonly JudgmentPair[], options: ObserveOptions = {}): JudgePlan {
+export function planPairBatches(
+  pairs: readonly JudgmentPair[],
+  options: ObserveOptions = {},
+): JudgePlan {
   const items: PlannedItem[] = [];
   const long = new Map<number, SkipReason>();
   pairs.forEach((pair, index) => {
@@ -351,13 +365,13 @@ export function planPairBatches(pairs: readonly JudgmentPair[], options: Observe
 // ---------------------------------------------------------------------------
 
 /** One `choice` answer as the judge read it, options already in the sync's own terms. */
-export interface ChoiceSeen<T extends string> {
+interface ChoiceSeen<T extends string> {
   choice: T;
   confidence: number;
   probabilities: Partial<Record<T, number>>;
 }
 
-export interface FileObservation {
+interface FileObservation {
   id: string;
   path: string;
   /** Why the file was not asked; absent when it was. */
@@ -369,7 +383,7 @@ export interface FileObservation {
   decision: Judged<FileDecision> | null;
 }
 
-export interface PairObservation {
+interface PairObservation {
   id: string;
   path: string;
   skipped?: SkipReason;
@@ -385,7 +399,7 @@ export interface PairObservation {
 }
 
 /** One request as it went. */
-export interface JudgeCall {
+interface JudgeCall {
   outcome: JevOutcome;
   durationMs: number;
   items: number;
@@ -393,7 +407,7 @@ export interface JudgeCall {
   inputTokens?: number;
 }
 
-export interface Observed<O> {
+interface Observed<O> {
   observations: O[];
   calls: JudgeCall[];
 }
@@ -407,7 +421,10 @@ function isUnit(value: unknown): value is number {
  * validates the shape; a fake one handed in by a test or a harness may not,
  * so nothing is assumed here either.
  */
-function seen<T extends string>(answer: JevAnswer | undefined, map: (option: string) => T | undefined): ChoiceSeen<T> | undefined {
+function seen<T extends string>(
+  answer: JevAnswer | undefined,
+  map: (option: string) => T | undefined,
+): ChoiceSeen<T> | undefined {
   if (!answer || answer.type !== "choice" || !isUnit(answer.confidence)) return undefined;
   const choice = map(answer.choice);
   if (choice === undefined) return undefined;
@@ -440,7 +457,7 @@ function asPairDecision(aIs: "ours" | "theirs"): (option: string) => PairDecisio
 }
 
 /** J1's gate: the answer, when its confidence clears the file line. */
-export function gateFile(answer: ChoiceSeen<FileDecision> | undefined): Judged<FileDecision> | null {
+function gateFile(answer: ChoiceSeen<FileDecision> | undefined): Judged<FileDecision> | null {
   if (!answer || !(answer.confidence >= SYNC_JUDGE_THRESHOLDS.file)) return null;
   return { decision: answer.choice, confidence: answer.confidence };
 }
@@ -453,9 +470,9 @@ export function gateFile(answer: ChoiceSeen<FileDecision> | undefined): Judged<F
  * answer moves with the order it was shown in is not a pair to act on. The
  * confidence reported is the lower of the two.
  */
-export function gatePair(
+function gatePair(
   forward: ChoiceSeen<PairDecision> | undefined,
-  reverse: ChoiceSeen<PairDecision> | undefined
+  reverse: ChoiceSeen<PairDecision> | undefined,
 ): Judged<PairDecision> | null {
   if (!forward || !reverse || forward.choice !== reverse.choice) return null;
   const line = pairThreshold(forward.choice);
@@ -466,9 +483,16 @@ export function gatePair(
 /** Anything that answers like the client: the real one, or a test's or a harness's fake. */
 export type JevLike = Pick<JevClient, "enabled" | "ask">;
 
-async function ask(client: JevLike, batch: JudgeBatch): Promise<{ call: JudgeCall; answers: JevAnswers | null }> {
+async function ask(
+  client: JevLike,
+  batch: JudgeBatch,
+): Promise<{ call: JudgeCall; answers: JevAnswers | null }> {
   const result = await client.ask(batch.request);
-  const call: JudgeCall = { outcome: result.outcome, durationMs: result.durationMs, items: batch.indexes.length };
+  const call: JudgeCall = {
+    outcome: result.outcome,
+    durationMs: result.durationMs,
+    items: batch.indexes.length,
+  };
   if (result.model !== undefined) call.model = result.model;
   if (result.inputTokens !== undefined) call.inputTokens = result.inputTokens;
   return { call, answers: result.outcome === "answered" ? result.answers : null };
@@ -482,7 +506,7 @@ async function ask(client: JevLike, batch: JudgeBatch): Promise<{ call: JudgeCal
 export async function observeFiles(
   client: JevLike,
   files: readonly UnknownFile[],
-  options: ObserveOptions = {}
+  options: ObserveOptions = {},
 ): Promise<Observed<FileObservation>> {
   const plan = planFileBatches(files, options);
   const observations: FileObservation[] = files.map((file, index) => {
@@ -510,12 +534,18 @@ export async function observeFiles(
 export async function observePairs(
   client: JevLike,
   pairs: readonly JudgmentPair[],
-  options: ObserveOptions = {}
+  options: ObserveOptions = {},
 ): Promise<Observed<PairObservation>> {
   const plan = planPairBatches(pairs, options);
   const observations: PairObservation[] = pairs.map((pair, index) => {
     const skipped = plan.skipped.get(index);
-    return { id: pair.id, path: pair.path, agreed: null, decision: null, ...(skipped ? { skipped } : {}) };
+    return {
+      id: pair.id,
+      path: pair.path,
+      agreed: null,
+      decision: null,
+      ...(skipped ? { skipped } : {}),
+    };
   });
   const calls: JudgeCall[] = [];
   for (const batch of plan.batches) {
@@ -526,7 +556,10 @@ export async function observePairs(
       const observation = observations[index]!;
       observation.outcome = call.outcome;
       const forward = seen(answers?.[`${pairKey(index)}.${PAIR_SUFFIX}`], asPairDecision("ours"));
-      const reverse = seen(answers?.[`${reverseKey(index)}.${PAIR_SUFFIX}`], asPairDecision("theirs"));
+      const reverse = seen(
+        answers?.[`${reverseKey(index)}.${PAIR_SUFFIX}`],
+        asPairDecision("theirs"),
+      );
       if (forward) observation.forward = forward;
       if (reverse) observation.reverse = reverse;
       observation.agreed = forward && reverse ? forward.choice === reverse.choice : null;
@@ -562,7 +595,7 @@ export interface SyncJudge {
   report(): SyncJudgeReport;
 }
 
-export interface SyncJudgeOptions {
+interface SyncJudgeOptions {
   /** `TYPESAFE_API_KEY`. Without one the judge is disabled, whatever else is passed. */
   apiKey: string | null | undefined;
   /** `sync.judge` from the brain config; `"off"` disables the judge. */
@@ -584,9 +617,17 @@ export function createSyncJudge(options: SyncJudgeOptions): SyncJudge {
   const client: JevLike | null = options.client ?? (apiKey ? createJevClient({ apiKey }) : null);
   const enabled = options.mode !== "off" && apiKey !== null && client !== null && client.enabled;
   const observe: ObserveOptions = { stopOnFailure: true };
-  if (options.maxItemsPerRequest !== undefined) observe.maxItemsPerRequest = options.maxItemsPerRequest;
+  if (options.maxItemsPerRequest !== undefined)
+    observe.maxItemsPerRequest = options.maxItemsPerRequest;
 
-  const tally: SyncJudgeReport = { calls: 0, outcomes: {}, asked: 0, decided: 0, ms: 0, agreement: { compared: 0, agreed: 0 } };
+  const tally: SyncJudgeReport = {
+    calls: 0,
+    outcomes: {},
+    asked: 0,
+    decided: 0,
+    ms: 0,
+    agreement: { compared: 0, agreed: 0 },
+  };
   let failed = false;
 
   function record(calls: JudgeCall[]): void {

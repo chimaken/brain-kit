@@ -19,6 +19,8 @@ import { join } from "path";
 import { DECLARED, PACKAGE_ROOT, tailwindTheme, theme } from "./_theme.js";
 
 const styles = readFileSync(join(PACKAGE_ROOT, "src", "styles.css"), "utf8");
+/** The component rules, which the published `tokens.css` export carries after the tokens. */
+const components = readFileSync(join(PACKAGE_ROOT, "src", "components.css"), "utf8");
 const dark = (name: string) => DECLARED.get(`--bk-${name}`)?.dark;
 const light = (name: string) => DECLARED.get(`--bk-${name}`)?.light;
 
@@ -77,12 +79,16 @@ describe("design tokens", () => {
     for (const surface of ["chip", "surface", "callout"]) {
       for (const accent of ["amber", "gold", "teal", "purple", "blue", "red"]) {
         expect(dark(`${surface}-tint-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(0[4-9]|1[0-4]?)\)$/);
-        expect(dark(`${surface}-border-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(3[0-9]?|4[0-9]?|5)\)$/);
+        expect(dark(`${surface}-border-${accent}`)).toMatch(
+          /^rgba\([\d,]+,0\.(3[0-9]?|4[0-9]?|5)\)$/,
+        );
         // On paper the band moves up — tints at 8-16%, borders at 35-60% —
         // because the same alpha that lifts a panel off black vanishes on
         // cream. The design's own words: "tints go up, not down".
         expect(light(`${surface}-tint-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(0[8-9]|1[0-6])\)$/);
-        expect(light(`${surface}-border-${accent}`)).toMatch(/^rgba\([\d,]+,0\.(3[5-9]|4[0-9]?|5[0-9]?|6)\)$/);
+        expect(light(`${surface}-border-${accent}`)).toMatch(
+          /^rgba\([\d,]+,0\.(3[5-9]|4[0-9]?|5[0-9]?|6)\)$/,
+        );
       }
     }
   });
@@ -124,7 +130,9 @@ describe("design tokens", () => {
   });
 
   test("the spacing set is the design's irregular one, not a 4px grid", () => {
-    const values = [...tailwindTheme.matchAll(/--spacing-(\d+): (\d+)px;/g)].map((m) => Number(m[2]));
+    const values = [...tailwindTheme.matchAll(/--spacing-(\d+): (\d+)px;/g)].map((m) =>
+      Number(m[2]),
+    );
     expect(values).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 26]);
     // The giveaway for a "tidied" scale: every step a multiple of four.
     expect(values.every((v) => v % 4 === 0)).toBe(false);
@@ -161,7 +169,10 @@ describe("design tokens", () => {
     //
     // Comments are stripped first, or the note above explaining the rule would
     // count as a declaration of it.
-    const css = `${theme}\n${tailwindTheme}\n${styles}`.replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = `${theme}\n${components}\n${tailwindTheme}\n${styles}`.replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
     const declarations = [...css.matchAll(/@keyframes\s+breathe\b/g)];
     expect(declarations.length).toBe(2);
 
@@ -173,7 +184,10 @@ describe("design tokens", () => {
     // Exactly one reduce override block, for the same reason there is one
     // keyframe: a second one is where the two answers start disagreeing.
     expect([...css.matchAll(/@media \(prefers-reduced-motion: reduce\)/g)]).toHaveLength(1);
-    expect(css.match(/@media \(prefers-reduced-motion: no-preference\)/g), "one no-preference block").toHaveLength(1);
+    expect(
+      css.match(/@media \(prefers-reduced-motion: no-preference\)/g),
+      "one no-preference block",
+    ).toHaveLength(1);
   });
 
   test("the reduced-motion keyframe settles at the REST state, not the trough", () => {
@@ -181,7 +195,7 @@ describe("design tokens", () => {
     // is exactly the meaning-lost failure the rule exists to prevent. The
     // override therefore has one stop and it is the 0%/100% end of the
     // animation, so the pulse resolves to a full-opacity static dot.
-    const block = theme.slice(theme.indexOf("@media (prefers-reduced-motion: reduce)"));
+    const block = components.slice(components.indexOf("@media (prefers-reduced-motion: reduce)"));
     // Scope this to the keyframe, not every later selector (sr-only uses 50%).
     const match = block.match(/@keyframes breathe\s*\{((?:[^{}]|\{[^{}]*\})*)\}/);
     expect(match).not.toBeNull();
@@ -196,13 +210,13 @@ describe("design tokens", () => {
     // states across thirty components stay consistent." Every rule is scoped to
     // a class the component adds only when it was given a handler, so a static
     // row never pretends to be clickable.
-    expect(theme).toContain(".bk-control:hover");
-    expect(theme).toContain(".bk-control:active");
-    expect(theme).toContain(".bk-control:focus-visible");
-    expect(theme).toContain(".bk-switch::before");
+    expect(components).toContain(".bk-control:hover");
+    expect(components).toContain(".bk-control:active");
+    expect(components).toContain(".bk-control:focus-visible");
+    expect(components).toContain(".bk-switch::before");
     // :focus-visible, never :focus — a pointer tap must not leave a ring.
     // Comments are stripped, or the line above explaining the rule trips it.
-    const rules = theme.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = `${theme}\n${components}`.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(rules).not.toMatch(/:focus(?!-visible)/);
   });
 
@@ -212,7 +226,9 @@ describe("design tokens", () => {
     // redefine that consumer's `p-2`. Found while wiring ui-react (S5).
     expect(tailwindTheme).toContain('@import "./tokens.css";');
     expect(tailwindTheme).toContain("@theme static {");
-    const bare = theme.replace(/\/\*[\s\S]*?\*\//g, "");
+    // The published export joins the component rules after the tokens, so
+    // neither file may carry one, and neither may @import (it would land mid-file).
+    const bare = `${theme}\n${components}`.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(bare).not.toContain("@theme");
     expect(bare).not.toContain("@import");
   });

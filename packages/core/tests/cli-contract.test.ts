@@ -32,7 +32,13 @@ afterAll(() => cleanup(root));
 
 describe("search", () => {
   test("FTS mode returns the { results, warnings } envelope", async () => {
-    const { stdout, code } = await runCli(root, ["search", "navigation", "--mode", "fts", "--json"]);
+    const { stdout, code } = await runCli(root, [
+      "search",
+      "navigation",
+      "--mode",
+      "fts",
+      "--json",
+    ]);
     expect(code).toBe(0);
     const out = JSON.parse(stdout);
     expect(Array.isArray(out.results)).toBe(true);
@@ -48,36 +54,61 @@ describe("search", () => {
     const { stdout, code } = await runCli(root, ["search", "raft", "--mode", "fts", "--json"]);
     expect(code).toBe(0);
     const out = JSON.parse(stdout);
-    const status = out.results.find((r: { path: string }) => r.path === "projects/active/raft/status.md");
+    const status = out.results.find(
+      (r: { path: string }) => r.path === "projects/active/raft/status.md",
+    );
     expect(status).toBeDefined();
     expect(status.deadline).toBe("2026-07-29");
     expect(status.updated).toBe("2026-06-30");
   });
 
   test("--chunks adds each result's matching chunks; without it the results carry none", async () => {
-    const withChunks = JSON.parse((await runCli(root, ["search", "pine deck", "--mode", "fts", "--chunks", "--json"])).stdout);
+    const withChunks = JSON.parse(
+      (await runCli(root, ["search", "pine deck", "--mode", "fts", "--chunks", "--json"])).stdout,
+    );
     const first = withChunks.results[0];
     expect(first.chunks.length).toBeGreaterThan(0);
     const source = readFileSync(join(root, first.path), "utf-8");
     for (const chunk of first.chunks) {
-      expect(Object.keys(chunk).sort()).toEqual(["chunk_index", "content", "heading", "path", "score"]);
+      expect(Object.keys(chunk).sort()).toEqual([
+        "chunk_index",
+        "content",
+        "heading",
+        "path",
+        "score",
+      ]);
       expect(chunk.path).toBe(first.path);
       // The chunk's heading is one of the file's own section headings.
-      if (chunk.heading !== "(intro)") expect(source).toMatch(new RegExp(`^## ${chunk.heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
+      if (chunk.heading !== "(intro)")
+        expect(source).toMatch(
+          new RegExp(`^## ${chunk.heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
+        );
     }
-    const without = JSON.parse((await runCli(root, ["search", "pine deck", "--mode", "fts", "--json"])).stdout);
-    expect(without.results.map((r: { path: string }) => r.path)).toEqual(withChunks.results.map((r: { path: string }) => r.path));
+    const without = JSON.parse(
+      (await runCli(root, ["search", "pine deck", "--mode", "fts", "--json"])).stdout,
+    );
+    expect(without.results.map((r: { path: string }) => r.path)).toEqual(
+      withChunks.results.map((r: { path: string }) => r.path),
+    );
     for (const r of without.results) expect(r).not.toHaveProperty("chunks");
   });
 
   test("--chunks on a filter-only search gives each result an empty chunks list", async () => {
-    const out = JSON.parse((await runCli(root, ["search", "--type", "note", "--chunks", "--json"])).stdout);
+    const out = JSON.parse(
+      (await runCli(root, ["search", "--type", "note", "--chunks", "--json"])).stdout,
+    );
     expect(out.results.length).toBeGreaterThan(0);
     for (const r of out.results) expect(r.chunks).toEqual([]);
   });
 
   test("hybrid mode without a key degrades to FTS with a warning", async () => {
-    const { stdout, code } = await runCli(root, ["search", "star guide", "--mode", "hybrid", "--json"]);
+    const { stdout, code } = await runCli(root, [
+      "search",
+      "star guide",
+      "--mode",
+      "hybrid",
+      "--json",
+    ]);
     expect(code).toBe(0);
     const out = JSON.parse(stdout);
     expect(Array.isArray(out.results)).toBe(true);
@@ -90,7 +121,15 @@ describe("search", () => {
   });
 
   test("--deadline-from with --sort deadline puts the next deadline first", async () => {
-    const { stdout, code } = await runCli(root, ["search", "status", "--deadline-from", "2026-07-12", "--sort", "deadline", "--json"]);
+    const { stdout, code } = await runCli(root, [
+      "search",
+      "status",
+      "--deadline-from",
+      "2026-07-12",
+      "--sort",
+      "deadline",
+      "--json",
+    ]);
     expect(code).toBe(0);
     const out = JSON.parse(stdout);
     expect(Array.isArray(out.warnings)).toBe(true);
@@ -98,7 +137,11 @@ describe("search", () => {
   });
 
   test("an invalid date is a usage error (exit 1) naming the flag, not an empty result", async () => {
-    for (const args of [["--updated-since", "2026-02-30"], ["--deadline-to", "tomorrow"], ["--deadline-from"]]) {
+    for (const args of [
+      ["--updated-since", "2026-02-30"],
+      ["--deadline-to", "tomorrow"],
+      ["--deadline-from"],
+    ]) {
       const { stdout, stderr, code } = await runCli(root, ["search", "status", ...args, "--json"]);
       expect({ args, code }).toEqual({ args, code: 1 });
       expect(stderr).toContain(args[0]!);
@@ -117,21 +160,42 @@ describe("search", () => {
 // one is a usage error (exit 1, message on stderr, nothing on stdout) in both
 // output modes, and is refused before any query runs.
 describe("malformed flag values", () => {
-  const whole = (flag: string, got: string) => `--${flag} must be a whole number of 1 or more, got ${got}`;
+  const whole = (flag: string, got: string) =>
+    `--${flag} must be a whole number of 1 or more, got ${got}`;
   const invalid: Array<[string, string[], string]> = [
     ["search --limit abc", ["search", "raft", "--limit", "abc"], whole("limit", '"abc"')],
     ["search --limit 0", ["search", "raft", "--limit", "0"], whole("limit", '"0"')],
     ["search --limit -5", ["search", "raft", "--limit", "-5"], whole("limit", '"-5"')],
     ["search --limit 1.5", ["search", "raft", "--limit", "1.5"], whole("limit", '"1.5"')],
     ["search --limit 10abc", ["search", "raft", "--limit", "10abc"], whole("limit", '"10abc"')],
-    ["search --mode bogus", ["search", "raft", "--mode", "bogus"], '--mode must be one of fts, vector, hybrid, got "bogus"'],
+    [
+      "search --mode bogus",
+      ["search", "raft", "--mode", "bogus"],
+      '--mode must be one of fts, vector, hybrid, got "bogus"',
+    ],
     ["a bare search --type", ["search", "raft", "--type"], "--type needs a value"],
-    ["search --tag before another flag", ["search", "raft", "--tag", "--mode", "fts"], "--tag needs a value"],
-    ["list --tag before another flag", ["list", "--tag", "--status", "active"], "--tag needs a value"],
-    ["context --max-tokens abc", ["context", "raft", "--max-tokens", "abc"], whole("max-tokens", '"abc"')],
+    [
+      "search --tag before another flag",
+      ["search", "raft", "--tag", "--mode", "fts"],
+      "--tag needs a value",
+    ],
+    [
+      "list --tag before another flag",
+      ["list", "--tag", "--status", "active"],
+      "--tag needs a value",
+    ],
+    [
+      "context --max-tokens abc",
+      ["context", "raft", "--max-tokens", "abc"],
+      whole("max-tokens", '"abc"'),
+    ],
     ["briefing --limit abc", ["briefing", "--limit", "abc"], whole("limit", '"abc"')],
     // These two were usage errors before #1352 and keep their messages.
-    ["search --sort bogus", ["search", "raft", "--sort", "bogus"], '--sort must be one of score, updated, deadline, got "bogus"'],
+    [
+      "search --sort bogus",
+      ["search", "raft", "--sort", "bogus"],
+      '--sort must be one of score, updated, deadline, got "bogus"',
+    ],
     [
       "a malformed search --updated-since",
       ["search", "raft", "--updated-since", "yesterday"],
@@ -142,7 +206,11 @@ describe("malformed flag values", () => {
     for (const [what, args, message] of invalid) {
       test(`${what} is a usage error in ${mode} mode, with no output`, async () => {
         const { stdout, stderr, code } = await runCli(root, [...args, mode]);
-        expect({ code, stdout, stderr: stderr.trim() }).toEqual({ code: 1, stdout: "", stderr: message });
+        expect({ code, stdout, stderr: stderr.trim() }).toEqual({
+          code: 1,
+          stdout: "",
+          stderr: message,
+        });
       });
     }
   }
@@ -180,7 +248,14 @@ describe("malformed flag values", () => {
   });
 
   const paths = async (args: string[]) => {
-    const { stdout, stderr, code } = await runCli(root, ["search", "raft", "--mode", "fts", ...args, "--json"]);
+    const { stdout, stderr, code } = await runCli(root, [
+      "search",
+      "raft",
+      "--mode",
+      "fts",
+      ...args,
+      "--json",
+    ]);
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
     return (JSON.parse(stdout) as { results: Array<{ path: string }> }).results.map((r) => r.path);
   };
@@ -208,7 +283,12 @@ describe("read", () => {
   });
 
   test("--section prints that section and no other", async () => {
-    const { stdout, code } = await runCli(root, ["read", "me/identity.md", "--section", "How to Work With Odysseus"]);
+    const { stdout, code } = await runCli(root, [
+      "read",
+      "me/identity.md",
+      "--section",
+      "How to Work With Odysseus",
+    ]);
     expect(code).toBe(0);
     expect(stdout.startsWith("## How to Work With Odysseus\n")).toBe(true);
     expect(stdout).toContain("Name the cost and the next action");
@@ -218,13 +298,20 @@ describe("read", () => {
   test("--max-tokens over the file's size prints the outline, not the body", async () => {
     const { stdout, code } = await runCli(root, ["read", "me/identity.md", "--max-tokens", "50"]);
     expect(code).toBe(0);
-    expect(stdout).toContain("- ## Current Identity (~173 tokens)\n- ## How to Work With Odysseus (~51 tokens)\n");
+    expect(stdout).toContain(
+      "- ## Current Identity (~173 tokens)\n- ## How to Work With Odysseus (~51 tokens)\n",
+    );
     expect(stdout).toContain('--section "<heading>"');
     expect(stdout).not.toContain("Name the cost");
   });
 
   test("an unknown --section is a usage error naming the available headings", async () => {
-    const { stderr, code } = await runCli(root, ["read", "me/identity.md", "--section", "No Such Heading"]);
+    const { stderr, code } = await runCli(root, [
+      "read",
+      "me/identity.md",
+      "--section",
+      "No Such Heading",
+    ]);
     expect(code).toBe(1);
     expect(stderr).toContain('available headings: "Current Identity", "How to Work With Odysseus"');
   });
@@ -234,7 +321,12 @@ describe("read", () => {
       const { code } = await runCli(root, ["read", "me/identity.md", "--max-tokens", bad]);
       expect({ bad, code }).toEqual({ bad, code: 1 });
     }
-    const { code } = await runCli(root, ["read", "me/identity.md", "--max-tokens", "9007199254740991"]);
+    const { code } = await runCli(root, [
+      "read",
+      "me/identity.md",
+      "--max-tokens",
+      "9007199254740991",
+    ]);
     expect(code).toBe(0);
   });
 });
@@ -263,9 +355,13 @@ describe("audit", () => {
       // Assets are excluded — no issue should point at a binary asset.
       expect(issue.path).not.toMatch(/\.(png|pdf|jpe?g)$/i);
     }
-    expect(out.issues.some((i: { suggestion?: string }) => typeof i.suggestion === "string")).toBe(true);
+    expect(out.issues.some((i: { suggestion?: string }) => typeof i.suggestion === "string")).toBe(
+      true,
+    );
     // The fixture's tags are mostly singletons, so the corpus-wide check fires.
-    expect(out.issues.find((i: { category: string }) => i.category === "tag-noise")?.path).toBe("(corpus)");
+    expect(out.issues.find((i: { category: string }) => i.category === "tag-noise")?.path).toBe(
+      "(corpus)",
+    );
 
     const count = (severity: string) =>
       out.issues.filter((i: { severity: string }) => i.severity === severity).length;
@@ -282,7 +378,7 @@ describe("audit", () => {
   test("groups the fixture's markers per document, both info, with count and examples (#394)", async () => {
     const { stdout } = await runCli(root, ["audit", "--json"]);
     const markers = (JSON.parse(stdout).issues as Array<{ category: string }>).filter(
-      (i) => i.category === "todo" || i.category === "verify"
+      (i) => i.category === "todo" || i.category === "verify",
     );
     expect(markers).toEqual([
       // Documents in path order.
@@ -310,25 +406,35 @@ describe("audit", () => {
       severity: string;
       message: string;
     }>;
-    const broken = audited.filter((i) => i.category === "broken-link").map((i) => [i.path, i.severity, i.message]);
+    const broken = audited
+      .filter((i) => i.category === "broken-link")
+      .map((i) => [i.path, i.severity, i.message]);
     expect(broken).toEqual([
       ["context/current-focus.md", "warning", "Unresolved wiki-link: [[does-not-exist]]"],
       ["notes/quick-note-eagle.md", "warning", "Unresolved wiki-link: [[does-not-exist]]"],
     ]);
-    const validated = JSON.parse((await runCli(root, ["validate", "--json"])).stdout).issues as Array<{
+    const validated = JSON.parse((await runCli(root, ["validate", "--json"])).stdout)
+      .issues as Array<{
       file: string;
       level: string;
       message: string;
     }>;
-    expect(validated.filter((i) => i.message.includes("wiki-link")).map((i) => [i.file, i.level, i.message])).toEqual(broken);
+    expect(
+      validated
+        .filter((i) => i.message.includes("wiki-link"))
+        .map((i) => [i.file, i.level, i.message]),
+    ).toEqual(broken);
   });
   test("reports the fixture's one drifted fact, on long-bio.md (#392)", async () => {
     const { stdout } = await runCli(root, ["audit", "--json"]);
-    const drift = (JSON.parse(stdout).issues as Array<{ category: string; path: string; message: string }>).filter(
-      (i) => i.category === "fact-drift"
-    );
+    const drift = (
+      JSON.parse(stdout).issues as Array<{ category: string; path: string; message: string }>
+    ).filter((i) => i.category === "fact-drift");
     expect(drift).toEqual([
-      expect.objectContaining({ path: "me/basics/long-bio.md", message: "troy_fell: found 2015, canonical 2016" }),
+      expect.objectContaining({
+        path: "me/basics/long-bio.md",
+        message: "troy_fell: found 2015, canonical 2016",
+      }),
     ]);
   });
 
@@ -346,8 +452,16 @@ describe("index", () => {
     expect(code).toBe(0);
     const stats = JSON.parse(stdout);
     for (const field of [
-      "total", "added", "updated", "deleted", "unchanged", "chunks", "embeddings", "assets",
-      "graphMs", "graphNodes",
+      "total",
+      "added",
+      "updated",
+      "deleted",
+      "unchanged",
+      "chunks",
+      "embeddings",
+      "assets",
+      "graphMs",
+      "graphNodes",
     ]) {
       expect(typeof stats[field]).toBe("number");
     }
@@ -380,7 +494,14 @@ describe("list", () => {
   });
 
   test("a document's deadline is listed, and null where it sets none", async () => {
-    const { stdout, code } = await runCli(root, ["list", "--type", "project", "--limit", "100", "--json"]);
+    const { stdout, code } = await runCli(root, [
+      "list",
+      "--type",
+      "project",
+      "--limit",
+      "100",
+      "--json",
+    ]);
     expect(code).toBe(0);
     const results = JSON.parse(stdout) as Array<{ path: string; deadline: string | null }>;
     const status = results.find((d) => d.path === "projects/active/raft/status.md");
@@ -392,7 +513,12 @@ describe("list", () => {
 // #3643: --path-prefix, --overview and --cursor print one bounded page of the
 // shared paged listing; without them the bare array above is unchanged.
 describe("list paged discovery", () => {
-  type Page = { documents: Array<Record<string, unknown>>; next_cursor: string | null; total: number; warnings: string[] };
+  type Page = {
+    documents: Array<Record<string, unknown>>;
+    next_cursor: string | null;
+    total: number;
+    warnings: string[];
+  };
   const paged = async (args: string[]) => {
     const { stdout, stderr, code } = await runCli(root, ["list", ...args, "--json"]);
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
@@ -400,24 +526,47 @@ describe("list paged discovery", () => {
   };
 
   test("prints { documents, next_cursor, total, warnings } and pages to the end", async () => {
-    const first = await paged(["--path-prefix", "projects/active/raft", "--overview", "--limit", "2"]);
+    const first = await paged([
+      "--path-prefix",
+      "projects/active/raft",
+      "--overview",
+      "--limit",
+      "2",
+    ]);
     expect(Object.keys(first)).toEqual(["documents", "next_cursor", "total", "warnings"]);
     expect(first.documents).toHaveLength(2);
     expect(first.next_cursor).toBeString();
-    const rest = await paged(["--path-prefix", "projects/active/raft", "--overview", "--limit", "100", "--cursor", first.next_cursor!]);
+    const rest = await paged([
+      "--path-prefix",
+      "projects/active/raft",
+      "--overview",
+      "--limit",
+      "100",
+      "--cursor",
+      first.next_cursor!,
+    ]);
     expect(rest.next_cursor).toBeNull();
     const paths = [...first.documents, ...rest.documents].map((d) => d.path);
     expect(paths.length).toBe(first.total);
     expect(new Set(paths).size).toBe(first.total);
     expect(paths.every((p) => (p as string).startsWith("projects/active/raft/"))).toBe(true);
-    const status = [...first.documents, ...rest.documents].find((d) => d.path === "projects/active/raft/status.md");
-    expect(status).toMatchObject({ updated: "2026-06-30", deadline: "2026-07-29", summary: "Latest planning check and next action for leaving Ogygia" });
+    const status = [...first.documents, ...rest.documents].find(
+      (d) => d.path === "projects/active/raft/status.md",
+    );
+    expect(status).toMatchObject({
+      updated: "2026-06-30",
+      deadline: "2026-07-29",
+      summary: "Latest planning check and next action for leaving Ogygia",
+    });
     expect(typeof status!.indexed_body_bytes).toBe("number");
   });
 
   test("a bad prefix or cursor is a usage error with no output", async () => {
     for (const [args, message] of [
-      [["--path-prefix", "../outside"], "--path-prefix: path_prefix must be a root-relative folder"],
+      [
+        ["--path-prefix", "../outside"],
+        "--path-prefix: path_prefix must be a root-relative folder",
+      ],
       [["--cursor", "nope"], "--cursor: cursor is not a cursor this listing issued"],
     ] as const) {
       const { stdout, stderr, code } = await runCli(root, ["list", ...args, "--json"]);
@@ -465,7 +614,11 @@ describe("list --limit", () => {
     for (const [what, args] of invalid) {
       test(`${what} is a usage error in ${mode} mode, with no output`, async () => {
         const { stdout, stderr, code } = await runCli(root, ["list", ...args, mode]);
-        expect({ code, stdout, stderr: stderr.trim() }).toEqual({ code: 1, stdout: "", stderr: MESSAGE });
+        expect({ code, stdout, stderr: stderr.trim() }).toEqual({
+          code: 1,
+          stdout: "",
+          stderr: MESSAGE,
+        });
       });
     }
   }
@@ -482,7 +635,11 @@ describe("list --limit", () => {
       });
       for (const value of ["10abc", "101"]) {
         const bad = await runCli(unindexed, ["list", "--limit", value, "--json"]);
-        expect({ code: bad.code, stdout: bad.stdout, stderr: bad.stderr.trim() }).toEqual({ code: 1, stdout: "", stderr: MESSAGE });
+        expect({ code: bad.code, stdout: bad.stdout, stderr: bad.stderr.trim() }).toEqual({
+          code: 1,
+          stdout: "",
+          stderr: MESSAGE,
+        });
       }
     } finally {
       cleanup(unindexed);
@@ -495,7 +652,14 @@ describe("add", () => {
     const brain = makeTempBrain();
     try {
       const { stdout, code } = await runCli(brain, [
-        "add", "--type", "note", "--title", "Contract capture", "--json", "--", "Moonrise over the ridge.",
+        "add",
+        "--type",
+        "note",
+        "--title",
+        "Contract capture",
+        "--json",
+        "--",
+        "Moonrise over the ridge.",
       ]);
       expect(code).toBe(0);
       const out = JSON.parse(stdout);
@@ -519,12 +683,19 @@ describe("add", () => {
       // reindex after it throws.
       const db = new Database(join(brain, ".brain-index", "brain.db"));
       db.run(
-        "CREATE TRIGGER refuse_index BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'contract test: index refused'); END"
+        "CREATE TRIGGER refuse_index BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'contract test: index refused'); END",
       );
       db.close();
 
       const { stdout, code } = await runCli(brain, [
-        "add", "--type", "note", "--title", "Refused capture", "--json", "--", "Clouds all night.",
+        "add",
+        "--type",
+        "note",
+        "--title",
+        "Refused capture",
+        "--json",
+        "--",
+        "Clouds all night.",
       ]);
       expect(code).toBe(0);
       const out = JSON.parse(stdout);
@@ -562,9 +733,12 @@ export default defineConfig({
     async run(prompt: string) { return "stub agent ran " + prompt; },
   },
 });
-`
+`,
       );
-      writeFileSync(join(brain, ".gitignore"), "node_modules\nbrain.db\nbrain.db-*\n.agents/skills/\n.claude/skills/\n");
+      writeFileSync(
+        join(brain, ".gitignore"),
+        "node_modules\nbrain.db\nbrain.db-*\n.agents/skills/\n.claude/skills/\n",
+      );
       Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", remote]);
       git(brain, "init", "-q", "-b", "main");
       git(brain, "config", "user.name", "Odysseus");
@@ -633,24 +807,27 @@ export default defineModule({
     cron: [{ name: "stub-nightly", schedule: "0 3 * * *", command: "stub run" }],
   }),
 });
-`
+`,
       );
       writeFileSync(
         join(brain, "modules/stub/package.json"),
-        JSON.stringify({ name: "stub", description: "A stub module" })
+        JSON.stringify({ name: "stub", description: "A stub module" }),
       );
       writeFileSync(
         join(brain, "package.json"),
-        JSON.stringify({ dependencies: { "@schlessera/brain-module-example": "^1.0.0" } })
+        JSON.stringify({ dependencies: { "@schlessera/brain-module-example": "^1.0.0" } }),
       );
       writeFileSync(
         join(brain, "brain.config.ts"),
         `import { defineConfig } from "@schlessera/brain";
 export default defineConfig({ modules: { "./modules/stub": {}, "./modules/empty": {} } });
-`
+`,
       );
       mkdirSync(join(brain, "modules/empty"), { recursive: true });
-      writeFileSync(join(brain, "modules/empty/module.ts"), 'export default { name: "empty", setup: () => ({}) };');
+      writeFileSync(
+        join(brain, "modules/empty/module.ts"),
+        'export default { name: "empty", setup: () => ({}) };',
+      );
 
       const { stdout, code } = await runCli(brain, ["module", "list", "--json"]);
       expect(code).toBe(0);
@@ -665,7 +842,9 @@ export default defineConfig({ modules: { "./modules/stub": {}, "./modules/empty"
       expect(mod.tools).toEqual(["stub_second", "stub_first"]);
       expect(empty.name).toBe("empty");
       expect(empty.tools).toEqual([]);
-      expect(mod.cron).toEqual([{ name: "stub-nightly", schedule: "0 3 * * *", command: "stub run" }]);
+      expect(mod.cron).toEqual([
+        { name: "stub-nightly", schedule: "0 3 * * *", command: "stub run" },
+      ]);
 
       // Declared in package.json, not enabled, and not installed.
       expect(out.available).toEqual([
@@ -701,7 +880,15 @@ describe("graph", () => {
     const { stdout, code } = await runCli(root, ["graph", "compute", "--json"]);
     expect(code).toBe(0);
     const out = JSON.parse(stdout);
-    for (const field of ["nodes", "edges", "brokenLinks", "components", "communities", "reachable", "durationMs"]) {
+    for (const field of [
+      "nodes",
+      "edges",
+      "brokenLinks",
+      "components",
+      "communities",
+      "reachable",
+      "durationMs",
+    ]) {
       expect(typeof out[field]).toBe("number");
     }
     expect(out.nodes).toBeGreaterThan(0);
@@ -740,7 +927,13 @@ describe("graph", () => {
   });
 
   test("export --mode maintenance --json emits the findings", async () => {
-    const { stdout, code } = await runCli(root, ["graph", "export", "--mode", "maintenance", "--json"]);
+    const { stdout, code } = await runCli(root, [
+      "graph",
+      "export",
+      "--mode",
+      "maintenance",
+      "--json",
+    ]);
     expect(code).toBe(0);
     const out = JSON.parse(stdout);
     expect(out.staleDays).toBe(180);
@@ -782,7 +975,14 @@ describe("validate", () => {
 describe("okf", () => {
   test("exports the indexed fixture scope with repeated excludes and checks it", async () => {
     const exported = await runCli(root, [
-      "okf", "export", "--exclude", "health", "--exclude", "journal", "--no-assets", "--json",
+      "okf",
+      "export",
+      "--exclude",
+      "health",
+      "--exclude",
+      "journal",
+      "--no-assets",
+      "--json",
     ]);
     expect(exported.code).toBe(0);
     const report = JSON.parse(exported.stdout);
@@ -807,30 +1007,83 @@ describe("eval", () => {
       writeFileSync(
         set,
         [
-          { id: "scope", q: "star bearings orientation", class: "exact", expected: ["studies/star-bearings.md"] },
+          {
+            id: "scope",
+            q: "star bearings orientation",
+            class: "exact",
+            expected: ["studies/star-bearings.md"],
+          },
           { id: "none", q: "star guide", class: "no-answer", expected: [] },
-        ].map((q) => JSON.stringify(q)).join("\n")
+        ]
+          .map((q) => JSON.stringify(q))
+          .join("\n"),
       );
-      const { stdout, code } = await runCli(root, ["eval", "--set", set, "--mode", "fts", "--json"]);
+      const { stdout, code } = await runCli(root, [
+        "eval",
+        "--set",
+        set,
+        "--mode",
+        "fts",
+        "--json",
+      ]);
       expect(code).toBe(0);
       const out = JSON.parse(stdout);
-      expect(Object.keys(out).sort()).toEqual(["meta", "per_query", "rows", "schema_version", "warnings"]);
+      expect(Object.keys(out).sort()).toEqual([
+        "meta",
+        "per_query",
+        "rows",
+        "schema_version",
+        "warnings",
+      ]);
       expect(out.schema_version).toBe(1);
       expect(Object.keys(out.meta).sort()).toEqual([
-        "documents", "embedding_model", "k", "modes", "now", "pool", "queries",
-        "rerank", "reranker", "set", "set_sha256", "source", "version",
+        "documents",
+        "embedding_model",
+        "k",
+        "modes",
+        "now",
+        "pool",
+        "queries",
+        "rerank",
+        "reranker",
+        "set",
+        "set_sha256",
+        "source",
+        "version",
       ]);
-      expect(out.meta).toMatchObject({ version: packageVersion(), queries: 2, modes: ["fts"], k: [1, 3, 10] });
+      expect(out.meta).toMatchObject({
+        version: packageVersion(),
+        queries: 2,
+        modes: ["fts"],
+        k: [1, 3, 10],
+      });
       expect(out.rows.length).toBeGreaterThan(0);
       for (const row of out.rows) {
         expect(Object.keys(row).sort()).toEqual([
-          "class", "current_first", "hit_at", "mode", "mrr_at_10", "n", "oracle", "top1_score_median",
+          "class",
+          "current_first",
+          "hit_at",
+          "mode",
+          "mrr_at_10",
+          "n",
+          "oracle",
+          "top1_score_median",
         ]);
       }
       expect(out.per_query).toHaveLength(2);
       for (const query of out.per_query) {
         expect(Object.keys(query).sort()).toEqual([
-          "class", "current_first", "expected", "hit_at", "id", "mode", "q", "rank", "rr", "top", "top1_score",
+          "class",
+          "current_first",
+          "expected",
+          "hit_at",
+          "id",
+          "mode",
+          "q",
+          "rank",
+          "rr",
+          "top",
+          "top1_score",
         ]);
       }
       expect(out.warnings).toEqual([]);
@@ -919,7 +1172,15 @@ describe("output mode + exit codes", () => {
   });
 
   test("an unknown rerank mode is a usage error, not a silent fallback", async () => {
-    const { code, stderr } = await runCli(root, ["search", "navigation", "--mode", "fts", "--rerank", "title", "--json"]);
+    const { code, stderr } = await runCli(root, [
+      "search",
+      "navigation",
+      "--mode",
+      "fts",
+      "--rerank",
+      "title",
+      "--json",
+    ]);
     expect(code).toBe(1);
     expect(stderr).toMatch(/Unknown rerank mode "title"/);
   });
@@ -927,18 +1188,44 @@ describe("output mode + exit codes", () => {
   test("--rerank jev without a key keeps the lifecycle ordering and says so", async () => {
     const enabledRoot = makeTempBrain();
     try {
-      writeFileSync(join(enabledRoot, "brain.config.ts"), "export default { reranker: { enabled: true } };\n");
+      writeFileSync(
+        join(enabledRoot, "brain.config.ts"),
+        "export default { reranker: { enabled: true } };\n",
+      );
       expect((await runCli(enabledRoot, ["index", "--json"])).code).toBe(0);
-      const res = await runCli(enabledRoot, ["search", "navigation", "--mode", "fts", "--rerank", "jev", "--json"]);
+      const res = await runCli(enabledRoot, [
+        "search",
+        "navigation",
+        "--mode",
+        "fts",
+        "--rerank",
+        "jev",
+        "--json",
+      ]);
       expect(res.code).toBe(0);
       const out = JSON.parse(res.stdout);
       expect(out.results.length).toBeGreaterThan(0);
-      expect(out.warnings.some((w: string) => /rerank "jev" unavailable: TYPESAFE_API_KEY not set/.test(w))).toBe(true);
-    } finally { cleanup(enabledRoot); }
+      expect(
+        out.warnings.some((w: string) =>
+          /rerank "jev" unavailable: TYPESAFE_API_KEY not set/.test(w),
+        ),
+      ).toBe(true);
+    } finally {
+      cleanup(enabledRoot);
+    }
   });
 
   test("--rerank-dry-run prints the jev request without a key and sends nothing", async () => {
-    const res = await runCli(root, ["search", "navigation", "--mode", "fts", "--rerank", "jev", "--rerank-dry-run", "--json"]);
+    const res = await runCli(root, [
+      "search",
+      "navigation",
+      "--mode",
+      "fts",
+      "--rerank",
+      "jev",
+      "--rerank-dry-run",
+      "--json",
+    ]);
     expect(res.code).toBe(0);
     const out = JSON.parse(res.stdout);
     expect(out.warnings.some((w: string) => /rerank dry run \(jev:/.test(w))).toBe(true);
@@ -952,8 +1239,25 @@ describe("output mode + exit codes", () => {
     const dir = mkdtempSync(join(tmpdir(), "brain-eval-set-"));
     try {
       const set = join(dir, "retrieval.jsonl");
-      writeFileSync(set, JSON.stringify({ id: "scope", q: "star bearings orientation", class: "exact", expected: ["studies/star-bearings.md"] }));
-      const res = await runCli(root, ["eval", "--set", set, "--mode", "fts", "--rerank", "jev", "--json"]);
+      writeFileSync(
+        set,
+        JSON.stringify({
+          id: "scope",
+          q: "star bearings orientation",
+          class: "exact",
+          expected: ["studies/star-bearings.md"],
+        }),
+      );
+      const res = await runCli(root, [
+        "eval",
+        "--set",
+        set,
+        "--mode",
+        "fts",
+        "--rerank",
+        "jev",
+        "--json",
+      ]);
       expect(res.code).toBe(2);
       expect(res.stderr).toMatch(/--rerank jev cannot run/);
     } finally {

@@ -1,5 +1,21 @@
 # @schlessera/brain-render-puppeteer
 
+## 0.45.1
+
+### Patch Changes
+
+- @schlessera/brain-render-template@0.45.1
+
+## 0.45.0
+
+### Patch Changes
+
+- df1e105: `brain render --allow-host` and the renderer's `allowHosts` now refuse any value that is not a plain host name or IP address. Before, `--allow-host '*'` exempted every host from the renderer's DNS blackhole, and a value with a comma could inject another resolver rule. A wildcard, comma, space, scheme, port or path is now a usage error that names the value, before anything renders. An allowed host also admits only its `http:` and `https:` requests.
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+- Updated dependencies [df1e105]
+- Updated dependencies [65bb1e4]
+  - @schlessera/brain-render-template@0.45.0
+
 ## 0.44.0
 
 ### Patch Changes

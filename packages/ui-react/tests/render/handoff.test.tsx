@@ -1,13 +1,18 @@
 // The cross-backend handoff review (#61), rendered against a real root whose
 // socket is fake: what is asserted is the frames this client sent, what the
 // sheet shows, and the store it leaves behind.
-import { unregisterHandoffDom } from "./handoff-dom.js";
+import { registerHandoffDom, unregisterHandoffDom } from "./handoff-dom.js";
+registerHandoffDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 
 // `screen` binds to the document at import, before this file registers one.
-const screen = { get q() { return within(document.body); } };
+const screen = {
+  get q() {
+    return within(document.body);
+  },
+};
 
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
@@ -28,24 +33,41 @@ class FakeSocket {
   onclose: ((event: CloseEvent) => void) | null = null;
   onerror: (() => void) | null = null;
   readonly sent: string[] = [];
-  constructor() { FakeSocket.instances.push(this); }
-  send(data: string): void { this.sent.push(data); }
+  constructor() {
+    FakeSocket.instances.push(this);
+  }
+  send(data: string): void {
+    this.sent.push(data);
+  }
   close(code = 1000): void {
     if (this.readyState === 3) return;
     this.readyState = 3;
     this.onclose?.({ code } as CloseEvent);
   }
-  open(): void { this.readyState = 1; this.onopen?.(); }
-  deliver(frame: unknown): void { this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent); }
-  frames(): Array<Record<string, any>> { return this.sent.map((raw) => JSON.parse(raw)); }
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  deliver(frame: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
+  }
+  frames(): Array<Record<string, any>> {
+    return this.sent.map((raw) => JSON.parse(raw));
+  }
 }
 
 const realWebSocket = globalThis.WebSocket;
-beforeEach(() => { globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket; });
-afterEach(() => { globalThis.WebSocket = realWebSocket; });
+beforeEach(() => {
+  globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
+});
+afterEach(() => {
+  globalThis.WebSocket = realWebSocket;
+});
 
 const roots: BrainUiRoot[] = [];
-afterEach(() => { for (const root of roots.splice(0)) root.dispose(); });
+afterEach(() => {
+  for (const root of roots.splice(0)) root.dispose();
+});
 
 /** Like ChatPage: re-renders the sheet whenever any session's run state moves. */
 function Page() {
@@ -54,14 +76,26 @@ function Page() {
 }
 
 let n = 0;
-const message = (role: "user" | "assistant", content: string): ChatMessage =>
-  ({ id: `m${++n}`, role, content, toolCalls: [], parts: [], isStreaming: false, timestamp: 0 });
+const message = (role: "user" | "assistant", content: string): ChatMessage => ({
+  id: `m${++n}`,
+  role,
+  content,
+  toolCalls: [],
+  parts: [],
+  isStreaming: false,
+  timestamp: 0,
+});
 
 function setup(opts: { summarize?: boolean } = {}) {
   const root = createBrainUiRoot({ storage: null, storagePrefix: "handoff-test" });
   roots.push(root);
   Object.assign(root.api, {
-    fileResolve: async (path: string) => ({ path, ancestors: [], exists: path !== "plans/missing.md", type: "file" }),
+    fileResolve: async (path: string) => ({
+      path,
+      ancestors: [],
+      exists: path !== "plans/missing.md",
+      type: "file",
+    }),
     sessions: async () => ({ sessions: [] }),
   });
   root.connection.connect();
@@ -73,8 +107,18 @@ function setup(opts: { summarize?: boolean } = {}) {
       { id: "codex", label: "Codex", backendId: "pi", billingMode: "api" },
     ],
     backends: {
-      claude: { id: "claude", capabilities: { concurrentSessions: true, followUp: false, autonomous: opts.summarize !== false } },
-      pi: { id: "pi", capabilities: { concurrentSessions: true, followUp: true, autonomous: false } },
+      claude: {
+        id: "claude",
+        capabilities: {
+          concurrentSessions: true,
+          followUp: false,
+          autonomous: opts.summarize !== false,
+        },
+      },
+      pi: {
+        id: "pi",
+        capabilities: { concurrentSessions: true, followUp: true, autonomous: false },
+      },
     },
     pinnedId: "claude",
     loaded: true,
@@ -86,7 +130,11 @@ function setup(opts: { summarize?: boolean } = {}) {
     message("user", "Plan the return to Ithaca, see plans/ithaca.md."),
     message("assistant", "Sail past the Sirens."),
   ]);
-  render(<BrainUiProvider root={root}><Page /></BrainUiProvider>);
+  render(
+    <BrainUiProvider root={root}>
+      <Page />
+    </BrainUiProvider>,
+  );
   return { root, socket };
 }
 
@@ -105,20 +153,36 @@ function typeInto(field: HTMLElement, value: string) {
   fireEvent.change(field, { target: { value } });
   fireEvent.keyUp(field, { key: "a" });
 }
-const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const flush = () =>
+  act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 
 describe("opening the review", () => {
   test("session_too_large preselects the source profile, even after other profiles in the roster", async () => {
     const { root, socket } = setup({ summarize: false });
-    act(() => root.stores.provider.setState({
-      available: [
-        { id: "codex", label: "Codex", backendId: "pi" },
-        { id: "sonnet", label: "Claude Sonnet", backendId: "claude" },
-        { id: "claude", label: "Claude Opus", backendId: "claude" },
-      ],
-    }));
-    const failed: ChatMessage = { ...message("assistant", ""), failure: { errorClass: "session_too_large", message: "Conversation exceeds runtime state capacity" } };
-    render(<BrainUiProvider root={root}><TurnError message={failed} latest /></BrainUiProvider>);
+    act(() =>
+      root.stores.provider.setState({
+        available: [
+          { id: "codex", label: "Codex", backendId: "pi" },
+          { id: "sonnet", label: "Claude Sonnet", backendId: "claude" },
+          { id: "claude", label: "Claude Opus", backendId: "claude" },
+        ],
+      }),
+    );
+    const failed: ChatMessage = {
+      ...message("assistant", ""),
+      failure: {
+        errorClass: "session_too_large",
+        message: "Conversation exceeds runtime state capacity",
+      },
+    };
+    render(
+      <BrainUiProvider root={root}>
+        <TurnError message={failed} latest />
+      </BrainUiProvider>,
+    );
     fireEvent.click(screen.q.getByRole("button", { name: "Continue in a new conversation" }));
     await flush();
     const select = screen.q.getByRole("combobox") as HTMLSelectElement;
@@ -134,40 +198,70 @@ describe("opening the review", () => {
 
   test("a single-backend host can start a reviewed handoff on its own profile", async () => {
     const { root, socket } = setup({ summarize: false });
-    act(() => root.stores.provider.setState({ available: [{ id: "claude", label: "Claude Opus", backendId: "claude" }] }));
+    act(() =>
+      root.stores.provider.setState({
+        available: [{ id: "claude", label: "Claude Opus", backendId: "claude" }],
+      }),
+    );
     open(root);
     await flush();
     expect((screen.q.getByRole("combobox") as HTMLSelectElement).value).toBe("claude");
     fireEvent.click(start());
-    expect(socket.frames().filter((f) => f.type === "chat_message").map((f) => f.providerId)).toEqual(["claude"]);
+    expect(
+      socket
+        .frames()
+        .filter((f) => f.type === "chat_message")
+        .map((f) => f.providerId),
+    ).toEqual(["claude"]);
   });
 
   test("drafts without a model first, then runs one summary on the source's backend and shows it, with its cost", async () => {
     const { root, socket } = setup();
     open(root);
     await flush();
-    expect(textarea().value).toBe("Asked: Plan the return to Ithaca, see plans/ithaca.md.\n\nAnswer: Sail past the Sirens.");
+    expect(textarea().value).toBe(
+      "Asked: Plan the return to Ithaca, see plans/ithaca.md.\n\nAnswer: Sail past the Sirens.",
+    );
     const prepare = socket.frames().filter((f) => f.type === "handoff_prepare");
-    expect(prepare).toEqual([{ type: "handoff_prepare", handoffId: "h-ithaca-0001-p1", sourceSessionId: "src", turns: 1 }]);
+    expect(prepare).toEqual([
+      { type: "handoff_prepare", handoffId: "h-ithaca-0001-p1", sourceSessionId: "src", turns: 1 },
+    ]);
     expect(screen.q.getByText("Drafting a summary with Claude Opus · spends")).toBeTruthy();
     // Nothing reaches a destination before Start.
     expect(socket.frames().some((f) => f.type === "chat_message")).toBe(false);
 
-    act(() => socket.deliver({ type: "handoff_draft", handoffId: "h-ithaca-0001-p1", state: "ready", text: "Odysseus is sailing home.", costUsd: 0.03 }));
+    act(() =>
+      socket.deliver({
+        type: "handoff_draft",
+        handoffId: "h-ithaca-0001-p1",
+        state: "ready",
+        text: "Odysseus is sailing home.",
+        costUsd: 0.03,
+      }),
+    );
     expect(textarea().value).toBe("Odysseus is sailing home.");
     expect(screen.q.getByText("summarized by Claude Opus · $0.03")).toBeTruthy();
     expect(screen.q.getByText("plans/ithaca.md")).toBeTruthy();
     expect(screen.q.getByRole("combobox")).toBe(document.activeElement as HTMLElement);
     expect((screen.q.getByRole("combobox") as HTMLSelectElement).value).toBe("codex");
     // The source profile is offered; ordinary entry keeps its other-backend default.
-    expect([...screen.q.getByRole("combobox").querySelectorAll("option")].map((o) => o.textContent)).toEqual(["Claude Opus · new conversation · claude", "Codex · pi · spends"]);
+    expect(
+      [...screen.q.getByRole("combobox").querySelectorAll("option")].map((o) => o.textContent),
+    ).toEqual(["Claude Opus · new conversation · claude", "Codex · pi · spends"]);
   });
 
   test("an unknown cost reads unknown, never $0", async () => {
     const { root, socket } = setup();
     open(root);
     await flush();
-    act(() => socket.deliver({ type: "handoff_draft", handoffId: "h-ithaca-0001-p1", state: "ready", text: "Sailing." }));
+    act(() =>
+      socket.deliver({
+        type: "handoff_draft",
+        handoffId: "h-ithaca-0001-p1",
+        state: "ready",
+        text: "Sailing.",
+      }),
+    );
     expect(screen.q.getByText("summarized by Claude Opus · cost unknown")).toBeTruthy();
   });
 
@@ -176,8 +270,17 @@ describe("opening the review", () => {
     open(root);
     await flush();
     typeInto(textarea(), "My own words.");
-    expect(socket.frames().filter((f) => f.type === "handoff_prepare_cancel")).toEqual([{ type: "handoff_prepare_cancel", handoffId: "h-ithaca-0001-p1" }]);
-    act(() => socket.deliver({ type: "handoff_draft", handoffId: "h-ithaca-0001-p1", state: "ready", text: "Late summary." }));
+    expect(socket.frames().filter((f) => f.type === "handoff_prepare_cancel")).toEqual([
+      { type: "handoff_prepare_cancel", handoffId: "h-ithaca-0001-p1" },
+    ]);
+    act(() =>
+      socket.deliver({
+        type: "handoff_draft",
+        handoffId: "h-ithaca-0001-p1",
+        state: "ready",
+        text: "Late summary.",
+      }),
+    );
     expect(textarea().value).toBe("My own words.");
   });
 
@@ -200,7 +303,12 @@ describe("opening the review", () => {
 });
 
 describe("a configured profile that cannot run (#1044)", () => {
-  const proxy = { id: "ithaca-proxy", label: "Ithaca proxy", reason: "needs-credentials" as const, backendId: "claude" };
+  const proxy = {
+    id: "ithaca-proxy",
+    label: "Ithaca proxy",
+    reason: "needs-credentials" as const,
+    backendId: "claude",
+  };
   const options = () => [...screen.q.getByRole("combobox").querySelectorAll("option")];
 
   /** Source on pi, so Claude's profiles are the destinations. */
@@ -230,7 +338,12 @@ describe("a configured profile that cannot run (#1044)", () => {
     expect(select.value).toBe("claude");
     typeInto(textarea(), "Odysseus is sailing home.");
     fireEvent.click(start());
-    expect(socket.frames().filter((f) => f.type === "chat_message").map((f) => f.providerId)).toEqual(["claude"]);
+    expect(
+      socket
+        .frames()
+        .filter((f) => f.type === "chat_message")
+        .map((f) => f.providerId),
+    ).toEqual(["claude"]);
   });
 
   test("as the only choice, Start stays disabled with the reason and nothing is sent", async () => {
@@ -241,7 +354,9 @@ describe("a configured profile that cannot run (#1044)", () => {
     ]);
     typeInto(textarea(), "Odysseus is sailing home.");
     expect(start().getAttribute("aria-disabled")).toBe("true");
-    expect(screen.q.getByText(/Nothing is sent until you start it\. · needs credentials/)).toBeTruthy();
+    expect(
+      screen.q.getByText(/Nothing is sent until you start it\. · needs credentials/),
+    ).toBeTruthy();
     fireEvent.click(start());
     expect(socket.frames().some((f) => f.type === "chat_message")).toBe(false);
   });
@@ -275,16 +390,37 @@ describe("starting the new chat", () => {
     const sent = socket.frames().filter((f) => f.type === "chat_message");
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
-      text: "Odysseus is sailing home.", providerId: "codex", source: "handoff", draftId: "h-ithaca-0001",
-      handoff: { handoffId: "h-ithaca-0001", sourceSessionId: "src", references: ["plans/ithaca.md"] },
+      text: "Odysseus is sailing home.",
+      providerId: "codex",
+      source: "handoff",
+      draftId: "h-ithaca-0001",
+      handoff: {
+        handoffId: "h-ithaca-0001",
+        sourceSessionId: "src",
+        references: ["plans/ithaca.md"],
+      },
     });
     expect(screen.q.getByText("Starting new chat on Codex…")).toBeTruthy();
 
     // The destination names itself: its buffer holds the reviewed message as a handoff, and the view follows.
-    act(() => socket.deliver({ type: "session_info", sessionId: "dst", isNew: true, backendId: "pi", providerId: "codex", draftId: "h-ithaca-0001", requestId: sent[0]!.requestId }));
+    act(() =>
+      socket.deliver({
+        type: "session_info",
+        sessionId: "dst",
+        isNew: true,
+        backendId: "pi",
+        providerId: "codex",
+        draftId: "h-ithaca-0001",
+        requestId: sent[0]!.requestId,
+      }),
+    );
     const chat = root.stores.chat.getState();
     expect(chat.activeSessionId).toBe("dst");
-    expect(chat.buffers.dst!.messages[0]).toMatchObject({ role: "user", source: "handoff", content: "Odysseus is sailing home.\n\nReferences:\n- plans/ithaca.md" });
+    expect(chat.buffers.dst!.messages[0]).toMatchObject({
+      role: "user",
+      source: "handoff",
+      content: "Odysseus is sailing home.\n\nReferences:\n- plans/ithaca.md",
+    });
     // The source is untouched and gains a forward link.
     expect(chat.buffers.src!.messages).toHaveLength(2);
     expect(root.stores.handoff.getState().forward.src?.map((l) => l.sessionId)).toEqual(["dst"]);
@@ -297,7 +433,14 @@ describe("starting the new chat", () => {
     await flush();
     fireEvent.click(start());
     const first = socket.frames().find((f) => f.type === "chat_message")!;
-    act(() => socket.deliver({ type: "error", code: "HANDOFF_REJECTED", message: "Not readable by pi: plans/ithaca.md.", requestId: first.requestId }));
+    act(() =>
+      socket.deliver({
+        type: "error",
+        code: "HANDOFF_REJECTED",
+        message: "Not readable by pi: plans/ithaca.md.",
+        requestId: first.requestId,
+      }),
+    );
     expect(screen.q.getByText(/Couldn't start the new chat: Not readable by pi/)).toBeTruthy();
     expect(textarea().value).toContain("Asked:");
     fireEvent.click(screen.q.getByRole("button", { name: "Try again" }));
@@ -315,17 +458,35 @@ describe("starting the new chat", () => {
     act(() => socket.close(1006));
     expect(screen.q.getByText(/Didn't hear back/)).toBeTruthy();
     // The client reconnects; everything sent from here on is new.
-    act(() => { root.connection.connect(); FakeSocket.instances.at(-1)!.open(); });
+    act(() => {
+      root.connection.connect();
+      FakeSocket.instances.at(-1)!.open();
+    });
     const next = FakeSocket.instances.at(-1)!;
     const before = next.frames().length;
     fireEvent.click(screen.q.getByRole("button", { name: "Check again" }));
     const after = () => next.frames().slice(before);
-    expect(after().filter((f) => f.type === "handoff_status")).toEqual([{ type: "handoff_status", handoffId: "h-ithaca-0001" }]);
+    expect(after().filter((f) => f.type === "handoff_status")).toEqual([
+      { type: "handoff_status", handoffId: "h-ithaca-0001" },
+    ]);
     expect(after().some((f) => f.type === "chat_message")).toBe(false);
-    act(() => next.deliver({ type: "handoff_receipt", handoffId: "h-ithaca-0001", state: "created", sessionId: "dst" }));
+    act(() =>
+      next.deliver({
+        type: "handoff_receipt",
+        handoffId: "h-ithaca-0001",
+        state: "created",
+        sessionId: "dst",
+      }),
+    );
     expect(root.stores.chat.getState().activeSessionId).toBe("dst");
-    expect(after().filter((f) => f.type === "session_resume")).toEqual([{ type: "session_resume", sessionId: "dst" }]);
-    expect([...new Set([socket, next])].flatMap((s) => s.frames()).filter((f) => f.type === "chat_message")).toHaveLength(1);
+    expect(after().filter((f) => f.type === "session_resume")).toEqual([
+      { type: "session_resume", sessionId: "dst" },
+    ]);
+    expect(
+      [...new Set([socket, next])]
+        .flatMap((s) => s.frames())
+        .filter((f) => f.type === "chat_message"),
+    ).toHaveLength(1);
   });
 
   test("Esc cancels and stops a running summary", async () => {
@@ -350,7 +511,10 @@ describe("review findings: the run's lifetime and the snapshot's freshness", () 
     expect(socket.frames().filter((f) => f.type === "handoff_prepare")).toEqual([
       { type: "handoff_prepare", handoffId: "h-ithaca-0001-p1", sourceSessionId: "src", turns: 1 },
     ]);
-    act(() => { root.stores.chat.getState().setRunState("other", "streaming"); root.stores.chat.getState().setRunState("other", "idle"); });
+    act(() => {
+      root.stores.chat.getState().setRunState("other", "streaming");
+      root.stores.chat.getState().setRunState("other", "idle");
+    });
     await flush();
     expect(socket.frames().filter((f) => f.type === "handoff_prepare_cancel")).toEqual([]);
   });
@@ -369,18 +533,40 @@ describe("review findings: the run's lifetime and the snapshot's freshness", () 
   test("a source opened for the review is snapshotted from its replayed history, not its cached buffer", async () => {
     const { root, socket } = setup();
     act(() => root.stores.handoff.getState().open("src", "h-fresh-00001", { awaitHistory: true }));
-    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
     expect(socket.frames().filter((f) => f.type === "handoff_prepare")).toHaveLength(0);
-    act(() => socket.deliver({ type: "session_history", sessionId: "src", messages: [
-      { role: "user", content: "Plan the return.", toolCalls: [] },
-      { role: "assistant", content: "Sirens first.", toolCalls: [] },
-      { role: "user", content: "Then?", toolCalls: [] },
-      { role: "assistant", content: "Scylla.", toolCalls: [] },
-    ] }));
+    act(() =>
+      socket.deliver({
+        type: "session_history",
+        sessionId: "src",
+        messages: [
+          { role: "user", content: "Plan the return.", toolCalls: [] },
+          { role: "assistant", content: "Sirens first.", toolCalls: [] },
+          { role: "user", content: "Then?", toolCalls: [] },
+          { role: "assistant", content: "Scylla.", toolCalls: [] },
+        ],
+      }),
+    );
     // As the host's resume does: history, then the session's status.
-    act(() => socket.deliver({ type: "status", sessionId: "src", status: "idle", detail: "Session loaded" }));
-    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
-    expect(socket.frames().filter((f) => f.type === "handoff_prepare").map((f) => f.turns)).toEqual([2]);
+    act(() =>
+      socket.deliver({
+        type: "status",
+        sessionId: "src",
+        status: "idle",
+        detail: "Session loaded",
+      }),
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(
+      socket
+        .frames()
+        .filter((f) => f.type === "handoff_prepare")
+        .map((f) => f.turns),
+    ).toEqual([2]);
   });
 });
 
@@ -389,10 +575,22 @@ describe("the destination's handoff card", () => {
     const root = createBrainUiRoot({ storage: null, storagePrefix: "handoff-card" });
     roots.push(root);
     root.stores.chat.getState().setActiveSession("dst");
-    root.stores.handoff.getState().addLink("src", { sessionId: "dst", title: null }, { sessionId: "src", title: "Ithaca return", backendId: "claude" });
-    render(<BrainUiProvider root={root}><HandoffCard content={"Odysseus is sailing home.\n\nReferences:\n- plans/ithaca.md"} /></BrainUiProvider>);
+    root.stores.handoff
+      .getState()
+      .addLink(
+        "src",
+        { sessionId: "dst", title: null },
+        { sessionId: "src", title: "Ithaca return", backendId: "claude" },
+      );
+    render(
+      <BrainUiProvider root={root}>
+        <HandoffCard content={"Odysseus is sailing home.\n\nReferences:\n- plans/ithaca.md"} />
+      </BrainUiProvider>,
+    );
     expect(screen.q.getByRole("button", { name: "Open source chat: Ithaca return" })).toBeTruthy();
     expect(screen.q.getByText("This chat only knows what is in this card.")).toBeTruthy();
-    expect(screen.q.getByRole("list", { name: "References" }).textContent).toContain("plans/ithaca.md");
+    expect(screen.q.getByRole("list", { name: "References" }).textContent).toContain(
+      "plans/ithaca.md",
+    );
   });
 });

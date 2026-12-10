@@ -93,7 +93,7 @@ export default command;
 Modules that ignore config (or declare no configSchema) need none of this —
 the parameter defaults to `unknown` and everything compiles as before.
 `bun run lint` refuses `ctx.config as X` in first-party module sources
-(`scripts/check-module-casts.ts`): the generic makes the cast unnecessary,
+(`scripts/checks/check-module-casts.ts`): the generic makes the cast unnecessary,
 and a cast would hide the contract regressing back to `unknown`.
 
 How the contribution merges into the taxonomy — collisions, ordering,

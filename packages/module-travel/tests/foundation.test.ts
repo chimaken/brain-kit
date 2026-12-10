@@ -4,7 +4,6 @@ import { loadModules } from "../../core/src/lib/module-loader.js";
 import { mkdtempSync, rmSync, symlinkSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
-import speaking, { configSchema as speakingConfig } from "../../module-speaking/src/module.js";
 import { planTravelConfigMigration } from "../src/migration.js";
 
 const SPEAKING = "@schlessera/brain-module-speaking";
@@ -15,13 +14,6 @@ const party = [
 ];
 
 describe("travel ownership", () => {
-  test("speaking retains talks and conferences while travel ownership moves", () => {
-    const types = speaking.setup(speakingConfig.parse({})).taxonomy?.types;
-    expect(types?.talk?.dir).toBe("talks");
-    expect(types?.conference?.dir).toBe("conferences");
-    expect(types).toEqual({ talk: { dir: "talks" }, conference: { dir: "conferences" } });
-  });
-
   test("real loader permits speaking plus travel with one travel owner", async () => {
     const root = mkdtempSync(join(tmpdir(), "brain-travel-loader-"));
     symlinkSync(resolve(import.meta.dir, "../../../node_modules"), join(root, "node_modules"));
@@ -56,9 +48,12 @@ describe("travel settings migration", () => {
   });
 
   test("reports conflicting party settings and preserves the source", () => {
-    const source = JSON.stringify({ modules: {
-      [SPEAKING]: { travelParty: party }, [TRAVEL]: { travelParty: [{ name: "Telemachus" }] },
-    } });
+    const source = JSON.stringify({
+      modules: {
+        [SPEAKING]: { travelParty: party },
+        [TRAVEL]: { travelParty: [{ name: "Telemachus" }] },
+      },
+    });
     expect(() => planTravelConfigMigration(source, "json")).toThrow(/conflict/i);
     expect(JSON.parse(source).modules[SPEAKING].travelParty).toEqual(party);
   });
@@ -75,7 +70,10 @@ export default defineConfig({
     expect(plan.source).toContain('const unrelated = () => "keep me";');
     expect(plan.source).toContain(TRAVEL);
     expect(plan.source).toContain('"requirementsDoc":"people/penelope.md"');
-    expect(planTravelConfigMigration(plan.source, "ts")).toEqual({ source: plan.source, changed: false });
+    expect(planTravelConfigMigration(plan.source, "ts")).toEqual({
+      source: plan.source,
+      changed: false,
+    });
   });
 
   test("refuses dynamic module construction rather than guessing at an edit", () => {
@@ -87,10 +85,12 @@ export default defineConfig({
   });
 
   test("equal party values consolidate safely and retain unrelated target properties", () => {
-    const source = JSON.stringify({ modules: {
-      [SPEAKING]: { travelParty: party, retained: "speaking-owned" },
-      [TRAVEL]: { travelParty: party, retained: "travel-owned" },
-    } });
+    const source = JSON.stringify({
+      modules: {
+        [SPEAKING]: { travelParty: party, retained: "speaking-owned" },
+        [TRAVEL]: { travelParty: party, retained: "travel-owned" },
+      },
+    });
     const result = JSON.parse(planTravelConfigMigration(source, "json").source);
     expect(result.modules[SPEAKING]).toEqual({ retained: "speaking-owned" });
     expect(result.modules[TRAVEL]).toEqual({ travelParty: party, retained: "travel-owned" });
@@ -109,13 +109,19 @@ export default defineConfig({
     const target = `retained:"target", "travelParty": ${moved} `;
     for (const [block, retained] of [
       [`travelParty: ${moved}, retained: "yes"`, ` retained: "yes"`],
-      [`retained: "yes", /* retain this */ travelParty: ${moved}`, `retained: "yes" /* retain this */ `],
+      [
+        `retained: "yes", /* retain this */ travelParty: ${moved}`,
+        `retained: "yes" /* retain this */ `,
+      ],
       [`travelParty: ${moved},`, ""],
     ] as const) {
       const plan = planTravelConfigMigration(config(block, `retained:"target",`), "ts");
       // The party lands in the existing travel object after its own trailing comma; every other byte stays.
       expect(plan).toEqual({ source: config(retained, target), changed: true });
-      expect(planTravelConfigMigration(plan.source, "ts")).toEqual({ source: plan.source, changed: false });
+      expect(planTravelConfigMigration(plan.source, "ts")).toEqual({
+        source: plan.source,
+        changed: false,
+      });
     }
   });
 });

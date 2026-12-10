@@ -37,7 +37,13 @@ const CUSTOM = "custom";
  * lives. Receipts outlive the inventory, so the pane shows this line with
  * or without a current measurement.
  */
-export function LastRemoval({ receipt, onReceipt }: { receipt: StorageRemovalReceipt; onReceipt: () => void }) {
+export function LastRemoval({
+  receipt,
+  onReceipt,
+}: {
+  receipt: StorageRemovalReceipt;
+  onReceipt: () => void;
+}) {
   return (
     <p className="flex flex-wrap items-center gap-x-3 text-xs" data-storage-last-removal="">
       <span>Last removal: {humanReason(receipt.state)}</span>
@@ -77,7 +83,9 @@ export function StorageLargeFiles({
 }) {
   const id = useId();
   const { pager, paging } = usePageFocus(view.loading, view.files);
-  const [custom, setCustom] = useState(() => !LARGER_PRESETS.some((preset) => preset.value === view.larger));
+  const [custom, setCustom] = useState(
+    () => !LARGER_PRESETS.some((preset) => preset.value === view.larger),
+  );
   const unavailable = !view.capability?.available;
   const operationPending = running(view.receipt?.state) || view.receipt?.state === "unknown";
   const entries = view.files?.entries ?? [];
@@ -95,7 +103,12 @@ export function StorageLargeFiles({
     // An unverified file is inspected first; its sheet carries Select file.
     if (!known?.facts) return onInspect(entry);
     if (view.loading || view.busy || operationPending) return;
-    if (next && !view.selected[entry.id] && view.selection.length >= (view.capability?.limits.items ?? 0)) return;
+    if (
+      next &&
+      !view.selected[entry.id] &&
+      view.selection.length >= (view.capability?.limits.items ?? 0)
+    )
+      return;
     view.toggle(known);
   }
   const rows = entries.map((entry) => {
@@ -135,7 +148,9 @@ export function StorageLargeFiles({
   // Receipt access never depends on removal capability (#4549 review): the
   // server can report removal unavailable while it still holds the last
   // receipt, and that receipt is the only way back to its outcome and Undo.
-  const lastRemoval = view.receipt ? <LastRemoval receipt={view.receipt} onReceipt={onReceipt} /> : null;
+  const lastRemoval = view.receipt ? (
+    <LastRemoval receipt={view.receipt} onReceipt={onReceipt} />
+  ) : null;
   const slot = useSlotFocus<HTMLDivElement>();
   const bar = (
     <StorageSelectionBar
@@ -150,7 +165,9 @@ export function StorageLargeFiles({
   );
   // A removal still running or unconfirmed keeps its selection and holds
   // Review removal, so its receipt stays beside the bar (#4549 review).
-  const footer = unavailable ? lastRemoval : view.selection.length > 0 ? (
+  const footer = unavailable ? (
+    lastRemoval
+  ) : view.selection.length > 0 ? (
     // One box-less slot keeps the bar at one tree position, so a focused
     // Review removal survives the receipt line appearing; when the line
     // leaves while focused, the bar's first control takes focus.
@@ -161,14 +178,25 @@ export function StorageLargeFiles({
   ) : lastRemoval ? (
     lastRemoval
   ) : (
-    <StorageSelectionBar count={0} size="" basis="" onClear={view.clearSelection} onReview={onReview} />
+    <StorageSelectionBar
+      count={0}
+      size=""
+      basis=""
+      onClear={view.clearSelection}
+      onReview={onReview}
+    />
   );
   return (
     <div className="grid min-w-0 gap-3" data-storage-large-files="">
       <div className="grid min-w-0 grid-cols-2 gap-3 @[560px]/storage:grid-cols-[repeat(3,minmax(0,10rem))_minmax(0,1fr)]">
         <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">
           Type
-          <select aria-label="File type" className="min-h-11 min-w-0 rounded border border-border bg-surface px-2 text-sm text-foreground" value="pdf" onChange={() => {}}>
+          <select
+            aria-label="File type"
+            className="min-h-11 min-w-0 rounded border border-border bg-surface px-2 text-sm text-foreground"
+            value="pdf"
+            onChange={() => {}}
+          >
             <option value="pdf">PDF</option>
           </select>
         </label>
@@ -234,9 +262,14 @@ export function StorageLargeFiles({
           Enter a nonnegative MB value that resolves to a whole, safe byte count.
         </p>
       )}
-      <p id={`${id}-count`} className="font-mono text-xs text-muted-foreground" data-storage-match-count="">
+      <p
+        id={`${id}-count`}
+        className="font-mono text-xs text-muted-foreground"
+        data-storage-match-count=""
+      >
         {partial ? "≥ " : ""}
-        {matched} matching PDFs · {total === null ? "? size" : `${partial ? "at least " : ""}${bytes(total)}`} file size
+        {matched} matching PDFs ·{" "}
+        {total === null ? "? size" : `${partial ? "at least " : ""}${bytes(total)}`} file size
       </p>
       {unavailable && view.status && (
         <p className="text-xs" data-storage-removal-unavailable="">
@@ -253,9 +286,13 @@ export function StorageLargeFiles({
         <StorageConsumerList
           label={`Matching PDFs larger than ${view.larger} MB`}
           mode={unavailable ? "browse" : "filter"}
-          sort={{ key: view.fileSort, direction: view.fileDirection === "asc" ? "ascending" : "descending" }}
+          sort={{
+            key: view.fileSort,
+            direction: view.fileDirection === "asc" ? "ascending" : "descending",
+          }}
           onSort={(key) => {
-            if (view.fileSort === key) view.setFileDirection(view.fileDirection === "asc" ? "desc" : "asc");
+            if (view.fileSort === key)
+              view.setFileDirection(view.fileDirection === "asc" ? "desc" : "asc");
             else {
               view.setFileSort(key);
               view.setFileDirection(key === "name" ? "asc" : "desc");
@@ -273,7 +310,8 @@ export function StorageLargeFiles({
       </div>
       {view.overSelectionLimit && (
         <p role="alert" className="text-xs">
-          Selection exceeds the {bytes(view.capability?.limits.totalBytes ?? null)} operation limit. Deselect files before reviewing.
+          Selection exceeds the {bytes(view.capability?.limits.totalBytes ?? null)} operation limit.
+          Deselect files before reviewing.
         </p>
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-2">

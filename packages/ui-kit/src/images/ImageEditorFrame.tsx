@@ -14,7 +14,14 @@
  * control).
  */
 
-import { useId, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from "react";
+import {
+  useId,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 
 import { Overlay, type OverlayCloseReason } from "../chrome/Overlay.js";
 import { Icon } from "../primitives/Icon.js";
@@ -65,8 +72,11 @@ const header: CSSProperties = {
   color: color.ink,
 };
 
-
 export function ImageEditorFrame(p: ImageEditorFrameProps) {
+  return <ImageEditorFrameView {...p} />;
+}
+
+function ImageEditorFrameView({ stageRef, ...p }: ImageEditorFrameProps) {
   const titleId = useId();
   const subtitleId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -75,7 +85,9 @@ export function ImageEditorFrame(p: ImageEditorFrameProps) {
 
   const subtitle = p.subtitle ? (
     <>
-      {p.subtitlePrefix ? <span style={{ color: color.inkDim, fontWeight: 500 }}>{p.subtitlePrefix} </span> : null}
+      {p.subtitlePrefix ? (
+        <span style={{ color: color.inkDim, fontWeight: 500 }}>{p.subtitlePrefix} </span>
+      ) : null}
       {p.subtitle}
     </>
   ) : null;
@@ -90,14 +102,24 @@ export function ImageEditorFrame(p: ImageEditorFrameProps) {
       initialFocus={p.initialFocus}
       {...data}
     >
-      <div style={{ display: "flex", height: "100%", flexDirection: "column" }} data-bk-image-editor="">
+      <div
+        style={{ display: "flex", height: "100%", flexDirection: "column" }}
+        data-bk-image-editor=""
+      >
         <div style={header}>
           <div style={{ minWidth: 0 }}>
             <h2 id={titleId} style={{ margin: 0, fontSize: "inherit", fontWeight: 500 }}>
               {p.title}
             </h2>
             {subtitle && mode === "truncate" ? (
-              <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: color.inkMute }}>
+              <div
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  color: color.inkMute,
+                }}
+              >
                 {subtitle}
               </div>
             ) : null}
@@ -107,7 +129,7 @@ export function ImageEditorFrame(p: ImageEditorFrameProps) {
                 type="button"
                 id={subtitleId}
                 aria-expanded={expanded}
-                onClick={() => setExpanded(open => !open)}
+                onClick={() => setExpanded((open) => !open)}
                 className="bk-hit"
                 style={{
                   appearance: "none",
@@ -151,7 +173,7 @@ export function ImageEditorFrame(p: ImageEditorFrameProps) {
         </div>
 
         <div
-          ref={p.stageRef}
+          ref={stageRef}
           style={{
             position: "relative",
             display: "flex",
@@ -169,7 +191,13 @@ export function ImageEditorFrame(p: ImageEditorFrameProps) {
         {p.error ? (
           <div
             role="alert"
-            style={{ padding: "0 12px 4px", textAlign: "center", fontSize: 14, lineHeight: "20px", color: accent.red.fill }}
+            style={{
+              padding: "0 12px 4px",
+              textAlign: "center",
+              fontSize: 14,
+              lineHeight: "20px",
+              color: accent.red.fill,
+            }}
             data-bk-editor-error=""
           >
             {p.error}

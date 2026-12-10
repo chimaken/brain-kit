@@ -38,7 +38,11 @@ describe("the runtime status over the ws path", () => {
           billing: "subscription",
           policy: "subscription",
         });
-        bridge.activity?.({ kind: "auth_failure", errorClass: "authentication_failed", message: "Refused." });
+        bridge.activity?.({
+          kind: "auth_failure",
+          errorClass: "authentication_failed",
+          message: "Refused.",
+        });
         bridge.emit({
           type: "result",
           sessionId: "sess-1",
@@ -58,14 +62,24 @@ describe("the runtime status over the ws path", () => {
     });
     try {
       const sent: string[] = [];
-      const ws = { send: (data: string) => sent.push(data), close: () => {}, readyState: 1 } as unknown as WSContext;
+      const ws = {
+        send: (data: string) => sent.push(data),
+        close: () => {},
+        readyState: 1,
+      } as unknown as WSContext;
       const handlers = createWsHandlers(host, testPrincipal());
       handlers.onOpen(undefined as never, ws);
-      handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent, ws);
+      handlers.onMessage(
+        { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
+        ws,
+      );
       await until(() => runtime.snapshot().lastAuthFailure !== undefined);
 
       const snapshot = runtime.snapshot();
-      expect(snapshot.lastObserved).toMatchObject({ runtime: { version: "2.1.999" }, at: "2026-09-23T12:00:00.000Z" });
+      expect(snapshot.lastObserved).toMatchObject({
+        runtime: { version: "2.1.999" },
+        at: "2026-09-23T12:00:00.000Z",
+      });
       expect(snapshot.lastAuthFailure).toMatchObject({
         errorClass: "authentication_failed",
         runId: snapshot.lastObserved!.runId,
@@ -73,7 +87,10 @@ describe("the runtime status over the ws path", () => {
       });
       expect(store.getSpan(`${snapshot.lastAuthFailure!.runId}:turn`)).toBeDefined();
       await until(() => store.lifecycle(snapshot.lastObserved!.runId)?.endedAt != null);
-      expect(store.lifecycle(snapshot.lastObserved!.runId)?.runtimeVersion, "SELECTED_RUNTIME_VERSION_ON_LIFECYCLE").toBe("2.1.999");
+      expect(
+        store.lifecycle(snapshot.lastObserved!.runId)?.runtimeVersion,
+        "SELECTED_RUNTIME_VERSION_ON_LIFECYCLE",
+      ).toBe("2.1.999");
     } finally {
       host.close();
       stream.close();

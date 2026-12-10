@@ -7,11 +7,7 @@ import {
   listProfiles,
 } from "../src/profiles";
 
-const TOUCHED_ENV = [
-  "OPENROUTER_API_KEY",
-  "PROXY_TOKEN",
-  "DIRECT_API_KEY",
-];
+const TOUCHED_ENV = ["OPENROUTER_API_KEY", "PROXY_TOKEN", "DIRECT_API_KEY"];
 afterEach(() => {
   for (const key of TOUCHED_ENV) delete process.env[key];
 });
@@ -96,9 +92,7 @@ describe("defineProfiles / buildEnv", () => {
 
 describe("availability + listProfiles", () => {
   test("isAvailable requires every declared env key to be present and non-empty", () => {
-    const [profile] = defineProfiles([
-      { id: "p", label: "P", authTokenEnv: "PROXY_TOKEN" },
-    ]);
+    const [profile] = defineProfiles([{ id: "p", label: "P", authTokenEnv: "PROXY_TOKEN" }]);
     expect(isAvailable(profile!)).toBe(false);
     process.env.PROXY_TOKEN = "   ";
     expect(isAvailable(profile!)).toBe(false);

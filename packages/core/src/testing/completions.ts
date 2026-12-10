@@ -58,7 +58,7 @@ const binaryKinds = (requests: CompleteRequest[]): string[] =>
 /** Register the CompletionProvider contract suite for one provider harness. */
 export function runCompletionProviderContract(
   harness: CompletionProviderContractHarness,
-  primitives: ContractTestPrimitives
+  primitives: ContractTestPrimitives,
 ): void {
   const { describe, expect, test } = primitives;
 
@@ -114,7 +114,7 @@ export function runCompletionProviderContract(
       const description = await createEnrichment(provider).describeAsset(
         PDF,
         "application/pdf",
-        title
+        title,
       );
 
       if (provider.capabilities.vision) {
@@ -126,17 +126,26 @@ export function runCompletionProviderContract(
       }
     });
 
-    for (const [mimeType, data] of [["image/png", PIXEL], ["application/pdf", PDF]] as const) {
+    for (const [mimeType, data] of [
+      ["image/png", PIXEL],
+      ["application/pdf", PDF],
+    ] as const) {
       for (const text of ["", " \n\t "]) {
         test(`core returns null for ${mimeType} with ${text ? "whitespace" : "empty"} output`, async () => {
           const { provider, requests } = recording(harness.answering(text));
-          expect(await createEnrichment(provider).describeAsset(data, mimeType, "Harbour")).toBe(null);
+          expect(await createEnrichment(provider).describeAsset(data, mimeType, "Harbour")).toBe(
+            null,
+          );
           expect(requests.length).toBe(provider.capabilities.vision ? 1 : 0);
         });
       }
       test(`core accepts a real ${mimeType} answer equal to the title`, async () => {
         const { provider, requests } = recording(harness.answering("Harbour"));
-        const description = await createEnrichment(provider).describeAsset(data, mimeType, "Harbour");
+        const description = await createEnrichment(provider).describeAsset(
+          data,
+          mimeType,
+          "Harbour",
+        );
         expect(description).toBe(provider.capabilities.vision ? "Harbour" : null);
         expect(requests.length).toBe(provider.capabilities.vision ? 1 : 0);
       });

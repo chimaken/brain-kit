@@ -417,7 +417,7 @@ This ships in a minor.
 ## Host web executor for Pi (additive, 0.45.0, #3686)
 
 The four web tools now run on a host executor: the pinned upstream
-`pi-web-access` 0.41.0 in a trusted Pi session, one child process per
+`pi-web-access` 0.48.0 in a trusted Pi session, one child process per
 principal's session, with provider configuration and keys on the host only.
 Their names, inputs and envelopes are unchanged. `GET /api/web-search` gains
 two fields. `unavailable` lists the features the host web tools do not

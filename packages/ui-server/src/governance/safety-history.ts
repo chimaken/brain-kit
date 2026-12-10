@@ -826,10 +826,15 @@ export class SafetyHistory {
    * (#4513): its chat was retired or scrubbed, or its collection is gone or
    * ended another way. A tracker whose end is committing stays. */
   private pruneAttribution(): void {
-    const live = safetyQueue(this.db).attribution;
-    if (!live.size) return;
-    for (const [turnId, tracker] of live) {
-      if (tracker.ending) continue;
+    const queue = safetyQueue(this.db);
+    const live = queue.attribution;
+    const nonDelivery = queue.nonDelivery;
+    const turnIds = new Set([...live.keys(), ...nonDelivery.keys()]);
+    if (!turnIds.size) return;
+    for (const turnId of turnIds) {
+      const tracker = live.get(turnId);
+      const pending = nonDelivery.get(turnId);
+      if (tracker?.ending || pending?.ending) continue;
       // A read that fails keeps the tracker for the next sweep; nothing
       // escapes the host's timer.
       let row: { ended: number; retired: number } | null;
@@ -842,7 +847,10 @@ export class SafetyHistory {
       } catch {
         continue;
       }
-      if (!row || row.ended || row.retired) live.delete(turnId);
+      if (!row || row.ended || row.retired) {
+        live.delete(turnId);
+        nonDelivery.delete(turnId);
+      }
     }
   }
   close(): void {

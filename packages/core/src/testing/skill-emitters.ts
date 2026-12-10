@@ -80,7 +80,7 @@ function scratchRepo(): ScratchRepo {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       skillFile(name),
-      `---\nname: ${name}\ndescription: ${description}\n---\n\nFollow fixture procedure ${i + 1}.\n`
+      `---\nname: ${name}\ndescription: ${description}\n---\n\nFollow fixture procedure ${i + 1}.\n`,
     );
     return { name, description, dir, source: "local", frontmatter: { name, description } };
   });
@@ -113,7 +113,9 @@ function reaches(root: string, rel: string, skill: string): boolean {
 
 /** True when `rel` lies inside `.agents/skills/` — the directory, not a sibling of it. */
 function inCanonicalHome(rel: string): boolean {
-  const parts = normalize(rel).split(/[\\/]/).filter((p) => p !== "" && p !== ".");
+  const parts = normalize(rel)
+    .split(/[\\/]/)
+    .filter((p) => p !== "" && p !== ".");
   return parts[0] === ".agents" && parts[1] === "skills";
 }
 
@@ -121,7 +123,7 @@ function inCanonicalHome(rel: string): boolean {
 function lifecycle(
   emitter: SkillEmitter,
   { root, skills }: ScratchRepo,
-  after: (step: string, result: { written: string[]; removed: string[] }) => void
+  after: (step: string, result: { written: string[]; removed: string[] }) => void,
 ): void {
   const steps: [string, SkillManifest[]][] = [
     ["first emit", skills],
@@ -144,7 +146,7 @@ function withRepo(fn: (repo: ScratchRepo) => void): void {
 /** Register the SkillEmitter contract suite for one emitter harness. */
 export function runSkillEmitterContract(
   harness: SkillEmitterContractHarness,
-  primitives: ContractTestPrimitives
+  primitives: ContractTestPrimitives,
 ): void {
   const { describe, expect, test } = primitives;
 
@@ -168,17 +170,22 @@ export function runSkillEmitterContract(
             return;
           }
           const { warnings } = result as { warnings?: unknown };
-          if (warnings !== undefined && !(Array.isArray(warnings) && warnings.every((w) => typeof w === "string"))) {
+          if (
+            warnings !== undefined &&
+            !(Array.isArray(warnings) && warnings.every((w) => typeof w === "string"))
+          ) {
             problems.push(`${step}: warnings is not a list of strings`);
           }
           for (const rel of [...result.written, ...result.removed]) {
             if (!isRepoRelative(rel)) problems.push(`${step}: not repo-relative: ${rel}`);
           }
           for (const rel of result.written) {
-            if (!existsSync(join(repo.root, rel))) problems.push(`${step}: written but missing: ${rel}`);
+            if (!existsSync(join(repo.root, rel)))
+              problems.push(`${step}: written but missing: ${rel}`);
           }
           for (const rel of result.removed) {
-            if (existsSync(join(repo.root, rel))) problems.push(`${step}: removed but present: ${rel}`);
+            if (existsSync(join(repo.root, rel)))
+              problems.push(`${step}: removed but present: ${rel}`);
           }
         });
         expect(problems).toEqual([]);
@@ -203,18 +210,18 @@ export function runSkillEmitterContract(
         const first = emitter.emit(skills, root);
         const second = emitter.emit(
           skills.filter((s) => s.name !== BETA),
-          root
+          root,
         );
 
         expect(second.removed.filter((rel) => existsSync(join(root, rel)))).toEqual([]);
         const emitted = [...new Set([...first.written, ...second.written])];
         const stale = emitted.filter(
-          (rel) => existsSync(join(root, rel)) && reaches(root, rel, BETA)
+          (rel) => existsSync(join(root, rel)) && reaches(root, rel, BETA),
         );
         expect(stale).toEqual([]);
         if (!harness.readsCanonicalHome) {
           expect(
-            emitted.some((rel) => existsSync(join(root, rel)) && reaches(root, rel, ALPHA))
+            emitted.some((rel) => existsSync(join(root, rel)) && reaches(root, rel, ALPHA)),
           ).toBe(true);
         }
 
@@ -222,7 +229,9 @@ export function runSkillEmitterContract(
         const third = emitter.emit([], root);
         expect(third.removed.filter((rel) => existsSync(join(root, rel)))).toEqual([]);
         const everything = [...new Set([...emitted, ...third.written])];
-        const left = [ALPHA, BETA].filter((name) => everything.some((rel) => reaches(root, rel, name)));
+        const left = [ALPHA, BETA].filter((name) =>
+          everything.some((rel) => reaches(root, rel, name)),
+        );
         expect(left).toEqual([]);
       });
     });
@@ -248,7 +257,10 @@ export function runSkillEmitterContract(
       withRepo((repo) => {
         const { skills, skillFile } = repo;
         const snapshot = () =>
-          skills.map((s) => `${s.name}: ${existsSync(skillFile(s.name)) ? readFileSync(skillFile(s.name), "utf8") : "(gone)"}`);
+          skills.map(
+            (s) =>
+              `${s.name}: ${existsSync(skillFile(s.name)) ? readFileSync(skillFile(s.name), "utf8") : "(gone)"}`,
+          );
         const before = snapshot();
         const problems: string[] = [];
         lifecycle(harness.emitter(), repo, (step, { written, removed }) => {

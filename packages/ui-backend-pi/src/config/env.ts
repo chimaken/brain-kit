@@ -1,6 +1,6 @@
 /**
  * Environment chokepoint — the ONLY file in this package allowed to touch
- * `process.env` (enforced by `scripts/check-env-access.ts`).
+ * `process.env` (enforced by `scripts/checks/check-env-access.ts`).
  *
  * This package's sole read is data-driven: the brain config names the
  * variable holding the embedding provider's API key (`embeddings.apiKeyEnv`,
@@ -113,7 +113,8 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   },
   {
     name: "NOMINATIM_PUBLIC_SERVICE_ELIGIBLE",
-    description: "Explicit informed public Nominatim eligibility; enabled alone does not qualify. Configure a suitable endpoint for excluded uses.",
+    description:
+      "Explicit informed public Nominatim eligibility; enabled alone does not qualify. Configure a suitable endpoint for excluded uses.",
     default: "false",
     required: false,
   },
@@ -157,7 +158,7 @@ export function resolveEnv(env: NodeJS.ProcessEnv = process.env): PiBackendEnv {
  * Resolve explicitly supplied environment at a compatibility edge. Host exec
  * configuration takes precedence, including an explicitly empty object.
  */
-export function resolveExecConfig(env: NodeJS.ProcessEnv): ExecWrapperConfig {
+function resolveExecConfig(env: NodeJS.ProcessEnv): ExecWrapperConfig {
   return {
     wrapper: validateExecWrapper(env[EXEC_WRAPPER_ENV]),
     killer: validateExecWrapper(env[EXEC_KILLER_ENV]),
@@ -205,7 +206,7 @@ export const DYNAMIC_ENV_READS: readonly DynamicEnvReadSpec[] = [
  * keeps the rest of the package taking configuration as a value.
  */
 export function resolveWebSearchEnv(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string | undefined> {
   const names = [
     "PI_CODING_AGENT_DIR",
@@ -236,7 +237,7 @@ export function resolveEnabledWebSearchEnvNames(): string[] {
       ...new Set(
         ids
           .map((id) => webSearchProvider(id)?.envVar)
-          .filter((name): name is string => Boolean(name))
+          .filter((name): name is string => Boolean(name)),
       ),
     ];
   } catch {
@@ -250,16 +251,9 @@ export function operatorAdmittedEnvNames(): string[] {
 }
 
 /** Allowlisted ambient environment handed to each pi tool subprocess. */
-export function subprocessEnv(
-  extraNames: readonly string[] = []
-): NodeJS.ProcessEnv {
-  const operatorNames = parseSubprocessEnvExtra(
-    process.env.BRAIN_UI_SUBPROCESS_ENV_EXTRA
-  );
-  return filterSubprocessEnv(process.env, "agent", [
-    ...operatorNames,
-    ...extraNames,
-  ]);
+export function subprocessEnv(extraNames: readonly string[] = []): NodeJS.ProcessEnv {
+  const operatorNames = parseSubprocessEnvExtra(process.env.BRAIN_UI_SUBPROCESS_ENV_EXTRA);
+  return filterSubprocessEnv(process.env, "agent", [...operatorNames, ...extraNames]);
 }
 
 /** Legacy hosts omitting exec retain the ambient wrapper at their compatibility edge. */

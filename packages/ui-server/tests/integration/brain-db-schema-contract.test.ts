@@ -78,7 +78,7 @@ beforeAll(async () => {
   // path instead of a degenerate empty default view.
   writeFileSync(
     join(brainPath, "AGENTS.md"),
-    "# Field notebook - entry\n\nStart with [[identity]], then check [[current-focus]].\n"
+    "# Field notebook - entry\n\nStart with [[identity]], then check [[current-focus]].\n",
   );
 
   const taxonomy = buildTaxonomy({ user: corpusConfig });
@@ -87,8 +87,14 @@ beforeAll(async () => {
     // Keyless and deterministic: no provider, no enrichment, no embeddings.
     // The graph precompute runs by default, so no separate compute step.
     const stats = await indexAll(db, { root: brainPath, taxonomy, quiet: true });
-    expect(stats.total, "core's indexer found no markdown in its own fixture corpus").toBeGreaterThan(10);
-    expect(stats.graphNodes, "core's indexer no longer precomputes the graph during indexing").toBeGreaterThan(10);
+    expect(
+      stats.total,
+      "core's indexer found no markdown in its own fixture corpus",
+    ).toBeGreaterThan(10);
+    expect(
+      stats.graphNodes,
+      "core's indexer no longer precomputes the graph during indexing",
+    ).toBeGreaterThan(10);
   } finally {
     db.close();
   }
@@ -164,9 +170,9 @@ describe("graph reader returns real content from a core-indexed corpus", () => {
     // clusters view excludes isolates, so its absence proves the degree
     // columns are really being read, not COALESCEd to zero across the board.
     expect(paths).not.toContain("notes/loose-idea.md");
-    expect(getClusters(graph, { brainPath, includeIsolates: true }).nodes.map((n) => n.path)).toContain(
-      "notes/loose-idea.md"
-    );
+    expect(
+      getClusters(graph, { brainPath, includeIsolates: true }).nodes.map((n) => n.path),
+    ).toContain("notes/loose-idea.md");
     // Precomputed analytics made it through the join.
     const plan = clusters.nodes.find((n) => n.path === "projects/active/raft/plan.md");
     expect(plan?.pagerank, DRIFT).toBeGreaterThan(0);
@@ -178,7 +184,11 @@ describe("graph reader returns real content from a core-indexed corpus", () => {
   });
 
   test("neighborhood: ego graph around star-bearings", () => {
-    const hood = getNeighborhood(graph, { brainPath, center: "studies/star-bearings.md", depth: 1 });
+    const hood = getNeighborhood(graph, {
+      brainPath,
+      center: "studies/star-bearings.md",
+      depth: 1,
+    });
     const byPath = new Map(hood.nodes.map((n) => [n.path, n]));
     expect(byPath.get("studies/star-bearings.md")?.distance, DRIFT).toBe(0);
     // Out-link ([[star-catalog]]) and in-link (plan.md links back) both land.
@@ -205,7 +215,11 @@ describe("graph reader returns real content from a core-indexed corpus", () => {
   });
 
   test("discovery from an explicit root", () => {
-    const view = getDiscovery(graph, { brainPath, root: "projects/active/raft/plan.md", direction: "both" });
+    const view = getDiscovery(graph, {
+      brainPath,
+      root: "projects/active/raft/plan.md",
+      direction: "both",
+    });
     const paths = view.nodes.map((n) => n.path);
     expect(paths, DRIFT).toContain("projects/active/raft/plan.md");
     expect(paths, DRIFT).toContain("studies/star-bearings.md");
@@ -214,11 +228,20 @@ describe("graph reader returns real content from a core-indexed corpus", () => {
 
   test("maintenance: orphans, broken links and unreachable notes are found", () => {
     const findings = getMaintenance(graph, { brainPath });
-    expect(findings.orphans.map((n) => n.path), DRIFT).toContain("notes/loose-idea.md");
+    expect(
+      findings.orphans.map((n) => n.path),
+      DRIFT,
+    ).toContain("notes/loose-idea.md");
     // quick-note-eagle.md and current-focus.md both point at [[does-not-exist]].
-    expect(findings.brokenLinks.map((l) => l.target), DRIFT).toContain("does-not-exist");
+    expect(
+      findings.brokenLinks.map((l) => l.target),
+      DRIFT,
+    ).toContain("does-not-exist");
     // Nothing links INTO the owl note, so the root walk cannot reach it.
-    expect(findings.unreachable.map((n) => n.path), DRIFT).toContain("notes/quick-note-eagle.md");
+    expect(
+      findings.unreachable.map((n) => n.path),
+      DRIFT,
+    ).toContain("notes/quick-note-eagle.md");
   });
 });
 

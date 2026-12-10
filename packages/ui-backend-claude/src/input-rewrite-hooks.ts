@@ -10,11 +10,11 @@ import { bashCommand } from "@schlessera/brain-ui-sdk/internal";
  * `updatedInput` and NO decision still rewrites the call, and the rewritten
  * input is what the permission path then sees (measured for #124, and
  * against the runtime MEASURED_RUNTIME names by
- * scripts/measure-claude-runtime.ts). The
+ * scripts/measure/measure-claude-runtime.ts). The
  * grant was therefore a side effect, and under an enforced allowlist it is the
  * side effect that gets dropped — the rewrite, which is the point, stays.
  */
-export interface RewriteHookOptions {
+interface RewriteHookOptions {
   /**
    * Whether this hook may grant the call outright. False when the turn
    * declared `enforceAllowedTools` and the tool is not on its allowlist: the
@@ -33,7 +33,7 @@ export interface RewriteHookOptions {
    * command that raises a per-use confirmation: matching PreToolUse hooks run
    * in parallel, each sees the ORIGINAL input, and the `updatedInput` of
    * whichever finishes last is what executes (measured for #145, and against
-   * MEASURED_RUNTIME by scripts/measure-claude-runtime.ts). A rewrite of the
+   * MEASURED_RUNTIME by scripts/measure/measure-claude-runtime.ts). A rewrite of the
    * original could therefore land over an approved edit of it.
    */
   leaveAlone?: (input: unknown) => boolean;
@@ -62,7 +62,7 @@ export function createAgentHook(options: RewriteHookOptions = {}): HookCallback 
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
           permissionDecisionReason:
-            "Remote agents are not collectable in this host: their results outlive the turn but nothing reads them back. Re-run this Agent call without isolation: \"remote\".",
+            'Remote agents are not collectable in this host: their results outlive the turn but nothing reads them back. Re-run this Agent call without isolation: "remote".',
         },
       };
     }
@@ -86,7 +86,7 @@ export function createAgentHook(options: RewriteHookOptions = {}): HookCallback 
 
 export function createRtkHook(
   _childEnv: NodeJS.ProcessEnv,
-  options: RewriteHookOptions & { rewriteCommand?: (command: string) => Promise<string> } = {}
+  options: RewriteHookOptions & { rewriteCommand?: (command: string) => Promise<string> } = {},
 ): HookCallback {
   // rtk (token-optimizing CLI proxy) rewrite. Runs AFTER the mutating-tools
   // hook, so confirm patterns and lock classification see the command as the
@@ -100,7 +100,7 @@ export function createRtkHook(
     const command = bashCommand(hookInput.tool_input);
     if (!command || options.leaveAlone?.(hookInput.tool_input)) return { continue: true };
     // No live execution-view evidence means no opportunistic rewrite.
-    const rewritten = await options.rewriteCommand?.(command) ?? command;
+    const rewritten = (await options.rewriteCommand?.(command)) ?? command;
     if (rewritten === command) return { continue: true };
     if (!mayGrant) options.onGrantWithheld?.("Bash");
     return {

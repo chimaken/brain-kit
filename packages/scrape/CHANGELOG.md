@@ -1,5 +1,77 @@
 # @schlessera/brain-scrape
 
+## 0.45.1
+
+### Patch Changes
+
+- @schlessera/brain-common@0.45.1
+
+## 0.45.0
+
+### Minor Changes
+
+- e802981: `FetchOptions` gains an optional `maxBytes` (#4768). When it is set, `ScrapeClient.getJson`, `getPage` and `getText` read at most that many bytes of a response body, the body of a non-2xx response included: a longer body is refused as it streams in, its stream is cancelled, and that request fails. Unset, behaviour is unchanged, and `get` always returns its `Response` unread. The robots.txt fetcher uses the same bounded reader with its existing limit.
+
+  module-jobs now bounds what one board response may carry: 32 MiB for a listing page or API response and 8 MiB for a detail page. A response past its bound fails that page, counted like any other failed fetch; the rest of the run continues.
+
+- 8f56a3e: `RobotsCache` no longer keeps an origin's robots.txt answer for its whole life (#4813). A definite answer (a 200, with or without rules, or a 4xx) is used for `maxAgeMs`, default 24 hours as RFC 9309 asks, and a failed fetch (a 5xx, a thrown or timed-out fetch, an exceeded bound) for `failureMaxAgeMs`, default 5 minutes; the next check after that fetches robots.txt again, and concurrent checks still share one fetch, including that reload. `maxEntries`, default 1,000, bounds the origins kept, dropping the least recently used. `RobotsCacheOptions` gains these three optional fields and a `now` clock for tests. A failed fetch still means "no rules", as before. A cache built for one scrape run behaves as it did; a cache held for days, like the hosted Apify site-permission checker's, now re-reads a site's rules daily and retries a failed fetch after five minutes instead of allowing everything until a restart.
+- 2770d2f: Harden non-core packages and relays:
+
+  - `@schlessera/brain-ui-sdk`: Classify oversized Gemini Files lifecycle responses (exceeding 1 MiB while within the turn byte allowance) as HTTP 502 `response_too_large` instead of `upstream_unreachable`, document `AdmissionSafety.pendingRecording`'s non-rejecting contract, and harden bare `pendingRecording()` awaits and `guardedStream` to fail closed without unhandled rejections (#5136).
+  - `@schlessera/brain-scrape`: Bring the browser semaphore and session to parity with `@schlessera/brain-render-puppeteer` (synchronous `concurrency`/`maxQueue` validation, wait timeouts, `close()` rejecting queued waiters and preventing post-close relaunches, detached `page.close()`, bounded `browser.close()`, and `.unref()` on `idleTimer`) (#5148, #2498). Validate initial `http:`/`https:` schemes regardless of `addressPolicy`, pass `--` before the URL to `curl`, enforce streaming `maxBytes` caps and explicit status `0` transport errors on the proxy path, and cancel unread `response.body` before native 429/5xx retries (#5149).
+  - `@schlessera/brain-module-jobs`: Validate `http:`/`https:` URLs in `openUrl` before spawning the platform browser launcher (#5154).
+  - `@schlessera/brain-module-diagrams`: Route `brain diagram check` file arguments through `brainRelativeArgument` and `safeResolve`, matching `export` and `build` (#5155).
+  - `@schlessera/brain-backend-claude`: Replace `as any` casts on `tool_progress` and OTLP `resourceLogs` payloads with runtime shape guards so malformed fields degrade cleanly (#5141).
+
+- 82b4117: `BrowserSession` gains an address policy and a draining `close()` (#5252).
+
+  - `BrowserSessionOptions.addressPolicy` (`"any" | "public-only"`, default `"any"`) and `lookup`. With `"public-only"`, every HTTP(S) request a page makes, navigations and subresources alike, is checked against the HTTP client's address rules, and other schemes except `data:`, `blob:` and `about:` are refused. A refused main-frame navigation rejects `load` with `NonPublicAddressError`; any other refused request is blocked and the page carries on. A supplied `robots` cache must carry the same policy. `runAdapters` gives the browser it builds its client's policy. Chrome resolves names itself, so the check cannot pin the approved address.
+  - `close()` lets loads already running finish, each within its page budget, before it closes or disconnects the browser. Before, it closed the browser under them. Queued and new loads are still refused at once.
+
+- abd5fd6: `ScrapeClient` gains `addressPolicy: "any" | "public-only"` (default `"any"`) and a `lookup` option (#2502). `"public-only"` is for callers that fetch a URL a user supplied. It refuses loopback, private, link-local, documentation and other non-public addresses with the new `NonPublicAddressError`, on the initial request, every redirect hop and the robots.txt fetch, whether or not `respectRobots` is on. The request then connects to the address that was checked, keeping the host name for `Host` and TLS verification, so a changed DNS answer cannot redirect it. A request through a proxy cannot be pinned this way; the README describes that window.
+
+  The robots.txt fetch now identifies itself with the client's User-Agent instead of Bun's default. It follows at most 5 redirects one hop at a time and refuses a body over 1 MiB, and `RobotsCacheOptions` gains `userAgent`, `maxBytes`, `maxRedirects`, `addressPolicy` and `lookup` to change that. Hitting a bound counts as a failed fetch and stays permissive. A redirect to a URL with embedded credentials is now refused. Travel's route import uses `"public-only"` instead of its own private address check, with the same refusals.
+
+### Patch Changes
+
+- 82b4117: `ScrapeClient.getJson`, `getPage` and `getText` keep the request's `timeoutMs` deadline running while they read the body (#1817). A server that sends headers and then stalls the body, on a 2xx or on a non-2xx whose body becomes the error's diagnostic, no longer holds the call (and a sequential adapter run) indefinitely: the body is cancelled, its connection closed, and the call rejects with `response body not read within N ms`, without a retry. `get` still returns its `Response` with an unread body that has no deadline.
+- 788bee7: `maxBytes` must now be a whole number of bytes, `0` or more (#4963). `ScrapeClient.getJson`, `getPage` and `getText` refuse `NaN`, `Infinity`, a negative or a fractional `FetchOptions.maxBytes` with a `RangeError` naming the option, before any request is made; `new RobotsCache()` refuses such a `RobotsCacheOptions.maxBytes` the same way. Before, `NaN` and `Infinity` silently read the whole body and a negative bound refused every non-empty one. Every valid bound behaves as before, and `0` still reads only an empty body.
+- 82b4117: Provider and scrape HTTP answers are read within a deadline and a byte bound (#5252).
+
+  - **`@schlessera/brain-common`** gains the internal entry `./internal/bounded-http`: scrape's bounded body reader, moved here unchanged, and `fetchBounded`, which sends one request and reads its body under one deadline over headers and body and one byte cap, cancelling a late or oversized answer.
+  - **`@schlessera/brain-scrape`** reads bodies through that shared reader. No behaviour change.
+  - **`@schlessera/brain-module-images`**: OpenAI and Gemini calls, error answers included, are read within ten minutes and 512 MiB. Before, a provider that stalled mid-answer held the call forever and an answer of any size was buffered whole. A stalled answer now fails with `response not complete within 600000 ms` (retryable); an oversized one with `response body exceeds 536870912 bytes`.
+  - **`@schlessera/brain-compute-boat`**: a successful JSON answer is read up to 16 MiB; past it the read fails and its effect is unknown, where before it was buffered whole. A body that stalls is cancelled when the call's signal fires, even through a transport that does not tie the body to it.
+
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+- Updated dependencies [86003b2]
+- Updated dependencies [ee55de1]
+- Updated dependencies [141c243]
+- Updated dependencies [8688349]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [b26ba78]
+- Updated dependencies [82b4117]
+- Updated dependencies [ad56343]
+- Updated dependencies [35217d2]
+- Updated dependencies [c25417e]
+- Updated dependencies [2a8f7e0]
+- Updated dependencies [5530438]
+- Updated dependencies [7cba33a]
+- Updated dependencies [2801c64]
+- Updated dependencies [0b4e96f]
+- Updated dependencies [4e6a2d8]
+- Updated dependencies [d6da8bf]
+- Updated dependencies [a7169cb]
+- Updated dependencies [0ef4dff]
+- Updated dependencies [65bb1e4]
+- Updated dependencies [dbcab64]
+- Updated dependencies [c2b42d7]
+- Updated dependencies [a3395c4]
+- Updated dependencies [e40cd41]
+- Updated dependencies [70970e4]
+  - @schlessera/brain-common@0.45.0
+
 ## 0.44.0
 
 ### Patch Changes

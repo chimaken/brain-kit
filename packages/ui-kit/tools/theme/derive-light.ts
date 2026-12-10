@@ -136,7 +136,8 @@ const LIGHT_RGB: Record<string, Rgb> = {
 
 /** Tokens that are a FILL of the accent (a ground, a bar, a glow) rather than
  * a stroke. Everything not matched here is treated as ink-hue. */
-const FILL_ROLE = /(tint|-bar-|hatch|fade|glow|pin-ring|accuracy-fill|region-fill|voice|mark-bg|-bg-)/;
+const FILL_ROLE =
+  /(tint|-bar-|hatch|fade|glow|pin-ring|accuracy-fill|region-fill|voice|mark-bg|-bg-)/;
 
 /** Tokens whose canvas-hue alpha is a light GROUND on paper, by name. */
 const CANVAS_HUE_AS: Record<string, string> = {
@@ -399,13 +400,18 @@ export function rewriteTheme(css: string, tokens = lightTokens()): string {
   const print = splitPrintBlock(css);
   const { outside, restore } = splitLayersBlock(print.outside);
   const seen = new Set<string>();
-  const out = outside.replace(/^(\s*)--bk-([\w-]+):\s*([^;]+);/gm, (whole, indent: string, name: string) => {
-    if (!(name in TOKENS)) throw new Error(`tokens.css declares --bk-${name}, which tokens.ts does not know`);
-    seen.add(name);
-    return `${indent}${declaration(name, tokens[name]!, TOKENS[name as keyof typeof TOKENS])}`;
-  });
+  const out = outside.replace(
+    /^(\s*)--bk-([\w-]+):\s*([^;]+);/gm,
+    (whole, indent: string, name: string) => {
+      if (!(name in TOKENS))
+        throw new Error(`tokens.css declares --bk-${name}, which tokens.ts does not know`);
+      seen.add(name);
+      return `${indent}${declaration(name, tokens[name]!, TOKENS[name as keyof typeof TOKENS])}`;
+    },
+  );
   const missing = Object.keys(TOKENS).filter((n) => !seen.has(n));
-  if (missing.length) throw new Error(`tokens.ts knows tokens tokens.css does not declare: ${missing.join(", ")}`);
+  if (missing.length)
+    throw new Error(`tokens.ts knows tokens tokens.css does not declare: ${missing.join(", ")}`);
   return print.restore(restore(out));
 }
 
@@ -422,9 +428,16 @@ if (import.meta.main) {
   const tokens = lightTokens();
   const theme = join(root, "src", "tokens.css");
   writeFileSync(theme, rewriteTheme(readFileSync(theme, "utf8"), tokens));
-  splice(join(root, "src", "tokens.ts"), "// @light-tokens:start", "// @light-tokens:end", lightTs(tokens));
+  splice(
+    join(root, "src", "tokens.ts"),
+    "// @light-tokens:start",
+    "// @light-tokens:end",
+    lightTs(tokens),
+  );
   const specified = Object.keys(SPECIFIED).filter((k) => k in TOKENS).length;
-  console.log(`${Object.keys(tokens).length} tokens: ${specified} specified by the design, ${Object.keys(tokens).length - specified} derived`);
+  console.log(
+    `${Object.keys(tokens).length} tokens: ${specified} specified by the design, ${Object.keys(tokens).length - specified} derived`,
+  );
   const unknown = Object.keys(SPECIFIED).filter((k) => !(k in TOKENS));
   if (unknown.length) console.log("overrides naming no token:", unknown.join(", "));
 }

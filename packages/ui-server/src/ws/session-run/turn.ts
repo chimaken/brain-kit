@@ -2,11 +2,24 @@ import { emitTurnError } from "../bridge.js";
 import { hostStopOf } from "../host-stop.js";
 import type { QueuedFollowUp } from "../turns.js";
 import { recordPendingCancellations } from "./cancellations.js";
-import { admitGovernedTurn, admitWorkerHost, announceTurnStart, armTurnTimeout, confirmAdmission, createRunRecorder } from "./admission.js";
+import {
+  admitGovernedTurn,
+  admitWorkerHost,
+  announceTurnStart,
+  armTurnTimeout,
+  confirmAdmission,
+  createRunRecorder,
+} from "./admission.js";
 import { openTurnBridge, prepareRelayedEgress, turnRequest } from "./backend-entry.js";
 import { outputSpeedBilling, resolveRunBilling } from "./billing.js";
 import { budgetAttribution, budgetEvent, createTurnBudget, settleBudgetWrites } from "./budget.js";
-import { AdmissionRevoked, classifyCompletedTurn, classifyFailedTurn, UNCLASSIFIED_OUTCOME, type TurnOutcome } from "./outcome.js";
+import {
+  AdmissionRevoked,
+  classifyCompletedTurn,
+  classifyFailedTurn,
+  UNCLASSIFIED_OUTCOME,
+  type TurnOutcome,
+} from "./outcome.js";
 import { teardownTurn } from "./teardown.js";
 import { releaseRevokedRequest } from "./turn-state.js";
 import type { SessionSlot, TurnLifecycle, TurnRun } from "./types.js";
@@ -18,12 +31,20 @@ import type { SessionSlot, TurnLifecycle, TurnRun } from "./types.js";
  * synchronous run as its next dequeue or its close.
  */
 type SlotTurnResult =
-  | { readonly kind: "ran"; readonly outcome: TurnOutcome; readonly clientReceiptEligible?: boolean }
+  | {
+      readonly kind: "ran";
+      readonly outcome: TurnOutcome;
+      readonly clientReceiptEligible?: boolean;
+    }
   | { readonly kind: "revoked" }
   | { readonly kind: "denied"; readonly error: unknown };
 
 /** Run the request the slot is bound to as one turn, from host admission to teardown. */
-export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, lifecycle: TurnLifecycle | undefined): Promise<SlotTurnResult> {
+export async function runSlotTurn(
+  slot: SessionSlot,
+  current: QueuedFollowUp,
+  lifecycle: TurnLifecycle | undefined,
+): Promise<SlotTurnResult> {
   const { host, turn, backend } = slot;
   const work = current.work;
   // The turn's own controller exists before the host check is awaited, so
@@ -34,8 +55,16 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   const workerHost = await admitWorkerHost(host, backend, work, turn.outputSpeed);
   if (workerHost.kind === "denied") return { kind: "denied", error: workerHost.error };
   const timeoutHandle = armTurnTimeout(host, turn, abortController);
-  const billing = outputSpeedBilling(await resolveRunBilling(host.registry, backend.id, slot.profileId), turn.outputSpeed);
-  const failureRecording = await host.failureReplay.begin(backend, slot.resumeId, turn.turnId, abortController.signal);
+  const billing = outputSpeedBilling(
+    await resolveRunBilling(host.registry, backend.id, slot.profileId),
+    turn.outputSpeed,
+  );
+  const failureRecording = await host.failureReplay.begin(
+    backend,
+    slot.resumeId,
+    turn.turnId,
+    abortController.signal,
+  );
   // Revocation can land while routing or billing is in flight. This is the
   // final await boundary before startTurn, so an invalid principal never
   // reaches the backend while an already-running turn remains untouched.
@@ -64,34 +93,72 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   const mainModel = billing?.model ?? null;
   if (mainModel) recorder?.setMainModel(mainModel);
   turn.recorder = recorder;
-  for (const principalId of turn.pendingCancellationPrincipalIds) recorder?.recordCancellation(principalId);
+  for (const principalId of turn.pendingCancellationPrincipalIds)
+    recorder?.recordCancellation(principalId);
   turn.pendingCancellationPrincipalIds.length = 0;
   // A follow-up the backend refused had its source recorded when it was
   // first handed over (#1063).
   turn.retryRequest = {
-    type: "chat_message", text: current.text, attachments: current.attachments,
-    ...(current.files?.length ? { files: current.files.map(file => ({ kind: "file" as const, path: file.path })) } : {}),
-    ...(current.attachmentFiles?.length ? { attachmentRefs: current.attachmentFiles.map(file => ({ kind: "attachment" as const, fileId: file.fileId })) } : {}),
+    type: "chat_message",
+    text: current.text,
+    attachments: current.attachments,
+    ...(current.files?.length
+      ? { files: current.files.map((file) => ({ kind: "file" as const, path: file.path })) }
+      : {}),
+    ...(current.attachmentFiles?.length
+      ? {
+          attachmentRefs: current.attachmentFiles.map((file) => ({
+            kind: "attachment" as const,
+            fileId: file.fileId,
+          })),
+        }
+      : {}),
     ...(slot.profileId ? { providerId: slot.profileId } : {}),
-    ...(current.client ? { client: current.client } : {}), ...(current.source ? { source: current.source } : {}),
+    ...(current.client ? { client: current.client } : {}),
+    ...(current.source ? { source: current.source } : {}),
     ...(current.thinkingLevel !== undefined ? { thinkingLevel: current.thinkingLevel } : {}),
     ...(current.requestId ? { requestId: current.requestId } : {}),
   };
   turn.isManualRetry = slot.initial.isRetry === true && turn.turnId === slot.firstTurnId;
   const run: TurnRun = {
-    slot, host, turn, backend, current, turnId: turn.turnId, lifecycle, abortController, timeoutHandle, billing,
-    failureRecording, recorder, workerIdentity: workerHost.identity, origin: work?.posture === "voice" ? "voice" : "interactive",
-    profileId: slot.profileId, resumeId: slot.resumeId, startedAt: Date.now(), mainModel,
-    stops: {}, budgetWrites: new Set(), held: { referenceViews: null, referenceTurn: false, enteredBackend: false },
+    slot,
+    host,
+    turn,
+    backend,
+    current,
+    turnId: turn.turnId,
+    lifecycle,
+    abortController,
+    timeoutHandle,
+    billing,
+    failureRecording,
+    recorder,
+    workerIdentity: workerHost.identity,
+    origin: work?.posture === "voice" ? "voice" : "interactive",
+    profileId: slot.profileId,
+    resumeId: slot.resumeId,
+    startedAt: Date.now(),
+    mainModel,
+    stops: {},
+    budgetWrites: new Set(),
+    held: { referenceViews: null, referenceTurn: false, enteredBackend: false },
   };
   announceTurnStart(slot, current, run.startedAt);
-  return { kind: "ran", outcome: await executeTurn(run), ...(run.clientReceiptEligible ? { clientReceiptEligible: true } : {}) };
+  return {
+    kind: "ran",
+    outcome: await executeTurn(run),
+    ...(run.clientReceiptEligible ? { clientReceiptEligible: true } : {}),
+  };
 }
 
 /** Who ended an aborted turn, sampled once it has stopped. */
 function abortFacts({ turn, turnId, abortController }: TurnRun) {
-  return { cancelled: turn.cancelled, aborted: abortController.signal.aborted,
-    timedOut: turn.timedOutTurnId === turnId, hostStop: hostStopOf(turn, turnId) };
+  return {
+    cancelled: turn.cancelled,
+    aborted: abortController.signal.aborted,
+    timedOut: turn.timedOutTurnId === turnId,
+    hostStop: hostStopOf(turn, turnId),
+  };
 }
 
 /** Admit, enter the backend, classify the outcome and tear the turn down. */
@@ -108,30 +175,45 @@ async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
     held.enteredBackend = true;
     turn.backendStarted = true;
     lifecycle?.mark("backendInvokedAt");
-    try { await backend.startTurn(turnRequest(run, prompt, bridge)); }
-    finally { lifecycle?.backendExit(); }
+    try {
+      await backend.startTurn(turnRequest(run, prompt, bridge));
+    } finally {
+      lifecycle?.backendExit();
+    }
     turn.backendStarted = false;
     await held.settleIndex?.();
     // Every relayed attempt reports before the turn's accounting closes.
-    const egressEnd = held.providerRelay || held.turnEgress ? lifecycle?.timer("closing")("egress_settle") : undefined;
+    const egressEnd =
+      held.providerRelay || held.turnEgress
+        ? lifecycle?.timer("closing")("egress_settle")
+        : undefined;
     await held.providerRelay?.stop();
     held.turnEgress?.stop();
     // Every egress record commits, or fails the turn, before its outcome (#2850).
     await held.turnEgress?.settled();
-    try { if (!held.turnEgress?.recordingFailure()) egressEnd?.(); } catch { /* A missing timing mark cannot fail cleanup. */ }
+    try {
+      if (!held.turnEgress?.recordingFailure()) egressEnd?.();
+    } catch {
+      /* A missing timing mark cannot fail cleanup. */
+    }
     const egressFailure = held.turnEgress?.recordingFailure();
     if (egressFailure) throw egressFailure;
     // Final observation is part of this host outcome, after worker writes
     // stop and before its Activity terminal, quarantine or gate release.
     // A worktree generation retires first: no grant can follow that observation.
-    if (held.worktreeGeneration) await host.referenceWorktrees!.retireGeneration(held.worktreeGeneration.id);
+    if (held.worktreeGeneration)
+      await host.referenceWorktrees!.retireGeneration(held.worktreeGeneration.id);
     const journalEnd = host.journal ? lifecycle?.timer("closing")("journal_finish") : undefined;
     await host.journal?.finish(turn.turnId, lifecycle?.timer("closing"));
     journalEnd?.();
     await settleBudgetWrites(run);
     if (stops.budget) throw stops.budget;
     if (stops.journal) throw stops.journal;
-    const completed = classifyCompletedTurn({ ...abortFacts(run), lastResult: turn.lastResult, stops });
+    const completed = classifyCompletedTurn({
+      ...abortFacts(run),
+      lastResult: turn.lastResult,
+      stops,
+    });
     if (completed.resultFailed) host.reportTurnFailed("BACKEND_RESULT_ERROR", turn);
     else host.reportTurnCompleted(turn, Date.now() - run.startedAt);
     outcome = completed;
@@ -142,17 +224,33 @@ async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
     await held.settleIndex?.();
     const egressEnd = held.turnEgress ? lifecycle?.timer("closing")("egress_settle") : undefined;
     await held.turnEgress?.settled();
-    try { if (!held.turnEgress?.recordingFailure()) egressEnd?.(); } catch { /* A missing timing mark cannot fail cleanup. */ }
+    try {
+      if (!held.turnEgress?.recordingFailure()) egressEnd?.();
+    } catch {
+      /* A missing timing mark cannot fail cleanup. */
+    }
     await settleBudgetWrites(run);
     const failed = classifyFailedTurn({
-      ...abortFacts(run), lastResult: turn.lastResult, stops,
-      error: err, egressFailure: held.turnEgress?.recordingFailure(), enteredBackend: held.enteredBackend,
+      ...abortFacts(run),
+      lastResult: turn.lastResult,
+      stops,
+      error: err,
+      egressFailure: held.turnEgress?.recordingFailure(),
+      enteredBackend: held.enteredBackend,
     });
     if (failed.admissionBlock) {
       recorder?.recordBudgetStop(failed.admissionBlock.message);
-      host.activity?.governance?.(budgetEvent("budget_block", failed.admissionBlock.observation, budgetAttribution(run), "admission"));
+      host.activity?.governance?.(
+        budgetEvent(
+          "budget_block",
+          failed.admissionBlock.observation,
+          budgetAttribution(run),
+          "admission",
+        ),
+      );
     }
-    if (failed.budgetUnavailable) recorder?.recordBudgetStop((failed.terminal as Error).message, "budget_unavailable");
+    if (failed.budgetUnavailable)
+      recorder?.recordBudgetStop((failed.terminal as Error).message, "budget_unavailable");
     turn.backendStarted = false;
     if (failed.delivery === "reported") emitTurnError(host, turn, failed.terminal);
     outcome = failed;

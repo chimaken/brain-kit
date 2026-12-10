@@ -21,10 +21,18 @@ import type { ComputeDriver } from "../src/lib/ops/compute";
 import { cleanup, makeTempBrain } from "./cli-harness";
 
 let dir: string | undefined;
-afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = undefined; });
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  dir = undefined;
+});
 
 const isOpen = (db: Database) => {
-  try { db.query("SELECT 1").get(); return true; } catch { return false; }
+  try {
+    db.query("SELECT 1").get();
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 test("closing the MCP transport stops the compute driver, then closes brain.db exactly once", async () => {
@@ -34,10 +42,15 @@ test("closing the MCP transport stops the compute driver, then closes brain.db e
   const driver: ComputeDriver = {
     track() {},
     tracked: () => [],
-    stop() { events.push(isOpen(db) ? "stop:db-open" : "stop:db-closed"); },
+    stop() {
+      events.push(isOpen(db) ? "stop:db-open" : "stop:db-closed");
+    },
   };
   const realClose = db.close.bind(db);
-  db.close = ((throwOnError?: boolean) => { events.push("db.close"); realClose(throwOnError); }) as typeof db.close;
+  db.close = ((throwOnError?: boolean) => {
+    events.push("db.close");
+    realClose(throwOnError);
+  }) as typeof db.close;
 
   const server = new McpServer({ name: "brain", version: "0.0.0" });
   releaseOnClose(server, driver, db);
@@ -55,7 +68,10 @@ test("closing the MCP transport stops the compute driver, then closes brain.db e
   // A second close (the server's own, after the transport's) closes nothing again.
   await server.close();
   server.server.onclose?.();
-  expect(events.filter((event) => event === "db.close"), "DB_CLOSED_ONCE").toHaveLength(1);
+  expect(
+    events.filter((event) => event === "db.close"),
+    "DB_CLOSED_ONCE",
+  ).toHaveLength(1);
 });
 
 test("brain mcp closes its brain.db handle when the client ends stdin", async () => {
@@ -69,21 +85,40 @@ test("brain mcp closes its brain.db handle when the client ends stdin", async ()
   output.resume();
   const realClose = Database.prototype.close;
   const closed: string[] = [];
-  const spy = spyOn(Database.prototype, "close").mockImplementation(function (this: Database, throwOnError?: boolean) {
+  const spy = spyOn(Database.prototype, "close").mockImplementation(function (
+    this: Database,
+    throwOnError?: boolean,
+  ) {
     closed.push(this.filename);
     return realClose.call(this, throwOnError);
   });
   try {
-    Object.defineProperty(process, "stdin", { configurable: true, enumerable: stdin.enumerable, writable: true, value: input });
-    Object.defineProperty(process, "stdout", { configurable: true, enumerable: stdout.enumerable, writable: true, value: output });
+    Object.defineProperty(process, "stdin", {
+      configurable: true,
+      enumerable: stdin.enumerable,
+      writable: true,
+      value: input,
+    });
+    Object.defineProperty(process, "stdout", {
+      configurable: true,
+      enumerable: stdout.enumerable,
+      writable: true,
+      value: output,
+    });
     const brain = await initContext({ root });
     const running = mcpCommand.run([], { brain, json: true });
     // Let the server connect, then hang up as a client does.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(closed.filter((file) => file === brain.dbPath), "DB_OPEN_WHILE_CONNECTED").toEqual([]);
+    expect(
+      closed.filter((file) => file === brain.dbPath),
+      "DB_OPEN_WHILE_CONNECTED",
+    ).toEqual([]);
     input.end();
     await running;
-    expect(closed.filter((file) => file === brain.dbPath), "STDIO_END_CLOSES_DB").toEqual([brain.dbPath]);
+    expect(
+      closed.filter((file) => file === brain.dbPath),
+      "STDIO_END_CLOSES_DB",
+    ).toEqual([brain.dbPath]);
   } finally {
     Object.defineProperty(process, "stdin", stdin);
     Object.defineProperty(process, "stdout", stdout);

@@ -56,7 +56,8 @@ import { chmod, copyFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, relative } from "node:path";
 import { randomUUID } from "node:crypto";
-import { Database, constants as sqlite } from "bun:sqlite";
+import { constants as sqlite } from "bun:sqlite";
+import { openSqlite } from "../db/open.js";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { INDEX_DIR } from "@schlessera/brain-common/internal/index-location";
 import { isEnvName } from "@schlessera/brain-common/internal/protected-paths";
@@ -317,7 +318,7 @@ function settleIndex(index: string, separateIdentity: boolean): void {
   // server cannot, and need not, write it. A copy the server made it settles.
   const own = lstatSync(join(index, "brain.db"), { throwIfNoEntry: false });
   if (!own?.isFile() || own.uid !== process.getuid?.()) return;
-  const db = new Database(join(index, "brain.db"));
+  const db = openSqlite(join(index, "brain.db"));
   try {
     db.run("PRAGMA busy_timeout=5000");
     db.run("PRAGMA journal_mode=WAL");

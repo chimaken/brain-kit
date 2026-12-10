@@ -16,7 +16,7 @@ interface Recorder {
 
 function mockProvider(
   opts: { vision: boolean; reply?: string },
-  rec: Recorder
+  rec: Recorder,
 ): CompletionProvider {
   return {
     id: "mock",
@@ -32,8 +32,12 @@ describe("createEnrichment.describeAsset", () => {
   for (const mimeType of ["image/png", "application/pdf"]) {
     test(`returns null without a completion call when ${mimeType} has no vision`, async () => {
       const rec: Recorder = { calls: [] };
-      const enrich = createEnrichment(mockProvider({ vision: false, reply: "should not run" }, rec));
-      expect(await enrich.describeAsset(new Uint8Array([1, 2, 3]), mimeType, "My Diagram")).toBeNull();
+      const enrich = createEnrichment(
+        mockProvider({ vision: false, reply: "should not run" }, rec),
+      );
+      expect(
+        await enrich.describeAsset(new Uint8Array([1, 2, 3]), mimeType, "My Diagram"),
+      ).toBeNull();
       expect(rec.calls).toEqual([]);
     });
     for (const reply of ["", " \n\t "]) {
@@ -54,13 +58,17 @@ describe("createEnrichment.describeAsset", () => {
 
   test("passes the image part and returns the trimmed description", async () => {
     const rec: Recorder = { calls: [] };
-    const enrich = createEnrichment(mockProvider({ vision: true, reply: "  A wiring diagram.  " }, rec));
+    const enrich = createEnrichment(
+      mockProvider({ vision: true, reply: "  A wiring diagram.  " }, rec),
+    );
 
     const out = await enrich.describeAsset(new Uint8Array([1]), "image/png", "Diagram");
 
     expect(out).toBe("A wiring diagram.");
     expect(rec.calls.length).toBe(1);
-    expect(rec.calls[0].parts).toEqual([{ kind: "image", data: new Uint8Array([1]), mimeType: "image/png" }]);
+    expect(rec.calls[0].parts).toEqual([
+      { kind: "image", data: new Uint8Array([1]), mimeType: "image/png" },
+    ]);
     expect(rec.calls[0].prompt).toContain("Describe this image/document in 2-3 concise sentences");
     expect(rec.calls[0].prompt).toContain('titled "Diagram"');
   });
@@ -69,7 +77,9 @@ describe("createEnrichment.describeAsset", () => {
     const rec: Recorder = { calls: [] };
     const enrich = createEnrichment(mockProvider({ vision: true, reply: "A report." }, rec));
 
-    expect(await enrich.describeAsset(new Uint8Array([9]), "application/pdf", "Q3")).toBe("A report.");
+    expect(await enrich.describeAsset(new Uint8Array([9]), "application/pdf", "Q3")).toBe(
+      "A report.",
+    );
 
     expect(rec.calls[0].parts).toEqual([{ kind: "pdf", data: new Uint8Array([9]) }]);
   });
@@ -78,7 +88,9 @@ describe("createEnrichment.describeAsset", () => {
 describe("createEnrichment.generateChunkContext", () => {
   test("builds the contextual-retrieval prompt and truncates inputs", async () => {
     const rec: Recorder = { calls: [] };
-    const enrich = createEnrichment(mockProvider({ vision: true, reply: "  Situating sentence.  " }, rec));
+    const enrich = createEnrichment(
+      mockProvider({ vision: true, reply: "  Situating sentence.  " }, rec),
+    );
 
     const longDoc = "D".repeat(10000);
     const longChunk = "C".repeat(5000);
@@ -119,14 +131,28 @@ function documentPart(prompt: string): string {
  * A 30,000-character document: 17 sections, each a `##` heading with a `###`
  * subheading and two paragraphs of about 950 characters that name themselves.
  */
-function longDocument(): { text: string; headings: string[]; paragraph: (n: number, part: "a" | "b") => string } {
+function longDocument(): {
+  text: string;
+  headings: string[];
+  paragraph: (n: number, part: "a" | "b") => string;
+} {
   const paragraph = (n: number, part: "a" | "b") =>
-    `Paragraph ${n}${part} about airship route ${n}. ` + `Mooring mast log entry ${n}${part}. `.repeat(30).trim();
+    `Paragraph ${n}${part} about airship route ${n}. ` +
+    `Mooring mast log entry ${n}${part}. `.repeat(30).trim();
   const headings: string[] = [];
   const blocks: string[] = [];
   for (let n = 1; n <= 17; n++) {
     headings.push(`## Route ${n}`, `### Crossing ${n}`);
-    blocks.push(`## Route ${n}`, "", paragraph(n, "a"), "", `### Crossing ${n}`, "", paragraph(n, "b"), "");
+    blocks.push(
+      `## Route ${n}`,
+      "",
+      paragraph(n, "a"),
+      "",
+      `### Crossing ${n}`,
+      "",
+      paragraph(n, "b"),
+      "",
+    );
   }
   return { text: blocks.join("\n"), headings, paragraph };
 }
@@ -136,13 +162,21 @@ describe("the chunk-context prompt for a long document (#427)", () => {
     const doc = longDocument();
     expect(doc.text.length).toBeGreaterThan(29_000);
     // The section that holds offset 25,000.
-    const n = [...Array(17).keys()].map((i) => i + 1).find((i) => doc.text.indexOf(doc.paragraph(i, "b")) >= 25_000)!;
+    const n = [...Array(17).keys()]
+      .map((i) => i + 1)
+      .find((i) => doc.text.indexOf(doc.paragraph(i, "b")) >= 25_000)!;
     const chunk = doc.paragraph(n, "b");
     expect(doc.text.indexOf(chunk)).toBeGreaterThanOrEqual(25_000);
 
     const rec: Recorder = { calls: [] };
     const enrich = createEnrichment(mockProvider({ vision: false, reply: "x" }, rec));
-    await enrich.generateChunkContext("Airship routes", doc.text, `Crossing ${n}`, chunk, "Every route the fleet flies.");
+    await enrich.generateChunkContext(
+      "Airship routes",
+      doc.text,
+      `Crossing ${n}`,
+      chunk,
+      "Every route the fleet flies.",
+    );
 
     const document = documentPart(rec.calls[0].prompt);
     expect(document).toContain(doc.paragraph(n, "a"));
@@ -155,27 +189,45 @@ describe("the chunk-context prompt for a long document (#427)", () => {
     const text = "## Only\n\nA short note about a mooring mast.";
     const rec: Recorder = { calls: [] };
     const enrich = createEnrichment(mockProvider({ vision: false, reply: "x" }, rec));
-    await enrich.generateChunkContext("Short", text, "Only", "A short note about a mooring mast.", "A summary it ignores");
+    await enrich.generateChunkContext(
+      "Short",
+      text,
+      "Only",
+      "A short note about a mooring mast.",
+      "A summary it ignores",
+    );
 
     expect(rec.calls[0].prompt).toBe(
       `<document title="Short">\n${text}\n</document>\n\n` +
         `<chunk heading="Only">\nA short note about a mooring mast.\n</chunk>\n\n` +
         `Write 1-2 short sentences situating this chunk within the overall document, ` +
         `to improve search retrieval of the chunk. Mention the document's subject and ` +
-        `what this chunk covers. Answer with only the context sentences, nothing else.`
+        `what this chunk covers. Answer with only the context sentences, nothing else.`,
     );
   });
 
   test("the document half never exceeds the budget, wherever the chunk sits", async () => {
     const doc = longDocument();
     // Many headings and a long summary, so the outline and summary are clipped.
-    const crowded = Array.from({ length: 400 }, (_, i) => `## Heading number ${i}`).join("\n") + "\n" + doc.text;
+    const crowded =
+      Array.from({ length: 400 }, (_, i) => `## Heading number ${i}`).join("\n") + "\n" + doc.text;
     const rec: Recorder = { calls: [] };
     const enrich = createEnrichment(mockProvider({ vision: false, reply: "x" }, rec));
-    const chunks = [doc.paragraph(1, "a"), doc.paragraph(8, "b"), doc.paragraph(17, "b"), "text that is nowhere in it"];
+    const chunks = [
+      doc.paragraph(1, "a"),
+      doc.paragraph(8, "b"),
+      doc.paragraph(17, "b"),
+      "text that is nowhere in it",
+    ];
     for (const text of [doc.text, crowded]) {
       for (const chunk of chunks) {
-        await enrich.generateChunkContext("Airship routes", text, "Crossing 8", chunk, "S".repeat(5000));
+        await enrich.generateChunkContext(
+          "Airship routes",
+          text,
+          "Crossing 8",
+          chunk,
+          "S".repeat(5000),
+        );
       }
     }
     expect(rec.calls.length).toBe(8);
@@ -189,7 +241,10 @@ describe("the chunk-context prompt for a long document (#427)", () => {
 
 describe("locating the chunk, the outline's overflow, and clipping (#427 review)", () => {
   const filler = (tag: string, n: number) => `${tag} filler sentence. `.repeat(n).trim();
-  const boilerplate = "Standard mooring checklist: mast secured, ballast trimmed, gas cells checked, crew briefed. ".repeat(3);
+  const boilerplate =
+    "Standard mooring checklist: mast secured, ballast trimmed, gas cells checked, crew briefed. ".repeat(
+      3,
+    );
 
   test("a chunk whose full text is unique is found even when its opening is repeated boilerplate", () => {
     const sections = Array.from({ length: 10 }, (_, i) => [
@@ -215,9 +270,18 @@ describe("locating the chunk, the outline's overflow, and clipping (#427 review)
     const opening = Array.from({ length: 60 }, (_, i) => `w${i}`).join(" ") + " shared opening. ";
     expect(opening.length).toBeGreaterThan(200);
     const doc = [
-      "## Alpha", "", `${opening}alpha body`, "",
-      "## Beta", "", `${opening}beta body`, "",
-      "## Beta", "", `${opening}second beta body`, "",
+      "## Alpha",
+      "",
+      `${opening}alpha body`,
+      "",
+      "## Beta",
+      "",
+      `${opening}beta body`,
+      "",
+      "## Beta",
+      "",
+      `${opening}second beta body`,
+      "",
     ].join("\n");
     // The chunk text as the chunker might have reshaped it: not verbatim in
     // the document, so only its prefix matches, in all three sections.
@@ -239,12 +303,20 @@ describe("locating the chunk, the outline's overflow, and clipping (#427 review)
   });
 
   test("an outline over 1,800 characters that fits the outline budget is sent whole", () => {
-    const headings = Array.from({ length: 120 }, (_, i) => `## Topic ${String(i).padStart(3, "0")} ${"t".repeat(12)}`);
+    const headings = Array.from(
+      { length: 120 },
+      (_, i) => `## Topic ${String(i).padStart(3, "0")} ${"t".repeat(12)}`,
+    );
     const outline = headings.join("\n");
     expect(outline.length).toBeGreaterThan(1800);
     expect(outline.length).toBeLessThanOrEqual(OUTLINE_BUDGET);
-    const doc = headings.map((h) => `${h}\n\n${filler("body", 3)}\n`).join("\n") + `\n${filler("tail", 800)}`;
-    const document = documentForChunk(doc, filler("tail", 800).slice(-300), "Topic 119 tttttttttttt");
+    const doc =
+      headings.map((h) => `${h}\n\n${filler("body", 3)}\n`).join("\n") + `\n${filler("tail", 800)}`;
+    const document = documentForChunk(
+      doc,
+      filler("tail", 800).slice(-300),
+      "Topic 119 tttttttttttt",
+    );
     expect(document).toContain(`Outline:\n${outline}\n\n`);
     expect(document.length).toBeLessThanOrEqual(CONTEXT_DOCUMENT_BUDGET);
   });
@@ -276,7 +348,13 @@ describe("locating the chunk, the outline's overflow, and clipping (#427 review)
     const run = async () => {
       for (const summary of summaries) {
         for (const at of [1, 2, 3, 4001, 4002, 9001, 9002, 11999]) {
-          await enrich.generateChunkContext("Faces", doc, "(intro)", doc.slice(at, at + 40), summary);
+          await enrich.generateChunkContext(
+            "Faces",
+            doc,
+            "(intro)",
+            doc.slice(at, at + 40),
+            summary,
+          );
         }
       }
     };

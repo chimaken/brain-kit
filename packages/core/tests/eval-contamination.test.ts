@@ -20,9 +20,19 @@ afterEach(() => {
 // goldens' and quotes its own targets by design).
 const SET = "evals/retrieval.jsonl";
 const THREE = [
-  { id: "star-bearings", q: "star guide setup", class: "exact", expected: ["studies/star-bearings.md"] },
+  {
+    id: "star-bearings",
+    q: "star guide setup",
+    class: "exact",
+    expected: ["studies/star-bearings.md"],
+  },
   { id: "knee-injury", q: "knee injury", class: "exact", expected: ["health/knee-injury.md"] },
-  { id: "sleep-tracking", q: "sleep tracking", class: "exact", expected: ["health/sleep-tracking.md"] },
+  {
+    id: "sleep-tracking",
+    q: "sleep tracking",
+    class: "exact",
+    expected: ["health/sleep-tracking.md"],
+  },
 ];
 
 function note(body: string): string {
@@ -47,7 +57,9 @@ async function evalRun(root: string, ...flags: string[]) {
   return { ...run, out: run.code === 0 ? JSON.parse(run.stdout) : undefined };
 }
 
-const QUOTING = note("Queries I test search with:\n\n- Star Guide  setup\n- knee injury\n- SLEEP tracking\n");
+const QUOTING = note(
+  "Queries I test search with:\n\n- Star Guide  setup\n- knee injury\n- SLEEP tracking\n",
+);
 
 test("the three-query set scores with no contamination warning", async () => {
   const { code, out } = await evalRun(await brainWith({}));
@@ -65,7 +77,10 @@ test("a note quoting three of the set's queries is named in warnings", async () 
 });
 
 test("--strict refuses the same run with exit 2 and no score", async () => {
-  const { code, stdout, stderr } = await evalRun(await brainWith({ "notes/eval-notes.md": QUOTING }), "--strict");
+  const { code, stdout, stderr } = await evalRun(
+    await brainWith({ "notes/eval-notes.md": QUOTING }),
+    "--strict",
+  );
   expect(code).toBe(2);
   expect(stdout).toBe("");
   expect(stderr).toContain("notes/eval-notes.md contains the text of 3 of the set's queries");
@@ -73,7 +88,12 @@ test("--strict refuses the same run with exit 2 and no score", async () => {
 
 test("one quoted query of four or more words is enough; two short ones are not", async () => {
   const set = [
-    { id: "long", q: "how is the star guide set up", class: "question", expected: ["studies/star-bearings.md"] },
+    {
+      id: "long",
+      q: "how is the star guide set up",
+      class: "question",
+      expected: ["studies/star-bearings.md"],
+    },
     { id: "knee", q: "knee injury", class: "exact", expected: ["health/knee-injury.md"] },
     { id: "sleep", q: "sleep tracking", class: "exact", expected: ["health/sleep-tracking.md"] },
   ];
@@ -84,13 +104,17 @@ test("one quoted query of four or more words is enough; two short ones are not",
   });
   const { code, out } = await evalRun(root);
   expect(code).toBe(0);
-  expect(out.warnings).toEqual(["contamination: notes/long.md contains the text of 1 of the set's queries (long)"]);
+  expect(out.warnings).toEqual([
+    "contamination: notes/long.md contains the text of 1 of the set's queries (long)",
+  ]);
 });
 
 test("the same note inside evals/ is not indexed, so it cannot contaminate", async () => {
   const root = await brainWith({ "evals/eval-notes.md": QUOTING });
   const search = await runCli(root, ["search", "knee injury", "--mode", "fts", "--json"]);
-  expect(JSON.parse(search.stdout).results.map((r: { path: string }) => r.path)).not.toContain("evals/eval-notes.md");
+  expect(JSON.parse(search.stdout).results.map((r: { path: string }) => r.path)).not.toContain(
+    "evals/eval-notes.md",
+  );
   const { code, out } = await evalRun(root);
   expect(code).toBe(0);
   expect(out.warnings).toEqual([]);
@@ -98,31 +122,43 @@ test("the same note inside evals/ is not indexed, so it cannot contaminate", asy
 
 // The scan reads the same bytes as the freshness check, so a document it
 // cannot read refuses the run by name instead of dropping out of the scan.
-test.skipIf(process.getuid?.() === 0)("an indexed note that cannot be read refuses the run, even without --strict", async () => {
-  const root = await brainWith({ "notes/eval-notes.md": QUOTING });
-  const path = join(root, "notes", "eval-notes.md");
-  chmodSync(path, 0o000);
-  try {
-    for (const flags of [[], ["--strict"]]) {
-      const { code, stdout, stderr } = await evalRun(root, ...flags);
-      expect(stderr).toContain("notes/eval-notes.md: cannot be read to check it against the index");
-      expect(code).toBe(2);
-      expect(stdout).toBe("");
+test.skipIf(process.getuid?.() === 0)(
+  "an indexed note that cannot be read refuses the run, even without --strict",
+  async () => {
+    const root = await brainWith({ "notes/eval-notes.md": QUOTING });
+    const path = join(root, "notes", "eval-notes.md");
+    chmodSync(path, 0o000);
+    try {
+      for (const flags of [[], ["--strict"]]) {
+        const { code, stdout, stderr } = await evalRun(root, ...flags);
+        expect(stderr).toContain(
+          "notes/eval-notes.md: cannot be read to check it against the index",
+        );
+        expect(code).toBe(2);
+        expect(stdout).toBe("");
+      }
+    } finally {
+      chmodSync(path, 0o644);
     }
-  } finally {
-    chmodSync(path, 0o644);
-  }
-});
+  },
+);
 
 // Exact-title and alias queries quote their own target by construction; the
 // check is about notes that teach search the eval, not about answers.
 test("title and alias queries do not flag the document they expect", async () => {
   const root = await brainWith({
     [SET]: [
-      { id: "title", q: "Star Guide Setup & Orientation", class: "exact", expected: ["studies/star-bearings.md"] },
+      {
+        id: "title",
+        q: "Star Guide Setup & Orientation",
+        class: "exact",
+        expected: ["studies/star-bearings.md"],
+      },
       { id: "dob", q: "the Calypso guide", class: "alias", expected: ["studies/star-bearings.md"] },
       { id: "scope", q: "my bearings", class: "alias", expected: ["studies/star-bearings.md"] },
-    ].map((q) => JSON.stringify(q)).join("\n"),
+    ]
+      .map((q) => JSON.stringify(q))
+      .join("\n"),
   });
   const { code, out } = await evalRun(root);
   expect(code).toBe(0);

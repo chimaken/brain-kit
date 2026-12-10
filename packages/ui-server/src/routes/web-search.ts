@@ -186,7 +186,8 @@ export function createWebSearchRoutes(deps: WebSearchRoutesDeps): Hono {
           typeof config[p.keyField] === "string" &&
           (config[p.keyField] as string).trim() !== "",
         keyFromEnv: Boolean(p.envVar && (env[p.envVar] ?? "").trim() !== ""),
-        keyIsCommand: p.keyField !== null && webSearchKeySource(config[p.keyField], env) === "command",
+        keyIsCommand:
+          p.keyField !== null && webSearchKeySource(config[p.keyField], env) === "command",
         keyless: p.keyless,
         costNote: p.costNote,
         blurb: p.blurb,
@@ -200,7 +201,14 @@ export function createWebSearchRoutes(deps: WebSearchRoutesDeps): Hono {
       // Not-configured is a normal state, not an error: the client hides the
       // whole card (same convention as /pi-auth/providers).
       if (!piConfigured()) {
-        return c.json({ configured: false, order: [], overriddenBy: null, appliesTo: [], providers: [], unavailable: [] });
+        return c.json({
+          configured: false,
+          order: [],
+          overriddenBy: null,
+          appliesTo: [],
+          providers: [],
+          unavailable: [],
+        });
       }
       return c.json(await view());
     })
@@ -228,7 +236,7 @@ export function createWebSearchRoutes(deps: WebSearchRoutesDeps): Hono {
         } catch {
           return c.json(
             { error: `${path} exists but is not valid JSON — fix or remove it first.` },
-            409
+            409,
           );
         }
       }
@@ -270,8 +278,11 @@ export function createWebSearchRoutes(deps: WebSearchRoutesDeps): Hono {
           readWebSearchRouting(config).length > 0
             ? readWebSearchRouting(config)
             : override
-                ? override.split(",").map((s) => s.trim()).filter((id) => webSearchProvider(id))
-                : []
+              ? override
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter((id) => webSearchProvider(id))
+              : [],
         );
         for (const [id, value] of Object.entries(body.enabled as JsonRecord)) {
           const spec = webSearchProvider(id);
@@ -285,7 +296,7 @@ export function createWebSearchRoutes(deps: WebSearchRoutesDeps): Hono {
             if (!hasWebSearchCredential(spec, config, env)) {
               return c.json(
                 { error: `${spec.label} needs an API key before it can be enabled.` },
-                400
+                400,
               );
             }
             current.add(id);

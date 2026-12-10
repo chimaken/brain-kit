@@ -48,7 +48,10 @@ export interface PushCapableScope {
     };
   };
   clients: {
-    matchAll(options?: { type?: string; includeUncontrolled?: boolean }): Promise<
+    matchAll(options?: {
+      type?: string;
+      includeUncontrolled?: boolean;
+    }): Promise<
       Array<{ url: string; focus(): Promise<unknown>; navigate?(url: string): Promise<unknown> }>
     >;
     openWindow(url: string): Promise<unknown>;
@@ -67,7 +70,7 @@ function reportedTimeZone(): { timeZone?: string } {
 
 export function registerPushHandlers(
   scope: PushCapableScope,
-  options: PushHandlerOptions = {}
+  options: PushHandlerOptions = {},
 ): void {
   const subscribeUrl = options.subscribeUrl ?? "/api/push/subscribe";
   const defaultUrl = options.defaultUrl ?? "/#/activity";
@@ -85,7 +88,7 @@ export function registerPushHandlers(
         body: payload.body ?? "",
         tag: payload.tag ?? "brain-activity",
         data: { url: payload.url ?? defaultUrl },
-      })
+      }),
     );
   });
 
@@ -107,7 +110,7 @@ export function registerPushHandlers(
           return;
         }
         await scope.clients.openWindow(url);
-      })()
+      })(),
     );
   });
 
@@ -130,7 +133,7 @@ export function registerPushHandlers(
           // Offline or logged out — the next app open's subscription check
           // re-subscribes with a fresh key.
         }
-      })()
+      })(),
     );
   });
 }

@@ -16,11 +16,22 @@ import type { Assert, DeepShape, Equal, SchemaEqualsProtocol } from "./type-equa
 type ExportedSchemaName = Extract<keyof typeof S, `${string}Schema`>;
 
 type KeysOf<U> = U extends unknown ? keyof U : never;
-type ValueOf<U, K extends PropertyKey> = U extends unknown ? K extends keyof U ? Exclude<U[K], undefined> : never : never;
-type RequiredIn<U, K extends PropertyKey> = U extends unknown ? K extends keyof U ? {} extends Pick<U, K> ? false : true : false : never;
+type ValueOf<U, K extends PropertyKey> = U extends unknown
+  ? K extends keyof U
+    ? Exclude<U[K], undefined>
+    : never
+  : never;
+type RequiredIn<U, K extends PropertyKey> = U extends unknown
+  ? K extends keyof U
+    ? {} extends Pick<U, K>
+      ? false
+      : true
+    : false
+  : never;
 /** A union of object types as one object: a key is optional unless every member requires it. */
-type Merged<U> = { [K in KeysOf<U> as false extends RequiredIn<U, K> ? never : K]: ValueOf<U, K> }
-  & { [K in KeysOf<U> as false extends RequiredIn<U, K> ? K : never]?: ValueOf<U, K> };
+type Merged<U> = {
+  [K in KeysOf<U> as false extends RequiredIn<U, K> ? never : K]: ValueOf<U, K>;
+} & { [K in KeysOf<U> as false extends RequiredIn<U, K> ? K : never]?: ValueOf<U, K> };
 
 /** Each schema and the type it validates; compared with `z.infer`. */
 interface SchemaProtocol {
@@ -225,7 +236,10 @@ interface InputProtocol {
    * transform re-types as the frame: compared with that union merged into
    * one object. Its shape is `conversationWorkReceiptSchema`'s too.
    */
-  serverConversationWorkSchema: { input: Merged<P.ServerConversationWork>; output: P.ServerConversationWork };
+  serverConversationWorkSchema: {
+    input: Merged<P.ServerConversationWork>;
+    output: P.ServerConversationWork;
+  };
 }
 
 /** Re-exported from the module that defines them; their backing parity is outside this file (#4825 scope), while their public `./schemas` types stay pinned to `z.ZodType<T>` (#5138). */
@@ -249,7 +263,9 @@ interface ReExportedProtocol {
   TrustedSourcesSchema: TrustRule[];
 }
 
-type PublicProtocol = SchemaProtocol & { [K in keyof InputProtocol]: InputProtocol[K]["output"] } & ReExportedProtocol;
+type PublicProtocol = SchemaProtocol & {
+  [K in keyof InputProtocol]: InputProtocol[K]["output"];
+} & ReExportedProtocol;
 type Covered = keyof PublicProtocol;
 /** A schema exported without an entry. Must be `never`. */
 type Unmapped = Exclude<ExportedSchemaName, Covered>;
@@ -261,11 +277,28 @@ type Overlap =
   | (keyof SchemaProtocol & keyof ReExportedProtocol)
   | (keyof InputProtocol & keyof ReExportedProtocol);
 
-type InputEqualsProtocol<Schema extends z.ZodType, Protocol> = Equal<DeepShape<z.input<Schema>>, DeepShape<Protocol>>;
+type InputEqualsProtocol<Schema extends z.ZodType, Protocol> = Equal<
+  DeepShape<z.input<Schema>>,
+  DeepShape<Protocol>
+>;
 /** Every entry whose backing schema definition and protocol type differ in either direction. Must be `never`. */
 type Drifted =
-  | { [K in keyof SchemaProtocol]: SchemaEqualsProtocol<(typeof Raw)[K], SchemaProtocol[K]> extends true ? never : K }[keyof SchemaProtocol]
-  | { [K in keyof InputProtocol]: InputEqualsProtocol<(typeof Raw)[K], InputProtocol[K]["input"]> extends true ? never : K }[keyof InputProtocol];
+  | {
+      [K in keyof SchemaProtocol]: SchemaEqualsProtocol<
+        (typeof Raw)[K],
+        SchemaProtocol[K]
+      > extends true
+        ? never
+        : K;
+    }[keyof SchemaProtocol]
+  | {
+      [K in keyof InputProtocol]: InputEqualsProtocol<
+        (typeof Raw)[K],
+        InputProtocol[K]["input"]
+      > extends true
+        ? never
+        : K;
+    }[keyof InputProtocol];
 
 /**
  * Every public `./schemas` export whose type is not the exact narrowed
@@ -275,7 +308,9 @@ type Drifted =
  * Must be `never`.
  */
 type PublicTypeMismatch = {
-  [K in keyof PublicProtocol]: Equal<(typeof S)[K], z.ZodType<PublicProtocol[K]>> extends true ? never : K;
+  [K in keyof PublicProtocol]: Equal<(typeof S)[K], z.ZodType<PublicProtocol[K]>> extends true
+    ? never
+    : K;
 }[keyof PublicProtocol];
 
 export type SchemaParityChecks = [

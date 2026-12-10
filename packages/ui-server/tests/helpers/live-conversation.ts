@@ -17,7 +17,11 @@ import {
   type LiveConversationProvider,
 } from "@schlessera/brain-ui-sdk/server";
 
-type EventBody = LiveConversationEvent extends infer E ? (E extends unknown ? Omit<E, "conversationId" | "epoch"> : never) : never;
+type EventBody = LiveConversationEvent extends infer E
+  ? E extends unknown
+    ? Omit<E, "conversationId" | "epoch">
+    : never
+  : never;
 
 export interface FakeLiveSession {
   scope: ConversationScope;
@@ -44,14 +48,22 @@ export const UNPROVEN: ConversationCapabilities = {
   outputWordAlignment: "unproven",
 };
 
-export function fakeLiveProvider(capabilities: Partial<ConversationCapabilities> = {}, behaviour: { holdReturns?: boolean } = {}): {
+export function fakeLiveProvider(
+  capabilities: Partial<ConversationCapabilities> = {},
+  behaviour: { holdReturns?: boolean } = {},
+): {
   provider: LiveConversationProvider;
   sessions: FakeLiveSession[];
 } {
   const sessions: FakeLiveSession[] = [];
   const provider = defineLiveConversationProvider({
     id: "fake-live",
-    capabilities: { ...UNPROVEN, nonblockingWork: "supported", manualEndpoint: "supported", ...capabilities },
+    capabilities: {
+      ...UNPROVEN,
+      nonblockingWork: "supported",
+      manualEndpoint: "supported",
+      ...capabilities,
+    },
     disclosure: {
       voiceService: "Fictional voice service of Ithaca, ithaca-live-1",
       destinations: [

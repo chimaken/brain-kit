@@ -186,7 +186,9 @@ interface ComposedStory {
  * mismatches, with or without antialiasing, and passes. A defect that small
  * needs an assertion, not a baseline.
  */
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 /**
  * Every subject is captured at full painted scale (#5291). Vitest fits its
@@ -215,7 +217,10 @@ afterAll(async () => {
 
 /** A scaled frame is refused before it can become a baseline. */
 function expectFullScale() {
-  expect(window.frameElement!.getBoundingClientRect().width, "the subject is captured at full painted scale").toBe(innerWidth);
+  expect(
+    window.frameElement!.getBoundingClientRect().width,
+    "the subject is captured at full painted scale",
+  ).toBe(innerWidth);
 }
 
 async function looksRight(story: unknown, name: string, globals?: Record<string, unknown>) {
@@ -249,7 +254,9 @@ async function looksRightInPrint(story: unknown, name: string) {
   await (story as ComposedStory).run();
   expect(document.documentElement.dataset.theme).toBe("print");
   expect(getComputedStyle(document.documentElement).colorScheme).toBe("light");
-  expect(getComputedStyle(document.documentElement).getPropertyValue("--bk-color-canvas").trim()).toBe("#ffffff");
+  expect(
+    getComputedStyle(document.documentElement).getPropertyValue("--bk-color-canvas").trim(),
+  ).toBe("#ffffff");
   expectFullScale();
   await expect(document.body).toMatchScreenshot(name, TOLERANCE);
 }
@@ -359,7 +366,10 @@ test("paints: graph view", async () => {
  * second reading of exactly the stories it is pointed at.
  */
 test("paints: graph view in a shrink-to-fit container", async () => {
-  await looksRight(graphView.ItCannotCollapseInAShrinkToFitContainer, "paints-graph-view-shrink-to-fit");
+  await looksRight(
+    graphView.ItCannotCollapseInAShrinkToFitContainer,
+    "paints-graph-view-shrink-to-fit",
+  );
 });
 
 test("paints: lane chart", async () => {
@@ -454,9 +464,14 @@ test("dense: approval card", async () => {
 // long-reason story the two-line half, on both grounds and at a desktop width.
 
 for (const light of [false, true]) {
-  for (const [story, name] of [[commandPalette.Fallback, "dense-command-palette-default"], [commandPalette.LongReasonDropsUnderLabel, "dense-command-palette-long-reason"]] as const) {
+  for (const [story, name] of [
+    [commandPalette.Fallback, "dense-command-palette-default"],
+    [commandPalette.LongReasonDropsUnderLabel, "dense-command-palette-long-reason"],
+  ] as const) {
     test(`dense: ${name.slice("dense-".length)}${light ? ", on paper" : ""}`, async () => {
-      await inViewport(900, 700, () => light ? looksRightOnPaper(story, name) : looksRight(story, name));
+      await inViewport(900, 700, () =>
+        light ? looksRightOnPaper(story, name) : looksRight(story, name),
+      );
     });
   }
 }
@@ -468,14 +483,18 @@ for (const light of [false, true]) {
 
 for (const light of [false, true]) {
   test(`dense: side rail acts, expanded${light ? ", on paper" : ""}`, async () => {
-    await inViewport(900, 600, () => light
-      ? looksRightOnPaper(sideRail.ActsAtRest, "dense-side-rail-acts")
-      : looksRight(sideRail.ActsAtRest, "dense-side-rail-acts"));
+    await inViewport(900, 600, () =>
+      light
+        ? looksRightOnPaper(sideRail.ActsAtRest, "dense-side-rail-acts")
+        : looksRight(sideRail.ActsAtRest, "dense-side-rail-acts"),
+    );
   });
   test(`dense: side rail acts, collapsed${light ? ", on paper" : ""}`, async () => {
-    await inViewport(480, 600, () => light
-      ? looksRightOnPaper(sideRail.CollapsedActsAtRest, "dense-side-rail-acts-collapsed")
-      : looksRight(sideRail.CollapsedActsAtRest, "dense-side-rail-acts-collapsed"));
+    await inViewport(480, 600, () =>
+      light
+        ? looksRightOnPaper(sideRail.CollapsedActsAtRest, "dense-side-rail-acts-collapsed")
+        : looksRight(sideRail.CollapsedActsAtRest, "dense-side-rail-acts-collapsed"),
+    );
   });
 }
 
@@ -507,24 +526,30 @@ async function inViewport(width: number, height: number, body: () => Promise<voi
 // initially open unknown explanation on desktop (#576).
 for (const light of [false, true]) {
   test(`dense: failed turn, phone${light ? ", on paper" : ""}`, async () => {
-    await inViewport(320, 900, () => light
-      ? looksRightOnPaper(turnErrorCard.Default, "dense-failed-turn-phone")
-      : looksRight(turnErrorCard.Default, "dense-failed-turn-phone"));
+    await inViewport(320, 900, () =>
+      light
+        ? looksRightOnPaper(turnErrorCard.Default, "dense-failed-turn-phone")
+        : looksRight(turnErrorCard.Default, "dense-failed-turn-phone"),
+    );
   });
   test(`dense: failed turn, desktop${light ? ", on paper" : ""}`, async () => {
-    await inViewport(900, 900, () => light
-      ? looksRightOnPaper(turnErrorCard.UnknownWide, "dense-failed-turn-wide")
-      : looksRight(turnErrorCard.UnknownWide, "dense-failed-turn-wide"));
+    await inViewport(900, 900, () =>
+      light
+        ? looksRightOnPaper(turnErrorCard.UnknownWide, "dense-failed-turn-wide")
+        : looksRight(turnErrorCard.UnknownWide, "dense-failed-turn-wide"),
+    );
   });
 }
 
 test("dense: ask list, thirty by three at 320px", async () => {
-  await inViewport(320, 3000, () => looksRight(questionAndMask.ListThirtyByThree, "dense-ask-list-thirty"));
+  await inViewport(320, 3000, () =>
+    looksRight(questionAndMask.ListThirtyByThree, "dense-ask-list-thirty"),
+  );
 });
 
 test("dense: ask list, thirty by three at 320px, on paper", async () => {
   await inViewport(320, 3000, () =>
-    looksRightOnPaper(questionAndMask.ListThirtyByThree, "dense-ask-list-thirty")
+    looksRightOnPaper(questionAndMask.ListThirtyByThree, "dense-ask-list-thirty"),
   );
 });
 
@@ -539,15 +564,24 @@ async function rankLooksRight(story: unknown, name: string, light: boolean) {
 
 for (const light of [false, true]) {
   test(`dense: rank fifteen, phone${light ? ", on paper" : ""}`, async () => {
-    await inViewport(320, 2000, () => rankLooksRight(rankedQuestion.RankFifteenCutoff, "dense-rank-fifteen", light));
+    await inViewport(320, 2000, () =>
+      rankLooksRight(rankedQuestion.RankFifteenCutoff, "dense-rank-fifteen", light),
+    );
   });
   test(`dense: rank five, desktop${light ? ", on paper" : ""}`, async () => {
-    await inViewport(1024, 1000, () => rankLooksRight(rankedQuestion.RankWide, "dense-rank-wide", light));
+    await inViewport(1024, 1000, () =>
+      rankLooksRight(rankedQuestion.RankWide, "dense-rank-wide", light),
+    );
   });
 }
 
 // Capture the full card inside the browser frame, including its Submit row.
-async function formBaseline(story: unknown, name: string, theme: "dark" | "light", desktop = false) {
+async function formBaseline(
+  story: unknown,
+  name: string,
+  theme: "dark" | "light",
+  desktop = false,
+) {
   const width = desktop ? 960 : 320;
   const frameBefore = { width: innerWidth, height: innerHeight };
   const outerBefore = await commands.formViewport(width, 2400);
@@ -558,8 +592,11 @@ async function formBaseline(story: unknown, name: string, theme: "dark" | "light
     const card = document.querySelector<HTMLElement>(".bk-askform")!;
     expect(card.getBoundingClientRect().bottom).toBeLessThan(window.innerHeight);
     expect(card.getBoundingClientRect().width).toBe(width);
-    if (card.dataset.state === "pending") expect(card.querySelector("[data-form-submit]")).not.toBeNull();
-    console.info(`form layout ${name} ${theme}: ${card.getBoundingClientRect().width}×${card.getBoundingClientRect().height} CSS px`);
+    if (card.dataset.state === "pending")
+      expect(card.querySelector("[data-form-submit]")).not.toBeNull();
+    console.info(
+      `form layout ${name} ${theme}: ${card.getBoundingClientRect().width}×${card.getBoundingClientRect().height} CSS px`,
+    );
     expectFullScale();
     await expect(card).toMatchScreenshot(`${name}-${theme}`, TOLERANCE);
   } finally {
@@ -569,18 +606,39 @@ async function formBaseline(story: unknown, name: string, theme: "dark" | "light
   expectFullScale();
 }
 
-test("form: FormThreeLevels", async () => { await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "dark"); await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "light"); });
+test("form: FormThreeLevels", async () => {
+  await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "dark");
+  await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "light");
+});
 
-test("form: FormFourLevels", async () => { await formBaseline(conditionalForm.FormFourLevels, "formfourlevels", "dark"); await formBaseline(conditionalForm.FormFourLevels, "formfourlevels", "light"); });
+test("form: FormFourLevels", async () => {
+  await formBaseline(conditionalForm.FormFourLevels, "formfourlevels", "dark");
+  await formBaseline(conditionalForm.FormFourLevels, "formfourlevels", "light");
+});
 
-test("form: FormSwitchSetAside", async () => { await formBaseline(conditionalForm.FormSwitchSetAside, "formswitchsetaside", "dark"); await formBaseline(conditionalForm.FormSwitchSetAside, "formswitchsetaside", "light"); });
+test("form: FormSwitchSetAside", async () => {
+  await formBaseline(conditionalForm.FormSwitchSetAside, "formswitchsetaside", "dark");
+  await formBaseline(conditionalForm.FormSwitchSetAside, "formswitchsetaside", "light");
+});
 
-test("form: FormAnsweredGames", async () => { await formBaseline(conditionalForm.FormAnsweredGames, "formansweredgames", "dark"); await formBaseline(conditionalForm.FormAnsweredGames, "formansweredgames", "light"); });
+test("form: FormAnsweredGames", async () => {
+  await formBaseline(conditionalForm.FormAnsweredGames, "formansweredgames", "dark");
+  await formBaseline(conditionalForm.FormAnsweredGames, "formansweredgames", "light");
+});
 
-test("form: desktop three levels", async () => { await formBaseline(conditionalForm.FormThreeLevelsWide, "formthreelevels-wide", "dark", true); await formBaseline(conditionalForm.FormThreeLevelsWide, "formthreelevels-wide", "light", true); });
+test("form: desktop three levels", async () => {
+  await formBaseline(conditionalForm.FormThreeLevelsWide, "formthreelevels-wide", "dark", true);
+  await formBaseline(conditionalForm.FormThreeLevelsWide, "formthreelevels-wide", "light", true);
+});
 
-test("form: six-option scale at depth three", async () => { await formBaseline(conditionalForm.FormSixOptionScale, "formsixoptionscale", "dark"); await formBaseline(conditionalForm.FormSixOptionScale, "formsixoptionscale", "light"); });
-test("form: twelve nodes", async () => { await formBaseline(conditionalForm.FormNodeLimit, "formnodelimit", "dark"); await formBaseline(conditionalForm.FormNodeLimit, "formnodelimit", "light"); });
+test("form: six-option scale at depth three", async () => {
+  await formBaseline(conditionalForm.FormSixOptionScale, "formsixoptionscale", "dark");
+  await formBaseline(conditionalForm.FormSixOptionScale, "formsixoptionscale", "light");
+});
+test("form: twelve nodes", async () => {
+  await formBaseline(conditionalForm.FormNodeLimit, "formnodelimit", "dark");
+  await formBaseline(conditionalForm.FormNodeLimit, "formnodelimit", "light");
+});
 
 // The overlay discs (#945, D52 §7) are paint over a transcript: an opaque
 // disc, a pill that opens leftward and pushes its neighbour, and a gold cost
@@ -590,19 +648,25 @@ test("form: twelve nodes", async () => { await formBaseline(conditionalForm.Form
 for (const light of [false, true]) {
   const paper = light ? ", on paper" : "";
   test(`chrome: discs over scrolled text, phone${paper}`, async () => {
-    await inViewport(320, 260, () => light
-      ? looksRightOnPaper(discButton.OverScrolledText, "chrome-discs-scrolled")
-      : looksRight(discButton.OverScrolledText, "chrome-discs-scrolled"));
+    await inViewport(320, 260, () =>
+      light
+        ? looksRightOnPaper(discButton.OverScrolledText, "chrome-discs-scrolled")
+        : looksRight(discButton.OverScrolledText, "chrome-discs-scrolled"),
+    );
   });
   test(`chrome: New chat expanded beside Search, phone${paper}`, async () => {
-    await inViewport(320, 120, () => light
-      ? looksRightOnPaper(discButton.PairNewChatExpanded, "chrome-discs-expanded")
-      : looksRight(discButton.PairNewChatExpanded, "chrome-discs-expanded"));
+    await inViewport(320, 120, () =>
+      light
+        ? looksRightOnPaper(discButton.PairNewChatExpanded, "chrome-discs-expanded")
+        : looksRight(discButton.PairNewChatExpanded, "chrome-discs-expanded"),
+    );
   });
   test(`conversation: chips with cost and a disabled reason, phone${paper}`, async () => {
-    await inViewport(320, 160, () => light
-      ? looksRightOnPaper(suggestionChips.Disabled, "conversation-chips-disabled")
-      : looksRight(suggestionChips.Disabled, "conversation-chips-disabled"));
+    await inViewport(320, 160, () =>
+      light
+        ? looksRightOnPaper(suggestionChips.Disabled, "conversation-chips-disabled")
+        : looksRight(suggestionChips.Disabled, "conversation-chips-disabled"),
+    );
   });
 }
 
@@ -617,16 +681,23 @@ for (const light of [false, true]) {
     [chatPolicy.PanelOpen, "chrome-policy-panel-popover", 900, 620],
   ] as const) {
     test(`chrome: ${name}${paper}`, async () => {
-      await inViewport(width, height, () => light ? looksRightOnPaper(story, name) : looksRight(story, name));
+      await inViewport(width, height, () =>
+        light ? looksRightOnPaper(story, name) : looksRight(story, name),
+      );
     });
   }
 }
 
 // D55: new native primitives, new baselines only, at the design's 320px width.
 for (const light of [false, true]) {
-  for (const [story, name] of [[iconButton.TonesBySize, "primitives-icon-button"], [textButton.TonesBySize, "primitives-text-button"]] as const) {
+  for (const [story, name] of [
+    [iconButton.TonesBySize, "primitives-icon-button"],
+    [textButton.TonesBySize, "primitives-text-button"],
+  ] as const) {
     test(`${name}${light ? ", light" : ""}`, async () => {
-      await inViewport(320, 320, () => light ? looksRightOnPaper(story, name) : looksRight(story, name));
+      await inViewport(320, 320, () =>
+        light ? looksRightOnPaper(story, name) : looksRight(story, name),
+      );
     });
   }
 }
@@ -813,7 +884,10 @@ for (const light of [false, true]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));
-        expect(document.body.getBoundingClientRect().width, `${name}: captured at its viewport width`).toBe(width);
+        expect(
+          document.body.getBoundingClientRect().width,
+          `${name}: captured at its viewport width`,
+        ).toBe(width);
       });
     });
   }

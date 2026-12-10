@@ -51,7 +51,12 @@ function listBackend() {
     },
     listProfiles: () => [{ id: "default", label: "Default" }],
     async startTurn(req) {
-      req.bridge.emit({ type: "session_info", sessionId: "s1", isNew: true, providerId: "default" });
+      req.bridge.emit({
+        type: "session_info",
+        sessionId: "s1",
+        isNew: true,
+        providerId: "default",
+      });
       try {
         settled = { result: await req.bridge.askUserList!("list-1", SPEC) };
       } catch (err) {
@@ -68,7 +73,6 @@ function listBackend() {
   };
   return { backend, settled: () => settled };
 }
-
 
 const openEvt = {} as Event;
 const closeEvt = { code: 1001 } as CloseEvent;

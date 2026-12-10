@@ -21,7 +21,7 @@ export interface LinkNode {
   updated: string | null;
 }
 
-export interface LinkWalkOptions {
+interface LinkWalkOptions {
   path: string;
   /** Hops to follow, already clamped by the caller. */
   depth: number;
@@ -42,7 +42,7 @@ export interface LinkWalkOptions {
 export function walkLinks(
   db: Database,
   opts: LinkWalkOptions,
-  afterEdges?: () => void
+  afterEdges?: () => void,
 ): { edges: LinkEdge[]; nodes: LinkNode[] } {
   return db.transaction(() => linkWalk(db, opts, afterEdges))();
 }

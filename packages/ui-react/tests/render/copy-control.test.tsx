@@ -3,7 +3,8 @@
 // clamped output. Each test clicks the control a person would and reads what
 // reached the clipboard. Queries come from `render()`, never `screen` — see
 // tests/render/dom.ts for why.
-import { unregisterCopyControlDom } from "./copy-control-dom.js";
+import { registerCopyControlDom, unregisterCopyControlDom } from "./copy-control-dom.js";
+registerCopyControlDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -64,7 +65,7 @@ function renderRun(detail: ActivityRunDetail) {
   const view = render(
     <BrainUiProvider root={root}>
       <RunDetail runId={detail.runId} onBack={() => {}} />
-    </BrainUiProvider>
+    </BrainUiProvider>,
   );
   return { view, dispose: () => root.dispose() };
 }
@@ -77,10 +78,38 @@ describe("the run detail", () => {
       highWaterSeq: 0,
       rollup,
       spans: [
-        { spanId: "run-580:turn", runId: "run-580", name: "turn", kind: "turn", origin: "cron", startedAt: 1, endedAt: 9, outcome: "success" },
-        { spanId: "t1", runId: "run-580", parentSpanId: "run-580:turn", name: "execute_tool Write", toolName: "Write", kind: "tool", origin: "cron", startedAt: 2, endedAt: 8, outcome: "success" },
+        {
+          spanId: "run-580:turn",
+          runId: "run-580",
+          name: "turn",
+          kind: "turn",
+          origin: "cron",
+          startedAt: 1,
+          endedAt: 9,
+          outcome: "success",
+        },
+        {
+          spanId: "t1",
+          runId: "run-580",
+          parentSpanId: "run-580:turn",
+          name: "execute_tool Write",
+          toolName: "Write",
+          kind: "tool",
+          origin: "cron",
+          startedAt: 2,
+          endedAt: 8,
+          outcome: "success",
+        },
       ],
-      events: [{ spanId: "t1", eventIndex: 0, ts: 3, eventType: "tool_input", payload: { path: "notes/field-notes.md" } }],
+      events: [
+        {
+          spanId: "t1",
+          eventIndex: 0,
+          ts: 3,
+          eventType: "tool_input",
+          payload: { path: "notes/field-notes.md" },
+        },
+      ],
     };
     const copied = mockClipboard();
     const { view, dispose } = renderRun(detail);
@@ -93,10 +122,18 @@ describe("the run detail", () => {
       expect(copied).toHaveLength(1);
       expect(copied[0]).toBe(view.container.querySelector("pre")!.textContent!);
       // What the issue names: the whole trace, in the view's own serialisation.
-      const parsed = JSON.parse(copied[0]!) as { runId: string; rollup: unknown; spans: unknown[]; events: unknown[] };
+      const parsed = JSON.parse(copied[0]!) as {
+        runId: string;
+        rollup: unknown;
+        spans: unknown[];
+        events: unknown[];
+      };
       expect(parsed.runId).toBe("run-580");
       expect(parsed.rollup).toEqual(rollup);
-      expect(parsed.spans.map((s) => (s as { spanId: string }).spanId).sort()).toEqual(["run-580:turn", "t1"]);
+      expect(parsed.spans.map((s) => (s as { spanId: string }).spanId).sort()).toEqual([
+        "run-580:turn",
+        "t1",
+      ]);
       expect(parsed.events).toEqual(detail.events!);
       expect(copied[0]).toBe(JSON.stringify(parsed, null, 2));
       expect(view.getByRole("button", { name: "Copied" })).toBeTruthy();
@@ -108,7 +145,12 @@ describe("the run detail", () => {
 
   test("a pruned run copies its rollup", async () => {
     const copied = mockClipboard();
-    const { view, dispose } = renderRun({ runId: "run-old", detailPruned: true, highWaterSeq: 0, rollup });
+    const { view, dispose } = renderRun({
+      runId: "run-old",
+      detailPruned: true,
+      highWaterSeq: 0,
+      rollup,
+    });
     try {
       await act(flushPromises);
       expect(view.container.textContent).toContain("Trace pruned");
@@ -124,7 +166,11 @@ describe("the run detail", () => {
 test("a span event copies its whole payload, past the scrolled height", () => {
   const payload = { lines: Array.from({ length: 200 }, (_, i) => `line ${i}`) };
   const copied = mockClipboard();
-  const view = render(<SpanEventBlock event={{ spanId: "t1", eventIndex: 0, ts: 1, eventType: "tool_output", payload }} />);
+  const view = render(
+    <SpanEventBlock
+      event={{ spanId: "t1", eventIndex: 0, ts: 1, eventType: "tool_output", payload }}
+    />,
+  );
   fireEvent.click(view.getByRole("button", { name: "Copy payload" }));
   expect(copied).toEqual([JSON.stringify(payload, null, 2)]);
   expect(copied[0]).toContain("line 199");
@@ -155,7 +201,14 @@ describe("ClampedPre", () => {
 
   test("inside the timeline, one control copies the output instead of two stacked", () => {
     const copied = mockClipboard();
-    const tool: ToolCall = { id: "tool-2", name: "Bash", input: { command: "ls" }, inputJson: '{"command":"ls"}', status: "complete", output: text };
+    const tool: ToolCall = {
+      id: "tool-2",
+      name: "Bash",
+      input: { command: "ls" },
+      inputJson: '{"command":"ls"}',
+      status: "complete",
+      output: text,
+    };
     // Its own root: the default root's chat store may carry another file's
     // active session and backend, which would resolve `Bash` to the generic
     // renderer (#3720).
@@ -163,7 +216,7 @@ describe("ClampedPre", () => {
     const view = render(
       <BrainUiProvider root={root}>
         <ToolCallTimeline toolCalls={[tool]} onApproval={() => {}} live />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
     try {
       fireEvent.click(view.getByText("ls"));
@@ -180,11 +233,15 @@ describe("ClampedPre", () => {
 
 test("the overlay control reveals on hover, and is always visible on a coarse pointer", () => {
   const view = render(<ClampedPre text="short" />);
-  const classes = view.getByRole("button", { name: "Copy output" }).parentElement!.className.split(" ");
+  const classes = view
+    .getByRole("button", { name: "Copy output" })
+    .parentElement!.className.split(" ");
   expect(classes).toContain("opacity-0");
   expect(classes).toContain("group-hover/copy:opacity-100");
   // The variant is compiled by Tailwind; tests/copy-button-css.test.ts checks
   // it becomes a `(pointer: coarse)` rule.
   expect(classes).toContain("pointer-coarse:opacity-100");
-  expect(view.getByRole("button", { name: "Copy output" }).parentElement!.className).toBe(COPY_OVERLAY_CLASS);
+  expect(view.getByRole("button", { name: "Copy output" }).parentElement!.className).toBe(
+    COPY_OVERLAY_CLASS,
+  );
 });

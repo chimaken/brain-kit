@@ -3,7 +3,7 @@
 //
 // Read `README.md` in this directory before adding anything. The short
 // version: pin every date to `REFERENCE_DATE`, keep the tone serious, use real
-// coordinates, and run `bun scripts/check-leakage.ts` before you finish.
+// coordinates, and run `bun scripts/checks/check-leakage.ts` before you finish.
 
 export * from "./types.js";
 export * from "./time.js";

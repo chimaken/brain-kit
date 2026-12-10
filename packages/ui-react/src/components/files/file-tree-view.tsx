@@ -18,7 +18,17 @@ import { cn } from "../../lib/utils.js";
  * scrolls itself into view and reports when the flash has run, so the
  * container can clear the request.
  */
-const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp", ".ico"]);
+const IMAGE_EXT = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".svg",
+  ".avif",
+  ".bmp",
+  ".ico",
+]);
 
 export function fileKind(name: string, isDir: boolean, expanded: boolean): FileKind {
   if (isDir) return expanded ? "open" : "folder";
@@ -84,8 +94,25 @@ export function TreeRow(p: TreeRowProps) {
           kind={p.kind}
           depth={p.depth}
           active={p.active}
-          meta={p.loading ? "loading…" : [p.untrusted ? "untrusted" : "", p.staleDays !== undefined ? `stale ${p.staleDays}d` : ""].filter(Boolean).join(" · ") || undefined}
-          metaTone={p.loading ? undefined : p.untrusted ? "purple" : p.staleDays !== undefined ? "gold" : undefined}
+          meta={
+            p.loading
+              ? "loading…"
+              : [
+                  p.untrusted ? "untrusted" : "",
+                  p.staleDays !== undefined ? `stale ${p.staleDays}d` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
+          }
+          metaTone={
+            p.loading
+              ? undefined
+              : p.untrusted
+                ? "purple"
+                : p.staleDays !== undefined
+                  ? "gold"
+                  : undefined
+          }
           flag={p.untrusted ? "purple" : p.staleDays !== undefined ? "gold" : undefined}
           onClick={p.onClick}
           onFold={p.onFold}
@@ -93,7 +120,13 @@ export function TreeRow(p: TreeRowProps) {
       </div>
       {p.error ? (
         <div style={{ paddingLeft: 8 + (p.depth + 1) * 22 }} className="py-1 pr-2">
-          <FileRow view="error" stateMessage="Folder unreadable" stateDetail={p.error} stateAction="Retry" onStateAction={p.onRetry} />
+          <FileRow
+            view="error"
+            stateMessage="Folder unreadable"
+            stateDetail={p.error}
+            stateAction="Retry"
+            onStateAction={p.onRetry}
+          />
         </div>
       ) : null}
       {p.children ? <ul>{p.children}</ul> : null}
@@ -113,7 +146,13 @@ export function FileTreeView(p: FileTreeViewProps) {
   if (p.state === "error") {
     return (
       <div className="px-3 py-2">
-        <Placeholder variant="error" message="Files unreadable" detail={p.error} actionLabel="Retry" onAction={p.onRetry} />
+        <Placeholder
+          variant="error"
+          message="Files unreadable"
+          detail={p.error}
+          actionLabel="Retry"
+          onAction={p.onRetry}
+        />
       </div>
     );
   }

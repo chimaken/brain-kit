@@ -6,10 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type {
-  BackendBridge,
-  ServerMessage,
-} from "@schlessera/brain-ui-sdk/server";
+import type { BackendBridge, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 
 import { createPiBackend, type PiSessionLike } from "../src/backend";
 import { makeEmptyBrain } from "./helpers";
@@ -82,7 +79,7 @@ function assistantUsageEvent(
     cacheRead: number;
     cacheWrite: number;
     cost: { total: number };
-  }
+  },
 ): AgentSessionEvent {
   return {
     type: "message_end",
@@ -92,7 +89,7 @@ function assistantUsageEvent(
 
 async function runTurn(
   session: PiSessionLike,
-  signal = new AbortController().signal
+  signal = new AbortController().signal,
 ): Promise<ServerMessage[]> {
   const frames: ServerMessage[] = [];
   const bridge: BackendBridge = {

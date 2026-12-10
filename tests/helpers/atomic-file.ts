@@ -32,6 +32,7 @@ export function positivePid(text: string): number | undefined {
 export function readPositivePid(path: string, label: string): number {
   const text = readFileSync(path, "utf8");
   const pid = positivePid(text);
-  if (pid === undefined) throw new Error(`${label}: expected a positive integer PID, read ${JSON.stringify(text)}`);
+  if (pid === undefined)
+    throw new Error(`${label}: expected a positive integer PID, read ${JSON.stringify(text)}`);
   return pid;
 }

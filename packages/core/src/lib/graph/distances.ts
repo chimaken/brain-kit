@@ -24,7 +24,7 @@ export function bfsDistances(
   graph: Graph,
   seeds: number[],
   direction: GraphDirection = "out",
-  seedDistance = 0
+  seedDistance = 0,
 ): Map<number, RootDistance> {
   const result = new Map<number, RootDistance>();
   let frontier: string[] = [];

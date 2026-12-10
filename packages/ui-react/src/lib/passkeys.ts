@@ -22,20 +22,20 @@ export function supportsAutofill(): Promise<boolean> {
 
 /** True for the user dismissing/cancelling the OS passkey prompt. */
 export function isUserCancel(err: unknown): boolean {
-  return (
-    err instanceof Error &&
-    (err.name === "NotAllowedError" || err.name === "AbortError")
-  );
+  return err instanceof Error && (err.name === "NotAllowedError" || err.name === "AbortError");
 }
 
 /**
  * Full login ceremony. With `useBrowserAutofill`, resolves only if the user
  * picks a passkey from the input's autofill suggestions (conditional UI).
  */
-export async function loginWithPasskey(api: BrainApi, opts?: {
-  signal?: AbortSignal;
-  useBrowserAutofill?: boolean;
-}): Promise<void> {
+export async function loginWithPasskey(
+  api: BrainApi,
+  opts?: {
+    signal?: AbortSignal;
+    useBrowserAutofill?: boolean;
+  },
+): Promise<void> {
   opts?.signal?.throwIfAborted();
   const optionsJSON = await api.passkeyLoginOptions();
   opts?.signal?.throwIfAborted();
@@ -48,7 +48,11 @@ export async function loginWithPasskey(api: BrainApi, opts?: {
 }
 
 /** Full registration ceremony (requires an authenticated session). */
-export async function registerPasskey(api: BrainApi, label?: string, signal?: AbortSignal): Promise<void> {
+export async function registerPasskey(
+  api: BrainApi,
+  label?: string,
+  signal?: AbortSignal,
+): Promise<void> {
   signal?.throwIfAborted();
   const optionsJSON = await api.passkeyRegisterOptions();
   signal?.throwIfAborted();

@@ -9,10 +9,17 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { git } from "../packages/core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { changedFiles, CONTRACT_DOC, declaredBase, judge, parseLabels } from "../scripts/check-contract-pr.ts";
+import {
+  changedFiles,
+  CONTRACT_DOC,
+  declaredBase,
+  judge,
+  parseLabels,
+} from "../scripts/checks/check-contract-pr.ts";
 
 const title = "CONTRACT: feat(core): add a field to brain stats --json";
 const plainTitle = "feat(core): add a field to brain stats --json";
@@ -20,7 +27,15 @@ const docAndCode = [CONTRACT_DOC, "packages/core/src/cli/stats.ts"];
 const codeOnly = ["packages/core/src/cli/stats.ts"];
 
 describe("contract gate", () => {
-  for (const component of ["cli", "mcp", "http", "wire", "frontmatter", "package-api", "wire/session"]) {
+  for (const component of [
+    "cli",
+    "mcp",
+    "http",
+    "wire",
+    "frontmatter",
+    "package-api",
+    "wire/session",
+  ]) {
     const path = `docs/integration-contract/${component}.md`;
     test(`${component}-only contract edits require title and label`, () => {
       expect(judge(plainTitle, [], [path]).touchesDoc).toBe(true);
@@ -34,7 +49,11 @@ describe("contract gate", () => {
   }
 
   test("similarly named paths outside the authoritative directory do not count", () => {
-    for (const path of ["docs/integration-contract-extra/cli.md", "docs/archive/integration-contract/cli.md", "docs/integration-contract/cli.txt"]) {
+    for (const path of [
+      "docs/integration-contract-extra/cli.md",
+      "docs/archive/integration-contract/cli.md",
+      "docs/integration-contract/cli.txt",
+    ]) {
       expect(judge(plainTitle, [], [path]).touchesDoc).toBe(false);
       expect(judge(title, ["contract"], [path]).ok).toBe(false);
     }
@@ -107,9 +126,16 @@ describe("contract gate diff", () => {
     const repo = mkdtempSync(join(tmpdir(), "contract-component-"));
     try {
       mkdirSync(join(repo, "scripts/lib"), { recursive: true });
+      mkdirSync(join(repo, "scripts/checks"), { recursive: true });
       mkdirSync(join(repo, "docs/integration-contract/wire"), { recursive: true });
-      writeFileSync(join(repo, "scripts/check-contract-pr.ts"), readFileSync(join(import.meta.dir, "../scripts/check-contract-pr.ts")));
-      writeFileSync(join(repo, "scripts/lib/git.ts"), readFileSync(join(import.meta.dir, "../scripts/lib/git.ts")));
+      writeFileSync(
+        join(repo, "scripts/checks/check-contract-pr.ts"),
+        readFileSync(join(import.meta.dir, "../scripts/checks/check-contract-pr.ts")),
+      );
+      writeFileSync(
+        join(repo, "scripts/lib/git.ts"),
+        readFileSync(join(import.meta.dir, "../scripts/lib/git.ts")),
+      );
       writeFileSync(join(repo, CONTRACT_DOC), "Canonical index\n");
       const component = "docs/integration-contract/wire/session.md";
       writeFileSync(join(repo, component), "Original wire contract\n");
@@ -122,11 +148,24 @@ describe("contract gate diff", () => {
       writeFileSync(join(repo, component), "Updated wire contract\n");
       git(repo, "commit", "-qam", "component only");
       expect(changedFiles(repo, base, "HEAD")).toEqual([component]);
-      for (const [prTitle, labels, exit] of [[plainTitle, [], 1], [title, [], 1], [plainTitle, ["contract"], 1], [title, ["contract"], 0]] as const) {
-        const result = Bun.spawnSync(["bun", join(repo, "scripts/check-contract-pr.ts"), base, "HEAD"], {
-          cwd: repo, env: { ...process.env, PR_TITLE: prTitle, PR_LABELS: JSON.stringify(labels) },
+      for (const [prTitle, labels, exit] of [
+        [plainTitle, [], 1],
+        [title, [], 1],
+        [plainTitle, ["contract"], 1],
+        [title, ["contract"], 0],
+      ] as const) {
+        const result = Bun.spawnSync(
+          ["bun", join(repo, "scripts/checks/check-contract-pr.ts"), base, "HEAD"],
+          {
+            cwd: repo,
+            env: { ...process.env, PR_TITLE: prTitle, PR_LABELS: JSON.stringify(labels) },
+          },
+        );
+        expect({ title: prTitle, labels, exit: result.exitCode }).toEqual({
+          title: prTitle,
+          labels,
+          exit,
         });
-        expect({ title: prTitle, labels, exit: result.exitCode }).toEqual({ title: prTitle, labels, exit });
         if (exit === 0) expect(result.stdout.toString()).toContain("Contract change");
         else expect(result.stderr.toString()).toContain("changed, but");
       }
@@ -134,14 +173,6 @@ describe("contract gate diff", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   });
-
-  function git(cwd: string, ...args: string[]): string {
-    const result = Bun.spawnSync([
-      "git", "-c", "commit.gpgsign=false", ...args,
-    ], { cwd });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
-  }
 
   test("a doc edit that also landed on the base still counts as the PR's", () => {
     // The base moves on after the PR branches, and another PR lands the same
@@ -197,8 +228,16 @@ describe("contract gate diff", () => {
 });
 
 describe("the declared base lookup (#2650)", () => {
-  const env = { PR_NUMBER: "21", GITHUB_REPOSITORY: "schlessera/brain-kit", GH_TOKEN: "offline-fixture-token", GITHUB_API_URL: "https://api.github.invalid" };
-  const pr = (ref: unknown, number = 21, repo = "schlessera/brain-kit") => ({ number, base: { ref, repo: { full_name: repo } } });
+  const env = {
+    PR_NUMBER: "21",
+    GITHUB_REPOSITORY: "schlessera/brain-kit",
+    GH_TOKEN: "offline-fixture-token",
+    GITHUB_API_URL: "https://api.github.invalid",
+  };
+  const pr = (ref: unknown, number = 21, repo = "schlessera/brain-kit") => ({
+    number,
+    base: { ref, repo: { full_name: repo } },
+  });
   /** Answers in order; records what was requested. */
   function api(...answers: (Response | Error)[]) {
     const calls: { url: string; auth: string | null }[] = [];
@@ -214,30 +253,68 @@ describe("the declared base lookup (#2650)", () => {
   let repo = "";
   beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), "contract-lookup-"));
-    for (const args of [["init", "-q", "-b", "main"], ["-c", "user.email=odysseus@example.com", "-c", "user.name=Odysseus", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "trunk"],
-      ["update-ref", "refs/remotes/origin/feat/ithaca", "HEAD"]]) {
+    for (const args of [
+      ["init", "-q", "-b", "main"],
+      [
+        "-c",
+        "user.email=odysseus@example.com",
+        "-c",
+        "user.name=Odysseus",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "trunk",
+      ],
+      ["update-ref", "refs/remotes/origin/feat/ithaca", "HEAD"],
+    ]) {
       expect(Bun.spawnSync(["git", ...args], { cwd: repo }).exitCode).toBe(0);
     }
   });
-  afterAll(() => { if (repo) rmSync(repo, { recursive: true, force: true }); });
+  afterAll(() => {
+    if (repo) rmSync(repo, { recursive: true, force: true });
+  });
 
   test("the PR object names the base, whatever the event said", async () => {
     const { fetchImpl, calls } = api(Response.json(pr("feat/ithaca")));
-    expect(await declaredBase(repo, { ...env, EVENT_BASE_REF: "main" }, fetchImpl, 0)).toBe("refs/remotes/origin/feat/ithaca");
-    expect(calls).toEqual([{ url: "https://api.github.invalid/repos/schlessera/brain-kit/pulls/21", auth: "Bearer offline-fixture-token" }]);
+    expect(await declaredBase(repo, { ...env, EVENT_BASE_REF: "main" }, fetchImpl, 0)).toBe(
+      "refs/remotes/origin/feat/ithaca",
+    );
+    expect(calls).toEqual([
+      {
+        url: "https://api.github.invalid/repos/schlessera/brain-kit/pulls/21",
+        auth: "Bearer offline-fixture-token",
+      },
+    ]);
   });
 
   test("server and network failures are retried, then fail closed", async () => {
-    const recovered = api(new Response("", { status: 502 }), new TypeError("socket closed"), Response.json(pr("feat/ithaca")));
-    expect(await declaredBase(repo, env, recovered.fetchImpl, 0)).toBe("refs/remotes/origin/feat/ithaca");
+    const recovered = api(
+      new Response("", { status: 502 }),
+      new TypeError("socket closed"),
+      Response.json(pr("feat/ithaca")),
+    );
+    expect(await declaredBase(repo, env, recovered.fetchImpl, 0)).toBe(
+      "refs/remotes/origin/feat/ithaca",
+    );
     expect(recovered.calls.length).toBe(3);
-    const down = api(new Response("", { status: 500 }), new Response("", { status: 503 }), new TypeError("socket closed"));
-    await expect(declaredBase(repo, env, down.fetchImpl, 0)).rejects.toThrow("Reading PR #21 failed after 3 attempts: socket closed");
+    const down = api(
+      new Response("", { status: 500 }),
+      new Response("", { status: 503 }),
+      new TypeError("socket closed"),
+    );
+    await expect(declaredBase(repo, env, down.fetchImpl, 0)).rejects.toThrow(
+      "Reading PR #21 failed after 3 attempts: socket closed",
+    );
   });
 
   test("a refusal is final", async () => {
     const refused = api(new Response("", { status: 403 }));
-    await expect(declaredBase(repo, env, refused.fetchImpl, 0)).rejects.toThrow("Reading PR #21 failed: HTTP 403");
+    await expect(declaredBase(repo, env, refused.fetchImpl, 0)).rejects.toThrow(
+      "Reading PR #21 failed: HTTP 403",
+    );
     expect(refused.calls.length).toBe(1);
   });
 
@@ -249,9 +326,13 @@ describe("the declared base lookup (#2650)", () => {
       [pr(null), "declares no valid base branch: null"],
       [pr("-x"), "declares no valid base branch"],
       [pr("feat/..ithaca"), "declares no valid base branch"],
-      [pr("feat/troy"), "declares base feat/troy, but the checkout has not fetched origin/feat/troy"],
+      [
+        pr("feat/troy"),
+        "declares base feat/troy, but the checkout has not fetched origin/feat/troy",
+      ],
     ] as const) {
-      const response = typeof body === "string" ? new Response(body, { status: 200 }) : Response.json(body);
+      const response =
+        typeof body === "string" ? new Response(body, { status: 200 }) : Response.json(body);
       await expect(declaredBase(repo, env, api(response).fetchImpl, 0)).rejects.toThrow(message);
     }
   });
@@ -265,7 +346,9 @@ describe("the declared base lookup (#2650)", () => {
       [{ GITHUB_API_URL: "http://api.github.invalid" }, "GITHUB_API_URL must be https"],
     ] as const) {
       const { fetchImpl, calls } = api();
-      await expect(declaredBase(repo, { ...env, ...override }, fetchImpl, 0)).rejects.toThrow(message);
+      await expect(declaredBase(repo, { ...env, ...override }, fetchImpl, 0)).rejects.toThrow(
+        message,
+      );
       expect(calls).toEqual([]);
     }
   });

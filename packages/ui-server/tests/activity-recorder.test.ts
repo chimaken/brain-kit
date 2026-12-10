@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { createTurnRecorder } from "../src/activity/recorder";
-import { createActivityStore, rowToRunRollup } from "../src/activity/store";
+import { createActivityStore, rowToRunRollup, type RunRollupDbRow } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
 
 function setup(
@@ -15,14 +15,11 @@ function setup(
     profileId?: string;
     billingMode?: "subscription" | "api";
     principalId?: string;
-  } = {}
+  } = {},
 ) {
   const db = createUiDb(":memory:");
   const store = createActivityStore(db, { writer: "test" });
-  const recorder = createTurnRecorder(
-    { store },
-    { turnId, sessionId: "sess-1", ...extra }
-  );
+  const recorder = createTurnRecorder({ store }, { turnId, sessionId: "sess-1", ...extra });
   return { db, store, recorder };
 }
 
@@ -30,19 +27,13 @@ function insertPrincipal(
   db: ReturnType<typeof createUiDb>,
   id: string,
   label: string,
-  kind: "owner" | "agent" = "owner"
+  kind: "owner" | "agent" = "owner",
 ) {
   db.query(
     `INSERT INTO principals
        (id, kind, auth_method, label, created_at, expires_at)
-     VALUES (?, ?, ?, ?, 1, ?)`
-  ).run(
-    id,
-    kind,
-    kind === "agent" ? "delegated" : "password",
-    label,
-    Number.MAX_SAFE_INTEGER
-  );
+     VALUES (?, ?, ?, ?, 1, ?)`,
+  ).run(id, kind, kind === "agent" ? "delegated" : "password", label, Number.MAX_SAFE_INTEGER);
 }
 
 describe("principal attribution", () => {
@@ -57,8 +48,10 @@ describe("principal attribution", () => {
     expect(store.getSpan("turn-actor:turn")!.principalId).toBe("principal-a");
     expect(
       rowToRunRollup(
-        db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-actor'").get()
-      )
+        db
+          .query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-actor'")
+          .get() as RunRollupDbRow,
+      ),
     ).toMatchObject({
       principalId: "principal-a",
       principalLabel: "Odysseus's laptop",
@@ -83,8 +76,10 @@ describe("principal attribution", () => {
     expect(store.snapshotRun("turn-pruned")).toBeNull();
     expect(
       rowToRunRollup(
-        db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-pruned'").get()
-      )
+        db
+          .query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-pruned'")
+          .get() as RunRollupDbRow,
+      ),
     ).toMatchObject({
       principalId: "principal-agent",
       principalLabel: "Research agent",
@@ -95,30 +90,68 @@ describe("principal attribution", () => {
 });
 
 describe("turn recorder terminal precedence", () => {
-  test.each(["error", "timeout"] as const)("an explicit %s reason overrides and clips a result failure", (outcome) => {
-    const { db, store, recorder } = setup(`turn-reason-${outcome}`);
-    try {
-      recorder.observeFrame({ type: "result", sessionId: "sess-1", outcome: "error", isError: true,
-        durationMs: 1, numTurns: 1, failure: { errorClass: "server_error", message: "Backend reason" } });
-      const reason = "Host reason ".repeat(80);
-      recorder.finish(outcome, reason);
-      const expected = reason.slice(0, 500);
-      expect(store.getSpan(`turn-reason-${outcome}:turn`)).toMatchObject({ outcome, outcomeReason: expected });
-      expect(rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(`turn-reason-${outcome}`)))
-        .toMatchObject({ outcome, failureReason: expected });
-    } finally { db.close(); }
-  });
+  test.each(["error", "timeout"] as const)(
+    "an explicit %s reason overrides and clips a result failure",
+    (outcome) => {
+      const { db, store, recorder } = setup(`turn-reason-${outcome}`);
+      try {
+        recorder.observeFrame({
+          type: "result",
+          sessionId: "sess-1",
+          outcome: "error",
+          isError: true,
+          durationMs: 1,
+          numTurns: 1,
+          failure: { errorClass: "server_error", message: "Backend reason" },
+        });
+        const reason = "Host reason ".repeat(80);
+        recorder.finish(outcome, reason);
+        const expected = reason.slice(0, 500);
+        expect(store.getSpan(`turn-reason-${outcome}:turn`)).toMatchObject({
+          outcome,
+          outcomeReason: expected,
+        });
+        expect(
+          rowToRunRollup(
+            db
+              .query("SELECT * FROM activity_run_rollups WHERE run_id = ?")
+              .get(`turn-reason-${outcome}`) as RunRollupDbRow,
+          ),
+        ).toMatchObject({ outcome, failureReason: expected });
+      } finally {
+        db.close();
+      }
+    },
+  );
 
-  test.each(["success", "cancelled"] as const)("a %s terminal outcome drops a supplied failure reason", (outcome) => {
-    const { db, store, recorder } = setup(`turn-no-reason-${outcome}`);
-    try {
-      recorder.observeFrame({ type: "result", sessionId: "sess-1", outcome, isError: false, durationMs: 1, numTurns: 1,
-        failure: { errorClass: "server_error", message: "Stale backend reason" } });
-      recorder.finish(outcome, "Stale host reason");
-      expect(store.getSpan(`turn-no-reason-${outcome}:turn`)!.outcomeReason).toBeNull();
-      expect(rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(`turn-no-reason-${outcome}`))).toMatchObject({ outcome, failureReason: null });
-    } finally { db.close(); }
-  });
+  test.each(["success", "cancelled"] as const)(
+    "a %s terminal outcome drops a supplied failure reason",
+    (outcome) => {
+      const { db, store, recorder } = setup(`turn-no-reason-${outcome}`);
+      try {
+        recorder.observeFrame({
+          type: "result",
+          sessionId: "sess-1",
+          outcome,
+          isError: false,
+          durationMs: 1,
+          numTurns: 1,
+          failure: { errorClass: "server_error", message: "Stale backend reason" },
+        });
+        recorder.finish(outcome, "Stale host reason");
+        expect(store.getSpan(`turn-no-reason-${outcome}:turn`)!.outcomeReason).toBeNull();
+        expect(
+          rowToRunRollup(
+            db
+              .query("SELECT * FROM activity_run_rollups WHERE run_id = ?")
+              .get(`turn-no-reason-${outcome}`) as RunRollupDbRow,
+          ),
+        ).toMatchObject({ outcome, failureReason: null });
+      } finally {
+        db.close();
+      }
+    },
+  );
 
   test("a max_turns error result refines finish('error') into a timeout outcome", () => {
     const { store, recorder } = setup("turn-mt");
@@ -306,7 +339,7 @@ describe("a denial the host never saw (#110)", () => {
   function startTool(
     recorder: ReturnType<typeof setup>["recorder"],
     toolUseId: string,
-    toolName = "Bash"
+    toolName = "Bash",
   ) {
     recorder.observeFrame({ type: "session_info", sessionId: "sess-1", isNew: true });
     recorder.observeFrame({
@@ -347,10 +380,10 @@ describe("a denial the host never saw (#110)", () => {
     // Write-once: the error tool_result that follows does not relabel it.
     expect(refused.store.getSpan("tool-1")!.outcome).toBe("denied");
     expect(refused.store.getSpan("tool-1")!.outcome).toBe(
-      declined.store.getSpan("tool-1")!.outcome
+      declined.store.getSpan("tool-1")!.outcome,
     );
     expect(
-      (refused.store.snapshotRun("turn-refused")?.events ?? []).map((e) => e.eventType)
+      (refused.store.snapshotRun("turn-refused")?.events ?? []).map((e) => e.eventType),
     ).toContain("approval_decision");
   });
 });
@@ -359,14 +392,35 @@ test("cleanup diagnostics remain durable after the turn finishes without changin
   const { db, store, recorder } = setup("odysseus-cleanup");
   try {
     recorder.finish("error");
-    recorder.observeActivity({ kind: "worker_cleanup", state: "retrying", bytes: 4096, turnTempBytes: 8192,
-      errorClass: "Error", message: "worker_identity_cleanup_unconfirmed" });
+    recorder.observeActivity({
+      kind: "worker_cleanup",
+      state: "retrying",
+      bytes: 4096,
+      turnTempBytes: 8192,
+      errorClass: "Error",
+      message: "worker_identity_cleanup_unconfirmed",
+    });
     await recorder.settled();
-    const events = db.query("SELECT payload FROM activity_events WHERE span_id=? AND event_type='worker_cleanup'").all("odysseus-cleanup:turn");
-    expect(JSON.stringify(events), "OWNER_CLEANUP_CAUSE_DURABLE").toContain("worker_identity_cleanup_unconfirmed");
-    recorder.observeActivity({ kind: "worker_cleanup", state: "resolved", bytes: 4096, turnTempBytes: 8192 });
+    const events = db
+      .query("SELECT payload FROM activity_events WHERE span_id=? AND event_type='worker_cleanup'")
+      .all("odysseus-cleanup:turn");
+    expect(JSON.stringify(events), "OWNER_CLEANUP_CAUSE_DURABLE").toContain(
+      "worker_identity_cleanup_unconfirmed",
+    );
+    recorder.observeActivity({
+      kind: "worker_cleanup",
+      state: "resolved",
+      bytes: 4096,
+      turnTempBytes: 8192,
+    });
     await recorder.settled();
-    expect(JSON.stringify(db.query("SELECT * FROM activity_events WHERE span_id=?").all("odysseus-cleanup:turn"))).toContain("resolved");
+    expect(
+      JSON.stringify(
+        db.query("SELECT * FROM activity_events WHERE span_id=?").all("odysseus-cleanup:turn"),
+      ),
+    ).toContain("resolved");
     expect(store.getSpan("odysseus-cleanup:turn")!.outcome).toBe("error");
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 });

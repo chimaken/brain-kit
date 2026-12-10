@@ -21,7 +21,8 @@ if (!process.env[CHILD_MARKER]) {
       proc.exited,
     ]);
     const output = `${stdout}${stderr}`;
-    if (exitCode !== 0) throw new Error(`Isolated PDF previewer tests failed (${exitCode})\n${output}`);
+    if (exitCode !== 0)
+      throw new Error(`Isolated PDF previewer tests failed (${exitCode})\n${output}`);
     // A child that registered no tests also exits 0.
     expect(output).toMatch(/\b16 pass\b/);
   });
@@ -33,7 +34,10 @@ if (!process.env[CHILD_MARKER]) {
 
   const PANEL_WIDTH = 390;
   const DPR = 3;
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => PANEL_WIDTH });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get: () => PANEL_WIDTH,
+  });
   Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: DPR });
   globalThis.ResizeObserver = class {
     observe() {}
@@ -49,7 +53,12 @@ if (!process.env[CHILD_MARKER]) {
   globalThis.IntersectionObserver = class {
     constructor(private readonly callback: IntersectionObserverCallback) {}
     observe(el: Element) {
-      registerObservation(el, (near) => this.callback([{ isIntersecting: near, target: el } as IntersectionObserverEntry], this as never));
+      registerObservation(el, (near) =>
+        this.callback(
+          [{ isIntersecting: near, target: el } as IntersectionObserverEntry],
+          this as never,
+        ),
+      );
     }
     disconnect() {}
     unobserve() {}
@@ -71,7 +80,10 @@ if (!process.env[CHILD_MARKER]) {
   let holdDraws = false;
 
   /** A pdf.js document: pages of the given sizes, in points. */
-  function fakeDoc(pages: { width: number; height: number }[], fail: { getPage?: number; render?: number } = {}) {
+  function fakeDoc(
+    pages: { width: number; height: number }[],
+    fail: { getPage?: number; render?: number } = {},
+  ) {
     const inFlight = new Set<() => void>();
     const doc = {
       numPages: pages.length,
@@ -82,9 +94,18 @@ if (!process.env[CHILD_MARKER]) {
         if (fail.getPage === n) throw new Error("Bad XRef entry");
         const size = pages[n - 1]!;
         return {
-          getViewport: ({ scale }: { scale: number }) => ({ width: size.width * scale, height: size.height * scale }),
+          getViewport: ({ scale }: { scale: number }) => ({
+            width: size.width * scale,
+            height: size.height * scale,
+          }),
           render({ canvas }: { canvas: HTMLCanvasElement }) {
-            const draw: Draw = { page: n, canvas, width: canvas.width, height: canvas.height, cancelled: false };
+            const draw: Draw = {
+              page: n,
+              canvas,
+              width: canvas.width,
+              height: canvas.height,
+              cancelled: false,
+            };
             draws.push(draw);
             let reject!: (error: unknown) => void;
             const promise = new Promise<void>((resolve, rej) => {
@@ -95,7 +116,11 @@ if (!process.env[CHILD_MARKER]) {
             const cancel = () => {
               inFlight.delete(cancel);
               draw.cancelled = true;
-              reject(Object.assign(new Error("Rendering cancelled, page " + n), { name: "RenderingCancelledException" }));
+              reject(
+                Object.assign(new Error("Rendering cancelled, page " + n), {
+                  name: "RenderingCancelledException",
+                }),
+              );
             };
             inFlight.add(cancel);
             return { promise, cancel };
@@ -126,11 +151,15 @@ if (!process.env[CHILD_MARKER]) {
   const LETTER = { width: 612, height: 792 };
   const view = (mtime = 0, path = "out/report.pdf") => (
     <BrainUiProvider root={root}>
-      <FileViewerBinary content={{ path, kind: "binary", size: 4096, mtime, mime: "application/pdf" }} />
+      <FileViewerBinary
+        content={{ path, kind: "binary", size: 4096, mtime, mime: "application/pdf" }}
+      />
     </BrainUiProvider>
   );
   const pageButton = (container: HTMLElement, n: number, total: number) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="Page ${n} of ${total}, open zoomed"]`)!;
+    container.querySelector<HTMLButtonElement>(
+      `button[aria-label="Page ${n} of ${total}, open zoomed"]`,
+    )!;
   async function setNear(el: Element, near: boolean) {
     await waitFor(() => expect(observed.has(el)).toBe(true));
     await act(async () => {
@@ -141,7 +170,11 @@ if (!process.env[CHILD_MARKER]) {
   async function opened(doc: unknown, pages: number) {
     opening = async () => doc;
     const utils = render(view());
-    await waitFor(() => expect(utils.container.querySelectorAll('button[aria-label$="open zoomed"]').length).toBe(pages));
+    await waitFor(() =>
+      expect(utils.container.querySelectorAll('button[aria-label$="open zoomed"]').length).toBe(
+        pages,
+      ),
+    );
     return utils;
   }
 
@@ -150,7 +183,9 @@ if (!process.env[CHILD_MARKER]) {
     draws = [];
     closed = [];
     observed.clear();
-    registerObservation = (el, callback) => { observed.set(el, callback); };
+    registerObservation = (el, callback) => {
+      observed.set(el, callback);
+    };
     holdDraws = false;
   });
 
@@ -179,7 +214,9 @@ if (!process.env[CHILD_MARKER]) {
 
     test("delayed observer registration still draws the target page inside its canvas budget", async () => {
       const pending = new Map<Element, (near: boolean) => void>();
-      registerObservation = (el, callback) => { pending.set(el, callback); };
+      registerObservation = (el, callback) => {
+        pending.set(el, callback);
+      };
       const { container } = await opened(fakeDoc([{ width: 612, height: 9000 }]), 1);
       const page = pageButton(container, 1, 1);
       await waitFor(() => expect(pending.has(page)).toBe(true));
@@ -244,7 +281,9 @@ if (!process.env[CHILD_MARKER]) {
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
 
-      const dialog = document.querySelector('[role="dialog"][aria-label="report.pdf, page 2 of 2"]');
+      const dialog = document.querySelector(
+        '[role="dialog"][aria-label="report.pdf, page 2 of 2"]',
+      );
       expect(dialog).not.toBeNull();
       const zoomed = draws.find((d) => dialog!.contains(d.canvas))!;
       expect(zoomed.page).toBe(2);
@@ -339,17 +378,29 @@ if (!process.env[CHILD_MARKER]) {
       }
       try {
         opening = () => new Promise((_resolve, reject) => (failOld = reject));
-        reactRoot.render(<>{view(0, "out/old.pdf")}<FailOnCommit fire={false} /></>);
+        reactRoot.render(
+          <>
+            {view(0, "out/old.pdf")}
+            <FailOnCommit fire={false} />
+          </>,
+        );
         // The old file's open has started once its opening effect ran: wait for
         // that, not for a fixed time a slow first commit can outlast (#1242).
         await waitFor(() => expect(failOld, "the old file's opening effect ran").not.toBeNull());
 
         opening = async () => fakeDoc([LETTER]);
-        reactRoot.render(<>{view(0, "out/new.pdf")}<FailOnCommit fire={true} /></>);
+        reactRoot.render(
+          <>
+            {view(0, "out/new.pdf")}
+            <FailOnCommit fire={true} />
+          </>,
+        );
         await settle();
 
         expect(container.textContent).not.toContain("Preview not available");
-        expect(container.querySelector('button[aria-label="Page 1 of 1, open zoomed"]')).not.toBeNull();
+        expect(
+          container.querySelector('button[aria-label="Page 1 of 1, open zoomed"]'),
+        ).not.toBeNull();
       } finally {
         try {
           reactRoot.unmount();

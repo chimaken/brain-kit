@@ -198,11 +198,19 @@ describe("the route", () => {
     // read starts before the first request writes the cache, and resolves only
     // after the first has finished and left the in-flight map.
     const readFile = fsPromises.readFile;
-    let reads = 0, release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
-    const spy = spyOn(fsPromises, "readFile").mockImplementation((async (...args: Parameters<typeof readFile>) => {
+    let reads = 0,
+      release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = spyOn(fsPromises, "readFile").mockImplementation((async (
+      ...args: Parameters<typeof readFile>
+    ) => {
       if (++reads !== 2) return readFile(...args);
-      const missed = readFile(...args).then(value => ({ value }), error => ({ error }));
+      const missed = readFile(...args).then(
+        (value) => ({ value }),
+        (error) => ({ error }),
+      );
       await held;
       const outcome = await missed;
       if ("error" in outcome) throw outcome.error;

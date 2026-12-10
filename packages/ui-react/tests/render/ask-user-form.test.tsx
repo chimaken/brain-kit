@@ -1,12 +1,6 @@
-import { unregisterAskUserFormDom } from "./ask-user-form-dom.js";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { registerAskUserFormDom, unregisterAskUserFormDom } from "./ask-user-form-dom.js";
+registerAskUserFormDom();
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render as renderDom } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { AskUserFormCard } from "@schlessera/brain-ui-kit";
@@ -17,18 +11,18 @@ import { BrainUiProvider } from "../../src/root-context.js";
 let root: BrainUiRoot;
 let useChatStore: BrainUiRoot["stores"]["chat"];
 let useUIStore: BrainUiRoot["stores"]["ui"];
-const render = (node: ReactNode) => renderDom(<BrainUiProvider root={root}>{node}</BrainUiProvider>);
-const handleServerMessage: BrainUiRoot["connection"]["handleServerMessage"] = (message) => root.connection.handleServerMessage(message);
-import type {
-  AskUserFormSpec,
-  AskUserFormAnswers,
-} from "@schlessera/brain-ui-sdk/protocol";
+const render = (node: ReactNode) =>
+  renderDom(<BrainUiProvider root={root}>{node}</BrainUiProvider>);
+const handleServerMessage: BrainUiRoot["connection"]["handleServerMessage"] = (message) =>
+  root.connection.handleServerMessage(message);
+import type { AskUserFormSpec, AskUserFormAnswers } from "@schlessera/brain-ui-sdk/protocol";
 afterEach(cleanup);
 afterEach(() => root.dispose());
 afterAll(unregisterAskUserFormDom);
 beforeEach(() => {
   root = createBrainUiRoot({ storage: null });
-  useChatStore = root.stores.chat; useUIStore = root.stores.ui;
+  useChatStore = root.stores.chat;
+  useUIStore = root.stores.ui;
   useChatStore.setState({
     buffers: {},
     draft: null,
@@ -82,9 +76,7 @@ function mount(form = FORM) {
       <AskUserFormExchangeCard
         requestId="form-1"
         form={form}
-        onSubmit={(_, answers, visibleNodes) =>
-          sent.push({ answers, visibleNodes })
-        }
+        onSubmit={(_, answers, visibleNodes) => sent.push({ answers, visibleNodes })}
         onCancel={noop}
       />,
     ),
@@ -102,24 +94,18 @@ describe("conditional form exchange", () => {
     fireEvent.click(game);
     expect(document.activeElement).toBe(game);
     expect(view.queryByRole("checkbox", { name: "Adventure" })).toBeNull();
-    expect(
-      view.container.querySelector("[data-form-live]")?.textContent,
-    ).toContain("2 answers set aside");
-    expect(view.container.querySelectorAll("[data-form-head]")).toHaveLength(1);
-    expect(view.container.querySelectorAll("[data-form-actions]")).toHaveLength(
-      1,
+    expect(view.container.querySelector("[data-form-live]")?.textContent).toContain(
+      "2 answers set aside",
     );
+    expect(view.container.querySelectorAll("[data-form-head]")).toHaveLength(1);
+    expect(view.container.querySelectorAll("[data-form-actions]")).toHaveLength(1);
     expect(
       view.container.querySelectorAll(
         "[data-rank-head],.bk-rank-actions,[data-list-head],[data-list-foot]",
       ),
     ).toHaveLength(0);
-    fireEvent.click(
-      view.getByRole("button", { name: "Harbor, position 2 of 2" }),
-    );
-    fireEvent.click(
-      view.getByRole("button", { name: "Voyage, position 1 of 2" }),
-    );
+    fireEvent.click(view.getByRole("button", { name: "Harbor, position 2 of 2" }));
+    fireEvent.click(view.getByRole("button", { name: "Voyage, position 1 of 2" }));
     fireEvent.click(view.getByRole("button", { name: "Submit" }));
     expect(view.sent).toEqual([
       {
@@ -136,25 +122,17 @@ describe("conditional form exchange", () => {
     fireEvent.click(view.getByRole("radio", { name: "Film" }));
     fireEvent.click(view.getByRole("checkbox", { name: "Adventure" }));
     fireEvent.click(view.getByRole("radio", { name: "Walk" }));
-    expect(
-      view.getByRole("button", { name: "1 left to answer" }),
-    ).toBeDefined();
+    expect(view.getByRole("button", { name: "1 left to answer" })).toBeDefined();
     fireEvent.click(view.getByRole("button", { name: /Undo/ }));
-    expect(
-      view.getByRole("radio", { name: "Film" }).getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(
-      view
-        .getByRole("checkbox", { name: "Adventure" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(view.getByRole("radio", { name: "Film" }).getAttribute("aria-checked")).toBe("true");
+    expect(view.getByRole("checkbox", { name: "Adventure" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
     fireEvent.click(view.getByRole("radio", { name: "Game" }));
     fireEvent.click(view.getByRole("radio", { name: "Film" }));
-    expect(
-      view
-        .getByRole("checkbox", { name: "Adventure" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(view.getByRole("checkbox", { name: "Adventure" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
     expect(view.queryByRole("button", { name: /Undo/ })).toBeNull();
   });
   test("required gaps are announced and marked, then a picked rank blocks Submit with feedback", () => {
@@ -162,24 +140,18 @@ describe("conditional form exchange", () => {
     fireEvent.click(view.getByRole("button", { name: "1 left to answer" }));
     expect(view.sent).toHaveLength(0);
     expect(
-      view.container
-        .querySelector('[data-form-node="activity"]')
-        ?.getAttribute("aria-invalid"),
+      view.container.querySelector('[data-form-node="activity"]')?.getAttribute("aria-invalid"),
     ).toBe("true");
-    expect(document.activeElement).toBe(
-      view.getByRole("radio", { name: "Film" }),
-    );
+    expect(document.activeElement).toBe(view.getByRole("radio", { name: "Film" }));
     fireEvent.click(view.getByRole("radio", { name: "Game" }));
-    fireEvent.click(
-      view.getByRole("button", { name: "Voyage, position 1 of 2" }),
-    );
+    fireEvent.click(view.getByRole("button", { name: "Voyage, position 1 of 2" }));
     const submit = view.getByRole("button", { name: "Finish moving Voyage" });
     expect(submit.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(submit);
     expect(view.sent).toHaveLength(0);
-    expect(
-      view.container.querySelector("[data-form-live]")?.textContent,
-    ).toContain("Finish moving Voyage");
+    expect(view.container.querySelector("[data-form-live]")?.textContent).toContain(
+      "Finish moving Voyage",
+    );
     fireEvent.click(view.getByRole("button", { name: "Cancel" }));
     fireEvent.click(view.getByRole("button", { name: "Submit" }));
     expect(view.sent[0]?.answers.games).toEqual({
@@ -190,10 +162,7 @@ describe("conditional form exchange", () => {
   test("Other matching a label never reveals, and optional empty text is skipped", () => {
     const view = mount({
       ...FORM,
-      nodes: [
-        ...FORM.nodes,
-        { id: "note", kind: "text", prompt: "Any notes?", required: false },
-      ],
+      nodes: [...FORM.nodes, { id: "note", kind: "text", prompt: "Any notes?", required: false }],
     });
     fireEvent.click(view.getByRole("radio", { name: /Other/ }));
     fireEvent.input(view.getByRole("textbox", { name: /Other answer/ }), {
@@ -224,9 +193,7 @@ describe("conditional form exchange", () => {
       ],
     });
     fireEvent.click(view.getByRole("radio", { name: "Keep, A" }));
-    expect(
-      view.getByRole("button", { name: "2 left to answer" }),
-    ).toBeDefined();
+    expect(view.getByRole("button", { name: "2 left to answer" })).toBeDefined();
     fireEvent.click(view.getByRole("radio", { name: "Pass, B" }));
     fireEvent.input(view.getByRole("textbox", { name: "Why?" }), {
       target: { value: "  Good fit  " },
@@ -266,9 +233,7 @@ describe("conditional form exchange", () => {
       }),
     );
     const message = useChatStore.getState().buffers.s!.messages[0]!;
-    expect(message.askUserExchanges?.[0]?.formAnswers).not.toHaveProperty(
-      "genres",
-    );
+    expect(message.askUserExchanges?.[0]?.formAnswers).not.toHaveProperty("genres");
     const view = render(
       <MessageBubble
         message={message}
@@ -278,9 +243,7 @@ describe("conditional form exchange", () => {
         onAskUserCancel={noop}
       />,
     );
-    expect(
-      view.container.querySelector('[data-state="answered"]'),
-    ).not.toBeNull();
+    expect(view.container.querySelector('[data-state="answered"]')).not.toBeNull();
     expect(view.container.textContent).toContain("1. Harbor");
     expect(view.container.textContent).not.toContain("Adventure");
     expect(view.queryByRole("button", { name: "Submit" })).toBeNull();
@@ -296,14 +259,10 @@ describe("form path records", () => {
         answers={{ activity: { value: "Walk" } }}
       />,
     );
-    const path = view.container.querySelector(
-      '[data-form-node="distance"] > .bk-form-path',
-    )!;
+    const path = view.container.querySelector('[data-form-node="distance"] > .bk-form-path')!;
     expect(path.textContent).toBe("Evening › Walk");
     fireEvent.click(view.getByRole("button", { name: "Go to Evening" }));
-    expect(document.activeElement).toBe(
-      view.getByRole("radio", { name: "Walk" }),
-    );
+    expect(document.activeElement).toBe(view.getByRole("radio", { name: "Walk" }));
   });
   test("single chains omit questions, and ranking retains five entries before its own disclosure", () => {
     const items = Array.from({ length: 8 }, (_, i) => ({
@@ -380,20 +339,11 @@ describe("form path records", () => {
       required: false,
     }));
     const view = render(
-      <AskUserFormCard
-        state="answered"
-        question="Notes"
-        nodes={nodes}
-        answers={{ t0: "First" }}
-      />,
+      <AskUserFormCard state="answered" question="Notes" nodes={nodes} answers={{ t0: "First" }} />,
     );
-    expect(view.container.querySelectorAll("[data-form-answer]")).toHaveLength(
-      4,
-    );
+    expect(view.container.querySelectorAll("[data-form-answer]")).toHaveLength(4);
     expect(view.container.textContent).toContain("Recollection 2 — skipped");
     fireEvent.click(view.getByRole("button", { name: "4 more answers" }));
-    expect(view.container.querySelectorAll("[data-form-answer]")).toHaveLength(
-      8,
-    );
+    expect(view.container.querySelectorAll("[data-form-answer]")).toHaveLength(8);
   });
 });

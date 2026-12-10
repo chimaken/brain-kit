@@ -32,7 +32,9 @@ import { buildSystemPromptAppend } from "../src/server/system-prompt";
 describe("the contract list is the single source", () => {
   test("the auto-allow posture excludes policy review and retains contract order", () => {
     expect(BRIDGE_TOOL_POSTURE.names).toEqual(
-      BRIDGE_TOOL_CONTRACTS.filter(contract => contract !== PROPOSE_POLICY_CHANGE_CONTRACT).map(contract => contract.name) as never
+      BRIDGE_TOOL_CONTRACTS.filter((contract) => contract !== PROPOSE_POLICY_CHANGE_CONTRACT).map(
+        (contract) => contract.name,
+      ) as never,
     );
   });
 
@@ -59,21 +61,27 @@ describe("the contract list is the single source", () => {
         mask: REQUEST_IMAGE_MASK_CONTRACT.name,
         markup: REQUEST_IMAGE_MARKUP_CONTRACT.name,
         activity: QUERY_ACTIVITY_CONTRACT.name,
-        inboxList: "inbox_list", inboxGet: "inbox_get", inboxAdd: "inbox_add", resolveAction: "resolve_action", completeShare: "complete_share",
+        inboxList: "inbox_list",
+        inboxGet: "inbox_get",
+        inboxAdd: "inbox_add",
+        resolveAction: "resolve_action",
+        completeShare: "complete_share",
         block: SHOW_BLOCK_CONTRACT.name,
         turnTemp: TURN_TEMP_CONTRACT.name,
         referenceSource: REFERENCE_SOURCE_CONTRACT.name,
         referenceWorktree: REFERENCE_WORKTREE_CONTRACT.name,
         referenceRead: REFERENCE_READ_CONTRACT.name,
-        computeHealth: "brain_compute_health", computePlan: "brain_compute_plan", computeRun: "brain_compute_run",
-        computeStatus: "brain_compute_status", computeCancel: "brain_compute_cancel", computeCollect: "brain_compute_collect",
+        computeHealth: "brain_compute_health",
+        computePlan: "brain_compute_plan",
+        computeRun: "brain_compute_run",
+        computeStatus: "brain_compute_status",
+        computeCancel: "brain_compute_cancel",
+        computeCollect: "brain_compute_collect",
       },
     });
     for (const contract of BRIDGE_TOOL_CONTRACTS) {
       const declared =
-        contract === ASK_USER_CONTRACT
-          ? visibleToolName(contract.name, "claude")
-          : contract.name;
+        contract === ASK_USER_CONTRACT ? visibleToolName(contract.name, "claude") : contract.name;
       expect(prompt).toContain(contract.brief(declared));
     }
   });
@@ -92,11 +100,11 @@ describe("the contract list is the single source", () => {
 
   test("toolBriefLines keeps contract order and skips the undeclared", () => {
     const lines = toolBriefLines(BRIDGE_TOOL_CONTRACTS, (contract) =>
-      contract === QUERY_ACTIVITY_CONTRACT ? false : contract.name
+      contract === QUERY_ACTIVITY_CONTRACT ? false : contract.name,
     );
     expect(lines).toEqual([
       PROPOSE_POLICY_CHANGE_CONTRACT.brief(PROPOSE_POLICY_CHANGE_CONTRACT.name),
-      ...INBOX_TOOL_CONTRACTS.map(contract => contract.brief(contract.name)),
+      ...INBOX_TOOL_CONTRACTS.map((contract) => contract.brief(contract.name)),
       ASK_USER_CONTRACT.brief(ASK_USER_CONTRACT.name),
       ASK_USER_LIST_CONTRACT.brief(ASK_USER_LIST_CONTRACT.name),
       ASK_USER_RANK_CONTRACT.brief(ASK_USER_RANK_CONTRACT.name),
@@ -109,7 +117,7 @@ describe("the contract list is the single source", () => {
       REFERENCE_SOURCE_CONTRACT.brief(REFERENCE_SOURCE_CONTRACT.name),
       REFERENCE_WORKTREE_CONTRACT.brief(REFERENCE_WORKTREE_CONTRACT.name),
       REFERENCE_READ_CONTRACT.brief(REFERENCE_READ_CONTRACT.name),
-      ...COMPUTE_TOOL_CONTRACTS.map(contract => contract.brief(contract.name)),
+      ...COMPUTE_TOOL_CONTRACTS.map((contract) => contract.brief(contract.name)),
     ]);
   });
 });
@@ -126,9 +134,7 @@ describe("show_block", () => {
     // on drift, not evidence that the lines earn their place. Measured on the
     // name the Claude backend actually sends: the MCP prefix is fifteen of
     // those characters.
-    const brief = SHOW_BLOCK_CONTRACT.brief(
-      visibleToolName(SHOW_BLOCK_CONTRACT.name, "claude")
-    );
+    const brief = SHOW_BLOCK_CONTRACT.brief(visibleToolName(SHOW_BLOCK_CONTRACT.name, "claude"));
     // The naming check goes FIRST on purpose. It was below the budgets, and a
     // change that both dropped a kind and lengthened the brief tripped the
     // character budget first — so "the brief stopped naming `contact`" got
@@ -171,8 +177,12 @@ describe("show_block", () => {
   test("suggestions are called before the closing sentence, so a turn never ends on the call (#3519)", () => {
     // Ending on the call leaves the final response without text; the Claude CLI
     // then nudges for visible output and the model writes the answer again.
-    const line = SHOW_BLOCK_CONTRACT.description.split("\n").find(item => item.startsWith("suggestions:"))!;
-    expect(line, "SUGGESTIONS_BEFORE_FINAL_SENTENCE").toContain("Call it at most once, before the answer's final sentence");
+    const line = SHOW_BLOCK_CONTRACT.description
+      .split("\n")
+      .find((item) => item.startsWith("suggestions:"))!;
+    expect(line, "SUGGESTIONS_BEFORE_FINAL_SENTENCE").toContain(
+      "Call it at most once, before the answer's final sentence",
+    );
     expect(line).toContain("drawn under the finished answer wherever you call it");
     expect(line).not.toContain("Call it last");
   });
@@ -185,7 +195,11 @@ describe("show_block", () => {
       block: { kind: "suggestions", items: [one] },
     });
     expect(
-      parse({ kind: "suggestions", label: "Ask next", items: [one, { label: "What did Circe say?", icon: "ask" }] })
+      parse({
+        kind: "suggestions",
+        label: "Ask next",
+        items: [one, { label: "What did Circe say?", icon: "ask" }],
+      }),
     ).not.toBeNull();
     // Trimmed before the bounds apply, so padding cannot smuggle a short one in.
     expect(parse({ kind: "suggestions", items: [{ label: "  Hi?  " }] })).toBeNull();
@@ -235,23 +249,21 @@ describe("show_block", () => {
       rows: [{ label: "Days at sea", cells: ["0", { v: "4", tone: "red" as const }] }],
       footnote: "Home costs nothing to reach.",
     };
-    expect(
-      parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify({ block }))
-    ).toEqual({ block });
+    expect(parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify({ block }))).toEqual({ block });
     expect(
       parseToolPayload(
         SHOW_BLOCK_CONTRACT,
-        JSON.stringify({ block: { kind: "comparison", columns: [], rows: [] } })
-      )
+        JSON.stringify({ block: { kind: "comparison", columns: [], rows: [] } }),
+      ),
     ).toBeNull();
     expect(
       parseToolPayload(
         SHOW_BLOCK_CONTRACT,
-        JSON.stringify({ block: { kind: "trend", values: [1, 2], tone: "pink" } })
-      )
+        JSON.stringify({ block: { kind: "trend", values: [1, 2], tone: "pink" } }),
+      ),
     ).toBeNull();
     expect(
-      parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify({ block: { kind: "chart" } }))
+      parseToolPayload(SHOW_BLOCK_CONTRACT, JSON.stringify({ block: { kind: "chart" } })),
     ).toBeNull();
   });
 });
@@ -264,9 +276,7 @@ describe("names the model sees", () => {
 
   test("a contract resolves from either adapter's name", () => {
     expect(bridgeContractForToolName("ask_user")).toBe(ASK_USER_CONTRACT);
-    expect(bridgeContractForToolName("mcp__brain-ui__ask_user")).toBe(
-      ASK_USER_CONTRACT
-    );
+    expect(bridgeContractForToolName("mcp__brain-ui__ask_user")).toBe(ASK_USER_CONTRACT);
     expect(bridgeContractForToolName("Bash")).toBeUndefined();
   });
 });
@@ -285,7 +295,7 @@ describe("input JSON Schema", () => {
 
   test("a bare input schema converts identically to its contract", () => {
     expect(toolInputJsonSchema(ASK_USER_CONTRACT.input)).toEqual(
-      toolInputJsonSchema(ASK_USER_CONTRACT)
+      toolInputJsonSchema(ASK_USER_CONTRACT),
     );
   });
 });
@@ -299,30 +309,26 @@ describe("parseToolPayload degrades instead of throwing", () => {
   };
 
   test("valid JSON parses to the payload", () => {
-    expect(
-      parseToolPayload(GET_CURRENT_LOCATION_CONTRACT, JSON.stringify(fix))
-    ).toEqual(fix);
+    expect(parseToolPayload(GET_CURRENT_LOCATION_CONTRACT, JSON.stringify(fix))).toEqual(fix);
   });
 
   test("unknown keys survive, because a newer server may add them", () => {
     const parsed = parseToolPayload(
       GET_CURRENT_LOCATION_CONTRACT,
-      JSON.stringify({ ...fix, altitudeMeters: 12 })
+      JSON.stringify({ ...fix, altitudeMeters: 12 }),
     );
     expect(parsed).toMatchObject({ ...fix, altitudeMeters: 12 });
   });
 
   test("prose, an absent output, an empty string and a wrong shape give null", () => {
-    expect(
-      parseToolPayload(GET_CURRENT_LOCATION_CONTRACT, "Mask written to x.png.")
-    ).toBeNull();
+    expect(parseToolPayload(GET_CURRENT_LOCATION_CONTRACT, "Mask written to x.png.")).toBeNull();
     expect(parseToolPayload(GET_CURRENT_LOCATION_CONTRACT, undefined)).toBeNull();
     expect(parseToolPayload(GET_CURRENT_LOCATION_CONTRACT, "   ")).toBeNull();
     expect(
       parseToolPayload(
         GET_CURRENT_LOCATION_CONTRACT,
-        JSON.stringify({ ...fix, latitude: "38.36" })
-      )
+        JSON.stringify({ ...fix, latitude: "38.36" }),
+      ),
     ).toBeNull();
     // A payload that is valid for a DIFFERENT contract is still null here.
     expect(
@@ -333,8 +339,8 @@ describe("parseToolPayload degrades instead of throwing", () => {
           imagePath: "a.png",
           bytes: 3,
           note: "x",
-        })
-      )
+        }),
+      ),
     ).toBeNull();
   });
 
@@ -342,8 +348,8 @@ describe("parseToolPayload degrades instead of throwing", () => {
     expect(
       parseToolPayload(
         REQUEST_IMAGE_MASK_CONTRACT,
-        "The host does not support request_image_mask in this session."
-      )
+        "The host does not support request_image_mask in this session.",
+      ),
     ).toBeNull();
   });
 
@@ -363,8 +369,6 @@ describe("parseToolPayload degrades instead of throwing", () => {
       answers: { Port: "Ithaca" },
       annotations: { Port: { notes: "asked twice" } },
     };
-    expect(
-      parseToolPayload(ASK_USER_CONTRACT, JSON.stringify(payload))
-    ).toEqual(payload);
+    expect(parseToolPayload(ASK_USER_CONTRACT, JSON.stringify(payload))).toEqual(payload);
   });
 });

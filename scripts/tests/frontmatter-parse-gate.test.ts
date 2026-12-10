@@ -1,5 +1,5 @@
 /**
- * The frontmatter-parse gate (scripts/check-frontmatter-parse.ts, #142):
+ * The frontmatter-parse gate (scripts/checks/check-frontmatter-parse.ts, #142):
  * gray-matter is loaded only by its designated files, and there only through
  * calls that always pass a literal options object.
  */
@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
-import { FENCE_ALLOWED, scanSource, scanTree } from "../check-frontmatter-parse";
+import { FENCE_ALLOWED, scanSource, scanTree } from "../checks/check-frontmatter-parse";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const OTHER = "packages/core/src/lib/indexer/parse.ts";
@@ -34,7 +34,13 @@ describe("rule 1: gray-matter is loaded only by its designated files", () => {
       'import engines from "gray-matter/lib/engines";',
       'type File = import("gray-matter").GrayMatterFile<string>;',
     ]) {
-      for (const file of [OTHER, "packages/core/tests/x.test.ts", "scripts/x.ts", "tests/x.test.ts", "packages/x/src/a.js"]) {
+      for (const file of [
+        OTHER,
+        "packages/core/tests/x.test.ts",
+        "scripts/x.ts",
+        "tests/x.test.ts",
+        "packages/x/src/a.js",
+      ]) {
         expect({ load, file, rules: rules(file, load) }).toEqual({ load, file, rules: [1] });
       }
     }
@@ -49,12 +55,16 @@ describe("rule 1: gray-matter is loaded only by its designated files", () => {
       "packages/common/src/lib/frontmatter-parse.ts",
       "packages/common/tests/other.test.ts",
     ]) {
-      expect({ file, rules: rules(file, 'import matter from "gray-matter";') }).toEqual({ file, rules: [1] });
+      expect({ file, rules: rules(file, 'import matter from "gray-matter";') }).toEqual({
+        file,
+        rules: [1],
+      });
     }
   });
 
   test("mentions in comments and strings, and the helper import, pass", () => {
-    const text = '// gray-matter caches\nconst s = "gray-matter";\n' +
+    const text =
+      '// gray-matter caches\nconst s = "gray-matter";\n' +
       'import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";\nparseFrontmatter(raw);\n';
     expect(scanSource(OTHER, text)).toEqual([]);
   });
@@ -144,7 +154,7 @@ describe("rule 3: fences are found by frontmatterBlock (#2507)", () => {
       'if (line === "---") end();',
       'const cell = "---";',
       'if (raw.startsWith("--")) x();',
-      'if (raw.startsWith(prefix)) x();',
+      "if (raw.startsWith(prefix)) x();",
       "const re = /a^---/;",
       '// raw.startsWith("---")',
     ]) {
@@ -159,12 +169,17 @@ describe("rule 3: fences are found by frontmatterBlock (#2507)", () => {
     const planted = "const OPEN = /^---\\n/;";
     expect(rules("packages/common/src/frontmatter-block.ts", planted)).toEqual([]);
     expect(rules(SERIALIZER, planted)).toEqual([]);
-    for (const file of ["packages/common/src/other.ts", "packages/core/src/lib/frontmatter-block.ts", "packages/common/src/lib/frontmatter-block.ts"]) {
+    for (const file of [
+      "packages/common/src/other.ts",
+      "packages/core/src/lib/frontmatter-block.ts",
+      "packages/common/src/lib/frontmatter-block.ts",
+    ]) {
       expect({ file, rules: rules(file, planted) }).toEqual({ file, rules: [3] });
     }
     for (const entry of FENCE_ALLOWED) expect(entry.reason.length).toBeGreaterThan(20);
     // The policy review splitter left the list once it moved onto frontmatterBlock (#2507).
-    const splitter = "const match = /^(?:\\uFEFF)?---[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n(?:---|\\.\\.\\.)[ \\t]*(?:\\r?\\n|$)/.exec(text);";
+    const splitter =
+      "const match = /^(?:\\uFEFF)?---[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n(?:---|\\.\\.\\.)[ \\t]*(?:\\r?\\n|$)/.exec(text);";
     expect(rules("packages/ui-server/src/brain/policy-proposal.ts", splitter)).toEqual([3]);
   });
 
@@ -173,10 +188,18 @@ describe("rule 3: fences are found by frontmatterBlock (#2507)", () => {
     const root = mkdtempSync(join(tmpdir(), "frontmatter-gate-"));
     try {
       mkdirSync(join(root, "packages/core/src/lib"), { recursive: true });
-      writeFileSync(join(root, "packages/core/src/lib/planted.ts"), 'export const x = 1;\nconst OPEN = /^---\\n/;\n');
+      writeFileSync(
+        join(root, "packages/core/src/lib/planted.ts"),
+        "export const x = 1;\nconst OPEN = /^---\\n/;\n",
+      );
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-frontmatter-parse.ts"), root],
-        stdout: "pipe", stderr: "pipe",
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-frontmatter-parse.ts"),
+          root,
+        ],
+        stdout: "pipe",
+        stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);
       expect(child.stderr.toString()).toContain("packages/core/src/lib/planted.ts:2:14: [rule 3]");
@@ -191,9 +214,12 @@ describe("the tree", () => {
     const root = mkdtempSync(join(tmpdir(), "frontmatter-gate-"));
     const dirty = 'const heading = "Odysseus";\nimport matter from "gray-matter";\n';
     const files = [
-      "packages/core/src/nested/a.ts", "packages/core/tests/a.tsx",
-      "packages/core/scripts/a.js", "scripts/nested/a.mjs",
-      "tests/nested/a.cjs", "experiments/nested/a.ts",
+      "packages/core/src/nested/a.ts",
+      "packages/core/tests/a.tsx",
+      "packages/core/scripts/a.js",
+      "scripts/nested/a.mjs",
+      "tests/nested/a.cjs",
+      "experiments/nested/a.ts",
     ];
     const write = (file: string, text: string) => {
       mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -203,15 +229,27 @@ describe("the tree", () => {
       for (const file of files) write(file, dirty);
       write(HELPER, 'import matter from "gray-matter";\nmatter(input, {});\n');
       write("packages/core/src/clean.ts", 'export const hero = "Odysseus";');
-      for (const file of ["packages/core/src/dist/a.ts", "tests/node_modules/a.ts",
-        "docs/a.ts", "packages/core/src/a.md"]) write(file, dirty);
+      for (const file of [
+        "packages/core/src/dist/a.ts",
+        "tests/node_modules/a.ts",
+        "docs/a.ts",
+        "packages/core/src/a.md",
+      ])
+        write(file, dirty);
       const findings = scanTree(root);
-      expect(findings.map(({ file, line, column, rule }) => ({ file, line, column, rule })))
-        .toEqual([...files].sort().map(file => ({ file, line: 2, column: 1, rule: 1 })));
-      for (const finding of findings) expect(finding.message).toContain("gray-matter loaded outside");
+      expect(
+        findings.map(({ file, line, column, rule }) => ({ file, line, column, rule })),
+      ).toEqual([...files].sort().map((file) => ({ file, line: 2, column: 1, rule: 1 })));
+      for (const finding of findings)
+        expect(finding.message).toContain("gray-matter loaded outside");
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-frontmatter-parse.ts"), root],
-        stdout: "pipe", stderr: "pipe",
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-frontmatter-parse.ts"),
+          root,
+        ],
+        stdout: "pipe",
+        stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);
       expect(child.stderr.toString()).toContain("packages/core/src/nested/a.ts:2:1: [rule 1]");

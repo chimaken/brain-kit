@@ -22,9 +22,17 @@ async function framePoint(ctx: Ctx) {
   const viewport = await frame.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   const scaleX = bounds.width / viewport.width;
   const scaleY = bounds.height / viewport.height;
-  return ({ x, y, id = 0 }: { x: number; y: number; id?: number }) => ({ x: x * scaleX + bounds.x, y: y * scaleY + bounds.y, id, radiusX: 2, radiusY: 2 });
+  return ({ x, y, id = 0 }: { x: number; y: number; id?: number }) => ({
+    x: x * scaleX + bounds.x,
+    y: y * scaleY + bounds.y,
+    id,
+    radiusX: 2,
+    radiusY: 2,
+  });
 }
-export const rankTouch: BrowserCommand<["touchStart" | "touchMove" | "touchEnd" | "touchCancel", { x: number; y: number; id?: number }[]]> = async (ctx, type, points) => {
+export const rankTouch: BrowserCommand<
+  ["touchStart" | "touchMove" | "touchEnd" | "touchCancel", { x: number; y: number; id?: number }[]]
+> = async (ctx, type, points) => {
   const state = await touchState(ctx);
   if (type === "touchCancel" && !state.active) return;
   const map = await framePoint(ctx);
@@ -40,7 +48,10 @@ export const rankTap: BrowserCommand<[{ x: number; y: number }]> = async (ctx, p
   const state = await touchState(ctx);
   const map = await framePoint(ctx);
   state.active = true;
-  await state.session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [map(point)] });
+  await state.session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [map(point)],
+  });
   await state.session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   state.active = false;
 };

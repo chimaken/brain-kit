@@ -23,6 +23,7 @@ export interface OwnerPolicyJournal {
     metadata: {
       sessionId: null;
       actor: "user";
+      principalId?: string | null;
       model: null;
       profile: "strict";
       policyHash: string | null;
@@ -158,6 +159,7 @@ export function createOwnerPolicyReviews(options: OwnerPolicyReviewOptions) {
             {
               sessionId: null,
               actor: "user",
+              principalId,
               model: null,
               profile: "strict",
               policyHash: review.baseHash,

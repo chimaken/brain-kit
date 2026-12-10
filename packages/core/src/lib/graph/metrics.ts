@@ -26,7 +26,7 @@ export function seededRng(seed: number): () => number {
   };
 }
 
-export interface GraphMetrics {
+interface GraphMetrics {
   /** Keyed by document id. */
   byNode: Map<number, NodeMetrics>;
   /** community id → member document ids, ascending. */
@@ -69,7 +69,7 @@ export function computeMetrics(graph: Graph): GraphMetrics {
   connectedComponents(graph).forEach((members, index) => {
     rawComponents.set(
       index,
-      members.map((key) => Number(key))
+      members.map((key) => Number(key)),
     );
   });
   const components = renumberByStableOrder(rawComponents);

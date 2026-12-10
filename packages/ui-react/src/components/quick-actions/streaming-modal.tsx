@@ -3,7 +3,11 @@ import { useState, useEffect, useRef } from "react";
 import { SlidePanel } from "../layout/slide-panel.js";
 import { linkifyPaths } from "../chat/brain-markdown.js";
 import { StreamingOutput, type StreamState } from "./streaming-output.js";
-import { isSyncPolicyReviewFrame, SyncPolicyReview, type SyncPolicyReviewFrame } from "./sync-policy-review.js";
+import {
+  isSyncPolicyReviewFrame,
+  SyncPolicyReview,
+  type SyncPolicyReviewFrame,
+} from "./sync-policy-review.js";
 
 /**
  * The container (S6) for a streamed backend job: the request, the SSE reader
@@ -25,24 +29,38 @@ export function StreamingPanel({
   method?: string;
 }) {
   const root = useBrainUiRoot();
-  const [state, setState] = useState<StreamState>("idle");
+  const [state, setState] = useState<StreamState>(() => (open ? "running" : "idle"));
   const [lines, setLines] = useState<string[]>([]);
   /** A sync's incoming policy review (#4256), shown below the log once the stream offers one. */
   const [policyReview, setPolicyReview] = useState<SyncPolicyReviewFrame | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-
+  const [runKey, setRunKey] = useState({ open, endpoint, method, root });
+  if (
+    open &&
+    (!runKey.open ||
+      runKey.endpoint !== endpoint ||
+      runKey.method !== method ||
+      runKey.root !== root)
+  ) {
+    setRunKey({ open, endpoint, method, root });
     setState("running");
     setLines([]);
     setPolicyReview(null);
+  } else if (!open && runKey.open) {
+    setRunKey({ open, endpoint, method, root });
+  }
+
+  useEffect(() => {
+    if (!open) return;
 
     let disposed = false;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const controller = new AbortController();
-    const cancelReader = () => { void reader?.cancel().catch(() => {}); };
+    const cancelReader = () => {
+      void reader?.cancel().catch(() => {});
+    };
     controller.signal.addEventListener("abort", cancelReader);
     controllerRef.current = controller;
 
@@ -62,7 +80,8 @@ export function StreamingPanel({
           const body = await res.json().catch(() => null);
           if (disposed || controller.signal.aborted) return;
           setState("error");
-          const message = typeof body?.error === "string" ? body.error : `HTTP ${res.status}: ${res.statusText}`;
+          const message =
+            typeof body?.error === "string" ? body.error : `HTTP ${res.status}: ${res.statusText}`;
           if (!controller.signal.aborted) setLines((l) => [...l, message]);
           return;
         }
@@ -82,15 +101,17 @@ export function StreamingPanel({
           buffer = events.pop() || "";
 
           for (const event of events) {
-            const dataLine = event
-              .split("\n")
-              .find((l) => l.startsWith("data: "));
+            const dataLine = event.split("\n").find((l) => l.startsWith("data: "));
             if (!dataLine) continue;
 
             try {
               const data = JSON.parse(dataLine.slice(6));
               if (isSyncPolicyReviewFrame(data)) {
-                setPolicyReview({ turn_id: data.turn_id, request_id: data.request_id, review: data.review });
+                setPolicyReview({
+                  turn_id: data.turn_id,
+                  request_id: data.request_id,
+                  review: data.review,
+                });
                 continue;
               }
               if (data.text !== undefined) {
@@ -98,9 +119,17 @@ export function StreamingPanel({
               }
               if (data.type === "done") {
                 finished = true;
-                setState(data.success ? "success" : data.reason === "policy_review" ? "waiting" : "error");
+                setState(
+                  data.success ? "success" : data.reason === "policy_review" ? "waiting" : "error",
+                );
               }
-            } catch {}
+            } catch (error) {
+              // One unreadable frame is skipped, not fatal: the stream goes on, and the console says so (#5264).
+              console.warn(
+                "[quick-actions] Skipped a progress frame that could not be read:",
+                error,
+              );
+            }
           }
         }
 
@@ -157,7 +186,14 @@ export function StreamingPanel({
           setLines((lines) => [...lines, "Cancelled."]);
         }}
         onClose={onClose}
-        after={policyReview && <SyncPolicyReview key={`${policyReview.turn_id}:${policyReview.request_id}`} frame={policyReview} />}
+        after={
+          policyReview && (
+            <SyncPolicyReview
+              key={`${policyReview.turn_id}:${policyReview.request_id}`}
+              frame={policyReview}
+            />
+          )
+        }
       />
     </SlidePanel>
   );

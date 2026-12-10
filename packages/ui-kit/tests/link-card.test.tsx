@@ -31,7 +31,11 @@ describe("LinkPreviewCard: destination", () => {
     const open = anchors[0]!;
     expect(open.getAttribute("href")).toBe(URL_);
     expect(open.getAttribute("target")).toBe("_blank");
-    expect(open.getAttribute("rel")!.split(" ").sort()).toEqual(["nofollow", "noopener", "noreferrer"]);
+    expect(open.getAttribute("rel")!.split(" ").sort()).toEqual([
+      "nofollow",
+      "noopener",
+      "noreferrer",
+    ]);
     expect(open.getAttribute("referrerpolicy")).toBe("no-referrer");
     // The disclosure shows exactly the string the anchor navigates to.
     expect(doc.querySelector("[data-link-full]")!.textContent).toBe(open.getAttribute("href")!);
@@ -47,12 +51,19 @@ describe("LinkPreviewCard: destination", () => {
     expect(doc.querySelector("[data-link-host]")!.textContent).toBe("account-check.example");
     expect(doc.body.textContent).not.toContain("bank.example ");
     expect(doc.body.textContent).not.toContain("verified by");
-    expect(doc.querySelector("section")!.getAttribute("aria-label")).toBe("Link to account-check.example");
-    expect(doc.querySelector("a")!.getAttribute("aria-label")).toBe("Open account-check.example in a new tab");
+    expect(doc.querySelector("section")!.getAttribute("aria-label")).toBe(
+      "Link to account-check.example",
+    );
+    expect(doc.querySelector("a")!.getAttribute("aria-label")).toBe(
+      "Open account-check.example in a new tab",
+    );
   });
 
   test("the host is first, whole, and split into its labels with the dots kept", () => {
-    const doc = draw({ url: "https://records.harbour-master.ithaca.gov.example:8443/archive", title: "t" });
+    const doc = draw({
+      url: "https://records.harbour-master.ithaca.gov.example:8443/archive",
+      title: "t",
+    });
     const host = doc.querySelector("[data-link-host]")!;
     expect(host.textContent).toBe("records.harbour-master.ithaca.gov.example:8443");
     expect([...host.children].map((label) => label.textContent)).toEqual([
@@ -72,7 +83,7 @@ describe("LinkPreviewCard: destination", () => {
     const line = (props: Parameters<typeof LinkPreviewCard>[0]) =>
       draw(props).querySelector("[data-link-attribution]")?.textContent;
     expect(line({ url: URL_, title: "T", description: "D" })).toBe(
-      "Title and summary by the brain · page not opened or checked"
+      "Title and summary by the brain · page not opened or checked",
     );
     expect(line({ url: URL_, title: "T" })).toBe("Title by the brain · page not opened or checked");
     expect(line({ url: URL_ })).toBe("Link shown by the brain · page not opened or checked");
@@ -89,7 +100,11 @@ describe("LinkPreviewCard: destination", () => {
   });
 
   test("18. the model's words render literally: no markdown, no HTML, no autolink", () => {
-    const doc = draw({ url: URL_, title: "**bold** <img src=x>", description: "see https://bank.example" });
+    const doc = draw({
+      url: URL_,
+      title: "**bold** <img src=x>",
+      description: "see https://bank.example",
+    });
     expect(doc.querySelector("img")).toBeNull();
     expect(doc.querySelector("strong")).toBeNull();
     expect(doc.body.textContent).toContain("**bold** <img src=x>");
@@ -97,12 +112,16 @@ describe("LinkPreviewCard: destination", () => {
   });
 
   test("notes: the decoded name, an IP literal, plain http", () => {
-    const notes = (url: string) => [...draw({ url }).querySelectorAll("[data-link-note]")].map((n) => n.textContent);
+    const notes = (url: string) =>
+      [...draw({ url }).querySelectorAll("[data-link-note]")].map((n) => n.textContent);
     expect(notes("https://bücher.example/")).toEqual(["reads as bücher.example"]);
-    expect(draw({ url: "https://bücher.example/" }).querySelector("[data-link-host]")!.textContent).toBe(
-      "xn--bcher-kva.example"
-    );
-    expect(notes("http://10.0.0.1:8080/")).toEqual(["IP address · no name", "not encrypted (http)"]);
+    expect(
+      draw({ url: "https://bücher.example/" }).querySelector("[data-link-host]")!.textContent,
+    ).toBe("xn--bcher-kva.example");
+    expect(notes("http://10.0.0.1:8080/")).toEqual([
+      "IP address · no name",
+      "not encrypted (http)",
+    ]);
     expect(notes(URL_)).toEqual([]);
   });
 
@@ -117,7 +136,10 @@ describe("LinkPreviewCard: destination", () => {
     const buttons = (props: Parameters<typeof LinkPreviewCard>[0]) =>
       [...draw(props).querySelectorAll("button")].map((b) => b.textContent);
     expect(buttons({ url: URL_, expanded: true })).toEqual(["Full address"]);
-    expect(buttons({ url: URL_, expanded: true, onCopy: () => undefined })).toEqual(["Full address", "Copy"]);
+    expect(buttons({ url: URL_, expanded: true, onCopy: () => undefined })).toEqual([
+      "Full address",
+      "Copy",
+    ]);
     expect(buttons({ url: URL_, onCopy: () => undefined })).toEqual(["Full address"]);
   });
 
@@ -134,7 +156,11 @@ describe("LinkPreviewCard: destination", () => {
 
 describe("LinkPreviewCard: withheld", () => {
   test("17. a refused address draws no anchor, no link role, no Open and no Copy", () => {
-    for (const url of ["javascript:alert(1)", "https://odysseus:nobody@drive.example/roster", "/tides"]) {
+    for (const url of [
+      "javascript:alert(1)",
+      "https://odysseus:nobody@drive.example/roster",
+      "/tides",
+    ]) {
       const doc = draw({ url, title: "Crew roster", expanded: true, onCopy: () => undefined });
       expect(doc.querySelector("section")!.getAttribute("aria-label")).toBe("Link withheld");
       expect(doc.querySelector("a")).toBeNull();
@@ -146,7 +172,11 @@ describe("LinkPreviewCard: withheld", () => {
   });
 
   test("it says why, keeps the claimed title with its attribution, and shows what was sent as redacted text", () => {
-    const doc = draw({ url: "https://odysseus:nobody@drive.example/roster", title: "Crew roster", expanded: true });
+    const doc = draw({
+      url: "https://odysseus:nobody@drive.example/roster",
+      title: "Crew roster",
+      expanded: true,
+    });
     const section = doc.querySelector("section")!;
     const reason = doc.getElementById(section.getAttribute("aria-describedby")!)!;
     expect(reason.textContent).toBe("the address carries a sign-in name or password");

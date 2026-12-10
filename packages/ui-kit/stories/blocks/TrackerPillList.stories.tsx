@@ -30,13 +30,16 @@ const meta = preview.meta({
  */
 export const Mixed = meta.story({
   play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByRole("link", { name: "Open pull request ithaca/hall 21 on github.com, merged" })).toHaveAttribute(
-      "href",
-      "https://github.com/ithaca/hall/pull/21"
-    );
-    await expect(canvas.getByRole("link", { name: "Open tracker.ogygia-shipyard.example, opened" })).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("link", { name: "Open pull request ithaca/hall 21 on github.com, merged" }),
+    ).toHaveAttribute("href", "https://github.com/ithaca/hall/pull/21");
+    await expect(
+      canvas.getByRole("link", { name: "Open tracker.ogygia-shipyard.example, opened" }),
+    ).toBeInTheDocument();
     await expect(canvas.getAllByRole("link")).toHaveLength(4);
-    await expect(canvas.getByText("1 address withheld: the address carries a sign-in name or password.")).toBeInTheDocument();
+    await expect(
+      canvas.getByText("1 address withheld: the address carries a sign-in name or password."),
+    ).toBeInTheDocument();
     for (const pill of canvasElement.querySelectorAll<HTMLElement>("[data-tracker-pill]")) {
       await expect(pill.getBoundingClientRect().height).toBe(36);
     }
@@ -53,7 +56,9 @@ export const MixedWide = Mixed.extend({ parameters: wide });
 export const EveryAction = meta.story({
   args: { events: trackerEveryAction, expanded: true },
   play: async ({ canvasElement }) => {
-    const actions = [...canvasElement.querySelectorAll("[data-tracker-action]")].map((el) => el.textContent);
+    const actions = [...canvasElement.querySelectorAll("[data-tracker-action]")].map(
+      (el) => el.textContent,
+    );
     await expect(actions).toEqual([
       "opened",
       "closed completed",
@@ -77,7 +82,9 @@ export const Withheld = meta.story({
     await expect(canvas.getAllByRole("link")).toHaveLength(1);
     await userEvent.tab();
     await expect(document.activeElement).toBe(canvas.getByRole("link"));
-    await expect(canvasElement.querySelector("[data-tracker-withheld] [data-tracker-open]")).toBeNull();
+    await expect(
+      canvasElement.querySelector("[data-tracker-withheld] [data-tracker-open]"),
+    ).toBeNull();
   },
 });
 
@@ -97,7 +104,9 @@ export const Twenty = meta.story({
     await expect(more).toHaveAttribute("aria-expanded", "true");
     await expect(canvasElement.querySelectorAll("[data-tracker-pill]")).toHaveLength(20);
     await userEvent.tab();
-    await expect(document.activeElement).toBe(canvasElement.querySelectorAll("[data-tracker-pill]")[5]);
+    await expect(document.activeElement).toBe(
+      canvasElement.querySelectorAll("[data-tracker-pill]")[5],
+    );
     await expect(overflowing(canvasElement)).toEqual([]);
   },
 });
@@ -114,7 +123,9 @@ export const Longest = meta.story({
   play: async ({ canvasElement }) => {
     const pill = canvasElement.querySelector<HTMLElement>("[data-tracker-pill]")!;
     await expect(pill.getBoundingClientRect().height).toBe(36);
-    for (const part of pill.querySelectorAll<HTMLElement>("[data-tracker-action], [data-tracker-number]")) {
+    for (const part of pill.querySelectorAll<HTMLElement>(
+      "[data-tracker-action], [data-tracker-number]",
+    )) {
       await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
     }
     await expect(overflowing(canvasElement)).toEqual([]);
@@ -126,7 +137,9 @@ export const LongHost = meta.story({
   args: { events: [trackerLongHost] },
   play: async ({ canvasElement }) => {
     const host = canvasElement.querySelector<HTMLElement>("[data-tracker-host]")!;
-    await expect(host.textContent).toBe("issues.records.harbour-master.palace-of-odysseus.ithaca.gov.example");
+    await expect(host.textContent).toBe(
+      "issues.records.harbour-master.palace-of-odysseus.ithaca.gov.example",
+    );
     await expect(overflowing(canvasElement)).toEqual([]);
   },
 });

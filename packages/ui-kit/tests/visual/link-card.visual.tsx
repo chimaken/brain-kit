@@ -65,9 +65,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
 
 /** Anything in the card that could load a resource by being rendered. */
 function loaders(el: HTMLElement): string[] {
-  const found = [...el.querySelectorAll("img, picture, source, video, audio, iframe, object, embed, link, script, [srcset]")].map(
-    (node) => node.outerHTML.slice(0, 80)
-  );
+  const found = [
+    ...el.querySelectorAll(
+      "img, picture, source, video, audio, iframe, object, embed, link, script, [srcset]",
+    ),
+  ].map((node) => node.outerHTML.slice(0, 80));
   for (const node of el.querySelectorAll<HTMLElement>("*")) {
     const bg = getComputedStyle(node).backgroundImage;
     if (bg.includes("url(")) found.push(`background ${bg.slice(0, 80)}`);
@@ -98,7 +100,6 @@ describe("LinkPreviewCard link mode: the network", () => {
     await userEvent.click(el.querySelector<HTMLElement>("[data-link-full]")!);
     await settle();
 
-
     expect(el.querySelector("[data-link-full]")!.textContent).toBe(URL_);
     expect(loaders(el)).toEqual([]);
     expect(await outbound()).toEqual([]);
@@ -107,7 +108,11 @@ describe("LinkPreviewCard link mode: the network", () => {
 
   test("a withheld card requests nothing either", async () => {
     await commands.startRequestLog();
-    const el = mount({ url: `https://odysseus:nobody@${HOST}/roster`, title: "Crew roster", expanded: true });
+    const el = mount({
+      url: `https://odysseus:nobody@${HOST}/roster`,
+      title: "Crew roster",
+      expanded: true,
+    });
     await settle();
     expect(el.querySelector("[data-link-card]")!.getAttribute("data-link-card")).toBe("withheld");
     expect(loaders(el)).toEqual([]);
@@ -120,6 +125,9 @@ describe("LinkPreviewCard link mode: the network", () => {
     await userEvent.click(el.querySelector("a")!);
     await settle();
     const seen = await outbound();
-    expect(seen.filter((url) => url.includes(HOST)), "the destination request is logged").not.toEqual([]);
+    expect(
+      seen.filter((url) => url.includes(HOST)),
+      "the destination request is logged",
+    ).not.toEqual([]);
   });
 });

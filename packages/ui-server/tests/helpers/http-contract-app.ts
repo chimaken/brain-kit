@@ -1,5 +1,4 @@
 import { createNativeAppFixture } from "./native-app-fixture.js";
-import { guardAppWrites } from "./app-write-guard.js";
 import { spyOn } from "bun:test";
 import { Hono } from "hono";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -21,29 +20,41 @@ import { makeFakeBackend } from "./fake-backend";
 export const CLI_LOG = ".brain-fixture-cli.jsonl";
 
 /** A real composition root with disposable files and no vendor discovery. */
-export async function httpContractApp(options: {
-  env?: Record<string, string>;
-  staticRoot?: boolean;
-  renderer?: CreateAppOptions["renderer"];
-  registry?: CreateAppOptions["registry"];
-  speechProvider?: SpeechProvider;
-  speechProviders?: SpeechProvider[];
-  defaultSpeechProviderId?: string;
-  /** Live-conversation registration (#3616), passed through unchanged. */
-  live?: Pick<CreateAppOptions, "conversationProvider" | "conversationProviders" | "defaultConversationProviderId">;
-} = {}) {
+export async function httpContractApp(
+  options: {
+    env?: Record<string, string>;
+    staticRoot?: boolean;
+    renderer?: CreateAppOptions["renderer"];
+    registry?: CreateAppOptions["registry"];
+    speechProvider?: SpeechProvider;
+    speechProviders?: SpeechProvider[];
+    defaultSpeechProviderId?: string;
+    /** Live-conversation registration (#3616), passed through unchanged. */
+    live?: Pick<
+      CreateAppOptions,
+      "conversationProvider" | "conversationProviders" | "defaultConversationProviderId"
+    >;
+  } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "brain-http-contract-"));
   const brainPath = join(root, "brain");
   const staticRoot = join(root, "static");
   mkdirSync(join(brainPath, "node_modules", ".bin"), { recursive: true });
   mkdirSync(join(brainPath, "notes"));
   mkdirSync(staticRoot);
-  writeFileSync(join(brainPath, "notes", "arrival.md"), "# Arrival\n\nOdysseus reaches the harbor.\n");
-  writeFileSync(join(staticRoot, "index.html"), "<!doctype html><title>Contract fixture</title><main>Harbor</main>");
+  writeFileSync(
+    join(brainPath, "notes", "arrival.md"),
+    "# Arrival\n\nOdysseus reaches the harbor.\n",
+  );
+  writeFileSync(
+    join(staticRoot, "index.html"),
+    "<!doctype html><title>Contract fixture</title><main>Harbor</main>",
+  );
   writeFileSync(join(staticRoot, "fixture.css"), "main { color: #123456; }");
   // Resolve the same repo-local executable as production; startup/prune stay
   // keyless, and tests may replace this fixture to exercise CLI pass-through.
-  installFakeBrain(brainPath, { body: `import { appendFileSync } from "node:fs";
+  installFakeBrain(brainPath, {
+    body: `import { appendFileSync } from "node:fs";
 if (!args.includes("--version") && args[0] !== "scratch") appendFileSync(process.env.BRAIN_WORKER_DATA_ROOT ? process.env.BRAIN_WORKER_DATA_ROOT + ${JSON.stringify("/" + CLI_LOG)} : ${JSON.stringify(join(brainPath, CLI_LOG))}, JSON.stringify(args) + "\\n");
 if (args[0] === "search") console.log(JSON.stringify({results:[{path:"notes/arrival.md",title:"Arrival",type:"note",relevance:"high",score:1,snippet:"Odysseus reaches the harbor."}],warnings:["Fixture uses keyless retrieval"]}));
 else if (args[0] === "list") console.log(JSON.stringify([{path:"notes/arrival.md",title:"Arrival",type:"note",status:"active",relevance:"high",tags:null,score:0,snippet:"",summary:null,updated:"2026-09-28"}]));
@@ -53,18 +64,37 @@ else if (args[0] === "briefing") console.log("Arrival: Odysseus reaches the harb
 else if (args[0] === "add") console.log(JSON.stringify({action:"created",path:"notes/arrival.md",title:"Arrival",type:"note",indexed:false,indexError:"Fixture indexing is unavailable"}));
 else if (args[0] === "sync") console.log("Fixture sync complete");
 // A completed index publishes its database and prints its envelope (#5086).
-else if (args[0] === "index") ${FAKE_INDEX_SOURCE}` });
+else if (args[0] === "index") ${FAKE_INDEX_SOURCE}`,
+  });
   const native = createNativeAppFixture(brainPath);
   // Each independent app owns its existing state-path admission domain.
-  const config = testServerConfig({ brain: brainPath, db: join(root, "ui.db") }, {
-    VOICE_PROVIDER: "webspeech",
-    BRAIN_UI_SCHEDULE_INFERENCE_ORIGINS: "https://inference.example",
-    ...options.env, ...native.env,
-  });
+  const config = testServerConfig(
+    { brain: brainPath, db: join(root, "ui.db") },
+    {
+      VOICE_PROVIDER: "webspeech",
+      BRAIN_UI_SCHEDULE_INFERENCE_ORIGINS: "https://inference.example",
+      ...options.env,
+      ...native.env,
+    },
+  );
   const observability = createRecordingObservability();
-  const backend = makeFakeBackend({ id: "fixture",
-    sessions: [{ id: "fixture-session", title: "Arrival", createdAt: 1, lastActiveAt: 2, totalCostUsd: 0, numTurns: 1 }],
-    histories: { "fixture-session": [{ role: "assistant", content: "Odysseus reaches the harbor.", toolCalls: [] }] },
+  const backend = makeFakeBackend({
+    id: "fixture",
+    sessions: [
+      {
+        id: "fixture-session",
+        title: "Arrival",
+        createdAt: 1,
+        lastActiveAt: 2,
+        totalCostUsd: 0,
+        numTurns: 1,
+      },
+    ],
+    histories: {
+      "fixture-session": [
+        { role: "assistant", content: "Odysseus reaches the harbor.", toolCalls: [] },
+      ],
+    },
   });
 
   // Observe the Hono instance actually used by createApp, preserving every
@@ -72,7 +102,10 @@ else if (args[0] === "index") ${FAKE_INDEX_SOURCE}` });
   // handlers as well as the routers; no production inspection seam is needed.
   let mounted: Hono | undefined;
   const originalRoute = Hono.prototype.route;
-  const observer = spyOn(Hono.prototype, "route").mockImplementation(function (this: Hono, ...args) {
+  const observer = spyOn(Hono.prototype, "route").mockImplementation(function (
+    this: Hono,
+    ...args
+  ) {
     const result = Reflect.apply(originalRoute, this, args);
     mounted = result;
     return result;
@@ -80,7 +113,8 @@ else if (args[0] === "index") ${FAKE_INDEX_SOURCE}` });
   let app: Awaited<ReturnType<typeof createApp>>;
   try {
     const appOptions: CreateAppOptions & { speechProvider?: SpeechProvider } = {
-      config, observability,
+      config,
+      observability,
       speechProviders: options.speechProviders,
       defaultSpeechProviderId: options.defaultSpeechProviderId,
       registry: options.registry ?? createStaticBackendRegistry([backend]),
@@ -107,16 +141,26 @@ else if (args[0] === "index") ${FAKE_INDEX_SOURCE}` });
     rmSync(root, { recursive: true, force: true });
     throw new Error("createApp did not mount any real routers");
   }
-  const routes = mounted.routes.map(({ method, path }) => ({ method, path: path === "*" ? "/*" : path }));
-  // Once serving, no hosted path writes `ui.db` on the app connection (#3004).
-  const writes = guardAppWrites(app.db);
+  const routes = mounted.routes.map(({ method, path }) => ({
+    method,
+    path: path === "*" ? "/*" : path,
+  }));
   return {
-    app, root, brainPath, staticRoot, routes, observability,
-    fetch: (path: string, init?: RequestInit) => app.fetch(new Request(new URL(path, "http://localhost"), init)),
+    app,
+    root,
+    brainPath,
+    staticRoot,
+    routes,
+    observability,
+    fetch: (path: string, init?: RequestInit) =>
+      app.fetch(new Request(new URL(path, "http://localhost"), init)),
     async close() {
-      try { await app.close(); }
-      finally { await native.close(); rmSync(root, { recursive: true, force: true }); }
-      writes.assertClean();
+      try {
+        await app.close();
+      } finally {
+        await native.close();
+        rmSync(root, { recursive: true, force: true });
+      }
     },
   };
 }

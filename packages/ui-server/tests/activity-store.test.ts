@@ -14,6 +14,7 @@ import { createTurnLifecycle } from "../src/activity/turn-lifecycle.js";
 import {
   createActivityStore,
   rowToRunRollup,
+  type RunRollupDbRow,
   type ActivityStore,
   type RollupPricing,
 } from "../src/activity/store.js";
@@ -203,8 +204,14 @@ describe("activity store: rollups and retention", () => {
     const { store, db } = freshStore();
     try {
       startTurn(store);
-      store.startSpan({ spanId: "failed-tool", runId: "run-1", parentSpanId: "run-1-root",
-        name: "execute_tool Bash", kind: "tool", origin: "session" });
+      store.startSpan({
+        spanId: "failed-tool",
+        runId: "run-1",
+        parentSpanId: "run-1-root",
+        name: "execute_tool Bash",
+        kind: "tool",
+        origin: "session",
+      });
       store.endSpan("failed-tool", { outcome: "error", reason: "loom ledger unavailable" });
       store.endSpan("run-1-root", { outcome: "success" });
       store.rollupRun("run-1");
@@ -212,12 +219,16 @@ describe("activity store: rollups and retention", () => {
       const summary = runActivityQuery(db, store, { scope: "recent" });
       expect(summary).toMatchObject({ finished: [{ failureReason: null }] });
       // A pre-fix persisted rollup is repaired by the ordinary upsert, without migration.
-      db.query("UPDATE activity_run_rollups SET failure_reason = ? WHERE run_id = ?")
-        .run("loom ledger unavailable", "run-1");
+      db.query("UPDATE activity_run_rollups SET failure_reason = ? WHERE run_id = ?").run(
+        "loom ledger unavailable",
+        "run-1",
+      );
       store.rollupRun("run-1");
       expect(store.runRollup!("run-1")!.failureReason).toBeNull();
       expect(store.getSpan("failed-tool")!.outcomeReason).toBe("loom ledger unavailable");
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   for (const outcome of ["error", "timeout", "interrupted"] as const) {
@@ -225,13 +236,21 @@ describe("activity store: rollups and retention", () => {
       const { store, db } = freshStore();
       try {
         startTurn(store);
-        store.startSpan({ spanId: "failed-tool", runId: "run-1", parentSpanId: "run-1-root",
-          name: "execute_tool Bash", kind: "tool", origin: "session" });
+        store.startSpan({
+          spanId: "failed-tool",
+          runId: "run-1",
+          parentSpanId: "run-1-root",
+          name: "execute_tool Bash",
+          kind: "tool",
+          origin: "session",
+        });
         store.endSpan("failed-tool", { outcome: "timeout", reason: "loom ledger unavailable" });
         store.endSpan("run-1-root", { outcome });
         store.rollupRun("run-1");
         expect(store.runRollup!("run-1")!.failureReason).toBe("loom ledger unavailable");
-      } finally { db.close(); }
+      } finally {
+        db.close();
+      }
     });
   }
 
@@ -242,7 +261,9 @@ describe("activity store: rollups and retention", () => {
       store.endSpan("run-1-root", { outcome: "interrupted" });
       store.rollupRun("run-1");
       expect(store.runRollup!("run-1")!.failureReason).toBe("interrupted");
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("rollup aggregates root-span usage only and survives pruning", () => {
@@ -309,19 +330,32 @@ describe("activity store: rollups and retention", () => {
     // An eligible old rollup with an open child exercises the pruning guard.
     // A fresh root with no rollup is excluded before that guard can run.
     store.startSpan({
-      spanId: "live-run-root", runId: "live-run", name: "cron sync",
-      kind: "cron", origin: "cron", startedAt: old,
+      spanId: "live-run-root",
+      runId: "live-run",
+      name: "cron sync",
+      kind: "cron",
+      origin: "cron",
+      startedAt: old,
     });
     store.endSpan("live-run-root", { outcome: "success", endedAt: old + 60_000 });
     store.startSpan({
-      spanId: "live-child", runId: "live-run", parentSpanId: "live-run-root",
-      name: "execute_tool Read", kind: "tool", origin: "cron", startedAt: old + 1_000,
+      spanId: "live-child",
+      runId: "live-run",
+      parentSpanId: "live-run-root",
+      name: "execute_tool Read",
+      kind: "tool",
+      origin: "cron",
+      startedAt: old + 1_000,
     });
     store.rollupRun("live-run");
     expect(store.getSpan("live-child")!.outcome).toBeNull();
 
     // Digest floor far in the past (digest broken) — only the ceiling prunes.
-    const res = store.prune({ digestFloorAt: 0, detailRetentionMs: 0, hardCeilingMs: 90 * 24 * 60 * 60 * 1000 });
+    const res = store.prune({
+      digestFloorAt: 0,
+      detailRetentionMs: 0,
+      hardCeilingMs: 90 * 24 * 60 * 60 * 1000,
+    });
     expect(store.snapshotRun("live-run")).not.toBeNull();
     expect(res.runsPruned).toBe(1);
     const rollup = db
@@ -358,12 +392,22 @@ describe("activity store: detail retention window", () => {
 
     // Covered by the morning digest (floor is ahead of the run) — but only
     // five days old, inside the default window: retained.
-    let res = store.prune({ digestFloorAt: NOW, detailRetentionMs: WEEK, hardCeilingMs: CEILING, now: NOW });
+    let res = store.prune({
+      digestFloorAt: NOW,
+      detailRetentionMs: WEEK,
+      hardCeilingMs: CEILING,
+      now: NOW,
+    });
     expect(res.runsPruned).toBe(0);
     expect(store.snapshotRun("nightly")).not.toBeNull();
 
     // Day 8: past the window, still covered — pruned, only the rollup remains.
-    res = store.prune({ digestFloorAt: NOW, detailRetentionMs: WEEK, hardCeilingMs: CEILING, now: NOW + 3 * DAY });
+    res = store.prune({
+      digestFloorAt: NOW,
+      detailRetentionMs: WEEK,
+      hardCeilingMs: CEILING,
+      now: NOW + 3 * DAY,
+    });
     expect(res.runsPruned).toBe(1);
     expect(store.snapshotRun("nightly")).toBeNull();
   });
@@ -371,7 +415,12 @@ describe("activity store: detail retention window", () => {
   test("covered and older than the window prunes in one pass", () => {
     const { store, db } = freshStore();
     seedEnded(store, "stale", NOW - 10 * DAY);
-    const res = store.prune({ digestFloorAt: NOW, detailRetentionMs: WEEK, hardCeilingMs: CEILING, now: NOW });
+    const res = store.prune({
+      digestFloorAt: NOW,
+      detailRetentionMs: WEEK,
+      hardCeilingMs: CEILING,
+      now: NOW,
+    });
     expect(res.runsPruned).toBe(1);
     const rollup = db
       .query("SELECT * FROM activity_run_rollups WHERE run_id = 'stale'")
@@ -416,7 +465,12 @@ describe("activity store: detail retention window", () => {
   test("window 0 reproduces the old floor-only behavior", () => {
     const { store } = freshStore();
     seedEnded(store, "fresh", NOW - 60 * 60 * 1000);
-    const res = store.prune({ digestFloorAt: NOW, detailRetentionMs: 0, hardCeilingMs: CEILING, now: NOW });
+    const res = store.prune({
+      digestFloorAt: NOW,
+      detailRetentionMs: 0,
+      hardCeilingMs: CEILING,
+      now: NOW,
+    });
     expect(res.runsPruned).toBe(1);
     expect(store.snapshotRun("fresh")).toBeNull();
   });
@@ -486,7 +540,7 @@ describe("activity store: effective cost (migration 010)", () => {
       costUsd?: number;
       /** Verbatim `brain.pricing_route` attr — a bad value is a real case. */
       route?: unknown;
-    } = {}
+    } = {},
   ) {
     store.startSpan({
       spanId: `${runId}-root`,
@@ -704,7 +758,7 @@ describe("activity store: effective cost (migration 010)", () => {
   /** A pricing double keyed by route, recording every route it was asked for. */
   function routedPricing(
     byRoute: Record<string, Record<string, Partial<PricingRates>>>,
-    asked: Array<PricingRoute | undefined> = []
+    asked: Array<PricingRoute | undefined> = [],
   ): RollupPricing & { asked: Array<PricingRoute | undefined> } {
     return {
       asked,
@@ -885,14 +939,23 @@ describe("activity store: effective cost (migration 010)", () => {
   test("a NULL effective slot is never filled under a flipped recorded classification", () => {
     const { db, store } = pricedStore({});
     try {
-      store.startSpan({ spanId: "cron-1-root", runId: "cron-1", name: "cron sync", kind: "cron", origin: "cron", attrs: { "brain.billing_mode": "api" } });
+      store.startSpan({
+        spanId: "cron-1-root",
+        runId: "cron-1",
+        name: "cron sync",
+        kind: "cron",
+        origin: "cron",
+        attrs: { "brain.billing_mode": "api" },
+      });
       store.rollupRun("cron-1");
       const first = rollupOf(db, "cron-1");
       expect(first.billing_mode).toBe("api");
       expect(first.effective_cost_usd).toBeNull();
       // New valid evidence contradicts the frozen classification. It cannot
       // fill an API row's unknown effective cost with a subscription zero.
-      expect(store.patchSpan("cron-1-root", { attrs: { "brain.billing_mode": "subscription" } })).toBe(true);
+      expect(
+        store.patchSpan("cron-1-root", { attrs: { "brain.billing_mode": "subscription" } }),
+      ).toBe(true);
       store.rollupRun("cron-1");
       expect(rollupOf(db, "cron-1")).toEqual(first);
     } finally {
@@ -930,12 +993,12 @@ describe("activity store: effective cost (migration 010)", () => {
       `INSERT INTO activity_run_rollups
          (run_id, origin, name, job_name, started_at, ended_at, outcome,
           duration_ms, span_count, input_tokens, output_tokens, cost_usd, detail_pruned)
-       VALUES ('pre', 'cron', 'cron sync', 'sync', 1, 2, 'success', 1, 1, 10, 5, 0.5, 0)`
+       VALUES ('pre', 'cron', 'cron sync', 'sync', 1, 2, 'success', 1, 1, 10, 5, 0.5, 0)`,
     ).run();
     db.query(
       `INSERT INTO activity_spans
          (span_id, run_id, name, kind, origin, started_at, writer)
-       VALUES ('pre-root', 'pre', 'invoke_agent', 'turn', 'session', 1, 'old-server')`
+       VALUES ('pre-root', 'pre', 'invoke_agent', 'turn', 'session', 1, 'old-server')`,
     ).run();
     // A `*.journal.sql` migration changes only the attached journal file
     // (#2789), which this UI-database replay does not open.
@@ -946,7 +1009,7 @@ describe("activity store: effective cost (migration 010)", () => {
     }
 
     const mapped = rowToRunRollup(
-      db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'pre'").get()
+      db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'pre'").get() as RunRollupDbRow,
     );
     expect(mapped.effectiveCostUsd).toBeNull();
     expect(mapped.billingMode).toBeNull();
@@ -959,15 +1022,20 @@ describe("activity store: effective cost (migration 010)", () => {
 
     // The CHECKs reject wrong non-NULL values at the door...
     expect(() =>
-      db.query("UPDATE activity_run_rollups SET billing_mode = 'free' WHERE run_id = 'pre'").run()
+      db.query("UPDATE activity_run_rollups SET billing_mode = 'free' WHERE run_id = 'pre'").run(),
     ).toThrow();
     expect(() =>
-      db.query("UPDATE activity_run_rollups SET pricing_estimate = 2 WHERE run_id = 'pre'").run()
+      db.query("UPDATE activity_run_rollups SET pricing_estimate = 2 WHERE run_id = 'pre'").run(),
     ).toThrow();
     db.close();
 
     // ...and a value that got written around them degrades to null on read.
-    expect(rowToRunRollup({ run_id: "x", billing_mode: "free" }).billingMode).toBeNull();
+    expect(
+      rowToRunRollup({
+        run_id: "x",
+        billing_mode: "free",
+      } as Partial<RunRollupDbRow> as RunRollupDbRow).billingMode,
+    ).toBeNull();
   });
 
   /** Seed one finished cron run with per-child usage and roll it up. */
@@ -975,7 +1043,7 @@ describe("activity store: effective cost (migration 010)", () => {
     store: ActivityStore,
     runId: string,
     children: Array<{ model?: string; inputTokens?: number; outputTokens?: number }>,
-    opts: { billing?: unknown; runtime?: string; costUsd?: number } = {}
+    opts: { billing?: unknown; runtime?: string; costUsd?: number } = {},
   ) {
     store.startSpan({
       spanId: `${runId}-root`,
@@ -1028,37 +1096,55 @@ describe("activity store: effective cost (migration 010)", () => {
         test(`${origin} missing/invalid recorded billing stays unknown with ${credentials.label} (${billing ?? "missing"})`, () => {
           const { db, store } = pricedStore({ m: { input: 1e-6, output: 2e-6 } });
           try {
-            withEnv({ CLAUDE_CODE_OAUTH_TOKEN: credentials.oauth, ANTHROPIC_API_KEY: credentials.key }, () => {
-              for (const runtime of ["claude", "pi", "other-runner"]) {
-                const runId = `${origin}-${runtime}`;
-                if (origin === "cron") {
-                  cronRun(store, runId, [
-                    { model: "m", inputTokens: 1_000, outputTokens: 100 },
-                    { model: "m", inputTokens: 2_000 },
-                  ], { billing, runtime });
-                } else {
-                  sessionRun(store, runId, {
-                    billing, runtime, perModel: { m: { inputTokens: 3_000, outputTokens: 100 } },
-                  });
-                }
-                const r = rollupOf(db, runId);
-                // Assert the classification first: the old fallback fails here,
-                // rather than letting a different pricing error mask it.
-                expect(r.billing_mode).toBeNull();
-                expect(r.effective_cost_usd).toBeNull();
-                expect(r.pricing_estimate).toBeNull();
-                expect(r.cost_usd).toBeCloseTo(0.0032, 12);
-                const snapshot = store.snapshotRun(runId)!;
-                const tokenSpans = snapshot.spans.filter(span => (span.usage.inputTokens ?? 0) > 0);
-                if (origin === "cron") expect(tokenSpans).toHaveLength(2);
-                else expect(snapshot.spans[0]!.attrs["gen_ai.usage.per_model"]).toEqual({ m: { inputTokens: 3_000, outputTokens: 100 } });
+            withEnv(
+              { CLAUDE_CODE_OAUTH_TOKEN: credentials.oauth, ANTHROPIC_API_KEY: credentials.key },
+              () => {
+                for (const runtime of ["claude", "pi", "other-runner"]) {
+                  const runId = `${origin}-${runtime}`;
+                  if (origin === "cron") {
+                    cronRun(
+                      store,
+                      runId,
+                      [
+                        { model: "m", inputTokens: 1_000, outputTokens: 100 },
+                        { model: "m", inputTokens: 2_000 },
+                      ],
+                      { billing, runtime },
+                    );
+                  } else {
+                    sessionRun(store, runId, {
+                      billing,
+                      runtime,
+                      perModel: { m: { inputTokens: 3_000, outputTokens: 100 } },
+                    });
+                  }
+                  const r = rollupOf(db, runId);
+                  // Assert the classification first: the old fallback fails here,
+                  // rather than letting a different pricing error mask it.
+                  expect(r.billing_mode).toBeNull();
+                  expect(r.effective_cost_usd).toBeNull();
+                  expect(r.pricing_estimate).toBeNull();
+                  expect(r.cost_usd).toBeCloseTo(0.0032, 12);
+                  const snapshot = store.snapshotRun(runId)!;
+                  const tokenSpans = snapshot.spans.filter(
+                    (span) => (span.usage.inputTokens ?? 0) > 0,
+                  );
+                  if (origin === "cron") expect(tokenSpans).toHaveLength(2);
+                  else
+                    expect(snapshot.spans[0]!.attrs["gen_ai.usage.per_model"]).toEqual({
+                      m: { inputTokens: 3_000, outputTokens: 100 },
+                    });
 
-                // Changing server credentials before a later sweep proves no
-                // classification can be invented after the initial rollup.
-                withEnv({ CLAUDE_CODE_OAUTH_TOKEN: "different-oauth", ANTHROPIC_API_KEY: undefined }, () => store.rollupRun(runId));
-                expect(rollupOf(db, runId)).toEqual(r);
-              }
-            });
+                  // Changing server credentials before a later sweep proves no
+                  // classification can be invented after the initial rollup.
+                  withEnv(
+                    { CLAUDE_CODE_OAUTH_TOKEN: "different-oauth", ANTHROPIC_API_KEY: undefined },
+                    () => store.rollupRun(runId),
+                  );
+                  expect(rollupOf(db, runId)).toEqual(r);
+                }
+              },
+            );
           } finally {
             db.close();
           }
@@ -1069,25 +1155,40 @@ describe("activity store: effective cost (migration 010)", () => {
     test(`explicit cron/session billing preserves subscription zero and API pricing with ${credentials.label}`, () => {
       const { db, store } = pricedStore({ m: { input: 1e-6, output: 2e-6, estimate: true } });
       try {
-        withEnv({ CLAUDE_CODE_OAUTH_TOKEN: credentials.oauth, ANTHROPIC_API_KEY: credentials.key }, () => {
-          for (const billing of ["subscription", "api"] as const) {
-            cronRun(store, billing, [
-              { model: "m", inputTokens: 1_000, outputTokens: 100 },
-              { model: "m", inputTokens: 2_000 },
-            ], { billing });
-            const r = rollupOf(db, billing);
-            expect(r.billing_mode).toBe(billing);
-            expect(r.effective_cost_usd).toBeCloseTo(billing === "api" ? 0.0032 : 0, 12);
-            expect(r.pricing_estimate).toBe(billing === "api" ? 1 : 0);
-            expect(r.cost_usd).toBeCloseTo(0.0032, 12);
-            expect(store.snapshotRun(billing)!.spans.filter(span => (span.usage.inputTokens ?? 0) > 0)).toHaveLength(2);
-            sessionRun(store, `session-${billing}`, { billing, perModel: { m: { inputTokens: 3_000, outputTokens: 100 } } });
-            const session = rollupOf(db, `session-${billing}`);
-            expect(session.billing_mode).toBe(billing);
-            expect(session.effective_cost_usd).toBeCloseTo(billing === "api" ? 0.0032 : 0, 12);
-            expect(session.pricing_estimate).toBe(billing === "api" ? 1 : 0);
-          }
-        });
+        withEnv(
+          { CLAUDE_CODE_OAUTH_TOKEN: credentials.oauth, ANTHROPIC_API_KEY: credentials.key },
+          () => {
+            for (const billing of ["subscription", "api"] as const) {
+              cronRun(
+                store,
+                billing,
+                [
+                  { model: "m", inputTokens: 1_000, outputTokens: 100 },
+                  { model: "m", inputTokens: 2_000 },
+                ],
+                { billing },
+              );
+              const r = rollupOf(db, billing);
+              expect(r.billing_mode).toBe(billing);
+              expect(r.effective_cost_usd).toBeCloseTo(billing === "api" ? 0.0032 : 0, 12);
+              expect(r.pricing_estimate).toBe(billing === "api" ? 1 : 0);
+              expect(r.cost_usd).toBeCloseTo(0.0032, 12);
+              expect(
+                store
+                  .snapshotRun(billing)!
+                  .spans.filter((span) => (span.usage.inputTokens ?? 0) > 0),
+              ).toHaveLength(2);
+              sessionRun(store, `session-${billing}`, {
+                billing,
+                perModel: { m: { inputTokens: 3_000, outputTokens: 100 } },
+              });
+              const session = rollupOf(db, `session-${billing}`);
+              expect(session.billing_mode).toBe(billing);
+              expect(session.effective_cost_usd).toBeCloseTo(billing === "api" ? 0.0032 : 0, 12);
+              expect(session.pricing_estimate).toBe(billing === "api" ? 1 : 0);
+            }
+          },
+        );
       } finally {
         db.close();
       }
@@ -1114,11 +1215,15 @@ describe("activity store: effective cost (migration 010)", () => {
       for (const billing of ["subscription", "api"] as const) {
         cronRun(store, billing, [{ model: "m", inputTokens: 1_000 }]);
         // Seed the rollup that the pre-fix ambient fallback would have left.
-        db.query("UPDATE activity_run_rollups SET billing_mode = ?, effective_cost_usd = ?, pricing_estimate = ? WHERE run_id = ?")
-          .run(billing, billing === "api" ? 0.25 : 0, billing === "api" ? 1 : 0, billing);
+        db.query(
+          "UPDATE activity_run_rollups SET billing_mode = ?, effective_cost_usd = ?, pricing_estimate = ? WHERE run_id = ?",
+        ).run(billing, billing === "api" ? 0.25 : 0, billing === "api" ? 1 : 0, billing);
         const frozen = rollupOf(db, billing);
         for (const credentials of credentialCases) {
-          withEnv({ CLAUDE_CODE_OAUTH_TOKEN: credentials.oauth, ANTHROPIC_API_KEY: credentials.key }, () => store.rollupRun(billing));
+          withEnv(
+            { CLAUDE_CODE_OAUTH_TOKEN: credentials.oauth, ANTHROPIC_API_KEY: credentials.key },
+            () => store.rollupRun(billing),
+          );
           expect(rollupOf(db, billing)).toEqual(frozen);
         }
       }
@@ -1131,16 +1236,34 @@ describe("activity store: effective cost (migration 010)", () => {
     const { db, store } = pricedStore({ m: { input: 1e-6, estimate: true } });
     try {
       for (const billing of ["subscription", "api"] as const) {
-        store.startSpan({ spanId: `${billing}-root`, runId: billing, name: "cron sync", kind: "cron", origin: "cron" });
-        store.startSpan({ spanId: `${billing}-child`, runId: billing, parentSpanId: `${billing}-root`, name: "invoke_agent", kind: "turn", origin: "cron" });
-        store.endSpan(`${billing}-child`, { outcome: "success", usage: { model: "m", inputTokens: 1_000 } });
+        store.startSpan({
+          spanId: `${billing}-root`,
+          runId: billing,
+          name: "cron sync",
+          kind: "cron",
+          origin: "cron",
+        });
+        store.startSpan({
+          spanId: `${billing}-child`,
+          runId: billing,
+          parentSpanId: `${billing}-root`,
+          name: "invoke_agent",
+          kind: "turn",
+          origin: "cron",
+        });
+        store.endSpan(`${billing}-child`, {
+          outcome: "success",
+          usage: { model: "m", inputTokens: 1_000 },
+        });
         store.rollupRun(billing);
         const unknown = rollupOf(db, billing);
         expect(unknown.billing_mode).toBeNull();
         expect(unknown.effective_cost_usd).toBeNull();
         expect(unknown.pricing_estimate).toBeNull();
         expect(unknown.cost_usd).toBeCloseTo(0.001, 12);
-        expect(store.patchSpan(`${billing}-root`, { attrs: { "brain.billing_mode": billing } })).toBe(true);
+        expect(
+          store.patchSpan(`${billing}-root`, { attrs: { "brain.billing_mode": billing } }),
+        ).toBe(true);
         store.endSpan(`${billing}-root`, { outcome: "success" });
         store.rollupRun(billing);
         const filled = rollupOf(db, billing);
@@ -1158,10 +1281,15 @@ describe("activity store: effective cost (migration 010)", () => {
     const { db, store } = pricedStore({ m: { input: 1e-6, output: 2e-6 } });
     withEnv({ CLAUDE_CODE_OAUTH_TOKEN: undefined, ANTHROPIC_API_KEY: "key" }, () => {
       // One priceable child, one on a model the table lacks.
-      cronRun(store, "cron-mixed", [
-        { model: "m", inputTokens: 1_000 },
-        { model: "mystery", inputTokens: 500 },
-      ], { billing: "api" });
+      cronRun(
+        store,
+        "cron-mixed",
+        [
+          { model: "m", inputTokens: 1_000 },
+          { model: "mystery", inputTokens: 500 },
+        ],
+        { billing: "api" },
+      );
       // Tokens with no model at all are equally unpriceable.
       cronRun(store, "cron-modelless", [{ inputTokens: 500 }], { billing: "api" });
       // No child usage anywhere: unknown, not free.
@@ -1228,60 +1356,121 @@ describe("activity store: effective cost (migration 010)", () => {
   });
 });
 
-
 test("late session binding persists once and refuses reassignment or terminal writes", () => {
-  const {store, db} = freshStore();
+  const { store, db } = freshStore();
   try {
-    store.startSpan({spanId:"early-root", runId:"early", name:"invoke_agent", kind:"turn", origin:"session"});
-    startTurn(store,"other","athena-session");
-    expect(store.patchSpan("early-root",{sessionId:"ithaca-session"})).toBe(true);
-    expect(store.getSpan("early-root")?.sessionId,"LATE_SESSION_PERSISTED").toBe("ithaca-session");
-    expect(store.patchSpan("early-root",{sessionId:"ithaca-session"})).toBe(true);
-    expect(store.patchSpan("early-root",{sessionId:"other-session",attrs:{unexpected:true}}),"SESSION_IDENTITY_WRITE_ONCE").toBe(false);
+    store.startSpan({
+      spanId: "early-root",
+      runId: "early",
+      name: "invoke_agent",
+      kind: "turn",
+      origin: "session",
+    });
+    startTurn(store, "other", "athena-session");
+    expect(store.patchSpan("early-root", { sessionId: "ithaca-session" })).toBe(true);
+    expect(store.getSpan("early-root")?.sessionId, "LATE_SESSION_PERSISTED").toBe("ithaca-session");
+    expect(store.patchSpan("early-root", { sessionId: "ithaca-session" })).toBe(true);
+    expect(
+      store.patchSpan("early-root", { sessionId: "other-session", attrs: { unexpected: true } }),
+      "SESSION_IDENTITY_WRITE_ONCE",
+    ).toBe(false);
     expect(store.getSpan("early-root")?.attrs.unexpected).toBeUndefined();
-    store.endSpan("early-root",{outcome:"success"});
+    store.endSpan("early-root", { outcome: "success" });
     store.rollupRun("early");
-    expect(store.patchSpan("early-root",{sessionId:"other-session"})).toBe(false);
-    expect(db.query("SELECT session_id FROM activity_run_rollups WHERE run_id='early'").get()).toEqual({session_id:"ithaca-session"});
-    expect(db.query("SELECT span_id FROM activity_spans WHERE session_id='ithaca-session'").all()).toEqual([{span_id:"early-root"}]);
+    expect(store.patchSpan("early-root", { sessionId: "other-session" })).toBe(false);
+    expect(
+      db.query("SELECT session_id FROM activity_run_rollups WHERE run_id='early'").get(),
+    ).toEqual({ session_id: "ithaca-session" });
+    expect(
+      db.query("SELECT span_id FROM activity_spans WHERE session_id='ithaca-session'").all(),
+    ).toEqual([{ span_id: "early-root" }]);
     expect(store.getSpan("other-root")?.sessionId).toBe("athena-session");
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 });
 
 test("session_info binds a root opened by an earlier frame", () => {
-  const {store,db}=freshStore();
+  const { store, db } = freshStore();
   try {
-    const recorder=createTurnRecorder({store},{turnId:"early-frame",sessionId:null});
-    recorder.observeFrame({type:"tool_use_start",toolUseId:"wax",toolName:"Bash"});
+    const recorder = createTurnRecorder({ store }, { turnId: "early-frame", sessionId: null });
+    recorder.observeFrame({ type: "tool_use_start", toolUseId: "wax", toolName: "Bash" });
     expect(store.getSpan("early-frame:turn")?.sessionId).toBeNull();
-    recorder.observeFrame({type:"session_info",sessionId:"ithaca-session",isNew:true});
-    recorder.observeFrame({type:"session_info",sessionId:"other-session",isNew:false});
+    recorder.observeFrame({ type: "session_info", sessionId: "ithaca-session", isNew: true });
+    recorder.observeFrame({ type: "session_info", sessionId: "other-session", isNew: false });
     recorder.finish("success");
-    expect(store.getSpan("early-frame:turn")?.sessionId,"RECORDER_LATE_SESSION_BOUND").toBe("ithaca-session");
-    expect(db.query("SELECT session_id FROM activity_run_rollups WHERE run_id='early-frame'").get()).toEqual({session_id:"ithaca-session"});
-  } finally { db.close(); }
+    expect(store.getSpan("early-frame:turn")?.sessionId, "RECORDER_LATE_SESSION_BOUND").toBe(
+      "ithaca-session",
+    );
+    expect(
+      db.query("SELECT session_id FROM activity_run_rollups WHERE run_id='early-frame'").get(),
+    ).toEqual({ session_id: "ithaca-session" });
+  } finally {
+    db.close();
+  }
 });
 
 describe("activity store: a session's previous root span (#4801)", () => {
-  const root = (store: ActivityStore, runId: string, session: { column?: string; attribute?: string }, startedAt: number) => store.startSpan({
-    spanId: `${runId}-root`, runId, name: "invoke_agent", kind: "turn", origin: "session", startedAt,
-    ...(session.column ? { sessionId: session.column } : {}), ...(session.attribute ? { attrs: { "session.id": session.attribute } } : {}),
-  });
+  const root = (
+    store: ActivityStore,
+    runId: string,
+    session: { column?: string; attribute?: string },
+    startedAt: number,
+  ) =>
+    store.startSpan({
+      spanId: `${runId}-root`,
+      runId,
+      name: "invoke_agent",
+      kind: "turn",
+      origin: "session",
+      startedAt,
+      ...(session.column ? { sessionId: session.column } : {}),
+      ...(session.attribute ? { attrs: { "session.id": session.attribute } } : {}),
+    });
 
   test("the lookup searches the root-span session index, never a backwards walk over every span", () => {
     const { store, db } = freshStore();
     try {
       root(store, "voyage-1", { column: "ithaca" }, 1_000);
-      store.startSpan({ spanId: "voyage-1-tool", runId: "voyage-1", parentSpanId: "voyage-1-root", name: "tool", kind: "tool", origin: "session", startedAt: 1_001 });
+      store.startSpan({
+        spanId: "voyage-1-tool",
+        runId: "voyage-1",
+        parentSpanId: "voyage-1-root",
+        name: "tool",
+        kind: "tool",
+        origin: "session",
+        startedAt: 1_001,
+      });
       root(store, "voyage-2", { column: "ithaca" }, 2_000);
       const recorded = recordStatements(db);
-      expect(createActivityStore(recorded.db).previousSessionRoot!("voyage-2-root", "ithaca")?.spanId).toBe("voyage-1-root");
-      const lookup = recorded.statements.find(statement => /FROM activity_spans/.test(statement.sql) && /invoke_agent/.test(statement.sql))!;
+      expect(
+        createActivityStore(recorded.db).previousSessionRoot!("voyage-2-root", "ithaca")?.spanId,
+      ).toBe("voyage-1-root");
+      const lookup = recorded.statements.find(
+        (statement) =>
+          /FROM activity_spans/.test(statement.sql) && /invoke_agent/.test(statement.sql),
+      )!;
       const steps = queryPlan(db, lookup);
-      expect(steps.some(step => step.includes("USING INDEX idx_activity_spans_root_session (session_id=? AND rowid<?)"))).toBe(true);
-      expect(steps.some(step => step.includes("USING INDEX idx_activity_spans_root_session_attr (<expr>=? AND rowid<?)"))).toBe(true);
-      expect(steps.filter(step => /^SEARCH activity_spans USING INTEGER PRIMARY KEY \(rowid<\?\)$/.test(step) || /^SCAN activity_spans\b/.test(step))).toEqual([]);
-    } finally { db.close(); }
+      expect(
+        steps.some((step) =>
+          step.includes("USING INDEX idx_activity_spans_root_session (session_id=? AND rowid<?)"),
+        ),
+      ).toBe(true);
+      expect(
+        steps.some((step) =>
+          step.includes("USING INDEX idx_activity_spans_root_session_attr (<expr>=? AND rowid<?)"),
+        ),
+      ).toBe(true);
+      expect(
+        steps.filter(
+          (step) =>
+            /^SEARCH activity_spans USING INTEGER PRIMARY KEY \(rowid<\?\)$/.test(step) ||
+            /^SCAN activity_spans\b/.test(step),
+        ),
+      ).toEqual([]);
+    } finally {
+      db.close();
+    }
   });
 
   test("the open-run reads use the unfinished-span index instead of every run's spans", () => {
@@ -1289,10 +1478,15 @@ describe("activity store: a session's previous root span (#4801)", () => {
     try {
       for (const sql of [ACTIVITY_SQL.openSessionRuns, ACTIVITY_SQL.compactChanges]) {
         const steps = queryPlan(db, { sql, params: [] });
-        expect({ sql, unfinished: steps.some(step => step.includes("idx_activity_spans_unfinished")), run: steps.some(step => step.includes("idx_activity_spans_run")) })
-          .toEqual({ sql, unfinished: true, run: false });
+        expect({
+          sql,
+          unfinished: steps.some((step) => step.includes("idx_activity_spans_unfinished")),
+          run: steps.some((step) => step.includes("idx_activity_spans_run")),
+        }).toEqual({ sql, unfinished: true, run: false });
       }
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("a root whose session id is only an attribute is still found, and the newer of the two kinds wins", () => {
@@ -1304,22 +1498,36 @@ describe("activity store: a session's previous root span (#4801)", () => {
       root(store, "voyage-4", { attribute: "ithaca" }, 4_000);
       root(store, "elsewhere", { attribute: "ogygia" }, 4_500);
       root(store, "voyage-5", { column: "ithaca" }, 5_000);
-      expect(db.query("SELECT session_id FROM activity_spans WHERE span_id = 'voyage-4-root'").get()).toEqual({ session_id: null });
+      expect(
+        db.query("SELECT session_id FROM activity_spans WHERE span_id = 'voyage-4-root'").get(),
+      ).toEqual({ session_id: null });
       expect(store.previousSessionRoot!("voyage-5-root", "ithaca")?.spanId).toBe("voyage-4-root");
       expect(store.previousSessionRoot!("voyage-4-root", "ithaca")?.spanId).toBe("voyage-3-root");
       expect(store.previousSessionRoot!("voyage-3-root", "ithaca")?.spanId).toBe("voyage-2-root");
       expect(store.previousSessionRoot!("voyage-2-root", "ithaca")?.spanId).toBe("voyage-1-root");
       expect(store.previousSessionRoot!("voyage-1-root", "ithaca")).toBeNull();
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("a root whose attributes are not JSON neither fails the migration nor the lookup", () => {
     const { store, db } = freshStore();
     try {
-      for (const index of ["idx_activity_spans_root_session", "idx_activity_spans_root_session_attr", "idx_activity_spans_unfinished"]) db.run(`DROP INDEX ${index}`);
+      for (const index of [
+        "idx_activity_spans_root_session",
+        "idx_activity_spans_root_session_attr",
+        "idx_activity_spans_unfinished",
+      ])
+        db.run(`DROP INDEX ${index}`);
       db.query(`INSERT INTO activity_spans (span_id, run_id, parent_span_id, name, kind, origin, session_id, attrs, started_at, writer)
         VALUES ('torn-root', 'torn', NULL, 'invoke_agent', 'turn', 'session', NULL, '{"session.id": "ithaca"', 500, 'loom')`).run();
-      db.exec(readFileSync(join(import.meta.dir, "../migrations/101_activity_root_session_lookup.sql"), "utf8"));
+      db.exec(
+        readFileSync(
+          join(import.meta.dir, "../migrations/101_activity_root_session_lookup.sql"),
+          "utf8",
+        ),
+      );
       // A later root whose attributes are not JSON still inserts once the index exists.
       db.query(`INSERT INTO activity_spans (span_id, run_id, parent_span_id, name, kind, origin, session_id, attrs, started_at, writer)
         VALUES ('torn-again', 'torn-again', NULL, 'invoke_agent', 'turn', 'session', NULL, '{"session.id"', 600, 'loom')`).run();
@@ -1327,7 +1535,9 @@ describe("activity store: a session's previous root span (#4801)", () => {
       root(store, "voyage-2", { column: "ithaca" }, 2_000);
       expect(store.previousSessionRoot!("voyage-2-root", "ithaca")?.spanId).toBe("voyage-1-root");
       expect(store.previousSessionRoot!("voyage-1-root", "ithaca")).toBeNull();
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("a pruned turn between two retained turns of one session is a gap", () => {
@@ -1336,9 +1546,13 @@ describe("activity store: a session's previous root span (#4801)", () => {
       root(store, "voyage-1", { column: "ithaca" }, 1_000);
       root(store, "voyage-3", { column: "ithaca" }, 3_000);
       expect(store.previousSessionRoot!("voyage-3-root", "ithaca")?.spanId).toBe("voyage-1-root");
-      db.query("INSERT INTO activity_run_rollups(run_id,origin,name,session_id,started_at,detail_pruned) VALUES('voyage-2','session','invoke_agent','ithaca',2000,1)").run();
+      db.query(
+        "INSERT INTO activity_run_rollups(run_id,origin,name,session_id,started_at,detail_pruned) VALUES('voyage-2','session','invoke_agent','ithaca',2000,1)",
+      ).run();
       expect(store.previousSessionRoot!("voyage-3-root", "ithaca")).toBeNull();
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 });
 
@@ -1347,39 +1561,68 @@ describe("activity store: lifecycle reads join their client receipts (#4802)", (
     const { store, db } = freshStore();
     try {
       seedLifecycleReceipts(db, store);
-      expect(readLifecycleReceipts(store)).toEqual(JSON.parse(readFileSync(new URL("./fixtures/activity-lifecycle-receipts.golden.json", import.meta.url), "utf8")));
-    } finally { db.close(); }
+      expect(readLifecycleReceipts(store)).toEqual(
+        JSON.parse(
+          readFileSync(
+            new URL("./fixtures/activity-lifecycle-receipts.golden.json", import.meta.url),
+            "utf8",
+          ),
+        ),
+      );
+    } finally {
+      db.close();
+    }
   });
 
   const seeded = (turns: number) => {
     const { store, db } = freshStore();
     for (let i = 0; i < turns; i++) {
       const at = 1_000 + i * 1_000;
-      createTurnLifecycle(store, `voyage-${i}`, "ithaca", at, () => {}, () => at + 300, "odysseus").finish("success");
+      createTurnLifecycle(
+        store,
+        `voyage-${i}`,
+        "ithaca",
+        at,
+        () => {},
+        () => at + 300,
+        "odysseus",
+      ).finish("success");
     }
-    return { db, count<T>(read: (store: ActivityStore) => T) {
-      const recorded = recordStatements(db), value = read(createActivityStore(recorded.db));
-      return { value, statements: recorded.statements.length };
-    } };
+    return {
+      db,
+      count<T>(read: (store: ActivityStore) => T) {
+        const recorded = recordStatements(db),
+          value = read(createActivityStore(recorded.db));
+        return { value, statements: recorded.statements.length };
+      },
+    };
   };
 
   test("a session's lifecycle snapshot runs the same statements for 10 and for 100 lifecycles", () => {
     const [small, large] = [10, 100].map(seeded);
     try {
-      const few = small!.count(store => store.snapshotLifecycles!({ sessionId: "ithaca" })), many = large!.count(store => store.snapshotLifecycles!({ sessionId: "ithaca" }));
+      const few = small!.count((store) => store.snapshotLifecycles!({ sessionId: "ithaca" })),
+        many = large!.count((store) => store.snapshotLifecycles!({ sessionId: "ithaca" }));
       expect([few.value.lifecycles.length, many.value.lifecycles.length]).toEqual([10, 100]);
-      expect(Object.values(many.value.highWaterSeq).every(seq => seq > 0)).toBe(true);
+      expect(Object.values(many.value.highWaterSeq).every((seq) => seq > 0)).toBe(true);
       expect(many.statements).toBe(few.statements);
-    } finally { small!.db.close(); large!.db.close(); }
+    } finally {
+      small!.db.close();
+      large!.db.close();
+    }
   });
 
   test("lifecycle changes run the same statements for 10 and for 100 change rows", () => {
     const [small, large] = [10, 100].map(seeded);
     try {
-      const few = small!.count(store => store.lifecycleChangesSince(0)), many = large!.count(store => store.lifecycleChangesSince(0));
+      const few = small!.count((store) => store.lifecycleChangesSince(0)),
+        many = large!.count((store) => store.lifecycleChangesSince(0));
       expect(few.value.length).toBeGreaterThanOrEqual(10);
       expect(many.value.length).toBeGreaterThanOrEqual(100);
       expect(many.statements).toBe(few.statements);
-    } finally { small!.db.close(); large!.db.close(); }
+    } finally {
+      small!.db.close();
+      large!.db.close();
+    }
   });
 });

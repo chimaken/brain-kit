@@ -73,7 +73,15 @@ function UnknownMark() {
 function ShareBar({ owner, share }: { owner: StorageOwner | null; share: number }) {
   return (
     <span aria-hidden="true" className="bk-storage-bar" style={{ background: color.line }}>
-      <span style={{ display: "block", height: "100%", width: `${share * 100}%`, background: ownerPaint(owner).bar, borderRadius: 2 }} />
+      <span
+        style={{
+          display: "block",
+          height: "100%",
+          width: `${share * 100}%`,
+          background: ownerPaint(owner).bar,
+          borderRadius: 2,
+        }}
+      />
     </span>
   );
 }
@@ -132,11 +140,20 @@ export function StorageConsumerRow(p: StorageConsumerRowProps) {
       </span>
       <span className="bk-storage-tail">
         {unknown ? null : <ShareBar owner={p.owner} share={share} />}
-        <span className="bk-storage-size" data-size={unknown ? "unknown" : p.atLeast ? "at-least" : "known"} style={{ font: `500 11.5px/1.3 ${font.mono}`, color: color.ink }}>
+        <span
+          className="bk-storage-size"
+          data-size={unknown ? "unknown" : p.atLeast ? "at-least" : "known"}
+          style={{ font: `500 11.5px/1.3 ${font.mono}`, color: color.ink }}
+        >
           {rowSizeCopy(p.size, p.atLeast)}
         </span>
         {/* Without an action the slot stays empty, so the size keeps its column. */}
-        <span aria-hidden="true" className="bk-storage-glyph" data-glyph={p.action === "none" ? undefined : p.action} style={{ color: color.inkDim }}>
+        <span
+          aria-hidden="true"
+          className="bk-storage-glyph"
+          data-glyph={p.action === "none" ? undefined : p.action}
+          style={{ color: color.inkDim }}
+        >
           {p.action === "none" ? null : <Icon icon={GLYPH[p.action]} size={16} />}
         </span>
       </span>
@@ -229,7 +246,13 @@ export function StorageFilterRow(p: StorageFilterRowProps) {
   const mark = ELIGIBILITY[p.eligibility];
   const sizeSpoken = rowSizeSpoken(p.size, p.atLeast);
   return (
-    <div role="row" id={p.id} className="bk-storage-row bk-storage-filter" data-eligibility={p.eligibility} data-selected={p.selected ? "true" : undefined}>
+    <div
+      role="row"
+      id={p.id}
+      className="bk-storage-row bk-storage-filter"
+      data-eligibility={p.eligibility}
+      data-selected={p.selected ? "true" : undefined}
+    >
       <div role="cell" className="bk-storage-cell bk-storage-check-cell">
         <label className="bk-storage-check">
           <input
@@ -255,7 +278,11 @@ export function StorageFilterRow(p: StorageFilterRowProps) {
           <span className="bk-storage-name bk-storage-f-name" style={NAME}>
             {p.name}
           </span>
-          <span className="bk-storage-size bk-storage-f-size" data-size={p.size === null ? "unknown" : p.atLeast ? "at-least" : "known"} style={{ font: `500 11.5px/1.3 ${font.mono}`, color: color.ink }}>
+          <span
+            className="bk-storage-size bk-storage-f-size"
+            data-size={p.size === null ? "unknown" : p.atLeast ? "at-least" : "known"}
+            style={{ font: `500 11.5px/1.3 ${font.mono}`, color: color.ink }}
+          >
             {p.size === null ? "? size" : rowSizeCopy(p.size, p.atLeast)}
           </span>
           <span id={factsId} className="bk-storage-facts" style={META}>
@@ -269,8 +296,21 @@ export function StorageFilterRow(p: StorageFilterRowProps) {
             </span>
             <span className="bk-storage-f-links">{linksCopy(p.links)}</span>
           </span>
-          <span id={eligibilityId} className="bk-storage-f-elig" style={{ font: `500 11.5px/1.3 ${font.body}`, color: color.ink }}>
-            <span aria-hidden="true" data-eligibility-glyph={mark.icon} style={{ display: "inline-flex", color: mark.ink, verticalAlign: "-2px", marginRight: 4 }}>
+          <span
+            id={eligibilityId}
+            className="bk-storage-f-elig"
+            style={{ font: `500 11.5px/1.3 ${font.body}`, color: color.ink }}
+          >
+            <span
+              aria-hidden="true"
+              data-eligibility-glyph={mark.icon}
+              style={{
+                display: "inline-flex",
+                color: mark.ink,
+                verticalAlign: "-2px",
+                marginRight: 4,
+              }}
+            >
               <Icon icon={mark.icon} size={13} />
             </span>
             {eligibilityCopy(p.eligibility, p.why)}

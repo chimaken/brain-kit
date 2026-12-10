@@ -34,7 +34,7 @@ const CLEAN_ENV: Record<string, string | undefined> = {};
 function appFor(
   env: Record<string, string> = {},
   configPath?: string,
-  processEnv: Record<string, string | undefined> = CLEAN_ENV
+  processEnv: Record<string, string | undefined> = CLEAN_ENV,
 ) {
   return createWebSearchRoutes({
     agent: agentFor(env),
@@ -63,8 +63,7 @@ function appFor(
 const piApp = (path: string, processEnv?: Record<string, string | undefined>) =>
   appFor({ BRAIN_UI_PI_PROFILES: PROFILES }, path, processEnv);
 
-const stored = (path: string) =>
-  JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+const stored = (path: string) => JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
 
 type ProviderView = {
   id: string;
@@ -92,7 +91,7 @@ async function get(app: ReturnType<typeof appFor>): Promise<ConfigView> {
 
 async function put(
   app: ReturnType<typeof appFor>,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
 ): Promise<Response> {
   return app.request("/web-search", {
     method: "PUT",
@@ -137,8 +136,18 @@ describe("GET /web-search", () => {
     const path = tempConfigPath();
     writeFileSync(path, JSON.stringify({ perplexityApiKey: "!pass show perplexity" }), "utf-8");
     const body = await get(piApp(path));
-    expect(body.unavailable.map((feature) => feature.id), "WEB_SETTINGS_UNAVAILABLE").toEqual(
-      ["workflows", "answer-mode", "media", "github-clone", "commands", "browser-cookies", "credential-commands"]);
+    expect(
+      body.unavailable.map((feature) => feature.id),
+      "WEB_SETTINGS_UNAVAILABLE",
+    ).toEqual([
+      "workflows",
+      "answer-mode",
+      "media",
+      "github-clone",
+      "commands",
+      "browser-cookies",
+      "credential-commands",
+    ]);
     const pplx = body.providers.find((p) => p.id === "perplexity")!;
     expect(pplx.keyIsCommand, "WEB_SETTINGS_KEY_IS_COMMAND").toBe(true);
     expect(body.providers.find((p) => p.id === "exa")!.keyIsCommand).toBe(false);
@@ -160,7 +169,7 @@ describe("GET /web-search", () => {
     writeFileSync(
       path,
       JSON.stringify({ searchRouting: { providers: ["perplexity", "exa"] } }),
-      "utf-8"
+      "utf-8",
     );
     const body = await get(piApp(path));
     expect(body.order).toEqual(["exa", "perplexity"]);
@@ -183,7 +192,7 @@ describe("GET /web-search", () => {
     writeFileSync(
       path,
       JSON.stringify({ provider: "brave", searchRouting: { providers: ["exa"] } }),
-      "utf-8"
+      "utf-8",
     );
     const body = await get(piApp(path));
     expect(body.overriddenBy).toBe("brave");
@@ -193,8 +202,15 @@ describe("GET /web-search", () => {
 describe("a pi backend excluded at boot (#3817)", () => {
   test("reports not-configured and refuses writes without touching the config", async () => {
     const path = tempConfigPath();
-    const app = createWebSearchRoutes({ agent: agentFor({ BRAIN_UI_PI_PROFILES: PROFILES }), configPath: path, env: CLEAN_ENV, excluded: () => true,
-      importer: async () => { throw new Error("an excluded backend is never loaded"); } });
+    const app = createWebSearchRoutes({
+      agent: agentFor({ BRAIN_UI_PI_PROFILES: PROFILES }),
+      configPath: path,
+      env: CLEAN_ENV,
+      excluded: () => true,
+      importer: async () => {
+        throw new Error("an excluded backend is never loaded");
+      },
+    });
     expect(await get(app)).toMatchObject({ configured: false, providers: [] });
     expect((await put(app, { enabled: ["exa"] })).status).toBe(409);
     expect(existsSync(path)).toBe(false);
@@ -281,7 +297,7 @@ describe("PUT /web-search", () => {
     writeFileSync(
       path,
       JSON.stringify({ provider: "brave", searchRouting: { providers: ["exa"] } }),
-      "utf-8"
+      "utf-8",
     );
     const res = await put(piApp(path), { clearOverride: true });
     expect(res.status).toBe(200);
@@ -330,7 +346,7 @@ describe("PUT /web-search", () => {
         searchRouting: { providers: ["openai"], useCurrentModel: true },
         ssrf: { trustEnvProxy: true },
       }),
-      "utf-8"
+      "utf-8",
     );
     const res = await put(piApp(path), { enabled: { exa: true } });
     expect(res.status).toBe(200);

@@ -3,8 +3,8 @@
 The maintainer's [2026-10-02 rulings on #683](https://github.com/schlessera/brain-kit/issues/683)
 choose how durable waiting decisions reach their authorized recipient. This
 record captures that policy for R50/U9 in the
-[async collaboration design](../plans/async-collaboration.md#u9-escalation-notifications-ui-server)
-and [requirements](../plans/async-collaboration-requirements.md). It records
+[async collaboration design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration.md#u9-escalation-notifications-ui-server)
+and [requirements](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration-requirements.md). It records
 selected requirements, not observed notification delivery or permission to
 enable the autonomous system. The complete-v1 containment, admission, budgets
 and system-proof gate in [the async decision](async-collaboration.md) remains
@@ -179,7 +179,7 @@ about any deployment's zone or timezone-data version.
 The existing notifier drops later same-tag activity intents inside a quiet
 window, and supersedes the live one after it, instead of incrementing an
 Action count
-(`function createIntent(input: {`, `packages/ui-server/src/activity/notify.ts`).
+(`function createIntent(`, `packages/ui-server/src/activity/notify.ts`).
 The sender processes run-bound activity rows and settles one intent from a
 device pass; that is not the required per-episode/per-destination Action history
 (`async deliverPending(notifier) {`, `packages/ui-server/src/activity/push-sender.ts`).

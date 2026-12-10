@@ -101,7 +101,7 @@ export const GOOGLE_UNDO_WORDS: Readonly<Record<GoogleUndoReason, string>> = Obj
 
 const INTRO = "These record each decision, not that Google applied it. Brain recorded how to reverse each admitted change, but restoring local files does not reverse them.";
 
-// Ids take `.bk-google-mono-id` from tokens.css, which the journal's outward
+// Ids take `.bk-google-mono-id` from components.css, which the journal's outward
 // receipts share; a ui-react host loads that file and no kit inline style.
 const NOTE: CSSProperties = { margin: "8px 0 0", color: color.inkMute };
 const UNDO_LINE: CSSProperties = { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 4, minWidth: 0 };

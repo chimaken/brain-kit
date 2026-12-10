@@ -18,35 +18,62 @@ import { createActivityStore } from "./store.js";
 export const url = import.meta.url;
 
 /** Who was watching when a tick was submitted: `ActivityStream.isWatched`, as data. */
-export interface WatchedScopes { index: boolean; runs: string[]; sessions: string[] }
+export interface WatchedScopes {
+  index: boolean;
+  runs: string[];
+  sessions: string[];
+}
 
 export function watchedBy(scopes: WatchedScopes) {
-  return (scope: { runId?: string; sessionId?: string }) => scopes.index
-    || (scope.runId !== undefined && scopes.runs.includes(scope.runId))
-    || (scope.sessionId !== undefined && scopes.sessions.includes(scope.sessionId));
+  return (scope: { runId?: string; sessionId?: string }) =>
+    scopes.index ||
+    (scope.runId !== undefined && scopes.runs.includes(scope.runId)) ||
+    (scope.sessionId !== undefined && scopes.sessions.includes(scope.sessionId));
 }
 
 export function setup(db: Database) {
   let watched: WatchedScopes = { index: false, runs: [], sessions: [] };
   const records: LogRecord[] = [];
   // Reads only: the notifier joins terminal changes and stuck runs on this connection.
-  const notifier = createActivityNotifier({ db, store: createActivityStore(db), isWatched: scope => watchedBy(watched)(scope),
-    log: { emit: (record: LogRecord) => { records.push(record); } } as unknown as Logger });
+  const notifier = createActivityNotifier({
+    db,
+    store: createActivityStore(db),
+    isWatched: (scope) => watchedBy(watched)(scope),
+    log: {
+      emit: (record: LogRecord) => {
+        records.push(record);
+      },
+    } as unknown as Logger,
+  });
   return {
     tick(now: number, scopes: WatchedScopes) {
       watched = scopes;
-      try { notifier.tick(now); } finally { watched = { index: false, runs: [], sessions: [] }; }
+      try {
+        notifier.tick(now);
+      } finally {
+        watched = { index: false, runs: [], sessions: [] };
+      }
       return records.splice(0);
     },
-    markDelivered: (id: number, status: "sent" | "send_failed") => notifier.markDelivered(id, status),
+    markDelivered: (id: number, status: "sent" | "send_failed") =>
+      notifier.markDelivered(id, status),
     acknowledge: (id: number) => notifier.acknowledge(id),
     acknowledgeAll: () => notifier.acknowledgeAll(),
     pruneAcknowledged: (olderThanMs: number) => notifier.pruneAcknowledged(olderThanMs),
     touchSubscription(endpoint: string, at: number, principalId?: string) {
-      if (principalId === undefined) db.query("UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ?").run(at, endpoint);
-      else db.query("UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ? AND principal_id = ?").run(at, endpoint, principalId);
+      if (principalId === undefined)
+        db.query("UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ?").run(
+          at,
+          endpoint,
+        );
+      else
+        db.query(
+          "UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ? AND principal_id = ?",
+        ).run(at, endpoint, principalId);
     },
-    dropSubscription(endpoint: string) { db.query("DELETE FROM push_subscriptions WHERE endpoint = ?").run(endpoint); },
+    dropSubscription(endpoint: string) {
+      db.query("DELETE FROM push_subscriptions WHERE endpoint = ?").run(endpoint);
+    },
   };
 }
 
@@ -61,31 +88,47 @@ export interface PushWrites {
  * tick that is still committing is not submitted again; the next one runs
  * after it.
  */
-export function createOffloopNotifier(db: Database, writer: SqliteWriter, options: { watched: () => WatchedScopes; log?: Logger }):
-  { notifier: ActivityNotifier; push: PushWrites } {
+export function createOffloopNotifier(
+  db: Database,
+  writer: SqliteWriter,
+  options: { watched: () => WatchedScopes; log?: Logger },
+): { notifier: ActivityNotifier; push: PushWrites } {
   const call = procedureCaller(db, { url, setup }, undefined, writer);
-  const reads = createActivityNotifier({ db, store: createActivityStore(db), isWatched: () => false, log: options.log });
+  const reads = createActivityNotifier({
+    db,
+    store: createActivityStore(db),
+    isWatched: () => false,
+    log: options.log,
+  });
   let ticking: Promise<void> | undefined;
-  const failed = (error: unknown) => options.log?.emit({ severityText: "WARN", body: "notifier tick failed",
-    attributes: { error: error instanceof Error ? error.message : String(error) } });
+  const failed = (error: unknown) =>
+    options.log?.emit({
+      severityText: "WARN",
+      body: "notifier tick failed",
+      attributes: { error: error instanceof Error ? error.message : String(error) },
+    });
   const notifier: ActivityNotifier = {
     tick(now) {
       if (ticking) return ticking;
       ticking = call("tick", now ?? Date.now(), options.watched())
-        .then(records => { for (const record of records) options.log?.emit(record); }, failed)
-        .finally(() => { ticking = undefined; });
+        .then((records) => {
+          for (const record of records) options.log?.emit(record);
+        }, failed)
+        .finally(() => {
+          ticking = undefined;
+        });
       return ticking;
     },
-    inbox: limit => reads.inbox(limit),
-    pending: limit => reads.pending(limit),
+    inbox: (limit) => reads.inbox(limit),
+    pending: (limit) => reads.pending(limit),
     markDelivered: (id, status) => call("markDelivered", id, status),
-    acknowledge: id => call("acknowledge", id),
+    acknowledge: (id) => call("acknowledge", id),
     acknowledgeAll: () => call("acknowledgeAll"),
-    pruneAcknowledged: olderThanMs => call("pruneAcknowledged", olderThanMs),
+    pruneAcknowledged: (olderThanMs) => call("pruneAcknowledged", olderThanMs),
   };
   const push: PushWrites = {
     touch: (endpoint, at, principalId) => call("touchSubscription", endpoint, at, principalId),
-    drop: endpoint => call("dropSubscription", endpoint),
+    drop: (endpoint) => call("dropSubscription", endpoint),
   };
   return { notifier, push };
 }

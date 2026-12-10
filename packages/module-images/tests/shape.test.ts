@@ -14,7 +14,18 @@ import type { ModelCapabilities } from "../src/types";
 
 // Independent supported-shape expectations: shared implementation constants
 // must not move the oracle together with the conversion or validation code.
-const GEMINI_RATIOS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
+const GEMINI_RATIOS = [
+  "1:1",
+  "2:3",
+  "3:2",
+  "3:4",
+  "4:3",
+  "4:5",
+  "5:4",
+  "9:16",
+  "16:9",
+  "21:9",
+] as const;
 
 const cfg = configSchema.parse({});
 const ALL = availableModels(cfg, { OPENAI_API_KEY: "x", GEMINI_API_KEY: "y" } as NodeJS.ProcessEnv);
@@ -79,17 +90,28 @@ describe("aspectToOpenAiSize", () => {
 
 describe("isValidOpenAiSize", () => {
   test("accepts sizes inside every published rule", () => {
-    for (const [w, h] of [[1024, 1024], [1360, 768], [3840, 2160], [2400, 800], [816, 816]]) {
+    for (const [w, h] of [
+      [1024, 1024],
+      [1360, 768],
+      [3840, 2160],
+      [2400, 800],
+      [816, 816],
+    ]) {
       expect(isValidOpenAiSize(w, h)).toBe(true);
     }
   });
   test("refuses off-grid, too wide, too small, too large and too long", () => {
-    for (const [w, h] of [[1234, 768], [2448, 800], [800, 800], [3840, 3840], [3856, 1024]]) {
+    for (const [w, h] of [
+      [1234, 768],
+      [2448, 800],
+      [800, 800],
+      [3840, 3840],
+      [3856, 1024],
+    ]) {
       expect(isValidOpenAiSize(w, h)).toBe(false);
     }
   });
 });
-
 
 describe("isGeminiAspect", () => {
   test("accepts the documented ten", () => {
@@ -111,13 +133,19 @@ describe("routing on shape", () => {
   });
 
   test("a preset size with transparency stays on the default model", () => {
-    const d = route({ request: { prompt: "x", size: "1024x1024", transparent: true }, available: ALL });
+    const d = route({
+      request: { prompt: "x", size: "1024x1024", transparent: true },
+      available: ALL,
+    });
     expect(d.kind).toBe("resolved");
     expect((d as { model: ModelCapabilities }).model.id).toBe("gpt-image-2.6-sunburst");
   });
 
   test("a custom size plus transparency is served — every 2.5 and 2.6 model takes custom sizes", () => {
-    const d = route({ request: { prompt: "x", size: "1360x768", transparent: true }, available: ALL });
+    const d = route({
+      request: { prompt: "x", size: "1360x768", transparent: true },
+      available: ALL,
+    });
     expect(d.kind).toBe("resolved");
     expect((d as { model: ModelCapabilities }).model.id).toBe("gpt-image-2.6-sunburst");
   });

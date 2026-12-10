@@ -23,7 +23,9 @@ import type { AcceptedWork } from "./session-work.js";
 
 /** Whether this host can answer recovery reads: it records acceptance and reads it back. */
 export function supportsSessionRecovery(host: Pick<WsHost, "catalog">): boolean {
-  return typeof host.catalog.acceptWork === "function" && typeof host.catalog.latestWork === "function";
+  return (
+    typeof host.catalog.acceptWork === "function" && typeof host.catalog.latestWork === "function"
+  );
 }
 
 /** Each coordinator's newest acceptance per session: only its outcome orders the session. */
@@ -41,7 +43,7 @@ export function acceptRequest(
   host: Pick<WsHost, "catalog" | "coordinator">,
   sessionId: string,
   requestId: string | undefined,
-  backendId: string | null
+  backendId: string | null,
 ): number | undefined {
   if (!host.catalog.acceptWork) return undefined;
   const latest = latestAcceptance.get(host.coordinator) ?? new Map<string, number>();
@@ -86,9 +88,16 @@ function liveRequests(host: WsHost, sessionId: string): LiveRequest[] {
     // A slot between turns holds no request; one that has taken a request
     // but not yet handed it to the backend holds a queued one.
     if (turn.revision !== undefined || turn.startedAt !== undefined) {
-      live.push(turn.startedAt !== undefined
-        ? { revision: turn.revision, state: "running", turnId: turn.turnId, startedAt: turn.startedAt }
-        : { revision: turn.revision, state: "queued" });
+      live.push(
+        turn.startedAt !== undefined
+          ? {
+              revision: turn.revision,
+              state: "running",
+              turnId: turn.turnId,
+              startedAt: turn.startedAt,
+            }
+          : { revision: turn.revision, state: "queued" },
+      );
     }
     for (const entry of turn.queue) live.push({ revision: entry.revision, state: "queued" });
   }
@@ -104,12 +113,20 @@ const UNKNOWN: SessionRecoveryLatest = {
   endedAt: null,
 };
 
-function latestOf(host: WsHost, sessionId: string, row: AcceptedWork | null, live: LiveRequest[]): SessionRecoveryLatest {
+function latestOf(
+  host: WsHost,
+  sessionId: string,
+  row: AcceptedWork | null,
+  live: LiveRequest[],
+): SessionRecoveryLatest {
   // Ordering evidence is missing: the newest acceptance was not recorded, or
   // the newest live request carries no revision. Nothing older may stand in
   // for it. (Live requests are listed oldest first, in the order the slot
   // runs them, so an older one without a revision is older than the latest.)
-  if (host.coordinator.unorderedSessions.has(sessionId) || (live.length > 0 && live.at(-1)!.revision === undefined)) {
+  if (
+    host.coordinator.unorderedSessions.has(sessionId) ||
+    (live.length > 0 && live.at(-1)!.revision === undefined)
+  ) {
     return UNKNOWN;
   }
   if (row === null) return UNKNOWN;
@@ -123,12 +140,23 @@ function latestOf(host: WsHost, sessionId: string, row: AcceptedWork | null, liv
       return { ...UNKNOWN, requestId: row.requestId, state: "queued" };
     }
     if (row.turnId !== null && row.turnId !== match.turnId) return UNKNOWN;
-    return { ...UNKNOWN, requestId: row.requestId, turnId: match.turnId!, state: "running", startedAt: match.startedAt! };
+    return {
+      ...UNKNOWN,
+      requestId: row.requestId,
+      turnId: match.turnId!,
+      state: "running",
+      startedAt: match.startedAt!,
+    };
   }
   // Not held by this process. Without a dispatched turn there is nothing to
   // prove: a queue lost to a restart, or a request dropped before it ran.
   if (row.turnId === null) return { ...UNKNOWN, requestId: row.requestId };
-  const known = { ...UNKNOWN, requestId: row.requestId, turnId: row.turnId, startedAt: row.startedAt };
+  const known = {
+    ...UNKNOWN,
+    requestId: row.requestId,
+    turnId: row.turnId,
+    startedAt: row.startedAt,
+  };
   const rollup = host.activity?.store.runRollup?.(row.turnId) ?? null;
   // The Activity run of this turn must have ended, and must not belong to
   // another session.
@@ -148,11 +176,13 @@ function pendingOf(host: WsHost, sessionId: string): SessionRecoveryPending[] {
   const { coordinator } = host;
   const pending: SessionRecoveryPending[] = [];
   for (const [toolUseId, p] of coordinator.pendingApprovals) {
-    if (p.turn.sessionId === sessionId) pending.push({ kind: "approval", requestId: toolUseId, turnId: p.turnId });
+    if (p.turn.sessionId === sessionId)
+      pending.push({ kind: "approval", requestId: toolUseId, turnId: p.turnId });
   }
   for (const kind of ["ask_user", "ask_user_list", "ask_user_rank", "ask_user_form"] as const) {
     for (const p of coordinator.pendingAsks(kind).values()) {
-      if (p.turn.sessionId === sessionId) pending.push({ kind, requestId: p.requestId, turnId: p.turnId });
+      if (p.turn.sessionId === sessionId)
+        pending.push({ kind, requestId: p.requestId, turnId: p.turnId });
     }
   }
   return pending;
@@ -171,15 +201,21 @@ const RECOVERY_PROBE_MS = 3_000;
  */
 const probes = new WeakMap<WsHost, Map<string, Promise<SessionHistoryMessage[]>>>();
 
-function probe(host: WsHost, backend: AgentBackend, sessionId: string): Promise<SessionHistoryMessage[]> {
+function probe(
+  host: WsHost,
+  backend: AgentBackend,
+  sessionId: string,
+): Promise<SessionHistoryMessage[]> {
   let inFlight = probes.get(host);
-  if (!inFlight) probes.set(host, inFlight = new Map());
+  if (!inFlight) probes.set(host, (inFlight = new Map()));
   const key = `${backend.id}\u0000${sessionId}`;
   let read = inFlight.get(key);
   if (!read) {
     read = Promise.resolve().then(() => backend.getHistory(sessionId));
     inFlight.set(key, read);
-    const clear = () => { if (inFlight!.get(key) === read) inFlight!.delete(key); };
+    const clear = () => {
+      if (inFlight!.get(key) === read) inFlight!.delete(key);
+    };
     void read.then(clear, clear);
   }
   return read;
@@ -199,7 +235,11 @@ function boundedHistory<T>(read: Promise<T>): Promise<T> {
  * Read one session's recovery envelope for `principal`. A storage failure
  * throws, so the route answers 5xx rather than a successful `unknown`.
  */
-export async function readSessionRecovery(host: WsHost, sessionId: string, principal: Principal): Promise<RecoveryRead> {
+export async function readSessionRecovery(
+  host: WsHost,
+  sessionId: string,
+  principal: Principal,
+): Promise<RecoveryRead> {
   if (!host.isPrincipalValid(principal)) return { kind: "unauthorized" };
   const { catalog, coordinator } = host;
   // A retired chat has no recovery state to report (#3230).
@@ -218,9 +258,13 @@ export async function readSessionRecovery(host: WsHost, sessionId: string, princ
     let found = false;
     let failure: unknown;
     try {
-      await Promise.any(backends.map((backend) => boundedHistory(probe(host, backend, sessionId)).then((history) => {
-        if (history.length === 0) throw NO_HISTORY;
-      })));
+      await Promise.any(
+        backends.map((backend) =>
+          boundedHistory(probe(host, backend, sessionId)).then((history) => {
+            if (history.length === 0) throw NO_HISTORY;
+          }),
+        ),
+      );
       found = true;
     } catch (err) {
       const errors = err instanceof AggregateError ? err.errors : [err];
@@ -246,7 +290,8 @@ export async function readSessionRecovery(host: WsHost, sessionId: string, princ
     kind: "ok",
     recovery: {
       sessionId,
-      backendId: row?.backendId ?? catalog.getStoredBackendId(sessionId) ?? running?.backend.id ?? null,
+      backendId:
+        row?.backendId ?? catalog.getStoredBackendId(sessionId) ?? running?.backend.id ?? null,
       revision: row?.revision ?? 0,
       latest: latestOf(host, sessionId, row, live),
       pending: pendingOf(host, sessionId),

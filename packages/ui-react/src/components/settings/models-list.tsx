@@ -47,12 +47,13 @@ export function ModelsCatalogView(p: ModelsCatalogViewProps) {
             Models
           </h3>
           <Prose className="mt-1 text-xs text-muted-foreground">
-            The list is read from the provider and refreshes on its own. Hide the
-            ones you never pick — running sessions are unaffected.
+            The list is read from the provider and refreshes on its own. Hide the ones you never
+            pick — running sessions are unaffected.
           </Prose>
 
           <Prose className="mt-2 text-xs text-muted-foreground">
-            Effort set here is the default for every new message; the model picker can change it for one message.
+            Effort set here is the default for every new message; the model picker can change it for
+            one message.
           </Prose>
 
           {catalog && <DefaultModelSelect catalog={catalog} onChange={p.onDefault} />}
@@ -82,23 +83,28 @@ export function ModelsCatalogView(p: ModelsCatalogViewProps) {
 
           {p.error && (
             <div role="alert" className="mt-3">
-              <Callout tone="red" variant="banner" icon="failed" mono><Prose as="span">{p.error}</Prose></Callout>
+              <Callout tone="red" variant="banner" icon="failed" mono>
+                <Prose as="span">{p.error}</Prose>
+              </Callout>
             </div>
           )}
 
           {catalog?.discovery.error && (
             <div className="mt-3">
-              <Callout tone="gold" variant="banner" icon="unverified" mono><Prose as="span">{`Last refresh failed (${catalog.discovery.error}). Showing the last known list.`}</Prose></Callout>
+              <Callout tone="gold" variant="banner" icon="unverified" mono>
+                <Prose as="span">{`Last refresh failed (${catalog.discovery.error}). Showing the last known list.`}</Prose>
+              </Callout>
             </div>
           )}
           {catalog && !catalog.discovery.enabled && (
             <Prose className="mt-3 text-xs text-muted-foreground">
-              Discovery is disabled (BRAIN_UI_MODEL_DISCOVERY). Only configured
-              profiles are listed.
+              Discovery is disabled (BRAIN_UI_MODEL_DISCOVERY). Only configured profiles are listed.
             </Prose>
           )}
 
-          {catalog && <OpenRouterSection models={catalog.customModels ?? []} onChange={p.onCustomModels} />}
+          {catalog && (
+            <OpenRouterSection models={catalog.customModels ?? []} onChange={p.onCustomModels} />
+          )}
 
           {p.sections}
         </div>
@@ -108,7 +114,15 @@ export function ModelsCatalogView(p: ModelsCatalogViewProps) {
         <span className="font-[family-name:var(--font-mono)] text-[11px] text-muted-foreground">
           {visibleCount} in picker · {formatRefreshed(catalog?.refreshedAt ?? null)}
         </span>
-        <Button label={p.refreshing ? "Refreshing…" : "Refresh"} icon="retry" tone="ghost" size="sm" block={false} disabled={p.refreshing} onClick={p.onRefresh} />
+        <Button
+          label={p.refreshing ? "Refreshing…" : "Refresh"}
+          icon="retry"
+          tone="ghost"
+          size="sm"
+          block={false}
+          disabled={p.refreshing}
+          onClick={p.onRefresh}
+        />
       </div>
     </div>
   );
@@ -120,7 +134,13 @@ export function ModelsCatalogView(p: ModelsCatalogViewProps) {
  * host-initiated action. "Auto" prefers a connected subscription account
  * (e.g. ChatGPT for the gpt profiles) and falls back to the built-in default.
  */
-function DefaultModelSelect({ catalog, onChange }: { catalog: ModelCatalogResponse; onChange: (next: string | null) => void }) {
+function DefaultModelSelect({
+  catalog,
+  onChange,
+}: {
+  catalog: ModelCatalogResponse;
+  onChange: (next: string | null) => void;
+}) {
   const stored = catalog.defaultModelId ?? null;
   const byId = new Map(catalog.models.map((model) => [model.id, model]));
   const resolved = catalog.resolvedDefaultId ? byId.get(catalog.resolvedDefaultId) : undefined;
@@ -157,7 +177,13 @@ function DefaultModelSelect({ catalog, onChange }: { catalog: ModelCatalogRespon
  * change or redeploy. They appear in the roster above as ordinary profiles
  * (api-billed via OPENROUTER_API_KEY). The draft is the section's own.
  */
-function OpenRouterSection({ models, onChange }: { models: string[]; onChange: (models: string[]) => void }) {
+function OpenRouterSection({
+  models,
+  onChange,
+}: {
+  models: string[];
+  onChange: (models: string[]) => void;
+}) {
   const [draft, setDraft] = useState("");
 
   function add() {
@@ -173,15 +199,25 @@ function OpenRouterSection({ models, onChange }: { models: string[]; onChange: (
         OpenRouter models
       </h3>
       <Prose className="mt-1 text-xs text-muted-foreground">
-        Add any OpenRouter model by its id (needs OPENROUTER_API_KEY on the
-        server). Added models join the list above.
+        Add any OpenRouter model by its id (needs OPENROUTER_API_KEY on the server). Added models
+        join the list above.
       </Prose>
       {models.length > 0 && (
         <ul data-settings-grid="" className={cn("mt-3 gap-1.5", PANE_GRID)}>
           {models.map((model) => (
-            <li key={model} className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2">
-              <span className="min-w-0 flex-1 truncate font-[family-name:var(--font-mono)] text-xs text-foreground">{model}</span>
-              <IconButton size="sm" name={`Remove ${model}`} glyph={<X />} onClick={() => onChange(models.filter((m) => m !== model))} />
+            <li
+              key={model}
+              className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2"
+            >
+              <span className="min-w-0 flex-1 truncate font-[family-name:var(--font-mono)] text-xs text-foreground">
+                {model}
+              </span>
+              <IconButton
+                size="sm"
+                name={`Remove ${model}`}
+                glyph={<X />}
+                onClick={() => onChange(models.filter((m) => m !== model))}
+              />
             </li>
           ))}
         </ul>
@@ -197,7 +233,15 @@ function OpenRouterSection({ models, onChange }: { models: string[]; onChange: (
           aria-label="OpenRouter model id"
           className="h-8 min-w-0 flex-1 rounded-lg border border-border-subtle bg-surface px-2 font-[family-name:var(--font-mono)] text-xs text-foreground placeholder:text-muted-foreground/50 focus:border-primary focus:outline-none"
         />
-        <Button label="Add" icon="add" tone="ghost" size="sm" block={false} disabled={!draft.trim()} onClick={add} />
+        <Button
+          label="Add"
+          icon="add"
+          tone="ghost"
+          size="sm"
+          block={false}
+          disabled={!draft.trim()}
+          onClick={add}
+        />
       </div>
     </div>
   );
@@ -225,7 +269,15 @@ function ModelRow({
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className={entry.hidden ? "truncate text-sm text-muted-foreground" : "truncate text-sm text-foreground"}>{entry.label}</p>
+            <p
+              className={
+                entry.hidden
+                  ? "truncate text-sm text-muted-foreground"
+                  : "truncate text-sm text-foreground"
+              }
+            >
+              {entry.label}
+            </p>
             {entry.hidden && <Chip label="hidden" variant="kv" tone="neutral" />}
           </div>
           <p className="truncate text-[11px] text-muted-foreground">
@@ -234,7 +286,9 @@ function ModelRow({
             {entry.source === "declared" ? " · configured" : ""}
           </p>
         </div>
-        <span className="flex shrink-0 items-center px-1 py-3"><Toggle on={!entry.hidden} label={`Show ${entry.label} in picker`} onClick={onToggle} /></span>
+        <span className="flex shrink-0 items-center px-1 py-3">
+          <Toggle on={!entry.hidden} label={`Show ${entry.label} in picker`} onClick={onToggle} />
+        </span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {/* Reasoning effort — only for profiles that take one.
@@ -247,10 +301,22 @@ function ModelRow({
             aria-label={`Reasoning effort for ${entry.label}`}
             className="h-11 sm:h-8 max-w-full shrink-0 rounded-lg border border-border-subtle bg-surface px-2 text-xs text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
           >
-            <option value="auto">{!entry.thinkingOverride && entry.thinkingLevel ? `Default (${entry.thinkingLevel})` : "Default"}</option>
-            {entry.thinkingOverride && !entry.supportedThinkingLevels?.includes(entry.thinkingOverride) && (
-              <option value={entry.thinkingOverride}>{entry.thinkingOverride}{entry.thinkingLevel === entry.thinkingOverride ? "" : entry.thinkingLevel ? ` (runs as ${entry.thinkingLevel})` : " (uses model default)"}</option>
-            )}
+            <option value="auto">
+              {!entry.thinkingOverride && entry.thinkingLevel
+                ? `Default (${entry.thinkingLevel})`
+                : "Default"}
+            </option>
+            {entry.thinkingOverride &&
+              !entry.supportedThinkingLevels?.includes(entry.thinkingOverride) && (
+                <option value={entry.thinkingOverride}>
+                  {entry.thinkingOverride}
+                  {entry.thinkingLevel === entry.thinkingOverride
+                    ? ""
+                    : entry.thinkingLevel
+                      ? ` (runs as ${entry.thinkingLevel})`
+                      : " (uses model default)"}
+                </option>
+              )}
             {(entry.supportedThinkingLevels ?? []).map((level) => (
               <option key={level} value={level}>
                 {level}
@@ -269,7 +335,9 @@ function ModelRow({
           className="h-11 sm:h-8 shrink-0 rounded-lg border border-border-subtle bg-surface px-1.5 text-[11px] text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
         >
           <option value="auto">
-            {!entry.billingOverride && entry.billingMode ? `Auto (${billingLabel(entry.billingMode).toLowerCase()})` : "Auto"}
+            {!entry.billingOverride && entry.billingMode
+              ? `Auto (${billingLabel(entry.billingMode).toLowerCase()})`
+              : "Auto"}
           </option>
           <option value="subscription">Subscription</option>
           <option value="api">API</option>

@@ -9,14 +9,18 @@
  * `PARSE_CACHE_TEXT_LENGTH` of source text (#5321). Outside it nothing is kept:
  * a gate run alone, or a test that edits a fixture between scans, reads fresh.
  */
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { git, gitResult } from "./git";
 
 /** The script kind a gate parses `file` with when it does not force one. */
 function scriptKind(file: string): ts.ScriptKind {
-  return /\.[cm]?tsx$|\.jsx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?jsx?$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  return /\.[cm]?tsx$|\.jsx$/.test(file)
+    ? ts.ScriptKind.TSX
+    : /\.[cm]?jsx?$/.test(file)
+      ? ts.ScriptKind.JS
+      : ts.ScriptKind.TS;
 }
 
 /**
@@ -30,8 +34,13 @@ function scriptKind(file: string): ts.ScriptKind {
  */
 export const PARSE_CACHE_TEXT_LENGTH = 9_000_000;
 
+interface SourceTree {
+  files: readonly string[];
+  linkCandidates: readonly string[];
+}
+
 interface SourceCache {
-  trees: Map<string, readonly string[]>;
+  trees: Map<string, SourceTree>;
   sources: Map<string, { text: string; source: ts.SourceFile }>;
   /** The text length of every parse in `sources`. */
   kept: number;
@@ -47,12 +56,21 @@ let cache: SourceCache | undefined;
 export async function withSourceCache<T>(run: () => Promise<T>): Promise<T> {
   const outer = cache;
   cache = outer ?? { trees: new Map(), sources: new Map(), kept: 0 };
-  try { return await run(); } finally { cache = outer; }
+  try {
+    return await run();
+  } finally {
+    cache = outer;
+  }
 }
 
 /** A source file with parent pointers, its kind chosen by extension unless the caller passes one. */
-export function parse(file: string, text: string, kind: ts.ScriptKind = scriptKind(file)): ts.SourceFile {
-  const key = `${kind}\u0000${file}`, hit = cache?.sources.get(key);
+export function parse(
+  file: string,
+  text: string,
+  kind: ts.ScriptKind = scriptKind(file),
+): ts.SourceFile {
+  const key = `${kind}\u0000${file}`,
+    hit = cache?.sources.get(key);
   if (hit?.text === text) return hit.source;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true, kind);
   if (!cache) return source;
@@ -69,27 +87,63 @@ export function parse(file: string, text: string, kind: ts.ScriptKind = scriptKi
 
 /**
  * The tree every lint gate but leakage scans (#4674): tracked files plus untracked
- * files that are not ignored, limited to paths that exist in the working tree,
- * sorted. Outside a Git work tree (a fixture directory) it is every file under `root`.
+ * files that are not ignored, sorted. Outside Git it is every file under `root`.
+ * Callers can scope link inspection to paths they validate, including dangling links.
  */
-export function listTree(root: string): string[] {
+export function listTree(
+  root: string,
+  { includeLinks }: { includeLinks?: (file: string) => boolean } = {},
+): string[] {
   const listed = cache?.trees.get(root) ?? listUncached(root);
   cache?.trees.set(root, listed);
-  return [...listed];
+  if (!includeLinks) return [...listed.files];
+  const absoluteRoot = resolve(root);
+  const links = listed.linkCandidates.filter((file) => {
+    if (!includeLinks(file)) return false;
+    const leaf = join(absoluteRoot, file);
+    for (let path = leaf; path !== absoluteRoot; path = dirname(path)) {
+      try {
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        if (entry?.isSymbolicLink()) return true;
+      } catch (error) {
+        // Inspect the ancestors of a missing entry for directory links. Other
+        // errors stay visible to the caller at the scoped source path.
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") return true;
+      }
+    }
+    return false;
+  });
+  return [...listed.files, ...links].sort();
 }
 
-function listUncached(root: string): string[] {
+function listUncached(root: string): SourceTree {
+  const files: string[] = [],
+    linkCandidates: string[] = [];
   if (gitResult(root, ["rev-parse", "--is-inside-work-tree"]).code !== 0) {
-    return [...new Bun.Glob("**").scanSync({ cwd: root, dot: true })].sort();
+    for (const file of new Bun.Glob("**").scanSync({ cwd: root, dot: true, onlyFiles: false })) {
+      try {
+        const entry = lstatSync(join(root, file), { throwIfNoEntry: false });
+        if (entry?.isFile()) files.push(file);
+        else if (entry?.isSymbolicLink()) linkCandidates.push(file);
+      } catch {
+        linkCandidates.push(file);
+      }
+    }
+    return { files: files.sort(), linkCandidates };
   }
+
   const out = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     error: (_args, _code, stderr) => `git ls-files failed: ${stderr}`,
   });
-  return [...new Set(out.split("\0").filter(file => file && existsSync(join(root, file))))].sort();
+  for (const file of new Set(out.split("\0").filter(Boolean))) {
+    (existsSync(join(root, file)) ? files : linkCandidates).push(file);
+  }
+  return { files: files.sort(), linkCandidates };
 }
 
 /** The listed files that match any of `patterns`. */
 export function treeFiles(root: string, patterns: string | readonly string[]): string[] {
-  const globs = [patterns].flat().map(pattern => new Bun.Glob(pattern));
-  return listTree(root).filter(file => globs.some(glob => glob.match(file)));
+  const globs = [patterns].flat().map((pattern) => new Bun.Glob(pattern));
+  return listTree(root).filter((file) => globs.some((glob) => glob.match(file)));
 }

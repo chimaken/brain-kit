@@ -94,12 +94,7 @@ export {
   SHOW_BLOCK_PAYLOAD_SCHEMA,
   SHOW_BLOCK_TOOL_NAME,
 } from "./blocks.js";
-export type {
-  Block,
-  BlockKind,
-  ShowBlockInput,
-  ShowBlockPayload,
-} from "./blocks.js";
+export type { Block, BlockKind, ShowBlockInput, ShowBlockPayload } from "./blocks.js";
 
 export {
   ASK_USER_FORM_CONTRACT,

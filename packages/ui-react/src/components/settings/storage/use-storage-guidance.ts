@@ -13,7 +13,14 @@ import { readStorageTimeline, type StorageTimeline } from "./storage-timeline.js
 interface EvidenceState {
   epoch: number;
   guidance: StorageGuidanceResponse | null;
+  /** The device clock when `guidance` arrived, so the pane's clock follows the evidence. */
+  guidanceReceivedAt: number | null;
   history: StorageHistoryResponse | null;
+  /**
+   * The device clock when `history` arrived (#5482), so its ages read against
+   * a clock no older than the data, whatever a view's own tick says.
+   */
+  historyReceivedAt: number | null;
   /**
    * The events timeline (#4541), read with history and continued with
    * `since`. `null` until a page is read; an older host's 404 or any failure
@@ -34,7 +41,9 @@ interface EvidenceState {
 const empty = (epoch: number): EvidenceState => ({
   epoch,
   guidance: null,
+  guidanceReceivedAt: null,
   history: null,
+  historyReceivedAt: null,
   timeline: null,
   inventory: null,
   error: null,
@@ -66,8 +75,7 @@ function createEvidence(root: BrainUiRoot) {
     state.setState(empty(root.authLock.epoch()), true);
   }
   function refresh(): Promise<void> {
-    if (!users || root.authLock.state.getState().phase !== "active")
-      return Promise.resolve();
+    if (!users || root.authLock.state.getState().phase !== "active") return Promise.resolve();
     if (active) {
       if (!again) {
         // A clear() between now and then drops the queued read.
@@ -94,14 +102,17 @@ function createEvidence(root: BrainUiRoot) {
     const inventoryRead = guidanceRead.then((value) =>
       Array.isArray(value?.capacities) && value.capacities.length
         ? api.status(request.signal)
-        : null
+        : null,
     );
     active = Promise.allSettled([
       guidanceRead,
       withHistory ? api.history(request.signal) : Promise.resolve(null),
       inventoryRead,
       withHistory
-        ? readStorageTimeline((since) => api.events(since, request.signal), state.getState().timeline)
+        ? readStorageTimeline(
+            (since) => api.events(since, request.signal),
+            state.getState().timeline,
+          )
         : Promise.resolve(null),
     ])
       .then(([guidance, history, status, timeline]) => {
@@ -119,7 +130,7 @@ function createEvidence(root: BrainUiRoot) {
           (value) =>
             value.status === "rejected" &&
             value.reason instanceof ApiRequestError &&
-            [401, 403].includes(value.reason.status)
+            [401, 403].includes(value.reason.status),
         );
         if (denied) {
           state.setState({ ...empty(epoch), error: "forbidden" }, true);
@@ -132,6 +143,7 @@ function createEvidence(root: BrainUiRoot) {
         )
           state.setState({
             guidance: guidance.value,
+            guidanceReceivedAt: Date.now(),
             inventory:
               status.status === "fulfilled" && status.value?.version === 1
                 ? latestInventory(status.value)
@@ -146,9 +158,12 @@ function createEvidence(root: BrainUiRoot) {
             Array.isArray(history.value.observations);
           state.setState({
             history: usable ? history.value : null,
+            historyReceivedAt: usable ? Date.now() : null,
             historyError: !usable,
             // A missing or failed timeline is not an error: the chart keeps its own markers.
-            ...(timeline.status === "fulfilled" && timeline.value ? { timeline: timeline.value } : {}),
+            ...(timeline.status === "fulfilled" && timeline.value
+              ? { timeline: timeline.value }
+              : {}),
           });
         }
       })
@@ -160,13 +175,7 @@ function createEvidence(root: BrainUiRoot) {
         state.setState({ loading: false });
         // The pane may have subscribed while an indicator-only read was in
         // flight; a queued read already covers it.
-        if (
-          !again &&
-          !withHistory &&
-          histories &&
-          state.getState().error === null
-        )
-          void refresh();
+        if (!again && !withHistory && histories && state.getState().error === null) void refresh();
       });
     return active;
   }
@@ -218,11 +227,7 @@ function createEvidence(root: BrainUiRoot) {
   };
 }
 const evidence = new WeakMap<BrainUiRoot, ReturnType<typeof createEvidence>>();
-export function useStorageGuidance(
-  root: BrainUiRoot,
-  history = false,
-  enabled = true
-) {
+export function useStorageGuidance(root: BrainUiRoot, history = false, enabled = true) {
   const shared = useMemo(() => {
     let value = evidence.get(root);
     if (!value) {
@@ -234,18 +239,13 @@ export function useStorageGuidance(
   const auth = useSyncExternalStore(
     root.authLock.state.subscribe,
     () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`,
-    () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`
+    () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`,
   );
   const subscribe = useCallback(
-    (listener: () => void) =>
-      enabled ? shared.subscribe(listener, history) : () => {},
-    [shared, history, enabled]
+    (listener: () => void) => (enabled ? shared.subscribe(listener, history) : () => {}),
+    [shared, history, enabled],
   );
-  const value = useSyncExternalStore(
-    subscribe,
-    shared.state.getState,
-    shared.state.getState
-  );
+  const value = useSyncExternalStore(subscribe, shared.state.getState, shared.state.getState);
   const visible = auth === `${value.epoch}:active`;
   return {
     ...(visible ? value : empty(root.authLock.epoch())),

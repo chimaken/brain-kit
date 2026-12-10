@@ -11,12 +11,26 @@ describe("createPiBackend (no LLM)", () => {
   test("configured live guidance selects personal/capture sections without copying host instructions", () => {
     const brain = makeEmptyBrain();
     try {
-      const backend = createPiBackend({ brainPath: brain.root, systemPromptAppend: "# Personal Rules\nGive Odysseus short answers.\n# Capture policy\nAsk before saving preferences.\n# Turn lifecycle\nHOST_ONLY_EXECUTION\n# Response surface\nHOST_ONLY_RENDERING\n" });
+      const backend = createPiBackend({
+        brainPath: brain.root,
+        systemPromptAppend:
+          "# Personal Rules\nGive Odysseus short answers.\n# Capture policy\nAsk before saving preferences.\n# Turn lifecycle\nHOST_ONLY_EXECUTION\n# Response surface\nHOST_ONLY_RENDERING\n",
+      });
       expect(backend.conversationGuidance).toEqual([
-        { source: "configured systemPromptAppend", topic: "preferences", text: "Give Odysseus short answers." },
-        { source: "configured systemPromptAppend", topic: "capture_policy", text: "Ask before saving preferences." },
+        {
+          source: "configured systemPromptAppend",
+          topic: "preferences",
+          text: "Give Odysseus short answers.",
+        },
+        {
+          source: "configured systemPromptAppend",
+          topic: "capture_policy",
+          text: "Ask before saving preferences.",
+        },
       ]);
-    } finally { brain.cleanup(); }
+    } finally {
+      brain.cleanup();
+    }
   });
   test("id and capabilities are stable and honest", () => {
     const brain = makeEmptyBrain();
@@ -47,7 +61,7 @@ describe("createPiBackend (no LLM)", () => {
       const backend = createPiBackend({
         brainPath: brain.root,
         profiles: [
-          { id: "sonnet", label: "Claude Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" },
+          { id: "sonnet", label: "Claude Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" },
           { id: "gpt", label: "GPT", vendor: "openai", model: "gpt-5" },
           // Unknown model: no effort knob (and fails loudly at session time).
           { id: "typo", label: "Typo", vendor: "openai", model: "not-a-model" },
@@ -57,8 +71,22 @@ describe("createPiBackend (no LLM)", () => {
       // "medium", and its presence marks the profile as effort-capable —
       // omitted when the catalog can't confirm the model reasons.
       expect(backend.listProfiles()).toEqual([
-        { id: "sonnet", label: "Claude Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5", thinkingLevel: "medium", supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"] },
-        { id: "gpt", label: "GPT", vendor: "openai", model: "gpt-5", thinkingLevel: "medium", supportedThinkingLevels: ["minimal", "low", "medium", "high"] },
+        {
+          id: "sonnet",
+          label: "Claude Sonnet",
+          vendor: "anthropic",
+          model: "claude-sonnet-4-6",
+          thinkingLevel: "medium",
+          supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "max"],
+        },
+        {
+          id: "gpt",
+          label: "GPT",
+          vendor: "openai",
+          model: "gpt-5",
+          thinkingLevel: "medium",
+          supportedThinkingLevels: ["minimal", "low", "medium", "high"],
+        },
         { id: "typo", label: "Typo", vendor: "openai", model: "not-a-model" },
       ]);
     } finally {
@@ -86,9 +114,19 @@ describe("createPiBackend (no LLM)", () => {
   test("listProfiles derives a default from a model string", () => {
     const brain = makeEmptyBrain();
     try {
-      const backend = createPiBackend({ brainPath: brain.root, model: "anthropic/claude-sonnet-4-5" });
+      const backend = createPiBackend({
+        brainPath: brain.root,
+        model: "anthropic/claude-sonnet-4-6",
+      });
       expect(backend.listProfiles()).toEqual([
-        { id: "default", label: "anthropic/claude-sonnet-4-5", vendor: "anthropic", model: "claude-sonnet-4-5", thinkingLevel: "medium", supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"] },
+        {
+          id: "default",
+          label: "anthropic/claude-sonnet-4-6",
+          vendor: "anthropic",
+          model: "claude-sonnet-4-6",
+          thinkingLevel: "medium",
+          supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "max"],
+        },
       ]);
     } finally {
       brain.cleanup();
@@ -114,7 +152,7 @@ describe("createPiBackend (no LLM)", () => {
     try {
       const backend = createPiBackend({
         brainPath: brain.root,
-        profiles: [{ id: "sonnet", label: "S", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+        profiles: [{ id: "sonnet", label: "S", vendor: "anthropic", model: "claude-sonnet-4-6" }],
       });
       const mock = makeMockBridge();
       await expect(
@@ -123,7 +161,7 @@ describe("createPiBackend (no LLM)", () => {
           profileId: "does-not-exist",
           signal: new AbortController().signal,
           bridge: mock.bridge,
-        })
+        }),
       ).rejects.toBeInstanceOf(BackendRequestError);
       // Nothing should have been emitted for a rejected caller error.
       expect(mock.emitted).toHaveLength(0);

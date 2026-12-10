@@ -24,8 +24,12 @@ import { createClaudeBackend } from "../src/backend.js";
 import { MUTATING_TOOL_MATCHER } from "../src/tool-policy.js";
 
 let brainPath: string;
-beforeEach(() => { brainPath = mkdtempSync(join(tmpdir(), "odysseus-confirm-bash-")); });
-afterEach(() => { rmSync(brainPath, { recursive: true, force: true }); });
+beforeEach(() => {
+  brainPath = mkdtempSync(join(tmpdir(), "odysseus-confirm-bash-"));
+});
+afterEach(() => {
+  rmSync(brainPath, { recursive: true, force: true });
+});
 
 const patterns = DEFAULT_CONFIRM_BASH_PATTERNS.map((p) => new RegExp(p.pattern, "i"));
 const confirms = (command: string) => patterns.some((re) => re.test(command));
@@ -118,23 +122,29 @@ describe("unparseable patterns", () => {
       queries++;
       return (async function* () {
         const group = params.options!.hooks!.PreToolUse!.find(
-          (entry) => entry.matcher === MUTATING_TOOL_MATCHER
+          (entry) => entry.matcher === MUTATING_TOOL_MATCHER,
         )!;
         const decision = await group.hooks[0]!(
           {
-            hook_event_name: "PreToolUse", tool_name: "Bash",
-            tool_input: { command: "git push --force" }, tool_use_id: "invalid-patterns-tool",
+            hook_event_name: "PreToolUse",
+            tool_name: "Bash",
+            tool_input: { command: "git push --force" },
+            tool_use_id: "invalid-patterns-tool",
           } as never,
           "invalid-patterns-tool",
-          { signal: new AbortController().signal }
+          { signal: new AbortController().signal },
         );
         const output = "hookSpecificOutput" in decision ? decision.hookSpecificOutput : undefined;
         if (output?.hookEventName !== "PreToolUse" || output.permissionDecision !== "deny") {
           toolCalls++;
         }
         yield {
-          type: "result", subtype: "success", session_id: "invalid-patterns",
-          total_cost_usd: 0, duration_ms: 1, num_turns: 1,
+          type: "result",
+          subtype: "success",
+          session_id: "invalid-patterns",
+          total_cost_usd: 0,
+          duration_ms: 1,
+          num_turns: 1,
         };
       })();
     }) as unknown as typeof query;
@@ -142,7 +152,10 @@ describe("unparseable patterns", () => {
     let constructionError: unknown;
     try {
       backend = createClaudeBackend({
-        brainPath, confirmBashPatterns: ["("], queryFn, log: () => {},
+        brainPath,
+        confirmBashPatterns: ["("],
+        queryFn,
+        log: () => {},
       });
     } catch (error) {
       constructionError = error;
@@ -150,12 +163,18 @@ describe("unparseable patterns", () => {
     // On the old behavior the real backend constructs and runs this runtime.
     if (backend) {
       await backend.startTurn({
-        prompt: "test", signal: new AbortController().signal,
-        bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "deny", message: "No." }) },
+        prompt: "test",
+        signal: new AbortController().signal,
+        bridge: {
+          emit: () => {},
+          requestPermission: async () => ({ behavior: "deny", message: "No." }),
+        },
       });
     }
     expect(constructionError).toBeInstanceOf(Error);
-    expect((constructionError as Error).message).toMatch(/confirmBashPatterns.*BRAIN_UI_CONFIRM_BASH/);
+    expect((constructionError as Error).message).toMatch(
+      /confirmBashPatterns.*BRAIN_UI_CONFIRM_BASH/,
+    );
     expect(queries).toBe(0);
     expect(toolCalls).toBe(0);
   });
@@ -184,7 +203,7 @@ describe("what the card says (#112)", () => {
   /** The description of the confirmation one command raises, under `patterns`. */
   async function descriptionFor(
     command: string,
-    confirmBashPatterns?: Parameters<typeof createClaudeBackend>[0]["confirmBashPatterns"]
+    confirmBashPatterns?: Parameters<typeof createClaudeBackend>[0]["confirmBashPatterns"],
   ): Promise<string | undefined> {
     let description: string | undefined;
     let queries = 0;
@@ -193,7 +212,7 @@ describe("what the card says (#112)", () => {
       return (async function* () {
         yield { type: "system", subtype: "init", session_id: "card" };
         const group = params.options!.hooks!.PreToolUse!.find(
-          (entry) => entry.matcher === MUTATING_TOOL_MATCHER
+          (entry) => entry.matcher === MUTATING_TOOL_MATCHER,
         )!;
         await group.hooks[0]!(
           {
@@ -203,7 +222,7 @@ describe("what the card says (#112)", () => {
             tool_use_id: "card-1",
           } as never,
           "card-1",
-          { signal: new AbortController().signal }
+          { signal: new AbortController().signal },
         );
         yield {
           type: "result",
@@ -238,13 +257,13 @@ describe("what the card says (#112)", () => {
 
   test("a shipped pattern's card names its effect", async () => {
     expect(await descriptionFor("git push --force origin main")).toBe(
-      "force-push, overwriting history on the remote"
+      "force-push, overwriting history on the remote",
     );
   });
 
   test("a deployment's bare-string pattern still confirms, with the old sentence", async () => {
     expect(await descriptionFor("deploy prod", [String.raw`\bdeploy\s+prod\b`])).toBe(
-      "This command matches a pattern configured to require confirmation."
+      "This command matches a pattern configured to require confirmation.",
     );
   });
 
@@ -252,19 +271,24 @@ describe("what the card says (#112)", () => {
     expect(
       await descriptionFor("deploy prod", [
         { pattern: String.raw`\bdeploy\s+prod\b`, effect: "ship this build to production" },
-      ])
+      ]),
     ).toBe("ship this build to production");
   });
 
   test("mixed valid/invalid patterns still run and confirm with the valid effect", async () => {
-    expect(await descriptionFor("deploy prod", [
-      "(", { pattern: String.raw`\bdeploy\b`, effect: "ship to production" },
-    ])).toBe("ship to production");
+    expect(
+      await descriptionFor("deploy prod", [
+        "(",
+        { pattern: String.raw`\bdeploy\b`, effect: "ship to production" },
+      ]),
+    ).toBe("ship to production");
   });
 
   test("an explicit empty legacy list leaves local commands unconfirmed and cannot waive force-push approval", async () => {
     expect(await descriptionFor("rm -rf notes/old", [])).toBeUndefined();
-    expect(await descriptionFor("git push --force", [])).toContain("remote history rewrite always needs approval");
+    expect(await descriptionFor("git push --force", [])).toContain(
+      "remote history rewrite always needs approval",
+    );
   });
 });
 

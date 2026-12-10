@@ -42,7 +42,7 @@ import {
  * Chat attachment originals (#3153) are verified by digest on every host read
  * as well; this mount stops a governed worker changing them in place.
  */
-export const HOST_READ_ONLY_AREAS = [".brain-ui/attachments"] as const;
+const HOST_READ_ONLY_AREAS = [".brain-ui/attachments"] as const;
 const DIRECTORIES = new Set([
   "context/policies",
   ".git/hooks",
@@ -598,7 +598,7 @@ export function dataTreeMounts(
  * broker, which refuses to release the start gate while it is held. Both
  * broker requests are steps, so an asynchronous launch awaits them (#2844).
  */
-export interface WorkerBrainView {
+interface WorkerBrainView {
   open(): WorkerSteps<number>;
   close(): WorkerSteps<void>;
 }

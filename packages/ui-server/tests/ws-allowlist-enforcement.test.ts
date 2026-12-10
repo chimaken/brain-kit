@@ -80,13 +80,14 @@ function permissionBackend() {
   return { backend, controls };
 }
 
-
 /** In-memory grants store mirroring the app's db-backed one. */
 function memoryGrants(initial: string[] = []) {
   const set = new Set(initial);
   const tp: ToolPermissions = {
     isAutoAllowed: (name) => set.has(name),
-    add: (name) => { set.add(name); },
+    add: (name) => {
+      set.add(name);
+    },
   };
   return { tp, set };
 }
@@ -129,7 +130,7 @@ describe("remembered grants under an enforced allowlist", () => {
           kind: "tool",
           outsideEnforcedAllowlist: true,
         },
-        "t1"
+        "t1",
       )
       .then((d) => {
         decision = d;
@@ -172,7 +173,7 @@ describe("remembered grants under an enforced allowlist", () => {
 
     const decision = await controls[0]!.request(
       { toolName: REMEMBERED_TOOL, input: {}, kind: "tool" },
-      "t2"
+      "t2",
     );
     expect(decision.behavior).toBe("allow");
     expect(host.coordinator.pendingApprovals.size).toBe(0);
@@ -196,7 +197,7 @@ describe("remembered grants under an enforced allowlist", () => {
           kind: "tool",
           outsideEnforcedAllowlist: true,
         },
-        "t3"
+        "t3",
       )
       .then((d) => {
         decision = d;
@@ -238,7 +239,13 @@ describe("the approval frame says whether a grant can be kept", () => {
     closeDb();
   });
 
-  type Card = { toolUseId?: string; rememberable?: boolean; turnId?: string; input?: unknown; display?: unknown };
+  type Card = {
+    toolUseId?: string;
+    rememberable?: boolean;
+    turnId?: string;
+    input?: unknown;
+    display?: unknown;
+  };
   const cardsIn = (sent: ServerMessage[]) =>
     sent.filter((f) => f.type === "tool_approval_request") as Card[];
 
@@ -250,7 +257,7 @@ describe("the approval frame says whether a grant can be kept", () => {
 
     void controls[0]!.request(
       { toolName: "mcp_proxy_tool", input: {}, kind: "tool", outsideEnforcedAllowlist: true },
-      "t20"
+      "t20",
     );
     await waitFor(() => host.coordinator.pendingApprovals.size === 1);
 
@@ -268,7 +275,7 @@ describe("the approval frame says whether a grant can be kept", () => {
 
     void controls[0]!.request(
       { toolName: "mcp_proxy_tool", input: {}, kind: "tool", outsideEnforcedAllowlist: true },
-      "t21"
+      "t21",
     );
     await waitFor(() => host.coordinator.pendingApprovals.size === 1);
 
@@ -307,9 +314,17 @@ describe("the approval frame says whether a grant can be kept", () => {
     setBackendForTests(backend);
     setToolPermissionsForTests(memoryGrants().tp);
     const { host, client } = await startTurn(controls);
-    const display = { github: { poster: { login: "ithaca-brain", is_bot: false }, target: { kind: "issue" as const, html_url: "https://github.com/odysseus/ithaca/issues/7" } } };
+    const display = {
+      github: {
+        poster: { login: "ithaca-brain", is_bot: false },
+        target: { kind: "issue" as const, html_url: "https://github.com/odysseus/ithaca/issues/7" },
+      },
+    };
     const input = { repository: "odysseus/ithaca", number: 7, body: "Counted." };
-    void controls[0]!.request({ toolName: "mcp_proxy_tool", input, kind: "command", display }, "t23");
+    void controls[0]!.request(
+      { toolName: "mcp_proxy_tool", input, kind: "command", display },
+      "t23",
+    );
     await waitFor(() => host.coordinator.pendingApprovals.size === 1);
     const reconnected = fakeClient();
     await createWsHandlers(host, testPrincipal()).onOpen(openEvt, reconnected.ws);
@@ -355,7 +370,9 @@ describe("a refused always-allow is recorded", () => {
         ? {
             toolPermissions: {
               isAutoAllowed: (name: string) => grants.has(name),
-              add: (name: string) => { grants.add(name); },
+              add: (name: string) => {
+                grants.add(name);
+              },
             },
           }
         : {}),
@@ -373,10 +390,15 @@ describe("a refused always-allow is recorded", () => {
     const handlers = createWsHandlers(host, testPrincipal());
     const client = fakeClient();
     await handlers.onOpen(openEvt, client.ws);
-    await dispatch(host, client.ws, { type: "chat_message", text: "hi" }, {
-      principal: testPrincipal(),
-      authorization: testAuthorization(),
-    });
+    await dispatch(
+      host,
+      client.ws,
+      { type: "chat_message", text: "hi" },
+      {
+        principal: testPrincipal(),
+        authorization: testAuthorization(),
+      },
+    );
     await waitFor(() => controls.length === 1);
     return client;
   }
@@ -394,7 +416,7 @@ describe("a refused always-allow is recorded", () => {
           kind: "tool",
           outsideEnforcedAllowlist: true,
         },
-        "t10"
+        "t10",
       )
       .then((d) => {
         decision = d;
@@ -408,7 +430,7 @@ describe("a refused always-allow is recorded", () => {
       host,
       client.ws,
       { type: "tool_approval", toolUseId: "t10", always: true, turnId: card!.turnId },
-      { principal: testPrincipal(), authorization: testAuthorization() }
+      { principal: testPrincipal(), authorization: testAuthorization() },
     );
     await waitFor(() => decision !== null);
 
@@ -443,7 +465,7 @@ describe("a refused always-allow is recorded", () => {
       host,
       client.ws,
       { type: "tool_approval", toolUseId: "t11", always: true, turnId: card!.turnId },
-      { principal: testPrincipal(), authorization: testAuthorization() }
+      { principal: testPrincipal(), authorization: testAuthorization() },
     );
     await waitFor(() => decision !== null);
 
@@ -481,7 +503,7 @@ describe("a refused always-allow is recorded", () => {
       host,
       client.ws,
       { type: "tool_approval", toolUseId: "t13", always: true, turnId: card!.turnId },
-      { principal: testPrincipal(), authorization: testAuthorization() }
+      { principal: testPrincipal(), authorization: testAuthorization() },
     );
     await waitFor(() => decision !== null);
 
@@ -535,13 +557,15 @@ describe("a refused always-allow is recorded", () => {
       host,
       client.ws,
       { type: "tool_approval", toolUseId: "t12", always: true, turnId: card!.turnId },
-      { principal: testPrincipal(), authorization: testAuthorization() }
+      { principal: testPrincipal(), authorization: testAuthorization() },
     );
     await waitFor(() => decision !== null);
 
     expect(grants.has("mcp_proxy_tool")).toBe(true);
     expect(
-      observability.logs.find({ scope: "ws" }).filter((r) => r.body === "always-allow not remembered")
+      observability.logs
+        .find({ scope: "ws" })
+        .filter((r) => r.body === "always-allow not remembered"),
     ).toHaveLength(0);
 
     controls[0]!.finish();

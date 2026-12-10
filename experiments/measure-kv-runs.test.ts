@@ -1,5 +1,5 @@
 /**
- * The `kv_run` columns of `scripts/measure-show-block.ts`, asserted (#208).
+ * The `kv_run` columns of `scripts/measure/measure-show-block.ts`, asserted (#208).
  *
  * The report reads the gap between runs written and candidates detected, so
  * each column has to count what it names and nothing else. The reply set is
@@ -10,10 +10,11 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { countKvRuns, kvRunColumns, kvRunRows } from "../scripts/measure-kv-runs.ts";
+import { countKvRuns, kvRunColumns, kvRunRows } from "../scripts/measure/measure-kv-runs.ts";
 
 const FLATTENS = "- **Email:** odysseus@example.com\n- **Web:** https://example.com/odysseus";
-const LABELLED = "**Web:** [Odysseus's page](https://example.com/odysseus)\n**Role:** King of Ithaca";
+const LABELLED =
+  "**Web:** [Odysseus's page](https://example.com/odysseus)\n**Role:** King of Ithaca";
 const NONE = "Name: Odysseus\nRole: King of Ithaca";
 
 describe("the kv_run columns", () => {
@@ -58,7 +59,9 @@ describe("the shape count", () => {
   });
 
   test("does not count an ordered list, which is steps, not a run", () => {
-    expect(countKvRuns("1. **Email:** odysseus@example.com\n2. **Role:** King of Ithaca").written).toBe(0);
+    expect(
+      countKvRuns("1. **Email:** odysseus@example.com\n2. **Role:** King of Ithaca").written,
+    ).toBe(0);
   });
 
   test("does not count a run inside a fenced code block, which draws nothing", () => {
@@ -66,16 +69,24 @@ describe("the shape count", () => {
   });
 
   test("counts a run with an image or inline HTML the detector would reject", () => {
-    expect(countKvRuns("**Photo:** ![Odysseus](https://example.com/a.png)\n**Role:** King of Ithaca")).toEqual({
+    expect(
+      countKvRuns("**Photo:** ![Odysseus](https://example.com/a.png)\n**Role:** King of Ithaca"),
+    ).toEqual({
       written: 1,
       withAddress: 1,
     });
-    expect(countKvRuns("**Note:** <b>bold</b>\n**Role:** King of Ithaca")).toEqual({ written: 1, withAddress: 0 });
+    expect(countKvRuns("**Note:** <b>bold</b>\n**Role:** King of Ithaca")).toEqual({
+      written: 1,
+      withAddress: 0,
+    });
   });
 
   test("counts GFM's www. form and a mailto link as addresses", () => {
     expect(countKvRuns("**Web:** www.example.com\n**Role:** King of Ithaca").withAddress).toBe(1);
-    expect(countKvRuns("**Email:** [write](mailto:odysseus@example.com)\n**Role:** King of Ithaca").withAddress).toBe(1);
+    expect(
+      countKvRuns("**Email:** [write](mailto:odysseus@example.com)\n**Role:** King of Ithaca")
+        .withAddress,
+    ).toBe(1);
   });
 
   test("counts per part, never over the join", () => {

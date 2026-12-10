@@ -1,4 +1,5 @@
 import { globalAgent } from "node:http";
+import { watchdogMs } from "../../../../scripts/test-deadlines";
 import type { HttpContractApp } from "./http-contract-app";
 
 /** ClientRequest includes HTTP's default port in its Unix-socket pool key. */
@@ -12,30 +13,53 @@ export async function closeHttpMountFixture(fixture: HttpContractApp) {
   const seen = new Set<import("node:net").Socket>();
   const stopped: Promise<void>[] = [];
   function joinOwnedSockets() {
-    for (const socket of [...(globalAgent.sockets[key] ?? []), ...(globalAgent.freeSockets[key] ?? [])]) {
+    for (const socket of [
+      ...(globalAgent.sockets[key] ?? []),
+      ...(globalAgent.freeSockets[key] ?? []),
+    ]) {
       if (seen.has(socket)) continue;
       seen.add(socket);
       // Destruction can still await its native close acknowledgement.
-      if (!socket.closed) stopped.push(new Promise<void>(resolve => socket.once("close", () => resolve())));
+      if (!socket.closed)
+        stopped.push(new Promise<void>((resolve) => socket.once("close", () => resolve())));
     }
   }
   joinOwnedSockets();
   const failures: unknown[] = [];
-  try { await fixture.close(); } catch (error) { failures.push(error); }
+  try {
+    await fixture.close();
+  } catch (error) {
+    failures.push(error);
+  }
   // App shutdown can issue native requests after the first snapshot. The
   // fixture has now stopped its broker and joined its request producers.
   // Agent entries remain until their native close event; already removed
   // entries have completed that event. Subscribe synchronously before yielding.
   joinOwnedSockets();
   try {
+    const socketCloseTimeoutMs = watchdogMs(5_000);
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
         Promise.all(stopped),
-        new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error("HTTP mount fixture native sockets did not close within 5 seconds")), 5_000); }),
+        new Promise<never>((_, reject) => {
+          deadline = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `HTTP mount fixture native sockets did not close within ${socketCloseTimeoutMs / 1_000} seconds`,
+                ),
+              ),
+            socketCloseTimeoutMs,
+          );
+        }),
       ]);
-    } finally { clearTimeout(deadline); }
-  } catch (error) { failures.push(error); }
+    } finally {
+      clearTimeout(deadline);
+    }
+  } catch (error) {
+    failures.push(error);
+  }
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1) throw new AggregateError(failures, "Mount fixture cleanup failed");
 }
@@ -69,10 +93,15 @@ export function createHttpMountPool(prepare: () => Promise<HttpContractApp>) {
       } catch (error) {
         // A broken assertion might follow arbitrary mutations. Rebuilding the
         // entire app also discards challenges, caches, timers and native state.
-        try { await close(); }
-        catch (cleanupError) { throw new AggregateError([error, cleanupError], "Mount case and disposal failed"); }
+        try {
+          await close();
+        } catch (cleanupError) {
+          throw new AggregateError([error, cleanupError], "Mount case and disposal failed");
+        }
         throw error;
-      } finally { busy = false; }
+      } finally {
+        busy = false;
+      }
     },
   };
 }

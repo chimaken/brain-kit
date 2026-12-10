@@ -22,11 +22,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { BrainMarkdown } from "../packages/ui-react/src/components/chat/brain-markdown.tsx";
 import { BrainUiProvider } from "../packages/ui-react/src/root-context.tsx";
 import { createBrainUiRoot } from "../packages/ui-react/src/root.ts";
+import { publishedTokensCss } from "../packages/ui-kit/tools/published-css.ts";
 
 const chromePath = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -48,7 +50,7 @@ if (!chromePath && process.env.BRAIN_REQUIRE_CHROME === "1") {
 const THEME = readFileSync(join(import.meta.dir, "../packages/ui-react/src/theme.css"), "utf8")
   .replace(/@import\s+[^;]+;/g, "")
   .replace(/@theme(\s+\w+)*\s*\{/g, ":root {");
-const TOKENS = readFileSync(join(import.meta.dir, "../packages/ui-kit/src/tokens.css"), "utf8");
+const TOKENS = publishedTokensCss();
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
 /** A single DNS label at its 63-character limit. */
@@ -81,12 +83,16 @@ const root = createBrainUiRoot({ storage: null });
 const PROSE = renderToStaticMarkup(
   <BrainUiProvider root={root}>
     <BrainMarkdown content={FIXTURE} fileLinks />
-  </BrainUiProvider>
+  </BrainUiProvider>,
 );
 
 type Ground = "canvas" | "surface" | "raised";
 
-function documentAt(width: number, theme: "light" | "dark" = "dark", ground: Ground = "canvas"): string {
+function documentAt(
+  width: number,
+  theme: "light" | "dark" = "dark",
+  ground: Ground = "canvas",
+): string {
   return `<!doctype html><html lang="en" data-theme="${theme}"><head><title>Prose links</title><meta name="viewport" content="width=device-width"><style>
     ${TOKENS}
     ${THEME}
@@ -98,7 +104,11 @@ function documentAt(width: number, theme: "light" | "dark" = "dark", ground: Gro
 let browser: Browser;
 beforeAll(async () => {
   if (!chromePath) return;
-  browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
+  browser = await launchTestPuppeteer(puppeteer, {
+    executablePath: chromePath,
+    headless: true,
+    args: ["--no-sandbox"],
+  });
 }, 120_000);
 afterAll(async () => {
   await browser?.close();
@@ -139,16 +149,23 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
             }
             return { text: host.textContent ?? "", endsOfLines };
           });
-          const clipped = [...document.querySelectorAll<HTMLElement>(".bk-plink-host")].flatMap((host) => {
-            const found: string[] = [];
-            for (let el: HTMLElement | null = host; el && el !== prose.parentElement; el = el.parentElement) {
-              const style = getComputedStyle(el);
-              if (style.textOverflow === "ellipsis") found.push(`${el.tagName} ellipsis`);
-              // The table's own horizontal scroll is the one allowed overflow.
-              if (style.overflowX === "hidden" || style.overflowY === "hidden") found.push(`${el.tagName} hidden`);
-            }
-            return found;
-          });
+          const clipped = [...document.querySelectorAll<HTMLElement>(".bk-plink-host")].flatMap(
+            (host) => {
+              const found: string[] = [];
+              for (
+                let el: HTMLElement | null = host;
+                el && el !== prose.parentElement;
+                el = el.parentElement
+              ) {
+                const style = getComputedStyle(el);
+                if (style.textOverflow === "ellipsis") found.push(`${el.tagName} ellipsis`);
+                // The table's own horizontal scroll is the one allowed overflow.
+                if (style.overflowX === "hidden" || style.overflowY === "hidden")
+                  found.push(`${el.tagName} hidden`);
+              }
+              return found;
+            },
+          );
           return {
             fits: prose.scrollWidth <= prose.clientWidth,
             hosts: breaks,
@@ -172,7 +189,11 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
           // Between the text and "(" is an ordinary space; inside the host a
           // line ends only after a "." — unless one label is wider than the line.
           const allowed = host.text.includes(LONG_LABEL) ? /./ : /[ .]/;
-          for (const ch of host.endsOfLines) expect({ host: host.text, ch }).toEqual({ host: host.text, ch: expect.stringMatching(allowed) });
+          for (const ch of host.endsOfLines)
+            expect({ host: host.text, ch }).toEqual({
+              host: host.text,
+              ch: expect.stringMatching(allowed),
+            });
         }
         if (width < 320) {
           // The measure is narrow enough that the long hosts really do wrap.
@@ -199,7 +220,8 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
             if (!/:hover|:focus/.test(rule.selectorText)) continue;
             if (!/bk-plink-host|bk-plink\b[^-]/.test(rule.selectorText + " ")) continue;
             for (const prop of ["display", "visibility", "opacity", "clip", "clip-path"]) {
-              if (rule.style.getPropertyValue(prop)) stateRules.push(`${rule.selectorText} ${prop}`);
+              if (rule.style.getPropertyValue(prop))
+                stateRules.push(`${rule.selectorText} ${prop}`);
             }
           }
         }
@@ -208,11 +230,22 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
           text: getComputedStyle(text).textDecorationLine,
           anchor: getComputedStyle(a).textDecorationLine,
           sameFamily: getComputedStyle(host).fontFamily === getComputedStyle(text).fontFamily,
-          visible: rect.width > 0 && rect.height > 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+          visible:
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight,
           stateRules,
         };
       });
-      expect(styles).toEqual({ host: "none", text: "underline", anchor: "none", sameFamily: false, visible: true, stateRules: [] });
+      expect(styles).toEqual({
+        host: "none",
+        text: "underline",
+        anchor: "none",
+        sameFamily: false,
+        visible: true,
+        stateRules: [],
+      });
     } finally {
       await page.close();
     }
@@ -230,10 +263,11 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
             cursor: getComputedStyle(text).cursor,
             link: text.closest("a, [role=link], [tabindex]") !== null,
           };
-        })
+        }),
       );
       expect(refused).toHaveLength(3);
-      for (const r of refused) expect(r).toEqual({ sameInk: true, decoration: "none", cursor: "text", link: false });
+      for (const r of refused)
+        expect(r).toEqual({ sameInk: true, decoration: "none", cursor: "text", link: false });
     } finally {
       await page.close();
     }
@@ -246,9 +280,19 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
         try {
           await page.addScriptTag({ content: AXE });
           const violations = await page.evaluate(async () => {
-            const axe = (window as unknown as { axe: { run: (context: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: unknown }> }> }> } }).axe;
+            const axe = (
+              window as unknown as {
+                axe: {
+                  run: (context: unknown) => Promise<{
+                    violations: Array<{ id: string; nodes: Array<{ target: unknown }> }>;
+                  }>;
+                };
+              }
+            ).axe;
             const result = await axe.run(document.querySelector("main"));
-            return result.violations.map((v) => `${v.id} ${JSON.stringify(v.nodes.map((n) => n.target))}`);
+            return result.violations.map(
+              (v) => `${v.id} ${JSON.stringify(v.nodes.map((n) => n.target))}`,
+            );
           });
           expect(violations).toEqual([]);
         } finally {
@@ -269,7 +313,10 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
       await page.setViewport({ width: 752, height: 1200 });
       await page.setContent(documentAt(720));
       const loaders = await page.evaluate(
-        () => document.querySelectorAll("main img, main picture, main source, main iframe, main object, main embed, link, script, [srcset]").length
+        () =>
+          document.querySelectorAll(
+            "main img, main picture, main source, main iframe, main object, main embed, link, script, [srcset]",
+          ).length,
       );
       expect(loaders).toBe(0);
       for (const selector of ["a.bk-plink", ".bk-plink-host"]) {
@@ -277,7 +324,8 @@ describe.skipIf(!chromePath)("prose links in Chrome", () => {
       }
       for (const handle of await page.$$(".bk-plink-refused")) await handle.click();
       await new Promise((resolve) => setTimeout(resolve, 500));
-      const outbound = () => requests.filter((url) => !url.startsWith("data:") && url !== "about:blank");
+      const outbound = () =>
+        requests.filter((url) => !url.startsWith("data:") && url !== "about:blank");
       expect(outbound()).toEqual([]);
       expect(tabs).toEqual([]);
       expect(page.url()).toBe("about:blank");

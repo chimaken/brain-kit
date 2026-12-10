@@ -45,7 +45,7 @@ inference call is needed.
    change, each naming the packages it affects and a bump type. No changeset
    means no version bump and no changelog entry.
    Before handing off any pending changeset, run
-   `bun scripts/check-changeset-packages.ts` and
+   `bun scripts/checks/check-changeset-packages.ts` and
    `bunx --no-install changeset status`. Inspect the full plan against the actual
    workspace manifest names and intended bump types; package directories are not
    package identities. `changeset status --since=origin/main` can additionally
@@ -143,7 +143,7 @@ A failed case is a finding to file, not evidence for a new measured constant.
 Keep the release on the last validated external package resolutions when the
 new runtime fails, while retaining the freshly generated workspace metadata.
 Verify both `bun install --frozen-lockfile` and
-`bun scripts/check-publish-pins.ts`; restoring the old workspace versions would
+`bun scripts/checks/check-publish-pins.ts`; restoring the old workspace versions would
 reintroduce the stale-pin failure. SDK 0.3.287 / CLI 2.1.287 failed three
 permission-precedence cases during 0.40.0 preparation, so that release retained
 the validated SDK 0.3.283 / CLI 2.1.283 pair. 0.41.0 retained SDK 0.3.293 the
@@ -359,7 +359,7 @@ bun run release        # build, publish, `changeset tag`, publish the template
 ## After publishing
 
 - **Bump the content repo's `@schlessera/brain` pin BEFORE the deploy.**
-  It must satisfy ui-server's `MIN_BRAIN_CLI_VERSION` (currently 0.44.0),
+  It must satisfy ui-server's `MIN_BRAIN_CLI_VERSION` (currently 0.45.0),
   including every command and flag the server invokes. The `.brain-index/`
   index location needs 0.44.0: the 0.44.0 version PR raises the floor to
   `INDEX_DIRECTORY_CLI_VERSION`, and `tests/cli-inventory.test.ts` fails that

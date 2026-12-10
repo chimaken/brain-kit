@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-backend-pi",
-  "version": "0.44.0",
+  "version": "0.45.1",
   "description": "OSS-default brain-kit agent backend, purpose-built on the upstream pi coding-agent SDK",
   "license": "MIT",
   "keywords": [
@@ -53,11 +53,11 @@
     "@schlessera/brain-host-runtime": "workspace:*",
     "@schlessera/brain": "workspace:*",
     "@schlessera/brain-ui-sdk": "workspace:*",
-    "@earendil-works/pi-coding-agent": "0.99.2",
-    "@earendil-works/pi-agent-core": "0.99.2",
-    "@earendil-works/pi-ai": "0.99.2",
-    "pi-web-access": "0.41.0",
-    "typebox": "1.1.38",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "pi-web-access": "0.48.0",
+    "typebox": "1.3.27",
     "zod": "^4.4.3"
   },
   "peerDependencies": {
@@ -69,7 +69,7 @@
     }
   },
   "devDependencies": {
-    "@types/bun": "^1.3.14",
+    "@types/bun": "^1.4.2",
     "typescript": "^6.0.3"
   }
 }

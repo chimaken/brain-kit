@@ -30,11 +30,29 @@ const known =
   <T extends string>(values: Record<T, true>) =>
   (value: unknown): value is T =>
     typeof value === "string" && Object.hasOwn(values, value);
-const severity = known<StoragePressureEvent["severity"]>({ observed: true, low: true, critical: true });
-const pressurePhase = known<StoragePressureEvent["phase"]>({ start: true, step: true, "recovery-started": true, end: true });
+const severity = known<StoragePressureEvent["severity"]>({
+  observed: true,
+  low: true,
+  critical: true,
+});
+const pressurePhase = known<StoragePressureEvent["phase"]>({
+  start: true,
+  step: true,
+  "recovery-started": true,
+  end: true,
+});
 const refusalPhase = known<StorageRefusalEvent["phase"]>({ refused: true, succeeded: true });
-const resource = known<StorageRefusalEvent["resource"]>({ bytes: true, quota: true, inodes: true, unknown: true });
-const operation = known<StorageMaintenanceEvent["operation"]>({ "pack-git": true, "prune-scratch": true, "cleanup-staging": true });
+const resource = known<StorageRefusalEvent["resource"]>({
+  bytes: true,
+  quota: true,
+  inodes: true,
+  unknown: true,
+});
+const operation = known<StorageMaintenanceEvent["operation"]>({
+  "pack-git": true,
+  "prune-scratch": true,
+  "cleanup-staging": true,
+});
 const finishedState = known<Extract<StorageMaintenanceEvent, { phase: "finished" }>["state"]>({
   complete: true,
   partial: true,
@@ -58,21 +76,36 @@ function isEvent(value: unknown): value is StorageEvent {
   if (!count(event.seq) || !time(event.at)) return false;
   switch (event.kind) {
     case "pressure":
-      return text(event.identity) && pressurePhase(event.phase) && severity(event.severity) && count(event.episode);
+      return (
+        text(event.identity) &&
+        pressurePhase(event.phase) &&
+        severity(event.severity) &&
+        count(event.episode)
+      );
     case "refusal":
-      return text(event.identity) && refusalPhase(event.phase) && text(event.target) && resource(event.resource);
+      return (
+        text(event.identity) &&
+        refusalPhase(event.phase) &&
+        text(event.target) &&
+        resource(event.resource)
+      );
     case "scope":
       return text(event.identity) && event.phase === "changed";
     case "maintenance":
       if (!text(event.receipt) || !operation(event.operation)) return false;
-      return event.phase === "requested" || (event.phase === "finished" && finishedState(event.state));
+      return (
+        event.phase === "requested" || (event.phase === "finished" && finishedState(event.state))
+      );
     default:
       return false;
   }
 }
 
 /** A version-1 page that continues from `since`; anything else is no timeline. */
-function isPage(value: StorageEventsResponse | null | undefined, since: number): value is StorageEventsResponse {
+function isPage(
+  value: StorageEventsResponse | null | undefined,
+  since: number,
+): value is StorageEventsResponse {
   return (
     value?.version === 1 &&
     Array.isArray(value.events) &&
@@ -93,7 +126,7 @@ function isPage(value: StorageEventsResponse | null | undefined, since: number):
  */
 export async function readStorageTimeline(
   read: (since: number) => Promise<StorageEventsResponse>,
-  from: StorageTimeline | null
+  from: StorageTimeline | null,
 ): Promise<StorageTimeline | null> {
   let since = from?.next ?? 0,
     paused = from?.paused ?? null;

@@ -12,7 +12,13 @@ async function setup() {
   const iterator = session.events[Symbol.asyncIterator]();
   const record = sessions[0]!;
   const listeners = () => getEventListeners(controller.signal, "abort").length;
-  const emit = (sequence: number) => record.emit({ kind: "output_transcript", outputId: "output-ithaca", sequence, text: `Ithaca ${sequence}` });
+  const emit = (sequence: number) =>
+    record.emit({
+      kind: "output_transcript",
+      outputId: "output-ithaca",
+      sequence,
+      text: `Ithaca ${sequence}`,
+    });
   const cleanup = async () => {
     record.end();
     controller.abort();
@@ -50,7 +56,11 @@ for (const terminal of ["end", "close", "return", "abort"] as const) {
         const next = f.iterator.next();
         expect(f.listeners()).toBe(2);
         f.emit(i);
-        expect((await next).value).toMatchObject({ sequence: i, conversationId: "conversation-ithaca", epoch: 1 });
+        expect((await next).value).toMatchObject({
+          sequence: i,
+          conversationId: "conversation-ithaca",
+          epoch: 1,
+        });
         expect(f.listeners(), "ordinary wake releases the owned listener").toBe(1);
       }
       if (terminal === "return") {
@@ -94,7 +104,10 @@ test("fake provider return queued behind a pending next completes after end wake
   try {
     let returned = false;
     const next = f.iterator.next();
-    const finish = f.iterator.return!().then((result) => { returned = true; return result; });
+    const finish = f.iterator.return!().then((result) => {
+      returned = true;
+      return result;
+    });
     await Promise.resolve();
     expect(returned).toBe(false);
     expect(f.listeners()).toBe(1);

@@ -1,4 +1,8 @@
-import { unregisterStagedTracksUnloadDom } from "./staged-tracks-unload-dom.js";
+import {
+  registerStagedTracksUnloadDom,
+  unregisterStagedTracksUnloadDom,
+} from "./staged-tracks-unload-dom.js";
+registerStagedTracksUnloadDom();
 import { afterAll, expect, test } from "bun:test";
 import { createBrainUiRoot } from "../../src/root.js";
 import { moveTracks, subscribeAllTracks, trackKey, tracksFor } from "../../src/lib/draft-tracks.js";
@@ -14,15 +18,29 @@ function watchListeners() {
   const live = new Set<EventListenerOrEventListenerObject>();
   const add = window.addEventListener.bind(window);
   const remove = window.removeEventListener.bind(window);
-  window.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean) => {
+  window.addEventListener = ((
+    type: string,
+    fn: EventListenerOrEventListenerObject,
+    options?: AddEventListenerOptions | boolean,
+  ) => {
     if (type === "beforeunload") live.add(fn);
     add(type, fn, options);
   }) as typeof window.addEventListener;
-  window.removeEventListener = ((type: string, fn: EventListenerOrEventListenerObject, options?: EventListenerOptions | boolean) => {
+  window.removeEventListener = ((
+    type: string,
+    fn: EventListenerOrEventListenerObject,
+    options?: EventListenerOptions | boolean,
+  ) => {
     if (type === "beforeunload") live.delete(fn);
     remove(type, fn, options);
   }) as typeof window.removeEventListener;
-  return { count: () => live.size, restore: () => { window.addEventListener = add; window.removeEventListener = remove; } };
+  return {
+    count: () => live.size,
+    restore: () => {
+      window.addEventListener = add;
+      window.removeEventListener = remove;
+    },
+  };
 }
 
 /** Whether leaving now would ask: a cancelled beforeunload is the browser's cue. */
@@ -43,7 +61,10 @@ test("a staged track in a session not in view guards leaving until the last is r
     expect(leavingAsks()).toBe(false);
 
     // Staged in the raft's session and in a new chat.
-    const raft = tracksFor(root, trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft"))).uploads;
+    const raft = tracksFor(
+      root,
+      trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft")),
+    ).uploads;
     const fresh = tracksFor(root, trackKey(null, root.stores.drafts.getState().fresh)).uploads;
     expect(listeners.count(), "empty queues: no handler").toBe(0);
     raft.add([new File(["{}"], "raft-timber-run.gpx")]);
@@ -66,11 +87,20 @@ test("a staged track in a session not in view guards leaving until the last is r
 
 test("a failed upload still guards leaving: the track is still only in this tab", async () => {
   const listeners = watchListeners();
-  const root = createBrainUiRoot({ storage: null, request: async () => { throw new TypeError("offline"); } });
+  const root = createBrainUiRoot({
+    storage: null,
+    request: async () => {
+      throw new TypeError("offline");
+    },
+  });
   try {
-    const raft = tracksFor(root, trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft"))).uploads;
+    const raft = tracksFor(
+      root,
+      trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft")),
+    ).uploads;
     raft.add([new File(["{}"], "raft-timber-run.gpx")]);
-    for (let i = 0; i < 100 && raft.files[0]?.state !== "failed"; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    for (let i = 0; i < 100 && raft.files[0]?.state !== "failed"; i++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
     expect(raft.files[0]?.state, "the upload failed").toBe("failed");
     expect(leavingAsks(), "a failed track is still lost by leaving").toBe(true);
   } finally {
@@ -99,7 +129,10 @@ test("the guard is gone before any watcher hears the last track go", () => {
   const listeners = watchListeners();
   const root = createBrainUiRoot({ storage: null, request: never });
   try {
-    const raft = tracksFor(root, trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft"))).uploads;
+    const raft = tracksFor(
+      root,
+      trackKey("odysseus-raft", root.stores.drafts.getState().idFor("odysseus-raft")),
+    ).uploads;
     raft.add([new File(["{}"], "raft-timber-run.gpx")]);
     // The update takeover is such a watcher: it reloads the page at once.
     const heard: boolean[] = [];

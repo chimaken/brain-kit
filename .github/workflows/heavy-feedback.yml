@@ -1,11 +1,11 @@
 # Draft heavy feedback (#3272) runs a draft PR's affected heavy categories with
 # the same jobs and pins as confirmation. It is never `proof`; request it with
-# `bun scripts/request-heavy-feedback.ts <pr>`.
+# `bun scripts/merge/request-heavy-feedback.ts <pr>`.
 #
 # The jobs from `verify` to `browser_determinism` are ci.yml's own, except that
 # each checks out the requested head and plans it against the admitted PR base.
 # Edit them in both files: `bun run lint` refuses any other difference
-# (`heavyFeedbackWorkflowProblems`, scripts/check-ci-workflows.ts).
+# (`heavyFeedbackWorkflowProblems`, scripts/checks/check-ci-workflows.ts).
 name: Draft heavy feedback
 
 on:
@@ -76,7 +76,7 @@ jobs:
           FEEDBACK_PR: ${{ inputs.pr }}
           FEEDBACK_HEAD_SHA: ${{ inputs.head_sha }}
           GH_TOKEN: ${{ github.token }}
-        run: bun scripts/heavy-feedback.ts admit
+        run: bun scripts/merge/heavy-feedback.ts admit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -153,18 +153,7 @@ jobs:
           ref: ${{ inputs.head_sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Build every package once, with its peak memory
-        run: |
-          if [ -x /usr/bin/time ]; then /usr/bin/time -v bun run build --jobs=2; else bun run build --jobs=2; fi
-      - name: Pack dist/ and build info for the downstream jobs
-        run: bun scripts/workspace-build-artifact.ts pack tmp/workspace-build.tar
-      - name: Shared workspace build
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          path: tmp/workspace-build.tar
-          archive: false
-          if-no-files-found: error
-          retention-days: 1
+      - uses: ./.github/actions/build-workspace
 
   pack:
     needs: [changeset, build]
@@ -185,15 +174,7 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Download the shared workspace build
         uses: ./.github/actions/workspace-build
-      - name: Unpack the shared workspace build
-        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar
-      - name: Pack, install and probe every publishable package
-        # One table-driven script (scripts/ci-pack.ts): workspace pins first,
-        # then each package's tarball entries, Bun and Node consumer imports
-        # and probes, bins, the packed query/inbox checks, the published type
-        # surface and the React 18 consumer. `bun run check:pack` runs this
-        # job locally, so both run the same probes.
-        run: bun scripts/ci-pack.ts
+      - uses: ./.github/actions/pack-probe
 
   unit:
     needs: changeset
@@ -243,12 +224,11 @@ jobs:
         run: bun scripts/ci-proof.ts unit --shard=${{ matrix.shard }}/"$UNIT_SHARDS"
       - name: Environment setup and proof outcomes
         if: always()
-        env:
-          SETUP_OUTCOME: ${{ steps.runtime_setup.outcome }}
-          PROOF_OUTCOME: ${{ steps.runtime_proof.outcome }}
-        run: |
-          printf 'Environment setup (infrastructure prerequisite, 12-minute limit): %s\nProof (30-minute limit): %s\n' \
-            "$SETUP_OUTCOME" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+        uses: ./.github/actions/runtime-summary
+        with:
+          setup-outcome: ${{ steps.runtime_setup.outcome }}
+          proof-outcome: ${{ steps.runtime_proof.outcome }}
+          proof-limit-minutes: "30"
       - name: Proof receipts and failure diagnostics
         if: always()
         uses: ./.github/actions/proof-diagnostics
@@ -291,12 +271,11 @@ jobs:
         run: bun scripts/ci-proof.ts runtime
       - name: Environment setup and proof outcomes
         if: always()
-        env:
-          SETUP_OUTCOME: ${{ steps.runtime_setup.outcome }}
-          PROOF_OUTCOME: ${{ steps.runtime_proof.outcome }}
-        run: |
-          printf 'Environment setup (infrastructure prerequisite, 12-minute limit): %s\nProof (15-minute limit): %s\n' \
-            "$SETUP_OUTCOME" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+        uses: ./.github/actions/runtime-summary
+        with:
+          setup-outcome: ${{ steps.runtime_setup.outcome }}
+          proof-outcome: ${{ steps.runtime_proof.outcome }}
+          proof-limit-minutes: "15"
       - name: Proof receipts and failure diagnostics
         if: always()
         uses: ./.github/actions/proof-diagnostics
@@ -328,39 +307,22 @@ jobs:
         id: runtime_setup
         timeout-minutes: 12
         run: bash scripts/ci-runtime-setup.sh --native
-      # Diagnostic only: names the task that queues each deleted checkpoint (#1967).
-      - name: Start btrfs dead-root kernel trace
-        run: |
-          mkdir -p tmp/native-host-proof
-          sudo bash scripts/native-proof/dead-root-trace.sh start tmp/native-host-proof/dead-root-trace.txt
-      - name: Start optional owned-loop kernel trace
-        continue-on-error: true
-        run: sudo python3 -I -S scripts/native-proof/loop-trace.py start tmp/native-host-proof/owned-loop-trace.json
+      - uses: ./.github/actions/native-host-trace-start
       - name: Complete native hosted runtime proof
         id: runtime_proof
         # A hang catch-all, not a product timing: green proof took 596-810 s
         # over 37 main runs, so 15 minutes cut off a slow runner (#4242).
         timeout-minutes: 45
         run: bun scripts/ci-proof.ts runtime_host
-      - name: Stop optional owned-loop kernel trace
-        continue-on-error: true
-        if: always()
-        run: sudo python3 -I -S scripts/native-proof/loop-trace.py stop
-      - name: Stop and classify btrfs dead-root kernel trace
-        if: always()
-        run: |
-          sudo bash scripts/native-proof/dead-root-trace.sh stop
-          if [ -f tmp/native-host-proof/dead-root-trace.txt ]; then
-            bun scripts/native-proof/dead-root-trace.ts tmp/native-host-proof/dead-root-trace.txt tmp/native-host-proof
-          fi
+      - if: always()
+        uses: ./.github/actions/native-host-trace-stop
       - name: Environment setup and proof outcomes
         if: always()
-        env:
-          SETUP_OUTCOME: ${{ steps.runtime_setup.outcome }}
-          PROOF_OUTCOME: ${{ steps.runtime_proof.outcome }}
-        run: |
-          printf 'Environment setup (infrastructure prerequisite, 12-minute limit): %s\nProof (45-minute limit): %s\n' \
-            "$SETUP_OUTCOME" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+        uses: ./.github/actions/runtime-summary
+        with:
+          setup-outcome: ${{ steps.runtime_setup.outcome }}
+          proof-outcome: ${{ steps.runtime_proof.outcome }}
+          proof-limit-minutes: "45"
       - name: Proof receipts and failure diagnostics
         if: always()
         uses: ./.github/actions/proof-diagnostics
@@ -556,27 +518,16 @@ jobs:
         run: bun scripts/ci-proof.ts determinism --shard=${{ matrix.shard }}/"$DETERMINISM_SHARDS"
       - name: Environment setup and proof outcomes
         if: always()
-        env:
-          SETUP_OUTCOME: ${{ steps.runtime_setup.outcome }}
-          PROOF_OUTCOME: ${{ steps.runtime_proof.outcome }}
-        run: |
-          printf 'Environment setup (infrastructure prerequisite, 12-minute limit): %s\nProof (40-minute limit): %s\n' \
-            "$SETUP_OUTCOME" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+        uses: ./.github/actions/runtime-summary
+        with:
+          setup-outcome: ${{ steps.runtime_setup.outcome }}
+          proof-outcome: ${{ steps.runtime_proof.outcome }}
+          proof-limit-minutes: "40"
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/determinism-diagnostics
         with:
-          name: determinism-proof-${{ matrix.shard }}
-          path: |
-            tmp/determinism-report.json
-            tmp/docker-driver-*
-            tmp/determinism-junit.xml
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
-            tmp/runner-disk.json
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
+          shard: ${{ matrix.shard }}
 
   browser_determinism:
     # A changed browser, layout or story spec that passes once can still fail on someone else's merge (#4163).
@@ -614,27 +565,9 @@ jobs:
         run: bun scripts/ci-proof.ts browser_determinism --shard=${{ matrix.shard }}/"$BROWSER_REPEAT_SHARDS"
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/browser-determinism-diagnostics
         with:
-          name: browser-determinism-proof-${{ matrix.shard }}
-          path: |
-            tmp/browser-determinism-report.json
-            tmp/browser-determinism/
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/hygiene-proof/
-            tmp/cold-capture/
-            tmp/share-review/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
+          shard: ${{ matrix.shard }}
 
   aggregate:
     name: draft heavy feedback
@@ -654,4 +587,4 @@ jobs:
           FEEDBACK_HEAD_SHA: ${{ inputs.head_sha }}
           GH_TOKEN: ${{ github.token }}
           PROOF_NEEDS: ${{ toJSON(needs) }}
-        run: bun scripts/heavy-feedback.ts aggregate
+        run: bun scripts/merge/heavy-feedback.ts aggregate

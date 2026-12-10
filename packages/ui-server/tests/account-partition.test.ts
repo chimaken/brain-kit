@@ -30,7 +30,12 @@ async function host(options: { db: string; brain: string; mode?: Mode }) {
   return createApp({
     config: resolveServerConfig({
       AUTH_MODE: mode,
-      ...(mode === "password" ? { BRAIN_UI_PASSWORD_HASH: passwordHash, COOKIE_SECRET: "odysseus-cookie-secret-0123456789abcdef" } : {}),
+      ...(mode === "password"
+        ? {
+            BRAIN_UI_PASSWORD_HASH: passwordHash,
+            COOKIE_SECRET: "odysseus-cookie-secret-0123456789abcdef",
+          }
+        : {}),
       ...(mode === "proxy" ? { TRUST_PROXY: "1", PROXY_AUTH_HEADER: "x-forwarded-user" } : {}),
       HOST: "127.0.0.1",
       DB_PATH: join(scratch, options.db),
@@ -45,18 +50,26 @@ async function host(options: { db: string; brain: string; mode?: Mode }) {
 type Host = Awaited<ReturnType<typeof host>>;
 
 async function signIn(app: Host): Promise<string> {
-  const res = await app.fetch(new Request("http://localhost/api/auth/login", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ password: PASSWORD }),
-  }));
+  const res = await app.fetch(
+    new Request("http://localhost/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: PASSWORD }),
+    }),
+  );
   expect(res.status).toBe(200);
   return res.headers.get("set-cookie")!.split(";")[0]!;
 }
 
-async function probe(app: Host, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> | null }> {
+async function probe(
+  app: Host,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: Record<string, unknown> | null }> {
   const res = await app.fetch(new Request("http://localhost/api/vpn-check", { headers }));
-  return { status: res.status, body: res.ok ? await res.json() as Record<string, unknown> : null };
+  return {
+    status: res.status,
+    body: res.ok ? ((await res.json()) as Record<string, unknown>) : null,
+  };
 }
 
 async function keyOf(app: Host, headers: Record<string, string> = {}): Promise<string> {
@@ -73,7 +86,12 @@ describe("account partition key (#1014)", () => {
     const key = await keyOf(ithaca, { cookie: first });
 
     // Signing out revokes the login: the probe is refused, and names no key.
-    const out = await ithaca.fetch(new Request("http://localhost/api/auth/logout", { method: "POST", headers: { cookie: first } }));
+    const out = await ithaca.fetch(
+      new Request("http://localhost/api/auth/logout", {
+        method: "POST",
+        headers: { cookie: first },
+      }),
+    );
     expect(out.status).toBe(200);
     const signedOut = await probe(ithaca, { cookie: first });
     expect(signedOut.status).toBe(401);
@@ -105,13 +123,15 @@ describe("account partition key (#1014)", () => {
     const app = await host({ db: "agents.db", brain: "ithaca" });
     const owner = await signIn(app);
     const ownerKey = await keyOf(app, { cookie: owner });
-    const minted = await app.fetch(new Request("http://localhost/api/auth/principals", {
-      method: "POST",
-      headers: { cookie: owner, "content-type": "application/json" },
-      body: JSON.stringify({ label: "Eurylochus' delegate" }),
-    }));
+    const minted = await app.fetch(
+      new Request("http://localhost/api/auth/principals", {
+        method: "POST",
+        headers: { cookie: owner, "content-type": "application/json" },
+        body: JSON.stringify({ label: "Eurylochus' delegate" }),
+      }),
+    );
     expect(minted.status).toBe(200);
-    const { cookie } = await minted.json() as { cookie: string };
+    const { cookie } = (await minted.json()) as { cookie: string };
     const agent = await probe(app, { cookie: `brain_ui_session=${encodeURIComponent(cookie)}` });
     expect(agent.status).toBe(200);
     expect(ownerKey).toBeString();
@@ -133,15 +153,28 @@ describe("account partition key (#1014)", () => {
   });
 
   test("every owner login method is the one owner; only owner and ambient principals have an account", () => {
-    const principal = (kind: Principal["kind"], authMethod: Principal["authMethod"]): Principal => ({
-      id: `odysseus-${kind}-${authMethod}`, kind, authMethod, label: "Odysseus", credentialId: null,
-      createdBy: null, createdAt: 0, expiresAt: 1, lastSeenAt: null, revokedAt: null,
+    const principal = (
+      kind: Principal["kind"],
+      authMethod: Principal["authMethod"],
+    ): Principal => ({
+      id: `odysseus-${kind}-${authMethod}`,
+      kind,
+      authMethod,
+      label: "Odysseus",
+      credentialId: null,
+      createdBy: null,
+      createdAt: 0,
+      expiresAt: 1,
+      lastSeenAt: null,
+      revokedAt: null,
     });
     expect(accountScope(principal("owner", "password"), "password")).toBe("owner");
     expect(accountScope(principal("owner", "passkey"), "password")).toBe("owner");
     expect(accountScope(principal("ambient", "ambient"), "tailscale")).toBe("owner");
     expect(accountScope(principal("ambient", "ambient"), "none")).toBe("owner");
-    expect(accountScope(principal("ambient", "ambient"), "proxy")).toBe("proxy\u0000odysseus-ambient-ambient");
+    expect(accountScope(principal("ambient", "ambient"), "proxy")).toBe(
+      "proxy\u0000odysseus-ambient-ambient",
+    );
     expect(accountScope(principal("agent", "delegated"), "password")).toBeNull();
     expect(accountScope(principal("system", "ambient"), "password")).toBeNull();
   });

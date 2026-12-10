@@ -13,7 +13,16 @@
 
 /** The ten ratios Gemini accepts. Anything else is a hard API rejection. */
 export const GEMINI_ASPECTS = [
-  "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9",
+  "1:1",
+  "2:3",
+  "3:2",
+  "3:4",
+  "4:3",
+  "4:5",
+  "5:4",
+  "9:16",
+  "16:9",
+  "21:9",
 ] as const;
 
 export type Resolution = "512px" | "1K" | "2K" | "4K";
@@ -62,7 +71,8 @@ export function parseAspect(aspect: string): { w: number; h: number } | null {
   return { w, h };
 }
 
-const roundToGrid = (n: number) => Math.max(OPENAI_LIMITS.grid, Math.round(n / OPENAI_LIMITS.grid) * OPENAI_LIMITS.grid);
+const roundToGrid = (n: number) =>
+  Math.max(OPENAI_LIMITS.grid, Math.round(n / OPENAI_LIMITS.grid) * OPENAI_LIMITS.grid);
 
 /**
  * Turn an aspect ratio and resolution bucket into exact pixels OpenAI accepts.

@@ -12,7 +12,19 @@
  * the boundary inbox cleanup and the TTL prune already enforced by pathname.
  */
 import {
-  closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync,
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,7 +38,12 @@ export class StagingTopologyError extends Error {
   }
 }
 
-export interface StagingDirectory { fd: number; path: string; dev: number; ino: number }
+export interface StagingDirectory {
+  fd: number;
+  path: string;
+  dev: number;
+  ino: number;
+}
 
 const errno = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
@@ -42,8 +59,9 @@ function validName(name: string): string {
 /** Open a directory without following a link in its final component. */
 function openDirectory(path: string, visible: string): StagingDirectory {
   let fd: number;
-  try { fd = openSync(path, directoryFlags); }
-  catch (error) {
+  try {
+    fd = openSync(path, directoryFlags);
+  } catch (error) {
     if (errno(error) === "ELOOP" || errno(error) === "ENOTDIR") throw new StagingTopologyError();
     throw error;
   }
@@ -69,42 +87,70 @@ export interface StagingRoot {
  * non-directory where a component should be, refuses. `mode` applies to the
  * components this call creates.
  */
-export function openStagingRoot(brainPath: string, create: boolean, mode = 0o755): StagingRoot | null {
+export function openStagingRoot(
+  brainPath: string,
+  create: boolean,
+  mode = 0o755,
+): StagingRoot | null {
   const brain = realpathSync(brainPath);
   const chain: StagingDirectory[] = [];
   try {
     chain.push(openDirectory(brain, brain));
     for (const part of SHARE_STAGING_DIR.split("/")) {
-      const parent = chain.at(-1)!, visible = join(parent.path, part);
-      try { chain.push(openDirectory(at(parent, part), visible)); }
-      catch (error) {
+      const parent = chain.at(-1)!,
+        visible = join(parent.path, part);
+      try {
+        chain.push(openDirectory(at(parent, part), visible));
+      } catch (error) {
         if (errno(error) !== "ENOENT") throw error;
-        if (!create) { for (const dir of chain.reverse()) closeSync(dir.fd); return null; }
-        try { mkdirSync(at(parent, part), { mode }); }
-        catch (mkdirError) { if (errno(mkdirError) !== "EEXIST") throw mkdirError; }
+        if (!create) {
+          for (const dir of chain.reverse()) closeSync(dir.fd);
+          return null;
+        }
+        try {
+          mkdirSync(at(parent, part), { mode });
+        } catch (mkdirError) {
+          if (errno(mkdirError) !== "EEXIST") throw mkdirError;
+        }
         chain.push(openDirectory(at(parent, part), visible));
       }
     }
-  } catch (error) { for (const dir of chain.reverse()) closeSync(dir.fd); throw error; }
+  } catch (error) {
+    for (const dir of chain.reverse()) closeSync(dir.fd);
+    throw error;
+  }
   return {
     dir: chain.at(-1)!,
-    verify() { for (const dir of chain) verifyDirectory(dir, dir.path); },
-    sync() { for (const dir of chain.slice(-2)) fsyncSync(dir.fd); },
-    close() { for (const dir of chain.splice(0).reverse()) closeSync(dir.fd); },
+    verify() {
+      for (const dir of chain) verifyDirectory(dir, dir.path);
+    },
+    sync() {
+      for (const dir of chain.slice(-2)) fsyncSync(dir.fd);
+    },
+    close() {
+      for (const dir of chain.splice(0).reverse()) closeSync(dir.fd);
+    },
   };
 }
 
 /** Refuses unless `path` names `dir` itself as a real directory, without following a link. */
 function verifyDirectory(dir: StagingDirectory, path: string): void {
   let info;
-  try { info = lstatSync(path); }
-  catch { throw new StagingTopologyError("A staging directory changed while it was in use"); }
+  try {
+    info = lstatSync(path);
+  } catch {
+    throw new StagingTopologyError("A staging directory changed while it was in use");
+  }
   if (!info.isDirectory() || info.dev !== dir.dev || info.ino !== dir.ino)
     throw new StagingTopologyError("A staging directory changed while it was in use");
 }
 
 /** Create a new directory inside `parent`, exclusively, and open it. */
-export function makeDirectory(parent: StagingDirectory, name: string, mode = 0o755): StagingDirectory {
+export function makeDirectory(
+  parent: StagingDirectory,
+  name: string,
+  mode = 0o755,
+): StagingDirectory {
   mkdirSync(at(parent, validName(name)), { mode });
   return openDirectory(at(parent, name), join(parent.path, name));
 }
@@ -120,18 +166,42 @@ export function verifyEntry(parent: StagingDirectory, name: string, dir: Staging
 }
 
 /** Create a new file inside `dir`: never follows a link, never truncates an existing entry. */
-export async function writeExclusive(dir: StagingDirectory, name: string, bytes: Uint8Array | string): Promise<void> {
-  const file = await open(at(dir, validName(name)), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
-  try { await file.writeFile(bytes); } finally { await file.close(); }
+export async function writeExclusive(
+  dir: StagingDirectory,
+  name: string,
+  bytes: Uint8Array | string,
+): Promise<void> {
+  const file = await open(
+    at(dir, validName(name)),
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o644,
+  );
+  try {
+    await file.writeFile(bytes);
+  } finally {
+    await file.close();
+  }
 }
 
 /**
  * `writeExclusive` in one synchronous step, for a write that must not yield
  * between the check that admits it and the change itself (#2869).
  */
-export function writeExclusiveSync(dir: StagingDirectory, name: string, bytes: Uint8Array | string): void {
-  const fd = openSync(at(dir, validName(name)), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
-  try { writeFileSync(fd, bytes); } finally { closeSync(fd); }
+export function writeExclusiveSync(
+  dir: StagingDirectory,
+  name: string,
+  bytes: Uint8Array | string,
+): void {
+  const fd = openSync(
+    at(dir, validName(name)),
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o644,
+  );
+  try {
+    writeFileSync(fd, bytes);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -139,10 +209,19 @@ export function writeExclusiveSync(dir: StagingDirectory, name: string, bytes: U
  * and confirm what was published is still `moved`. A link or an unrelated
  * directory under either name refuses rather than being followed or replaced.
  */
-export function publishDirectory(parent: StagingDirectory, from: string, to: string, moved: StagingDirectory): void {
+export function publishDirectory(
+  parent: StagingDirectory,
+  from: string,
+  to: string,
+  moved: StagingDirectory,
+): void {
   verifyEntry(parent, from, moved);
-  try { lstatSync(at(parent, validName(to))); throw new StagingTopologyError("A staging directory already exists under the published name"); }
-  catch (error) { if (errno(error) !== "ENOENT") throw error; }
+  try {
+    lstatSync(at(parent, validName(to)));
+    throw new StagingTopologyError("A staging directory already exists under the published name");
+  } catch (error) {
+    if (errno(error) !== "ENOENT") throw error;
+  }
   renameSync(at(parent, from), at(parent, to));
   verifyEntry(parent, to, moved);
 }
@@ -156,19 +235,30 @@ export function publishDirectory(parent: StagingDirectory, from: string, to: str
 export function removeEntry(parent: StagingDirectory, name: string): void {
   const path = at(parent, validName(name));
   let info;
-  try { info = lstatSync(path); }
-  catch (error) { if (errno(error) === "ENOENT") return; throw error; }
+  try {
+    info = lstatSync(path);
+  } catch (error) {
+    if (errno(error) === "ENOENT") return;
+    throw error;
+  }
   if (!info.isDirectory()) {
-    try { unlinkSync(path); } catch (error) { if (errno(error) !== "ENOENT") throw error; }
+    try {
+      unlinkSync(path);
+    } catch (error) {
+      if (errno(error) !== "ENOENT") throw error;
+    }
     return;
   }
   const dir = openDirectory(path, join(parent.path, name));
   try {
-    if (dir.dev !== info.dev || dir.ino !== info.ino) throw new StagingTopologyError("A staging directory changed while it was in use");
+    if (dir.dev !== info.dev || dir.ino !== info.ino)
+      throw new StagingTopologyError("A staging directory changed while it was in use");
     for (const entry of readdirSync(`/proc/self/fd/${dir.fd}`)) removeEntry(dir, entry);
     verifyEntry(parent, name, dir);
     rmdirSync(path);
-  } finally { closeSync(dir.fd); }
+  } finally {
+    closeSync(dir.fd);
+  }
 }
 
 /** Names directly inside an open directory. */
@@ -184,7 +274,11 @@ export function listDirectory(dir: StagingDirectory): import("node:fs").Dirent[]
  * receipt for a later, safe retry; an absent staging directory or arrival is
  * already removed.
  */
-export function removeStagedArrival(brainPath: string, stagingId: string, guard?: (path: string) => void): void {
+export function removeStagedArrival(
+  brainPath: string,
+  stagingId: string,
+  guard?: (path: string) => void,
+): void {
   if (!/^[a-f0-9-]{36}$/.test(stagingId)) throw new Error("Invalid staging id");
   let root: StagingRoot | null | undefined;
   try {
@@ -195,5 +289,7 @@ export function removeStagedArrival(brainPath: string, stagingId: string, guard?
       root.verify();
       removeEntry(root.dir, name);
     }
-  } finally { root?.close(); }
+  } finally {
+    root?.close();
+  }
 }

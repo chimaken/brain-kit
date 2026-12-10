@@ -36,16 +36,14 @@ interface SyncRunRuntime {
 
 export interface SyncRuntimeStatus {
   latest: SyncRunRuntime | null;
-  lastObserved:
-    | {
-        runId: string;
-        startedAt: string;
-        endedAt: string | null;
-        runtime: { name: string; version: string };
-        /** Whether this is the latest sync run's own observation. */
-        latestRun: boolean;
-      }
-    | null;
+  lastObserved: {
+    runId: string;
+    startedAt: string;
+    endedAt: string | null;
+    runtime: { name: string; version: string };
+    /** Whether this is the latest sync run's own observation. */
+    latestRun: boolean;
+  } | null;
 }
 
 interface SpanRecord {
@@ -63,7 +61,9 @@ function parseAttrs(text: string | null): Record<string, unknown> {
   if (!text) return {};
   try {
     const parsed: unknown = JSON.parse(text);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
   } catch {
     return {};
   }
@@ -74,18 +74,21 @@ const text = (value: unknown) => (typeof value === "string" && value !== "" ? va
 
 function agentState(row: SpanRecord, attrs: Record<string, unknown>): SyncAgentState {
   const recorded = attrs["brain.sync.agent"];
-  if (recorded === "not-invoked" || recorded === "invoked" || recorded === "unknown") return recorded;
+  if (recorded === "not-invoked" || recorded === "invoked" || recorded === "unknown")
+    return recorded;
   return row.outcome === null ? "pending" : "unknown";
 }
 
 /** The sync runtime status, from the activity store behind `db`. */
 export function readSyncRuntime(db: Database): SyncRuntimeStatus {
-  const latestRow = db.query(`${SYNC_ROOTS} ORDER BY started_at DESC LIMIT 1`).get() as SpanRecord | null;
+  const latestRow = db
+    .query(`${SYNC_ROOTS} ORDER BY started_at DESC LIMIT 1`)
+    .get() as SpanRecord | null;
   const observedRow = db
     .query(
       `${SYNC_ROOTS} AND json_extract(attrs, '$."brain.runtime.version"') IS NOT NULL
        AND json_extract(attrs, '$."brain.runtime.name"') IS NOT NULL
-       ORDER BY started_at DESC LIMIT 1`
+       ORDER BY started_at DESC LIMIT 1`,
     )
     .get() as SpanRecord | null;
 

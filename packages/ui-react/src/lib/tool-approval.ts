@@ -1,10 +1,22 @@
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
-import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GOOGLE_MAIL_APPROVAL_SCHEMA,
+  GOOGLE_READ_APPROVAL_SCHEMA,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { BrainUiRoot } from "../root.js";
-import { offersAlwaysAllow, pendingApprovals, type ChatState, type PendingNetworkApproval, type ToolCall } from "../stores/chat-store.js";
+import {
+  offersAlwaysAllow,
+  pendingApprovals,
+  type ChatState,
+  type PendingNetworkApproval,
+  type ToolCall,
+} from "../stores/chat-store.js";
 
 /** The owner's answer on a Google read card (#5208): Google's value, and whether Brain keeps it for the session. */
-export interface GoogleReadChoice { choice: string; forSession?: boolean }
+export interface GoogleReadChoice {
+  choice: string;
+  forSession?: boolean;
+}
 
 /**
  * The one frame a Google read card sends (#5208, #4207): exactly the value
@@ -13,7 +25,10 @@ export interface GoogleReadChoice { choice: string; forSession?: boolean }
  * where the host offered it. Anything else sends nothing: the host would
  * refuse it and raise the card again.
  */
-export function googleReadApprovalFrame(tool: ToolCall, answer: GoogleReadChoice): Extract<ClientMessage, { type: "tool_approval" }> | null {
+export function googleReadApprovalFrame(
+  tool: ToolCall,
+  answer: GoogleReadChoice,
+): Extract<ClientMessage, { type: "tool_approval" }> | null {
   if (tool.approvalKind !== "google") return null;
   const card = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input);
   if (!card.success || !card.data.choices.includes(answer.choice)) return null;
@@ -48,9 +63,11 @@ export function sameJsonValue(a: unknown, b: unknown): boolean {
       for (let i = 0; i < x.length; i++) pairs.push([x[i], y[i]]);
       continue;
     }
-    const left = x as Record<string, unknown>, right = y as Record<string, unknown>;
-    const keys = Object.keys(left).filter(key => left[key] !== undefined);
-    if (keys.length !== Object.keys(right).filter(key => right[key] !== undefined).length) return false;
+    const left = x as Record<string, unknown>,
+      right = y as Record<string, unknown>;
+    const keys = Object.keys(left).filter((key) => left[key] !== undefined);
+    if (keys.length !== Object.keys(right).filter((key) => right[key] !== undefined).length)
+      return false;
     for (const key of keys) {
       if (!Object.hasOwn(right, key)) return false;
       pairs.push([left[key], right[key]]);
@@ -70,10 +87,12 @@ type ApprovalRequest = Pick<ToolCall, "name" | "approvalKind" | "approvalRevisio
  * request, however its input's fields are ordered (`sameJsonValue`).
  */
 export function sameApprovalRequest(current: ApprovalRequest, drawn: ApprovalRequest): boolean {
-  return current.name === drawn.name
-    && current.approvalKind === drawn.approvalKind
-    && current.approvalRevision === drawn.approvalRevision
-    && sameJsonValue(current.input, drawn.input);
+  return (
+    current.name === drawn.name &&
+    current.approvalKind === drawn.approvalKind &&
+    current.approvalRevision === drawn.approvalRevision &&
+    sameJsonValue(current.input, drawn.input)
+  );
 }
 
 /**
@@ -85,8 +104,14 @@ export function sameApprovalRequest(current: ApprovalRequest, drawn: ApprovalReq
  * the Actions pane (`decideApproval`, packages/ui-react/src/components/activity/activity-page.tsx)
  * both answer through it.
  */
-export function currentApproval(state: Pick<ChatState, "buffers" | "draft">, key: string | null, drawn: ToolCall): ToolCall | null {
-  const tool = pendingApprovals(state).find(pending => pending.key === key && pending.tool.id === drawn.id)?.tool;
+export function currentApproval(
+  state: Pick<ChatState, "buffers" | "draft">,
+  key: string | null,
+  drawn: ToolCall,
+): ToolCall | null {
+  const tool = pendingApprovals(state).find(
+    (pending) => pending.key === key && pending.tool.id === drawn.id,
+  )?.tool;
   return tool && !tool.approvalSending && sameApprovalRequest(tool, drawn) ? tool : null;
 }
 
@@ -94,29 +119,57 @@ export function currentApproval(state: Pick<ChatState, "buffers" | "draft">, key
  * A card's reply, sent only to the request the card drew (`drawn`) and only
  * while it is still the one pending (`currentApproval`).
  */
-export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
-  send: (message: ClientMessage) => boolean, drawn: ToolCall, approved: boolean, always?: boolean, choice?: GoogleReadChoice | boolean) {
+export function replyToToolApproval(
+  root: BrainUiRoot,
+  sessionId: string | null,
+  send: (message: ClientMessage) => boolean,
+  drawn: ToolCall,
+  approved: boolean,
+  always?: boolean,
+  choice?: GoogleReadChoice | boolean,
+) {
   const chat = root.stores.chat.getState();
   const pending = currentApproval(chat, sessionId, drawn);
   if (!pending) return false;
   const toolUseId = pending.id;
   const google = typeof choice === "object" ? choice : undefined;
   const forSession = typeof choice === "boolean" ? choice : undefined;
-  const mail = pending.approvalKind === "google" ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(pending.input) : null;
-  if (pending.approvalKind === "google" && google && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success) return false;
+  const mail =
+    pending.approvalKind === "google" ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(pending.input) : null;
+  if (
+    pending.approvalKind === "google" &&
+    google &&
+    !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success
+  )
+    return false;
   // Nothing allows a Google request this client reads as neither a read nor a mail write (#5471).
   // The host refuses any approval of it (`handleToolApproval`, packages/ui-server/src/ws/handlers/tool-permission.ts),
   // so only its denial is sent.
-  if (approved && mail && !mail.success && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success) return false;
+  if (
+    approved &&
+    mail &&
+    !mail.success &&
+    !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success
+  )
+    return false;
   // Revalidate at dispatch against the current request. Invalid, unoffered
   // or conflicting standing choices grant only once.
-  const standing = mail?.success && mail.data.effect === "reversible" && !(always && forSession)
-    ? mail.data.tainted
-      ? forSession && mail.data.offers.allow_for_session ? { forSession: true as const } : {}
-      : always && mail.data.offers.allow_always ? { always: true as const } : {}
-    : {};
+  const standing =
+    mail?.success && mail.data.effect === "reversible" && !(always && forSession)
+      ? mail.data.tainted
+        ? forSession && mail.data.offers.allow_for_session
+          ? { forSession: true as const }
+          : {}
+        : always && mail.data.offers.allow_always
+          ? { always: true as const }
+          : {}
+      : {};
   // A Google read card answers with one of its own choices, never a bare allow (#5208).
-  if (pending.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success && approved) {
+  if (
+    pending.approvalKind === "google" &&
+    GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success &&
+    approved
+  ) {
     const frame = google ? googleReadApprovalFrame(pending, google) : null;
     if (!frame || !send(frame)) return false;
     chat.resolveToolApproval(sessionId, toolUseId, google!.choice !== "DENY_ONCE", google);
@@ -126,8 +179,13 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
     ? send({
         type: "tool_approval",
         toolUseId,
-        ...(pending.approvalKind === "google" ? standing : always && offersAlwaysAllow(pending) ? { always: true } : {}),
+        ...(pending.approvalKind === "google"
+          ? standing
+          : always && offersAlwaysAllow(pending)
+            ? { always: true }
+            : {}),
         ...(pending.approvalRevision ? { revision: pending.approvalRevision } : {}),
+        ...(pending.approvalTurnId ? { turnId: pending.approvalTurnId } : {}),
         channel: "card",
       })
     : send({
@@ -135,6 +193,7 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
         toolUseId,
         message: "Denied by user",
         ...(pending.approvalRevision ? { revision: pending.approvalRevision } : {}),
+        ...(pending.approvalTurnId ? { turnId: pending.approvalTurnId } : {}),
         channel: "card",
       });
   // Preserve main's refused-send recovery: only accepted dispatch settles locally.
@@ -143,7 +202,9 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
 }
 
 /** A network approval as a request (`sameApprovalRequest`): its tool, the host's revision and its input. */
-function networkRequest(item: Pick<PendingNetworkApproval, "toolName" | "revision" | "input">): ApprovalRequest {
+function networkRequest(
+  item: Pick<PendingNetworkApproval, "toolName" | "revision" | "input">,
+): ApprovalRequest {
   return { name: item.toolName, approvalRevision: item.revision, input: item.input };
 }
 
@@ -160,19 +221,27 @@ export function replyToNetworkApproval(
   sessionId: string | null,
   send: (message: ClientMessage) => boolean,
   drawn: Pick<PendingNetworkApproval, "toolUseId" | "toolName" | "revision" | "input">,
-  decision: { approved: true; scope?: NetworkApprovalScope } | { approved: false; message?: string }
+  decision:
+    | { approved: true; scope?: NetworkApprovalScope }
+    | { approved: false; message?: string },
 ): boolean {
   const chat = root.stores.chat.getState();
   const buffer = sessionId === null ? chat.draft : chat.buffers[sessionId];
-  const item = buffer?.networkApprovals?.find(pending => pending.toolUseId === drawn.toolUseId);
-  if (!item || item.sending || item.readOnly || !sameApprovalRequest(networkRequest(item), networkRequest(drawn))) return false;
+  const item = buffer?.networkApprovals?.find((pending) => pending.toolUseId === drawn.toolUseId);
+  if (
+    !item ||
+    item.sending ||
+    item.readOnly ||
+    !sameApprovalRequest(networkRequest(item), networkRequest(drawn))
+  )
+    return false;
   const advertised = item.network?.scopes;
   let scope: NetworkApprovalScope | undefined;
   if (decision.approved && decision.scope !== undefined) {
     const valid =
-      advertised !== undefined
-      && advertised.includes(decision.scope)
-      && !(item.network?.managedReference && decision.scope !== "once");
+      advertised !== undefined &&
+      advertised.includes(decision.scope) &&
+      !(item.network?.managedReference && decision.scope !== "once");
     if (!valid) return false;
     scope = decision.scope;
   }

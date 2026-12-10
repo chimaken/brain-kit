@@ -8,41 +8,75 @@ import { backendModule } from "../src/module";
 
 describe("pi backend module descriptor", () => {
   const roster = (thinkingLevel: string) =>
-    JSON.stringify([{ id: "gpt", label: "Test", vendor: "openai-codex", model: "gpt-test", thinkingLevel }]);
+    JSON.stringify([
+      { id: "gpt", label: "Test", vendor: "openai-codex", model: "gpt-test", thinkingLevel },
+    ]);
 
   test("profileSchema refuses a thinking level the protocol does not define", () => {
     const parsed = backendModule.profileSchema.parse(roster("ultra"), { occupiedProfiles: [] });
     expect(parsed.ok, "PI_ROSTER_REFUSES_UNKNOWN_LEVEL").toBe(false);
     if (!parsed.ok) {
-      expect(parsed.errors).toEqual([{
-        code: "invalid_entry",
-        profileId: "gpt",
-        // Generated on the tree before the protocol's list replaced the descriptor's copy (#4734).
-        message: 'BRAIN_UI_PI_PROFILES entry "gpt" has invalid thinkingLevel "ultra" (expected one of off, minimal, low, medium, high, xhigh, max).',
-      }]);
+      expect(parsed.errors).toEqual([
+        {
+          code: "invalid_entry",
+          profileId: "gpt",
+          // Generated on the tree before the protocol's list replaced the descriptor's copy (#4734).
+          message:
+            'BRAIN_UI_PI_PROFILES entry "gpt" has invalid thinkingLevel "ultra" (expected one of off, minimal, low, medium, high, xhigh, max).',
+        },
+      ]);
     }
   });
 
-  test.each([...THINKING_LEVELS])("profileSchema accepts the protocol thinking level %s", level => {
-    expect(backendModule.profileSchema.parse(roster(level), { occupiedProfiles: [] }).ok).toBe(true);
-  });
+  test.each([...THINKING_LEVELS])(
+    "profileSchema accepts the protocol thinking level %s",
+    (level) => {
+      expect(backendModule.profileSchema.parse(roster(level), { occupiedProfiles: [] }).ok).toBe(
+        true,
+      );
+    },
+  );
 
   test("a thinking override that is not a protocol level keeps the configured level", async () => {
     const brain = mkdtempSync(join(tmpdir(), "pi-module-"));
     try {
-      const parsed = backendModule.profileSchema.parse(JSON.stringify([
-        // A catalog reasoning model: only those list a thinking level.
-        { id: "gpt", label: "Sol", vendor: "openai-codex", model: "gpt-5.6-sol", thinkingLevel: "xhigh" },
-        { id: "gpt-low", label: "Luna", vendor: "openai-codex", model: "gpt-5.6-sol", thinkingLevel: "xhigh" },
-      ]), { occupiedProfiles: [] });
+      const parsed = backendModule.profileSchema.parse(
+        JSON.stringify([
+          // A catalog reasoning model: only those list a thinking level.
+          {
+            id: "gpt",
+            label: "Sol",
+            vendor: "openai-codex",
+            model: "gpt-5.6-sol",
+            thinkingLevel: "xhigh",
+          },
+          {
+            id: "gpt-low",
+            label: "Luna",
+            vendor: "openai-codex",
+            model: "gpt-5.6-sol",
+            thinkingLevel: "xhigh",
+          },
+        ]),
+        { occupiedProfiles: [] },
+      );
       if (!parsed.ok) throw new Error(parsed.errors[0]?.message);
-      const resolved = await backendModule.resolveFromEnv({ brainPath: brain, config: {}, profiles: parsed.profiles, confirmBashPatterns: null,
-        settings: { getThinkingOverrides: () => ({ gpt: "ultra", "gpt-low": "low" }) } });
+      const resolved = await backendModule.resolveFromEnv({
+        brainPath: brain,
+        config: {},
+        profiles: parsed.profiles,
+        confirmBashPatterns: null,
+        settings: { getThinkingOverrides: () => ({ gpt: "ultra", "gpt-low": "low" }) },
+      });
       if (!resolved.ok) throw resolved.error;
       const listed = await resolved.value.backend.listProfiles();
-      expect(Object.fromEntries(listed.map(profile => [profile.id, profile.thinkingLevel])), "PI_OVERRIDE_KEEPS_ONLY_PROTOCOL_LEVELS")
-        .toEqual({ gpt: "xhigh", "gpt-low": "low" });
-    } finally { rmSync(brain, { recursive: true, force: true }); }
+      expect(
+        Object.fromEntries(listed.map((profile) => [profile.id, profile.thinkingLevel])),
+        "PI_OVERRIDE_KEEPS_ONLY_PROTOCOL_LEVELS",
+      ).toEqual({ gpt: "xhigh", "gpt-low": "low" });
+    } finally {
+      rmSync(brain, { recursive: true, force: true });
+    }
   });
 
   test("profileSchema returns typed reserved, collision, and thinking failures", () => {
@@ -90,7 +124,7 @@ describe("pi backend module descriptor", () => {
         backendModule.profileSchema.parse(piProfile, {
           occupiedProfiles: [],
           inactiveRosters: [{ backendId: "claude", raw }],
-        }).ok
+        }).ok,
       ).toBe(true);
     }
 
@@ -106,7 +140,7 @@ describe("pi backend module descriptor", () => {
     expect(collision.ok).toBe(false);
     if (!collision.ok) {
       expect(collision.errors[0]?.message).toContain(
-        'collides with a BRAIN_UI_CLAUDE_PROFILES entry'
+        "collides with a BRAIN_UI_CLAUDE_PROFILES entry",
       );
     }
   });

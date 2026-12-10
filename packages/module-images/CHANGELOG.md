@@ -1,5 +1,193 @@
 # @schlessera/brain-module-images
 
+## 0.45.1
+
+### Patch Changes
+
+- @schlessera/brain@0.45.1
+- @schlessera/brain-common@0.45.1
+
+## 0.45.0
+
+### Minor Changes
+
+- a875fa5: `brain image --format gif` makes animated GIFs with the GPT Image 2.6 models, for new images and for edits with `--ref`. `--frames` (2-16) and `--frame-duration` (20-2000 ms) set the loop; without them OpenAI applies its defaults of 9 frames at 200 ms. GIF with `--mask` or `--transparent`, GIF on a 2.5 or Gemini model, and frame flags without `--format gif` are refused before any request. OpenAI serves GIF only to organizations with GIF preview access, and a refusal for missing access says so. A dry run reports a GIF's cost as unknown.
+- 38aeb5f: `brain image --format svg` has the GPT Image 2.6 models author a static SVG for a new image, written as a `.svg` file. SVG with `--ref`, `--mask` or `--transparent`, and SVG on a 2.5 or Gemini model, are refused before any request. A returned SVG that contains a script, an event handler, a `foreignObject`, an embedding element, a DOCTYPE, an `@import`, or a reference outside the document is refused and not written. An SVG's cost is reported as unknown.
+- 87a39e8: `brain image` now defaults to `gpt-image-2.6-sunburst`, and `gpt-image-2.6-flare` can be picked by name with `--model` or `preferredModels` (#3782). Both 2.5 models stay supported by name and are no longer chosen automatically while a 2.6 model is available.
+
+  Without `--quality`, every OpenAI request is now sent `quality: "max"` instead of leaving the choice to the API (`auto`). Max is the highest and most expensive tier: at 1024x1024 its output tokens cost about $0.21, against about $0.006 at `low`. To keep the old behaviour, pass `--quality auto`, or pass a lower tier. A dry run with `--size` or `--aspect` now gives a price without `--quality`.
+
+  The new `--complexity low|medium|high` flag sets how much a GPT Image 2.6 model plans before it renders. It has no separate fee. Without the flag, the 2.6 models are sent `high`. The 2.5 models and Gemini do not take complexity. Naming it with one of them, or giving a value outside the three, is refused before any request.
+
+  The retired-model error now names `gpt-image-2.6-sunburst` and `gpt-image-2.6-flare` as the replacements.
+
+- 631bbae: `brain image --markup <path>` sends an annotation layer with an edit on the GPT Image 2.6 and 2.5 models: a transparent PNG the size of the first `--ref`, posted as the `markup` part of `/v1/images/edits`. Markup without a `--ref`, with `--mask`, that is not a PNG with an alpha channel, whose size differs from the first reference (measured after a JPEG's EXIF orientation), past 16,777,216 pixels or 50 MB, or on Gemini is refused before any request.
+
+### Patch Changes
+
+- 141c243: Agents can ask the user to mark up an image (#3975). `request_image_markup` opens a markup editor in the browser, where the user draws arrows, ellipses, freehand strokes and short notes on the image. The host saves the drawing as a transparent PNG layer, sized exactly like the displayed image (after EXIF rotation), under `.brain/scratch/markup/`. The tool returns the layer's path, its size, the mark counts and the note texts, ready for `brain image --ref <image> --markup <layer>`. A mask says where pixels may change; markup says what should change.
+
+  - **The layer can use the CLI's full 52,428,800 bytes (50 MiB).** It is uploaded over its own bounded route (`POST /api/markup/:requestId`), not the 12,000,000-byte WebSocket frame. The browser measures the PNG before sending it, and the server enforces the same limit: exactly 50 MiB is accepted, one byte more is refused, and the editor stays open with the reason.
+  - **The host writes the file, never the agent.** It picks the name `<image>.<hash>.markup.png`, adds `-2`, `-3` for repeat submissions instead of overwriting, and refuses to write through links. Before writing, it rechecks under the lock:
+    - the image's hash and size;
+    - the directory chain;
+    - protected paths;
+    - turn authority, membership and cancellation.
+  - **The editor needs a screen.** Voice and no-grant turns refuse the tool, as does a host without a browser that can show the editor; nothing is written. Closing the editor returns "The user closed the markup editor".
+  - **Both chat backends register it** in their stable tool roster, after `request_image_mask`. `request_image_mask`, its 8 MiB cap and the general frame limit are unchanged.
+  - **The transcript shows a receipt:** the layer over the image placeholder, the marks, the notes, the size and both paths. A refusal is stated in the result's own words.
+
+  The images module's PNG, JPEG and WebP header reader now lives in `@schlessera/brain-common/internal/image-header`, so the server and the CLI read sizes with the same code. The module still exports it under its existing names.
+
+- 8f56a3e: Internal: removes code only tests used (#4697). The jobs module drops the unexported-from-root `SOURCE_STATUSES` list and `BaseAdapter`'s two forwarding methods (the SimplyHired and We Work Remotely adapters call `stripHtml` and `parseRssItems` from `@schlessera/brain-scrape` directly); the images module drops `sizeToNearestGeminiAspect`, which no report called. No entry-point export, CLI output or stored field changes.
+- 82b4117: Provider and scrape HTTP answers are read within a deadline and a byte bound (#5252).
+
+  - **`@schlessera/brain-common`** gains the internal entry `./internal/bounded-http`: scrape's bounded body reader, moved here unchanged, and `fetchBounded`, which sends one request and reads its body under one deadline over headers and body and one byte cap, cancelling a late or oversized answer.
+  - **`@schlessera/brain-scrape`** reads bodies through that shared reader. No behaviour change.
+  - **`@schlessera/brain-module-images`**: OpenAI and Gemini calls, error answers included, are read within ten minutes and 512 MiB. Before, a provider that stalled mid-answer held the call forever and an answer of any size was buffered whole. A stalled answer now fails with `response not complete within 600000 ms` (retryable); an oversized one with `response body exceeds 536870912 bytes`.
+  - **`@schlessera/brain-compute-boat`**: a successful JSON answer is read up to 16 MiB; past it the read fails and its effect is unknown, where before it was buffered whole. A body that stalls is cancelled when the call's signal fires, even through a transport that does not tie the body to it.
+
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+- 22af57c: A refused network request now says why, so the agent stops blaming the remote service or the user's account (#3431). The turn egress proxy answers every refusal with a policy cause with a status text and body naming it: a tainted session's host outside its allow-list (with what tainted the session and what the user can do), the egress deny or allow list, the turn's byte limit, or an unapproved outward host. `curl -v`, `git` and HTTP clients show the reason. A relayed provider request that the proxy refuses reports the cause in its error message and in a new `error.reason` field. `brain image` shows that message without the OpenAI "region not supported, or the org is not verified" hint, which still appears for a genuine OpenAI 403. The system prompt gains a line naming these causes. `startEgressProxy`'s `taint` option gains an optional `cause` callback.
+- 3fce93b: **Breaking: `safeResolve` and `resolveWritable` from `@schlessera/brain/module` now give the strictest containment answer in every row (#3422).** They return `null` for:
+
+  - an absolute path, even one inside the brain root;
+  - any `..` segment, even when the result stays inside;
+  - `:` or `\` in a segment;
+  - a dangling symlink, even one whose target is inside;
+  - a path that leaves the root through one symlink and comes back through another, since every existing component must now stay inside, not only the final path.
+
+  A root whose realpath fails was already refused, and still is. The answer is still the canonical path.
+
+  The CLI still accepts an absolute path argument inside the brain. Before resolving one, it converts it to a brain-relative path with the new `brainRelativeArgument(root, arg)`, which `@schlessera/brain/module` also exports for module commands. This covers `--out`, document paths and the other CLI path flags. An absolute path outside the brain is still refused, and so is one that reaches the outside through a symlink inside the brain or has a `..` segment.
+
+  Migration for module authors: pass paths relative to the brain root. A module command that takes a path argument from the user passes it through `brainRelativeArgument(ctx.root, arg)` first, as the first-party commands do. To re-check an absolute path you already hold, such as an earlier answer from `safeResolve`, pass it relative to the root's realpath (`relative(safeResolve(root, ".")!, path)`). Normalise a link target before resolving it (`join(dirname(path), target)`) instead of sending its `..`. Do not rely on a dangling link to name a file you are about to create.
+
+  The ui-sdk's `resolveInRepo` and the server's file `safeResolve` give the same answers. The SDK newly refuses `..`, `:` and `\`, dangling links and out-and-back links. The server newly refuses a missing brain root instead of falling back to the lexical path.
+
+  The deny-direction containment checks now treat `/` as holding every absolute path. Before, a `/` source passed the worker launcher's refusal of "the brain or its ancestors" for a transport bind, a managed worktree generation and a reference source view, and the server's sync transport mounted a local remote of `/`. A host credential state directory of `/` was also accepted. All of these are now refused.
+
+- Updated dependencies [0238a18]
+- Updated dependencies [92f1120]
+- Updated dependencies [df1e105]
+- Updated dependencies [e3bf372]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [23d6af8]
+- Updated dependencies [86003b2]
+- Updated dependencies [ee55de1]
+- Updated dependencies [141c243]
+- Updated dependencies [8688349]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [b26ba78]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [788b9f0]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [3edfc91]
+- Updated dependencies [dc54aa6]
+- Updated dependencies [f940c26]
+- Updated dependencies [e878e42]
+- Updated dependencies [a184603]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [82b4117]
+- Updated dependencies [ad56343]
+- Updated dependencies [14b735a]
+- Updated dependencies [35217d2]
+- Updated dependencies [c25417e]
+- Updated dependencies [2a8f7e0]
+- Updated dependencies [5530438]
+- Updated dependencies [7cba33a]
+- Updated dependencies [2801c64]
+- Updated dependencies [0b4e96f]
+- Updated dependencies [4549834]
+- Updated dependencies [4e6a2d8]
+- Updated dependencies [c40d04d]
+- Updated dependencies [5270e30]
+- Updated dependencies [d6da8bf]
+- Updated dependencies [0035761]
+- Updated dependencies [561091e]
+- Updated dependencies [4604ecc]
+- Updated dependencies [8de5ecb]
+- Updated dependencies [a7169cb]
+- Updated dependencies [0ef4dff]
+- Updated dependencies [65bb1e4]
+- Updated dependencies [dbcab64]
+- Updated dependencies [c2b42d7]
+- Updated dependencies [44be369]
+- Updated dependencies [4e65995]
+- Updated dependencies [23e3288]
+- Updated dependencies [2bd9041]
+- Updated dependencies [a3395c4]
+- Updated dependencies [8e9855e]
+- Updated dependencies [6887b8c]
+- Updated dependencies [5a0ce18]
+- Updated dependencies [3fc052f]
+- Updated dependencies [98a15b9]
+- Updated dependencies [81c8fd1]
+- Updated dependencies [8a197a1]
+- Updated dependencies [f9b8dde]
+- Updated dependencies [14d6986]
+- Updated dependencies [dd50bf0]
+- Updated dependencies [e1ce188]
+- Updated dependencies [6f1d7d9]
+- Updated dependencies [3624e5c]
+- Updated dependencies [2b101ab]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [7e69bfd]
+- Updated dependencies [e40cd41]
+- Updated dependencies [70970e4]
+- Updated dependencies [c147ba4]
+- Updated dependencies [3fce93b]
+- Updated dependencies [69e4519]
+  - @schlessera/brain@0.45.0
+  - @schlessera/brain-common@0.45.0
+
 ## 0.44.0
 
 ### Minor Changes

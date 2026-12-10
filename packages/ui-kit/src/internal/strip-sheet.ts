@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type RefObject,
+} from "react";
 import type { useRoving } from "./roving.js";
 
 type Roving = Pick<ReturnType<typeof useRoving>, "stop" | "onItemFocus">;
@@ -19,7 +27,13 @@ interface OpenSheet {
  * Call it where the strip declares its sheet state: its restore effect then
  * runs before the strip's later focus effects, as each strip's did.
  */
-export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | null>; item: string }) {
+export function useStripSheet({
+  group,
+  item,
+}: {
+  group: RefObject<HTMLElement | null>;
+  item: string;
+}) {
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   // Set by a dismissal, consumed once the sheet has unmounted, so the trap
   // cannot take focus back and the target is the element that is now drawn.
@@ -28,14 +42,20 @@ export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | 
     const to = restore.current;
     if (sheet || !to) return;
     restore.current = null;
-    const target = to.returnTo && to.returnTo.isConnected
-      ? to.returnTo
-      : group.current?.querySelector<HTMLElement>(`:is(${item})[tabindex="0"]`) ?? null;
+    const target =
+      to.returnTo && to.returnTo.isConnected
+        ? to.returnTo
+        : (group.current?.querySelector<HTMLElement>(`:is(${item})[tabindex="0"]`) ?? null);
     target?.focus();
-    if (target && to.selection && (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) {
+    if (
+      target &&
+      to.selection &&
+      (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)
+    ) {
       target.setSelectionRange(to.selection[0], to.selection[1]);
     }
-  }, [sheet]);
+    // `group` is a ref and `item` a constant selector: neither changes.
+  }, [sheet, group, item]);
 
   // The composer still has focus here: note it and its caret, then blur it
   // so the soft keyboard drops.
@@ -45,7 +65,11 @@ export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | 
     let selection: [number, number] | null = null;
     if (active instanceof HTMLElement && active !== el && active !== document.body) {
       returnTo = active;
-      if ((active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && active.selectionStart !== null && active.selectionEnd !== null) {
+      if (
+        (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+        active.selectionStart !== null &&
+        active.selectionEnd !== null
+      ) {
         selection = [active.selectionStart, active.selectionEnd];
       }
       active.blur();
@@ -53,11 +77,11 @@ export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | 
     setSheet({ returnTo, selection });
   }
 
-  /** Close as a dismissal: focus goes back where the sheet came from. */
-  function dismiss() {
+  /** Close as a dismissal: focus goes back where the sheet came from. Changes only with the sheet. */
+  const dismiss = useCallback(() => {
     restore.current = sheet;
     setSheet(null);
-  }
+  }, [sheet]);
 
   return { sheet, setSheet, openFromKeyboardSummary, dismiss };
 }
@@ -69,12 +93,24 @@ export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | 
  * re-anchored on the focused item. Call it where the strip declared these two
  * effects; spread the returned focus handlers onto the group element.
  */
-export function useStripFocus({ group, item, drawn, sheet, roving }: { group: RefObject<HTMLElement | null>; item: string; drawn: string; sheet: OpenSheet | null; roving: Roving }) {
+export function useStripFocus({
+  group,
+  item,
+  drawn,
+  sheet,
+  roving,
+}: {
+  group: RefObject<HTMLElement | null>;
+  item: string;
+  drawn: string;
+  sheet: OpenSheet | null;
+  roving: Roving;
+}) {
   const inGroup = useRef(false);
   useEffect(() => {
     if (!inGroup.current || sheet || document.activeElement !== document.body) return;
     group.current?.querySelector<HTMLElement>(`:is(${item})[tabindex="0"]`)?.focus();
-  }, [drawn, sheet]);
+  }, [drawn, sheet, group, item]);
   useLayoutEffect(() => {
     const here = group.current;
     const active = document.activeElement;

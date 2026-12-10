@@ -9,7 +9,11 @@ import type { Database } from "bun:sqlite";
 import { readFileSync } from "fs";
 
 import type { BrainContext } from "../context.js";
-import { assembleContext, emptyContextCoverage, type ContextCoverage } from "../context-assembler.js";
+import {
+  assembleContext,
+  emptyContextCoverage,
+  type ContextCoverage,
+} from "../context-assembler.js";
 import { readDocumentPart } from "../document-parts.js";
 import {
   finishDocumentPage,
@@ -17,7 +21,7 @@ import {
   type DocumentPage,
   type DocumentPageInput,
 } from "../document-page.js";
-import { contextCoverageSchema, contextScopeListSchema, DEFAULT_LIST_LIMIT, listLimitSchema, MAX_LIST_LIMIT } from "../read-schemas.js";
+import { DEFAULT_LIST_LIMIT, listLimitSchema, MAX_LIST_LIMIT } from "../read-schemas.js";
 import { rerankSetup } from "../registry.js";
 import { safeResolve } from "../safe-path.js";
 import { filterSearch, hybridSearch } from "../search-engine.js";
@@ -33,7 +37,7 @@ export interface ReadDeps {
   withheldEmbeddings?: { provider: string; key: string };
 }
 
-export interface SearchInput {
+interface SearchInput {
   query: string;
   mode: NonNullable<SearchOptions["mode"]>;
   /** A reranker name; omitted selects the configured one, as `rerankSetup` decides. */
@@ -57,13 +61,23 @@ export interface SearchInput {
 /** One search hit as the tools return it. */
 export type SearchedDocument = Pick<
   SearchResult,
-  "path" | "title" | "type" | "relevance" | "status" | "summary" | "updated" | "tags" | "score" | "snippet" | "supersededBy"
+  | "path"
+  | "title"
+  | "type"
+  | "relevance"
+  | "status"
+  | "summary"
+  | "updated"
+  | "tags"
+  | "score"
+  | "snippet"
+  | "supersededBy"
 > & { deadline: string | null };
 
 /** Hybrid search. `warnings` holds the reranker selection's warning first, then the search's own. */
 export async function searchDocuments(
   deps: ReadDeps,
-  input: SearchInput
+  input: SearchInput,
 ): Promise<{ results: SearchedDocument[]; warnings: string[] }> {
   const setup = rerankSetup(deps.brain.config?.reranker, input.rerank);
   const opts: SearchOptions = {
@@ -78,7 +92,8 @@ export async function searchDocuments(
     limit: input.limit,
     updatedSince: input.updatedSince,
     updatedBefore: input.updatedBefore,
-    deadlineFrom: input.deadlineFrom ?? (input.upcoming ? new Date().toISOString().slice(0, 10) : undefined),
+    deadlineFrom:
+      input.deadlineFrom ?? (input.upcoming ? new Date().toISOString().slice(0, 10) : undefined),
     deadlineTo: input.deadlineTo,
     sort: input.sort ?? (input.upcoming ? "deadline" : undefined),
   };
@@ -110,9 +125,9 @@ export async function searchDocuments(
   };
 }
 
-export { contextCoverageSchema, contextScopeListSchema, DEFAULT_LIST_LIMIT, listLimitSchema, MAX_LIST_LIMIT };
+export { DEFAULT_LIST_LIMIT, listLimitSchema, MAX_LIST_LIMIT };
 
-export interface ContextInput {
+interface ContextInput {
   query: string;
   maxTokens: number;
   includeIdentity: boolean;
@@ -130,7 +145,7 @@ export interface ContextInput {
  */
 export async function contextBriefing(
   deps: ReadDeps & { brain: BrainContext },
-  input: ContextInput
+  input: ContextInput,
 ): Promise<{ context: string; warnings: string[]; coverage?: ContextCoverage }> {
   const warnings: string[] = [];
   const scoped = (input.include?.length ?? 0) > 0 || (input.exclude?.length ?? 0) > 0;
@@ -148,7 +163,7 @@ export async function contextBriefing(
   return coverage ? { context, warnings, coverage } : { context, warnings };
 }
 
-export interface ReadInput {
+interface ReadInput {
   path: string;
   section?: string;
   maxTokens?: number;
@@ -165,8 +180,7 @@ export function readDocument(root: string, input: ReadInput): string {
   });
 }
 
-
-export interface ListInput {
+interface ListInput {
   type?: string;
   tag?: string;
   status?: string;
@@ -176,7 +190,10 @@ export interface ListInput {
 }
 
 /** One listed document as the tools return it. */
-export type ListedDocument = Pick<SearchResult, "path" | "title" | "type" | "relevance" | "status" | "tags">;
+type ListedDocument = Pick<
+  SearchResult,
+  "path" | "title" | "type" | "relevance" | "status" | "tags"
+>;
 
 /** Documents matching the filters, newest first. Archived ones only when `status` asks for them. */
 export function listDocuments(db: Database, input: ListInput): { documents: ListedDocument[] } {
@@ -201,7 +218,7 @@ export function listDocuments(db: Database, input: ListInput): { documents: List
 }
 
 /** `brain list --overview/--path-prefix/--cursor` and the matching `brain_list` inputs (#3643). */
-export type PageInput = DocumentPageInput;
+type PageInput = DocumentPageInput;
 
 /**
  * One bounded page of the paged listing: the selection, cursor and output
@@ -212,7 +229,7 @@ export type PageInput = DocumentPageInput;
 export function pageDocuments(
   deps: { db: Database; root: string },
   input: PageInput,
-  warnings: string[] = []
+  warnings: string[] = [],
 ): DocumentPage {
   return finishDocumentPage(deps.root, selectDocumentPage(deps.db, input), { warnings });
 }

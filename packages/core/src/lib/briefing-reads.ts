@@ -6,7 +6,7 @@
 import type { Database } from "bun:sqlite";
 
 /** A document the focus document links to. */
-export interface FocusLinkedDocument {
+interface FocusLinkedDocument {
   path: string;
   title: string;
   type: string;
@@ -22,13 +22,13 @@ export function focusLinkedDocuments(db: Database, path: string): FocusLinkedDoc
        FROM links l
        JOIN documents d ON d.id = l.target_id
        WHERE l.source_id = (SELECT id FROM documents WHERE path = ?)
-       ORDER BY d.updated DESC`
+       ORDER BY d.updated DESC`,
     )
     .all(path) as FocusLinkedDocument[];
 }
 
 /** A non-archived document with a deadline. */
-export interface DeadlineRow {
+interface DeadlineRow {
   deadline: string;
   path: string;
   title: string;
@@ -41,13 +41,13 @@ export function upcomingDeadlines(db: Database, from: string, to: string): Deadl
     .prepare(
       `SELECT deadline, path, title, summary FROM documents
        WHERE deadline >= ? AND deadline <= ? AND status != 'archived'
-       ORDER BY deadline ASC`
+       ORDER BY deadline ASC`,
     )
     .all(from, to) as DeadlineRow[];
 }
 
 /** A non-archived document whose `next_review` has passed. */
-export interface OverdueReviewRow {
+interface OverdueReviewRow {
   next_review: string;
   path: string;
   title: string;
@@ -59,13 +59,15 @@ export function overdueReviewRows(db: Database, today: string): OverdueReviewRow
     .prepare(
       `SELECT next_review, path, title FROM documents
        WHERE next_review IS NOT NULL AND next_review < ? AND status != 'archived'
-       ORDER BY next_review ASC`
+       ORDER BY next_review ASC`,
     )
     .all(today) as OverdueReviewRow[];
 }
 
 /** The indexed frontmatter `updated` of `path`; null when it is not indexed or has none. */
 export function documentUpdated(db: Database, path: string): string | null {
-  const row = db.prepare("SELECT updated FROM documents WHERE path = ?").get(path) as { updated: string | null } | null;
+  const row = db.prepare("SELECT updated FROM documents WHERE path = ?").get(path) as {
+    updated: string | null;
+  } | null;
   return row?.updated ?? null;
 }

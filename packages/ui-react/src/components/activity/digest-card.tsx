@@ -30,6 +30,13 @@ export function DigestCard() {
   const setActiveView = useUIStore((s) => s.setActiveView);
 
   const clientId = useMemo(() => noticeClientId(), []);
+  const [prevKey, setPrevKey] = useState({ api, clientId });
+  if (prevKey.api !== api || prevKey.clientId !== clientId) {
+    setPrevKey({ api, clientId });
+    setDigest(null);
+    setActions(null);
+    setVisible(false);
+  }
   /** Bumped by every read and by dismissal, so an older response never lands. */
   const request = useRef(0);
   /** Newest summary dismissed here, ahead of the server's marker catching up. */
@@ -39,9 +46,6 @@ export function DigestCard() {
     let active = true;
     // A different API root is a different server: forget this one's dismissal.
     dismissedThrough.current = 0;
-    setDigest(null);
-    setActions(null);
-    setVisible(false);
     const load = () => {
       const current = ++request.current;
       void api
@@ -49,12 +53,17 @@ export function DigestCard() {
         .then(({ digest, dismissedAt, actions }) => {
           if (!active || current !== request.current) return;
           const seen = (at: number, marker: number) => at > marker && at > dismissedThrough.current;
-          const freshDigest = digest && digest.runs > 0 && seen(digest.generatedAt, dismissedAt) ? digest : null;
+          const freshDigest =
+            digest && digest.runs > 0 && seen(digest.generatedAt, dismissedAt) ? digest : null;
           // Actions summaries carry this client context's own dismissal.
           const latest = actions?.status === "ready" ? actions.latest : null;
-          const actionsDismissedAt = actions?.status === "ready" ? actions.dismissedAt ?? 0 : 0;
+          const actionsDismissedAt = actions?.status === "ready" ? (actions.dismissedAt ?? 0) : 0;
           const freshActions =
-            latest && latest.waiting.length + latest.updates.length > 0 && seen(latest.generatedAt, actionsDismissedAt) ? latest : null;
+            latest &&
+            latest.waiting.length + latest.updates.length > 0 &&
+            seen(latest.generatedAt, actionsDismissedAt)
+              ? latest
+              : null;
           // A refresh with nothing fresh hides a card shown by an earlier read.
           setDigest(freshDigest);
           setActions(freshActions);
@@ -69,21 +78,38 @@ export function DigestCard() {
     let slotTimer: ReturnType<typeof setTimeout> | undefined;
     const armSlot = () => {
       clearTimeout(slotTimer);
-      slotTimer = setTimeout(() => { load(); armSlot(); }, msUntilNextSlot(Date.now()) + SLOT_SLACK_MS);
+      slotTimer = setTimeout(
+        () => {
+          load();
+          armSlot();
+        },
+        msUntilNextSlot(Date.now()) + SLOT_SLACK_MS,
+      );
     };
     load();
     armSlot();
     // A first or changed zone report can make a summary due: fetch again,
     // and re-arm the slot timer in case the local zone moved.
-    const unsubscribe = onNotificationZoneReported(api, () => { load(); armSlot(); });
-    return () => { active = false; clearTimeout(slotTimer); unsubscribe(); };
+    const unsubscribe = onNotificationZoneReported(api, () => {
+      load();
+      armSlot();
+    });
+    return () => {
+      active = false;
+      clearTimeout(slotTimer);
+      unsubscribe();
+    };
   }, [api, clientId]);
 
   if (!visible || (!digest && !actions)) return null;
 
   function dismiss() {
     request.current++;
-    dismissedThrough.current = Math.max(dismissedThrough.current, digest?.generatedAt ?? 0, actions?.generatedAt ?? 0);
+    dismissedThrough.current = Math.max(
+      dismissedThrough.current,
+      digest?.generatedAt ?? 0,
+      actions?.generatedAt ?? 0,
+    );
     setVisible(false);
     // Zero when no Actions were shown: dismissing activity alone never hides
     // an Actions summary stored after this card's last read.
@@ -131,5 +157,10 @@ function formatDay(ms: number): string {
 }
 
 function formatSlot(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }

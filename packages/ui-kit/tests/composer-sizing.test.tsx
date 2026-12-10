@@ -77,7 +77,9 @@ describe("Composer field sizing", () => {
 
   test("a larger maxRows does not raise the design's ceiling", () => {
     // What a constant `maxHeight: 96` did before, when `rows` bounded growth.
-    expect(field({ value: "x", onChange: () => {}, maxRows: 12 }).style).toContain("max-height:96px");
+    expect(field({ value: "x", onChange: () => {}, maxRows: 12 }).style).toContain(
+      "max-height:96px",
+    );
   });
 });
 

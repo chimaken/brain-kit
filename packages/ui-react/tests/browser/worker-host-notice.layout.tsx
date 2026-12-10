@@ -11,18 +11,31 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { ClientMessage, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
 import { Composer } from "../../src/components/chat/composer.js";
-import { ROOT_SERVER_DOCS_URL, WORKER_HOST_DOCS_URL } from "../../src/components/chat/worker-host-notice.js";
+import {
+  ROOT_SERVER_DOCS_URL,
+  WORKER_HOST_DOCS_URL,
+} from "../../src/components/chat/worker-host-notice.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { touchFloor } from "./hit-reach.js";
 
 // The probe's longest named requirement: the fresh-/proc refusal with
 // bubblewrap's own words after it.
-const REQUIREMENT = "the kernel refused the worker a fresh /proc because the parent /proc has masked or covered paths;"
-  + " in Docker, run the container with --security-opt systempaths=unconfined"
-  + " (bwrap: Can't mount proc on /newroot/proc: Operation not permitted)";
-const DOWN: WorkerHostStatus = { ordinary: { available: false, requirement: REQUIREMENT, checkedAt: "2026-07-12T08:00:00.000Z", trigger: "boot" } };
-const UP: WorkerHostStatus = { ordinary: { available: true, checkedAt: "2026-07-12T08:05:00.000Z", trigger: "check" } };
+const REQUIREMENT =
+  "the kernel refused the worker a fresh /proc because the parent /proc has masked or covered paths;" +
+  " in Docker, run the container with --security-opt systempaths=unconfined" +
+  " (bwrap: Can't mount proc on /newroot/proc: Operation not permitted)";
+const DOWN: WorkerHostStatus = {
+  ordinary: {
+    available: false,
+    requirement: REQUIREMENT,
+    checkedAt: "2026-07-12T08:00:00.000Z",
+    trigger: "boot",
+  },
+};
+const UP: WorkerHostStatus = {
+  ordinary: { available: true, checkedAt: "2026-07-12T08:05:00.000Z", trigger: "check" },
+};
 
 let styles: HTMLStyleElement;
 let scene: { host: HTMLDivElement; renderer: Root; root: BrainUiRoot } | undefined;
@@ -34,7 +47,11 @@ beforeAll(async () => {
   document.head.append(styles);
 });
 afterEach(async () => {
-  if (scene) { flushSync(() => scene!.renderer.unmount()); scene.root.dispose(); scene.host.remove(); }
+  if (scene) {
+    flushSync(() => scene!.renderer.unmount());
+    scene.root.dispose();
+    scene.host.remove();
+  }
   scene = undefined;
   if (previousTheme === null) document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", previousTheme);
@@ -42,18 +59,30 @@ afterEach(async () => {
 });
 afterAll(() => styles.remove());
 
-async function mount(width: number, theme: "light" | "dark", workerHost: WorkerHostStatus = DOWN, checked: WorkerHostStatus = UP) {
+async function mount(
+  width: number,
+  theme: "light" | "dark",
+  workerHost: WorkerHostStatus = DOWN,
+  checked: WorkerHostStatus = UP,
+) {
   frame = { width: innerWidth, height: innerHeight };
   await page.viewport(width, 800);
   previousTheme = document.documentElement.getAttribute("data-theme");
   document.documentElement.dataset.theme = theme;
   const checks: string[] = [];
-  const root = createBrainUiRoot({ storage: null, request: async (input, init) => {
-    const url = String(input);
-    if (url.endsWith("/api/status/worker-host")) { checks.push(init?.method ?? "GET"); return Response.json(checked); }
-    if (url.endsWith("/api/status")) return Response.json({ healthy: true, runtime: { boot: [], workerHost } });
-    return Response.json({ providers: [], backends: {} });
-  } });
+  const root = createBrainUiRoot({
+    storage: null,
+    request: async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/status/worker-host")) {
+        checks.push(init?.method ?? "GET");
+        return Response.json(checked);
+      }
+      if (url.endsWith("/api/status"))
+        return Response.json({ healthy: true, runtime: { boot: [], workerHost } });
+      return Response.json({ providers: [], backends: {} });
+    },
+  });
   root.stores.ui.setState({ theme });
   root.stores.connection.setState({ wsStatus: "connected", chatRequestAck: true });
   root.stores.chat.getState().setActiveSession("odysseus-ogygia");
@@ -64,7 +93,18 @@ async function mount(width: number, theme: "light" | "dark", workerHost: WorkerH
   const renderer = createRoot(host);
   const frames: ClientMessage[] = [];
   scene = { host, renderer, root };
-  flushSync(() => renderer.render(<BrainUiProvider root={root}><Composer send={msg => { frames.push(msg); return true; }} /></BrainUiProvider>));
+  flushSync(() =>
+    renderer.render(
+      <BrainUiProvider root={root}>
+        <Composer
+          send={(msg) => {
+            frames.push(msg);
+            return true;
+          }}
+        />
+      </BrainUiProvider>,
+    ),
+  );
   return { host, frames, checks };
 }
 
@@ -85,13 +125,16 @@ for (const width of [320, 1280]) {
     expect(link.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
     const check = page.getByRole("button", { name: "Check again" });
     const target = check.element().getBoundingClientRect();
-    expect(touchFloor(check.element() as HTMLElement), "Check again meets the touch floor (#3252)").toBe("met");
+    expect(
+      touchFloor(check.element() as HTMLElement),
+      "Check again meets the touch floor (#3252)",
+    ).toBe("met");
     expect(target.right).toBeLessThanOrEqual(width);
 
     // The composer still sends: the server, not the notice, refuses the turn.
     await userEvent.fill(page.getByRole("textbox"), "Where is Ithaca?");
     await userEvent.click(page.getByRole("button", { name: "Send" }));
-    await expect.poll(() => frames.some(f => f.type === "chat_message")).toBe(true);
+    await expect.poll(() => frames.some((f) => f.type === "chat_message")).toBe(true);
 
     await userEvent.click(check);
     await expect.poll(() => host.querySelector("[data-worker-host-notice]")).toBeNull();
@@ -101,7 +144,10 @@ for (const width of [320, 1280]) {
 
 // A root-run server (#1638): the warning stands above the composer, wraps at
 // phone width, and leaves the composer usable. Turns still run.
-const ROOT: WorkerHostStatus = { ...UP, rootServer: { warning: "The server runs as root (uid 0), so its agent workers do too." } };
+const ROOT: WorkerHostStatus = {
+  ...UP,
+  rootServer: { warning: "The server runs as root (uid 0), so its agent workers do too." },
+};
 for (const width of [320, 1280]) {
   test(`${width}: the root server notice sits above a usable composer`, async () => {
     const { host, frames } = await mount(width, "light", ROOT, ROOT);
@@ -121,6 +167,6 @@ for (const width of [320, 1280]) {
 
     await userEvent.fill(page.getByRole("textbox"), "Where is Ithaca?");
     await userEvent.click(page.getByRole("button", { name: "Send" }));
-    await expect.poll(() => frames.some(f => f.type === "chat_message")).toBe(true);
+    await expect.poll(() => frames.some((f) => f.type === "chat_message")).toBe(true);
   });
 }

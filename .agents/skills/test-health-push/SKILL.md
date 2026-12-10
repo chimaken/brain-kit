@@ -128,13 +128,20 @@ squashed into `EPIC`.
 
 Open one pull request from the epic branch to `main`, with the push's numbers
 from `TH report` and the two shake-out run links as its off-main evidence. Land
-it under the main reservation as a **merge commit**, so each batch stays one
-revertable commit: acquire and renew the lease, mark the pull request ready,
-wait for that run's `proof`, merge with `gh pr merge --merge --match-head-commit`,
-and release the lease. The reservation commands are in
-[CI and merge](../work-issue/references/ci-and-merge.md), "Reservation before
-expensive confirmation"; do not use `integrate.ts confirm` here, because it
-squashes.
+it through the merge workflow as a **merge commit**, so each batch stays one
+revertable commit. It is the one landing that is not a squash:
+
+```sh
+gh workflow run merge.yml -f pr=<number> -f head_sha=<head> -f issues=<owner/repo#N,...> \
+  -f merge_method=merge -f confirm=true -f dry_run=false
+```
+
+`confirm=true` requests ready confirmation and waits for its `proof` inside the
+merge queue; drop it when the pull request touches no core package and takes
+the fast lane. The workflow verifies that the merge commit's parents are main's
+exact tip and the epic's exact head, in that order, and that its tree is the
+proved one. The rest is in [CI and merge](../work-issue/references/ci-and-merge.md),
+"Merging through the merge workflow".
 
 ## 7. Afterwards
 

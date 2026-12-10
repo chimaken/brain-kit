@@ -7,7 +7,7 @@ board is for, and what an agent is expected to do before it writes a line of
 code.
 
 It is short on purpose. If a rule here needs a paragraph to justify it, the
-justification belongs in the thing it governs — `scripts/labels.ts` for the
+justification belongs in the thing it governs — `scripts/github/labels.ts` for the
 taxonomy, `.github/ISSUE_TEMPLATE/` for the shape of an issue.
 
 ## Where a thing belongs
@@ -79,7 +79,7 @@ through the same gate the tree is held to — the `github` skill
 ## Labels
 
 Four namespaces and a flat meta set. The full list with descriptions is
-`scripts/labels.ts`; `bun scripts/sync-labels.ts --repo <owner/name>` pushes it
+`scripts/github/labels.ts`; `bun scripts/github/sync-labels.ts --repo <owner/name>` pushes it
 (dry run by default).
 
 - **`type:`** — what kind of work. `feat` `fix` `refactor` `test` `docs` `chore`
@@ -192,7 +192,7 @@ to happen.
 | Size | XS/S/M/L — a rough estimate of one sitting versus several |
 | Start / Target | Two dates, for the roadmap view only. Intent, never a commitment — an item with neither does not appear there, which is the right default |
 
-Track assignments live in `scripts/sync-project.ts`: each epic names its
+Track assignments live in `scripts/github/sync-project.ts`: each epic names its
 roadmap theme, and its sub-issues inherit that theme using their own repository
 identity, including across the public repositories. Standalone issues can have
 a track without an epic. Keep the mapping current when adding an epic; editing
@@ -208,18 +208,20 @@ work standalone when no existing epic owns its full scope.
 blocked, and it can be picked up now. An agent picking work should filter
 `Status: Ready` and take the top item by priority.
 
-**Status is derived, not typed.** `bun scripts/sync-project.ts --apply`
+**Status is derived, not typed.** `bun scripts/github/sync-project.ts --apply`
 computes `Backlog`, `Ready` and `In review` from the labels and from whether an
 open PR says it closes the issue. `In progress` and `Done` are statements about
 a person or an agent rather than about labels, so the script reads them and
 leaves them alone. `.github/workflows/project-sync.yml` runs it with `--apply`:
 
 - When a brain-kit issue is opened, edited, labelled, unlabelled, closed or
-  reopened, it syncs that issue (`--issue`). When the issue is closed, it also
-  syncs the open issues that name it in a `Blocked by` line, so they unblock
-  straight away.
-- When a same-repository PR is opened, edited, closed or reopened, it syncs the
-  issues the PR says it closes (`--pr`).
+  reopened, or a same-repository PR is opened, edited, closed or reopened, it
+  catches up (`--catch-up`): it syncs every brain-kit issue updated since the
+  last successful run, and the issues each PR updated since then says it
+  closes. A closed issue among them also syncs the open issues that name it in
+  a `Blocked by` line, so they unblock straight away. More than 100 changed
+  targets, no earlier successful run, or a sweep cancelled since then makes it
+  the full sweep instead.
 - Once a day, and on `gh workflow run project-sync`, it runs the full sweep.
   That covers the two template repositories, whose events do not reach this
   workflow, and anything an event run missed.
@@ -239,9 +241,11 @@ An event run costs a few GraphQL points. The full sweep costs about 520 of the
 account's 5,000 per hour, so it is not run per event. A label change reaches
 the board through event runs without anyone running anything. Issue events,
 PR events and sweeps share one concurrency group, so
-only one apply runs at a time across the board. `queue: max` retains up to 100
-pending runs; excess runs are cancelled and the daily or on-demand sweep
-recovers their changes. Each run reads current issue state when it executes.
+only one apply runs at a time across the board, and at most one run waits
+behind it: a newer event cancels the waiting run. That loses nothing, because
+the run that replaced it catches up on everything since the last successful
+run, and does the full sweep if the cancelled run was a sweep. Each run reads
+current issue state when it executes.
 Do not run `--apply` from a terminal while the workflow exists: that bypasses
 its serialization and can post a duplicate notice. The dry run is safe from
 anywhere.
@@ -296,7 +300,7 @@ sit in the Ready view as traps.
    merging; follow [Milestones](#milestones) for release attribution. A PR
    that touches `packages/ui-react/`, `packages/ui-kit/`, `packages/ui-server/`
    or `packages/core/` also needs a
-   [recorded independent review](#coordinating-confirmation-and-ordinary-merges)
+   [recorded independent review](#merging-to-main)
    before it is confirmed.
 6. **Human handoff, when needed.** Once independent agent work is complete,
    update the body with the remaining action and its completion evidence,
@@ -317,59 +321,62 @@ its last blocker closes (the `project-sync` workflow does it for a readable
 `Blocked by` line), and a duplicate is closed into one survivor. The `github`
 skill's "Keeping an issue true" has the procedure.
 
-## Coordinating confirmation and ordinary merges
+## Merging to main
 
-Before expensive candidate confirmation and every ordinary main merge, use the
-shared exact-candidate reservation command, `bun scripts/integrate.ts`.
-`confirm <pr> --issues owner/repo#N,...` acquires, renews and verifies the
-ordinary candidate before a matching-head squash. `inspect` shows the current
-owner, PR/head/base, expiry and hard cap. Separate acquisition requires explicit
-minute renewal and an explicit lease ID and holder token for `merge`; release
-on abandonment. Only the process holding the token printed by `acquire` can
-renew, release or merge under a live lease.
-A busy result is bounded, not a queue. Maintainer revocation requires a reason
-and records actor, time and former candidate. No override waives proof or
-milestones. Read [the decision and command lifecycle](../decisions/ci-utility.md#exact-candidate-integration-reservation)
-for the five-minute lease, sixty-minute cap, supported candidates, actual
-squash/main verification and direct-merge race limits. This cooperative policy
-changes no GitHub protection or merge permissions.
-
-`confirm` and `merge` also refuse a PR that touches the core packages
-(`packages/ui-react/`, `packages/ui-kit/`, `packages/ui-server/`,
-`packages/core/`) until it carries a recorded independent review that covers
-its head: one PR comment written by `bun scripts/review-receipt.ts post`,
-after a fresh agent context or a human has reviewed the PR given only the PR
-and its issue. Every finding in it has one disposition: fixed, filed or
-rejected with a reason. Refresh a reviewed branch by merging the base, not by
-rebasing, so that the record stays valid; a merge that needed a conflict
-resolution needs a new review. The
-[decision](../decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)
-has the rule; the [work-issue skill](../../.agents/skills/work-issue/SKILL.md#independent-review)
-has the steps.
-
-### The server-side merge workflow
-
-`.github/workflows/merge.yml` is the server-side merge path
-([decision](../decisions/server-side-merge.md)). It is available alongside
-`integrate.ts`. Dispatch it with the PR, its exact head and every delivered or
-advanced issue:
+Every main merge goes through `.github/workflows/merge.yml`
+([decision](../decisions/server-side-merge.md),
+[queue amendment](../decisions/merge-queue.md)). Real merges serialize FIFO in
+its `merge-main` concurrency group (`queue: max` retains up to 100 pending runs
+without cancelling waiting runs), run main's own gate code and merge with a
+GitHub App token, so each squash gets its main-push run. Read-only dry runs use
+a per-run concurrency group so they run immediately without waiting behind or
+displacing a real merge. The client-side lease (`integrate.ts confirm`,
+`acquire`, `merge`) retired with #5259
+([record](../decisions/lease-retirement.md)). Dispatch the workflow with the PR,
+its exact head and every delivered or advanced issue:
 
 ```sh
 gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,...              # dry run
 gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... -f dry_run=false
 ```
 
-Runs queue one at a time in the `merge-main` concurrency group. Each run checks
-the same gates as `integrate.ts`, and refuses while a client-side lease is
-live. A PR outside the core packages takes the fast lane. A core-package PR
-needs exact-head ready confirmation; add `-f confirm=true` and the workflow
-requests that confirmation and waits for it in the queue. The workflow then
-squash-merges with a GitHub App token, so the squash gets its main-push run.
+Each run checks the exact candidate against main's tip, red main, milestones,
+the `check:pr` receipt, the recorded independent review, the proof-system lane
+and the hosted evidence. If `main` moved while a real merge waited in the queue,
+the workflow evaluates the non-base gates and `git merge-tree` before writing,
+refreshes the PR branch with a clean two-parent merge of `main` pinned to
+`expected_head_sha`, verifies its parents and tree, and waits for fresh hosted
+checks before landing; a conflict or moved head refuses without writing. A PR
+outside the core packages takes the fast lane. A core-package PR needs
+exact-head ready confirmation: add `-f confirm=true` (also requested
+automatically after a server-side branch refresh) and the workflow requests that
+confirmation and waits for it in the queue. While main is red,
+`-f fixes_main_run=<run-id>` takes a declared fix through the
+[expedited fix proof](../decisions/merge-workflow-expedited-fixes.md). Squash is
+the rule; `-f merge_method=merge` lands a merge commit and is for the
+test-health-push epic landing only, so each batch stays one revertable commit.
+
+A PR that touches the core packages (`packages/ui-react/`,
+`packages/ui-kit/`, `packages/ui-server/`, `packages/core/`) is refused until it
+carries a recorded independent review that covers its head: one PR comment
+written by `bun scripts/merge/review-receipt.ts post`, after a fresh agent context or
+a human has reviewed the PR given only the PR and its issue. Every finding in
+it has one disposition: fixed, filed or rejected with a reason. Refresh a
+reviewed branch by merging the base, not by rebasing, so that the record stays
+valid; a merge that needed a conflict resolution needs a new review. The
+[decision](../decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)
+has the rule; the [work-issue skill](../../.agents/skills/work-issue/SKILL.md#independent-review)
+has the steps.
 
 A dry run, the default, evaluates every gate and merges nothing. A real merge
 runs only from main and needs the merge app's secrets, `MERGE_APP_CLIENT_ID`
-and `MERGE_APP_PRIVATE_KEY`. A refusal fails the run and the log names the
-gate.
+and `MERGE_APP_PRIVATE_KEY`. The app has contents, pull requests, workflows,
+Actions and Issues write. Actions write, added on 2026-12-04, dispatches the
+fix probes. Issues write, added the same day, lets GitHub close a merged PR's
+closing issues; without it GitHub skips them silently. The run reports any
+closing issue still open after the merge. A refusal fails the run and the log
+names the gate. Direct `gh pr merge` bypasses this; it changes no GitHub
+protection or merge permission.
 
 ## Stacked pull requests
 
@@ -447,7 +454,7 @@ non-interactive operation. These project rules apply alongside it:
 
 A maintainer may rule that an epic's increments are built on integration
 branches instead of a native stack, as for the Google Workspace epics
-([the decision](../decisions/google-workspace.md)). `scripts/integrate.ts`
+([the decision](../decisions/google-workspace.md)). `scripts/merge/integrate.ts`
 admits only `main`-based candidates, while CI's candidate proof and the review
 receipt accept any base, so the mechanics differ from a stack:
 

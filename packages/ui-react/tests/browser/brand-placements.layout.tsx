@@ -55,7 +55,10 @@ async function mount(width: number, theme: string, node: ReactNode, animated = t
   await settle();
   await settle();
   // framer-motion fades both screens in; wait for the end state before measuring.
-  if (animated) await expect.poll(() => getComputedStyle(host!.firstElementChild!.firstElementChild!).opacity).toBe("1");
+  if (animated)
+    await expect
+      .poll(() => getComputedStyle(host!.firstElementChild!.firstElementChild!).opacity)
+      .toBe("1");
 }
 
 /**
@@ -75,10 +78,20 @@ function decorativeMark(scope: HTMLElement = host!) {
 for (const width of [320, 1280]) {
   for (const theme of ["dark", "light"]) {
     test(`login ${theme} ${width}: the logo sits beside a heading that keeps its name`, async () => {
-      await mount(width, theme, (
-        <LoginForm appName="Ithaca" methods={{ password: true, passkey: true }} password="" busy={false} error={null}
-          onPasswordChange={() => {}} onPassword={() => {}} onPasskey={() => {}} />
-      ));
+      await mount(
+        width,
+        theme,
+        <LoginForm
+          appName="Ithaca"
+          methods={{ password: true, passkey: true }}
+          password=""
+          busy={false}
+          error={null}
+          onPasswordChange={() => {}}
+          onPassword={() => {}}
+          onPasskey={() => {}}
+        />,
+      );
       expect(decorativeMark().dataset.brandMark).toBe("mark");
       expect(page.getByRole("heading", { name: "Ithaca" }).elements()).toHaveLength(1);
       await expect(page.elementLocator(host!)).toMatchScreenshot(`brand-login-${theme}-${width}`);
@@ -87,7 +100,9 @@ for (const width of [320, 1280]) {
     test(`welcome ${theme} ${width}: the empty chat shows the logo`, async () => {
       await mount(width, theme, <WelcomeState onAction={() => {}} />);
       expect(decorativeMark().dataset.brandMark).toBe("mark");
-      expect(page.getByRole("heading", { name: "What do you need to know?" }).elements()).toHaveLength(1);
+      expect(
+        page.getByRole("heading", { name: "What do you need to know?" }).elements(),
+      ).toHaveLength(1);
       await expect(page.elementLocator(host!)).toMatchScreenshot(`brand-welcome-${theme}-${width}`);
     });
   }
@@ -100,7 +115,9 @@ for (const theme of ["dark", "light"]) {
       const row = host!.querySelector<HTMLElement>(".bk-side-rail > :first-child")!;
       // Below 24px the kit draws the small-size master.
       expect(decorativeMark(row).dataset.brandMark).toBe("small");
-      await expect(page.elementLocator(row)).toMatchScreenshot(`brand-rail-${expanded ? "expanded" : "collapsed"}-${theme}`);
+      await expect(page.elementLocator(row)).toMatchScreenshot(
+        `brand-rail-${expanded ? "expanded" : "collapsed"}-${theme}`,
+      );
     });
   }
 }

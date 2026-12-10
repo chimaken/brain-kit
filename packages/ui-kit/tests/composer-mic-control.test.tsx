@@ -14,16 +14,21 @@ import { MicButton } from "../src/voice/MicButton.js";
 
 const noop = () => {};
 const labels = (html: string) => [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]);
-const fieldStyle = (html: string) => html.match(/<div style="([^"]*)" class="bk-field">/)?.[1] ?? "";
+const fieldStyle = (html: string) =>
+  html.match(/<div style="([^"]*)" class="bk-field">/)?.[1] ?? "";
 const mic = <MicButton name="Dictate" onClick={noop} onTalkLive={noop} />;
 
 describe("Composer micControl", () => {
   test("absent, the field centres its controls and nothing is lifted", () => {
     for (const html of [
       renderToStaticMarkup(<Composer onAttach={noop} onMic={noop} onSend={noop} />),
-      renderToStaticMarkup(<Composer state="streaming" onAttach={noop} onMic={noop} onStop={noop} />),
+      renderToStaticMarkup(
+        <Composer state="streaming" onAttach={noop} onMic={noop} onStop={noop} />,
+      ),
       renderToStaticMarkup(<Composer variant="plain" />),
-      renderToStaticMarkup(<Composer micControl={null} onAttach={noop} onMic={noop} onSend={noop} />),
+      renderToStaticMarkup(
+        <Composer micControl={null} onAttach={noop} onMic={noop} onSend={noop} />,
+      ),
     ]) {
       expect(fieldStyle(html)).toContain("align-items:center");
       expect(html).not.toContain("margin-bottom");
@@ -34,18 +39,49 @@ describe("Composer micControl", () => {
 
   test("set, the caller's mic replaces the kit's, and the kit mic's props are ignored", () => {
     for (const html of [
-      renderToStaticMarkup(<Composer micControl={mic} onAttach={noop} onMic={noop} micLabel="Record on this device" onSend={noop} />),
+      renderToStaticMarkup(
+        <Composer
+          micControl={mic}
+          onAttach={noop}
+          onMic={noop}
+          micLabel="Record on this device"
+          onSend={noop}
+        />,
+      ),
       renderToStaticMarkup(<Composer micControl={mic} mic={false} onAttach={noop} onSend={noop} />),
-      renderToStaticMarkup(<Composer micControl={mic} micTip micUnavailable="Dictation isn’t set up on this host." onAttach={noop} onSend={noop} />),
+      renderToStaticMarkup(
+        <Composer
+          micControl={mic}
+          micTip
+          micUnavailable="Dictation isn’t set up on this host."
+          onAttach={noop}
+          onSend={noop}
+        />,
+      ),
     ]) {
-      expect(labels(html)).toEqual(["Attach — photo, camera, files", "Ask your brain anything…", "Dictate", "Send"]);
+      expect(labels(html)).toEqual([
+        "Attach — photo, camera, files",
+        "Ask your brain anything…",
+        "Dictate",
+        "Send",
+      ]);
       expect(html).toContain("Talk live…");
-      expect(html).toContain('<span data-composer-mic="" style="display:flex;flex:none;margin-block:-4px">');
+      expect(html).toContain(
+        '<span data-composer-mic="" style="display:flex;flex:none;margin-block:-4px">',
+      );
     }
   });
 
   test("set, the field aligns to its last line and centres the 28px controls and the text on the mic", () => {
-    const html = renderToStaticMarkup(<Composer micControl={mic} value={"two\nlines"} onChange={noop} onAttach={noop} onSend={noop} />);
+    const html = renderToStaticMarkup(
+      <Composer
+        micControl={mic}
+        value={"two\nlines"}
+        onChange={noop}
+        onAttach={noop}
+        onSend={noop}
+      />,
+    );
     expect(fieldStyle(html)).toContain("align-items:flex-end");
     // (36 - 28) / 2 for attach and Send; (36 - 13.5 × 1.45) / 2 for the text's last line.
     expect(html.match(/margin-bottom:4px/g)).toHaveLength(2);
@@ -53,7 +89,9 @@ describe("Composer micControl", () => {
   });
 
   test("set while streaming, Stop sits on the last line as Send would", () => {
-    const html = renderToStaticMarkup(<Composer state="streaming" micControl={mic} onStop={noop} />);
+    const html = renderToStaticMarkup(
+      <Composer state="streaming" micControl={mic} onStop={noop} />,
+    );
     expect(html).toContain('aria-label="Stop generating"');
     expect(html.match(/margin-bottom:4px/g)).toHaveLength(2);
   });
@@ -70,7 +108,16 @@ describe("the mic's data hook (#4828)", () => {
   test("the kit's own mic and the caller-supplied mic's slot both carry data-composer-mic", () => {
     const own = renderToStaticMarkup(<Composer onAttach={noop} onMic={noop} onSend={noop} />);
     expect(own).toMatch(/role="button"[^>]*data-composer-mic=""[^>]*aria-label="Dictate"/);
-    const supplied = renderToStaticMarkup(<Composer micControl={<button type="button">Ithaca mic</button>} onAttach={noop} onMic={noop} onSend={noop} />);
-    expect(supplied).toMatch(/<span data-composer-mic=""[^>]*><button type="button">Ithaca mic<\/button><\/span>/);
+    const supplied = renderToStaticMarkup(
+      <Composer
+        micControl={<button type="button">Ithaca mic</button>}
+        onAttach={noop}
+        onMic={noop}
+        onSend={noop}
+      />,
+    );
+    expect(supplied).toMatch(
+      /<span data-composer-mic=""[^>]*><button type="button">Ithaca mic<\/button><\/span>/,
+    );
   });
 });

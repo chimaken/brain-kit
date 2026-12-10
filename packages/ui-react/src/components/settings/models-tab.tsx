@@ -26,9 +26,17 @@ export function ModelsTab({ active }: { active: boolean }) {
   const api = root.api;
   const lifetime = useRef(0);
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(active);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState({ active, root, api });
+  if (scope.active !== active || scope.root !== root || scope.api !== api) {
+    setScope({ active, root, api });
+    setCatalog(null);
+    setLoading(active);
+    setRefreshing(false);
+    setError(null);
+  }
   const loadProviders = useProviderStore((s) => s.loadProviders);
   const commitGate = useRef(createRequestGate());
   /** Serializes full-record PUTs — see commitCatalog. */
@@ -38,21 +46,23 @@ export function ModelsTab({ active }: { active: boolean }) {
     const generation = ++lifetime.current;
     const latest = commitGate.current.begin();
     const current = () => generation === lifetime.current && latest();
-    setCatalog(null);
-    setLoading(active);
-    setRefreshing(false);
-    setError(null);
     if (active) {
       // Returning to a root waits for its accepted writes before reading.
       void (commitQueues.current.get(root) ?? Promise.resolve())
-        .then(() => current() ? api.models() : null)
-        .then((data) => { if (data && current()) setCatalog(data); })
+        .then(() => (current() ? api.models() : null))
+        .then((data) => {
+          if (data && current()) setCatalog(data);
+        })
         .catch((err: unknown) => {
           if (current()) setError(err instanceof Error ? err.message : "Could not load models");
         })
-        .finally(() => { if (generation === lifetime.current) setLoading(false); });
+        .finally(() => {
+          if (generation === lifetime.current) setLoading(false);
+        });
     }
-    const invalidate = () => { lifetime.current++; };
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return invalidate;
   }, [active, root, api]);
 
@@ -72,7 +82,7 @@ export function ModelsTab({ active }: { active: boolean }) {
    */
   async function commitCatalog(
     optimistic: ModelCatalogResponse,
-    commit: () => Promise<ModelCatalogResponse>
+    commit: () => Promise<ModelCatalogResponse>,
   ) {
     const generation = lifetime.current;
     const latest = commitGate.current.begin();
@@ -105,19 +115,17 @@ export function ModelsTab({ active }: { active: boolean }) {
   async function toggleHidden(entry: ModelCatalogEntry) {
     if (!catalog) return;
     const hidden = catalog.models
-      .filter((model) =>
-        model.id === entry.id ? !entry.hidden : model.hidden
-      )
+      .filter((model) => (model.id === entry.id ? !entry.hidden : model.hidden))
       .map((model) => model.id);
 
     await commitCatalog(
       {
         ...catalog,
         models: catalog.models.map((model) =>
-          model.id === entry.id ? { ...model, hidden: !model.hidden } : model
+          model.id === entry.id ? { ...model, hidden: !model.hidden } : model,
         ),
       },
-      () => api.setHiddenModels(hidden)
+      () => api.setHiddenModels(hidden),
     );
   }
 
@@ -136,7 +144,7 @@ export function ModelsTab({ active }: { active: boolean }) {
           return next === "auto" ? base : { ...base, billingOverride: next, billingMode: next };
         }),
       },
-      () => api.setBillingOverrides(nextBillingOverrides(catalog.models, entry.id, next))
+      () => api.setBillingOverrides(nextBillingOverrides(catalog.models, entry.id, next)),
     );
   }
 
@@ -148,29 +156,21 @@ export function ModelsTab({ active }: { active: boolean }) {
         models: catalog.models.map((model) => {
           if (model.id !== entry.id) return model;
           const { thinkingOverride: _cleared, ...base } = model;
-          return next === "auto"
-            ? base
-            : { ...base, thinkingOverride: next, thinkingLevel: next };
+          return next === "auto" ? base : { ...base, thinkingOverride: next, thinkingLevel: next };
         }),
       },
-      () => api.setThinkingOverrides(nextThinkingOverrides(catalog.models, entry.id, next))
+      () => api.setThinkingOverrides(nextThinkingOverrides(catalog.models, entry.id, next)),
     );
   }
 
   async function changeDefault(next: string | null) {
     if (!catalog) return;
-    await commitCatalog(
-      { ...catalog, defaultModelId: next },
-      () => api.setDefaultModel(next)
-    );
+    await commitCatalog({ ...catalog, defaultModelId: next }, () => api.setDefaultModel(next));
   }
 
   async function setCustom(models: string[]) {
     if (!catalog) return;
-    await commitCatalog(
-      { ...catalog, customModels: models },
-      () => api.setCustomModels(models)
-    );
+    await commitCatalog({ ...catalog, customModels: models }, () => api.setCustomModels(models));
   }
 
   async function onRefresh() {
@@ -235,7 +235,7 @@ export function createRequestGate(): { begin: () => () => boolean } {
 export function nextBillingOverrides(
   models: ModelCatalogEntry[],
   id: string,
-  next: BillingMode | "auto"
+  next: BillingMode | "auto",
 ): Record<string, BillingMode> {
   const billing: Record<string, BillingMode> = {};
   for (const model of models) {
@@ -253,12 +253,11 @@ export function nextBillingOverrides(
 export function nextThinkingOverrides(
   models: ModelCatalogEntry[],
   id: string,
-  next: ThinkingLevel | "auto"
+  next: ThinkingLevel | "auto",
 ): Record<string, ThinkingLevel> {
   const thinking: Record<string, ThinkingLevel> = {};
   for (const model of models) {
-    const value =
-      model.id === id ? (next === "auto" ? undefined : next) : model.thinkingOverride;
+    const value = model.id === id ? (next === "auto" ? undefined : next) : model.thinkingOverride;
     if (value) thinking[model.id] = value;
   }
   return thinking;

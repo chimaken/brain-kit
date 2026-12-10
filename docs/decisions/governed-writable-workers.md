@@ -360,7 +360,7 @@ missing folder, protects only its own name. A mask's scratch prune retains
 the same places, where links lead included. Inbox staging is judged at each directory and file it creates, before
 it publishes, and before every compensation removes anything: its own
 partial or published arrival, and an earlier arrival that the call
-reconciles (`conversation: (input`,
+reconciles (`conversation: (`,
 `packages/ui-server/src/inbox/intake.ts`). A call refused before
 staging leaves no receipt and no item. Links are read at each change, so a
 link a governed worker swaps in between two changes stops the next one; one
@@ -1567,7 +1567,7 @@ classification:
   `BRAIN_LOCK_KEY` (`export function lockKeyForTool`,
   `packages/ui-backend-claude/src/tool-policy.ts`). The parent process is
   shared across sessions, so the lock is too.
-- Pi takes its lock inside the worker (`brain: createBrainAccess(init.dataTree ? WORKER_DATA_ROOT : init.backend.brainPath), lock: init.sharedLock ?`,
+- Pi takes its lock inside the worker (`lock: init.sharedLock`,
   `packages/ui-backend-pi/src/worker-entry.ts`). Under `governed`, pi's tool
   lock must instead be the server's keyed lock, acquired over the worker RPC.
   Otherwise two pi sessions can interleave `git add` and `git commit`.
@@ -3487,7 +3487,7 @@ every turn without a proven recipient:
   recordInboxProvenance`, `packages/ui-server/src/inbox/provenance.ts`).
   Compatible evidence is exactly: a person's arrival through the
   authenticated share or queue route, outside any turn, also bound to a
-  digest of the staged bytes intake read (`const evidence = author`,
+  digest of the staged bytes intake read (`const evidence =`,
   `packages/ui-server/src/inbox/intake.ts`); text the server composed
   from no brain content or model output (schedule instructions, cleanup and
   lifecycle notices); text an autonomous run wrote (escalations, yields)
@@ -4647,7 +4647,7 @@ after-the-fact notice) were rejected.
 every new host shows the card often enough to be rubber-stamped, and admits
 anything sent to a host the session already reached. The policy setting
 `taint.classifier: heuristics` (default `off`) runs the deterministic
-heuristics #3434 measured ([the plan](../plans/extraction-classifier.md)) on
+heuristics #3434 measured ([the plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/extraction-classifier.md)) on
 each call a tainted session makes, at the per-call admission every backend
 awaits with the call's full input (`wrap`,
 `packages/ui-server/src/brain/turn-extraction.ts`). The signals and
@@ -5316,7 +5316,7 @@ per-turn permission, data-routing, taint, attribution and budget admission,
 including extraction fallbacks and nested model calls. Unknown external spend
 remains unknown; host-owned execution alone does not measure every paid call.
 
-[#1969's comparison](../plans/host-owned-web-search.md) examines pinned upstream
+[#1969's comparison](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/host-owned-web-search.md) examines pinned upstream
 MCP and a real full-extension executor, their feature/auth losses, trusted
 adapters and bounded offline worker evidence. The
 [maintainer's timing ruling](https://github.com/schlessera/brain-kit/issues/1863#issuecomment-6188083290)

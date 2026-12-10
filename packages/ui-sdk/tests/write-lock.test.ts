@@ -33,7 +33,7 @@ describe("createWriteLock", () => {
     await expect(
       lock.withLock(() => {
         throw new Error("boom");
-      })
+      }),
     ).rejects.toThrow("boom");
     const ran = await lock.withLock(() => "after");
     expect(ran).toBe("after");
@@ -46,7 +46,9 @@ describe("createWriteLock", () => {
     expect(lock.locked).toBe(true);
 
     let finishSecond!: () => void;
-    const secondGate = new Promise<void>((resolve) => { finishSecond = resolve; });
+    const secondGate = new Promise<void>((resolve) => {
+      finishSecond = resolve;
+    });
     let secondRan = false;
     const second = lock.withLock(async () => {
       secondRan = true;

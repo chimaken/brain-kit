@@ -11,7 +11,7 @@ import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
  *
  * On the PreToolUse path an edit that passes is applied by returning
  * `updatedInput` with NO `permissionDecision`. Measured against the runtime
- * `MEASURED_RUNTIME` names (scripts/measure-claude-runtime.ts): the
+ * `MEASURED_RUNTIME` names (scripts/measure/measure-claude-runtime.ts): the
  * rewrite applies without a decision, so no path gains an `allow`. The same
  * probe found that matching PreToolUse hooks run in PARALLEL, each sees the
  * ORIGINAL input, and the `updatedInput` of whichever finishes LAST is the
@@ -35,7 +35,6 @@ import { createClaudeBackend } from "../src/backend";
 import { MUTATING_TOOL_MATCHER } from "../src/tool-policy";
 // Exercise the retained legacy MCP confirmation gate; hosted operations use the server route.
 const BRAIN_UPDATE_TOOL = "mcp__brain__brain_update";
-
 
 interface HookOutput {
   continue?: boolean;
@@ -120,7 +119,7 @@ function callHook(
   hook: HookCallback,
   toolName: string,
   input: Record<string, unknown>,
-  toolUseId: string
+  toolUseId: string,
 ): Promise<HookOutput> {
   return hook(
     {
@@ -130,7 +129,7 @@ function callHook(
       tool_use_id: toolUseId,
     } as never,
     toolUseId,
-    { signal: new AbortController().signal }
+    { signal: new AbortController().signal },
   ) as Promise<HookOutput>;
 }
 
@@ -139,7 +138,7 @@ async function confirm(
   toolName: string,
   input: Record<string, unknown>,
   decision: PermissionDecision,
-  extra: { enforceAllowedTools?: boolean; allowedTools?: string[] } = {}
+  extra: { enforceAllowedTools?: boolean; allowedTools?: string[] } = {},
 ): Promise<Turn & { output: HookOutput }> {
   const turn = await duringTurn({
     decision,
@@ -174,7 +173,7 @@ describe("PreToolUse: an edit that passes the re-check", () => {
     const { output } = await confirm(
       "Bash",
       { command: "git reset --hard HEAD~1" },
-      { behavior: "allow", updatedInput: edited }
+      { behavior: "allow", updatedInput: edited },
     );
 
     expect(output).toEqual({
@@ -189,7 +188,7 @@ describe("PreToolUse: an edit that passes the re-check", () => {
     const { output, heldKeys } = await confirm(
       "Bash",
       { command: "rm -rf scratch" },
-      { behavior: "allow", updatedInput: { command: "git add -A" } }
+      { behavior: "allow", updatedInput: { command: "git add -A" } },
     );
 
     expect(output.hookSpecificOutput?.updatedInput).toEqual({ command: "git add -A" });
@@ -217,7 +216,7 @@ describe("PreToolUse: an edit that fails the re-check", () => {
     const { output } = await confirm(
       "Bash",
       { command: "brain archive notes/a.md" },
-      { behavior: "allow", updatedInput: { command: "brain archive notes/b.md" } }
+      { behavior: "allow", updatedInput: { command: "brain archive notes/b.md" } },
     );
 
     expect(output.hookSpecificOutput?.permissionDecision).toBe("deny");
@@ -228,7 +227,7 @@ describe("PreToolUse: an edit that fails the re-check", () => {
     const { output } = await confirm(
       "Bash",
       { command: "rm -rf scratch" },
-      { behavior: "allow", updatedInput: { command: "git push --force origin main" } }
+      { behavior: "allow", updatedInput: { command: "git push --force origin main" } },
     );
 
     expect(output.hookSpecificOutput?.permissionDecision).toBe("deny");
@@ -256,12 +255,12 @@ describe("PreToolUse: an edited approval never becomes an allow", () => {
           {
             enforceAllowedTools,
             allowedTools: ["Read", "Bash", BRAIN_UPDATE_TOOL],
-          }
+          },
         );
         expect(requests, `${tool} ${JSON.stringify(edited)} must ask`).toHaveLength(1);
         expect(
           output.hookSpecificOutput?.permissionDecision,
-          `${tool} ${JSON.stringify(edited)}`
+          `${tool} ${JSON.stringify(edited)}`,
         ).not.toBe("allow");
       }
     });
@@ -336,7 +335,7 @@ describe("the rtk rewrite does not race a confirmation", () => {
       binary,
       "#!/bin/sh\n" +
         'if [ "$1" = "--version" ]; then exit 0; fi\ncat > /dev/null\n' +
-        "printf '%s\\n' '{\"hookSpecificOutput\":{\"updatedInput\":{\"command\":\"rtk proxied\"}}}'\n"
+        'printf \'%s\\n\' \'{"hookSpecificOutput":{"updatedInput":{"command":"rtk proxied"}}}\'\n',
     );
     chmodSync(binary, 0o755);
     const previousPath = process.env.PATH;

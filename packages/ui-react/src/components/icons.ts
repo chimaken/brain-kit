@@ -1,7 +1,7 @@
 // The one place ui-react names its icon set (#4737), as `Icon.tsx` is for the
 // kit: an icon-set swap or a lucide major is a change to this file. Only named
 // re-exports, so each glyph still lands in the chunk that uses it;
-// `scripts/check-icon-imports.ts` holds the rules.
+// `scripts/checks/check-icon-imports.ts` holds the rules.
 export {
   Activity,
   AlertCircle,

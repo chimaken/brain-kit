@@ -11,5 +11,7 @@ export { rebaseMessageBlocks as rebaseBlocks } from "@schlessera/brain-ui-sdk/in
 /** Each streamed text rewritten with every link the host has named so far. */
 export function rewriteTexts(texts: readonly string[], links: Readonly<Record<string, string>>) {
   const map = new Map(Object.entries(links));
-  return texts.map((text) => rewriteLinkDestinationsWithEdits(text, (destination) => map.get(destination) ?? destination));
+  return texts.map((text) =>
+    rewriteLinkDestinationsWithEdits(text, (destination) => map.get(destination) ?? destination),
+  );
 }

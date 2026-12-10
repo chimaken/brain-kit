@@ -52,7 +52,8 @@ async function main(): Promise<void> {
   // This fixture qualifies the real restricted worker and inference relay.
   // Native Btrfs acquisition has its own privileged runtime proof.
   const { createFixtureApp: createApp } = await import("../../packages/ui-server/tests/helpers/native-app-fixture.js");
-  const { resolveServerConfig } = await import("../../packages/ui-server/src/config/env.js");
+  const { testServerConfig } = await import("../../packages/ui-server/tests/helpers/test-config.js");
+  const { until } = await import("../helpers/until.js");
   const { createStaticBackendRegistry } = await import("../../packages/ui-server/src/agent/backend.js");
   const { createSilentObservability } = await import("../../packages/ui-server/src/observability/index.js");
   const { createPrincipal } = await import("../../packages/ui-server/src/db/principals.js");
@@ -120,9 +121,11 @@ async function main(): Promise<void> {
   const tokenFile = join(root, "run/inbox-poke.token");
   mkdirSync(join(root, "run"), { recursive: true });
   const app = await createApp({
-    config: resolveServerConfig({ AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "fixture-hash", COOKIE_SECRET: SECRET, HOST: "127.0.0.1",
-      DB_PATH: join(root, "ui.sqlite"), BRAIN_PATH: brainPath, BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "1",
-      BRAIN_UI_INBOX_POKE_TOKEN_FILE: tokenFile, BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "20", BRAIN_UI_AUTONOMOUS_SPEND_USD_PER_DAY: "5" }),
+    config: testServerConfig(
+      { brain: brainPath, db: join(root, "ui.sqlite") },
+      { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "fixture-hash", COOKIE_SECRET: SECRET, BRAIN_UI_PRICING_DISCOVERY: "1",
+        BRAIN_UI_INBOX_POKE_TOKEN_FILE: tokenFile, BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY: "20", BRAIN_UI_AUTONOMOUS_SPEND_USD_PER_DAY: "5" },
+    ),
     observability: createSilentObservability(),
     registry: createStaticBackendRegistry([backend], backend.id),
     [INBOX_DISPATCH_FIXTURE]: { classificationKey: "fixture-classification-key", fetch: classify,
@@ -162,7 +165,7 @@ async function main(): Promise<void> {
       client.connect();
       return { client, frames };
     });
-    for (let i = 0; i < 200 && !clients.every(c => c.frames.some(f => f.type === "server_hello")); i++) await Bun.sleep(10);
+    await until(() => clients.every(c => c.frames.some(f => f.type === "server_hello")), "server_hello on both clients", 2_000);
     for (const { client } of clients) client.send({ type: "inbox_resolve", itemId: apply.id, optionId: "apply" });
     await Bun.sleep(300);
     for (const { client, frames } of clients) { errors.push(...frames.filter(f => f.type === "error")); client.close(); }

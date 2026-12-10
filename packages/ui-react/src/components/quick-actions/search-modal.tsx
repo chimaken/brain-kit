@@ -6,7 +6,8 @@ import { Kbd } from "../layout/kbd.js";
 import { useFileStore } from "../../stores/file-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import type { BrainSearchHit } from "../../lib/api-client.js";
-import { useBrainApi } from "../../root-context.js";
+import { useBrainUiRoot } from "../../root-context.js";
+import { watchSignIn } from "../../lib/auth-lock.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { SearchHitCard } from "../chat/tool-cards/search-results.js";
 import { openableSearchPath } from "../../lib/search-results.js";
@@ -18,14 +19,9 @@ const LIMIT = 25;
 
 type State = "idle" | "loading" | "done" | "error";
 
-export function SearchPanel({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
-  const api = useBrainApi();
+export function SearchPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const root = useBrainUiRoot();
+  const api = root.api;
   const [query, setQuery] = useState("");
   const [state, setState] = useState<State>("idle");
   const [resultQuery, setResultQuery] = useState("");
@@ -69,41 +65,47 @@ export function SearchPanel({
     setState("idle");
   }
 
-  const runSearch = useCallback(async (q: string) => {
-    cancelSearch();
-    const controller = new AbortController();
-    controllerRef.current = controller;
+  const runSearch = useCallback(
+    async (q: string) => {
+      cancelSearch();
+      const controller = new AbortController();
+      controllerRef.current = controller;
 
-    setState("loading");
-    try {
-      const res = await api.brainSearch(q, {
-        limit: LIMIT,
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      setResultQuery(q);
-      setResults(res.results);
-      setWarnings(res.warnings ?? []);
-      setSelected(0);
-      setState("done");
-    } catch (err: any) {
-      // A superseded request is not a failure — the newer one owns the state.
-      if (err?.name === "AbortError" || controller.signal.aborted) return;
-      setError(err?.message || "Search failed");
-      setResults([]);
-      setState("error");
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = null;
-    }
-  }, [cancelSearch, api]);
+      setState("loading");
+      const signedOut = watchSignIn(root.authLock);
+      try {
+        const res = await api.brainSearch(q, {
+          limit: LIMIT,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setResultQuery(q);
+        setResults(res.results);
+        setWarnings(res.warnings ?? []);
+        setSelected(0);
+        setState("done");
+      } catch (err: any) {
+        // A superseded request is not a failure — the newer one owns the state.
+        if (controller.signal.aborted) return;
+        // A sign-in that ended while the search was out: the sign-in flow takes
+        // over. Only the root's own auth state says so (#5467).
+        if (signedOut()) return;
+        // An abort this panel did not ask for names no cause.
+        setError(err?.name === "AbortError" ? "Search failed" : err?.message || "Search failed");
+        setResults([]);
+        setState("error");
+      } finally {
+        if (controllerRef.current === controller) controllerRef.current = null;
+      }
+    },
+    [cancelSearch, api, root],
+  );
 
   // Fresh panel every time it opens: stale results from a previous query would
   // otherwise flash before the first search lands.
-  useEffect(() => {
-    if (!open) {
-      cancelSearch();
-      return;
-    }
+  const [session, setSession] = useState({ open, api });
+  if (open && (!session.open || session.api !== api)) {
+    setSession({ open, api });
     setQuery("");
     setResultQuery("");
     setResults([]);
@@ -111,6 +113,15 @@ export function SearchPanel({
     setError("");
     setState("idle");
     setSelected(0);
+  } else if (!open && session.open) {
+    setSession({ open, api });
+  }
+
+  useEffect(() => {
+    if (!open) {
+      cancelSearch();
+      return;
+    }
     // Focus after the slide-in starts; focusing mid-transform fights the
     // mobile keyboard on some browsers. The user may already have moved to
     // another control by then; opening focus must not replace that choice.
@@ -118,7 +129,10 @@ export function SearchPanel({
     const t = setTimeout(() => {
       if (document.activeElement === openingFocus) inputRef.current?.focus();
     }, 120);
-    return () => { clearTimeout(t); cancelSearch(); };
+    return () => {
+      clearTimeout(t);
+      cancelSearch();
+    };
   }, [open, cancelSearch, api]);
 
   // Debounced search on typing.
@@ -126,9 +140,6 @@ export function SearchPanel({
     if (!open) return;
     if (trimmed.length < MIN_QUERY) {
       cancelSearch();
-      setResults([]);
-      setWarnings([]);
-      setState("idle");
       return;
     }
     debounceRef.current = setTimeout(() => void runSearch(trimmed), DEBOUNCE_MS);
@@ -188,7 +199,15 @@ export function SearchPanel({
               <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
             )}
             {query && state !== "loading" && (
-              <IconButton size="sm" name="Clear search" glyph={<X className="h-3.5 w-3.5" />} onClick={() => { changeQuery(""); inputRef.current?.focus(); }} />
+              <IconButton
+                size="sm"
+                name="Clear search"
+                glyph={<X className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  changeQuery("");
+                  inputRef.current?.focus();
+                }}
+              />
             )}
           </div>
         </div>
@@ -228,7 +247,12 @@ export function SearchPanel({
             <div className="space-y-2 p-3">
               {currentResults.map((hit, i) => (
                 <div key={`${i}:${hit.path}`} data-result onMouseEnter={() => setSelected(i)}>
-                  <SearchHitCard hit={hit} index={i} active={i === selected} onClick={() => handleOpenResult(hit)} />
+                  <SearchHitCard
+                    hit={hit}
+                    index={i}
+                    active={i === selected}
+                    onClick={() => handleOpenResult(hit)}
+                  />
                 </div>
               ))}
             </div>

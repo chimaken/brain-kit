@@ -1,9 +1,19 @@
 import { googleMailApprovalProps } from "../chat/google-mail-approval.js";
-import { ActionCard, Button, GoogleReadApprovalCard, GoogleMailApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
+import {
+  ActionCard,
+  Button,
+  GoogleReadApprovalCard,
+  GoogleMailApprovalCard,
+  GoogleUnreadableApprovalCard,
+  googleApprovalKeys,
+} from "@schlessera/brain-ui-kit";
 import { googleReadCardName, guardApprovalActivation } from "@schlessera/brain-ui-kit/internal";
 import { useRef, type KeyboardEvent } from "react";
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
-import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GOOGLE_MAIL_APPROVAL_SCHEMA,
+  GOOGLE_READ_APPROVAL_SCHEMA,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
@@ -41,7 +51,12 @@ interface ApprovalCardProps {
   /** The card's chat is known to be restricted: a Google read card carries the banner (#5208). */
   tainted?: boolean;
   /** False means the answer was not sent; keep the original control focused. */
-  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice | boolean) => boolean | void;
+  onDecide: (
+    approved: boolean,
+    always?: boolean,
+    networkScope?: NetworkApprovalScope,
+    google?: GoogleReadChoice | boolean,
+  ) => boolean | void;
 }
 
 /** What a Google read card's receipt says (#5208): the answer, not a bare "Allowed". */
@@ -74,51 +89,96 @@ export function approvalOutcome(
   approved: boolean,
   asked?: boolean,
   requestedScope?: NetworkApprovalScope,
-  google?: GoogleReadChoice | boolean
+  google?: GoogleReadChoice | boolean,
 ): {
   receipt: { text: string; target: string; effect: string };
   frame: Extract<ClientMessage, { type: "tool_approval" | "tool_denial" }> | null;
 } {
   // A Google read card answers with exactly one of its own choices (#5208); a bare allow sends nothing.
-  if (approved && tool?.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success) {
+  if (
+    approved &&
+    tool?.approvalKind === "google" &&
+    GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success
+  ) {
     const answer = typeof google === "object" ? google : undefined;
     return {
-      receipt: { text: answer ? googleReceipt(answer) : "Allowed", target: tool.name, effect: "google_read" },
+      receipt: {
+        text: answer ? googleReceipt(answer) : "Allowed",
+        target: tool.name,
+        effect: "google_read",
+      },
       frame: answer ? googleReadApprovalFrame(tool, answer) : null,
     };
   }
-  const mail = tool?.approvalKind === "google" && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(tool.input) : null;
+  const mail =
+    tool?.approvalKind === "google" && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success
+      ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(tool.input)
+      : null;
   // A card this client reads as neither shape can still be refused (#5366): its plain
   // denial is the generic one below. Nothing allows it, as the host refuses any approval of it.
-  if (tool && mail && (typeof google === "object" || (!mail.success && approved))) return { receipt: { text: "Not answered", target: tool.name, effect: "google_write" }, frame: null };
-  if (tool && mail?.success) {
-    const standing = approved && mail.data.effect === "reversible" && !(asked && google === true)
-      ? mail.data.tainted
-        ? google === true && mail.data.offers.allow_for_session ? { forSession: true as const } : {}
-        : asked && mail.data.offers.allow_always ? { always: true as const } : {}
-      : {};
+  if (tool && mail && (typeof google === "object" || (!mail.success && approved)))
     return {
-      receipt: { text: !approved ? "Denied" : "forSession" in standing ? "Allowed for this session" : "always" in standing ? "Always allowed" : "Allowed once", target: tool.name, effect: "google_write" },
+      receipt: { text: "Not answered", target: tool.name, effect: "google_write" },
+      frame: null,
+    };
+  if (tool && mail?.success) {
+    const standing =
+      approved && mail.data.effect === "reversible" && !(asked && google === true)
+        ? mail.data.tainted
+          ? google === true && mail.data.offers.allow_for_session
+            ? { forSession: true as const }
+            : {}
+          : asked && mail.data.offers.allow_always
+            ? { always: true as const }
+            : {}
+        : {};
+    return {
+      receipt: {
+        text: !approved
+          ? "Denied"
+          : "forSession" in standing
+            ? "Allowed for this session"
+            : "always" in standing
+              ? "Always allowed"
+              : "Allowed once",
+        target: tool.name,
+        effect: "google_write",
+      },
       frame: approved
-        ? { type: "tool_approval", toolUseId, ...standing, channel: "card", ...(tool.approvalRevision ? { revision: tool.approvalRevision } : {}), ...(tool.approvalTurnId ? { turnId: tool.approvalTurnId } : {}) }
-        : { type: "tool_denial", toolUseId, message: "Denied by user", channel: "card", ...(tool.approvalRevision ? { revision: tool.approvalRevision } : {}), ...(tool.approvalTurnId ? { turnId: tool.approvalTurnId } : {}) },
+        ? {
+            type: "tool_approval",
+            toolUseId,
+            ...standing,
+            channel: "card",
+            ...(tool.approvalRevision ? { revision: tool.approvalRevision } : {}),
+            ...(tool.approvalTurnId ? { turnId: tool.approvalTurnId } : {}),
+          }
+        : {
+            type: "tool_denial",
+            toolUseId,
+            message: "Denied by user",
+            channel: "card",
+            ...(tool.approvalRevision ? { revision: tool.approvalRevision } : {}),
+            ...(tool.approvalTurnId ? { turnId: tool.approvalTurnId } : {}),
+          },
     };
   }
   const always = approved && asked === true && tool !== undefined && offersAlwaysAllow(tool);
   const advertisedScopes = tool?.approvalNetwork?.scopes;
   const scopeValid =
-    !approved
-    || requestedScope === undefined
-    || (advertisedScopes !== undefined
-      && advertisedScopes.includes(requestedScope)
-      && !(tool?.approvalNetwork?.managedReference && requestedScope !== "once"));
+    !approved ||
+    requestedScope === undefined ||
+    (advertisedScopes !== undefined &&
+      advertisedScopes.includes(requestedScope) &&
+      !(tool?.approvalNetwork?.managedReference && requestedScope !== "once"));
   const networkScope = approved && scopeValid ? requestedScope : undefined;
   const revision = tool?.approvalRevision;
-  const targetName = tool?.approvalNetwork || tool?.approvalOrigin
-    ? formatNetworkOriginLabel(tool.approvalOrigin, tool.approvalNetwork, tool.input)
-    : tool
-      ? tool.name
-      : toolUseId;
+  const targetName =
+    tool?.approvalNetwork || tool?.approvalOrigin
+      ? formatNetworkOriginLabel(tool.approvalOrigin, tool.approvalNetwork, tool.input)
+      : tool
+        ? tool.name
+        : toolUseId;
   const text = !approved
     ? "Denied"
     : networkScope === "once"
@@ -180,9 +240,10 @@ export function ApprovalCard(p: ApprovalCardProps) {
         ? networkOffer.scopes
         : undefined
     : undefined;
-  const networkLabel = networkOffer || p.tool.approvalOrigin
-    ? formatNetworkOriginLabel(p.tool.approvalOrigin, networkOffer, p.tool.input)
-    : undefined;
+  const networkLabel =
+    networkOffer || p.tool.approvalOrigin
+      ? formatNetworkOriginLabel(p.tool.approvalOrigin, networkOffer, p.tool.input)
+      : undefined;
   const sending = p.tool.approvalSending === true;
   // Keyboard shortcut `a` stays the narrowest advertised choice: once < origin < session (#3595).
   // The printed hint names this same choice.
@@ -195,7 +256,13 @@ export function ApprovalCard(p: ApprovalCardProps) {
         : undefined;
   const root = useRef<HTMLDivElement>(null);
   const keepFocus = useRefusedPressFocus(root);
-  function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice | boolean) {
+  function decide(
+    card: HTMLElement | null,
+    approved: boolean,
+    always?: boolean,
+    networkScope?: NetworkApprovalScope,
+    google?: GoogleReadChoice | boolean,
+  ) {
     if (sending) return;
     const focused = document.activeElement;
     if (card) focusAfterDecision(card, APPROVAL_CARD, "[data-needs-you-heading]");
@@ -231,10 +298,20 @@ export function ApprovalCard(p: ApprovalCardProps) {
         decide(event.currentTarget, false);
       };
       return (
-        <div ref={root} data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDown={onUnreadableKeyDown}
-          className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
-          <GoogleUnreadableApprovalCard restored={p.tool.restored} {...(printKeys ? { shortcuts: { deny } } : {})}
-            onDeny={sending ? undefined : () => decide(cardOf(), false)}>
+        <div
+          ref={root}
+          data-approval-card=""
+          role="group"
+          aria-label={`Approval: ${label}`}
+          tabIndex={0}
+          onKeyDown={onUnreadableKeyDown}
+          className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <GoogleUnreadableApprovalCard
+            restored={p.tool.restored}
+            {...(printKeys ? { shortcuts: { deny } } : {})}
+            onDeny={sending ? undefined : () => decide(cardOf(), false)}
+          >
             <PlainInputView input={p.tool.input} />
           </GoogleUnreadableApprovalCard>
           <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
@@ -255,17 +332,43 @@ export function ApprovalCard(p: ApprovalCardProps) {
     // Focus can come back here after a refused press, so it is a group named as the card it holds:
     // the read card's question, or the approval of the mail write's tool (#5579).
     return (
-      <div ref={root} data-approval-card="" tabIndex={-1} onKeyDown={mailKeys ? onMailKeyDown : undefined}
-        role="group" aria-label={request.success ? googleReadCardName(request.data.operation) : `Approval: ${label}`}
-        className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+      <div
+        ref={root}
+        data-approval-card=""
+        tabIndex={-1}
+        onKeyDown={mailKeys ? onMailKeyDown : undefined}
+        role="group"
+        aria-label={
+          request.success ? googleReadCardName(request.data.operation) : `Approval: ${label}`
+        }
+        className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+      >
         {request.success ? (
-          <GoogleReadApprovalCard request={request.data} item={googleReadItem(request.data.item)} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
+          <GoogleReadApprovalCard
+            request={request.data}
+            item={googleReadItem(request.data.item)}
+            tainted={p.tainted}
+            onAnswer={
+              sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)
+            }
+          />
         ) : mail.success ? (
-          <GoogleMailApprovalCard {...googleMailApprovalProps(mail.data)} shortcuts={printKeys}
+          <GoogleMailApprovalCard
+            {...googleMailApprovalProps(mail.data)}
+            shortcuts={printKeys}
             onAllow={sending ? undefined : () => decide(cardOf(), true)}
             onDeny={sending ? undefined : () => decide(cardOf(), false)}
-            {...(!sending && mail.data.effect === "reversible" && (mail.data.tainted ? mail.data.offers.allow_for_session : mail.data.offers.allow_always)
-              ? { onStanding: () => mail.data.tainted ? decide(cardOf(), true, undefined, undefined, true) : decide(cardOf(), true, true) } : {})} />
+            {...(!sending &&
+            mail.data.effect === "reversible" &&
+            (mail.data.tainted ? mail.data.offers.allow_for_session : mail.data.offers.allow_always)
+              ? {
+                  onStanding: () =>
+                    mail.data.tainted
+                      ? decide(cardOf(), true, undefined, undefined, true)
+                      : decide(cardOf(), true, true),
+                }
+              : {})}
+          />
         ) : null}
         <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
       </div>
@@ -273,12 +376,22 @@ export function ApprovalCard(p: ApprovalCardProps) {
   }
   return (
     // Its buttons are the pane's own, so Enter and Space are guarded here, as the kit's approval cards guard theirs (#5560).
-    <div ref={root} data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDownCapture={guardApprovalActivation} onKeyDown={onKeyDown}
-      className="rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+    <div
+      ref={root}
+      data-approval-card=""
+      role="group"
+      aria-label={`Approval: ${label}`}
+      tabIndex={0}
+      onKeyDownCapture={guardApprovalActivation}
+      onKeyDown={onKeyDown}
+      className="rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+    >
       <ActionCard
         kind="approval"
         kindLabel={sending ? "Sending…" : "Live approval"}
-        title={networkLabel ? `Network · ${networkLabel}` : summary ? `${label} · ${summary}` : label}
+        title={
+          networkLabel ? `Network · ${networkLabel}` : summary ? `${label} · ${summary}` : label
+        }
         rightMeta={sending ? "waiting on host" : "blocks a run"}
         rightMetaTone={sending ? "neutral" : "red"}
         {...(effectOf(p.tool) ? { body: effectOf(p.tool) } : {})}
@@ -310,7 +423,13 @@ export function ApprovalCard(p: ApprovalCardProps) {
                   size="sm"
                   block={false}
                   disabled={sending}
-                  style={{ minHeight: 44, maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" }}
+                  style={{
+                    minHeight: 44,
+                    maxWidth: "100%",
+                    whiteSpace: "normal",
+                    overflowWrap: "anywhere",
+                    textAlign: "left",
+                  }}
                   onClick={() => decide(cardOf(), true, undefined, "origin")}
                 />
               )}
@@ -339,17 +458,52 @@ export function ApprovalCard(p: ApprovalCardProps) {
             </>
           ) : (
             <>
-              <Button label={sending ? "Sending…" : "Allow"} icon="confirm" tone="primary" size="sm" center block={false} disabled={sending} style={ALLOW_MOUNT} onClick={() => decide(cardOf(), true)} />
+              <Button
+                label={sending ? "Sending…" : "Allow"}
+                icon="confirm"
+                tone="primary"
+                size="sm"
+                center
+                block={false}
+                disabled={sending}
+                style={ALLOW_MOUNT}
+                onClick={() => decide(cardOf(), true)}
+              />
               {offersAlwaysAllow(p.tool) && (
-                <Button label="Always allow" effect="write_policy" tone="ghost" size="sm" block={false} disabled={sending} onClick={() => decide(cardOf(), true, true)} />
+                <Button
+                  label="Always allow"
+                  effect="write_policy"
+                  tone="ghost"
+                  size="sm"
+                  block={false}
+                  disabled={sending}
+                  onClick={() => decide(cardOf(), true, true)}
+                />
               )}
-              <Button label="Deny" icon="deny" tone="danger" size="sm" center block={false} disabled={sending} style={DENY_MOUNT} onClick={() => decide(cardOf(), false)} />
+              <Button
+                label="Deny"
+                icon="deny"
+                tone="danger"
+                size="sm"
+                center
+                block={false}
+                disabled={sending}
+                style={DENY_MOUNT}
+                onClick={() => decide(cardOf(), false)}
+              />
             </>
           )}
           {printKeys && (
-            <span className="ml-auto flex items-center gap-2 text-[10px] text-muted-foreground" aria-hidden="true">
-              <span>{NARROWEST_HINT[narrowest ?? "none"]} <KeyCap>a</KeyCap></span>
-              <span>deny <KeyCap>d</KeyCap></span>
+            <span
+              className="ml-auto flex items-center gap-2 text-[10px] text-muted-foreground"
+              aria-hidden="true"
+            >
+              <span>
+                {NARROWEST_HINT[narrowest ?? "none"]} <KeyCap>a</KeyCap>
+              </span>
+              <span>
+                deny <KeyCap>d</KeyCap>
+              </span>
             </span>
           )}
         </div>

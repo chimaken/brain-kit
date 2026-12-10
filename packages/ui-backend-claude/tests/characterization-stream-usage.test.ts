@@ -8,10 +8,7 @@ import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
 
 import { describe, expect, test } from "bun:test";
 import type { Options, query } from "@anthropic-ai/claude-agent-sdk";
-import type {
-  BackendBridge,
-  ServerMessage,
-} from "@schlessera/brain-ui-sdk/server";
+import type { BackendBridge, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 
 import { createClaudeBackend } from "../src/backend";
 
@@ -132,7 +129,7 @@ describe("createClaudeBackend stream and usage characterization", () => {
             },
           },
         };
-      })()
+      })(),
     );
 
     await harness.start();
@@ -204,14 +201,12 @@ describe("createClaudeBackend stream and usage characterization", () => {
               outputTokens: 5,
               cacheReadTokens: 20,
               cacheCreationTokens: 3,
-
             },
             "claude-character-2": {
               inputTokens: 4,
               outputTokens: 6,
               cacheReadTokens: 7,
               cacheCreationTokens: 2,
-
             },
           },
         },
@@ -239,7 +234,7 @@ describe("createClaudeBackend stream and usage characterization", () => {
             },
           },
         };
-      })()
+      })(),
     );
 
     await harness.start();
@@ -264,7 +259,6 @@ describe("createClaudeBackend stream and usage characterization", () => {
             outputTokens: 2,
             cacheReadTokens: 0,
             cacheCreationTokens: 0,
-
           },
         },
       },
@@ -280,7 +274,7 @@ describe("createClaudeBackend stream and usage characterization", () => {
         (async function* () {
           yield init("claude-truncated");
           now = 1123;
-        })()
+        })(),
       );
 
       await harness.start();
@@ -329,7 +323,7 @@ describe("createClaudeBackend stream and usage characterization", () => {
           yield init("claude-thrown");
           now = 2456;
           throw new Error("runtime disconnected");
-        })()
+        })(),
       );
 
       await harness.start();
@@ -368,10 +362,10 @@ describe("createClaudeBackend stream and usage characterization", () => {
             options.abortController?.signal.addEventListener(
               "abort",
               () => reject(new DOMException("Aborted", "AbortError")),
-              { once: true }
+              { once: true },
             );
           });
-        })()
+        })(),
       );
       const controller = new AbortController();
       const turn = harness.start(controller.signal);

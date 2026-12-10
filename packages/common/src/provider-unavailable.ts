@@ -27,7 +27,8 @@ export const INFERENCE_RELAY_PLACEHOLDER = "brain-inference-relay-placeholder";
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PROVIDER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 const MODE = /^[a-z][a-z_]{0,99}$/;
-const TOKEN = /\[provider_unavailable provider=([A-Za-z0-9][A-Za-z0-9._:-]{0,99}) capability=([a-z][a-z_]{0,99}) key=([A-Za-z_][A-Za-z0-9_]{0,199}) degraded_to=([a-z][a-z_]{0,99})\]/g;
+const TOKEN =
+  /\[provider_unavailable provider=([A-Za-z0-9][A-Za-z0-9._:-]{0,99}) capability=([a-z][a-z_]{0,99}) key=([A-Za-z_][A-Za-z0-9_]{0,199}) degraded_to=([a-z][a-z_]{0,99})\]/g;
 
 /** One provider a command needed but could not reach without its withheld key. */
 export interface ProviderUnavailable {
@@ -43,7 +44,10 @@ export interface ProviderUnavailable {
 
 /** The withheld key names, parsed from `BRAIN_WITHHELD_KEYS`. Malformed entries are ignored. */
 export function withheldKeys(env?: NodeJS.ProcessEnv): string[] {
-  return (readEnvVar(WITHHELD_KEYS_ENV, env) ?? "").split(",").map(name => name.trim()).filter(name => NAME.test(name));
+  return (readEnvVar(WITHHELD_KEYS_ENV, env) ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => NAME.test(name));
 }
 
 /**
@@ -61,21 +65,37 @@ export function isWithheldKey(key: string, env?: NodeJS.ProcessEnv): boolean {
  * The sentence a command prints for a withheld provider, ending in the token
  * the server parses. `consequence` says what the command did instead.
  */
-export function providerUnavailableNotice(unavailable: ProviderUnavailable, consequence?: string): string {
+export function providerUnavailableNotice(
+  unavailable: ProviderUnavailable,
+  consequence?: string,
+): string {
   const { provider, capability, key, degradedTo } = unavailable;
-  if (!PROVIDER.test(provider) || !MODE.test(capability) || !NAME.test(key) || (degradedTo !== null && !MODE.test(degradedTo))) {
+  if (
+    !PROVIDER.test(provider) ||
+    !MODE.test(capability) ||
+    !NAME.test(key) ||
+    (degradedTo !== null && !MODE.test(degradedTo))
+  ) {
     throw new Error("provider_unavailable notice fields must be plain identifiers");
   }
-  return `${provider} ${capability} unavailable: the host withholds ${key} from agent workers`
-    + `${consequence ? `; ${consequence}` : ""} [provider_unavailable provider=${provider} capability=${capability} key=${key}`
-    + ` degraded_to=${degradedTo ?? "none"}]`;
+  return (
+    `${provider} ${capability} unavailable: the host withholds ${key} from agent workers` +
+    `${consequence ? `; ${consequence}` : ""} [provider_unavailable provider=${provider} capability=${capability} key=${key}` +
+    ` degraded_to=${degradedTo ?? "none"}]`
+  );
 }
 
 /** Every distinct notice token in `text`, in order of first appearance. */
 export function parseProviderUnavailable(text: string): ProviderUnavailable[] {
   const found = new Map<string, ProviderUnavailable>();
   for (const [token, provider, capability, key, mode] of text.matchAll(TOKEN)) {
-    if (!found.has(token)) found.set(token, { provider: provider!, capability: capability!, key: key!, degradedTo: mode === "none" ? null : mode! });
+    if (!found.has(token))
+      found.set(token, {
+        provider: provider!,
+        capability: capability!,
+        key: key!,
+        degradedTo: mode === "none" ? null : mode!,
+      });
   }
   return [...found.values()];
 }
@@ -85,7 +105,13 @@ export function parseProviderUnavailable(text: string): ProviderUnavailable[] {
  * key from this worker, otherwise the provider's ordinary message. For a
  * provider a command calls directly, outside the registry's degradation.
  */
-export function missingKeyMessage(key: string, provider: string, capability: string, ordinary: string): string {
+export function missingKeyMessage(
+  key: string,
+  provider: string,
+  capability: string,
+  ordinary: string,
+): string {
   return isWithheldKey(key) && PROVIDER.test(provider) && MODE.test(capability) && NAME.test(key)
-    ? providerUnavailableNotice({ provider, capability, key, degradedTo: null }) : ordinary;
+    ? providerUnavailableNotice({ provider, capability, key, degradedTo: null })
+    : ordinary;
 }

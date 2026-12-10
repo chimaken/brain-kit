@@ -12,17 +12,26 @@ import { useMarkupStore, type MarkupRequest } from "../../stores/markup-store.js
  * The layer is drawn at the source's displayed size as the server read it
  * (after EXIF orientation), never flattened onto the source. A refused upload
  * keeps the editor open with the server's reason; closing it declines.
+ * `onDecline` returns whether the decline went out, and the editor closes
+ * only when it did: a decline that was not sent leaves the request waiting.
  */
-export function MarkupEditorHost({ onDecline }: { onDecline: (request: MarkupRequest, message: string) => void }) {
+export function MarkupEditorHost({
+  onDecline,
+}: {
+  onDecline: (request: MarkupRequest, message: string) => boolean;
+}) {
   const root = useBrainUiRoot();
   const request = useMarkupStore((s) => s.request);
   const close = useMarkupStore((s) => s.close);
 
-  const submit = useCallback(async (layer: MarkupExport) => {
-    if (!request) return;
-    await uploadMarkupLayer(root, request, layer);
-    close(request.requestId);
-  }, [root, request, close]);
+  const submit = useCallback(
+    async (layer: MarkupExport) => {
+      if (!request) return;
+      await uploadMarkupLayer(root, request, layer);
+      close(request.requestId);
+    },
+    [root, request, close],
+  );
 
   if (!request) return null;
   return (
@@ -38,8 +47,7 @@ export function MarkupEditorHost({ onDecline }: { onDecline: (request: MarkupReq
       maxBytes={request.maxBytes}
       onSubmit={submit}
       onDismiss={() => {
-        onDecline(request, MARKUP_CLOSED);
-        close(request.requestId);
+        if (onDecline(request, MARKUP_CLOSED)) close(request.requestId);
       }}
     />
   );
@@ -61,11 +69,19 @@ export async function uploadMarkupLayer(
   const query = request.turnId ? `?turnId=${encodeURIComponent(request.turnId)}` : "";
   let res: Response;
   try {
-    res = await root.request(`${root.apiBase()}${request.uploadPath}${query}`, { method: "POST", body: form, cache: "no-store" });
+    res = await root.request(`${root.apiBase()}${request.uploadPath}${query}`, {
+      method: "POST",
+      body: form,
+      cache: "no-store",
+    });
   } catch {
     throw new Error("The markup could not be sent. Check the connection and try again.");
   }
   if (res.ok) return;
   const body = (await res.json().catch(() => undefined)) as { message?: unknown } | undefined;
-  throw new Error(typeof body?.message === "string" && body.message ? body.message : `The markup could not be sent (HTTP ${res.status}).`);
+  throw new Error(
+    typeof body?.message === "string" && body.message
+      ? body.message
+      : `The markup could not be sent (HTTP ${res.status}).`,
+  );
 }

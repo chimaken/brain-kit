@@ -123,8 +123,10 @@ function who(el: Element | null | undefined): string {
   const row = el.closest("[data-google-target]")?.getAttribute("data-google-target");
   return `${at} <${el.tagName.toLowerCase()}> ${el.getAttribute("aria-label") ?? el.textContent?.trim() ?? ""}${row ? ` in ${row}` : ""}`;
 }
-/** The kit's stylesheet, as a page that imports it holds it. */
-const KIT_CSS = readFileSync(new URL("../src/tokens.css", import.meta.url), "utf8");
+/** The kit's stylesheet, as a page that imports it holds it: the published `tokens.css` is the tokens followed by the component rules. */
+const KIT_CSS = ["tokens.css", "components.css"]
+  .map((file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"))
+  .join("\n");
 /**
  * The rendered element's computed `min-height` with the kit's stylesheet in
  * the document: what it gets from its own classes and from every rule that

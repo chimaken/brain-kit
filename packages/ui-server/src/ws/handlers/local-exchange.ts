@@ -1,6 +1,9 @@
 import type { ClientMessageHandler } from "./context.js";
 
-export const handleLocalExchange: ClientMessageHandler<"local_exchange"> = async ({ host, ws }, msg) => {
+export const handleLocalExchange: ClientMessageHandler<"local_exchange"> = async (
+  { host, ws },
+  msg,
+) => {
   const { catalog } = host;
   // A command the client answered itself (#582). Stored against the
   // session; the next prompt handed to the backend carries its context.

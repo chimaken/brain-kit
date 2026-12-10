@@ -16,7 +16,7 @@ The existing [direct-SQL contract](../integration-contract/frontmatter.md#braind
 remains binding until replacements and consumer transitions are implemented.
 Recording this ruling does not withdraw its table, column, metadata, read-only
 or version promises. The [shipped API specification](../content-index-queries.md)
-defines supported results; [the consumer-migration design](../plans/index-query-api.md) retains the
+defines supported results; [the consumer-migration design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/index-query-api.md) retains the
 public-reader inventory and approved package/context boundaries.
 
 The supported replacement API follows [contract versioning](contract-versioning.md):
@@ -140,7 +140,7 @@ concrete query object constructed by core. Its nine methods are
 `readGraphMeta`, `readGraphClusters`, `readGraphNeighborhood`, `readGraphDiscovery`,
 `readGraphMaintenance`, `readLinkWalk`, `readVoiceVocabulary`, `listIndexDocuments`
 and `findIndexDocuments`. They retain the supported options/results with only
-caller `brainPath` omitted; the [design's method/type inventory](../plans/index-query-api.md#supported-operations-and-reachable-types)
+caller `brainPath` omitted; the [design's method/type inventory](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/index-query-api.md#supported-operations-and-reachable-types)
 is defined against the [shipped specification](../content-index-queries.md).
 
 The captured root is authoritative at runtime, including JavaScript/unsafe
@@ -214,7 +214,7 @@ separate retirement prerequisites below.
 > check through the real loader against one CLI-produced index. Each consumer
 > keeps its documented envelope in eleven index states, one WAL snapshot per
 > response, a checkpointed replacement on the next call and closed connections
-> after a native failure. `scripts/check-module-query-package.ts` runs the
+> after a native failure. `scripts/checks/check-module-query-package.ts` runs the
 > packed jobs check in CI beside the existing core, pi and ui-server package
 > probes. The column assertions in `tests/brain-db-contract.test.ts` are
 > labelled internal and still bind until #701.

@@ -25,13 +25,17 @@ const items = (root: HTMLElement) => [...group(root).children] as HTMLElement[];
  * the description. */
 export const One = meta.story({
   play: async ({ canvas, canvasElement }) => {
-    const pill = canvas.getByRole("button", { name: "Pending follow-up 1 of 1: Winds from Aeolus. Not yet received by the agent." });
+    const pill = canvas.getByRole("button", {
+      name: "Pending follow-up 1 of 1: Winds from Aeolus. Not yet received by the agent.",
+    });
     await expect(pill.getBoundingClientRect().height).toBe(44);
     await expect(pill).toHaveAccessibleDescription(pendingFollowUps[0]!.text);
     await expect(pill).toHaveTextContent("pending");
     await expect(canvas.getByRole("group", { name: "Pending follow-ups" })).toBeInTheDocument();
     // In the right half, on the composer edge.
-    const half = canvasElement.querySelector<HTMLElement>('[data-row-half="right"]')!.getBoundingClientRect();
+    const half = canvasElement
+      .querySelector<HTMLElement>('[data-row-half="right"]')!
+      .getBoundingClientRect();
     await expect(pill.getBoundingClientRect().right).toBe(half.right);
   },
 });
@@ -56,13 +60,19 @@ export const Three = meta.story({
   args: { followUps: pendingFollowUps.slice(0, 3) },
   play: async ({ canvas, canvasElement }) => {
     await expect(group(canvasElement).getBoundingClientRect().height).toBe(94);
-    await expect(canvas.getAllByRole("button")[0]).toHaveAccessibleName(/^Pending follow-up 1 of 3: Winds from Aeolus/);
+    await expect(canvas.getAllByRole("button")[0]).toHaveAccessibleName(
+      /^Pending follow-up 1 of 3: Winds from Aeolus/,
+    );
     const summary = canvas.getByRole("button", { name: "2 pending follow-ups. Open list." });
     await expect(summary).toHaveTextContent("+2 pending");
     await userEvent.click(summary);
     const sheet = await screen.findByRole("dialog", { name: "Pending follow-ups" });
     const rows = [...sheet.querySelectorAll<HTMLElement>("[data-pending-row]")];
-    await expect(rows.map((row) => row.querySelector(".bk-pending-count")!.textContent)).toEqual(["1 of 3", "2 of 3", "3 of 3"]);
+    await expect(rows.map((row) => row.querySelector(".bk-pending-count")!.textContent)).toEqual([
+      "1 of 3",
+      "2 of 3",
+      "3 of 3",
+    ]);
     await expect(rows[2]).toHaveTextContent(pendingFollowUps[2]!.text);
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
     // Read-only: nothing in the sheet sends, cancels or navigates.
@@ -78,7 +88,9 @@ export const Many = meta.story({
   args: { followUps: [...pendingFollowUps, longFollowUp] },
   play: async ({ canvas, canvasElement }) => {
     await expect(group(canvasElement).getBoundingClientRect().height).toBe(94);
-    await expect(canvas.getByRole("button", { name: "5 pending follow-ups. Open list." })).toHaveTextContent("+5 pending");
+    await expect(
+      canvas.getByRole("button", { name: "5 pending follow-ups. Open list." }),
+    ).toHaveTextContent("+5 pending");
   },
 });
 
@@ -87,12 +99,16 @@ export const Many = meta.story({
 export const LongPrompt = meta.story({
   args: { followUps: [longFollowUp] },
   play: async ({ canvas, canvasElement }) => {
-    const pill = canvas.getByRole("button", { name: /^Pending follow-up 1 of 1: Before we leave Ogygia, compare…/ });
+    const pill = canvas.getByRole("button", {
+      name: /^Pending follow-up 1 of 1: Before we leave Ogygia, compare…/,
+    });
     await expect(pill.getBoundingClientRect().height).toBe(44);
     await userEvent.hover(pill);
     const text = canvasElement.querySelector<HTMLElement>("[data-follow-up-text]")!;
     await waitFor(() => expect(text.hidden).toBe(false));
-    const half = canvasElement.querySelector<HTMLElement>('[data-row-half="right"]')!.getBoundingClientRect();
+    const half = canvasElement
+      .querySelector<HTMLElement>('[data-row-half="right"]')!
+      .getBoundingClientRect();
     const box = text.getBoundingClientRect();
     await expect(box.width).toBeLessThanOrEqual(Math.min(280, half.width));
     await expect(box.left).toBeGreaterThanOrEqual(half.left);
@@ -143,7 +159,9 @@ export const KeyboardUp = meta.story({
 export const KeyboardUpOne = KeyboardUp.extend({
   args: { followUps: pendingFollowUps.slice(0, 1), keyboardOpen: true },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "1 pending follow-up. Open list." })).toHaveTextContent("1 pending");
+    await expect(
+      canvas.getByRole("button", { name: "1 pending follow-up. Open list." }),
+    ).toHaveTextContent("1 pending");
   },
 });
 
@@ -151,7 +169,14 @@ export const KeyboardUpOne = KeyboardUp.extend({
 export const None = meta.story({
   args: { followUps: [], announcement: "Follow-up sent to the agent", announcementKey: 1 },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect().height).toBe(0);
-    await waitFor(() => expect(document.querySelector("[data-pending-live]")).toHaveTextContent("Follow-up sent to the agent"));
+    await expect(
+      canvasElement.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect()
+        .height,
+    ).toBe(0);
+    await waitFor(() =>
+      expect(document.querySelector("[data-pending-live]")).toHaveTextContent(
+        "Follow-up sent to the agent",
+      ),
+    );
   },
 });

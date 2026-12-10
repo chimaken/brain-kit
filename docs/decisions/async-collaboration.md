@@ -3,8 +3,8 @@
 The maintainer's [2026-09-28 ruling on #51](https://github.com/schlessera/brain-kit/issues/51#issuecomment-5865507741)
 chooses the complete autonomous collaboration loop. This record captures that
 ruling and the source audit requested by #533 on 2026-09-30. Detailed flows,
-requirements and design identifiers remain in [the design](../plans/async-collaboration.md)
-and [its requirements](../plans/async-collaboration-requirements.md); implementation
+requirements and design identifiers remain in [the design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration.md)
+and [its requirements](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration-requirements.md); implementation
 scope and dependencies belong to #51's GitHub children. This ruling makes no
 release commitment and is not evidence that autonomous execution is safe to enable.
 
@@ -296,7 +296,7 @@ request. Known spend and larger reported overruns always remain fully charged
 The evidence is the offline installed-runtime continuation fixture from
 #1578: Claude sends a second request after the checkpoint, held open before
 any usage arrives, while pi stops at the completed boundary in the same case
-(`test("an escalated API turn retains completed response usage without a final provider result"`,
+(`"an escalated API turn retains completed response usage without a final provider result"`,
 `tests/autonomous-dispatch.test.ts`). The assertions require Claude's
 $0.000008 completed spend plus a $0.062 allowance to settle at $0.062008,
 and pi to settle at $0.000008. The fixture can fail on insufficient allowance;

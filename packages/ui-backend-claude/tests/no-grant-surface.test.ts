@@ -14,7 +14,7 @@ import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
  * opinions the runtime holds before `canUseTool` (a safe-command classifier, a
  * built-in tool's own check, a project-settings PreToolUse hook returning
  * allow), all measured against the runtime `MEASURED_RUNTIME` names
- * (scripts/measure-claude-runtime.ts). What changes is the decision the
+ * (scripts/measure/measure-claude-runtime.ts). What changes is the decision the
  * `ask` forces, not the `ask`.
  *
  * Both request kinds are asserted separately, because they travel different
@@ -92,17 +92,24 @@ async function startTurn(setup: {
     },
     // The per-turn runtime report (#211) is not what these tests are about.
     activity: (event) => {
-      if (event.kind !== "runtime_observed" && event.kind !== "claude_session_usage" && event.kind !== "prompt_prefix") activity.push(event);
+      if (
+        event.kind !== "runtime_observed" &&
+        event.kind !== "claude_session_usage" &&
+        event.kind !== "prompt_prefix"
+      )
+        activity.push(event);
     },
-    ...(setup.withMaskHandler
-      ? { requestMask: async () => new Uint8Array() }
-      : {}),
+    ...(setup.withMaskHandler ? { requestMask: async () => new Uint8Array() } : {}),
     ...(setup.withListHandler ? { askUserList: async () => ({ answers: {} }) } : {}),
   };
   let captured: Options | undefined;
   let announce!: () => void, finish!: () => void;
-  const started = new Promise<void>((resolve) => { announce = resolve; });
-  const held = new Promise<void>((resolve) => { finish = resolve; });
+  const started = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
   const queryFn = ((params: { options?: Options }) => {
     captured = params.options!;
     announce();
@@ -134,8 +141,16 @@ async function startTurn(setup: {
       : {}),
     ...(setup.noGrantSurface ? { noGrantSurface: true } : {}),
   });
-  await Promise.race([started, running.then(() => { throw new Error("Fixture ended before SDK admission"); })]);
-  finishTurns.push(async () => { finish(); await running; });
+  await Promise.race([
+    started,
+    running.then(() => {
+      throw new Error("Fixture ended before SDK admission");
+    }),
+  ]);
+  finishTurns.push(async () => {
+    finish();
+    await running;
+  });
   return { options: captured!, requests, frames, activity };
 }
 
@@ -174,7 +189,7 @@ describe("a turn with no grant surface, kind tool", () => {
       "mcp__external__publish",
       { id: 7 },
       "publish-no-surface",
-      true // the runtime would have waved it through; the `ask` still forces the callback
+      true, // the runtime would have waved it through; the `ask` still forces the callback
     );
 
     expect(outcome.executed).toBe(false);
@@ -192,12 +207,7 @@ describe("a turn with no grant surface, kind tool", () => {
       noGrantSurface: true,
     });
 
-    await runToolCall(
-      harness.options,
-      "mcp__external__publish",
-      { id: 7 },
-      "publish-recorded"
-    );
+    await runToolCall(harness.options, "mcp__external__publish", { id: 7 }, "publish-recorded");
 
     expect(harness.activity).toEqual([
       {
@@ -206,7 +216,12 @@ describe("a turn with no grant surface, kind tool", () => {
         requestKind: "tool",
         reason: expect.any(String),
       },
-      { kind: "outward_classification", toolUseId: "publish-recorded", decision: "deny", classification: { kind: "unknown", actions: [] } },
+      {
+        kind: "outward_classification",
+        toolUseId: "publish-recorded",
+        decision: "deny",
+        classification: { kind: "unknown", actions: [] },
+      },
     ]);
   });
 });
@@ -222,12 +237,7 @@ describe("a turn with no grant surface, kind command", () => {
       noGrantSurface: true,
     });
 
-    const outcome = await runToolCall(
-      harness.options,
-      "Bash",
-      DESTRUCTIVE,
-      "bash-no-surface"
-    );
+    const outcome = await runToolCall(harness.options, "Bash", DESTRUCTIVE, "bash-no-surface");
 
     expect(outcome.executed).toBe(false);
     expect(outcome.decided).toBe(true);
@@ -241,7 +251,12 @@ describe("a turn with no grant surface, kind command", () => {
         requestKind: "command",
         reason: expect.any(String),
       },
-      { kind: "outward_classification", toolUseId: "bash-no-surface", decision: "deny", classification: { kind: "unknown", actions: [], opaque: true } },
+      {
+        kind: "outward_classification",
+        toolUseId: "bash-no-surface",
+        decision: "deny",
+        classification: { kind: "unknown", actions: [], opaque: true },
+      },
     ]);
   });
 
@@ -259,7 +274,7 @@ describe("a turn with no grant surface, kind command", () => {
       harness.options,
       BRAIN_UPDATE_TOOL,
       { path: "notes/a.md", status: "archived" },
-      "update-no-surface"
+      "update-no-surface",
     );
 
     expect(outcome.executed).toBe(false);
@@ -285,12 +300,19 @@ describe("a turn with no grant surface, kind command", () => {
       harness.options,
       "Bash",
       { command: "git status" },
-      "bash-harmless"
+      "bash-harmless",
     );
 
     expect(outcome.executed).toBe(true);
     expect(harness.requests).toHaveLength(0);
-    expect(harness.activity).toEqual([{ kind: "outward_classification", toolUseId: "bash-harmless", decision: "allow", classification: { kind: "unknown", actions: [], opaque: true } }]);
+    expect(harness.activity).toEqual([
+      {
+        kind: "outward_classification",
+        toolUseId: "bash-harmless",
+        decision: "allow",
+        classification: { kind: "unknown", actions: [], opaque: true },
+      },
+    ]);
   });
 });
 
@@ -380,7 +402,7 @@ describe("the pairing the field's documentation asks for", () => {
           requestPermission: async () => ({ behavior: "deny", message: "No." }),
         },
         noGrantSurface: true,
-      })
+      }),
     ).rejects.toBeInstanceOf(BackendRequestError);
     expect(queried).toBe(false);
     expect(frames).toHaveLength(0);
@@ -422,7 +444,9 @@ describe("the pairing the field's documentation asks for", () => {
       });
 
     await expect(turn({ noGrantSurface: true })).rejects.toBeInstanceOf(BackendRequestError);
-    await expect(turn({ noGrantSurface: true, enforceAllowedTools: true })).resolves.toBeUndefined();
+    await expect(
+      turn({ noGrantSurface: true, enforceAllowedTools: true }),
+    ).resolves.toBeUndefined();
     expect(queries).toBe(1);
   });
 
@@ -450,13 +474,20 @@ describe("turns that did not declare it", () => {
       "mcp__external__publish",
       { id: 7 },
       "publish-enforced",
-      true
+      true,
     );
 
     expect(outcome.executed).toBe(true);
     expect(harness.requests).toHaveLength(1);
     expect(approvalFrames(harness)).toHaveLength(1);
-    expect(harness.activity).toEqual([{ kind: "outward_classification", toolUseId: "publish-enforced", decision: "allow", classification: { kind: "unknown", actions: [] } }]);
+    expect(harness.activity).toEqual([
+      {
+        kind: "outward_classification",
+        toolUseId: "publish-enforced",
+        decision: "allow",
+        classification: { kind: "unknown", actions: [] },
+      },
+    ]);
   });
 
   test("an enforced turn's destructive command still raises its command card", async () => {
@@ -485,7 +516,14 @@ describe("turns that did not declare it", () => {
     expect(outcome.executed).toBe(true);
     expect(harness.requests).toHaveLength(1);
     expect(approvalFrames(harness)).toHaveLength(1);
-    expect(harness.activity).toEqual([{ kind: "outward_classification", toolUseId: "bash-default", decision: "allow", classification: { kind: "unknown", actions: [], opaque: true } }]);
+    expect(harness.activity).toEqual([
+      {
+        kind: "outward_classification",
+        toolUseId: "bash-default",
+        decision: "allow",
+        classification: { kind: "unknown", actions: [], opaque: true },
+      },
+    ]);
   });
 });
 

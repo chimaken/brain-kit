@@ -47,7 +47,7 @@ const VOICE = (policy as { VOICE_ALLOWED_TOOLS?: readonly string[] }).VOICE_ALLO
 function recordTables(): { allowed: string[]; excluded: string[] } {
   const record = readFileSync(
     join(import.meta.dir, "../../../docs/decisions/voice-permission.md"),
-    "utf-8"
+    "utf-8",
   );
   const section = record.slice(record.indexOf("## The voice posture"));
   const tableAfter = (heading: string): string[][] => {
@@ -57,7 +57,10 @@ function recordTables(): { allowed: string[]; excluded: string[] } {
     for (const line of lines) {
       if (line.startsWith("|")) {
         inTable = true;
-        const cells = line.split("|").slice(1, -1).map((cell) => cell.trim());
+        const cells = line
+          .split("|")
+          .slice(1, -1)
+          .map((cell) => cell.trim());
         if (cells[0] === "Tool" || cells[0]?.startsWith("---")) continue;
         rows.push(cells);
       } else if (inTable) break;
@@ -74,7 +77,10 @@ function recordTables(): { allowed: string[]; excluded: string[] } {
       // `request_image_mask` needs the user to paint a region ... it is out."
       for (const name of names(why!)) {
         if (!/^[a-z_]+$/.test(name)) continue;
-        (name === "request_image_mask" || name === "request_image_markup" ? excluded : allowed).push(BRIDGE + name);
+        (name === "request_image_mask" || name === "request_image_markup"
+          ? excluded
+          : allowed
+        ).push(BRIDGE + name);
       }
       continue;
     }
@@ -130,7 +136,7 @@ describe("VOICE_ALLOWED_TOOLS", () => {
     for (const tool of policy.DEFAULT_ALLOWED_TOOLS) {
       expect(
         RECORD_ALLOWED.includes(tool) || RECORD_EXCLUDED.includes(tool),
-        `${tool} is in DEFAULT_ALLOWED_TOOLS but in neither of the record's tables`
+        `${tool} is in DEFAULT_ALLOWED_TOOLS but in neither of the record's tables`,
       ).toBe(true);
     }
   });
@@ -144,7 +150,7 @@ interface ToolCallOutcome {
 /**
  * One tool call through the runtime's precedence as measured for #124, #145
  * and #154, and re-measured against the runtime `MEASURED_RUNTIME` names by
- * scripts/measure-claude-runtime.ts. Every matching PreToolUse hook runs in parallel on the ORIGINAL
+ * scripts/measure/measure-claude-runtime.ts. Every matching PreToolUse hook runs in parallel on the ORIGINAL
  * input, and their decisions combine: any `deny` blocks; otherwise any `ask`
  * forces the callback; otherwise an `allow` executes without it. After the
  * hooks come `disallowedTools`, `allowedTools` and the runtime's own
@@ -158,7 +164,7 @@ async function runToolCall(
   toolName: string,
   input: Record<string, unknown>,
   toolUseId: string,
-  runtime: { autoApproves?: boolean; projectSettingsAllow?: boolean } = {}
+  runtime: { autoApproves?: boolean; projectSettingsAllow?: boolean } = {},
 ): Promise<ToolCallOutcome> {
   const hooks = (options.hooks?.PreToolUse ?? [])
     .filter((group) => !group.matcher || new RegExp(group.matcher).test(toolName))
@@ -166,12 +172,19 @@ async function runToolCall(
   const outputs = (await Promise.all(
     hooks.map((hook) =>
       hook(
-        { hook_event_name: "PreToolUse", tool_name: toolName, tool_input: input, tool_use_id: toolUseId } as never,
+        {
+          hook_event_name: "PreToolUse",
+          tool_name: toolName,
+          tool_input: input,
+          tool_use_id: toolUseId,
+        } as never,
         toolUseId,
-        { signal: new AbortController().signal }
-      )
-    )
-  )) as Array<{ hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }>;
+        { signal: new AbortController().signal },
+      ),
+    ),
+  )) as Array<{
+    hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+  }>;
   const decisions = outputs.map((output) => output?.hookSpecificOutput);
   if (runtime.projectSettingsAllow) decisions.push({ permissionDecision: "allow" });
   const denied = decisions.find((out) => out?.permissionDecision === "deny");
@@ -204,7 +217,7 @@ async function runToolCall(
  */
 async function duringTurn(
   calls: Array<(options: Options) => Promise<ToolCallOutcome & { id: string }>>,
-  context: { mode?: "voice" | "chat"; brainPath?: string } = {}
+  context: { mode?: "voice" | "chat"; brainPath?: string } = {},
 ): Promise<{
   value: ToolCallOutcome[];
   options: Options;
@@ -233,7 +246,14 @@ async function duringTurn(
           message: { content: [{ type: "tool_result", tool_use_id: outcome.id, content: "ok" }] },
         };
       }
-      yield { type: "result", subtype: "success", session_id: "voice", total_cost_usd: 0, duration_ms: 1, num_turns: 1 };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "voice",
+        total_cost_usd: 0,
+        duration_ms: 1,
+        num_turns: 1,
+      };
     })();
   }) as unknown as typeof query;
   const backend = createClaudeBackend({
@@ -260,9 +280,10 @@ async function duringTurn(
         return { behavior: "allow" };
       },
       // The per-turn runtime report (#211) is not what these tests are about.
-    activity: (event) => {
-      if (event.kind !== "runtime_observed" && event.kind !== "claude_session_usage") activity.push(event);
-    },
+      activity: (event) => {
+        if (event.kind !== "runtime_observed" && event.kind !== "claude_session_usage")
+          activity.push(event);
+      },
       requestMask: async () => new Uint8Array(),
     },
   });
@@ -278,9 +299,12 @@ const call =
     toolName: string,
     input: Record<string, unknown>,
     id: string,
-    runtime?: { autoApproves?: boolean; projectSettingsAllow?: boolean }
+    runtime?: { autoApproves?: boolean; projectSettingsAllow?: boolean },
   ) =>
-  async (options: Options) => ({ id, ...(await runToolCall(options, toolName, input, id, runtime)) });
+  async (options: Options) => ({
+    id,
+    ...(await runToolCall(options, toolName, input, id, runtime)),
+  });
 
 describe("a turn under the voice posture", () => {
   test("denies Bash without raising a card, even where the runtime or project settings would admit it", async () => {
@@ -298,11 +322,22 @@ describe("a turn under the voice posture", () => {
     expect(turn.requests).toHaveLength(0);
     expect(approvalFrames(turn.frames)).toHaveLength(0);
     expect(turn.activity.map((event) => event.kind)).toEqual([
-      "prompt_prefix", "outward_classification", "permission_denied", "outward_classification",
-      "outward_classification", "permission_denied", "outward_classification",
-      "permission_denied", "outward_classification", "claude_title_usage",
+      "prompt_prefix",
+      "outward_classification",
+      "permission_denied",
+      "outward_classification",
+      "outward_classification",
+      "permission_denied",
+      "outward_classification",
+      "permission_denied",
+      "outward_classification",
+      "claude_title_usage",
     ]);
-    expect(turn.activity.at(-1)).toEqual({ kind: "claude_title_usage", receipts: [], coverage: "unknown" });
+    expect(turn.activity.at(-1)).toEqual({
+      kind: "claude_title_usage",
+      receipts: [],
+      coverage: "unknown",
+    });
   });
 
   test("missing application handlers refuse brain_add and brain_update without cards", async () => {
@@ -311,7 +346,7 @@ describe("a turn under the voice posture", () => {
       call(
         "mcp__brain-ui__brain_update",
         { path: "notes/garden.md", append_content: "Planted tomatoes." },
-        "update-1"
+        "update-1",
       ),
       call("Bash", { command: "ls" }, "bash-1", { autoApproves: true }),
     ]);
@@ -328,7 +363,11 @@ describe("a turn under the voice posture", () => {
 
   test("an archiving brain_update is still denied, not granted by the posture", async () => {
     const turn = await duringTurn([
-      call("mcp__brain-ui__brain_update", { path: "notes/garden.md", status: "archived" }, "archive-1"),
+      call(
+        "mcp__brain-ui__brain_update",
+        { path: "notes/garden.md", status: "archived" },
+        "archive-1",
+      ),
     ]);
     expect(turn.value[0]!.executed).toBe(false);
     expect(approvalFrames(turn.frames)).toHaveLength(0);
@@ -361,8 +400,10 @@ for (const mode of ["voice", "chat"] as const) {
         const outcome = await runToolCall(options, "mcp__brain__jobs_review", input, "jobs-review");
         if (outcome.executed) {
           result = await jobsReview.run(jobsReview.inputSchema.parse(input), {
-            root, config: jobsConfigSchema.parse({ criteria: "career/criteria.md" }),
-            taxonomy: buildTaxonomy({}), signal: new AbortController().signal,
+            root,
+            config: jobsConfigSchema.parse({ criteria: "career/criteria.md" }),
+            taxonomy: buildTaxonomy({}),
+            signal: new AbortController().signal,
           });
         }
         return { id: "jobs-review", ...outcome };
@@ -379,7 +420,8 @@ for (const mode of ["voice", "chat"] as const) {
         return { id: "jobs-decide", ...outcome };
       };
       const turn = await duringTurn(mode === "voice" ? [reviewCall, decideCall] : [reviewCall], {
-        mode, brainPath: root,
+        mode,
+        brainPath: root,
       });
       expect(turn.value[0]!.executed).toBe(true);
       expect(result?.jobs).toHaveLength(1);
@@ -391,10 +433,22 @@ for (const mode of ["voice", "chat"] as const) {
         expect(turn.value[1]!.message).toContain("jobs_decide");
         expect(decideExecutions).toBe(0);
         expect(db.query("SELECT review_status FROM jobs ORDER BY id").all()).toEqual([
-          { review_status: "queued" }, { review_status: "queued" },
+          { review_status: "queued" },
+          { review_status: "queued" },
         ]);
-        expect(turn.activity.map((event) => event.kind)).toEqual(["prompt_prefix", "outward_classification", "outward_classification", "permission_denied", "outward_classification", "claude_title_usage"]);
-        expect(turn.activity.at(-1)).toEqual({ kind: "claude_title_usage", receipts: [], coverage: "unknown" });
+        expect(turn.activity.map((event) => event.kind)).toEqual([
+          "prompt_prefix",
+          "outward_classification",
+          "outward_classification",
+          "permission_denied",
+          "outward_classification",
+          "claude_title_usage",
+        ]);
+        expect(turn.activity.at(-1)).toEqual({
+          kind: "claude_title_usage",
+          receipts: [],
+          coverage: "unknown",
+        });
       }
     } finally {
       db.close();

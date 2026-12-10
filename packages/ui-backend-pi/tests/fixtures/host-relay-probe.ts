@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { startEgressProxy, type EgressRecord } from "@schlessera/brain-host-runtime/internal";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
@@ -62,7 +63,7 @@ function responsesReply(model: string, input: unknown): Response {
   const answered = JSON.stringify(input).includes("function_call_output");
   if (answered && JSON.stringify(input).includes("Ithaca road")) toolOutputSeen = true;
   if (toolCall && !answered) {
-    const call = { type: "function_call", id: "fc_odysseus", call_id: "call_odysseus", name: "bash", arguments: JSON.stringify({ command: toolCall }) };
+    const call = { type: "function_call", id: "fc_odysseus", call_id: "call_odysseus", name: "bash", status: "completed", arguments: JSON.stringify({ command: toolCall }) };
     const response = { id: "resp_odysseus_tool", object: "response", status: "completed", model, output: [call],
       usage: { input_tokens: 3, output_tokens: 5, total_tokens: 8, input_tokens_details: { cached_tokens: 0 } } };
     return sse([{ type: "response.created", response: { ...response, status: "in_progress", output: [] } },
@@ -154,16 +155,16 @@ const scenarios: Record<string, Scenario> = {
     models: { providers: { anthropic: { apiKey: "odysseus$$escaped-literal" } } } },
   "bang-in-sampling-data": { provider: "openai", model: "gpt-4o-mini", env: { OPENAI_API_KEY: SECRETS.openai },
     models: { providers: { openai: { models: [{ id: "gpt-4o-mini", api: "openai-responses", samplingParams: { stop: ["!END"] } }] } } } },
-  "codex-custom-unlisted-expired": { provider: "openai-codex", model: "gpt-5.3-codex-spark",
+  "codex-custom-unlisted-expired": { provider: "openai-codex", model: "gpt-6.1-sol",
     models: { providers: { "openai-codex": { baseUrl: `${custom}/backend-api` } } },
     auth: { "openai-codex": { type: "oauth", access: SECRETS.codex, refresh: SECRETS.refresh, expires: 1, accountId: "odysseus-account" } } },
   "stored-key-outside-masks": { provider: "openai", model: "gpt-4o-mini", outsideMasks: true,
     auth: { openai: { type: "api_key", key: SECRETS.openai } }, models: { providers: { openai: { headers: { "x-odysseus-voyage": "ithaca" } } } } },
   "tool-network": { provider: "openai", model: "gpt-4o-mini", env: { OPENAI_API_KEY: SECRETS.openai },
     tool: `curl --silent --show-error --max-time 5 http://localhost:${upstream.port}/voyage` },
-  "codex-oauth": { provider: "openai-codex", model: "gpt-5.3-codex-spark",
+  "codex-oauth": { provider: "openai-codex", model: "gpt-6.1-sol",
     auth: { "openai-codex": { type: "oauth", access: SECRETS.codex, refresh: SECRETS.refresh, expires: Date.now() + 3_600_000, accountId: "odysseus-account" } } },
-  "codex-oauth-expired": { provider: "openai-codex", model: "gpt-5.3-codex-spark",
+  "codex-oauth-expired": { provider: "openai-codex", model: "gpt-6.1-sol",
     auth: { "openai-codex": { type: "oauth", access: SECRETS.codex, refresh: SECRETS.refresh, expires: 1, accountId: "odysseus-account" } } },
   "anthropic-oauth": { provider: "anthropic", model: "claude-haiku-4-5",
     auth: { anthropic: { type: "oauth", access: SECRETS.anthropicOAuth, refresh: SECRETS.refresh, expires: Date.now() + 3_600_000 } } },
@@ -236,7 +237,8 @@ try {
         const result = frames.slice(firstFrame).findLast(frame => frame.type === "result") as Extract<ServerMessage, { type: "result" }> | undefined;
         outcomes.push(thrown ? null : result?.outcome ?? null); sessionId = result?.sessionId;
         // The relay and its link live exactly as long as the worker.
-        for (let wait = 0; wait < 40 && existsSync(join(proxy.dir, "inference.sock")); wait++) await Bun.sleep(50);
+        const linkDeadline = Date.now() + watchdogMs(2_000);
+        while (existsSync(join(proxy.dir, "inference.sock")) && Date.now() < linkDeadline) await Bun.sleep(50);
         relayLinkRemoved &&= !existsSync(join(proxy.dir, "inference.sock"));
         controller.abort(); proxy.stop();
       }

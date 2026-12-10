@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-render-puppeteer",
-  "version": "0.44.0",
+  "version": "0.45.1",
   "description": "Optional server-side HTML→PNG/PDF renderer for brain-kit UIs (Puppeteer, network-denied by default)",
   "license": "MIT",
   "keywords": [
@@ -46,7 +46,10 @@
     "@schlessera/brain-render-template": "workspace:*"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.14",
+    "@types/bun": "^1.4.2",
     "typescript": "^6.0.3"
+  },
+  "engines": {
+    "bun": ">=1.3.5"
   }
 }

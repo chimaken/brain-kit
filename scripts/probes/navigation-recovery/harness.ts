@@ -10,10 +10,7 @@ import {
   resolveServerConfig,
 } from "@schlessera/brain-ui-server";
 import { createFixtureApp as createApp } from "../../../packages/ui-server/tests/helpers/native-app-fixture.ts";
-import type {
-  AgentBackend,
-  StartTurnRequest,
-} from "@schlessera/brain-ui-sdk/server";
+import type { AgentBackend, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { askUserFormSpec } from "@schlessera/brain-ui-sdk/internal/client";
 import { createFixtureBrain } from "../../captures/core-fixture.ts";
 
@@ -46,11 +43,11 @@ export async function createHarness(phase: string) {
   ])
     await writeFile(
       resolve(assets, `${name}.css`),
-      await readFile(resolve(repo, `packages/${pkg}/dist/styles.css`))
+      await readFile(resolve(repo, `packages/${pkg}/dist/styles.css`)),
     );
   await writeFile(
     resolve(assets, "index.html"),
-    '<!doctype html><html data-theme="dark"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/kit.css"><link rel="stylesheet" href="/app.css"><style>html,body,#app{height:100%;margin:0}</style></head><body><div id="app"></div><script type="module" src="/client.js"></script></body></html>'
+    '<!doctype html><html data-theme="dark"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/kit.css"><link rel="stylesheet" href="/app.css"><style>html,body,#app{height:100%;margin:0}</style></head><body><div id="app"></div><script type="module" src="/client.js"></script></body></html>',
   );
   const histories = new Map<string, any[]>([
     [
@@ -110,10 +107,7 @@ export async function createHarness(phase: string) {
       const sid = request.sessionId ?? `odysseus-live-${++sequence}`;
       starts.push({ sessionId: sid, prompt: request.prompt });
       const previous = histories.get(sid) ?? [];
-      histories.set(sid, [
-        ...previous,
-        { role: "user", content: request.prompt, toolCalls: [] },
-      ]);
+      histories.set(sid, [...previous, { role: "user", content: request.prompt, toolCalls: [] }]);
       request.bridge.emit({
         type: "session_info",
         sessionId: sid,
@@ -135,9 +129,7 @@ export async function createHarness(phase: string) {
             ...histories.get(sid)!,
             {
               role: "assistant",
-              content: error
-                ? "Fixture failure"
-                : `Completed ${request.prompt}.`,
+              content: error ? "Fixture failure" : `Completed ${request.prompt}.`,
               toolCalls: [],
             },
           ]);
@@ -202,7 +194,7 @@ export async function createHarness(phase: string) {
                 required: true,
               },
             ],
-          })
+          }),
         );
       }
       await done;
@@ -235,10 +227,8 @@ export async function createHarness(phase: string) {
       requests.push({ path, method: req.method });
       if (path === "/api/brain/sync" || path === "/api/brain/whatsup")
         return new Response(
-          "data: " +
-            JSON.stringify({ type: "text", text: "Fixture-only raft report" }) +
-            "\n\n",
-          { headers: { "Content-Type": "text/event-stream" } }
+          "data: " + JSON.stringify({ type: "text", text: "Fixture-only raft report" }) + "\n\n",
+          { headers: { "Content-Type": "text/event-stream" } },
         );
       return app.fetch(req, srv);
     },
@@ -252,9 +242,7 @@ export async function createHarness(phase: string) {
   await mkdir(output, { recursive: true });
   const results: any = {
     blockedExternalRequests: 0,
-    source: await new Response(
-      Bun.spawn(["git", "rev-parse", "HEAD"], { cwd: repo }).stdout
-    )
+    source: await new Response(Bun.spawn(["git", "rev-parse", "HEAD"], { cwd: repo }).stdout)
       .text()
       .then((value) => value.trim()),
     browser: browser.version(),
@@ -303,7 +291,9 @@ export async function createHarness(phase: string) {
           this.addEventListener("message", (e) => {
             try {
               (window as any).probeWire.push(JSON.parse(e.data));
-            } catch {}
+            } catch {
+              /* a frame that is not JSON is not recorded */
+            }
           });
         }
       };
@@ -318,10 +308,7 @@ export async function createHarness(phase: string) {
     return p;
   }
   const persist = () =>
-    writeFile(
-      resolve(output, phase + ".json"),
-      JSON.stringify(results, null, 2)
-    );
+    writeFile(resolve(output, phase + ".json"), JSON.stringify(results, null, 2));
   const attachment = {
     name: "odysseus-raft.png",
     mimeType: "image/png",
@@ -342,12 +329,8 @@ export async function createHarness(phase: string) {
   }
   async function draft(p: Page) {
     await p.locator("textarea").fill("Unsent raft plan");
-    await p
-      .locator('input[type="file"][accept="image/*"][multiple]')
-      .setInputFiles(attachment);
-    await p
-      .getByRole("button", { name: "Remove odysseus-raft.png", exact: true })
-      .waitFor();
+    await p.locator('input[type="file"][accept="image/*"][multiple]').setInputFiles(attachment);
+    await p.getByRole("button", { name: "Remove odysseus-raft.png", exact: true }).waitFor();
   }
   async function palette(p: Page, label: string) {
     await p.keyboard.press("Control+k");
@@ -373,7 +356,7 @@ export async function createHarness(phase: string) {
                 .filter((t: any) => t.status === "pending_approval").length,
               text: b.messages.map((m: any) => m.content),
             },
-          ])
+          ]),
         ),
       };
     });

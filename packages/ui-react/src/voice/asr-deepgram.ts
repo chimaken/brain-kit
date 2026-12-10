@@ -9,6 +9,15 @@ import { speechError } from "./dictation-failure.js";
 import type { AsrClient } from "@schlessera/brain-ui-sdk/client";
 import type { AsrEvent } from "@schlessera/brain-ui-sdk/protocol";
 
+/** How long the socket may take to open before the take fails (#5264), as for Gemini. */
+const DEEPGRAM_HANDSHAKE_MS = 10_000;
+/**
+ * Audio held while the socket opens (#5264). The handshake deadline keeps it
+ * far below this; a recorder that outruns it fails the take rather than drop
+ * the head of a stream every later chunk depends on.
+ */
+const DEEPGRAM_PENDING_BYTES = 1_000_000;
+
 interface DeepgramClientOptions {
   /** Full Deepgram streaming WS URL (base params + keyterms), from the server. */
   url: string;
@@ -32,6 +41,8 @@ export class DeepgramClient implements AsrClient {
   // as soon as the mic is granted; this holds the head of the utterance until
   // it can be flushed on ws.onopen.
   private pending: Blob[] = [];
+  private pendingBytes = 0;
+  private handshake: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private drainResolve: (() => void) | null = null;
   private recorderStopResolve: (() => void) | null = null;
@@ -72,8 +83,13 @@ export class DeepgramClient implements AsrClient {
     // `token` fails the handshake outright (no 101, close 1002), which reads
     // as "the mic sheet opens and immediately closes".
     this.ws = new WebSocket(this.opts.url, ["bearer", this.opts.token]);
+    this.handshake = setTimeout(
+      () => this.fail(speechError("Deepgram handshake timed out", "network")),
+      DEEPGRAM_HANDSHAKE_MS,
+    );
 
     this.ws.onopen = () => {
+      this.clearHandshake();
       this.flushPending();
     };
 
@@ -82,9 +98,7 @@ export class DeepgramClient implements AsrClient {
         const data = JSON.parse(evt.data);
         this.handleDeepgramMessage(data);
       } catch (err) {
-        this.opts.onError?.(
-          err instanceof Error ? err : new Error("Bad Deepgram message")
-        );
+        this.opts.onError?.(err instanceof Error ? err : new Error("Bad Deepgram message"));
       }
     };
 
@@ -110,10 +124,15 @@ export class DeepgramClient implements AsrClient {
       if (this.ws?.readyState === WebSocket.OPEN) {
         this.flushPending();
         this.ws.send(evt.data);
+      } else if (this.pendingBytes + evt.data.size > DEEPGRAM_PENDING_BYTES) {
+        this.fail(speechError("Deepgram connection is too slow", "network"));
       } else {
         this.pending.push(evt.data);
+        this.pendingBytes += evt.data.size;
       }
     };
+    // The browser ending the recording on its own (#5264): nothing more is captured.
+    this.recorder.onerror = () => this.fail(speechError("Recording failed", "audio-capture"));
     // 250ms chunks — small enough to feel live, big enough to be Opus-frame-aligned
     this.recorder.start(250);
   }
@@ -122,6 +141,21 @@ export class DeepgramClient implements AsrClient {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     for (const chunk of this.pending) this.ws.send(chunk);
     this.pending = [];
+    this.pendingBytes = 0;
+  }
+
+  private clearHandshake() {
+    if (this.handshake !== null) clearTimeout(this.handshake);
+    this.handshake = null;
+  }
+
+  /** The take cannot go on: say why, release everything, and end it as a closed socket would. */
+  private fail(err: Error) {
+    if (this.closed) return;
+    this.closed = true;
+    this.opts.onError?.(err);
+    this.cleanup();
+    this.opts.onClose?.();
   }
 
   private handleDeepgramMessage(data: any) {
@@ -250,7 +284,9 @@ export class DeepgramClient implements AsrClient {
       } else {
         try {
           recorder.stop();
-        } catch {}
+        } catch {
+          /* the recorder stopped already */
+        }
       }
     }
     // If the socket is still connecting, give it a moment to open so the
@@ -298,6 +334,7 @@ export class DeepgramClient implements AsrClient {
   }
 
   private cleanup() {
+    this.clearHandshake();
     const resolveRecorderStop = this.recorderStopResolve;
     this.recorderStopResolve = null;
     resolveRecorderStop?.();
@@ -308,13 +345,22 @@ export class DeepgramClient implements AsrClient {
       cancelAnimationFrame(this.levelRaf);
       this.levelRaf = null;
     }
-    if (this.recorder && this.recorder.state !== "inactive") {
-      try {
-        this.recorder.stop();
-      } catch {}
-    }
+    const recorder = this.recorder;
     this.recorder = null;
+    if (recorder) {
+      // Whatever it still delivers belongs to no take (#5264).
+      recorder.ondataavailable = null;
+      recorder.onerror = null;
+      if (recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          /* the recorder stopped already */
+        }
+      }
+    }
     this.pending = [];
+    this.pendingBytes = 0;
     if (this.stream) {
       for (const track of this.stream.getTracks()) track.stop();
       this.stream = null;
@@ -324,25 +370,32 @@ export class DeepgramClient implements AsrClient {
       this.audioContext = null;
     }
     this.analyser = null;
-    if (this.ws && this.ws.readyState <= WebSocket.OPEN) {
-      try {
-        // Send Deepgram's CloseStream control message before closing
-        if (this.ws.readyState === WebSocket.OPEN) {
-          this.ws.send(JSON.stringify({ type: "CloseStream" }));
-        }
-        this.ws.close();
-      } catch {}
-    }
+    const ws = this.ws;
     this.ws = null;
+    if (ws) {
+      // Nothing it says after this reaches the take (#5264): no late result,
+      // error or close, as for Gemini's socket.
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      if (ws.readyState <= WebSocket.OPEN) {
+        try {
+          // Send Deepgram's CloseStream control message before closing
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "CloseStream" }));
+          }
+          ws.close();
+        } catch {
+          /* a socket that cannot close is closing already */
+        }
+      }
+    }
   }
 }
 
 function pickOpusMime(): string {
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/ogg;codecs=opus",
-    "audio/webm",
-  ];
+  const candidates = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"];
   for (const c of candidates) {
     if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(c)) {
       return c;

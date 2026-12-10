@@ -1,9 +1,6 @@
 import preview from "#.storybook/preview";
 import { expect, fn, userEvent } from "storybook/test";
-import {
-  AskUserFormCard,
-  type FormNode,
-} from "../../src/decisions/AskUserFormCard.js";
+import { AskUserFormCard, type FormNode } from "../../src/decisions/AskUserFormCard.js";
 import { rankingJourneys } from "../../fixtures/ranking.js";
 import { overflowing, stage, wide } from "../_stage.js";
 const meta = preview.meta({
@@ -58,7 +55,9 @@ const args = {
 };
 async function geometry(root: HTMLElement, shown: string[]) {
   await expect(
-    [...root.querySelectorAll<HTMLElement>("[data-form-node]")].map((node) => node.dataset.formNode),
+    [...root.querySelectorAll<HTMLElement>("[data-form-node]")].map(
+      (node) => node.dataset.formNode,
+    ),
     "the visible nodes",
   ).toEqual(shown);
   await expect(overflowing(root)).toEqual([]);
@@ -70,9 +69,8 @@ async function geometry(root: HTMLElement, shown: string[]) {
   await expect(root.querySelectorAll("[data-form-head]").length).toBe(1);
   await expect(root.querySelectorAll("[data-form-actions]").length).toBe(1);
   await expect(
-    root.querySelectorAll(
-      "[data-rank-head],.bk-rank-actions,[data-list-head],[data-list-foot]",
-    ).length,
+    root.querySelectorAll("[data-rank-head],.bk-rank-actions,[data-list-head],[data-list-foot]")
+      .length,
   ).toBe(0);
 }
 export const FormSingle = meta.story({
@@ -137,13 +135,9 @@ export const FormText = meta.story({
 export const FormSwitchSetAside = meta.story({
   args,
   play: async ({ canvas, canvasElement }) => {
-    await userEvent.click(
-      canvas.getByRole("radio", { name: "Tales Share stories by the fire" }),
-    );
+    await userEvent.click(canvas.getByRole("radio", { name: "Tales Share stories by the fire" }));
     await userEvent.click(canvas.getByRole("checkbox", { name: "Journeys" }));
-    await userEvent.click(
-      canvas.getByRole("checkbox", { name: "Homecomings" }),
-    );
+    await userEvent.click(canvas.getByRole("checkbox", { name: "Homecomings" }));
     const parent = canvas.getByRole("radio", {
       name: "Games A contest with the crew",
     });
@@ -158,12 +152,10 @@ export const FormSwitchSetAside = meta.story({
     await expect(tops).toHaveLength(4);
     await userEvent.click(parent);
     await expect(document.activeElement).toBe(parent);
-    await expect(
-      canvasElement.querySelector('[data-form-node="tales"]'),
-    ).toBeNull();
-    await expect(
-      canvasElement.querySelector("[data-form-live]")?.textContent,
-    ).toContain("2 answers set aside");
+    await expect(canvasElement.querySelector('[data-form-node="tales"]')).toBeNull();
+    await expect(canvasElement.querySelector("[data-form-live]")?.textContent).toContain(
+      "2 answers set aside",
+    );
     await expect(
       [
         ...canvasElement.querySelectorAll<HTMLElement>(
@@ -178,8 +170,7 @@ export const FormSwitchSetAside = meta.story({
       }),
     );
     await expect(
-      canvasElement.querySelector("[data-form-actions] .bk-form-keys")
-        ?.textContent,
+      canvasElement.querySelector("[data-form-actions] .bk-form-keys")?.textContent,
     ).toContain("space pick up");
     await geometry(canvasElement, ["evening", "games"]);
   },
@@ -235,21 +226,15 @@ export const FormFourLevels = meta.story({
     },
   },
   play: async ({ canvas, canvasElement }) => {
-    await expect(
-      canvas.getByRole("button", { name: "Show full path to Journeys" }),
-    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Show full path to Journeys" })).toBeVisible();
     await geometry(canvasElement, ["evening", "gameKind", "location", "rank"]);
   },
 });
 export const FormFlagged = meta.story({
   args,
   play: async ({ canvas, canvasElement }) => {
-    await userEvent.click(
-      canvas.getByRole("button", { name: "1 left to answer" }),
-    );
-    await expect(
-      canvasElement.querySelector('[aria-invalid="true"]'),
-    ).not.toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "1 left to answer" }));
+    await expect(canvasElement.querySelector('[aria-invalid="true"]')).not.toBeNull();
     await geometry(canvasElement, ["evening"]);
   },
 });
@@ -314,9 +299,7 @@ export const FormSixOptionScale = meta.story({
         prompt: "Which route?",
         showIf: { node: "walk", anyOf: ["Far"] },
         items,
-        scale: ["Eager", "Glad", "Perhaps", "Unsure", "Later", "Pass"].map(
-          (label) => ({ label }),
-        ),
+        scale: ["Eager", "Glad", "Perhaps", "Unsure", "Later", "Pass"].map((label) => ({ label })),
       },
     ],
     answers: { evening: { value: "Walk" }, walk: { value: "Far" } },
@@ -333,7 +316,11 @@ export const FormNodeLimit = meta.story({
       required: false,
     })),
   },
-  play: async ({ canvasElement }) => geometry(canvasElement, Array.from({ length: 12 }, (_, i) => `note-${i}`)),
+  play: async ({ canvasElement }) =>
+    geometry(
+      canvasElement,
+      Array.from({ length: 12 }, (_, i) => `note-${i}`),
+    ),
 });
 export const FormSixOptionScaleWide = FormSixOptionScale.extend({
   parameters: wide,

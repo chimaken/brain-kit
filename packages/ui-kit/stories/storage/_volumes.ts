@@ -87,7 +87,14 @@ export const writeRefused: Card = {
 export const longName: Card = {
   ...ok,
   name: "Shared volume for the Ithaca harbour survey, the crew ledger and the raft drawings from Ogygia",
-  stores: ["Harbour survey", "Crew ledger", "Raft drawings", "Library", "Index", "Voyage transcripts"],
+  stores: [
+    "Harbour survey",
+    "Crew ledger",
+    "Raft drawings",
+    "Library",
+    "Index",
+    "Voyage transcripts",
+  ],
 };
 
 /** The three cards the pane draws for this brain, in the group. */

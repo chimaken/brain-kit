@@ -2,7 +2,7 @@
 
 **Decided by the maintainer on 2026-10-29 and 2026-11-02.** The rulings are
 linked in each section below. The
-[source-backed design](../plans/chat-attachments.md) turns them into routes,
+[source-backed design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/chat-attachments.md) turns them into routes,
 schemas, bounds and proof briefs; its six §13 recommendations were approved
 at review on 2026-11-02. Admission, storage, ownership and cleanup are built
 ([what #3153 built](#what-3153-built)), and so is reading contents

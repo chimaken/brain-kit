@@ -9,10 +9,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, unlinkSync } from "fs";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
-import {
-  createStaticBackendRegistry,
-  type BackendRegistry,
-} from "../../src/agent/backend";
+import { createStaticBackendRegistry, type BackendRegistry } from "../../src/agent/backend";
 import { createUiDb } from "../../src/db/client";
 import { WsHost, type ToolPermissions } from "../../src/ws/host";
 import { createSessionCatalog } from "../../src/ws/session-catalog";
@@ -62,7 +59,7 @@ export function setBackendForTests(backend: AgentBackend): void {
 /** Install a complete fake registry with an explicit default (rebuilds the host). */
 export function setBackendsForTests(
   backends: AgentBackend[],
-  defaultBackendId = backends[0]?.id ?? ""
+  defaultBackendId = backends[0]?.id ?? "",
 ): void {
   registry = createStaticBackendRegistry(backends, defaultBackendId);
   host = null;
@@ -119,10 +116,7 @@ export function isTurnActive(): boolean {
   return testHost().coordinator.isTurnActive();
 }
 
-export async function handleClientMessage(
-  ws: WSContext,
-  msg: ClientMessage
-): Promise<void> {
+export async function handleClientMessage(ws: WSContext, msg: ClientMessage): Promise<void> {
   return dispatch(testHost(), ws, msg, {
     principal: testPrincipal(),
     authorization: testAuthorization(),

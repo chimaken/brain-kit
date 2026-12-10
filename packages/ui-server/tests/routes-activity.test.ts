@@ -7,11 +7,7 @@ import { describe, expect, test } from "bun:test";
 
 import { createActivityNotifier } from "../src/activity/notify";
 import { runActivityQuery } from "../src/activity/query";
-import {
-  createActivityStore,
-  type ActivityStore,
-  type RollupPricing,
-} from "../src/activity/store";
+import { createActivityStore, type ActivityStore, type RollupPricing } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
 import { createActivityRoutes } from "../src/routes/activity";
 import { createSessionRoutes } from "../src/routes/sessions";
@@ -25,7 +21,7 @@ function seeded(): { db: ReturnType<typeof createUiDb>; store: ActivityStore } {
   db.query(
     `INSERT INTO principals
        (id, kind, auth_method, label, created_at, expires_at)
-     VALUES ('principal-a', 'owner', 'password', 'Odysseus device', 1, ?)`
+     VALUES ('principal-a', 'owner', 'password', 'Odysseus device', 1, ?)`,
   ).run(Number.MAX_SAFE_INTEGER);
   // A finished successful turn with usage.
   store.startSpan({
@@ -176,15 +172,13 @@ describe("activity routes", () => {
     const utcDayStart = Math.floor(Date.now() / 86_400_000) * 86_400_000;
     // 23:30 UTC is already the next day in Berlin throughout the year.
     db.query("UPDATE activity_run_rollups SET started_at = ?").run(
-      utcDayStart + 23.5 * 60 * 60 * 1_000
+      utcDayStart + 23.5 * 60 * 60 * 1_000,
     );
     const app = createActivityRoutes({ db, store });
     const body = await (await request(app, "/activity/rollups?days=7")).json();
     expect(body.timeZone).toBe("Europe/Berlin");
     expect(body.days).toHaveLength(1);
-    expect(body.days[0].day).toBe(
-      new Date(utcDayStart + 86_400_000).toISOString().slice(0, 10)
-    );
+    expect(body.days[0].day).toBe(new Date(utcDayStart + 86_400_000).toISOString().slice(0, 10));
     expect(body.days[0].runs).toBe(2);
     expect(body.days[0].failures).toBe(1);
     expect(body.days[0].costUsd).toBeCloseTo(0.5);
@@ -205,14 +199,25 @@ describe("activity routes", () => {
     for (let index = 0; index < 199; index++) {
       const runId = `extra-${index}`;
       store.startSpan({
-        spanId: `${runId}:root`, runId, name: "cron sync", kind: "cron",
-        origin: "cron", startedAt: Date.now() - 5_000,
+        spanId: `${runId}:root`,
+        runId,
+        name: "cron sync",
+        kind: "cron",
+        origin: "cron",
+        startedAt: Date.now() - 5_000,
       });
       store.endSpan(`${runId}:root`, { outcome: "success" });
       store.rollupRun(runId);
     }
-    expect(db.query("SELECT COUNT(*) AS count FROM activity_run_rollups").get()).toEqual({ count: 201 });
-    for (const [q, expected] of [["-1", 1], ["0", 50], ["junk", 50], ["999", 200]] as const) {
+    expect(db.query("SELECT COUNT(*) AS count FROM activity_run_rollups").get()).toEqual({
+      count: 201,
+    });
+    for (const [q, expected] of [
+      ["-1", 1],
+      ["0", 50],
+      ["junk", 50],
+      ["999", 200],
+    ] as const) {
       const res = await request(app, `/activity/runs?limit=${q}`);
       expect(res.status).toBe(200);
       const body = await res.json();
@@ -252,9 +257,7 @@ describe("activity routes", () => {
     const { db, store } = seeded();
     setSetting(db, "activity.timezone", "Not/AZone");
     const utcDayStart = Math.floor(Date.now() / 86_400_000) * 86_400_000;
-    db.query("UPDATE activity_run_rollups SET started_at = ?").run(
-      utcDayStart + 30 * 60 * 1_000
-    );
+    db.query("UPDATE activity_run_rollups SET started_at = ?").run(utcDayStart + 30 * 60 * 1_000);
     const app = createActivityRoutes({ db, store });
     const res = await request(app, "/activity/rollups");
     expect(res.status).toBe(200);
@@ -271,7 +274,14 @@ describe("activity aggregation: effective cost + unpriced counts (U5)", () => {
   const rates: RollupPricing = {
     resolve: (modelId) =>
       modelId === "claude-sonnet-4-6"
-        ? { input: 3e-6, output: 15e-6, cacheRead: 3e-7, cacheWrite: 3.75e-6, estimate: false, source: "litellm" }
+        ? {
+            input: 3e-6,
+            output: 15e-6,
+            cacheRead: 3e-7,
+            cacheWrite: 3.75e-6,
+            estimate: false,
+            source: "litellm",
+          }
         : null,
   };
 
@@ -289,7 +299,7 @@ describe("activity aggregation: effective cost + unpriced counts (U5)", () => {
     const sessionRun = (
       runId: string,
       billing: "subscription" | "api",
-      perModel?: Record<string, { inputTokens: number }>
+      perModel?: Record<string, { inputTokens: number }>,
     ) => {
       store.startSpan({
         spanId: `${runId}:turn`,
@@ -383,9 +393,26 @@ describe("activity aggregation: effective cost + unpriced counts (U5)", () => {
     const db = createUiDb(":memory:");
     const store = createActivityStore(db, { pricing: rates });
     try {
-      store.startSpan({ spanId: "cron-root", runId: "cron-unknown", name: "cron sync", kind: "cron", origin: "cron", jobName: "sync" });
-      store.startSpan({ spanId: "cron-child", runId: "cron-unknown", parentSpanId: "cron-root", name: "invoke_agent", kind: "turn", origin: "cron" });
-      store.endSpan("cron-child", { outcome: "success", usage: { model: "claude-sonnet-4-6", inputTokens: 100_000 } });
+      store.startSpan({
+        spanId: "cron-root",
+        runId: "cron-unknown",
+        name: "cron sync",
+        kind: "cron",
+        origin: "cron",
+        jobName: "sync",
+      });
+      store.startSpan({
+        spanId: "cron-child",
+        runId: "cron-unknown",
+        parentSpanId: "cron-root",
+        name: "invoke_agent",
+        kind: "turn",
+        origin: "cron",
+      });
+      store.endSpan("cron-child", {
+        outcome: "success",
+        usage: { model: "claude-sonnet-4-6", inputTokens: 100_000 },
+      });
       store.endSpan("cron-root", { outcome: "success" });
       store.rollupRun("cron-unknown");
       expect(store.getSpan("cron-child")!.usage.inputTokens).toBe(100_000);
@@ -428,7 +455,7 @@ describe("activity aggregation: effective cost + unpriced counts (U5)", () => {
     // Pre-feature rows: migration 010 backfills nothing, so simulate by
     // clearing the columns the way an upgraded DB presents them.
     db.query(
-      "UPDATE activity_run_rollups SET effective_cost_usd = NULL, billing_mode = NULL, pricing_estimate = NULL"
+      "UPDATE activity_run_rollups SET effective_cost_usd = NULL, billing_mode = NULL, pricing_estimate = NULL",
     ).run();
     const app = createActivityRoutes({ db, store });
     const body = await (await request(app, "/activity/rollups?days=7")).json();
@@ -575,7 +602,7 @@ describe("sessions cost merge", () => {
   test("stored accounting fills a backend's hardcoded zeros", async () => {
     const db = createUiDb(":memory:");
     db.prepare(
-      "INSERT INTO sessions (id, created_at, last_active_at, total_cost_usd, num_turns) VALUES ('s1', 1, 2, 1.25, 4)"
+      "INSERT INTO sessions (id, created_at, last_active_at, total_cost_usd, num_turns) VALUES ('s1', 1, 2, 1.25, 4)",
     ).run();
     const backend = makeFakeBackend({
       id: "fake",
@@ -654,9 +681,7 @@ describe("activity rollups: the days window (#127)", () => {
     for (const q of ["?days=0", "?days=", "", "?days=junk"]) {
       expect(await window(app, q)).toEqual(seven);
     }
-    expect(await window(app, "?days=400")).toEqual(
-      ["1.5d", "1h", "2.5d", "6.5d", "7.5d", "89.5d"]
-    );
+    expect(await window(app, "?days=400")).toEqual(["1.5d", "1h", "2.5d", "6.5d", "7.5d", "89.5d"]);
     db.close();
   });
 
@@ -690,50 +715,137 @@ test("owner timing summary separates builds, open and absent steps, and caps the
     const record = store.lifecycle("private-turn")!;
     for (const [i, duration] of [10, 20, null, undefined, 5].entries()) {
       const id = "voyage-" + i;
-      store.writeLifecycle({ ...record, turnId: id, lifecycleId: "lifecycle:" + id, acceptedAt: 10 + i, endedAt: 100,
-        packageVersion: "0.44.0", buildRevision: i === 4 ? "b" : "a", backendRunId: i === 4 ? "turn-1" : null,
+      store.writeLifecycle({
+        ...record,
+        turnId: id,
+        lifecycleId: "lifecycle:" + id,
+        acceptedAt: 10 + i,
+        endedAt: 100,
+        packageVersion: "0.44.0",
+        buildRevision: i === 4 ? "b" : "a",
+        backendRunId: i === 4 ? "turn-1" : null,
         outcome: i === 4 ? "denied" : "success",
         ...(i === 4 ? { admissionLoad: { atDequeue: { cpuCount: 4 } } } : {}),
-        subPhases: duration === undefined ? [] : [{ name: "boundary_prepare", phase: "governed", startedAt: 20,
-          endedAt: duration === null ? null : 20 + duration, elapsedMs: duration }] });
+        subPhases:
+          duration === undefined
+            ? []
+            : [
+                {
+                  name: "boundary_prepare",
+                  phase: "governed",
+                  startedAt: 20,
+                  endedAt: duration === null ? null : 20 + duration,
+                  elapsedMs: duration,
+                },
+              ],
+      });
     }
-    const historical = { ...record, backendInvokedAt: 5, openSubPhases: Array.from({ length: 100 }, (_, i) =>
-      ({ phase: "backend", name: "historical-" + i, startedAt: 5, endedAt: 6, elapsedMs: 1 })) };
+    const historical = {
+      ...record,
+      backendInvokedAt: 5,
+      openSubPhases: Array.from({ length: 100 }, (_, i) => ({
+        phase: "backend",
+        name: "historical-" + i,
+        startedAt: 5,
+        endedAt: 6,
+        elapsedMs: 1,
+      })),
+    };
     delete historical.packageVersion;
     delete historical.firstRelayRequestAt;
     delete historical.recorderSettledAt;
     delete historical.idleEmittedAt;
-    db.query("UPDATE activity_turn_lifecycles SET record=? WHERE turn_id=?").run(JSON.stringify(historical), record.turnId);
+    db.query("UPDATE activity_turn_lifecycles SET record=? WHERE turn_id=?").run(
+      JSON.stringify(historical),
+      record.turnId,
+    );
     expect((await app.request(url)).status).toBe(403);
     const result = await read("?limit=1000");
     expect(result.limit).toBe(200);
     expect(result.groups).toHaveLength(3);
     const a = result.groups.find((g: { buildRevision: string }) => g.buildRevision === "a");
     expect(a.measurements["atDequeue.cpuCount"], "CROSS_BUILD_MISSING_MEASUREMENT").toEqual({
-      count: 0, median: null, p90: null, max: null, open: 0, absent: 4,
+      count: 0,
+      median: null,
+      p90: null,
+      max: null,
+      open: 0,
+      absent: 4,
     });
     const b = result.groups.find((g: { buildRevision: string }) => g.buildRevision === "b");
-    expect(b.measurements["atDequeue.cpuCount"]).toEqual({ count: 1, median: 4, p90: 4, max: 4, open: 0, absent: 0 });
-    expect(a.steps).toContainEqual({ phase: "governed", name: "boundary_prepare", count: 2, median: 15, p90: 20, max: 20, open: 1, absent: 1 });
-    const legacy = result.groups.find((g: { packageVersion: string | null }) => g.packageVersion === null);
-    expect(legacy.steps.find((s: { name: string }) => s.name === "boundary_prepare").absent).toBe(1);
-    expect(legacy.steps.filter((s: { phase: string }) => s.phase === "backend").length, "BOUNDED_HISTORICAL_SUMMARY").toBe(16);
+    expect(b.measurements["atDequeue.cpuCount"]).toEqual({
+      count: 1,
+      median: 4,
+      p90: 4,
+      max: 4,
+      open: 0,
+      absent: 0,
+    });
+    expect(a.steps).toContainEqual({
+      phase: "governed",
+      name: "boundary_prepare",
+      count: 2,
+      median: 15,
+      p90: 20,
+      max: 20,
+      open: 1,
+      absent: 1,
+    });
+    const legacy = result.groups.find(
+      (g: { packageVersion: string | null }) => g.packageVersion === null,
+    );
+    expect(legacy.steps.find((s: { name: string }) => s.name === "boundary_prepare").absent).toBe(
+      1,
+    );
+    expect(
+      legacy.steps.filter((s: { phase: string }) => s.phase === "backend").length,
+      "BOUNDED_HISTORICAL_SUMMARY",
+    ).toBe(16);
     for (const interval of ["timeToFirstRelayMs", "terminalToRecorderMs", "terminalToIdleMs"]) {
-      expect(legacy.intervals[interval], "HISTORICAL_MISSING_MILESTONE").toMatchObject({ open: 0, absent: 1, count: 0 });
+      expect(legacy.intervals[interval], "HISTORICAL_MISSING_MILESTONE").toMatchObject({
+        open: 0,
+        absent: 1,
+        count: 0,
+      });
     }
-    expect((await read("?origin=session&outcome=denied&since=12&before=15")).groups.map((g: { buildRevision: string }) => g.buildRevision)).toEqual(["b"]);
+    expect(
+      (await read("?origin=session&outcome=denied&since=12&before=15")).groups.map(
+        (g: { buildRevision: string }) => g.buildRevision,
+      ),
+    ).toEqual(["b"]);
     expect((await read("?limit=1")).groups.map((g: { turns: number }) => g.turns)).toEqual([1]);
-    const queued = createTurnLifecycle(store, "ithaca-queued", "ithaca", 15, () => {}, undefined, undefined, { queuedAt: 15, buildRevision: "queued" });
-    const queuedStats = async () => (await read()).groups.find((g: { buildRevision: string }) => g.buildRevision === "queued").intervals.queueWaitMs;
+    const queued = createTurnLifecycle(
+      store,
+      "ithaca-queued",
+      "ithaca",
+      15,
+      () => {},
+      undefined,
+      undefined,
+      { queuedAt: 15, buildRevision: "queued" },
+    );
+    const queuedStats = async () =>
+      (await read()).groups.find((g: { buildRevision: string }) => g.buildRevision === "queued")
+        .intervals.queueWaitMs;
     expect(await queuedStats()).toMatchObject({ count: 0, open: 1, absent: 0 });
     queued.finish("cancelled");
     expect(await queuedStats()).toMatchObject({ count: 0, open: 1, absent: 0 });
     expect(legacy.intervals.queueWaitMs).toMatchObject({ count: 0, open: 0, absent: 1 });
     for (let i = 0; i < 205; i++) {
       const id = "ithaca-window-" + i;
-      store.writeLifecycle({ ...record, turnId: id, lifecycleId: "lifecycle:" + id, acceptedAt: 20 + i, buildRevision: "c" });
+      store.writeLifecycle({
+        ...record,
+        turnId: id,
+        lifecycleId: "lifecycle:" + id,
+        acceptedAt: 20 + i,
+        buildRevision: "c",
+      });
     }
-    expect((await read("?limit=1000")).groups.map((g: { turns: number }) => g.turns)).toEqual([200]);
+    expect((await read("?limit=1000")).groups.map((g: { turns: number }) => g.turns)).toEqual([
+      200,
+    ]);
     expect(JSON.stringify(result)).not.toMatch(/private-turn|private-session|principal-a|voyage-/);
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 });

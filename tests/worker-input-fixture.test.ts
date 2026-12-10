@@ -11,8 +11,19 @@ test("the fixture marks its copied startup view ready before the backend starts,
     mkdirSync(join(brain, "notes"), { recursive: true });
     writeFileSync(join(brain, "notes", "harbour.md"), "Odysseus reaches Ithaca on 2026-07-12.\n");
     const order: string[] = [];
-    const backend = { async startTurn(request: StartTurnRequest) { order.push(request.workerStartupView ? "backend_start_with_view" : "backend_start"); } } as unknown as AgentBackend;
-    await startFixtureTurn(backend, brain, {} as StartTurnRequest, { viewReady: () => order.push("view_ready") });
-    expect(order, "PI_STARTUP_PROBE_CLOCK_STARTS_AFTER_THE_COPIED_VIEW").toEqual(["view_ready", "backend_start_with_view"]);
-  } finally { rmSync(join(brain, ".."), { recursive: true, force: true }); }
+    const backend = {
+      async startTurn(request: StartTurnRequest) {
+        order.push(request.workerStartupView ? "backend_start_with_view" : "backend_start");
+      },
+    } as unknown as AgentBackend;
+    await startFixtureTurn(backend, brain, {} as StartTurnRequest, {
+      viewReady: () => order.push("view_ready"),
+    });
+    expect(order, "PI_STARTUP_PROBE_CLOCK_STARTS_AFTER_THE_COPIED_VIEW").toEqual([
+      "view_ready",
+      "backend_start_with_view",
+    ]);
+  } finally {
+    rmSync(join(brain, ".."), { recursive: true, force: true });
+  }
 });

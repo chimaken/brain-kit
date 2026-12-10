@@ -14,7 +14,7 @@ import { useRef } from "react";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 
 import { useTrackerSeen } from "../../src/hooks/use-tracker-seen.js";
-import { BrainUiProvider } from "../../src/root-context.js";
+import { BrainUiProvider, useRootStore } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 
 const A = "odysseus-sirens";
@@ -30,11 +30,15 @@ afterEach(() => {
 });
 afterAll(unregisterTrackerSeenDom);
 
-const frame = (r: BrainUiRoot, msg: Record<string, unknown>) => r.connection.handleServerMessage(msg as unknown as ServerMessage);
+const frame = (r: BrainUiRoot, msg: Record<string, unknown>) =>
+  r.connection.handleServerMessage(msg as unknown as ServerMessage);
 
 /** Session A in view, running turn-1, with a tracker left behind by a visit to B. */
 function trackedAndRunning(): BrainUiRoot {
-  const r = createBrainUiRoot({ storage: null, request: async () => Response.json({ error: "not found" }, { status: 404 }) });
+  const r = createBrainUiRoot({
+    storage: null,
+    request: async () => Response.json({ error: "not found" }, { status: 404 }),
+  });
   roots.push(r);
   r.stores.connection.setState({ wsStatus: "connected" });
   frame(r, { type: "server_hello", protocolRev: 5, principalKey: "pk-ithaca", capabilities: {} });
@@ -53,12 +57,24 @@ function trackedAndRunning(): BrainUiRoot {
 }
 
 const endTurn = (r: BrainUiRoot) =>
-  frame(r, { type: "result", sessionId: A, turnId: "turn-1", outcome: "success", durationMs: 1, numTurns: 1, isError: false });
+  frame(r, {
+    type: "result",
+    sessionId: A,
+    turnId: "turn-1",
+    outcome: "success",
+    durationMs: 1,
+    numTurns: 1,
+    isError: false,
+  });
 const seen = (r: BrainUiRoot) => r.stores.trackers.getState().records[A]?.seen ?? null;
 
 /** Puts the transcript's own geometry at the bottom of a scrolled transcript. */
 function atBottom(el: HTMLElement): void {
-  for (const [name, value] of [["clientHeight", 400], ["scrollHeight", 1000], ["scrollTop", 600]] as const) {
+  for (const [name, value] of [
+    ["clientHeight", 400],
+    ["scrollHeight", 1000],
+    ["scrollTop", 600],
+  ] as const) {
     Object.defineProperty(el, name, { configurable: true, value });
   }
 }
@@ -67,7 +83,10 @@ function atBottom(el: HTMLElement): void {
 function standIn(name: "MutationObserver", value: unknown): void {
   const original = Object.getOwnPropertyDescriptor(globalThis, name);
   Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-  restores.push(() => { if (original) Object.defineProperty(globalThis, name, original); else Reflect.deleteProperty(globalThis, name); });
+  restores.push(() => {
+    if (original) Object.defineProperty(globalThis, name, original);
+    else Reflect.deleteProperty(globalThis, name);
+  });
 }
 
 function countingObservers() {
@@ -92,10 +111,17 @@ function modalQueries() {
   const original = Object.getOwnPropertyDescriptor(document, "querySelector");
   const real = document.querySelector.bind(document);
   Object.defineProperty(document, "querySelector", {
-    configurable: true, writable: true,
-    value: (selector: string) => { if (selector === MODAL) calls.push(selector); return real(selector); },
+    configurable: true,
+    writable: true,
+    value: (selector: string) => {
+      if (selector === MODAL) calls.push(selector);
+      return real(selector);
+    },
   });
-  restores.push(() => { if (original) Object.defineProperty(document, "querySelector", original); else Reflect.deleteProperty(document, "querySelector"); });
+  restores.push(() => {
+    if (original) Object.defineProperty(document, "querySelector", original);
+    else Reflect.deleteProperty(document, "querySelector");
+  });
   return calls;
 }
 
@@ -111,8 +137,17 @@ describe("useTrackerSeen while an answer streams", () => {
     const observers = countingObservers();
     const queries = modalQueries();
     const N = 20;
-    const view = render(<BrainUiProvider root={r}><Transcript tick={0} /></BrainUiProvider>);
-    for (let i = 1; i <= N; i++) view.rerender(<BrainUiProvider root={r}><Transcript tick={i} /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={r}>
+        <Transcript tick={0} />
+      </BrainUiProvider>,
+    );
+    for (let i = 1; i <= N; i++)
+      view.rerender(
+        <BrainUiProvider root={r}>
+          <Transcript tick={i} />
+        </BrainUiProvider>,
+      );
     expect(queries).toEqual([]);
     expect(observers.constructed).toBe(1);
 
@@ -126,7 +161,11 @@ describe("useTrackerSeen while an answer streams", () => {
     expect(queries.length).toBeGreaterThan(0);
     expect(seen(r)).toBeNull();
     modal.remove();
-    view.rerender(<BrainUiProvider root={r}><Transcript tick={N + 1} /></BrainUiProvider>);
+    view.rerender(
+      <BrainUiProvider root={r}>
+        <Transcript tick={N + 1} />
+      </BrainUiProvider>,
+    );
     expect(seen(r)).not.toBeNull();
 
     view.unmount();
@@ -135,13 +174,64 @@ describe("useTrackerSeen while an answer streams", () => {
 
   test("a transcript that mounts after the hook still hears its scroll", () => {
     const r = trackedAndRunning();
-    const view = render(<BrainUiProvider root={r}><Transcript show={false} /></BrainUiProvider>);
-    view.rerender(<BrainUiProvider root={r}><Transcript show /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={r}>
+        <Transcript show={false} />
+      </BrainUiProvider>,
+    );
+    view.rerender(
+      <BrainUiProvider root={r}>
+        <Transcript show />
+      </BrainUiProvider>,
+    );
     act(() => endTurn(r));
     expect(seen(r)).toBeNull();
     const el = view.getByTestId("transcript");
     atBottom(el);
-    act(() => { el.dispatchEvent(new Event("scroll")); });
+    act(() => {
+      el.dispatchEvent(new Event("scroll"));
+    });
+    expect(seen(r)).not.toBeNull();
+  });
+
+  test("the transcript element is followed without a render of its own, and each streamed token costs one render (#5265)", () => {
+    const r = trackedAndRunning();
+    let renders = 0;
+    function Streaming({ show }: { show: boolean }) {
+      renders++;
+      const ref = useRef<HTMLDivElement>(null);
+      // The page re-renders on every token, as Chat's transcript does.
+      useRootStore("chat", (s) => s.buffers[A]?.messages.at(-1)?.content);
+      useTrackerSeen(ref, false);
+      return show ? <div data-testid="transcript" ref={ref} /> : <p>Nothing yet</p>;
+    }
+    const view = render(
+      <BrainUiProvider root={r}>
+        <Streaming show={false} />
+      </BrainUiProvider>,
+    );
+    expect(renders).toBe(1);
+    view.rerender(
+      <BrainUiProvider root={r}>
+        <Streaming show />
+      </BrainUiProvider>,
+    );
+    expect(renders, "A_MOUNTING_TRANSCRIPT_COSTS_NO_SECOND_RENDER").toBe(2);
+    const N = 10;
+    for (let i = 0; i < N; i++) {
+      act(() => {
+        frame(r, { type: "text_delta", sessionId: A, turnId: "turn-1", text: ` oar ${i}` });
+        r.connection.flushChatDeltas();
+      });
+    }
+    expect(renders, "ONE_RENDER_PER_TOKEN").toBe(2 + N);
+    // The listener still followed the element there.
+    const el = view.getByTestId("transcript");
+    act(() => endTurn(r));
+    atBottom(el);
+    act(() => {
+      el.dispatchEvent(new Event("scroll"));
+    });
     expect(seen(r)).not.toBeNull();
   });
 });

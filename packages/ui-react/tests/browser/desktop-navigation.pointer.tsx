@@ -24,7 +24,9 @@ import { useUIStore } from "../../src/stores/ui-store.js";
 import type { DestinationPanel } from "../../src/stores/ui-state.js";
 
 declare module "vitest" {
-  interface ProvidedContext { railPointer: "fine" | "coarse" | "mixed"; }
+  interface ProvidedContext {
+    railPointer: "fine" | "coarse" | "mixed";
+  }
 }
 
 class FixtureSocket {
@@ -34,7 +36,9 @@ class FixtureSocket {
   onclose = null;
   onerror = null;
   send() {}
-  close() { this.readyState = 3; }
+  close() {
+    this.readyState = 3;
+  }
 }
 
 /** The real pages, for tests that assert a panel is drawn: Chat, Graph and
@@ -62,9 +66,19 @@ const originalTheme = document.documentElement.dataset.theme;
 
 beforeEach(() => {
   vi.stubGlobal("WebSocket", FixtureSocket);
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-    entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [],
-  })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        entries: [],
+        providers: [],
+        backends: {},
+        slugs: {},
+        models: [],
+        sessions: [],
+      }),
+    ),
+  );
 });
 
 afterEach(async () => {
@@ -94,7 +108,13 @@ function pointerScene() {
   return mode;
 }
 
-async function mount(width: number, height: number, theme: "dark" | "light", connected = false, pages = false) {
+async function mount(
+  width: number,
+  height: number,
+  theme: "dark" | "light",
+  connected = false,
+  pages = false,
+) {
   await page.viewport(width, height);
   const previous = await commands.formViewport(width, height);
   outerViewport ??= previous;
@@ -107,11 +127,13 @@ async function mount(width: number, height: number, theme: "dark" | "light", con
   ui.stores.ui.setState({ theme });
   if (connected) ui.stores.connection.setState({ wsStatus: "connected" } as never);
   renderer = createRoot(host);
-  flushSync(() => renderer!.render(
-    <BrainUiProvider root={ui}>
-      <AppShell>{pages ? <Pages /> : <div>Odysseus’s voyage</div>}</AppShell>
-    </BrainUiProvider>,
-  ));
+  flushSync(() =>
+    renderer!.render(
+      <BrainUiProvider root={ui}>
+        <AppShell>{pages ? <Pages /> : <div>Odysseus’s voyage</div>}</AppShell>
+      </BrainUiProvider>,
+    ),
+  );
   await document.fonts.ready;
   expect(document.documentElement.dataset.theme, "theme applied").toBe(theme);
   const rail = host.querySelector<HTMLElement>('nav[aria-label="Primary"].tablet\\:flex')!;
@@ -150,13 +172,21 @@ function reach(els: HTMLElement[], coarse: boolean) {
     if (coarse) {
       expect(r.height, `44px target height: ${name}`).toBeGreaterThanOrEqual(44);
       expect(r.width, `44px target width: ${name}`).toBeGreaterThanOrEqual(44);
-      for (const x of [r.left + 0.5, r.right - 0.5]) for (const y of [r.top + 0.5, r.bottom - 0.5]) {
-        expect(document.elementFromPoint(x, y)?.closest('button, [role="tab"]'), `corner hit: ${name} at ${x},${y}`).toBe(el);
-      }
+      for (const x of [r.left + 0.5, r.right - 0.5])
+        for (const y of [r.top + 0.5, r.bottom - 0.5]) {
+          expect(
+            document.elementFromPoint(x, y)?.closest('button, [role="tab"]'),
+            `corner hit: ${name} at ${x},${y}`,
+          ).toBe(el);
+        }
     } else {
       expect(r.height, `fine target height: ${name}`).toBeGreaterThanOrEqual(36);
-      const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      expect(document.elementFromPoint(x, y)?.closest('button, [role="tab"]'), `centre hit: ${name} at ${x},${y}`).toBe(el);
+      const x = r.left + r.width / 2,
+        y = r.top + r.height / 2;
+      expect(
+        document.elementFromPoint(x, y)?.closest('button, [role="tab"]'),
+        `centre hit: ${name} at ${x},${y}`,
+      ).toBe(el);
     }
   }
 }
@@ -177,14 +207,22 @@ const PANELS = [
  * does not mount the panel draws nothing, so this is false for it (#1074).
  */
 function shown(title: string) {
-  const named = [...host!.querySelectorAll<HTMLElement>(`section[aria-label="${title}"], [role="dialog"][aria-label="${title}"]`)];
+  const named = [
+    ...host!.querySelectorAll<HTMLElement>(
+      `section[aria-label="${title}"], [role="dialog"][aria-label="${title}"]`,
+    ),
+  ];
   const drawers = [...host!.querySelectorAll<HTMLElement>("h2")]
     .filter((h) => h.textContent === title)
     .map((h) => h.parentElement!.parentElement!);
   return [...named, ...drawers].some((box) => {
     const r = box.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0 || r.left < -0.5 || r.right > innerWidth + 0.5) return false;
-    const hit = document.elementFromPoint((r.left + r.right) / 2, r.top + Math.min(r.height / 2, 32));
+    if (r.width === 0 || r.height === 0 || r.left < -0.5 || r.right > innerWidth + 0.5)
+      return false;
+    const hit = document.elementFromPoint(
+      (r.left + r.right) / 2,
+      r.top + Math.min(r.height / 2, 32),
+    );
     return hit !== null && box.contains(hit);
   });
 }
@@ -209,7 +247,11 @@ function lands(title: string, width: number) {
  * a panel or backdrop drawn over the rail. */
 function reachable(tab: HTMLElement) {
   const r = tab.getBoundingClientRect();
-  return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[role="tab"]') === tab;
+  return (
+    document
+      .elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      ?.closest('[role="tab"]') === tab
+  );
 }
 
 /** Whether destination `name` is what the screen shows: a panel's drawer or
@@ -219,11 +261,15 @@ function drawn(name: string) {
   // From 1280 Sessions is the pane beside the transcript (D52 §8): Chat is
   // still what the screen shows while it is drawn.
   if (PANELS.some(([t]) => shown(t) && !(t === "Sessions" && pane()))) return false;
-  const surface = host!.querySelector<HTMLElement>(name === "Chat" ? "textarea" : '[aria-label="Actions queue"]');
+  const surface = host!.querySelector<HTMLElement>(
+    name === "Chat" ? "textarea" : '[aria-label="Actions queue"]',
+  );
   if (!surface) return false;
   const r = surface.getBoundingClientRect();
   if (r.width === 0 || r.height === 0) return false;
-  return surface.contains(document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 16)));
+  return surface.contains(
+    document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 16)),
+  );
 }
 
 /** Waits out every running entrance or exit, so a press cannot land on a
@@ -242,8 +288,15 @@ for (const theme of ["dark", "light"] as const) {
         const { rail, ui } = await mount(width, 640, theme);
         expect(rail.getClientRects().length, "rail hidden on a phone").toBe(0);
         ui.stores.ui.getState().setPaletteOpen(true);
-        await expect.poll(() => ui.stores.ui.getState().paletteOpen, { message: "phone guard clears even a programmatic opening" }).toBe(false);
-        expect(host!.querySelector('[data-palette]'), "no hidden modal palette below 480").toBeNull();
+        await expect
+          .poll(() => ui.stores.ui.getState().paletteOpen, {
+            message: "phone guard clears even a programmatic opening",
+          })
+          .toBe(false);
+        expect(
+          host!.querySelector("[data-palette]"),
+          "no hidden modal palette below 480",
+        ).toBeNull();
       });
     }
   }
@@ -251,20 +304,31 @@ for (const theme of ["dark", "light"] as const) {
   if (railMode !== "mixed") {
     test(`a short viewport keeps All commands pinned and operable: ${theme}`, async () => {
       const mode = pointerScene();
-      expect(matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion premise").toBe(true);
+      expect(matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion premise").toBe(
+        true,
+      );
       const { rail } = await mount(900, 360, theme);
       const { acts, all } = parts(rail);
       const a = all!.getBoundingClientRect();
       expect(a.bottom, "All commands inside the viewport").toBeLessThanOrEqual(innerHeight);
-      expect(document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2)?.closest("button")).toBe(all);
+      expect(
+        document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2)?.closest("button"),
+      ).toBe(all);
       // The middle scrolls to the last act rather than pushing the footer out.
       acts[0]!.focus();
       await userEvent.keyboard("{End}");
       const last = acts[acts.length - 1]!;
       expect(document.activeElement).toBe(last);
-      expect(last.getBoundingClientRect().bottom, "the last act is scrolled into view").toBeLessThanOrEqual(a.top);
+      expect(
+        last.getBoundingClientRect().bottom,
+        "the last act is scrolled into view",
+      ).toBeLessThanOrEqual(a.top);
       await press(all!, mode);
-      await expect.poll(() => host!.querySelector('[role="dialog"][aria-label="Command palette"]'), { message: "opens when short" }).not.toBeNull();
+      await expect
+        .poll(() => host!.querySelector('[role="dialog"][aria-label="Command palette"]'), {
+          message: "opens when short",
+        })
+        .not.toBeNull();
     });
   }
 
@@ -277,18 +341,25 @@ for (const theme of ["dark", "light"] as const) {
       expect(getComputedStyle(rail).display).toBe("flex");
       const { tabs, acts, all } = parts(rail);
       // Names first: D52's five, in rail order.
-      expect(tabs.map((t) => t.getAttribute("aria-label") ?? t.textContent!.replace(/⌘\d$/, ""))).toEqual(DESTINATIONS);
+      expect(
+        tabs.map((t) => t.getAttribute("aria-label") ?? t.textContent!.replace(/⌘\d$/, "")),
+      ).toEqual(DESTINATIONS);
       // Printed chords follow the pointer (D36 addendum); collapsed prints none.
       for (let i = 0; i < tabs.length; i++) {
-        if (expanded && mode !== "coarse") expect(tabs[i]!.textContent, `printed chord: ${DESTINATIONS[i]}`).toBe(`${DESTINATIONS[i]}⌘${i + 1}`);
+        if (expanded && mode !== "coarse")
+          expect(tabs[i]!.textContent, `printed chord: ${DESTINATIONS[i]}`).toBe(
+            `${DESTINATIONS[i]}⌘${i + 1}`,
+          );
         else expect(tabs[i]!.textContent).not.toMatch(/⌘/);
       }
       // Disconnected: expanded, the briefing prints its reason at rest and no
       // cost, being keyless (#1391); collapsed, it is not drawn and All
       // commands reaches it.
-      expect(acts.map((a) => a.getAttribute("aria-label"))).toEqual(expanded
-        ? ["Search the brain", "Add a note", "Daily briefing, unavailable: needs the host"]
-        : ["Search the brain", "Add a note"]);
+      expect(acts.map((a) => a.getAttribute("aria-label"))).toEqual(
+        expanded
+          ? ["Search the brain", "Add a note", "Daily briefing, unavailable: needs the host"]
+          : ["Search the brain", "Add a note"],
+      );
       if (expanded) {
         expect(acts[2]!.getAttribute("aria-disabled")).toBe("true");
         expect(acts[2]!.textContent).toBe("Daily briefingneeds the host");
@@ -298,7 +369,9 @@ for (const theme of ["dark", "light"] as const) {
       if (!expanded) expect(all!.getAttribute("aria-label")).toBe("All commands");
       else expect(all!.textContent!.replace("⌘K", "")).toBe("All commands");
       reach([...tabs, ...acts, all!], coarse);
-      expect(document.documentElement.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(innerWidth);
+      expect(document.documentElement.scrollWidth, "no horizontal overflow").toBeLessThanOrEqual(
+        innerWidth,
+      );
 
       // Three stops: the destinations, the acts, All commands. Then out.
       (document.activeElement as HTMLElement | null)?.blur();
@@ -310,25 +383,40 @@ for (const theme of ["dark", "light"] as const) {
       expect(document.activeElement, "stop 3: All commands").toBe(all);
       await userEvent.tab();
       expect(rail.contains(document.activeElement), "the fourth Tab leaves the rail").toBe(false);
-      if (width === 900 && mode === "mixed") await page.screenshot({ element: rail, path: `../../../../.vitest-attachments/desktop-navigation/${theme}-${width}.png` });
+      if (width === 900 && mode === "mixed")
+        await page.screenshot({
+          element: rail,
+          path: `../../../../.vitest-attachments/desktop-navigation/${theme}-${width}.png`,
+        });
     });
 
     test(`All commands by pointer and keyboard opens the palette, focus returns: ${theme}, ${width}`, async () => {
       const mode = pointerScene();
       const { rail, ui } = await mount(width, 720, theme);
       const { all } = parts(rail);
-      const dialog = () => host!.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]');
+      const dialog = () =>
+        host!.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]');
 
       await press(all!, mode);
       await expect.poll(dialog, { message: "pointer opens the palette" }).not.toBeNull();
       const input = dialog()!.querySelector("input")!;
-      await expect.poll(() => document.activeElement, { message: "focus enters the query" }).toBe(input);
-      const names = [...dialog()!.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.textContent!.replace("⏎", ""));
+      await expect
+        .poll(() => document.activeElement, { message: "focus enters the query" })
+        .toBe(input);
+      const names = [...dialog()!.querySelectorAll<HTMLElement>('[role="option"]')].map((o) =>
+        o.textContent!.replace("⏎", ""),
+      );
       const fine = mode !== "coarse";
       expect(names.slice(0, 8), "Jump to, remapped, with Storage and Graph keyless").toEqual([
-        ...DESTINATIONS.map((d, i) => (fine ? `${d}⌘${i + 1}` : d)), "Storage", "Graph", "New chat",
+        ...DESTINATIONS.map((d, i) => (fine ? `${d}⌘${i + 1}` : d)),
+        "Storage",
+        "Graph",
+        "New chat",
       ]);
-      expect(names.filter((n) => n.startsWith("Sessions")), "Sessions once").toHaveLength(1);
+      expect(
+        names.filter((n) => n.startsWith("Sessions")),
+        "Sessions once",
+      ).toHaveLength(1);
       await userEvent.keyboard("{Escape}");
       expect(dialog(), "esc closes").toBeNull();
       expect(document.activeElement, "esc returns focus to All commands").toBe(all);
@@ -338,6 +426,15 @@ for (const theme of ["dark", "light"] as const) {
       await expect.poll(dialog, { message: "Enter opens" }).not.toBeNull();
       await userEvent.keyboard("{Escape}");
       expect(document.activeElement).toBe(all);
+      // Space activates a native button on keyup, and only while it is still
+      // :active. A tap leaves its own :active on the button and every ancestor
+      // until the next hover update or Chromium's ~150 ms tap interval ends it,
+      // and that release clears a held Space's :active too. Under load the
+      // release can land between Space's keydown and keyup (#5225), so Space
+      // waits until the pointer's press has ended.
+      await expect
+        .poll(() => document.querySelector(":active"), { message: "the pointer's press has ended" })
+        .toBeNull();
       await userEvent.keyboard(" ");
       await expect.poll(dialog, { message: "space opens" }).not.toBeNull();
       await userEvent.keyboard("{Escape}");
@@ -371,7 +468,8 @@ for (const theme of ["dark", "light"] as const) {
         pointerScene();
         const { rail, ui } = await mount(width, 720, theme);
         const state = () => ui.stores.ui.getState();
-        const amber = () => parts(rail).tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
+        const amber = () =>
+          parts(rail).tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
         document.body.focus();
         await userEvent.keyboard("{Meta>}3{/Meta}");
         expect(state().activeView, "⌘3 is Actions").toBe("activity");
@@ -406,7 +504,9 @@ for (const theme of ["dark", "light"] as const) {
           // The same chord again, on the panel already open.
           await userEvent.keyboard(`{Meta>}${n}{/Meta}`);
           expect(state()[flag], `⌘${n} again: ${title} stays open`).toBe(to.flag);
-          await expect.poll(() => shown(title), { message: `⌘${n} again: ${title} still drawn` }).toBe(true);
+          await expect
+            .poll(() => shown(title), { message: `⌘${n} again: ${title} still drawn` })
+            .toBe(true);
           // The rail row. Every panel, drawer or pane, stops beside the rail
           // (#1075), so it is pressable at every rail width.
           await settled();
@@ -415,11 +515,20 @@ for (const theme of ["dark", "light"] as const) {
           railPresses++;
           await press(tab, mode);
           expect(state()[flag], `rail ${title} again: ${title} stays open`).toBe(to.flag);
-          await expect.poll(() => shown(title), { message: `rail ${title} again: still drawn` }).toBe(true);
-          expect(parts(rail).tabs[to.amber]!.getAttribute("aria-selected"), `rail ${title} again: the amber row`).toBe("true");
+          await expect
+            .poll(() => shown(title), { message: `rail ${title} again: still drawn` })
+            .toBe(true);
+          expect(
+            parts(rail).tabs[to.amber]!.getAttribute("aria-selected"),
+            `rail ${title} again: the amber row`,
+          ).toBe("true");
           if (!to.flag) {
             // The pane is Sessions here: focus moved into it, and Chat stays the destination.
-            await expect.poll(() => pane()?.contains(document.activeElement) ?? false, { message: "focus is in the Sessions pane" }).toBe(true);
+            await expect
+              .poll(() => pane()?.contains(document.activeElement) ?? false, {
+                message: "focus is in the Sessions pane",
+              })
+              .toBe(true);
             expect(state().activeView).toBe("chat");
           }
         }
@@ -433,61 +542,104 @@ for (const theme of ["dark", "light"] as const) {
           for (const [i, target] of DESTINATIONS.entries()) {
             ui.stores.ui.getState().setActiveView("chat");
             ui.stores.ui.getState().openPanel(title.toLowerCase() as DestinationPanel);
-            await expect.poll(() => shown(title), { message: `${title} drawn before ${target}` }).toBe(true);
+            await expect
+              .poll(() => shown(title), { message: `${title} drawn before ${target}` })
+              .toBe(true);
             await settled();
             // Every rail tab, not only the target: a backdrop or drawer over
             // the rail fails here, before any press is spent.
             reach(parts(rail).tabs, mode !== "fine");
             await press(parts(rail).tabs[i]!, mode);
-            await expect.poll(() => drawn(target), { message: `${target} drawn after one press with ${title} open` }).toBe(true);
-            expect(parts(rail).tabs[lands(target, width).amber]!.getAttribute("aria-selected"), `${target}: the amber row`).toBe("true");
+            await expect
+              .poll(() => drawn(target), {
+                message: `${target} drawn after one press with ${title} open`,
+              })
+              .toBe(true);
+            expect(
+              parts(rail).tabs[lands(target, width).amber]!.getAttribute("aria-selected"),
+              `${target}: the amber row`,
+            ).toBe("true");
           }
         });
       }
 
-      for (const start of ["activity", "graph"] as const) for (const [title, n, flag] of PANELS) {
-        test(`one rail ${title} activation from ${start} draws it (D52 N1): ${theme}, ${width}`, async () => {
-          const mode = pointerScene();
-          const { rail, ui } = await mount(width, 720, theme, false, true);
-          ui.stores.ui.getState().setActiveView(start);
-          await expect.poll(() => PANELS.some(([t]) => shown(t)), { message: `${start} starts with no panel` }).toBe(false);
-          const tab = parts(rail).tabs[n - 1]!;
-          expect(reachable(tab), `rail ${title} reachable from ${start}`).toBe(true);
-          await press(tab, mode);
-          const to = lands(title, width);
-          expect((ui.stores.ui.getState() as unknown as Record<string, unknown>)[flag], `${title} flag from ${start}`).toBe(to.flag);
-          await expect.poll(() => shown(title), { message: `${title} visible from ${start}` }).toBe(true);
-          expect(parts(rail).tabs[to.amber]!.getAttribute("aria-selected"), `${title}: the amber row`).toBe("true");
-          // From 1280: Chat opens with the pane focused (D52 §2).
-          if (!to.flag) await expect.poll(() => pane()?.contains(document.activeElement) ?? false, { message: "focus is in the Sessions pane" }).toBe(true);
-        });
-      }
+      for (const start of ["activity", "graph"] as const)
+        for (const [title, n, flag] of PANELS) {
+          test(`one rail ${title} activation from ${start} draws it (D52 N1): ${theme}, ${width}`, async () => {
+            const mode = pointerScene();
+            const { rail, ui } = await mount(width, 720, theme, false, true);
+            ui.stores.ui.getState().setActiveView(start);
+            await expect
+              .poll(() => PANELS.some(([t]) => shown(t)), {
+                message: `${start} starts with no panel`,
+              })
+              .toBe(false);
+            const tab = parts(rail).tabs[n - 1]!;
+            expect(reachable(tab), `rail ${title} reachable from ${start}`).toBe(true);
+            await press(tab, mode);
+            const to = lands(title, width);
+            expect(
+              (ui.stores.ui.getState() as unknown as Record<string, unknown>)[flag],
+              `${title} flag from ${start}`,
+            ).toBe(to.flag);
+            await expect
+              .poll(() => shown(title), { message: `${title} visible from ${start}` })
+              .toBe(true);
+            expect(
+              parts(rail).tabs[to.amber]!.getAttribute("aria-selected"),
+              `${title}: the amber row`,
+            ).toBe("true");
+            // From 1280: Chat opens with the pane focused (D52 §2).
+            if (!to.flag)
+              await expect
+                .poll(() => pane()?.contains(document.activeElement) ?? false, {
+                  message: "focus is in the Sessions pane",
+                })
+                .toBe(true);
+          });
+        }
 
       test(`acts run the palette's handlers, mid-turn too, and the briefing says why: ${theme}, ${width}`, async () => {
         const mode = pointerScene();
         const { rail, ui } = await mount(width, 720, theme, true);
         ui.stores.ui.getState().setActiveView("activity");
         ui.stores.chat.getState().startAssistantMessage(null);
-        await expect.poll(() => parts(rail).acts[0]?.getAttribute("aria-label")).toBe("Search the brain");
+        await expect
+          .poll(() => parts(rail).acts[0]?.getAttribute("aria-label"))
+          .toBe("Search the brain");
         const { acts } = parts(rail);
         if (expanded) {
-          expect(acts[2]!.getAttribute("aria-label")).toBe("Daily briefing, unavailable: a turn is running");
+          expect(acts[2]!.getAttribute("aria-label")).toBe(
+            "Daily briefing, unavailable: a turn is running",
+          );
           await press(acts[2]!, mode);
-          expect(ui.stores.ui.getState().whatsupPanelOpen, "a disabled briefing runs nothing").toBe(false);
+          expect(ui.stores.ui.getState().whatsupPanelOpen, "a disabled briefing runs nothing").toBe(
+            false,
+          );
           expect(ui.stores.ui.getState().activeView).toBe("activity");
         }
         // Search is REST: a running turn does not stop it, and it lands in Chat.
         await press(acts[0]!, mode);
-        await expect.poll(() => ui.stores.ui.getState().searchPanelOpen, { message: "Search opens mid-turn" }).toBe(true);
+        await expect
+          .poll(() => ui.stores.ui.getState().searchPanelOpen, { message: "Search opens mid-turn" })
+          .toBe(true);
         expect(ui.stores.ui.getState().activeView).toBe("chat");
         ui.stores.ui.getState().setActiveView("activity");
         await press(parts(rail).acts[1]!, mode);
-        await expect.poll(() => ui.stores.ui.getState().addPanelOpen, { message: "Add opens mid-turn" }).toBe(true);
+        await expect
+          .poll(() => ui.stores.ui.getState().addPanelOpen, { message: "Add opens mid-turn" })
+          .toBe(true);
         ui.stores.chat.getState().finishAssistantMessage(null);
         if (expanded) {
-          await expect.poll(() => parts(rail).acts[2]!.getAttribute("aria-label")).toBe("Daily briefing");
+          await expect
+            .poll(() => parts(rail).acts[2]!.getAttribute("aria-label"))
+            .toBe("Daily briefing");
           await press(parts(rail).acts[2]!, mode);
-          await expect.poll(() => ui.stores.ui.getState().whatsupPanelOpen, { message: "a quiet host runs the briefing" }).toBe(true);
+          await expect
+            .poll(() => ui.stores.ui.getState().whatsupPanelOpen, {
+              message: "a quiet host runs the briefing",
+            })
+            .toBe(true);
         }
       });
     }

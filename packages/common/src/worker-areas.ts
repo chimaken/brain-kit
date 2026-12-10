@@ -29,7 +29,8 @@ export const BRAIN_WORKSPACES_DIR = "workspaces";
 export const TURN_TEMP_PLACES = "`$BRAIN_WORKER_SCRATCH`, `/tmp` and the per-turn XDG directories";
 
 /** Turn temp is never linked: the reader cannot open it, and it is gone at turn end. */
-export const TURN_TEMP_RULE = "It is deleted when the turn ends: use it for intermediate work only, and never link to a file there.";
+export const TURN_TEMP_RULE =
+  "It is deleted when the turn ends: use it for intermediate work only, and never link to a file there.";
 
 /** The turn-temp rule with the places it covers. */
 export function turnTempRule(places: string = TURN_TEMP_PLACES): string {
@@ -48,6 +49,8 @@ export const READ_ONLY_BRAIN_RULE =
   "The brain is read-only here: change it through `write_file`, `edit_file` and the curated brain tools.";
 
 /** Inspection never writes source, including installs/builds (#4295, #4298). */
-export const WORKSPACES_READ_ONLY_REASON = "inspect mode; enable this session’s code-changes switch or request a managed worktree to write, install or build";
+export const WORKSPACES_READ_ONLY_REASON =
+  "inspect mode; enable this session’s code-changes switch or request a managed worktree to write, install or build";
 /** Conditional tool-result advice; it deliberately makes no path attribution. */
-export const WORKSPACES_WRITE_REFUSAL = "If this write was under workspaces/, the checkout is read-only in this turn: switch on code changes for this session (applies from the next message) or use a managed worktree.";
+export const WORKSPACES_WRITE_REFUSAL =
+  "If this write was under workspaces/, the checkout is read-only in this turn: switch on code changes for this session (applies from the next message) or use a managed worktree.";

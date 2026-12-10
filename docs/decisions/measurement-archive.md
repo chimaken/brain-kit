@@ -55,7 +55,8 @@ changing commit. It keeps the source commit a measurement recorded about itself
 created in.
 [`SHA256SUMS`](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/SHA256SUMS)
 checks the bytes with `sha256sum -c`. The archive content passed
-`scripts/check-leakage.ts` before it was committed.
+[the leakage check](https://github.com/schlessera/brain-kit/blob/9adc62e70b4f5eac9b5e3ef779552cd1858a6bd2/scripts/check-leakage.ts)
+before it was committed.
 
 When something else is archived later, add it as a new commit on top of the
 branch. Never rebase, squash or force-push the branch: every cited commit must
@@ -115,7 +116,7 @@ a date.
 
 - **Path:** `scripts/fixtures/turn-surface-live-2026-10-07/` (9 files)
 - **Role:** historical output (live receipts, frozen run inputs, reviews and recomputed summary).
-- **Consumers before removal:** Linked from `docs/decisions/turn-surface-routing.md`, whose reproduction passes `results.json` and `token-budget.json` to `scripts/measure-turn-surface-report.ts` by argument. No test, CI or default-path reader: `scripts/check-turn-surface-live-offline.ts` writes its own manifest, catalogue and review into a scratch directory.
+- **Consumers before removal:** Linked from `docs/decisions/turn-surface-routing.md`, whose reproduction passes `results.json` and `token-budget.json` to `scripts/measure/measure-turn-surface-report.ts` by argument. No test, CI or default-path reader: `scripts/measure/check-turn-surface-live-offline.ts` writes its own manifest, catalogue and review into a scratch directory.
 - **Disposition:** archived.
 - **Measured source:** `380ad6eaf2f05807e15a67410cae64daaba7be5b` (manifest.json, results.json and summary.json sourceCommit); `e8504586a152a8e2a2090accb132841f96a877aa` (protocol.json and review-input.json baselineSource.commit; not present in this repository's object store). **Introduced by:** `5ebbcd6ca443`.
 - **Files:** [manifest.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/manifest.json), [native-catalogue.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/native-catalogue.json), [protocol.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/protocol.json), [results.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/results.json), [review-input.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/review-input.json), [review.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/review.json), [reviews.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/reviews.json), [summary.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/summary.json), [token-budget.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-live-2026-10-07/token-budget.json)
@@ -124,7 +125,7 @@ a date.
 
 - **Path:** `scripts/fixtures/turn-surface-mechanics.json`
 - **Role:** historical output (keyless scripted mechanics; no test compares against it).
-- **Consumers before removal:** Linked from `docs/investigations/turn-surface-routing-investigation.md`. Output of `scripts/measure-turn-surface-keyless.ts` (stdout); no test or script compares against it.
+- **Consumers before removal:** Linked from `docs/investigations/turn-surface-routing-investigation.md`. Output of `scripts/measure/measure-turn-surface-keyless.ts` (stdout); no test or script compares against it.
 - **Disposition:** archived.
 - **Measured source:** `91995dcf1bbf0dbbc3aa7b0f3b2fda6a07c63e6a` (docs/investigations/turn-surface-routing-investigation.md (source inspected at)). **Introduced by:** `fec692bbd541`.
 - **Files:** [scripts/fixtures/turn-surface-mechanics.json](https://github.com/schlessera/brain-kit/blob/48227b09076b350d70d9d20b8492ffcfb5b95771/scripts/fixtures/turn-surface-mechanics.json)
@@ -262,12 +263,12 @@ the reason it stays.
 | --- | --- | --- | --- |
 | `scripts/fixtures/claude-core-default-launch.py` | executable input | spawned by `packages/core/tests/claude-runner-default-native.test.ts` | retain |
 | `scripts/fixtures/claude-core-default-probe.ts` | executable input | run inside the sandbox by `claude-core-default-launch.py` | retain |
-| `scripts/fixtures/turn-surface-cases.json` | active fixture | imported by `scripts/turn-surface-fixture.ts` (used by `tests/turn-surface-fixture-live.test.ts`, `tests/turn-surface-routing.test.ts`) and read by `scripts/measure-turn-surface-keyless.ts` | retain |
-| `scripts/fixtures/turn-surface-live-cases.json` | golden | imported by `scripts/check-turn-surface-live-offline.ts`, which `tests/turn-surface-fixture-live.test.ts` runs, and by `scripts/measure-turn-surface-live.ts` | retain |
+| `scripts/fixtures/turn-surface-cases.json` | active fixture | imported by `scripts/measure/turn-surface-fixture.ts` (used by `tests/turn-surface-fixture-live.test.ts`, `tests/turn-surface-routing.test.ts`) and read by `scripts/measure/measure-turn-surface-keyless.ts` | retain |
+| `scripts/fixtures/turn-surface-live-cases.json` | golden | imported by `scripts/measure/check-turn-surface-live-offline.ts`, which `tests/turn-surface-fixture-live.test.ts` runs, and by `scripts/measure/measure-turn-surface-live.ts` | retain |
 | `scripts/measurements/suggestions-2026-10-07/input-review-snapshot.json` | golden | `tests/pi-schema-measurement.test.ts` compares `PI_SCHEMA_PROMPT` with its reviewed prompt | retain |
-| `scripts/measurements/suggestions-2026-10-07/executed-manifest.json` | executable input | `scripts/pi-schema-runner.py` refuses to run if the corpus drifted from its `corpusFiles` | retain |
-| `scripts/measurements/suggestions-2026-10-07/review-receipt.json` | provenance named by an executable | `scripts/pi-schema-runner.py` writes this path into its manifest as `promptReview` | retain (borderline) |
-| `scripts/measurements/suggestions-2026-10-07/shared-corpus-review-receipt.json` | provenance named by an executable | `scripts/pi-schema-runner.py` writes this path into its manifest as `corpusReview` | retain (borderline) |
+| `scripts/measurements/suggestions-2026-10-07/executed-manifest.json` | executable input | `scripts/measure/pi-schema-runner.py` refuses to run if the corpus drifted from its `corpusFiles` | retain |
+| `scripts/measurements/suggestions-2026-10-07/review-receipt.json` | provenance named by an executable | `scripts/measure/pi-schema-runner.py` writes this path into its manifest as `promptReview` | retain (borderline) |
+| `scripts/measurements/suggestions-2026-10-07/shared-corpus-review-receipt.json` | provenance named by an executable | `scripts/measure/pi-schema-runner.py` writes this path into its manifest as `corpusReview` | retain (borderline) |
 | `scripts/evals/audit-capabilities/benchmark.json` | active fixture | `scripts/evals/audit-capabilities/benchmark.ts`, `freeze.ts`; `tests/audit-fix.test.ts` | retain |
 | `scripts/evals/note-disposition/benchmark.json` | active fixture | `scripts/evals/note-disposition/benchmark.ts` (tests `note-disposition-*.test.ts`), `review.ts` `REVIEW_PATHS` | retain |
 | `scripts/evals/note-disposition/fixtures.json` | active fixture | `scripts/evals/note-disposition/fixture.ts`, `run.ts` | retain |

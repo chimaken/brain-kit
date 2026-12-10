@@ -25,7 +25,11 @@ export function ImageMarkupCard(payload: ImageMarkupPayload) {
       notes={payload.notes}
       // The server wrote the layer only after checking it against the source.
       matchesSource
-      {...(payload.bytes > 0 ? { markupSrc: `${root.apiBase()}/files/content?path=${encodeURIComponent(payload.markupPath)}&raw=1` } : {})}
+      {...(payload.bytes > 0
+        ? {
+            markupSrc: `${root.apiBase()}/files/content?path=${encodeURIComponent(payload.markupPath)}&raw=1`,
+          }
+        : {})}
     />
   );
 }

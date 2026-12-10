@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { execFileSync } from "child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
+import { git } from "../../packages/core/tests/git-fixture";
 
-import { scanRepo, scanText } from "../check-invisibles";
+import { scanRepo, scanText } from "../checks/check-invisibles";
 
 // Built numerically so this test file never contains the characters it asserts
 // on — lint scans this test file too.
@@ -54,19 +54,15 @@ describe("scanText", () => {
 describe("repository", () => {
   test("scans tracked and untracked text while excluding binary, deleted and ignored files (#4674)", () => {
     const root = mkdtempSync(join(tmpdir(), "invisibles-gate-"));
-    const git = (...args: string[]) => execFileSync("git", args, {
-      cwd: root,
-      env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-    });
     try {
-      git("init", "--quiet");
+      git(root, "init", "--quiet");
       mkdirSync(join(root, "nested"));
       writeFileSync(join(root, ".gitignore"), "ignored.ts\n");
       writeFileSync(join(root, "clean.ts"), 'const hero = "Odysseus";\n');
       writeFileSync(join(root, "nested/dirty.ts"), `clean\nx${NUL}y\n`);
       writeFileSync(join(root, "image.png"), NUL);
       writeFileSync(join(root, "deleted.ts"), NUL);
-      git("add", ".");
+      git(root, "add", ".");
       rmSync(join(root, "deleted.ts"));
       writeFileSync(join(root, "ignored.ts"), NUL);
       writeFileSync(join(root, "untracked.ts"), NUL);
@@ -75,12 +71,15 @@ describe("repository", () => {
         { file: "untracked.ts", line: 1, column: 1, name: "NUL", codepoint: 0 },
       ]);
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-invisibles.ts"), root],
-        stdout: "pipe", stderr: "pipe",
+        cmd: [process.execPath, resolve(import.meta.dir, "../checks/check-invisibles.ts"), root],
+        stdout: "pipe",
+        stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);
       expect(child.stderr.toString()).toContain("nested/dirty.ts:2:2: NUL");
-      expect(child.stderr.toString()).toContain("write it as " + String.fromCharCode(92) + "u0000 instead");
+      expect(child.stderr.toString()).toContain(
+        "write it as " + String.fromCharCode(92) + "u0000 instead",
+      );
       writeFileSync(join(root, "nested/dirty.ts"), "clean\n");
       writeFileSync(join(root, "untracked.ts"), "clean\n");
       expect(scanRepo(root)).toEqual([]);

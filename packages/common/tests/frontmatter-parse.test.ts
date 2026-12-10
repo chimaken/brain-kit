@@ -5,7 +5,7 @@
  * gray-matter, called without options, answers byte-identical input from
  * `matter.cache` with a shallow copy of one shared file object. This file is
  * the one test allowed to import gray-matter directly (see
- * scripts/check-frontmatter-parse.ts): it seeds and reads that cache to prove
+ * scripts/checks/check-frontmatter-parse.ts): it seeds and reads that cache to prove
  * the helper neither consults nor grows it. Core's
  * tests/frontmatter-parse.test.ts runs the same twins through the real
  * indexer and archiver.
@@ -20,11 +20,11 @@ import { parseFrontmatter } from "../src/frontmatter-parse";
 /** gray-matter's global cache, which its types do not declare. */
 const cache = () => (matter as unknown as { cache: Record<string, unknown> }).cache;
 
-
 // Every test writes its own bytes: a document another test (or file) already
 // parsed would otherwise decide the outcome through the very cache under test.
 let serial = 0;
-const unique = (label: string) => `${label}-${process.pid}-${++serial}-${Math.random().toString(36).slice(2)}`;
+const unique = (label: string) =>
+  `${label}-${process.pid}-${++serial}-${Math.random().toString(36).slice(2)}`;
 
 function twinDocument(label: string): string {
   return [
@@ -105,7 +105,9 @@ describe("the global cache", () => {
 
 describe("parsing behaviour is unchanged", () => {
   test("unquoted dates are Date objects, quoted ones strings", () => {
-    const { data } = parseFrontmatter(`---\ncreated: 2026-03-06\nupdated: "2026-03-07"\nid: ${unique("d")}\n---\n`);
+    const { data } = parseFrontmatter(
+      `---\ncreated: 2026-03-06\nupdated: "2026-03-07"\nid: ${unique("d")}\n---\n`,
+    );
     expect(data.created).toBeInstanceOf(Date);
     expect((data.created as Date).toISOString()).toBe("2026-03-06T00:00:00.000Z");
     expect(data.updated).toBe("2026-03-07");
@@ -136,9 +138,16 @@ describe("parsing behaviour is unchanged", () => {
   });
 
   test("the caller's options are kept, and not mutated", () => {
-    const options = { delimiters: "~~~" as const, excerpt: true, excerpt_separator: "<!-- more -->" };
+    const options = {
+      delimiters: "~~~" as const,
+      excerpt: true,
+      excerpt_separator: "<!-- more -->",
+    };
     const snapshot = JSON.stringify(options);
-    const parsed = parseFrontmatter(`~~~\ntitle: ${unique("delims")}\n~~~\nLead\n<!-- more -->\nRest\n`, options);
+    const parsed = parseFrontmatter(
+      `~~~\ntitle: ${unique("delims")}\n~~~\nLead\n<!-- more -->\nRest\n`,
+      options,
+    );
     expect(parsed.data.title).toStartWith("delims-");
     expect(parsed.excerpt).toBe("Lead\n");
     expect(JSON.stringify(options)).toBe(snapshot);
@@ -156,52 +165,94 @@ describe("parsing behaviour is unchanged", () => {
   });
 });
 
-
 describe("data-only engine admission", () => {
   test("unsupported declarations never dispatch an engine before refusal", () => {
     const sentinel = frontmatterEngineSentinel();
     try {
-      for (const language of ["js", "javascript", "JS", "JavaScript", "json", "coffee", "cson", "odyssey", "unknown"]) {
-        for (const raw of [`---${language}\nschema_version: 1\n---\n`,
-          `\uFEFF--- ${language} \r\nschema_version: 1\r\n---\r\n`, `---${language}X`]) {
+      for (const language of [
+        "js",
+        "javascript",
+        "JS",
+        "JavaScript",
+        "json",
+        "coffee",
+        "cson",
+        "odyssey",
+        "unknown",
+      ]) {
+        for (const raw of [
+          `---${language}\nschema_version: 1\n---\n`,
+          `\uFEFF--- ${language} \r\nschema_version: 1\r\n---\r\n`,
+          `---${language}X`,
+        ]) {
           let error: unknown;
-          try { parseFrontmatter(raw, { dataOnly: true }); } catch (caught) { error = caught; }
+          try {
+            parseFrontmatter(raw, { dataOnly: true });
+          } catch (caught) {
+            error = caught;
+          }
           expect(sentinel.dispatched, "DATA_ONLY_NO_ENGINE_DISPATCH").toEqual([]);
           expect(String(error)).toContain("use YAML data only");
         }
       }
-    } finally { sentinel.restore(); }
+    } finally {
+      sentinel.restore();
+    }
   });
   test("YAML controls, custom YAML engine, delimiter and default-language overrides", () => {
     for (const language of ["", "yaml", "yml", "YAML", "YML"]) {
-      expect(parseFrontmatter(`---${language}\nschema_version: 1\n---\n`, { dataOnly: true }).data.schema_version).toBe(1);
+      expect(
+        parseFrontmatter(`---${language}\nschema_version: 1\n---\n`, { dataOnly: true }).data
+          .schema_version,
+      ).toBe(1);
     }
     const sentinel = frontmatterEngineSentinel();
     try {
-      for (const options of [{ language: "js" }, { lang: "JS" }, { delimiters: "~~~", language: "js" }, { delims: "~~~" }]) {
-        const raw = options.delimiters || options.delims ? "~~~js\nOdysseus\n~~~\n" : "---\nOdysseus\n---\n";
-        expect(() => parseFrontmatter(raw, { ...options, dataOnly: true })).toThrow("use YAML data only");
+      for (const options of [
+        { language: "js" },
+        { lang: "JS" },
+        { delimiters: "~~~", language: "js" },
+        { delims: "~~~" },
+      ]) {
+        const raw =
+          options.delimiters || options.delims ? "~~~js\nOdysseus\n~~~\n" : "---\nOdysseus\n---\n";
+        expect(() => parseFrontmatter(raw, { ...options, dataOnly: true })).toThrow(
+          "use YAML data only",
+        );
         expect(sentinel.dispatched).toEqual([]);
       }
       expect(parseFrontmatter("----js\nOdysseus\n", { dataOnly: true }).data).toEqual({});
       expect(parseFrontmatter("Body only", { dataOnly: true }).content).toBe("Body only");
-      expect(parseFrontmatter("---\nOdysseus\n---\n", { dataOnly: true,
-        engines: { yaml: text => ({ hero: text.trim() }) } }).data).toEqual({ hero: "Odysseus" });
-    } finally { sentinel.restore(); }
+      expect(
+        parseFrontmatter("---\nOdysseus\n---\n", {
+          dataOnly: true,
+          engines: { yaml: (text) => ({ hero: text.trim() }) },
+        }).data,
+      ).toEqual({ hero: "Odysseus" });
+    } finally {
+      sentinel.restore();
+    }
     expect(() => parseFrontmatter('---\ntitle: "Odysseus\n---\n', { dataOnly: true })).toThrow();
   });
 });
 
-
 test("the explicit legacy data-only mode accepts real JSON and refuses executable selection", () => {
-  expect(parseFrontmatter('---json\n{"hero":"Odysseus"}\n---\n', { dataOnly: "yaml-json" }).data).toEqual({ hero: "Odysseus" });
+  expect(
+    parseFrontmatter('---json\n{"hero":"Odysseus"}\n---\n', { dataOnly: "yaml-json" }).data,
+  ).toEqual({ hero: "Odysseus" });
   const sentinel = frontmatterEngineSentinel();
   try {
     for (const language of ["js", "javascript", "JS", "coffee", "odyssey"]) {
       let error: unknown;
-      try { parseFrontmatter(`---${language}\nOdysseus\n---\n`, { dataOnly: "yaml-json" }); } catch (caught) { error = caught; }
+      try {
+        parseFrontmatter(`---${language}\nOdysseus\n---\n`, { dataOnly: "yaml-json" });
+      } catch (caught) {
+        error = caught;
+      }
       expect(sentinel.dispatched, "LEGACY_DATA_ONLY_NO_EXECUTABLE_DISPATCH").toEqual([]);
       expect(String(error)).toContain("use YAML or JSON data only");
     }
-  } finally { sentinel.restore(); }
+  } finally {
+    sentinel.restore();
+  }
 });

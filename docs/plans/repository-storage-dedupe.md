@@ -20,7 +20,7 @@ Both workloads are generated Odysseus Git repositories: 2,000 short files, an
 Content safety held in every run: the SHA-256 of every regular file and
 `git fsck --full` were identical before and after each dedupe.
 
-**Tool costs, on a real Btrfs filesystem** (`scripts/dedupe-bench.py`). This
+**Tool costs, on a real Btrfs filesystem** (`scripts/measure/dedupe-bench.py`). This
 run was unprivileged: Linux 7.0.0-42-generic, btrfs-progs 6.17.1,
 duperemove 0.15.2, Git 2.53.0, mounted `compress=zstd:1`. Each scenario is its
 own subvolume. Unique allocation is exclusive plus set-shared extents from

@@ -1,6 +1,6 @@
 /**
  * Environment chokepoint — the ONLY file in this package allowed to touch
- * `process.env` (enforced by `scripts/check-env-access.ts`).
+ * `process.env` (enforced by `scripts/checks/check-env-access.ts`).
  *
  * `resolveEnv()` reads every statically-named variable at CALL time and
  * returns a plain config object; never capture the result at module scope —
@@ -123,7 +123,8 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   },
   {
     name: "NOMINATIM_PUBLIC_SERVICE_ELIGIBLE",
-    description: "Explicit informed public Nominatim eligibility; enabled alone does not qualify. Configure a suitable endpoint for excluded uses.",
+    description:
+      "Explicit informed public Nominatim eligibility; enabled alone does not qualify. Configure a suitable endpoint for excluded uses.",
     default: "false",
     required: false,
   },
@@ -180,7 +181,10 @@ export function resolveEnv(env: NodeJS.ProcessEnv = process.env): ClaudeBackendE
   return {
     anthropicApiKey: env.ANTHROPIC_API_KEY,
     claudeCodeOauthToken: env.CLAUDE_CODE_OAUTH_TOKEN,
-    claudeOAuthOrigins: (env.BRAIN_UI_CLAUDE_OAUTH_ORIGINS ?? "").split(",").map(origin => origin.trim()).filter(Boolean),
+    claudeOAuthOrigins: (env.BRAIN_UI_CLAUDE_OAUTH_ORIGINS ?? "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
     reverseGeocodeEnabled: envFlag(env.BRAIN_UI_REVERSE_GEOCODE, true),
     nominatimUrl: env.NOMINATIM_URL || "https://nominatim.openstreetmap.org",
     nominatimUserAgent: env.NOMINATIM_USER_AGENT || "brain-kit-ui/1.0",
@@ -199,20 +203,15 @@ export function operatorAdmittedEnvNames(): string[] {
 }
 
 export function envSnapshot(extraNames: readonly string[] = []): NodeJS.ProcessEnv {
-  const operatorNames = parseSubprocessEnvExtra(
-    process.env.BRAIN_UI_SUBPROCESS_ENV_EXTRA
-  );
-  return filterSubprocessEnv(process.env, "agent", [
-    ...operatorNames,
-    ...extraNames,
-  ]);
+  const operatorNames = parseSubprocessEnvExtra(process.env.BRAIN_UI_SUBPROCESS_ENV_EXTRA);
+  return filterSubprocessEnv(process.env, "agent", [...operatorNames, ...extraNames]);
 }
 
 /**
  * Resolve explicitly supplied environment at a compatibility edge. Host exec
  * configuration takes precedence, including an explicitly empty object.
  */
-export function resolveExecConfig(env: NodeJS.ProcessEnv): ExecWrapperConfig {
+function resolveExecConfig(env: NodeJS.ProcessEnv): ExecWrapperConfig {
   return {
     wrapper: validateExecWrapper(env[EXEC_WRAPPER_ENV]),
     killer: validateExecWrapper(env[EXEC_KILLER_ENV]),

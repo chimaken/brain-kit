@@ -31,10 +31,10 @@ import type { RawJob, JobAdapter, Source, SourceStatus } from "../types.js";
 const LISTING_MAX_BYTES = 32 * 1024 * 1024;
 
 /** What one page an adapter attempted turned out to be. */
-export type PageReading = "parsed" | "empty" | "unrecognised" | "failed";
+type PageReading = "parsed" | "empty" | "unrecognised" | "failed";
 
 /** Options for `PageLedger.read`; each key is a separate claim about the page. */
-export interface PageReadOptions {
+interface PageReadOptions {
   /**
    * The page said, in the board's OWN terms, that it holds no postings: an
    * API answering with its envelope and an empty record list, a feed with a
@@ -93,7 +93,7 @@ function sameSite(a: string, b: string): boolean {
  * ledger derives the errors a silent page deserves and the `SourceStatus` the
  * run gets, and `BaseAdapter.makeResult` will not build a result without one.
  */
-export class PageLedger {
+class PageLedger {
   /** Everything worth telling the operator, in the order it happened. */
   readonly errors: string[] = [];
   private readonly readings: PageReading[] = [];
@@ -115,7 +115,7 @@ export class PageLedger {
       // Reported whatever the row count is: rows scraped off somebody else's
       // markup under this board's name are worse than no rows at all.
       this.errors.push(
-        `${this.board} ${url}: served by ${hostOf(from)} after a redirect — the board may have moved or been retired`
+        `${this.board} ${url}: served by ${hostOf(from)} after a redirect — the board may have moved or been retired`,
       );
     }
 
@@ -130,7 +130,7 @@ export class PageLedger {
     this.readings.push("unrecognised");
     this.errors.push(
       `${this.board} ${url}: parsed 0 jobs from a page that does not say it is empty — ` +
-        `selector drift, a challenge page, or markup that is not this board's`
+        `selector drift, a challenge page, or markup that is not this board's`,
     );
   }
 
@@ -194,7 +194,9 @@ export abstract class BaseAdapter implements JobAdapter {
   declare readonly detailHosts?: readonly string[];
 
   /** Shared identity; job-domain source names remain unchanged. */
-  get id(): Source { return this.source; }
+  get id(): Source {
+    return this.source;
+  }
 
   private context?: ScrapeContext;
 
@@ -207,22 +209,31 @@ export abstract class BaseAdapter implements JobAdapter {
   async scrape(ctx: ScrapeContext, options: AdapterRunOptions): Promise<AdapterResult<RawJob>> {
     if (this.context) throw new Error(`${this.name} adapter is already running`);
     this.context = ctx;
-    try { return await this.scrapePages(options); }
-    finally { this.context = undefined; }
+    try {
+      return await this.scrapePages(options);
+    } finally {
+      this.context = undefined;
+    }
   }
 
   /** Honor per-run fetch inputs while keeping board pacing as a floor. */
   protected fetchOptions(options: AdapterRunOptions, board: FetchOptions = {}): FetchOptions {
     return {
-      maxBytes: LISTING_MAX_BYTES, ...board, ...options.fetch,
+      maxBytes: LISTING_MAX_BYTES,
+      ...board,
+      ...options.fetch,
       headers: { ...board.headers, ...options.fetch?.headers },
-      ...(board.delayMs === undefined ? {} : { delayMs: Math.max(board.delayMs, options.fetch?.delayMs ?? 0) }),
+      ...(board.delayMs === undefined
+        ? {}
+        : { delayMs: Math.max(board.delayMs, options.fetch?.delayMs ?? 0) }),
       proxy: options.proxy ?? options.fetch?.proxy ?? board.proxy,
     };
   }
 
   /** The polite HTTP client for this run. */
-  protected get http() { return this.ctx.http; }
+  protected get http() {
+    return this.ctx.http;
+  }
 
   protected abstract scrapePages(options: AdapterRunOptions): Promise<AdapterResult<RawJob>>;
 

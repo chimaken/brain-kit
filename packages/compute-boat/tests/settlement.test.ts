@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { createComputeService } from "@schlessera/brain/internal";
 
 import { createBoatProvider } from "../src/provider";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import { fakeBoat, type FakeBoat } from "./helpers/fake-boat";
 import { KEY } from "./helpers/context";
 
@@ -31,7 +32,11 @@ function brain() {
   return { root, stateDir };
 }
 
-function service(fake: FakeBoat, where: { root: string; stateDir: string }, settle: (id: string, usd: number | null) => void) {
+function service(
+  fake: FakeBoat,
+  where: { root: string; stateDir: string },
+  settle: (id: string, usd: number | null) => void,
+) {
   return createComputeService({
     ...where,
     env: { BOAT_KEY: KEY },
@@ -39,17 +44,27 @@ function service(fake: FakeBoat, where: { root: string; stateDir: string }, sett
     budget: { reserve: () => "ok", settle },
     config: {
       compute: {
-        providers: { "boat-small": { provider: createBoatProvider(), apiKeyEnv: "BOAT_KEY", lease: { maxSeconds: 600 }, maxConcurrent: 2, hourlyCeilingUsd: 6 } },
+        providers: {
+          "boat-small": {
+            provider: createBoatProvider(),
+            apiKeyEnv: "BOAT_KEY",
+            lease: { maxSeconds: 600 },
+            maxConcurrent: 2,
+            hourlyCeilingUsd: 6,
+          },
+        },
       },
     },
   });
 }
 
 async function finish(svc: ReturnType<typeof service>, id: string) {
-  for (let i = 0; i < 20; i++) {
+  const deadline = Date.now() + watchdogMs(2_000);
+  for (;;) {
     const status = await svc.status(CALLER, id);
     if (!status.ok) throw new Error(status.code);
     if (status.job.terminal && status.job.cleanup.state === "released") return status.job;
+    if (Date.now() >= deadline) break;
     await Bun.sleep(5);
   }
   throw new Error("the job did not finish");

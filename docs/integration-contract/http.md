@@ -34,6 +34,12 @@ The three authenticated session/turn journal GET routes are specified in
 [the HTTP inventory](../http-api.md#retained-turn-journal). They resolve retained
 observations owned by that exact session and turn; callers cannot name a CAS
 hash directly. Missing/expired raw details never grant a download bypass.
+Per-turn journal reads (`GET .../journal`, `GET .../journal/:sequence/preview`,
+and `GET .../journal/:sequence/:side`) are authorized on the host per turn
+(#4392): the owner, ambient, and the delegated principal that ran the turn may
+read its details and retained versions, while every other principal (including
+a delegated principal on an unattributed or unknown turn) is refused with HTTP
+403 and `Cache-Control: private, no-store`.
 `createBrainApi` adds `turnJournal(sessionId, turnId, signal?)`,
 `turnJournalPreview(sessionId, turnId, sequence, signal?)`. Reader download
 links use the embedding root's configured API base.
@@ -815,7 +821,21 @@ The principal binds as its account
 
 A fetch proved refused before execution remains an audited attempt and contributes
 zero unresolved inputs (#4514). This also applies to the first unresolved ID
-and handoff selection. Delivery uncertainty and earlier records without proof
+and handoff selection. When both the `tool_web_input` occurrence and its result
+obligation committed, the backend's sole-admission denial appends
+`not_delivered` and discharges the obligation in one transaction, and a later
+result supersedes that fact. When the occurrence committed but the obligation
+insert failed (a partial write), `endSafetyCollection`
+(`packages/ui-server/src/governance/safety-store.ts`) makes one durable,
+ordered decision inside the `ended = 1` transaction (isolated in a savepoint so
+a capacity refusal fails closed on `not_delivered` alone without rolling back
+`ended = 1` or owed-result gaps) after explicit admission-hook synchronization
+completes with zero contradictions on the synchronous per-ID latch (covering
+losses reported while `begin()` is queued, finalized results queued behind
+denial, lost reference reads waiting for observation commit, reused IDs,
+non-denial refusals, retired turns or chats, stale generations, and unhealthy
+recorders); because it commits atomically with `ended = 1`, no later result can
+land behind it. Delivery uncertainty and earlier records without proof
 remain restricted. On the session safety history route, `nonDelivery=1`
 requests the terminal exposure state `not_delivered`. Without this option
 the attempt has the conservative v1 terminal representation `interrupted_unknown`.
@@ -1319,11 +1339,22 @@ strict alike; status advertises no strict fallback for it. Nothing is stored:
 the next launch is qualified again, so removing or masking the alias clears it
 with no restart. Owner-only state that the sandbox's UIDs do not own is reported,
 not refused. An exposure never refuses boot.
-The authenticated `governed` status gains an optional `stateBoundary` object
+The authenticated `governed` status carries an optional `stateBoundary` object
 (#4301): `{ mode: "boundary" | "walk", reason?, checkedAt, lastRefusal?: { at,
-reason, path? }, ownershipOnly?: string[] }`. `mode: "walk"` means turn
-admission runs the full alias walk, as every host does today; `checkedAt` is
-the last admission check in epoch milliseconds, or `null` before the first.
+reason, path? }, ownershipOnly?: string[] }`. `mode: "boundary"` means turn
+admission qualified each declared state root on a supported filesystem or
+sibling Btrfs subvolume distinct from the verified native brain subvolume,
+without mount aliases under either root, and reuses that proof after one
+passing full walk while the root identities, mount topology and state paths
+keep the same fingerprint (still checking symlink and lexical containment on
+every admission). `mode: "walk"` means turn admission runs the full alias walk,
+with `reason` naming why boundary proof was unavailable (`unsupported_platform`,
+`brain_boundary`, `shared_volume`, `unsupported_filesystem`, `mount_alias`,
+`state_paths_changed`, `identity_read_failed`); `checkedAt` is the last
+admission check in epoch milliseconds, or `null` before the first. When
+admission runs in `mode: "boundary"` without walking, no admission walk receipt
+is minted, so synchronous maintenance launches still run the full walk before
+spawning.
 `lastRefusal` is the last launch this process refused for private state, with
 the live name in `path`; `ownershipOnly` lists live names reported but
 released because the sandbox's UIDs cannot open them. Both are diagnostics read

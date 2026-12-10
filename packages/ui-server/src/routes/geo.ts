@@ -96,7 +96,10 @@ export function parseBBox(raw: string | undefined): BBox | null {
  * same box at the same width can legitimately be fetched at two levels of
  * detail, and serving the coarse one for the fine request draws an empty map. */
 export function cacheKey(bbox: BBox, width: number, detail: string): string {
-  const box = bbox.map((n) => n.toFixed(KEY_PRECISION)).join("_").replace(/-/g, "m");
+  const box = bbox
+    .map((n) => n.toFixed(KEY_PRECISION))
+    .join("_")
+    .replace(/-/g, "m");
   return `${box}-w${bucketWidth(width)}-${detail}.json`;
 }
 
@@ -142,7 +145,9 @@ export function createGeoRoutes(deps: GeoRouteDeps): Hono {
     const px = bucketWidth(Number.isFinite(width) && width > 0 ? width : DEFAULT_WIDTH);
     const forced = c.req.query("detail");
     const detail =
-      forced === "coast" || forced === "roads" || forced === "streets" ? forced : detailFor(bbox, px);
+      forced === "coast" || forced === "roads" || forced === "streets"
+        ? forced
+        : detailFor(bbox, px);
     const key = cacheKey(bbox, px, detail);
     const file = join(config.cacheDir, key);
 
@@ -157,8 +162,12 @@ export function createGeoRoutes(deps: GeoRouteDeps): Hono {
         try {
           const result = await fetchGeometry(
             { bbox, widthPx: px, detail },
-            { enabled: config.enabled, url: config.url, userAgent: config.userAgent,
-              ...(config.geo === undefined ? {} : { geo: config.geo }) },
+            {
+              enabled: config.enabled,
+              url: config.url,
+              userAgent: config.userAgent,
+              ...(config.geo === undefined ? {} : { geo: config.geo }),
+            },
           );
           // Only a result with geometry in it is worth keeping: an empty one is
           // usually an outage, and caching that forever would make a transient
@@ -169,7 +178,10 @@ export function createGeoRoutes(deps: GeoRouteDeps): Hono {
           // afternoon permanent — a street map that never has streets.
           const worthKeeping =
             !result.partial &&
-            (result.coastline.length || result.roads.length || result.streets.length || result.land.length);
+            (result.coastline.length ||
+              result.roads.length ||
+              result.streets.length ||
+              result.land.length);
           if (worthKeeping) await writeCache(file, result);
           return { result, cached: false };
         } catch (err) {

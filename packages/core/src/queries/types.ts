@@ -1,21 +1,31 @@
 /** Supported detached content-index results. See docs/content-index-queries.md. */
 export type Direction = "in" | "out" | "both";
-export type QueryCode = "missing_index" | "incompatible_index" | "corrupt_index" | "busy_index" | "unavailable_index" | "not_computed" | "not_found" | "invalid_input";
+export type QueryCode =
+  | "missing_index"
+  | "incompatible_index"
+  | "corrupt_index"
+  | "busy_index"
+  | "unavailable_index"
+  | "not_computed"
+  | "not_found"
+  | "invalid_input";
 export interface Snapshot {
   schemaVersion: number; // observed diagnostic, never a caller's SQL floor
   newestIndexedAt: string | null;
 }
-export type QueryResult<T> = {
-  ok: true;
-  value: T;
-  snapshot: Snapshot;
-} | {
-  ok: false;
-  error: {
-    code: QueryCode;
-    retryable: boolean;
-  };
-};
+export type QueryResult<T> =
+  | {
+      ok: true;
+      value: T;
+      snapshot: Snapshot;
+    }
+  | {
+      ok: false;
+      error: {
+        code: QueryCode;
+        retryable: boolean;
+      };
+    };
 export interface Root {
   brainPath: string;
 }

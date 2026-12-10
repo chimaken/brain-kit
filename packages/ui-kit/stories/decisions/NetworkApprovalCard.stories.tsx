@@ -247,14 +247,7 @@ export const SeveralOriginsStack = meta.story({
 export const SeveralOriginsStackWide = SeveralOriginsStack.extend({ parameters: wide });
 
 export const MobileKeyboardCollapsed = meta.story({
-  render: () => (
-    <ApprovalStack
-      count={4}
-      originCount={4}
-      collapsed
-      onToggleCollapsed={fn()}
-    />
-  ),
+  render: () => <ApprovalStack count={4} originCount={4} collapsed onToggleCollapsed={fn()} />,
   play: async ({ canvasElement }) => {
     const stack = canvasElement.querySelector("[data-kit-approval-stack]") as HTMLElement;
     await expect(stack.getAttribute("data-collapsed")).toBe("true");

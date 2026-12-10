@@ -1,5 +1,6 @@
 import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
 import { expect, test, describe } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import type { query, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderInfo, ServerMessage } from "@schlessera/brain-ui-sdk";
 import type {
@@ -21,44 +22,132 @@ import { defineProfiles } from "../src/profiles";
 type Gen = (options: Options) => AsyncGenerator<unknown>;
 
 test("Claude reports durations only from its first result, including missing clocks", async () => {
-  const worker: Array<[string, number]> = [], missing: string[] = [];
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    const result = { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-    yield { ...result, time_to_request_ms: 17, ttft_ms: -1, ttft_stream_ms: Infinity };
-    yield { ...result, time_to_request_ms: 70, ttft_ms: 90, ttft_stream_ms: 80 };
-  }) });
-  await backend.startTurn(makeReq(makeBridge().bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, worker: (name, ms) => { worker.push([name, ms]); }, missing: name => { missing.push(name); }, received() {},
-  } }));
+  const worker: Array<[string, number]> = [],
+    missing: string[] = [];
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      const result = {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+      yield { ...result, time_to_request_ms: 17, ttft_ms: -1, ttft_stream_ms: Infinity };
+      yield { ...result, time_to_request_ms: 70, ttft_ms: 90, ttft_stream_ms: 80 };
+    }),
+  });
+  await backend.startTurn(
+    makeReq(makeBridge().bridge, new AbortController().signal, {
+      startupTiming: {
+        start: () => () => {},
+        worker: (name, ms) => {
+          worker.push([name, ms]);
+        },
+        missing: (name) => {
+          missing.push(name);
+        },
+        received() {},
+      },
+    }),
+  );
   expect(worker).toEqual([["cli_time_to_request", 17]]);
-  expect(missing.filter(name => name.startsWith("cli_"))).toEqual(["cli_ttft", "cli_ttft_stream"]);
+  expect(missing.filter((name) => name.startsWith("cli_"))).toEqual([
+    "cli_ttft",
+    "cli_ttft_stream",
+  ]);
 });
 
 for (const observed of [false, true]) {
-  for (const malformed of ["absent", "null", "non-array", "null-entry", "throwing-list", "throwing-name"] as const) {
+  for (const malformed of [
+    "absent",
+    "null",
+    "non-array",
+    "null-entry",
+    "throwing-list",
+    "throwing-name",
+  ] as const) {
     test(`malformed MCP diagnostics (${malformed}, observer=${observed}) never fail a usable Claude stream`, async () => {
-      const missing: string[] = []; let diagnosticReads = 0;
-      const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-        const init: Record<string, unknown> = { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [] };
-        if (malformed === "absent") { /* The SDK supplied no list. */ }
-        else if (malformed === "null") init.mcp_servers = null;
-        else if (malformed === "non-array") init.mcp_servers = {};
-        else if (malformed === "null-entry") init.mcp_servers = [null, { name: "ithaca", status: "connected" }];
-        else if (malformed === "throwing-list") Object.defineProperty(init, "mcp_servers", { get() { throw Error("Ithaca diagnostic list unavailable"); } });
-        else init.mcp_servers = [{ get name() { throw Error("Ithaca diagnostic name unavailable"); } }];
-        yield new Proxy(init, { get(target, key, receiver) {
-          if (key === "mcp_servers") diagnosticReads++;
-          return Reflect.get(target, key, receiver);
-        } });
-        yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-      }) });
+      const missing: string[] = [];
+      let diagnosticReads = 0;
+      const backend = createClaudeBackend({
+        brainPath: "/tmp/odyssey",
+        queryFn: makeQueryFn(async function* () {
+          const init: Record<string, unknown> = {
+            type: "system",
+            subtype: "init",
+            session_id: "ithaca",
+            model: "odyssey",
+            tools: [],
+          };
+          if (malformed === "absent") {
+            /* The SDK supplied no list. */
+          } else if (malformed === "null") init.mcp_servers = null;
+          else if (malformed === "non-array") init.mcp_servers = {};
+          else if (malformed === "null-entry")
+            init.mcp_servers = [null, { name: "ithaca", status: "connected" }];
+          else if (malformed === "throwing-list")
+            Object.defineProperty(init, "mcp_servers", {
+              get() {
+                throw Error("Ithaca diagnostic list unavailable");
+              },
+            });
+          else
+            init.mcp_servers = [
+              {
+                get name() {
+                  throw Error("Ithaca diagnostic name unavailable");
+                },
+              },
+            ];
+          yield new Proxy(init, {
+            get(target, key, receiver) {
+              if (key === "mcp_servers") diagnosticReads++;
+              return Reflect.get(target, key, receiver);
+            },
+          });
+          yield {
+            type: "result",
+            subtype: "success",
+            session_id: "ithaca",
+            duration_ms: 1,
+            num_turns: 1,
+            total_cost_usd: 0,
+            usage: {},
+          };
+        }),
+      });
       const { bridge, frames } = makeBridge();
-      await backend.startTurn(makeReq(bridge, new AbortController().signal, observed ? { startupTiming: {
-        start: () => () => {}, missing: name => { missing.push(name); }, worker() {}, received() {},
-      } } : {}));
-      expect(frames.at(-1), "MALFORMED_MCP_DIAGNOSTICS_CANNOT_FAIL_TURN").toMatchObject({ type: "result", isError: false });
-      expect(frames.filter(frame => frame.type === "session_info")).toHaveLength(1);
-      if (observed) expect(missing, "MCP_DIAGNOSTIC_OMISSIONS_ARE_EXPLICIT").toContain("mcp_connect:additional_servers_omitted");
+      await backend.startTurn(
+        makeReq(
+          bridge,
+          new AbortController().signal,
+          observed
+            ? {
+                startupTiming: {
+                  start: () => () => {},
+                  missing: (name) => {
+                    missing.push(name);
+                  },
+                  worker() {},
+                  received() {},
+                },
+              }
+            : {},
+        ),
+      );
+      expect(frames.at(-1), "MALFORMED_MCP_DIAGNOSTICS_CANNOT_FAIL_TURN").toMatchObject({
+        type: "result",
+        isError: false,
+      });
+      expect(frames.filter((frame) => frame.type === "session_info")).toHaveLength(1);
+      if (observed)
+        expect(missing, "MCP_DIAGNOSTIC_OMISSIONS_ARE_EXPLICIT").toContain(
+          "mcp_connect:additional_servers_omitted",
+        );
       expect(diagnosticReads, "NO_OBSERVER_DOES_NOT_READ_MCP_DIAGNOSTICS").toBe(observed ? 1 : 0);
     });
   }
@@ -66,48 +155,161 @@ for (const observed of [false, true]) {
 
 test("an observed empty MCP list stays distinct from an unavailable list", async () => {
   const missing: string[] = [];
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: [] };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      yield {
+        type: "system",
+        subtype: "init",
+        session_id: "ithaca",
+        model: "odyssey",
+        tools: [],
+        mcp_servers: [],
+      };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+    }),
+  });
   const { bridge, frames } = makeBridge();
-  await backend.startTurn(makeReq(bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, missing: name => { missing.push(name); }, worker() {}, received() {},
-  } }));
+  await backend.startTurn(
+    makeReq(bridge, new AbortController().signal, {
+      startupTiming: {
+        start: () => () => {},
+        missing: (name) => {
+          missing.push(name);
+        },
+        worker() {},
+        received() {},
+      },
+    }),
+  );
   expect(frames.at(-1)).toMatchObject({ type: "result", isError: false });
-  expect(missing, "OBSERVED_EMPTY_MCP_LIST_IS_KNOWN").toEqual(["first_enqueue", "prompt_recorded", "mcp_connect:brain-ui", "cli_time_to_request", "cli_ttft", "cli_ttft_stream"]);
+  expect(missing, "OBSERVED_EMPTY_MCP_LIST_IS_KNOWN").toEqual([
+    "first_enqueue",
+    "prompt_recorded",
+    "mcp_connect:brain-ui",
+    "cli_time_to_request",
+    "cli_ttft",
+    "cli_ttft_stream",
+  ]);
 });
 
-test.each([false, true])("Claude samples bounded MCP states from its first init (malformed=%s)", async malformed => {
-  const snapshots: unknown[] = [], missing: string[] = [];
-  const entries = [
-    { name: "a", status: "connected", source: "sdk" }, { name: "b", status: "pending", source: "project" },
-    { name: "c", status: "failed", source: "project" }, { name: "d", status: {}, source: "x".repeat(300) },
-    { name: "e", status: "connected", source: "sdk" },
-  ];
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    for (const servers of [malformed ? entries.slice(3) : entries, []]) yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: servers };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
-  await backend.startTurn(makeReq(makeBridge().bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, worker() {}, missing: name => { missing.push(name); }, received() {}, mcpInit: states => { snapshots.push(states); },
-  } }));
-  expect(snapshots).toEqual([malformed ? [{ name: "d", status: "other", source: "other" }, entries[4]] : entries.slice(0, 3)]);
-  expect(Buffer.byteLength(JSON.stringify(snapshots[0]))).toBeLessThanOrEqual(192);
-  for (const entry of malformed ? entries.slice(3) : entries) expect(missing).toContain("mcp_connect:" + entry.name);
-});
+test.each([false, true])(
+  "Claude samples bounded MCP states from its first init (malformed=%s)",
+  async (malformed) => {
+    const snapshots: unknown[] = [],
+      missing: string[] = [];
+    const entries = [
+      { name: "a", status: "connected", source: "sdk" },
+      { name: "b", status: "pending", source: "project" },
+      { name: "c", status: "failed", source: "project" },
+      { name: "d", status: {}, source: "x".repeat(300) },
+      { name: "e", status: "connected", source: "sdk" },
+    ];
+    const backend = createClaudeBackend({
+      brainPath: "/tmp/odyssey",
+      queryFn: makeQueryFn(async function* () {
+        for (const servers of [malformed ? entries.slice(3) : entries, []])
+          yield {
+            type: "system",
+            subtype: "init",
+            session_id: "ithaca",
+            model: "odyssey",
+            tools: [],
+            mcp_servers: servers,
+          };
+        yield {
+          type: "result",
+          subtype: "success",
+          session_id: "ithaca",
+          duration_ms: 1,
+          num_turns: 1,
+          total_cost_usd: 0,
+          usage: {},
+        };
+      }),
+    });
+    await backend.startTurn(
+      makeReq(makeBridge().bridge, new AbortController().signal, {
+        startupTiming: {
+          start: () => () => {},
+          worker() {},
+          missing: (name) => {
+            missing.push(name);
+          },
+          received() {},
+          mcpInit: (states) => {
+            snapshots.push(states);
+          },
+        },
+      }),
+    );
+    expect(snapshots).toEqual([
+      malformed
+        ? [{ name: "d", status: "other", source: "other" }, entries[4]]
+        : entries.slice(0, 3),
+    ]);
+    expect(Buffer.byteLength(JSON.stringify(snapshots[0]))).toBeLessThanOrEqual(192);
+    for (const entry of malformed ? entries.slice(3) : entries)
+      expect(missing).toContain("mcp_connect:" + entry.name);
+  },
+);
 
 test("Claude init states exclude paths and the in-process server without displacing external states", async () => {
-  const servers = [...["notes/odyssey.md", "brain-ui", "a", "b", "c"].map(name => ({ name, status: "connected", source: "sdk" })),
-    { name: "brain-ui", status: "connected" }];
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: servers };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
-  const names: string[] = [], snapshots: unknown[] = [];
-  await backend.startTurn(makeReq(makeBridge().bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, worker() {}, received() {}, mcpInit(states) { snapshots.push(states); }, missing(name) { names.push(name); },
-  } }));
+  const servers = [
+    ...["notes/odyssey.md", "brain-ui", "a", "b", "c"].map((name) => ({
+      name,
+      status: "connected",
+      source: "sdk",
+    })),
+    { name: "brain-ui", status: "connected" },
+  ];
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      yield {
+        type: "system",
+        subtype: "init",
+        session_id: "ithaca",
+        model: "odyssey",
+        tools: [],
+        mcp_servers: servers,
+      };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+    }),
+  });
+  const names: string[] = [],
+    snapshots: unknown[] = [];
+  await backend.startTurn(
+    makeReq(makeBridge().bridge, new AbortController().signal, {
+      startupTiming: {
+        start: () => () => {},
+        worker() {},
+        received() {},
+        mcpInit(states) {
+          snapshots.push(states);
+        },
+        missing(name) {
+          names.push(name);
+        },
+      },
+    }),
+  );
   expect(snapshots).toEqual([servers.slice(2, 5)]);
   expect(names).toContain("mcp_init:additional_states_omitted");
   expect(names).toContain("mcp_connect:brain-ui");
@@ -116,18 +318,53 @@ test("Claude init states exclude paths and the in-process server without displac
 });
 
 test("Claude retains scoped plugin servers and externally configured names at init", async () => {
-  const servers = [{ name: "plugin:ithaca:loom", status: "connected", source: "plugin" },
-    { name: "sea+chart", status: "connected", source: "project" }, { name: "brain-ui", status: "pending", source: "project" }, { name: "plugin:ithaca:notes/loom", status: "failed", source: "plugin" },
+  const servers = [
+    { name: "plugin:ithaca:loom", status: "connected", source: "plugin" },
+    { name: "sea+chart", status: "connected", source: "project" },
+    { name: "brain-ui", status: "pending", source: "project" },
+    { name: "plugin:ithaca:notes/loom", status: "failed", source: "plugin" },
     { name: "plugin:ithaca:C:loom.md", status: "failed", source: "plugin" },
-    { name: "plugin:C:loom.md:ithaca", status: "failed", source: "plugin" }];
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: servers };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
-  const names: string[] = [], snapshots: unknown[] = [];
-  await backend.startTurn(makeReq(makeBridge().bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, worker() {}, received() {}, mcpInit(states) { snapshots.push(states); }, missing(name) { names.push(name); },
-  } }));
+    { name: "plugin:C:loom.md:ithaca", status: "failed", source: "plugin" },
+  ];
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      yield {
+        type: "system",
+        subtype: "init",
+        session_id: "ithaca",
+        model: "odyssey",
+        tools: [],
+        mcp_servers: servers,
+      };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+    }),
+  });
+  const names: string[] = [],
+    snapshots: unknown[] = [];
+  await backend.startTurn(
+    makeReq(makeBridge().bridge, new AbortController().signal, {
+      startupTiming: {
+        start: () => () => {},
+        worker() {},
+        received() {},
+        mcpInit(states) {
+          snapshots.push(states);
+        },
+        missing(name) {
+          names.push(name);
+        },
+      },
+    }),
+  );
   expect(names).toContain("mcp_connect:plugin:ithaca:loom");
   expect(names).not.toContain("mcp_connect:plugin:ithaca:notes/loom");
   expect(names).not.toContain("mcp_connect:plugin:ithaca:C:loom.md");
@@ -137,15 +374,51 @@ test("Claude retains scoped plugin servers and externally configured names at in
 });
 
 test("Claude retains bounded cloud connector display names including SDK collision suffixes", async () => {
-  const servers = ["claude.ai Ithaca", "claude.ai Sea Chart (2)", "claude.ai notes/odyssey.md", "claude.ai "].map(name => ({ name, source: "claudeai", status: "connected" }));
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: servers };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
-  const names: string[] = [], snapshots: unknown[] = [];
-  await backend.startTurn(makeReq(makeBridge().bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, worker() {}, received() {}, mcpInit(states) { snapshots.push(states); }, missing(name) { names.push(name); },
-  } }));
+  const servers = [
+    "claude.ai Ithaca",
+    "claude.ai Sea Chart (2)",
+    "claude.ai notes/odyssey.md",
+    "claude.ai ",
+  ].map((name) => ({ name, source: "claudeai", status: "connected" }));
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      yield {
+        type: "system",
+        subtype: "init",
+        session_id: "ithaca",
+        model: "odyssey",
+        tools: [],
+        mcp_servers: servers,
+      };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+    }),
+  });
+  const names: string[] = [],
+    snapshots: unknown[] = [];
+  await backend.startTurn(
+    makeReq(makeBridge().bridge, new AbortController().signal, {
+      startupTiming: {
+        start: () => () => {},
+        worker() {},
+        received() {},
+        mcpInit(states) {
+          snapshots.push(states);
+        },
+        missing(name) {
+          names.push(name);
+        },
+      },
+    }),
+  );
   expect(snapshots).toEqual([servers.slice(0, 2)]);
   expect(names).toContain("mcp_connect:claude.ai Ithaca");
   expect(names).toContain("mcp_connect:claude.ai Sea Chart (2)");
@@ -154,62 +427,197 @@ test("Claude retains bounded cloud connector display names including SDK collisi
 });
 
 test("Claude preserves the legacy server omission mark when state diagnostics fill the budget", async () => {
-  const servers = ["a", "b", "c", "d", "x".repeat(49)].map(name => ({ name, status: "connected", source: "project" }));
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: servers };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
+  const servers = ["a", "b", "c", "d", "x".repeat(49)].map((name) => ({
+    name,
+    status: "connected",
+    source: "project",
+  }));
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      yield {
+        type: "system",
+        subtype: "init",
+        session_id: "ithaca",
+        model: "odyssey",
+        tools: [],
+        mcp_servers: servers,
+      };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+    }),
+  });
   const names: string[] = [];
-  await backend.startTurn(makeReq(makeBridge().bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, worker() {}, received() {}, mcpInit() {}, missing(name) { names.push(name); },
-  } }));
+  await backend.startTurn(
+    makeReq(makeBridge().bridge, new AbortController().signal, {
+      startupTiming: {
+        start: () => () => {},
+        worker() {},
+        received() {},
+        mcpInit() {},
+        missing(name) {
+          names.push(name);
+        },
+      },
+    }),
+  );
   expect(names.slice(0, 8)).toContain("mcp_connect:additional_servers_omitted");
 });
 
 test("Claude collects a bounded MCP name sample only from the first initialization frame", async () => {
-  const missing: string[] = [], omittedCounts: number[] = []; let nameReads = 0;
-  const servers = Array.from({ length: 1000 }, (_, index) => ({ get name() { nameReads++; return index === 0 ? "🦉".repeat(80) : `ithaca-server-${index}`; }, status: "connected" }));
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: servers };
-    for (let i = 0; i < 100; i++) yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: [{ name: `ithaca-late-server-${i}`, status: "connected" }] };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
+  const missing: string[] = [],
+    omittedCounts: number[] = [];
+  let nameReads = 0;
+  const servers = Array.from({ length: 1000 }, (_, index) => ({
+    get name() {
+      nameReads++;
+      return index === 0 ? "🦉".repeat(80) : `ithaca-server-${index}`;
+    },
+    status: "connected",
+  }));
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      yield {
+        type: "system",
+        subtype: "init",
+        session_id: "ithaca",
+        model: "odyssey",
+        tools: [],
+        mcp_servers: servers,
+      };
+      for (let i = 0; i < 100; i++)
+        yield {
+          type: "system",
+          subtype: "init",
+          session_id: "ithaca",
+          model: "odyssey",
+          tools: [],
+          mcp_servers: [{ name: `ithaca-late-server-${i}`, status: "connected" }],
+        };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+    }),
+  });
   const { bridge, frames } = makeBridge();
-  await backend.startTurn(makeReq(bridge, new AbortController().signal, { startupTiming: {
-    start: () => () => {}, missing: (name, omitted) => { missing.push(name); if (omitted !== undefined) omittedCounts.push(omitted); }, worker() {}, received() {},
-  } }));
+  await backend.startTurn(
+    makeReq(bridge, new AbortController().signal, {
+      startupTiming: {
+        start: () => () => {},
+        missing: (name, omitted) => {
+          missing.push(name);
+          if (omitted !== undefined) omittedCounts.push(omitted);
+        },
+        worker() {},
+        received() {},
+      },
+    }),
+  );
   expect(frames.at(-1)).toMatchObject({ type: "result", isError: false });
   expect(nameReads, "CLAUDE_MCP_SAMPLER_READS_AT_MOST_EIGHT_NAMES").toBe(8);
-  expect(missing.filter(name => name.startsWith("mcp_connect:")).length, "CLAUDE_MCP_NAMES_ARE_BOUNDED").toBeLessThanOrEqual(12);
-  const sampled = missing.filter(name => name.startsWith("mcp_connect:ithaca-server-"));
+  expect(
+    missing.filter((name) => name.startsWith("mcp_connect:")).length,
+    "CLAUDE_MCP_NAMES_ARE_BOUNDED",
+  ).toBeLessThanOrEqual(12);
+  const sampled = missing.filter((name) => name.startsWith("mcp_connect:ithaca-server-"));
   expect(sampled.length).toBeLessThanOrEqual(8);
-  expect(Buffer.byteLength(JSON.stringify(sampled)), "CLAUDE_MCP_BYTES_ARE_BOUNDED").toBeLessThanOrEqual(192);
-  expect(sampled.length + omittedCounts.reduce((sum, count) => sum + count, 0), "CLAUDE_MCP_OMITTED_COUNT_IS_EXACT").toBe(1000);
+  expect(
+    Buffer.byteLength(JSON.stringify(sampled)),
+    "CLAUDE_MCP_BYTES_ARE_BOUNDED",
+  ).toBeLessThanOrEqual(192);
+  expect(
+    sampled.length + omittedCounts.reduce((sum, count) => sum + count, 0),
+    "CLAUDE_MCP_OMITTED_COUNT_IS_EXACT",
+  ).toBe(1000);
   expect(missing).toContain("mcp_connect:additional_servers_omitted");
-  expect(missing.filter(name => Buffer.byteLength(name) > 256)).toEqual([]);
+  expect(missing.filter((name) => Buffer.byteLength(name) > 256)).toEqual([]);
   expect(missing).not.toContain("mcp_connect:ithaca-late-server-99");
 });
 
 test("Claude startup records its host probe and names unavailable SDK and per-server clocks", async () => {
-  const completed: string[] = [], missing: string[] = [];
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", queryFn: makeQueryFn(async function* () {
-    yield { type: "system", subtype: "init", session_id: "ithaca", model: "odyssey", tools: [], mcp_servers: [{ name: "brain", status: "connected" }] };
-    yield { type: "result", subtype: "success", session_id: "ithaca", duration_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {} };
-  }) });
+  const completed: string[] = [],
+    missing: string[] = [];
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    queryFn: makeQueryFn(async function* () {
+      yield {
+        type: "system",
+        subtype: "init",
+        session_id: "ithaca",
+        model: "odyssey",
+        tools: [],
+        mcp_servers: [{ name: "brain", status: "connected" }],
+      };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "ithaca",
+        duration_ms: 1,
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: {},
+      };
+    }),
+  });
   const { bridge, frames } = makeBridge();
-  await backend.startTurn(makeReq(bridge, new AbortController().signal, { startupTiming: {
-    start: name => () => { completed.push(name); }, missing: name => { missing.push(name); }, worker() {}, received() {},
-  } }));
+  await backend.startTurn(
+    makeReq(bridge, new AbortController().signal, {
+      startupTiming: {
+        start: (name) => () => {
+          completed.push(name);
+        },
+        missing: (name) => {
+          missing.push(name);
+        },
+        worker() {},
+        received() {},
+      },
+    }),
+  );
   expect(frames.at(-1)).toMatchObject({ type: "result", isError: false });
   expect(completed, "CLAUDE_HOST_STARTUP_TIMING").toEqual(["host_probe"]);
-  expect(missing, "CLAUDE_MISSING_SDK_MARKS_ARE_EXPLICIT").toEqual(["first_enqueue", "prompt_recorded", "mcp_connect:brain-ui", "mcp_connect:brain", "cli_time_to_request", "cli_ttft", "cli_ttft_stream"]);
+  expect(missing, "CLAUDE_MISSING_SDK_MARKS_ARE_EXPLICIT").toEqual([
+    "first_enqueue",
+    "prompt_recorded",
+    "mcp_connect:brain-ui",
+    "mcp_connect:brain",
+    "cli_time_to_request",
+    "cli_ttft",
+    "cli_ttft_stream",
+  ]);
 });
 
 test("configured live guidance selects personal/capture sections without copying host instructions", () => {
-  const backend = createClaudeBackend({ brainPath: "/tmp/odyssey", systemPromptAppend: "# Personal Rules\nGive Odysseus short answers.\n# Capture policy\nAsk before saving preferences.\n# Turn lifecycle\nHOST_ONLY_EXECUTION\n# Response surface\nHOST_ONLY_RENDERING\n" });
+  const backend = createClaudeBackend({
+    brainPath: "/tmp/odyssey",
+    systemPromptAppend:
+      "# Personal Rules\nGive Odysseus short answers.\n# Capture policy\nAsk before saving preferences.\n# Turn lifecycle\nHOST_ONLY_EXECUTION\n# Response surface\nHOST_ONLY_RENDERING\n",
+  });
   expect(backend.conversationGuidance).toEqual([
-    { source: "configured systemPromptAppend", topic: "preferences", text: "Give Odysseus short answers." },
-    { source: "configured systemPromptAppend", topic: "capture_policy", text: "Ask before saving preferences." },
+    {
+      source: "configured systemPromptAppend",
+      topic: "preferences",
+      text: "Give Odysseus short answers.",
+    },
+    {
+      source: "configured systemPromptAppend",
+      topic: "capture_policy",
+      text: "Ask before saving preferences.",
+    },
   ]);
 });
 
@@ -227,17 +635,16 @@ async function* abortableGen(options: Options): AsyncGenerator<unknown> {
       reject(new DOMException("Aborted", "AbortError"));
       return;
     }
-    sig?.addEventListener(
-      "abort",
-      () => reject(new DOMException("Aborted", "AbortError")),
-      { once: true }
-    );
+    sig?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), {
+      once: true,
+    });
   });
 }
 
-function makeBridge(
-  permission: PermissionDecision = { behavior: "allow" }
-): { frames: ServerMessage[]; bridge: BackendBridge } {
+function makeBridge(permission: PermissionDecision = { behavior: "allow" }): {
+  frames: ServerMessage[];
+  bridge: BackendBridge;
+} {
   const frames: ServerMessage[] = [];
   return {
     frames,
@@ -251,26 +658,23 @@ function makeBridge(
 function makeReq(
   bridge: BackendBridge,
   signal: AbortSignal,
-  extra?: Partial<StartTurnRequest>
+  extra?: Partial<StartTurnRequest>,
 ): StartTurnRequest {
   return { prompt: "hi", signal, bridge, ...extra };
 }
 
 // Lock lifecycle controls must reach a permitted native write, not strict refusal.
 const governedNativeTurn: Partial<StartTurnRequest> = {
-  workerSandbox: { brain: "/brain", profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [] },
+  workerSandbox: {
+    brain: "/brain",
+    profile: "governed",
+    restricted: false,
+    areas: [],
+    scratchAliasesRemoved: [],
+  },
 };
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
-
-/** Spin until `pred` holds, so a test never races a background acquire/emit. */
-async function until(pred: () => boolean, tries = 200): Promise<void> {
-  for (let i = 0; i < tries; i++) {
-    if (pred()) return;
-    await new Promise((r) => setTimeout(r, 1));
-  }
-  throw new Error("until: condition never became true");
-}
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -370,7 +774,7 @@ function toolTurn(
     gate: Promise<void>;
     afterResult?: Promise<void>;
     onResolved?: () => void;
-  }
+  },
 ): AsyncGenerator<unknown> {
   return (async function* () {
     yield initMsg(cfg.sessionId);
@@ -383,9 +787,7 @@ function toolTurn(
     yield {
       type: "user",
       message: {
-        content: [
-          { type: "tool_result", tool_use_id: cfg.toolUseId, content: "ok" },
-        ],
+        content: [{ type: "tool_result", tool_use_id: cfg.toolUseId, content: "ok" }],
       },
     };
     if (cfg.afterResult) await cfg.afterResult;
@@ -396,7 +798,7 @@ function toolTurn(
 /** Invoke the backend's PreToolUse hook the way the SDK would. */
 function firePreToolUse(
   options: Options,
-  cfg: { toolName: string; toolUseId: string; input?: Record<string, unknown> }
+  cfg: { toolName: string; toolUseId: string; input?: Record<string, unknown> },
 ): Promise<unknown> {
   const matcher = options.hooks?.PreToolUse?.[0];
   if (!matcher) throw new Error("no PreToolUse hook registered");
@@ -408,15 +810,12 @@ function firePreToolUse(
       tool_use_id: cfg.toolUseId,
     } as never,
     cfg.toolUseId,
-    { signal: new AbortController().signal }
+    { signal: new AbortController().signal },
   );
 }
 
 /** Invoke the backend's Agent-rewrite PreToolUse hook the way the SDK would. */
-function fireAgentPreToolUse(
-  options: Options,
-  input: Record<string, unknown>
-): Promise<unknown> {
+function fireAgentPreToolUse(options: Options, input: Record<string, unknown>): Promise<unknown> {
   const matcher = options.hooks?.PreToolUse?.[1];
   if (!matcher) throw new Error("no Agent PreToolUse hook registered");
   return matcher.hooks[0]!(
@@ -427,22 +826,17 @@ function fireAgentPreToolUse(
       tool_use_id: "agent-1",
     } as never,
     "agent-1",
-    { signal: new AbortController().signal }
+    { signal: new AbortController().signal },
   );
 }
 
 /** Invoke the backend's PermissionDenied hook the way the SDK would. */
-function firePermissionDenied(
-  options: Options,
-  toolUseId: string
-): Promise<unknown> {
+function firePermissionDenied(options: Options, toolUseId: string): Promise<unknown> {
   const matcher = options.hooks?.PermissionDenied?.[0];
   if (!matcher) throw new Error("no PermissionDenied hook registered");
-  return matcher.hooks[0]!(
-    { hook_event_name: "PermissionDenied" } as never,
-    toolUseId,
-    { signal: new AbortController().signal }
-  );
+  return matcher.hooks[0]!({ hook_event_name: "PermissionDenied" } as never, toolUseId, {
+    signal: new AbortController().signal,
+  });
 }
 
 /**
@@ -460,7 +854,7 @@ function autoAllowedToolTurn(
     gate: Promise<void>;
     afterResult?: Promise<void>;
     onAcquired?: () => void;
-  }
+  },
 ): AsyncGenerator<unknown> {
   return (async function* () {
     yield initMsg(cfg.sessionId);
@@ -470,9 +864,7 @@ function autoAllowedToolTurn(
     yield {
       type: "user",
       message: {
-        content: [
-          { type: "tool_result", tool_use_id: cfg.toolUseId, content: "ok" },
-        ],
+        content: [{ type: "tool_result", tool_use_id: cfg.toolUseId, content: "ok" }],
       },
     };
     if (cfg.afterResult) await cfg.afterResult;
@@ -503,24 +895,52 @@ describe("createClaudeBackend identity + profiles", () => {
   test("listProfiles returns the built-in claude profile by default", () => {
     const backend = createClaudeBackend({ brainPath: "/brain" });
     expect(backend.listProfiles()).toEqual([
-      { id: "claude", label: "Claude", vendor: "anthropic", model: "claude-opus-5-5", thinkingLevel: "medium", supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"] },
+      {
+        id: "claude",
+        label: "Claude",
+        vendor: "anthropic",
+        model: "claude-opus-5-5",
+        thinkingLevel: "medium",
+        supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+      },
     ]);
   });
 
   test("names the origin each profile's relayed turn reaches, as the turn runner selects it (#2695)", async () => {
-    const keyName = "ITHACA_GATEWAY_TOKEN", previous = { key: process.env[keyName], base: process.env.ANTHROPIC_BASE_URL };
-    process.env[keyName] = "test-token"; delete process.env.ANTHROPIC_BASE_URL;
+    const keyName = "ITHACA_GATEWAY_TOKEN",
+      previous = { key: process.env[keyName], base: process.env.ANTHROPIC_BASE_URL };
+    process.env[keyName] = "test-token";
+    delete process.env.ANTHROPIC_BASE_URL;
     try {
-      const backend = createClaudeBackend({ brainPath: "/brain", profiles: defineProfiles([
-        { id: "claude", label: "Claude", vendor: "anthropic" },
-        { id: "ithaca-gateway", label: "Ithaca gateway", baseUrl: "https://gateway.ithaca.invalid/anthropic/", authTokenEnv: keyName },
-      ]) });
-      expect(await backend.inferenceOrigin?.({}), "DEFAULT_PROFILE_FIRST_PARTY_ORIGIN").toBe("https://api.anthropic.com");
-      expect(await backend.inferenceOrigin?.({ profileId: "claude" })).toBe("https://api.anthropic.com");
-      expect(await backend.inferenceOrigin?.({ profileId: "ithaca-gateway" }), "PROFILE_BASE_URL_ORIGIN").toBe("https://gateway.ithaca.invalid");
-      expect(await backend.inferenceOrigin?.({ profileId: "no-such-profile" }), "UNKNOWN_PROFILE_NO_ORIGIN").toBeUndefined();
+      const backend = createClaudeBackend({
+        brainPath: "/brain",
+        profiles: defineProfiles([
+          { id: "claude", label: "Claude", vendor: "anthropic" },
+          {
+            id: "ithaca-gateway",
+            label: "Ithaca gateway",
+            baseUrl: "https://gateway.ithaca.invalid/anthropic/",
+            authTokenEnv: keyName,
+          },
+        ]),
+      });
+      expect(await backend.inferenceOrigin?.({}), "DEFAULT_PROFILE_FIRST_PARTY_ORIGIN").toBe(
+        "https://api.anthropic.com",
+      );
+      expect(await backend.inferenceOrigin?.({ profileId: "claude" })).toBe(
+        "https://api.anthropic.com",
+      );
+      expect(
+        await backend.inferenceOrigin?.({ profileId: "ithaca-gateway" }),
+        "PROFILE_BASE_URL_ORIGIN",
+      ).toBe("https://gateway.ithaca.invalid");
+      expect(
+        await backend.inferenceOrigin?.({ profileId: "no-such-profile" }),
+        "UNKNOWN_PROFILE_NO_ORIGIN",
+      ).toBeUndefined();
     } finally {
-      if (previous.key === undefined) delete process.env[keyName]; else process.env[keyName] = previous.key;
+      if (previous.key === undefined) delete process.env[keyName];
+      else process.env[keyName] = previous.key;
       if (previous.base !== undefined) process.env.ANTHROPIC_BASE_URL = previous.base;
     }
   });
@@ -534,7 +954,12 @@ describe("createClaudeBackend identity + profiles", () => {
         brainPath: "/brain",
         profiles: defineProfiles([
           { id: "claude", label: "Claude", vendor: "anthropic" },
-          { id: "ithaca-proxy", label: "Ithaca proxy", baseUrl: "https://proxy.example/api", authTokenEnv: keyName },
+          {
+            id: "ithaca-proxy",
+            label: "Ithaca proxy",
+            baseUrl: "https://proxy.example/api",
+            authTokenEnv: keyName,
+          },
         ]),
       });
       expect((backend.listProfiles() as ProviderInfo[]).map((p) => p.id)).toEqual(["claude"]);
@@ -545,7 +970,10 @@ describe("createClaudeBackend identity + profiles", () => {
       expect(JSON.stringify(unavailable)).not.toContain(keyName);
 
       process.env[keyName] = "test-token";
-      expect((backend.listProfiles() as ProviderInfo[]).map((p) => p.id)).toEqual(["claude", "ithaca-proxy"]);
+      expect((backend.listProfiles() as ProviderInfo[]).map((p) => p.id)).toEqual([
+        "claude",
+        "ithaca-proxy",
+      ]);
       expect(backend.listUnavailableProfiles?.()).toEqual([]);
     } finally {
       if (previous === undefined) delete process.env[keyName];
@@ -587,14 +1015,12 @@ describe("createClaudeBackend identity + profiles", () => {
       });
       const { bridge } = makeBridge();
       await backend.startTurn(
-        makeReq(bridge, new AbortController().signal, { profileId: "custom" })
+        makeReq(bridge, new AbortController().signal, { profileId: "custom" }),
       );
 
       expect(captured?.env?.[authName]).toBe("profile-auth-test-token");
       expect(captured?.env?.[apiName]).toBe("profile-api-test-key");
-      expect(captured?.env?.ANTHROPIC_AUTH_TOKEN).toBe(
-        "profile-auth-test-token"
-      );
+      expect(captured?.env?.ANTHROPIC_AUTH_TOKEN).toBe("profile-auth-test-token");
       expect(captured?.env?.ANTHROPIC_API_KEY).toBe("profile-api-test-key");
       expect(captured?.env?.[siblingName]).toBeUndefined();
     } finally {
@@ -616,9 +1042,7 @@ describe("startTurn", () => {
     });
     const { bridge } = makeBridge();
     await expect(
-      backend.startTurn(
-        makeReq(bridge, new AbortController().signal, { profileId: "nope" })
-      )
+      backend.startTurn(makeReq(bridge, new AbortController().signal, { profileId: "nope" })),
     ).rejects.toBeInstanceOf(BackendRequestError);
   });
 
@@ -775,9 +1199,7 @@ describe("per-session concurrency", () => {
     // A resume of sess-1 while turn1 still runs must reject and emit nothing.
     const b = makeBridge();
     await expect(
-      backend.startTurn(
-        makeReq(b.bridge, new AbortController().signal, { sessionId: "sess-1" })
-      )
+      backend.startTurn(makeReq(b.bridge, new AbortController().signal, { sessionId: "sess-1" })),
     ).rejects.toBeInstanceOf(BackendBusyError);
     expect(b.frames).toHaveLength(0);
 
@@ -789,7 +1211,7 @@ describe("per-session concurrency", () => {
     // Resuming sess-1 now succeeds.
     const c = makeBridge();
     const turn3 = backend.startTurn(
-      makeReq(c.bridge, new AbortController().signal, { sessionId: "sess-1" })
+      makeReq(c.bridge, new AbortController().signal, { sessionId: "sess-1" }),
     );
     ch2.push(initMsg("sess-1"));
     ch2.push(resultMsg("sess-1"));
@@ -1170,11 +1592,9 @@ describe("writeLock", () => {
           await new Promise<void>((_res, rej) => {
             const sig = options.abortController?.signal;
             if (sig?.aborted) return rej(new DOMException("Aborted", "AbortError"));
-            sig?.addEventListener(
-              "abort",
-              () => rej(new DOMException("Aborted", "AbortError")),
-              { once: true }
-            );
+            sig?.addEventListener("abort", () => rej(new DOMException("Aborted", "AbortError")), {
+              once: true,
+            });
           });
         })();
       }
@@ -1208,7 +1628,9 @@ describe("writeLock", () => {
 
     // A later mutating turn acquires cleanly, proving the lock was freed.
     const b2 = makeBridge();
-    const turn2 = backend.startTurn(makeReq(b2.bridge, new AbortController().signal, governedNativeTurn));
+    const turn2 = backend.startTurn(
+      makeReq(b2.bridge, new AbortController().signal, governedNativeTurn),
+    );
     await turn2;
     expect(b2.frames.some((f) => f.type === "result")).toBe(true);
     expect(writeLock.locked).toBe(false);
@@ -1271,9 +1693,7 @@ describe("brain MCP tools", () => {
           yield {
             type: "user",
             message: {
-              content: [
-                { type: "tool_result", tool_use_id: "t1", content: "ok" },
-              ],
+              content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }],
             },
           };
           yield resultMsg("s1");
@@ -1367,11 +1787,11 @@ describe("lockKeyForTool — the serialization policy", () => {
     expect(key("NotebookEdit", { notebook_path: "/brain/n.ipynb" })).toBe("path:/brain/n.ipynb");
     // Same file, different spelling → same key.
     expect(key("Write", { file_path: "/brain/notes/../notes/a.md" })).toBe(
-      "path:/brain/notes/a.md"
+      "path:/brain/notes/a.md",
     );
     // Different files → different keys (the whole point).
     expect(key("Write", { file_path: "/brain/notes/b.md" })).not.toBe(
-      key("Write", { file_path: "/brain/notes/a.md" })
+      key("Write", { file_path: "/brain/notes/a.md" }),
     );
   });
 
@@ -1425,19 +1845,20 @@ describe("lockKeyForTool — the serialization policy", () => {
     const backend = createClaudeBackend({ brainPath: "/brain", queryFn, writeLock });
 
     const b1 = makeBridge();
-    const turn1 = backend.startTurn(makeReq(b1.bridge, new AbortController().signal, governedNativeTurn));
+    const turn1 = backend.startTurn(
+      makeReq(b1.bridge, new AbortController().signal, governedNativeTurn),
+    );
     await until(() => t1Resolved);
     expect(writeLock.heldKeys).toEqual(["path:/brain/notes/a.md"]);
 
     // The second write targets a different file: it must NOT park behind the
     // first — this is the single-session-collapse regression guard.
     const b2 = makeBridge();
-    const turn2 = backend.startTurn(makeReq(b2.bridge, new AbortController().signal, governedNativeTurn));
+    const turn2 = backend.startTurn(
+      makeReq(b2.bridge, new AbortController().signal, governedNativeTurn),
+    );
     await until(() => t2Resolved);
-    expect(writeLock.heldKeys.sort()).toEqual([
-      "path:/brain/notes/a.md",
-      "path:/brain/notes/b.md",
-    ]);
+    expect(writeLock.heldKeys.sort()).toEqual(["path:/brain/notes/a.md", "path:/brain/notes/b.md"]);
 
     gate1.resolve();
     gate2.resolve();
@@ -1652,16 +2073,27 @@ describe("turn budget in the current tail", () => {
   test("req.turnBudgetMs surfaces in owned tail beside the generic lifecycle brief", async () => {
     let captured: Options | undefined;
     let promptText = "";
-    const queryFn = ((params: { options?: Options; prompt: string | AsyncIterable<import("@anthropic-ai/claude-agent-sdk").SDKUserMessage> }) => {
+    const queryFn = ((params: {
+      options?: Options;
+      prompt: string | AsyncIterable<import("@anthropic-ai/claude-agent-sdk").SDKUserMessage>;
+    }) => {
       captured = params.options!;
       return {
-        initializationResult: async () => ({ account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" } }),
-        getSettings: async () => ({ effective: { env: { ENABLE_TOOL_SEARCH: "false" } }, sources: [] }),
+        initializationResult: async () => ({
+          account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiProvider: "firstParty" },
+        }),
+        getSettings: async () => ({
+          effective: { env: { ENABLE_TOOL_SEARCH: "false" } },
+          sources: [],
+        }),
         async *[Symbol.asyncIterator]() {
-        if (typeof params.prompt === "string") promptText = params.prompt;
-        else { const first = await params.prompt[Symbol.asyncIterator]().next(); if (!first.done) promptText = JSON.stringify(first.value.message.content); }
-        yield initMsg("s1");
-        yield resultMsg("s1");
+          if (typeof params.prompt === "string") promptText = params.prompt;
+          else {
+            const first = await params.prompt[Symbol.asyncIterator]().next();
+            if (!first.done) promptText = JSON.stringify(first.value.message.content);
+          }
+          yield initMsg("s1");
+          yield resultMsg("s1");
         },
       };
     }) as unknown as typeof query;
@@ -1669,7 +2101,7 @@ describe("turn budget in the current tail", () => {
     const backend = createClaudeBackend({ brainPath: "/brain", queryFn });
     const b1 = makeBridge();
     await backend.startTurn(
-      makeReq(b1.bridge, new AbortController().signal, { turnBudgetMs: 25 * 60 * 1000 })
+      makeReq(b1.bridge, new AbortController().signal, { turnBudgetMs: 25 * 60 * 1000 }),
     );
 
     const sp = captured!.systemPrompt as { append?: string };
@@ -1681,24 +2113,53 @@ describe("turn budget in the current tail", () => {
 
 mockWorkerHostForSdkStream();
 
-test("the admitted remaining USD budget reaches Claude's SDK backstop and its stop reports host control",async()=>{
- let captured:number|undefined;const events:import("@schlessera/brain-ui-sdk/server").BackendActivityEvent[]=[];
- async function* stream(options:Options):AsyncGenerator<unknown>{captured=options.maxBudgetUsd;yield initMsg("ithaca-budget");yield {...resultMsg("ithaca-budget"),subtype:"error_max_budget_usd",errors:[]};}
- const backend=createClaudeBackend({brainPath:"/brain",queryFn:makeQueryFn(stream)}),fixture=makeBridge();
- await backend.startTurn(makeReq({...fixture.bridge,activity:event=>events.push(event)},new AbortController().signal,{maxBudgetUsd:37.25}));
- expect(captured,"BUDGET_CLAUDE_ACTUAL_SDK_OPTION").toBe(37.25);expect(events.filter(event=>event.kind==="budget_backstop")).toHaveLength(1);
- expect(fixture.frames.find(frame=>frame.type==="result")).toMatchObject({outcomeDetail:"max_budget"});
+test("the admitted remaining USD budget reaches Claude's SDK backstop and its stop reports host control", async () => {
+  let captured: number | undefined;
+  const events: import("@schlessera/brain-ui-sdk/server").BackendActivityEvent[] = [];
+  async function* stream(options: Options): AsyncGenerator<unknown> {
+    captured = options.maxBudgetUsd;
+    yield initMsg("ithaca-budget");
+    yield { ...resultMsg("ithaca-budget"), subtype: "error_max_budget_usd", errors: [] };
+  }
+  const backend = createClaudeBackend({ brainPath: "/brain", queryFn: makeQueryFn(stream) }),
+    fixture = makeBridge();
+  await backend.startTurn(
+    makeReq(
+      { ...fixture.bridge, activity: (event) => events.push(event) },
+      new AbortController().signal,
+      { maxBudgetUsd: 37.25 },
+    ),
+  );
+  expect(captured, "BUDGET_CLAUDE_ACTUAL_SDK_OPTION").toBe(37.25);
+  expect(events.filter((event) => event.kind === "budget_backstop")).toHaveLength(1);
+  expect(fixture.frames.find((frame) => frame.type === "result")).toMatchObject({
+    outcomeDetail: "max_budget",
+  });
 });
 
 test("a fresh nonpersistent handoff helper retains its own terminal cost", async () => {
-  const backend = createClaudeBackend({ brainPath: "/brain", queryFn: makeQueryFn(async function* () {
-    yield initMsg("odysseus-handoff-helper");
-    yield { ...resultMsg("odysseus-handoff-helper"), total_cost_usd: 0.25 };
-  }) });
+  const backend = createClaudeBackend({
+    brainPath: "/brain",
+    queryFn: makeQueryFn(async function* () {
+      yield initMsg("odysseus-handoff-helper");
+      yield { ...resultMsg("odysseus-handoff-helper"), total_cost_usd: 0.25 };
+    }),
+  });
   const { frames, bridge } = makeBridge();
-  await backend.startTurn(makeReq({ ...bridge, checkpointPermission: () => {} }, new AbortController().signal, {
-    enforceAllowedTools: true, noGrantSurface: true,
-    autonomous: { origin: "autonomous", persistence: "none", allowedTools: [], systemPromptAppend: "Summarize the voyage." },
-  }));
-  expect(frames.at(-1), "FRESH_HANDOFF_COST_RETAINED").toMatchObject({ type: "result", costUsd: 0.25 });
+  await backend.startTurn(
+    makeReq({ ...bridge, checkpointPermission: () => {} }, new AbortController().signal, {
+      enforceAllowedTools: true,
+      noGrantSurface: true,
+      autonomous: {
+        origin: "autonomous",
+        persistence: "none",
+        allowedTools: [],
+        systemPromptAppend: "Summarize the voyage.",
+      },
+    }),
+  );
+  expect(frames.at(-1), "FRESH_HANDOFF_COST_RETAINED").toMatchObject({
+    type: "result",
+    costUsd: 0.25,
+  });
 });

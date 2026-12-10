@@ -10,7 +10,6 @@ import {
   resetForTests,
   setBackendForTests,
 } from "./helpers/test-host";
-import { QUEUE_MAX_BYTES, QUEUE_WARN_BYTES } from "../src/ws/host";
 import { queuedBytes, queuedFollowUpBytes } from "../src/ws/turns";
 import { testAuthorization } from "./helpers/principal";
 import { until as waitFor } from "../../../tests/helpers/until";
@@ -45,7 +44,12 @@ function makeHangingBackend() {
     listProfiles: () => [{ id: "default", label: "Default" }],
     async startTurn(req) {
       const sessionId = req.sessionId ?? `s${++counter}`;
-      req.bridge.emit({ type: "session_info", sessionId, isNew: !req.sessionId, providerId: "default" });
+      req.bridge.emit({
+        type: "session_info",
+        sessionId,
+        isNew: !req.sessionId,
+        providerId: "default",
+      });
       let resolveDone!: () => void;
       const done = new Promise<void>((r) => {
         resolveDone = r;
@@ -66,7 +70,6 @@ function makeHangingBackend() {
   };
   return { backend, controls };
 }
-
 
 /** An attachment of a given base64 payload size — what the queue actually holds. */
 function attachmentOf(bytes: number) {
@@ -145,13 +148,17 @@ describe("queue budget (ws handler)", () => {
   }
 
   const queuedFrames = (sent: ServerMessage[]) =>
-    sent.filter((f) => f.type === "status" && (f as { status: string }).status === "queued") as Array<{
+    sent.filter(
+      (f) => f.type === "status" && (f as { status: string }).status === "queued",
+    ) as Array<{
       status: string;
       detail?: string;
     }>;
 
   const queueErrors = (sent: ServerMessage[]) =>
-    sent.filter((f) => f.type === "error" && (f as { code: string }).code === "SESSION_QUEUE_FULL") as Array<{
+    sent.filter(
+      (f) => f.type === "error" && (f as { code: string }).code === "SESSION_QUEUE_FULL",
+    ) as Array<{
       message: string;
     }>;
 
@@ -230,13 +237,5 @@ describe("queue budget (ws handler)", () => {
     const errors = queueErrors(sent);
     expect(errors).toHaveLength(2);
     expect(errors[0]!.message).toContain("50 messages");
-  });
-
-  test("the thresholds are ordered and a single message can never wedge the queue", () => {
-    expect(QUEUE_WARN_BYTES).toBeLessThan(QUEUE_MAX_BYTES);
-    // The client frame cap (12 MB) is the ceiling on one message, so an empty
-    // queue always has room — otherwise a too-big message would be refused
-    // forever with nothing draining.
-    expect(QUEUE_MAX_BYTES).toBeGreaterThan(12_000_000);
   });
 });

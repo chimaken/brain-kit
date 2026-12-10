@@ -15,7 +15,9 @@ export const RELAYED_TURN_TRAFFIC_ENV: Readonly<Record<string, string>> = Object
  * connection of its own. On the turn proxy that check would taint the session
  * just before the fetch, so the host's egress policy is the only check (#3244).
  */
-export const RELAYED_TURN_SETTINGS: Readonly<{ skipWebFetchPreflight: true }> = Object.freeze({ skipWebFetchPreflight: true });
+export const RELAYED_TURN_SETTINGS: Readonly<{ skipWebFetchPreflight: true }> = Object.freeze({
+  skipWebFetchPreflight: true,
+});
 
 /**
  * Whether the operator configured telemetry or opted out of it in a launch
@@ -23,8 +25,16 @@ export const RELAYED_TURN_SETTINGS: Readonly<{ skipWebFetchPreflight: true }> = 
  * relayed turn, `operator` is the environment before the host's pins: the
  * traffic opt-out the host pinned there is not the operator's (#3244).
  */
-export function telemetryConfigured(launch: Readonly<Record<string, string | undefined>>,
-  operator?: Readonly<Record<string, string | undefined>>): boolean {
-  return Object.entries(launch).some(([key, value]) => value && (key.startsWith("OTEL_") || key.includes("TELEMETRY")
-    || key === "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" && (!operator || Boolean(operator[key]))));
+export function telemetryConfigured(
+  launch: Readonly<Record<string, string | undefined>>,
+  operator?: Readonly<Record<string, string | undefined>>,
+): boolean {
+  return Object.entries(launch).some(
+    ([key, value]) =>
+      value &&
+      (key.startsWith("OTEL_") ||
+        key.includes("TELEMETRY") ||
+        (key === "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" &&
+          (!operator || Boolean(operator[key])))),
+  );
 }

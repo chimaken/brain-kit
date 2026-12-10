@@ -106,7 +106,14 @@ export interface JournalOutwardAction {
   at: number;
   tool: string;
   /** `compute_run` (additive, #3108): an approved or refused external compute job start. */
-  action: "git_push" | "gh_write" | "mcp_tool" | "http_write" | "outward_host_connect" | "compute_run" | "google_write";
+  action:
+    | "git_push"
+    | "gh_write"
+    | "mcp_tool"
+    | "http_write"
+    | "outward_host_connect"
+    | "compute_run"
+    | "google_write";
   target: string | null;
   decision: "policy_allowed" | "approved" | "declined" | "refused";
   historyRewrite: boolean;
@@ -182,7 +189,12 @@ export interface TurnRevertReceipt {
 }
 
 /** Scope facts come from the host's frozen turn policy and shared journal observations. */
-export type ScopeDimension = "files_changed" | "minutes" | "tool_calls" | "turn_bytes" | "free_space_floor";
+export type ScopeDimension =
+  | "files_changed"
+  | "minutes"
+  | "tool_calls"
+  | "turn_bytes"
+  | "free_space_floor";
 export interface ScopeCapReceipt {
   /** Unknown measurements use the numeric compatibility placeholder zero. */
   measurement?: "unknown";
@@ -222,5 +234,12 @@ export interface TurnScopeSummary {
  * no complete turn has recorded one, which is not the same as an empty set.
  */
 export type ConfigurationCoverageRead =
-  | { state: "known"; hash: string; paths: string[]; count: number; turnId: string; observedAt: number }
+  | {
+      state: "known";
+      hash: string;
+      paths: string[];
+      count: number;
+      turnId: string;
+      observedAt: number;
+    }
   | { state: "unknown" };

@@ -35,11 +35,15 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
   const latest = useRef(0);
   const lastAttempt = useRef(0);
 
+  const cachedSvg = peekMermaidSvg(source, scheme);
+  if (cachedSvg && cachedSvg !== svg) {
+    setSvg(cachedSvg);
+  }
+  const displayedSvg = cachedSvg ?? svg;
+
   useEffect(() => {
     const id = ++latest.current;
-    const cached = peekMermaidSvg(source, scheme);
-    if (cached) {
-      setSvg(cached);
+    if (peekMermaidSvg(source, scheme)) {
       return;
     }
     // Debounce with a throttle floor: a pure debounce would starve during a
@@ -64,14 +68,17 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
     if (scheme === "print") return;
     let active = true;
     const timer = setTimeout(() => {
-      void renderMermaidSvg(source, "print").then(result => {
+      void renderMermaidSvg(source, "print").then((result) => {
         if (active && result) setPrintSvg(result);
       });
     }, 250);
-    return () => { active = false; clearTimeout(timer); };
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [source, scheme]);
 
-  const diagramReady = svg !== null;
+  const diagramReady = displayedSvg !== null;
   const showDiagram = diagramReady && !showSource;
 
   return (
@@ -85,7 +92,7 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
           // The whole diagram is the affordance: a phone-sized flowchart is
           // unreadable in place, and the hover toolbar is pointer-only.
           onClick={() => setZoomed(true)}
-          dangerouslySetInnerHTML={{ __html: svg ?? "" }}
+          dangerouslySetInnerHTML={{ __html: displayedSvg ?? "" }}
         />
       ) : (
         <pre className="overflow-x-auto p-4 font-[family-name:var(--font-mono)] text-[13px] leading-relaxed">
@@ -93,19 +100,36 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
         </pre>
       )}
       {showDiagram && scheme !== "print" && printSvg && (
-        <div data-mermaid-print="" className="hidden p-4 print:block [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
-          dangerouslySetInnerHTML={{ __html: printSvg }} />
+        <div
+          data-mermaid-print=""
+          className="hidden p-4 print:block [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: printSvg }}
+        />
       )}
       <div className="print:hidden absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-all focus-within:opacity-100 group-hover:opacity-100">
         {showDiagram && (
-          <IconButton size="sm" tone="overlay" name="Open diagram" glyph={<Expand />} onClick={() => setZoomed(true)} />
+          <IconButton
+            size="sm"
+            tone="overlay"
+            name="Open diagram"
+            glyph={<Expand />}
+            onClick={() => setZoomed(true)}
+          />
         )}
         {diagramReady && (
           <ShareMenu
             options={buildDiagramShareOptions(root, source)}
             title="Share diagram"
             renderTrigger={({ onClick, busy, icon }) => (
-              <IconButton size="sm" tone="overlay" name="Share diagram" glyph={icon} haspopup="menu" onClick={onClick} disabled={busy} />
+              <IconButton
+                size="sm"
+                tone="overlay"
+                name="Share diagram"
+                glyph={icon}
+                haspopup="menu"
+                onClick={onClick}
+                disabled={busy}
+              />
             )}
           />
         )}
@@ -120,8 +144,8 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
         )}
         <CopyButton getText={() => source} size="sm" tone="overlay" />
       </div>
-      {zoomed && svg && (
-        <MermaidViewer svg={svg} source={source} onClose={() => setZoomed(false)} />
+      {zoomed && displayedSvg && (
+        <MermaidViewer svg={displayedSvg} source={source} onClose={() => setZoomed(false)} />
       )}
     </div>
   );

@@ -9,29 +9,56 @@ import { FailureReplay } from "../src/ws/turn-failures";
 // its turn's boundary, never for another session's, and never for longer
 // than the boundary deadline.
 
-const answer = (content: string): SessionHistoryMessage => ({ role: "assistant", content, toolCalls: [] } as unknown as SessionHistoryMessage);
+const answer = (content: string): SessionHistoryMessage =>
+  ({ role: "assistant", content, toolCalls: [] }) as unknown as SessionHistoryMessage;
 
 function setup(boundaryReadMs?: number) {
   const recorded: string[] = [];
-  const catalog = { recordTurnBoundary: (_sessionId: string, _backendId: string, boundary: { turnId: string }) => { recorded.push(boundary.turnId); } } as unknown as SessionCatalog;
+  const catalog = {
+    recordTurnBoundary: (_sessionId: string, _backendId: string, boundary: { turnId: string }) => {
+      recorded.push(boundary.turnId);
+    },
+  } as unknown as SessionCatalog;
   let history: SessionHistoryMessage[] = [];
-  const backend = { id: "claude", getHistory: async () => structuredClone(history) } as unknown as AgentBackend;
-  const replay = new FailureReplay(catalog, createRecordingObservability().logger("turn"), boundaryReadMs);
+  const backend = {
+    id: "claude",
+    getHistory: async () => structuredClone(history),
+  } as unknown as AgentBackend;
+  const replay = new FailureReplay(
+    catalog,
+    createRecordingObservability().logger("turn"),
+    boundaryReadMs,
+  );
   const pending = () => (replay as unknown as { pending: Map<string, Set<Promise<void>>> }).pending;
-  return { replay, backend, recorded, pending, answer: (content: string) => { history = [...history, answer(content)]; } };
+  return {
+    replay,
+    backend,
+    recorded,
+    pending,
+    answer: (content: string) => {
+      history = [...history, answer(content)];
+    },
+  };
 }
 
 /** Whether `promise` settles within a few event-loop turns. */
 async function settlesSoon(promise: Promise<unknown>): Promise<boolean> {
   let done = false;
-  void promise.then(() => { done = true; });
+  void promise.then(() => {
+    done = true;
+  });
   for (let i = 0; i < 20 && !done; i++) await Bun.sleep(1);
   return done;
 }
 
 test("a held session's reads wait for its boundary; an unrelated session's do not", async () => {
   const h = setup();
-  const turn = await h.replay.begin(h.backend, "ithaca", "turn-ithaca", new AbortController().signal);
+  const turn = await h.replay.begin(
+    h.backend,
+    "ithaca",
+    "turn-ithaca",
+    new AbortController().signal,
+  );
   h.answer("The ship is rostered.");
   turn.resulted("ithaca");
   expect(await settlesSoon(h.replay.wait("aeaea")), "another session reads at once").toBe(true);
@@ -45,7 +72,12 @@ test("a held session's reads wait for its boundary; an unrelated session's do no
 
 test("a teardown that never finishes releases the hold at the boundary deadline", async () => {
   const h = setup(50);
-  const turn = await h.replay.begin(h.backend, "ithaca", "turn-ithaca", new AbortController().signal);
+  const turn = await h.replay.begin(
+    h.backend,
+    "ithaca",
+    "turn-ithaca",
+    new AbortController().signal,
+  );
   turn.resulted("ithaca");
   const held = h.replay.wait("ithaca");
   expect(await settlesSoon(held), "held before the deadline").toBe(false);

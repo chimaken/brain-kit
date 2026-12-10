@@ -117,13 +117,13 @@ export function assertAuthConfig(mode: AuthMode, auth: AuthRuntime, log?: Logger
     if (!auth.passwordHash) {
       throw new Error(
         "AUTH_MODE=password requires BRAIN_UI_PASSWORD_HASH. Generate one with:\n" +
-          "  bun -e 'console.log(await Bun.password.hash(process.argv[1]))' 'your-password'"
+          "  bun -e 'console.log(await Bun.password.hash(process.argv[1]))' 'your-password'",
       );
     }
     if (!auth.cookieSecret) {
       throw new Error(
         "AUTH_MODE=password requires COOKIE_SECRET (a long random string used to " +
-          "sign the session cookie). Generate one with:\n  openssl rand -hex 32"
+          "sign the session cookie). Generate one with:\n  openssl rand -hex 32",
       );
     }
   }
@@ -151,7 +151,7 @@ export function assertAuthConfig(mode: AuthMode, auth: AuthRuntime, log?: Logger
           "write access to your files to the whole network. Set AUTH_MODE=password " +
           "(recommended), tailscale, or proxy — or bind HOST to 127.0.0.1. " +
           "To intentionally run unauthenticated on a trusted network, set " +
-          "BRAIN_UI_DANGEROUSLY_DISABLE_AUTH=1."
+          "BRAIN_UI_DANGEROUSLY_DISABLE_AUTH=1.",
       );
     }
   }
@@ -161,7 +161,7 @@ export function assertAuthConfig(mode: AuthMode, auth: AuthRuntime, log?: Logger
       throw new Error(
         "AUTH_MODE=proxy requires TRUST_PROXY=1 — the proxy-auth header is only " +
           "trustworthy when a fronting proxy is guaranteed to set it and strip " +
-          "any client-supplied copy. Set TRUST_PROXY=1 once that holds."
+          "any client-supplied copy. Set TRUST_PROXY=1 once that holds.",
       );
     }
     log?.emit({
@@ -190,33 +190,21 @@ async function resolveRequestPrincipal(
   c: Context<AppEnv>,
   mode: AuthMode,
   auth: AuthRuntime,
-  db: Database
+  db: Database,
 ): Promise<Principal | null> {
   principalWrites(db).pruneIfDue(Date.now());
   switch (mode) {
     case "none":
-      return await principalWrites(db).ambient(
-        "none",
-        "No authentication",
-        "No authentication"
-      );
+      return await principalWrites(db).ambient("none", "No authentication", "No authentication");
     case "tailscale": {
       if (!isTailscaleAllowed(c, auth.trustProxy, auth.trustProxyHops)) return null;
       const ip = clientIp(c, auth.trustProxy, auth.trustProxyHops);
-      return await principalWrites(db).ambient(
-        "tailscale",
-        ip,
-        sanitizeAmbientLabel(ip)
-      );
+      return await principalWrites(db).ambient("tailscale", ip, sanitizeAmbientLabel(ip));
     }
     case "proxy": {
       const proxyIdentity = resolveProxyIdentity(c, auth);
       return proxyIdentity
-        ? await principalWrites(db).ambient(
-            "proxy",
-            proxyIdentity.identity,
-            proxyIdentity.label
-          )
+        ? await principalWrites(db).ambient("proxy", proxyIdentity.identity, proxyIdentity.label)
         : null;
     }
     case "password":
@@ -228,7 +216,7 @@ async function resolveRequestPrincipal(
 export function authGuard(
   mode: AuthMode,
   auth: AuthRuntime,
-  db: Database
+  db: Database,
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const principal = await resolveRequestPrincipal(c, mode, auth, db);
@@ -239,10 +227,7 @@ export function authGuard(
     }
     // Tailscale admits by network, so a refusal there is not a sign-in prompt.
     if (mode === "tailscale") return c.json({ error: "VPN access required" }, 403);
-    return c.json(
-      { error: "Authentication required", authRequired: true },
-      401
-    );
+    return c.json({ error: "Authentication required", authRequired: true }, 401);
   };
 }
 
@@ -259,7 +244,7 @@ export function isWsAuthorized(
   c: Context<AppEnv>,
   mode: AuthMode,
   auth: AuthRuntime,
-  db: Database
+  db: Database,
 ): Promise<Principal | null> {
   return resolveRequestPrincipal(c, mode, auth, db);
 }
@@ -275,16 +260,12 @@ export async function issueSessionCookie(
   c: Context,
   auth: AuthRuntime,
   db: Database,
-  principalId: string
+  principalId: string,
 ): Promise<void> {
   const secret = auth.cookieSecret ?? "";
   const principal = resolvePrincipal(db, principalId);
   const now = Date.now();
-  if (
-    !principal ||
-    !isCookieBearingPrincipal(principal) ||
-    !isUsablePrincipal(principal, now)
-  ) {
+  if (!principal || !isCookieBearingPrincipal(principal) || !isUsablePrincipal(principal, now)) {
     throw new Error(`Cannot issue a session cookie for unusable principal ${principalId}`);
   }
   const maxAge = Math.floor((principal.expiresAt - now) / 1_000);
@@ -327,15 +308,14 @@ export async function issueLoginSession(
   c: Context,
   auth: AuthRuntime,
   db: Database,
-  lineage: LoginPrincipalLineage
+  lineage: LoginPrincipalLineage,
 ): Promise<Response | null> {
   try {
     // Pruned first, then created, on the write worker (#2850).
     const principal = await principalWrites(db).login({
       authMethod: lineage.authMethod,
       label: sanitizeLoginLabel(c.req.header("user-agent")),
-      credentialId:
-        lineage.authMethod === "passkey" ? lineage.credentialId : undefined,
+      credentialId: lineage.authMethod === "passkey" ? lineage.credentialId : undefined,
       ttlSeconds: SESSION_TTL_SECONDS,
     });
     await issueSessionCookie(c, auth, db, principal.id);
@@ -349,7 +329,7 @@ export async function issueLoginSession(
     // except by waiting for expiry or signing out another device.
     return c.json(
       { error: "Session capacity reached. Sign out another device and try again." },
-      503
+      503,
     );
   }
 
@@ -363,7 +343,7 @@ export async function issueLoginSession(
 export async function resolveCookiePrincipal(
   c: Context,
   auth: AuthRuntime,
-  db: Database
+  db: Database,
 ): Promise<Principal | null> {
   const secret = auth.cookieSecret ?? "";
   if (!secret) return null;
@@ -382,11 +362,7 @@ export async function resolveCookiePrincipal(
   // authoritative state fails only the principal whose signed cookie names it.
   const principal = resolvePrincipal(db, value);
   const now = Date.now();
-  if (
-    !principal ||
-    !isCookieBearingPrincipal(principal) ||
-    !isUsablePrincipal(principal, now)
-  ) {
+  if (!principal || !isCookieBearingPrincipal(principal) || !isUsablePrincipal(principal, now)) {
     return null;
   }
   // Advisory, throttled, and never waited for (#2850).
@@ -397,12 +373,12 @@ export async function resolveCookiePrincipal(
 /** Apply durable revocation to every live runtime authorization context. */
 export function applyPrincipalRevocation(
   revoker: Pick<WsHost, "revokePrincipals">,
-  principalIds: readonly string[]
+  principalIds: readonly string[],
 ): void | Promise<void> {
   return revoker.revokePrincipals(
     principalIds,
     SESSION_REVOKED_CLOSE_CODE,
-    SESSION_REVOKED_CLOSE_REASON
+    SESSION_REVOKED_CLOSE_REASON,
   );
 }
 
@@ -411,7 +387,7 @@ export function applyPrincipalRevocation(
  */
 async function revokeAllSessions(
   db: Database,
-  revoker: Pick<WsHost, "revokePrincipals">
+  revoker: Pick<WsHost, "revokePrincipals">,
 ): Promise<void> {
   const revokedIds = await accountWrites(db).revokeAll(Date.now());
   await applyPrincipalRevocation(revoker, revokedIds);
@@ -422,15 +398,12 @@ async function revokeAllSessions(
 const AMBIENT_LABEL_MAX_LENGTH = 64;
 
 function sanitizeAmbientLabel(identity: string): string {
-  return identity
-    .replace(CONTROL_CHARACTERS, "")
-    .trim()
-    .slice(0, AMBIENT_LABEL_MAX_LENGTH);
+  return identity.replace(CONTROL_CHARACTERS, "").trim().slice(0, AMBIENT_LABEL_MAX_LENGTH);
 }
 
 function resolveProxyIdentity(
   c: Context,
-  auth: AuthRuntime
+  auth: AuthRuntime,
 ): { identity: string; label: string } | null {
   // The proxy-auth header is only meaningful when a trusted proxy fronts the app
   // and TRUST_PROXY says so; otherwise a client could set it directly. Gate on
@@ -474,9 +447,7 @@ export function createLoginRateLimiter() {
       // Keep the global password bucket authoritative. The cap is larger than
       // its maximum number of per-IP contributors in one window, so ordinary
       // password traffic never needs to evict an active per-IP failure record.
-      const oldest = [...loginBuckets.keys()].find(
-        (key) => key !== PASSWORD_GLOBAL_BUCKET
-      );
+      const oldest = [...loginBuckets.keys()].find((key) => key !== PASSWORD_GLOBAL_BUCKET);
       if (oldest === undefined) break;
       loginBuckets.delete(oldest);
     }
@@ -526,7 +497,7 @@ export type LoginRateLimiter = ReturnType<typeof createLoginRateLimiter>;
 
 function createVerificationReservations(
   perIpLimit: number,
-  globalLimit: number
+  globalLimit: number,
 ): VerificationReservations {
   const buckets = new Map<string, InFlightBucket>();
   let totalInFlight = 0;
@@ -575,11 +546,11 @@ function createVerificationReservations(
 
 const passwordVerifications = createVerificationReservations(
   PASSWORD_VERIFY_IN_FLIGHT_PER_IP,
-  PASSWORD_VERIFY_IN_FLIGHT_GLOBAL
+  PASSWORD_VERIFY_IN_FLIGHT_GLOBAL,
 );
 const passkeyVerifications = createVerificationReservations(
   PASSKEY_VERIFY_IN_FLIGHT_PER_IP,
-  PASSKEY_VERIFY_IN_FLIGHT_GLOBAL
+  PASSKEY_VERIFY_IN_FLIGHT_GLOBAL,
 );
 
 function acquirePasswordVerification(ip: string): boolean {
@@ -630,7 +601,7 @@ export function authRoutes(
     failures?: Counter;
     /** Test-only password verifier; production uses Bun.password.verify. */
     verifyPassword?: (password: string, hash: string) => Promise<boolean>;
-  }
+  },
 ): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { log, failures } = deps;
@@ -643,11 +614,7 @@ export function authRoutes(
       return c.json({ error: "Password login is not enabled" }, 400);
     }
 
-    if (
-      !auth.trustProxy &&
-      !warnedUntrustedForwardedFor &&
-      c.req.header("x-forwarded-for")
-    ) {
+    if (!auth.trustProxy && !warnedUntrustedForwardedFor && c.req.header("x-forwarded-for")) {
       warnedUntrustedForwardedFor = true;
       log?.emit({
         severityText: "WARN",
@@ -660,19 +627,13 @@ export function authRoutes(
     const perIpBucket = `${PASSWORD_IP_BUCKET_PREFIX}${key}`;
 
     if (deps.passwordDisabled?.(c)) {
-      return c.json(
-        { error: "Password login is disabled — sign in with a passkey." },
-        403
-      );
+      return c.json({ error: "Password login is disabled — sign in with a passkey." }, 403);
     }
 
     // Refuse a blocked client before reading its body: admission control is
     // cheapest when it costs no parsing.
     const perIpBlocked = isLoginBlocked(perIpBucket, LOGIN_RATE_LIMIT);
-    const globalBlocked = isLoginBlocked(
-      PASSWORD_GLOBAL_BUCKET,
-      GLOBAL_LOGIN_RATE_LIMIT
-    );
+    const globalBlocked = isLoginBlocked(PASSWORD_GLOBAL_BUCKET, GLOBAL_LOGIN_RATE_LIMIT);
     if (perIpBlocked || globalBlocked) {
       failures?.add(1, { reason: "rate_limited", method: "password" });
       log?.emit({
@@ -770,7 +731,7 @@ export function authRoutes(
       } else {
         await applyPrincipalRevocation(
           deps.revoker,
-          await accountWrites(deps.db).revokePrincipal(principal.id, Date.now())
+          await accountWrites(deps.db).revokePrincipal(principal.id, Date.now()),
         );
       }
     }

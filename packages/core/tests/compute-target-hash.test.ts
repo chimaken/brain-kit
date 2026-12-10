@@ -24,11 +24,17 @@ async function targetHash(options: unknown): Promise<string> {
   box = sandbox();
   // The memory provider's own schema is strict; this one passes the options through untouched.
   const provider = { ...memoryCompute().provider, configSchema: z.unknown() };
-  const svc = service(box, { providers: { ithaca: { provider, options, lease: { maxSeconds: 600 }, maxConcurrent: 4 } } } as never);
+  const svc = service(box, {
+    providers: { ithaca: { provider, options, lease: { maxSeconds: 600 }, maxConcurrent: 4 } },
+  } as never);
   const run = await svc.run(PENELOPE, { instance: "ithaca", argv: ["sleep", "60"] });
   if (!run.ok) throw new Error(run.code);
   const [dir] = jobDirs(box.state);
-  return (JSON.parse(readFileSync(join(box.state, "jobs", dir!, "job.json"), "utf8")) as { configHash: string }).configHash;
+  return (
+    JSON.parse(readFileSync(join(box.state, "jobs", dir!, "job.json"), "utf8")) as {
+      configHash: string;
+    }
+  ).configHash;
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");

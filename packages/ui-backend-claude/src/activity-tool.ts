@@ -9,9 +9,7 @@ import {
 } from "@schlessera/brain-ui-sdk/server";
 import { BRIDGE_TOOL_POSTURE, handleQueryActivity } from "@schlessera/brain-ui-sdk/server";
 
-export type ActivityQueryHandler = (
-  query: ActivityQuery
-) => Promise<ActivityQueryResult>;
+export type ActivityQueryHandler = (query: ActivityQuery) => Promise<ActivityQueryResult>;
 
 export function createActivityQueryTool(handler: ActivityQueryHandler) {
   return tool(
@@ -21,10 +19,7 @@ export function createActivityQueryTool(handler: ActivityQueryHandler) {
     async (input) => {
       try {
         const parsed = QUERY_ACTIVITY_INPUT_SCHEMA.parse(input);
-        const text = await handleQueryActivity(
-          parsed,
-          { queryActivity: handler } as BackendBridge
-        );
+        const text = await handleQueryActivity(parsed, { queryActivity: handler } as BackendBridge);
         return { content: [{ type: "text" as const, text }] };
       } catch (err) {
         return {
@@ -37,14 +32,11 @@ export function createActivityQueryTool(handler: ActivityQueryHandler) {
           isError: true,
         };
       }
-    }
+    },
   );
 }
 
 export { QUERY_ACTIVITY_DESCRIPTION, QUERY_ACTIVITY_INPUT_SCHEMA };
 
 /** The exact MCP-prefixed tool name Claude sees in the stream. */
-export const QUERY_ACTIVITY_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(
-  SHARED_TOOL_NAME,
-  "claude"
-);
+export const QUERY_ACTIVITY_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(SHARED_TOOL_NAME, "claude");

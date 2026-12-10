@@ -33,7 +33,9 @@ const files = sources(SRC).map((path) => ({
   name: relative(PACKAGE_ROOT, path),
   // Block comments carry example values (`amber: '#e09f3e'`) documenting what
   // was hoisted out; stripping them is what lets those examples stay.
-  code: readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""),
+  code: readFileSync(path, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/.*$/gm, ""),
 }));
 
 describe("tokens match the stylesheet", () => {
@@ -98,7 +100,7 @@ describe("tokens match the stylesheet", () => {
     );
     // --hv-* are set by the component on its own inline style and read by the
     // stylesheet's hover rule; they are deliberately not theme tokens.
-    // --target-* run the other way: a coarse-pointer rule in tokens.css sets
+    // --target-* run the other way: a coarse-pointer rule in components.css sets
     // them, and the component reads them with its fine-pointer value as the
     // fallback. They are checked separately, below.
     const undeclared = [...referenced].filter(
@@ -107,16 +109,21 @@ describe("tokens match the stylesheet", () => {
     expect(undeclared).toEqual([]);
   });
 
-  test("every --target-* read in src/ has a fallback and is set by tokens.css", () => {
+  test("every --target-* read in src/ has a fallback and is set by components.css", () => {
     // A hit-target size the stylesheet raises under a coarse pointer. The
     // fallback is the fine-pointer layout, so it must be there; and a name
     // the stylesheet never sets would silently keep every pointer at it.
-    const reads = files.flatMap((f) => [...f.code.matchAll(/var\((--target-[\w-]+)(,?)/g)].map((m) => ({ name: m[1], fallback: m[2] === "," })));
+    const reads = files.flatMap((f) =>
+      [...f.code.matchAll(/var\((--target-[\w-]+)(,?)/g)].map((m) => ({
+        name: m[1],
+        fallback: m[2] === ",",
+      })),
+    );
     expect(reads.length, "the palette rows read their target size").toBeGreaterThan(0);
-    const css = readFileSync(join(SRC, "tokens.css"), "utf8");
+    const css = readFileSync(join(SRC, "components.css"), "utf8");
     for (const { name, fallback } of reads) {
       expect(fallback, `${name} has a fallback`).toBe(true);
-      expect(css.includes(`${name}:`), `${name} is set by tokens.css`).toBe(true);
+      expect(css.includes(`${name}:`), `${name} is set by components.css`).toBe(true);
     }
   });
 
@@ -125,8 +132,9 @@ describe("tokens match the stylesheet", () => {
     // say `var(--bk-color-raised)` rather than restating a hex. That is only
     // safe if a typo is caught: an undefined reference inside a token renders
     // nothing at all, and the element quietly inherits.
-    const references = [...Object.entries(TOKENS), ...Object.entries(LIGHT_TOKENS)].flatMap(([name, value]) =>
-      [...value.matchAll(/var\((--bk-[\w-]+)/g)].map((m) => `${name} -> ${m[1]}`),
+    const references = [...Object.entries(TOKENS), ...Object.entries(LIGHT_TOKENS)].flatMap(
+      ([name, value]) =>
+        [...value.matchAll(/var\((--bk-[\w-]+)/g)].map((m) => `${name} -> ${m[1]}`),
     );
     expect(references.length).toBeGreaterThan(10);
     expect(references.filter((r) => !DECLARED.has(r.split(" -> ")[1]))).toEqual([]);

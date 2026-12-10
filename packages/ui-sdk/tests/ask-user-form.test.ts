@@ -75,10 +75,7 @@ describe("conditional form", () => {
       expect(() =>
         askUserFormSpec({
           ...form,
-          nodes: [
-            form.nodes[0]!,
-            { ...form.nodes[1]!, showIf: { node, anyOf: ["Film"] } },
-          ],
+          nodes: [form.nodes[0]!, { ...form.nodes[1]!, showIf: { node, anyOf: ["Film"] } }],
         }),
       ).toThrow("earlier");
     expect(() =>
@@ -119,12 +116,8 @@ describe("conditional form", () => {
     expect(() => askUserFormSpec(chain)).toThrow("maxDepth");
     expect(askUserFormSpec(chain, { maxDepth: 4 }).nodes.length).toBe(4);
     expect(() => askUserFormSpec(form, { maxNodes: 3 })).toThrow("maxNodes");
-    expect(() => askUserFormSpec(form, { maxOptions: 2 })).toThrow(
-      "maxOptions",
-    );
-    expect(
-      askUserFormSpec(form, { maxNodes: 4, maxOptions: 3 }).nodes.length,
-    ).toBe(4);
+    expect(() => askUserFormSpec(form, { maxOptions: 2 })).toThrow("maxOptions");
+    expect(askUserFormSpec(form, { maxNodes: 4, maxOptions: 3 }).nodes.length).toBe(4);
     const many: AskUserFormInput = {
       prompt: "Questions",
       nodes: Array.from({ length: 13 }, (_, i) => ({
@@ -156,9 +149,9 @@ describe("conditional form", () => {
     expect(() => resolveAskUserFormLimits({ maxOptions: 1 })).toThrow();
   });
   test("missing required visible answers fail, hidden required nodes do not", () => {
-    expect(() =>
-      askUserFormPayload(form, { answers: { activity: { value: "Film" } } }),
-    ).toThrow("genres");
+    expect(() => askUserFormPayload(form, { answers: { activity: { value: "Film" } } })).toThrow(
+      "genres",
+    );
     expect(
       askUserFormPayload(form, {
         answers: { activity: { value: "Walk" }, distance: { value: "Short" } },
@@ -166,9 +159,9 @@ describe("conditional form", () => {
     ).toEqual(["activity", "distance"]);
   });
   test("duplicate node ids, labels, item ids and invalid cutoff fail before display", () => {
-    expect(() =>
-      askUserFormSpec({ ...form, nodes: [form.nodes[0]!, form.nodes[0]!] }),
-    ).toThrow("unique");
+    expect(() => askUserFormSpec({ ...form, nodes: [form.nodes[0]!, form.nodes[0]!] })).toThrow(
+      "unique",
+    );
     expect(() =>
       askUserFormSpec({
         prompt: "Choose",
@@ -249,9 +242,7 @@ describe("form boundary and host wiring", () => {
     });
     expect(calls[0]?.nodes.length).toBe(1);
     bridge.askUserFormLimits = { maxDepth: 3, maxNodes: 12, maxOptions: 8 };
-    await expect(handleAskUserForm(input, bridge)).rejects.toThrow(
-      "maxOptions",
-    );
+    await expect(handleAskUserForm(input, bridge)).rejects.toThrow("maxOptions");
     expect(calls.length).toBe(1);
   });
   test("wire schemas preserve nested additive fields and reject malformed typed values", () => {
@@ -278,11 +269,9 @@ describe("form boundary and host wiring", () => {
       ok: true,
       message: response,
     });
-    expect(
-      parseClientMessage(
-        JSON.stringify({ ...response, answers: { activity: 3 } }),
-      ).ok,
-    ).toBe(false);
+    expect(parseClientMessage(JSON.stringify({ ...response, answers: { activity: 3 } })).ok).toBe(
+      false,
+    );
   });
   test("multi conditions match any selected offered label, and a hidden ancestor hides every descendant", () => {
     const input: AskUserFormInput = {

@@ -22,7 +22,7 @@ interface PreToolUseOutput {
 /**
  * Drive one tool call through the runtime's precedence as measured (#124,
  * #145), and re-measured against the runtime `MEASURED_RUNTIME` names by
- * scripts/measure-claude-runtime.ts.
+ * scripts/measure/measure-claude-runtime.ts.
  *
  * Every matching PreToolUse hook runs in parallel, each on the ORIGINAL
  * input, and all of them finish before anything is decided
@@ -49,7 +49,7 @@ export async function runToolCall(
   toolName: string,
   input: Record<string, unknown>,
   toolUseId: string,
-  runtimeAutoApproves = false
+  runtimeAutoApproves = false,
 ): Promise<ToolCallOutcome> {
   const hooks = (options.hooks?.PreToolUse ?? [])
     .filter((group) => !group.matcher || new RegExp(group.matcher).test(toolName))
@@ -66,23 +66,27 @@ export async function runToolCall(
           tool_use_id: toolUseId,
         } as never,
         toolUseId,
-        { signal: new AbortController().signal }
+        { signal: new AbortController().signal },
       )) as { hookSpecificOutput?: PreToolUseOutput } | undefined;
       finished.push(output?.hookSpecificOutput ?? {});
-    })
+    }),
   );
 
-  const current =
-    finished.findLast((out) => out.updatedInput !== undefined)?.updatedInput ?? input;
+  const current = finished.findLast((out) => out.updatedInput !== undefined)?.updatedInput ?? input;
   const denied = finished.find((out) => out.permissionDecision === "deny");
   if (denied) {
-    return { executed: false, input: current, decided: true, message: denied.permissionDecisionReason };
+    return {
+      executed: false,
+      input: current,
+      decided: true,
+      message: denied.permissionDecisionReason,
+    };
   }
   const allowed = finished.some((out) => out.permissionDecision === "allow");
   const asked = finished.some((out) => out.permissionDecision === "ask");
   if (allowed && asked) {
     throw new Error(
-      `${toolName}: one hook answered "allow" and another "ask"; that precedence is unmeasured (#231)`
+      `${toolName}: one hook answered "allow" and another "ask"; that precedence is unmeasured (#231)`,
     );
   }
   if (allowed) return { executed: true, input: current, decided: false, message: undefined };

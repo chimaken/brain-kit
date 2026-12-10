@@ -30,9 +30,9 @@ import { createSessionCatalog } from "../src/ws/session-catalog";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { testPrincipal } from "./helpers/principal";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
-const createWsHandlers = (host: WsHost) =>
-  createAuthorizedWsHandlers(host, testPrincipal());
+const createWsHandlers = (host: WsHost) => createAuthorizedWsHandlers(host, testPrincipal());
 
 /** A socket that records what the server sent it. */
 interface FakeSocket extends WSContext {
@@ -105,7 +105,7 @@ describe("inbound frame rejections are observable", () => {
       observability.metrics.value("ws.frames.dropped", {
         reason: "parse_error",
         direction: "inbound",
-      })
+      }),
     ).toBe(1);
 
     // 3. A log record exists, at WARN, scoped to [ws].
@@ -126,7 +126,7 @@ describe("inbound frame rejections are observable", () => {
       observability.metrics.value("ws.frames.dropped", {
         reason: "binary_frame",
         direction: "inbound",
-      })
+      }),
     ).toBe(1);
     // Distinct series, so /api/status distinguishes a confused client from a
     // hostile one rather than lumping them into one number.
@@ -139,7 +139,10 @@ describe("inbound frame rejections are observable", () => {
 
     // A caller-supplied payload can be 12 MB; logging it would be the bug.
     const secret = "SHOULD-NOT-BE-LOGGED-" + "x".repeat(500);
-    handlers.onMessage({ data: `{"type":"chat_message","content":"${secret}"` } as MessageEvent, fakeSocket());
+    handlers.onMessage(
+      { data: `{"type":"chat_message","content":"${secret}"` } as MessageEvent,
+      fakeSocket(),
+    );
 
     const records = observability.logs.find({ body: "inbound frame rejected" });
     expect(records).toHaveLength(1);
@@ -163,7 +166,7 @@ describe("inbound frame rejections are observable", () => {
       observability.metrics.value("ws.frames.dropped", {
         reason: "parse_error",
         direction: "inbound",
-      })
+      }),
     ).toBe(2);
     expect(observability.logs.count({ body: "inbound frame rejected" })).toBe(3);
   });
@@ -174,7 +177,7 @@ describe("inbound frame rejections are observable", () => {
 
     handlers.onMessage(
       { data: JSON.stringify({ type: "cancel", sessionId: "s1" }) } as MessageEvent,
-      fakeSocket()
+      fakeSocket(),
     );
 
     // No drop counter, and no WARN — instrumentation that fires on the happy
@@ -188,11 +191,16 @@ describe("the snapshot /api/status serves", () => {
   test("carries the recorded series, JSON-safe", async () => {
     const observability = createRecordingObservability();
     const backend = makeFakeBackend({ id: "fake" });
-    const rig = await createTestApp({ appOptions: {
-      registry: createStaticBackendRegistry([backend], backend.id), observability,
-    } });
+    const rig = await createTestApp({
+      appOptions: {
+        registry: createStaticBackendRegistry([backend], backend.id),
+        observability,
+      },
+    });
     try {
-      const principal = resolveAmbientPrincipal(rig.app.db, "none", "No authentication", "No authentication");
+      const principal = seedServingDb(rig.app.db, (seeding) =>
+        resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication"),
+      );
       const handlers = createAuthorizedWsHandlers(rig.app.wsHost, principal);
       handlers.onMessage({ data: "{bad" } as MessageEvent, fakeSocket());
       const response = await rig.fetch("/api/status");
@@ -206,7 +214,9 @@ describe("the snapshot /api/status serves", () => {
           kind: "counter",
         },
       ]);
-    } finally { await rig.teardown(); }
+    } finally {
+      await rig.teardown();
+    }
   });
 });
 
@@ -239,13 +249,11 @@ describe("connection admission is observable", () => {
 
     expect(host.clients.count()).toBe(32);
     expect(sockets.slice(0, 32).every((ws) => ws.closed.length === 0)).toBe(true);
-    expect(sockets[32].closed).toEqual([
-      { code: 4008, reason: "Connection limit reached" },
-    ]);
+    expect(sockets[32].closed).toEqual([{ code: 4008, reason: "Connection limit reached" }]);
     expect(
       observability.metrics.value("ws.connections.refused", {
         reason: "connection_limit",
-      })
+      }),
     ).toBe(1);
     const [record] = observability.logs.find({ body: "websocket connection refused" });
     expect(record.severity).toBe("WARN");
@@ -266,16 +274,16 @@ describe("connection admission is observable", () => {
     }
 
     expect(host.clients.count()).toBe(2);
-    expect(sockets[2].closed).toEqual([
-      { code: 4008, reason: "Connection limit reached" },
-    ]);
+    expect(sockets[2].closed).toEqual([{ code: 4008, reason: "Connection limit reached" }]);
   });
 });
 
 /** Poll until `cond` holds — runSession is fired without an awaitable handle. */
 
 const chat = (text: string, sessionId?: string) =>
-  ({ data: JSON.stringify({ type: "chat_message", text, ...(sessionId ? { sessionId } : {}) }) }) as MessageEvent;
+  ({
+    data: JSON.stringify({ type: "chat_message", text, ...(sessionId ? { sessionId } : {}) }),
+  }) as MessageEvent;
 
 describe("turn lifecycle is observable", () => {
   test("a successful turn is counted and logged with its correlation ids", async () => {
@@ -349,7 +357,7 @@ describe("turn lifecycle is observable", () => {
     createWsHandlers(host).onMessage(chat("hi"), fakeSocket());
 
     await until(
-      () => observability.metrics.value("turns.failed", { code: "BACKEND_RESULT_ERROR" }) === 1
+      () => observability.metrics.value("turns.failed", { code: "BACKEND_RESULT_ERROR" }) === 1,
     );
     expect(observability.metrics.total("turns.completed")).toBe(0);
     const [failed] = observability.logs.find({ body: "turn failed" });
@@ -458,7 +466,7 @@ describe("turn lifecycle is observable", () => {
     handlers.onMessage(chat("and another thing", "s1"), fakeSocket());
 
     await until(
-      () => observability.metrics.value("turns.failed", { code: "FOLLOWUP_FAILED" }) === 1
+      () => observability.metrics.value("turns.failed", { code: "FOLLOWUP_FAILED" }) === 1,
     );
     const [failed] = observability.logs.find({ body: "turn failed" });
     expect(failed.attributes["session.id"]).toBe("s1");
@@ -477,7 +485,9 @@ describe("turn lifecycle is observable", () => {
     const catalog = createSessionCatalog(() => db);
     catalog.persistSessionStub(sessionId, "Odysseus plans the voyage.", null, backend.id);
     await catalog.settled?.();
-    expect(catalog.hasSession!(sessionId), "KNOWN_CHAT_EXISTS_BEFORE_INDUCED_HISTORY_FAILURE").toBe(true);
+    expect(catalog.hasSession!(sessionId), "KNOWN_CHAT_EXISTS_BEFORE_INDUCED_HISTORY_FAILURE").toBe(
+      true,
+    );
     let reads = 0;
     backend.getHistory = async () => {
       reads++;
@@ -491,15 +501,19 @@ describe("turn lifecycle is observable", () => {
     const socket = fakeSocket();
     createWsHandlers(host).onMessage(
       { data: JSON.stringify({ type: "session_resume", sessionId }) } as MessageEvent,
-      socket
+      socket,
     );
 
     await until(
-      () => observability.metrics.value("turns.failed", { code: "SESSION_LOAD_ERROR" }) === 1
+      () => observability.metrics.value("turns.failed", { code: "SESSION_LOAD_ERROR" }) === 1,
     );
     expect(reads, "KNOWN_CHAT_REACHES_ITS_HISTORY_READER").toBe(1);
-    expect(socket.sent.map(raw => JSON.parse(raw))).toContainEqual({
-      type: "error", code: "SESSION_LOAD_ERROR", sessionId, message: "The host could not load this conversation. No work was started; your draft is kept.",
+    expect(socket.sent.map((raw) => JSON.parse(raw))).toContainEqual({
+      type: "error",
+      code: "SESSION_LOAD_ERROR",
+      sessionId,
+      message:
+        "The host could not load this conversation. No work was started; your draft is kept.",
     });
     const [failed] = observability.logs.find({ body: "turn failed" });
     expect(failed.attributes["session.id"]).toBe(sessionId);
@@ -507,208 +521,422 @@ describe("turn lifecycle is observable", () => {
     // #1328: the resume itself is one line, with its outcome.
     const resumes = observability.logs.find({ body: "session resume" });
     expect(resumes).toHaveLength(1);
-    expect(resumes[0]!.attributes).toMatchObject({ "session.id": sessionId, outcome: "error", error: "transcript unreadable" });
+    expect(resumes[0]!.attributes).toMatchObject({
+      "session.id": sessionId,
+      outcome: "error",
+      error: "transcript unreadable",
+    });
   });
 
   test("native socket distinguishes a known history failure from a genuinely missing chat", async () => {
     const db = createUiDb(":memory:");
     const observability = createRecordingObservability();
-    const sessionId = "odysseus-ithaca", missingId = "odysseus-missing";
+    const sessionId = "odysseus-ithaca",
+      missingId = "odysseus-missing";
     const reads: string[] = [];
-    const backend = makeFakeBackend({ id: "fake", getHistory: async id => {
-      reads.push(id);
-      if (id === sessionId) throw new Error("transcript unreadable");
-      return [];
-    } });
+    const backend = makeFakeBackend({
+      id: "fake",
+      getHistory: async (id) => {
+        reads.push(id);
+        if (id === sessionId) throw new Error("transcript unreadable");
+        return [];
+      },
+    });
     const catalog = createSessionCatalog(() => db);
     catalog.persistSessionStub(sessionId, "Odysseus plans the voyage.", null, backend.id);
     await catalog.settled?.();
     expect(catalog.hasSession!(sessionId), "SOCKET_FIXTURE_KNOWN_CHAT_IS_REGISTERED").toBe(true);
     expect(catalog.hasSession!(missingId), "SOCKET_FIXTURE_MISSING_CHAT_IS_ABSENT").toBe(false);
-    const host = new WsHost({ registry: createStaticBackendRegistry([backend], backend.id), catalog, observability });
+    const host = new WsHost({
+      registry: createStaticBackendRegistry([backend], backend.id),
+      catalog,
+      observability,
+    });
     const { upgradeWebSocket, websocket } = createBunWebSocket();
-    const app = new Hono(); app.get("/ws", upgradeWebSocket(() => createWsHandlers(host)));
+    const app = new Hono();
+    app.get(
+      "/ws",
+      upgradeWebSocket(() => createWsHandlers(host)),
+    );
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
     const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
     const frames: Array<{ type: string; code?: string; sessionId?: string; message?: string }> = [];
-    socket.onmessage = event => { frames.push(JSON.parse(String(event.data))); };
-    const closed = new Promise<void>(resolve => { socket.onclose = () => resolve(); });
+    socket.onmessage = (event) => {
+      frames.push(JSON.parse(String(event.data)));
+    };
+    const closed = new Promise<void>((resolve) => {
+      socket.onclose = () => resolve();
+    });
     try {
-      await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("Odysseus fixture socket failed")); });
+      await new Promise<void>((resolve, reject) => {
+        socket.onopen = () => resolve();
+        socket.onerror = () => reject(new Error("Odysseus fixture socket failed"));
+      });
       socket.send(JSON.stringify({ type: "session_resume", sessionId }));
-      await until(() => frames.some(frame => frame.type === "error" && frame.sessionId === sessionId));
-      expect(frames.find(frame => frame.type === "error" && frame.sessionId === sessionId), "KNOWN_HISTORY_FAILURE_KEEPS_ITS_ERROR_CODE").toMatchObject({ code: "SESSION_LOAD_ERROR", message: "The host could not load this conversation. No work was started; your draft is kept." });
-      expect(JSON.stringify(frames), "RAW_HISTORY_CAUSE_NEVER_REACHES_THE_SOCKET").not.toContain("transcript unreadable");
-      expect(observability.metrics.value("turns.failed", { code: "SESSION_LOAD_ERROR" }), "SOCKET_HISTORY_FAILURE_RECORDS_ORIGINAL_METRIC").toBe(1);
+      await until(() =>
+        frames.some((frame) => frame.type === "error" && frame.sessionId === sessionId),
+      );
+      expect(
+        frames.find((frame) => frame.type === "error" && frame.sessionId === sessionId),
+        "KNOWN_HISTORY_FAILURE_KEEPS_ITS_ERROR_CODE",
+      ).toMatchObject({
+        code: "SESSION_LOAD_ERROR",
+        message:
+          "The host could not load this conversation. No work was started; your draft is kept.",
+      });
+      expect(JSON.stringify(frames), "RAW_HISTORY_CAUSE_NEVER_REACHES_THE_SOCKET").not.toContain(
+        "transcript unreadable",
+      );
+      expect(
+        observability.metrics.value("turns.failed", { code: "SESSION_LOAD_ERROR" }),
+        "SOCKET_HISTORY_FAILURE_RECORDS_ORIGINAL_METRIC",
+      ).toBe(1);
       socket.send(JSON.stringify({ type: "session_resume", sessionId: missingId }));
-      await until(() => frames.some(frame => frame.type === "error" && frame.sessionId === missingId));
-      expect(frames.find(frame => frame.type === "error" && frame.sessionId === missingId), "MISSING_CHAT_IS_NOT_A_KNOWN_HISTORY_LOAD_FAILURE").toMatchObject({ code: "SESSION_NOT_FOUND" });
-      expect(observability.metrics.total("turns.failed"), "MISSING_REFUSAL_ADDS_NO_KNOWN_LOAD_FAILURE").toBe(1);
+      await until(() =>
+        frames.some((frame) => frame.type === "error" && frame.sessionId === missingId),
+      );
+      expect(
+        frames.find((frame) => frame.type === "error" && frame.sessionId === missingId),
+        "MISSING_CHAT_IS_NOT_A_KNOWN_HISTORY_LOAD_FAILURE",
+      ).toMatchObject({ code: "SESSION_NOT_FOUND" });
+      expect(
+        observability.metrics.total("turns.failed"),
+        "MISSING_REFUSAL_ADDS_NO_KNOWN_LOAD_FAILURE",
+      ).toBe(1);
       expect(observability.logs.find({ body: "turn failed" })).toHaveLength(1);
       expect(observability.logs.find({ body: "session resume" })).toHaveLength(2);
-      expect(frames.some(frame => frame.type === "session_info" && frame.sessionId === missingId)).toBe(false);
+      expect(
+        frames.some((frame) => frame.type === "session_info" && frame.sessionId === missingId),
+      ).toBe(false);
       expect(catalog.hasSession!(missingId), "REFUSAL_NEVER_CREATES_THE_MISSING_CHAT").toBe(false);
       expect(reads).toEqual([sessionId, missingId]);
     } finally {
-      socket.close(); server.stop(true); await closed; host.close(); db.close();
+      socket.close();
+      server.stop(true);
+      await closed;
+      host.close();
+      db.close();
     }
   });
 
   test("native reconnect snapshot hides a throwing history cause and logs it once", async () => {
     const db = createUiDb(":memory:");
     const observability = createRecordingObservability();
-    const sessionId = "odysseus-ithaca", marker = "Odysseus private history diagnostic";
+    const sessionId = "odysseus-ithaca",
+      marker = "Odysseus private history diagnostic";
     const held = Promise.withResolvers<void>();
-    const backend = makeFakeBackend({ id: "fake", getHistory: async () => { throw new Error(marker); },
-      startTurn: async request => { request.bridge.emit({ type: "session_info", sessionId, isNew: false }); await held.promise; },
+    const backend = makeFakeBackend({
+      id: "fake",
+      getHistory: async () => {
+        throw new Error(marker);
+      },
+      startTurn: async (request) => {
+        request.bridge.emit({ type: "session_info", sessionId, isNew: false });
+        await held.promise;
+      },
     });
     const catalog = createSessionCatalog(() => db);
     catalog.persistSessionStub(sessionId, "Odysseus plans the voyage.", null, backend.id);
     await catalog.settled?.();
-    const host = new WsHost({ registry: createStaticBackendRegistry([backend], backend.id), catalog, observability });
+    const host = new WsHost({
+      registry: createStaticBackendRegistry([backend], backend.id),
+      catalog,
+      observability,
+    });
     const { upgradeWebSocket, websocket } = createBunWebSocket();
-    const app = new Hono(); app.get("/ws", upgradeWebSocket(() => createWsHandlers(host)));
+    const app = new Hono();
+    app.get(
+      "/ws",
+      upgradeWebSocket(() => createWsHandlers(host)),
+    );
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
     const sockets: WebSocket[] = [];
     const connect = async () => {
       const frames: any[] = [];
-      const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`); sockets.push(socket);
-      socket.onmessage = event => frames.push(JSON.parse(String(event.data)));
-      await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("Odysseus fixture socket failed")); });
-      return {socket, frames};
+      const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+      sockets.push(socket);
+      socket.onmessage = (event) => frames.push(JSON.parse(String(event.data)));
+      await new Promise<void>((resolve, reject) => {
+        socket.onopen = () => resolve();
+        socket.onerror = () => reject(new Error("Odysseus fixture socket failed"));
+      });
+      return { socket, frames };
     };
     try {
       const first = await connect();
-      first.socket.send(JSON.stringify({ type: "chat_message", sessionId, text: "Check the sail", attachments: [] }));
+      first.socket.send(
+        JSON.stringify({
+          type: "chat_message",
+          sessionId,
+          text: "Check the sail",
+          attachments: [],
+        }),
+      );
       await until(() => host.coordinator.bySession.has(sessionId));
       const snapshot = await connect();
-      await until(() => snapshot.frames.some(frame => frame.code === "SESSION_LOAD_ERROR"));
-      expect(JSON.stringify(snapshot.frames), "REAL_SNAPSHOT_SOCKET_REDACTS_RAW_CAUSE").not.toContain(marker);
-      expect(snapshot.frames.find(frame => frame.code === "SESSION_LOAD_ERROR")).toEqual({ type: "error", code: "SESSION_LOAD_ERROR", sessionId,
-        message: "Unable to load conversation history. Try again; your draft is kept.", });
-      expect(snapshot.frames.at(-1)).toMatchObject({ type: "status", status: "thinking", sessionId });
-      const logs = observability.logs.find({body: "snapshot-on-connect failed"});
+      await until(() => snapshot.frames.some((frame) => frame.code === "SESSION_LOAD_ERROR"));
+      expect(
+        JSON.stringify(snapshot.frames),
+        "REAL_SNAPSHOT_SOCKET_REDACTS_RAW_CAUSE",
+      ).not.toContain(marker);
+      expect(snapshot.frames.find((frame) => frame.code === "SESSION_LOAD_ERROR")).toEqual({
+        type: "error",
+        code: "SESSION_LOAD_ERROR",
+        sessionId,
+        message: "Unable to load conversation history. Try again; your draft is kept.",
+      });
+      expect(snapshot.frames.at(-1)).toMatchObject({
+        type: "status",
+        status: "thinking",
+        sessionId,
+      });
+      const logs = observability.logs.find({ body: "snapshot-on-connect failed" });
       expect(logs).toHaveLength(1);
       expect(logs[0]!.attributes.error).toBe(marker);
     } finally {
       held.resolve();
       for (const socket of sockets) socket.close();
-      server.stop(true); host.close(); await Promise.all([...host.turnTasks]); db.close();
+      server.stop(true);
+      host.close();
+      await Promise.all([...host.turnTasks]);
+      db.close();
     }
   });
 
-  test.each(["registered", "imported-failure", "imported-publication-failure", "imported-success", "absent"] as const)(
-    "native resume preserves cause, accounting and admission: %s (#3194)", async kind => {
+  test.each([
+    "registered",
+    "imported-failure",
+    "imported-publication-failure",
+    "imported-success",
+    "absent",
+  ] as const)(
+    "native resume preserves cause, accounting and admission: %s (#3194)",
+    async (kind) => {
       const db = createUiDb(":memory:");
       const observability = createRecordingObservability();
       const sessionId = "odysseus-ithaca";
       const diagnostic = "Odysseus transcript unreadable: /private/transcript.json";
       const history = [{ role: "user" as const, content: "Is the raft lashed?", toolCalls: [] }];
-      let reads = 0, starts = 0;
-      const backend = makeFakeBackend({ id: "fake", getHistory: async () => {
-        reads++;
-        if (kind === "registered" || kind === "imported-failure" || (kind === "imported-publication-failure" && reads > 1)) throw new Error(diagnostic);
-        return kind === "imported-success" || kind === "imported-publication-failure" ? history : [];
-      }, startTurn: async () => { starts++; } });
+      let reads = 0,
+        starts = 0;
+      const backend = makeFakeBackend({
+        id: "fake",
+        getHistory: async () => {
+          reads++;
+          if (
+            kind === "registered" ||
+            kind === "imported-failure" ||
+            (kind === "imported-publication-failure" && reads > 1)
+          )
+            throw new Error(diagnostic);
+          return kind === "imported-success" || kind === "imported-publication-failure"
+            ? history
+            : [];
+        },
+        startTurn: async () => {
+          starts++;
+        },
+      });
       const catalog = createSessionCatalog(() => db);
       if (kind === "registered") {
         catalog.persistSessionStub(sessionId, "Odysseus plans the voyage.", null, backend.id);
         await catalog.settled?.();
       }
-      const host = new WsHost({ registry: createStaticBackendRegistry([backend], backend.id), catalog, observability });
+      const host = new WsHost({
+        registry: createStaticBackendRegistry([backend], backend.id),
+        catalog,
+        observability,
+      });
       const { upgradeWebSocket, websocket } = createBunWebSocket();
-      const app = new Hono(); app.get("/ws", upgradeWebSocket(() => createWsHandlers(host)));
+      const app = new Hono();
+      app.get(
+        "/ws",
+        upgradeWebSocket(() => createWsHandlers(host)),
+      );
       const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
       const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
-      const frames: Array<{ type: string; code?: string; sessionId?: string; message?: string }> = [];
-      socket.onmessage = event => { frames.push(JSON.parse(String(event.data))); };
-      const closed = new Promise<void>(resolve => { socket.onclose = () => resolve(); });
+      const frames: Array<{ type: string; code?: string; sessionId?: string; message?: string }> =
+        [];
+      socket.onmessage = (event) => {
+        frames.push(JSON.parse(String(event.data)));
+      };
+      const closed = new Promise<void>((resolve) => {
+        socket.onclose = () => resolve();
+      });
       try {
-        await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("Odysseus fixture socket failed")); });
+        await new Promise<void>((resolve, reject) => {
+          socket.onopen = () => resolve();
+          socket.onerror = () => reject(new Error("Odysseus fixture socket failed"));
+        });
         socket.send(JSON.stringify({ type: "session_resume", sessionId }));
-        await until(() => frames.some(frame => frame.sessionId === sessionId && (frame.type === "error" || frame.type === "status")));
-        const failed = kind === "registered" || kind === "imported-failure" || kind === "imported-publication-failure";
+        await until(() =>
+          frames.some(
+            (frame) =>
+              frame.sessionId === sessionId && (frame.type === "error" || frame.type === "status"),
+          ),
+        );
+        const failed =
+          kind === "registered" ||
+          kind === "imported-failure" ||
+          kind === "imported-publication-failure";
         const resumes = observability.logs.find({ body: "session resume" });
         expect(resumes, "ONE_RESUME_OUTCOME").toHaveLength(1);
-        expect(resumes[0]!.attributes).toMatchObject({ "session.id": sessionId, outcome: kind === "imported-success" ? "loaded" : "error" });
+        expect(resumes[0]!.attributes).toMatchObject({
+          "session.id": sessionId,
+          outcome: kind === "imported-success" ? "loaded" : "error",
+        });
         if (failed) {
-          expect(resumes[0]!.attributes.error, "HISTORY_FAILURE_RETAINS_ORIGINAL_CAUSE").toBe(diagnostic);
-          expect(observability.metrics.value("turns.failed", { code: "SESSION_LOAD_ERROR" }), "HISTORY_FAILURE_COUNTS_EXACTLY_ONCE").toBe(1);
+          expect(resumes[0]!.attributes.error, "HISTORY_FAILURE_RETAINS_ORIGINAL_CAUSE").toBe(
+            diagnostic,
+          );
+          expect(
+            observability.metrics.value("turns.failed", { code: "SESSION_LOAD_ERROR" }),
+            "HISTORY_FAILURE_COUNTS_EXACTLY_ONCE",
+          ).toBe(1);
           expect(observability.logs.find({ body: "turn failed" })).toHaveLength(1);
-          expect(observability.logs.find({ body: "turn failed" })[0]!.attributes.error).toBe(diagnostic);
-          expect(frames.filter(frame => frame.type === "error")).toHaveLength(1);
-          expect(frames.find(frame => frame.type === "error")).toMatchObject({ code: "SESSION_LOAD_ERROR", sessionId });
-          expect(JSON.stringify(frames), "CLIENT_NEVER_RECEIVES_RAW_DIAGNOSTIC").not.toContain(diagnostic);
+          expect(observability.logs.find({ body: "turn failed" })[0]!.attributes.error).toBe(
+            diagnostic,
+          );
+          expect(frames.filter((frame) => frame.type === "error")).toHaveLength(1);
+          expect(frames.find((frame) => frame.type === "error")).toMatchObject({
+            code: "SESSION_LOAD_ERROR",
+            sessionId,
+          });
+          expect(JSON.stringify(frames), "CLIENT_NEVER_RECEIVES_RAW_DIAGNOSTIC").not.toContain(
+            diagnostic,
+          );
         } else {
           expect(observability.metrics.total("turns.failed")).toBe(0);
           expect(observability.logs.find({ body: "turn failed" })).toHaveLength(0);
         }
         if (kind === "imported-success") {
-          expect(frames.some(frame => frame.type === "session_info" && frame.sessionId === sessionId)).toBe(true);
-          expect(frames.some(frame => frame.type === "session_history" && frame.sessionId === sessionId)).toBe(true);
+          expect(
+            frames.some((frame) => frame.type === "session_info" && frame.sessionId === sessionId),
+          ).toBe(true);
+          expect(
+            frames.some(
+              (frame) => frame.type === "session_history" && frame.sessionId === sessionId,
+            ),
+          ).toBe(true);
         } else {
-          expect(frames.some(frame => frame.type === "session_history")).toBe(false);
-          if (kind === "imported-failure" || kind === "absent") expect(frames.some(frame => frame.type === "session_info")).toBe(false);
-          if (kind === "absent") expect(frames.find(frame => frame.type === "error")).toMatchObject({ code: "SESSION_NOT_FOUND" });
+          expect(frames.some((frame) => frame.type === "session_history")).toBe(false);
+          if (kind === "imported-failure" || kind === "absent")
+            expect(frames.some((frame) => frame.type === "session_info")).toBe(false);
+          if (kind === "absent")
+            expect(frames.find((frame) => frame.type === "error")).toMatchObject({
+              code: "SESSION_NOT_FOUND",
+            });
         }
-        expect(reads).toBe(kind === "imported-success" || kind === "imported-publication-failure" ? 2 : 1);
+        expect(reads).toBe(
+          kind === "imported-success" || kind === "imported-publication-failure" ? 2 : 1,
+        );
         expect(starts, "RESUME_NEVER_STARTS_WORK").toBe(0);
         expect(host.coordinator.bySession.size).toBe(0);
         expect(host.coordinator.startingBySession.size).toBe(0);
-        expect(catalog.hasSession!(sessionId), "LOOKUP_NEVER_INVENTS_CATALOG_OWNERSHIP").toBe(kind === "registered");
+        expect(catalog.hasSession!(sessionId), "LOOKUP_NEVER_INVENTS_CATALOG_OWNERSHIP").toBe(
+          kind === "registered",
+        );
       } finally {
-        socket.close(); server.stop(true); await closed; host.close(); db.close();
+        socket.close();
+        server.stop(true);
+        await closed;
+        host.close();
+        db.close();
       }
-    }
+    },
   );
 
   test.each(["closing", "disconnect", "revoked", "expired", "principal-invalid"] as const)(
-    "native delayed imported lookup preserves the %s fence (#3194)", async fence => {
+    "native delayed imported lookup preserves the %s fence (#3194)",
+    async (fence) => {
       const db = createUiDb(":memory:");
       const observability = createRecordingObservability();
       const sessionId = "odysseus-ithaca";
       let rejectRead!: (error: Error) => void;
-      const read = new Promise<never>((_, reject) => { rejectRead = reject; });
-      let reads = 0, starts = 0, valid = true;
+      const read = new Promise<never>((_, reject) => {
+        rejectRead = reject;
+      });
+      let reads = 0,
+        starts = 0,
+        valid = true;
       const principal = { ...testPrincipal(), expiresAt: Date.now() + 60_000 };
-      const backend = makeFakeBackend({ id: "fake", getHistory: async () => { reads++; return read; }, startTurn: async () => { starts++; } });
+      const backend = makeFakeBackend({
+        id: "fake",
+        getHistory: async () => {
+          reads++;
+          return read;
+        },
+        startTurn: async () => {
+          starts++;
+        },
+      });
       const catalog = createSessionCatalog(() => db);
-      const host = new WsHost({ registry: createStaticBackendRegistry([backend], backend.id), catalog, observability, isPrincipalValid: () => valid });
+      const host = new WsHost({
+        registry: createStaticBackendRegistry([backend], backend.id),
+        catalog,
+        observability,
+        isPrincipalValid: () => valid,
+      });
       const { upgradeWebSocket, websocket } = createBunWebSocket();
-      const app = new Hono(); app.get("/ws", upgradeWebSocket(() => createAuthorizedWsHandlers(host, principal)));
+      const app = new Hono();
+      app.get(
+        "/ws",
+        upgradeWebSocket(() => createAuthorizedWsHandlers(host, principal)),
+      );
       const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
       const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
       const frames: Array<{ type: string; sessionId?: string }> = [];
-      socket.onmessage = event => { frames.push(JSON.parse(String(event.data))); };
-      const closed = new Promise<void>(resolve => { socket.onclose = () => resolve(); });
+      socket.onmessage = (event) => {
+        frames.push(JSON.parse(String(event.data)));
+      };
+      const closed = new Promise<void>((resolve) => {
+        socket.onclose = () => resolve();
+      });
       try {
-        await new Promise<void>((resolve, reject) => { socket.onopen = () => resolve(); socket.onerror = () => reject(new Error("Odysseus fixture socket failed")); });
+        await new Promise<void>((resolve, reject) => {
+          socket.onopen = () => resolve();
+          socket.onerror = () => reject(new Error("Odysseus fixture socket failed"));
+        });
         socket.send(JSON.stringify({ type: "session_resume", sessionId }));
         await until(() => reads === 1);
         if (fence === "closing") await host.close();
         if (fence === "disconnect") {
           expect(host.clients.count(), "NATIVE_CLIENT_IS_ATTACHED_BEFORE_CLOSE").toBe(1);
-          socket.close(); await closed;
+          socket.close();
+          await closed;
           // The client close event can precede the server callback. That callback
           // marks connection.closed before removing the attached client.
           await until(() => !host.clients.hasClients());
           expect(host.clients.count(), "SERVER_CLOSE_ACKNOWLEDGED_BEFORE_LOOKUP_FAILURE").toBe(0);
         }
-        if (fence === "revoked") await host.revokePrincipals([principal.id], 1008, "Session revoked");
+        if (fence === "revoked")
+          await host.revokePrincipals([principal.id], 1008, "Session revoked");
         if (fence === "expired") host.expireAuthorizationContexts(principal.expiresAt + 1);
         if (fence === "principal-invalid") valid = false;
         rejectRead(new Error("Odysseus delayed transcript diagnostic"));
         await until(() => observability.logs.find({ body: "session resume" }).length === 1);
-        expect(observability.metrics.total("turns.failed"), "STALE_LOOKUP_IS_NOT_A_LOAD_FAILURE").toBe(0);
+        expect(
+          observability.metrics.total("turns.failed"),
+          "STALE_LOOKUP_IS_NOT_A_LOAD_FAILURE",
+        ).toBe(0);
         expect(observability.logs.find({ body: "turn failed" })).toHaveLength(0);
-        expect(JSON.stringify(observability.logs.find({ body: "session resume" }))).not.toContain("Odysseus delayed transcript diagnostic");
-        expect(frames.filter(frame => frame.sessionId === sessionId), "NO_STALE_PUBLICATION").toEqual([]);
+        expect(JSON.stringify(observability.logs.find({ body: "session resume" }))).not.toContain(
+          "Odysseus delayed transcript diagnostic",
+        );
+        expect(
+          frames.filter((frame) => frame.sessionId === sessionId),
+          "NO_STALE_PUBLICATION",
+        ).toEqual([]);
         expect(starts).toBe(0);
         expect(catalog.hasSession!(sessionId)).toBe(false);
       } finally {
-        socket.close(); server.stop(true); await closed; await host.close(); db.close();
+        socket.close();
+        server.stop(true);
+        await closed;
+        await host.close();
+        db.close();
       }
-    }
+    },
   );
 
   test("a loaded session resume logs one line with its session and outcome (#1328)", async () => {
@@ -728,14 +956,18 @@ describe("turn lifecycle is observable", () => {
     const socket = fakeSocket();
     createWsHandlers(host).onMessage(
       { data: JSON.stringify({ type: "session_resume", sessionId: "ogygia" }) } as MessageEvent,
-      socket
+      socket,
     );
 
     await until(() => socket.sent.some((raw) => JSON.parse(raw).type === "status"));
     const resumes = observability.logs.find({ body: "session resume" });
     expect(resumes).toHaveLength(1);
     expect(resumes[0]!.severity).toBe("INFO");
-    expect(resumes[0]!.attributes).toMatchObject({ "session.id": "ogygia", outcome: "loaded", "history.messages": 2 });
+    expect(resumes[0]!.attributes).toMatchObject({
+      "session.id": "ogygia",
+      outcome: "loaded",
+      "history.messages": 2,
+    });
   });
 });
 
@@ -784,7 +1016,7 @@ describe("socket-level failures are observable", () => {
       observability.metrics.value("ws.frames.dropped", {
         reason: "broadcast_send_failed",
         direction: "outbound",
-      })
+      }),
     ).toBe(1);
   });
 
@@ -807,7 +1039,7 @@ describe("socket-level failures are observable", () => {
       observability.metrics.value("ws.frames.dropped", {
         reason: "broadcast_send_failed",
         direction: "outbound",
-      })
+      }),
     ).toBe(1);
   });
 });

@@ -12,11 +12,43 @@ import { matchesAnyPattern } from "./tool-leftovers.js";
 
 /** Images, PDF, audio, video and office documents. SVG is text and is not here. */
 export const MEDIA_EXTENSIONS = new Set([
-  "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "avif",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "heic",
+  "heif",
+  "tif",
+  "tiff",
+  "bmp",
+  "avif",
   "pdf",
-  "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
-  "mp4", "mov", "m4v", "webm", "mkv", "avi",
-  "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "key", "pages", "numbers",
+  "mp3",
+  "wav",
+  "m4a",
+  "aac",
+  "flac",
+  "ogg",
+  "opus",
+  "mp4",
+  "mov",
+  "m4v",
+  "webm",
+  "mkv",
+  "avi",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "ppt",
+  "pptx",
+  "odt",
+  "ods",
+  "odp",
+  "key",
+  "pages",
+  "numbers",
 ]);
 
 export interface MediaPolicy {
@@ -26,7 +58,11 @@ export interface MediaPolicy {
 }
 
 /** 5 MiB: well under GitHub's 50 MiB warning, and large for a note's attachment. */
-export const DEFAULT_MEDIA_POLICY: MediaPolicy = { maxTrackedBytes: 5 * 1024 * 1024, track: [], ignore: [] };
+export const DEFAULT_MEDIA_POLICY: MediaPolicy = {
+  maxTrackedBytes: 5 * 1024 * 1024,
+  track: [],
+  ignore: [],
+};
 
 export function mediaPolicy(config: BrainConfig | null | undefined): MediaPolicy {
   const media = config?.media;
@@ -70,11 +106,21 @@ const LFS_POINTER = "version https://git-lfs.github.com/spec/";
 /** Pointer files are around 130 bytes; anything this size or larger is content. */
 const MAX_POINTER_BYTES = 1024;
 
-export type GitRun = (root: string, args: string[], stdin?: string) => { ok: boolean; stdout: Buffer; stderr: string };
+export type GitRun = (
+  root: string,
+  args: string[],
+  stdin?: string,
+) => { ok: boolean; stdout: Buffer; stderr: string };
 
 const runGit: GitRun = (root, args, stdin) => {
-  const proc = Bun.spawnSync(["git", "-C", root, ...args], { stdin: stdin === undefined ? "ignore" : Buffer.from(stdin) });
-  return { ok: proc.exitCode === 0, stdout: Buffer.from(proc.stdout), stderr: new TextDecoder().decode(proc.stderr).trim() };
+  const proc = Bun.spawnSync(["git", "-C", root, ...args], {
+    stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
+  });
+  return {
+    ok: proc.exitCode === 0,
+    stdout: Buffer.from(proc.stdout),
+    stderr: new TextDecoder().decode(proc.stderr).trim(),
+  };
 };
 
 /**
@@ -97,7 +143,13 @@ export function parseCatFileBatch(stdout: Buffer, shas: string[]): (Buffer | nul
     }
     const bytes = Number(size);
     const bodyEnd = end + 1 + bytes;
-    if (name !== sha || type !== "blob" || !/^\d+$/.test(size ?? "") || bodyEnd >= stdout.length || stdout[bodyEnd] !== 0x0a) {
+    if (
+      name !== sha ||
+      type !== "blob" ||
+      !/^\d+$/.test(size ?? "") ||
+      bodyEnd >= stdout.length ||
+      stdout[bodyEnd] !== 0x0a
+    ) {
       break;
     }
     bodies.push(stdout.subarray(end + 1, bodyEnd));
@@ -116,7 +168,10 @@ export function parseCatFileBatch(stdout: Buffer, shas: string[]): (Buffer | nul
  * A conflicted path, or anything that could not be read, is returned in
  * `problems`, never silently dropped.
  */
-export function indexedFiles(root: string, git: GitRun = runGit): { files: IndexedFile[]; problems: string[] } {
+export function indexedFiles(
+  root: string,
+  git: GitRun = runGit,
+): { files: IndexedFile[]; problems: string[] } {
   const listed = git(root, ["ls-files", "-s", "-z"]);
   if (!listed.ok) return { files: [], problems: [`git ls-files failed: ${listed.stderr}`] };
   const entries: { path: string; sha: string }[] = [];
@@ -138,18 +193,27 @@ export function indexedFiles(root: string, git: GitRun = runGit): { files: Index
   const problems: string[] = [];
   if (conflicted.size > 0) {
     const names = [...conflicted].sort();
-    problems.push(`${names.length} conflicted path(s) not inspected until the merge is resolved: ${names.slice(0, 3).join(", ")}`);
+    problems.push(
+      `${names.length} conflicted path(s) not inspected until the merge is resolved: ${names.slice(0, 3).join(", ")}`,
+    );
   }
   if (entries.length === 0) return { files: [], problems };
 
-  const checked = git(root, ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"], entries.map((e) => e.sha).join("\n") + "\n");
-  if (!checked.ok) return { files: [], problems: [...problems, `git cat-file failed: ${checked.stderr}`] };
+  const checked = git(
+    root,
+    ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+    entries.map((e) => e.sha).join("\n") + "\n",
+  );
+  if (!checked.ok)
+    return { files: [], problems: [...problems, `git cat-file failed: ${checked.stderr}`] };
   const lines = checked.stdout.toString("utf8").trimEnd().split("\n");
   const files: (IndexedFile & { sha: string })[] = [];
   entries.forEach((entry, i) => {
     const [sha, type, size] = (lines[i] ?? "").split(" ");
     if (sha !== entry.sha || type !== "blob" || !/^\d+$/.test(size ?? "")) {
-      problems.push(`${entry.path}: object ${entry.sha} could not be read (${lines[i] ?? "no answer"})`);
+      problems.push(
+        `${entry.path}: object ${entry.sha} could not be read (${lines[i] ?? "no answer"})`,
+      );
       return;
     }
     files.push({ path: entry.path, bytes: Number(size), lfs: false, sha: entry.sha });
@@ -160,13 +224,20 @@ export function indexedFiles(root: string, git: GitRun = runGit): { files: Index
   if (small.length > 0) {
     const batch = git(root, ["cat-file", "--batch"], small.map((f) => f.sha).join("\n") + "\n");
     if (!batch.ok) {
-      problems.push(`git cat-file --batch failed, so Git LFS pointers were not recognised: ${batch.stderr}`);
+      problems.push(
+        `git cat-file --batch failed, so Git LFS pointers were not recognised: ${batch.stderr}`,
+      );
     } else {
-      const bodies = parseCatFileBatch(batch.stdout, small.map((f) => f.sha));
+      const bodies = parseCatFileBatch(
+        batch.stdout,
+        small.map((f) => f.sha),
+      );
       small.forEach((file, i) => {
         const body = bodies[i];
         if (body === null || body.length !== file.bytes) {
-          problems.push(`${file.path}: object ${file.sha} could not be read to check for a Git LFS pointer`);
+          problems.push(
+            `${file.path}: object ${file.sha} could not be read to check for a Git LFS pointer`,
+          );
         } else {
           file.lfs = body.toString("utf8").startsWith(LFS_POINTER);
         }

@@ -2,7 +2,12 @@ import type { BillingMode, OutputSpeed, PricingRoute } from "@schlessera/brain-u
 import type { BackendRegistry } from "../../agent/backend.js";
 
 /** A run's billing, and for a fast session's run its speed, which selects its fast rates (#4310). */
-export type RunBilling = (Omit<NonNullable<Awaited<ReturnType<typeof resolveRunBilling>>>, "profileId"> & { profileId?: string; outputSpeed?: "fast" }) | undefined;
+export type RunBilling =
+  | (Omit<NonNullable<Awaited<ReturnType<typeof resolveRunBilling>>>, "profileId"> & {
+      profileId?: string;
+      outputSpeed?: "fast";
+    })
+  | undefined;
 
 /**
  * Profile identity + billing mode for a turn's root span. When the slot has no
@@ -17,9 +22,10 @@ export type RunBilling = (Omit<NonNullable<Awaited<ReturnType<typeof resolveRunB
 export async function resolveRunBilling(
   registry: BackendRegistry,
   backendId: string,
-  profileId: string | undefined
+  profileId: string | undefined,
 ): Promise<
-  { profileId: string; model?: string; billingMode?: BillingMode; pricingRoute?: PricingRoute } | undefined
+  | { profileId: string; model?: string; billingMode?: BillingMode; pricingRoute?: PricingRoute }
+  | undefined
 > {
   try {
     const providers = await registry.listAllProviders({ includeHidden: true });
@@ -45,7 +51,10 @@ export async function resolveRunBilling(
  * (`pricing/fast-output.ts`), never a standard one; the effective cost
  * follows it instead of reading zero.
  */
-export function outputSpeedBilling(billing: RunBilling, speed: OutputSpeed | null | undefined): RunBilling {
+export function outputSpeedBilling(
+  billing: RunBilling,
+  speed: OutputSpeed | null | undefined,
+): RunBilling {
   // Even when the roster could not be read (billing unknown), a fast turn
   // still runs fast: its speed and paid billing are known (#4310, round 3 F7).
   return speed === "fast" ? { ...billing, billingMode: "api", outputSpeed: "fast" } : billing;

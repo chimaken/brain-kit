@@ -38,7 +38,7 @@ function triggerDownload(file: File): void {
  */
 export async function shareFile(
   file: File,
-  opts: { title?: string; text?: string } = {}
+  opts: { title?: string; text?: string } = {},
 ): Promise<boolean> {
   if (isShareSupported() && canShareFiles([file])) {
     try {
@@ -58,9 +58,11 @@ export async function shareFile(
  * Share plain text / a URL via the OS share sheet. Falls back to clipboard
  * copy when unavailable.
  */
-export async function shareText(
-  data: { text: string; title?: string; url?: string }
-): Promise<boolean> {
+export async function shareText(data: {
+  text: string;
+  title?: string;
+  url?: string;
+}): Promise<boolean> {
   if (isShareSupported()) {
     try {
       await navigator.share({ title: data.title, text: data.text, url: data.url });
@@ -109,7 +111,7 @@ export async function fetchAsFile(
   root: BrainUiRoot,
   url: string,
   filename: string,
-  mime?: string
+  mime?: string,
 ): Promise<File> {
   const res = await root.request(url);
   if (!res.ok) throw new Error(`fetch failed: ${res.status} ${res.statusText}`);
@@ -123,7 +125,7 @@ export async function fetchAsFile(
 export async function renderToFile(
   root: BrainUiRoot,
   req: RenderRequest,
-  filename: string
+  filename: string,
 ): Promise<File> {
   const res = await root.request(`${root.apiBase()}/render`, {
     method: "POST",
@@ -134,7 +136,10 @@ export async function renderToFile(
     let detail = res.statusText;
     try {
       const j = await res.json();
-      detail = (j as { error?: string; detail?: string }).detail ?? (j as { error?: string }).error ?? detail;
+      detail =
+        (j as { error?: string; detail?: string }).detail ??
+        (j as { error?: string }).error ??
+        detail;
     } catch {
       // ignore
     }
@@ -151,18 +156,26 @@ export async function renderToFile(
 /**
  * One-call helper: render content to PNG/PDF and dispatch the share sheet.
  */
-export async function renderAndShare(root: BrainUiRoot, opts: {
-  content: string;
-  contentType: RenderRequest["contentType"];
-  format: RenderRequest["format"];
-  filename: string;
-  title?: string;
-  text?: string;
-}): Promise<boolean> {
+export async function renderAndShare(
+  root: BrainUiRoot,
+  opts: {
+    content: string;
+    contentType: RenderRequest["contentType"];
+    format: RenderRequest["format"];
+    filename: string;
+    title?: string;
+    text?: string;
+  },
+): Promise<boolean> {
   const file = await renderToFile(
     root,
-    { content: opts.content, contentType: opts.contentType, format: opts.format, title: opts.title },
-    opts.filename
+    {
+      content: opts.content,
+      contentType: opts.contentType,
+      format: opts.format,
+      title: opts.title,
+    },
+    opts.filename,
   );
   return shareFile(file, { title: opts.title, text: opts.text });
 }

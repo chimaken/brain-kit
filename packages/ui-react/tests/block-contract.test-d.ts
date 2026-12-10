@@ -34,9 +34,8 @@ import type {
   BLOCK_VALUE_TONES,
 } from "../../ui-sdk/src/tool-contracts/blocks.js";
 
-type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-  ? true
-  : false;
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Assert<T extends true> = T;
 
 type Member<L extends readonly string[]> = L[number];
@@ -76,13 +75,21 @@ type TrackerEventKeysMatch = Assert<
  */
 type SuggestionsBlock = Extract<Block, { kind: "suggestions" }>;
 type SuggestionItemKeysMatch = Assert<
-  Equal<keyof SuggestionsBlock["items"][number], keyof Omit<SuggestionItem, "onClick" | "tone" | "cost" | "disabled" | "why">>
+  Equal<
+    keyof SuggestionsBlock["items"][number],
+    keyof Omit<SuggestionItem, "onClick" | "tone" | "cost" | "disabled" | "why">
+  >
 >;
 type SuggestionRowKeysMatch = Assert<
-  Equal<Exclude<keyof SuggestionsBlock, "kind" | "items">, keyof Pick<SuggestionChipsProps, "label">>
+  Equal<
+    Exclude<keyof SuggestionsBlock, "kind" | "items">,
+    keyof Pick<SuggestionChipsProps, "label">
+  >
 >;
 // The label is the prompt itself, so the kit's string is the payload's string.
-type SuggestionLabelMatches = Assert<Equal<SuggestionsBlock["items"][number]["label"], SuggestionItem["label"]>>;
+type SuggestionLabelMatches = Assert<
+  Equal<SuggestionsBlock["items"][number]["label"], SuggestionItem["label"]>
+>;
 
 export type {
   SuggestionItemKeysMatch,

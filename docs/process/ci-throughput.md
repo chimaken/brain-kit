@@ -16,7 +16,7 @@ readiness events, change size and immutable squash objects. Enrich an existing
 archive without rediscovering every workflow run:
 
 ```sh
-bun scripts/ci-timings.ts enrich --resources --reservations \
+bun scripts/ci-timings.ts enrich --resources \
   --since 2026-07-05T00:00:00Z --until 2026-07-12T00:00:00Z \
   --out tmp/ci-timings
 bun scripts/ci-timings.ts report --out tmp/ci-timings [--history origin/main]
@@ -25,12 +25,13 @@ bun scripts/ci-timings.ts report --out tmp/ci-timings [--history origin/main]
 `--resources` also reads the latest green final-head aggregate's candidate
 receipt. Live collection reads planner cadence context; old archives cannot
 always distinguish feedback from confirmation. Missing context/receipts remain
-unknown. `--reservations --since ...` reads the public coordination Git ref and
-its append-only history without changing it. Actor IDs and revocation prose
-are omitted. Protocol expiry establishes authorized lease time, not actual
+unknown. Reservation history came from the client-side lease's public Git
+ref; that lease retired with #5259, so `--reservations` is refused and only
+archived reservation histories remain. In them actor IDs and revocation prose
+are omitted, and protocol expiry establishes authorized lease time, not actual
 worker activity or caller waiting.
 
-Hourly incremental collection includes PR lifecycle, reservation and
+Hourly incremental collection includes PR lifecycle and
 [red-main](#red-main-incidents-flakes-and-proof-stopped-while-red) history,
 within the [shared API budget](ci-timings.md#api-cost-and-expected-coverage-gaps). Explicit
 `--since`/`--until` choose the half-open throughput analysis interval. Without
@@ -71,8 +72,8 @@ execution. It is not complete lifetime cost without complete lifetime coverage.
 | Dependency → job start | Metadata completion → selected job start, including dispatch/queue delay. Does not isolate capacity pressure. |
 | CI concurrency | Time-weighted executed-job overlap, peak and means while active/across the interval. Adjacent end-exclusive intervals do not invent overlap. |
 | PR verification concurrency | Distinct PRs with verification intervals, merging overlapping attempts of one PR. Includes queueing; not active agent count. |
-| Reservation occupancy | Authorized lease intervals, including inferred expiry. Time without observed candidate jobs includes queue/admission/verification and missing observations; not proven waste. |
-| Merge path | Per merged PR: `recorded` when the reservation history holds an `integrate.ts` lease for the merged head, `expedited` when an `expedited-fix` event names the PR, `unrecorded` when neither (a merge that bypassed `integrate.ts`), `unknown` when no reservation history was collected (`--reservations`). |
+| Reservation occupancy | Authorized lease intervals, including inferred expiry, from archived reservation history (the lease retired with #5259). Time without observed candidate jobs includes queue/admission/verification and missing observations; not proven waste. |
+| Merge path | Per merged PR: `expedited` when an `expedited-fix` event or the red-main record's history names the PR; `recorded` when a GitHub App merged it (the merge workflow; the PR observation's `mergedByApp`, no author) or archived reservation history holds an `integrate.ts` lease for the merged head; `unrecorded` when neither (a merge that bypassed both); `unknown` when neither the merging app nor reservation history was observed. |
 
 Means, medians, p90 and sample counts accompany durations. First-main failing
 job categories and supplied failure classifications help distinguish pipeline
@@ -164,8 +165,11 @@ files with normalized snapshots under ignored `tmp/`, not in the public tree.
 ## Red-main incidents, flakes and proof stopped while red
 
 `--red-main --since ...` reads the [red-main record](../decisions/ci-utility.md#red-main-record-and-coordinator)
-from the same public coordination ref, walking only the commits that changed
-`red-main.json`, back to the last green state before the window. It writes
+from its public ref, `refs/heads/brain-red-main`, walking only the commits that
+changed `red-main.json`, back to the last green state before the window. Before
+2026-12-04 the record lived on `refs/heads/brain-integration-reservation`, so
+the walk reads that ref's record history too, newest record first, and counts a
+state found on both refs once (`collectRedMainHistory`, `scripts/ci-red-main.ts`). It writes
 `red-main.json` with one observation per record, keyed by its opening run, and
 one per suspected flake. During `collect`, it also reads the coordinator's
 `BRAIN_RED_MAIN` lines from the `red-main` workflow runs created while main was

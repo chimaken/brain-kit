@@ -14,6 +14,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import puppeteer from "puppeteer-core";
+import { launchTestPuppeteer } from "../../../tests/helpers/browser-launch";
 
 import { createRenderer } from "../src/renderer";
 
@@ -34,13 +35,13 @@ if (!hasChrome && process.env.BRAIN_REQUIRE_CHROME === "1") {
   throw new Error(
     "BRAIN_REQUIRE_CHROME=1, but no Chrome/Chromium executable was found. " +
       `Looked at: ${CHROME_CANDIDATES.filter(Boolean).join(", ")}. ` +
-      "Install google-chrome-stable or point PUPPETEER_EXECUTABLE_PATH at a binary."
+      "Install google-chrome-stable or point PUPPETEER_EXECUTABLE_PATH at a binary.",
   );
 }
 if (!hasChrome) {
   console.warn(
     "\n*** SKIPPING the puppeteer runtime tests — no Chrome/Chromium found. ***\n" +
-      "*** The renderer's isolation posture is NOT covered by this run.     ***\n"
+      "*** The renderer's isolation posture is NOT covered by this run.     ***\n",
   );
 }
 
@@ -91,7 +92,7 @@ beforeAll(async () => {
     await warm.renderPng({ html: "<html><body>warm-up</body></html>" });
     console.log(
       `[renderer] cold Chrome launch + first render: ${Date.now() - startedAt}ms ` +
-        `(${chromePath})`
+        `(${chromePath})`,
     );
   } catch (error) {
     // A failing hook is reported by bun as "(fail) (unnamed)" and the tests it
@@ -102,7 +103,7 @@ beforeAll(async () => {
     throw new Error(
       `The renderer warm-up could not launch Chrome at ${chromePath}, so NONE of ` +
         `the runtime policy tests below ran and the renderer's isolation posture ` +
-        `is unproven by this run. Cause: ${error instanceof Error ? error.message : error}`
+        `is unproven by this run. Cause: ${error instanceof Error ? error.message : error}`,
     );
   } finally {
     await warm.shutdown();
@@ -125,8 +126,15 @@ describe.skipIf(!hasChrome)("renderer runtime policy", () => {
     const r = renderer();
     // Points, to within one: A5 is 419.5 x 595.3, A4 595.3 x 841.9, and Skia rounds.
     const mediaBox = (pdf: Buffer) =>
-      /\/MediaBox \[0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)\]/.exec(pdf.toString("latin1"))!.slice(1).map(Number);
-    const [w5, h5] = mediaBox(await r.renderPdf({ html: "<html><head><style>@page { size: A5; }</style></head><body>x</body></html>" }));
+      /\/MediaBox \[0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)\]/
+        .exec(pdf.toString("latin1"))!
+        .slice(1)
+        .map(Number);
+    const [w5, h5] = mediaBox(
+      await r.renderPdf({
+        html: "<html><head><style>@page { size: A5; }</style></head><body>x</body></html>",
+      }),
+    );
     expect(Math.abs(w5 - 419.5)).toBeLessThan(1);
     expect(Math.abs(h5 - 595.3)).toBeLessThan(1);
     const [w4, h4] = mediaBox(await r.renderPdf({ html: "<html><body>x</body></html>" }));
@@ -157,20 +165,22 @@ describe.skipIf(!hasChrome)("renderer runtime policy", () => {
 
     try {
       const titles: string[] = [];
-      const r = renderer({ launch: async args => {
-        const browser = await puppeteer.launch(args);
-        const newPage = browser.newPage.bind(browser);
-        browser.newPage = async () => {
-          const page = await newPage();
-          const setContent = page.setContent.bind(page);
-          page.setContent = async (...args) => {
-            await setContent(...args);
-            titles.push(await page.title());
+      const r = renderer({
+        launch: async (args) => {
+          const browser = await launchTestPuppeteer(puppeteer, args);
+          const newPage = browser.newPage.bind(browser);
+          browser.newPage = async () => {
+            const page = await newPage();
+            const setContent = page.setContent.bind(page);
+            page.setContent = async (...args) => {
+              await setContent(...args);
+              titles.push(await page.title());
+            };
+            return page;
           };
-          return page;
-        };
-        return browser;
-      } });
+          return browser;
+        },
+      });
       const html = `<html><head><title>Default isolated document</title></head><body><h1>x</h1>
         <img src="${url}.png">
         <script>
@@ -195,7 +205,7 @@ describe.skipIf(!hasChrome)("renderer runtime policy", () => {
     // Scripts must be ON to wedge the page; this is the opt-in path.
     const r = renderer({ renderTimeoutMs: 2_000, allowScripts: true });
     await expect(
-      r.renderPng({ html: "<html><body><script>while(true){}</script></body></html>" })
+      r.renderPng({ html: "<html><body><script>while(true){}</script></body></html>" }),
     ).rejects.toThrow(/budget/);
 
     const png = await r.renderPng({ html: "<html><body>ok</body></html>" });
@@ -223,7 +233,12 @@ describe.skipIf(!hasChrome)("renderer hardening regressions", () => {
         if (srv.upgrade(req)) return undefined;
         return new Response("ok");
       },
-      websocket: { open() { touched = true; }, message() {} },
+      websocket: {
+        open() {
+          touched = true;
+        },
+        message() {},
+      },
     });
     try {
       // An allowlist for some OTHER host must not blackhole-exempt this one.
@@ -263,7 +278,7 @@ describe.skipIf(!hasChrome)("renderer hardening regressions", () => {
     await r.renderPng({ html: "<html><body>ok</body></html>" });
     await r.shutdown();
     await expect(r.renderPng({ html: "<html><body>again</body></html>" })).rejects.toThrow(
-      /shut down/
+      /shut down/,
     );
   }, 60_000);
 

@@ -1,5 +1,19 @@
 # @schlessera/brain-geo
 
+## 0.45.1
+
+## 0.45.0
+
+### Minor Changes
+
+- 8f56a3e: `trackCoverage` (and `brain geo track --compare`) now answers ordinary recorded tracks instead of returning `unknown: ["analysis_limit_exceeded"]` (#4814). It used to compare every sample of A with every edge of B and refused up front when samples × edges of B exceeded 5,000,000, which a 20 km track with 2,000 points already did. Coverage now finds each sample's candidate edges through a latitude/longitude grid over B and tests only the edges that can lie within the tolerance plus half a sample step, which cannot change any result: wherever coverage answered before, the ratio, covered length, bounds, status, reasons and method are exactly the same. Inputs near a pole or across the date line test every edge, as before. The 5,000,000-comparison bound now counts the comparisons performed and refuses only when that count is reached; the 100,000-sample bound still refuses before any comparison, both limit values and every output field and reason are unchanged. The test that pinned a refusal for 1,000 identical short sections in B now uses sections that run the whole length of A, since the short ones are now answered. Point-of-interest replies along a track build the track's edge list once per reply instead of once per returned element.
+
+### Patch Changes
+
+- 8f56a3e: The disk response cache now deletes old entries (#4812). Every distinct geocode, route, map or point-of-interest request added a file under `<cacheDir>/responses` and nothing ever removed one, so the directory grew without bound. After a request writes a new entry, the transport deletes entry files, and temporaries orphaned by an interrupted write, whose modification time is older than 30 days, at most once an hour per process. It uses the longest `cacheTtlMs` the configuration allows rather than its own, because the default directory is shared by every process on the machine. The prune is best-effort: an error while listing or deleting never changes the request's result. Request results, `brain geo --json` output and configuration are unchanged.
+- 82b4117: Geo admission no longer wedges after a crash (#5252, Re-ruling 8). The cross-process admission lock is now an empty SQLite file per operator group (`<group>.lock.db`) held with `BEGIN IMMEDIATE`, through `bun:sqlite` under Bun and `node:sqlite` under Node, so the operating system releases it when its owner dies, SIGKILL and OOM included. Before, an owner killed mid-request left a `.lock` file behind and every later geo call on the host failed with `admission_timeout` until someone deleted it by hand. A rate floor or cooldown that could not be persisted now holds admission in that process until the time passes, instead of latching it shut. Old `.lock` files are ignored and may be deleted. `@schlessera/brain-geo/server` still loads under Node.
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+
 ## 0.44.0
 
 ### Patch Changes

@@ -64,8 +64,9 @@ export function SkillsTab({ active }: { active: boolean }) {
     }
   }, [api]);
 
-  useEffect(() => {
-    lifetime.current++;
+  const [scope, setScope] = useState({ active, root, api });
+  if (scope.active !== active || scope.root !== root || scope.api !== api) {
+    setScope({ active, root, api });
     setSkills([]);
     setError(null);
     setWarning(null);
@@ -76,10 +77,29 @@ export function SkillsTab({ active }: { active: boolean }) {
     setOverwrite(false);
     setInstalling(false);
     setOutcomes(null);
-    if (active) void reload();
-    const invalidate = () => { lifetime.current++; };
+  }
+
+  useEffect(() => {
+    const generation = ++lifetime.current;
+    if (active) {
+      const request = ++listRequest.current;
+      const current = () => generation === lifetime.current && request === listRequest.current;
+      void api
+        .skillsList()
+        .then(({ skills }) => {
+          if (!current()) return;
+          setSkills(skills);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (current()) setError(err instanceof Error ? err.message : "Could not load skills");
+        });
+    }
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return invalidate;
-  }, [active, root, reload]);
+  }, [active, root, api]);
 
   async function run(name: string, fn: () => Promise<{ warning?: string } | void>) {
     const generation = lifetime.current;
@@ -92,7 +112,8 @@ export function SkillsTab({ active }: { active: boolean }) {
       if (result && "warning" in result && result.warning) setWarning(result.warning);
       await reload();
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Skill operation failed");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Skill operation failed");
     } finally {
       if (generation === lifetime.current) setBusy(null);
     }
@@ -112,7 +133,8 @@ export function SkillsTab({ active }: { active: boolean }) {
       });
       setError(null);
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Could not load skill");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Could not load skill");
     } finally {
       if (generation === lifetime.current) setBusy(null);
     }
@@ -151,7 +173,8 @@ export function SkillsTab({ active }: { active: boolean }) {
       if (result.warning) setWarning(result.warning);
       await reload();
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Install failed");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Install failed");
     } finally {
       if (generation === lifetime.current) setInstalling(false);
     }
@@ -189,9 +212,13 @@ export function SkillsTab({ active }: { active: boolean }) {
       onGithubSource={setGithubSource}
       onOverwrite={setOverwrite}
       onInstallZip={(file) => void install(() => api.skillInstallZip(file, overwrite))}
-      onInstallGitHub={() => void install(() => api.skillInstallGitHub(githubSource.trim(), overwrite))}
+      onInstallGitHub={() =>
+        void install(() => api.skillInstallGitHub(githubSource.trim(), overwrite))
+      }
       onOpen={(skill) => void openEditor(skill)}
-      onToggle={(skill) => void run(skill.name, () => api.skillSetEnabled(skill.name, !skill.enabled))}
+      onToggle={(skill) =>
+        void run(skill.name, () => api.skillSetEnabled(skill.name, !skill.enabled))
+      }
       onRemove={(skill) => {
         if (confirm(`Delete the skill "${skill.name}" permanently?`)) {
           void run(skill.name, () => api.skillRemove(skill.name));

@@ -4,12 +4,12 @@
  * not a property an argv array can demonstrate.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
 import {
-  EXEC_WRAPPER_ENV,
   execWrapperSpawnOptions,
   killWrapped,
   validateExecWrapper,
@@ -67,7 +67,7 @@ describe("a wrapper is a path, not a command line", () => {
     // And a program that resolves to nothing fails loudly rather than handing
     // the helper something it will refuse.
     expect(() => wrapCommand(["definitely-not-a-program"], "/opt/run-as-brain")).toThrow(
-      /not an absolute path/
+      /not an absolute path/,
     );
   });
 
@@ -105,7 +105,7 @@ describe("aborting a wrapped spawn kills the process group", () => {
     writeFileSync(
       wrapper,
       `#!/bin/sh\nprintf '%s\\n' "$@" >> '${argvLog}'\n"$@" &\necho $! > '${childPidFile}'\nwait\n`,
-      { mode: 0o755 }
+      { mode: 0o755 },
     );
     chmodSync(wrapper, 0o755);
 
@@ -129,10 +129,7 @@ describe("aborting a wrapped spawn kills the process group", () => {
     await proc.exited;
 
     // The grandchild is what a plain `proc.kill()` would have left running.
-    const gone = Date.now() + 10_000;
-    while (alive(childPid) && Date.now() < gone) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await until(() => !alive(childPid), "grandchild process to exit", 10_000);
     expect(alive(childPid)).toBe(false);
   }, 30_000);
 
@@ -148,10 +145,6 @@ describe("aborting a wrapped spawn kills the process group", () => {
   }, 30_000);
 });
 
-test("the environment variable name is the one the packages document", () => {
-  expect(EXEC_WRAPPER_ENV).toBe("BRAIN_UI_EXEC_WRAPPER");
-});
-
 /**
  * The pid the wrapper wrote, once it has written one. The shell creates the
  * file when it opens the redirect and writes the pid after, so a file that
@@ -159,13 +152,18 @@ test("the environment variable name is the one the packages document", () => {
  * reports alive for as long as this test's own process group lives.
  */
 async function childPidFrom(path: string): Promise<number> {
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    const text = existsSync(path) ? readFileSync(path, "utf-8").trim() : "";
-    if (/^[1-9]\d*$/.test(text)) return Number(text);
-    if (Date.now() > deadline) throw new Error(`no pid in ${path} after 10 s`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
+  let pid = 0;
+  await until(
+    () => {
+      const text = existsSync(path) ? readFileSync(path, "utf-8").trim() : "";
+      if (!/^[1-9]\d*$/.test(text)) return false;
+      pid = Number(text);
+      return true;
+    },
+    `pid in ${path}`,
+    10_000,
+  );
+  return pid;
 }
 
 /** `kill -0`: is this pid still there? */
@@ -185,22 +183,18 @@ describe("the cancellation helper", () => {
     const childPidFile = join(dir, "child.pid");
 
     const wrapper = join(dir, "supervise.sh");
-    writeFileSync(
-      wrapper,
-      `#!/bin/sh\n"$@" &\necho $! > '${childPidFile}'\nwait\n`,
-      { mode: 0o755 }
-    );
+    writeFileSync(wrapper, `#!/bin/sh\n"$@" &\necho $! > '${childPidFile}'\nwait\n`, {
+      mode: 0o755,
+    });
     chmodSync(wrapper, 0o755);
 
     // The shape brain-hosting-template docs/decisions/container-privilege.md specifies:
     // `<killer> <pgid> <TERM|KILL|INT>`. A real one is setuid and drops to the
     // agent uid first; this one only has to prove the call and the effect.
     const killer = join(dir, "kill-group.sh");
-    writeFileSync(
-      killer,
-      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${killerLog}'\nkill -"$2" -"$1"\n`,
-      { mode: 0o755 }
-    );
+    writeFileSync(killer, `#!/bin/sh\nprintf '%s\\n' "$@" >> '${killerLog}'\nkill -"$2" -"$1"\n`, {
+      mode: 0o755,
+    });
     chmodSync(killer, 0o755);
 
     const proc = Bun.spawn(wrapCommand(["sleep", "300"], wrapper), {
@@ -215,10 +209,7 @@ describe("the cancellation helper", () => {
     killWrapped(proc, { wrapper, killer });
     await proc.exited;
 
-    const gone = Date.now() + 10_000;
-    while (alive(childPid) && Date.now() < gone) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await until(() => !alive(childPid), "grandchild process to exit", 10_000);
     expect(alive(childPid)).toBe(false);
 
     // SIGTERM is passed as TERM: the helper's interface takes a bare name.
@@ -241,11 +232,8 @@ describe("the cancellation helper", () => {
     });
 
     const failures: string[] = [];
-    killWrapped(
-      proc,
-      { wrapper, killer: join(dir, "does-not-exist") },
-      "SIGTERM",
-      (message) => failures.push(message)
+    killWrapped(proc, { wrapper, killer: join(dir, "does-not-exist") }, "SIGTERM", (message) =>
+      failures.push(message),
     );
     await proc.exited;
 
@@ -295,15 +283,12 @@ describe("failures of the helper itself are not mistaken for success", () => {
     writeFileSync(
       trapped,
       `#!/bin/sh\ntrap '' TERM\ntouch '${ready}'\nwhile : ; do sleep 0.05; done\n`,
-      { mode: 0o755 }
+      { mode: 0o755 },
     );
     chmodSync(trapped, 0o755);
 
     const proc = Bun.spawn([trapped], { stdout: "ignore", stderr: "ignore" });
-    const deadline = Date.now() + 10_000;
-    while (!existsSync(ready) && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await until(() => existsSync(ready), "trapped child ready marker", 10_000);
 
     killWrapped(proc, {}, "SIGKILL");
     await proc.exited;

@@ -5,14 +5,8 @@
  * disconnect and re-delivers on reconnect, as an `ask_user` card does.
  */
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import type {
-  AskUserFormSpec,
-  ServerMessage,
-} from "@schlessera/brain-ui-sdk/protocol";
-import type {
-  AgentBackend,
-  AskUserFormResult,
-} from "@schlessera/brain-ui-sdk/server";
+import type { AskUserFormSpec, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
+import type { AgentBackend, AskUserFormResult } from "@schlessera/brain-ui-sdk/server";
 import { createWsHandlers as createAuthorizedWsHandlers } from "../src/ws/connection";
 import { resultFrame } from "./helpers/fake-backend";
 import { fakeClient } from "./helpers/fake-socket";
@@ -100,7 +94,6 @@ function formBackend(spec = SPEC, duplicate = false) {
   };
 }
 
-
 const openEvt = {} as Event;
 const closeEvt = { code: 1001 } as CloseEvent;
 
@@ -121,15 +114,16 @@ describe("ask_user_form over the socket", () => {
     const handlers = createWsHandlers(host);
     const c = fakeClient();
     await handlers.onOpen(openEvt, c.ws);
-    expect(c.sent.find((frame) => frame.type === "server_hello")).toMatchObject(
-      { capabilities: { askUserForm: true } },
-    );
+    expect(c.sent.find((frame) => frame.type === "server_hello")).toMatchObject({
+      capabilities: { askUserForm: true },
+    });
     await handleClientMessage(c.ws, { type: "chat_message", text: "rank" });
     await waitFor(() => c.sent.some((f) => f.type === "ask_user_form_request"));
 
-    const frame = c.sent.find(
-      (f) => f.type === "ask_user_form_request",
-    ) as Extract<ServerMessage, { type: "ask_user_form_request" }>;
+    const frame = c.sent.find((f) => f.type === "ask_user_form_request") as Extract<
+      ServerMessage,
+      { type: "ask_user_form_request" }
+    >;
     expect(frame).toMatchObject({ requestId: "form-1", ...SPEC });
     expect(frame.turnId).toBeDefined();
 
@@ -156,14 +150,11 @@ describe("ask_user_form over the socket", () => {
     await handleClientMessage(c.ws, { type: "chat_message", text: "Choose" });
     await waitFor(() => duplicateError() !== null);
     expect(duplicateError()?.message).toBe("Duplicate ask-user request id");
-    const requests = c.sent.filter(
-      (frame) => frame.type === "ask_user_form_request",
-    );
+    const requests = c.sent.filter((frame) => frame.type === "ask_user_form_request");
     expect(requests).toHaveLength(1);
     expect(
       c.sent.filter(
-        (frame) =>
-          frame.type === "status" && frame.detail === "Waiting for your input",
+        (frame) => frame.type === "status" && frame.detail === "Waiting for your input",
       ),
     ).toHaveLength(1);
     expect(host.coordinator.pendingAskUserForm.size).toBe(1);
@@ -259,7 +250,8 @@ describe("ask_user_form over the socket", () => {
     const again = createWsHandlers(host);
     await again.onOpen(openEvt, c2.ws);
     const card = c2.sent.find((f) => f.type === "ask_user_form_request") as
-      Extract<ServerMessage, { type: "ask_user_form_request" }> | undefined;
+      | Extract<ServerMessage, { type: "ask_user_form_request" }>
+      | undefined;
     expect(card).toMatchObject({ requestId: "form-1", ...SPEC });
 
     await handleClientMessage(c2.ws, {
@@ -315,16 +307,8 @@ test("environment overrides admit a deeper, larger form through the real host an
     };
     try {
       await handlers.onOpen(openEvt, c.ws);
-      await dispatch(
-        host,
-        c.ws,
-        { type: "chat_message", text: "Choose" },
-        context,
-      );
-      await waitFor(
-        () =>
-          settled() !== null || host.coordinator.pendingAskUserForm.size === 1,
-      );
+      await dispatch(host, c.ws, { type: "chat_message", text: "Choose" }, context);
+      await waitFor(() => settled() !== null || host.coordinator.pendingAskUserForm.size === 1);
       const frame = c.sent.find((f) => f.type === "ask_user_form_request");
       if (!limits) {
         expect(frame).toBeUndefined();

@@ -15,11 +15,26 @@ const { createFixtureBrainClient: createBrainClient } = installNativeBrainClient
 async function scheduledSync(root: string) {
   const dbPath = join(root, "brain-ui.db");
   const discard = { write: () => {} };
-  const code = await runJob({ jobName: "sync", command: [...SYNC_JOB_COMMAND], dbPath, exec: {},
-    childEnv: { PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH}` }, stdout: discard, stderr: discard });
+  const code = await runJob({
+    jobName: "sync",
+    command: [...SYNC_JOB_COMMAND],
+    dbPath,
+    exec: {},
+    childEnv: { PATH: `${join(root, "node_modules", ".bin")}:${process.env.PATH}` },
+    stdout: discard,
+    stderr: discard,
+  });
   const db = createUiDb(dbPath);
-  try { return { code, sync: createCronScheduler({ db }).getCronStatus().find((s) => s.name === "sync")! }; }
-  finally { db.close(); }
+  try {
+    return {
+      code,
+      sync: createCronScheduler({ db })
+        .getCronStatus()
+        .find((s) => s.name === "sync")!,
+    };
+  } finally {
+    db.close();
+  }
 }
 
 const temporaryRoots: string[] = [];
@@ -41,7 +56,7 @@ function syncBrain(source: string): string {
 describe("cron sync job", () => {
   test("a brain sync that exits non-zero is recorded as an error", async () => {
     const root = syncBrain(
-      `if (args[0] === "sync") { console.error("no agent runner configured"); process.exit(1); }\n`
+      `if (args[0] === "sync") { console.error("no agent runner configured"); process.exit(1); }\n`,
     );
     const { code, sync } = await scheduledSync(root);
     expect(code).toBe(1);
@@ -79,12 +94,12 @@ describe("brain client sync", () => {
 
   test("a sync a conflict stopped (exit 3, report on stdout) rejects with the report", async () => {
     const root = syncBrain(
-      `console.log("brain sync: needs-judgment — a conflict no strategy resolves"); process.exit(3);\n`
+      `console.log("brain sync: needs-judgment — a conflict no strategy resolves"); process.exit(3);\n`,
     );
     const brain = createBrainClient({ brainPath: root });
 
     await expect(brain.sync()).rejects.toThrow(
-      "brain sync failed (exit 3): brain sync: needs-judgment — a conflict no strategy resolves"
+      "brain sync failed (exit 3): brain sync: needs-judgment — a conflict no strategy resolves",
     );
   });
 });

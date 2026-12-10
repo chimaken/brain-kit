@@ -58,9 +58,23 @@ export function Meter(p: MeterProps) {
     overflow: "hidden",
     ...(row ? { flex: 1 } : { flex: "none", width: "100%" }),
   };
-  const fill: CSSProperties = { display: "block", width: `${v}%`, height: "100%", background: grad };
-  const reserveFill: CSSProperties = { display: "block", width: `${res}%`, height: "100%", background: accent.red.fill };
-  const valueStyle: CSSProperties = { flex: "none", font: `500 10px/1 ${font.mono}`, color: color.inkDim };
+  const fill: CSSProperties = {
+    display: "block",
+    width: `${v}%`,
+    height: "100%",
+    background: grad,
+  };
+  const reserveFill: CSSProperties = {
+    display: "block",
+    width: `${res}%`,
+    height: "100%",
+    background: accent.red.fill,
+  };
+  const valueStyle: CSSProperties = {
+    flex: "none",
+    font: `500 10px/1 ${font.mono}`,
+    color: color.inkDim,
+  };
 
   return (
     <div style={wrap}>

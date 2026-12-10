@@ -4,7 +4,10 @@
 // off `render()` and never `screen`. The test window is 1024px wide, so the
 // `laptop:` shapes render; the `wide:` evidence rails are in the tree behind
 // a CSS class, which is exactly what §3a asks to be true.
-import { registerDesktopPanesDom, unregisterDesktopPanesDom as unregisterDom } from "./desktop-panes-sixth-dom.js";
+import {
+  registerDesktopPanesDom,
+  unregisterDesktopPanesDom as unregisterDom,
+} from "./desktop-panes-sixth-dom.js";
 registerDesktopPanesDom();
 
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
@@ -13,7 +16,12 @@ import { createElement, forwardRef, type ReactNode } from "react";
 import type { GraphNodePayload } from "@schlessera/brain-ui-sdk/protocol";
 
 import { FilePanel } from "../../src/components/files/file-panel.js";
-import { STALE_AFTER_DAYS, ageInDays, formatAge, isStale } from "../../src/components/files/staleness.js";
+import {
+  STALE_AFTER_DAYS,
+  ageInDays,
+  formatAge,
+  isStale,
+} from "../../src/components/files/staleness.js";
 import { ActivityPage } from "../../src/components/activity/activity-page.js";
 import { GraphPage } from "../../src/components/graph/graph-page.js";
 import { entityKind, entityLegend } from "../../src/lib/graph-helpers.js";
@@ -24,22 +32,26 @@ import { useUIStore } from "../../src/stores/ui-store.js";
 
 function createMotionElement(tag: string) {
   return forwardRef<HTMLElement, Record<string, unknown>>(
-    ({ initial: _i, animate: _a, exit: _e, transition: _t, ...props }, ref) => createElement(tag, { ...props, ref })
+    ({ initial: _i, animate: _a, exit: _e, transition: _t, ...props }, ref) =>
+      createElement(tag, { ...props, ref }),
   );
 }
 const motionElements = new Map<string, ReturnType<typeof createMotionElement>>();
 mock.module("framer-motion", () => ({
   useReducedMotion: () => true,
   AnimatePresence: ({ children }: { children?: ReactNode }) => children,
-  motion: new Proxy({}, {
-    get: (_target, tag: string) => {
-      const existing = motionElements.get(tag);
-      if (existing) return existing;
-      const element = createMotionElement(tag);
-      motionElements.set(tag, element);
-      return element;
+  motion: new Proxy(
+    {},
+    {
+      get: (_target, tag: string) => {
+        const existing = motionElements.get(tag);
+        if (existing) return existing;
+        const element = createMotionElement(tag);
+        motionElements.set(tag, element);
+        return element;
+      },
     },
-  }),
+  ),
 }));
 // happy-dom has no WebGL; the canvas is runtime-tested in a real browser.
 mock.module("../../src/components/graph/graph-canvas.js", () => ({
@@ -75,7 +87,12 @@ describe("staleness from mtime", () => {
 });
 
 describe("Files rail (sixth pass §3)", () => {
-  function openFile(opts: { path: string; content: string; kind?: "markdown" | "text"; mtime: number }) {
+  function openFile(opts: {
+    path: string;
+    content: string;
+    kind?: "markdown" | "text";
+    mtime: number;
+  }) {
     useFileStore.setState({
       dirCache: {
         "": [
@@ -88,7 +105,13 @@ describe("Files rail (sixth pass §3)", () => {
       },
       expandedDirs: new Set([""]),
       currentPath: opts.path,
-      currentContent: { path: opts.path, kind: opts.kind ?? "markdown", size: 12, mtime: opts.mtime, content: opts.content },
+      currentContent: {
+        path: opts.path,
+        kind: opts.kind ?? "markdown",
+        size: 12,
+        mtime: opts.mtime,
+        content: opts.content,
+      },
       contentLoading: false,
       contentError: null,
       loadDir: async () => {},
@@ -96,7 +119,11 @@ describe("Files rail (sixth pass §3)", () => {
   }
 
   test("the rail stays mounted with a file open that has no frontmatter; only the blocks with data are drawn", async () => {
-    openFile({ path: "fresh.md", content: "# Fresh\n\nno frontmatter here", mtime: Date.now() - 2 * DAY });
+    openFile({
+      path: "fresh.md",
+      content: "# Fresh\n\nno frontmatter here",
+      mtime: Date.now() - 2 * DAY,
+    });
     const view = render(<FilePanel open onClose={() => {}} />);
     await act(flushPromises);
     const rail = view.getByRole("complementary", { name: "Evidence" });
@@ -111,7 +138,11 @@ describe("Files rail (sixth pass §3)", () => {
   });
 
   test("past the threshold the Modified block turns gold and says so; frontmatter draws beside it when present", async () => {
-    openFile({ path: "old.md", content: "---\ntitle: Old\nstatus: hold\n---\n\nbody", mtime: Date.now() - 38 * DAY });
+    openFile({
+      path: "old.md",
+      content: "---\ntitle: Old\nstatus: hold\n---\n\nbody",
+      mtime: Date.now() - 38 * DAY,
+    });
     const view = render(<FilePanel open onClose={() => {}} />);
     await act(flushPromises);
     const rail = view.getByRole("complementary", { name: "Evidence" });
@@ -136,8 +167,10 @@ describe("Files rail (sixth pass §3)", () => {
 
   test("Marked untrusted (#2673) replaces the disabled Untrusted only filter", async () => {
     const original = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL) => String(input).includes("/files/untrusted/list")
-      ? Response.json({ marks: [], canClear: true }) : Response.json({ entries: [] })) as unknown as typeof fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).includes("/files/untrusted/list")
+        ? Response.json({ marks: [], canClear: true })
+        : Response.json({ entries: [] })) as unknown as typeof fetch;
     try {
       openFile({ path: "fresh.md", content: "x", kind: "text", mtime: Date.now() });
       const view = render(<FilePanel open onClose={() => {}} />);
@@ -148,7 +181,9 @@ describe("Files rail (sixth pass §3)", () => {
       expect(entry.textContent).toContain("Marked untrusted · none");
       expect(entry.getAttribute("aria-label")).toBe("Marked untrusted, no files");
       view.unmount();
-    } finally { globalThis.fetch = original; }
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });
 
@@ -164,7 +199,8 @@ describe("Files tree keys (sixth pass §8)", () => {
       toggleDir: async (path) => {
         toggled.push(path);
         const next = new Set(useFileStore.getState().expandedDirs);
-        if (next.has(path)) next.delete(path); else next.add(path);
+        if (next.has(path)) next.delete(path);
+        else next.add(path);
         useFileStore.setState({ expandedDirs: next });
       },
     });
@@ -181,7 +217,9 @@ describe("Files tree keys (sixth pass §8)", () => {
       expect(toggled).toEqual([]);
       fireEvent.keyDown(folder, { key: "ArrowRight" });
       expect(toggled).toEqual(["notes"]);
-      expect(view.getByRole("treeitem", { name: /notes/ }).getAttribute("aria-expanded")).toBe("true");
+      expect(view.getByRole("treeitem", { name: /notes/ }).getAttribute("aria-expanded")).toBe(
+        "true",
+      );
       fireEvent.keyDown(view.getByRole("treeitem", { name: /notes/ }), { key: "ArrowRight" });
       expect(toggled).toEqual(["notes"]);
       fireEvent.keyDown(view.getByRole("treeitem", { name: /notes/ }), { key: "ArrowLeft" });
@@ -205,8 +243,16 @@ describe("Actions dismissal (sixth pass §4)", () => {
         if (url.includes("/activity/inbox") && !url.includes("/ack")) {
           return Response.json({
             intents: [1, 2].map((n) => ({
-              id: n, runId: `run-${n}`, spanId: null, kind: "failure", tag: "t",
-              title: `Intent ${n}`, body: "", status: "pending", acknowledged: false, createdAt: Date.now(),
+              id: n,
+              runId: `run-${n}`,
+              spanId: null,
+              kind: "failure",
+              tag: "t",
+              title: `Intent ${n}`,
+              body: "",
+              status: "pending",
+              acknowledged: false,
+              createdAt: Date.now(),
             })),
           });
         }
@@ -220,7 +266,11 @@ describe("Actions dismissal (sixth pass §4)", () => {
       const intents = await page.findAllByRole("button", { name: /Intent \d/ }, { timeout: 5000 });
       expect(intents).toHaveLength(2);
       fireEvent.click(page.getByRole("button", { name: "Dismiss all" }));
-      const empty = await page.findByRole("heading", { name: "Nothing is waiting on you" }, { timeout: 5000 });
+      const empty = await page.findByRole(
+        "heading",
+        { name: "Nothing is waiting on you" },
+        { timeout: 5000 },
+      );
       expect(useActivityStore.getState().inbox).toEqual([]);
       expect(page.queryByText("Dismissed")).toBeNull();
       expect(page.queryByText("2 items")).toBeNull();
@@ -236,11 +286,55 @@ describe("Actions dismissal (sixth pass §4)", () => {
 /* ── §7 · colour by entity, the caption names the active rule ─────────────── */
 
 const NODES: GraphNodePayload[] = [
-  { id: 1, path: "people/penelope.md", title: "Penelope", type: "person", inDegree: 1, outDegree: 1, distance: 0, community: 0 },
-  { id: 2, path: "companies/phaeacian-yard.md", title: "Phaeacian yard", type: "company", inDegree: 1, outDegree: 0, distance: 1, community: 0 },
-  { id: 3, path: "projects/pricing.md", title: "Pricing", type: "project", inDegree: 1, outDegree: 0, distance: 1, community: 1 },
-  { id: 4, path: "notes/ithaca.md", title: "Ithaca", type: "note", inDegree: 0, outDegree: 1, distance: 2, community: 1 },
-  { id: 5, path: "notes/ogygia.md", title: "Ogygia", type: "note", inDegree: 0, outDegree: 1, distance: 2 },
+  {
+    id: 1,
+    path: "people/penelope.md",
+    title: "Penelope",
+    type: "person",
+    inDegree: 1,
+    outDegree: 1,
+    distance: 0,
+    community: 0,
+  },
+  {
+    id: 2,
+    path: "companies/phaeacian-yard.md",
+    title: "Phaeacian yard",
+    type: "company",
+    inDegree: 1,
+    outDegree: 0,
+    distance: 1,
+    community: 0,
+  },
+  {
+    id: 3,
+    path: "projects/pricing.md",
+    title: "Pricing",
+    type: "project",
+    inDegree: 1,
+    outDegree: 0,
+    distance: 1,
+    community: 1,
+  },
+  {
+    id: 4,
+    path: "notes/ithaca.md",
+    title: "Ithaca",
+    type: "note",
+    inDegree: 0,
+    outDegree: 1,
+    distance: 2,
+    community: 1,
+  },
+  {
+    id: 5,
+    path: "notes/ogygia.md",
+    title: "Ogygia",
+    type: "note",
+    inDegree: 0,
+    outDegree: 1,
+    distance: 2,
+  },
 ];
 
 describe("entity colouring helpers", () => {
@@ -263,11 +357,29 @@ describe("Graph colour rule (sixth pass §7)", () => {
       mode: "local",
       local: { center: "people/penelope.md", depth: 2, direction: "both" },
       meta: {
-        available: true, schemaVersion: 8, computedAt: "2026-09-09T00:00:00Z", stale: false,
-        nodeCount: 4812, edgeCount: 0, communities: [{ community: 0, size: 2, label: "Ithaca", topTerms: [] }, { community: 1, size: 2, label: null, topTerms: [] }], defaultRoot: null,
+        available: true,
+        schemaVersion: 8,
+        computedAt: "2026-09-09T00:00:00Z",
+        stale: false,
+        nodeCount: 4812,
+        edgeCount: 0,
+        communities: [
+          { community: 0, size: 2, label: "Ithaca", topTerms: [] },
+          { community: 1, size: 2, label: null, topTerms: [] },
+        ],
+        defaultRoot: null,
       },
       metaState: "done",
-      subgraph: { nodes: NODES, edges: [{ source: 1, target: 2 }, { source: 1, target: 3 }, { source: 4, target: 1 }, { source: 5, target: 1 }], truncated: false },
+      subgraph: {
+        nodes: NODES,
+        edges: [
+          { source: 1, target: 2 },
+          { source: 1, target: 3 },
+          { source: 4, target: 1 },
+          { source: 5, target: 1 },
+        ],
+        truncated: false,
+      },
       dataState: "done",
       discoveryColorBy: "distance",
       fetchMeta: async () => {},

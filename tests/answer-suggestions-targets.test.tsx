@@ -18,9 +18,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import puppeteer, { type Browser } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { AnswerSuggestionsView, CHIP_GAP } from "../packages/ui-react/src/components/chat/answer-suggestions.tsx";
+import {
+  AnswerSuggestionsView,
+  CHIP_GAP,
+} from "../packages/ui-react/src/components/chat/answer-suggestions.tsx";
+import { publishedTokensCss } from "../packages/ui-kit/tools/published-css.ts";
 
 const chromePath = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -38,7 +43,7 @@ if (!chromePath && process.env.BRAIN_REQUIRE_CHROME === "1") {
 const THEME = readFileSync(join(import.meta.dir, "../packages/ui-react/src/theme.css"), "utf8");
 const CHIP_CSS = THEME.slice(THEME.indexOf("/* Answer suggestions"));
 /** The kit's tokens, so axe measures the colours the app draws. */
-const TOKENS = readFileSync(join(import.meta.dir, "../packages/ui-kit/src/tokens.css"), "utf8");
+const TOKENS = publishedTokensCss();
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
 const ITEMS = [
@@ -49,10 +54,12 @@ const ITEMS = [
 
 function documentAt(theme?: "light" | "dark"): string {
   const row = renderToStaticMarkup(
-    <AnswerSuggestionsView label="Ask next" items={ITEMS} describedBy="d" onTake={() => {}} />
+    <AnswerSuggestionsView label="Ask next" items={ITEMS} describedBy="d" onTake={() => {}} />,
   );
   // 16px of page padding keeps every reach inside the viewport.
-  const tokens = theme ? `${TOKENS}\nbody { background: var(--bk-color-canvas); color: var(--bk-color-ink); }` : "";
+  const tokens = theme
+    ? `${TOKENS}\nbody { background: var(--bk-color-canvas); color: var(--bk-color-ink); }`
+    : "";
   return `<!doctype html><html lang="en"${theme ? ` data-theme="${theme}"` : ""}><head><title>Answer suggestions</title><meta name="viewport" content="width=device-width"><style>
     body { margin: 0; padding: 16px; font-family: sans-serif; }
     ${tokens}
@@ -63,7 +70,11 @@ function documentAt(theme?: "light" | "dark"): string {
 let browser: Browser;
 beforeAll(async () => {
   if (!chromePath) return;
-  browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
+  browser = await launchTestPuppeteer(puppeteer, {
+    executablePath: chromePath,
+    headless: true,
+    args: ["--no-sandbox"],
+  });
 }, 120_000);
 afterAll(async () => {
   await browser?.close();
@@ -139,7 +150,15 @@ describe.skipIf(!chromePath)("answer suggestion targets", () => {
         await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
         await page.addScriptTag({ content: AXE });
         const violations = await page.evaluate(async () => {
-          const axe = (window as unknown as { axe: { run: (context: unknown) => Promise<{ violations: Array<{ id: string; nodes: unknown[] }> }> } }).axe;
+          const axe = (
+            window as unknown as {
+              axe: {
+                run: (
+                  context: unknown,
+                ) => Promise<{ violations: Array<{ id: string; nodes: unknown[] }> }>;
+              };
+            }
+          ).axe;
           const result = await axe.run(document.querySelector("[data-answer-suggestions]"));
           return result.violations.map((v) => `${v.id} (${v.nodes.length})`);
         });
@@ -148,12 +167,16 @@ describe.skipIf(!chromePath)("answer suggestion targets", () => {
         const names = await page.evaluate(() => ({
           group: document.querySelector("[role=group]")?.getAttribute("aria-label"),
           described: [...document.querySelectorAll(".answer-chip")].map(
-            (chip) => document.getElementById(chip.getAttribute("aria-describedby") ?? "")?.textContent
+            (chip) =>
+              document.getElementById(chip.getAttribute("aria-describedby") ?? "")?.textContent,
           ),
         }));
         expect(names).toEqual({
           group: "Suggested follow-ups",
-          described: ["Puts this in the composer to edit. Does not send.", "Puts this in the composer to edit. Does not send."],
+          described: [
+            "Puts this in the composer to edit. Does not send.",
+            "Puts this in the composer to edit. Does not send.",
+          ],
         });
       } finally {
         await page.close();

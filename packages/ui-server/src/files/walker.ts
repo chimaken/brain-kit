@@ -2,17 +2,20 @@ import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } fro
 import { readdir, readFile, stat, realpath } from "node:fs/promises";
 import { join, relative, resolve, sep, posix } from "node:path";
 import ignore, { type Ignore } from "ignore";
-import { isWithin, resolveContained, type ContainmentPolicy } from "@schlessera/brain-common/internal/safe-path";
-import { BRAIN_SCRATCH_DIR, BRAIN_WORKSPACES_DIR } from "@schlessera/brain-common/internal/worker-areas";
+import {
+  isWithin,
+  resolveContained,
+  type ContainmentPolicy,
+} from "@schlessera/brain-common/internal/safe-path";
+import {
+  BRAIN_SCRATCH_DIR,
+  BRAIN_WORKSPACES_DIR,
+} from "@schlessera/brain-common/internal/worker-areas";
 import type { FileEntry, FileContentKind } from "@schlessera/brain-ui-sdk/protocol";
 import { FILE_SIZE_CAP_BYTES } from "@schlessera/brain-ui-sdk/protocol";
 
 const HARD_EXCLUDE_DIRS = new Set([".git", "node_modules"]);
-const HARD_EXCLUDE_FILE_PATTERNS = [
-  /\.db$/i,
-  /\.db-wal$/i,
-  /\.db-shm$/i,
-];
+const HARD_EXCLUDE_FILE_PATTERNS = [/\.db$/i, /\.db-wal$/i, /\.db-shm$/i];
 // Build / dependency manifests that aren't browseable content. Matched by
 // exact name (case-insensitive) at any depth.
 const HARD_EXCLUDE_FILE_NAMES = new Set(
@@ -24,7 +27,7 @@ const HARD_EXCLUDE_FILE_NAMES = new Set(
     "yarn.lock",
     "pnpm-lock.yaml",
     "skills-lock.json",
-  ].map((n) => n.toLowerCase())
+  ].map((n) => n.toLowerCase()),
 );
 
 export class PathEscapeError extends Error {
@@ -67,7 +70,11 @@ export function isScratchPath(rel: string): boolean {
  * a dangling link is refused wherever it points; and a root whose realpath
  * fails refuses everything (#3422), as core and the SDK do.
  */
-const SERVER_CONTAINMENT = { missingRoot: "refuse", danglingLinks: "refuse", components: "every" } as const satisfies ContainmentPolicy;
+const SERVER_CONTAINMENT = {
+  missingRoot: "refuse",
+  danglingLinks: "refuse",
+  components: "every",
+} as const satisfies ContainmentPolicy;
 
 /**
  * Resolve a repo-relative path to an absolute path, rejecting any escape
@@ -86,7 +93,9 @@ export async function safeResolve(rel: string, root: string): Promise<string> {
     rel.startsWith("/") ||
     rel.startsWith("\\") ||
     rel.includes("\0") ||
-    requestSegments.some((segment) => segment === ".." || segment.includes(":") || segment.includes("\\"))
+    requestSegments.some(
+      (segment) => segment === ".." || segment.includes(":") || segment.includes("\\"),
+    )
   ) {
     throw new PathEscapeError(rel);
   }
@@ -94,7 +103,11 @@ export async function safeResolve(rel: string, root: string): Promise<string> {
   // under `.brain/` is followed through a link: a scratch symlink cannot make
   // the server serve, preview or list another file under a scratch path.
   const policy: ContainmentPolicy = isScratchPath(rel)
-    ? { ...SERVER_CONTAINMENT, refuseLinkAt: (path, absRoot) => isWithin(join(absRoot, BRAIN_AREA!), path, { separator: sep }) }
+    ? {
+        ...SERVER_CONTAINMENT,
+        refuseLinkAt: (path, absRoot) =>
+          isWithin(join(absRoot, BRAIN_AREA!), path, { separator: sep }),
+      }
     : SERVER_CONTAINMENT;
   const result = await resolveContained(root, rel, policy);
   if (result.ok) return result.lexical;
@@ -112,7 +125,12 @@ export async function safeResolve(rel: string, root: string): Promise<string> {
  * descriptor. `null` off Linux, where no worker writes scratch and the path
  * checks in `safeResolve` stand.
  */
-export function readAnchoredSnapshot(abs: string, absRoot: string, rel: string, maxBytes = FILE_SIZE_CAP_BYTES): { bytes: Uint8Array<ArrayBuffer>; size: number; mtimeMs: number } | null {
+export function readAnchoredSnapshot(
+  abs: string,
+  absRoot: string,
+  rel: string,
+  maxBytes = FILE_SIZE_CAP_BYTES,
+): { bytes: Uint8Array<ArrayBuffer>; size: number; mtimeMs: number } | null {
   if (process.platform !== "linux") return null;
   const segments = relative(absRoot, abs).split(sep).filter(Boolean);
   const name = segments.pop();
@@ -123,16 +141,34 @@ export function readAnchoredSnapshot(abs: string, absRoot: string, rel: string, 
     throw new NotFoundError(rel);
   };
   let dir: number;
-  try { dir = openSync(absRoot, constants.O_RDONLY | constants.O_DIRECTORY); } catch (err) { return fail(err); }
+  try {
+    dir = openSync(absRoot, constants.O_RDONLY | constants.O_DIRECTORY);
+  } catch (err) {
+    return fail(err);
+  }
   try {
     for (const segment of segments) {
       let next: number;
-      try { next = openSync(`/proc/self/fd/${dir}/${segment}`, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); } catch (err) { return fail(err); }
+      try {
+        next = openSync(
+          `/proc/self/fd/${dir}/${segment}`,
+          constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+        );
+      } catch (err) {
+        return fail(err);
+      }
       closeSync(dir);
       dir = next;
     }
     let fd: number;
-    try { fd = openSync(`/proc/self/fd/${dir}/${name}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (err) { return fail(err); }
+    try {
+      fd = openSync(
+        `/proc/self/fd/${dir}/${name}`,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+    } catch (err) {
+      return fail(err);
+    }
     try {
       const info = fstatSync(fd);
       if (!info.isFile()) throw new NotFoundError(rel);
@@ -145,13 +181,21 @@ export function readAnchoredSnapshot(abs: string, absRoot: string, rel: string, 
         read += n;
       }
       return { bytes: bytes.subarray(0, read), size: read, mtimeMs: info.mtimeMs };
-    } finally { closeSync(fd); }
-  } finally { closeSync(dir); }
+    } finally {
+      closeSync(fd);
+    }
+  } finally {
+    closeSync(dir);
+  }
 }
 
 /** The canonical brain root `safeResolve` resolves against. */
 async function canonicalRoot(root: string): Promise<string> {
-  try { return await realpath(resolve(root)); } catch { return resolve(root); }
+  try {
+    return await realpath(resolve(root));
+  } catch {
+    return resolve(root);
+  }
 }
 
 /** Directories a hosted agent can write (#1626): `.brain/scratch` and `workspaces`. */
@@ -168,9 +212,14 @@ const AGENT_WRITABLE = [BRAIN_SCRATCH_DIR, BRAIN_WORKSPACES_DIR];
 async function areaSnapshot(rel: string, abs: string, root: string) {
   if (process.platform !== "linux") return null;
   const absRoot = await canonicalRoot(root);
-  const inArea = (path: string) => AGENT_WRITABLE.some((area) => isWithin(join(absRoot, area), path, { separator: sep }));
+  const inArea = (path: string) =>
+    AGENT_WRITABLE.some((area) => isWithin(join(absRoot, area), path, { separator: sep }));
   let real: string;
-  try { real = await realpath(abs); } catch { throw new NotFoundError(rel); }
+  try {
+    real = await realpath(abs);
+  } catch {
+    throw new NotFoundError(rel);
+  }
   if (!inArea(abs) && !inArea(real) && !isScratchPath(rel)) return null;
   if (!isWithin(absRoot, real, { separator: sep })) throw new PathEscapeError(rel);
   return { real, ...readAnchoredSnapshot(real, absRoot, rel)! };
@@ -207,7 +256,10 @@ function isHardExcluded(name: string, isDir: boolean): boolean {
  */
 export function isBrowseablePath(rel: string): boolean {
   const parts = rel.replace(/\\/g, "/").split("/").filter(Boolean);
-  return parts.length > 0 && parts.every((part, index) => !isHardExcluded(part, index < parts.length - 1));
+  return (
+    parts.length > 0 &&
+    parts.every((part, index) => !isHardExcluded(part, index < parts.length - 1))
+  );
 }
 
 /**
@@ -278,15 +330,56 @@ export async function listDirectory(rel: string, root: string): Promise<FileEntr
 const MARKDOWN_EXT = new Set([".md", ".markdown", ".mdx"]);
 const HTML_EXT = new Set([".html", ".htm"]);
 const KNOWN_TEXT_EXT = new Set([
-  ".txt", ".text", ".log",
-  ".json", ".jsonc", ".yaml", ".yml", ".toml", ".xml", ".csv", ".tsv",
-  ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
-  ".py", ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".h",
-  ".cpp", ".hpp", ".cc", ".cs", ".php", ".sh", ".bash", ".zsh", ".fish",
-  ".css", ".scss", ".sass", ".less",
-  ".sql", ".env", ".ini", ".conf", ".cfg",
-  ".gitignore", ".gitattributes", ".editorconfig", ".prettierrc",
-  ".dockerfile", ".lock",
+  ".txt",
+  ".text",
+  ".log",
+  ".json",
+  ".jsonc",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".xml",
+  ".csv",
+  ".tsv",
+  ".js",
+  ".jsx",
+  ".ts",
+  ".tsx",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".rb",
+  ".go",
+  ".rs",
+  ".java",
+  ".kt",
+  ".swift",
+  ".c",
+  ".h",
+  ".cpp",
+  ".hpp",
+  ".cc",
+  ".cs",
+  ".php",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".fish",
+  ".css",
+  ".scss",
+  ".sass",
+  ".less",
+  ".sql",
+  ".env",
+  ".ini",
+  ".conf",
+  ".cfg",
+  ".gitignore",
+  ".gitattributes",
+  ".editorconfig",
+  ".prettierrc",
+  ".dockerfile",
+  ".lock",
 ]);
 // Binary by definition, whatever their first bytes look like. A PDF written
 // uncompressed is plain ASCII, and sniffing it as text would show its source
@@ -307,7 +400,19 @@ export function classifyKind(name: string, bytes?: Buffer): FileContentKind {
   if (KNOWN_BINARY_EXT.has(ext)) return "binary";
   // Bare names like "Dockerfile", "Makefile", "LICENSE", "README"
   const base = name.toLowerCase();
-  if (["dockerfile", "makefile", "license", "licence", "readme", "changelog", "authors", "contributors", "notice"].includes(base)) {
+  if (
+    [
+      "dockerfile",
+      "makefile",
+      "license",
+      "licence",
+      "readme",
+      "changelog",
+      "authors",
+      "contributors",
+      "notice",
+    ].includes(base)
+  ) {
     return "text";
   }
   // Fall back to byte sniff: a buffer is "text" if no NUL byte in first 4KB and decodes as UTF-8.
@@ -383,7 +488,9 @@ export async function readFileContent(rel: string, root: string): Promise<FileCo
         : null;
 
   if (presumed) {
-    const content = snapshot ? Buffer.from(snapshot.bytes).toString("utf8") : await readFile(abs, "utf8");
+    const content = snapshot
+      ? Buffer.from(snapshot.bytes).toString("utf8")
+      : await readFile(abs, "utf8");
     return {
       kind: presumed,
       size: s.size,
@@ -418,7 +525,16 @@ export async function readFileContent(rel: string, root: string): Promise<FileCo
  * when present (a snapshot of a file in an agent-writable area, never
  * reopened by path).
  */
-export async function resolveForRaw(rel: string, root: string): Promise<{ abs: string; size: number; mime: string; kind: FileContentKind; bytes?: Uint8Array<ArrayBuffer> }> {
+export async function resolveForRaw(
+  rel: string,
+  root: string,
+): Promise<{
+  abs: string;
+  size: number;
+  mime: string;
+  kind: FileContentKind;
+  bytes?: Uint8Array<ArrayBuffer>;
+}> {
   const abs = await safeResolve(rel, root);
   // A file in an agent-writable area is served from a snapshot read without following links; see areaSnapshot.
   const snapshot = await areaSnapshot(rel, abs, root);
@@ -515,7 +631,10 @@ export async function buildWikilinkMap(root: string): Promise<Record<string, str
  * Return ancestor directories of a path, root-first (excluding root and the path itself).
  *   resolve("a/b/c.md") -> { ancestors: ["a", "a/b"], exists, type }
  */
-export async function resolveAncestors(rel: string, root: string): Promise<{ ancestors: string[]; exists: boolean; type?: "dir" | "file" }> {
+export async function resolveAncestors(
+  rel: string,
+  root: string,
+): Promise<{ ancestors: string[]; exists: boolean; type?: "dir" | "file" }> {
   const normalized = rel.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   if (!normalized) return { ancestors: [], exists: true, type: "dir" };
   const parts = normalized.split("/");

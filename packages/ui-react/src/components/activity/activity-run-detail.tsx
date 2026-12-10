@@ -3,7 +3,13 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight } from "../icons.js";
 import { useShallow } from "zustand/react/shallow";
 import { isFailureOutcome, type ActivitySpan } from "@schlessera/brain-ui-sdk/protocol";
-import { Disclosure, IconButton, StatusDot, TraceSteps, type TraceStep } from "@schlessera/brain-ui-kit";
+import {
+  Disclosure,
+  IconButton,
+  StatusDot,
+  TraceSteps,
+  type TraceStep,
+} from "@schlessera/brain-ui-kit";
 
 import { ApiRequestError, type ActivityRunRollup } from "../../lib/api-client.js";
 import {
@@ -55,9 +61,9 @@ export function RunDetail({
   onReport?: (request: ActivityReportRequest) => void;
 }) {
   const api = useBrainApi();
-  const activitySupported = useRootStore("activity", s => s.supported);
+  const activitySupported = useRootStore("activity", (s) => s.supported);
   const streamed = useActivityStore(useShallow((s) => runSpans(s, runId)));
-  const lifecycle = useActivityStore(s => s.lifecycles[runId]);
+  const lifecycle = useActivityStore((s) => s.lifecycles[runId]);
   const events = useActivityStore(useShallow((s) => runEvents(s, runId)));
   const uiRoot = useBrainUiRoot();
   const agents = useOrbitAgents(streamed);
@@ -69,12 +75,22 @@ export function RunDetail({
   const [missing, setMissing] = useState<false | "not-found" | "unreadable">(false);
   const [rawOpen, setRawOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const [prevFetch, setPrevFetch] = useState({ runId, api });
+  const detailStale = prevFetch.runId !== runId || prevFetch.api !== api;
+  if (detailStale) {
+    setPrevFetch({ runId, api });
     setPruned(null);
     setRollup(null);
     setMissing(false);
     setRawOpen(false);
+  }
+  const activePruned = detailStale ? null : pruned;
+  const activeRollup = detailStale ? null : rollup;
+  const activeMissing = detailStale ? false : missing;
+  const activeRawOpen = detailStale ? false : rawOpen;
+
+  useEffect(() => {
+    let active = true;
     api
       // Payload bodies are excluded from run detail by default; this view's
       // rows expand to them, so opt in.
@@ -82,7 +98,16 @@ export function RunDetail({
       .then((detail) => {
         if (!active) return;
         if (detail.rollup) setRollup(detail.rollup);
-        if (detail.lifecycle) applySnapshot({ type:"activity_snapshot",view:"run",runId,spans:[],events:[],lifecycles:[detail.lifecycle],highWaterSeq:{[detail.lifecycle.lifecycleId]:detail.lifecycleSeq ?? 0} });
+        if (detail.lifecycle)
+          applySnapshot({
+            type: "activity_snapshot",
+            view: "run",
+            runId,
+            spans: [],
+            events: [],
+            lifecycles: [detail.lifecycle],
+            highWaterSeq: { [detail.lifecycle.lifecycleId]: detail.lifecycleSeq ?? 0 },
+          });
         if (detail.detailPruned) {
           setPruned(detail.rollup ?? {});
         } else if (detail.spans) {
@@ -93,12 +118,20 @@ export function RunDetail({
             spans: detail.spans,
             lifecycles: detail.lifecycle ? [detail.lifecycle] : [],
             events: detail.events ?? [],
-            highWaterSeq: { [runId]: detail.highWaterSeq ?? 0, ...(detail.lifecycle ? {[detail.lifecycle.lifecycleId]: detail.lifecycleSeq ?? 0} : {}) },
+            highWaterSeq: {
+              [runId]: detail.highWaterSeq ?? 0,
+              ...(detail.lifecycle
+                ? { [detail.lifecycle.lifecycleId]: detail.lifecycleSeq ?? 0 }
+                : {}),
+            },
           });
         }
       })
       .catch((err) => {
-        if (active) setMissing(err instanceof ApiRequestError && err.status === 404 ? "not-found" : "unreadable");
+        if (active)
+          setMissing(
+            err instanceof ApiRequestError && err.status === 404 ? "not-found" : "unreadable",
+          );
       });
     return () => {
       active = false;
@@ -106,12 +139,12 @@ export function RunDetail({
   }, [runId, applySnapshot, api]);
 
   const root = streamed.find((s) => !s.parentSpanId);
-  const hasOrbit = activitySupported && !pruned && !missing && agents.length >= 2;
+  const hasOrbit = activitySupported && !activePruned && !activeMissing && agents.length >= 2;
   const openAgent = (id: string) => {
-    const span = streamed.find(item => item.spanId === id);
+    const span = streamed.find((item) => item.spanId === id);
     if (span) openRecordedAgent(uiRoot, span, root?.sessionId);
   };
-  const title = rollup?.jobName ?? rollup?.name ?? (root ? spanToolLabel(root) : runId);
+  const title = activeRollup?.jobName ?? activeRollup?.name ?? (root ? spanToolLabel(root) : runId);
   // The root carries the run's usage for backend-recorded turns; a run whose
   // usage only exists on children (the span-sink shape) sums them instead.
   // Never both, so nothing is double-counted.
@@ -126,44 +159,65 @@ export function RunDetail({
         cacheReadTokens: acc.cacheReadTokens + (s.usage?.cacheReadTokens ?? 0),
         cacheCreationTokens: acc.cacheCreationTokens + (s.usage?.cacheCreationTokens ?? 0),
       }),
-      { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 }
+      { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 },
     );
     return formatSpanUsage({ ...children[0]!, usage: { ...sum, model: undefined } });
   }, [root, streamed]);
   // The live stream's outcome wins over the fetched rollup: a run that fails
   // while this view is open offers the report without a reload.
-  const outcome = root?.outcome ?? rollup?.outcome ?? null;
+  const outcome = root?.outcome ?? activeRollup?.outcome ?? null;
   const failed = isFailureOutcome(outcome);
-  const reportRun: ReportRun | null = !failed ? null : rollup
-    ? { ...rollupReportRun(rollup, Boolean(pruned)), outcome }
-    : root
-      ? { origin: root.origin, outcome, durationMs: root.endedAt !== undefined ? root.endedAt - root.startedAt : null,
-          failureReason: root.outcomeReason ?? null, jobName: root.jobName ?? null, detailPruned: false }
-      : null;
+  const reportRun: ReportRun | null = !failed
+    ? null
+    : activeRollup
+      ? { ...rollupReportRun(activeRollup, Boolean(activePruned)), outcome }
+      : root
+        ? {
+            origin: root.origin,
+            outcome,
+            durationMs: root.endedAt !== undefined ? root.endedAt - root.startedAt : null,
+            failureReason: root.outcomeReason ?? null,
+            jobName: root.jobName ?? null,
+            detailPruned: false,
+          }
+        : null;
   // Only settled facts are handed over. The mirror can lag the record (a
   // snapshot older than a streamed delta is refused, and children may not be
   // streamed at all), so for a retained run the sheet reads the record itself
   // when it opens, after the failure, rather than freezing a partial mirror.
-  const record: ReportRecord | undefined = pruned ? { state: "pruned" } : missing === "not-found" ? { state: "not-found" } : undefined;
+  const record: ReportRecord | undefined = activePruned
+    ? { state: "pruned" }
+    : activeMissing === "not-found"
+      ? { state: "not-found" }
+      : undefined;
   // Announce once, and only for a run this view watched fail.
   // Reset during render, before this render's observation, so a run already
   // running on the first render still counts as watched.
-  const sawRunning = useRef(false);
-  const watching = useRef(runId);
-  if (watching.current !== runId) {
-    watching.current = runId;
-    sawRunning.current = false;
+  const isRunning = !failed && outcome === null && Boolean(root || activeRollup);
+  const [watch, setWatch] = useState(() => ({
+    runId,
+    sawRunning: isRunning,
+    announced: false,
+  }));
+  let currentWatch = watch;
+  if (currentWatch.runId !== runId) {
+    currentWatch = { runId, sawRunning: isRunning, announced: false };
+    setWatch(currentWatch);
+  } else {
+    const nextSawRunning = currentWatch.sawRunning || isRunning;
+    const nextAnnounced = currentWatch.announced || (failed && nextSawRunning);
+    if (nextSawRunning !== currentWatch.sawRunning || nextAnnounced !== currentWatch.announced) {
+      currentWatch = { runId, sawRunning: nextSawRunning, announced: nextAnnounced };
+      setWatch(currentWatch);
+    }
   }
-  const [announced, setAnnounced] = useState(false);
-  if (!failed && outcome === null && (root || rollup)) sawRunning.current = true;
-  useEffect(() => { setAnnounced(false); }, [runId]);
-  useEffect(() => {
-    if (failed && sawRunning.current && !announced) setAnnounced(true);
-  }, [failed, announced]);
+  const announced = currentWatch.announced;
 
   // Serialised once per render and only while open: the <pre> shows it and
   // the copy button hands over the same string.
-  const rawTrace = rawOpen ? JSON.stringify({ runId, rollup, spans: streamed, events }, null, 2) : "";
+  const rawTrace = activeRawOpen
+    ? JSON.stringify({ runId, rollup: activeRollup, spans: streamed, events }, null, 2)
+    : "";
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">
@@ -172,27 +226,48 @@ export function RunDetail({
           <IconButton size="sm" name="Back" glyph={<ArrowLeft />} onClick={onBack} />
         </span>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-medium outline-none" tabIndex={-1} data-run-detail-heading="" data-destination-heading="">{title}</h1>
+          <h1
+            className="truncate text-sm font-medium outline-none"
+            tabIndex={-1}
+            data-run-detail-heading=""
+            data-destination-heading=""
+          >
+            {title}
+          </h1>
           <p className="truncate font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground/60">
             {runId}
           </p>
         </div>
       </div>
       <div className="mx-auto w-full max-w-3xl space-y-1 p-4">
-        {missing && <p className="text-xs text-muted-foreground">Unknown run.</p>}
+        {activeMissing && <p className="text-xs text-muted-foreground">Unknown run.</p>}
         <TurnTiming lifecycle={lifecycle} />
-        {rollup && (
+        {activeRollup && (
           <RunRollupReceipt
-            origin={rollup.origin}
-            outcome={rollup.outcome}
-            when={formatRelativeTime(rollup.startedAt)}
-            duration={rollup.durationMs !== null ? `Backend: ${formatDuration(rollup.durationMs)}` : null}
-            listCost={formatEffectiveCost(rollup.costUsd)}
-            effectiveCost={formatEffectiveCost(rollup.effectiveCostUsd, rollup.pricingEstimate, rollup.billingMode)}
-            billing={rollup.billingMode ? (rollup.billingMode === "api" ? "API billed" : "subscription billed") : null}
-            estimated={Boolean(rollup.pricingEstimate)}
+            origin={activeRollup.origin}
+            outcome={activeRollup.outcome}
+            when={formatRelativeTime(activeRollup.startedAt)}
+            duration={
+              activeRollup.durationMs !== null
+                ? `Backend: ${formatDuration(activeRollup.durationMs)}`
+                : null
+            }
+            listCost={formatEffectiveCost(activeRollup.costUsd)}
+            effectiveCost={formatEffectiveCost(
+              activeRollup.effectiveCostUsd,
+              activeRollup.pricingEstimate,
+              activeRollup.billingMode,
+            )}
+            billing={
+              activeRollup.billingMode
+                ? activeRollup.billingMode === "api"
+                  ? "API billed"
+                  : "subscription billed"
+                : null
+            }
+            estimated={Boolean(activeRollup.pricingEstimate)}
             usage={totalUsage}
-            failureReason={rollup.failureReason}
+            failureReason={activeRollup.failureReason}
           />
         )}
         {reportRun && onReport && (
@@ -200,30 +275,66 @@ export function RunDetail({
             <ReportButton
               runId={runId}
               placement="detail"
-              name={reportButtonName(title, outcome!, formatRelativeTime(rollup?.startedAt ?? root?.startedAt ?? Date.now()))}
+              name={reportButtonName(
+                title,
+                outcome!,
+                startedAtLabel(activeRollup?.startedAt ?? root?.startedAt),
+              )}
               onClick={() => onReport({ runId, run: reportRun, record, from: "detail" })}
             />
-            <p className="mt-1 text-[11px] text-muted-foreground">Opens a review first. Nothing is sent until you choose to.</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Opens a review first. Nothing is sent until you choose to.
+            </p>
           </div>
         )}
-        <p role="status" className="bk-sr-only">{announced ? "Run failed. Send bug report is available." : ""}</p>
-        {pruned && (
+        <p role="status" className="bk-sr-only">
+          {announced ? "Run failed. Send bug report is available." : ""}
+        </p>
+        {activePruned && (
           <div className="rounded-lg border border-border-subtle bg-surface p-3 text-xs text-muted-foreground">
             Trace pruned · this run's rollup is kept.
             <div className="group/copy relative mt-2">
-              <pre className="overflow-x-auto pr-9 text-[11px]">{JSON.stringify(pruned, null, 2)}</pre>
-              <CopyButton label="Copy rollup" getText={() => JSON.stringify(pruned, null, 2)} />
+              <pre className="overflow-x-auto pr-9 text-[11px]">
+                {JSON.stringify(activePruned, null, 2)}
+              </pre>
+              <CopyButton
+                label="Copy rollup"
+                getText={() => JSON.stringify(activePruned, null, 2)}
+              />
             </div>
           </div>
         )}
-        {hasOrbit && <RunOrbit agents={agents} onOpen={openAgent} onOverflow={() => { list.current?.scrollIntoView({ block: "start" }); list.current?.focus(); }}/>}
-        {!pruned && !missing && activitySupported && <RunLanes spans={streamed} liveRun={Boolean(root || rollup) && outcome === null}/>}
-        <div ref={list} data-run-span-list="" tabIndex={hasOrbit ? -1 : undefined} aria-label={hasOrbit ? "Recorded agent spans" : undefined} className={cn("space-y-1", embedded && !hasOrbit && "wide:hidden")}>
+        {hasOrbit && (
+          <RunOrbit
+            agents={agents}
+            onOpen={openAgent}
+            onOverflow={() => {
+              list.current?.scrollIntoView({ block: "start" });
+              list.current?.focus();
+            }}
+          />
+        )}
+        {!activePruned && !activeMissing && activitySupported && (
+          <RunLanes spans={streamed} liveRun={Boolean(root || activeRollup) && outcome === null} />
+        )}
+        <div
+          ref={list}
+          data-run-span-list=""
+          tabIndex={hasOrbit ? -1 : undefined}
+          aria-label={hasOrbit ? "Recorded agent spans" : undefined}
+          className={cn("space-y-1", embedded && !hasOrbit && "wide:hidden")}
+        >
           {streamed.map((span) => (
-            <DetailSpanRow key={span.spanId} span={span} depth={depthOf(span, streamed)} agent={hasOrbit ? agents.find(agent => agent.id === span.spanId) : undefined} onOpen={openAgent} />
+            <DetailSpanRow
+              key={span.spanId}
+              span={span}
+              depth={depthOf(span, streamed)}
+              agent={hasOrbit ? agents.find((agent) => agent.id === span.spanId) : undefined}
+              onOpen={openAgent}
+            />
           ))}
         </div>
-        {!pruned && !missing && streamed.length === 0 && (
+        {!activePruned && !activeMissing && streamed.length === 0 && (
           <p className="text-xs text-muted-foreground">No spans recorded for this run.</p>
         )}
         {/* The escape hatch: whatever the rendered tree has no opinion about
@@ -231,7 +342,12 @@ export function RunDetail({
         {streamed.length > 0 && (
           // Evidence: the summary says what is hidden and how much (#3253).
           <div className="pt-3" data-evidence-disclosure="">
-            <Disclosure icon="steps" label={`Raw trace · ${streamed.length} ${streamed.length === 1 ? "span" : "spans"}`} open={rawOpen} onOpenChange={setRawOpen}>
+            <Disclosure
+              icon="steps"
+              label={`Raw trace · ${streamed.length} ${streamed.length === 1 ? "span" : "spans"}`}
+              open={activeRawOpen}
+              onOpenChange={setRawOpen}
+            >
               <div className="group/copy relative">
                 <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border-subtle bg-surface p-2 pr-9 font-[family-name:var(--font-mono)] text-[10px] leading-relaxed text-muted-foreground">
                   {rawTrace}
@@ -265,7 +381,7 @@ export function RunTraceSteps({ runId }: { runId: string }) {
             ? formatDuration(span.endedAt - (span.waitUntil ?? span.startedAt))
             : undefined,
       })),
-    [streamed]
+    [streamed],
   );
   if (steps.length === 0) {
     return <p className="text-xs text-muted-foreground/70">No spans recorded for this run.</p>;
@@ -288,7 +404,22 @@ function traceState(span: ActivitySpan): TraceStep["state"] {
  * affordance is the point: a cron root or a turn root used to be a dead dot
  * with a duration, which is strictly less than the trace it was summarizing.
  */
-function DetailSpanRow({ span, depth, agent, onOpen }: { span: ActivitySpan; depth: number; agent?: import("@schlessera/brain-ui-kit").OrbitAgent; onOpen: (id: string) => void }) {
+/** A run's start as a relative label; one with no recorded start reads as starting now, as before. */
+function startedAtLabel(startedAt: number | undefined): string {
+  return startedAt === undefined ? "just now" : formatRelativeTime(startedAt);
+}
+
+function DetailSpanRow({
+  span,
+  depth,
+  agent,
+  onOpen,
+}: {
+  span: ActivitySpan;
+  depth: number;
+  agent?: import("@schlessera/brain-ui-kit").OrbitAgent;
+  onOpen: (id: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const usage = formatSpanUsage(span);
   // Approval wait is not execution — same boundary the subagent drill-in uses.
@@ -298,21 +429,39 @@ function DetailSpanRow({ span, depth, agent, onOpen }: { span: ActivitySpan; dep
       : "…";
   return (
     <div style={{ paddingLeft: `${depth * 16}px` }}>
-      {agent && <button /* raw-button: kit — composite agent row (status, meta, chevron) already uses bk-control */ type="button" data-agent-list-row={agent.id}
-        aria-label={`Open ${agent.name} · ${agent.meta ?? agent.state}`}
-        className="bk-control flex min-h-[44px] w-full items-center gap-2 rounded-md px-2 text-left text-xs text-foreground"
-        onClick={() => onOpen(agent.id)}>
-        <StatusDot tone={agent.state === "running" ? "amber" : agent.state === "failed" ? "red" : agent.state === "stopped" ? "neutral" : "teal"} pulse={agent.state === "running" || agent.state === "waiting"}/><span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{agent.name}<span className="block text-muted-foreground">{agent.meta ?? agent.state}</span></span>
-        <ChevronRight className="h-4 w-4 shrink-0"/>
-      </button>}
+      {agent && (
+        <button
+          /* raw-button: kit — composite agent row (status, meta, chevron) already uses bk-control */ type="button"
+          data-agent-list-row={agent.id}
+          aria-label={`Open ${agent.name} · ${agent.meta ?? agent.state}`}
+          className="bk-control flex min-h-[44px] w-full items-center gap-2 rounded-md px-2 text-left text-xs text-foreground"
+          onClick={() => onOpen(agent.id)}
+        >
+          <StatusDot
+            tone={
+              agent.state === "running"
+                ? "amber"
+                : agent.state === "failed"
+                  ? "red"
+                  : agent.state === "stopped"
+                    ? "neutral"
+                    : "teal"
+            }
+            pulse={agent.state === "running" || agent.state === "waiting"}
+          />
+          <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+            {agent.name}
+            <span className="block text-muted-foreground">{agent.meta ?? agent.state}</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0" />
+        </button>
+      )}
       <div
         className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
         onClick={() => setExpanded((v) => !v)}
       >
         <SpanStatusDot span={span} />
-        <span className="truncate font-[family-name:var(--font-mono)]">
-          {spanToolLabel(span)}
-        </span>
+        <span className="truncate font-[family-name:var(--font-mono)]">{spanToolLabel(span)}</span>
         {span.kind !== "tool" && (
           <span className="shrink-0 rounded bg-surface-raised px-1 text-[9px] uppercase text-muted-foreground/70">
             {span.kind}

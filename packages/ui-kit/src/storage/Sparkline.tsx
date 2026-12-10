@@ -35,31 +35,65 @@ export interface SparklineProps {
   height?: number;
 }
 
-export function Sparkline({ points, label, valueLabel, showValue = true, tone = "blue", width = 120, height = 24 }: SparklineProps) {
+export function Sparkline({
+  points,
+  label,
+  valueLabel,
+  showValue = true,
+  tone = "blue",
+  width = 120,
+  height = 24,
+}: SparklineProps) {
   const g = sparklineGeometry(points, width, height);
   const known = g.measured > 0 && Boolean(valueLabel);
   const ink = (accent[tone] ?? accent.blue).ink;
   const gaps = g.gaps ? `, ${g.gaps} gap${g.gaps === 1 ? "" : "s"}` : "";
   const name = g.measured > 0 ? `${label}${gaps}` : `${label}, not measured`;
-  const wrap: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 8, maxWidth: "100%", minWidth: 0 };
+  const wrap: CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 8,
+    maxWidth: "100%",
+    minWidth: 0,
+  };
   return (
     <span role="img" aria-label={name} style={wrap} data-part="sparkline">
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" style={{ display: "block", flex: "none" }}>
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        aria-hidden="true"
+        style={{ display: "block", flex: "none" }}
+      >
         {g.paths.map((d, i) => (
-          <path key={i} data-part="line" d={d} fill="none" stroke={ink} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+          <path
+            key={i}
+            data-part="line"
+            d={d}
+            fill="none"
+            stroke={ink}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
         ))}
         {g.dots.map((d, i) => (
           <circle key={`d${i}`} data-part="dot" cx={d.x} cy={d.y} r={1.75} fill={ink} />
         ))}
       </svg>
       {showValue ? (
-      <span
-        aria-hidden="true"
-        data-part="value"
-        style={{ minWidth: 0, font: `${known ? 500 : 400} 11px/1.2 ${font.mono}`, color: known ? color.ink : color.inkMute, overflowWrap: "anywhere" }}
-      >
-        {known ? valueLabel : "?"}
-      </span>
+        <span
+          aria-hidden="true"
+          data-part="value"
+          style={{
+            minWidth: 0,
+            font: `${known ? 500 : 400} 11px/1.2 ${font.mono}`,
+            color: known ? color.ink : color.inkMute,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {known ? valueLabel : "?"}
+        </span>
       ) : null}
     </span>
   );

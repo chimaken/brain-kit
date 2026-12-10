@@ -12,12 +12,20 @@ import { runLoadedModules } from "./helpers/loaded-modules";
 const COMMANDS = "packages/core/src/cli/commands/";
 
 let root: string;
-beforeAll(() => { root = makeTempBrain(); });
+beforeAll(() => {
+  root = makeTempBrain();
+});
 afterAll(() => cleanup(root));
 
-async function commandModules(...args: string[]): Promise<{ code: number; stdout: string; modules: string[] }> {
+async function commandModules(
+  ...args: string[]
+): Promise<{ code: number; stdout: string; modules: string[] }> {
   const result = await runLoadedModules([BRAIN_BIN, ...args], { cwd: root, env: keylessEnv(root) });
-  return { code: result.code, stdout: result.stdout, modules: result.modules.filter((path) => path.startsWith(COMMANDS)) };
+  return {
+    code: result.code,
+    stdout: result.stdout,
+    modules: result.modules.filter((path) => path.startsWith(COMMANDS)),
+  };
 }
 
 describe("brain loads only the core command it runs", () => {

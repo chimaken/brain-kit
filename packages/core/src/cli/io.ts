@@ -14,7 +14,6 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "fs";
 
-import { resolveEnv } from "../config/env.js";
 import type { BrainContext } from "../lib/context.js";
 import { migrateVecSchema, openDatabase, storedVectorWidth } from "../lib/db.js";
 import type { IndexStats } from "../lib/indexer.js";
@@ -25,11 +24,6 @@ import type { CliContext } from "./types.js";
 /** Thrown for user/usage errors → exit code 1. Any other error → exit code 2. */
 export class UsageError extends Error {}
 
-/** True when ANSI color must be suppressed (honored by any colorized output). */
-export function noColor(): boolean {
-  return resolveEnv().noColor;
-}
-
 export type Flags = Record<string, string | boolean>;
 
 /**
@@ -38,14 +32,26 @@ export type Flags = Record<string, string | boolean>;
  * query). Superset across all core commands.
  */
 export const BOOLEAN_FLAGS = new Set([
-  "json", "human", "help",
-  "include-archived", "assets-only", "chunks",
+  "json",
+  "human",
+  "help",
+  "include-archived",
+  "assets-only",
+  "chunks",
   "smart",
-  "incremental", "embeddings", "force", "quiet", "compact", "on-commit",
+  "incremental",
+  "embeddings",
+  "force",
+  "quiet",
+  "compact",
+  "on-commit",
   "fix",
-  "keep-note", "all",
-  "dry-run", "rerank-dry-run",
-  "check", "default",
+  "keep-note",
+  "all",
+  "dry-run",
+  "rerank-dry-run",
+  "check",
+  "default",
   "no-assets",
   "no-isolates",
   "scratch",
@@ -54,41 +60,138 @@ export const BOOLEAN_FLAGS = new Set([
   "strict",
   "context",
   "lint",
-  "allow-set-change", "redact",
-  "apply", "groups", "redundant",
-  "scaffold", "blocks", "no-running-title",
+  "allow-set-change",
+  "redact",
+  "apply",
+  "groups",
+  "redundant",
+  "scaffold",
+  "blocks",
+  "no-running-title",
   "plan",
-  "record", "history",
+  "record",
+  "history",
   "no-background",
-  "migrate", "preview", "stdin",
-  "notify-success", "approve",
+  "migrate",
+  "preview",
+  "stdin",
+  "notify-success",
+  "approve",
   "overview",
-  "write", "remote",
+  "write",
+  "remote",
 ]);
 
 /** Flags that take a value. Used together with BOOLEAN_FLAGS to reject typos. */
 export const VALUE_FLAGS = new Set([
-  "mode", "rerank", "type", "tag", "relevance", "status", "limit",
-  "max-tokens", "limit-reviews", "section", "title", "tags", "stamp", "path", "root", "name",
-  "out", "include", "exclude",
-  "center", "depth", "direction", "stale-days", "community",
-  "format", "as", "width", "allow-host", "extra", "fixed", "state", "only",
+  "mode",
+  "rerank",
+  "type",
+  "tag",
+  "relevance",
+  "status",
+  "limit",
+  "max-tokens",
+  "limit-reviews",
+  "section",
+  "title",
+  "tags",
+  "stamp",
+  "path",
+  "root",
+  "name",
+  "out",
+  "include",
+  "exclude",
+  "center",
+  "depth",
+  "direction",
+  "stale-days",
+  "community",
+  "format",
+  "as",
+  "width",
+  "allow-host",
+  "extra",
+  "fixed",
+  "state",
+  "only",
   "forget-cache",
-  "set", "k", "now", "budgets",
-  "baseline", "max-net-loss", "must-pass",
-  "updated-since", "updated-before", "deadline-from", "deadline-to", "sort",
-  "kind", "plan-file",
-  "since", "server", "key", "credential-file", "text", "url",
-  "reverse", "near", "along", "radius-m", "compare", "tolerance-m", "sample-spacing-m", "pin", "point", "bbox",
-  "revision", "action",
-  "prompt", "at", "cron", "time-zone", "client-time-zone", "end-at", "scope-file",
-  "attempt-timeout-ms", "max-operations", "id", "cursor",
-  "pins-file", "finding", "expect-fingerprint", "until", "reason", "handler", "input", "expect-preview", "defer",
-  "copy", "copy-sha256", "journal", "to", "expect-premise",
-  "expect-sha", "expect-approval", "pattern", "ignore-adjust",
-  "session", "max-charge-usd",
-  "max-total-chars", "max-item-chars", "path-prefix",
-  "view", "auth-url", "credentials", "add", "remove", "cc", "bcc", "subject", "body",
+  "set",
+  "k",
+  "now",
+  "budgets",
+  "baseline",
+  "max-net-loss",
+  "must-pass",
+  "updated-since",
+  "updated-before",
+  "deadline-from",
+  "deadline-to",
+  "sort",
+  "kind",
+  "plan-file",
+  "since",
+  "server",
+  "key",
+  "credential-file",
+  "text",
+  "url",
+  "reverse",
+  "near",
+  "along",
+  "radius-m",
+  "compare",
+  "tolerance-m",
+  "sample-spacing-m",
+  "pin",
+  "point",
+  "bbox",
+  "revision",
+  "action",
+  "prompt",
+  "at",
+  "cron",
+  "time-zone",
+  "client-time-zone",
+  "end-at",
+  "scope-file",
+  "attempt-timeout-ms",
+  "max-operations",
+  "id",
+  "cursor",
+  "pins-file",
+  "finding",
+  "expect-fingerprint",
+  "until",
+  "reason",
+  "handler",
+  "input",
+  "expect-preview",
+  "defer",
+  "copy",
+  "copy-sha256",
+  "journal",
+  "to",
+  "expect-premise",
+  "expect-sha",
+  "expect-approval",
+  "pattern",
+  "ignore-adjust",
+  "session",
+  "max-charge-usd",
+  "max-total-chars",
+  "max-item-chars",
+  "path-prefix",
+  "view",
+  "auth-url",
+  "credentials",
+  "add",
+  "remove",
+  "cc",
+  "bcc",
+  "subject",
+  "body",
 ]);
 
 const KNOWN_FLAGS = new Set<string>([...BOOLEAN_FLAGS, ...VALUE_FLAGS]);
@@ -100,10 +203,7 @@ const KNOWN_FLAGS = new Set<string>([...BOOLEAN_FLAGS, ...VALUE_FLAGS]);
  * their own flags and pass the raw args through untouched). A bare `--` ends
  * flag parsing; every following value is positional verbatim.
  */
-export function parseArgs(
-  rest: string[],
-  validate = true
-): { args: string[]; flags: Flags } {
+export function parseArgs(rest: string[], validate = true): { args: string[]; flags: Flags } {
   const args: string[] = [];
   const flags: Flags = {};
 
@@ -150,8 +250,7 @@ export function scanCliArgs(argv: string[]): {
   const separator = argv.indexOf("--");
   const options = separator === -1 ? argv : argv.slice(0, separator);
   return {
-    command:
-      options[0] && !options[0].startsWith("-") ? options[0] : undefined,
+    command: options[0] && !options[0].startsWith("-") ? options[0] : undefined,
     wantsHelp: options.includes("--help") || options.includes("-h"),
   };
 }
@@ -189,11 +288,6 @@ export function openReadonlyDb(brain: BrainContext): Database {
     throw new UsageError("Database not found. Run `brain index` first.");
   }
   return openDatabase(brain.dbPath, { readonly: true });
-}
-
-/** Open (creating if needed) the brain database read-write. */
-export function openWritableDb(brain: BrainContext, dims = EMBEDDING_DIMENSIONS): Database {
-  return openDatabase(brain.dbPath, { embeddingDimensions: dims });
 }
 
 /**

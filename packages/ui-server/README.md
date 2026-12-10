@@ -76,6 +76,12 @@ process. The returned handle carries `config`, `db`, `wsHost`,
 `isTurnActive()`, `cancelActiveTurns()` and `close()` for the deployment
 shell's lifecycle wiring.
 
+`db` is read-only once `createApp` resolves: the app commits every write on
+its write worker's own connection, and the handle has `PRAGMA query_only = ON`,
+so a write through it fails with `SQLITE_READONLY`. Read through it as before.
+A host that writes to the UI database must open its own connection to the
+file. With `DB_PATH=":memory:"` there is no worker and `db` stays writable.
+
 ## Migrating asynchronous startup
 
 `createApp(options): Promise<BrainUiApp>` must be awaited before wiring the
@@ -141,7 +147,7 @@ declare full SemVer minima for the content checkout's CLI and active backends:
 ```ts
 const app = await createApp({
   versionRequirements: {
-    brainCli: "0.44.0",
+    brainCli: "0.45.0",
     backends: { claude: { sdk: "0.3.283", runtime: "2.1.283" } },
   },
 });
@@ -155,9 +161,9 @@ report are errors. An injected registry cannot verify explicit backend
 requirements and is refused; injection remains supported without them, and
 can still use a verified `brainCli` minimum.
 
-The server refuses to boot against a content CLI older than 0.44.0, the first release
-that keeps its index in `.brain-index/`, the directory the server reads and
-retains for provider folder turns. Optional Storage packing separately probes core 0.44.0 before
+The server refuses to boot against a content CLI older than 0.45.0, the first release
+with media hygiene review (`hygiene next --defer`). 0.44.0 moved the index to
+`.brain-index/`, the directory the server reads and retains for provider folder turns. Optional Storage packing separately probes core 0.44.0 before
 dispatch and refuses older/unknown versions independently of the boot-time check.
 The CLI always retains this package floor. An explicit `brainCli`
 minimum makes a failed or unknown version an error and rechecks the selected

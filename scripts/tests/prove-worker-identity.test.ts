@@ -15,7 +15,9 @@ test("streamChannelToLog writes chunks incrementally in O(N) bytes and preserves
   const chunks: Uint8Array[] = [
     splitUtf8.slice(0, 10), // splits the 3-byte arrow across chunks
     splitUtf8.slice(10),
-    ...Array.from({ length: 120 }, (_, i) => encoder.encode(`voyage line ${String(i).padStart(3, "0")}\n`)),
+    ...Array.from({ length: 120 }, (_, i) =>
+      encoder.encode(`voyage line ${String(i).padStart(3, "0")}\n`),
+    ),
   ];
   const expectedBytes = chunks.reduce((sum, c) => sum + c.byteLength, 0);
   const stream = new ReadableStream<Uint8Array>({
@@ -28,13 +30,17 @@ test("streamChannelToLog writes chunks incrementally in O(N) bytes and preserves
   let writtenBytes = 0;
   const nativeWriteSync = fs.writeSync;
   const nativeWriteFileSync = fs.writeFileSync;
-  const writeSyncSpy = spyOn(fs, "writeSync").mockImplementation(((...args: Parameters<typeof fs.writeSync>) => {
+  const writeSyncSpy = spyOn(fs, "writeSync").mockImplementation(((
+    ...args: Parameters<typeof fs.writeSync>
+  ) => {
     const data = args[1];
     if (ArrayBuffer.isView(data)) writtenBytes += data.byteLength;
     else if (typeof data === "string") writtenBytes += Buffer.byteLength(data);
     return Reflect.apply(nativeWriteSync, fs, args);
   }) as typeof fs.writeSync);
-  const writeFileSyncSpy = spyOn(fs, "writeFileSync").mockImplementation(((...args: Parameters<typeof fs.writeFileSync>) => {
+  const writeFileSyncSpy = spyOn(fs, "writeFileSync").mockImplementation(((
+    ...args: Parameters<typeof fs.writeFileSync>
+  ) => {
     const data = args[1];
     if (ArrayBuffer.isView(data)) writtenBytes += data.byteLength;
     else if (typeof data === "string") writtenBytes += Buffer.byteLength(data);
@@ -43,7 +49,9 @@ test("streamChannelToLog writes chunks incrementally in O(N) bytes and preserves
 
   let sunk = "";
   try {
-    await streamChannelToLog(stream, logPath, text => { sunk += text; });
+    await streamChannelToLog(stream, logPath, (text) => {
+      sunk += text;
+    });
   } finally {
     writeSyncSpy.mockRestore();
     writeFileSyncSpy.mockRestore();
@@ -70,7 +78,13 @@ test("streamChannelToLog retains already-received chunks on disk if the stream e
   });
 
   let sunk = "";
-  await expect(streamChannelToLog(stream, logPath, text => { sunk += text; })).rejects.toThrow("simulated stream cut");
-  expect(readFileSync(logPath, "utf8"), "PARTIAL_LOG_PERSISTED_ON_ERROR").toBe("first chunk\nsecond chunk\n");
+  await expect(
+    streamChannelToLog(stream, logPath, (text) => {
+      sunk += text;
+    }),
+  ).rejects.toThrow("simulated stream cut");
+  expect(readFileSync(logPath, "utf8"), "PARTIAL_LOG_PERSISTED_ON_ERROR").toBe(
+    "first chunk\nsecond chunk\n",
+  );
   expect(sunk).toBe("first chunk\nsecond chunk\n");
 });

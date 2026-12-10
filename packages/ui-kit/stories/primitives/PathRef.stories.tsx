@@ -56,7 +56,13 @@ export const VariantsByTone = meta.story({
       {VARIANTS.map((variant) => (
         <Row key={variant} caption={variant}>
           {TONES.map((tone) => (
-            <PathRef key={tone} variant={variant} tone={tone} text={`corpus/${tone}.md`} icon="file" />
+            <PathRef
+              key={tone}
+              variant={variant}
+              tone={tone}
+              text={`corpus/${tone}.md`}
+              icon="file"
+            />
           ))}
         </Row>
       ))}

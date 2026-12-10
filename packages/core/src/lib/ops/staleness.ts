@@ -10,7 +10,7 @@ import { resolve } from "path";
 import { getMarkdownFiles } from "../indexer.js";
 import type { Taxonomy } from "../taxonomy.js";
 
-export interface IndexStaleness {
+interface IndexStaleness {
   /** Markdown files newer than their index row, missing from the index, or indexed and since deleted. */
   stale: number;
   /** Markdown documents in the index. */
@@ -46,7 +46,7 @@ export function indexStaleness(db: Database, root: string, taxonomy: Taxonomy): 
 /** The shortest time one staleness probe answers for. */
 export const STALENESS_MIN_TTL_MS = 10_000;
 /** How many times its own duration one probe answers for, at least. */
-export const STALENESS_TTL_PROBE_MULTIPLE = 20;
+const STALENESS_TTL_PROBE_MULTIPLE = 20;
 
 export interface StalenessCache {
   /** The cached answer, or a new probe's when the last one has expired. */
@@ -79,7 +79,11 @@ export function cachedStaleness(probe: () => string | null, now: () => number): 
       } catch {
         // Never let the staleness probe break a read.
       }
-      cache = { at: start, ttl: Math.max(STALENESS_MIN_TTL_MS, (now() - start) * STALENESS_TTL_PROBE_MULTIPLE), warning };
+      cache = {
+        at: start,
+        ttl: Math.max(STALENESS_MIN_TTL_MS, (now() - start) * STALENESS_TTL_PROBE_MULTIPLE),
+        warning,
+      };
       return warning;
     },
     reset() {

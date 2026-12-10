@@ -3,7 +3,7 @@
 **Decided by the maintainer on 2026-11-01**, before runtime implementation:
 [#3180 ruling](https://github.com/schlessera/brain-kit/issues/3180#issuecomment-6558351378).
 This records approved policy. No deletion endpoint, backend removal or UI is
-implemented by this decision. The [source-backed design](../plans/chat-history-deletion.md)
+implemented by this decision. The [source-backed design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/chat-history-deletion.md)
 contains the owner inventory, lifecycle proposal and future proof obligations;
 open implementation scope lives in the tracker.
 
@@ -126,7 +126,7 @@ ownership is resolved only through actual owners and never inferred from
 matching text, read access or labels. A backfill would have to guess, and a
 wrong guess hands one principal another's deletion. Such chats keep refusing as
 `unavailable`, and a foreign principal receives the same refusal as for a chat
-that does not exist. The [design](../plans/chat-history-deletion.md) records
+that does not exist. The [design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/chat-history-deletion.md) records
 the endpoint and store cleanup this record feeds.
 
 This adds no wire shape: the `POST /api/chat-deletions` request, receipt and

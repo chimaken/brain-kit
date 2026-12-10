@@ -28,14 +28,14 @@ export interface Position {
   y: number;
 }
 
-export interface ClusterLayoutOptions {
+interface ClusterLayoutOptions {
   /** Last run's positions, read before the tables are rebuilt. */
   previous?: Map<number, Position>;
   /** community id → member document ids, used to place new nodes sensibly. */
   communities?: Map<number, number[]>;
 }
 
-export interface ClusterLayoutResult {
+interface ClusterLayoutResult {
   positions: Map<number, Position>;
   /** True when the graph was over LAYOUT_NODE_CAP and no layout was run. */
   skipped: boolean;
@@ -53,7 +53,7 @@ export interface ClusterLayoutResult {
  */
 export function computeClusterLayout(
   graph: Graph,
-  options: ClusterLayoutOptions = {}
+  options: ClusterLayoutOptions = {},
 ): ClusterLayoutResult {
   const positions = new Map<number, Position>();
   if (graph.order === 0) return { positions, skipped: false, iterations: 0 };

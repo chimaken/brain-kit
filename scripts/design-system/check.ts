@@ -10,7 +10,7 @@
 import { chromium } from "playwright";
 import { join } from "path";
 
-export interface CheckResult {
+interface CheckResult {
   index: Record<string, string[]>;
   heights: Record<string, number>;
   failures: { title: string; theme: string; errors: string[]; empty: string[]; height: number }[];
@@ -24,13 +24,16 @@ export async function checkStories(projectDir: string): Promise<CheckResult> {
 <script>${await read("components/lib/react.js")}</script>
 <script>${await read("components/lib/react-dom.js")}</script>
 <script>${await read("components/bundle.js")}</script>`;
-  const doc = (theme: string) => `<!doctype html><html data-theme="${theme}"><head>${head}</head><body class="bk-ds-preview"><div id="root"></div></body></html>`;
+  const doc = (theme: string) =>
+    `<!doctype html><html data-theme="${theme}"><head>${head}</head><body class="bk-ds-preview"><div id="root"></div></body></html>`;
 
   const browser = await chromium.launch();
   try {
     const probe = await browser.newPage();
     await probe.setContent(doc("dark"));
-    const index: Record<string, string[]> = await probe.evaluate(() => (window as any).BrainKit.__storyIndex());
+    const index: Record<string, string[]> = await probe.evaluate(() =>
+      (window as any).BrainKit.__storyIndex(),
+    );
     await probe.close();
 
     const heights: Record<string, number> = {};
@@ -46,15 +49,23 @@ export async function checkStories(projectDir: string): Promise<CheckResult> {
         });
         await page.setContent(doc(theme));
         await page
-          .evaluate(([t, n]) => (window as any).BrainKit.__mount(document.getElementById("root"), t, n), [title, names] as const)
+          .evaluate(
+            ([t, n]) => (window as any).BrainKit.__mount(document.getElementById("root"), t, n),
+            [title, names] as const,
+          )
           .catch((e: unknown) => errors.push(String(e)));
         await page.waitForTimeout(150);
-        const height = await page.evaluate(() => Math.round(document.getElementById("root")!.getBoundingClientRect().height));
+        const height = await page.evaluate(() =>
+          Math.round(document.getElementById("root")!.getBoundingClientRect().height),
+        );
         const empty = await page.evaluate(() =>
-          [...document.querySelectorAll<HTMLElement>(".bk-ds-story")].filter((s) => s.getBoundingClientRect().height < 12).map((s) => s.dataset.story ?? "")
+          [...document.querySelectorAll<HTMLElement>(".bk-ds-story")]
+            .filter((s) => s.getBoundingClientRect().height < 12)
+            .map((s) => s.dataset.story ?? ""),
         );
         if (theme === "dark") heights[title] = height;
-        if (errors.length || empty.length || height < 20) failures.push({ title, theme, errors: [...new Set(errors)].slice(0, 3), empty, height });
+        if (errors.length || empty.length || height < 20)
+          failures.push({ title, theme, errors: [...new Set(errors)].slice(0, 3), empty, height });
         checked++;
         await page.close();
       }

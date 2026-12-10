@@ -74,7 +74,7 @@ benchmark's fixtures, and product proof.
 - **Product CI is unchanged.** Any change outside `packages/`, `template/`,
   `api-report/` and prose, including one under `experiments/`, is global in
   `scripts/ci-plan.ts` and still expands to complete product discovery.
-  `scripts/check-ci-workflows.ts` fixes the CI job set, so an automatic
+  `scripts/checks/check-ci-workflows.ts` fixes the CI job set, so an automatic
   experiment job would fail lint.
 - **Same gates.** `tsconfig.json`, oxlint, the frontmatter-parse gate and the
   docs-paths gate cover `experiments/`. The leakage and invisible-character
@@ -171,14 +171,14 @@ both kinds of assertion.
 | Tag aliases | 10 | `tag-alias-accounting`, `tag-alias-experiment`, `tag-alias-freeze`, `tag-alias-freeze-cache`, `tag-alias-native`, `tag-alias-packet`, `tag-alias-paid-entry`, `tag-alias-paid-native`, `tag-alias-relay`, `tag-alias-review` |
 | Turn surface | 9 | `turn-surface-admission`, `turn-surface-capture`, `turn-surface-classifier`, `turn-surface-fixture-live`, `turn-surface-isolation`, `turn-surface-observation`, `turn-surface-overlap`, `turn-surface-routing`, `turn-surface-stdout` |
 | Measurement scripts | 9 | `attribute-show-block-schema`, `measure-graph-boost`, `measure-kv-runs`, `measure-show-block-gate`, `measure-sonnet55-cost`, `measure-suggestions`, `measurement-results`, `pi-schema-measurement`, `show-block-live-credential` |
-| From packages | 3 | `core/sync-judge-datasets` and `core/sync-judge-measure` (the E2 sync-judge measurement dataset and `scripts/measure-sync-judge.ts`; the judge itself stays proven by `packages/core/tests/sync-judge*.test.ts`), `ui-server/triage-eval-exit-code` (the unshipped `packages/ui-server/evals/triage` runner) |
+| From packages | 3 | `core/sync-judge-datasets` and `core/sync-judge-measure` (the E2 sync-judge measurement dataset and `scripts/measure/measure-sync-judge.ts`; the judge itself stays proven by `packages/core/tests/sync-judge*.test.ts`), `ui-server/triage-eval-exit-code` (the unshipped `packages/ui-server/evals/triage` runner) |
 
 Non-test files that moved with them: `experiments/mechanical-hygiene-offline-source.ts`,
 `experiments/ui-server/helpers/triage-stub-preload.ts` and
 `experiments/ui-server/helpers/triage-stub-providers.ts`, and the
 #137 transcript `experiments/fixtures/show-block-137-tool-calls.json` with its
 README. Eval freeze and review-packet manifests, `scripts/evals/candidate-extraction/prepare.ts`
-and `scripts/pi-schema-runner.py` hash these files at their new paths; committed
+and `scripts/measure/pi-schema-runner.py` hash these files at their new paths; committed
 measurement receipts keep the paths they recorded.
 
 ### Product tests with a measurement origin

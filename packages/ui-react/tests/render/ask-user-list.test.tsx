@@ -4,7 +4,8 @@
 // `session_history` frame through the real client handler into the store and
 // renders what the store holds. Queries come from `render()`, never `screen`
 // — see tests/render/dom.ts for why.
-import { unregisterAskUserListDom } from "./ask-user-list-dom.js";
+import { registerAskUserListDom, unregisterAskUserListDom } from "./ask-user-list-dom.js";
+registerAskUserListDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -41,7 +42,9 @@ const noop = () => {};
 
 const LIST: AskUserListSpec = {
   prompt: "How did these land?",
-  scale: ["loved", "liked", "meh", "hated", "not seen", "not interested"].map((label) => ({ label })),
+  scale: ["loved", "liked", "meh", "hated", "not seen", "not interested"].map((label) => ({
+    label,
+  })),
   items: Array.from({ length: 10 }, (_, i) => ({ id: `f${i + 1}`, label: `Film ${i + 1}` })),
   allowSkip: true,
   notes: false,
@@ -56,7 +59,7 @@ function mount(list: AskUserListSpec, submitted: Submitted[] = []) {
       list={list}
       onSubmit={(id, answers, notes) => submitted.push([id, answers, notes])}
       onCancel={noop}
-    />
+    />,
   );
 }
 
@@ -64,7 +67,9 @@ describe("AskUserListExchangeCard · pending", () => {
   test("one card for the whole list: one radiogroup per item, one Submit", () => {
     const { getAllByRole } = mount(LIST);
     expect(getAllByRole("radiogroup")).toHaveLength(10);
-    expect(getAllByRole("button").filter((b) => (b.textContent ?? "").startsWith("Submit"))).toHaveLength(1);
+    expect(
+      getAllByRole("button").filter((b) => (b.textContent ?? "").startsWith("Submit")),
+    ).toHaveLength(1);
     expect(getAllByRole("button", { name: "Dismiss" })).toHaveLength(1);
   });
 
@@ -140,7 +145,7 @@ describe("AskUserListExchangeCard · dismissed and asked again", () => {
         onSubmit={(id, a, n) => submitted.push([id, a, n])}
         onCancel={noop}
         onReask={(text) => reasks.push(text)}
-      />
+      />,
     );
     fireEvent.click(getByRole("button", { name: "Ask again" }));
     fireEvent.click(getByRole("radio", { name: "meh, Film 2" }));
@@ -222,14 +227,20 @@ describe("replay after a reload", () => {
           onAskUserSubmit={noop}
           onAskUserCancel={noop}
           onAskUserListSubmit={noop}
-        />
+        />,
       ),
     };
   }
 
   test("an answered list comes back as its compact summary, next to the question before it", () => {
     const { last, view } = replay(
-      history(JSON.stringify({ answers: { f1: "loved", f3: "loved", f2: "meh" }, skipped: ["f4"], notes: { f4: "later" } }))
+      history(
+        JSON.stringify({
+          answers: { f1: "loved", f3: "loved", f2: "meh" },
+          skipped: ["f4"],
+          notes: { f4: "later" },
+        }),
+      ),
     );
     // Two exchanges, in call order, each drawn by its own card.
     expect(last.askUserExchanges?.map((e) => Boolean(e.list))).toEqual([false, true]);
@@ -244,7 +255,7 @@ describe("replay after a reload", () => {
     expect(text.indexOf("loved (2)")).toBeLessThan(text.indexOf("Noted."));
     // The record, not the controls.
     expect(view.queryAllByRole("radio")).toHaveLength(0);
-    expect(view.container.querySelectorAll('[data-group]')).toHaveLength(3);
+    expect(view.container.querySelectorAll("[data-group]")).toHaveLength(3);
   });
 
   test("a dismissed list comes back dismissed, not pending", () => {

@@ -6,3 +6,30 @@
 # Each bulk-format PR is squash-merged onto `main`, so its final 40-character
 # squash SHA only exists after merge; record each stage's squash commit below
 # in the immediate follow-up / next rollout stage (see docs/decisions/code-formatting.md).
+
+# Stage 1 (#5234)
+c4eae9859309d1c3f564e6255f140a874b4523df
+
+# Workspace source batch (#5536)
+65bb1e43680f2fedd97f592525a3cd58555b8d94
+
+# Repository tooling batch (#5626)
+2801e09cdd04ca6b867a18b297b112e0d1bd0d27
+
+# Workspace package tests and stories batch (#5630)
+d2b0bc72c3f729f14b336e7fb2bf8aca138c3236
+
+# React Bun tests and render helpers batch (#5633)
+bd3d1f4dbc1d6292c1d3f60d2df96eece729c976
+
+# React offline and UI Server test batch (#5642)
+1762781bb3c4c28f75eb0c10e5e8b65a84e7716e
+
+# React pointer and UI Server test batch (#5644)
+f037e772495cdc71cbd4aecf542d031e83baf489
+
+# Discovery expansion batch (#5649)
+d6abcf8e6c3ce945b1792d98aa70b562e165d866
+
+# Final repository-wide format batch (#5648)
+9362c2c67a6f23e480921e5ecbfa7e3befa881e4

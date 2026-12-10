@@ -37,19 +37,35 @@ export type AddressLookup = (hostname: string) => Promise<readonly ResolvedAddre
 
 /** Thrown when `"public-only"` refuses a URL. Names the URL, never the answer. */
 export class NonPublicAddressError extends Error {
-  constructor(readonly url: string, reason: string = "resolves to a non-public address") {
-    super(`${url} ${reason}; this client only reaches public addresses (addressPolicy "public-only").`);
+  constructor(
+    readonly url: string,
+    reason: string = "resolves to a non-public address",
+  ) {
+    super(
+      `${url} ${reason}; this client only reaches public addresses (addressPolicy "public-only").`,
+    );
     this.name = "NonPublicAddressError";
   }
 }
 
 const forbiddenV4 = new BlockList();
 for (const [network, prefix] of [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8],
-  ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24],
-  ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24],
-  ["224.0.0.0", 4], ["240.0.0.0", 4],
-] as const) forbiddenV4.addSubnet(network, prefix, "ipv4");
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+] as const)
+  forbiddenV4.addSubnet(network, prefix, "ipv4");
 /** Global unicast is the only IPv6 range a public host answers from. */
 const publicV6 = new BlockList();
 publicV6.addSubnet("2000::", 3, "ipv6");
@@ -83,7 +99,7 @@ function bareHost(url: URL): string {
  */
 export async function checkPublicUrl(
   source: string | URL,
-  lookup: AddressLookup = systemLookup
+  lookup: AddressLookup = systemLookup,
 ): Promise<ResolvedAddress | null> {
   const href = String(source);
   let url: URL;
@@ -110,7 +126,10 @@ export async function checkPublicUrl(
   } catch {
     throw new NonPublicAddressError(href, "could not be resolved");
   }
-  if (!addresses.length || addresses.some(({ address, family }) => !isPublicAddress(address, family))) {
+  if (
+    !addresses.length ||
+    addresses.some(({ address, family }) => !isPublicAddress(address, family))
+  ) {
     throw new NonPublicAddressError(href);
   }
   return addresses[0]!;
@@ -128,7 +147,11 @@ type PinnableInit = RequestInit & { tls?: { serverName?: string } & Record<strin
  * certificate is verified against the same name. A `null` address (an
  * IP-literal host) is a plain `fetch`.
  */
-export function fetchPinned(source: string, init: RequestInit, pinned: ResolvedAddress | null): Promise<Response> {
+export function fetchPinned(
+  source: string,
+  init: RequestInit,
+  pinned: ResolvedAddress | null,
+): Promise<Response> {
   if (!pinned) return fetch(source, init);
   const url = new URL(source);
   const target = new URL(source);
@@ -147,7 +170,7 @@ export async function fetchUnderPolicy(
   source: string,
   init: RequestInit,
   policy: AddressPolicy,
-  lookup?: AddressLookup
+  lookup?: AddressLookup,
 ): Promise<Response> {
   if (policy !== "public-only") return fetch(source, init);
   return fetchPinned(source, init, await checkPublicUrl(source, lookup));

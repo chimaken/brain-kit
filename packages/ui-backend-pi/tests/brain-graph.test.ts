@@ -39,7 +39,13 @@ afterAll(() => {
 
 type Graph = {
   edges: Array<{ source: string; target: string; resolved: boolean }>;
-  nodes: Array<{ path: string; title: string; type: string; summary: string | null; updated: string | null }>;
+  nodes: Array<{
+    path: string;
+    title: string;
+    type: string;
+    summary: string | null;
+    updated: string | null;
+  }>;
 };
 
 async function graph(path: string, brainRoot = root): Promise<Graph> {
@@ -49,7 +55,9 @@ async function graph(path: string, brainRoot = root): Promise<Graph> {
     lock: toolLockFromKeyed(createKeyedLock()),
   });
   const tool = list.find((t) => t.name === "brain_graph") as ToolDefinition;
-  const parsed = JSON.parse(resultText(await tool.execute("g", { path } as never, undefined, undefined, CTX)));
+  const parsed = JSON.parse(
+    resultText(await tool.execute("g", { path } as never, undefined, undefined, CTX)),
+  );
   expect(parsed.nodes).toBeArray();
   return parsed;
 }
@@ -58,7 +66,13 @@ async function graph(path: string, brainRoot = root): Promise<Graph> {
 function expectedNode(path: string) {
   const data = parseFrontmatter(readFileSync(join(root, path), "utf-8")).data;
   const date = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
-  return { path, title: data.title, type: data.type, summary: data.summary ?? null, updated: date(data.updated) };
+  return {
+    path,
+    title: data.title,
+    type: data.type,
+    summary: data.summary ?? null,
+    updated: date(data.updated),
+  };
 }
 
 describe("brain_graph wrapper", () => {
@@ -91,7 +105,11 @@ describe("brain_graph wrapper", () => {
 
   test("an unresolved target is an edge and not a node", async () => {
     const { edges, nodes } = await graph("context/current-focus.md");
-    expect(edges).toContainEqual({ source: "context/current-focus.md", target: "does-not-exist", resolved: false });
+    expect(edges).toContainEqual({
+      source: "context/current-focus.md",
+      target: "does-not-exist",
+      resolved: false,
+    });
     expect(nodes.map((n) => n.path)).not.toContain("does-not-exist");
   });
 });
@@ -103,7 +121,10 @@ const note = (title: string, body: string, summary = "") =>
 
 describe("brain_graph wrapper, review round 1", () => {
   type Truncated = Graph & { truncated?: true; omitted_edges?: number };
-  async function graphOf(docs: Record<string, string>, path: string): Promise<{ text: string; parsed: Truncated }> {
+  async function graphOf(
+    docs: Record<string, string>,
+    path: string,
+  ): Promise<{ text: string; parsed: Truncated }> {
     const brain = await makeIndexedBrain(docs);
     try {
       const list = createBrainTools({
@@ -112,7 +133,15 @@ describe("brain_graph wrapper, review round 1", () => {
         lock: toolLockFromKeyed(createKeyedLock()),
       });
       const tool = list.find((t) => t.name === "brain_graph") as ToolDefinition;
-      const text = resultText(await tool.execute("g", { path, direction: "outgoing" } as never, undefined, undefined, CTX));
+      const text = resultText(
+        await tool.execute(
+          "g",
+          { path, direction: "outgoing" } as never,
+          undefined,
+          undefined,
+          CTX,
+        ),
+      );
       return { text, parsed: JSON.parse(text) };
     } finally {
       brain.cleanup();
@@ -132,9 +161,17 @@ describe("brain_graph wrapper, review round 1", () => {
   test("a wide hub is cut by whole edges to the budget, in order, with every endpoint's node", async () => {
     // 100 leaves with long summaries: the whole graph is well over 30,000 characters.
     const docs: Record<string, string> = {
-      "notes/hub.md": note("Hub", Array.from({ length: 100 }, (_, i) => `[[leaf-${String(i).padStart(3, "0")}]]`).join("\n")),
+      "notes/hub.md": note(
+        "Hub",
+        Array.from({ length: 100 }, (_, i) => `[[leaf-${String(i).padStart(3, "0")}]]`).join("\n"),
+      ),
     };
-    for (let i = 0; i < 100; i++) docs[`notes/leaf-${String(i).padStart(3, "0")}.md`] = note(`Leaf ${i}`, "Leaf.", "s".repeat(200));
+    for (let i = 0; i < 100; i++)
+      docs[`notes/leaf-${String(i).padStart(3, "0")}.md`] = note(
+        `Leaf ${i}`,
+        "Leaf.",
+        "s".repeat(200),
+      );
     const { text, parsed } = await graphOf(docs, "notes/hub.md");
     expect(text.length).toBeLessThanOrEqual(30_000);
     expect(parsed.truncated).toBe(true);
@@ -142,7 +179,10 @@ describe("brain_graph wrapper, review round 1", () => {
     expect(parsed.edges.length + parsed.omitted_edges!).toBe(100);
     // The walk's order: the first edges, not a sample.
     expect(parsed.edges.map((e) => e.target)).toEqual(
-      Array.from({ length: parsed.edges.length }, (_, i) => `notes/leaf-${String(i).padStart(3, "0")}.md`)
+      Array.from(
+        { length: parsed.edges.length },
+        (_, i) => `notes/leaf-${String(i).padStart(3, "0")}.md`,
+      ),
     );
     expectCovered(parsed);
   });
@@ -155,7 +195,7 @@ describe("brain_graph wrapper, review round 1", () => {
         "notes/bbb.md": note("B".repeat(40_000), "B."),
         "notes/ccc.md": note("Ccc", "C."),
       },
-      "notes/hub.md"
+      "notes/hub.md",
     );
     expect(text.length).toBeLessThanOrEqual(30_000);
     expect(parsed.edges.map((e) => e.target)).toEqual(["notes/aaa.md"]);
@@ -166,9 +206,11 @@ describe("brain_graph wrapper, review round 1", () => {
   test("a graph within the budget is whole, with no truncation fields", async () => {
     const { parsed } = await graphOf(
       { "notes/hub.md": note("Hub", "[[aaa]]"), "notes/aaa.md": note("Aaa", "A.") },
-      "notes/hub.md"
+      "notes/hub.md",
     );
-    expect(parsed.edges).toEqual([{ source: "notes/hub.md", target: "notes/aaa.md", resolved: true }]);
+    expect(parsed.edges).toEqual([
+      { source: "notes/hub.md", target: "notes/aaa.md", resolved: true },
+    ]);
     expect(parsed.nodes.map((node) => node.path)).toEqual(["notes/aaa.md", "notes/hub.md"]);
     expect(Object.keys(parsed).sort()).toEqual(["edges", "nodes"]);
   });
@@ -177,7 +219,10 @@ describe("brain_graph wrapper, review round 1", () => {
     // `[[a.md]]` at the root does not resolve (the resolver matches names,
     // not spelled-out paths), yet `a.md` is a document: only the resolution
     // guard keeps it out of the nodes.
-    const brain = await makeIndexedBrain({ "a.md": note("A", "Alone."), "b.md": note("B", "Links [[a.md]].") });
+    const brain = await makeIndexedBrain({
+      "a.md": note("A", "Alone."),
+      "b.md": note("B", "Links [[a.md]]."),
+    });
     try {
       const { edges, nodes } = await graph("b.md", brain.root);
       expect(edges).toEqual([{ source: "b.md", target: "a.md", resolved: false }]);
@@ -198,10 +243,16 @@ describe("brain_list wrapper", () => {
         lock: toolLockFromKeyed(createKeyedLock()),
       });
       const tool = list.find((t) => t.name === "brain_list") as ToolDefinition;
-      const text = resultText(await tool.execute("l", { limit: 100 } as never, undefined, undefined, CTX));
+      const text = resultText(
+        await tool.execute("l", { limit: 100 } as never, undefined, undefined, CTX),
+      );
       return {
         text,
-        parsed: JSON.parse(text) as { documents: Array<{ path: string }>; truncated?: true; omitted?: number },
+        parsed: JSON.parse(text) as {
+          documents: Array<{ path: string }>;
+          truncated?: true;
+          omitted?: number;
+        },
       };
     } finally {
       brain.cleanup();
@@ -210,7 +261,8 @@ describe("brain_list wrapper", () => {
 
   test("a listing over the budget drops whole rows and says how many", async () => {
     const docs: Record<string, string> = {};
-    for (let i = 0; i < 100; i++) docs[`notes/n-${i}.md`] = note(`Note ${i} ${"t".repeat(300)}`, "Body.");
+    for (let i = 0; i < 100; i++)
+      docs[`notes/n-${i}.md`] = note(`Note ${i} ${"t".repeat(300)}`, "Body.");
     const { text, parsed } = await listOf(docs);
     expect(text.length).toBeLessThanOrEqual(30_000);
     expect(parsed.truncated).toBe(true);

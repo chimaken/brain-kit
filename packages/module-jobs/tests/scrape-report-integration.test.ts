@@ -7,11 +7,14 @@ const tempDir = tempDirs();
 for (const status of ["ok", "empty", "unparseable", "not_run"] as const) {
   test(`runScrape persists and reports ${status} through the real adapter`, async () => {
     const dir = tempDir("brain-report-integration-");
-    const process = Bun.spawn([
-      "bun", join(import.meta.dir, "helpers/report-runner.ts"), status, join(dir, "jobs.db"),
-    ], { stdout: "pipe", stderr: "pipe" });
+    const process = Bun.spawn(
+      ["bun", join(import.meta.dir, "helpers/report-runner.ts"), status, join(dir, "jobs.db")],
+      { stdout: "pipe", stderr: "pipe" },
+    );
     const [stdout, stderr, code] = await Promise.all([
-      new Response(process.stdout).text(), new Response(process.stderr).text(), process.exited,
+      new Response(process.stdout).text(),
+      new Response(process.stderr).text(),
+      process.exited,
     ]);
     expect(stderr).toBe("");
     expect(code).toBe(0);

@@ -58,22 +58,36 @@ test("a legacy root-level index is ignored: readers report no index until the re
   const index = await runCli(root, ["index", "--json"]);
   expect(index.code, index.stderr).toBe(0);
   expect(existsSync(join(root, INDEX_DB_PATH)), "MIGRATION_REBUILDS_IN_DIRECTORY").toBe(true);
-  expect(readFileSync(join(root, "brain.db")), "LEGACY_INDEX_NEVER_WRITTEN_OR_MOVED").toEqual(before);
+  expect(readFileSync(join(root, "brain.db")), "LEGACY_INDEX_NEVER_WRITTEN_OR_MOVED").toEqual(
+    before,
+  );
 });
 
 test("doctor names the legacy index and --fix deletes it after the rebuild", async () => {
   const root = tempBrain();
   legacyIndex(root);
   const doctor = await runCli(root, ["doctor", "--json"]);
-  const checks = Object.fromEntries((JSON.parse(doctor.stdout).checks as { id: string; status: string; detail: string }[]).map(check => [check.id, check]));
+  const checks = Object.fromEntries(
+    (JSON.parse(doctor.stdout).checks as { id: string; status: string; detail: string }[]).map(
+      (check) => [check.id, check],
+    ),
+  );
   expect(checks["legacy-index"]?.status, "LEGACY_INDEX_REPORTED").toBe("warn");
   expect(checks["legacy-index"]?.detail).toContain("brain.db, brain.db-wal");
   expect(checks["db"]?.detail, "MISSING_INDEX_NAMES_THE_MOVE").toContain("rebuilt, not moved");
   const fixed = await runCli(root, ["doctor", "--fix", "--json"]);
   expect(fixed.stdout + fixed.stderr).not.toContain("legacy-index fix failed");
-  for (const name of ["brain.db", "brain.db-wal"]) expect(existsSync(join(root, name)), `LEGACY_${name}_DELETED`).toBe(false);
+  for (const name of ["brain.db", "brain.db-wal"])
+    expect(existsSync(join(root, name)), `LEGACY_${name}_DELETED`).toBe(false);
   expect(existsSync(join(root, INDEX_DB_PATH)), "FIX_REBUILT_THE_INDEX").toBe(true);
-  const after = Object.fromEntries((JSON.parse((await runCli(root, ["doctor", "--json"])).stdout).checks as { id: string; status: string }[]).map(check => [check.id, check.status]));
+  const after = Object.fromEntries(
+    (
+      JSON.parse((await runCli(root, ["doctor", "--json"])).stdout).checks as {
+        id: string;
+        status: string;
+      }[]
+    ).map((check) => [check.id, check.status]),
+  );
   expect(after["legacy-index"], "LEGACY_INDEX_CHECK_PASSES_AFTER_FIX").toBe("pass");
 });
 
@@ -84,6 +98,13 @@ test("a created index directory takes the brain root's permission bits, not the 
   const root = tempBrain();
   chmodSync(root, 0o2775);
   const previous = process.umask(0o022);
-  try { openDatabase(join(root, INDEX_DB_PATH)).close(); } finally { process.umask(previous); }
-  expect(statSync(join(root, ".brain-index")).mode & 0o7777, "INDEX_DIRECTORY_INHERITS_ROOT_MODE").toBe(0o2775);
+  try {
+    openDatabase(join(root, INDEX_DB_PATH)).close();
+  } finally {
+    process.umask(previous);
+  }
+  expect(
+    statSync(join(root, ".brain-index")).mode & 0o7777,
+    "INDEX_DIRECTORY_INHERITS_ROOT_MODE",
+  ).toBe(0o2775);
 });

@@ -70,13 +70,13 @@ export interface JobPostingMapOptions {
  * remotely.de does not. Nothing here is enough to store a row on its own —
  * there is no company — which is exactly what makes it a reference.
  */
-export interface JobReference {
+interface JobReference {
   title: string;
   url?: string;
   description?: string;
 }
 
-export interface JsonLdJobs {
+interface JsonLdJobs {
   /** Complete `JobPosting` nodes, mapped. */
   jobs: RawJob[];
   /** `ItemList` entries that name a job without describing one. */
@@ -214,7 +214,7 @@ export function mapEmploymentType(value: unknown): RawJob["job_type"] | undefine
   return undefined;
 }
 
-export interface MappedSalary {
+interface MappedSalary {
   min?: number;
   max?: number;
   currency?: string;
@@ -285,9 +285,7 @@ function mapLocation(posting: JsonLdNode, fallback?: string): string | undefined
     const address = node(node(place)?.address);
     if (!address) continue;
     const name =
-      text(address.addressLocality) ??
-      text(address.addressRegion) ??
-      text(address.addressCountry);
+      text(address.addressLocality) ?? text(address.addressRegion) ?? text(address.addressCountry);
     if (name && !named.includes(name)) named.push(name);
   }
   if (named.length > 0) return named.join(", ");
@@ -317,7 +315,7 @@ function resolve(href: string | undefined, pageUrl?: string): string | undefined
  * Returns null for a node with no title: `ingestJobs` drops a row with no
  * title anyway, and a titleless posting is a page fragment rather than a job.
  */
-export function mapJobPosting(posting: JsonLdNode, opts: JobPostingMapOptions): RawJob | null {
+function mapJobPosting(posting: JsonLdNode, opts: JobPostingMapOptions): RawJob | null {
   const title = text(posting.title) ?? text(posting.name);
   if (!title) return null;
 
@@ -337,7 +335,7 @@ export function mapJobPosting(posting: JsonLdNode, opts: JobPostingMapOptions): 
   // what that costs: a post that is "100% on-site in Maynard, MA" carries one,
   // naming the country applicants must live in. Unknown beats wrong.
   const remote = texts(posting.jobLocationType).some(
-    (entry) => entry.toUpperCase() === "TELECOMMUTE"
+    (entry) => entry.toUpperCase() === "TELECOMMUTE",
   );
 
   return {
@@ -367,7 +365,7 @@ export function mapJobPosting(posting: JsonLdNode, opts: JobPostingMapOptions): 
  * shape carrying the site's navigation, and remotely.de and Jobgether both
  * serve one next to the posting they describe.
  */
-export function listingReferences(documents: unknown, pageUrl?: string): JobReference[] {
+function listingReferences(documents: unknown, pageUrl?: string): JobReference[] {
   const references: JobReference[] = [];
   const seen = new Set<string>();
 

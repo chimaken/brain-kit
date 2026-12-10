@@ -6,13 +6,15 @@ import { expect } from "bun:test";
 import { lstatSync, mkdirSync, statSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createApp } from "../../../ui-server/src/app.js";
-import { resolveServerConfig } from "../../../ui-server/src/config/env.js";
+import { testServerConfig } from "../../../ui-server/tests/helpers/test-config.js";
+import { until } from "../../../../tests/helpers/until.js";
 import { createStaticBackendRegistry } from "../../../ui-server/src/agent/backend.js";
 import { createRecordingObservability } from "../../../ui-server/src/observability/index.js";
 import { createPrincipal } from "../../../ui-server/src/db/principals.js";
 import { createClaudeBackend } from "../../../ui-backend-claude/src/backend.js";
 import { nativeModelReply } from "../../../ui-backend-claude/tests/helpers/native-model-reply.js";
 import { serializeSigned } from "hono/utils/cookie";
+import { seedServingDb } from "../../../ui-server/tests/helpers/serving-seed.js";
 
 const sharedGit = new URL(import.meta.url).searchParams.has("shared-git");
 const bootPruneCapture = sharedGit && process.argv.includes("--boot-prune-capture");
@@ -95,10 +97,6 @@ function recordFixtureRootMetadata(phase: "before-app" | "after-app") {
   if (Buffer.byteLength(receipt) > 65536) throw Error("FIXTURE_ROOT_METADATA_BYTE_BOUND");
   console.log(receipt);
 }
-async function until(check: () => boolean, label: string) {
-  const deadline = Date.now() + 30000;
-  while (!check()) { if (Date.now() > deadline) throw Error(label); await Bun.sleep(10); }
-}
 try {
   if (sharedGit && !appOnly) {
     stage("git-consumer:start");
@@ -116,13 +114,12 @@ try {
   if (dbRepeat) dbObservation = installDbRepeatObservation();
   if (bootPruneCapture) ownedBootPrune = installBootPruneCapture();
   stage("app-create:start");
-  app = await createApp({ workerProfile: profile, config: resolveServerConfig({ AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "fixture-hash", COOKIE_SECRET: secret,
-    HOST: "127.0.0.1", DB_PATH: join(data, "ui.db"), BRAIN_PATH: brain, NODE_ENV: "test", AGENT_BACKEND: "claude",
-    BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0", BRAIN_UI_COASTLINE: "0", BRAIN_UI_TURN_TIMEOUT_MS: "30000",
+  app = await createApp({ workerProfile: profile, config: testServerConfig({ brain, db: join(data, "ui.db") }, { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "fixture-hash", COOKIE_SECRET: secret,
+    AGENT_BACKEND: "claude", BRAIN_UI_TURN_TIMEOUT_MS: "30000",
     BRAIN_UI_NATIVE_BRAIN_SOCKET: "/native-runtime/server-ws-manager.sock" }), registry: createStaticBackendRegistry([observedBackend], "claude"), observability });
   if (ownedBootPrune) { ownedBootPrune.capture(); stage("boot-prune:captured"); }
   stage("app-create:done");
-  const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus inference", ttlSeconds: 3600 });
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus inference", ttlSeconds: 3600 }));
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket: app.websocket });
   const cookie = await serializeSigned("brain_ui_session", principal.id, secret), frames: Array<Record<string, unknown>> = [];
   if (warm) {
@@ -162,11 +159,11 @@ try {
   stage("ws:start");
   socket = new NativeWebSocket(`ws://127.0.0.1:${server.port}/ws`, { headers: { cookie, origin: `http://127.0.0.1:${server.port}` } });
   socket.addEventListener("message", event => frames.push(JSON.parse(String(event.data))));
-  await until(() => frames.some(frame => frame.type === "server_hello"), "REAL_SERVER_HELLO");
+  await until(() => frames.some(frame => frame.type === "server_hello"), "REAL_SERVER_HELLO", 30_000);
   socket.send(JSON.stringify({ type: "client_hello", protocolRev: 3, capabilities: { followUpQueue: true } }));
   socket.send(JSON.stringify({ type: "chat_message", text: "Plan the return to Ithaca.", providerId: "odysseus-haiku", requestId: "ithaca-ordinary" }));
-  await until(() => frames.some(frame => frame.type === "result" || frame.type === "error"), "REAL_SERVER_NATIVE_TERMINAL");
-  await until(() => !app!.wsHost.coordinator.isTurnActive(), "REAL_SERVER_RELEASED_TURN");
+  await until(() => frames.some(frame => frame.type === "result" || frame.type === "error"), "REAL_SERVER_NATIVE_TERMINAL", 30_000);
+  await until(() => !app!.wsHost.coordinator.isTurnActive(), "REAL_SERVER_RELEASED_TURN", 30_000);
   const admittedProfiles = app.db.query("SELECT profile FROM turn_governance_policy").all();
   expect(admittedProfiles, "ACTUAL_MANAGED_WS_SELECTED_PROFILE").toEqual(Array.from({ length: warm ? 2 : 1 }, () => ({ profile })));
   expect(backendProfiles, "ACTUAL_MANAGED_WS_BACKEND_SANDBOX").toEqual([profile]);

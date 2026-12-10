@@ -13,7 +13,7 @@ const SUBPROCESS_KEYS = [
   "UNKNOWN_CHILD_VALUE",
 ] as const;
 const savedSubprocessEnv = Object.fromEntries(
-  SUBPROCESS_KEYS.map((key) => [key, process.env[key]])
+  SUBPROCESS_KEYS.map((key) => [key, process.env[key]]),
 );
 
 afterEach(() => {
@@ -68,8 +68,12 @@ describe("config/env resolveEnv", () => {
   });
 
   test("authorized Claude login origins split on commas, trimmed, empty entries dropped", () => {
-    expect(resolveEnv({ BRAIN_UI_CLAUDE_OAUTH_ORIGINS: " https://gateway.ithaca.invalid ,,https://other.ithaca.invalid:8443 " }).claudeOAuthOrigins)
-      .toEqual(["https://gateway.ithaca.invalid", "https://other.ithaca.invalid:8443"]);
+    expect(
+      resolveEnv({
+        BRAIN_UI_CLAUDE_OAUTH_ORIGINS:
+          " https://gateway.ithaca.invalid ,,https://other.ithaca.invalid:8443 ",
+      }).claudeOAuthOrigins,
+    ).toEqual(["https://gateway.ithaca.invalid", "https://other.ithaca.invalid:8443"]);
   });
 
   test("reverse geocoding disables on the shared falsy token set, case-insensitively", () => {
@@ -110,7 +114,7 @@ describe("config/env descriptor", () => {
         "NOMINATIM_PUBLIC_SERVICE_ELIGIBLE",
         "NOMINATIM_URL",
         "NOMINATIM_USER_AGENT",
-      ].sort()
+      ].sort(),
     );
   });
 });

@@ -158,9 +158,9 @@ client code has a gap. Source owners are listed after the table.
 | POST | `/api/chat-deletions` | S | Delete the caller's own chat's local history | Authenticated owner only; stable caller operation identity; content-free per-store outcomes (#3230). |
 | GET | `/api/chat-deletions/:operationId` | S | Read one deletion operation's current receipt | Read-only and owner-scoped; one content-free `not_admitted` for every miss (#3455). |
 | POST | `/api/sessions/:sessionId/turns/:turnId/revert` | S | Start a user-only journaled revert or restoration | Stable caller operation identity; raw stale-state comparison; gate and shared server locks. |
-| GET | `/api/sessions/:sessionId/turns/:turnId/journal` | S | Read retained turn observations | Exact session/turn ownership; nullable unknown facts and explicit expiry. |
-| GET | `/api/sessions/:sessionId/turns/:turnId/journal/:sequence/preview` | S | Read a bounded text preview | Raw UTF-8 bytes; explicit size/line/binary fallback, no coercion. |
-| GET | `/api/sessions/:sessionId/turns/:turnId/journal/:sequence/:side` | S | Download a retained raw version | Before/after only; durable read lease, no direct hash access. |
+| GET | `/api/sessions/:sessionId/turns/:turnId/journal` | S | Read retained turn observations | Owner, ambient, or the delegated principal that ran the turn (403 otherwise); exact session/turn ownership; nullable unknown facts and explicit expiry. |
+| GET | `/api/sessions/:sessionId/turns/:turnId/journal/:sequence/preview` | S | Read a bounded text preview | Owner, ambient, or the delegated principal that ran the turn (403 otherwise); raw UTF-8 bytes; explicit size/line/binary fallback, no coercion. |
+| GET | `/api/sessions/:sessionId/turns/:turnId/journal/:sequence/:side` | S | Download a retained raw version | Owner, ambient, or the delegated principal that ran the turn (403 otherwise); before/after only; durable read lease, no direct hash access. |
 | GET | `/api/sessions/:sessionId/turns/:turnId/journal/code/preview` | S | Preview one checkout's owned endpoint diff | Exact session/turn/checkout; no source object-store dependency. |
 | POST | `/api/sessions/:sessionId/turns/:turnId/journal/code/revert` | S | Confirm a checkout revert | Current owner, stable operation identity and fresh matching endpoint; otherwise conflict. |
 | GET | `/api/sessions/:sessionId/turns/:turnId/journal/code/revert/:id` | S | Reconcile a checkout history action | Principal/session/turn-bound read; never repeats effects. |
@@ -733,10 +733,15 @@ is absent from `GET /api/sessions`, including `retainedConversations`.
 
 <a id="retained-turn-journal"></a>
 
-**Retained turn journal.** All three routes use the existing authenticated
-owner/session boundary. GET `/api/sessions/:sessionId/turns/:turnId/journal`
+**Retained turn journal.** All three routes enforce per-turn host principal
+authorization (#4392) behind the authenticated API boundary: owner, ambient, and
+the delegated principal that ran the turn may read its details and retained
+versions; every other principal (and any delegated principal when turn
+attribution is missing or unknown) receives HTTP 403 with
+`Cache-Control: private, no-store`. GET `/api/sessions/:sessionId/turns/:turnId/journal`
 returns `TurnJournalDetails`: summary, ordered observations, overlapping turn
-IDs and missing-detail reasons. No retained turn in that session is JSON 404.
+IDs and missing-detail reasons. No retained turn in that session is JSON 404 for
+an authorized human owner/ambient caller.
 An expired summary is still readable, with no raw detail or review actions.
 
 Journal details additionally expose optional `codeChanges` checkout receipts
@@ -1993,7 +1998,7 @@ Collection metadata on new tool/proxy taint rows is a strict optional object:
 `{ id, epochId, operationId, signalId, exposureId, detector, exposure, provenance, admission? }`.
 IDs are host-minted opaque ASCII `[A-Za-z0-9_-]`, 1–128 bytes;
 `operationId` may be null. The detector names follow the version 1 inventory in
-[the reviewed plan](plans/reviewable-session-safety.md#detector-contract-and-coverage).
+[the reviewed plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/reviewable-session-safety.md#detector-contract-and-coverage).
 `exposure` is `open`, `finalized` or `interrupted_unknown`. Verified proxy
 provenance is `{kind: web_origin, origin: {scheme, host, port}, verifiedBy:
 host_transport}` or `{kind: tunnel_authority, authority: {host, port}, verifiedBy:
@@ -2249,7 +2254,7 @@ readback describes uncertainty. Invalid input is 400, oversized bodies 413,
 non-JSON input 415, and unavailable owners/admission 503 or a refused receipt.
 
 Packing requires content core 0.44.0 or newer. Older installations produce
-an explicit refusal; the ordinary server CLI minimum is also 0.44.0. Hosted CLI
+an explicit refusal; the ordinary server CLI minimum is 0.45.0. Hosted CLI
 operations use only the qualified credential-free maintenance worker; unsupported
 hosts do not fall back to executing repository code on the host.
 

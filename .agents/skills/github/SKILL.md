@@ -51,7 +51,7 @@ Before creating or editing an issue or posting a comment in any public repositor
 through the same gate the tree is held to:
 
 ```sh
-bun -e 'import {scanText} from "./scripts/check-leakage.ts";
+bun -e 'import {scanText} from "./scripts/checks/check-leakage.ts";
   const t = await Bun.file(process.argv[1]).text();
   const f = scanText("body", t, { allowUploadImages: true });
   console.log(f.length ? f : "clean");' /tmp/issue-body.md
@@ -124,7 +124,7 @@ on its track; the API call does. Check the epic's outcome, scope and exclusions:
 discovery during its work or a shared dependency alone does not establish
 membership. Use references for supporting work whose full scope is elsewhere.
 
-Tracks are mapped in `scripts/sync-project.ts`. Add new epics there and keep
+Tracks are mapped in `scripts/github/sync-project.ts`. Add new epics there and keep
 standalone assignments consistent; child references preserve their repository,
 so template tasks inherit from a brain-kit epic without colliding with local
 issue numbers. Sync handles inheritance for the configured epics. An issue can
@@ -138,8 +138,8 @@ gh api "repos/$REPO/issues/7/sub_issues" --jq '.[] | "\(.number) \(.title)"'
 
 ## Labels and milestones
 
-The taxonomy for the three public repositories lives in `scripts/labels.ts`
-and is pushed with `bun scripts/sync-labels.ts --repo <owner/name> --apply`
+The taxonomy for the three public repositories lives in `scripts/github/labels.ts`
+and is pushed with `bun scripts/github/sync-labels.ts --repo <owner/name> --apply`
 (dry run without `--apply`). The private instance repositories keep their own
 taxonomy and sync script in their own trees. Never create a label by hand — it will be silently different from
 the one in the manifest, and the next sync will not fix it because the manifest
@@ -160,8 +160,8 @@ Counting works, reading does not.
 GitHub documents this under [fine-grained PAT limitations](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations).
 If the current token cannot access the board, file the issue with its labels
 and milestone. The `project-sync` workflow adds it and derives its Status
-within seconds: an issue event syncs that issue, and a PR event syncs the
-issues the PR closes. A full sweep runs daily and covers the template
+within minutes: an issue or PR event syncs every issue changed since the last
+successful run, including the issues a changed PR closes. A full sweep runs daily and covers the template
 repositories. To run the sweep now, trigger it:
 
 ```sh
@@ -308,7 +308,7 @@ a planned human check after implementation does not block coding now. At handoff
    Public evidence contains no credentials or deployment details.
 2. Add `needs: human` and remove `agent-ready` in the same edit. Remove an old
    `needs: repro` only if no reproduction is missing; retain other real blockers.
-   The label belongs in `scripts/labels.ts` and is synced from there, never
+   The label belongs in `scripts/github/labels.ts` and is synced from there, never
    created by hand.
 3. Keep the issue open. A PR that leaves this action uses `Refs #N`, not a
    closing keyword, and names it under "Anything left open". If the board item
@@ -344,8 +344,8 @@ below exists because the tracker drifted without it.
   that name it as a blocker straight away, and the daily sweep catches the
   rest. One workflow concurrency group serializes all issue, PR and sweep paths,
   including events that reach the same dependant through different targets.
-  `queue: max` retains up to 100 pending runs; the daily or on-demand sweep
-  recovers changes from excess runs cancelled when the queue is full. The
+  At most one run waits; a newer event cancels it, and the run that replaced
+  it catches up on everything since the last successful run. The
   marker makes retries idempotent within that serialization; it is not a
   concurrent write lock, and terminal applies bypass the workflow group.
   A manual sync is a `gh workflow run`, not a terminal `--apply`, which would
@@ -424,7 +424,7 @@ prevent.
 A PR that touches `docs/integration-contract.md` or any authoritative Markdown
 component under `docs/integration-contract/` also carries the `contract`
 label, not only the `CONTRACT:` title. The `contract` check
-(`scripts/check-contract-pr.ts`) fails without it, and an issue body that says
+(`scripts/checks/check-contract-pr.ts`) fails without it, and an issue body that says
 "no contract impact" does not make it optional. Add it when opening the PR
 (`--label contract`); the check re-runs on `labeled`.
 Neither `--fill` nor the MCP `create_pull_request` tool adds labels, so add

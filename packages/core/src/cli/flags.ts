@@ -31,17 +31,25 @@ export function positiveIntegerFlag(flags: Flags, name: string): number | undefi
   if (raw === undefined) return undefined;
   const value = typeof raw === "string" && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
   if (!(value >= 1)) {
-    throw new UsageError(`--${name} must be a whole number of 1 or more, got ${JSON.stringify(raw)}`);
+    throw new UsageError(
+      `--${name} must be a whole number of 1 or more, got ${JSON.stringify(raw)}`,
+    );
   }
   return value;
 }
 
 /** The flag's value when it is one of `values`; anything else is a usage error. */
-export function enumFlag<const T extends string>(flags: Flags, name: string, values: readonly T[]): T | undefined {
+export function enumFlag<const T extends string>(
+  flags: Flags,
+  name: string,
+  values: readonly T[],
+): T | undefined {
   const raw = flags[name];
   if (raw === undefined) return undefined;
   if (typeof raw !== "string" || !(values as readonly string[]).includes(raw)) {
-    throw new UsageError(`--${name} must be one of ${values.join(", ")}, got ${JSON.stringify(raw)}`);
+    throw new UsageError(
+      `--${name} must be one of ${values.join(", ")}, got ${JSON.stringify(raw)}`,
+    );
   }
   return raw as T;
 }
@@ -58,7 +66,8 @@ export function repeatedFlag(argv: readonly string[], name: string): string[] {
     if (argv[i] === "--") break;
     if (argv[i] !== `--${name}`) continue;
     const value = argv[i + 1];
-    if (value === undefined || value.startsWith("--")) throw new UsageError(`--${name} needs a value`);
+    if (value === undefined || value.startsWith("--"))
+      throw new UsageError(`--${name} needs a value`);
     values.push(value);
     i++;
   }

@@ -39,7 +39,10 @@ stay empty until the first one on schema v8.`;
 
 const DIRECTIONS = new Set<GraphDirection>(["in", "out", "both"]);
 
-function parseDirection(value: string | boolean | undefined, fallback: GraphDirection): GraphDirection {
+function parseDirection(
+  value: string | boolean | undefined,
+  fallback: GraphDirection,
+): GraphDirection {
   if (value === undefined || value === true) return fallback;
   if (!DIRECTIONS.has(value as GraphDirection)) {
     throw new UsageError(`--direction must be one of in|out|both (got "${value}")`);
@@ -77,7 +80,7 @@ async function computeGraph(args: string[], cli: CliContext): Promise<void> {
       });
       if (!resolved) {
         throw new UsageError(
-          `--root "${rootOverride}" is neither an indexed document nor a file in the brain repo`
+          `--root "${rootOverride}" is neither an indexed document nor a file in the brain repo`,
         );
       }
     }
@@ -156,7 +159,7 @@ async function exportGraph(args: string[], cli: CliContext): Promise<void> {
       }
       default:
         throw new UsageError(
-          `Unknown --mode "${mode}" (expected clusters|discovery|local|maintenance)`
+          `Unknown --mode "${mode}" (expected clusters|discovery|local|maintenance)`,
         );
     }
   } finally {

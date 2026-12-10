@@ -41,13 +41,17 @@ describe("UntrustedText: nothing in the text can navigate, load or inject", () =
   const doc = draw(<UntrustedText text={HOSTILE} source="GitHub" author="@antinous" />);
 
   test("no anchor, no image, no script, no iframe is rendered from the text", () => {
-    expect(doc.querySelectorAll("a, img, script, iframe, object, embed, link, source, video, audio")).toHaveLength(0);
+    expect(
+      doc.querySelectorAll("a, img, script, iframe, object, embed, link, source, video, audio"),
+    ).toHaveLength(0);
     expect(doc.querySelectorAll("[href], [src], [srcset], [style*='url(']")).toHaveLength(0);
   });
 
   test("raw HTML is literal text, never parsed", () => {
     expect(doc.querySelector("details, summary")).toBeNull();
-    const html = [...doc.querySelectorAll("[data-untrusted-html], code")].map((node) => node.textContent);
+    const html = [...doc.querySelectorAll("[data-untrusted-html], code")].map(
+      (node) => node.textContent,
+    );
     expect(html.some((text) => text?.includes('<a href="javascript:alert(1)">'))).toBe(true);
     expect(html.some((text) => text?.includes("<img src="))).toBe(true);
   });
@@ -59,11 +63,16 @@ describe("UntrustedText: nothing in the text can navigate, load or inject", () =
     expect(button.getAttribute("type")).toBe("button");
     expect(button.getAttribute("role")).toBeNull();
     expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-    expect(button.getAttribute("aria-label")).toBe("the steward's report, outside link to ithaca-steward.example, asks first");
+    expect(button.getAttribute("aria-label")).toBe(
+      "the steward's report, outside link to ithaca-steward.example, asks first",
+    );
   });
 
   test("http, other schemes and classifier refusals are text with a muted reason and no focus stop", () => {
-    const reasons = [...doc.querySelectorAll("[data-untrusted-link-reason]")].map((node) => [node.getAttribute("data-untrusted-link-reason"), node.textContent]);
+    const reasons = [...doc.querySelectorAll("[data-untrusted-link-reason]")].map((node) => [
+      node.getAttribute("data-untrusted-link-reason"),
+      node.textContent,
+    ]);
     expect(reasons).toEqual([
       ["insecure", "(http link · won't open)"],
       ["scheme", "(not a web link)"],
@@ -85,7 +94,9 @@ describe("UntrustedText: nothing in the text can navigate, load or inject", () =
 
   test("the field isolates its bidi and every untrusted run is its own bdi", () => {
     expect(doc.querySelector(".bk-ut")!.getAttribute("dir")).toBe("auto");
-    const rlo = [...doc.querySelectorAll("bdi")].some((node) => node.textContent === "a bidi trick");
+    const rlo = [...doc.querySelectorAll("bdi")].some(
+      (node) => node.textContent === "a bidi trick",
+    );
     expect(rlo).toBe(true);
   });
 
@@ -102,15 +113,21 @@ describe("UntrustedText: nothing in the text can navigate, load or inject", () =
 
 describe("parseUntrusted", () => {
   test("keeps the subset and drops nothing silently", () => {
-    expect(parseUntrusted("# Title\n\ntext *em* **strong** `code`").map((block) => block.type)).toEqual(["heading", "paragraph"]);
+    expect(
+      parseUntrusted("# Title\n\ntext *em* **strong** `code`").map((block) => block.type),
+    ).toEqual(["heading", "paragraph"]);
     expect(parseUntrusted("```\n<b>x</b>\n```")).toEqual([{ type: "code", text: "<b>x</b>" }]);
     expect(parseUntrusted("> a\n> b")[0]!.type).toBe("quote");
   });
 
   test("snake_case is not emphasis, and links do not nest", () => {
-    expect(parseUntrusted("snake_case_name")).toEqual([{ type: "paragraph", children: [{ type: "text", text: "snake_case_name" }] }]);
+    expect(parseUntrusted("snake_case_name")).toEqual([
+      { type: "paragraph", children: [{ type: "text", text: "snake_case_name" }] },
+    ]);
     const [block] = parseUntrusted("[outer [inner](https://a.example) words](https://b.example)");
-    expect(block!.type === "paragraph" && block.children.filter((node) => node.type === "link")).toHaveLength(1);
+    expect(
+      block!.type === "paragraph" && block.children.filter((node) => node.type === "link"),
+    ).toHaveLength(1);
   });
 
   test("a hostile input stays linear", () => {
@@ -134,7 +151,10 @@ describe("registrableDomain", () => {
 describe("githubHref: direct links render only on https://github.com", () => {
   test.each([
     ["https://github.com/ithaca/hall/pull/412", "https://github.com/ithaca/hall/pull/412"],
-    ["https://github.com/ithaca/hall/issues/388#issuecomment-1", "https://github.com/ithaca/hall/issues/388#issuecomment-1"],
+    [
+      "https://github.com/ithaca/hall/issues/388#issuecomment-1",
+      "https://github.com/ithaca/hall/issues/388#issuecomment-1",
+    ],
     ["https://github.com.evil.example/ithaca/hall", null],
     ["https://evil.example/github.com", null],
     ["http://github.com/ithaca/hall", null],
@@ -149,14 +169,34 @@ describe("githubHref: direct links render only on https://github.com", () => {
   });
 
   test("a slot with no URL, or a URL elsewhere, renders no link", () => {
-    for (const htmlUrl of [undefined, null, "https://github.com.evil.example/ithaca/hall/issues/1#issuecomment-2", "ftp://github.com/x"]) {
+    for (const htmlUrl of [
+      undefined,
+      null,
+      "https://github.com.evil.example/ithaca/hall/issues/1#issuecomment-2",
+      "ftp://github.com/x",
+    ]) {
       const doc = draw(
         <>
-          <GitHubComment author={{ login: "eurycleia" }} body="Sinew stretches." htmlUrl={htmlUrl} />
+          <GitHubComment
+            author={{ login: "eurycleia" }}
+            body="Sinew stretches."
+            htmlUrl={htmlUrl}
+          />
           <GitHubReview reviewer={{ login: "penelope" }} state="approved" htmlUrl={htmlUrl} />
-          <GitHubCommitRow sha="b81c0d4" subject="Add tension check" author={{ login: "telemachus" }} htmlUrl={htmlUrl} />
+          <GitHubCommitRow
+            sha="b81c0d4"
+            subject="Add tension check"
+            author={{ login: "telemachus" }}
+            htmlUrl={htmlUrl}
+          />
           <GitHubRef kind="pr" repo="ithaca/hall" number={412} htmlUrl={htmlUrl} />
-          <GitHubResultList repo="ithaca/hall" query="bow" total={40} results={[]} searchUrl={htmlUrl} />
+          <GitHubResultList
+            repo="ithaca/hall"
+            query="bow"
+            total={40}
+            results={[]}
+            searchUrl={htmlUrl}
+          />
         </>,
       );
       expect(doc.querySelectorAll("a")).toHaveLength(0);
@@ -164,16 +204,29 @@ describe("githubHref: direct links render only on https://github.com", () => {
   });
 
   test("a slot with a github.com URL renders one direct link, new tab, no opener, no referrer", () => {
-    const doc = draw(<GitHubComment author={{ login: "eurycleia" }} body="Sinew stretches." htmlUrl="https://github.com/ithaca/hall/issues/388#issuecomment-7" />);
+    const doc = draw(
+      <GitHubComment
+        author={{ login: "eurycleia" }}
+        body="Sinew stretches."
+        htmlUrl="https://github.com/ithaca/hall/issues/388#issuecomment-7"
+      />,
+    );
     const links = doc.querySelectorAll("a");
     expect(links).toHaveLength(1);
-    expect(links[0]!.getAttribute("href")).toBe("https://github.com/ithaca/hall/issues/388#issuecomment-7");
+    expect(links[0]!.getAttribute("href")).toBe(
+      "https://github.com/ithaca/hall/issues/388#issuecomment-7",
+    );
     expect(links[0]!.getAttribute("target")).toBe("_blank");
     expect(links[0]!.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
   test("a link inside a comment body never becomes a direct link", () => {
-    const doc = draw(<GitHubComment author={{ login: "antinous" }} body="See [the PR](https://github.com/ithaca/hall/pull/412)." />);
+    const doc = draw(
+      <GitHubComment
+        author={{ login: "antinous" }}
+        body="See [the PR](https://github.com/ithaca/hall/pull/412)."
+      />,
+    );
     expect(doc.querySelectorAll("a")).toHaveLength(0);
     expect(doc.querySelectorAll("button[data-untrusted-link]")).toHaveLength(1);
   });
@@ -199,11 +252,15 @@ describe("absent is never passing", () => {
     const reviews = doc.querySelector("[data-github-fact='reviews']")!;
     expect(checks.textContent).toBe("Checks—None reported");
     expect(reviews.textContent).toBe("Reviews—Not reported");
-    const states = [...doc.querySelectorAll("[data-github-state]")].map((node) => node.getAttribute("data-github-state"));
+    const states = [...doc.querySelectorAll("[data-github-state]")].map((node) =>
+      node.getAttribute("data-github-state"),
+    );
     expect(states).not.toContain("passed");
     expect(states).not.toContain("approved");
     expect(doc.body.textContent).not.toMatch(/passed|✓/);
-    for (const node of doc.querySelectorAll("[data-github-state='none-reported'], [data-github-state='not-reported']")) {
+    for (const node of doc.querySelectorAll(
+      "[data-github-state='none-reported'], [data-github-state='not-reported']",
+    )) {
       expect((node as HTMLElement).getAttribute("style")).not.toContain("teal");
       expect(node.querySelector("svg")).toBeNull();
     }
@@ -211,7 +268,9 @@ describe("absent is never passing", () => {
 
   test("zero is not null", () => {
     const doc = draw(<GitHubPullRequest {...base} checks={{ passed: 0, failed: 0, running: 0 }} />);
-    expect(doc.querySelector("[data-github-fact='checks']")!.textContent).toBe("ChecksNo checks ran");
+    expect(doc.querySelector("[data-github-fact='checks']")!.textContent).toBe(
+      "ChecksNo checks ran",
+    );
   });
 });
 
@@ -234,21 +293,43 @@ describe("previews are drafts, not GitHub objects", () => {
   test("a preview PR renders no direct link, even with a URL and a truncated body", () => {
     const doc = draw(
       <GitHubPullRequest
-        state="open" repo="ithaca/hall" number={412} htmlUrl="https://github.com/ithaca/hall/pull/412" title="Restring the bow"
-        author={{ login: "telemachus" }} headRef="a" baseRef="main" reviews={null} checks={null}
-        body="The bow has hung unstrung." bodyTruncated preview
+        state="open"
+        repo="ithaca/hall"
+        number={412}
+        htmlUrl="https://github.com/ithaca/hall/pull/412"
+        title="Restring the bow"
+        author={{ login: "telemachus" }}
+        headRef="a"
+        baseRef="main"
+        reviews={null}
+        checks={null}
+        body="The bow has hung unstrung."
+        bodyTruncated
+        preview
       />,
     );
     expect(doc.querySelectorAll("a")).toHaveLength(0);
     expect(doc.body.textContent).toContain("Brain's draft · not posted");
     expect(doc.body.textContent).not.toContain("Written on GitHub");
   });
-
 });
 
 describe("bounds and summaries the design fixes", () => {
   const pr = (extra: Partial<GitHubPullRequestProps>) =>
-    draw(<GitHubPullRequest state="open" repo="ithaca/hall" number={412} title="Restring the bow" author={{ login: "telemachus" }} headRef="a" baseRef="main" reviews={null} checks={null} {...extra} />);
+    draw(
+      <GitHubPullRequest
+        state="open"
+        repo="ithaca/hall"
+        number={412}
+        title="Restring the bow"
+        author={{ login: "telemachus" }}
+        headRef="a"
+        baseRef="main"
+        reviews={null}
+        checks={null}
+        {...extra}
+      />,
+    );
 
   test("a label is cut at 50 characters", () => {
     const doc = pr({ labels: ["x".repeat(80)] });
@@ -258,9 +339,13 @@ describe("bounds and summaries the design fixes", () => {
   });
 
   test("skipped checks are reported, never as passing and never as none", () => {
-    const only = pr({ checks: { passed: 0, failed: 0, running: 0, skipped: 3 } }).querySelector("[data-github-fact='checks']")!;
+    const only = pr({ checks: { passed: 0, failed: 0, running: 0, skipped: 3 } }).querySelector(
+      "[data-github-fact='checks']",
+    )!;
     expect(only.textContent).toBe("Checks— 3 skipped");
-    const mixed = pr({ checks: { passed: 5, failed: 0, running: 0, skipped: 2 } }).querySelector("[data-github-fact='checks']")!;
+    const mixed = pr({ checks: { passed: 5, failed: 0, running: 0, skipped: 2 } }).querySelector(
+      "[data-github-fact='checks']",
+    )!;
     expect(mixed.textContent).toContain("5 passed");
     expect(mixed.textContent).toContain("— 2 skipped");
   });

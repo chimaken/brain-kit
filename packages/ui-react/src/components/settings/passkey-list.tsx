@@ -48,8 +48,8 @@ export function PasskeyList(p: PasskeyListProps) {
           Passkeys
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Sign in with Face ID, fingerprint, or a security key instead of the
-          password. Passkeys only work on the site they were added on.
+          Sign in with Face ID, fingerprint, or a security key instead of the password. Passkeys
+          only work on the site they were added on.
         </p>
 
         {p.status === "loading" ? (
@@ -105,7 +105,14 @@ export function PasskeyList(p: PasskeyListProps) {
 
       {/* Sign out everywhere */}
       <div className="border-t border-border p-4">
-        <Button label="Sign out everywhere" icon="hand" tone="danger" size="md" center onClick={p.onSignOut} />
+        <Button
+          label="Sign out everywhere"
+          icon="hand"
+          tone="danger"
+          size="md"
+          center
+          onClick={p.onSignOut}
+        />
       </div>
     </div>
   );
@@ -126,8 +133,7 @@ function PasskeyRow({
   const [draft, setDraft] = useState(credential.label);
 
   const displayName =
-    credential.label ||
-    `Passkey · ${new Date(credential.createdAt).toLocaleDateString()}`;
+    credential.label || `Passkey · ${new Date(credential.createdAt).toLocaleDateString()}`;
 
   function commit() {
     setEditing(false);
@@ -150,20 +156,43 @@ function PasskeyRow({
                 if (e.key === "Enter") commit();
                 // Escape cancels the rename only: prevented, so the Settings
                 // panel's close request does not also fire (#2577).
-                if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setEditing(false); }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setEditing(false);
+                }
               }}
               className="w-full rounded border border-border-subtle bg-background px-2 py-0.5 text-sm text-foreground outline-none focus:border-primary"
             />
             <IconButton size="sm" name="Save name" icon="confirm" onClick={commit} />
-            <IconButton size="sm" name="Cancel rename" glyph={<X />} onClick={() => setEditing(false)} />
+            <IconButton
+              size="sm"
+              name="Cancel rename"
+              glyph={<X />}
+              onClick={() => setEditing(false)}
+            />
           </span>
         ) : (
           <span className="flex-1 truncate text-sm text-foreground">{displayName}</span>
         )}
         {!editing && (
           <>
-            <IconButton size="sm" name={`Rename ${displayName}`} glyph={<Pencil />} onClick={() => { setDraft(credential.label); setEditing(true); }} />
-            <IconButton size="sm" tone="danger" name={`Remove ${displayName}`} glyph={<Trash2 />} onClick={onDelete} />
+            <IconButton
+              size="sm"
+              name={`Rename ${displayName}`}
+              glyph={<Pencil />}
+              onClick={() => {
+                setDraft(credential.label);
+                setEditing(true);
+              }}
+            />
+            <IconButton
+              size="sm"
+              tone="danger"
+              name={`Remove ${displayName}`}
+              glyph={<Trash2 />}
+              onClick={onDelete}
+            />
           </>
         )}
       </div>

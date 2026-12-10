@@ -14,8 +14,9 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { contributedChangesets, judge, shippedRoots } from "../scripts/check-changeset.ts";
+import { contributedChangesets, judge, shippedRoots } from "../scripts/checks/check-changeset.ts";
 import { join, resolve } from "path";
+import { git as runGit } from "../packages/core/tests/git-fixture";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -65,7 +66,7 @@ describe("changeset gate", () => {
         ".github/workflows/ci.yml",
       ],
       [],
-      shipped
+      shipped,
     );
     expect(verdict.shipped).toEqual([]);
     expect(verdict.ok).toBe(true);
@@ -75,7 +76,7 @@ describe("changeset gate", () => {
     const verdict = judge(
       ["packages/core/src/index.ts"],
       [".changeset/brave-pandas-shout.md"],
-      shipped
+      shipped,
     );
     expect(verdict.ok).toBe(true);
   });
@@ -98,7 +99,7 @@ describe("changeset gate", () => {
         ".changeset/brave-pandas-shout.md",
       ],
       [],
-      shipped
+      shipped,
     );
     expect(verdict.release).toBe(true);
     expect(verdict.ok).toBe(true);
@@ -112,57 +113,64 @@ describe("contributedChangesets", () => {
     // the 0.17.0 feature-plus-release push that failed the gate.
     const stub = (args: string[]): string[] =>
       args[0] === "log" ? [".changeset/my-feature.md"] : [];
-    expect(contributedChangesets(stub, "base")).toEqual([
-      ".changeset/my-feature.md",
-    ]);
+    expect(contributedChangesets(stub, "base")).toEqual([".changeset/my-feature.md"]);
   });
 
   test("endpoint-only adds still count, and README never does", () => {
     const stub = (args: string[]): string[] =>
-      args[0] === "diff"
-        ? [".changeset/pending.md", ".changeset/README.md"]
-        : [];
-    expect(contributedChangesets(stub, "base")).toEqual([
-      ".changeset/pending.md",
-    ]);
+      args[0] === "diff" ? [".changeset/pending.md", ".changeset/README.md"] : [];
+    expect(contributedChangesets(stub, "base")).toEqual([".changeset/pending.md"]);
   });
 });
 
 /** A real synthetic merge: main retains pending work while the release advances source. */
-function mergeHistory(mode: "consumed" | "edited" | "absent", check: (git: (args: string[]) => string[], base: string) => void) {
+function mergeHistory(
+  mode: "consumed" | "edited" | "absent",
+  check: (git: (args: string[]) => string[], base: string) => void,
+) {
   const cwd = mkdtempSync(join(tmpdir(), "odysseus-changeset-history-"));
-  const git = (args: string[]) => {
-    const child = Bun.spawnSync(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], {
-      cwd, env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_AUTHOR_DATE: "2026-07-12T00:00:00Z", GIT_COMMITTER_DATE: "2026-07-12T00:00:00Z" }, stdout: "pipe", stderr: "pipe",
-    });
-    if (child.exitCode !== 0) throw new Error(child.stderr.toString());
-    return child.stdout.toString().trim().split("\n").filter(Boolean);
+  const repoGit = (args: string[]) =>
+    runGit(cwd, "-c", "core.hooksPath=/dev/null", ...args)
+      .split("\n")
+      .filter(Boolean);
+  const commit = (message: string) => {
+    repoGit(["add", "."]);
+    repoGit(["commit", "-qm", message]);
   };
-  const commit = (message: string) => { git(["add", "."]); git(["commit", "-qm", message]); };
-  const changeset = "---\n\"@schlessera/brain\": patch\n---\n\nOdysseus prepares the raft.\n";
+  const changeset = '---\n"@schlessera/brain": patch\n---\n\nOdysseus prepares the raft.\n';
   try {
-    git(["init", "-q", "--template=", "-b", "main"]);
-    git(["config", "user.name", "Odysseus"]); git(["config", "user.email", "odysseus@example.invalid"]);
-    mkdirSync(join(cwd, ".changeset")); mkdirSync(join(cwd, "packages/core/src"), { recursive: true });
+    repoGit(["init", "-q", "--template=", "-b", "main"]);
+    repoGit(["config", "user.name", "Odysseus"]);
+    repoGit(["config", "user.email", "odysseus@example.invalid"]);
+    mkdirSync(join(cwd, ".changeset"));
+    mkdirSync(join(cwd, "packages/core/src"), { recursive: true });
     writeFileSync(join(cwd, ".changeset/inherited.md"), changeset);
-    writeFileSync(join(cwd, "packages/core/src/index.ts"), 'export const voyage = "outbound";\n'); commit("Begin voyage");
-    git(["checkout", "-qb", "release"]);
+    writeFileSync(join(cwd, "packages/core/src/index.ts"), 'export const voyage = "outbound";\n');
+    commit("Begin voyage");
+    repoGit(["checkout", "-qb", "release"]);
     writeFileSync(join(cwd, "packages/core/src/index.ts"), 'export const voyage = "Ithaca";\n');
     if (mode === "consumed") writeFileSync(join(cwd, ".changeset/raft-repair.md"), changeset);
-    if (mode === "edited") writeFileSync(join(cwd, ".changeset/inherited.md"), changeset + "Athena checks the rope.\n");
+    if (mode === "edited")
+      writeFileSync(join(cwd, ".changeset/inherited.md"), changeset + "Athena checks the rope.\n");
     commit("Repair raft");
     if (mode === "consumed") {
       rmSync(join(cwd, ".changeset/raft-repair.md"));
-      writeFileSync(join(cwd, "packages/core/CHANGELOG.md"), "## 0.43.1\n\nOdysseus prepares the raft.\n"); commit("Version repair");
+      writeFileSync(
+        join(cwd, "packages/core/CHANGELOG.md"),
+        "## 0.43.1\n\nOdysseus prepares the raft.\n",
+      );
+      commit("Version repair");
     }
-    git(["checkout", "-q", "main"]);
-    writeFileSync(join(cwd, ".changeset/future.md"), changeset); commit("Plan next voyage");
-    const base = git(["rev-parse", "HEAD"])[0]!;
-    git(["merge", "--no-ff", "--no-edit", "release"]);
-    expect(git(["show", "-s", "--format=%P", "HEAD"])[0]!.split(" ")).toHaveLength(2);
-    check(git, base);
-  } finally { rmSync(cwd, { recursive: true, force: true }); }
+    repoGit(["checkout", "-q", "main"]);
+    writeFileSync(join(cwd, ".changeset/future.md"), changeset);
+    commit("Plan next voyage");
+    const base = repoGit(["rev-parse", "HEAD"])[0]!;
+    repoGit(["merge", "--no-ff", "--no-edit", "release"]);
+    expect(repoGit(["show", "-s", "--format=%P", "HEAD"])[0]!.split(" ")).toHaveLength(2);
+    check(repoGit, base);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 }
 
 test("a consumed release-side changeset contributes through a real merge", () => {
@@ -175,10 +183,14 @@ test("a consumed release-side changeset contributes through a real merge", () =>
   });
 });
 
-for (const mode of ["edited", "absent"] as const) test(`${mode} merge-side changesets do not excuse an uncontributed source change`, () => {
-  mergeHistory(mode, (git, base) => {
-    const added = contributedChangesets(git, base);
-    expect(added, "MERGED_EXISTING_CHANGESET_NOT_CONTRIBUTED").toEqual([]);
-    expect(judge(git(["diff", "--name-only", `${base}...HEAD`]), added, shipped).ok, "MERGED_UNCONTRIBUTED_SOURCE_REFUSED").toBe(false);
+for (const mode of ["edited", "absent"] as const)
+  test(`${mode} merge-side changesets do not excuse an uncontributed source change`, () => {
+    mergeHistory(mode, (git, base) => {
+      const added = contributedChangesets(git, base);
+      expect(added, "MERGED_EXISTING_CHANGESET_NOT_CONTRIBUTED").toEqual([]);
+      expect(
+        judge(git(["diff", "--name-only", `${base}...HEAD`]), added, shipped).ok,
+        "MERGED_UNCONTRIBUTED_SOURCE_REFUSED",
+      ).toBe(false);
+    });
   });
-});

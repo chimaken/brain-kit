@@ -35,9 +35,12 @@ export class SimplyHiredAdapter extends BaseAdapter {
       try {
         this.ctx.log(`[simplyhired] Searching: ${query}...`);
 
-        const page = await this.http.getPage(url, this.fetchOptions(opts, {
-          delayMs: 3000,
-        }));
+        const page = await this.http.getPage(
+          url,
+          this.fetchOptions(opts, {
+            delayMs: 3000,
+          }),
+        );
 
         const jobs = this.parseListings(page.body);
         // No `declaredEmpty`: nothing in the captured markup identifies a
@@ -106,7 +109,7 @@ export class SimplyHiredAdapter extends BaseAdapter {
 
       // Extract salary
       const salaryMatch = context.match(
-        /\$[\d,]+(?:\.\d{2})?\s*(?:-|to|–)\s*\$[\d,]+(?:\.\d{2})?\s*(?:a year|per year|annually|\/yr)?/i
+        /\$[\d,]+(?:\.\d{2})?\s*(?:-|to|–)\s*\$[\d,]+(?:\.\d{2})?\s*(?:a year|per year|annually|\/yr)?/i,
       );
       let salaryRaw = salaryMatch ? salaryMatch[0] : undefined;
       let salaryMin: number | undefined;

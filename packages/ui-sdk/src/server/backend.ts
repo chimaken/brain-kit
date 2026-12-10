@@ -356,6 +356,7 @@ export interface BackendBridge {
       toolUseId: string,
       toolName: string,
       input: Readonly<Record<string, unknown>>,
+      context?: { readonly cwd?: string },
     ): Promise<void>;
     /** `outputStatus.complete:false` retains an unknown search remainder even when
      * known rows were delivered. Omission grants no success exemption;
@@ -368,11 +369,18 @@ export interface BackendBridge {
       finalized: boolean,
       segments?: readonly string[],
       outputStatus?: InputSafetyOutputStatus,
+      context?: { readonly cwd?: string },
     ): Promise<void>;
     /** @internal A tool ran, but its result report was refused before `result`
      * could record it: the turn's chat keeps a permanent gap. Resolves once
      * that gap is durable. */
     lost?(toolUseId: string, toolName: string, cause: unknown): Promise<void>;
+    /** @internal Tracks an in-flight admission hook (`PreToolUse`, `canUseTool`,
+     * Pi `tool_call` or `permission` RPC) until it returns, so turn teardown
+     * explicitly synchronizes with hook completion before deciding partial-write
+     * non-delivery (#4514, #4940). Returns a synchronous release callback
+     * invoked in the hook's `finally`. */
+    trackHook?(toolUseId: string): () => void;
     /** @internal The runtime asks the backend to admit one call under this
      * id, for this tool. Call it once per admission, before the backend
      * decides anything about it, however many gates (hooks, callbacks) that

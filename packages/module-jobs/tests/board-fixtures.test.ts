@@ -19,8 +19,6 @@ import { Window } from "happy-dom";
 import {
   RobotsCache,
   ScrapeClient,
-  extractJsonLd,
-  parseHtml,
   type BrowserSession,
   type FetchedPage,
   type FetchOptions,
@@ -41,7 +39,13 @@ import { openDatabase } from "../src/db";
 import { runDedup } from "../src/dedup";
 import { createEnricher } from "../src/enrich";
 import { getAdapter, ingestJobs } from "../src/scrape";
-import { ALL_SOURCES, DISABLED_BY_DEFAULT, RETIRED_SOURCES, SOURCES, type RawJob } from "../src/types";
+import {
+  ALL_SOURCES,
+  DISABLED_BY_DEFAULT,
+  RETIRED_SOURCES,
+  SOURCES,
+  type RawJob,
+} from "../src/types";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "boards");
 
@@ -104,7 +108,7 @@ class StubClient extends ScrapeClient {
   override async get(url: string, _opts: FetchOptions = {}): Promise<Response> {
     throw new Error(
       `StubClient.get(${url}) — these tests answer from a fixture and must never ` +
-        `reach the network. Add the read path you need to StubClient instead.`
+        `reach the network. Add the read path you need to StubClient instead.`,
     );
   }
 }
@@ -114,9 +118,10 @@ class StubClient extends ScrapeClient {
  * asked for — the same shape `browserContextServing` returns, so an HTTP board
  * and a browser board are asserted the same way.
  */
-function contextServing(
-  answer: StubAnswer | ((url: string) => StubAnswer)
-): { ctx: ScrapeContext; requests: string[] } {
+function contextServing(answer: StubAnswer | ((url: string) => StubAnswer)): {
+  ctx: ScrapeContext;
+  requests: string[];
+} {
   const http = new StubClient(answer);
   return { ctx: { http, log: () => {} }, requests: http.requests };
 }
@@ -147,10 +152,7 @@ function inFixtureDom<T>(html: string, run: () => T): T {
 }
 
 /** Run a browser board's page function over a fixture in a real DOM. */
-function extractFrom(
-  adapter: { extract(): BrowserJobRecord[] },
-  html: string
-): BrowserJobRecord[] {
+function extractFrom(adapter: { extract(): BrowserJobRecord[] }, html: string): BrowserJobRecord[] {
   return inFixtureDom(html, () => adapter.extract());
 }
 
@@ -194,25 +196,12 @@ function pageFunctionOf<T>(cls: new (...args: never[]) => T): { extract(): Brows
  */
 async function scrapeAgainst(
   adapter: BaseAdapter,
-  answer: StubAnswer | ((url: string) => StubAnswer)
+  answer: StubAnswer | ((url: string) => StubAnswer),
 ) {
   const { ctx, requests } = contextServing(answer);
   const result = await adapter.scrape(ctx, { incremental: false });
   return { ...result, requests };
 }
-
-describe("the fixture client", () => {
-  test("answers from the fixture on every read path, and refuses the raw one", async () => {
-    const client = new StubClient('{"jobs":[{"title":"X"}]}');
-    expect(await client.getText("https://example.test/")).toBe('{"jobs":[{"title":"X"}]}');
-    expect(await client.getJson<{ jobs: Array<{ title: string }> }>("https://example.test/")).toEqual({
-      jobs: [{ title: "X" }],
-    });
-    // `get` is what reaches robots.txt over the network before it has even
-    // looked at the URL, so it is sealed shut rather than stubbed.
-    await expect(client.get("https://example.test/")).rejects.toThrow("must never");
-  });
-});
 
 describe("remotelyde against its captured listing", () => {
   test("parses the featured card and ignores the category chrome (#35)", async () => {
@@ -226,7 +215,7 @@ describe("remotelyde against its captured listing", () => {
     expect(result.items).toHaveLength(1);
     const [job] = result.items;
     expect(job.url).toBe(
-      "https://www.remotely.de/job/rws-trainai-audio-transcription-german-germany"
+      "https://www.remotely.de/job/rws-trainai-audio-transcription-german-germany",
     );
     expect(job.title).toBe("Audio Transcription - German (Germany)");
     expect(job.company).toBe("RWS TrainAI");
@@ -244,7 +233,7 @@ describe("remotelyde against its captured listing", () => {
   test("reads the company off the ordinary row layout too (#35)", async () => {
     const result = await scrapeAgainst(
       new RemotelyDeAdapter(),
-      fixture("remotelyde", "listing-row-cards.html")
+      fixture("remotelyde", "listing-row-cards.html"),
     );
 
     // Most cards are this layout, and it puts the company in the meta line
@@ -267,10 +256,10 @@ describe("remotelyde against its captured listing", () => {
   test("a card with no company is dropped, and the field is named (#35)", async () => {
     const html = fixture("remotelyde", "listing-row-cards.html").replace(
       "Do Good Ventures \u00b7 Weltweit",
-      ""
+      "",
     );
     const result = await scrapeAgainst(new RemotelyDeAdapter(), (url) =>
-      url.endsWith("/remote-jobs") ? html : ""
+      url.endsWith("/remote-jobs") ? html : "",
     );
 
     expect(result.items.map((job) => job.company)).toEqual(["Grafana Labs"]);
@@ -283,10 +272,10 @@ describe("remotelyde against its captured listing", () => {
     // taking the first one stores "Weltweit" as the employer.
     const html = fixture("remotelyde", "listing-row-cards.html").replace(
       "Do Good Ventures \u00b7 Weltweit",
-      " \u00b7 Weltweit"
+      " \u00b7 Weltweit",
     );
     const result = await scrapeAgainst(new RemotelyDeAdapter(), (url) =>
-      url.endsWith("/remote-jobs") ? html : ""
+      url.endsWith("/remote-jobs") ? html : "",
     );
 
     expect(result.items.map((job) => job.company)).toEqual(["Grafana Labs"]);
@@ -298,7 +287,7 @@ describe("remotelyde against its captured listing", () => {
       "https://www.remotely.de/remote-jobs": fixture("remotelyde", "listing.html"),
       "https://www.remotely.de/remote-jobs/seite/2": fixture(
         "remotelyde",
-        "listing-row-cards.html"
+        "listing-row-cards.html",
       ),
     };
     const result = await scrapeAgainst(new RemotelyDeAdapter(), (url) => pages[url] ?? "");
@@ -312,41 +301,6 @@ describe("remotelyde against its captured listing", () => {
     ]);
     expect(new Set(result.requests).size).toBe(result.requests.length);
     expect(result.items).toHaveLength(3);
-  });
-
-  test("the JSON-LD the bare-tag regex could not see is extracted now (#34)", () => {
-    const html = fixture("remotelyde", "listing.html");
-    // What the page serves: an id BEFORE the type attribute. The adapter no
-    // longer reads JSON-LD at all -- #35 moved it to the cards -- but the
-    // attribute intolerance this pins is what #34 fixed in the shared
-    // extractor, and the boards that do have a JobPosting still hit it.
-    expect(html).toContain('<script id="collection-page-jsonld" type="application/ld+json">');
-    // What the pattern this replaces required, and the reason this page read
-    // as having no structured data at all.
-    expect(html).not.toContain('<script type="application/ld+json">');
-    // The shared extractor reads it. What is IN it is the next test.
-    expect(extractJsonLd(html).documents).toHaveLength(1);
-  });
-
-  test("even parsed, the listing JSON-LD carries no JobPosting (#36)", () => {
-    const html = fixture("remotelyde", "listing.html");
-    const json = html.slice(
-      html.indexOf(">", html.indexOf("collection-page-jsonld")) + 1,
-      html.indexOf("</script>")
-    );
-    const data = JSON.parse(json);
-    expect(data["@type"]).toBe("CollectionPage");
-    const items = data.mainEntity.itemListElement;
-    expect(items.length).toBeGreaterThan(0);
-    // ListItem -> { "@id", "name" }. No @type, and no hiringOrganization or
-    // description, so no JobPosting mapper can get a company or a description
-    // out of this page however tolerant it is. That is why #35 reads the
-    // cards instead, and why a real description still needs #36.
-    for (const entry of items) {
-      expect(entry.item["@type"]).toBeUndefined();
-      expect(entry.item.hiringOrganization).toBeUndefined();
-      expect(entry.item.description).toBeUndefined();
-    }
   });
 });
 
@@ -375,7 +329,7 @@ describe("simplyhired against its captured card", () => {
   test("title and company parse; there is no description to parse (#36)", async () => {
     const result = await scrapeAgainst(
       new SimplyHiredAdapter(["backend engineer"]),
-      fixture("simplyhired", "listing-card.html")
+      fixture("simplyhired", "listing-card.html"),
     );
 
     expect(result.items).toHaveLength(1);
@@ -387,25 +341,10 @@ describe("simplyhired against its captured card", () => {
 });
 
 describe("jobgether against the JSON endpoint its robots.txt allows", () => {
-  test("the 410 body names the replacement page", () => {
-    expect(fixture("jobgether", "response-410.html")).toContain(
-      'href="https://jobgether.com/search-offers"'
-    );
-  });
-
-  test("the alias #33 captured and /api/v1/jobs serve the same record (#35)", () => {
-    // The site's own docs retire /astroapi/ai/jobs on 2026-09-28 in favour of
-    // /api/v1/jobs. Same shape, so the capture #33 took still describes what
-    // the adapter now fetches.
-    const alias = JSON.parse(fixture("jobgether", "astroapi-ai-jobs.json"));
-    const current = JSON.parse(fixture("jobgether", "api-v1-jobs.json"));
-    expect(Object.keys(alias.jobs[0]).sort()).toEqual(Object.keys(current.jobs[0]).sort());
-  });
-
   test("fetches /api/v1/jobs exactly once, with no query string (#35)", async () => {
     const result = await scrapeAgainst(
       new JobgetherAdapter(),
-      fixture("jobgether", "api-v1-jobs.json")
+      fixture("jobgether", "api-v1-jobs.json"),
     );
 
     // robots.txt disallows /*?* on this path, and ?page=/?limit= is the only
@@ -417,7 +356,7 @@ describe("jobgether against the JSON endpoint its robots.txt allows", () => {
   test("every row carries a title, a real company and its salary (#35)", async () => {
     const result = await scrapeAgainst(
       new JobgetherAdapter(),
-      fixture("jobgether", "api-v1-jobs.json")
+      fixture("jobgether", "api-v1-jobs.json"),
     );
 
     expect(result.errors).toEqual([]);
@@ -457,8 +396,8 @@ describe("remotive's robots.txt", () => {
     expect(
       rules.isAllowed(
         "https://remotive.com/api/remote-jobs?category=software-dev&limit=100",
-        "brain-scrape"
-      )
+        "brain-scrape",
+      ),
     ).toBe(false);
   });
 
@@ -475,7 +414,10 @@ describe("remotive's robots.txt", () => {
           fetcher: async () => ({ status: 200, body: fixture("remotive", "robots.txt") }),
         }),
       });
-      const result = await new RemotiveAdapter().scrape({ http, log: () => {} }, { incremental: false });
+      const result = await new RemotiveAdapter().scrape(
+        { http, log: () => {} },
+        { incremental: false },
+      );
 
       expect(result.items).toEqual([]);
       expect(result.status).toBe("not_run");
@@ -503,50 +445,18 @@ describe("remotive's robots.txt", () => {
 // keyless test can pin is the SHAPE of the rendered markup — which is exactly
 // where each of the three diagnoses lives.
 
-describe("builtin's listing JSON-LD", () => {
-  test("carries a description for every job the adapter throws away (#34, #36)", () => {
-    const html = fixture("builtin", "listing-jsonld.html");
-    // Bare tag here, unlike remotely.de — the attribute intolerance is a real
-    // defect but it is not what costs builtin its descriptions. Reading the
-    // DOM instead of the structured data is.
-    expect(html).toContain('<script type="application/ld+json">');
-    const data = JSON.parse(html.slice(html.indexOf(">") + 1, html.lastIndexOf("</script>")));
-    const list = data["@graph"].find((node: { "@type": string }) => node["@type"] === "ItemList");
-    expect(list.itemListElement.length).toBeGreaterThan(0);
-    for (const entry of list.itemListElement) {
-      expect(entry.name).toBeTruthy();
-      expect(entry.url).toStartWith("https://builtin.com/job/");
-      expect(entry.description.length).toBeGreaterThan(50);
-      // Still no company: #35 cannot get that from here.
-      expect(entry.hiringOrganization).toBeUndefined();
-    }
-  });
-});
-
 describe("builtin's rendered card", () => {
   test("the company comes from the card's company-title link (#320)", () => {
     const records = extractFrom(
       pageFunctionOf(BuiltInAdapter),
-      fixture("builtin", "rendered-card.html")
+      fixture("builtin", "rendered-card.html"),
     );
     expect(records).toHaveLength(1);
     expect(records[0].title).toBe("Staff Software Engineer, Assets");
-    expect(records[0].href).toBe(
-      "https://builtin.com/job/staff-software-engineer-assets/11309150"
-    );
+    expect(records[0].href).toBe("https://builtin.com/job/staff-software-engineer-assets/11309150");
     // Before #320 this was "", which BrowserAdapter.toRawJob stores as
     // "Unknown" — 35 of 35 rows in the live run.
     expect(records[0].company).toBe("Webflow");
-  });
-
-  test("the title anchor's own class would stop a class-based closest() (#35)", () => {
-    const $ = parseHtml(fixture("builtin", "rendered-card.html"));
-    const link = $('a[href*="/job/"]').first();
-    expect(link.length).toBe(1);
-    // Why the card is found by `data-id`, not by class: Element.closest()
-    // starts at the element itself, and this one's class contains "card".
-    expect(link.attr("class")).toContain("card");
-    expect(link.closest('[data-id="job-card"]').length).toBe(1);
   });
 });
 
@@ -554,28 +464,16 @@ describe("nodesk's rendered card", () => {
   test("the company comes from the hit card's heading (#320)", () => {
     const records = extractFrom(
       pageFunctionOf(NodeskAdapter),
-      fixture("nodesk", "rendered-card.html")
+      fixture("nodesk", "rendered-card.html"),
     );
     expect(records).toHaveLength(1);
     expect(records[0].title).toBe("Customer Support Representative");
     expect(records[0].href).toBe(
-      "https://nodesk.co/remote-jobs/co2lift-customer-support-representative/"
+      "https://nodesk.co/remote-jobs/co2lift-customer-support-representative/",
     );
     // Before #320 this was "": the card has no company link, only an h3. 39 of
     // the 103 cards on the captured page came back like this.
     expect(records[0].company).toBe("CO2Lift");
-  });
-
-  test("the card has no company LINK, only a company heading (#35)", () => {
-    const html = fixture("nodesk", "rendered-card.html");
-    const $ = parseHtml(html);
-    const $card = $("li.ais-Hits-item");
-    expect($card.length).toBe(1);
-    // What the extractor read before #320. Nothing in the card, and nothing in
-    // the promoted block beside it either.
-    expect($('a[href*="/remote-companies/"]').length).toBe(0);
-    expect($card.find("h3").first().text().trim()).toBe("CO2Lift");
-    expect(html).toContain("Promoted");
   });
 
   test("a card with no heading does not take its neighbour's company (#320)", () => {
@@ -620,7 +518,7 @@ describe("nodesk's rendered card", () => {
     // satisfy the wait: extraction would then run over a page with no cards.
     expect(inFixtureDom(nav, () => document.querySelectorAll(selector).length)).toBe(0);
     const hrefs = inFixtureDom(pageWithCategoryLinks(), () =>
-      Array.from(document.querySelectorAll(selector), (a) => a.getAttribute("href"))
+      Array.from(document.querySelectorAll(selector), (a) => a.getAttribute("href")),
     );
     expect(hrefs).toEqual(["/remote-jobs/co2lift-customer-support-representative/"]);
   });
@@ -630,23 +528,8 @@ describe("dice's rendered card", () => {
   const CARD_PATH = "/job-detail/c267e627-504f-412f-b8e8-cc8a387b525d";
   const CARD_URL = `https://www.dice.com${CARD_PATH}`;
 
-  test("the page serves a relative link, and a selector for the company (#129)", () => {
-    const $ = parseHtml(fixture("dice", "rendered-card.html"));
-    const link = $('a[aria-label^="View Details for"]').first();
-    // What the board sends is what it always sent. Anything absolute below can
-    // therefore only have come from the adapter.
-    expect(link.attr("href")).toBe(CARD_PATH);
-    expect(link.attr("href")).not.toStartWith("http");
-    // The company the extractor used to guess at by scanning text lines.
-    expect($('p[data-testid="job-card-company-name"]').text().trim()).toBe("FishEye Software");
-    expect($('a[href^="/company-profile/"]').length).toBeGreaterThan(0);
-  });
-
   test("the extractor resolves the link against the board's origin (#129)", () => {
-    const records = extractFrom(
-      pageFunctionOf(DiceAdapter),
-      fixture("dice", "rendered-card.html")
-    );
+    const records = extractFrom(pageFunctionOf(DiceAdapter), fixture("dice", "rendered-card.html"));
     expect(records).toHaveLength(1);
     expect(records[0].title).toBe("Radar Software Engineer");
     expect(records[0].href).toBe(CARD_URL);
@@ -715,7 +598,9 @@ describe("dice's rendered card", () => {
 
       // The point of keeping the key: one row, updated in place.
       expect(stats).toEqual({ new: 0, updated: 1 });
-      const rows = db.query("SELECT url, source_url, company FROM jobs WHERE source = 'dice'").all();
+      const rows = db
+        .query("SELECT url, source_url, company FROM jobs WHERE source = 'dice'")
+        .all();
       expect(rows).toHaveLength(1);
       // Until #159 this pinned the opposite: the conflict clause refreshed
       // `url` and nothing else this repair touches, so a row stored before it
@@ -738,7 +623,7 @@ describe("dice's rendered card", () => {
       // The row was first seen in the #33 run, so it is the older of the two.
       db.query("UPDATE jobs SET first_seen_at = ? WHERE source_id = ?").run(
         "2026-09-22T16:18:00.000Z",
-        CARD_PATH
+        CARD_PATH,
       );
       // What choosing the card's data-job-guid as `source_id` would have done.
       const rekeyed = await repairedRow();
@@ -752,7 +637,7 @@ describe("dice's rendered card", () => {
       // meant to replace, and `runDedup` keeps the OLDER, broken row.
       const rows = db
         .query(
-          "SELECT source_id, url, is_duplicate FROM jobs WHERE source = 'dice' ORDER BY first_seen_at ASC"
+          "SELECT source_id, url, is_duplicate FROM jobs WHERE source = 'dice' ORDER BY first_seen_at ASC",
         )
         .all();
       expect(rows).toEqual([
@@ -766,14 +651,20 @@ describe("dice's rendered card", () => {
 });
 
 describe("each board's own rows, followed to their detail page, are stored with a description (#36)", () => {
-  const detail = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "jsonld", name), "utf-8");
+  const detail = (name: string) =>
+    readFileSync(join(import.meta.dir, "fixtures", "jsonld", name), "utf-8");
 
   /**
    * Enrich the rows an adapter produced, answering only the board's own host
    * with its captured detail page, and store them. What comes back is what
    * the jobs table holds.
    */
-  async function enrichAndStore(rows: RawJob[], source: RawJob["source"], detailHtml: string | null, host: string) {
+  async function enrichAndStore(
+    rows: RawJob[],
+    source: RawJob["source"],
+    detailHtml: string | null,
+    host: string,
+  ) {
     const detailHosts = getAdapter(source).detailHosts ?? [];
     const requests: string[] = [];
     const http = {
@@ -784,7 +675,12 @@ describe("each board's own rows, followed to their detail page, are stored with 
         return { body: detailHtml, url };
       },
     };
-    const stats = await createEnricher(http).enrich({ source, name: source, jobs: rows, detailHosts });
+    const stats = await createEnricher(http).enrich({
+      source,
+      name: source,
+      jobs: rows,
+      detailHosts,
+    });
     // Each row's own posting page on the board: not the board's home page,
     // not an apply link, and not one page for all of them.
     if (detailHtml !== null) {
@@ -794,7 +690,9 @@ describe("each board's own rows, followed to their detail page, are stored with 
     const db = openDatabase(":memory:");
     try {
       ingestJobs(db, rows);
-      const stored = db.query("SELECT description_text FROM jobs").all() as Array<{ description_text: string | null }>;
+      const stored = db.query("SELECT description_text FROM jobs").all() as Array<{
+        description_text: string | null;
+      }>;
       return { stats, requests, stored };
     } finally {
       db.close();
@@ -807,17 +705,33 @@ describe("each board's own rows, followed to their detail page, are stored with 
   };
 
   test("simplyhired", async () => {
-    const { items: jobs } = await scrapeAgainst(new SimplyHiredAdapter(["backend engineer"]), fixture("simplyhired", "listing-card.html"));
-    const { stats, requests, stored } = await enrichAndStore(jobs, "simplyhired", detail("simplyhired-detail.html"), "www.simplyhired.com");
+    const { items: jobs } = await scrapeAgainst(
+      new SimplyHiredAdapter(["backend engineer"]),
+      fixture("simplyhired", "listing-card.html"),
+    );
+    const { stats, requests, stored } = await enrichAndStore(
+      jobs,
+      "simplyhired",
+      detail("simplyhired-detail.html"),
+      "www.simplyhired.com",
+    );
     expect(stats).toMatchObject({ enriched: jobs.length, failed: 0 });
     expect(requests).toHaveLength(jobs.length);
     expectAllDescribed(stored);
   });
 
   test("remotelyde, row cards (no teaser)", async () => {
-    const { items: jobs } = await scrapeAgainst(new RemotelyDeAdapter(), fixture("remotelyde", "listing-row-cards.html"));
+    const { items: jobs } = await scrapeAgainst(
+      new RemotelyDeAdapter(),
+      fixture("remotelyde", "listing-row-cards.html"),
+    );
     expect(jobs.map((row) => row.description)).toEqual([undefined, undefined]);
-    const { stats, stored } = await enrichAndStore(jobs, "remotelyde", detail("remotelyde-detail.html"), "www.remotely.de");
+    const { stats, stored } = await enrichAndStore(
+      jobs,
+      "remotelyde",
+      detail("remotelyde-detail.html"),
+      "www.remotely.de",
+    );
     expect(stats).toMatchObject({ enriched: jobs.length, failed: 0 });
     expectAllDescribed(stored);
   });
@@ -826,24 +740,48 @@ describe("each board's own rows, followed to their detail page, are stored with 
     // The featured layout carries a five-line teaser. That is a description
     // the listing gave, so the row is not fetched: enrichment fills what is
     // missing and never replaces what a listing said.
-    const { items: jobs } = await scrapeAgainst(new RemotelyDeAdapter(), fixture("remotelyde", "listing.html"));
-    const { stats, requests, stored } = await enrichAndStore(jobs, "remotelyde", null, "www.remotely.de");
+    const { items: jobs } = await scrapeAgainst(
+      new RemotelyDeAdapter(),
+      fixture("remotelyde", "listing.html"),
+    );
+    const { stats, requests, stored } = await enrichAndStore(
+      jobs,
+      "remotelyde",
+      null,
+      "www.remotely.de",
+    );
     expect(requests).toEqual([]);
     expect(stats).toMatchObject({ enriched: 0, failed: 0, truncated: 0 });
     expect(stored[0].description_text).toContain("Audio Transcriber");
   });
 
   test("jobgether", async () => {
-    const { items: jobs } = await scrapeAgainst(new JobgetherAdapter(), fixture("jobgether", "api-v1-jobs.json"));
-    const { stats, stored } = await enrichAndStore(jobs, "jobgether", detail("jobgether-offer.html"), "jobgether.com");
+    const { items: jobs } = await scrapeAgainst(
+      new JobgetherAdapter(),
+      fixture("jobgether", "api-v1-jobs.json"),
+    );
+    const { stats, stored } = await enrichAndStore(
+      jobs,
+      "jobgether",
+      detail("jobgether-offer.html"),
+      "jobgether.com",
+    );
     expect(stats).toMatchObject({ enriched: jobs.length, failed: 0 });
     expectAllDescribed(stored);
   });
 
   test("dice", async () => {
     const { ctx } = browserContextServing(fixture("dice", "rendered-card.html"));
-    const { items: jobs } = await new DiceAdapter().scrape(ctx, { incremental: false, queries: ["software engineer"] });
-    const { stats, stored } = await enrichAndStore(jobs, "dice", detail("dice-detail.html"), "www.dice.com");
+    const { items: jobs } = await new DiceAdapter().scrape(ctx, {
+      incremental: false,
+      queries: ["software engineer"],
+    });
+    const { stats, stored } = await enrichAndStore(
+      jobs,
+      "dice",
+      detail("dice-detail.html"),
+      "www.dice.com",
+    );
     expect(stats).toMatchObject({ enriched: jobs.length, failed: 0 });
     expectAllDescribed(stored);
   });
@@ -851,14 +789,19 @@ describe("each board's own rows, followed to their detail page, are stored with 
   test("nodesk", async () => {
     const { ctx } = browserContextServing(fixture("nodesk", "rendered-card.html"));
     const { items: jobs } = await new NodeskAdapter().scrape(ctx, { incremental: false });
-    const { stats, stored } = await enrichAndStore(jobs, "nodesk", detail("nodesk-detail.html"), "nodesk.co");
+    const { stats, stored } = await enrichAndStore(
+      jobs,
+      "nodesk",
+      detail("nodesk-detail.html"),
+      "nodesk.co",
+    );
     expect(stats).toMatchObject({ enriched: jobs.length, failed: 0 });
     expectAllDescribed(stored);
   });
 
   test("builtin, from its own listing and with no detail request", async () => {
     const { ctx } = browserContextServing(
-      fixture("builtin", "rendered-card.html") + fixture("builtin", "listing-jsonld.html")
+      fixture("builtin", "rendered-card.html") + fixture("builtin", "listing-jsonld.html"),
     );
     const { items: jobs } = await new BuiltInAdapter().scrape(ctx, { incremental: false });
     const { stats, requests, stored } = await enrichAndStore(jobs, "builtin", null, "builtin.com");

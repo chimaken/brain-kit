@@ -10,9 +10,11 @@ import { join } from "path";
 import { createPrincipal } from "../src/db/principals";
 import { HTML_PREVIEW_CSP } from "../src/routes/files";
 import { createTestApp, type TestApp } from "./helpers/test-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "html-preview-fixture-secret-0123456789";
-const PAGE = "<!doctype html><title>Ithaca beacon</title><script>document.title += ' lit'</script>\n";
+const PAGE =
+  "<!doctype html><title>Ithaca beacon</title><script>document.title += ' lit'</script>\n";
 const EXPECTED_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-ancestors 'self'";
 
@@ -24,7 +26,11 @@ beforeAll(async () => {
   outside = mkdtempSync(join(tmpdir(), "brain-ui-html-outside-"));
   writeFileSync(join(outside, "suitors.html"), "<p>outside the brain</p>");
   app = await createTestApp({
-    env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: SECRET },
+    env: {
+      AUTH_MODE: "password",
+      BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash",
+      COOKIE_SECRET: SECRET,
+    },
     prepare: (brain) => {
       mkdirSync(join(brain, "voyage"), { recursive: true });
       writeFileSync(join(brain, "voyage", "beacon.html"), PAGE);
@@ -35,7 +41,9 @@ beforeAll(async () => {
       symlinkSync(join(outside, "suitors.html"), join(brain, "voyage", "escape.html"));
     },
   });
-  const principal = createPrincipal(app.app.db, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 });
+  const principal = seedServingDb(app.app.db, (seeding) =>
+    createPrincipal(seeding, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 }),
+  );
   cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
 });
 
@@ -46,7 +54,8 @@ afterAll(async () => {
 
 const authed = (path: string, init: RequestInit = {}) =>
   app.fetch(path, { ...init, headers: { cookie, host: "localhost", ...(init.headers ?? {}) } });
-const preview = (path: string, init?: RequestInit) => authed(`/api/files/html?path=${encodeURIComponent(path)}`, init);
+const preview = (path: string, init?: RequestInit) =>
+  authed(`/api/files/html?path=${encodeURIComponent(path)}`, init);
 
 describe("GET /api/files/html", () => {
   test("serves the file under the sandboxing policy, framable by the app alone", async () => {
@@ -66,7 +75,11 @@ describe("GET /api/files/html", () => {
   test("the policy grants no popups, same origin, forms, downloads or top navigation", async () => {
     const response = await preview("voyage/beacon.html");
     expect(response.status).toBe(200);
-    const sandbox = response.headers.get("content-security-policy")!.split(";")[0]!.trim().split(/\s+/);
+    const sandbox = response.headers
+      .get("content-security-policy")!
+      .split(";")[0]!
+      .trim()
+      .split(/\s+/);
     expect(sandbox).toEqual(["sandbox", "allow-scripts"]);
   });
 
@@ -104,7 +117,12 @@ describe("GET /api/files/html", () => {
   });
 
   test("refuses paths outside the brain root", async () => {
-    for (const path of ["../outside.html", "/etc/hosts.html", "voyage/escape.html", "voyage\\..\\x.html"]) {
+    for (const path of [
+      "../outside.html",
+      "/etc/hosts.html",
+      "voyage/escape.html",
+      "voyage\\..\\x.html",
+    ]) {
       const response = await preview(path);
       expect({ path, status: response.status }).toEqual({ path, status: 400 });
       expect(await response.json()).toEqual({ error: "invalid_path" });
@@ -130,7 +148,7 @@ describe("GET /api/files/html", () => {
     const raw = await authed("/api/files/content?path=voyage/beacon.html&raw=1");
     expect(raw.status).toBe(200);
     expect(raw.headers.get("content-security-policy")).toBe(
-      "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'"
+      "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'none'",
     );
     expect(raw.headers.get("x-frame-options")).toBe("DENY");
   });

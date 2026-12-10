@@ -56,9 +56,23 @@ const InsideExpiredLink = createContext(false);
  * only open an error. It keeps the link role, marked unavailable, so a screen
  * reader still meets it as the link it was, named with the label.
  */
-function ExpiredFileLink({ path, children, style }: { path: string; children?: React.ReactNode; style?: React.CSSProperties }) {
+function ExpiredFileLink({
+  path,
+  children,
+  style,
+}: {
+  path: string;
+  children?: React.ReactNode;
+  style?: React.CSSProperties;
+}) {
   return (
-    <span role="link" aria-disabled="true" className="brain-file-link--expired" style={style} title="This file is no longer available.">
+    <span
+      role="link"
+      aria-disabled="true"
+      className="brain-file-link--expired"
+      style={style}
+      title="This file is no longer available."
+    >
       <span className="brain-file-link-words">
         <InsideExpiredLink.Provider value={true}>{children ?? path}</InsideExpiredLink.Provider>
       </span>
@@ -76,7 +90,12 @@ function ExpiredFileLink({ path, children, style }: { path: string; children?: R
 function ExpiredImage({ alt }: { alt?: string }) {
   const words = alt?.trim();
   return (
-    <span role="img" aria-label={`${words || "Image"}, expired`} className="brain-expired-image" title="This image is no longer available.">
+    <span
+      role="img"
+      aria-label={`${words || "Image"}, expired`}
+      className="brain-expired-image"
+      title="This image is no longer available."
+    >
       <ImageOff aria-hidden="true" className="brain-expired-image-icon" />
       {words ? <span className="brain-expired-image-alt">{words}</span> : null}
       <span className="brain-expired-label">expired</span>
@@ -89,7 +108,12 @@ function ExpiredImage({ alt }: { alt?: string }) {
  * file is gone it becomes `ExpiredImage`. A failure for any other reason, and
  * every image outside scratch, keeps the browser's own broken image.
  */
-export function MarkdownImage({ src, alt, imgProps, root }: {
+export function MarkdownImage({
+  src,
+  alt,
+  imgProps,
+  root,
+}: {
   src: string;
   alt?: string;
   imgProps?: Omit<React.ComponentPropsWithoutRef<"img">, "src" | "alt" | "className">;
@@ -106,7 +130,16 @@ export function MarkdownImage({ src, alt, imgProps, root }: {
     if (scratch) void check(scratch, { revalidate: true });
   };
   if (inert) {
-    return <img {...imgProps} src={repoImageSrc(src, root)} alt={alt ?? ""} loading="lazy" onError={onError} className="my-2 max-w-full rounded" />;
+    return (
+      <img
+        {...imgProps}
+        src={repoImageSrc(src, root)}
+        alt={alt ?? ""}
+        loading="lazy"
+        onError={onError}
+        className="my-2 max-w-full rounded"
+      />
+    );
   }
   return (
     <ZoomableImage
@@ -123,12 +156,25 @@ export function MarkdownImage({ src, alt, imgProps, root }: {
 }
 
 /** Click target for a repo-relative file reference. Opens the file panel + viewer. */
-export function FileLink({ path, children, style }: { path: string; children?: React.ReactNode; style?: React.CSSProperties }) {
+export function FileLink({
+  path,
+  children,
+  style,
+}: {
+  path: string;
+  children?: React.ReactNode;
+  style?: React.CSSProperties;
+}) {
   const root = useBrainUiRoot();
   const openFile = useFileStore((s) => s.openFile);
   const setFilePanelOpen = useUIStore((s) => s.setFilePanelOpen);
   const expired = useScratchExpired(path);
-  if (expired) return <ExpiredFileLink path={path} style={style}>{children}</ExpiredFileLink>;
+  if (expired)
+    return (
+      <ExpiredFileLink path={path} style={style}>
+        {children}
+      </ExpiredFileLink>
+    );
   return (
     <a
       href={`#/files/${path}`}
@@ -153,10 +199,7 @@ export function FileLink({ path, children, style }: { path: string; children?: R
  * slugs are looked up by basename. An `#anchor` suffix is stripped before
  * lookup.
  */
-function resolveWikilinkTarget(
-  raw: string,
-  slugMap: Record<string, string>
-): string | null {
+function resolveWikilinkTarget(raw: string, slugMap: Record<string, string>): string | null {
   const hashIdx = raw.indexOf("#");
   const noAnchor = hashIdx >= 0 ? raw.slice(0, hashIdx).trim() : raw.trim();
   if (!noAnchor) return null;
@@ -168,13 +211,7 @@ function resolveWikilinkTarget(
 }
 
 /** Click target for `[[slug]]` / `[[slug|Label]]`. */
-export function WikiLink({
-  target,
-  label,
-}: {
-  target: string;
-  label?: string;
-}) {
+export function WikiLink({ target, label }: { target: string; label?: string }) {
   const root = useBrainUiRoot();
   const slugMap = useFileStore((s) => s.wikilinkMap);
   const loaded = useFileStore((s) => s.wikilinkLoaded);
@@ -326,18 +363,16 @@ export function renderBarePathsInText(text: string): React.ReactNode[] {
       nodes.push(
         <FileLink key={`p${key++}`} path={m.path}>
           {text.slice(m.start, m.end)}
-        </FileLink>
+        </FileLink>,
       );
     } else if (m.kind === "dir" && m.path) {
       nodes.push(
         <DirLink key={`p${key++}`} path={m.path.replace(/\/+$/, "")}>
           {text.slice(m.start, m.end)}
-        </DirLink>
+        </DirLink>,
       );
     } else if (m.kind === "wikilink" && m.target) {
-      nodes.push(
-        <WikiLink key={`p${key++}`} target={m.target} label={m.label} />
-      );
+      nodes.push(<WikiLink key={`p${key++}`} target={m.target} label={m.label} />);
     }
     last = m.end;
   }
@@ -358,11 +393,30 @@ export function linkifyPaths(text: string): React.ReactNode {
 }
 
 /** Shared concrete navigation for bundled diagram nodes and Markdown links. */
-export function useWikiLinkNavigation(): { resolve(target: string): string | null; open(target: string, opener: HTMLElement | SVGElement, keyboard: boolean): boolean } {
- const root = useBrainUiRoot();
- const map = useFileStore(s => s.wikilinkMap);
- const openFile = useFileStore(s => s.openFile);
- const setFilePanelOpen = useUIStore(s => s.setFilePanelOpen);
- const resolve = (raw: string) => resolveWikilinkTarget(raw.replace(/^\[\[|\]\]$/g, "").split("|")[0]!, map);
- return { resolve, open(target, opener, keyboard) { const path = resolve(target); if (!path) return false; const returnTarget = opener instanceof HTMLElement ? opener : opener.closest<HTMLElement>("figure"); if(returnTarget){if(!returnTarget.hasAttribute("tabindex"))returnTarget.tabIndex=-1;rememberFileEntry(root,returnTarget,keyboard);} setFilePanelOpen(true); void openFile(path); return true; } };
+export function useWikiLinkNavigation(): {
+  resolve(target: string): string | null;
+  open(target: string, opener: HTMLElement | SVGElement, keyboard: boolean): boolean;
+} {
+  const root = useBrainUiRoot();
+  const map = useFileStore((s) => s.wikilinkMap);
+  const openFile = useFileStore((s) => s.openFile);
+  const setFilePanelOpen = useUIStore((s) => s.setFilePanelOpen);
+  const resolve = (raw: string) =>
+    resolveWikilinkTarget(raw.replace(/^\[\[|\]\]$/g, "").split("|")[0]!, map);
+  return {
+    resolve,
+    open(target, opener, keyboard) {
+      const path = resolve(target);
+      if (!path) return false;
+      const returnTarget =
+        opener instanceof HTMLElement ? opener : opener.closest<HTMLElement>("figure");
+      if (returnTarget) {
+        if (!returnTarget.hasAttribute("tabindex")) returnTarget.tabIndex = -1;
+        rememberFileEntry(root, returnTarget, keyboard);
+      }
+      setFilePanelOpen(true);
+      void openFile(path);
+      return true;
+    },
+  };
 }

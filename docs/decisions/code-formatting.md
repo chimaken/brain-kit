@@ -16,7 +16,7 @@ to read accurately.
 A mechanical reformat carries three concrete repository costs:
 
 1. **Documentation citations.** Reformatting shifts line numbers in cited files,
-   which `bun scripts/check-citations.ts` and `experiments/decision-citations.test.ts`
+   which `bun scripts/checks/check-citations.ts` and `experiments/decision-citations.test.ts`
    verify at release.
 2. **Merge conflict churn.** Reformatting the entire repository in one PR
    conflicts with open PRs and stacked branches across unrelated packages.
@@ -26,7 +26,7 @@ A mechanical reformat carries three concrete repository costs:
 ## Decision
 
 Adopt **`oxfmt`** via a **staged directory rollout (Option B)** enforced by
-`scripts/check-oxfmt.ts` (`OXFMT_SCOPE`, `scripts/check-oxfmt.ts`), wired
+`scripts/checks/check-oxfmt.ts` (`OXFMT_SCOPE`, `scripts/checks/check-oxfmt.ts`), wired
 into `bun run lint` (`LINTS`, `scripts/lint.ts`):
 
 - **Configuration (`.oxfmtrc.json`).** Explicit `oxfmt` defaults (`printWidth:
@@ -40,12 +40,12 @@ into `bun run lint` (`LINTS`, `scripts/lint.ts`):
   `packages/ui-server/src/brain/`, and `packages/ui-sdk/src/server/`. Expand
   to remaining workspaces in subsequent staged PRs until repo-wide coverage is
   complete.
-- **Tree-derived gate.** Like `scripts/check-oxlint.ts`, the gate reads its
-  candidate files from `listTree` (`oxfmtFiles`, `scripts/check-oxfmt.ts`)
+- **Tree-derived gate.** Like `scripts/checks/check-oxlint.ts`, the gate reads its
+  candidate files from `listTree` (`oxfmtFiles`, `scripts/checks/check-oxfmt.ts`)
   rather than the formatter's own directory walk, invokes the pinned workspace
   binary via `bun x oxfmt --config <root>/.oxfmtrc.json --disable-nested-config`
   in bounded argument batches, and refuses an empty scope rather than passing
-  silently (`runOxfmt`, `scripts/check-oxfmt.ts`).
+  silently (`runOxfmt`, `scripts/checks/check-oxfmt.ts`).
 - **Two-pass write convergence.** On `oxfmt@0.81.0`, four densely packed Stage 1
   files (`packages/ui-sdk/src/server/backend.ts`,
   `packages/ui-server/src/brain/compute-host.ts`,

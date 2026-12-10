@@ -1,5 +1,5 @@
 import { AgentPolicyGroup } from "./agent-policy-group.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PrincipalSummary } from "../../lib/api-client.js";
 import { useBrainApi, useBrainUiRoot } from "../../root-context.js";
 import { formatRelativeTime } from "../../lib/format-time.js";
@@ -25,7 +25,7 @@ export function DevicesAgentsTab({ active }: { active: boolean }) {
   const lifetime = useRef(0);
   const request = useRef(0);
   const [principals, setPrincipals] = useState<PrincipalSummary[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(active);
   const [enabled, setEnabled] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,57 +33,69 @@ export function DevicesAgentsTab({ active }: { active: boolean }) {
   const [ttlDays, setTtlDays] = useState(7);
   const busy = usePrincipalStore((state) => state.mintPending);
   const mintError = usePrincipalStore((state) => state.mintError);
-  const oneTimeCredential = usePrincipalStore(
-    (state) => state.oneTimeCredential
-  );
+  const oneTimeCredential = usePrincipalStore((state) => state.oneTimeCredential);
   const mintAgent = usePrincipalStore((state) => state.mintAgent);
 
-  const refresh = useCallback(async () => {
-    const generation = lifetime.current;
-    const token = ++request.current;
-    const current = () => generation === lifetime.current && token === request.current;
-    setLoading(true);
-    setLoadFailed(false);
-    setError(null);
-    try {
-      const data = await api.principals();
-      if (!current()) return;
-      setPrincipals(data.principals);
-      setEnabled(true);
-    } catch (err) {
-      if (!current()) return;
-      setPrincipals([]);
-      if (err instanceof Error && err.message === NOT_ENABLED) {
-        setEnabled(false);
-      } else {
-        setEnabled(true);
-        setLoadFailed(true);
-        setError(err instanceof Error ? err.message : "Could not load devices and agents");
-      }
-    } finally {
-      if (current()) setLoading(false);
-    }
-  }, [api]);
-
-  useEffect(() => {
-    lifetime.current++;
+  const [reloadCount, setReloadCount] = useState(0);
+  const [scope, setScope] = useState({ active, api });
+  if (scope.active !== active || scope.api !== api) {
+    setScope({ active, api });
     setPrincipals([]);
-    setLoading(false);
+    setLoading(active);
     setEnabled(true);
     setLoadFailed(false);
     setError(null);
     setLabel("");
     setTtlDays(7);
-    if (active) void refresh();
-    const invalidate = () => { lifetime.current++; };
-    return invalidate;
-  }, [active, refresh]);
+  }
+  const [prevCredential, setPrevCredential] = useState(oneTimeCredential);
+  if (prevCredential !== oneTimeCredential) {
+    setPrevCredential(oneTimeCredential);
+    if (oneTimeCredential) {
+      setLabel("");
+      if (active) {
+        setLoadFailed(false);
+        setError(null);
+        setReloadCount((n) => n + 1);
+      }
+    }
+  }
 
   useEffect(() => {
-    if (!oneTimeCredential) return;
-    setLabel("");
-    if (active) void refresh();
-  }, [active, oneTimeCredential, refresh]);
+    lifetime.current++;
+    const invalidate = () => {
+      lifetime.current++;
+    };
+    return invalidate;
+  }, [active, api]);
+
+  useEffect(() => {
+    if (!active) return;
+    const generation = lifetime.current;
+    const token = ++request.current;
+    const current = () => generation === lifetime.current && token === request.current;
+    void api
+      .principals()
+      .then((data) => {
+        if (!current()) return;
+        setPrincipals(data.principals);
+        setEnabled(true);
+      })
+      .catch((err: unknown) => {
+        if (!current()) return;
+        setPrincipals([]);
+        if (err instanceof Error && err.message === NOT_ENABLED) {
+          setEnabled(false);
+        } else {
+          setEnabled(true);
+          setLoadFailed(true);
+          setError(err instanceof Error ? err.message : "Could not load devices and agents");
+        }
+      })
+      .finally(() => {
+        if (current()) setLoading(false);
+      });
+  }, [active, api, reloadCount]);
 
   function onMint() {
     const trimmed = label.trim();
@@ -141,6 +153,8 @@ export function DevicesAgentsTab({ active }: { active: boolean }) {
         const principal = principals.find((row) => row.id === id);
         if (principal) void onRevoke(principal);
       }}
-    ><AgentPolicyGroup active={active} /></PrincipalList>
+    >
+      <AgentPolicyGroup active={active} />
+    </PrincipalList>
   );
 }

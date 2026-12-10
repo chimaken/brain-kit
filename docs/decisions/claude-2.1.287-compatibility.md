@@ -128,7 +128,7 @@ The explicit ask lives in
 and is registered under enforcement in
 (`...(enforced ?`, `packages/ui-backend-claude/src/permission-hooks.ts`).
 
-`scripts/measure-claude-enforcement.ts` runs `createClaudeBackend().startTurn()`
+`scripts/measure/measure-claude-enforcement.ts` runs `createClaudeBackend().startTurn()`
 and forwards to the SDK resolved from that backend. Its query wrapper only
 records the production hooks, callback outputs and actual CLI stream; it
 preserves registration order, matchers, inputs and outputs. No replacement
@@ -196,9 +196,9 @@ this measurement because the tested enforcement property held.
 In each isolated environment, run:
 
 ```sh
-unshare --user --map-root-user --net sh -c 'ip link set lo up && bun scripts/measure-claude-runtime.ts --observations --out raw.json'
-unshare --user --map-root-user --net sh -c 'ip link set lo up && bun scripts/measure-claude-enforcement.ts --out production.json'
-unshare --user --map-root-user --net sh -c 'ip link set lo up && bun scripts/measure-claude-runtime.ts --permission-mode default --only classifier-not-a-bypass,permissions-allow-not-a-bypass,rewrite-without-decision --observations --out default-control.json'
+unshare --user --map-root-user --net sh -c 'ip link set lo up && bun scripts/measure/measure-claude-runtime.ts --observations --out raw.json'
+unshare --user --map-root-user --net sh -c 'ip link set lo up && bun scripts/measure/measure-claude-enforcement.ts --out production.json'
+unshare --user --map-root-user --net sh -c 'ip link set lo up && bun scripts/measure/measure-claude-runtime.ts --permission-mode default --only classifier-not-a-bypass,permissions-allow-not-a-bypass,rewrite-without-decision --observations --out default-control.json'
 ```
 
 Use a separate source/dependency copy for the candidate, preserving the original

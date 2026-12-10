@@ -7,10 +7,16 @@ import { resolve } from "node:path";
 export const mermaidMedia: BrowserCommand<["screen" | "print"]> = async (ctx, media) => {
   await ctx.page.emulateMedia({ media });
 };
-export const mermaidOutput: BrowserCommand<[string], { png: string; pdfBytes: number; requests: string[] }> = async (ctx, html) => {
+export const mermaidOutput: BrowserCommand<
+  [string],
+  { png: string; pdfBytes: number; requests: string[] }
+> = async (ctx, html) => {
   const page = await ctx.context.newPage();
   const requests: string[] = [];
-  await page.route("**/*", route => { requests.push(route.request().url()); return route.abort(); });
+  await page.route("**/*", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
   try {
     await page.setViewportSize({ width: 800, height: 600 });
     await page.setContent(`<html><body style="margin:0;background:white">${html}</body></html>`);
@@ -23,17 +29,27 @@ export const mermaidOutput: BrowserCommand<[string], { png: string; pdfBytes: nu
     await writeFile(resolve(directory, "print.pdf"), pdf);
     await writeFile(resolve(directory, "print.html"), html);
     return { png: png.toString("base64"), pdfBytes: pdf.length, requests };
-  } finally { await page.close(); }
+  } finally {
+    await page.close();
+  }
 };
-export const mermaidScreenComparison: BrowserCommand<[string, string, string], boolean> = async (ctx, theme, before, after) => {
+export const mermaidScreenComparison: BrowserCommand<[string, string, string], boolean> = async (
+  ctx,
+  theme,
+  before,
+  after,
+) => {
   const page = await ctx.context.newPage();
-  await page.route("**/*", route => route.abort());
+  await page.route("**/*", (route) => route.abort());
   try {
     await page.setViewportSize({ width: 800, height: 600 });
     const captures: Buffer[] = [];
     const directory = resolve("../../tmp/mermaid-renderer-proof");
     await mkdir(directory, { recursive: true });
-    for (const [name, html] of [["before", before], ["after", after]]) {
+    for (const [name, html] of [
+      ["before", before],
+      ["after", after],
+    ]) {
       await page.setContent(`<html><body style="margin:0">${html}</body></html>`);
       await page.evaluate(() => document.fonts.ready);
       const capture = await page.screenshot();
@@ -41,7 +57,9 @@ export const mermaidScreenComparison: BrowserCommand<[string, string, string], b
       captures.push(capture);
     }
     return captures[0]!.equals(captures[1]!);
-  } finally { await page.close(); }
+  } finally {
+    await page.close();
+  }
 };
 declare module "vitest/browser" {
   interface BrowserCommands {

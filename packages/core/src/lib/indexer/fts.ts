@@ -30,9 +30,12 @@ export function planFtsTokenizer(run: IndexRun): boolean {
   if (built === wanted) return false;
   run.ftsRebuilt = true;
   // A new index was simply built for the language; only a real switch is news.
-  const indexed = (run.db.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n > 0;
+  const indexed =
+    (run.db.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n > 0;
   if (indexed) {
-    run.report(`Full-text index rebuilt for search.language "${run.taxonomy.searchLanguage}" (tokenizer ${wanted}, was ${built})`);
+    run.report(
+      `Full-text index rebuilt for search.language "${run.taxonomy.searchLanguage}" (tokenizer ${wanted}, was ${built})`,
+    );
   }
   return true;
 }
@@ -54,10 +57,17 @@ export function applyFtsTokenizer(run: IndexRun): void {
     // document this run cannot read keeps exactly what it had (its aliases,
     // its tags in their order), and the rows the run does write replace
     // their copies below. A fresh index has no table to copy.
-    const columns = built === null ? [] : (run.db.prepare("PRAGMA table_info(documents_fts)").all() as { name: string }[]).map((c) => c.name);
+    const columns =
+      built === null
+        ? []
+        : (run.db.prepare("PRAGMA table_info(documents_fts)").all() as { name: string }[]).map(
+            (c) => c.name,
+          );
     if (columns.length > 0) {
       run.db.run("DROP TABLE IF EXISTS temp.documents_fts_copy");
-      run.db.run(`CREATE TEMP TABLE documents_fts_copy AS SELECT rowid AS id, ${columns.join(", ")} FROM documents_fts`);
+      run.db.run(
+        `CREATE TEMP TABLE documents_fts_copy AS SELECT rowid AS id, ${columns.join(", ")} FROM documents_fts`,
+      );
     }
     run.db.run("DROP TABLE IF EXISTS documents_fts");
     run.db.run(`CREATE VIRTUAL TABLE documents_fts USING fts5(
@@ -65,9 +75,11 @@ export function applyFtsTokenizer(run: IndexRun): void {
       tokenize='${wanted}'
     )`);
     if (columns.length > 0) {
-      const kept = columns.filter((c) => ["title", "summary", "content", "tags", "aliases"].includes(c));
+      const kept = columns.filter((c) =>
+        ["title", "summary", "content", "tags", "aliases"].includes(c),
+      );
       run.db.run(
-        `INSERT INTO documents_fts(rowid, ${kept.join(", ")}) SELECT id, ${kept.join(", ")} FROM temp.documents_fts_copy`
+        `INSERT INTO documents_fts(rowid, ${kept.join(", ")}) SELECT id, ${kept.join(", ")} FROM temp.documents_fts_copy`,
       );
       run.db.run("DROP TABLE temp.documents_fts_copy");
     }

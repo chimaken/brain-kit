@@ -72,6 +72,10 @@ export interface DiscButtonProps {
 }
 
 export function DiscButton(p: DiscButtonProps) {
+  return <DiscButtonView {...p} />;
+}
+
+function DiscButtonView({ buttonRef, ...p }: DiscButtonProps) {
   const anchor = p.anchor ?? "end";
   const ink = p.tone === "ink" ? color.ink : p.tone === "amber" ? accent.amber.ink : color.inkMute;
   const box: CSSProperties = {
@@ -100,7 +104,7 @@ export function DiscButton(p: DiscButtonProps) {
   const paint: CSSProperties = { color: ink };
   return (
     <button
-      ref={p.buttonRef}
+      ref={buttonRef}
       type="button"
       className="bk-disc"
       data-tone={p.tone ?? "mute"}
@@ -116,8 +120,16 @@ export function DiscButton(p: DiscButtonProps) {
       <span className="bk-disc-paint" style={paint}>
         <span className="bk-disc-glyph">
           <Icon icon={p.icon} size={16} color={ink} />
-          {p.badge ? <span className="bk-disc-badge" aria-hidden="true">{p.badge}</span> : null}
-          {p.pip ? <span className="bk-disc-pip" aria-hidden="true"><Icon icon={p.pip} size={8} /></span> : null}
+          {p.badge ? (
+            <span className="bk-disc-badge" aria-hidden="true">
+              {p.badge}
+            </span>
+          ) : null}
+          {p.pip ? (
+            <span className="bk-disc-pip" aria-hidden="true">
+              <Icon icon={p.pip} size={8} />
+            </span>
+          ) : null}
         </span>
         {p.label ? (
           <span

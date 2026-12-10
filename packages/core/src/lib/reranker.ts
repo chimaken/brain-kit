@@ -21,7 +21,7 @@ export function isRerankMode(value: unknown): value is RerankMode {
 }
 
 /** The lifecycle-factor pass (`heuristic`); `mode` is `none` or `heuristic`. */
-export interface RerankerConfig {
+interface RerankerConfig {
   mode: "none" | "heuristic";
   /** The moment recency is measured from. Defaults to the wall clock. */
   now?: Date;
@@ -54,13 +54,6 @@ const DEFAULT_HALF_LIFE_DAYS = 365;
 const RECENCY_FLOOR = 0.7;
 const MS_PER_DAY = 86_400_000;
 
-/**
- * Get the default reranker mode based on environment.
- */
-export function getDefaultRerankerMode(): RerankMode {
-  return envRerankMode() ?? "heuristic";
-}
-
 /** BRAIN_RERANK_MODE when it names a mode, else undefined. */
 export function envRerankMode(): RerankMode | undefined {
   const envMode = resolveEnv().rerankMode;
@@ -80,7 +73,7 @@ export function halfLifeTable(taxonomy?: Taxonomy): Record<string, number> {
     Object.entries(taxonomy.types).map(([type, spec]) => [
       type,
       spec.halfLifeDays ?? spec.staleDays ?? DEFAULT_HALF_LIFE_DAYS,
-    ])
+    ]),
   );
 }
 
@@ -92,7 +85,7 @@ export function recencyFactor(
   type: string,
   updated: string | undefined,
   now: number = Date.now(),
-  halfLives: Record<string, number> = halfLifeTable()
+  halfLives: Record<string, number> = halfLifeTable(),
 ): number {
   if (!updated) return 1;
   const updatedMs = new Date(updated).getTime();
@@ -112,7 +105,7 @@ export function recencyFactor(
 function heuristicRerank(
   candidates: SearchResult[],
   now: number,
-  halfLives: Record<string, number>
+  halfLives: Record<string, number>,
 ): SearchResult[] {
   const scored = candidates.map((result) => {
     const factor =
@@ -137,7 +130,7 @@ function heuristicRerank(
 export function rerank(
   _query: string,
   candidates: SearchResult[],
-  config: RerankerConfig
+  config: RerankerConfig,
 ): SearchResult[] {
   const now = config.now?.getTime() ?? Date.now();
   if (Number.isNaN(now)) throw new Error("rerank: now must be a valid Date");
@@ -159,7 +152,9 @@ export function rerank(
  * glob characters is a directory or file prefix (`career` matches
  * `career/x.md`); anything else is a Bun.Glob matched against the whole path.
  */
-export function buildPathMatcher(patterns: readonly string[] | undefined): ((path: string) => boolean) | undefined {
+export function buildPathMatcher(
+  patterns: readonly string[] | undefined,
+): ((path: string) => boolean) | undefined {
   if (!patterns || patterns.length === 0) return undefined;
   const prefixes: string[] = [];
   const globs: Bun.Glob[] = [];
@@ -169,9 +164,7 @@ export function buildPathMatcher(patterns: readonly string[] | undefined): ((pat
     if (/[*?[\]{}]/.test(p)) globs.push(new Bun.Glob(p));
     else prefixes.push(p);
   }
-  return (path) =>
-    prefixes.some((p) => isWithin(p, path)) ||
-    globs.some((g) => g.match(path));
+  return (path) => prefixes.some((p) => isWithin(p, path)) || globs.some((g) => g.match(path));
 }
 
 export interface RerankPartition<T> {
@@ -184,7 +177,7 @@ export interface RerankPartition<T> {
 /** Split candidates into what a network reranker may see and what stays home. */
 export function partitionForRerank<T>(
   candidates: readonly T[],
-  isExcluded: ((candidate: T) => boolean) | undefined
+  isExcluded: ((candidate: T) => boolean) | undefined,
 ): RerankPartition<T> {
   const sendable: T[] = [];
   const withheld = new Map<number, T>();
@@ -199,7 +192,11 @@ export function partitionForRerank<T>(
  * Placement policy for withheld candidates: each keeps its retrieval rank, and
  * the reranked remainder fills the other positions in the reranker's order.
  */
-export function mergeWithheld<T>(ranked: readonly T[], withheld: Map<number, T>, total: number): T[] {
+export function mergeWithheld<T>(
+  ranked: readonly T[],
+  withheld: Map<number, T>,
+  total: number,
+): T[] {
   const out: T[] = new Array(total);
   for (const [i, c] of withheld) out[i] = c;
   let next = 0;
@@ -223,7 +220,7 @@ export function candidateKey(c: RerankCandidate): string {
  */
 export function assertPermutation<C extends RerankCandidate>(
   input: readonly C[],
-  output: readonly Ranked<C>[]
+  output: readonly Ranked<C>[],
 ): void {
   if (output.length !== input.length) {
     throw new Error(`reranker returned ${output.length} of ${input.length} candidates`);
@@ -234,7 +231,9 @@ export function assertPermutation<C extends RerankCandidate>(
     const key = item && typeof item === "object" ? candidateKey(item) : String(item);
     // By reference: a copy would lose whatever the caller attached to it.
     if (!given.has(item)) {
-      throw new Error(`reranker returned a candidate that is not one it was given (a copy?): ${key}`);
+      throw new Error(
+        `reranker returned a candidate that is not one it was given (a copy?): ${key}`,
+      );
     }
     if (seen.has(item)) {
       throw new Error(`reranker returned a duplicate candidate: ${key}`);

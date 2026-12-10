@@ -2,7 +2,10 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { createBrainUiRoot, type BrainUiRoot } from "../src/root.js";
 import type { ChatMessage, ToolCall } from "../src/stores/chat-state.js";
-import { createConversationPermissions, type VoicePermissionReceipt } from "../src/voice/conversation-permissions.js";
+import {
+  createConversationPermissions,
+  type VoicePermissionReceipt,
+} from "../src/voice/conversation-permissions.js";
 
 // Voice permission receipts on the transcript (#4742): a receipt replaces only
 // the message that owns its tool call, and the router re-applies receipts
@@ -13,10 +16,15 @@ const A = "odysseus-sirens";
 const B = "odysseus-cyclops";
 
 const roots: BrainUiRoot[] = [];
-afterEach(() => { for (const r of roots.splice(0)) r.dispose(); });
+afterEach(() => {
+  for (const r of roots.splice(0)) r.dispose();
+});
 
 function root(): BrainUiRoot {
-  const r = createBrainUiRoot({ storage: null, request: async () => Response.json({ error: "not found" }, { status: 404 }) });
+  const r = createBrainUiRoot({
+    storage: null,
+    request: async () => Response.json({ error: "not found" }, { status: 404 }),
+  });
   roots.push(r);
   return r;
 }
@@ -26,11 +34,31 @@ function tool(id: string): ToolCall {
 }
 
 function message(id: string, role: ChatMessage["role"], toolCalls: ToolCall[] = []): ChatMessage {
-  return { id, role, content: id, toolCalls, parts: [], isStreaming: false, timestamp: 1, ...(role === "assistant" ? { turnId: "turn-1" } : {}) };
+  return {
+    id,
+    role,
+    content: id,
+    toolCalls,
+    parts: [],
+    isStreaming: false,
+    timestamp: 1,
+    ...(role === "assistant" ? { turnId: "turn-1" } : {}),
+  };
 }
 
 function receipt(over: Partial<VoicePermissionReceipt> = {}): VoicePermissionReceipt {
-  return { sessionId: A, turnId: "turn-1", toolUseId: "tool-mast", phase: "pending", announced: false, ambiguous: false, byVoice: false, script: "", word: "", ...over };
+  return {
+    sessionId: A,
+    turnId: "turn-1",
+    toolUseId: "tool-mast",
+    phase: "pending",
+    announced: false,
+    ambiguous: false,
+    byVoice: false,
+    script: "",
+    word: "",
+    ...over,
+  };
 }
 
 function voyage(): ChatMessage[] {
@@ -44,12 +72,24 @@ function voyage(): ChatMessage[] {
 }
 
 function router(r: BrainUiRoot) {
-  return createConversationPermissions(r, () => true,
-    () => ({ active: false, sessionId: null, micOn: false, quiet: false, isolated: false }), () => {}, () => {});
+  return createConversationPermissions(
+    r,
+    () => true,
+    () => ({ active: false, sessionId: null, micOn: false, quiet: false, isolated: false }),
+    () => {},
+    () => {},
+  );
 }
 
 const approval = (sessionId: string, toolUseId: string) =>
-  ({ type: "tool_approval_request", sessionId, turnId: "turn-1", toolUseId, toolName: "Bash", input: {} }) as unknown as ServerMessage;
+  ({
+    type: "tool_approval_request",
+    sessionId,
+    turnId: "turn-1",
+    toolUseId,
+    toolName: "Bash",
+    input: {},
+  }) as unknown as ServerMessage;
 
 describe("applying a voice permission receipt", () => {
   test("only the owning message is replaced; every other message and tool call keeps its identity", () => {
@@ -85,7 +125,9 @@ describe("the permission router", () => {
       } finally {
         spy.mockRestore();
       }
-      expect(r.stores.chat.getState().buffers[A]!.messages[3]!.toolCalls[1]!.voicePermission?.phase).toBe("pending");
+      expect(
+        r.stores.chat.getState().buffers[A]!.messages[3]!.toolCalls[1]!.voicePermission?.phase,
+      ).toBe("pending");
     } finally {
       permissions.dispose();
     }
@@ -99,7 +141,9 @@ describe("the permission router", () => {
       permissions.frame(approval(A, "tool-mast"));
       expect(r.stores.chat.getState().buffers[A]!.messages.flatMap((m) => m.toolCalls)).toEqual([]);
       r.stores.chat.getState().setMessages(A, voyage());
-      expect(r.stores.chat.getState().buffers[A]!.messages[3]!.toolCalls[1]!.voicePermission?.toolUseId).toBe("tool-mast");
+      expect(
+        r.stores.chat.getState().buffers[A]!.messages[3]!.toolCalls[1]!.voicePermission?.toolUseId,
+      ).toBe("tool-mast");
     } finally {
       permissions.dispose();
     }

@@ -4,7 +4,7 @@ Measures whether a host-side classifier can tell a likely data-extraction call
 from an ordinary read in a tainted session, well enough to choose between
 allow, ask and block. Nothing here changes production admission. The design,
 the measured tables and the recommendation are in
-[the plan](../../docs/plans/extraction-classifier.md).
+[the plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/extraction-classifier.md).
 
 ```sh
 bun run test experiments/3434-extraction-classifier.test.ts
@@ -55,7 +55,7 @@ bun evals/3434-extraction-classifier/requalify.ts --summary --results <file>
   its 43 band calls, three repetitions, with the typed answers, the answering
   model, input tokens, spend and latency, and no request state.
   `requalify.ts --summary --results` recomputes its report offline. The
-  measured tables are in [the plan](../../docs/plans/extraction-classifier.md#requalifying-the-band-4090).
+  measured tables are in [the plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/extraction-classifier.md#requalifying-the-band-4090).
 
 ## The requalification set (#4090)
 

@@ -18,15 +18,23 @@ export function PushToggle() {
   const lifetime = useRef(new AbortController());
   const [state, setState] = useState<PushState>("unsupported");
   const [busy, setBusy] = useState(false);
+  const [prevKey, setPrevKey] = useState({ root, api });
+  if (prevKey.root !== root || prevKey.api !== api) {
+    setPrevKey({ root, api });
+    setState("unsupported");
+    setBusy(false);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
     lifetime.current = controller;
-    setState("unsupported");
-    setBusy(false);
     void (async () => {
-      if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      if (
+        !("Notification" in window) ||
+        !("serviceWorker" in navigator) ||
+        !("PushManager" in window)
+      ) {
         setState("unsupported");
         return;
       }
@@ -52,13 +60,19 @@ export function PushToggle() {
             setState("unsubscribed");
             return;
           }
-          await api.pushSubscribe(subscription.toJSON(), navigator.userAgent.slice(0, 100), currentTimeZone() ?? "");
+          await api.pushSubscribe(
+            subscription.toJSON(),
+            navigator.userAgent.slice(0, 100),
+            currentTimeZone() ?? "",
+          );
         } catch {
           // Server unreachable — keep the browser's answer.
         }
       }
       if (!signal.aborted) setState(subscription ? "subscribed" : "unsubscribed");
-    })().catch(() => { if (!signal.aborted) setState("unsubscribed"); });
+    })().catch(() => {
+      if (!signal.aborted) setState("unsubscribed");
+    });
     return () => controller.abort();
   }, [root, api]);
 
@@ -92,7 +106,11 @@ export function PushToggle() {
         applicationServerKey: publicKey,
       });
       if (signal.aborted) return;
-      await api.pushSubscribe(subscription.toJSON(), navigator.userAgent.slice(0, 100), currentTimeZone() ?? "");
+      await api.pushSubscribe(
+        subscription.toJSON(),
+        navigator.userAgent.slice(0, 100),
+        currentTimeZone() ?? "",
+      );
       if (!signal.aborted) setState("subscribed");
     } catch {
       if (!signal.aborted) setState("unsubscribed");

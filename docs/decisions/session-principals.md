@@ -378,7 +378,7 @@ them and association performs no upload
 Deletion is fenced against late peer-tab writers; other accounts' partitions
 are untouched. A clear failure does not veto the logout attempt, and local or
 server failure is reported afterwards without claiming complete deletion or
-successful logout (`signOut(loss`,
+successful logout (`signOut(`,
 `packages/ui-react/src/lib/local-work-flow.ts`). This preserves the
 existing meaning of Sign out everywhere on the host while applying the
 warned device-local policy.

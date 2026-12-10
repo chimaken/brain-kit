@@ -100,7 +100,10 @@ export const LongTaxonomyWraps = meta.story({
       if (label.getBoundingClientRect().height > lineHeight * 1.5) wrapped++;
 
       // Bar and figure centred on the label's FIRST line, wherever it ends.
-      const [track, value] = [label.nextElementSibling!, label.nextElementSibling!.nextElementSibling!];
+      const [track, value] = [
+        label.nextElementSibling!,
+        label.nextElementSibling!.nextElementSibling!,
+      ];
       const trackBox = track.getBoundingClientRect();
       const valueBox = value.getBoundingClientRect();
       const firstLine = top + lineHeight / 2;

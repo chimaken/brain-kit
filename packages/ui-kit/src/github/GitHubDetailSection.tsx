@@ -28,7 +28,15 @@ import { DetailSection } from "../evidence/DetailSection.js";
  * failure, empty or unavailable state is announced politely, once, through
  * one live region that changes only when the state does.
  */
-export type GitHubDetailState = "idle" | "loading" | "loaded" | "empty" | "error" | "rate-limited" | "no-credential" | "gone";
+export type GitHubDetailState =
+  | "idle"
+  | "loading"
+  | "loaded"
+  | "empty"
+  | "error"
+  | "rate-limited"
+  | "no-credential"
+  | "gone";
 
 export interface GitHubDetailSectionProps {
   state: GitHubDetailState;

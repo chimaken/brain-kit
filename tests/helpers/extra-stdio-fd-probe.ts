@@ -8,7 +8,12 @@
 import { spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync } from "node:fs";
 
-type Extra = { _handle?: { fd?: number }; resume(): void; destroyed: boolean; once(event: "close", listener: () => void): void };
+type Extra = {
+  _handle?: { fd?: number };
+  resume(): void;
+  destroyed: boolean;
+  once(event: "close", listener: () => void): void;
+};
 
 /** Runs the child in its own scope, so nothing here keeps it reachable. */
 async function launch(): Promise<number> {
@@ -18,7 +23,9 @@ async function launch(): Promise<number> {
   if (typeof fd !== "number") throw new Error("fd 3 of the child has no parent-side descriptor");
   extra.resume();
   await new Promise((resolve) => child.on("close", resolve));
-  await new Promise<void>((resolve) => (extra.destroyed ? resolve() : extra.once("close", resolve)));
+  await new Promise<void>((resolve) =>
+    extra.destroyed ? resolve() : extra.once("close", resolve),
+  );
   return fd;
 }
 

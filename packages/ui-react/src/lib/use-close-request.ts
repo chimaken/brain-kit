@@ -10,7 +10,9 @@ import { useEffect, useRef } from "react";
  */
 export function useCloseRequest(open: boolean, request: () => boolean): void {
   const latest = useRef(request);
-  latest.current = request;
+  useEffect(() => {
+    latest.current = request;
+  }, [request]);
   useEffect(() => {
     if (!open) return;
     const watch = watchCloseRequests(document, () => latest.current());

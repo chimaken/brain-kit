@@ -28,8 +28,25 @@
  * Bun and Node 22+ all provide. State belongs to the consumer; this owns the
  * socket.
  */
-import { ACTIVITY_COMPUTE_CAPABILITY, APPROVAL_UPDATES_CAPABILITY, ASK_RECEIPTS_CAPABILITY, ATTACHMENT_READS_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, IMAGE_MARKUP_CAPABILITY, NETWORK_APPROVAL_SCOPES_CAPABILITY, NETWORK_GRANTS_CAPABILITY, SESSION_SAFETY_CAPABILITY, LIVENESS_CAPABILITY, PROTOCOL_REV } from "../protocol.js";
-import type { ClientMessage, ConsumerServerMessage, UnreadableGoogleApproval } from "../protocol.js";
+import {
+  ACTIVITY_COMPUTE_CAPABILITY,
+  APPROVAL_UPDATES_CAPABILITY,
+  ASK_RECEIPTS_CAPABILITY,
+  ATTACHMENT_READS_CAPABILITY,
+  FOLLOW_UP_QUEUE_CAPABILITY,
+  IMAGE_MARKUP_CAPABILITY,
+  NETWORK_APPROVAL_SCOPES_CAPABILITY,
+  NETWORK_GRANTS_CAPABILITY,
+  SESSION_SAFETY_CAPABILITY,
+  LIVENESS_CAPABILITY,
+  PROTOCOL_REV,
+  PROTOCOL_REV_CLIENT_ECHO,
+} from "../protocol.js";
+import type {
+  ClientMessage,
+  ConsumerServerMessage,
+  UnreadableGoogleApproval,
+} from "../protocol.js";
 import { parseServerMessage } from "../schemas.js";
 import { parseUnreadableGoogleApproval } from "../schemas-definitions.js";
 
@@ -53,7 +70,7 @@ export const LIVENESS_RESPONSE_MS = 5_000;
  * wait on it forever: no probe runs on a socket that never opened, and
  * `reconnectNow()` does nothing while one is connecting.
  */
-export const CONNECT_TIMEOUT_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 10_000;
 
 /** Close code for a socket this client abandoned as half-open. */
 export const STALE_SOCKET_CLOSE_CODE = 4000;
@@ -80,7 +97,9 @@ export type HelloState = "pending" | "received" | "absent";
  * liveness, so it is not part of {@link ConsumerServerMessage} (#3389).
  */
 export type ServerFrameHandlers = {
-  [K in ConsumerServerMessage["type"]]?: (frame: Extract<ConsumerServerMessage, { type: K }>) => void;
+  [K in ConsumerServerMessage["type"]]?: (
+    frame: Extract<ConsumerServerMessage, { type: K }>,
+  ) => void;
 } & {
   /** Called for every valid frame, before the per-type handler. */
   onAny?: (frame: ConsumerServerMessage) => void;
@@ -129,7 +148,11 @@ export interface BrainUiClientOptions {
   /** Called for every socket close, before the disconnected status is reported. */
   onClose?: (close: WebSocketClose) => void;
   /** Called once per connection, when the server's hello arrives. */
-  onHello?: (hello: { protocolRev: number; capabilities: Record<string, boolean>; principalKey?: string }) => void;
+  onHello?: (hello: {
+    protocolRev: number;
+    capabilities: Record<string, boolean>;
+    principalKey?: string;
+  }) => void;
   /** Injected for tests; defaults to the platform WebSocket. */
   socketFactory?: (url: string) => WebSocket;
   /** Liveness timings; defaults to {@link LIVENESS_IDLE_MS}/{@link LIVENESS_RESPONSE_MS}. */
@@ -176,11 +199,54 @@ const REPLY_KEYS: Readonly<Record<string, "toolUseId" | "requestId">> = {
 };
 
 /**
- * Cap on remembered requests. A turn that raises thousands of approvals
- * without answering them must not grow this without bound; the oldest are
- * dropped, which costs an echo, not correctness.
+ * Cap on remembered requests (#5391). An entry leaves once its exchange is
+ * over: a reply sent that names the request's own turn, or the host reporting
+ * the request closed (see {@link closedRequest}). An ask answer to a host that
+ * sends ask receipts ends nothing by being sent: that host can refuse it and
+ * keep the ask open, so its entry waits for the receipt (#5436). A request
+ * announced again becomes the newest entry. If a runaway turn still exceeds
+ * 256 tracked requests, the oldest entry is dropped, whether or not its
+ * request is still pending: the client cannot tell.
+ *
+ * Under {@link PROTOCOL_REV_CLIENT_ECHO} a dropped entry costs the answer, not
+ * just an echo: the host refuses a reply that names no turn (`turnIdMatches`).
+ * So a reply whose turn this client does not know is not sent to a host that
+ * holds it to the echo, and `send` returns false. The caller keeps its card
+ * open, and the host's next announcement of the request records its turn
+ * again.
  */
 const MAX_TRACKED_REQUESTS = 256;
+
+/** The four ask answers, which a host that sends ask receipts settles or refuses by receipt. */
+const ASK_ANSWERS: ReadonlySet<string> = new Set([
+  "ask_user_response",
+  "ask_user_list_response",
+  "ask_user_rank_response",
+  "ask_user_form_response",
+]);
+
+/**
+ * The request a frame reports closed for good, with the turn it names: a
+ * permission request the host settled, a tool whose result arrived (its
+ * permission request cannot outlast it), or an ask that will take no answer.
+ * `tool_resolution` with `unknown` only says a reply applied to nothing, and
+ * an ask receipt that is `pending` or `refused` leaves the request waiting
+ * (#5436).
+ */
+function closedRequest(
+  frame: ConsumerServerMessage | UnreadableGoogleApproval,
+): { id: string; turnId?: string } | null {
+  if (frame.type === "tool_resolution") {
+    return frame.outcome === "unknown" ? null : { id: frame.toolUseId, turnId: frame.turnId };
+  }
+  if (frame.type === "tool_result") return { id: frame.toolUseId, turnId: frame.turnId };
+  if (frame.type === "ask_answer_receipt") {
+    return frame.state === "pending" || frame.reason === "refused"
+      ? null
+      : { id: frame.requestId, turnId: frame.turnId };
+  }
+  return null;
+}
 
 export class BrainUiClient {
   private ws: WebSocket | null = null;
@@ -261,7 +327,8 @@ export class BrainUiClient {
       if (this.connectTimer) clearTimeout(this.connectTimer);
       this.connectTimer = setTimeout(() => {
         this.connectTimer = null;
-        if (current() && this.ws === ws && ws.readyState === 0) this.abandon(ws, "Connection attempt timed out", false);
+        if (current() && this.ws === ws && ws.readyState === 0)
+          this.abandon(ws, "Connection attempt timed out", false);
       }, this.options.liveness?.connectMs ?? CONNECT_TIMEOUT_MS);
 
       ws.onopen = () => {
@@ -275,7 +342,8 @@ export class BrainUiClient {
           // Through the backoff, like an attempt that never opened: a host
           // that accepts sockets and says nothing must not be retried at a
           // fixed ten-second rate forever.
-          if (current() && this.ws === ws && this.hello === "pending") this.abandon(ws, "No frame after open", true, true);
+          if (current() && this.ws === ws && this.hello === "pending")
+            this.abandon(ws, "No frame after open", true, true);
         }, this.options.liveness?.connectMs ?? CONNECT_TIMEOUT_MS);
         opened = true;
         // The backoff resets on the first valid frame (see receive), not
@@ -290,8 +358,20 @@ export class BrainUiClient {
             JSON.stringify({
               type: "client_hello",
               protocolRev: PROTOCOL_REV,
-              capabilities: { [SESSION_SAFETY_CAPABILITY]: true, [ASK_RECEIPTS_CAPABILITY]: true, [FOLLOW_UP_QUEUE_CAPABILITY]: true, toolResolution: true, sessionDialogue: true, [ACTIVITY_COMPUTE_CAPABILITY]: true, [ATTACHMENT_READS_CAPABILITY]: true, [IMAGE_MARKUP_CAPABILITY]: true, [APPROVAL_UPDATES_CAPABILITY]: true, [NETWORK_APPROVAL_SCOPES_CAPABILITY]: true, [NETWORK_GRANTS_CAPABILITY]: true },
-            })
+              capabilities: {
+                [SESSION_SAFETY_CAPABILITY]: true,
+                [ASK_RECEIPTS_CAPABILITY]: true,
+                [FOLLOW_UP_QUEUE_CAPABILITY]: true,
+                toolResolution: true,
+                sessionDialogue: true,
+                [ACTIVITY_COMPUTE_CAPABILITY]: true,
+                [ATTACHMENT_READS_CAPABILITY]: true,
+                [IMAGE_MARKUP_CAPABILITY]: true,
+                [APPROVAL_UPDATES_CAPABILITY]: true,
+                [NETWORK_APPROVAL_SCOPES_CAPABILITY]: true,
+                [NETWORK_GRANTS_CAPABILITY]: true,
+              },
+            }),
           );
         } catch {
           // A socket that cannot take the hello will surface via onclose.
@@ -354,7 +434,11 @@ export class BrainUiClient {
       // Liveness is this client's own business, never the consumer's.
       if (this.probe && this.probe.id === frame.probeId) {
         clearTimeout(this.probe.timer);
-        this.options.onLiveness?.({ type: "pong", probeId: frame.probeId, latencyMs: Date.now() - this.probe.sentAt });
+        this.options.onLiveness?.({
+          type: "pong",
+          probeId: frame.probeId,
+          latencyMs: Date.now() - this.probe.sentAt,
+        });
         this.probe = null;
       }
       return;
@@ -395,28 +479,33 @@ export class BrainUiClient {
   }
 
   /**
-   * Send a frame. Returns false when there is no open socket.
+   * Send a frame. Returns false when there is no open socket, or when the
+   * frame is a reply whose turn this client does not know and the host would
+   * refuse it for naming none (see {@link MAX_TRACKED_REQUESTS}).
    *
    * The boolean matters: `send` on a closed socket drops silently, and a
    * caller that just staged an upload needs to know it did not go out.
    */
   send(msg: ClientMessage): boolean {
     if (this.ws?.readyState !== 1) return false;
-    const { frame, settles } = this.withTurnId(msg);
+    const { frame, settles, unbound } = this.withTurnId(msg);
+    if (unbound && this.hostRequiresEcho()) return false;
     try {
       this.ws.send(JSON.stringify(frame));
     } catch {
       // Not sent: the request stays answerable with its turn id.
       return false;
     }
-    // The exchange is over; nothing else will reply to this request.
-    if (settles) this.turnByRequest.delete(settles);
+    // The exchange is over; nothing else will reply to this request. An ask
+    // answer's receipt says whether it is (#5436): see closedRequest.
+    if (settles && !this.awaitsReceipt(msg)) this.turnByRequest.delete(settles);
     return true;
   }
 
   /**
    * What every frame handed to the consumer does first: it proves the path is
-   * open, settles the handshake, and a request remembers its own turn.
+   * open, settles the handshake, a closed request stops counting, and a request
+   * remembers its own turn.
    */
   private arrived(frame: ConsumerServerMessage | UnreadableGoogleApproval): void {
     // Any valid frame proves the path is open; the idle clock restarts.
@@ -430,13 +519,27 @@ export class BrainUiClient {
       this.connectTimer = null;
     }
 
+    // A request the host closed takes no reply, so its entry stops counting.
+    // Only its own turn's close counts: a frame naming another turn says
+    // nothing about this one (#5436).
+    const closed = closedRequest(frame);
+    if (
+      closed &&
+      (closed.turnId === undefined || this.turnByRequest.get(closed.id) === closed.turnId)
+    ) {
+      this.turnByRequest.delete(closed.id);
+    }
+
     // Remember which turn raised this request, so its reply echoes THAT turn.
     const requestKey = REQUEST_KEYS[frame.type];
     const turnId = (frame as { turnId?: string }).turnId;
     if (requestKey && typeof turnId === "string" && turnId) {
       const id = (frame as unknown as Record<string, unknown>)[requestKey];
       if (typeof id === "string" && id) {
-        if (this.turnByRequest.size >= MAX_TRACKED_REQUESTS) {
+        if (this.turnByRequest.has(id)) {
+          // Announced again: still open, so it becomes the newest entry.
+          this.turnByRequest.delete(id);
+        } else if (this.turnByRequest.size >= MAX_TRACKED_REQUESTS) {
           const oldest = this.turnByRequest.keys().next().value;
           if (oldest !== undefined) this.turnByRequest.delete(oldest);
         }
@@ -445,16 +548,52 @@ export class BrainUiClient {
     }
   }
 
-  /** Stamp the turn id of the request this frame replies to, if known, and name that request. */
-  private withTurnId(msg: ClientMessage): { frame: ClientMessage; settles?: string } {
-    if ("turnId" in msg && msg.turnId) return { frame: msg }; // an explicit id wins
+  /**
+   * Stamp the turn id of the request this frame replies to, if known, and name
+   * the request the frame answers with that request's own turn. `unbound`
+   * marks a reply that names no turn because this client knows none for its
+   * request.
+   */
+  private withTurnId(msg: ClientMessage): {
+    frame: ClientMessage;
+    settles?: string;
+    unbound?: true;
+  } {
     const replyKey = REPLY_KEYS[msg.type];
-    if (!replyKey) return { frame: msg };
-    const id = (msg as unknown as Record<string, unknown>)[replyKey];
+    const id = replyKey ? (msg as unknown as Record<string, unknown>)[replyKey] : undefined;
+    const known = typeof id === "string" && id ? this.turnByRequest.get(id) : undefined;
+    if ("turnId" in msg && msg.turnId) {
+      // An explicit id wins. It ends the exchange only when it names the turn
+      // remembered here: the host refuses a stale one, and the request waits.
+      return { frame: msg, ...(known === msg.turnId ? { settles: id as string } : {}) };
+    }
     if (typeof id !== "string" || !id) return { frame: msg };
-    const turnId = this.turnByRequest.get(id);
-    if (!turnId) return { frame: msg };
-    return { frame: { ...msg, turnId } as ClientMessage, settles: id };
+    if (!known) return { frame: msg, unbound: true };
+    return { frame: { ...msg, turnId: known } as ClientMessage, settles: id };
+  }
+
+  /**
+   * Whether this connection's host refuses a reply that names no turn. A host
+   * that sent no hello predates turn ids, and one that announced rev 2
+   * predates `client_hello`: neither holds this client to its echo. Until the
+   * host's first valid frame other than `pong` says which it is, the host is
+   * unknown and is taken to be one that does, so an older host is held to the
+   * echo until that frame too.
+   */
+  private hostRequiresEcho(): boolean {
+    return this.hello === "pending" || (this.protocolRev ?? 0) >= PROTOCOL_REV_CLIENT_ECHO;
+  }
+
+  /**
+   * Whether this frame's exchange ends with the host's receipt rather than
+   * with its sending. A host that sends ask receipts can refuse an ask answer
+   * (another session, another ask kind) and keep the ask open, and it sends a
+   * receipt for every answer it accepts, so an ask answer's entry waits for a
+   * terminal `ask_answer_receipt`. The capability, not the revision, is what
+   * promises receipts, as for the callers that submit ask answers.
+   */
+  private awaitsReceipt(msg: ClientMessage): boolean {
+    return ASK_ANSWERS.has(msg.type) && this.supportsAskReceipts;
   }
 
   close(): void {
@@ -617,8 +756,4 @@ export class BrainUiClient {
       this.connect();
     }, delay);
   }
-}
-
-export function createBrainUiClient(options: BrainUiClientOptions): BrainUiClient {
-  return new BrainUiClient(options);
 }

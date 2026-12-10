@@ -59,11 +59,15 @@ describe("boot", () => {
   });
 
   test("refuses when that binary exits non-zero on --version", async () => {
-    await expect(createTestApp({ env: { CLAUDE_CODE_PATH: fakeClaude("broken", 2) } })).rejects.toThrow(/exited 2 on --version: broken/);
+    await expect(
+      createTestApp({ env: { CLAUDE_CODE_PATH: fakeClaude("broken", 2) } }),
+    ).rejects.toThrow(/exited 2 on --version: broken/);
   });
 
   test("reports what it found on /api/status, and leaves /api/health's body alone", async () => {
-    const t = await createTestApp({ env: { CLAUDE_CODE_PATH: fakeClaude(`${MEASURED_RUNTIME.claudeCode} (Claude Code)`) } });
+    const t = await createTestApp({
+      env: { CLAUDE_CODE_PATH: fakeClaude(`${MEASURED_RUNTIME.claudeCode} (Claude Code)`) },
+    });
     try {
       const status = (await (await t.fetch("/api/status")).json()) as {
         runtime: { boot: Array<{ backendId: string } & BackendRuntimeReport> };
@@ -98,34 +102,53 @@ describe("a runtime other than the measured one", () => {
           settingsHooks: {},
           probeRuntime: async () => report,
         },
-      })
+      }),
     );
     return { probes, warnings: observability.logs.find({ scope: "agent", severity: "WARN" }) };
   }
 
   test("warns once, naming both pairs, and boot continues", async () => {
     const { probes, warnings } = await probeWith({
-      runtime: { name: "claude-code", version: "2.1.999", command: "/x/claude", hostProvided: true },
+      runtime: {
+        name: "claude-code",
+        version: "2.1.999",
+        command: "/x/claude",
+        hostProvided: true,
+      },
       sdk: { name: "@anthropic-ai/claude-agent-sdk", version: MEASURED_RUNTIME.agentSdk },
-      measured: { runtime: MEASURED_RUNTIME.claudeCode, sdk: MEASURED_RUNTIME.agentSdk, matches: false },
+      measured: {
+        runtime: MEASURED_RUNTIME.claudeCode,
+        sdk: MEASURED_RUNTIME.agentSdk,
+        matches: false,
+      },
     });
     expect(probes).toHaveLength(1);
     expect(warnings).toHaveLength(1);
     expect(String(warnings[0]!.body)).toContain(`2.1.999 / SDK ${MEASURED_RUNTIME.agentSdk}`);
-    expect(String(warnings[0]!.body)).toContain(`${MEASURED_RUNTIME.claudeCode} / SDK ${MEASURED_RUNTIME.agentSdk}`);
+    expect(String(warnings[0]!.body)).toContain(
+      `${MEASURED_RUNTIME.claudeCode} / SDK ${MEASURED_RUNTIME.agentSdk}`,
+    );
   });
 
   test("the same CLI under a different SDK is a different pair, and warns too", async () => {
     const { warnings } = await probeWith({
-      runtime: { name: "claude-code", version: MEASURED_RUNTIME.claudeCode, command: "/x/claude", hostProvided: true },
+      runtime: {
+        name: "claude-code",
+        version: MEASURED_RUNTIME.claudeCode,
+        command: "/x/claude",
+        hostProvided: true,
+      },
       sdk: { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.999" },
-      measured: { runtime: MEASURED_RUNTIME.claudeCode, sdk: MEASURED_RUNTIME.agentSdk, matches: false },
+      measured: {
+        runtime: MEASURED_RUNTIME.claudeCode,
+        sdk: MEASURED_RUNTIME.agentSdk,
+        matches: false,
+      },
     });
     expect(warnings).toHaveLength(1);
     expect(String(warnings[0]!.body)).toContain(`${MEASURED_RUNTIME.claudeCode} / SDK 0.3.999`);
   });
 });
-
 
 describe("asynchronous startup resource ordering", () => {
   for (const succeeds of [false, true]) {
@@ -138,17 +161,36 @@ describe("asynchronous startup resource ordering", () => {
       const marker = join(dir, "probe-started");
       const completedProbe = join(dir, "probe-finished");
       const path = join(dir, "claude");
-      writeFileSync(path, `#!/bin/sh\ntouch '${marker}'\nsleep 0.3\ntouch '${completedProbe}'\necho '2.0.0 (Claude Code)'\nexit ${succeeds ? 0 : 2}\n`);
+      writeFileSync(
+        path,
+        `#!/bin/sh\ntouch '${marker}'\nsleep 0.3\ntouch '${completedProbe}'\necho '2.0.0 (Claude Code)'\nexit ${succeeds ? 0 : 2}\n`,
+      );
       chmodSync(path, 0o755);
-      const config = resolveServerConfig({ AUTH_MODE: "none", HOST: "127.0.0.1", NODE_ENV: "test", BRAIN_PATH: brainPath, DB_PATH: dbPath, BRAIN_UI_PRICING_DISCOVERY: "0", CLAUDE_CODE_PATH: path });
+      const config = resolveServerConfig({
+        AUTH_MODE: "none",
+        HOST: "127.0.0.1",
+        NODE_ENV: "test",
+        BRAIN_PATH: brainPath,
+        DB_PATH: dbPath,
+        BRAIN_UI_PRICING_DISCOVERY: "0",
+        CLAUDE_CODE_PATH: path,
+      });
       let app: Awaited<ReturnType<typeof createApp>> | undefined;
       let server: ReturnType<typeof Bun.serve> | undefined;
-      const startup = createApp({ config }).then(ready => {
+      const startup = createApp({ config }).then((ready) => {
         app = ready;
-        server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: ready.fetch, websocket: ready.websocket });
+        server = Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch: ready.fetch,
+          websocket: ready.websocket,
+        });
       });
       // Observe any refusal immediately, including when a mutation removes the await.
-      const outcome = startup.then(() => undefined, error => error as Error);
+      const outcome = startup.then(
+        () => undefined,
+        (error) => error as Error,
+      );
       try {
         expect(startup).toBeInstanceOf(Promise);
         const until = Date.now() + 2_000;
@@ -193,53 +235,105 @@ describe("asynchronous startup resource ordering", () => {
     writeFileSync(path, `#!/bin/sh\ntouch '${marker}'\necho '2.0.0 (Claude Code)'\n`);
     chmodSync(path, 0o755);
     const dbPath = join(dir, "ui.db");
-    const config = resolveServerConfig({ AUTH_MODE: "none", HOST: "127.0.0.1", NODE_ENV: "test", BRAIN_PATH: join(dir, "brain"), DB_PATH: dbPath, BRAIN_UI_PRICING_DISCOVERY: "0", CLAUDE_CODE_PATH: path, BRAIN_UI_CLAUDE_TOKEN_MINTED_AT: "last spring" });
+    const config = resolveServerConfig({
+      AUTH_MODE: "none",
+      HOST: "127.0.0.1",
+      NODE_ENV: "test",
+      BRAIN_PATH: join(dir, "brain"),
+      DB_PATH: dbPath,
+      BRAIN_UI_PRICING_DISCOVERY: "0",
+      CLAUDE_CODE_PATH: path,
+      BRAIN_UI_CLAUDE_TOKEN_MINTED_AT: "last spring",
+    });
     const app = await createApp({ config });
     try {
       expect(existsSync(marker)).toBe(true);
       expect(existsSync(dbPath)).toBe(true);
       const status = await (await app.fetch(new Request("http://localhost/api/status"))).json();
       expect(status).toHaveProperty("subscription.expiryWarning.reason", "invalid_mint_date");
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 });
 
-
 describe("backend-owned compatibility checks", () => {
   test("a constrained below-floor Claude probe refuses before opening resources", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "boot-runtime-floor-")); scratch.push(dir);
-    const brainPath = join(dir, "brain"); mkdirSync(brainPath);
+    const dir = mkdtempSync(join(tmpdir(), "boot-runtime-floor-"));
+    scratch.push(dir);
+    const brainPath = join(dir, "brain");
+    mkdirSync(brainPath);
     const dbPath = join(dir, "ui.db");
-    const config = resolveServerConfig({ AUTH_MODE: "none", HOST: "127.0.0.1", NODE_ENV: "test", BRAIN_PATH: brainPath, DB_PATH: dbPath,
-      BRAIN_UI_PRICING_DISCOVERY: "0", CLAUDE_CODE_PATH: fakeClaude("2.1.282 (Claude Code)") });
-    await expect(createApp({ config, versionRequirements: { backends: { claude: { runtime: "2.1.283" } } } })).rejects.toThrow(/host.*2\.1\.283/);
+    const config = resolveServerConfig({
+      AUTH_MODE: "none",
+      HOST: "127.0.0.1",
+      NODE_ENV: "test",
+      BRAIN_PATH: brainPath,
+      DB_PATH: dbPath,
+      BRAIN_UI_PRICING_DISCOVERY: "0",
+      CLAUDE_CODE_PATH: fakeClaude("2.1.282 (Claude Code)"),
+    });
+    await expect(
+      createApp({ config, versionRequirements: { backends: { claude: { runtime: "2.1.283" } } } }),
+    ).rejects.toThrow(/host.*2\.1\.283/);
     expect(existsSync(dbPath)).toBe(false);
   });
   test("compatible unmeasured Claude runtime preserves boot warning and provenance with minima", async () => {
     const observability = createRecordingObservability();
-    const t = await createTestApp({ env: { CLAUDE_CODE_PATH: fakeClaude("2.1.999 (Claude Code)") }, appOptions: {
-      observability, versionRequirements: { backends: { claude: { sdk: "0.3.250", runtime: "2.1.283" } } },
-    } });
+    const t = await createTestApp({
+      env: { CLAUDE_CODE_PATH: fakeClaude("2.1.999 (Claude Code)") },
+      appOptions: {
+        observability,
+        versionRequirements: { backends: { claude: { sdk: "0.3.250", runtime: "2.1.283" } } },
+      },
+    });
     try {
-      const status = await (await t.fetch("/api/status")).json() as { runtime: { boot: unknown[] } };
+      const status = (await (await t.fetch("/api/status")).json()) as {
+        runtime: { boot: unknown[] };
+      };
       expect(status.runtime.boot).toHaveLength(1);
-      expect(status.runtime.boot[0]).toMatchObject({ backendId: "claude", runtime: { version: "2.1.999" }, sdk: { version: MEASURED_RUNTIME.agentSdk }, measured: { matches: false } });
-      expect(observability.logs.find({ scope: "agent", severity: "WARN" }).map(log => String(log.body))).toContainEqual(expect.stringContaining("not the one its behaviour was measured against"));
-    } finally { await t.teardown(); }
+      expect(status.runtime.boot[0]).toMatchObject({
+        backendId: "claude",
+        runtime: { version: "2.1.999" },
+        sdk: { version: MEASURED_RUNTIME.agentSdk },
+        measured: { matches: false },
+      });
+      expect(
+        observability.logs
+          .find({ scope: "agent", severity: "WARN" })
+          .map((log) => String(log.body)),
+      ).toContainEqual(expect.stringContaining("not the one its behaviour was measured against"));
+    } finally {
+      await t.teardown();
+    }
   });
   test("Pi startup and provider construction report SDK without requiring an inactive Claude executable", async () => {
-    const t = await createTestApp({ env: { AGENT_BACKEND: "pi", CLAUDE_CODE_PATH: "/missing-inactive-claude", BRAIN_UI_CLAUDE_PROFILES: "invalid inactive roster",
-      BRAIN_UI_PI_PROFILES: JSON.stringify([{ id: "pi-test", label: "Pi test", vendor: "openai", model: "gpt-6.1-sol" }]) },
-      appOptions: { versionRequirements: { backends: { pi: { sdk: "0.99.1" } } } } });
+    const t = await createTestApp({
+      env: {
+        AGENT_BACKEND: "pi",
+        CLAUDE_CODE_PATH: "/missing-inactive-claude",
+        BRAIN_UI_CLAUDE_PROFILES: "invalid inactive roster",
+        BRAIN_UI_PI_PROFILES: JSON.stringify([
+          { id: "pi-test", label: "Pi test", vendor: "openai", model: "gpt-6.1-sol" },
+        ]),
+      },
+      appOptions: { versionRequirements: { backends: { pi: { sdk: "1.7.0" } } } },
+    });
     try {
-      const status = await (await t.fetch("/api/status")).json() as { runtime: { boot: unknown[] } };
-      expect(status.runtime.boot).toEqual([{ backendId: "pi", sdk: { name: "@earendil-works/pi-coding-agent", version: "0.99.2" } }]);
+      const status = (await (await t.fetch("/api/status")).json()) as {
+        runtime: { boot: unknown[] };
+      };
+      expect(status.runtime.boot).toEqual([
+        { backendId: "pi", sdk: { name: "@earendil-works/pi-coding-agent", version: "1.8.0" } },
+      ]);
       const providers = await t.fetch("/api/providers");
       expect(providers.status).toBe(200);
-      const body = await providers.json() as { providers: unknown[] };
+      const body = (await providers.json()) as { providers: unknown[] };
       expect(body.providers.length).toBeGreaterThan(0);
-      const health = await (await t.fetch("/api/health")).json() as Record<string, unknown>;
+      const health = (await (await t.fetch("/api/health")).json()) as Record<string, unknown>;
       expect(Object.keys(health).sort()).toEqual(["status", "timestamp", "uptime"]);
-    } finally { await t.teardown(); }
+    } finally {
+      await t.teardown();
+    }
   });
 });

@@ -10,9 +10,20 @@ import { bundledClaudeBinary } from "../packages/core/src/providers/agents/claud
 
 test("the public backend resolves SDK 0.3.293 and its bundled CLI reports 2.1.293", () => {
   const root = join(import.meta.dir, "..");
-  const current = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", join(root, "packages/ui-backend-claude/src"));
-  expect(JSON.parse(readFileSync(join(dirname(current), "package.json"), "utf8")).version).toBe("0.3.293");
-  const native = bundledClaudeBinary(current); expect(native).not.toBeNull();
-  const child = Bun.spawnSync([native!, "--version"], { env: { PATH: "/usr/bin:/bin", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" }, stdout: "pipe", stderr: "pipe" });
-  expect(child.exitCode).toBe(0); expect(child.stdout.toString().trim()).toBe("2.1.293 (Claude Code)");
+  const current = Bun.resolveSync(
+    "@anthropic-ai/claude-agent-sdk",
+    join(root, "packages/ui-backend-claude/src"),
+  );
+  expect(JSON.parse(readFileSync(join(dirname(current), "package.json"), "utf8")).version).toBe(
+    "0.3.293",
+  );
+  const native = bundledClaudeBinary(current);
+  expect(native).not.toBeNull();
+  const child = Bun.spawnSync([native!, "--version"], {
+    env: { PATH: "/usr/bin:/bin", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(child.exitCode).toBe(0);
+  expect(child.stdout.toString().trim()).toBe("2.1.293 (Claude Code)");
 });

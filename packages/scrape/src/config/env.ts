@@ -1,6 +1,6 @@
 /**
  * Environment chokepoint — the ONLY file in this package allowed to touch
- * `process.env` (enforced by `scripts/check-env-access.ts`).
+ * `process.env` (enforced by `scripts/checks/check-env-access.ts`).
  *
  * `resolveEnv()` reads at CALL time and returns a plain config object; never
  * capture the result at module scope. `ENV_VARS` is the runtime-introspectable
@@ -26,8 +26,7 @@ import { envFlag } from "@schlessera/brain-common/internal/env";
  * from a package.json import, and it is not worth a build-time dependency for
  * a string a site operator reads once.
  */
-export const DEFAULT_USER_AGENT =
-  "brain-scrape (+https://github.com/schlessera/brain-kit)";
+export const DEFAULT_USER_AGENT = "brain-scrape (+https://github.com/schlessera/brain-kit)";
 
 /**
  * One environment variable this package reads.

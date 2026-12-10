@@ -27,35 +27,48 @@ function install(opts: {
   canShareFiles?: boolean;
   locale?: string;
 }) {
-  if (!saved.length) saved = GLOBALS.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  if (!saved.length)
+    saved = GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
   const queries = new Set(opts.queries ?? []);
   const width = opts.width ?? 1440;
-  Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: {
-    innerWidth: width,
-    isSecureContext: true,
-    screen: opts.screen ?? { width, height: 900 },
-    matchMedia: (q: string) => ({ matches: queries.has(q) }),
-  } });
-  Object.defineProperty(globalThis, "document", { configurable: true, writable: true, value: {
-    documentElement: { clientWidth: width },
-    querySelector: (sel: string) =>
-      sel === `[${READING_COLUMN_ATTR}]` && opts.columnWidth
-        ? { getBoundingClientRect: () => ({ width: opts.columnWidth }) }
-        : null,
-  } });
-  Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: {
-    language: opts.locale ?? "en-GB",
-    ...(opts.devices
-      ? {
-          mediaDevices: {
-            getUserMedia: () => {},
-            enumerateDevices: async () => opts.devices!.map((kind) => ({ kind })),
-          },
-        }
-      : {}),
-    ...(opts.geolocation ? { geolocation: {} } : {}),
-    ...(opts.share ? { share: () => {}, canShare: () => opts.canShareFiles === true } : {}),
-  } });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    writable: true,
+    value: {
+      innerWidth: width,
+      isSecureContext: true,
+      screen: opts.screen ?? { width, height: 900 },
+      matchMedia: (q: string) => ({ matches: queries.has(q) }),
+    },
+  });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    writable: true,
+    value: {
+      documentElement: { clientWidth: width },
+      querySelector: (sel: string) =>
+        sel === `[${READING_COLUMN_ATTR}]` && opts.columnWidth
+          ? { getBoundingClientRect: () => ({ width: opts.columnWidth }) }
+          : null,
+    },
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    writable: true,
+    value: {
+      language: opts.locale ?? "en-GB",
+      ...(opts.devices
+        ? {
+            mediaDevices: {
+              getUserMedia: () => {},
+              enumerateDevices: async () => opts.devices!.map((kind) => ({ kind })),
+            },
+          }
+        : {}),
+      ...(opts.geolocation ? { geolocation: {} } : {}),
+      ...(opts.share ? { share: () => {}, canShare: () => opts.canShareFiles === true } : {}),
+    },
+  });
 }
 
 afterEach(() => {
@@ -126,9 +139,15 @@ describe("detectClientEnvironment", () => {
   test("unfinished device probes stay unknown until they settle", async () => {
     install({ width: 1200 });
     let settle!: (devices: unknown[]) => void;
-    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
-      enumerateDevices: () => new Promise(resolve => { settle = resolve; }),
-    } });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        enumerateDevices: () =>
+          new Promise((resolve) => {
+            settle = resolve;
+          }),
+      },
+    });
     const first = detectClientEnvironment();
     expect(first?.camera).toBeUndefined();
     expect(first?.microphone).toBeUndefined();

@@ -8,11 +8,7 @@ import { describe, expect, test } from "bun:test";
 
 import { composeStatsAnswer } from "../../ui-react/src/lib/stats/compose-stats";
 import { computeRuntimeStats } from "../src/activity/stats";
-import {
-  createActivityStore,
-  type ActivityStore,
-  type RollupPricing,
-} from "../src/activity/store";
+import { createActivityStore, type ActivityStore, type RollupPricing } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
 import { createActivityRoutes } from "../src/routes/activity";
 
@@ -23,7 +19,14 @@ const NOW = 1_800_000_000_000; // fixed clock — computeRuntimeStats takes `now
 const rates: RollupPricing = {
   resolve: (modelId) =>
     modelId === "claude-sonnet-4-6"
-      ? { input: 3e-6, output: 15e-6, cacheRead: 3e-7, cacheWrite: 3.75e-6, estimate: false, source: "litellm" }
+      ? {
+          input: 3e-6,
+          output: 15e-6,
+          cacheRead: 3e-7,
+          cacheWrite: 3.75e-6,
+          estimate: false,
+          source: "litellm",
+        }
       : null,
 };
 
@@ -33,10 +36,17 @@ function fresh(pricing?: RollupPricing) {
   return { db, store };
 }
 
-function session(db: ReturnType<typeof createUiDb>, id: string, createdAt: number, lastActiveAt: number, cost: number, turns: number) {
+function session(
+  db: ReturnType<typeof createUiDb>,
+  id: string,
+  createdAt: number,
+  lastActiveAt: number,
+  cost: number,
+  turns: number,
+) {
   db.query(
     `INSERT INTO sessions (id, title, created_at, last_active_at, total_cost_usd, num_turns)
-     VALUES (?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(id, `Session ${id}`, createdAt, lastActiveAt, cost, turns);
 }
 
@@ -57,7 +67,7 @@ function finishedRun(
       cacheCreationTokens?: number;
       costUsd?: number;
     };
-  }
+  },
 ) {
   const origin = opts.origin ?? "session";
   store.startSpan({
@@ -67,7 +77,9 @@ function finishedRun(
     kind: origin === "cron" ? "cron" : "turn",
     origin,
     ...(origin === "cron" ? { jobName: "sync" } : { sessionId: "sess-1" }),
-    ...(opts.billing ? { attrs: { "brain.billing_mode": opts.billing, "brain.profile_id": "default" } } : {}),
+    ...(opts.billing
+      ? { attrs: { "brain.billing_mode": opts.billing, "brain.profile_id": "default" } }
+      : {}),
     startedAt: opts.startedAt,
   });
   store.endSpan(`${runId}:root`, {
@@ -256,7 +268,12 @@ describe("runtime stats: retention labelling", () => {
 
     // The digest has covered everything; the 7-day retention window prunes
     // run-a (10 days back) and run-ancient, and keeps run-b and run-c.
-    const res = store.prune({ digestFloorAt: NOW, detailRetentionMs: 7 * DAY, hardCeilingMs: 90 * DAY, now: NOW });
+    const res = store.prune({
+      digestFloorAt: NOW,
+      detailRetentionMs: 7 * DAY,
+      hardCeilingMs: 90 * DAY,
+      now: NOW,
+    });
     expect(res.runsPruned).toBe(2);
 
     const after = computeRuntimeStats(db, { days: 30, now: NOW }).window;
@@ -387,12 +404,20 @@ describe("runtime stats: unpriced runs (AE3)", () => {
 
   test("a record where every run is unpriced never reads as $0", () => {
     const { db, store } = fresh(rates);
-    finishedRun(store, "r1", { startedAt: NOW - 2 * DAY, endedAt: NOW - 2 * DAY + 1000, usage: { costUsd: 0.1 } });
-    finishedRun(store, "r2", { startedAt: NOW - DAY, endedAt: NOW - DAY + 1000, usage: { costUsd: 0.1 } });
+    finishedRun(store, "r1", {
+      startedAt: NOW - 2 * DAY,
+      endedAt: NOW - 2 * DAY + 1000,
+      usage: { costUsd: 0.1 },
+    });
+    finishedRun(store, "r2", {
+      startedAt: NOW - DAY,
+      endedAt: NOW - DAY + 1000,
+      usage: { costUsd: 0.1 },
+    });
     // Pre-feature rows: migration 010 backfills nothing, so present them the
     // way an upgraded database does.
     db.query(
-      "UPDATE activity_run_rollups SET effective_cost_usd = NULL, billing_mode = NULL, pricing_estimate = NULL"
+      "UPDATE activity_run_rollups SET effective_cost_usd = NULL, billing_mode = NULL, pricing_estimate = NULL",
     ).run();
     const w = computeRuntimeStats(db, { days: 7, now: NOW }).window;
     expect(w.runs).toBe(2);
@@ -485,7 +510,10 @@ describe("runtime stats: the empty database", () => {
       },
     });
     // No average is NaN or Infinity — every division has a guarded denominator.
-    for (const v of [...Object.values(stats.lifetime.averages), ...Object.values(stats.window.averages)]) {
+    for (const v of [
+      ...Object.values(stats.lifetime.averages),
+      ...Object.values(stats.window.averages),
+    ]) {
       expect(v).toBeNull();
     }
     expect(stats.database.sizeBytes).toBeGreaterThan(0);
@@ -530,20 +558,40 @@ describe("runtime stats route", () => {
 });
 
 test("the stats card reports Activity failures across chat and scheduled runs in the requested window", () => {
-  const {db,store}=fresh();
+  const { db, store } = fresh();
   try {
-    const inside={startedAt:NOW-DAY,endedAt:NOW-DAY+1000};
-    for(let n=0;n<4;n++)finishedRun(store,`voyage-${n}`,{...inside,outcome:n===0?"error":"success"});
-    finishedRun(store,"older-journey",{startedAt:NOW-40*DAY,endedAt:NOW-40*DAY+1000,outcome:"error"});
-    const check=(runs:number,failures:number)=>{
-      const runtime=computeRuntimeStats(db,{days:30,now:NOW});
-      expect(runtime.window).toMatchObject({runs,failures});
-      const sections=composeStatsAnswer({corpus:{ok:false,error:"unavailable"},runtime:{ok:true,value:runtime}});
-      const callout=sections.find(section=>section.kind==="callout"&&section.tone==="gold");
-      expect(callout).toMatchObject({title:expect.stringContaining(`${failures} of ${runs} runs failed`),body:expect.stringContaining("chat turns and scheduled jobs")});
+    const inside = { startedAt: NOW - DAY, endedAt: NOW - DAY + 1000 };
+    for (let n = 0; n < 4; n++)
+      finishedRun(store, `voyage-${n}`, { ...inside, outcome: n === 0 ? "error" : "success" });
+    finishedRun(store, "older-journey", {
+      startedAt: NOW - 40 * DAY,
+      endedAt: NOW - 40 * DAY + 1000,
+      outcome: "error",
+    });
+    const check = (runs: number, failures: number) => {
+      const runtime = computeRuntimeStats(db, { days: 30, now: NOW });
+      expect(runtime.window).toMatchObject({ runs, failures });
+      const sections = composeStatsAnswer({
+        corpus: { ok: false, error: "unavailable" },
+        runtime: { ok: true, value: runtime },
+      });
+      const callout = sections.find(
+        (section) => section.kind === "callout" && section.tone === "gold",
+      );
+      expect(callout).toMatchObject({
+        title: expect.stringContaining(`${failures} of ${runs} runs failed`),
+        body: expect.stringContaining("chat turns and scheduled jobs"),
+      });
     };
-    check(4,1);
-    for(let n=0;n<3;n++)finishedRun(store,`tide-report-${n}`,{...inside,origin:"cron",outcome:n===0?"timeout":"error"});
-    check(7,4);
-  } finally {db.close();}
+    check(4, 1);
+    for (let n = 0; n < 3; n++)
+      finishedRun(store, `tide-report-${n}`, {
+        ...inside,
+        origin: "cron",
+        outcome: n === 0 ? "timeout" : "error",
+      });
+    check(7, 4);
+  } finally {
+    db.close();
+  }
 });

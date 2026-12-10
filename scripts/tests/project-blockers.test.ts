@@ -13,7 +13,7 @@ import {
   parseBlockers,
   reconcileBlocked,
   type BlockerState,
-} from "../sync-project.ts";
+} from "../github/sync-project.ts";
 
 const REPO = "schlessera/brain-kit";
 
@@ -38,21 +38,15 @@ describe("parseBlockers: the blockers a body names", () => {
   });
 
   test("reads a cross-repository blocker as written", () => {
-    expect(declaredRefs("Blocked by schlessera/brain-kit#194", "schlessera/brain-template")).toEqual([
-      "schlessera/brain-kit#194",
-    ]);
+    expect(
+      declaredRefs("Blocked by schlessera/brain-kit#194", "schlessera/brain-template"),
+    ).toEqual(["schlessera/brain-kit#194"]);
   });
 
   test("a fence closes only on its own delimiter", () => {
     // A ``` line inside a ~~~~ example is part of the example. Toggling on it
     // would read the example's blocker and skip the real one after the fence.
-    const body = [
-      "~~~~markdown",
-      "```",
-      "Blocked by #1",
-      "~~~~",
-      "Blocked by #2",
-    ].join("\n");
+    const body = ["~~~~markdown", "```", "Blocked by #1", "~~~~", "Blocked by #2"].join("\n");
     expect(declaredRefs(body, REPO)).toEqual([`${REPO}#2`]);
   });
 
@@ -120,7 +114,10 @@ describe("a declaration read in part is not read at all", () => {
       "Blocked by #1 and the `<!--` parsing fix in #2",
       "```html\n<!-- example opener\n```\n\n<!-- unrelated note -->\n\nBlocked by #2",
     ]) {
-      const verdict = blockedVerdict(issue(9, ["blocked"], `Blocked by #1\n\n${second}`), closedOne);
+      const verdict = blockedVerdict(
+        issue(9, ["blocked"], `Blocked by #1\n\n${second}`),
+        closedOne,
+      );
       expect({ second, kind: verdict.kind }).toEqual({ second, kind: "unverifiable" });
     }
   });
@@ -133,9 +130,9 @@ describe("a declaration read in part is not read at all", () => {
   test("a reference with a suffix is not read as its prefix", () => {
     expect(parseBlockers("Blocked by #1abc", REPO).refs).toEqual([]);
     expect(parseBlockers("Blocked by https://github.com/o/r/issues/5abc", REPO).refs).toEqual([]);
-    expect(declaredRefs("Blocked by https://github.com/o/r/issues/5#issuecomment-1.", REPO)).toEqual([
-      "o/r#5",
-    ]);
+    expect(
+      declaredRefs("Blocked by https://github.com/o/r/issues/5#issuecomment-1.", REPO),
+    ).toEqual(["o/r#5"]);
   });
 
   test("a declaration that names no reference first is unreadable", () => {
@@ -179,9 +176,9 @@ describe("isOwnNotice", () => {
   test("is the whole one-line notice, not a quote of it", () => {
     expect(isOwnNotice(`Unblocked: #1 is closed. ${marker}`, marker)).toBe(true);
     expect(isOwnNotice(`Unblocked: #1 is closed. ${marker}\nand more`, marker)).toBe(false);
-    expect(isOwnNotice(`Example:\n\`\`\`\nUnblocked: #1 is closed. ${marker}\n\`\`\``, marker)).toBe(
-      false,
-    );
+    expect(
+      isOwnNotice(`Example:\n\`\`\`\nUnblocked: #1 is closed. ${marker}\n\`\`\``, marker),
+    ).toBe(false);
   });
 });
 
@@ -328,7 +325,10 @@ describe("reconcileBlocked", () => {
 
   test("reordering the same blockers does not post a second notice", async () => {
     const two = () => [issue(7, ["blocked"], "Blocked by #1 and #2")];
-    const closed: Record<string, BlockerState> = { [`${REPO}#1`]: "closed", [`${REPO}#2`]: "closed" };
+    const closed: Record<string, BlockerState> = {
+      [`${REPO}#1`]: "closed",
+      [`${REPO}#2`]: "closed",
+    };
     const tracker = fakeTracker(two(), closed);
     tracker.failNext.removeLabel = true;
     await expect(reconcileBlocked(tracker.list(), tracker.io, true, [REPO])).rejects.toThrow();
@@ -343,7 +343,10 @@ describe("reconcileBlocked", () => {
     const outside = () => [issue(5, ["blocked"], "Blocked by schlessera/brain-ui#29")];
     const tracker = fakeTracker(outside(), { "schlessera/brain-ui#29": "closed" });
     const looked: string[] = [];
-    const io = { ...tracker.io, state: async (ref: string) => (looked.push(ref), tracker.io.state(ref)) };
+    const io = {
+      ...tracker.io,
+      state: async (ref: string) => (looked.push(ref), tracker.io.state(ref)),
+    };
     const report = await reconcileBlocked(tracker.list(), io, true, [REPO]);
     expect(looked).toEqual([]);
     expect(report.cleared).toEqual([]);
@@ -361,7 +364,10 @@ describe("reconcileBlocked", () => {
       "schlessera/brain-ui#29": "closed",
     });
     const looked: string[] = [];
-    const io = { ...tracker.io, state: async (ref: string) => (looked.push(ref), tracker.io.state(ref)) };
+    const io = {
+      ...tracker.io,
+      state: async (ref: string) => (looked.push(ref), tracker.io.state(ref)),
+    };
     const report = await reconcileBlocked(tracker.list(), io, true, [REPO]);
     expect(looked).toEqual([]);
     expect(report.cleared).toEqual([]);

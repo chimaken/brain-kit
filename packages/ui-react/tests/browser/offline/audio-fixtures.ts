@@ -60,7 +60,7 @@ function sine(x: number): number {
   let term = x;
   let sum = x;
   for (let n = 1; n <= 6; n++) {
-    term = (-term * x2) / ((2 * n) * (2 * n + 1));
+    term = (-term * x2) / (2 * n * (2 * n + 1));
     sum += term;
   }
   return sum;
@@ -71,7 +71,8 @@ const PI = 3.141592653589793;
 /** 16-bit mono PCM WAV for `spec`. Same spec, same bytes. */
 export function generateWav(spec: AudioFixtureSpec): Uint8Array {
   const { sampleRate, seconds } = spec;
-  if (!Number.isInteger(sampleRate) || sampleRate <= 0) throw new RangeError("sampleRate must be a positive integer");
+  if (!Number.isInteger(sampleRate) || sampleRate <= 0)
+    throw new RangeError("sampleRate must be a positive integer");
   if (!(seconds > 0)) throw new RangeError("seconds must be positive");
   const samples = Math.round(seconds * sampleRate);
   const dataBytes = samples * 2;
@@ -113,7 +114,8 @@ export function generateWav(spec: AudioFixtureSpec): Uint8Array {
 export function wavDurationMs(bytes: Uint8Array): number {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = (offset: number) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
-  if (tag(0) !== "RIFF" || tag(8) !== "WAVE" || tag(12) !== "fmt " || tag(36) !== "data") throw new Error("not a PCM WAV fixture");
+  if (tag(0) !== "RIFF" || tag(8) !== "WAVE" || tag(12) !== "fmt " || tag(36) !== "data")
+    throw new Error("not a PCM WAV fixture");
   const byteRate = view.getUint32(28, true);
   const dataBytes = view.getUint32(40, true);
   return (dataBytes / byteRate) * 1000;

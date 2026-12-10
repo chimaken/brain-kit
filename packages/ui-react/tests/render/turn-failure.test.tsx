@@ -4,7 +4,8 @@
 // empty row and fails here. The same turn is then replayed from history and
 // must read the same. Queries come from `render()`, never `screen` — see
 // tests/render/dom.ts for why.
-import { unregisterTurnFailureDom } from "./turn-failure-dom.js";
+import { registerTurnFailureDom, unregisterTurnFailureDom } from "./turn-failure-dom.js";
+registerTurnFailureDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
@@ -64,7 +65,8 @@ const UNSUPPORTED =
   "API Error: 400 Claude Code 2.1.270 does not support this model; version 2.1.280 or newer is required.";
 const FAILURE: TurnFailure = { errorClass: "invalid_request", status: 400, message: UNSUPPORTED };
 
-const frame = (msg: Record<string, unknown>) => handleServerMessage({ sessionId: SESSION, ...msg } as ServerMessage);
+const frame = (msg: Record<string, unknown>) =>
+  handleServerMessage({ sessionId: SESSION, ...msg } as ServerMessage);
 
 /** The user sends "Test": the composer adds the message and opens the assistant row, as it does. */
 function send(text = "Test") {
@@ -76,7 +78,10 @@ function send(text = "Test") {
 }
 
 const messages = () => useChatStore.getState().buffers[SESSION]!.messages;
-const assistant = () => messages().filter((m) => m.role === "assistant").at(-1)!;
+const assistant = () =>
+  messages()
+    .filter((m) => m.role === "assistant")
+    .at(-1)!;
 
 function renderAssistant() {
   return render(
@@ -86,7 +91,7 @@ function renderAssistant() {
       onAskUserSubmit={noop}
       onAskUserCancel={noop}
       onAskUserListSubmit={noop}
-    />
+    />,
   );
 }
 
@@ -108,19 +113,31 @@ const failureText = (view: ReturnType<typeof render>) =>
 
 describe("failed-turn outgoing class allowlist", () => {
   for (const backend of [undefined, "pi"] as const) {
-    test.each(["worker_host_unsupported", "auth_failure", "third_party_secret_class\nprivate details"])(`review reports %s safely (${backend ?? "no backend"})`, (errorClass) => {
+    test.each([
+      "worker_host_unsupported",
+      "auth_failure",
+      "third_party_secret_class\nprivate details",
+    ])(`review reports %s safely (${backend ?? "no backend"})`, (errorClass) => {
       send();
       failLive({ errorClass, message: "Odysseus: turn refused." });
       if (backend) useChatStore.setState({ backendIds: { [SESSION]: backend } });
       const view = renderAssistant();
       const expected = errorClass.startsWith("third_party") ? "unknown" : errorClass;
       // A host refusal is the operator's to fix, so its card offers no Report (#1632); Copy still carries the class.
-      const actions = errorClass === "worker_host_unsupported" ? ["Copy details"] : ["Copy details", "Report a bug"];
-      if (errorClass === "worker_host_unsupported") expect(view.queryByRole("button", { name: "Report a bug" })).toBeNull();
+      const actions =
+        errorClass === "worker_host_unsupported"
+          ? ["Copy details"]
+          : ["Copy details", "Report a bug"];
+      if (errorClass === "worker_host_unsupported")
+        expect(view.queryByRole("button", { name: "Report a bug" })).toBeNull();
       for (const action of actions) {
         fireEvent.click(view.getByRole("button", { name: action }));
-        const body = (view.getByRole("textbox", { name: "Exact outgoing text" }) as HTMLTextAreaElement).value;
-        expect(body).toBe(`brain-kit failed turn\nprotocol: 5\nclass: ${expected}${backend ? `\nbackend: ${backend}` : ""}`);
+        const body = (
+          view.getByRole("textbox", { name: "Exact outgoing text" }) as HTMLTextAreaElement
+        ).value;
+        expect(body).toBe(
+          `brain-kit failed turn\nprotocol: 5\nclass: ${expected}${backend ? `\nbackend: ${backend}` : ""}`,
+        );
         fireEvent.click(view.getByRole("button", { name: "Close review" }));
       }
     });
@@ -145,7 +162,9 @@ describe("a failed turn is visible the moment it ends", () => {
     failLive(FAILURE);
     const liveView = renderAssistant();
     expect(liveView.getAllByRole("alert")).toHaveLength(1);
-    const live = liveView.getByRole("region", { name: "Turn failed" }).textContent!.replace("Turn failed. The provider rejected this request.", "");
+    const live = liveView
+      .getByRole("region", { name: "Turn failed" })
+      .textContent!.replace("Turn failed. The provider rejected this request.", "");
     cleanup();
 
     replay([
@@ -171,12 +190,18 @@ describe("a failed turn is visible the moment it ends", () => {
       isError: true,
       durationMs: 1,
       numTurns: 1,
-      failure: { errorClass: "server_error", status: 529, message: "API Error: Repeated 529 Overloaded errors." },
+      failure: {
+        errorClass: "server_error",
+        status: 529,
+        message: "API Error: Repeated 529 Overloaded errors.",
+      },
     });
     const view = renderAssistant();
     const text = view.container.textContent ?? "";
     expect(text).toContain("Here is the start");
-    expect(text.indexOf("Here is the start")).toBeLessThan(text.indexOf("The provider failed to complete this request."));
+    expect(text.indexOf("Here is the start")).toBeLessThan(
+      text.indexOf("The provider failed to complete this request."),
+    );
   });
 
   test("a diagnostic error and the terminal failure show once", () => {
@@ -206,8 +231,8 @@ describe("a failed turn is visible the moment it ends", () => {
               onAskUserSubmit={noop}
               onAskUserCancel={noop}
               onAskUserListSubmit={noop}
-            />
-          ).container.textContent ?? ""
+            />,
+          ).container.textContent ?? "",
       )
       .join("\n");
     expect(drawn.split("provider exploded").length - 1).toBe(1);
@@ -217,7 +242,14 @@ describe("a failed turn is visible the moment it ends", () => {
   test("a failed turn whose frame names no failure still says it failed", () => {
     send();
     frame({ type: "status", status: "idle" });
-    frame({ type: "result", outcome: "error", isError: true, durationMs: 1, numTurns: 0, outcomeDetail: "max_turns" });
+    frame({
+      type: "result",
+      outcome: "error",
+      isError: true,
+      durationMs: 1,
+      numTurns: 0,
+      outcomeDetail: "max_turns",
+    });
     expect(failureText(renderAssistant())).toContain("The turn ended with an error (max_turns).");
   });
 
@@ -229,7 +261,11 @@ describe("a failed turn is visible the moment it ends", () => {
       type: "error",
       code: "CLAUDE_AUTH",
       message: "refused",
-      failure: { errorClass: "subscription_required", message: "refused", authAction: "check_config" },
+      failure: {
+        errorClass: "subscription_required",
+        message: "refused",
+        authAction: "check_config",
+      },
     });
     const draft = useChatStore.getState().draft!;
     const failed = draft.messages.filter((m) => m.role === "assistant");
@@ -257,7 +293,8 @@ describe("an auth failure says what to do, per the #254 split", () => {
       expect(instruction).toBeTruthy();
       expect(live).toContain(EXPECTED_AUTH_INSTRUCTIONS[action].slice(0, 60));
       for (const [other] of cases) {
-        if (other !== action) expect(live).not.toContain(EXPECTED_AUTH_INSTRUCTIONS[other].slice(0, 60));
+        if (other !== action)
+          expect(live).not.toContain(EXPECTED_AUTH_INSTRUCTIONS[other].slice(0, 60));
       }
       cleanup();
       replay([
@@ -270,7 +307,9 @@ describe("an auth failure says what to do, per the #254 split", () => {
         },
       ]);
       const replayView = renderAssistant();
-      expect(replayView.getByText(EXPECTED_AUTH_INSTRUCTIONS[action], { exact: true })).toBeTruthy();
+      expect(
+        replayView.getByText(EXPECTED_AUTH_INSTRUCTIONS[action], { exact: true }),
+      ).toBeTruthy();
       expect(replayView.queryAllByRole("alert")).toHaveLength(0);
       expect(replayView.getByRole("button", { name: "Copy instructions" })).toBeTruthy();
       expect(replayView.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -279,13 +318,21 @@ describe("an auth failure says what to do, per the #254 split", () => {
 });
 
 describe("a retry is visible while the turn is alive", () => {
-  const retry = { attempt: 2, maxAttempts: 10, delayMs: 5000, errorClass: "rate_limit", status: 429 };
+  const retry = {
+    attempt: 2,
+    maxAttempts: 10,
+    delayMs: 5000,
+    errorClass: "rate_limit",
+    status: 429,
+  };
 
   test("the retry replaces the thinking dot, then hands over to the failure", () => {
     send();
     frame({ type: "status", status: "thinking", detail: "Retrying", retry });
     let view = renderAssistant();
-    expect(view.container.textContent).toContain("Retrying (attempt 2 of 10) in 5s after rate_limit, HTTP 429");
+    expect(view.container.textContent).toContain(
+      "Retrying (attempt 2 of 10) in 5s after rate_limit, HTTP 429",
+    );
     expect(view.container.textContent).not.toContain("Thinking...");
     cleanup();
 
@@ -305,11 +352,13 @@ describe("a retry is visible while the turn is alive", () => {
   });
 });
 
-
 describe("session capacity failures", () => {
   test("the oversized-session card opens the existing handoff flow", () => {
     send();
-    failLive({ errorClass: "session_too_large", message: "Conversation exceeds runtime state capacity" });
+    failLive({
+      errorClass: "session_too_large",
+      message: "Conversation exceeds runtime state capacity",
+    });
     useHandoffStore.getState().close();
     const view = renderAssistant();
     expect(failureText(view)).toContain("This conversation is too long to continue here.");
@@ -325,7 +374,8 @@ describe("session capacity failures", () => {
     ["worker_state_save_refused", "This turn wasn't saved in full."],
   ] as const) {
     test(`${errorClass} names the runtime-state capacity, offers Retry and no handoff`, () => {
-      send(); failLive({ errorClass, message: "Not enough worker runtime space" });
+      send();
+      failLive({ errorClass, message: "Not enough worker runtime space" });
       const view = renderAssistant();
       expect(failureText(view)).toContain(headline);
       expect(failurePresentation({ errorClass, message: "" }).retry).toBe(true);
@@ -334,35 +384,69 @@ describe("session capacity failures", () => {
   }
   // A host problem is not a bug report (#1632), so its class travels through
   // "Copy details"; both review texts are built from the same allowlist.
-  for (const [errorClass, action] of [["session_too_large", "Report a bug"], ["worker_host_unsupported", "Copy details"], ["worker_state_busy", "Copy details"], ["worker_state_exceeded", "Report a bug"], ["worker_state_save_refused", "Report a bug"]] as const) {
+  for (const [errorClass, action] of [
+    ["session_too_large", "Report a bug"],
+    ["worker_host_unsupported", "Copy details"],
+    ["worker_state_busy", "Copy details"],
+    ["worker_state_exceeded", "Report a bug"],
+    ["worker_state_save_refused", "Report a bug"],
+  ] as const) {
     test(`reports preserve class: ${errorClass}`, () => {
-      send(); failLive({ errorClass, message: "Runtime state refused" });
+      send();
+      failLive({ errorClass, message: "Runtime state refused" });
       const view = renderAssistant();
       fireEvent.click(view.getByRole("button", { name: action }));
-      const outgoing = document.querySelector<HTMLTextAreaElement>("[data-diagnostic-review] textarea");
+      const outgoing = document.querySelector<HTMLTextAreaElement>(
+        "[data-diagnostic-review] textarea",
+      );
       expect(outgoing?.value).toContain(`class: ${errorClass}`);
     });
   }
 });
 
-
 test("save refusal card discloses partial persistence and scopes Retry to the retained latest turn", () => {
   send();
-  failLive({ errorClass: "worker_state_save_refused", message: "Saved agent memory changed concurrently and was not overwritten." });
+  failLive({
+    errorClass: "worker_state_save_refused",
+    message: "Saved agent memory changed concurrently and was not overwritten.",
+  });
   const message = assistant();
-  const withoutRetry = render(<MessageBubble message={message} onToolApproval={noop} onAskUserSubmit={noop}
-    onAskUserCancel={noop} onAskUserListSubmit={noop} />);
+  const withoutRetry = render(
+    <MessageBubble
+      message={message}
+      onToolApproval={noop}
+      onAskUserSubmit={noop}
+      onAskUserCancel={noop}
+      onAskUserListSubmit={noop}
+    />,
+  );
   expect(failureText(withoutRetry)).toContain("some files may have been saved");
   expect(failureText(withoutRetry)).toContain("retrying won't recover the unsaved state");
   expect(failureText(withoutRetry)).not.toMatch(/too long|nothing was sent/i);
   expect(withoutRetry.queryByRole("button", { name: /^Retry$/ })).toBeNull();
   cleanup();
-  const latest = render(<MessageBubble message={{ ...message, retryOfTurnId: "turn-ithaca" }} closing
-    onToolApproval={noop} onAskUserSubmit={noop} onAskUserCancel={noop} onAskUserListSubmit={noop} />);
+  const latest = render(
+    <MessageBubble
+      message={{ ...message, retryOfTurnId: "turn-ithaca" }}
+      closing
+      onToolApproval={noop}
+      onAskUserSubmit={noop}
+      onAskUserCancel={noop}
+      onAskUserListSubmit={noop}
+    />,
+  );
   expect(latest.getByRole("button", { name: /^Retry$/ })).toBeTruthy();
   cleanup();
-  const older = render(<MessageBubble message={{ ...message, retryOfTurnId: "turn-ithaca" }} closing={false}
-    onToolApproval={noop} onAskUserSubmit={noop} onAskUserCancel={noop} onAskUserListSubmit={noop} />);
+  const older = render(
+    <MessageBubble
+      message={{ ...message, retryOfTurnId: "turn-ithaca" }}
+      closing={false}
+      onToolApproval={noop}
+      onAskUserSubmit={noop}
+      onAskUserCancel={noop}
+      onAskUserListSubmit={noop}
+    />,
+  );
   expect(older.queryByRole("button", { name: /^Retry$/ })).toBeNull();
 });
 
@@ -376,13 +460,15 @@ test("generic pi authentication does not invent subscription instructions", () =
   expect(view.getByRole("button", { name: "Copy details" })).toBeTruthy();
 });
 
-
-test.each(["relogin", "check_account", "check_config"] as const)("pi authentication_failed preserves %s instructions and actions", (authAction) => {
-  send();
-  failLive({ errorClass: "authentication_failed", authAction, message: "Provider refuses" });
-  useChatStore.setState({ backendIds: { [SESSION]: "pi" } });
-  const view = renderAssistant();
-  expect(view.getByText(EXPECTED_AUTH_INSTRUCTIONS[authAction], { exact: true })).toBeTruthy();
-  expect(view.getByRole("button", { name: "Copy instructions" })).toBeTruthy();
-  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
-});
+test.each(["relogin", "check_account", "check_config"] as const)(
+  "pi authentication_failed preserves %s instructions and actions",
+  (authAction) => {
+    send();
+    failLive({ errorClass: "authentication_failed", authAction, message: "Provider refuses" });
+    useChatStore.setState({ backendIds: { [SESSION]: "pi" } });
+    const view = renderAssistant();
+    expect(view.getByText(EXPECTED_AUTH_INSTRUCTIONS[authAction], { exact: true })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Copy instructions" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+  },
+);

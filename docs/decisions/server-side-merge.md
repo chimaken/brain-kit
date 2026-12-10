@@ -1,5 +1,13 @@
 # Server-side merge workflow and shared CI steps
 
+> **2026-12-07:** real merges now use `queue: max` FIFO queueing with server-side
+> clean-merge branch refresh for stale queued PRs, and dry runs use a per-run
+> concurrency group: [merge-queue.md](merge-queue.md).
+>
+> **2026-12-04:** the merge app's token also carries Actions write, for the
+> expedited fix path now in `merge.yml`:
+> [merge-workflow-expedited-fixes.md](merge-workflow-expedited-fixes.md).
+
 **2026-12-03, maintainer Re-ruling 10 ([epic #5253](https://github.com/schlessera/brain-kit/issues/5253), [#5259](https://github.com/schlessera/brain-kit/issues/5259)),
 with the [2026-12-04 decisions on #5259](https://github.com/schlessera/brain-kit/issues/5259#issuecomment-7405233097).**
 It supersedes, in part, the client-side serialization of
@@ -16,7 +24,7 @@ It does not change what counts as proof, and it does not change any gate.
   and job selection do not change. The heavy-feedback generator is retired. A
   lint parity check replaces it: draft heavy feedback holds ci.yml's own
   category jobs and differs only in checkout ref and planner inputs
-  (`feedbackJob`, `scripts/check-ci-workflows.ts`).
+  (`feedbackJob`, `scripts/checks/check-ci-workflows.ts`).
   `.github/actions/**` joins the proof-system path set
   ([ruling](https://github.com/schlessera/brain-kit/issues/5259#issuecomment-7406731979)).
 - **Merges are serialized on GitHub's runners.** `.github/workflows/merge.yml`
@@ -25,7 +33,7 @@ It does not change what counts as proof, and it does not change any gate.
   queue one at a time. The workflow runs the dispatch ref's own code, and a
   real merge runs only from main. It never runs code from the PR head.
 - **It evaluates the gates `integrate.ts` evaluates, from the same code.**
-  `scripts/land.ts` reads `scripts/merge-gates.ts`, the module `integrate.ts`
+  `scripts/merge/land.ts` reads `scripts/merge/merge-gates.ts`, the module `integrate.ts`
   reads, for these gates:
   - exact-main candidate and exact head;
   - red-main refusal;
@@ -37,7 +45,7 @@ It does not change what counts as proof, and it does not change any gate.
   Off the core packages it takes the fast lane: the newest exact-head CI run
   has no failed or cancelled job except `proof`, and the newest contract run
   passed. A core-package PR needs exact-head ready confirmation
-  (`verifyIntegrationProof`, `scripts/integration-proof.ts`). With
+  (`verifyIntegrationProof`, `scripts/merge/integration-proof.ts`). With
   `confirm`, the workflow requests that confirmation and waits for it inside
   the merge group. It then squash-merges with `--match-head-commit` and
   verifies the squash's parent, tree, ancestry and milestones.
@@ -50,7 +58,7 @@ It does not change what counts as proof, and it does not change any gate.
     and workflows write. Workflows write is needed because a squash that
     changes `.github/workflows/` needs it.
   - Each run mints its token from two repository secrets, the app's client ID
-    and private key (`MERGE_TOKEN_STEP`, `scripts/check-ci-workflows.ts`).
+    and private key (`MERGE_TOKEN_STEP`, `scripts/checks/check-ci-workflows.ts`).
   - Every read uses the read-only workflow token.
 - **A dry run is the default.** It evaluates every gate, prints what it would
   merge and writes nothing. It needs no secret, so it can run from a branch.
@@ -75,7 +83,7 @@ It does not change what counts as proof, and it does not change any gate.
 - **Reusable workflows were rejected for the category jobs.** A called
   workflow's jobs report as `<caller> / <job>`, and an aggregate sees only the
   caller's result in `needs`. The red-main coordinator (`jobCategory`,
-  `scripts/red-main-coordinator.ts`), the merge proof, `pr-status`, the timing
+  `scripts/red-main/red-main-coordinator.ts`), the merge proof, `pr-status`, the timing
   archive and the `proof` aggregate all read today's job names and
   per-category results.
 - **The fast lane needs no confirmation run.** It is the existing

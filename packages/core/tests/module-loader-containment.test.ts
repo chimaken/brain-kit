@@ -26,7 +26,7 @@ function writeModule(dir: string, name: string): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "module.ts"),
-    `export default { name: ${JSON.stringify(name)}, setup: () => ({}) };`
+    `export default { name: ${JSON.stringify(name)}, setup: () => ({}) };`,
   );
 }
 

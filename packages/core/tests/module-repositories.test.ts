@@ -10,14 +10,18 @@ import { join } from "path";
 import { cleanup, makeTempBrain, runCli } from "./cli-harness";
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) cleanup(root); });
+afterEach(() => {
+  for (const root of roots.splice(0)) cleanup(root);
+});
 
 function fixture(beacon: Record<string, unknown>): string {
   const root = makeTempBrain({ empty: true });
   roots.push(root);
   mkdirSync(join(root, "modules/beacon"), { recursive: true });
   // A strict domain schema: an unstripped core key would fail validation.
-  writeFileSync(join(root, "modules/beacon/module.ts"), `
+  writeFileSync(
+    join(root, "modules/beacon/module.ts"),
+    `
 import { z } from "zod";
 export default {
   name: "beacon",
@@ -27,21 +31,36 @@ export default {
     cron: [{ name: "run", schedule: "*/30 * * * *", command: "beacon run" }],
   }),
 };
-`);
-  writeFileSync(join(root, "brain.config.json"), JSON.stringify({
-    exclude: { dirs: ["modules"] },
-    modules: { "./modules/beacon": beacon },
-  }, null, 2) + "\n");
+`,
+  );
+  writeFileSync(
+    join(root, "brain.config.json"),
+    JSON.stringify(
+      {
+        exclude: { dirs: ["modules"] },
+        modules: { "./modules/beacon": beacon },
+      },
+      null,
+      2,
+    ) + "\n",
+  );
   return root;
 }
 
 test("module list reports the repositories a module's config declares, outside its domain config", async () => {
-  const root = fixture({ watch: "Ithaca", repositories: ["https://github.com/ithaca/watchtower", "https://github.com/ithaca/watchtower"] });
+  const root = fixture({
+    watch: "Ithaca",
+    repositories: ["https://github.com/ithaca/watchtower", "https://github.com/ithaca/watchtower"],
+  });
   const result = await runCli(root, ["module", "list", "--json"]);
   expect(result.code, result.stderr + result.stdout).toBe(0);
-  const beacon = JSON.parse(result.stdout).enabled.find((m: { name: string }) => m.name === "beacon");
+  const beacon = JSON.parse(result.stdout).enabled.find(
+    (m: { name: string }) => m.name === "beacon",
+  );
   expect(beacon.cron).toEqual([{ name: "run", schedule: "*/30 * * * *", command: "beacon run" }]);
-  expect(beacon.repositories, "MODULE_LIST_REPOSITORIES: declared once, deduplicated").toEqual(["https://github.com/ithaca/watchtower"]);
+  expect(beacon.repositories, "MODULE_LIST_REPOSITORIES: declared once, deduplicated").toEqual([
+    "https://github.com/ithaca/watchtower",
+  ]);
 });
 
 test("a module without repositories lists an empty array", async () => {

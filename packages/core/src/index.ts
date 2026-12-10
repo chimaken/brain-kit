@@ -10,10 +10,7 @@
  */
 
 // Config authoring + loading
-export {
-  defineConfig,
-  repoRelativePathSchema,
-} from "./lib/config.js";
+export { defineConfig, repoRelativePathSchema } from "./lib/config.js";
 export type {
   BrainConfig,
   TaxonomyConfig,
@@ -24,7 +21,12 @@ export type {
 
 // Modules
 export { defineModule, defineModuleTool } from "./lib/module-types.js";
-export type { ModuleSettings, ModuleSettingsField, ModuleSettingsOption, ModuleSettingsMigrationPlan } from "./lib/module-settings-types.js";
+export type {
+  ModuleSettings,
+  ModuleSettingsField,
+  ModuleSettingsOption,
+  ModuleSettingsMigrationPlan,
+} from "./lib/module-settings-types.js";
 export type {
   ModuleManifest,
   ModuleContribution,
@@ -124,11 +126,7 @@ export { syncSkills } from "./lib/skills/sync.js";
 export { BUILTIN_EMITTERS } from "./lib/skills/index.js";
 
 // Data types
-export type {
-  ChunkMatch,
-  SearchResult,
-  AuditIssue,
-} from "./lib/types.js";
+export type { ChunkMatch, SearchResult, AuditIssue } from "./lib/types.js";
 
 // Environment contract (chokepoint: src/config/env.ts)
 export { ENV_VARS, DYNAMIC_ENV_READS } from "./config/env.js";

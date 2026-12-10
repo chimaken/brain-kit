@@ -8,20 +8,16 @@
 
 import type { Database } from "bun:sqlite";
 
-import { CLI_GRAPH_PROFILE, GraphReader, VIRTUAL_ROOT_ID, parseGraphRootKey, type Walk } from "./reader.js";
-import type {
-  GraphDirection,
-  GraphEdgeRecord,
-  GraphQueryNode,
-  GraphSubgraph,
-} from "./types.js";
-
-export {
-  DEFAULT_STALE_DAYS,
-  MAX_DISCOVERY_DEPTH,
-  MAX_NEIGHBORHOOD_DEPTH as MAX_EGO_DEPTH,
+import {
+  CLI_GRAPH_PROFILE,
+  GraphReader,
   VIRTUAL_ROOT_ID,
+  parseGraphRootKey,
+  type Walk,
 } from "./reader.js";
+import type { GraphDirection, GraphEdgeRecord, GraphQueryNode, GraphSubgraph } from "./types.js";
+
+export { DEFAULT_STALE_DAYS } from "./reader.js";
 
 interface DocumentRow {
   id: number;
@@ -65,7 +61,7 @@ function openGraph(db: Database): CliGraph {
   const rows = db
     .prepare(
       `SELECT d.id AS id, d.path AS path, d.title AS title, d.type AS type, d.updated AS updated
-       FROM documents d WHERE ${reader.scope} ORDER BY d.id`
+       FROM documents d WHERE ${reader.scope} ORDER BY d.id`,
     )
     .all() as DocumentRow[];
   for (const row of rows) docs.set(row.id, row);
@@ -85,7 +81,7 @@ function loadLayout(graph: CliGraph, mode = "clusters"): Map<number, { x: number
   const layout = new Map<number, { x: number; y: number }>();
   const rows = graph.reader.derived<{ id: number; x: number; y: number }>(
     "SELECT document_id AS id, x, y FROM graph_layouts WHERE mode = ?",
-    [mode]
+    [mode],
   );
   for (const row of rows) layout.set(row.id, { x: row.x, y: row.y });
   return layout;
@@ -96,7 +92,7 @@ function toNode(
   doc: DocumentRow,
   graph: CliGraph,
   metrics?: MetricsRow,
-  extra: Partial<GraphQueryNode> = {}
+  extra: Partial<GraphQueryNode> = {},
 ): GraphQueryNode {
   const node: GraphQueryNode = {
     id: doc.id,
@@ -123,12 +119,12 @@ const EMPTY: () => GraphSubgraph = () => ({ nodes: [], edges: [], truncated: fal
 function walkScene(graph: CliGraph, walk: Walk, cap: number): GraphSubgraph {
   const metrics = loadMetrics(graph);
   const nodes = [...walk.distances.entries()].map(([id, distance]) =>
-    toNode(graph.docs.get(id)!, graph, metrics.get(id), { distance })
+    toNode(graph.docs.get(id)!, graph, metrics.get(id), { distance }),
   );
   return graph.reader.scene(nodes, graph.edges, cap, walk.truncated);
 }
 
-export interface ClusterGraphOptions {
+interface ClusterGraphOptions {
   /** Restrict to one community. */
   community?: number;
   /** Include nodes with no links at all (default: yes). */
@@ -158,7 +154,7 @@ export function getClusterGraph(db: Database, options: ClusterGraphOptions = {})
   return graph.reader.scene(nodes, graph.edges, graph.reader.profile.sceneNodes);
 }
 
-export interface EgoGraphOptions {
+interface EgoGraphOptions {
   /** Document path at the centre. */
   center: string;
   depth?: number;
@@ -178,7 +174,7 @@ export function getEgoGraph(db: Database, options: EgoGraphOptions): GraphSubgra
   return walkScene(graph, walk, graph.reader.profile.neighborhoodNodes);
 }
 
-export interface DiscoveryGraphOptions {
+interface DiscoveryGraphOptions {
   /** Document path to start from; omitted → the precomputed default root. */
   root?: string;
   direction?: GraphDirection;
@@ -193,7 +189,7 @@ export interface DiscoveryGraphOptions {
  */
 export function getDiscoveryGraph(
   db: Database,
-  options: DiscoveryGraphOptions = {}
+  options: DiscoveryGraphOptions = {},
 ): GraphSubgraph {
   const graph = openGraph(db);
   const maxDepth = graph.reader.discoveryDepth(options.maxDepth);
@@ -240,11 +236,11 @@ export function getDiscoveryGraph(
   return graph.reader.scene(nodes, edges, graph.reader.profile.sceneNodes);
 }
 
-export interface MaintenanceOptions {
+interface MaintenanceOptions {
   staleDays?: number;
 }
 
-export interface MaintenanceFindings {
+interface MaintenanceFindings {
   staleDays: number;
   /** null when no root is configured — `unreachable` is then not meaningful. */
   root: string | null;
@@ -263,7 +259,7 @@ export interface MaintenanceFindings {
  */
 export function getMaintenanceFindings(
   db: Database,
-  options: MaintenanceOptions = {}
+  options: MaintenanceOptions = {},
 ): MaintenanceFindings {
   const graph = openGraph(db);
   const metrics = loadMetrics(graph);
@@ -294,7 +290,7 @@ export function getMaintenanceFindings(
   return { staleDays, root, orphans, unreachable, brokenLinks, stale };
 }
 
-export interface GraphStats {
+interface GraphStats {
   computedAt: string | null;
   root: string | null;
   nodes: number;
@@ -310,19 +306,21 @@ export interface GraphStats {
 /** Everything `brain graph stats` reports, straight out of the derived tables. */
 export function getGraphStats(db: Database): GraphStats {
   const reader = cliReader(db);
-  const communities = reader.derived<{
-    community: number;
-    size: number;
-    label: string | null;
-    topTerms: string | null;
-  }>(
-    "SELECT community, size, label, top_terms AS topTerms FROM graph_communities ORDER BY size DESC, community ASC"
-  ).map((row) => ({
-    community: row.community,
-    size: row.size,
-    label: row.label,
-    topTerms: parseJsonArray(row.topTerms),
-  }));
+  const communities = reader
+    .derived<{
+      community: number;
+      size: number;
+      label: string | null;
+      topTerms: string | null;
+    }>(
+      "SELECT community, size, label, top_terms AS topTerms FROM graph_communities ORDER BY size DESC, community ASC",
+    )
+    .map((row) => ({
+      community: row.community,
+      size: row.size,
+      label: row.label,
+      topTerms: parseJsonArray(row.topTerms),
+    }));
 
   const count = (sql: string): number => reader.derived<{ n: number }>(sql)[0]?.n ?? 0;
 
@@ -363,8 +361,8 @@ function parseJsonArray(raw: string | null): string[] {
 }
 
 function getGraphMetaValue(db: Database, key: string): string | null {
-  const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as
-    | { value: string }
-    | null;
+  const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as {
+    value: string;
+  } | null;
   return row?.value ?? null;
 }

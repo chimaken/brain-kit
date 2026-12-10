@@ -15,8 +15,7 @@ import type { Database } from "bun:sqlite";
 import { isFailureOutcome, type ActivityDigest } from "@schlessera/brain-ui-sdk/protocol";
 
 import { getSetting, setSetting } from "../db/settings.js";
-import { rowToRunRollup, sumEffectiveCost } from "./store.js";
-
+import { rowToRunRollup, sumEffectiveCost, type RunRollupDbRow } from "./store.js";
 
 const DIGEST_LATEST_KEY = "activity.digest.latest";
 const DIGEST_COVERED_KEY = "activity.digest.coveredUntil";
@@ -59,9 +58,9 @@ function generateInTx(db: Database, now: number): ActivityDigest {
       .query(
         `SELECT * FROM activity_run_rollups
          WHERE ended_at IS NOT NULL AND ended_at >= ? AND ended_at < ?
-         ORDER BY started_at DESC`
+         ORDER BY started_at DESC`,
       )
-      .all(windowStart, now) as any[]
+      .all(windowStart, now) as RunRollupDbRow[]
   ).map(rowToRunRollup);
 
   const relevant = rows.filter((r) => r.jobName !== DIGEST_JOB_NAME);

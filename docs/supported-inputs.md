@@ -141,7 +141,7 @@ provenance. Revisions are canonical unsigned decimal strings up to
 18446744073709551615; hashes are lowercase 64-character hex. Deleting a rule
 cannot change an already returned audit. This helper persists nothing and
 clears no occurrence. The future recorder/publisher must retain these facts
-and fence live admissions under the [reviewed design](plans/reviewable-session-safety.md).
+and fence live admissions under the [reviewed design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/reviewable-session-safety.md).
 
 The [budget](https://github.com/schlessera/brain-kit/issues/1669#issuecomment-6128541024)
 and [scope](https://github.com/schlessera/brain-kit/issues/1670#issuecomment-6128541457)

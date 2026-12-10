@@ -66,9 +66,9 @@ function parse(robotsUrl: string, body: string): RobotsRules {
 export type RobotsFetcher = (robotsUrl: string) => Promise<{ status: number; body: string }>;
 
 /** Default cap on a robots.txt body: twice the 500 KiB RFC 9309 asks crawlers to parse. */
-export const DEFAULT_ROBOTS_MAX_BYTES = 1024 * 1024;
+const DEFAULT_ROBOTS_MAX_BYTES = 1024 * 1024;
 /** Default robots.txt redirect limit: the five hops RFC 9309 asks crawlers to follow. */
-export const DEFAULT_ROBOTS_MAX_REDIRECTS = 5;
+const DEFAULT_ROBOTS_MAX_REDIRECTS = 5;
 const ROBOTS_TIMEOUT_MS = 10_000;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -80,25 +80,37 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
  * and refuses a body over the size limit. A refusal is a failed fetch, which
  * the cache treats permissively like any other (see the module header).
  */
-function networkFetcher(options: Required<Pick<RobotsCacheOptions, "userAgent" | "maxBytes" | "maxRedirects" | "addressPolicy">> & { lookup?: AddressLookup }): RobotsFetcher {
+function networkFetcher(
+  options: Required<
+    Pick<RobotsCacheOptions, "userAgent" | "maxBytes" | "maxRedirects" | "addressPolicy">
+  > & { lookup?: AddressLookup },
+): RobotsFetcher {
   return async (robotsUrl) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ROBOTS_TIMEOUT_MS);
     try {
       let current = robotsUrl;
       for (let redirects = 0; ; redirects++) {
-        const res = await fetchUnderPolicy(current, {
-          signal: controller.signal,
-          redirect: "manual",
-          headers: { "User-Agent": options.userAgent },
-        }, options.addressPolicy, options.lookup);
+        const res = await fetchUnderPolicy(
+          current,
+          {
+            signal: controller.signal,
+            redirect: "manual",
+            headers: { "User-Agent": options.userAgent },
+          },
+          options.addressPolicy,
+          options.lookup,
+        );
         const location = REDIRECT_STATUSES.has(res.status) ? res.headers.get("location") : null;
         if (!location) {
           if (res.status !== 200) {
             await res.body?.cancel().catch(() => {});
             return { status: res.status, body: "" };
           }
-          return { status: 200, body: await readBoundedText(res, options.maxBytes, { what: "robots.txt body" }) };
+          return {
+            status: 200,
+            body: await readBoundedText(res, options.maxBytes, { what: "robots.txt body" }),
+          };
         }
         await res.body?.cancel().catch(() => {});
         if (redirects >= options.maxRedirects) {
@@ -190,7 +202,8 @@ export class RobotsCache {
   private readonly checkBeforeFetch: boolean;
 
   constructor(options: RobotsCacheOptions = {}) {
-    if (options.maxBytes !== undefined) checkMaxBytes(options.maxBytes, "RobotsCacheOptions.maxBytes");
+    if (options.maxBytes !== undefined)
+      checkMaxBytes(options.maxBytes, "RobotsCacheOptions.maxBytes");
     this.addressPolicy = options.addressPolicy ?? "any";
     this.lookup = options.lookup;
     this.checkBeforeFetch = this.addressPolicy === "public-only" && options.fetcher !== undefined;
@@ -198,13 +211,15 @@ export class RobotsCache {
     this.failureMaxAgeMs = options.failureMaxAgeMs ?? DEFAULT_ROBOTS_FAILURE_MAX_AGE_MS;
     this.maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_ROBOTS_MAX_ENTRIES);
     this.now = options.now ?? Date.now;
-    this.fetcher = options.fetcher ?? networkFetcher({
-      userAgent: options.userAgent ?? DEFAULT_USER_AGENT,
-      maxBytes: options.maxBytes ?? DEFAULT_ROBOTS_MAX_BYTES,
-      maxRedirects: options.maxRedirects ?? DEFAULT_ROBOTS_MAX_REDIRECTS,
-      addressPolicy: this.addressPolicy,
-      lookup: options.lookup,
-    });
+    this.fetcher =
+      options.fetcher ??
+      networkFetcher({
+        userAgent: options.userAgent ?? DEFAULT_USER_AGENT,
+        maxBytes: options.maxBytes ?? DEFAULT_ROBOTS_MAX_BYTES,
+        maxRedirects: options.maxRedirects ?? DEFAULT_ROBOTS_MAX_REDIRECTS,
+        addressPolicy: this.addressPolicy,
+        lookup: options.lookup,
+      });
   }
 
   /** Rules for the origin of `url`. Never rejects. */
@@ -263,13 +278,13 @@ export class RobotsDisallowedError extends Error {
     readonly url: string,
     readonly userAgent: string,
     /** Why, when it is not a `Disallow` line — e.g. an unfollowable Crawl-delay. */
-    readonly reason?: string
+    readonly reason?: string,
   ) {
     super(
       `robots.txt disallows ${url} for '${userAgent}'` +
         (reason ? ` (${reason})` : "") +
         `. Set allowDisallowed:true on this site's fetch options if you operate ` +
-        `the host or have permission.`
+        `the host or have permission.`,
     );
     this.name = "RobotsDisallowedError";
   }

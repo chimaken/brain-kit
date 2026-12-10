@@ -1,6 +1,6 @@
 import { Button, IconButton } from "@schlessera/brain-ui-kit";
 import { trackBytes, trackDisplayName } from "../../lib/track-uploads.js";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Share2, X } from "../icons.js";
 import type { StoredShare } from "@schlessera/brain-ui-sdk/share-target";
 import { useShareIntake } from "../../hooks/use-share-intake.js";
@@ -16,28 +16,26 @@ import { useShareStore } from "../../stores/share-store.js";
  * "streamline" this into an automatic send.
  */
 
-function useThumbnails(files: File[]): { url: string; name: string }[] {
-  const images = useMemo(
-    () => files.filter((file) => file.type.startsWith("image/")).slice(0, 4),
-    [files]
-  );
-  const [thumbs, setThumbs] = useState<{ url: string; name: string }[]>([]);
-
+function ShareThumbnail({ file }: { file: File }) {
+  const imgRef = useRef<HTMLImageElement>(null);
   useEffect(() => {
-    const created = images.map((file) => ({
-      url: URL.createObjectURL(file),
-      name: file.name,
-    }));
-    setThumbs(created);
+    const url = URL.createObjectURL(file);
+    const img = imgRef.current;
+    if (img) img.src = url;
     // These object URLs belong to this component alone — the ones handed to a
     // sent message are made separately, and the chat store owns those.
     return () => {
-      for (const thumb of created) URL.revokeObjectURL(thumb.url);
-      setThumbs([]);
+      if (img) img.removeAttribute("src");
+      URL.revokeObjectURL(url);
     };
-  }, [images]);
-
-  return thumbs;
+  }, [file]);
+  return (
+    <img
+      ref={imgRef}
+      alt={file.name}
+      className="h-14 w-14 rounded-md border border-border object-cover"
+    />
+  );
 }
 
 function ShareCard({
@@ -53,7 +51,10 @@ function ShareCard({
   onConfirm: () => void;
   onDismiss: () => void;
 }) {
-  const thumbs = useThumbnails(record.files);
+  const images = useMemo(
+    () => record.files.filter((file) => file.type.startsWith("image/")).slice(0, 4),
+    [record.files],
+  );
   const otherFiles = record.files.filter((file) => !file.type.startsWith("image/"));
 
   return (
@@ -65,15 +66,10 @@ function ShareCard({
       </div>
 
       <div className="flex gap-3">
-        {thumbs.length > 0 && (
+        {images.length > 0 && (
           <div className="flex shrink-0 flex-wrap gap-1">
-            {thumbs.map((thumb) => (
-              <img
-                key={thumb.url}
-                src={thumb.url}
-                alt={thumb.name}
-                className="h-14 w-14 rounded-md border border-border object-cover"
-              />
+            {images.map((file, index) => (
+              <ShareThumbnail key={`${file.name}-${file.size}-${index}`} file={file} />
             ))}
           </div>
         )}
@@ -82,25 +78,35 @@ function ShareCard({
           {record.title && (
             <div className="truncate font-medium text-foreground">{record.title}</div>
           )}
-          {record.url && (
-            <div className="truncate text-xs text-muted-foreground">{record.url}</div>
-          )}
+          {record.url && <div className="truncate text-xs text-muted-foreground">{record.url}</div>}
           {record.text && (
-            <div className="line-clamp-3 text-xs text-muted-foreground">
-              {record.text}
-            </div>
+            <div className="line-clamp-3 text-xs text-muted-foreground">{record.text}</div>
           )}
           {otherFiles.map((file, index) => (
             <div key={index} className="break-words text-xs text-muted-foreground">
-              {trackDisplayName(file.name)} · {trackBytes(file.size)} · {phase === "paused" ? "waiting for connection" : busy ? phase === "parsing" ? "reading file…" : "uploading…" : "awaiting your review"}
+              {trackDisplayName(file.name)} · {trackBytes(file.size)} ·{" "}
+              {phase === "paused"
+                ? "waiting for connection"
+                : busy
+                  ? phase === "parsing"
+                    ? "reading file…"
+                    : "uploading…"
+                  : "awaiting your review"}
             </div>
           ))}
         </div>
       </div>
 
       <div className="mt-3 flex items-center gap-2">
-        <Button tone="primary" size="sm" block={false} reach
-          label={busy ? "Adding…" : "Add to brain"} disabled={busy} onClick={onConfirm} />
+        <Button
+          tone="primary"
+          size="sm"
+          block={false}
+          reach
+          label={busy ? "Adding…" : "Add to brain"}
+          disabled={busy}
+          onClick={onConfirm}
+        />
         <Button tone="ghost" size="sm" block={false} reach label="Dismiss" onClick={onDismiss} />
       </div>
     </div>

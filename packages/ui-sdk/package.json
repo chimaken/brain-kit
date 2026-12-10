@@ -1,6 +1,6 @@
 {
   "name": "@schlessera/brain-ui-sdk",
-  "version": "0.44.0",
+  "version": "0.45.1",
   "description": "brain-kit chat-UI SDK: the wire protocol, AgentBackend/SpeechProvider server seams, and client renderer/ASR registries",
   "license": "MIT",
   "keywords": [
@@ -120,7 +120,7 @@
     "@schlessera/brain-common": "workspace:*",
     "@schlessera/brain-render-template": "workspace:*",
     "mdast-util-to-string": "^4.0.0",
-    "micromark-util-decode-string": "^2.0.0",
+    "micromark-util-decode-string": "^2.0.1",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "semver": "^7.8.5",
@@ -137,8 +137,8 @@
     }
   },
   "devDependencies": {
-    "@types/bun": "^1.3.14",
-    "@types/react": "^19.0.0",
+    "@types/bun": "^1.4.2",
+    "@types/react": "^19",
     "@types/semver": "^7.8.0",
     "typescript": "^6.0.3"
   }

@@ -9,11 +9,7 @@
 
 export { createPiBackend } from "./backend.js";
 export { backendModule } from "./module.js";
-export type {
-  BackendLogFn,
-  CreatePiBackendOptions,
-  PiProfile,
-} from "./backend.js";
+export type { BackendLogFn, CreatePiBackendOptions, PiProfile } from "./backend.js";
 
 // Provider sign-in for the host's Settings (#2485).
 export { createPiAuth } from "./auth.js";

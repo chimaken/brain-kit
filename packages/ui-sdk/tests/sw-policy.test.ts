@@ -36,7 +36,7 @@ describe("registerDefaultRoutes", () => {
         readonly options: {
           cacheName: string;
           plugins: FakeExpirationPlugin[];
-        }
+        },
       ) {}
     }
     class FakeCacheExpiration {
@@ -86,13 +86,13 @@ describe("registerDefaultRoutes", () => {
       routes[0]!.capture({
         request: { destination: "image" } as Request,
         url: new URL("https://example.test/api/files/content?path=private.md"),
-      })
+      }),
     ).toBe(true);
     expect(
       routes[1]!.capture({
         request: { destination: "image" } as Request,
         url: new URL("https://example.test/api/files/content?path=private.md"),
-      })
+      }),
     ).toBe(true);
     expect(ignored.map((pattern) => pattern.source)).toEqual([
       "^utm_",
@@ -113,7 +113,8 @@ describe("registerDefaultRoutes", () => {
     class FakeCacheExpiration {
       async delete(): Promise<void> {}
     }
-    const routes: Array<{ capture: RouteMatchCallback; handler: object | RouteHandlerCallback }> = [];
+    const routes: Array<{ capture: RouteMatchCallback; handler: object | RouteHandlerCallback }> =
+      [];
     registerDefaultRoutes({
       registerRoute: (capture, handler) => routes.push({ capture, handler }),
       NetworkOnly: FakeNetworkOnly,
@@ -125,7 +126,11 @@ describe("registerDefaultRoutes", () => {
       createHandlerBoundToURL: () => async () => new Response("shell"),
       manifest: [],
       scope: {
-        caches: { delete: async () => false, has: async () => false, open: async () => emptyCache() },
+        caches: {
+          delete: async () => false,
+          has: async () => false,
+          open: async () => emptyCache(),
+        },
         clients: { claim: async () => {} },
         fetch: async () => new Response("network"),
         skipWaiting: async () => {},
@@ -145,7 +150,9 @@ describe("registerDefaultRoutes", () => {
     const shell = routes[2]!;
     expect(shell.capture({ request: navigation, url })).toBe(false);
     expect(shell.capture({ request: framed, url })).toBe(false);
-    expect(shell.capture({ request: navigation, url: new URL("https://example.test/notes") })).toBe(true);
+    expect(shell.capture({ request: navigation, url: new URL("https://example.test/notes") })).toBe(
+      true,
+    );
   });
 
   test("navigation falls back from network to shell to offline page", async () => {
@@ -325,7 +332,9 @@ describe("registerDefaultRoutes", () => {
     });
 
     const response = await navigate(navigateRequest());
-    expect(await response.text()).toBe("Brain needs to load once while online before it can work offline on this device.");
+    expect(await response.text()).toBe(
+      "Brain needs to load once while online before it can work offline on this device.",
+    );
     expect(response.status).toBe(503);
     expect(response.headers.get("Content-Type")).toBe("text/html");
     expect(calls).toEqual(["network", "shell", "offline-page"]);
@@ -375,9 +384,7 @@ describe("purgeLegacyApiCaches", () => {
   test("keeps the asset expiration index when no API body was present", async () => {
     const deletedIndexes: string[] = [];
     const assetCache = emptyCache({
-      keys: async () => [
-        { url: "https://example.test/assets/app.js" } as Request,
-      ],
+      keys: async () => [{ url: "https://example.test/assets/app.js" } as Request],
     });
     class FakeCacheExpiration {
       constructor(readonly cacheName: string) {}

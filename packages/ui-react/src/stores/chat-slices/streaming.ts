@@ -11,7 +11,8 @@ import { withoutRetry } from "./buffers.js";
 import { textsOf } from "./transcript.js";
 import { unownedReplyIndex } from "./turn-reply.js";
 
-type StreamingSliceSlice = Pick<ChatState,
+type StreamingSliceSlice = Pick<
+  ChatState,
   | "finishAssistantMessage"
   | "failAssistantMessage"
   | "setTurnNotice"
@@ -31,7 +32,7 @@ export function createStreamingSlice(ctx: ChatSliceContext): StreamingSliceSlice
       mutateLastAssistant(
         key,
         (last) => ({ ...withoutRetry(last), isStreaming: false }),
-        () => ({ isStreaming: false })
+        () => ({ isStreaming: false }),
       ),
 
     failAssistantMessage: (key, failure, turnId, replace = false) =>
@@ -71,18 +72,27 @@ export function createStreamingSlice(ctx: ChatSliceContext): StreamingSliceSlice
           const streaming = msgs.some((m) => m.role === "assistant" && m.isStreaming);
           return { messages: msgs, isStreaming: streaming };
         },
-        true
+        true,
       ),
 
     setTurnNotice: (key, notice, turnId) =>
       mutateBuffer(key, (chat) => {
         const msgs = [...chat.messages];
-        let index = turnId ? msgs.findLastIndex((m) => m.role === "assistant" && (m.turnId ?? m.streamTurnId) === turnId) : -1;
+        let index = turnId
+          ? msgs.findLastIndex(
+              (m) => m.role === "assistant" && (m.turnId ?? m.streamTurnId) === turnId,
+            )
+          : -1;
         // As failAssistantMessage.
         if (index === -1) index = unownedReplyIndex(msgs, turnId);
         // A failure is the one account of a stop, except the host's own stop
         // (#4565): the diagnostic error it raised does not say why it stopped.
-        if (index !== -1 && ((msgs[index].failure && notice.cause !== "host_stop") || msgs[index].runtimeNotice?.cause === notice.cause)) return {};
+        if (
+          index !== -1 &&
+          ((msgs[index].failure && notice.cause !== "host_stop") ||
+            msgs[index].runtimeNotice?.cause === notice.cause)
+        )
+          return {};
         if (index === -1) {
           msgs.push({
             id: nextId(),
@@ -135,18 +145,26 @@ export function createStreamingSlice(ctx: ChatSliceContext): StreamingSliceSlice
         // rewrote it (#1698), they follow the rewrite.
         const rewrite = msgs[index].linkRewrite;
         msgs[index] = rewrite
-          ? { ...msgs[index], blocks: rebaseBlocks(blocks, rewriteTexts(rewrite.texts, rewrite.links).map((result) => result.edits)),
-            linkRewrite: { ...rewrite, blocks } }
+          ? {
+              ...msgs[index],
+              blocks: rebaseBlocks(
+                blocks,
+                rewriteTexts(rewrite.texts, rewrite.links).map((result) => result.edits),
+              ),
+              linkRewrite: { ...rewrite, blocks },
+            }
           : { ...msgs[index], blocks };
         return { messages: msgs };
       }),
 
-    setTurnJournal: (key, turnId, journal) => mutateBuffer(key, chat => ({ journals: { ...chat.journals, [turnId]: journal } }), true),
+    setTurnJournal: (key, turnId, journal) =>
+      mutateBuffer(key, (chat) => ({ journals: { ...chat.journals, [turnId]: journal } }), true),
 
     rewriteMessageLinks: (key, links, turnId) =>
       mutateBuffer(key, (chat) => {
         if (links.length === 0) return {};
-        const ofTurn = (m: ChatMessage) => m.role === "assistant" && !!turnId && (m.turnId ?? m.streamTurnId) === turnId;
+        const ofTurn = (m: ChatMessage) =>
+          m.role === "assistant" && !!turnId && (m.turnId ?? m.streamTurnId) === turnId;
         let targets = chat.messages.filter(ofTurn);
         if (targets.length === 0) {
           // A message the composer opened before any turn was named.
@@ -158,35 +176,58 @@ export function createStreamingSlice(ctx: ChatSliceContext): StreamingSliceSlice
           if (!targets.includes(m)) return m;
           const current = textsOf(m);
           // Always from the streamed text, so every edit is in its offsets.
-          const base = m.linkRewrite && m.linkRewrite.texts.length === current.length
-            ? m.linkRewrite
-            : { texts: current, links: {}, ...(m.blocks ? { blocks: m.blocks } : {}) };
-          const merged = { ...base.links, ...Object.fromEntries(links.map((link) => [link.from, link.to])) };
+          const base =
+            m.linkRewrite && m.linkRewrite.texts.length === current.length
+              ? m.linkRewrite
+              : { texts: current, links: {}, ...(m.blocks ? { blocks: m.blocks } : {}) };
+          const merged = {
+            ...base.links,
+            ...Object.fromEntries(links.map((link) => [link.from, link.to])),
+          };
           const results = rewriteTexts(base.texts, merged);
           if (results.every((result, k) => result.text === current[k])) return m;
           changed = true;
           let k = 0;
-          const parts = m.parts.map((part) => (part.kind === "text" ? { ...part, text: results[k++]!.text } : part));
+          const parts = m.parts.map((part) =>
+            part.kind === "text" ? { ...part, text: results[k++]!.text } : part,
+          );
           const texts = results.map((result) => result.text);
           const map = new Map(Object.entries(merged));
           // Live, the aggregate is the parts joined; otherwise rewrite it as it is.
-          const content = m.content === current.join("")
-            ? texts.join("")
-            : rewriteLinkDestinations(m.content, (destination) => map.get(destination) ?? destination);
-          const blocks = base.blocks ? rebaseBlocks(base.blocks, results.map((result) => result.edits)) : undefined;
-          return { ...m, content, parts, ...(blocks ? { blocks } : {}), linkRewrite: { ...base, links: merged } };
+          const content =
+            m.content === current.join("")
+              ? texts.join("")
+              : rewriteLinkDestinations(
+                  m.content,
+                  (destination) => map.get(destination) ?? destination,
+                );
+          const blocks = base.blocks
+            ? rebaseBlocks(
+                base.blocks,
+                results.map((result) => result.edits),
+              )
+            : undefined;
+          return {
+            ...m,
+            content,
+            parts,
+            ...(blocks ? { blocks } : {}),
+            linkRewrite: { ...base, links: merged },
+          };
         });
         return changed ? { messages: msgs } : {};
       }),
 
     stampTurn: (key, turnId) =>
       mutateLastAssistant(key, (last) =>
-        last.isStreaming && !last.turnId ? { ...last, turnId } : last
+        last.isStreaming && !last.turnId ? { ...last, turnId } : last,
       ),
 
     stampToolTurn: (key, toolUseId, turnId) =>
       mutateToolHolder(key, toolUseId, (holder) =>
-        holder.isStreaming && !holder.turnId && holder.toolCalls.some((t) => t.id === toolUseId) ? { ...holder, turnId } : holder
+        holder.isStreaming && !holder.turnId && holder.toolCalls.some((t) => t.id === toolUseId)
+          ? { ...holder, turnId }
+          : holder,
       ),
 
     setStreaming: (key, streaming) => mutateBuffer(key, () => ({ isStreaming: streaming })),

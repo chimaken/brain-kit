@@ -6,7 +6,13 @@
 // would attach to the first file only.
 import { overlayGeometry } from "./overlay-geometry.js";
 import { afterAll, afterEach, beforeEach, mock } from "bun:test";
-import { act, cleanup, render as renderDom, renderHook as renderHookDom, type RenderOptions } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render as renderDom,
+  renderHook as renderHookDom,
+  type RenderOptions,
+} from "@testing-library/react";
 import { createElement, forwardRef, type ReactNode } from "react";
 import type { ActivityRunDetail, ActivityRunRollup } from "@schlessera/brain-ui-sdk/protocol";
 import { BrainUiProvider, useRootStore } from "../../src/root-context.js";
@@ -14,34 +20,84 @@ import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 
 export let fixtureRoot = createBrainUiRoot({ storage: null });
 
-export let useFileStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["file"]["getState"]>) => T) => useRootStore("file", selector), fixtureRoot.stores.file);
+export let useFileStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["file"]["getState"]>) => T) =>
+    useRootStore("file", selector),
+  fixtureRoot.stores.file,
+);
 
-export let useActivityStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["activity"]["getState"]>) => T) => useRootStore("activity", selector), fixtureRoot.stores.activity);
+export let useActivityStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["activity"]["getState"]>) => T) =>
+    useRootStore("activity", selector),
+  fixtureRoot.stores.activity,
+);
 
-export let useInboxStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["inbox"]["getState"]>) => T) => useRootStore("inbox", selector), fixtureRoot.stores.inbox);
+export let useInboxStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["inbox"]["getState"]>) => T) =>
+    useRootStore("inbox", selector),
+  fixtureRoot.stores.inbox,
+);
 
-export let useGraphStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["graph"]["getState"]>) => T) => useRootStore("graph", selector), fixtureRoot.stores.graph);
+export let useGraphStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["graph"]["getState"]>) => T) =>
+    useRootStore("graph", selector),
+  fixtureRoot.stores.graph,
+);
 
-export let useUIStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["ui"]["getState"]>) => T) => useRootStore("ui", selector), fixtureRoot.stores.ui);
+export let useUIStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["ui"]["getState"]>) => T) =>
+    useRootStore("ui", selector),
+  fixtureRoot.stores.ui,
+);
 
-export let useChatStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["chat"]["getState"]>) => T) => useRootStore("chat", selector), fixtureRoot.stores.chat);
+export let useChatStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["chat"]["getState"]>) => T) =>
+    useRootStore("chat", selector),
+  fixtureRoot.stores.chat,
+);
 
-export let useConnectionStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["connection"]["getState"]>) => T) => useRootStore("connection", selector), fixtureRoot.stores.connection);
+export let useConnectionStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["connection"]["getState"]>) => T) =>
+    useRootStore("connection", selector),
+  fixtureRoot.stores.connection,
+);
 
-export let useProviderStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["provider"]["getState"]>) => T) => useRootStore("provider", selector), fixtureRoot.stores.provider);
+export let useProviderStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["provider"]["getState"]>) => T) =>
+    useRootStore("provider", selector),
+  fixtureRoot.stores.provider,
+);
 
-export let usePrincipalStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["principal"]["getState"]>) => T) => useRootStore("principal", selector), fixtureRoot.stores.principal);
+export let usePrincipalStore = Object.assign(
+  <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["principal"]["getState"]>) => T) =>
+    useRootStore("principal", selector),
+  fixtureRoot.stores.principal,
+);
 
 export const clearGraphSceneCache = () => fixtureRoot.stores.graph.clearSceneCache();
 
 export const render = (node: ReactNode, options?: RenderOptions) => {
   const Wrapper = options?.wrapper;
-  return renderDom(node, { ...options, wrapper: ({ children }) => <BrainUiProvider root={fixtureRoot}>{Wrapper ? <Wrapper>{children}</Wrapper> : children}</BrainUiProvider> });
+  return renderDom(node, {
+    ...options,
+    wrapper: ({ children }) => (
+      <BrainUiProvider root={fixtureRoot}>
+        {Wrapper ? <Wrapper>{children}</Wrapper> : children}
+      </BrainUiProvider>
+    ),
+  });
 };
 
 export const renderHook: typeof renderHookDom = (callback, options) => {
   const Wrapper = options?.wrapper;
-  return renderHookDom(callback, { ...options, wrapper: ({ children }) => <BrainUiProvider root={fixtureRoot}>{Wrapper ? <Wrapper>{children}</Wrapper> : children}</BrainUiProvider> });
+  return renderHookDom(callback, {
+    ...options,
+    wrapper: ({ children }) => (
+      <BrainUiProvider root={fixtureRoot}>
+        {Wrapper ? <Wrapper>{children}</Wrapper> : children}
+      </BrainUiProvider>
+    ),
+  });
 };
 
 // happy-dom rejects an animation's `finished` promise when a mounted gate
@@ -50,24 +106,13 @@ export const renderHook: typeof renderHookDom = (callback, options) => {
 export function createMotionElement(tag: string) {
   return forwardRef<HTMLElement, Record<string, unknown>>(
     (
-      {
-        initial: _initial,
-        animate: _animate,
-        exit: _exit,
-        transition: _transition,
-        ...props
-      },
-      ref
-    ) =>
-      createElement(tag, { ...props, ref })
+      { initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props },
+      ref,
+    ) => createElement(tag, { ...props, ref }),
   );
 }
 
-export const motionElements = new Map<
-  string,
-  ReturnType<typeof createMotionElement>
->();
-
+export const motionElements = new Map<string, ReturnType<typeof createMotionElement>>();
 
 export let realGraphFetchMeta = useGraphStore.getInitialState().fetchMeta;
 
@@ -87,7 +132,10 @@ export function deferred<T>() {
   return { promise, resolve };
 }
 
-export function changeControlledInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+export function changeControlledInput(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): void {
   // happy-dom's input value tracker does not drive React's synthetic onChange
   // in this shared-process harness. Invoke the mounted element's current prop
   // so the component still owns the state transition and effects under test.
@@ -135,7 +183,7 @@ export class PageSocket {
 }
 
 export function installActivityFetch(
-  detailResponse?: (url: string) => Response | Promise<Response> | undefined
+  detailResponse?: (url: string) => Response | Promise<Response> | undefined,
 ): string[] {
   const calls: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -197,14 +245,27 @@ export function principalResponse(principals: unknown[]): Response {
 }
 
 export function policyFactsResponse(): Response {
-  return Response.json({ path: "context/policies/governance.md", hash: null, source: "default", errors: [], warnings: [],
-    profiles: { interactive: "strict", voice: "strict" }, protectedPaths: [], workerLimits: null });
+  return Response.json({
+    path: "context/policies/governance.md",
+    hash: null,
+    source: "default",
+    errors: [],
+    warnings: [],
+    profiles: { interactive: "strict", voice: "strict" },
+    protectedPaths: [],
+    workerLimits: null,
+  });
 }
 
-export const supportingInput = { block: { kind: "files" as const, items: [
-  { path: "knowledge/scylla.md", reason: "Names the cost in men." },
-  { path: "people/circe.md", reason: "Gives the directions for the crossing." },
-] } };
+export const supportingInput = {
+  block: {
+    kind: "files" as const,
+    items: [
+      { path: "knowledge/scylla.md", reason: "Names the cost in men." },
+      { path: "people/circe.md", reason: "Gives the directions for the crossing." },
+    ],
+  },
+};
 
 /** Registers the file's hooks and captures the globals its tests may replace; `unregisterDom` is the file's own DOM module's. */
 export function installSmokeHarness(unregisterDom: () => Promise<void>): void {
@@ -222,7 +283,7 @@ export function installSmokeHarness(unregisterDom: () => Promise<void>): void {
           motionElements.set(tag, element);
           return element;
         },
-      }
+      },
     ),
   }));
 
@@ -233,20 +294,58 @@ export function installSmokeHarness(unregisterDom: () => Promise<void>): void {
     default: () => <div data-testid="graph-canvas" />,
   }));
   let restoreGeometry: () => void;
-  beforeEach(() => { restoreGeometry = overlayGeometry(); });
+  beforeEach(() => {
+    restoreGeometry = overlayGeometry();
+  });
   afterEach(() => restoreGeometry());
   beforeEach(() => {
     fixtureRoot.dispose();
     fixtureRoot = createBrainUiRoot({ storage: null });
-    useFileStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["file"]["getState"]>) => T) => useRootStore("file", selector), fixtureRoot.stores.file);
-    useActivityStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["activity"]["getState"]>) => T) => useRootStore("activity", selector), fixtureRoot.stores.activity);
-    useInboxStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["inbox"]["getState"]>) => T) => useRootStore("inbox", selector), fixtureRoot.stores.inbox);
-    useGraphStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["graph"]["getState"]>) => T) => useRootStore("graph", selector), fixtureRoot.stores.graph);
-    useUIStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["ui"]["getState"]>) => T) => useRootStore("ui", selector), fixtureRoot.stores.ui);
-    useChatStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["chat"]["getState"]>) => T) => useRootStore("chat", selector), fixtureRoot.stores.chat);
-    useConnectionStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["connection"]["getState"]>) => T) => useRootStore("connection", selector), fixtureRoot.stores.connection);
-    useProviderStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["provider"]["getState"]>) => T) => useRootStore("provider", selector), fixtureRoot.stores.provider);
-    usePrincipalStore = Object.assign(<T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["principal"]["getState"]>) => T) => useRootStore("principal", selector), fixtureRoot.stores.principal);
+    useFileStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["file"]["getState"]>) => T) =>
+        useRootStore("file", selector),
+      fixtureRoot.stores.file,
+    );
+    useActivityStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["activity"]["getState"]>) => T) =>
+        useRootStore("activity", selector),
+      fixtureRoot.stores.activity,
+    );
+    useInboxStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["inbox"]["getState"]>) => T) =>
+        useRootStore("inbox", selector),
+      fixtureRoot.stores.inbox,
+    );
+    useGraphStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["graph"]["getState"]>) => T) =>
+        useRootStore("graph", selector),
+      fixtureRoot.stores.graph,
+    );
+    useUIStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["ui"]["getState"]>) => T) =>
+        useRootStore("ui", selector),
+      fixtureRoot.stores.ui,
+    );
+    useChatStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["chat"]["getState"]>) => T) =>
+        useRootStore("chat", selector),
+      fixtureRoot.stores.chat,
+    );
+    useConnectionStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["connection"]["getState"]>) => T) =>
+        useRootStore("connection", selector),
+      fixtureRoot.stores.connection,
+    );
+    useProviderStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["provider"]["getState"]>) => T) =>
+        useRootStore("provider", selector),
+      fixtureRoot.stores.provider,
+    );
+    usePrincipalStore = Object.assign(
+      <T,>(selector: (state: ReturnType<BrainUiRoot["stores"]["principal"]["getState"]>) => T) =>
+        useRootStore("principal", selector),
+      fixtureRoot.stores.principal,
+    );
     realGraphFetchMeta = fixtureRoot.stores.graph.getInitialState().fetchMeta;
     realGraphFetchScene = fixtureRoot.stores.graph.getInitialState().fetchScene;
   });
@@ -257,21 +356,29 @@ export function installSmokeHarness(unregisterDom: () => Promise<void>): void {
     await act(async () => cleanup());
     await unregisterDom();
   });
-  const realFetch = globalThis.fetch;
-  const RealWebSocket = globalThis.WebSocket;
-  const realConfirm = window.confirm;
-  const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-  const realDateNow = Date.now;
-  afterEach(() => {
-    globalThis.fetch = realFetch;
-    globalThis.WebSocket = RealWebSocket;
-    window.confirm = realConfirm;
-    Date.now = realDateNow;
-    if (realClipboard) {
-      Object.defineProperty(navigator, "clipboard", realClipboard);
+  const restoreProperty = (
+    target: object,
+    key: PropertyKey,
+    descriptor: PropertyDescriptor | undefined,
+  ) => {
+    if (descriptor) {
+      Object.defineProperty(target, key, descriptor);
     } else {
-      Reflect.deleteProperty(navigator, "clipboard");
+      Reflect.deleteProperty(target, key);
     }
+  };
+  const realFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  const realWebSocket = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
+  const realConfirm = Object.getOwnPropertyDescriptor(window, "confirm");
+  const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const realDateNow = Object.getOwnPropertyDescriptor(Date, "now");
+  afterEach(() => {
+    PageSocket.instances.length = 0;
+    restoreProperty(globalThis, "fetch", realFetch);
+    restoreProperty(globalThis, "WebSocket", realWebSocket);
+    restoreProperty(window, "confirm", realConfirm);
+    restoreProperty(Date, "now", realDateNow);
+    restoreProperty(navigator, "clipboard", realClipboard);
     history.replaceState(null, "", "/");
     clearGraphSceneCache();
     useActivityStore.setState({

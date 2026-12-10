@@ -1,5 +1,5 @@
 /**
- * The leakage gate's own teeth (scripts/check-leakage.ts).
+ * The leakage gate's own teeth (scripts/checks/check-leakage.ts).
  *
  * Every fixture string is constructed at runtime from pieces — never stored
  * whole — because lint covers this file too, and a raw
@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
-import { scanText, scanTree } from "../scripts/check-leakage";
+import { scanText, scanTree } from "../scripts/checks/check-leakage";
 
 const FIRST_NAME = ["al", "ain"].join("");
 const SURNAME = ["schles", "ser"].join("");
@@ -64,9 +64,11 @@ describe("scanText", () => {
     expect(scanText("body", body, { allowUploadImages: true })).toEqual([
       { file: "body", line: 2, text: body.split("\n")[1]! },
     ]);
-    expect(scanText("body", `![${FIRST_NAME}](${UPLOAD_IMAGE})`, {
-      allowUploadImages: true,
-    })).toHaveLength(1);
+    expect(
+      scanText("body", `![${FIRST_NAME}](${UPLOAD_IMAGE})`, {
+        allowUploadImages: true,
+      }),
+    ).toHaveLength(1);
   });
 
   test("does not exempt other hosts, paths or non-HTTPS URLs", () => {
@@ -84,8 +86,7 @@ describe("scanText", () => {
       `https://example.org/?image=${UPLOAD_IMAGE}`,
     ];
     for (const url of refused) {
-      expect(scanText("body", `![Design](${url})`, { allowUploadImages: true }))
-        .toHaveLength(1);
+      expect(scanText("body", `![Design](${url})`, { allowUploadImages: true })).toHaveLength(1);
     }
   });
 
@@ -99,11 +100,13 @@ describe("repository", () => {
     const root = mkdtempSync(join(tmpdir(), "leakage-upload-"));
     try {
       writeFileSync(join(root, "image.md"), UPLOAD_IMAGE);
-      expect(scanTree(root)).toEqual([
-        { file: "image.md", line: 1, text: UPLOAD_IMAGE },
-      ]);
+      expect(scanTree(root)).toEqual([{ file: "image.md", line: 1, text: UPLOAD_IMAGE }]);
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../scripts/check-leakage.ts"), root],
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../scripts/checks/check-leakage.ts"),
+          root,
+        ],
         stdout: "pipe",
         stderr: "pipe",
       });

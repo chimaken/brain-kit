@@ -16,7 +16,10 @@ let ownsDom = false;
  * file registers again before its tests through this.
  */
 export function registerHostStopDom(): void {
-  if (!GlobalRegistrator.isRegistered) { GlobalRegistrator.register(); ownsDom = true; }
+  if (!GlobalRegistrator.isRegistered) {
+    GlobalRegistrator.register();
+    ownsDom = true;
+  }
   enterActEnvironment();
 }
 registerHostStopDom();

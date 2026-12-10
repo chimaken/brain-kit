@@ -1102,6 +1102,10 @@ An optional `announce` (additive, #3155) defaults to `true`. With `false` the
 indicator renders no live region, for a consumer that announces the same
 change itself, so it is never spoken twice.
 
+An optional `triggerRef` (additive, 0.46.0, #5266) receives the trigger button
+while one is rendered and `null` while the slot is empty; see
+[consumer focus handles](#ui-kit-consumer-focus-handles-additive-0460-5266).
+
 The component is presentational. It derives only the displayed state and the
 count. The display state is the worst operation's state, in the order refused,
 failed, unknown, attention, active, queued, success, idle. Two or more
@@ -1115,6 +1119,28 @@ details triggers no action. State, freshness, identity, persistence and every
 action's authority stay with the consumer. `StatusDot` is unchanged. No CLI,
 MCP, wire, storage or HTTP shape changes; a minor changeset covers the
 additions.
+
+## UI-kit consumer focus handles (additive, 0.46.0, #5266)
+
+A consumer that moves focus into a kit component reaches it through a handle
+the kit names, never through the kit's own `.bk-*` classes or `[data-bk-*]`
+attributes, which stay implementation details.
+
+- `StatusIndicatorProps.triggerRef?: Ref<HTMLButtonElement>`: the trigger
+  button while one is rendered, `null` while the slot is empty. A remounted
+  indicator hands over its new trigger.
+- `ButtonProps.buttonRef?: Ref<HTMLDivElement>`: the button's role-bearing
+  element.
+- `StartCardProps.startRef?: Ref<HTMLButtonElement>`: the Start button.
+- `VoiceFieldProps.controlsRef?: Ref<HTMLDivElement>`: the element holding
+  `controls`, while they are shown.
+- `TurnErrorCard` marks its actions row with `data-kit-turn-error-actions`:
+  one child element per entry of `actions`, in order, so the first child is
+  the first action whether or not it is disabled.
+
+Each prop is optional; without it a component renders exactly as before. No
+markup, class or style changes, and no CLI, MCP, wire, storage or HTTP shape.
+This ships in a minor.
 
 ## Maintenance temporary-storage host configuration (additive #1708)
 
@@ -6188,6 +6214,11 @@ asynchronous. On the `TurnJournal` reachable through `WsHost.journal`:
   `bindModel` still answers synchronously, from the active turn's binding.
 - `ready` settles once startup recovery has committed. It rejects with the
   refusal that `createTurnJournal` used to throw.
+- `begin` (via its options object) and `reserveRevert` accept optional
+  `principalId?: string | null` to record the executing principal on the turn
+  row, and `turnPrincipal(sessionId, turnId)` returns the recorded principal ID
+  or `null` when absent or unattributed (`createTurnJournal`,
+  `packages/ui-server/src/brain/turn-journal.ts`).
 
 `AwaitableActivityStore` is the Activity store as the hosted server holds it.
 Its reads are the `ActivityStore` reads. Its writes may return promises that
@@ -6507,6 +6538,38 @@ conservative elapsed-wall timestamps for the rest of that recording. Old stored
 wall timestamps remain readable without migration. No field, stop reason or
 state is added. This semantic change ships in a minor before 1.0.
 
+<a id="read-only-serving-app-handle-breaking-0460-5262"></a>
+
+## Read-only serving app handle (breaking, 0.46.0, #5262)
+
+`BrainUiApp.db` from `@schlessera/brain-ui-server` is read-only once
+`createApp` resolves. The app commits every write on its write worker's own
+connection, and the handle has `PRAGMA query_only = ON`, so a write through it
+(an `INSERT`, `UPDATE`, `DELETE`, DDL or `BEGIN IMMEDIATE`) fails at SQLite
+with `SQLITE_READONLY`. Before, such a write committed on the event loop. Reads
+are unchanged. A handle for an in-memory database (`DB_PATH=":memory:"`) has no
+worker and stays writable. No signature changes; `api-report/` is unchanged.
+
+Migration: a host that wrote through `app.db` opens its own connection to the
+database file and writes there, as the cron runner does. Writing the app's own
+tables is not part of the contract, before or after this change. The maintainer
+ruling is on #5262 (Re-ruling 6). This breaking change ships in a minor before
+1.0.
+
+<a id="local-capture-stop-deadline-additive-0460-5264"></a>
+
+## Local capture stop deadline (additive, 0.46.0, #5264)
+
+`startLocalCapture` in `@schlessera/brain-ui-react` waits at most 3 seconds
+after a stop for the recorder to report it stopped. `LocalCapture.stop`,
+`LocalCapture.ended` and `LocalCaptureSink.end` then settle and the microphone
+is released even when the recorder never reports it; before, they never
+settled and the microphone stayed live. In that case the reason is
+`interrupted` instead of the one `stop` was given, since the last chunk may be
+missing, and a chunk the recorder delivers afterwards is not handed to the
+sink. A recorder that reports its stop in time behaves exactly as before. No
+field, stop reason or signature is added; `api-report/` is unchanged.
+
 <a id="composer-attach-label-additive-0450-3045"></a>
 
 ## Composer attach label (additive, 0.45.0, #3045)
@@ -6573,9 +6636,22 @@ and per-request receipt reads retain the live owner checks. Mixed-version hosts
 that omit `mutationAllowed` are read-only in the UI. List reads recheck live
 principal usability after the brain-lock wait: a revoked or expired caller gets
 no policy facts. Losing owner availability invalidates private review bytes and
-pending mutation replies; a failed list refresh disables writes until a fresh
-successful read. Expired, uncommitted prepared reviews can be discarded without
-republishing, while unknown publication remains uncertain. The list's optional `instances` maps each rule ID to an observation-only source
+pending mutation replies; a readable downgrade (`mutationAllowed !== true`)
+during a dispatched save (`committing`, `uncertain` or `receipt-lost`) drops
+private review bytes while keeping the receipt request ID so "Check save
+receipt" returns when owner authority is restored without replaying the save,
+and a failed list refresh disables writes until a fresh successful read.
+Operation responses (`/api/trust-settings/prepare`, `/api/trust-settings/commit`
+and `/api/trust-settings/:request`) include the additive boolean
+`review.expired`, evaluated against the host clock under the brain lock
+(`readCurrent`, `packages/ui-server/src/brain/trust-settings.ts`; optional
+`expired` field on `TrustOperation`,
+`packages/ui-react/src/lib/trust-settings.ts`). Only host-proved expiry
+(`review.expired === true` on a `prepared`/`not_published` receipt or a
+`request_expired` commit refusal) lets the UI discard a review as unpublished;
+browser clocks ahead of the host and older hosts that omit `review.expired`
+leave a dispatched save uncertain until host evidence establishes its outcome,
+while unknown publication remains uncertain. The list's optional `instances` maps each rule ID to an observation-only source
 incarnation token captured with that policy. It grants no publication authority.
 An edit/remove draft can refresh across unrelated trust revisions only when its
 selected rule bytes and incarnation are unchanged. A changed/missing incarnation
@@ -7437,6 +7513,17 @@ for old backends. Updated backends prefer `prepareDispatch`; a genuinely old
 host without it uses `allowed()` plus a final backend check. If that old host
 records allowance before a late refusal, it may conservatively retain a gap;
 no compatibility fallback permits a stale dispatch or clears possible exposure.
+
+`inputSafety.trackHook(toolUseId)` is an additive optional `@internal` callback
+on `BackendBridge` (`packages/ui-sdk/src/server/backend.ts`) that returns a
+synchronous release callback. Backends invoke it on admission-hook entry and
+release it in `finally`, so turn teardown (`safetyEnd`) synchronizes explicitly
+with in-flight admission hooks rather than guessing with an elapsed wall-clock
+interval (#4514, #4940). If the teardown synchronization watchdog trips or
+tracking capacity overflows, partial-write non-delivery settlement fails closed
+and leaves the occurrence unresolved. Omitting `trackHook` preserves existing
+conservative behavior. Provider tool definitions, prompts and earlier
+conversation bytes are unchanged.
 
 <a id="final-tool-dispatch-admission-helper-additive-0450-4767"></a>
 

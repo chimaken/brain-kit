@@ -31,8 +31,8 @@ export function resendPendingApprovals(host: WsHost, ws: WSContext, sessionId?: 
       withTurnScope(
         approvalRequestFrame(p.request, host.toolPermissions !== null),
         p.turn,
-        p.turnId
-      )
+        p.turnId,
+      ),
     );
   }
 }
@@ -50,19 +50,44 @@ export function resendPendingAsks(host: WsHost, ws: WSContext, sessionId?: strin
     if (!wanted(p)) continue;
     host.sendMessage(
       ws,
-      withTurnScope({ type: "ask_user_request", requestId: p.requestId, questions: p.questions }, p.turn, p.turnId)
+      withTurnScope(
+        { type: "ask_user_request", requestId: p.requestId, questions: p.questions },
+        p.turn,
+        p.turnId,
+      ),
     );
   }
   for (const p of coordinator.pendingAsks("ask_user_list").values()) {
     if (!wanted(p)) continue;
-    host.sendMessage(ws, withTurnScope({ type: "ask_user_list_request", requestId: p.requestId, ...p.request }, p.turn, p.turnId));
+    host.sendMessage(
+      ws,
+      withTurnScope(
+        { type: "ask_user_list_request", requestId: p.requestId, ...p.request },
+        p.turn,
+        p.turnId,
+      ),
+    );
   }
   for (const p of coordinator.pendingAsks("ask_user_rank").values()) {
     if (!wanted(p)) continue;
-    host.sendMessage(ws, withTurnScope({ type: "ask_user_rank_request", requestId: p.requestId, ...p.request }, p.turn, p.turnId));
+    host.sendMessage(
+      ws,
+      withTurnScope(
+        { type: "ask_user_rank_request", requestId: p.requestId, ...p.request },
+        p.turn,
+        p.turnId,
+      ),
+    );
   }
   for (const p of coordinator.pendingAsks("ask_user_form").values()) {
     if (!wanted(p)) continue;
-    host.sendMessage(ws, withTurnScope({ type: "ask_user_form_request", requestId: p.requestId, ...p.request }, p.turn, p.turnId));
+    host.sendMessage(
+      ws,
+      withTurnScope(
+        { type: "ask_user_form_request", requestId: p.requestId, ...p.request },
+        p.turn,
+        p.turnId,
+      ),
+    );
   }
 }

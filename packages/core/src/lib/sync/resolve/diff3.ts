@@ -30,7 +30,7 @@ export interface Mergeable {
  * whole table, keyed by its header) could align with a new neighbour of the
  * same key instead of with itself, and a merge would read the move as an edit.
  */
-export function align<T extends Mergeable>(a: readonly T[], b: readonly T[]): [number, number][] {
+function align<T extends Mergeable>(a: readonly T[], b: readonly T[]): [number, number][] {
   const identical = (x: T, y: T) => x.key === y.key && x.norm === y.norm;
   let lo = 0;
   while (lo < a.length && lo < b.length && identical(a[lo]!, b[lo]!)) lo++;
@@ -90,7 +90,12 @@ interface Hunk<T> {
   units: T[];
 }
 
-function hunksOf<T>(side: Hunk<T>["side"], matches: [number, number][], baseLength: number, units: T[]): Hunk<T>[] {
+function hunksOf<T>(
+  side: Hunk<T>["side"],
+  matches: [number, number][],
+  baseLength: number,
+  units: T[],
+): Hunk<T>[] {
   const hunks: Hunk<T>[] = [];
   let b = 0;
   let u = 0;
@@ -105,7 +110,7 @@ function hunksOf<T>(side: Hunk<T>["side"], matches: [number, number][], baseLeng
 /** What one side did with one base slot of a group. */
 type Cell<T> = { kind: "kept"; unit: T } | { kind: "gone" } | { kind: "new"; unit: T };
 
-export interface UnitMergeHooks<T> {
+interface UnitMergeHooks<T> {
   /**
    * Both sides put a different unit in the same place: the units to keep, in
    * order.
@@ -119,7 +124,12 @@ export interface UnitMergeHooks<T> {
   removed?(unit: T, removedBy: "ours" | "theirs"): void;
 }
 
-export function mergeUnits<T extends Mergeable>(base: T[], ours: T[], theirs: T[], hooks: UnitMergeHooks<T>): T[] {
+export function mergeUnits<T extends Mergeable>(
+  base: T[],
+  ours: T[],
+  theirs: T[],
+  hooks: UnitMergeHooks<T>,
+): T[] {
   const matchesA = align(base, ours);
   const matchesB = align(base, theirs);
   const inA = new Map(matchesA);
@@ -170,7 +180,7 @@ function mergeGroup<T extends Mergeable>(
   theirs: T[],
   inA: Map<number, number>,
   inB: Map<number, number>,
-  hooks: UnitMergeHooks<T>
+  hooks: UnitMergeHooks<T>,
 ): T[] {
   const cellsOf = (side: Hunk<T>["side"]) => {
     const units = side === "ours" ? ours : theirs;

@@ -14,16 +14,16 @@ triage work; product/design/architecture rulings are not.
 
 Requires this checkout, authenticated `gh`, Bun and git. Read
 [the GitHub skill](../github/SKILL.md), `AGENTS.md`, `ROADMAP.md`'s binding
-decisions, `docs/process/github.md` and `scripts/labels.ts`. Those sources
+decisions, `docs/process/github.md` and `scripts/github/labels.ts`. Those sources
 govern routing, public text screening, labels, issue shape and board sync.
 Use the user's explicit triage instructions when they differ from defaults.
 
 ## The pass at a glance
 
-1. `bun scripts/issue-queue.ts snapshot`, and fetch remote main
+1. `bun scripts/github/issue-queue.ts snapshot`, and fetch remote main
    ([Establish the pass](#establish-the-pass)).
 2. For each issue in the snapshot, in number order:
-   1. `bun scripts/issue-queue.ts show <n> --thread <file>`, then read the file
+   1. `bun scripts/github/issue-queue.ts show <n> --thread <file>`, then read the file
       ([Read and resolve factual gaps](#read-and-resolve-factual-gaps)).
    2. Resolve what known facts settle; decide each prerequisite
       ([Reconcile prerequisite labels](#reconcile-prerequisite-labels)).
@@ -31,12 +31,12 @@ Use the user's explicit triage instructions when they differ from defaults.
       ([Dependencies and epic membership](#dependencies-and-epic-membership)).
    4. Settle type, area and priority ([Type, area and priority](#type-area-and-priority)).
    5. Edit the body or comment if needed, then change labels with
-      `bun scripts/issue-queue.ts labels` ([Apply and establish readiness](#apply-and-establish-readiness)).
-3. `bun scripts/issue-queue.ts check`, then report.
+      `bun scripts/github/issue-queue.ts labels` ([Apply and establish readiness](#apply-and-establish-readiness)).
+3. `bun scripts/github/issue-queue.ts check`, then report.
 
 ### Spending few tokens
 
-- `bun scripts/issue-queue.ts` prints one line of JSON per command. Use it
+- `bun scripts/github/issue-queue.ts` prints one line of JSON per command. Use it
   instead of `gh ... | jq`: it paginates, applies the label rules and reads
   back what it wrote.
 - `show <n> --thread <file>` writes the body and every comment to a file. Read
@@ -53,11 +53,11 @@ do not silently stop at `gh issue list`'s default limit. Exclude PR objects.
 New arrivals wait for another pass; report unfinished snapshot items if stopped.
 
 ```sh
-bun scripts/issue-queue.ts snapshot
+bun scripts/github/issue-queue.ts snapshot
 ```
 
 It prints one line: the count and, for each issue, its number, title, labels
-and last update. `bun scripts/issue-queue.ts check` lists the open issues whose
+and last update. `bun scripts/github/issue-queue.ts check` lists the open issues whose
 labels already contradict each other, and those still missing a type, an area
 or a priority; run it at the start to see the mechanical part of the pass, and
 at the end to confirm you left none behind.
@@ -69,7 +69,7 @@ then refresh as needed. Use the manifest's labels; do not invent namespaces
 or run a repository-wide label sync just to triage an issue.
 
 Before processing and again before writing, re-read issue state, body, labels,
-comments and parent: `bun scripts/issue-queue.ts show <n>` gives the state,
+comments and parent: `bun scripts/github/issue-queue.ts show <n>` gives the state,
 the grouped labels, the owner, the native parent, each declared blocker with
 its live state, the open pull requests that name the issue, and `updatedAt`.
 Skip issues now closed or now `agent-ready`. Assignments
@@ -202,7 +202,7 @@ contradictory specifications. Re-read, apply only intended label deltas and
 parent/body changes, and verify the result. For labels:
 
 ```sh
-bun scripts/issue-queue.ts labels <n> --add "<label>,<label>" --remove "<label>" --updated-at <updatedAt from show>
+bun scripts/github/issue-queue.ts labels <n> --add "<label>,<label>" --remove "<label>" --updated-at <updatedAt from show>
 ```
 
 It applies only the difference, refuses a label outside the manifest, a closed

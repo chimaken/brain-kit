@@ -104,7 +104,8 @@ The preview serves the build at `http://127.0.0.1:46401/brain-kit/`. `PORT` can
 override the port. It stays running until stopped. Browser verification uses
 installed Playwright and Chrome (`CHROME_PATH` may select another Chromium
 executable); it checks interactions, both themes, 320–1440px layouts and no
-external demo requests. Review captures are in `.impeccable/review/`.
+external demo requests, writing temporary review captures to the gitignored
+`.impeccable/review/` directory during a run.
 Browser proof also exercises real file downloads and previews, frontmatter and
 wiki-link navigation, frame geometry and persistent device expansion. The
 native OS share sheet itself requires a supported device; browser fallback

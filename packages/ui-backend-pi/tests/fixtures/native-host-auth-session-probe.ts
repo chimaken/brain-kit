@@ -283,7 +283,8 @@ try {
     modelsStorePath: join(agent, "models-store.json"),
     refreshOnCreate: false,
   });
-  const model = runtime.getModels("openai-codex")[0]!;
+  const model = runtime.getModel("openai-codex", "gpt-6.1-sol");
+  assert(model);
   const manager = SessionManager.inMemory(brain);
   ({ session } = await createAgentSession({
     cwd: brain,

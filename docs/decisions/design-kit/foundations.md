@@ -9,7 +9,7 @@ and relationships with [other subjects](../design-kit.md#subjects).
 ## Constraints discovered during research
 
 - **These documents are inside the leakage gate, and this bit us.**
-  `scripts/check-leakage.ts` scans the whole tree *including untracked files*,
+  `scripts/checks/check-leakage.ts` scans the whole tree *including untracked files*,
   and there are no exempt directories. Two ways to trip it, both observed:
   1. An absolute home-directory path — the home path contains a banned personal
      string. Use repo-relative paths everywhere.
@@ -19,7 +19,7 @@ and relationships with [other subjects](../design-kit.md#subjects).
      note about this mistake, with the name quoted as the example, failed the
      gate a second time — the gate does not care about context.)
   **Standing rule: in any document in this repository, refer to people by role, never by
-  name.** Run `bun scripts/check-leakage.ts` before committing plan docs — it is
+  name.** Run `bun scripts/checks/check-leakage.ts` before committing plan docs — it is
   the same gate CI runs, and it has no exempt directories.
 - **There is no bundler in this repo today.** `ui-react` builds with plain `tsc`
   plus one `@tailwindcss/cli` pass; `ui-server` serves a pre-built SPA it does

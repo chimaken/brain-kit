@@ -5,7 +5,16 @@
  */
 import { resolve } from "path";
 import * as standalone from "./index.js";
-import type { GraphMeta, LinkWalk, ListedDocument, DocumentCandidate, Maintenance, QueryResult, Subgraph, VoiceVocabulary } from "./types.js";
+import type {
+  GraphMeta,
+  LinkWalk,
+  ListedDocument,
+  DocumentCandidate,
+  Maintenance,
+  QueryResult,
+  Subgraph,
+  VoiceVocabulary,
+} from "./types.js";
 
 type Bound<F extends (opts: never) => unknown> = Omit<Parameters<F>[0], "brainPath">;
 
@@ -17,13 +26,23 @@ type Bound<F extends (opts: never) => unknown> = Omit<Parameters<F>[0], "brainPa
 export interface ContentIndexQueries {
   readGraphMeta(): QueryResult<GraphMeta>;
   readGraphClusters(opts?: Bound<typeof standalone.readGraphClusters>): QueryResult<Subgraph>;
-  readGraphNeighborhood(opts: Bound<typeof standalone.readGraphNeighborhood>): QueryResult<Subgraph>;
+  readGraphNeighborhood(
+    opts: Bound<typeof standalone.readGraphNeighborhood>,
+  ): QueryResult<Subgraph>;
   readGraphDiscovery(opts?: Bound<typeof standalone.readGraphDiscovery>): QueryResult<Subgraph>;
-  readGraphMaintenance(opts?: Bound<typeof standalone.readGraphMaintenance>): QueryResult<Maintenance>;
+  readGraphMaintenance(
+    opts?: Bound<typeof standalone.readGraphMaintenance>,
+  ): QueryResult<Maintenance>;
   readLinkWalk(opts: Bound<typeof standalone.readLinkWalk>): QueryResult<LinkWalk>;
-  readVoiceVocabulary(opts: Bound<typeof standalone.readVoiceVocabulary>): QueryResult<VoiceVocabulary>;
-  listIndexDocuments(opts?: Bound<typeof standalone.listIndexDocuments>): QueryResult<ListedDocument[]>;
-  findIndexDocuments(opts?: Bound<typeof standalone.findIndexDocuments>): QueryResult<DocumentCandidate[]>;
+  readVoiceVocabulary(
+    opts: Bound<typeof standalone.readVoiceVocabulary>,
+  ): QueryResult<VoiceVocabulary>;
+  listIndexDocuments(
+    opts?: Bound<typeof standalone.listIndexDocuments>,
+  ): QueryResult<ListedDocument[]>;
+  findIndexDocuments(
+    opts?: Bound<typeof standalone.findIndexDocuments>,
+  ): QueryResult<DocumentCandidate[]>;
 }
 
 const INVALID = { ok: false, error: { code: "invalid_input", retryable: false } } as const;
@@ -37,7 +56,10 @@ const INVALID = { ok: false, error: { code: "invalid_input", retryable: false } 
 export function bindContentIndexQueries(root: string): ContentIndexQueries {
   // An unusable root stays unusable: the standalone validation then answers
   // `invalid_input` instead of `resolve("")` silently meaning the cwd.
-  const brainPath = typeof root === "string" && root.trim() !== "" && !/[\x00-\x1f]/.test(root) ? resolve(root) : "";
+  const brainPath =
+    typeof root === "string" && root.trim() !== "" && !/[\x00-\x1f]/.test(root)
+      ? resolve(root)
+      : "";
   function call<O, T>(fn: (opts: O) => QueryResult<T>, opts: unknown): QueryResult<T> {
     let copy: Record<string, unknown>;
     try {

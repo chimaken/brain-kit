@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Button,
   Callout,
@@ -28,25 +21,28 @@ import {
   storageFormat,
   storageVolumes,
 } from "./storage/storage-volumes.js";
-import {
-  appUsage,
-  storageBanner,
-  storageStatusLine,
-} from "./storage/storage-pane-model.js";
+import { appUsage, storageBanner, storageStatusLine } from "./storage/storage-pane-model.js";
 import { StorageAlertsRow } from "./storage/storage-alerts.js";
 import { StorageHistorySection } from "./storage/storage-history-section.js";
 import { StorageBreakdown } from "./storage/storage-breakdown.js";
 import { LastRemoval, StorageLargeFiles } from "./storage/storage-large-files.js";
 import { StorageFreeUp } from "./storage/storage-free-up.js";
 import { StorageAbout } from "./storage/storage-about.js";
+/** One key per root, so a new root remounts the session. */
+const rootKeys = new WeakMap<BrainUiRoot, string>();
+function keyOf(root: BrainUiRoot): string {
+  let key = rootKeys.get(root);
+  if (key === undefined) rootKeys.set(root, (key = crypto.randomUUID()));
+  return key;
+}
 /** Account and root changes discard pending selections and local response ownership synchronously. */
 export function StorageTab({ active }: { active: boolean }) {
   const root = useBrainUiRoot(),
-    rootKey = useMemo(() => crypto.randomUUID(), [root]);
+    rootKey = keyOf(root);
   const epoch = useSyncExternalStore(
     root.authLock.state.subscribe,
     () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`,
-    () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`
+    () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`,
   );
   return active && root.authLock.state.getState().phase === "active" ? (
     <StorageSession key={`${rootKey}:${epoch}`} root={root} />
@@ -74,44 +70,75 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
     trigger = useRef<HTMLElement | null>(null),
     entering = useRef(false),
     leaving = useRef(false);
-  const [now, setNow] = useState(Date.now()),
+  const [tickNow, setTickNow] = useState(() => Date.now()),
     [chosenVolume, setChosenVolume] = useState<string | null>(null),
     [confirmBack, setConfirmBack] = useState(false),
     [said, setSaid] = useState("");
+  const [prevAnnouncement, setPrevAnnouncement] = useState(view.announcement);
+  if (prevAnnouncement !== view.announcement) {
+    setPrevAnnouncement(view.announcement);
+    // The hook's own announcement replaces the pane's.
+    setSaid("");
+  }
   useEffect(() => {
     if (!view.snapshot) return;
     const timer = setTimeout(
-      () => setNow(Date.now()),
-      Math.max(1, view.snapshot.staleAfter - Date.now())
+      () => setTickNow(Date.now()),
+      Math.max(1, view.snapshot.staleAfter - Date.now()),
     );
     return () => clearTimeout(timer);
   }, [view.snapshot]);
   // The chart's now and the status line's age follow the evidence: a
   // measurement received after opening is the current point, never a future
   // one that would suppress its scenario lines.
-  useEffect(() => setNow(Date.now()), [guidance.guidance, guidance.history, view.status]);
+  const now = Math.max(
+    tickNow,
+    guidance.guidanceReceivedAt ?? 0,
+    guidance.historyReceivedAt ?? 0,
+    view.statusReceivedAt ?? 0,
+  );
   const refreshGuidance = guidance.refresh;
-  const observed = Math.max(view.status?.snapshot?.observedAt ?? 0, view.status?.previous?.observedAt ?? 0, view.status?.lastFailure?.at ?? 0);
-  useEffect(() => { if (observed) void refreshGuidance(); }, [observed, refreshGuidance]);
-  // The hook's own announcement replaces the pane's.
-  useEffect(() => setSaid(""), [view.announcement]);
+  const observed = Math.max(
+    view.status?.snapshot?.observedAt ?? 0,
+    view.status?.previous?.observedAt ?? 0,
+    view.status?.lastFailure?.at ?? 0,
+  );
+  useEffect(() => {
+    if (observed) void refreshGuidance();
+  }, [observed, refreshGuidance]);
 
   const snapshot = view.snapshot;
   const inventory = guidance.inventory ?? latestInventory(view.status);
   const volumes = useMemo(
-    () => storageVolumes({ guidance: guidance.guidance, inventory, history: guidance.history, format }),
-    [guidance.guidance, inventory, guidance.history, format]
+    () =>
+      storageVolumes({ guidance: guidance.guidance, inventory, history: guidance.history, format }),
+    [guidance.guidance, inventory, guidance.history, format],
   );
   const volume = volumes.find((value) => value.id === chosenVolume) ?? volumes[0] ?? null;
   const banner = storageBanner(volumes, guidance.guidance, format);
-  const status = storageStatusLine({ status: view.status, snapshot, now, format, unavailable: !!view.error });
-  const pressure = volume ? guidance.guidance?.capacities.find((value) => value.identity === volume.id) ?? null : null;
+  const status = storageStatusLine({
+    status: view.status,
+    snapshot,
+    now,
+    format,
+    unavailable: !!view.error,
+  });
+  const pressure = volume
+    ? (guidance.guidance?.capacities.find((value) => value.identity === volume.id) ?? null)
+    : null;
   const usage = useMemo(
     () =>
       volume
-        ? appUsage({ pressure, history: guidance.history, identity: volume.id, metric: view.metric, now, format })
+        ? appUsage({
+            pressure,
+            history: guidance.history,
+            identity: volume.id,
+            metric: view.metric,
+            now,
+            format,
+          })
         : null,
-    [volume, pressure, guidance.history, view.metric, now, format]
+    [volume, pressure, guidance.history, view.metric, now, format],
   );
 
   // Find large files: focus the mode's heading on entry, announce its count once loaded.
@@ -155,14 +182,10 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
     else leaveFind();
   }
   function open(entry: StorageFileEntry) {
-    trigger.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     void view.inspect(entry);
   }
-  const returning = () =>
-    trigger.current?.isConnected ? trigger.current : heading.current;
+  const returning = () => (trigger.current?.isConnected ? trigger.current : heading.current);
   function toFreeUp() {
     const target = freeUp.current?.querySelector<HTMLElement>("h3");
     if (!target) return;
@@ -212,7 +235,10 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
             {headerAction}
           </div>
           {/* A div, not a p: the Show button is a block element. */}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground" data-storage-status={status.state}>
+          <div
+            className="flex min-w-0 flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground"
+            data-storage-status={status.state}
+          >
             <span aria-hidden="true">{status.glyph}</span>
             <span className="min-w-0">{status.text}</span>
             {snapshot && view.newest && view.newest.id !== snapshot.id && (
@@ -222,7 +248,11 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
                 <Button
                   label="Show"
                   ariaLabel="Show new measurement"
-                  subtitle={view.selection.length ? "Clears selections from the previous observation" : undefined}
+                  subtitle={
+                    view.selection.length
+                      ? "Clears selections from the previous observation"
+                      : undefined
+                  }
                   tone="quiet"
                   size="sm"
                   reach
@@ -261,12 +291,21 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
         </header>
         {banner && (
           <div data-storage-banner={banner.severity}>
-            <Callout variant="boxed" tone={banner.severity === "critical" ? "red" : "gold"} icon={banner.severity === "critical" ? "failed" : "fyi"}>
+            <Callout
+              variant="boxed"
+              tone={banner.severity === "critical" ? "red" : "gold"}
+              icon={banner.severity === "critical" ? "failed" : "fyi"}
+            >
               <span className="grid max-w-[68ch] gap-1">
                 <strong className="font-semibold text-foreground">{banner.title}</strong>
                 <span>{banner.text}</span>
                 <span>
-                  <TextButton inline label="Free up space ↓" ariaLabel="Free up space" onClick={toFreeUp} />
+                  <TextButton
+                    inline
+                    label="Free up space ↓"
+                    ariaLabel="Free up space"
+                    onClick={toFreeUp}
+                  />
                 </span>
               </span>
             </Callout>
@@ -283,7 +322,9 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
               label="Volumes"
             />
             {volumes.length > 1 && (
-              <p className="font-mono text-xs text-muted-foreground">Each volume is measured on its own · never added together</p>
+              <p className="font-mono text-xs text-muted-foreground">
+                Each volume is measured on its own · never added together
+              </p>
             )}
           </section>
         )}
@@ -291,6 +332,7 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
           volume={volume}
           guidance={guidance.guidance}
           history={guidance.history}
+          historyReceivedAt={guidance.historyReceivedAt}
           maintenance={view.maintenance}
           timeline={guidance.timeline}
           unavailable={guidance.error !== null}
@@ -299,10 +341,19 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
           format={format}
         />
         {snapshot && (
-          <section aria-labelledby={`${id}-breakdown`} className="grid min-w-0 gap-3" data-storage-breakdown-section="">
+          <section
+            aria-labelledby={`${id}-breakdown`}
+            className="grid min-w-0 gap-3"
+            data-storage-breakdown-section=""
+          >
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
               {view.filtering ? (
-                <h3 id={`${id}-breakdown`} ref={findHeading} tabIndex={-1} className="font-semibold">
+                <h3
+                  id={`${id}-breakdown`}
+                  ref={findHeading}
+                  tabIndex={-1}
+                  className="font-semibold"
+                >
                   Find large files
                 </h3>
               ) : (
@@ -312,27 +363,65 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
               )}
               {view.filtering ? (
                 confirmBack ? (
-                  <div role="group" aria-label="Discard selection" className="flex flex-wrap items-center gap-3 text-xs">
-                    <span>Discard {view.selection.length} selected {view.selection.length === 1 ? "file" : "files"}?</span>
+                  <div
+                    role="group"
+                    aria-label="Discard selection"
+                    className="flex flex-wrap items-center gap-3 text-xs"
+                  >
+                    <span>
+                      Discard {view.selection.length} selected{" "}
+                      {view.selection.length === 1 ? "file" : "files"}?
+                    </span>
                     <div ref={keepButton}>
-                      <Button label="Keep selection" tone="quiet" size="sm" reach block={false} onClick={() => {
-                        setConfirmBack(false);
-                        requestAnimationFrame(() => backButton.current?.querySelector<HTMLElement>('[role="button"]')?.focus());
-                      }} />
+                      <Button
+                        label="Keep selection"
+                        tone="quiet"
+                        size="sm"
+                        reach
+                        block={false}
+                        onClick={() => {
+                          setConfirmBack(false);
+                          requestAnimationFrame(() =>
+                            backButton.current
+                              ?.querySelector<HTMLElement>('[role="button"]')
+                              ?.focus(),
+                          );
+                        }}
+                      />
                     </div>
-                    <Button label="Discard" tone="danger" size="sm" reach block={false} onClick={() => {
-                      view.clearSelection();
-                      leaveFind();
-                    }} />
+                    <Button
+                      label="Discard"
+                      tone="danger"
+                      size="sm"
+                      reach
+                      block={false}
+                      onClick={() => {
+                        view.clearSelection();
+                        leaveFind();
+                      }}
+                    />
                   </div>
                 ) : (
                   <div ref={backButton}>
-                    <Button label="Back to overview" tone="quiet" size="sm" reach block={false} onClick={requestBack} />
+                    <Button
+                      label="Back to overview"
+                      tone="quiet"
+                      size="sm"
+                      reach
+                      block={false}
+                      onClick={requestBack}
+                    />
                   </div>
                 )
               ) : (
                 <div ref={findButton}>
-                  <Button label="Find large files" size="sm" reach block={false} onClick={enterFind} />
+                  <Button
+                    label="Find large files"
+                    size="sm"
+                    reach
+                    block={false}
+                    onClick={enterFind}
+                  />
                 </div>
               )}
             </div>
@@ -362,7 +451,13 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
                 summary={
                   volume && usage ? (
                     <StorageSummaryRow
-                      chart={<Sparkline points={usage.points} label={`${usage.spoken} on ${volume.name}`} showValue={false} />}
+                      chart={
+                        <Sparkline
+                          points={usage.points}
+                          label={`${usage.spoken} on ${volume.name}`}
+                          showValue={false}
+                        />
+                      }
                       value={usage.value}
                       window={usage.window}
                     />
@@ -402,12 +497,7 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
           guidance={guidance.guidance}
         />
       </div>
-      <StorageDialogs
-        view={view}
-        root={root}
-        phone={phone}
-        returnFocus={returning}
-      />
+      <StorageDialogs view={view} root={root} phone={phone} returnFocus={returning} />
     </div>
   );
 }

@@ -11,6 +11,12 @@
 /** How long one wait for a turn's holds may last before the effect refuses. */
 export const AUTHORITY_HOLD_WAIT_MS = 60_000;
 /**
+ * How long one unchanged state of a sibling's pending evidence write holds a
+ * turn's host effects before it reads as unavailable recording (#4578). Tool
+ * admission waits as long for the same write (#4569).
+ */
+export const EVIDENCE_HOLD_MS = 2_000;
+/**
  * How often a waiting effect rechecks its turn: revocation and a scope pause's
  * answer have no event of their own, so neither is left to the journal or the bound.
  */

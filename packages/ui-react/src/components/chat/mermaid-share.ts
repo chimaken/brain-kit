@@ -44,7 +44,7 @@ async function exportHtml(source: string, tight: boolean): Promise<string> {
 export function buildDiagramShareOptions(
   root: BrainUiRoot,
   source: string,
-  opts: { filename?: string } = {}
+  opts: { filename?: string } = {},
 ): ShareOption[] {
   const filename = opts.filename ?? "diagram";
   return [
@@ -79,9 +79,12 @@ export function buildDiagramShareOptions(
       label: "Vector (SVG)",
       hint: "Scales to any size",
       run: async () =>
-        shareFile(new File([await exportSvg(source)], `${filename}.svg`, { type: "image/svg+xml" }), {
-          title: root.config.shareTitle,
-        }),
+        shareFile(
+          new File([await exportSvg(source)], `${filename}.svg`, { type: "image/svg+xml" }),
+          {
+            title: root.config.shareTitle,
+          },
+        ),
     },
     {
       id: "source",

@@ -50,18 +50,20 @@ export function CodeBlock(p: CodeBlockProps) {
     <div style={box} data-kit-code-block>
       {p.head !== false ? (
         <div style={head}>
-          {p.lang ? <span
-            style={{
-              minWidth: 0,
-              overflowWrap: "anywhere",
-              font: `600 9px/1 ${font.mono}`,
-              letterSpacing: ".08em",
-              textTransform: "uppercase",
-              color: accent.amber.ink,
-            }}
-          >
-            {p.lang}
-          </span> : null}
+          {p.lang ? (
+            <span
+              style={{
+                minWidth: 0,
+                overflowWrap: "anywhere",
+                font: `600 9px/1 ${font.mono}`,
+                letterSpacing: ".08em",
+                textTransform: "uppercase",
+                color: accent.amber.ink,
+              }}
+            >
+              {p.lang}
+            </span>
+          ) : null}
           {p.caption ? (
             <span
               style={{
@@ -77,7 +79,9 @@ export function CodeBlock(p: CodeBlockProps) {
               {p.caption}
             </span>
           ) : null}
-          {p.action ? <div style={{ marginLeft: "auto", flex: "none", display: "flex" }}>{p.action}</div> : null}
+          {p.action ? (
+            <div style={{ marginLeft: "auto", flex: "none", display: "flex" }}>{p.action}</div>
+          ) : null}
         </div>
       ) : null}
       <pre

@@ -21,7 +21,9 @@ const NOW = new Date("2026-07-01T12:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * DAY).toISOString().slice(0, 10);
 
 const brains: string[] = [];
-afterAll(() => { for (const dir of brains) cleanup(dir); });
+afterAll(() => {
+  for (const dir of brains) cleanup(dir);
+});
 
 function doc(type: string, updated: string, status = "active"): string {
   return `---\ntype: ${type}\ntitle: "A ${type}"\ncreated: 2026-01-01\nupdated: ${updated}\ntags: [t]\nstatus: ${status}\n---\n\nBody.\n`;
@@ -47,7 +49,10 @@ async function staleSection(config: string, files: Record<string, string>): Prom
   }
   const section = stdout.split("\n## Stale Documents\n")[1];
   if (section === undefined) return [];
-  return section.split("\n## ")[0]!.split("\n").filter((line) => line.startsWith("- "));
+  return section
+    .split("\n## ")[0]!
+    .split("\n")
+    .filter((line) => line.startsWith("- "));
 }
 
 const paths = (lines: string[]) => lines.map((line) => line.split(" | ")[1]);

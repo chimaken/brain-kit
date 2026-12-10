@@ -7,12 +7,27 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "fs";
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+} from "fs";
 import { join, resolve } from "path";
 import { tmpdir } from "os";
-import { pendingChangesetPackageErrors } from "../scripts/check-changeset-packages";
-import { expandWorkflow, loadActions } from "../scripts/workflow-actions";
-import { consumerManifest, CONSUMER_CHECKS, cronUsageProblems, PACK_TABLE, packPlan } from "../scripts/ci-pack";
+import { pendingChangesetPackageErrors } from "../scripts/checks/check-changeset-packages";
+import { expandWorkflow, loadActions } from "../scripts/merge/workflow-actions";
+import {
+  consumerManifest,
+  CONSUMER_CHECKS,
+  cronUsageProblems,
+  PACK_TABLE,
+  packPlan,
+} from "../scripts/ci-pack";
 import {
   listPublishablePackages,
   type PublishableManifest as Manifest,
@@ -23,10 +38,7 @@ const PACKAGES_DIR = join(ROOT, "packages");
 
 import { ALLOWED_EDGES } from "./allowed-edges";
 import { scriptClosure } from "./helpers/script-closure";
-import {
-  TEMPLATE_EXCLUDES,
-  templateFilesToPublish,
-} from "../scripts/publish-template";
+import { TEMPLATE_EXCLUDES, templateFilesToPublish } from "../scripts/publish-template";
 
 const packages = listPublishablePackages(ROOT);
 const names = new Set(packages.map((p) => p.manifest.name));
@@ -35,7 +47,10 @@ const sortedNames = [...names].sort();
 
 const CI_YML = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
 /** ci.yml as each job runs it, its shared local actions' steps expanded (#5259). */
-const CI_JOBS = expandWorkflow(Bun.YAML.parse(CI_YML) as { jobs: Record<string, { steps: { run?: string }[] }> }, loadActions(ROOT)).jobs;
+const CI_JOBS = expandWorkflow(
+  Bun.YAML.parse(CI_YML) as { jobs: Record<string, { steps: { run?: string }[] }> },
+  loadActions(ROOT),
+).jobs;
 
 /** The packages a consumer manifest's `file:` overrides pin to a tarball. */
 function overriddenIn(manifest: object): string[] {
@@ -61,7 +76,7 @@ describe("release manifests", () => {
     const core = packages.find((p) => p.manifest.name === "@schlessera/brain");
     if (!core) throw new Error("could not find the @schlessera/brain manifest");
     const template = JSON.parse(
-      readFileSync(join(ROOT, "template/package.json"), "utf8")
+      readFileSync(join(ROOT, "template/package.json"), "utf8"),
     ) as Manifest;
     expect(template.dependencies?.["@schlessera/brain"]).toBe(`^${core.manifest.version}`);
   });
@@ -76,26 +91,27 @@ describe("release manifests", () => {
   });
 
   test("ui-server ships the brain-ui-cron bun bin from dist", () => {
-    const uiServer = packages.find(
-      (p) => p.manifest.name === "@schlessera/brain-ui-server"
-    );
+    const uiServer = packages.find((p) => p.manifest.name === "@schlessera/brain-ui-server");
     if (!uiServer) throw new Error("could not find the @schlessera/brain-ui-server manifest");
     const target = uiServer.manifest.bin?.["brain-ui-cron"];
     expect(target).toBe("./dist/bin/brain-ui-cron.js");
     expect(target?.replace(/^\.\/dist\//, "")).not.toBe(target);
     const source = readFileSync(
       join(PACKAGES_DIR, uiServer.dir, "src", "bin", "brain-ui-cron.ts"),
-      "utf8"
+      "utf8",
     );
     expect(source).toStartWith("#!/usr/bin/env bun\n");
   });
 
   test("ui-server ships the operational recovery bin with a packed runtime check", () => {
-    const uiServer = packages.find(p => p.manifest.name === "@schlessera/brain-ui-server")!;
+    const uiServer = packages.find((p) => p.manifest.name === "@schlessera/brain-ui-server")!;
     expect(uiServer.manifest.bin?.["brain-ui-inbox"]).toBe("./dist/bin/brain-ui-inbox.js");
-    const source = readFileSync(join(PACKAGES_DIR, uiServer.dir, "src/bin/brain-ui-inbox.ts"), "utf8");
+    const source = readFileSync(
+      join(PACKAGES_DIR, uiServer.dir, "src/bin/brain-ui-inbox.ts"),
+      "utf8",
+    );
     expect(source).toStartWith("#!/usr/bin/env bun\n");
-    expect(CONSUMER_CHECKS.map((check) => check.script)).toContain("check-inbox-package.ts");
+    expect(CONSUMER_CHECKS.map((check) => check.script)).toContain("checks/check-inbox-package.ts");
   });
 
   // The pack job (scripts/ci-pack.ts) asserts the packed bin's usage output. That
@@ -104,13 +120,11 @@ describe("release manifests", () => {
   // proving anything. Both sides are decidable from files, so check them here
   // rather than waiting for CI to disagree with the source again.
   test("CI's packed-bin smoke test asserts every brain-ui-cron subcommand", () => {
-    const uiServer = packages.find(
-      (p) => p.manifest.name === "@schlessera/brain-ui-server"
-    );
+    const uiServer = packages.find((p) => p.manifest.name === "@schlessera/brain-ui-server");
     if (!uiServer) throw new Error("could not find the @schlessera/brain-ui-server manifest");
     const source = readFileSync(
       join(PACKAGES_DIR, uiServer.dir, "src", "bin", "brain-ui-cron.ts"),
-      "utf8"
+      "utf8",
     );
     const usage = /export const USAGE = `([^`]*)`/.exec(source)?.[1];
     if (!usage) throw new Error("could not read the USAGE template from brain-ui-cron.ts");
@@ -133,7 +147,12 @@ describe("release manifests", () => {
     // real string. The run line must be asserted verbatim.
     const runLine = lines[0]!;
     expect(runLine).toContain("brain-ui-cron run");
-    expect(cronUsageProblems(2, usage.replace(runLine, runLine.replace(" [--subprocess-env-extra <names>]", "")))).not.toEqual([]);
+    expect(
+      cronUsageProblems(
+        2,
+        usage.replace(runLine, runLine.replace(" [--subprocess-env-extra <names>]", "")),
+      ),
+    ).not.toEqual([]);
   });
 
   // The command a developer types INSIDE a package must not flake either: bun's
@@ -189,7 +208,7 @@ describe("release manifests", () => {
     };
     expect(
       config.___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH
-        ?.onlyUpdatePeerDependentsWhenOutOfRange
+        ?.onlyUpdatePeerDependentsWhenOutOfRange,
     ).toBe(true);
   });
 
@@ -246,7 +265,10 @@ describe("the publishable package list", () => {
   test("the workspace list is every non-private manifest, in dependency order", () => {
     const fromDisk = readdirSync(PACKAGES_DIR, { withFileTypes: true })
       .filter((e) => e.isDirectory() && existsSync(join(PACKAGES_DIR, e.name, "package.json")))
-      .filter((e) => !JSON.parse(readFileSync(join(PACKAGES_DIR, e.name, "package.json"), "utf8")).private)
+      .filter(
+        (e) =>
+          !JSON.parse(readFileSync(join(PACKAGES_DIR, e.name, "package.json"), "utf8")).private,
+      )
       .map((e) => e.name)
       .sort();
     expect(fromDisk.length).toBeGreaterThan(5);
@@ -280,18 +302,24 @@ describe("the publishable package list", () => {
     try {
       // Alphabetical order would put the app first; its dependency must win.
       writeManifest(root, "app", {
-        name: "@fixture/app", version: "1.0.0",
+        name: "@fixture/app",
+        version: "1.0.0",
         dependencies: { "@fixture/lib": "workspace:*" },
         optionalDependencies: { "@fixture/opt": "workspace:*" },
       });
       writeManifest(root, "lib", {
-        name: "@fixture/lib", version: "1.0.0",
+        name: "@fixture/lib",
+        version: "1.0.0",
         // A dev or peer edge back to the app is not a publish-order constraint.
         devDependencies: { "@fixture/app": "workspace:*" },
         peerDependencies: { "@fixture/app": "*" },
       });
       writeManifest(root, "opt", { name: "@fixture/opt", version: "1.0.0" });
-      writeManifest(root, "internal", { name: "@fixture/internal", version: "1.0.0", private: true });
+      writeManifest(root, "internal", {
+        name: "@fixture/internal",
+        version: "1.0.0",
+        private: true,
+      });
       mkdirSync(join(root, "packages", "notes"));
       expect(listPublishablePackages(root).map((p) => p.dir)).toEqual(["lib", "opt", "app"]);
     } finally {
@@ -302,9 +330,19 @@ describe("the publishable package list", () => {
   test("refuses a hard dependency cycle instead of guessing an order", () => {
     const root = mkdtempSync(join(tmpdir(), "publishable-cycle-"));
     try {
-      writeManifest(root, "a", { name: "@fixture/a", version: "1.0.0", dependencies: { "@fixture/b": "*" } });
-      writeManifest(root, "b", { name: "@fixture/b", version: "1.0.0", dependencies: { "@fixture/a": "*" } });
-      expect(() => listPublishablePackages(root)).toThrow("form a cycle among @fixture/a, @fixture/b");
+      writeManifest(root, "a", {
+        name: "@fixture/a",
+        version: "1.0.0",
+        dependencies: { "@fixture/b": "*" },
+      });
+      writeManifest(root, "b", {
+        name: "@fixture/b",
+        version: "1.0.0",
+        dependencies: { "@fixture/a": "*" },
+      });
+      expect(() => listPublishablePackages(root)).toThrow(
+        "form a cycle among @fixture/a, @fixture/b",
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -319,15 +357,20 @@ describe("the publishable package list", () => {
 
       const run = (script: string, ...args: string[]) =>
         Bun.spawnSync([process.execPath, join(ROOT, "scripts", script), ...args], {
-          cwd: ROOT, stdout: "pipe", stderr: "pipe",
+          cwd: ROOT,
+          stdout: "pipe",
+          stderr: "pipe",
         });
       expect(lines(run("publishable-packages.ts", root))).toEqual(expected);
       expect(lines(run("build.ts", "--dry-run", root))).toEqual(
-        expected.map((dir) => `Would build packages/${dir}`)
+        expected.map((dir) => `Would build packages/${dir}`),
       );
       const byDir = new Map(listPublishablePackages(root).map((p) => [p.dir, p]));
       expect(lines(run("publish.ts", "--dry-run", root))).toEqual(
-        expected.map((dir) => `Would publish ${byDir.get(dir)!.name}@${byDir.get(dir)!.version} (packages/${dir})`)
+        expected.map(
+          (dir) =>
+            `Would publish ${byDir.get(dir)!.name}@${byDir.get(dir)!.version} (packages/${dir})`,
+        ),
       );
     });
   });
@@ -338,8 +381,14 @@ describe("the publishable package list", () => {
     // stops; given a row, it is packed after the packages it depends on.
     withAddedPackage((root) => {
       expect(() => packPlan(root)).toThrow("packages/a-module-ithaca has no row in the pack table");
-      const row = { files: ["dist/index.js"], bun: ["@schlessera/brain-module-ithaca"], node: "bun-only" as const };
-      const planned = packPlan(root, { ...PACK_TABLE, "a-module-ithaca": row }).map((e) => e.pkg.dir);
+      const row = {
+        files: ["dist/index.js"],
+        bun: ["@schlessera/brain-module-ithaca"],
+        node: "bun-only" as const,
+      };
+      const planned = packPlan(root, { ...PACK_TABLE, "a-module-ithaca": row }).map(
+        (e) => e.pkg.dir,
+      );
       expect(planned).toEqual(listPublishablePackages(root).map((p) => p.dir));
       expect(planned.indexOf("a-module-ithaca")).toBeGreaterThan(planned.indexOf("core"));
     });
@@ -358,10 +407,16 @@ describe("the publishable package list", () => {
   });
 
   test("the CI pack job runs the table-driven script after unpacking the run's one build (#5257)", () => {
-    const workflow = { jobs: CI_JOBS as Record<"pack" | "build", { needs?: unknown; steps: { run?: string }[] }> };
+    const workflow = {
+      jobs: CI_JOBS as Record<"pack" | "build", { needs?: unknown; steps: { run?: string }[] }>,
+    };
     const commands = workflow.jobs.pack.steps.map((step) => step.run ?? "");
-    const unpack = commands.indexOf("bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar");
-    const install = commands.findIndex((command) => command.startsWith("bun install --frozen-lockfile"));
+    const unpack = commands.indexOf(
+      "bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar",
+    );
+    const install = commands.findIndex((command) =>
+      command.startsWith("bun install --frozen-lockfile"),
+    );
     expect(install).toBeGreaterThanOrEqual(0);
     expect(unpack).toBeGreaterThan(install);
     expect(commands.slice(unpack + 1)).toEqual(["bun scripts/ci-pack.ts"]);
@@ -377,12 +432,21 @@ describe("pending changeset package gate", () => {
     try {
       mkdirSync(join(root, "packages", "engine"), { recursive: true });
       mkdirSync(join(root, ".changeset"));
-      writeFileSync(join(root, "package.json"), JSON.stringify({
-        name: "fixture-workspace", private: true, workspaces: ["packages/*"],
-      }));
-      writeFileSync(join(root, "packages", "engine", "package.json"), JSON.stringify({
-        name: "@fixture/actual-engine", version: "0.1.0",
-      }));
+      writeFileSync(
+        join(root, "package.json"),
+        JSON.stringify({
+          name: "fixture-workspace",
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+      );
+      writeFileSync(
+        join(root, "packages", "engine", "package.json"),
+        JSON.stringify({
+          name: "@fixture/actual-engine",
+          version: "0.1.0",
+        }),
+      );
       run(root);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -390,31 +454,48 @@ describe("pending changeset package gate", () => {
   }
 
   function gate(root: string) {
-    const result = Bun.spawnSync(["bun", join(ROOT, "scripts/check-changeset-packages.ts"), root]);
+    const result = Bun.spawnSync([
+      "bun",
+      join(ROOT, "scripts/checks/check-changeset-packages.ts"),
+      root,
+    ]);
     return { code: result.exitCode, stderr: new TextDecoder().decode(result.stderr) };
   }
 
   test("accepts actual manifest names and empty changesets through the executable", () => {
-    withFixture(root => {
-      writeFileSync(join(root, ".changeset", "valid.md"), "---\n'@fixture/actual-engine': minor\n---\n\nA release.\n");
+    withFixture((root) => {
+      writeFileSync(
+        join(root, ".changeset", "valid.md"),
+        "---\n'@fixture/actual-engine': minor\n---\n\nA release.\n",
+      );
       writeFileSync(join(root, ".changeset", "empty.md"), "---\n{}\n---\n\nDocumentation.\n");
       expect(gate(root)).toEqual({ code: 0, stderr: "" });
     });
   });
 
   test("rejects all unknown names with file diagnostics through the executable", () => {
-    withFixture(root => {
-      writeFileSync(join(root, ".changeset", "bad.md"), "---\n'@fixture/actual-engine': minor\n'@fixture/missing-one': minor\n'@fixture/missing-two': patch\n---\n\nA release.\n");
+    withFixture((root) => {
+      writeFileSync(
+        join(root, ".changeset", "bad.md"),
+        "---\n'@fixture/actual-engine': minor\n'@fixture/missing-one': minor\n'@fixture/missing-two': patch\n---\n\nA release.\n",
+      );
       const result = gate(root);
-      expect(result.stderr).toContain('.changeset/bad.md: unknown workspace package "@fixture/missing-one"');
-      expect(result.stderr).toContain('.changeset/bad.md: unknown workspace package "@fixture/missing-two"');
+      expect(result.stderr).toContain(
+        '.changeset/bad.md: unknown workspace package "@fixture/missing-one"',
+      );
+      expect(result.stderr).toContain(
+        '.changeset/bad.md: unknown workspace package "@fixture/missing-two"',
+      );
       expect(result.code).toBe(1);
     });
   });
 
   test("parser failures cannot report a passing gate", () => {
-    withFixture(root => {
-      writeFileSync(join(root, ".changeset", "broken.md"), "---\n'@fixture/actual-engine': [\n---\n\nInvalid YAML.\n");
+    withFixture((root) => {
+      writeFileSync(
+        join(root, ".changeset", "broken.md"),
+        "---\n'@fixture/actual-engine': [\n---\n\nInvalid YAML.\n",
+      );
       const result = gate(root);
       expect(result.stderr).toContain("Cannot validate pending changeset packages:");
       expect(result.code).toBe(1);
@@ -422,12 +503,16 @@ describe("pending changeset package gate", () => {
   });
 
   test("CI validates the full pending set after a frozen install", () => {
-    const commands = CI_JOBS.changeset!.steps.map(step => step.run ?? "");
-    const install = commands.findIndex(command => command.startsWith("bun install --frozen-lockfile"));
-    const validate = commands.indexOf("bun scripts/check-changeset-packages.ts");
+    const commands = CI_JOBS.changeset!.steps.map((step) => step.run ?? "");
+    const install = commands.findIndex((command) =>
+      command.startsWith("bun install --frozen-lockfile"),
+    );
+    const validate = commands.indexOf("bun scripts/checks/check-changeset-packages.ts");
     expect(install).toBeGreaterThanOrEqual(0);
     expect(validate).toBeGreaterThan(install);
-    expect(commands.slice(validate + 1).join("\n")).toContain("bun scripts/check-changeset.ts");
+    expect(commands.slice(validate + 1).join("\n")).toContain(
+      "bun scripts/checks/check-changeset.ts",
+    );
   });
 });
 
@@ -505,7 +590,7 @@ describe("workspace enumerations", () => {
       }
     }
     expect(listed.map((n) => `@schlessera/${n.replace(/^@schlessera\//, "")}`).sort()).toEqual(
-      sortedNames
+      sortedNames,
     );
   });
 
@@ -516,17 +601,29 @@ describe("workspace enumerations", () => {
     // through two package additions; the release skill and CONTRIBUTING said
     // "eleven" through one, and the skill is the file an agent loads BEFORE
     // cutting a release — the worst possible place for a stale number.
-    const sources = [
-      "ROADMAP.md",
-      "CONTRIBUTING.md",
-      ".agents/skills/release/SKILL.md",
-    ];
+    const sources = ["ROADMAP.md", "CONTRIBUTING.md", ".agents/skills/release/SKILL.md"];
     const prose = sources.map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n");
     const words: Record<string, number> = {
-      one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
-      eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
-      fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
-      nineteen: 19, twenty: 20,
+      one: 1,
+      two: 2,
+      three: 3,
+      four: 4,
+      five: 5,
+      six: 6,
+      seven: 7,
+      eight: 8,
+      nine: 9,
+      ten: 10,
+      eleven: 11,
+      twelve: 12,
+      thirteen: 13,
+      fourteen: 14,
+      fifteen: 15,
+      sixteen: 16,
+      seventeen: 17,
+      eighteen: 18,
+      nineteen: 19,
+      twenty: 20,
     };
     // "N packages ship", "N packages move", "all N packages" — and the bare
     // "lands on all N at once" / "spread it to all N", where the noun is
@@ -553,10 +650,10 @@ describe("workspace enumerations", () => {
 describe("pi dependency pins are coherent", () => {
   test("ui-backend-pi pins one version for the whole @earendil-works family", async () => {
     const manifest = (await Bun.file(
-      new URL("../packages/ui-backend-pi/package.json", import.meta.url).pathname
+      new URL("../packages/ui-backend-pi/package.json", import.meta.url).pathname,
     ).json()) as { dependencies: Record<string, string> };
     const pins = Object.entries(manifest.dependencies).filter(([name]) =>
-      name.startsWith("@earendil-works/")
+      name.startsWith("@earendil-works/"),
     );
     expect(pins.length).toBeGreaterThanOrEqual(3);
     const versions = new Set(pins.map(([, v]) => v));
@@ -641,17 +738,27 @@ describe("publication is independent of the experiment tier", () => {
 
   test("nothing the publisher loads reads the experiment tier or its receipt", () => {
     const closure = scriptClosure(["scripts/publish.ts"]);
-    expect(closure, "PUBLISH_DOES_NOT_LOAD_THE_EXPERIMENT_TIER").not.toContain("scripts/test-experiments.ts");
+    expect(closure, "PUBLISH_DOES_NOT_LOAD_THE_EXPERIMENT_TIER").not.toContain(
+      "scripts/test-experiments.ts",
+    );
     for (const file of closure) {
-      expect(readFileSync(join(ROOT, file), "utf8"), `${file} reads no experiment receipt`).not.toContain("experiment-tier-receipt");
+      expect(
+        readFileSync(join(ROOT, file), "utf8"),
+        `${file} reads no experiment receipt`,
+      ).not.toContain("experiment-tier-receipt");
     }
   });
 
   test("the release skill keeps the tier out of the release sequence", () => {
     const skill = readFileSync(join(ROOT, ".agents/skills/release/SKILL.md"), "utf8");
-    const sequence = skill.slice(skill.indexOf("The full sequence:"), skill.indexOf("## Before you version"));
+    const sequence = skill.slice(
+      skill.indexOf("The full sequence:"),
+      skill.indexOf("## Before you version"),
+    );
     expect(sequence.indexOf("`bun run version`")).toBeGreaterThan(-1);
-    expect(sequence.indexOf("`bun run release`")).toBeGreaterThan(sequence.indexOf("`bun run version`"));
+    expect(sequence.indexOf("`bun run release`")).toBeGreaterThan(
+      sequence.indexOf("`bun run version`"),
+    );
     expect(sequence, "TIER_NOT_A_RELEASE_STEP").not.toContain("test:experiments");
     expect(skill).not.toContain("Release refused: no experiment-tier receipt");
   });
@@ -668,10 +775,14 @@ describe("the tag step's tooling is checked before anything is published", () =>
   test("the pre-flight runs after --dry-run returns and before the registry or any publish", () => {
     const preflight = main.indexOf("assertReleaseTooling(root)");
     expect(preflight, "TOOLING_PREFLIGHT_PRESENT").toBeGreaterThan(-1);
-    expect(preflight).toBeGreaterThan(main.indexOf("process.exit(0);", main.indexOf('args.includes("--dry-run")')));
+    expect(preflight).toBeGreaterThan(
+      main.indexOf("process.exit(0);", main.indexOf('args.includes("--dry-run")')),
+    );
     expect(preflight).toBeLessThan(main.indexOf("planRelease("));
     expect(preflight).toBeLessThan(main.indexOf('"publish", "--access"'));
-    expect(main.indexOf("changesetArgv([\"tag\"])")).toBeGreaterThan(main.indexOf('"publish", "--access"'));
+    expect(main.indexOf('changesetArgv(["tag"])')).toBeGreaterThan(
+      main.indexOf('"publish", "--access"'),
+    );
     expect(publish, "NO_STANDALONE_BUNX").not.toContain("Bun.which(");
   });
 
@@ -680,17 +791,32 @@ describe("the tag step's tooling is checked before anything is published", () =>
   function tooling(withCli: boolean) {
     const dir = mkdtempSync(join(tmpdir(), "odysseus-release-tooling-"));
     try {
-      writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "ithaca-release", private: true, scripts: { changeset: "changeset" } }));
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          name: "ithaca-release",
+          private: true,
+          scripts: { changeset: "changeset" },
+        }),
+      );
       if (withCli) {
         mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
-        writeFileSync(join(dir, "node_modules/.bin/changeset"), '#!/bin/sh\necho "$@" >> "$(dirname "$0")/../../calls"\n', { mode: 0o755 });
+        writeFileSync(
+          join(dir, "node_modules/.bin/changeset"),
+          '#!/bin/sh\necho "$@" >> "$(dirname "$0")/../../calls"\n',
+          { mode: 0o755 },
+        );
       }
       const script = `import { assertReleaseTooling, changesetArgv } from ${JSON.stringify(join(ROOT, "scripts/publish.ts"))};
 assertReleaseTooling(process.cwd());
 const tag = Bun.spawnSync(changesetArgv(["tag"]), { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" });
 process.exit(tag.exitCode);`;
-      const child = Bun.spawnSync([process.execPath, "-e", script], { cwd: dir, stdout: "pipe", stderr: "pipe",
-        env: { ...process.env, PATH: "/usr/bin:/bin" } });
+      const child = Bun.spawnSync([process.execPath, "-e", script], {
+        cwd: dir,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, PATH: "/usr/bin:/bin" },
+      });
       const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : "";
       return { code: child.exitCode, stderr: child.stderr.toString(), calls };
     } finally {
@@ -707,7 +833,9 @@ process.exit(tag.exitCode);`;
   test("a missing Changesets refuses before publishing, naming the remedy", () => {
     const result = tooling(false);
     expect(result.code).not.toBe(0);
-    expect(result.stderr, "MISSING_TOOLING_REFUSES_BEFORE_PUBLISH").toContain("Release refused: `bun run changeset --version` exited");
+    expect(result.stderr, "MISSING_TOOLING_REFUSES_BEFORE_PUBLISH").toContain(
+      "Release refused: `bun run changeset --version` exited",
+    );
     expect(result.stderr).toContain("nothing has been published");
   });
 });

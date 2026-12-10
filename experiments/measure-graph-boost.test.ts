@@ -1,5 +1,5 @@
 /**
- * The re-ranking step of `scripts/measure-graph-boost.ts` (#419): a boost
+ * The re-ranking step of `scripts/measure/measure-graph-boost.ts` (#419): a boost
  * multiplies the scores of the boosted paths and re-sorts, keeping the
  * original order for ties, so the measured rank moves come from the boost and
  * nothing else.
@@ -7,17 +7,35 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { boost, goldenDrift, type Golden } from "../scripts/measure-graph-boost";
+import { boost, goldenDrift, type Golden } from "../scripts/measure/measure-graph-boost";
 import type { QueryOutcome } from "../packages/core/src/lib/retrieval-eval";
 import type { SearchResult } from "../packages/core/src/lib/types";
 
 const result = (path: string, score: number): SearchResult =>
-  ({ path, score, title: path, type: "note", relevance: "primary", status: "active", summary: null, tags: "", snippet: "" }) as SearchResult;
+  ({
+    path,
+    score,
+    title: path,
+    type: "note",
+    relevance: "primary",
+    status: "active",
+    summary: null,
+    tags: "",
+    snippet: "",
+  }) as SearchResult;
 
 test("a boosted path overtakes one it trails by less than the factor, and not one it trails by more", () => {
   const results = [result("a.md", 10), result("b.md", 9), result("c.md", 5)];
-  expect(boost(results, new Set(["b.md", "c.md"]), 1.25).map((r) => r.path)).toEqual(["b.md", "a.md", "c.md"]);
-  expect(boost(results, new Set(["c.md"]), 1.5).map((r) => r.path)).toEqual(["a.md", "b.md", "c.md"]);
+  expect(boost(results, new Set(["b.md", "c.md"]), 1.25).map((r) => r.path)).toEqual([
+    "b.md",
+    "a.md",
+    "c.md",
+  ]);
+  expect(boost(results, new Set(["c.md"]), 1.5).map((r) => r.path)).toEqual([
+    "a.md",
+    "b.md",
+    "c.md",
+  ]);
 });
 
 test("an empty boost set, or a factor of 1, leaves the order as it was, ties included", () => {
@@ -29,14 +47,33 @@ test("an empty boost set, or a factor of 1, leaves the order as it was, ties inc
 test("each factor multiplies exactly the boosted scores", () => {
   const results = [result("a.md", 10), result("b.md", 8), result("c.md", 4)];
   for (const factor of [1.1, 1.25, 1.5, 2]) {
-    const scores = Object.fromEntries(boost(results, new Set(["b.md", "c.md"]), factor).map((r) => [r.path, r.score]));
+    const scores = Object.fromEntries(
+      boost(results, new Set(["b.md", "c.md"]), factor).map((r) => [r.path, r.score]),
+    );
     expect(scores).toEqual({ "a.md": 10, "b.md": 8 * factor, "c.md": 4 * factor });
   }
 });
 
 /** A measured outcome with just the fields the golden check reads. */
-const outcome = (id: string, rank: number | null, extra: Partial<QueryOutcome> = {}): QueryOutcome =>
-  ({ mode: "fts", id, class: "c", q: id, expected: [], rank, hit_at: null, rr: null, top1_score: null, top: [], current_first: null, ...extra }) as QueryOutcome;
+const outcome = (
+  id: string,
+  rank: number | null,
+  extra: Partial<QueryOutcome> = {},
+): QueryOutcome =>
+  ({
+    mode: "fts",
+    id,
+    class: "c",
+    q: id,
+    expected: [],
+    rank,
+    hit_at: null,
+    rr: null,
+    top1_score: null,
+    top: [],
+    current_first: null,
+    ...extra,
+  }) as QueryOutcome;
 
 describe("goldenDrift, the measurement's baseline guard", () => {
   const baseline = [
@@ -55,11 +92,18 @@ describe("goldenDrift, the measurement's baseline guard", () => {
   });
 
   test("refuses a changed rank, current_first or top", () => {
-    expect(goldenDrift(baseline, { ...goldens, exact: { rank: 2 } })).toEqual(["exact: rank 1 (golden 2)"]);
-    expect(goldenDrift(baseline, { ...goldens, "stale-facts": { rank: 1, current_first: false } })).toEqual([
-      "stale-facts: current_first true (golden false)",
+    expect(goldenDrift(baseline, { ...goldens, exact: { rank: 2 } })).toEqual([
+      "exact: rank 1 (golden 2)",
     ]);
-    expect(goldenDrift(baseline, { ...goldens, "no-answer-tax": { rank: null, top: ["me/identity.md"] } })).toEqual([
+    expect(
+      goldenDrift(baseline, { ...goldens, "stale-facts": { rank: 1, current_first: false } }),
+    ).toEqual(["stale-facts: current_first true (golden false)"]);
+    expect(
+      goldenDrift(baseline, {
+        ...goldens,
+        "no-answer-tax": { rank: null, top: ["me/identity.md"] },
+      }),
+    ).toEqual([
       'no-answer-tax: top ["projects/active/raft/status.md"] (golden ["me/identity.md"])',
     ]);
   });
@@ -67,6 +111,8 @@ describe("goldenDrift, the measurement's baseline guard", () => {
   test("refuses a query missing from either side", () => {
     const { exact: _dropped, ...fewer } = goldens;
     expect(goldenDrift(baseline, fewer)).toEqual(["exact: measured but has no golden"]);
-    expect(goldenDrift(baseline, { ...goldens, extra: { rank: 1 } })).toEqual(["extra: in the goldens but not measured"]);
+    expect(goldenDrift(baseline, { ...goldens, extra: { rank: 1 } })).toEqual([
+      "extra: in the goldens but not measured",
+    ]);
   });
 });

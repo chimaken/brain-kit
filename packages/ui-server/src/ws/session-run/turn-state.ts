@@ -18,7 +18,10 @@ type EveryTurnField = { [K in keyof Required<TurnFields>]: TurnFields[K] };
  * that owns it.
  */
 export function takeNextRequest(turn: RunningTurn, entry: QueuedFollowUp | null): void {
-  if (!entry) { turn.handingOver = undefined; return; }
+  if (!entry) {
+    turn.handingOver = undefined;
+    return;
+  }
   const next: EveryTurnField = {
     handingOver: entry,
     turnId: entry.lifecycleTurnId ?? crypto.randomUUID(),

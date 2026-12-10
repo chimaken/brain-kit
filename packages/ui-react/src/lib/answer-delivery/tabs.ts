@@ -33,7 +33,12 @@ export interface TabCoordinator {
 
 /** Real tabs: a BroadcastChannel and the Web Locks API. */
 export function createBrowserTabCoordinator(name: string): TabCoordinator | null {
-  if (typeof BroadcastChannel === "undefined" || typeof navigator === "undefined" || !navigator.locks) return null;
+  if (
+    typeof BroadcastChannel === "undefined" ||
+    typeof navigator === "undefined" ||
+    !navigator.locks
+  )
+    return null;
   const channel = new BroadcastChannel(name);
   const listeners = new Set<(message: TabMessage) => void>();
   channel.onmessage = (event: MessageEvent<TabMessage>) => {
@@ -71,7 +76,8 @@ export function createBrowserTabCoordinator(name: string): TabCoordinator | null
       releases.add(letGo);
       return letGo;
     },
-    exclusive: (lock, fn) => navigator.locks.request(`${name}:${lock}`, () => fn()) as Promise<never>,
+    exclusive: (lock, fn) =>
+      navigator.locks.request(`${name}:${lock}`, () => fn()) as Promise<never>,
     dispose() {
       for (const letGo of [...releases]) letGo();
       listeners.clear();
@@ -144,7 +150,10 @@ export function createTabHub() {
         exclusive(name, fn) {
           const before = exclusives.get(name) ?? Promise.resolve();
           const run = before.then(fn, fn);
-          exclusives.set(name, run.catch(() => {}));
+          exclusives.set(
+            name,
+            run.catch(() => {}),
+          );
           return run;
         },
         dispose() {

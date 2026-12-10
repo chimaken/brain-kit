@@ -114,6 +114,22 @@ export function sourceWrites(db: Database) {
     sourceReleaseRoot(id: string) {
       db.query("DELETE FROM reference_roots WHERE id = ?").run(id);
     },
+    /** Recovery: a catalog row whose root could not be restored no longer names it. */
+    sourceUnbind(domain: string, repository: string, revision: string, rootId: string) {
+      db.query(
+        "UPDATE reference_sources SET root_id = NULL WHERE domain = ? AND repository = ? AND revision = ? AND root_id = ?",
+      ).run(domain, repository, revision, rootId);
+    },
+    /** Recovery's last step: drop the released roots, mark the kept ones published, forget unbound rows. */
+    sourceRecoverySettle(released: string[]) {
+      db.transaction(() => {
+        for (const id of released) db.query("DELETE FROM reference_roots WHERE id = ?").run(id);
+        db.query(
+          "UPDATE reference_roots SET state = 'published' WHERE state != 'superseded' AND id IN (SELECT root_id FROM reference_sources WHERE root_id IS NOT NULL)",
+        ).run();
+        db.query("DELETE FROM reference_sources WHERE root_id IS NULL").run();
+      }).immediate();
+    },
     sourceRetireStaging(id: string) {
       return db
         .transaction(() => {

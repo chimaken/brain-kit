@@ -7,8 +7,20 @@ import { cn } from "../../lib/utils.js";
  * the pane's cards, grids and forms use its full width. Use `span` inside a
  * `Callout`, whose box still spans the pane.
  */
-export function Prose({ as: Tag = "p", className, children }: { as?: "p" | "span"; className?: string; children: ReactNode }) {
-  return <Tag data-prose="" className={cn("max-w-[68ch]", Tag === "span" && "block", className)}>{children}</Tag>;
+export function Prose({
+  as: Tag = "p",
+  className,
+  children,
+}: {
+  as?: "p" | "span";
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Tag data-prose="" className={cn("max-w-[68ch]", Tag === "span" && "block", className)}>
+      {children}
+    </Tag>
+  );
 }
 
 /**
@@ -21,4 +33,5 @@ export const WIDE_CONTENT = "max-w-[1200px]";
  * Cards and rows of a wide pane: one column below 560px of pane, then as many
  * 260px-minimum columns as fit (two to 840, three or four past it).
  */
-export const PANE_GRID = "grid grid-cols-1 @[560px]/settings-pane:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]";
+export const PANE_GRID =
+  "grid grid-cols-1 @[560px]/settings-pane:grid-cols-[repeat(auto-fill,minmax(260px,1fr))]";

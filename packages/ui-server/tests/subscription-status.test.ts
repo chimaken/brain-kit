@@ -35,11 +35,15 @@ import { resolveServerConfig } from "../src/config/env";
 import { createUiDb } from "../src/db/client";
 import { getSetting } from "../src/db/settings";
 import { resolveAmbientPrincipal } from "../src/db/principals";
-import { createRecordingObservability, type RecordingObservability } from "../src/observability/index";
+import {
+  createRecordingObservability,
+  type RecordingObservability,
+} from "../src/observability/index";
 import type { WSContext } from "../src/ws/clients";
 import { createWsHandlers } from "../src/ws/connection";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { requireTurnFreeSpace } from "./helpers/turn-free-space.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const FAKE_TOKEN = `sk-ant-oat01-${"f".repeat(95)}AA`;
 const DAY = 24 * 60 * 60 * 1000;
@@ -226,7 +230,7 @@ async function boot(
   env: Record<string, string>,
   script: Script = () => {},
   observability = createRecordingObservability(),
-  modelSource: BackendModelSource | null = null
+  modelSource: BackendModelSource | null = null,
 ): Promise<{ app: BrainUiApp; observability: RecordingObservability }> {
   const config = resolveServerConfig({
     AUTH_MODE: "none",
@@ -256,12 +260,21 @@ async function turn(app: BrainUiApp): Promise<void> {
   // A real turn needs the scope free-space floor; say so instead of failing on it (#2551).
   requireTurnFreeSpace(app.config.brainPath);
   const sent: string[] = [];
-  const ws = { send: (data: string) => sent.push(data), close: () => {}, readyState: 1 } as unknown as WSContext;
+  const ws = {
+    send: (data: string) => sent.push(data),
+    close: () => {},
+    readyState: 1,
+  } as unknown as WSContext;
   // The principal an AUTH_MODE=none app gives every connection.
-  const principal = resolveAmbientPrincipal(app.db, "none", "No authentication", "No authentication");
+  const principal = seedServingDb(app.db, (seeding) =>
+    resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication"),
+  );
   const handlers = createWsHandlers(app.wsHost, principal);
   handlers.onOpen(undefined as never, ws);
-  handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent, ws);
+  handlers.onMessage(
+    { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
+    ws,
+  );
   const deadline = Date.now() + 5000;
   while (!sent.some((frame) => JSON.parse(frame).type === "result")) {
     if (Date.now() > deadline) throw new Error("the turn did not finish");
@@ -273,7 +286,10 @@ async function turn(app: BrainUiApp): Promise<void> {
 async function status(app: BrainUiApp): Promise<{ raw: string; subscription: SubscriptionStatus }> {
   const res = await app.fetch(new Request("http://localhost/api/status"));
   const raw = await res.text();
-  return { raw, subscription: (JSON.parse(raw) as { subscription: SubscriptionStatus }).subscription };
+  return {
+    raw,
+    subscription: (JSON.parse(raw) as { subscription: SubscriptionStatus }).subscription,
+  };
 }
 
 const subscriptionRun: Script = (bridge) => {
@@ -283,13 +299,33 @@ const subscriptionRun: Script = (bridge) => {
     billing: "subscription",
     policy: "subscription",
   });
-  bridge.emit({ type: "result", sessionId: "sess-1", outcome: "success", costUsd: 0, durationMs: 1, numTurns: 1, isError: false });
+  bridge.emit({
+    type: "result",
+    sessionId: "sess-1",
+    outcome: "success",
+    costUsd: 0,
+    durationMs: 1,
+    numTurns: 1,
+    isError: false,
+  });
 };
 
 function failingRun(errorClass: string): Script {
   return (bridge) => {
-    bridge.activity?.({ kind: "auth_failure", errorClass, message: "Refused." } as BackendActivityEvent);
-    bridge.emit({ type: "result", sessionId: "sess-1", outcome: "error", costUsd: 0, durationMs: 1, numTurns: 1, isError: true });
+    bridge.activity?.({
+      kind: "auth_failure",
+      errorClass,
+      message: "Refused.",
+    } as BackendActivityEvent);
+    bridge.emit({
+      type: "result",
+      sessionId: "sess-1",
+      outcome: "error",
+      costUsd: 0,
+      durationMs: 1,
+      numTurns: 1,
+      isError: true,
+    });
   };
 }
 
@@ -297,17 +333,23 @@ describe("/api/status's subscription", () => {
   test("has every field, and never the token", async () => {
     const at = host();
     const minted = daysBefore(10);
-    const { app } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, [MINTED_AT_ENV]: minted }, subscriptionRun);
+    const { app } = await boot(
+      at,
+      { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, [MINTED_AT_ENV]: minted },
+      subscriptionRun,
+    );
     try {
       await turn(app);
       const { raw, subscription } = await status(app);
       expect(raw).not.toContain(FAKE_TOKEN);
       expect(Object.keys(subscription).sort()).toEqual(
-        ["expiresAt", "lastAuthFailure", "lastProvenAt", "mintedAt", "provenBy", "tokenSet"].sort()
+        ["expiresAt", "lastAuthFailure", "lastProvenAt", "mintedAt", "provenBy", "tokenSet"].sort(),
       );
       expect(subscription.tokenSet).toBe(true);
       expect(subscription.mintedAt).toBe(new Date(minted).toISOString());
-      expect(subscription.expiresAt).toBe(new Date(new Date(minted).getTime() + 365 * DAY).toISOString());
+      expect(subscription.expiresAt).toBe(
+        new Date(new Date(minted).getTime() + 365 * DAY).toISOString(),
+      );
       expect(subscription.provenBy).toBe("turn");
       expect(typeof subscription.lastProvenAt).toBe("string");
       expect(subscription.lastAuthFailure).toBeNull();
@@ -338,15 +380,19 @@ describe("/api/status's subscription", () => {
     const at = host();
     const first = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, subscriptionRun);
     await turn(first.app);
-    const ended = (first.app.db.query("SELECT MAX(ended_at) AS at FROM activity_spans").get() as { at: number }).at;
+    const ended = (
+      first.app.db.query("SELECT MAX(ended_at) AS at FROM activity_spans").get() as { at: number }
+    ).at;
     // What detail retention does to a digested run after its window, before
     // any status request or hourly pass has looked.
-    first.app.db.run("DELETE FROM activity_spans");
+    seedServingDb(first.app.db, (seeding) => seeding.run("DELETE FROM activity_spans"));
     await first.app.close();
 
     const second = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN });
     try {
-      expect((await status(second.app)).subscription.lastProvenAt).toBe(new Date(ended).toISOString());
+      expect((await status(second.app)).subscription.lastProvenAt).toBe(
+        new Date(ended).toISOString(),
+      );
     } finally {
       await second.app.close();
     }
@@ -356,15 +402,21 @@ describe("/api/status's subscription", () => {
     const at = host();
     const first = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, subscriptionRun);
     await turn(first.app);
-    const ended = (first.app.db.query("SELECT MAX(ended_at) AS at FROM activity_spans").get() as { at: number }).at;
+    const ended = (
+      first.app.db.query("SELECT MAX(ended_at) AS at FROM activity_spans").get() as { at: number }
+    ).at;
     // As an older server leaves it: the span, and nothing kept.
-    first.app.db.run("DELETE FROM settings WHERE key = ?", [LAST_PROVEN_SETTING]);
+    seedServingDb(first.app.db, (seeding) =>
+      seeding.run("DELETE FROM settings WHERE key = ?", [LAST_PROVEN_SETTING]),
+    );
     await first.app.close();
 
     const second = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN });
-    second.app.db.run("DELETE FROM activity_spans");
+    seedServingDb(second.app.db, (seeding) => seeding.run("DELETE FROM activity_spans"));
     try {
-      expect((await status(second.app)).subscription.lastProvenAt).toBe(new Date(ended).toISOString());
+      expect((await status(second.app)).subscription.lastProvenAt).toBe(
+        new Date(ended).toISOString(),
+      );
     } finally {
       await second.app.close();
     }
@@ -374,7 +426,15 @@ describe("/api/status's subscription", () => {
     const at = host();
     const { app } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, (bridge) => {
       bridge.activity?.({ kind: "runtime_observed", billing: "api", policy: "subscription" });
-      bridge.emit({ type: "result", sessionId: "sess-1", outcome: "success", costUsd: 0, durationMs: 1, numTurns: 1, isError: false });
+      bridge.emit({
+        type: "result",
+        sessionId: "sess-1",
+        outcome: "success",
+        costUsd: 0,
+        durationMs: 1,
+        numTurns: 1,
+        isError: false,
+      });
     });
     try {
       await turn(app);
@@ -394,7 +454,11 @@ describe("/api/status's subscription", () => {
   ] as const) {
     test(`a turn failing with ${errorClass} says ${action}, on the status and in one WARN`, async () => {
       const at = host();
-      const { app, observability } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, failingRun(errorClass));
+      const { app, observability } = await boot(
+        at,
+        { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN },
+        failingRun(errorClass),
+      );
       try {
         await turn(app);
         const { subscription } = await status(app);
@@ -404,7 +468,11 @@ describe("/api/status's subscription", () => {
         expect(found[0]).toContain(SUBSCRIPTION_AUTH_INSTRUCTIONS[action]);
         // The instruction says what to do, in words an operator can act on.
         expect(found[0]).toContain(
-          { relogin: "claude setup-token", check_account: "claude.ai", check_config: "apiKeyHelper" }[action]
+          {
+            relogin: "claude setup-token",
+            check_account: "claude.ai",
+            check_config: "apiKeyHelper",
+          }[action],
         );
       } finally {
         await app.close();
@@ -418,15 +486,21 @@ describe("/api/status's subscription", () => {
     }
     expect(parseMintedAt("2024-02-29", NOW)?.toISOString()).toBe("2024-02-29T00:00:00.000Z");
     expect(parseMintedAt(" 2026-09-23 ", NOW)?.toISOString()).toBe("2026-09-23T00:00:00.000Z");
-    expect(parseMintedAt("2026-09-23T10:00+02:00", NOW)?.toISOString()).toBe("2026-09-23T08:00:00.000Z");
+    expect(parseMintedAt("2026-09-23T10:00+02:00", NOW)?.toISOString()).toBe(
+      "2026-09-23T08:00:00.000Z",
+    );
   });
 
   test("a failure on a profile with its own credential is not the subscription's", async () => {
     const at = host();
-    const { app, observability } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, (bridge) => {
-      bridge.activity?.({ kind: "runtime_observed", billing: "api", policy: "api" });
-      failingRun("authentication_failed")(bridge);
-    });
+    const { app, observability } = await boot(
+      at,
+      { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN },
+      (bridge) => {
+        bridge.activity?.({ kind: "runtime_observed", billing: "api", policy: "api" });
+        failingRun("authentication_failed")(bridge);
+      },
+    );
     try {
       await turn(app);
       const body = (await (await app.fetch(new Request("http://localhost/api/status"))).json()) as {
@@ -434,7 +508,10 @@ describe("/api/status's subscription", () => {
         runtime: { lastAuthFailure?: { action?: string; policy?: string } };
       };
       expect(body.subscription.lastAuthFailure).toBeNull();
-      expect(body.runtime.lastAuthFailure).toMatchObject({ errorClass: "authentication_failed", policy: "api" });
+      expect(body.runtime.lastAuthFailure).toMatchObject({
+        errorClass: "authentication_failed",
+        policy: "api",
+      });
       expect(body.runtime.lastAuthFailure?.action).toBeUndefined();
       expect(warnings(observability, SUBSCRIPTION_AUTH_INSTRUCTIONS.relogin)).toEqual([]);
       expect(warnings(observability, "Check that profile's credential")).toHaveLength(1);
@@ -445,21 +522,34 @@ describe("/api/status's subscription", () => {
 
   test("a runtime message that quotes the token does not carry it onto the status", async () => {
     const at = host();
-    const { app, observability } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, (bridge) => {
-      bridge.activity?.({
-        kind: "auth_failure",
-        errorClass: "authentication_failed",
-        message: `401 for Bearer ${FAKE_TOKEN} (token ${FAKE_TOKEN})`,
-      } as BackendActivityEvent);
-      bridge.emit({ type: "result", sessionId: "sess-1", outcome: "error", costUsd: 0, durationMs: 1, numTurns: 1, isError: true });
-    });
+    const { app, observability } = await boot(
+      at,
+      { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN },
+      (bridge) => {
+        bridge.activity?.({
+          kind: "auth_failure",
+          errorClass: "authentication_failed",
+          message: `401 for Bearer ${FAKE_TOKEN} (token ${FAKE_TOKEN})`,
+        } as BackendActivityEvent);
+        bridge.emit({
+          type: "result",
+          sessionId: "sess-1",
+          outcome: "error",
+          costUsd: 0,
+          durationMs: 1,
+          numTurns: 1,
+          isError: true,
+        });
+      },
+    );
     try {
       await turn(app);
       const { raw, subscription } = await status(app);
       expect(subscription.lastAuthFailure?.message).toContain("[redacted]");
       expect(raw).not.toContain(FAKE_TOKEN);
       expect(raw).not.toContain(FAKE_TOKEN.slice(0, 30));
-      for (const entry of observability.logs.find({})) expect(JSON.stringify(entry)).not.toContain(FAKE_TOKEN);
+      for (const entry of observability.logs.find({}))
+        expect(JSON.stringify(entry)).not.toContain(FAKE_TOKEN);
     } finally {
       await app.close();
     }
@@ -476,7 +566,15 @@ describe("/api/status's subscription", () => {
         errorClass: "authentication_failed",
         message: `Invalid API key: ${otherKey}; x-api-key: abc123; token ${opaque}`,
       } as BackendActivityEvent);
-      bridge.emit({ type: "result", sessionId: "sess-1", outcome: "error", costUsd: 0, durationMs: 1, numTurns: 1, isError: true });
+      bridge.emit({
+        type: "result",
+        sessionId: "sess-1",
+        outcome: "error",
+        costUsd: 0,
+        durationMs: 1,
+        numTurns: 1,
+        isError: true,
+      });
     });
     try {
       await turn(app);
@@ -496,8 +594,20 @@ describe("/api/status's subscription", () => {
     const at = host();
     let fail = false;
     const { app } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, (bridge) => {
-      bridge.activity?.({ kind: "runtime_observed", billing: "subscription", policy: "subscription" });
-      bridge.emit({ type: "result", sessionId: "sess-1", outcome: fail ? "error" : "success", costUsd: 0, durationMs: 1, numTurns: 1, isError: fail });
+      bridge.activity?.({
+        kind: "runtime_observed",
+        billing: "subscription",
+        policy: "subscription",
+      });
+      bridge.emit({
+        type: "result",
+        sessionId: "sess-1",
+        outcome: fail ? "error" : "success",
+        costUsd: 0,
+        durationMs: 1,
+        numTurns: 1,
+        isError: fail,
+      });
     });
     try {
       await turn(app);
@@ -513,10 +623,25 @@ describe("/api/status's subscription", () => {
   });
 
   test("model discovery's proof and refusal reach the route", async () => {
-    const state: ReturnType<BackendModelSource["state"]> = { enabled: true, refreshedAt: null, stale: false };
-    const source: BackendModelSource = { list: () => [], state: () => state, ensureFresh: async () => {}, refresh: async () => {} };
+    const state: ReturnType<BackendModelSource["state"]> = {
+      enabled: true,
+      refreshedAt: null,
+      stale: false,
+    };
+    const source: BackendModelSource = {
+      list: () => [],
+      state: () => state,
+      ensureFresh: async () => {},
+      refresh: async () => {},
+    };
     const at = host();
-    const { app } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN }, undefined, undefined, source);
+    const { app } = await boot(
+      at,
+      { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN },
+      undefined,
+      undefined,
+      source,
+    );
     try {
       state.subscriptionProvenAt = Date.parse("2026-09-20T10:00:00Z");
       expect((await status(app)).subscription).toMatchObject({
@@ -545,10 +670,12 @@ describe("/api/status's subscription", () => {
       const attrs = JSON.stringify({ "brain.billing_observed": "subscription" });
       const insert = app.db.prepare(
         `INSERT INTO activity_spans (span_id, run_id, parent_span_id, name, kind, origin, attrs, started_at, ended_at, outcome, writer)
-         VALUES (?, ?, ?, 'x', ?, ?, ?, ?, ?, 'success', 'test')`
+         VALUES (?, ?, ?, 'x', ?, ?, ?, ?, ?, 'success', 'test')`,
       );
-      insert.run("child", "run-x", "run-x:turn", "turn", "session", attrs, later, later);
-      insert.run("job", "run-y", null, "cron", "cron", attrs, later, later);
+      seedServingDb(app.db, () => {
+        insert.run("child", "run-x", "run-x:turn", "turn", "session", attrs, later, later);
+        insert.run("job", "run-y", null, "cron", "cron", attrs, later, later);
+      });
       expect((await status(app)).subscription.lastProvenAt).toBe(proven);
     } finally {
       await app.close();
@@ -557,16 +684,34 @@ describe("/api/status's subscription", () => {
 
   test("an unparseable mint date boots with an explicit unknown expiry and runs turns", async () => {
     const at = host();
-    const { app, observability } = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, [MINTED_AT_ENV]: "last spring" }, subscriptionRun);
+    const { app, observability } = await boot(
+      at,
+      { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN, [MINTED_AT_ENV]: "last spring" },
+      subscriptionRun,
+    );
     try {
       const warning = (await status(app)).subscription;
-      expect(warning).toMatchObject({ mintedAt: null, expiresAt: null,
-        expiryWarning: { reason: "invalid_mint_date", message: expect.stringContaining("expiry unknown: invalid mint date") } });
+      expect(warning).toMatchObject({
+        mintedAt: null,
+        expiresAt: null,
+        expiryWarning: {
+          reason: "invalid_mint_date",
+          message: expect.stringContaining("expiry unknown: invalid mint date"),
+        },
+      });
       expect(warnings(observability, "expiry unknown: invalid mint date")).toHaveLength(1);
-      expect(getSetting<SubscriptionStatus["expiryWarning"] | null>(app.db, "subscription.invalidMintDate", null)).toEqual(warning.expiryWarning);
+      expect(
+        getSetting<SubscriptionStatus["expiryWarning"] | null>(
+          app.db,
+          "subscription.invalidMintDate",
+          null,
+        ),
+      ).toEqual(warning.expiryWarning);
       await turn(app);
       expect((await status(app)).subscription.lastProvenAt).not.toBeNull();
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 });
 
@@ -607,7 +752,10 @@ describe("model discovery on the subscription token", () => {
     const seen: Array<string | null> = [];
     const d = discovery((req) => {
       seen.push(req.headers.get("authorization"));
-      return Response.json({ data: [{ id: "claude-opus-5-5", display_name: "Opus" }], has_more: false });
+      return Response.json({
+        data: [{ id: "claude-opus-5-5", display_name: "Opus" }],
+        has_more: false,
+      });
     });
     await d.source.refresh();
     const s = await d.monitor.status();
@@ -642,7 +790,9 @@ describe("model discovery on the subscription token", () => {
       source: "model_discovery",
       status: 401,
     });
-    expect(d.logged.filter((line) => line.includes(SUBSCRIPTION_AUTH_INSTRUCTIONS.relogin))).toHaveLength(1);
+    expect(
+      d.logged.filter((line) => line.includes(SUBSCRIPTION_AUTH_INSTRUCTIONS.relogin)),
+    ).toHaveLength(1);
     expect(s.lastProvenAt).toBeNull();
     d.close();
   });
@@ -669,7 +819,9 @@ describe(`${MINTED_AT_ENV}`, () => {
     expect(env!.CLAUDE_CODE_OAUTH_TOKEN).toBe(FAKE_TOKEN);
     expect(env![MINTED_AT_ENV]).toBeUndefined();
     for (const audience of ["agent", "brainCli", "cron"] as const) {
-      expect(filterSubprocessEnv({ [MINTED_AT_ENV]: "2026-09-23" }, audience)[MINTED_AT_ENV]).toBeUndefined();
+      expect(
+        filterSubprocessEnv({ [MINTED_AT_ENV]: "2026-09-23" }, audience)[MINTED_AT_ENV],
+      ).toBeUndefined();
     }
   });
 });

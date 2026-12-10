@@ -47,14 +47,29 @@ export { buildTaxonomy } from "./lib/taxonomy.js";
 // Host-only managed-worktree findings (#2431) reuse the hygiene identity, fingerprint and selection rules.
 export { canonicalFindings } from "./lib/hygiene.js";
 export type { HygieneCandidate, HygieneFinding, HygieneLogEntry } from "./lib/hygiene.js";
-export { REVIEW_SEVERITY, REVIEW_URGENCY, reviewUrgency, selectHygieneNext } from "./lib/hygiene-next.js";
+export {
+  REVIEW_SEVERITY,
+  REVIEW_URGENCY,
+  reviewUrgency,
+  selectHygieneNext,
+} from "./lib/hygiene-next.js";
 export { SEARCH_SORTS } from "./lib/types.js";
 export type { IngestInput, SearchOptions } from "./lib/types.js";
 export type { ValidationIssue } from "./lib/validate.js";
 
 // First-party implementation APIs like the rest of this entry.
-export { checkGovernancePolicy, parseGovernancePolicy, resolveGovernancePolicy, GOVERNANCE_POLICY_PATH, BUILTIN_GOVERNANCE_POLICY } from "./lib/governance-policy.js";
-export type { GovernancePolicyInput, EffectiveGovernancePolicy, GovernancePolicyCheck } from "./lib/governance-policy.js";
+export {
+  checkGovernancePolicy,
+  parseGovernancePolicy,
+  resolveGovernancePolicy,
+  GOVERNANCE_POLICY_PATH,
+  BUILTIN_GOVERNANCE_POLICY,
+} from "./lib/governance-policy.js";
+export type {
+  GovernancePolicyInput,
+  EffectiveGovernancePolicy,
+  GovernancePolicyCheck,
+} from "./lib/governance-policy.js";
 
 export type { ResolvedModuleRenderer } from "./lib/module-renderers.js";
 

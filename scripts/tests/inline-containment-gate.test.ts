@@ -1,5 +1,5 @@
 /**
- * The inline-containment gate (scripts/check-inline-containment.ts, #3423):
+ * The inline-containment gate (scripts/checks/check-inline-containment.ts, #3423):
  * package source asks `isWithin` whether a path is a root or below it, rather
  * than spelling `path.startsWith(`${root}/`)` by hand.
  */
@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
-import { NOT_A_PATH, scanSource, scanTree } from "../check-inline-containment";
+import { NOT_A_PATH, scanSource, scanTree } from "../checks/check-inline-containment";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const FILE = "packages/ui-server/src/brain/example.ts";
@@ -30,7 +30,10 @@ describe("the refused shapes", () => {
       'path!.startsWith(held.path + "/")',
       'path.startsWith(a + b + "/")',
     ]) {
-      expect({ check, sites: sites(`const inside = ${check};\n`) }).toEqual({ check, sites: [check] });
+      expect({ check, sites: sites(`const inside = ${check};\n`) }).toEqual({
+        check,
+        sites: [check],
+      });
     }
   });
 
@@ -72,40 +75,72 @@ describe("the tree", () => {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), text);
     };
-    const dirty = "const hero = \"Odysseus\";\nexport const inside = (root: string, path: string) => path.startsWith(`${root}/`);\n";
+    const dirty =
+      'const hero = "Odysseus";\nexport const inside = (root: string, path: string) => path.startsWith(`${root}/`);\n';
     const allowed = NOT_A_PATH[0]!;
     try {
       write("packages/core/src/nested/a.ts", dirty);
       write("packages/ui-sdk/src/b.tsx", dirty);
-      for (const file of ["packages/core/tests/a.test.ts", "packages/core/src/dist/a.ts",
-        "packages/core/src/node_modules/a.ts", "scripts/a.ts", "tests/a.test.ts", "packages/core/src/a.md"]) write(file, dirty);
+      for (const file of [
+        "packages/core/tests/a.test.ts",
+        "packages/core/src/dist/a.ts",
+        "packages/core/src/node_modules/a.ts",
+        "scripts/a.ts",
+        "tests/a.test.ts",
+        "packages/core/src/a.md",
+      ])
+        write(file, dirty);
       for (const entry of NOT_A_PATH) write(entry.file, dirty.repeat(entry.count));
       expect(scanTree(root)).toEqual({
         findings: [
-          { file: "packages/core/src/nested/a.ts", line: 2, column: 55, text: "path.startsWith(`${root}/`)" },
-          { file: "packages/ui-sdk/src/b.tsx", line: 2, column: 55, text: "path.startsWith(`${root}/`)" },
+          {
+            file: "packages/core/src/nested/a.ts",
+            line: 2,
+            column: 55,
+            text: "path.startsWith(`${root}/`)",
+          },
+          {
+            file: "packages/ui-sdk/src/b.tsx",
+            line: 2,
+            column: 55,
+            text: "path.startsWith(`${root}/`)",
+          },
         ],
         miscounted: [],
       });
 
       // One more site in an allowlisted file fails as a count change.
       write(allowed.file, dirty.repeat(allowed.count + 1));
-      expect(scanTree(root).miscounted).toEqual([{ file: allowed.file, expected: allowed.count, actual: allowed.count + 1 }]);
+      expect(scanTree(root).miscounted).toEqual([
+        { file: allowed.file, expected: allowed.count, actual: allowed.count + 1 },
+      ]);
 
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-inline-containment.ts"), root],
-        stdout: "pipe", stderr: "pipe",
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-inline-containment.ts"),
+          root,
+        ],
+        stdout: "pipe",
+        stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);
-      expect(child.stderr.toString()).toContain("packages/core/src/nested/a.ts:2:55: path.startsWith(`${root}/`)");
+      expect(child.stderr.toString()).toContain(
+        "packages/core/src/nested/a.ts:2:55: path.startsWith(`${root}/`)",
+      );
 
       write("packages/core/src/nested/a.ts", "export {};\n");
       write("packages/ui-sdk/src/b.tsx", "export {};\n");
       write(allowed.file, dirty.repeat(allowed.count));
       expect(scanTree(root)).toEqual({ findings: [], miscounted: [] });
       const clean = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-inline-containment.ts"), root],
-        stdout: "pipe", stderr: "pipe",
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-inline-containment.ts"),
+          root,
+        ],
+        stdout: "pipe",
+        stderr: "pipe",
       });
       expect(clean.exitCode).toBe(0);
     } finally {

@@ -33,14 +33,20 @@ function draw(section: StatsSection, wide: boolean): ReactNode {
       const { client, server, state, detail, tone } = section.details;
       return (
         <section aria-label="Software versions" style={{ minWidth: 0, userSelect: "text" }}>
-          <Receipt title="Software" titleIcon="health" titleTone={tone} keyWidth={RECEIPT_KEY_WIDTH}
+          <Receipt
+            title="Software"
+            titleIcon="health"
+            titleTone={tone}
+            keyWidth={RECEIPT_KEY_WIDTH}
             rows={[
               { k: "Client release", v: client.release ?? "Unknown" },
               { k: "Client build", v: client.sourceCommit ?? "Unknown" },
               { k: "Server release", v: server.release ?? "Unknown" },
               { k: "Server build", v: server.sourceCommit ?? "Unknown" },
             ]}
-            footnote={`${state}. ${detail}`} footIcon="scope" footTone={tone}
+            footnote={`${state}. ${detail}`}
+            footIcon="scope"
+            footTone={tone}
           />
         </section>
       );
@@ -63,7 +69,13 @@ function draw(section: StatsSection, wide: boolean): ReactNode {
     case "trend":
       return (
         <section aria-label={`Trend: ${section.label}`} style={{ minWidth: 0 }}>
-          <TrendChart label={section.label} value={section.value} values={section.values} ticks={section.ticks} tone={section.tone} />
+          <TrendChart
+            label={section.label}
+            value={section.value}
+            values={section.values}
+            ticks={section.ticks}
+            tone={section.tone}
+          />
         </section>
       );
     case "receipt":

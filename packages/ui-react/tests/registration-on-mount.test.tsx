@@ -11,32 +11,25 @@ const CHILD_MARKER = "BRAIN_UI_REACT_REGISTRATION_TEST_CHILD";
 const childMode = process.env[CHILD_MARKER];
 
 async function runIsolated(mode: "behavior" | "counts"): Promise<void> {
-  const proc = Bun.spawn(
-    ["bun", "test", import.meta.path, "--timeout", "30000"],
-    {
-      cwd: import.meta.dir,
-      env: { ...process.env, [CHILD_MARKER]: mode },
-      stdout: "pipe",
-      stderr: "pipe",
-    }
-  );
+  const proc = Bun.spawn(["bun", "test", import.meta.path, "--timeout", "30000"], {
+    cwd: import.meta.dir,
+    env: { ...process.env, [CHILD_MARKER]: mode },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
   if (exitCode !== 0) {
-    throw new Error(
-      `Isolated ${mode} registration tests failed (${exitCode})\n${stdout}${stderr}`
-    );
+    throw new Error(`Isolated ${mode} registration tests failed (${exitCode})\n${stdout}${stderr}`);
   }
 }
 
 if (!childMode) {
-  test("registration behavior passes in an isolated process", () =>
-    runIsolated("behavior"));
-  test("registration counts pass in an isolated process", () =>
-    runIsolated("counts"));
+  test("registration behavior passes in an isolated process", () => runIsolated("behavior"));
+  test("registration counts pass in an isolated process", () => runIsolated("counts"));
 } else if (childMode === "behavior") {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
   GlobalRegistrator.register();
@@ -67,14 +60,9 @@ if (!childMode) {
   describe("built-in registration lifecycle", () => {
     test("component and hook imports are inert", () => {
       expect(
-        harness.resolveToolRenderer(
-          { id: "t1", name: "Bash", input: {} },
-          "claude"
-        )
+        harness.resolveToolRenderer({ id: "t1", name: "Bash", input: {} }, "claude"),
       ).toBeNull();
-      expect(() => harness.createAsrClient(asrOptions("webspeech"))).toThrow(
-        /registered: none/
-      );
+      expect(() => harness.createAsrClient(asrOptions("webspeech"))).toThrow(/registered: none/);
     });
 
     test("the first render synchronously registers renderers and ASR clients", () => {
@@ -98,7 +86,7 @@ if (!childMode) {
       // `file-text`. Asserting on the summary instead would pass with an empty
       // registry, which is how this test failed to guard anything before.
       const markup = renderToStaticMarkup(
-        <harness.ToolCallTimeline toolCalls={[toolCall]} onApproval={() => {}} live />
+        <harness.ToolCallTimeline toolCalls={[toolCall]} onApproval={() => {}} live />,
       );
       expect(markup).toContain("lucide-file-plus");
       expect(markup).not.toContain("lucide-file-text");
@@ -122,20 +110,18 @@ if (!childMode) {
           expect(
             harness.resolveToolRenderer(
               { id: `tool-${renderer.match}`, name: renderer.match, input: {} },
-              pack.backend ?? ""
-            )
+              pack.backend ?? "",
+            ),
           ).toBe(renderer);
         }
       }
 
       expect(harness.createAsrClient(asrOptions("deepgram"))).toBeInstanceOf(
-        harness.DeepgramClient
+        harness.DeepgramClient,
       );
-      expect(harness.createAsrClient(asrOptions("gemini"))).toBeInstanceOf(
-        harness.GeminiAsrClient
-      );
+      expect(harness.createAsrClient(asrOptions("gemini"))).toBeInstanceOf(harness.GeminiAsrClient);
       expect(harness.createAsrClient(asrOptions("webspeech"))).toBeInstanceOf(
-        harness.WebSpeechClient
+        harness.WebSpeechClient,
       );
     });
   });
@@ -158,12 +144,9 @@ if (!childMode) {
   const realSdk = { ...sdk };
   const realRegisterToolRenderers = realSdk.defaultToolRendererRegistry.register;
   const realRegisterAsrClient = realSdk.defaultAsrClientRegistry.register;
-  const registerToolRenderers = mock((pack: RendererPack) =>
-    realRegisterToolRenderers(pack)
-  );
-  const registerAsrClient = mock(
-    (providerId: string, factory: AsrClientFactory) =>
-      realRegisterAsrClient(providerId, factory)
+  const registerToolRenderers = mock((pack: RendererPack) => realRegisterToolRenderers(pack));
+  const registerAsrClient = mock((providerId: string, factory: AsrClientFactory) =>
+    realRegisterAsrClient(providerId, factory),
   );
 
   sdk.defaultToolRendererRegistry.register = registerToolRenderers;
@@ -183,7 +166,7 @@ if (!childMode) {
     const strictTimeline = render(
       <React.StrictMode>
         <harness.ToolCallTimeline toolCalls={[]} onApproval={() => {}} />
-      </React.StrictMode>
+      </React.StrictMode>,
     );
     const strictDictation = renderHook(() => harness.useDictation(), {
       wrapper: React.StrictMode,
@@ -194,9 +177,7 @@ if (!childMode) {
     harness.registerAsrClients();
     harness.registerAsrClients();
 
-    const packs = registerToolRenderers.mock.calls.map(
-      ([pack]: [RendererPack]) => pack
-    );
+    const packs = registerToolRenderers.mock.calls.map(([pack]: [RendererPack]) => pack);
     const distinct = [...new Set(packs)];
     // The contract-bound pack registers first and is deliberately unscoped:
     // the same tool carries a different name on each backend, so it matches by
@@ -226,7 +207,7 @@ if (!childMode) {
     expect(packs.length).toBeGreaterThan(distinct.length);
 
     const providers = registerAsrClient.mock.calls.map(
-      ([providerId]: [string, AsrClientFactory]) => providerId
+      ([providerId]: [string, AsrClientFactory]) => providerId,
     );
     expect([...new Set(providers)]).toEqual(["deepgram", "gemini", "webspeech"]);
 

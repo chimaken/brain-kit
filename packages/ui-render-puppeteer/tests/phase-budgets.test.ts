@@ -5,7 +5,10 @@ import { createRenderer, type Renderer, type RendererOptions } from "../src/rend
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
 // Policy proof with doubles only: native Chromium cleanup duration is covered elsewhere.
@@ -13,9 +16,14 @@ function deferred<T>() {
 // no fixed microtask count is used as an operation-completion signal.
 const nativeSetTimeout = globalThis.setTimeout;
 const nativeClearTimeout = globalThis.clearTimeout;
-const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-type Timer = { at: number; ms: number; callback: () => void; state: "pending" | "fired" | "cleared" };
+type Timer = {
+  at: number;
+  ms: number;
+  callback: () => void;
+  state: "pending" | "fired" | "cleared";
+};
 class Clock {
   now = 0;
   timers: Timer[] = [];
@@ -24,18 +32,24 @@ class Clock {
     clearTimeout: Object.getOwnPropertyDescriptor(globalThis, "clearTimeout")!,
   };
   install() {
-    Object.defineProperty(globalThis, "setTimeout", { ...this.descriptors.setTimeout,
+    Object.defineProperty(globalThis, "setTimeout", {
+      ...this.descriptors.setTimeout,
       value: (callback: () => void, ms: number) => {
         const timer: Timer = { at: this.now + ms, ms, callback, state: "pending" };
         this.timers.push(timer);
         return timer;
       },
     });
-    Object.defineProperty(globalThis, "clearTimeout", { ...this.descriptors.clearTimeout,
-      value: (timer?: Timer) => { if (timer?.state === "pending") timer.state = "cleared"; },
+    Object.defineProperty(globalThis, "clearTimeout", {
+      ...this.descriptors.clearTimeout,
+      value: (timer?: Timer) => {
+        if (timer?.state === "pending") timer.state = "cleared";
+      },
     });
   }
-  pending(ms: number) { return this.timers.filter(t => t.state === "pending" && t.ms === ms); }
+  pending(ms: number) {
+    return this.timers.filter((t) => t.state === "pending" && t.ms === ms);
+  }
   async registered(ms: number, count = 1) {
     await turn();
     expect(this.pending(ms).length).toBe(count);
@@ -45,7 +59,8 @@ class Clock {
     const target = this.now + ms;
     await turn();
     for (;;) {
-      const next = this.timers.filter(t => t.state === "pending" && t.at <= target)
+      const next = this.timers
+        .filter((t) => t.state === "pending" && t.at <= target)
         .sort((a, b) => a.at - b.at)[0];
       if (!next) break;
       this.now = next.at;
@@ -61,22 +76,33 @@ class Clock {
   }
 }
 let clock: Clock;
-beforeEach(() => { clock = new Clock(); clock.install(); });
+beforeEach(() => {
+  clock = new Clock();
+  clock.install();
+});
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function outcome<T>(promise: Promise<T>, ms = 400) {
   // The failure ceiling stays real and independent of logical time.
   let timer: ReturnType<typeof setTimeout>;
   const result = Promise.race([
-    promise.then(value => ({ status: "ok" as const, value }), error => ({ status: "error" as const, message: String(error) })),
-    new Promise<{ status: "pending" }>(resolve => { timer = nativeSetTimeout(() => resolve({ status: "pending" }), ms); }),
+    promise.then(
+      (value) => ({ status: "ok" as const, value }),
+      (error) => ({ status: "error" as const, message: String(error) }),
+    ),
+    new Promise<{ status: "pending" }>((resolve) => {
+      timer = nativeSetTimeout(() => resolve({ status: "pending" }), ms);
+    }),
   ]).finally(() => nativeClearTimeout(timer));
   return result;
 }
 
 async function expire<T>(promise: Promise<T>, ms: number) {
   let settled = false;
-  const result = outcome(promise).then(value => { settled = true; return value; });
+  const result = outcome(promise).then((value) => {
+    settled = true;
+    return value;
+  });
   const deadline = await clock.registered(ms);
   await clock.advance(ms - 1);
   expect(deadline.state).toBe("pending");
@@ -92,31 +118,53 @@ class FakePage {
   configured = 0;
   content = async () => {};
   capture = async () => new Uint8Array([1, 2, 3]);
-  async close() { this.closes++; }
-  async setJavaScriptEnabled() { this.configured++; }
+  async close() {
+    this.closes++;
+  }
+  async setJavaScriptEnabled() {
+    this.configured++;
+  }
   async setRequestInterception() {}
   on() {}
   setDefaultTimeout() {}
   async setViewport() {}
-  async setContent() { await this.content(); }
-  async $() { return { boundingBox: async () => ({ x: 0, y: 0, width: 100, height: 100 }) }; }
-  async screenshot() { this.screenshots++; return this.capture(); }
-  async pdf() { return this.capture(); }
-  asPage() { return this as unknown as Page; }
+  async setContent() {
+    await this.content();
+  }
+  async $() {
+    return { boundingBox: async () => ({ x: 0, y: 0, width: 100, height: 100 }) };
+  }
+  async screenshot() {
+    this.screenshots++;
+    return this.capture();
+  }
+  async pdf() {
+    return this.capture();
+  }
+  asPage() {
+    return this as unknown as Page;
+  }
 }
 class FakeBrowser {
   closes = 0;
   pages = 0;
   open = async () => new FakePage();
   handlers: Array<() => void> = [];
-  once(_event: string, fn: () => void) { this.handlers.push(fn); }
+  once(_event: string, fn: () => void) {
+    this.handlers.push(fn);
+  }
   async newPage() {
     if (this.closes > 0) throw new Error("Using a closed browser");
     this.pages++;
     return (await this.open()).asPage();
   }
-  async close() { this.closes++; for (const fn of this.handlers) fn(); }
-  asBrowser() { return this as unknown as Browser; }
+  async close() {
+    this.closes++;
+    for (const fn of this.handlers) fn();
+  }
+  asBrowser() {
+    return this as unknown as Browser;
+  }
 }
 
 const renderers: Renderer[] = [];
@@ -127,18 +175,20 @@ function renderer(options: RendererOptions) {
 }
 async function dispose() {
   try {
-    const shutdown = Promise.all(renderers.splice(0).map(r => r.shutdown()));
+    const shutdown = Promise.all(renderers.splice(0).map((r) => r.shutdown()));
     let done = false;
-    void shutdown.then(() => { done = true; });
+    void shutdown.then(() => {
+      done = true;
+    });
     // Failed assertions may leave acquisition, rendering or cleanup in flight.
     // Drive their actual registered callbacks, without adding a cleanup seam.
     for (let i = 0; !done && i < 20; i++) {
       await turn();
-      const next = clock.timers.filter(t => t.state === "pending").sort((a,b) => a.at - b.at)[0];
+      const next = clock.timers.filter((t) => t.state === "pending").sort((a, b) => a.at - b.at)[0];
       if (next) await clock.advance(next.at - clock.now);
     }
     expect(done).toBe(true);
-    expect(clock.timers.filter(t => t.state === "pending")).toEqual([]);
+    expect(clock.timers.filter((t) => t.state === "pending")).toEqual([]);
     await shutdown;
   } finally {
     // Even a failed cleanup assertion must leave no callable fake timers behind.
@@ -162,25 +212,40 @@ describe("renderer phase budgets", () => {
 
   test("shutdown racing immediate acquisition cannot start a launch", async () => {
     let launches = 0;
-    const r = renderer({ launch: async () => { launches++; return new FakeBrowser().asBrowser(); } });
+    const r = renderer({
+      launch: async () => {
+        launches++;
+        return new FakeBrowser().asBrowser();
+      },
+    });
     const result = outcome(r.renderPng(html));
     await r.shutdown();
-    expect(await result).toEqual({ status: "error", message: "Error: Renderer has been shut down" });
+    expect(await result).toEqual({
+      status: "error",
+      message: "Error: Renderer has been shut down",
+    });
     expect(launches).toBe(0);
   });
 
   test("idle closure waits for active renders and the next call relaunches", async () => {
     const browsers: FakeBrowser[] = [];
-    const r = renderer({ idleTimeoutMs: 30, renderTimeoutMs: 200, launch: async () => {
-      const browser = new FakeBrowser();
-      browser.open = async () => {
-        const page = new FakePage();
-        page.capture = async () => { await delay(60); return new Uint8Array([1]); };
-        return page;
-      };
-      browsers.push(browser);
-      return browser.asBrowser();
-    } });
+    const r = renderer({
+      idleTimeoutMs: 30,
+      renderTimeoutMs: 200,
+      launch: async () => {
+        const browser = new FakeBrowser();
+        browser.open = async () => {
+          const page = new FakePage();
+          page.capture = async () => {
+            await delay(60);
+            return new Uint8Array([1]);
+          };
+          return page;
+        };
+        browsers.push(browser);
+        return browser.asBrowser();
+      },
+    });
     const first = outcome(r.renderPng(html));
     await clock.registered(60);
     await clock.advance(59);
@@ -213,9 +278,19 @@ describe("renderer phase budgets", () => {
   test("a slow launch leaves the full rendering allowance available", async () => {
     const browser = new FakeBrowser();
     const page = new FakePage();
-    page.capture = async () => { await delay(80); return new Uint8Array([1, 2, 3]); };
+    page.capture = async () => {
+      await delay(80);
+      return new Uint8Array([1, 2, 3]);
+    };
     browser.open = async () => page;
-    const r = renderer({ browserTimeoutMs: 200, renderTimeoutMs: 120, launch: async () => { await delay(80); return browser.asBrowser(); } });
+    const r = renderer({
+      browserTimeoutMs: 200,
+      renderTimeoutMs: 120,
+      launch: async () => {
+        await delay(80);
+        return browser.asBrowser();
+      },
+    });
     const pending = outcome(r.renderPng(html));
     const acquisition = await clock.registered(200);
     await clock.registered(80);
@@ -242,15 +317,28 @@ describe("renderer phase budgets", () => {
     const entered = deferred<void>();
     browser.open = async () => {
       const page = new FakePage();
-      if (browser.pages === 1) page.content = async () => { entered.resolve(); await held.promise; };
+      if (browser.pages === 1)
+        page.content = async () => {
+          entered.resolve();
+          await held.promise;
+        };
       return page;
     };
-    const r = renderer({ maxConcurrent: 1, maxQueue: 1, queueTimeoutMs: 30, renderTimeoutMs: 500, launch: async () => browser.asBrowser() });
+    const r = renderer({
+      maxConcurrent: 1,
+      maxQueue: 1,
+      queueTimeoutMs: 30,
+      renderTimeoutMs: 500,
+      launch: async () => browser.asBrowser(),
+    });
     const first = outcome(r.renderPng(html));
     await entered.promise;
     const expired = await expire(r.renderPng(html), 30);
     // This assertion runs before freeing the occupied slot.
-    expect(expired).toEqual({ status: "error", message: "Error: Render queue exceeded 30ms budget" });
+    expect(expired).toEqual({
+      status: "error",
+      message: "Error: Render queue exceeded 30ms budget",
+    });
     const survivor = outcome(r.renderPng(html));
     held.resolve();
     expect((await first).status).toBe("ok");
@@ -261,8 +349,17 @@ describe("renderer phase budgets", () => {
   test("a never-resolving launch times out and the next render launches again", async () => {
     const browser = new FakeBrowser();
     let launches = 0;
-    const r = renderer({ maxConcurrent: 1, browserTimeoutMs: 30, renderTimeoutMs: 100, launch: () => ++launches === 1 ? new Promise<Browser>(() => {}) : Promise.resolve(browser.asBrowser()) });
-    expect(await expire(r.renderPng(html), 30)).toEqual({ status: "error", message: "Error: Browser acquisition exceeded 30ms budget" });
+    const r = renderer({
+      maxConcurrent: 1,
+      browserTimeoutMs: 30,
+      renderTimeoutMs: 100,
+      launch: () =>
+        ++launches === 1 ? new Promise<Browser>(() => {}) : Promise.resolve(browser.asBrowser()),
+    });
+    expect(await expire(r.renderPng(html), 30)).toEqual({
+      status: "error",
+      message: "Error: Browser acquisition exceeded 30ms budget",
+    });
     expect((await outcome(r.renderPng(html))).status).toBe("ok");
     expect(launches).toBe(2);
     expect(browser.pages).toBe(1);
@@ -271,9 +368,18 @@ describe("renderer phase budgets", () => {
 
   test("a never-resolving newPage times out in rendering and frees capacity", async () => {
     const browser = new FakeBrowser();
-    browser.open = () => browser.pages === 1 ? new Promise<FakePage>(() => {}) : Promise.resolve(new FakePage());
-    const r = renderer({ maxConcurrent: 1, browserTimeoutMs: 200, renderTimeoutMs: 30, launch: async () => browser.asBrowser() });
-    expect(await expire(r.renderPng(html), 30)).toEqual({ status: "error", message: "Error: Render exceeded 30ms budget" });
+    browser.open = () =>
+      browser.pages === 1 ? new Promise<FakePage>(() => {}) : Promise.resolve(new FakePage());
+    const r = renderer({
+      maxConcurrent: 1,
+      browserTimeoutMs: 200,
+      renderTimeoutMs: 30,
+      launch: async () => browser.asBrowser(),
+    });
+    expect(await expire(r.renderPng(html), 30)).toEqual({
+      status: "error",
+      message: "Error: Render exceeded 30ms budget",
+    });
     expect((await outcome(r.renderPdf(html))).status).toBe("ok");
     expect(browser.pages).toBe(2);
   });
@@ -283,8 +389,15 @@ describe("renderer phase budgets", () => {
     const abandoned = new FakeBrowser();
     const replacement = new FakeBrowser();
     let launches = 0;
-    const r = renderer({ browserTimeoutMs: 30, renderTimeoutMs: 100, launch: () => ++launches === 1 ? late.promise : Promise.resolve(replacement.asBrowser()) });
-    expect(await expire(r.renderPng(html), 30)).toEqual({ status: "error", message: "Error: Browser acquisition exceeded 30ms budget" });
+    const r = renderer({
+      browserTimeoutMs: 30,
+      renderTimeoutMs: 100,
+      launch: () => (++launches === 1 ? late.promise : Promise.resolve(replacement.asBrowser())),
+    });
+    expect(await expire(r.renderPng(html), 30)).toEqual({
+      status: "error",
+      message: "Error: Browser acquisition exceeded 30ms budget",
+    });
     expect((await outcome(r.renderPng(html))).status).toBe("ok");
     late.resolve(abandoned.asBrowser());
     await turn();
@@ -299,8 +412,12 @@ describe("renderer phase budgets", () => {
     const late = deferred<FakePage>();
     const browser = new FakeBrowser();
     const page = new FakePage();
-    browser.open = () => browser.pages === 1 ? late.promise : Promise.resolve(new FakePage());
-    const r = renderer({ maxConcurrent: 1, renderTimeoutMs: 30, launch: async () => browser.asBrowser() });
+    browser.open = () => (browser.pages === 1 ? late.promise : Promise.resolve(new FakePage()));
+    const r = renderer({
+      maxConcurrent: 1,
+      renderTimeoutMs: 30,
+      launch: async () => browser.asBrowser(),
+    });
     expect((await expire(r.renderPng(html), 30)).status).toBe("error");
     expect((await outcome(r.renderPng(html))).status).toBe("ok");
     late.resolve(page);
@@ -314,7 +431,15 @@ describe("renderer phase budgets", () => {
     const launched = deferred<Browser>();
     const browser = new FakeBrowser();
     let launches = 0;
-    const r = renderer({ maxConcurrent: 2, browserTimeoutMs: 200, renderTimeoutMs: 200, launch: () => { launches++; return launched.promise; } });
+    const r = renderer({
+      maxConcurrent: 2,
+      browserTimeoutMs: 200,
+      renderTimeoutMs: 200,
+      launch: () => {
+        launches++;
+        return launched.promise;
+      },
+    });
     const first = outcome(r.renderPng(html));
     await clock.registered(200);
     await clock.advance(50);
@@ -324,7 +449,10 @@ describe("renderer phase budgets", () => {
     expect(newer.state).toBe("pending");
     await clock.advance(1);
     expect(newer.state).toBe("pending");
-    expect(await first).toEqual({ status: "error", message: "Error: Browser acquisition exceeded 200ms budget" });
+    expect(await first).toEqual({
+      status: "error",
+      message: "Error: Browser acquisition exceeded 200ms budget",
+    });
     launched.resolve(browser.asBrowser());
     expect((await second).status).toBe("ok");
     expect(newer.state).toBe("cleared");
@@ -341,10 +469,18 @@ describe("renderer phase budgets", () => {
       const page = new FakePage();
       pages.push(page);
       if (browser.pages === 1) page.content = () => new Promise<void>(() => {});
-      else page.capture = async () => { await delay(160); return new Uint8Array([1]); };
+      else
+        page.capture = async () => {
+          await delay(160);
+          return new Uint8Array([1]);
+        };
       return page;
     };
-    const r = renderer({ maxConcurrent: 2, renderTimeoutMs: 200, launch: async () => browser.asBrowser() });
+    const r = renderer({
+      maxConcurrent: 2,
+      renderTimeoutMs: 200,
+      launch: async () => browser.asBrowser(),
+    });
     const first = outcome(r.renderPng(html));
     await clock.registered(200);
     await clock.advance(70);
@@ -360,7 +496,7 @@ describe("renderer phase budgets", () => {
     expect((await second).status).toBe("ok");
     expect(newer.state).toBe("cleared");
     expect(browser.closes).toBe(0);
-    expect(pages.map(p => p.closes)).toEqual([1, 1]);
+    expect(pages.map((p) => p.closes)).toEqual([1, 1]);
   });
 
   test("a timed-out content operation cannot later start a capture", async () => {
@@ -381,12 +517,24 @@ describe("renderer phase budgets", () => {
     const launched = deferred<Browser>();
     const entered = deferred<void>();
     const browser = new FakeBrowser();
-    const r = renderer({ maxConcurrent: 1, browserTimeoutMs: 30, renderTimeoutMs: 100, queueTimeoutMs: 200, launch: () => { entered.resolve(); return launched.promise; } });
+    const r = renderer({
+      maxConcurrent: 1,
+      browserTimeoutMs: 30,
+      renderTimeoutMs: 100,
+      queueTimeoutMs: 200,
+      launch: () => {
+        entered.resolve();
+        return launched.promise;
+      },
+    });
     const active = outcome(r.renderPng(html));
     await entered.promise;
     const queued = outcome(r.renderPng(html));
     const stopped = outcome(r.shutdown(), 300);
-    expect(await queued).toEqual({ status: "error", message: "Error: Renderer has been shut down" });
+    expect(await queued).toEqual({
+      status: "error",
+      message: "Error: Renderer has been shut down",
+    });
     await clock.registered(30);
     await clock.advance(29);
     expect(browser.closes).toBe(0);
@@ -397,14 +545,24 @@ describe("renderer phase budgets", () => {
     await turn();
     expect(browser.closes).toBe(1);
     expect(browser.pages).toBe(0);
-    expect((await outcome(r.renderPng(html)))).toEqual({ status: "error", message: "Error: Renderer has been shut down" });
+    expect(await outcome(r.renderPng(html))).toEqual({
+      status: "error",
+      message: "Error: Renderer has been shut down",
+    });
   });
 
   test("shutdown lets an active shared launch/render finish and closes the browser once", async () => {
     const launched = deferred<Browser>();
     const entered = deferred<void>();
     const browser = new FakeBrowser();
-    const r = renderer({ browserTimeoutMs: 200, renderTimeoutMs: 100, launch: () => { entered.resolve(); return launched.promise; } });
+    const r = renderer({
+      browserTimeoutMs: 200,
+      renderTimeoutMs: 100,
+      launch: () => {
+        entered.resolve();
+        return launched.promise;
+      },
+    });
     const active = outcome(r.renderPng(html));
     await entered.promise;
     const shutdown = r.shutdown();
@@ -423,12 +581,18 @@ describe("renderer phase budgets", () => {
     const browser = new FakeBrowser();
     browser.open = async () => page;
     browser.close = () => new Promise<void>(() => {});
-    const r = renderer({ maxConcurrent: 1, renderTimeoutMs: 100, launch: async () => browser.asBrowser() });
+    const r = renderer({
+      maxConcurrent: 1,
+      renderTimeoutMs: 100,
+      launch: async () => browser.asBrowser(),
+    });
     expect((await outcome(r.renderPng(html))).status).toBe("ok");
     expect((await outcome(r.renderPng(html))).status).toBe("ok");
     const stopped = outcome(r.shutdown(), 2_500);
     let settled = false;
-    void stopped.then(() => { settled = true; });
+    void stopped.then(() => {
+      settled = true;
+    });
     const cleanup = await clock.registered(2_000);
     await clock.advance(1_999);
     expect(settled).toBe(false);
@@ -441,7 +605,10 @@ describe("renderer phase budgets", () => {
 
   test("failed assertion cleanup drains owned callbacks and restores complete descriptors", async () => {
     const browser = new FakeBrowser();
-    browser.close = () => { browser.closes++; return new Promise<void>(() => {}); };
+    browser.close = () => {
+      browser.closes++;
+      return new Promise<void>(() => {});
+    };
     const r = renderer({ browserTimeoutMs: 30, launch: async () => browser.asBrowser() });
     expect((await outcome(r.renderPng(html))).status).toBe("ok");
     try {
@@ -452,8 +619,12 @@ describe("renderer phase budgets", () => {
       await dispose();
     }
     expect(browser.closes).toBe(1);
-    expect(clock.timers.filter(t => t.ms === 2_000).map(t => t.state)).toContain("fired");
-    expect(Object.getOwnPropertyDescriptor(globalThis, "setTimeout")).toEqual(clock.descriptors.setTimeout);
-    expect(Object.getOwnPropertyDescriptor(globalThis, "clearTimeout")).toEqual(clock.descriptors.clearTimeout);
+    expect(clock.timers.filter((t) => t.ms === 2_000).map((t) => t.state)).toContain("fired");
+    expect(Object.getOwnPropertyDescriptor(globalThis, "setTimeout")).toEqual(
+      clock.descriptors.setTimeout,
+    );
+    expect(Object.getOwnPropertyDescriptor(globalThis, "clearTimeout")).toEqual(
+      clock.descriptors.clearTimeout,
+    );
   });
 });

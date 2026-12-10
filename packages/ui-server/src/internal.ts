@@ -1,6 +1,6 @@
 /**
  * First-party sharing: the app database and keyterm builder the packed-package
- * probes (scripts/check-inbox-package.ts, scripts/check-ui-server-query-package.ts)
+ * probes (scripts/checks/check-inbox-package.ts, scripts/checks/check-ui-server-query-package.ts)
  * run, and the session catalog `WsHost` is wired with (#1053). Not a supported
  * API: no compatibility guarantee, and consumers must use the same lockstep
  * version. See docs/decisions/public-export-boundary.md.

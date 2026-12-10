@@ -1,5 +1,456 @@
 # @schlessera/brain-backend-pi
 
+## 0.45.1
+
+### Patch Changes
+
+- @schlessera/brain@0.45.1
+- @schlessera/brain-ui-sdk@0.45.1
+- @schlessera/brain-common@0.45.1
+- @schlessera/brain-host-runtime@0.45.1
+
+## 0.45.0
+
+### Minor Changes
+
+- 95a68ef: Pi's web tools now run on the host. Wherever the pi backend is configured, the server starts a trusted web executor for each conversation that uses them: the pinned upstream `pi-web-access` 0.41.0 extension in a real Pi SDK session, now a dependency of the pi backend. That process loads only that extension, with empty settings, in a fresh private directory beside the UI database. It reads a sanitized copy of the host's `web-search.json` and gets the catalog providers' API keys from the host environment. Nothing reaches the worker. The copy turns off the extension's workflow, curator, summary, media, GitHub-cloning, command and browser-cookie paths, and removes every `!command` credential, which the host never runs. The directory is removed when the executor ends, and one that dies is replaced on the next call.
+
+  `GET /api/web-search` reports what the web tools do not offer, as `unavailable`, and marks a provider whose stored key is a credential command with `keyIsCommand`. Such a key no longer counts as a credential, so it cannot enable a provider. The Settings card lists the unavailable features, and the Pi system prompt names them for sessions that list the web tools. Pi no longer reads `web-search.json` inside the worker for its brief. `buildSystemPromptAppend` accepts `webTools: true`.
+
+- 9e0e736: Admit each web provider request for the calling turn. Pi's web tools now check the conversation's provider policy and the turn's budgets before a named provider is called, and again for every request the web executor sends to a provider's API, including extraction fallbacks and nested model calls. A refusal answers `policy_denied` or `budget_exceeded`, and each admitted request counts as unknown spend in the turn, conversation and day budgets, never as zero.
+- d7f8a2f: Pi's host web executor now reaches the network only through a mandatory egress route. It runs under bubblewrap in its own network namespace, so a direct socket, a spawned `curl` or a `NO_PROXY` setting reaches nothing. Its one route is a host egress proxy opened for each conversation, which resolves every destination itself and checks every redirect hop. The proxy refuses loopback, private, link-local, shared, multicast and reserved addresses unless the host's `ssrf.allowRanges` in `web-search.json` names them. Cloud metadata addresses are always refused, ports other than 80 and 443 are refused, and each conversation's executor may move at most 64 MiB. A guard inside the executor stops provider keys from following a redirect to another origin. Refused connections are logged. A host without bubblewrap now has no web executor, so the web tools are refused. The egress proxy gains an optional destination policy (`EgressDestinationPolicy`) and the `egressBootstrapEntry` helper, both internal.
+- d64f893: Pi's web search can use the turn's own model. A Pi turn whose inference runs on the host relay lends its admitted model to the web tools, so OpenAI search works on that turn's ChatGPT/Codex login or on the current model. The host resolves and refreshes the credential on every request, the web executor holds only a placeholder, and a search for any other model is refused before anything is sent. The SDK's `WebToolCall` gains an optional `model`, set through a new optional argument of `handleWebTool`.
+- cc326cc: Hosted chat turns can read GitHub issues and pull requests through two new host tools, `brain_github_issue_read` and `brain_github_issue_search` (#3797). They are in every interactive session's fixed roster on Claude (`mcp__brain-ui__*`) and pi, and in no autonomous roster. The host calls the GitHub API with a dedicated token, `BRAIN_UI_GITHUB_TOOLS_TOKEN`, and never falls back to `GITHUB_TOKEN`: without it the tools answer `unavailable`, and no worker or maintenance environment ever receives it. Results are typed payloads (issue, pull request with reviews, checks, size and commits, or a bounded search with its total and a github.com search link), with text GitHub users wrote marked untrusted and every direct link checked by the new `githubDirectUrl` and `githubSearchUrl` validators or left `null`. A read taints the session with the new governance source `github_result`, shown as "GitHub result". The SDK also declares the two write tools, `brain_github_issue_create` and `brain_github_issue_comment`, whose approval cards arrive separately.
+- ee55de1: Hosted chat turns can file GitHub issues and comment on them through the two host write tools, `brain_github_issue_create` and `brain_github_issue_comment` (#3798). Both backends now list them in every interactive session's fixed roster, after the read tools, and in no autonomous roster. A write goes only to a repository the governance policy lists under the new key `outward.github.repositories`, as `owner/repo` or `owner/*` (compared without case); any other repository is refused before an approval card is shown, and an absent or empty list allows no writes. A malformed entry makes the policy invalid. Inside the list, the user approves each write on one card showing exactly what will be sent, and it is sent once; a denial, an edited approval or a voice turn sends nothing. Every decision is recorded as an outward action and listed as irreversible in the turn journal. `brain policy check --json` reports the new key under `effective.outward.github.repositories`.
+- 141c243: Agents can ask the user to mark up an image (#3975). `request_image_markup` opens a markup editor in the browser, where the user draws arrows, ellipses, freehand strokes and short notes on the image. The host saves the drawing as a transparent PNG layer, sized exactly like the displayed image (after EXIF rotation), under `.brain/scratch/markup/`. The tool returns the layer's path, its size, the mark counts and the note texts, ready for `brain image --ref <image> --markup <layer>`. A mask says where pixels may change; markup says what should change.
+
+  - **The layer can use the CLI's full 52,428,800 bytes (50 MiB).** It is uploaded over its own bounded route (`POST /api/markup/:requestId`), not the 12,000,000-byte WebSocket frame. The browser measures the PNG before sending it, and the server enforces the same limit: exactly 50 MiB is accepted, one byte more is refused, and the editor stays open with the reason.
+  - **The host writes the file, never the agent.** It picks the name `<image>.<hash>.markup.png`, adds `-2`, `-3` for repeat submissions instead of overwriting, and refuses to write through links. Before writing, it rechecks under the lock:
+    - the image's hash and size;
+    - the directory chain;
+    - protected paths;
+    - turn authority, membership and cancellation.
+  - **The editor needs a screen.** Voice and no-grant turns refuse the tool, as does a host without a browser that can show the editor; nothing is written. Closing the editor returns "The user closed the markup editor".
+  - **Both chat backends register it** in their stable tool roster, after `request_image_mask`. `request_image_mask`, its 8 MiB cap and the general frame limit are unchanged.
+  - **The transcript shows a receipt:** the layer over the image placeholder, the marks, the notes, the size and both paths. A refusal is stated in the result's own words.
+
+  The images module's PNG, JPEG and WebP header reader now lives in `@schlessera/brain-common/internal/image-header`, so the server and the CLI read sizes with the same code. The module still exports it under its existing names.
+
+- 5270e30: A new conversation can choose the provider's fast output mode with `chat_message.outputSpeed: "fast"`. The host stores the speed with the session and runs every turn at it, resumes included, so a session's request shape and cache never change. A fast run is recorded as real spend at the fast rate, on a subscription too, priced from the pinned runtime's fast-rate table and never from standard rates; live budgets use the same rates, so every dollar cap holds. A fast turn that the runtime dropped to standard speed mid-turn ends with `fast_output_unavailable` instead of a plain success. A backend, profile, account or upstream that cannot serve fast output refuses the turn with `fast_output_unavailable` before any model request, instead of running it at standard speed. The Claude backend serves it through a first-party upstream only. The pi backend refuses it. The SDK adds `OutputSpeed`, `StartTurnRequest.outputSpeed`, `BackendCapabilities.fastOutput` and `FastOutputUnavailableError`.
+
+  A direct fast turn is admitted only when the runtime's policy tier holds exactly the first-party pin the turn set; a pin that only project or user settings supply, or a policy tier an admin tier replaced, is refused by name.
+
+- 14b735a: The backend-authoring toolkit rule is enforced (#5256): what both shipped backends imported from `@schlessera/brain-ui-sdk/internal` is now public and `@experimental`. `@schlessera/brain-ui-sdk/server` adds `describeClient`, `promptPrefixFingerprint`, `sessionPromptContext`, `sessionPromptContextLocation`, `SessionPromptFacts`, `sessionReplay`, `sessionReplayLocation`, `projectConversationGuidance`, `toolAdmissionSafety`, `safetyAdmissionRefusal`, `AdmissionSafety`, `AdmissionSafetySnapshot` and `AGENT_INFERENCE_CREDENTIAL_ENV`. `@schlessera/brain-host-runtime` adds the worker-execution helpers `compileWorkerCommandPolicy`, `denyWorkerCommand`, `requestPolicyPermission`, `workerCommandPolicyNote`, `CompiledWorkerCommandPolicy`, `WorkerCommandPolicy`, `WorkerCommandRule`, `workerExecHelpers`, `workerProviderCredentials`, `workspaceWriteRefusal` and `RTK_WORKER_ENV`. They leave the SDK's `/internal` entry (no compatibility promise), with its copies of names already public on `/server`. `@schlessera/brain/module` adds `parseFrontmatter`, `FrontmatterParseOptions` and `ParsedFrontmatter`; the jobs, finance and travel modules use it, and jobs and finance no longer depend on `@schlessera/brain-common`. Behaviour is unchanged.
+- add6266: **Breaking (#5256, maintainer Re-ruling 7 and the option A ruling on #5256):** the Linux worker sandbox and launcher, the maintenance worker, the egress proxy, the provider and inference relays and the root-owned native Btrfs storage service move out of `@schlessera/brain-ui-sdk` into the new lockstep package `@schlessera/brain-host-runtime`. Their behaviour is unchanged.
+
+  - **`handleRequestImageMask` and `ImageMaskHandlerOptions`** leave `@schlessera/brain-ui-sdk/server`; import them from `@schlessera/brain-host-runtime`.
+  - **The `brain-native-store` bin** now ships in `@schlessera/brain-host-runtime`; a host install that runs the storage service must install that package instead of `@schlessera/brain-ui-sdk`.
+  - The runtime's first-party names move from `@schlessera/brain-ui-sdk/internal` to `@schlessera/brain-host-runtime/internal` (no compatibility promise). The type declarations the SDK's own `@internal` and `@experimental` fields name stay in the SDK and are re-exported by the host runtime.
+  - The hosted server and both backends depend on the new package; the `brain` CLI and core do not.
+
+- 37457e0: Bump `@earendil-works/pi-coding-agent`, `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai` from `0.99.2` to `1.8.0` and align `typebox` from `1.1.38` to `1.3.27` (#5637). This brings in the upstream `1.8.0` built-in model catalog (including `gpt-6.2-*`, `claude-fable-5-2`, `claude-haiku-5-5`, `gemini-4-*`, and the renamed `azure` provider), removes the duplicate `typebox` copy, and adopts `@earendil-works/pi-schema` runtime tool-argument validation.
+- 1d86d70: Bump pinned `pi-web-access` from `0.41.0` to `0.48.0` and harden host web executor config and environment sanitization (`fetchContent.curl`, `queryRewriteModel`, `toolExposure`, `allowHttpBaseUrls`, `proxy`, `lockProxy`, `authFetch`, and `PI_WEB_ACCESS_ALLOW_HTTP_BASE_URLS`).
+- 35217d2: Support user-approved Apify Store Actors with once, persistent Actor approval and denial, scoped revocation, and module-facing availability checks. Share observed and estimated Apify costs across Actors and overall budgets, including platform/transfer estimates for catalog-only requests, retain provisional terminal billing liability, and scan arbitrary Actor inputs and dataset output for credential extraction.
+
+  Breaking before 1.0: existing exact-build `actor_grants` no longer admit runs and are not migrated into broader Actor approvals. Approve each Actor again using the new Actor-specific choice. Qualification-profile input/site/output restrictions and the legacy result item/byte truncation settings no longer gate approved Actors. The maintainer ruling is recorded on #3580.
+
+- 7cba33a: Apify's governed operations reach every front door (#3162): `brain apify <discover|inspect|prepare|run|status|results|abort> --json`, the core MCP server's `brain_apify_*` tools, and the same-named bridge tools in both chat backends all call one implementation and return one envelope. Apify stays off until the governance policy enables it. A standalone CLI or MCP process needs `APIFY_TOKEN` and the shared ledger named by the new `BRAIN_APIFY_LEDGER`, and admits a run only by an exact standing grant. Voice and autonomous turns cannot use the tools. Two additive refusal codes, `provider_unavailable` and `invalid_input`, and a new `apify_result` taint source.
+- c40d04d: A bounded multi-document read (#3642). The MCP tool `brain_read_many`, pi's tool of the same name and `brain read-many --json` read up to 20 documents or sections in one call and keep the whole JSON answer within `max_total_chars` (default 24,000; 2,000 to 40,000) and each item within `max_item_chars` (default 8,000), counted as characters of the serialized JSON with metadata and escaping. Items keep request order and are `full` (exactly what `brain_read` returns), `outline` (frontmatter when it fits, headings with estimated tokens), `partial` (a page with `next.offset`/`next.column` to continue; the pages join back to the exact text), `duplicate` (of an earlier request for the same file and section) or `error` (a code such as `refused`, `not_found`, `section_not_found`, `source_changed` or `budget_exhausted`, and a message that never contains a host path). Each item carries its file's `sha256`; passing it back as `expected_sha256` reports a file that changed instead of mixing versions. Every request is contained and refused exactly as a single `brain_read` is, a call stops between files when cancelled, and invalid input is refused rather than clamped. Both chat backends auto-allow it as they do `brain_read`, the Claude voice posture includes it, and it takes no lock. `brain_read` and the hosted `brain_read_base` are unchanged.
+- 561091e: Context briefings take an explicit path scope (#3644). `brain context --include <path> --exclude <path>` (both repeatable), the MCP `brain_context` tool's `include` and `exclude` inputs, and pi's `brain_context` parameters of the same names keep every lane of the briefing inside the scope: the identity and current-focus documents, the search pool and each hit's section, and the related neighbours. An entry is an exact repository-relative file path, or a folder ending in `/`; an exclusion always wins, matches any casing of the path and follows symlinks, and an excluded file is never opened. Each list holds at most 64 entries of up to 512 characters, and an invalid entry is refused before anything is read. A scoped briefing also reports its coverage, which excerpts it holds (path, lane, form) and which requested or in-scope paths it left out and why (`budget`, `unavailable`, `not_ranked`, `excluded`), and states that it is not an inventory: as `coverage` in MCP `structuredContent` and pi's tool `details`, and as a `### Coverage` note after the context on every surface. Calls without a scope are unchanged.
+- 4e65995: Let hosted chat turns run external compute jobs through the host (#3108). Both backends gain six host-executed tools, `brain_compute_health` through `brain_compute_collect` (`mcp__brain-ui__brain_compute_*` on Claude), in every interactive session's fixed roster, with exactly the inputs and envelopes of `brain compute`'s MCP tools; Claude sessions disallow the in-worker `mcp__brain__brain_compute_*` tools. The host binds the caller from the authenticated turn, applies the turn's frozen data-to-provider rules and provider masks before anything is uploaded, asks for every run on a `command` card that is never remembered (voice, no-grant and client-less turns are refused without one), records each decision as an `outward_action` `compute_run`, and reserves the job's estimate against the turn, conversation and day budgets together with its concurrency slot; unknown accounting refuses, and an instance without a ceiling runs with its cost unknown. Only built-in providers run on the host, with credentials the operator binds in `BRAIN_UI_COMPUTE_KEYS`; values never reach a worker, a record or a result. Job state lives in `BRAIN_UI_COMPUTE_STATE_DIR` (default `<DB_PATH>.compute`), masked from workers. A job outlives a turn that ends normally and is cancelled with one that is cancelled, times out, hits its budget or loses its authority. Each job is its own Activity run with the new `compute` origin, sent to clients that declare `capabilities.activityCompute`; an uncertain job stays open, flagged stuck. A collected job's output taints the conversation (`compute_output`). `/api/status` gains `runtime.compute`.
+- c156dc2: Add bounded immutable GitHub reference-file reads on both backends. Keep acquisition, returned-range digests and exact tool-result observations in host storage, with live authority and sealed-root checks across waits. Repository reads remain untrusted input.
+- da1f3ab: Record every tool/proxy safety signal before delivery with durable bounded evidence, coverage epochs, SessionKey binding, restart failure recovery and pruning/deletion safety. This is a breaking-before-1.0 G6 semantic change: legacy, imported, unsupported and incomplete histories restrict admission even without an old taint row. Only proven new histories with complete detector acknowledgements and zero unresolved signals can be normal. Runtime trust and owner review/clearing remain unavailable.
+
+  Fence final Pi extension results, preserve canonical identity through host adoption, and include pending scope reservations and quiescent local failure recovery.
+
+  Recheck shared recorder health and cancellation after provider-budget admission waits. Inherit handoff source evidence only on the first unresumed turn, preserving its snapshot through queued continuations.
+
+  Reserve resumed Claude input synchronously while awaiting collector readiness before worker or SDK startup, and release that reservation when readiness fails.
+
+  Refuse all externally configured Pi extensions before provider dispatch and recheck the live extension set before continuation. This includes web, MCP and subagent packages: their message injection and late result paths are unqualified. Managed workers retain curated tools without an extension exemption; nested extension execution is unavailable. Disable Pi cache warming, whose installed refresh dispatch bypasses the Agent stream hook, including after settings reloads. Await the existing host failure notice on refusal and native initialization failure; acknowledge detector coverage only after successful initialization. Rejection alone does not prove durable retention. Enforce merged pending limits during binding, and let explicitly recovered sessions run restricted turns without erasing historical failures. Both provider-history guards and complete selected hosted proof remain qualification requirements.
+
+- a3395c4: Persist backend startup steps in the optional openSubPhases field through the first inference relay request, keeping host and worker clocks separate and naming missing Claude SDK evidence. Preserve compatibility with older SDKs' closed subPhases enum. Include the steps and explicit fixture coverage in native observation timing receipts.
+
+  query_activity no longer includes the host lifecycle record, which was never part of its documented result and leaked host timing to the model. The owner-facing Activity API and stream retain the envelope. Bound missing-evidence metadata and isolate timing-observer exceptions from worker execution and cleanup.
+
+  Contain asynchronous diagnostic failures and malformed SDK metadata without interrupting observed work. Validate native startup containment while allowing either callback order within the same millisecond.
+
+  Distinguish unavailable MCP server lists from observed empty lists. Qualify the Claude worker fixture against its observed turn end, since Activity may start during prompt assembly, and require worker durations to retain a single host receipt point.
+
+- 33eff27: Prime live conversations with shared brain-purpose and capture guidance, selected user interaction rules, and bounded identity/current-focus context disclosed before Start. Both live engines receive exact queued/running task feedback and explicit instructions to acknowledge accepted background work while continuing the conversation. Capture and effects still use the ordinary host policy; retained dialogue is not a saved note.
+- 29203c4: Breaking before 1.0: revalidate effective safety at dispatch after waits, restore later policy allowances only after complete individual review, and attribute new journal changes to current evidence while preserving historical facts.
+
+  Fence parallel Claude hook waits and direct host approvals, and retain claimed-card ownership through grant persistence with explicit terminal receipts.
+
+  Fence host publication after application/policy locks and related effect waits, while preserving principal epochs, completed per-use approvals and frozen ordinary policy.
+
+  Wait for initial session identity binding before capturing an approval card's safety snapshot; recheck recorder health and authority after that bounded wait.
+
+  Let inference and provider relay admission join their own turn proxy's submitted terminal records before reading fresh safety state. Keep that wait cancellable and continue refusing independent pending input, recorder loss and revoked authority.
+
+  Keep pending approvals stable across unrelated sessions by scoping host admission revisions to canonical safety evidence. Continue withdrawing on same-cursor history adoption, exposure appends, provisional pending input and shared recorder loss; preserve brain-wide history/review cursors and existing capacity limits.
+
+- e2c22ad: Backends can remove one explicitly retired chat's local native history (#3229). `BackendCapabilities.historyRemoval` and the optional `AgentBackend.removeSessionHistory()` are new; the Claude and Pi backends implement them. A removal first fences the session permanently, so it is no longer listed, read, resumed, archived or restored, even after a restart. It then waits for the session's running turns and readers, and removes the live, archived, staged and conflict copies, subordinate and branch files, display and prompt metadata and file observations. Links, hard links, redirected storage and replaced files are left untouched and reported as `partial`, never as removed. Nothing exposes deletion to users yet: the endpoint and interface are separate work, and provider-held copies and backups are outside local removal.
+- 2b101ab: Paged document discovery with an overview projection (#3643). `brain list --path-prefix <path> --overview --cursor <cursor>`, `brain_list`'s new `path_prefix`, `overview` and `cursor` inputs (MCP and pi) and the new `pageIndexDocuments` query in `@schlessera/brain/queries` return one bounded page, `{ documents, next_cursor, total, truncated?, warnings }`. Rows come newest `updated` first and then by path, and `next_cursor` enumerates a scope of any size without duplicates while the index is unchanged. A cursor carried across an index change continues, with a warning. Each page fits 30,000 UTF-8 bytes of compact JSON, and only whole rows go in. A row too large to fit has its summary shortened and lists the shortened fields in `clipped`. `path_prefix` matches whole path segments. `overview` adds `summary`, `updated` (the frontmatter date, not file or project activity), `deadline`, `indexed_at` and `indexed_body_bytes` (the UTF-8 size of the indexed body without frontmatter, not the file size). It also warns when a listed source changed after indexing or is missing. Pi's `brain_search` gains `overview`, which shows each result's status, dates and summary within its output budget. Calls without the new inputs return exactly what they returned before.
+- 13f21db: Pi runs on the host's curated tools by default. Managed input-safety collection refuses every loaded Pi extension, so an installed extension used to fail the first Pi turn and latch the safety recorder. Installed extensions now stay installed and inactive, and startup names them. The new `BRAIN_UI_PI_EXTENSIONS` setting (`curated`, the default, or `discover`) selects discovery for hosted servers. Hosted Pi now inspects its extension configuration as data, without importing or installing anything, before every roster read and turn. When that configuration would fail every managed turn (with `discover`, any extension; otherwise, a configured package that is not installed), Pi lists its profiles as unavailable with the new `unsupported-configuration` reason. It then refuses the turn before a worker starts, and Claude keeps running.
+
+  Breaking before 1.0: `createPiBackend`'s `loadExtensions` now defaults to `false` (was `true`). Pass `loadExtensions: true`, or set `BRAIN_UI_PI_EXTENSIONS=discover`, to keep discovery. With discovery on, managed turns still refuse loaded extensions. The maintainer ruling is recorded on #3658.
+
+- 297f6a7: Pi gets host-owned web tools. Ordinary governed and strict interactive sessions list `web_search`, `fetch_content`, `get_search_content` and `source_check`. Each call is forwarded over the worker's bridge to the host, which binds it to the turn's principal, session, profile and policy revision. The host runs the call in its own web executor and keeps provider configuration and credentials out of the worker. Parameters follow the pinned pi-web-access tools, narrowed: no endpoint, proxy, command, local-path or credential field, and providers are limited to the curated catalog and the subset the host admits. Answer mode, summaries, curator review, video analysis and browser-cookie or credential-command modes answer an explicit `unsupported` result. A `responseId` is a host handle scoped to the calling session. Calls are bounded in bytes, fan-out, concurrency, queue and deadline, and are cancelled and drained with the turn or the executor. Every result passes the input-safety collector before the model sees it. Autonomous turns get none of the tools. Until a host configures an executor (the production executor is a follow-up), the tools are listed and refused before they run.
+
+  The SDK adds the four tool contracts, `WebToolEnvelope`, `parseWebToolInput`, `handleWebTool` and the optional `BackendBridge.webAccess`. `get_search_content` and `source_check` results now taint a session as `web_fetch` and `web_search`.
+
+- a3395c4: Restrict workspace access in default governed and strict turns to read-only inspection. These turns no longer scan writable workspace aliases, read checkout ignore policy, retain workspace change rows or charge workspace bytes. Existing retained history remains readable.
+
+  Add an authenticated per-session (and draft) code-changes preference API. Enabling it takes effect at the next admission and preserves the previous writable mounts and alias scan. Ordinary workspace files keep per-file journaling; covered Git checkouts retain one endpoint receipt per checkout, with ignored files and intermediate versions no longer retained. The worker learns its mode through append-only turn context; read-only guidance names the session switch and managed worktree alternatives for edits, installs and builds.
+
+  Keep governed note writes live when the optional workspace is absent, retaining and charging newly created content until the next default admission seals it. Skip mounted checkout metadata traversal in inspection turns, preserve handoff prompts through actual preparation, and return actionable install refusals without denying checkout reads.
+
+  Preserve ordinary note history when Btrfs reports an update through an inspected hard-link alias. Keep unbound interactive backends read-only, qualify workspace existence before protected-parent preparation, and omit inspected checkouts from strict/private-index data copies. Preserve ordinary ignore rules for absent areas, honour policy in status, keep inspection commits independent of brain size, cancel writer inventories with admission, and preserve read-only package verification.
+
+  Keep overlapping turns’ retained versions separate, and charge retained checkpoints independently of journal exclusions. Restore strict Pi repo-relative checkout reads through a sealed source overlay with provider masks. Preserve explicit owner symlink protections and guard privileged application routes even without governed admission. Keep both backends’ handoff prompts stable using the resolved sandbox, append workspace remedies only after filesystem permission failures, and make status protection inspection read-only.
+
+  Reapply secret symlink-target masks to strict checkout read aliases, qualify the actual checkpoint source and preserve scratch-cleanup ordering for writable scans. Keep steering classification and ordinary journal scope per turn, including retained predecessors across excluded directory renames. Align private metadata transport and fixed-reader request bounds for escaped long paths. Distinguish markup source reads from destination writes, explain failed mask writes, give read-only failures a fixed conditional workspace remedy without attributing their path, and recognize Pi bash exit codes. Preserve historically refused handoff notes and report unresolved status type qualification without guessing or writing live paths.
+
+  Repeat provider folder masks on all staged writable area aliases, preserving secret-mask dominance and unmasked writes. Use the same conditional remedy for read-only bash/file/host failures, including mkdir and Git diagnostics and writes outside the checkout; no command or path parser denies execution.
+
+  Keep native control replies, intent files and stage rows at their existing 64 KiB limit independently of the larger escaped-path request bound. Large worktree growth replies again omit unflagged details while preserving their flags.
+
+- 713e956: **Agents can now read the PDFs and text files a conversation was sent (#3154).** A new `read_attachment` tool (`mcp__brain-ui__read_attachment` on Claude, `read_attachment` on pi) is in every interactive session's tools, with or without attachments. It reads one original a message of this conversation sent: PDF text by page, at most 20 pages per call, or a text file of any extension by byte range, at most 65,536 bytes per call and 262,144 per turn. A `next` cursor continues a cut-short result, in this turn or a later one. Each result says what it read: `read`, `partial`, `no_text` (a scanned page; no OCR is run), `encrypted` (no password is supplied), `malformed`, `failed`, `unavailable`, `changed` or `refused`. PDFs are parsed by pdf.js in a short-lived child process with a 30-second, 20-CPU-second and 1 GiB limit, two at a time per host. Contents are never injected when a file is sent: the first message carries references only, and new messages' `<brain-attachments>` block names the tool.
+
+  `@schlessera/brain-ui-server` now depends on `pdfjs-dist` (Apache-2.0, `^6.3.289`, the range `@schlessera/brain-ui-react` and `@schlessera/brain-render-puppeteer` already use), and adds migration 078 (`attachment_reads`). The SDK adds the tool contract, `AttachmentReadResult`, `handleReadAttachment`, `formatAttachmentRead` and `BackendBridge.readAttachment`.
+
+### Patch Changes
+
+- c26fb22: `edit_file` now writes `new_string` exactly as given. Before, `$$`, `$&`, `` $` `` and `$'` in it were expanded as replacement patterns, so LaTeX display math, a price like `$$5` or a shell snippet changed on its way to disk. This applies to the pi backend's direct edit and to the hosted application route. The Claude backend now also records the version of a native `Edit` from the same literal bytes the runtime wrote, so a later write to that file is no longer refused as stale.
+- ef37644: A pi worker with extension discovery on now proves its curated reads, writes and host bridge calls when its own loader loaded no extension. The worker reports that count before its prompt; any loaded extension or load error, or no report, keeps every result observed as before.
+- 49b6e7c: A pi worker's refused turn-temp close now passes to the cleanup reconciler only once the teardown that awaited it has ended (#3488). Before, the hand-off happened when the close was refused. Both the loser of a concurrent duplicate resume and a prompted turn still wait for the bounded stdio release after that close, so a reconciler retry that came due during the release made a second close attempt before the busy refusal or the turn settled. The order of exit, close and stdio release is unchanged. A refused close still keeps its reservation charged, is still reported, and is still retried by the reconciler and by a later abort.
+- 1140799: #3799: both backends' fixed system brief (the append a new interactive session retains) now names the host GitHub tools by the backend's visible names. It says the worker holds no GitHub credential, so `gh`, `curl` and WebFetch cannot act as the user on GitHub. When the tools answer `unavailable` or `policy_denied`, the model is to tell the user what they said and stop rather than fall back. A session retained earlier keeps its append byte for byte. A raw shell connection to GitHub's API still waits on its `Network` approval card. The `BRAIN_UI_GITHUB_TOOLS_TOKEN` reference now covers the write tools and the fine-grained permissions they need. The hosting guide gains a section on setting up the GitHub tools.
+- 3aadc8d: Keep reconciling refused worker cleanup and unreadable compute jobs without a restart, retaining their reservations until confirmation. Retry superseded checkpoint cleanup without stopping active turns unless the retained-checkpoint bound blocks a safe observation. Record cleanup causes and recovery in Activity, and expose durable checkpoint cleanup diagnostics in authenticated status.
+- 3778181: Additive contract: add optional `@internal` `BackendBridge.inputSafety.trackHook(toolUseId)` for explicit admission-hook synchronization at turn teardown, and record end-of-collection partial-write `not_delivered` settlement semantics (#4514, #4940). Settle partial-write web fetch refusals (where the occurrence commits and the obligation insert fails) atomically inside `endSafetyCollection` with `ended = 1`, guarded by a synchronous per-ID event latch and savepoint capacity isolation. Contradictory results, losses reported while `begin()` is queued, lost reference reads awaiting observation commit, reused IDs, and unsettled hooks retain restriction and unresolved counts.
+- d1316ea: Concurrent connections and tool admissions wait up to two seconds for pending safety evidence. Dispatch uses the settled recipient policy and recording state.
+- 801259f: Account for eligible pending sibling safety evidence across the bounded host approval wait (#4636):
+
+  - `createCausalAdmissionSafety.pendingRecording` now observes eligible in-scope sibling taint reservations throughout the active wait rather than only at yield boundaries, and verifies settlement proof under a consistent read snapshot so a second sibling reserved during an active wait and settled last does not cause a false refusal when final policy permits dispatch.
+  - Claude `canUseTool` now awaits `pendingRecording` before checking a cached outward approval card, and Claude `canUseTool`, `fenced` PreToolUse hooks, and Pi `decidePiToolPermission` refresh their admission baseline to the settled post-wait snapshot when recording was already pending before the first wait.
+  - Independent non-awaited revisions, authority/policy/trust/scope changes, pending evidence at the unchanged deadline, and tainted recipients rejected by final policy continue to refuse.
+
+- b26ba78: Removes worker-runtime code that had no effect: the `probeHomeOverlay` and `probeMaintenanceWorker` probes (one could not succeed), the maintenance envelope's `home.overlay` flag (its only effect was a refusal), the deprecated `home` option of `prepareWorkerSandbox`, which sandbox planning never read and the pi backend no longer passes, an unreachable error branch in sandbox area planning, and the empty `resetRtkProbe` test shim. These names were reachable only through the unsupported `./internal` entry; no worker sees a different sandbox.
+- e802981: Internal: compatibility re-exports left by earlier file splits are removed (#4686). No package entry point exported them and behaviour is unchanged; the SDK's cleanup-reconciler and worker-state ledger tests move to the SDK package.
+- e802981: Internal: the autonomous-envelope builders no longer take an `observe` argument nobody passed, and the Claude tool-availability check no longer takes the tool input and working directory it never read (#4687). No entry point exports these functions and behaviour is unchanged.
+- c29fd0f: `@schlessera/brain-ui-sdk/server` exports the experimental backend toolkit helpers `textParts(content)` and `textOfParts(content, separator)` (#4720), and both backends read the text parts of a content array through them instead of a dozen inline joins. A Claude tool result made of several text blocks now replays in session history with the newlines it showed live, instead of as one run-together string. Every other site keeps its separator, so prompt matching and provider requests are unchanged.
+- c29fd0f: `@schlessera/brain-ui-sdk/server` exports the experimental backend toolkit helpers `isSessionUuid`, `autonomousYieldLatch` and `usageTokenCount` (#4721), and both backends use them for the session-id test, the autonomous yield wrapper and the `first_request_cache` token check instead of their own copies. The Pi backend's transcript writer now refuses a session id that is not a UUID, as the rest of the package already did; its callers pass server-minted UUIDs.
+- 47be33e: Internal: the pi backend descriptor now checks a profile's thinking level and a thinking override against the protocol's thinking levels instead of its own copy of the list. The accepted levels and every validation message are unchanged.
+- c29fd0f: `@schlessera/brain-ui-sdk/server` exports the experimental backend toolkit helper `admitToolDispatch` and its input type `ToolDispatchAdmission` (#4767): the host's final admission of one tool call (wait for pending safety recordings, validate, take a dispatch ticket or call `allowed`, wait, validate again, commit, then expose the allowance with no await after the commit). Both backends call it at every final admission instead of five hand-written copies. The Pi in-process permission gate and the Claude `canUseTool` callback now also wait for pending safety recordings before their first validation, as the other three sites already did.
+- 47be33e: A pi worker now sends each streamed text or thinking delta to the host as its type and text only. Before, every delta frame also carried the whole answer accumulated so far, twice, so a long answer piped and parsed a quadratic number of bytes that nothing read. The host refuses a delta frame that carries anything else. The frames clients receive are unchanged.
+- 47be33e: The pi worker pipe reader now joins each frame once instead of copying and rescanning everything pending on every chunk, so a large frame, such as a resumed turn's transcript, is read in linear time. The frames it accepts and refuses, and its 16 MiB bound, are unchanged.
+- 47be33e: A pi turn now writes a server-applied effect's replay receipt only when what it stores changes (its anchor, its output text or its error state). Before, every transcript snapshot rewrote the session's replay file once per receipt, so a turn with many effects did a quadratic number of whole-file rewrites. The stored receipts are unchanged.
+- 47be33e: A pi worker now sends its transcript whole once per turn and then only the entries it appended, and the host appends those lines to the saved session file instead of validating and rewriting the whole transcript about three times per tool step. A step with no new entry writes nothing. The saved bytes are unchanged: the file still equals one line per entry, as a whole rewrite writes it. The append refuses a symlinked or hard-linked file before writing, rewrites the whole file when its size is not what the host saved, and truncates a failed append back. The 16 MiB bound still applies to the size the whole transcript would have as one frame.
+- a07a36a: Reading one pi session's history now opens its server-owned transcript `<sessionDir>/<id>.jsonl` directly when that plain file's header names the session and this brain, instead of listing and parsing every transcript in the session directory (#4858). Any other case, including transcripts under older SDK-managed names, takes the listing path with the same result as before.
+- a07a36a: The session prompt-context file no longer keeps every acknowledged turn's host facts: acknowledging a turn moves its facts to the delivered set and removes them from the stored turn, so the file grows by one small record per turn instead of the whole fact set (#4859). History replay in both backends reads the file once per history read through the new `userTexts()` lookup instead of once per user entry. The text sent to the provider, the retained append and the delivered facts are unchanged, and files written by earlier versions replay and acknowledge as before.
+- b26ba78: Worker launches no longer walk the server's own `node_modules` again for read paths that cannot change while it runs. The egress wrapper's read envelope and the pi worker's two read envelopes are computed once per process and copied for each launch; the mounts a worker gets are unchanged. Read paths taken from a launch command are still computed on every launch.
+- 788bee7: Opening a pi chat's history no longer rewrites its transcript (#4866). The history read opened the file with pi's `SessionManager.open`, which rewrites a transcript saved by an older pi session version in its migrated form, writes a new header into an empty file and appends a newline to a last line without one. The read now parses the entries itself and migrates them in memory, so it returns the same history and leaves the file's bytes and modification time as they were. A non-empty file that is not a pi session is still refused with the same error. Resuming a chat still migrates its transcript, as before.
+- 2050ebc: Harden `ui-server` SQLite write-worker isolation, safety consistency, shutdown draining, and asynchronous turn-worker termination:
+
+  - Export write-proof `readSnapshot(db, fn)` and remove `Database.prototype.transaction.call` bypasses (#5130).
+  - Type `procedureCaller` RPCs against each module's `setup()` and centralize wire error revival (#5133).
+  - Share one safety-projection overlay reader across enforcement and safety history reads (#5134).
+  - Route serving-phase automatic and owner safety recovery through the write worker with retry and zero serving-phase app writes (#5135).
+  - Skip `WsHost.syncNetworkGrants` SQLite reads when no `networkGrants`-capable subscriber is connected, eliminate double reads, and scope safety-change notifications (#5131).
+  - Contain malformed historical JSON columns per record in journal startup recovery, Activity orphan sweeps, and reference worktree reads/reconciliation (#5132).
+  - Drain in-flight `exposing`, `withdrawals`, `revalidations`, and post-operation `settle()` work inside `referenceSources.close()` bounded by the shutdown grace signal (#5129).
+  - Switch remaining turn-worker stop paths in `ui-backend-claude`, `ui-backend-pi`, and `ui-server/turn-scope` to `killAsync` (#5140).
+
+- b528a1b: A pi follow-up the session refuses now fails its turn with the refusal's message instead of crashing the worker with an unhandled rejection (#5250). A transcript entry whose message content is not an array, or holds something other than objects, no longer throws while pi receipts are anchored and saved or while a Claude conversation's history is replayed: such entries name no tool call and their stray blocks are skipped, and every well-formed transcript replays exactly as before.
+- e9c58ff: Stop the inference relay from scrubbing non-secret pi headers out of model output. A literal `models.json` header under a name that is not credential-like (for example `x-title: pi`) now passes through in model text, tool-call JSON and response headers. The key, credential-named headers and environment-fed headers are still scrubbed, and the headers sent upstream are unchanged.
+- 6d1c26c: Update the `PiProfile.model` JSDoc example from the retired `claude-sonnet-4-5` to `claude-sonnet-4-6` (#5636).
+- e408592: Re-qualify `@earendil-works/pi-coding-agent` 1.8.0 internals: cover `settleCredentialWrites` and all public `ModelRuntime` methods in `createWebModelScope`, settle in-flight OAuth credential writes during host-relay and auth cleanup, and verify symlink locking, extension cache invalidation, `CacheWarmer` pinning, and offline OpenRouter catalog isolation.
+- ed3220d: Update `@schlessera/brain-backend-pi` documentation for the Pi SDK `1.8.0` and `pi-web-access` `0.48.0` pins, retained Anthropic example model (`claude-sonnet-4-6`), and hardened host web executor sanitization posture.
+- 2a8f7e0: Reuse suitable remembered Apify Actors before searching the catalog. Approval lists now return scoped candidate references for inspection and preparation in a new session. Shared agent guidance compares 3–5 suitable new Actors when needed and waits for a user selection through the existing chat picker before normal Actor approval and execution.
+- 81cdb77: Add a host-owned causal admission view for exact tool calls. Recheck independent evidence and trust revisions after the last approval, collection and lock waits while retaining only an exact owner-approved per-use card across that call's own recorded input and pending reservations. Standing outward.allow authority still sees the full taint state. Add optional single-use host-owned prepareDispatch tickets so invocation-time generation capture and synchronous refusal invalidation prevent asynchronous preparation from recording a dispatch that the final check refuses; legacy hosts retain conservative gaps.
+- 65bb1e4: Apply mechanical formatting to workspace source files.
+- 2bd9041: Path-containment checks that were written inline (`path.startsWith(`${root}/`)`, `root + sep`) or as local `within`/`under`/`inside` helpers now all go through the shared `isWithin` helper (#3423). Every check keeps its previous answer, including for `/`, a root ending in a separator, sibling prefixes such as `/a/b` and `/a/bc`, and unnormalised paths. `bun run lint` now refuses a new inline check in package source.
+- 53b8621: A pi worker torn down by an inactive abort or a failed startup now closes its turn temp once per teardown attempt. Its exit no longer starts a competing close, which could turn one refused cleanup into two attempts, as seen when the losing worker of a concurrent duplicate resume was torn down.
+- 04c1928: When two turns resume the same pi session at once, the one that loses the race now finishes its worker's teardown before its busy refusal settles (#3488). The losing worker has exited, its turn temp is closed and its stdio release has finished, so the process ledger charges only the winner's reservation. If the losing worker's cleanup is refused, the caller still gets the busy refusal, the backend log records a warning, and the reservation stays charged until a later abort confirms the cleanup. The winner's turn, the busy refusal and the result shapes are unchanged.
+- 6658f1c: The pi backend's worker session is now split into worker launch, a table of RPC handlers with one per method, receipt persistence and the protocol reader. Its curated tools are now one named factory per tool, grouped into file tools, brain tools and the routing for application tools. Turns behave as before: tool names, schemas, results, permission decisions and the worker protocol are unchanged.
+- aa95dab: Retry unconfirmed failed-launch cleanup and release its reserved capacity only after worker and native-resource cleanup is confirmed.
+
+  Report stranded cleanup charges consistently when a legacy launch error provides no retryable close, without scheduling futile retries.
+
+- 0fa5851: Retain unknown delivery when concurrent tool calls reuse one ID. Preserve exact search filenames, including colons and newlines, and recognize only complete original Pi grep empty results without creating a spurious safety trigger.
+
+  Add optional host-only search output status to the input collector callback so failed, mixed or truncated results retain unknown evidence independently of their text.
+
+- Updated dependencies [0238a18]
+- Updated dependencies [92f1120]
+- Updated dependencies [df1e105]
+- Updated dependencies [5af6897]
+- Updated dependencies [8e35d4c]
+- Updated dependencies [087ffdd]
+- Updated dependencies [be9f6f4]
+- Updated dependencies [e3bf372]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [8f43b9a]
+- Updated dependencies [95a68ef]
+- Updated dependencies [9e0e736]
+- Updated dependencies [d7f8a2f]
+- Updated dependencies [d64f893]
+- Updated dependencies [23d6af8]
+- Updated dependencies [86003b2]
+- Updated dependencies [4c541ad]
+- Updated dependencies [cc326cc]
+- Updated dependencies [ee55de1]
+- Updated dependencies [1140799]
+- Updated dependencies [60d7967]
+- Updated dependencies [3aadc8d]
+- Updated dependencies [141c243]
+- Updated dependencies [c67d588]
+- Updated dependencies [ade18f3]
+- Updated dependencies [969a020]
+- Updated dependencies [a94e8f0]
+- Updated dependencies [134c0ee]
+- Updated dependencies [eef14f5]
+- Updated dependencies [248db5e]
+- Updated dependencies [ca9f65a]
+- Updated dependencies [5270e30]
+- Updated dependencies [c7717da]
+- Updated dependencies [8688349]
+- Updated dependencies [69b51f1]
+- Updated dependencies [8688349]
+- Updated dependencies [3778181]
+- Updated dependencies [8688349]
+- Updated dependencies [3b3c1be]
+- Updated dependencies [3b3c1be]
+- Updated dependencies [4563491]
+- Updated dependencies [d1316ea]
+- Updated dependencies [7205b47]
+- Updated dependencies [b26ba78]
+- Updated dependencies [e802981]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [8f56a3e]
+- Updated dependencies [e802981]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [c5b1e88]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [e802981]
+- Updated dependencies [b26ba78]
+- Updated dependencies [93908f4]
+- Updated dependencies [b26ba78]
+- Updated dependencies [b26ba78]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [4fdbaa2]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [788b9f0]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [1f2e466]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [cf10c5a]
+- Updated dependencies [c29fd0f]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [a07a36a]
+- Updated dependencies [6dc22ae]
+- Updated dependencies [a07a36a]
+- Updated dependencies [b26ba78]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [e878e42]
+- Updated dependencies [788bee7]
+- Updated dependencies [e878e42]
+- Updated dependencies [3edfc91]
+- Updated dependencies [e878e42]
+- Updated dependencies [788bee7]
+- Updated dependencies [3edfc91]
+- Updated dependencies [dc54aa6]
+- Updated dependencies [f940c26]
+- Updated dependencies [e878e42]
+- Updated dependencies [e70862d]
+- Updated dependencies [a025c93]
+- Updated dependencies [d3ad92a]
+- Updated dependencies [2050ebc]
+- Updated dependencies [2770d2f]
+- Updated dependencies [d51b3da]
+- Updated dependencies [a184603]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [92f1120]
+- Updated dependencies [b528a1b]
+- Updated dependencies [b528a1b]
+- Updated dependencies [b528a1b]
+- Updated dependencies [82b4117]
+- Updated dependencies [9d08dc1]
+- Updated dependencies [ad56343]
+- Updated dependencies [14b735a]
+- Updated dependencies [add6266]
+- Updated dependencies [ec16d30]
+- Updated dependencies [e9c58ff]
+- Updated dependencies [4f1a57a]
+- Updated dependencies [d726a23]
+- Updated dependencies [00e9dea]
+- Updated dependencies [b7b087d]
+- Updated dependencies [35217d2]
+- Updated dependencies [c25417e]
+- Updated dependencies [2a8f7e0]
+- Updated dependencies [5530438]
+- Updated dependencies [7cba33a]
+- Updated dependencies [2801c64]
+- Updated dependencies [0b4e96f]
+- Updated dependencies [248f512]
+- Updated dependencies [151f910]
+- Updated dependencies [76621b2]
+- Updated dependencies [1ea2609]
+- Updated dependencies [4549834]
+- Updated dependencies [4e6a2d8]
+- Updated dependencies [c40d04d]
+- Updated dependencies [5270e30]
+- Updated dependencies [81cdb77]
+- Updated dependencies [d33dec3]
+- Updated dependencies [8d7dd90]
+- Updated dependencies [c82e30a]
+- Updated dependencies [3715b29]
+- Updated dependencies [00e9dea]
+- Updated dependencies [d6da8bf]
+- Updated dependencies [a9bcdbd]
+- Updated dependencies [0035761]
+- Updated dependencies [a3395c4]
+- Updated dependencies [7e861bd]
+- Updated dependencies [ec48573]
+- Updated dependencies [4d37694]
+- Updated dependencies [d6426a7]
+- Updated dependencies [a75d54a]
+- Updated dependencies [561091e]
+- Updated dependencies [a09942a]
+- Updated dependencies [f036133]
+- Updated dependencies [edf1a3b]
+- Updated dependencies [4604ecc]
+- Updated dependencies [8de5ecb]
+- Updated dependencies [a7169cb]
+- Updated dependencies [0ef4dff]
+- Updated dependencies [65bb1e4]
+- Updated dependencies [dbcab64]
+- Updated dependencies [eec6847]
+- Updated dependencies [f3cfcba]
+- Updated dependencies [723280e]
+- Updated dependencies [a3395c4]
+- Updated dependencies [c2b42d7]
+- Updated dependencies [00e9dea]
+- Updated dependencies [44be369]
+- Updated dependencies [571858f]
+- Updated dependencies [4e65995]
+- Updated dependencies [4e65995]
+- Updated dependencies [23e3288]
+- Updated dependencies [c0bce42]
+- Updated dependencies [e4d4ac8]
+- Updated dependencies [c156dc2]
+- Updated dependencies [da1f3ab]
+- Updated dependencies [a3395c4]
+- Updated dependencies [2bd9041]
+- Updated dependencies [a3395c4]
+- Updated dependencies [da1f3ab]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [00e9dea]
+- Updated dependencies [a3395c4]
+- Updated dependencies [8e9855e]
+- Updated dependencies [33eff27]
+- Updated dependencies [47a345b]
+- Updated dependencies [29203c4]
+- Updated dependencies [6887b8c]
+- Updated dependencies [5a0ce18]
+- Updated dependencies [3fc052f]
+- Updated dependencies [5abac4c]
+- Updated dependencies [3f8ff29]
+- Updated dependencies [98a15b9]
+- Updated dependencies [81c8fd1]
+- Updated dependencies [8a197a1]
+- Updated dependencies [f9b8dde]
+- Updated dependencies [14d6986]
+- Updated dependencies [dd50bf0]
+- Updated dependencies [e1ce188]
+- Updated dependencies [6f1d7d9]
+- Updated dependencies [e2c22ad]
+- Updated dependencies [185f04c]
+- Updated dependencies [00e9dea]
+- Updated dependencies [4ff63be]
+- Updated dependencies [3624e5c]
+- Updated dependencies [223ca15]
+- Updated dependencies [0ec44c4]
+- Updated dependencies [1619741]
+- Updated dependencies [c4eae98]
+- Updated dependencies [2b101ab]
+- Updated dependencies [13f21db]
+- Updated dependencies [297f6a7]
+- Updated dependencies [3715b29]
+- Updated dependencies [3715b29]
+- Updated dependencies [eec6847]
+- Updated dependencies [c648b93]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [a3395c4]
+- Updated dependencies [713e956]
+- Updated dependencies [132505f]
+- Updated dependencies [22af57c]
+- Updated dependencies [2a09d3b]
+- Updated dependencies [a3395c4]
+- Updated dependencies [820ee69]
+- Updated dependencies [7e69bfd]
+- Updated dependencies [a3395c4]
+- Updated dependencies [b1843c5]
+- Updated dependencies [aa95dab]
+- Updated dependencies [e40cd41]
+- Updated dependencies [70970e4]
+- Updated dependencies [18a0ba3]
+- Updated dependencies [0fa5851]
+- Updated dependencies [c147ba4]
+- Updated dependencies [46085b2]
+- Updated dependencies [a3395c4]
+- Updated dependencies [3fce93b]
+- Updated dependencies [41b6221]
+- Updated dependencies [69e4519]
+- Updated dependencies [0f6476d]
+- Updated dependencies [524986d]
+- Updated dependencies [00e9dea]
+- Updated dependencies [5b00663]
+- Updated dependencies [bbf4892]
+- Updated dependencies [6f62b24]
+- Updated dependencies [2f8f11d]
+- Updated dependencies [f7eb0e4]
+- Updated dependencies [86dff9e]
+- Updated dependencies [a947ff1]
+  - @schlessera/brain@0.45.0
+  - @schlessera/brain-ui-sdk@0.45.0
+  - @schlessera/brain-common@0.45.0
+  - @schlessera/brain-host-runtime@0.45.0
+
 ## 0.44.0
 
 ### Minor Changes

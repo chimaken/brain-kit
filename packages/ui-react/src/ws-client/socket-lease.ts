@@ -1,4 +1,9 @@
-import { BrainUiClient, type BrainUiClientOptions, type ConnectionStatus, type WebSocketClose } from "@schlessera/brain-ui-sdk/client";
+import {
+  BrainUiClient,
+  type BrainUiClientOptions,
+  type ConnectionStatus,
+  type WebSocketClose,
+} from "@schlessera/brain-ui-sdk/client";
 import type { ClientMessage, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 
 interface SocketLeaseOptions {
@@ -31,7 +36,8 @@ export function createSocketLease(options: SocketLeaseOptions) {
   let owners = 0;
   let socket: BrainUiClient | null = null;
   let removeListeners: (() => void) | undefined;
-  const createClient = options.createClient ?? ((clientOptions) => new BrainUiClient(clientOptions));
+  const createClient =
+    options.createClient ?? ((clientOptions) => new BrainUiClient(clientOptions));
 
   function open(): void {
     const connectedGeneration = ++generation;
@@ -39,14 +45,26 @@ export function createSocketLease(options: SocketLeaseOptions) {
     options.noteSocketCreated();
     const client = createClient({
       url: options.url(),
-      handlers: { onAny: (message) => { if (current() && options.active()) options.onMessage(message); } },
+      handlers: {
+        onAny: (message) => {
+          if (current() && options.active()) options.onMessage(message);
+        },
+      },
       // A Google approval the page cannot read (#5478) enters as its approval
       // request, carrying only what the client kept. The chat shows its raw
       // input and refuses it; it never sends an approval for it.
-      onUnreadableGoogleApproval: (approval) => { if (current() && options.active()) options.onMessage(approval); },
-      onStatusChange: (status) => { if (current()) options.onStatusChange(status); },
-      onClose: (close) => { if (current()) options.onClose(close); },
-      onProtocolError: (err) => { if (current()) options.onProtocolError(err); },
+      onUnreadableGoogleApproval: (approval) => {
+        if (current() && options.active()) options.onMessage(approval);
+      },
+      onStatusChange: (status) => {
+        if (current()) options.onStatusChange(status);
+      },
+      onClose: (close) => {
+        if (current()) options.onClose(close);
+      },
+      onProtocolError: (err) => {
+        if (current()) options.onProtocolError(err);
+      },
     });
     socket = client;
     client.connect();
@@ -54,14 +72,19 @@ export function createSocketLease(options: SocketLeaseOptions) {
     // check now. A socket that reads OPEN after the page was hidden or
     // frozen may be half-open; checkLiveness probes it, and reconnects one
     // that is plainly gone. Periodic probes run only in the foreground.
-    const check = () => { if (current()) client.checkLiveness(); };
-    const foreground = () => typeof document === "undefined" || document.visibilityState === "visible";
+    const check = () => {
+      if (current()) client.checkLiveness();
+    };
+    const foreground = () =>
+      typeof document === "undefined" || document.visibilityState === "visible";
     const onVisibility = () => {
       if (!current()) return;
       client.setForeground(foreground());
       if (foreground()) client.checkLiveness();
     };
-    const onFreeze = () => { if (current()) client.setForeground(false); };
+    const onFreeze = () => {
+      if (current()) client.setForeground(false);
+    };
     client.setForeground(foreground());
     if (typeof window !== "undefined") {
       window.addEventListener("online", check);
@@ -110,13 +133,22 @@ export function createSocketLease(options: SocketLeaseOptions) {
 
   /**
    * A reply channel pinned to the socket current now: a reply sent after it
-   * closed, or after another socket replaced it, is dropped.
+   * closed, or after another socket replaced it, is dropped. It returns
+   * whether the reply went out.
    */
-  function pinned(stillCurrent: () => boolean): (message: ClientMessage) => void {
+  function pinned(stillCurrent: () => boolean): (message: ClientMessage) => boolean {
     const client = socket;
     const pinnedGeneration = generation;
     return (message) => {
-      if (!options.disposed() && pinnedGeneration === generation && stillCurrent() && client === socket) client?.send(message);
+      if (
+        options.disposed() ||
+        pinnedGeneration !== generation ||
+        !stillCurrent() ||
+        client !== socket ||
+        !client
+      )
+        return false;
+      return client.send(message);
     };
   }
 

@@ -14,23 +14,40 @@ type View =
   | { state: "changed" | "gone" | "offline" | "failed" };
 
 const MESSAGES = {
-  changed: "This worktree changed since the card was shown. Refresh the finding to see current details.",
+  changed:
+    "This worktree changed since the card was shown. Refresh the finding to see current details.",
   gone: "This finding is no longer open. There's nothing to show.",
   offline: "Can't reach your brain right now.",
   failed: "Couldn't load the details. Nothing was changed.",
 } as const;
-const label: CSSProperties = { margin: 0, font: `500 10px/1.5 ${font.mono}`, color: color.inkMute, letterSpacing: "0.04em" };
-const value: CSSProperties = { margin: 0, minWidth: 0, font: `400 12px/1.5 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
+const label: CSSProperties = {
+  margin: 0,
+  font: `500 10px/1.5 ${font.mono}`,
+  color: color.inkMute,
+  letterSpacing: "0.04em",
+};
+const value: CSSProperties = {
+  margin: 0,
+  minWidth: 0,
+  font: `400 12px/1.5 ${font.body}`,
+  color: color.ink,
+  overflowWrap: "anywhere",
+};
 const mono: CSSProperties = { ...value, font: `400 11.5px/1.5 ${font.mono}` };
 
 /** Focus the card's title, or the strip when the card itself is gone. */
 function focusAfterInvalidation(itemId: string) {
   requestAnimationFrame(() => {
-    const card = [...document.querySelectorAll<HTMLElement>("[data-hygiene-id]")].find((el) => el.dataset.hygieneId === itemId);
+    const card = [...document.querySelectorAll<HTMLElement>("[data-hygiene-id]")].find(
+      (el) => el.dataset.hygieneId === itemId,
+    );
     const target =
       card?.querySelector<HTMLElement>("[data-hygiene-title]") ??
-      document.querySelector<HTMLElement>("[data-hygiene-strip] button, [data-hygiene-limit] button");
-    if (target && (document.activeElement === document.body || document.activeElement === null)) target.focus();
+      document.querySelector<HTMLElement>(
+        "[data-hygiene-strip] button, [data-hygiene-limit] button",
+      );
+    if (target && (document.activeElement === document.body || document.activeElement === null))
+      target.focus();
   });
 }
 
@@ -40,15 +57,20 @@ function Rows({ details: d }: { details: HygieneWorktreeDetails }) {
     total === null
       ? "Not established yet"
       : total === 0
-      ? "None"
-      : d.sample.length < total
-      ? `${total} in total · first ${d.sample.length} shown`
-      : `${total} in total`;
+        ? "None"
+        : d.sample.length < total
+          ? `${total} in total · first ${d.sample.length} shown`
+          : `${total} in total`;
   return (
     <>
-      <dl data-hygiene-private-rows="" className="grid grid-cols-1 gap-x-4 gap-y-1 @[480px]/hygiene-details:grid-cols-[max-content_minmax(0,1fr)] @[480px]/hygiene-details:gap-y-2">
+      <dl
+        data-hygiene-private-rows=""
+        className="grid grid-cols-1 gap-x-4 gap-y-1 @[480px]/hygiene-details:grid-cols-[max-content_minmax(0,1fr)] @[480px]/hygiene-details:gap-y-2"
+      >
         <dt style={label}>OWNED BY</dt>
-        <dd style={value}>{d.owner ? `${d.owner.label} (${d.owner.kind})` : "Removed principal"}</dd>
+        <dd style={value}>
+          {d.owner ? `${d.owner.label} (${d.owner.kind})` : "Removed principal"}
+        </dd>
         <dt style={label}>REPOSITORY</dt>
         <dd style={mono}>{d.repository ?? "Not recorded"}</dd>
         <dt style={label}>REVISION</dt>
@@ -75,7 +97,9 @@ function Rows({ details: d }: { details: HygieneWorktreeDetails }) {
         </dd>
       </dl>
       <p style={{ ...label, letterSpacing: 0 }}>
-        {d.assessedAt === null ? "Assessment time unknown." : `As recorded ${formatWhen(d.assessedAt)}.`}
+        {d.assessedAt === null
+          ? "Assessment time unknown."
+          : `As recorded ${formatWhen(d.assessedAt)}.`}
       </p>
     </>
   );
@@ -87,7 +111,13 @@ function Rows({ details: d }: { details: HygieneWorktreeDetails }) {
  * opened, kept in this component's memory only and dropped on every collapse,
  * card change, disconnect or refusal.
  */
-export function HygienePrivateDetails({ item, controller: c }: { item: InboxActionItem; controller: HygieneController }) {
+export function HygienePrivateDetails({
+  item,
+  controller: c,
+}: {
+  item: InboxActionItem;
+  controller: HygieneController;
+}) {
   const root = useBrainUiRoot();
   const online = useInboxStore((s) => s.online);
   const [view, setView] = useState<View>({ state: "closed" });
@@ -113,15 +143,38 @@ export function HygienePrivateDetails({ item, controller: c }: { item: InboxActi
     setView({ state: "loading" });
     setAnnouncement("");
     let next: View;
+    const epoch = root.authLock.epoch();
     try {
-      const reply = hygieneWorktreeDetailsReadSchema.safeParse(await root.api.hygieneDetails(item.id));
+      const reply = hygieneWorktreeDetailsReadSchema.safeParse(
+        await root.api.hygieneDetails(item.id),
+      );
       if (token !== request.current) return;
-      next = !reply.success ? { state: "failed" } : reply.data.status === "details" ? { state: "loaded", details: reply.data.details } : { state: reply.data.status };
+      next = !reply.success
+        ? { state: "failed" }
+        : reply.data.status === "details"
+          ? { state: "loaded", details: reply.data.details }
+          : { state: reply.data.status };
     } catch (error) {
       if (token !== request.current) return;
-      const status = error instanceof Error && "status" in error ? (error as { status: unknown }).status : undefined;
-      // The account changed or locked: the existing sign-in flow takes over.
-      if ((error instanceof Error && error.name === "AbortError") || status === 401) return clear(false);
+      // The account changed or locked while the read was out: the existing
+      // sign-in flow takes over. Only the root's own auth state says so
+      // (#5429); an abort or a 401 alone does not.
+      if (epoch !== root.authLock.epoch() || root.authLock.state.getState().phase !== "active")
+        return clear(false);
+      let status: unknown;
+      // An abort the sign-in did not cause, or a reason that cannot be read: nothing names a cause.
+      let causeless: boolean;
+      try {
+        status =
+          error instanceof Error && "status" in error
+            ? (error as { status: unknown }).status
+            : undefined;
+        causeless = error instanceof Error && error.name === "AbortError";
+      } catch {
+        // The reason throws as it is read, so it has no shape to go by.
+        status = undefined;
+        causeless = true;
+      }
       if (status === 403) {
         // Refused: collapse, let the next review read remove the toggle, and return to the card.
         clear(false);
@@ -129,15 +182,28 @@ export function HygienePrivateDetails({ item, controller: c }: { item: InboxActi
         void c.refresh();
         return;
       }
-      next = { state: status === undefined || !root.stores.inbox.getState().online ? "offline" : "failed" };
+      // `offline` only for another failure with no status, such as a network error, or
+      // an inbox that is itself offline. The rest, a 401 that ended no sign-in included, is `failed`.
+      next = {
+        state:
+          (status === undefined && !causeless) || !root.stores.inbox.getState().online
+            ? "offline"
+            : "failed",
+      };
     }
     setView(next);
-    setAnnouncement(next.state === "loaded" ? "Private details shown" : next.state in MESSAGES ? MESSAGES[next.state as keyof typeof MESSAGES] : "");
+    setAnnouncement(
+      next.state === "loaded"
+        ? "Private details shown"
+        : next.state in MESSAGES
+          ? MESSAGES[next.state as keyof typeof MESSAGES]
+          : "",
+    );
   }
   // A dropped connection may come back as another principal.
   useEffect(() => {
     if (!online) clear(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `clear` only touches stable refs and setters; run only when `online` changes.
   }, [online]);
   // Register after this commit removes the focused details control.
   useLayoutEffect(() => {
@@ -148,8 +214,10 @@ export function HygienePrivateDetails({ item, controller: c }: { item: InboxActi
   // Unmounting (another card, version, pause, completion or sign-out) discards
   // the reply and, if focus was inside, hands it to the card or the strip.
   useLayoutEffect(() => {
-    const id = item.id, node = wrapper.current;
+    const id = item.id,
+      node = wrapper.current;
     return () => {
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
       request.current++;
       pendingRefocus.current = false;
       if (node?.contains(document.activeElement)) focusAfterInvalidation(id);
@@ -187,7 +255,13 @@ export function HygienePrivateDetails({ item, controller: c }: { item: InboxActi
           controls={regionId}
           onClick={() => (open ? clear(false) : void load())}
         />
-        <span style={{ font: `400 10.5px/1.5 ${font.mono}`, color: color.inkMute, overflowWrap: "anywhere" }}>
+        <span
+          style={{
+            font: `400 10.5px/1.5 ${font.mono}`,
+            color: color.inkMute,
+            overflowWrap: "anywhere",
+          }}
+        >
           Owner only · not sent to other devices or agents
         </span>
       </div>
@@ -199,7 +273,13 @@ export function HygienePrivateDetails({ item, controller: c }: { item: InboxActi
         aria-busy={view.state === "loading" || undefined}
         hidden={!open}
         className="@container/hygiene-details min-w-0"
-        style={{ display: open ? "flex" : "none", flexDirection: "column", gap: 8, borderLeft: `2px solid ${color.line}`, paddingLeft: 12 }}
+        style={{
+          display: open ? "flex" : "none",
+          flexDirection: "column",
+          gap: 8,
+          borderLeft: `2px solid ${color.line}`,
+          paddingLeft: 12,
+        }}
       >
         {body}
       </div>

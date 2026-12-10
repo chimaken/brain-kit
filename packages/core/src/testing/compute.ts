@@ -31,7 +31,16 @@
  * never a vendor and never a real key.
  */
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -99,50 +108,92 @@ function secretOf(harness: ComputeProviderContractHarness): string {
 }
 
 let keys = 0;
-const freshKey = () => `contract-${process.pid}-${Date.now().toString(36)}-${(keys++).toString(36)}`;
+const freshKey = () =>
+  `contract-${process.pid}-${Date.now().toString(36)}-${(keys++).toString(36)}`;
 
-async function allocate(provider: ComputeProvider, harness: ComputeProviderContractHarness, key = freshKey()): Promise<SandboxRef> {
-  const outcome = await provider.allocate({ key, leaseSeconds: 300, retain: false }, context(harness));
-  if (outcome.kind !== "ok") throw new Error(`allocate did not succeed: ${JSON.stringify(outcome)}`);
+async function allocate(
+  provider: ComputeProvider,
+  harness: ComputeProviderContractHarness,
+  key = freshKey(),
+): Promise<SandboxRef> {
+  const outcome = await provider.allocate(
+    { key, leaseSeconds: 300, retain: false },
+    context(harness),
+  );
+  if (outcome.kind !== "ok")
+    throw new Error(`allocate did not succeed: ${JSON.stringify(outcome)}`);
   return outcome.sandbox;
 }
 
-async function exec(provider: ComputeProvider, harness: ComputeProviderContractHarness, sandbox: SandboxRef, argv: string[], env: Record<string, string> = {}): Promise<CommandHandle> {
+async function exec(
+  provider: ComputeProvider,
+  harness: ComputeProviderContractHarness,
+  sandbox: SandboxRef,
+  argv: string[],
+  env: Record<string, string> = {},
+): Promise<CommandHandle> {
   const outcome = await provider.exec(sandbox, { argv, env }, context(harness));
   if (outcome.kind !== "ok") throw new Error(`exec did not succeed: ${JSON.stringify(outcome)}`);
   return outcome.handle;
 }
 
-async function waitExit(provider: ComputeProvider, harness: ComputeProviderContractHarness, handle: CommandHandle): Promise<Extract<CommandStatus, { kind: "exited" }>> {
+async function waitExit(
+  provider: ComputeProvider,
+  harness: ComputeProviderContractHarness,
+  handle: CommandHandle,
+): Promise<Extract<CommandStatus, { kind: "exited" }>> {
   const until = Date.now() + SETTLE_MS;
   for (;;) {
     const status = await provider.poll(handle, context(harness));
     if (status.kind === "exited") return status;
-    if (Date.now() > until) throw new Error(`command did not exit; last status ${JSON.stringify(status)}`);
+    if (Date.now() > until)
+      throw new Error(`command did not exit; last status ${JSON.stringify(status)}`);
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
 }
 
-async function release(provider: ComputeProvider, harness: ComputeProviderContractHarness, sandbox: SandboxRef): Promise<void> {
+async function release(
+  provider: ComputeProvider,
+  harness: ComputeProviderContractHarness,
+  sandbox: SandboxRef,
+): Promise<void> {
   await provider.release(sandbox, "discard", context(harness));
 }
 
 function bundle(files: Record<string, string>): SourceBundle {
   const entries = Object.entries(files).map(([path, text]) => {
     const data = new TextEncoder().encode(text);
-    return { path, sha256: new Bun.CryptoHasher("sha256").update(data).digest("hex"), bytes: data.byteLength, read: async () => data };
+    return {
+      path,
+      sha256: new Bun.CryptoHasher("sha256").update(data).digest("hex"),
+      bytes: data.byteLength,
+      read: async () => data,
+    };
   });
-  return { files: entries, hash: new Bun.CryptoHasher("sha256").update(JSON.stringify(entries.map((e) => [e.path, e.sha256]))).digest("hex") };
+  return {
+    files: entries,
+    hash: new Bun.CryptoHasher("sha256")
+      .update(JSON.stringify(entries.map((e) => [e.path, e.sha256])))
+      .digest("hex"),
+  };
 }
 
 /** Register the provider contract suite for one harness. */
-export function runComputeProviderContract(harness: ComputeProviderContractHarness, primitives: ContractTestPrimitives): void {
+export function runComputeProviderContract(
+  harness: ComputeProviderContractHarness,
+  primitives: ContractTestPrimitives,
+): void {
   const { describe, expect, test } = primitives;
 
   describe(`ComputeProvider contract: ${harness.name}`, () => {
     test("capabilities are well-formed", () => {
       const caps = harness.provider().capabilities;
-      const limit = (v: unknown) => v === false || (typeof v === "object" && v !== null && Number.isInteger((v as { maxBytes?: unknown }).maxBytes) && (v as { maxBytes: number }).maxBytes > 0);
+      const limit = (v: unknown) =>
+        v === false ||
+        (typeof v === "object" &&
+          v !== null &&
+          Number.isInteger((v as { maxBytes?: unknown }).maxBytes) &&
+          (v as { maxBytes: number }).maxBytes > 0);
       expect({
         id: typeof harness.provider().id,
         commands: caps.commands,
@@ -151,7 +202,9 @@ export function runComputeProviderContract(harness: ComputeProviderContractHarne
         findByKey: typeof caps.findByKey,
         stage: limit(caps.stage),
         collect: limit(caps.collect),
-        retain: caps.retain === false || (Number.isInteger(caps.retain?.maxSeconds) && caps.retain.maxSeconds > 0),
+        retain:
+          caps.retain === false ||
+          (Number.isInteger(caps.retain?.maxSeconds) && caps.retain.maxSeconds > 0),
         maxLeaseSeconds: Number.isInteger(caps.maxLeaseSeconds) && caps.maxLeaseSeconds > 0,
         remoteExpiry: typeof caps.remoteExpiry,
         usage: caps.usage === "actual" || caps.usage === "none",
@@ -198,9 +251,22 @@ export function runComputeProviderContract(harness: ComputeProviderContractHarne
       const p = harness.provider();
       const sandbox = await allocate(p, harness);
       try {
-        const zero = await waitExit(p, harness, await exec(p, harness, sandbox, harness.commands.exit(0)));
-        const seven = await waitExit(p, harness, await exec(p, harness, sandbox, harness.commands.exit(7)));
-        expect([zero.code, zero.reason, seven.code, seven.reason]).toEqual([0, "exited", 7, "exited"]);
+        const zero = await waitExit(
+          p,
+          harness,
+          await exec(p, harness, sandbox, harness.commands.exit(0)),
+        );
+        const seven = await waitExit(
+          p,
+          harness,
+          await exec(p, harness, sandbox, harness.commands.exit(7)),
+        );
+        expect([zero.code, zero.reason, seven.code, seven.reason]).toEqual([
+          0,
+          "exited",
+          7,
+          "exited",
+        ]);
       } finally {
         await release(p, harness, sandbox);
       }
@@ -266,16 +332,37 @@ export function runComputeProviderContract(harness: ComputeProviderContractHarne
       if (!p.stage || !p.collect || !p.capabilities.stage || !p.capabilities.collect) return;
       const sandbox = await allocate(p, harness);
       try {
-        const staged = await p.stage(sandbox, bundle({ "notes/voyage.md": "# Ithaca\n" }), context(harness));
+        const staged = await p.stage(
+          sandbox,
+          bundle({ "notes/voyage.md": "# Ithaca\n" }),
+          context(harness),
+        );
         expect(staged.kind).toBe("ok");
-        await waitExit(p, harness, await exec(p, harness, sandbox, harness.commands.write("log.txt", "the suitors are counted")));
+        await waitExit(
+          p,
+          harness,
+          await exec(
+            p,
+            harness,
+            sandbox,
+            harness.commands.write("log.txt", "the suitors are counted"),
+          ),
+        );
         const outcome = await p.collect(
           sandbox,
-          { paths: [{ path: "log.txt", maxBytes: 1024 }, { path: "absent.txt", maxBytes: 1024 }, { path: "notes/voyage.md", maxBytes: 4 }] },
-          context(harness)
+          {
+            paths: [
+              { path: "log.txt", maxBytes: 1024 },
+              { path: "absent.txt", maxBytes: 1024 },
+              { path: "notes/voyage.md", maxBytes: 4 },
+            ],
+          },
+          context(harness),
         );
         expect(outcome.kind).toBe("ok");
-        const byPath = Object.fromEntries((outcome.kind === "ok" ? outcome.artifacts : []).map((a) => [a.path, a]));
+        const byPath = Object.fromEntries(
+          (outcome.kind === "ok" ? outcome.artifacts : []).map((a) => [a.path, a]),
+        );
         const log = byPath["log.txt"];
         expect({
           log: log?.status === "collected" ? new TextDecoder().decode(log.data) : log?.status,
@@ -306,9 +393,16 @@ export function runComputeProviderContract(harness: ComputeProviderContractHarne
       const p = harness.provider();
       const controller = new AbortController();
       controller.abort(new Error("contract abort"));
-      const outcome = await settleWithin(p.allocate({ key: freshKey(), leaseSeconds: 300, retain: false }, context(harness, controller.signal)), ABORT_SETTLE_MS);
+      const outcome = await settleWithin(
+        p.allocate(
+          { key: freshKey(), leaseSeconds: 300, retain: false },
+          context(harness, controller.signal),
+        ),
+        ABORT_SETTLE_MS,
+      );
       expect(outcome.state === "pending").toBe(false);
-      if (outcome.state === "resolved" && outcome.value.kind === "ok") await release(p, harness, outcome.value.sandbox);
+      if (outcome.state === "resolved" && outcome.value.kind === "ok")
+        await release(p, harness, outcome.value.sandbox);
     });
 
     test("the secret reaches neither the sandbox environment nor any outcome", async () => {
@@ -317,7 +411,9 @@ export function runComputeProviderContract(harness: ComputeProviderContractHarne
       const sandbox = await allocate(p, harness);
       const seen: unknown[] = [sandbox];
       try {
-        const handle = await exec(p, harness, sandbox, harness.commands.printEnv(), { VOYAGE: "ithaca" });
+        const handle = await exec(p, harness, sandbox, harness.commands.printEnv(), {
+          VOYAGE: "ithaca",
+        });
         seen.push(handle);
         const status = await waitExit(p, harness, handle);
         seen.push(status);
@@ -336,7 +432,10 @@ export function runComputeProviderContract(harness: ComputeProviderContractHarne
       const cost = await p.usage(sandbox, context(harness));
       const consistent =
         (cost.usd === null && cost.coverage === "unknown") ||
-        (typeof cost.usd === "number" && Number.isFinite(cost.usd) && cost.usd >= 0 && cost.coverage !== "unknown");
+        (typeof cost.usd === "number" &&
+          Number.isFinite(cost.usd) &&
+          cost.usd >= 0 &&
+          cost.coverage !== "unknown");
       expect(consistent).toBe(true);
     });
   });
@@ -355,7 +454,10 @@ function filesUnder(dir: string): string[] {
 }
 
 /** Register the lifecycle contract suite: the provider driven through core's job lifecycle. */
-export function runComputeLifecycleContract(harness: ComputeLifecycleContractHarness, primitives: ContractTestPrimitives): void {
+export function runComputeLifecycleContract(
+  harness: ComputeLifecycleContractHarness,
+  primitives: ContractTestPrimitives,
+): void {
   const { describe, expect, test } = primitives;
 
   // Loaded on use: the lifecycle's lock needs `bun:sqlite`, and this entry
@@ -416,7 +518,11 @@ export function runComputeLifecycleContract(harness: ComputeLifecycleContractHar
         expect(run.ok).toBe(true);
         if (!run.ok) return;
         const job = await settle(svc, run.job.id);
-        expect([job.state, job.exit?.code, job.cleanup.state]).toEqual(["succeeded", 0, "released"]);
+        expect([job.state, job.exit?.code, job.cleanup.state]).toEqual([
+          "succeeded",
+          0,
+          "released",
+        ]);
         expect(await harness.liveSandboxes()).toBe(before);
       });
     });
@@ -427,7 +533,12 @@ export function runComputeLifecycleContract(harness: ComputeLifecycleContractHar
         const run = await svc.run(CALLER, { instance: "contract", argv: harness.commands.exit(7) });
         if (!run.ok) throw new Error(run.code);
         const job = await settle(svc, run.job.id);
-        expect([job.state, job.exit?.code, job.exit?.reason, job.cleanup.state]).toEqual(["failed", 7, "exited", "released"]);
+        expect([job.state, job.exit?.code, job.exit?.reason, job.cleanup.state]).toEqual([
+          "failed",
+          7,
+          "exited",
+          "released",
+        ]);
       });
     });
 
@@ -437,11 +548,17 @@ export function runComputeLifecycleContract(harness: ComputeLifecycleContractHar
       await inBrain(async (root, stateDir) => {
         const svc = await service(root, stateDir);
         const before = await harness.liveSandboxes();
-        const run = await svc.run(CALLER, { instance: "contract", argv: harness.commands.sleep(30) });
+        const run = await svc.run(CALLER, {
+          instance: "contract",
+          argv: harness.commands.sleep(30),
+        });
         if (!run.ok) throw new Error(run.code);
         expect(run.job.state).toBe("running");
         const cancelled = await svc.cancel(CALLER, run.job.id);
-        expect(cancelled.ok && [cancelled.job.state, cancelled.job.cleanup.state]).toEqual(["cancelled", "released"]);
+        expect(cancelled.ok && [cancelled.job.state, cancelled.job.cleanup.state]).toEqual([
+          "cancelled",
+          "released",
+        ]);
         expect(await harness.liveSandboxes()).toBe(before);
       });
     });
@@ -454,8 +571,11 @@ export function runComputeLifecycleContract(harness: ComputeLifecycleContractHar
         const job = await settle(svc, run.job.id);
         const actual = job.cost.actual;
         expect(job.cost.estimate).toEqual({ usd: null, basis: "none" });
-        expect(actual.usd === null ? actual.coverage : "known").toBe(actual.usd === null ? "unknown" : "known");
-        if (harness.provider().capabilities.usage === "none") expect(actual).toEqual({ usd: null, coverage: "unknown", source: "none" });
+        expect(actual.usd === null ? actual.coverage : "known").toBe(
+          actual.usd === null ? "unknown" : "known",
+        );
+        if (harness.provider().capabilities.usage === "none")
+          expect(actual).toEqual({ usd: null, coverage: "unknown", source: "none" });
       });
     });
 

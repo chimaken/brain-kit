@@ -45,14 +45,24 @@ describe("assess --fix", () => {
 
     const { code, body } = await syncJson(root, "assess", "--fix");
     expect(code).toBe(0);
-    expect(body.fixed.ignored).toContainEqual({ line: "*.log", reason: "artifact", paths: ["debug.log"] });
-    expect(body.fixed.ignored).toContainEqual({ line: "/.env.local", reason: "sensitive", paths: [".env.local"] });
+    expect(body.fixed.ignored).toContainEqual({
+      line: "*.log",
+      reason: "artifact",
+      paths: ["debug.log"],
+    });
+    expect(body.fixed.ignored).toContainEqual({
+      line: "/.env.local",
+      reason: "sensitive",
+      paths: [".env.local"],
+    });
     expect(body.fixed.committed.status).toBe("committed");
     expect(git(root, "log", "-1", "--format=%s")).toBe(IGNORE_SUBJECT);
     expect(git(root, "show", "--name-only", "--format=", "HEAD")).toBe(".gitignore");
     // `credentials*` also names notes: held back, never ignored or committed unattended.
     expect(body.fixed.trackedArtifacts).toEqual([]);
-    expect(body.fixed.heldBack).toEqual([{ path: "credentials.json", reason: expect.stringContaining("credentials*") }]);
+    expect(body.fixed.heldBack).toEqual([
+      { path: "credentials.json", reason: expect.stringContaining("credentials*") },
+    ]);
     expect(body.files).toContainEqual({ status: "M", class: "UNKNOWN", path: "credentials.json" });
     expect(body.fixed.judged).toEqual([]);
     expect(body.files).toContainEqual({ status: "?", class: "UNKNOWN", path: "survey.xyz" });
@@ -60,7 +70,9 @@ describe("assess --fix", () => {
     expect(existsSync(join(root, "debug.log"))).toBe(true);
     expect(gitMayFail(root, "check-ignore", "-q", "debug.log")).toBe(0);
     expect(gitMayFail(root, "check-ignore", "-q", ".env.local")).toBe(0);
-    expect(git(root, "status", "--porcelain", "--", "notes/field-day.md")).toBe("?? notes/field-day.md");
+    expect(git(root, "status", "--porcelain", "--", "notes/field-day.md")).toBe(
+      "?? notes/field-day.md",
+    );
   });
 
   test("the judge settles UNKNOWN files that clear its line and leaves the rest UNKNOWN", async () => {
@@ -79,12 +91,32 @@ describe("assess --fix", () => {
     const result = await assessFix(env);
     expect(jev.requests).toHaveLength(1);
     expect(result.fixed.judged).toHaveLength(2);
-    expect(result.fixed.judged).toContainEqual({ path: "exports/visits.csv", decision: "artifact", confidence: 0.95 });
-    expect(result.fixed.judged).toContainEqual({ path: "sketches/bench.scad", decision: "track", confidence: 0.9 });
-    expect(result.files).toContainEqual({ status: "?", class: "ARTIFACT", path: "exports/visits.csv" });
-    expect(result.files).toContainEqual({ status: "?", class: "TRACK", path: "sketches/bench.scad" });
+    expect(result.fixed.judged).toContainEqual({
+      path: "exports/visits.csv",
+      decision: "artifact",
+      confidence: 0.95,
+    });
+    expect(result.fixed.judged).toContainEqual({
+      path: "sketches/bench.scad",
+      decision: "track",
+      confidence: 0.9,
+    });
+    expect(result.files).toContainEqual({
+      status: "?",
+      class: "ARTIFACT",
+      path: "exports/visits.csv",
+    });
+    expect(result.files).toContainEqual({
+      status: "?",
+      class: "TRACK",
+      path: "sketches/bench.scad",
+    });
     expect(result.files).toContainEqual({ status: "?", class: "UNKNOWN", path: "misc/blob.dat" });
-    expect(result.fixed.ignored).toContainEqual({ line: "/exports/visits.csv", reason: "artifact", paths: ["exports/visits.csv"] });
+    expect(result.fixed.ignored).toContainEqual({
+      line: "/exports/visits.csv",
+      reason: "artifact",
+      paths: ["exports/visits.csv"],
+    });
     expect(result.fixed.committed?.status).toBe("committed");
     expect(gitMayFail(root, "check-ignore", "-q", "exports/visits.csv")).toBe(0);
     expect(gitMayFail(root, "check-ignore", "-q", "misc/blob.dat")).toBe(1);
@@ -97,8 +129,16 @@ describe("commit", () => {
   const HYDRATION = "health/sailor-hydration.md";
 
   function edits(root: string): void {
-    for (const file of [EAGLE, IDEA]) writeFileSync(join(root, file), readFileSync(join(root, file), "utf-8") + "\nSeen again at dusk.\n");
-    write(root, HYDRATION, "---\ntitle: Sailor hydration\ntype: health\n---\n\nTwo litres on passage days.\n");
+    for (const file of [EAGLE, IDEA])
+      writeFileSync(
+        join(root, file),
+        readFileSync(join(root, file), "utf-8") + "\nSeen again at dusk.\n",
+      );
+    write(
+      root,
+      HYDRATION,
+      "---\ntitle: Sailor hydration\ntype: health\n---\n\nTwo litres on passage days.\n",
+    );
   }
 
   test("commits TRACK files by domain and bumps `updated` on the edited notes", async () => {
@@ -109,7 +149,8 @@ describe("commit", () => {
     const { code, body } = await syncJson(root, "commit");
     expect(code).toBe(0);
     expect([...body.bumped].sort()).toEqual([IDEA, EAGLE]);
-    for (const file of [EAGLE, IDEA]) expect(readFileSync(join(root, file), "utf-8")).toContain(`updated: ${localDate()}`);
+    for (const file of [EAGLE, IDEA])
+      expect(readFileSync(join(root, file), "utf-8")).toContain(`updated: ${localDate()}`);
     const subjects = body.commits.map((c: { subject: string }) => c.subject);
     expect(subjects).toHaveLength(2);
     expect(subjects).toContainEqual(expect.stringMatching(/^Update note: /));
@@ -127,7 +168,9 @@ describe("commit", () => {
 
     const { code, body } = await syncJson(root, "commit", "--plan");
     expect(code).toBe(0);
-    const planned = body.commits.flatMap((c: { files: { path: string }[] }) => c.files.map((f) => f.path)).sort();
+    const planned = body.commits
+      .flatMap((c: { files: { path: string }[] }) => c.files.map((f) => f.path))
+      .sort();
     expect(planned).toEqual([HYDRATION, IDEA, EAGLE]);
     expect(git(root, "rev-parse", "HEAD")).toBe(head);
     expect(readFileSync(join(root, EAGLE), "utf-8")).toBe(eagle);
@@ -144,13 +187,30 @@ describe("commit", () => {
     const applied = await syncJson(root, "commit", "--plan-file", file);
     expect(applied.code).toBe(0);
     expect(applied.body.commits[0].subject).toBe("Field notes after the dusk walk");
-    expect(git(root, "log", "--format=%s", `-${plan.commits.length}`).split("\n")).toContain("Field notes after the dusk walk");
+    expect(git(root, "log", "--format=%s", `-${plan.commits.length}`).split("\n")).toContain(
+      "Field notes after the dusk walk",
+    );
 
     write(root, ".env", "COUNTER_TOKEN=fixture\n");
     edits(root);
     const eagle = readFileSync(join(root, EAGLE), "utf-8");
     const head = git(root, "rev-parse", "HEAD");
-    writeFileSync(file, JSON.stringify({ commits: [{ domains: ["note"], files: [{ path: ".env", status: "?" }, { path: EAGLE, status: "M" }], subject: "Sneak a secret in", body: "" }] }));
+    writeFileSync(
+      file,
+      JSON.stringify({
+        commits: [
+          {
+            domains: ["note"],
+            files: [
+              { path: ".env", status: "?" },
+              { path: EAGLE, status: "M" },
+            ],
+            subject: "Sneak a secret in",
+            body: "",
+          },
+        ],
+      }),
+    );
     const refused = await syncJson(root, "commit", "--plan-file", file);
     expect(refused.code).toBe(1);
     expect(refused.body.commits[0].error).toContain("not in the assessed set");
@@ -161,11 +221,21 @@ describe("commit", () => {
   test("a file holding conflict markers is left uncommitted, named, and exits 1; a plan naming it is refused", async () => {
     const { root, base } = brainWithRemote();
     const MARKED = "notes/ridge-plan.md";
-    write(root, MARKED, "# Ridge plan\n\n<<<<<<< HEAD\nGo at dawn.\n=======\nGo at dusk.\n>>>>>>> origin/main\n");
-    write(root, HYDRATION, "---\ntitle: Sailor hydration\ntype: health\n---\n\nTwo litres on passage days.\n");
+    write(
+      root,
+      MARKED,
+      "# Ridge plan\n\n<<<<<<< HEAD\nGo at dawn.\n=======\nGo at dusk.\n>>>>>>> origin/main\n",
+    );
+    write(
+      root,
+      HYDRATION,
+      "---\ntitle: Sailor hydration\ntype: health\n---\n\nTwo litres on passage days.\n",
+    );
 
     const plan = (await syncJson(root, "commit", "--plan")).body;
-    expect(plan.commits.flatMap((c: { files: { path: string }[] }) => c.files.map((f) => f.path))).toEqual([HYDRATION]);
+    expect(
+      plan.commits.flatMap((c: { files: { path: string }[] }) => c.files.map((f) => f.path)),
+    ).toEqual([HYDRATION]);
 
     const { code, body } = await syncJson(root, "commit");
     expect(git(root, "status", "--porcelain", "--", MARKED)).toBe(`?? ${MARKED}`);
@@ -174,7 +244,19 @@ describe("commit", () => {
     expect(git(root, "status", "--porcelain", "--", HYDRATION)).toBe("");
 
     const file = join(base, "plan.json");
-    writeFileSync(file, JSON.stringify({ commits: [{ domains: ["note"], files: [{ path: MARKED, status: "?" }], subject: "Keep both plans", body: "" }] }));
+    writeFileSync(
+      file,
+      JSON.stringify({
+        commits: [
+          {
+            domains: ["note"],
+            files: [{ path: MARKED, status: "?" }],
+            subject: "Keep both plans",
+            body: "",
+          },
+        ],
+      }),
+    );
     const refused = await syncJson(root, "commit", "--plan-file", file);
     expect(refused.body.commits[0].error).toContain("not in the assessed set");
     expect(git(root, "status", "--porcelain", "--", MARKED)).toBe(`?? ${MARKED}`);
@@ -184,7 +266,10 @@ describe("commit", () => {
 describe("stash", () => {
   test("an entry the tree already holds is dropped; --dry-run only reports it", async () => {
     const { root } = brainWithRemote();
-    const edited = FIELD_NOTE_TEXT.replace("Sandals repaired in March.", "Sandals repaired in March; straps replaced.");
+    const edited = FIELD_NOTE_TEXT.replace(
+      "Sandals repaired in March.",
+      "Sandals repaired in March; straps replaced.",
+    );
     write(root, FIELD_NOTE, edited);
     git(root, "stash", "-q");
     write(root, FIELD_NOTE, edited);
@@ -206,7 +291,8 @@ describe("resolve", () => {
   const CACHE = ".brain-cache/contexts.jsonl";
   const LINE = "Walk the Ogygia shore twice a week.";
   const PATROL = "health/patrol-log.md";
-  const PATROL_TEXT = "---\ntitle: Patrol log\ntype: health\n---\n\n# Patrol log\n\nRadio check at noon.\n";
+  const PATROL_TEXT =
+    "---\ntitle: Patrol log\ntype: health\n---\n\n# Patrol log\n\nRadio check at noon.\n";
 
   /** A merge of `side` into main that conflicts on FIELD_NOTE, a note, a script and the cache. */
   function conflictedMerge(): string {
@@ -218,16 +304,32 @@ describe("resolve", () => {
     git(root, "add", "-A");
     git(root, "commit", "-qm", "base");
     git(root, "switch", "-q", "-c", "side");
-    write(root, PATROL, PATROL_TEXT.replace("Radio check at noon.", "Radio check at noon and dusk."));
-    write(root, FIELD_NOTE, FIELD_NOTE_TEXT.replace(LINE, "Walk the Ogygia shore at dawn, twice a week."));
+    write(
+      root,
+      PATROL,
+      PATROL_TEXT.replace("Radio check at noon.", "Radio check at noon and dusk."),
+    );
+    write(
+      root,
+      FIELD_NOTE,
+      FIELD_NOTE_TEXT.replace(LINE, "Walk the Ogygia shore at dawn, twice a week."),
+    );
     write(root, EAGLE, eagle.replace("---\n\n", "---\n\nTheirs: heard at the north gate.\n\n"));
     write(root, "scripts/backup.sh", "#!/bin/sh\necho backing up to the cave on Ogygia\n");
     write(root, CACHE, '{"k":"side","v":"from side"}\n');
     git(root, "add", "-A");
     git(root, "commit", "-qm", "side");
     git(root, "switch", "-q", "main");
-    write(root, PATROL, PATROL_TEXT.replace("Radio check at noon.", "Radio check at noon, channel 4."));
-    write(root, FIELD_NOTE, FIELD_NOTE_TEXT.replace(LINE, "Walk the Ogygia shore with a staff, twice a week."));
+    write(
+      root,
+      PATROL,
+      PATROL_TEXT.replace("Radio check at noon.", "Radio check at noon, channel 4."),
+    );
+    write(
+      root,
+      FIELD_NOTE,
+      FIELD_NOTE_TEXT.replace(LINE, "Walk the Ogygia shore with a staff, twice a week."),
+    );
     write(root, EAGLE, eagle.replace("---\n\n", "---\n\nOurs: heard at the south gate.\n\n"));
     write(root, "scripts/backup.sh", "#!/bin/sh\necho backing up to the cloud\n");
     write(root, CACHE, '{"k":"main","v":"from main"}\n');
@@ -237,7 +339,8 @@ describe("resolve", () => {
     return root;
   }
 
-  const unmerged = (root: string) => git(root, "diff", "--name-only", "--diff-filter=U").split("\n").filter(Boolean);
+  const unmerged = (root: string) =>
+    git(root, "diff", "--name-only", "--diff-filter=U").split("\n").filter(Boolean);
 
   test("merges by strategy, stages the result, and leaves code and caches as git left them", async () => {
     const root = conflictedMerge();
@@ -257,11 +360,23 @@ describe("resolve", () => {
     const eagle = body.resolved.find((r: { path: string }) => r.path === EAGLE);
     expect(eagle.strategy).toBe("keep-both");
     expect(eagle.extraFiles).toEqual(["notes/quick-note-eagle-remote-2.md"]);
-    expect(readFileSync(join(root, "notes/quick-note-eagle-remote-2.md"), "utf-8")).toContain("Theirs: heard at the north gate.");
-    expect(git(root, "diff", "--cached", "--name-only")).toContain("notes/quick-note-eagle-remote-2.md");
+    expect(readFileSync(join(root, "notes/quick-note-eagle-remote-2.md"), "utf-8")).toContain(
+      "Theirs: heard at the north gate.",
+    );
+    expect(git(root, "diff", "--cached", "--name-only")).toContain(
+      "notes/quick-note-eagle-remote-2.md",
+    );
 
-    expect(body.unresolved).toEqual([{ path: "scripts/backup.sh", strategy: "code-merge", reason: expect.stringContaining("code-merge") }]);
-    expect(body.skipped).toEqual([{ path: CACHE, reason: expect.stringContaining("derived cache") }]);
+    expect(body.unresolved).toEqual([
+      {
+        path: "scripts/backup.sh",
+        strategy: "code-merge",
+        reason: expect.stringContaining("code-merge"),
+      },
+    ]);
+    expect(body.skipped).toEqual([
+      { path: CACHE, reason: expect.stringContaining("derived cache") },
+    ]);
     expect(unmerged(root).sort()).toEqual([CACHE, "scripts/backup.sh"]);
     expect(body.judge.calls).toBe(0);
   });
@@ -274,7 +389,10 @@ describe("resolve", () => {
     const result = await resolveConflicts(env);
     const field = result.resolved.find((r) => r.path === FIELD_NOTE)!;
     expect(field.decisions).toEqual({ jev: 1, default: 0 });
-    expect(result.resolved.find((r) => r.path === PATROL)!.decisions).toEqual({ jev: 1, default: 0 });
+    expect(result.resolved.find((r) => r.path === PATROL)!.decisions).toEqual({
+      jev: 1,
+      default: 0,
+    });
     const text = readFileSync(join(root, FIELD_NOTE), "utf-8");
     expect(text).toContain("Walk the Ogygia shore with a staff, twice a week.");
     expect(text).not.toContain("Walk the Ogygia shore at dawn, twice a week.");
