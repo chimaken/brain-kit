@@ -771,7 +771,7 @@ async function bootstrapPreparedTree(
   if (!options.changed && !files.length)
     throw new Error("Prepared unit trees need discovered files or Bun changed selection");
   if (options.changed && files.length) throw new Error("Changed unit workers let Bun select files");
-  const count = options.workers ?? (options.changed ? localUnitWorkerCount() : 2);
+  const count = options.workers ?? (options.changed ? localUnitWorkerCount() : 3);
   if (!Number.isSafeInteger(count) || count < 1)
     throw new Error("Unit worker count must be a positive integer");
   const started = performance.now(),
