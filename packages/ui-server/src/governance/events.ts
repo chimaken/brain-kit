@@ -445,7 +445,11 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
    * corrects the same call's earlier `returned` line; optional `cause`, why a
    * refusal's reason holds where the reason alone does not say:
    * `credential_unclassified` for `training_recipient_unknown` when the turn's
-   * relay credential has no billing class.
+   * relay credential has no billing class. Additive (#5547): the cause
+   * `retained_google_data` on a line whose `tool` is
+   * `google_retained_history`, a turn's inference (or a handoff's summary run)
+   * refused because its chat already holds Google results that the turn's
+   * recipient is not confirmed for; no Google call was made.
    */
   google_call: kind(
     1,
@@ -493,7 +497,7 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         })
         .refine((omitted) => omitted.count === omitted.causes.length)
         .optional(),
-      cause: z.enum(["credential_unclassified"]).optional(),
+      cause: z.enum(["credential_unclassified", "retained_google_data"]).optional(),
     }),
   ),
   /**

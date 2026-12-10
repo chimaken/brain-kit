@@ -73,7 +73,7 @@ async function host(authMode: AuthMode, options: { busy?: (sessionId: string) =>
   async function chat(sessionId: string, principalId: string, marked = true) {
     catalog.persistSessionStub(sessionId, `The ${sessionId} chat`, null, "claude", principalId);
     await catalog.settled!();
-    if (marked) await store.mark(sessionId, MARKED_AT);
+    if (marked) await store.mark(sessionId, "odysseus@example.com", MARKED_AT);
   }
   const retired = (sessionId: string) => db.query("SELECT COUNT(*) AS n FROM chat_retired_identities WHERE kind='session' AND id=?").get(sessionId) as { n: number };
   const reviewed = () => store.marked().map(chat => chat.sessionId);
@@ -245,7 +245,7 @@ describe("through createApp", () => {
     const ambient = ambientPrincipalId("none", "No authentication");
     none.wsHost.catalog.persistSessionStub("voyage", "The voyage chat", null, "claude", ambient);
     await none.wsHost.catalog.settled?.();
-    none.db.query("INSERT INTO google_chat_markers (session_id, marked_at) VALUES ('voyage', ?)").run(MARKED_AT);
+    none.db.query("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES ('voyage', 'odysseus@example.com', ?)").run(MARKED_AT);
     const preview = await (await get(none, "/api/google/disconnect")).json() as { chats: { sessionId: string }[] };
     expect(preview.chats.map(chat => chat.sessionId), "APP_PREVIEW_LISTS_THE_CHAT").toEqual(["voyage"]);
     const answer = await (await post(none, "/api/google/disconnect", { reviewed: ["voyage"], keep: [] })).json() as { chats: unknown };

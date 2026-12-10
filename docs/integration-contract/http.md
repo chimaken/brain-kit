@@ -1949,17 +1949,26 @@ The preview's `credential` is `{ state, reason, account, revocation }`, as
 [`/api/status`](#google-status) reports it. `chats` lists every live chat
 marked as holding Google data, oldest mark first: `{ sessionId, title,
 markedAt }`. A chat is marked, content-free, before its first Google tool
-result of either view reaches the turn; a result whose chat cannot be marked
-is withheld (`recording_unavailable` / `chat_not_marked`). Chat deletion
-removes the mark with the chat. `unfinished` lists every chat an earlier
+result of either view reaches the turn, a subagent's included; a result whose
+chat cannot be marked is withheld (`recording_unavailable` /
+`chat_not_marked`). Since #5547 a chat has one mark per Google account whose
+data it holds (the address as the training gate normalizes it; a chat that
+received a result before the mark existed has one with an account the host
+did not record), and `markedAt` is its first. A handoff copies the source's
+marks to its destination with the handoff link, and a turn's inference or a
+voice provider receives the chat's history only under a training confirmation
+for each account its marks name
+([mcp](mcp.md#host-gmail-tools-additive-0460-4207), step 4). Chat deletion
+removes the marks with the chat. `unfinished` lists every chat an earlier
 disconnect deleted whose cleanup has not finished, `{ sessionId, operationId,
 cleanup }` with `cleanup` `pending`, `partial` or `unknown`; confirm continues
 each under its own operation, which needs no new review. `purges` lists what
 confirm empties, in order:
 `google_home` (the token file and the rest of the home's Google files), then
 `google_read_grants`, `google_read_answers`, `google_read_items`,
-`google_read_item_gaps`, `google_note_prints` (the note rule's record, #5126)
-and `google_call_events`. `unreachable` is
+`google_read_item_gaps`, `google_note_prints` (the note rule's record, #5126),
+`google_call_events` and, since #5547, `google_training_confirmations`.
+`unreachable` is
 `provider_copies`, `backups`, `exports` and `note_history`.
 
 Confirm names the chats the preview listed (`reviewed`) and those of them the
@@ -2007,7 +2016,11 @@ Otherwise confirm, in order:
    events go whatever is kept; a kept chat's own answered reads, named items
    and gap marker stay with it, and so does its note rule record, so a whole
    mail it holds still asks before it enters a note. The `google_result` taint stays: it holds no
-   value from the account, and a kept chat's later writes still ask;
+   value from the account, and a kept chat's later writes still ask. Every
+   training confirmation for the disconnected account goes (#5547; every
+   confirmation when the account is unknown), so a reconnect warns again and a
+   kept chat's next turn asks before its model receives the chat's Google
+   results; another account's confirmations stay;
 5. deletes every marked chat the owner reviewed and did not keep through the
    [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the
    calling Google owner, each recorded as the disconnect's own before it starts
@@ -2101,4 +2114,6 @@ nothing. A withdrawal deletes the row; the next Google call reads the table
 again, so it applies to that call. An unknown id answers `{ withdrawn: false }`.
 The host itself deletes a confirmation it was writing when the turn's model
 recipient changed, or when the write or its read-back failed (#5573); one it
-cannot delete stays listed and covers only the recipient it names.
+cannot delete stays listed and covers only the recipient it names. A Google
+disconnect deletes every confirmation for the disconnected account (#5547;
+[disconnect](#google-disconnect), step 4), so a reconnect warns again.

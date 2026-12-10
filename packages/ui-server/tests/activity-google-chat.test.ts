@@ -53,7 +53,7 @@ function eventsOf(db: Db, spanId: string): Array<{ type: string; payload: unknow
 const withheld = (text: string) => ({ withheld: "google", bytes: Buffer.byteLength(text, "utf8") });
 
 function mark(db: Db, sessionId = SESSION) {
-  db.query("INSERT INTO google_chat_markers (session_id, marked_at) VALUES (?, ?)").run(sessionId, Date.parse("2026-07-12T09:05:00Z"));
+  db.query("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)").run(sessionId, "odysseus@example.com", Date.parse("2026-07-12T09:05:00Z"));
 }
 
 /**

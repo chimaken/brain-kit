@@ -207,11 +207,18 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
     messageSource: (sessionId: string, text: string, source: MessageSource, effort: { thinkingLevel?: ThinkingLevel; turnId: string; files?: SharedFileMeta[]; attachmentFiles?: import("../attachments/context.js").MessageAttachment[] } | undefined, at: number) => { live(sessionId); return saveMessageSource(db, sessionId, text, source, effort, at); },
     effectiveThinkingLevel: (sessionId: string, turnId: string, level: ThinkingLevel) => { live(sessionId); return saveEffectiveThinkingLevel(db, sessionId, turnId, level); },
     // A stub that failed to persist leaves no row to update: that is not a
-    // recorded link, and saying so keeps the caller's key fail-closed.
+    // recorded link, and saying so keeps the caller's key fail-closed. The
+    // destination holds what its summary may quote, so it carries the
+    // source's Google marks with the link, in one transaction (#5547).
     handoff(sessionId: string, handoffId: string, sourceSessionId: string, sourceTurns: number | null) {
       live(sessionId);
-      return db.query("UPDATE sessions SET handoff_from = ?, handoff_id = ?, handoff_from_turns = ? WHERE id = ? RETURNING id")
-        .get(sourceSessionId, handoffId, sourceTurns, sessionId) !== null;
+      return db.transaction(() => {
+        const linked = db.query("UPDATE sessions SET handoff_from = ?, handoff_id = ?, handoff_from_turns = ? WHERE id = ? RETURNING id")
+          .get(sourceSessionId, handoffId, sourceTurns, sessionId) !== null;
+        if (linked) db.query(`INSERT INTO google_chat_markers (session_id, account, marked_at)
+          SELECT ?, account, marked_at FROM google_chat_markers WHERE session_id = ? ON CONFLICT(session_id, account) DO NOTHING`).run(sessionId, sourceSessionId);
+        return linked;
+      }).immediate();
     },
     label(sessionId: string, label: string, source: string) {
       live(sessionId);

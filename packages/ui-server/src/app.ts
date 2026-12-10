@@ -66,7 +66,7 @@ import { createGoogleDisconnectStore } from "./google/disconnect-store.js";
 import { createGoogleNotePrints } from "./google/note-prints.js";
 import { createGoogleNoteGuard } from "./google/note-guard.js";
 import { createGoogleTrainingConfirmations } from "./google/training-confirmations.js";
-import { createGoogleTrainingGate, googleVoiceConfirmed } from "./google/training.js";
+import { createGoogleHistoryAdmission, createGoogleTrainingGate, googleVoiceConfirmed } from "./google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "./routes/google-training-confirmations.js";
 import { createGoogleDetailRoutes } from "./routes/google-details.js";
 import { googleHostLayout, googleWorkerMasks } from "./google/home.js";
@@ -978,17 +978,18 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const googleTraining = createGoogleTrainingConfirmations(db, writer, body => brainLog.emit({ severityText: "WARN", body }));
   const googleTrainingGate = createGoogleTrainingGate({ store: googleTraining, brainId: googleBrain, now: Date.now,
     principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), report: body => brainLog.emit({ severityText: "WARN", body }) });
-  // Each chat a Google result reaches is marked first (#5124), so disconnect finds it; a chat that cannot be marked gets no result.
+  // Each chat a Google result reaches is marked first, per account (#5124, #5547), so disconnect finds it and a later
+  // model or voice provider is admitted per account; a chat that cannot be marked gets no result.
   const googleDisconnectStore = createGoogleDisconnectStore(db, writer);
   // The note rule (#5126): each Google result's content-free record for its chat, and the gate every brain write passes in a chat that read mail.
   const googleNotePrints = createGoogleNotePrints(db, writer);
   const googleNoteGuard = createGoogleNoteGuard({ store: googleNotePrints, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     report: body => brainLog.emit({ severityText: "WARN", body }) });
   const googleTools = createGoogleToolsHost({ readApprovals: googleReadStorage, training: googleTrainingGate, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
-    marked: async turn => {
+    marked: async (turn, account) => {
       const sessionId = turn.sessionId();
       if (!sessionId) throw new Error("The chat has no session to mark yet.");
-      await googleDisconnectStore.mark(sessionId, Date.now());
+      await googleDisconnectStore.mark(sessionId, account, Date.now());
     },
     covered: async turn => {
       const sessionId = turn.sessionId();
@@ -1015,6 +1016,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     // A disconnect withdraws the Google cards its cancelled calls still wait on (#5124).
     withdrawCard: (toolUseId, reason) => host.coordinator.expireApproval(toolUseId, reason, "operation_cancelled", pending => pending.request.kind === "google"),
     report: message => brainLog.emit({ severityText: "WARN", body: message }) });
+  // The one check before any model receives a chat's history (#5547): the Google results it already holds reach a
+  // turn's recipient only under a confirmation for each account its marker names; a refusal is audited like a call's.
+  const googleHistory = createGoogleHistoryAdmission({ gate: googleTrainingGate, accounts: sessionId => googleDisconnectStore.accounts(sessionId),
+    audit: async (scope, event) => {
+      await activity.governanceWrites.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null });
+    },
+    report: body => brainLog.emit({ severityText: "WARN", body }) });
   const safetyHistory = new SafetyHistory(db, principal => { const current=resolvePrincipal(db,principal.id); return !!current && isUsablePrincipal(current,Date.now()); }, () => writer.idle());
   const accountSeed = await accountWrites(db).partitionSeed();
   const accountKeys = createAccountPartitionKeys(db, config.brainPath, authMode, accountSeed);
@@ -1062,10 +1070,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     apify: apifyHost,
     githubTools,
     google,
-    googleTools, googleOwner, googleReadGrants, googleNoteGuard,
-    googleVoiceConfirmed: providerId => {
-      let account: string | null | undefined;
-      try { account = governancePolicyReaderFor(config.brainPath).load().policy.google?.account; } catch { account = null; }
+    googleTools, googleOwner, googleReadGrants, googleNoteGuard, googleHistory,
+    // Per account (#5547): one the chat's marker names, or without one the policy's.
+    googleVoiceConfirmed: (providerId, named) => {
+      let account: string | null | undefined = named;
+      if (account === undefined) try { account = governancePolicyReaderFor(config.brainPath).load().policy.google?.account; } catch { account = null; }
       return googleVoiceConfirmed(googleTraining, googleBrain, providerId, account);
     },
     sessionProfiles,

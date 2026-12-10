@@ -51,12 +51,23 @@
  *
  * Calls for the same recipient and account wait for each other's card, so
  * one answer serves them, and a sibling call never shows a second card.
+ *
+ * Retained history (#5547): Google text a chat already holds reaches a model
+ * as ordinary history, with no new Google call. So before a turn's
+ * inference (a new turn, a resume, a retry, a handoff's destination; the
+ * handoff's summary run), `retained` runs the same check for each Google
+ * account the chat's marker names (`google_chat_markers`): the turn's
+ * recipient must hold a confirmation for that account, or an interactive
+ * turn gets the same warning, before anything is sent, and any other turn is
+ * refused with the same reasons. An account the host did not record is
+ * covered by no confirmation. Nothing earlier in the provider history
+ * changes: the check admits or refuses the request, it never rewrites it.
  */
 import { randomUUID } from "node:crypto";
 import { parseGoogleMailbox, type GoogleError, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_TRAINING_ANSWER_SCHEMA, GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA, GOOGLE_TRAINING_VOICE_PROVIDERS, GOOGLE_TRAINING_WARNING_SCHEMA, googleTrainingRecipientKey,
   type GmailReadToolName, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
-import type { GoogleToolsTurn } from "./host.js";
+import type { GoogleCallAudit, GoogleToolsTurn } from "./host.js";
 import type { GoogleTrainingConfirmations } from "./training-confirmations.js";
 
 /**
@@ -74,9 +85,27 @@ type GoogleTrainingAdmission =
   | { ok: false; error: GoogleError; cause?: "credential_unclassified" }
   | { ok: true; recheck(stage: "dispatch" | "release"): GoogleError | null };
 
+/**
+ * Why a training refusal's reason holds, for the audit line only (#5573 review Q7, #5547): a relay credential with no
+ * billing class, or a turn's inference refused because its chat already holds Google results.
+ */
+export type GoogleTrainingCause = "credential_unclassified" | "retained_google_data";
+
 export interface GoogleTrainingGate {
   /** Never throws. */
   admit(turn: GoogleToolsTurn, account: string, tool: GmailReadToolName): Promise<GoogleTrainingAdmission>;
+  /**
+   * Before a turn's inference (#5547): whether the turn's recipient may receive the Google results its chat already
+   * holds, from each of `accounts` (the chat's marker). Null admits; otherwise the refusal, decided as a call's would be:
+   * an interactive turn is asked on the same warning card first. Never throws.
+   */
+  retained(turn: GoogleToolsTurn, accounts: readonly string[]): Promise<GoogleError | null>;
+  /**
+   * The same decision, synchronously and without asking (#5547 review F4): whether the turn's recipient, as it
+   * stands now, holds a confirmation for every one of `accounts`. Read at the last boundary before a request is
+   * dispatched, so a confirmation withdrawn after `retained` admitted it stops the request. Never throws.
+   */
+  holds(turn: GoogleToolsTurn, accounts: readonly string[]): GoogleError | null;
 }
 
 /** The recipient a call is admitted for, with the generation it was named under. */
@@ -131,6 +160,11 @@ const RECIPIENT_UNCLASSIFIED: GoogleError = { code: "policy_denied", reason: "tr
   message: "The credential this turn sends its model provider has no single billing class (it carries a login and a key together, or no credential the host recognises), so the host cannot tell which recipient a Google result would reach. Nothing was sent to Google. The owner can configure one credential for this provider." };
 const declined = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "approval_declined", reason: "training_declined",
   message: `The owner chose not to send Google results to ${named(recipient)}. Nothing was sent to Google.` });
+/** The chat holds Google results from an account the host did not record (#5547): no confirmation can name it. */
+const UNRECORDED_ACCOUNT: GoogleError = { code: "policy_denied", reason: "training_unconfirmed",
+  message: "This chat holds Google results from an account the host did not record, so no owner's confirmation can cover them and no model provider may receive them. Nothing was sent." };
+/** The tool name of a warning raised before a turn's inference, which no tool call caused, and of its audit line (#5547). */
+const RETAINED_HISTORY_TOOL = "google_retained_history";
 
 export function createGoogleTrainingGate(options: {
   store: Pick<GoogleTrainingConfirmations, "find" | "confirm" | "withdraw">;
@@ -175,7 +209,7 @@ export function createGoogleTrainingGate(options: {
     return now !== null && now.generation === admitted.generation && now.key === admitted.key;
   };
 
-  async function decide(turn: GoogleToolsTurn, admitted: Admitted, account: string, tool: GmailReadToolName): Promise<GoogleError | null> {
+  async function decide(turn: GoogleToolsTurn, admitted: Admitted, account: string, toolName: () => string): Promise<GoogleError | null> {
     const { recipient } = admitted;
     // A call that waited for a sibling's warning is decided for the recipient it was admitted for, or not at all.
     if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
@@ -198,7 +232,7 @@ export function createGoogleTrainingGate(options: {
     try {
       const asked = turn.requestPermission({ kind: "google", toolUseId: `google-training-${randomUUID()}`,
         ...(turn.sourceToolUseId ? { sourceToolUseId: turn.sourceToolUseId } : {}),
-        toolName: turn.toolName?.(tool) ?? tool, input, description: "Send Google results to this model provider?",
+        toolName: toolName(), input, description: "Send Google results to this model provider?",
         withdrawal: { signal: withdraw.signal, deliverable: () => stands(turn, admitted) && ownerSurface(turn) } });
       // A withdrawn warning answers the call at once, whatever the card's own settlement does.
       decision = await Promise.race([asked, whenAborted(withdraw.signal)]);
@@ -240,26 +274,154 @@ export function createGoogleTrainingGate(options: {
     return stale ? RECIPIENT_CHANGED : RECORD_UNAVAILABLE;
   }
 
+  /** Every account as a confirmation can name it, or the refusal for one that no confirmation can name. */
+  const addressesOf = (accounts: readonly string[]): string[] | GoogleError => {
+    const addresses = new Set<string>();
+    for (const account of [...new Set(accounts)].sort()) {
+      const mailbox = parseGoogleMailbox(account);
+      if (!mailbox.ok) return UNRECORDED_ACCOUNT;
+      addresses.add(mailbox.mailbox.address);
+    }
+    return [...addresses];
+  };
+  /**
+   * Whether the admitted recipient still stands and holds a confirmation for every address now (#5547 review F4):
+   * read after every warning wait, since a confirmation that passed before a later account's card may have been
+   * withdrawn while that card waited.
+   */
+  const standing = (turn: GoogleToolsTurn, admitted: Admitted, addresses: readonly string[]): GoogleError | null => {
+    if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
+    try {
+      for (const address of addresses) if (options.store.find(options.brainId, admitted.recipient, address) === null) return unconfirmed(admitted.recipient);
+    } catch (error) {
+      report(`Google training confirmations could not be read (${failure(error)}); the request was refused.`);
+      return RECORD_UNAVAILABLE;
+    }
+    return null;
+  };
+
+  /** Decides one recipient and account after the earlier decision for the same pair, so one card serves both. */
+  async function queued(turn: GoogleToolsTurn, admitted: Admitted, address: string, toolName: () => string): Promise<GoogleError | null> {
+    const key = JSON.stringify([admitted.key, address]);
+    const before = queues.get(key) ?? Promise.resolve();
+    const run = () => decide(turn, admitted, address, toolName);
+    const mine = before.then(run, run).catch(() => RECORD_UNAVAILABLE);
+    queues.set(key, mine);
+    try { return await mine; }
+    finally { if (queues.get(key) === mine) queues.delete(key); }
+  }
+
   return {
     async admit(turn, account, tool) {
       const admitted = recipientOf(turn);
       if (!admitted) return unclassified(turn) ? { ok: false, error: RECIPIENT_UNCLASSIFIED, cause: "credential_unclassified" } : { ok: false, error: RECIPIENT_UNKNOWN };
       const mailbox = parseGoogleMailbox(account);
       if (!mailbox.ok) return { ok: false, error: RECORD_UNAVAILABLE };
-      const address = mailbox.mailbox.address;
-      const key = JSON.stringify([admitted.key, address]);
-      const before = queues.get(key) ?? Promise.resolve();
-      const mine = before.then(() => decide(turn, admitted, address, tool), () => decide(turn, admitted, address, tool))
-        .catch(() => RECORD_UNAVAILABLE);
-      queues.set(key, mine);
-      let error: GoogleError | null;
-      try { error = await mine; }
-      finally { if (queues.get(key) === mine) queues.delete(key); }
+      const error = await queued(turn, admitted, mailbox.mailbox.address, () => turn.toolName?.(tool) ?? tool);
       if (error) return { ok: false, error };
       return { ok: true, recheck: stage => stands(turn, admitted) ? null : stage === "dispatch" ? RECIPIENT_CHANGED : RECIPIENT_CHANGED_WITHHELD };
     },
+
+    async retained(turn, accounts) {
+      try {
+        const held = [...new Set(accounts)].sort();
+        if (held.length === 0) return null;
+        // A recipient the host cannot name may receive none of it, whichever account it came from.
+        const admitted = recipientOf(turn);
+        if (!admitted) return unclassified(turn) ? RECIPIENT_UNCLASSIFIED : RECIPIENT_UNKNOWN;
+        // Every account must be one a confirmation can name before any is asked about.
+        const addresses = addressesOf(held);
+        if (!Array.isArray(addresses)) return addresses;
+        // One account at a time, each as a call for it would be decided: confirmed, or asked, or refused.
+        for (const address of addresses) {
+          const error = await queued(turn, admitted, address, () => RETAINED_HISTORY_TOOL);
+          if (error) return error;
+        }
+        // After every wait, the whole set again (#5547 review F4): an account confirmed before a later account's card
+        // may have been withdrawn while it waited. Nothing is awaited between this and the answer.
+        return standing(turn, admitted, addresses);
+      } catch { return RECORD_UNAVAILABLE; }
+    },
+
+    holds(turn, accounts) {
+      try {
+        if (accounts.length === 0) return null;
+        const admitted = recipientOf(turn);
+        if (!admitted) return unclassified(turn) ? RECIPIENT_UNCLASSIFIED : RECIPIENT_UNKNOWN;
+        const addresses = addressesOf(accounts);
+        return Array.isArray(addresses) ? standing(turn, admitted, addresses) : addresses;
+      } catch { return RECORD_UNAVAILABLE; }
+    },
   };
 }
+
+/** The host's one check before any model receives a chat's history (#5547): the chat's marker, then the gate. */
+export interface GoogleHistoryAdmission {
+  /**
+   * Every Google account whose data the chat holds, from its marker (`google_chat_markers`): an address as the
+   * training gate normalizes it, or an empty one the host did not record. Throws when the marker cannot be read.
+   */
+  accounts(sessionId: string): readonly string[];
+  /**
+   * Before inference that carries the history of `sessions` (a turn's chat, and on a handoff's first turn its
+   * source): null admits; otherwise the refusal, recorded as a `google_call` audit line with the cause
+   * `retained_google_data`. An unreadable marker refuses. Never throws.
+   */
+  admit(turn: GoogleToolsTurn, sessions: readonly string[]): Promise<GoogleError | null>;
+  /**
+   * The same check, synchronously and without asking (#5547 review F4), at the last boundary before a request
+   * leaves: the marks and confirmations as they are now. A refusal is audited as `admit`'s is. Never throws.
+   */
+  holds(turn: GoogleToolsTurn, sessions: readonly string[]): GoogleError | null;
+}
+
+/** The marker could not be read, so which accounts' results the chat holds is unknown (#5547). */
+const MARKER_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "training_record_unavailable",
+  message: "The host could not read which Google accounts' results this chat holds, so nothing was sent to the model provider. The next request checks again." };
+
+export function createGoogleHistoryAdmission(options: {
+  gate: Pick<GoogleTrainingGate, "retained" | "holds">;
+  accounts(sessionId: string): readonly string[];
+  /** Records the refusal's audit line; a failure is reported and changes nothing. */
+  audit?: (scope: { turnId: string | null; sessionId: string | null; actor: "interactive" | "voice" }, event: GoogleCallAudit) => Promise<void> | void;
+  report?: (message: string) => void;
+}): GoogleHistoryAdmission {
+  const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
+  /** Reports and audits one refusal; the audit's own failure is reported and changes nothing. */
+  async function refused(turn: GoogleToolsTurn, sessions: readonly string[], refusal: GoogleError): Promise<void> {
+    report(`A model request carrying Google results this chat holds was refused (${refusal.reason ?? refusal.code}).`);
+    try {
+      let actor: "interactive" | "voice" = "interactive";
+      try { actor = turn.posture === "voice" ? "voice" : "interactive"; } catch { /* Unknown is interactive. */ }
+      await options.audit?.({ turnId: turn.turnId, sessionId: sessions[0] ?? null, actor }, { callId: randomUUID(), tool: RETAINED_HISTORY_TOOL,
+        operation: null, view: null, outcome: "refused", code: refusal.code, reason: refusal.reason, cause: "retained_google_data" });
+    } catch (error) { report(`A refused model request's Google audit line was not recorded (${failureName(error)}).`); }
+  }
+  return {
+    accounts: sessionId => options.accounts(sessionId),
+    async admit(turn, sessions) {
+      let refusal: GoogleError | null;
+      try {
+        const accounts = sessions.flatMap(sessionId => options.accounts(sessionId));
+        refusal = accounts.length === 0 ? null : await options.gate.retained(turn, accounts);
+      } catch { refusal = MARKER_UNAVAILABLE; }
+      if (refusal) await refused(turn, sessions, refusal);
+      return refusal;
+    },
+    holds(turn, sessions) {
+      let refusal: GoogleError | null;
+      try {
+        const accounts = sessions.flatMap(sessionId => options.accounts(sessionId));
+        refusal = accounts.length === 0 ? null : options.gate.holds(turn, accounts);
+      } catch { refusal = MARKER_UNAVAILABLE; }
+      // The request is refused now; its record follows.
+      if (refusal) void refused(turn, sessions, refusal);
+      return refusal;
+    },
+  };
+}
+
+const failureName = (error: unknown) => error instanceof Error ? error.name : typeof error;
 
 /** Settles null once `signal` aborts; never rejects. */
 function whenAborted(signal: AbortSignal): Promise<null> {
