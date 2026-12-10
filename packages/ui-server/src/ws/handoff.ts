@@ -416,11 +416,25 @@ export async function prepareHandoff(
     const runId = crypto.randomUUID();
     // The summary run is not on a turn's inference relay, so no model provider can be named for the Google results
     // the chat holds (#5547): the host's one check refuses it before its history is read, and records why.
-    const googleRefused = async () => !!host.googleHistory && !!(await host.googleHistory.admit({ turnId: runId,
-      principalId: connection.authorization.principalId, sessionId: () => msg.sourceSessionId, posture: "interactive", signal: abort.signal,
-      policy: () => null, routing: async () => "recipient_unproven" as const, tainted: () => true, trainingRecipient: () => null }, [msg.sourceSessionId]));
-    const GOOGLE_REFUSED = "This chat holds Google results, and the summary run's model provider can't be named, so the owner's "
-      + "confirmation that it does not train on their data can't apply to it. Write the handoff summary yourself; this chat is kept unchanged.";
+    const googleRefused = async () =>
+      !!host.googleHistory &&
+      !!(await host.googleHistory.admit(
+        {
+          turnId: runId,
+          principalId: connection.authorization.principalId,
+          sessionId: () => msg.sourceSessionId,
+          posture: "interactive",
+          signal: abort.signal,
+          policy: () => null,
+          routing: async () => "recipient_unproven" as const,
+          tainted: () => true,
+          trainingRecipient: () => null,
+        },
+        [msg.sourceSessionId],
+      ));
+    const GOOGLE_REFUSED =
+      "This chat holds Google results, and the summary run's model provider can't be named, so the owner's " +
+      "confirmation that it does not train on their data can't apply to it. Write the handoff summary yourself; this chat is kept unchanged.";
     if (await googleRefused()) return answer({ state: "failed", message: GOOGLE_REFUSED });
     let history: SessionHistoryMessage[];
     try {

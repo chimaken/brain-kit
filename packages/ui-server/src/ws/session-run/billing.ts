@@ -32,7 +32,8 @@ export async function resolveRunBilling(
   try {
     const providers = await registry.listAllProviders({ includeHidden: true });
     const id = profileId ?? (await registry.runProfile?.(backendId, undefined))?.id;
-    const resolved = id === undefined ? undefined : providers.find((provider) => provider.id === id);
+    const resolved =
+      id === undefined ? undefined : providers.find((provider) => provider.id === id);
     if (!resolved) return undefined;
     return {
       profileId: resolved.id,

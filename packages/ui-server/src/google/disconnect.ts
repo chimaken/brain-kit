@@ -51,33 +51,61 @@ import { GOOGLE_MANUAL_REVOKE_URL } from "@schlessera/brain-common/internal/goog
 import { parseGoogleMailbox } from "@schlessera/brain-common/internal/google-operations";
 import { resolveChat } from "../ws/chat-lifecycle.js";
 import type { ChatDeletion } from "../ws/chat-deletion.js";
-import { GOOGLE_DISCONNECT_OPERATION_PREFIX, GOOGLE_HOST_STORES, type GoogleDisconnectStore, type GoogleMarkedChat, type GoogleUnfinishedChat } from "./disconnect-store.js";
-import type { GoogleCredential, GoogleHomeDisconnect, GoogleRevocationStatus, GoogleUnavailableReason } from "./credential.js";
+import {
+  GOOGLE_DISCONNECT_OPERATION_PREFIX,
+  GOOGLE_HOST_STORES,
+  type GoogleDisconnectStore,
+  type GoogleMarkedChat,
+  type GoogleUnfinishedChat,
+} from "./disconnect-store.js";
+import type {
+  GoogleCredential,
+  GoogleHomeDisconnect,
+  GoogleRevocationStatus,
+  GoogleUnavailableReason,
+} from "./credential.js";
 import type { GoogleToolsHost } from "./host.js";
 import type { AuthMode } from "../middleware/auth.js";
 
 /** What disconnect cannot reach, in every preview and answer. */
-export const GOOGLE_DISCONNECT_UNREACHABLE = ["provider_copies", "backups", "exports", "note_history"] as const;
-type GoogleDisconnectUnreachable = typeof GOOGLE_DISCONNECT_UNREACHABLE[number];
+export const GOOGLE_DISCONNECT_UNREACHABLE = [
+  "provider_copies",
+  "backups",
+  "exports",
+  "note_history",
+] as const;
+type GoogleDisconnectUnreachable = (typeof GOOGLE_DISCONNECT_UNREACHABLE)[number];
 
 /**
  * What one purge step is given: the chats the owner keeps, and the disconnected account's address as the training
  * gate normalizes it, or null when it is unknown (an account-scoped step then empties its whole store).
  */
-interface GooglePurgeContext { keep: readonly string[]; account: string | null }
+interface GooglePurgeContext {
+  keep: readonly string[];
+  account: string | null;
+}
 /** One store's purge: `purged` only when its read-back finds nothing it selects. */
-interface GooglePurgeStep { store: string; run(context: GooglePurgeContext): Promise<"purged" | "failed"> }
+interface GooglePurgeStep {
+  store: string;
+  run(context: GooglePurgeContext): Promise<"purged" | "failed">;
+}
 
 /** The G1b host stores' steps, in order. */
 function googleHostPurgeSteps(store: Pick<GoogleDisconnectStore, "purge">): GooglePurgeStep[] {
-  return GOOGLE_HOST_STORES.map(name => ({
+  return GOOGLE_HOST_STORES.map((name) => ({
     store: name,
-    run: async ({ keep, account }) => (await store.purge(name, [...keep], account)) === 0 ? "purged" : "failed",
+    run: async ({ keep, account }) =>
+      (await store.purge(name, [...keep], account)) === 0 ? "purged" : "failed",
   }));
 }
 
 interface GoogleDisconnectPreview {
-  credential: { state: "available" | "unavailable"; reason: GoogleUnavailableReason | null; account: string | null; revocation: GoogleRevocationStatus | null };
+  credential: {
+    state: "available" | "unavailable";
+    reason: GoogleUnavailableReason | null;
+    account: string | null;
+    revocation: GoogleRevocationStatus | null;
+  };
   chats: GoogleMarkedChat[];
   /** Chats an earlier disconnect retired whose cleanup has not finished; confirm continues each. */
   unfinished: GoogleUnfinishedChat[];
@@ -144,28 +172,52 @@ interface GoogleDisconnectDeps {
 const manualStep = `Remove brain-kit's access by hand at ${GOOGLE_MANUAL_REVOKE_URL}.`;
 
 export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
-  const steps: readonly GooglePurgeStep[] = [...googleHostPurgeSteps(deps.store), ...(deps.steps ?? [])];
-  const tell = (message: string) => { try { deps.report?.(message); } catch { /* Dropped. */ } };
+  const steps: readonly GooglePurgeStep[] = [
+    ...googleHostPurgeSteps(deps.store),
+    ...(deps.steps ?? []),
+  ];
+  const tell = (message: string) => {
+    try {
+      deps.report?.(message);
+    } catch {
+      /* Dropped. */
+    }
+  };
   let running = false;
 
   return {
     async preview(): Promise<GoogleDisconnectPreview> {
       const status = await deps.credential.status();
       return {
-        credential: { state: status.state, reason: status.reason, account: status.account?.email ?? null, revocation: status.revocation ?? null },
-        chats: deps.store.marked(), unfinished: deps.store.unfinished(), purges: ["google_home", ...steps.map(step => step.store)],
+        credential: {
+          state: status.state,
+          reason: status.reason,
+          account: status.account?.email ?? null,
+          revocation: status.revocation ?? null,
+        },
+        chats: deps.store.marked(),
+        unfinished: deps.store.unfinished(),
+        purges: ["google_home", ...steps.map((step) => step.store)],
         unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
       };
     },
 
     /** Runs the owner's confirmed disconnect for `principalId`, who the caller established is the owner. */
-    async confirm(principalId: string, raw: unknown): Promise<{ ok: true; result: GoogleDisconnectResult } | { ok: false; refused: GoogleDisconnectRefusal }> {
+    async confirm(
+      principalId: string,
+      raw: unknown,
+    ): Promise<
+      { ok: true; result: GoogleDisconnectResult } | { ok: false; refused: GoogleDisconnectRefusal }
+    > {
       const parsed = z.strictObject({ reviewed: ids, keep: ids }).safeParse(raw);
       if (!parsed.success) return { ok: false, refused: "invalid" };
-      const reviewed = new Set(parsed.data.reviewed), keep = new Set(parsed.data.keep);
-      if ([...keep].some(sessionId => !reviewed.has(sessionId))) return { ok: false, refused: "invalid" };
+      const reviewed = new Set(parsed.data.reviewed),
+        keep = new Set(parsed.data.keep);
+      if ([...keep].some((sessionId) => !reviewed.has(sessionId)))
+        return { ok: false, refused: "invalid" };
       // A chat marked since the preview was never offered to keep: nothing changes until the owner reviews it.
-      if (deps.store.marked().some(chat => !reviewed.has(chat.sessionId))) return { ok: false, refused: "stale" };
+      if (deps.store.marked().some((chat) => !reviewed.has(chat.sessionId)))
+        return { ok: false, refused: "stale" };
       if (running) return { ok: false, refused: "busy" };
       running = true;
       try {
@@ -173,38 +225,70 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
         // one is cancelled and waited for, so nothing can mark a chat or refill a store behind the purge.
         const fenced = deps.tools.fence();
         // Kept in the home in the same step (#5571): a restart while the cancelled calls end, or at any later step, keeps Google closed.
-        try { deps.credential.keepDisconnect(); } catch { /* The credential's own disconnect tries again, and its answer says. */ }
+        try {
+          deps.credential.keepDisconnect();
+        } catch {
+          /* The credential's own disconnect tries again, and its answer says. */
+        }
         await fenced;
         // The earlier disconnects' unfinished deletions, read before this one starts its own.
         const unfinished = deps.store.unfinished();
         const home = await deps.credential.disconnect();
-        try { deps.tools.purge(); } catch (error) { tell(`Google disconnect could not clear the host's memory: ${String(error)}`); }
+        try {
+          deps.tools.purge();
+        } catch (error) {
+          tell(`Google disconnect could not clear the host's memory: ${String(error)}`);
+        }
         const stores: GoogleDisconnectResult["stores"] = [];
         // The account whose confirmations go, as the training gate recorded them; unknown, every confirmation goes.
         const mailbox = home.account ? parseGoogleMailbox(home.account) : null;
         const account = mailbox?.ok ? mailbox.mailbox.address : null;
         for (const step of steps) {
           let outcome: "purged" | "failed";
-          try { outcome = await step.run({ keep: [...keep], account }); } catch { outcome = "failed"; }
+          try {
+            outcome = await step.run({ keep: [...keep], account });
+          } catch {
+            outcome = "failed";
+          }
           stores.push({ store: step.store, outcome });
         }
         // Read again: a call the fence cancelled may have marked a chat the owner never reviewed. Its result was withheld,
         // so it is not deleted unreviewed; it is reported, and the next preview lists it.
         const marked = deps.store.marked();
-        const deleted: string[] = [], failed: GoogleDisconnectResult["chats"]["failed"] = [], kept: GoogleDisconnectResult["chats"]["kept"] = [];
+        const deleted: string[] = [],
+          failed: GoogleDisconnectResult["chats"]["failed"] = [],
+          kept: GoogleDisconnectResult["chats"]["kept"] = [];
         for (const chat of marked) {
-          if (keep.has(chat.sessionId)) { kept.push({ sessionId: chat.sessionId, holdsGoogleData: true }); continue; }
-          if (!reviewed.has(chat.sessionId)) { failed.push({ sessionId: chat.sessionId, reason: "unreviewed" }); continue; }
-          if (!deps.deletion) { failed.push({ sessionId: chat.sessionId, reason: "unsupported" }); continue; }
+          if (keep.has(chat.sessionId)) {
+            kept.push({ sessionId: chat.sessionId, holdsGoogleData: true });
+            continue;
+          }
+          if (!reviewed.has(chat.sessionId)) {
+            failed.push({ sessionId: chat.sessionId, reason: "unreviewed" });
+            continue;
+          }
+          if (!deps.deletion) {
+            failed.push({ sessionId: chat.sessionId, reason: "unsupported" });
+            continue;
+          }
           try {
             const resolved = resolveChat(deps.db, { sessionId: chat.sessionId });
-            if ("refused" in resolved) { failed.push({ sessionId: chat.sessionId, reason: resolved.refused }); continue; }
+            if ("refused" in resolved) {
+              failed.push({ sessionId: chat.sessionId, reason: resolved.refused });
+              continue;
+            }
             const operationId = `${GOOGLE_DISCONNECT_OPERATION_PREFIX}${randomUUID()}`;
             // Recorded as this disconnect's own before it starts (#5571), or not started: a later disconnect continues only what it recorded.
             await deps.store.started(operationId, chat.sessionId);
-            const answer = await deps.deletion.delete({ operationId, principalId, target: { sessionId: chat.sessionId },
-              expected: { backendId: resolved.backendId, generation: resolved.generation }, ...(deps.authMode ? { googleDisconnect: { authMode: deps.authMode } } : {}) });
-            if (answer.status === "refused") failed.push({ sessionId: chat.sessionId, reason: answer.reason });
+            const answer = await deps.deletion.delete({
+              operationId,
+              principalId,
+              target: { sessionId: chat.sessionId },
+              expected: { backendId: resolved.backendId, generation: resolved.generation },
+              ...(deps.authMode ? { googleDisconnect: { authMode: deps.authMode } } : {}),
+            });
+            if (answer.status === "refused")
+              failed.push({ sessionId: chat.sessionId, reason: answer.reason });
             else if (answer.receipt.status === "removed") deleted.push(chat.sessionId);
             else failed.push({ sessionId: chat.sessionId, reason: answer.receipt.status });
           } catch {
@@ -213,7 +297,10 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
         }
         // An earlier disconnect's deletion that did not finish continues under its own operation; it needs no new review.
         for (const chat of unfinished) {
-          if (!deps.deletion) { failed.push({ sessionId: chat.sessionId, reason: chat.cleanup }); continue; }
+          if (!deps.deletion) {
+            failed.push({ sessionId: chat.sessionId, reason: chat.cleanup });
+            continue;
+          }
           try {
             const receipt = await deps.deletion.resume(chat.operationId);
             if (!receipt || receipt.status === "removed") deleted.push(chat.sessionId);
@@ -223,17 +310,39 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
           }
         }
         // A disconnect that could not be kept in the home is not done: only this process keeps Google closed, until it restarts.
-        const local = (home.token === "removed" || home.token === "absent") && home.failed.length === 0 && home.intent === "kept"
-          && stores.every(store => store.outcome === "purged") && failed.length === 0;
-        const status: GoogleDisconnectResult["status"] = !local ? "partial" : home.revocation.state === "failed" ? "revocation_failed" : "complete";
-        if (status !== "complete") tell(`Google disconnect ended ${status}: the grant at Google is ${home.revocation.state}, the token file is ${home.token}, `
-          + `the disconnect is ${home.intent} in the home, ${stores.filter(store => store.outcome === "failed").length} store(s) and ${failed.length} chat(s) did not finish.`);
-        return { ok: true, result: {
-          status, account: home.account,
-          revocation: { ...home.revocation, manualStep: home.revocation.state === "failed" ? manualStep : null },
-          token: home.token, intent: home.intent, home: { removed: home.removed, failed: home.failed }, stores,
-          chats: { deleted, kept, failed }, unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
-        } };
+        const local =
+          (home.token === "removed" || home.token === "absent") &&
+          home.failed.length === 0 &&
+          home.intent === "kept" &&
+          stores.every((store) => store.outcome === "purged") &&
+          failed.length === 0;
+        const status: GoogleDisconnectResult["status"] = !local
+          ? "partial"
+          : home.revocation.state === "failed"
+            ? "revocation_failed"
+            : "complete";
+        if (status !== "complete")
+          tell(
+            `Google disconnect ended ${status}: the grant at Google is ${home.revocation.state}, the token file is ${home.token}, ` +
+              `the disconnect is ${home.intent} in the home, ${stores.filter((store) => store.outcome === "failed").length} store(s) and ${failed.length} chat(s) did not finish.`,
+          );
+        return {
+          ok: true,
+          result: {
+            status,
+            account: home.account,
+            revocation: {
+              ...home.revocation,
+              manualStep: home.revocation.state === "failed" ? manualStep : null,
+            },
+            token: home.token,
+            intent: home.intent,
+            home: { removed: home.removed, failed: home.failed },
+            stores,
+            chats: { deleted, kept, failed },
+            unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
+          },
+        };
       } finally {
         running = false;
       }

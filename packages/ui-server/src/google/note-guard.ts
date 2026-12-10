@@ -32,9 +32,21 @@
  */
 import { randomUUID } from "node:crypto";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
-import { GOOGLE_NOTE_BODY_ANSWER_SCHEMA, GOOGLE_NOTE_BODY_SCHEMA, GOOGLE_NOTE_LIMITS } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA,
+  GOOGLE_NOTE_BODY_SCHEMA,
+  GOOGLE_NOTE_LIMITS,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_NOTE_GUIDANCE, GOOGLE_NOTE_RUN_WORDS, judgeNoteWrite, notePreview, noteWords, noteWriteTexts, type NoteRecord } from "./note-rule.js";
+import {
+  GOOGLE_NOTE_GUIDANCE,
+  GOOGLE_NOTE_RUN_WORDS,
+  judgeNoteWrite,
+  notePreview,
+  noteWords,
+  noteWriteTexts,
+  type NoteRecord,
+} from "./note-rule.js";
 import type { GoogleNoteGapCause, GoogleNoteState } from "./note-prints.js";
 
 /** The turn a write belongs to, bound by the host. */
@@ -50,7 +62,10 @@ export interface GoogleNoteTurn {
 
 export interface GoogleNoteGuard {
   /** Null: the write goes on as given. A string: the refusal the model is told. Never throws. */
-  check(turn: GoogleNoteTurn, write: { toolUseId: string; toolName: string; input: unknown }): Promise<string | null>;
+  check(
+    turn: GoogleNoteTurn,
+    write: { toolUseId: string; toolName: string; input: unknown },
+  ): Promise<string | null>;
 }
 
 /** What the gate reads of a chat's record (`./note-prints.ts`). */
@@ -64,14 +79,21 @@ interface GoogleNoteStore {
 const NOTHING = "Nothing was written.";
 const UNREADABLE = `The host could not read this chat's record of its Gmail results, so it cannot tell whether this write copies a mail. ${NOTHING} Try again.`;
 /** Why the card was raised, as the refusal tells the model. */
-const COPIED = (words: number) => `This write repeats ${words} words of a mail from this chat word for word, ${GOOGLE_NOTE_RUN_WORDS} or more in a row.`;
-const UNCHECKED = (words: number) => `Brain cannot check this write of ${words} words against the mail this chat read: its record of the chat's Gmail results is incomplete.`;
+const COPIED = (words: number) =>
+  `This write repeats ${words} words of a mail from this chat word for word, ${GOOGLE_NOTE_RUN_WORDS} or more in a row.`;
+const UNCHECKED = (words: number) =>
+  `Brain cannot check this write of ${words} words against the mail this chat read: its record of the chat's Gmail results is incomplete.`;
 const REFUSED = {
-  declined: (lead: string) => `${lead} The owner chose not to write it. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
-  unanswered: (lead: string) => `${lead} Only the owner can allow that, and the card closed without an answer. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
-  voice: (lead: string) => `${lead} Only the owner can allow that, on screen, and voice cannot. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
-  unattended: (lead: string) => `${lead} Only the owner can allow that, on a card, and no screen of theirs can show one now. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
-  shell: (lead: string) => `${lead} A shell command cannot carry it; to keep the text, write the note with a file write tool, where the owner can allow it. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
+  declined: (lead: string) =>
+    `${lead} The owner chose not to write it. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
+  unanswered: (lead: string) =>
+    `${lead} Only the owner can allow that, and the card closed without an answer. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
+  voice: (lead: string) =>
+    `${lead} Only the owner can allow that, on screen, and voice cannot. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
+  unattended: (lead: string) =>
+    `${lead} Only the owner can allow that, on a card, and no screen of theirs can show one now. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
+  shell: (lead: string) =>
+    `${lead} A shell command cannot carry it; to keep the text, write the note with a file write tool, where the owner can allow it. ${NOTHING} ${GOOGLE_NOTE_GUIDANCE}`,
 };
 const GAP_WORDS: Record<GoogleNoteGapCause, string> = {
   predates_record: "the chat held Google results before the record began",
@@ -81,8 +103,16 @@ const GAP_WORDS: Record<GoogleNoteGapCause, string> = {
 
 /** A key for an input that two equal inputs share, whatever their keys' order. */
 function inputKey(value: unknown): string {
-  const sorted = (inner: unknown): unknown => Array.isArray(inner) ? inner.map(sorted)
-    : inner && typeof inner === "object" ? Object.fromEntries(Object.keys(inner).sort().map(key => [key, sorted((inner as Record<string, unknown>)[key])])) : inner;
+  const sorted = (inner: unknown): unknown =>
+    Array.isArray(inner)
+      ? inner.map(sorted)
+      : inner && typeof inner === "object"
+        ? Object.fromEntries(
+            Object.keys(inner)
+              .sort()
+              .map((key) => [key, sorted((inner as Record<string, unknown>)[key])]),
+          )
+        : inner;
   return JSON.stringify(sorted(value)) ?? "";
 }
 
@@ -92,10 +122,34 @@ export function createGoogleNoteGuard(options: {
   /** Where a failure is recorded; a failing report changes nothing. */
   report?: (message: string) => void;
 }): GoogleNoteGuard {
-  const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
-  const owner = (principalId: string) => { try { return options.principal(principalId) === "owner"; } catch { return false; } };
-  const current = (turn: GoogleNoteTurn) => { try { return turn.isCurrent() && owner(turn.principalId); } catch { return false; } };
-  const ownerSurface = (turn: GoogleNoteTurn) => { try { return turn.connectedPrincipals().some(owner); } catch { return false; } };
+  const report = (message: string) => {
+    try {
+      options.report?.(message);
+    } catch {
+      /* Dropped. */
+    }
+  };
+  const owner = (principalId: string) => {
+    try {
+      return options.principal(principalId) === "owner";
+    } catch {
+      return false;
+    }
+  };
+  const current = (turn: GoogleNoteTurn) => {
+    try {
+      return turn.isCurrent() && owner(turn.principalId);
+    } catch {
+      return false;
+    }
+  };
+  const ownerSurface = (turn: GoogleNoteTurn) => {
+    try {
+      return turn.connectedPrincipals().some(owner);
+    } catch {
+      return false;
+    }
+  };
   /** Per turn, each call the owner allowed and the exact input they allowed it for (review F2). */
   const consents = new WeakMap<GoogleNoteTurn, Map<string, string>>();
   /** Chats whose unknown coverage this host has logged: once per chat. */
@@ -105,18 +159,32 @@ export function createGoogleNoteGuard(options: {
   async function gap(chat: string, cause: GoogleNoteGapCause, recorded: boolean): Promise<void> {
     if (!logged.has(chat)) {
       logged.add(chat);
-      report(`The Google note rule cannot check writes in chat ${chat} against its mail: ${GAP_WORDS[cause]}. Every write of ${GOOGLE_NOTE_RUN_WORDS} words or more there asks the owner.`);
+      report(
+        `The Google note rule cannot check writes in chat ${chat} against its mail: ${GAP_WORDS[cause]}. Every write of ${GOOGLE_NOTE_RUN_WORDS} words or more there asks the owner.`,
+      );
     }
     if (recorded) return;
-    try { await options.store.markGap(chat, cause); }
-    catch (error) { report(`The Google note rule could not record chat ${chat}'s unknown coverage (${error instanceof Error ? error.name : typeof error}); the next write records it again.`); }
+    try {
+      await options.store.markGap(chat, cause);
+    } catch (error) {
+      report(
+        `The Google note rule could not record chat ${chat}'s unknown coverage (${error instanceof Error ? error.name : typeof error}); the next write records it again.`,
+      );
+    }
   }
 
-  async function check(turn: GoogleNoteTurn, write: { toolUseId: string; toolName: string; input: unknown }): Promise<string | null> {
+  async function check(
+    turn: GoogleNoteTurn,
+    write: { toolUseId: string; toolName: string; input: unknown },
+  ): Promise<string | null> {
     const what = noteWriteTexts(write.toolName, write.input);
     if (!what || what.texts.length === 0) return null;
     let chat: string | null;
-    try { chat = turn.sessionId(); } catch { chat = null; }
+    try {
+      chat = turn.sessionId();
+    } catch {
+      chat = null;
+    }
     // A turn with no chat yet has had no result to copy.
     if (!chat) return null;
     let state: GoogleNoteState, record: NoteRecord & { malformed: boolean };
@@ -126,47 +194,86 @@ export function createGoogleNoteGuard(options: {
       if (!state.gap && !state.content && (state.covered || !state.marked)) return null;
       record = options.store.load(chat);
     } catch (error) {
-      report(`The Google note rule could not read chat ${chat}'s record (${error instanceof Error ? error.name : typeof error}); the write was refused.`);
+      report(
+        `The Google note rule could not read chat ${chat}'s record (${error instanceof Error ? error.name : typeof error}); the write was refused.`,
+      );
       return UNREADABLE;
     }
     // Unknown coverage is never "no mail" (review F4).
-    const unknown: GoogleNoteGapCause | null = state.gap ?? (state.marked && !state.covered ? "record_missing" : record.malformed ? "record_malformed" : null);
+    const unknown: GoogleNoteGapCause | null =
+      state.gap ??
+      (state.marked && !state.covered
+        ? "record_missing"
+        : record.malformed
+          ? "record_malformed"
+          : null);
     if (unknown) await gap(chat, unknown, state.gap !== null);
     const verdict = judgeNoteWrite(what.texts, record);
     if (verdict.kind === "refuse") return verdict.message;
-    const added = noteWords(what.parts.map(part => part.text).join("\n")).length;
-    const ask = verdict.kind === "copy" ? { check: "copy" as const, words: verdict.words, lead: COPIED(verdict.words) }
-      : unknown && added >= GOOGLE_NOTE_RUN_WORDS ? { check: "unverified" as const, words: added, lead: UNCHECKED(added) } : null;
+    const added = noteWords(what.parts.map((part) => part.text).join("\n")).length;
+    const ask =
+      verdict.kind === "copy"
+        ? { check: "copy" as const, words: verdict.words, lead: COPIED(verdict.words) }
+        : unknown && added >= GOOGLE_NOTE_RUN_WORDS
+          ? { check: "unverified" as const, words: added, lead: UNCHECKED(added) }
+          : null;
     if (!ask) return null;
     if (!what.card) return REFUSED.shell(ask.lead);
     // Voice never grants, and a card nobody can see would only wait.
     if (turn.posture !== "interactive") return REFUSED.voice(ask.lead);
-    if (!turn.requestPermission || !current(turn) || !ownerSurface(turn)) return REFUSED.unattended(ask.lead);
+    if (!turn.requestPermission || !current(turn) || !ownerSurface(turn))
+      return REFUSED.unattended(ask.lead);
     // The same call, asked again with the input the owner allowed: that consent answers it.
     const key = inputKey(write.input);
     if (consents.get(turn)?.get(write.toolUseId) === key) return null;
     const path = what.path && what.path.length <= GOOGLE_NOTE_LIMITS.pathChars ? what.path : null;
     let decision: PermissionDecision | null;
     try {
-      decision = await turn.requestPermission({ kind: "google", toolUseId: `google-note-${randomUUID()}`, sourceToolUseId: write.toolUseId,
-        toolName: write.toolName, input: GOOGLE_NOTE_BODY_SCHEMA.parse({ request: "note_body", check: ask.check, path, words: ask.words, ...notePreview(what) }),
-        description: ask.check === "copy" ? "Write a whole mail into your brain?" : "Write this into your brain unchecked?" });
-    } catch { decision = null; }
+      decision = await turn.requestPermission({
+        kind: "google",
+        toolUseId: `google-note-${randomUUID()}`,
+        sourceToolUseId: write.toolUseId,
+        toolName: write.toolName,
+        input: GOOGLE_NOTE_BODY_SCHEMA.parse({
+          request: "note_body",
+          check: ask.check,
+          path,
+          words: ask.words,
+          ...notePreview(what),
+        }),
+        description:
+          ask.check === "copy"
+            ? "Write a whole mail into your brain?"
+            : "Write this into your brain unchecked?",
+      });
+    } catch {
+      decision = null;
+    }
     if (!decision) return REFUSED.unanswered(ask.lead);
-    if (decision.behavior === "deny") return decision.userDenied ? REFUSED.declined(ask.lead) : REFUSED.unanswered(ask.lead);
+    if (decision.behavior === "deny")
+      return decision.userDenied ? REFUSED.declined(ask.lead) : REFUSED.unanswered(ask.lead);
     // Only the card's one value, once, from the owner who still holds the turn.
-    if (!GOOGLE_NOTE_BODY_ANSWER_SCHEMA.safeParse(decision.updatedInput).success || decision.forSession || decision.always || !current(turn)) return REFUSED.unanswered(ask.lead);
+    if (
+      !GOOGLE_NOTE_BODY_ANSWER_SCHEMA.safeParse(decision.updatedInput).success ||
+      decision.forSession ||
+      decision.always ||
+      !current(turn)
+    )
+      return REFUSED.unanswered(ask.lead);
     let allowed = consents.get(turn);
-    if (!allowed) consents.set(turn, allowed = new Map());
+    if (!allowed) consents.set(turn, (allowed = new Map()));
     allowed.set(write.toolUseId, key);
     return null;
   }
 
   return {
     async check(turn, write) {
-      try { return await check(turn, write); }
-      catch (error) {
-        report(`The Google note rule failed unexpectedly (${error instanceof Error ? error.name : typeof error}); the write was refused.`);
+      try {
+        return await check(turn, write);
+      } catch (error) {
+        report(
+          `The Google note rule failed unexpectedly (${error instanceof Error ? error.name : typeof error}); the write was refused.`,
+        );
         return UNREADABLE;
       }
     },

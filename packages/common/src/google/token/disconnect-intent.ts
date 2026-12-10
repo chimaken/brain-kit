@@ -22,7 +22,18 @@
  *   is (`./revocation.ts`).
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  fsyncSync,
+  openSync,
+  readSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
 
 export const GOOGLE_DISCONNECT_FILE = "disconnect.json";
@@ -40,8 +51,8 @@ const CAUSES = ["revocation_failed", "token_not_removed"] as const;
 export interface GoogleDisconnectIntent {
   /** The connection marker the disconnect closed, or null when it could not be read. */
   connection: string | null;
-  phase: typeof PHASES[number];
-  cause: typeof CAUSES[number] | null;
+  phase: (typeof PHASES)[number];
+  cause: (typeof CAUSES)[number] | null;
   at: string;
 }
 export type GoogleDisconnectIntentRead =
@@ -55,7 +66,10 @@ export function readGoogleDisconnectIntent(home: string): GoogleDisconnectIntent
   let fd: number | undefined;
   let text: string;
   try {
-    fd = openSync(join(home, GOOGLE_DISCONNECT_FILE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC);
+    fd = openSync(
+      join(home, GOOGLE_DISCONNECT_FILE),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC,
+    );
     const stats = fstatSync(fd);
     if (!stats.isFile() || stats.size > MAX_BYTES) return { state: "unknown" };
     const bytes = Buffer.alloc(MAX_BYTES + 1);
@@ -68,32 +82,71 @@ export function readGoogleDisconnectIntent(home: string): GoogleDisconnectIntent
     if (size > MAX_BYTES) return { state: "unknown" };
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { state: "none" } : { state: "unknown" };
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { state: "none" }
+      : { state: "unknown" };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
   let value: unknown;
-  try { value = JSON.parse(text); } catch { return { state: "unknown" }; }
-  const shape = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-  if (!shape || shape.kind !== KIND || Object.keys(shape).length !== 5
-    || !(shape.connection === null || (typeof shape.connection === "string" && /^[a-f0-9]{32}$/.test(shape.connection)))
-    || !(PHASES as readonly unknown[]).includes(shape.phase) || !(shape.cause === null || (CAUSES as readonly unknown[]).includes(shape.cause))
-    || typeof shape.at !== "string" || Number.isNaN(Date.parse(shape.at))) return { state: "unknown" };
-  return { state: "kept", intent: { connection: shape.connection as string | null, phase: shape.phase as GoogleDisconnectIntent["phase"],
-    cause: shape.cause as GoogleDisconnectIntent["cause"], at: shape.at } };
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { state: "unknown" };
+  }
+  const shape =
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  if (
+    !shape ||
+    shape.kind !== KIND ||
+    Object.keys(shape).length !== 5 ||
+    !(
+      shape.connection === null ||
+      (typeof shape.connection === "string" && /^[a-f0-9]{32}$/.test(shape.connection))
+    ) ||
+    !(PHASES as readonly unknown[]).includes(shape.phase) ||
+    !(shape.cause === null || (CAUSES as readonly unknown[]).includes(shape.cause)) ||
+    typeof shape.at !== "string" ||
+    Number.isNaN(Date.parse(shape.at))
+  )
+    return { state: "unknown" };
+  return {
+    state: "kept",
+    intent: {
+      connection: shape.connection as string | null,
+      phase: shape.phase as GoogleDisconnectIntent["phase"],
+      cause: shape.cause as GoogleDisconnectIntent["cause"],
+      at: shape.at,
+    },
+  };
 }
 
 /** Keeps the owner's disconnect in `home`, at `at`. Atomic, mode 0600. Throws when it cannot. */
-export function writeGoogleDisconnectIntent(home: string, intent: Omit<GoogleDisconnectIntent, "at">, at: Date): void {
-  if (!(intent.connection === null || /^[a-f0-9]{32}$/.test(intent.connection))) throw new Error("The connection marker is not one connect writes.");
-  const bytes = Buffer.from(`${JSON.stringify({ kind: KIND, connection: intent.connection, phase: intent.phase, cause: intent.cause, at: at.toISOString() })}\n`, "utf8");
+export function writeGoogleDisconnectIntent(
+  home: string,
+  intent: Omit<GoogleDisconnectIntent, "at">,
+  at: Date,
+): void {
+  if (!(intent.connection === null || /^[a-f0-9]{32}$/.test(intent.connection)))
+    throw new Error("The connection marker is not one connect writes.");
+  const bytes = Buffer.from(
+    `${JSON.stringify({ kind: KIND, connection: intent.connection, phase: intent.phase, cause: intent.cause, at: at.toISOString() })}\n`,
+    "utf8",
+  );
   const temporary = join(home, `.disconnect-${randomBytes(12).toString("hex")}.tmp`);
-  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC, 0o600);
+  const fd = openSync(
+    temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC,
+    0o600,
+  );
   let placed = false;
   try {
     try {
       fchmodSync(fd, 0o600);
-      for (let written = 0; written < bytes.length;) written += writeSync(fd, bytes, written, bytes.length - written);
+      for (let written = 0; written < bytes.length;)
+        written += writeSync(fd, bytes, written, bytes.length - written);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -101,17 +154,31 @@ export function writeGoogleDisconnectIntent(home: string, intent: Omit<GoogleDis
     renameSync(temporary, join(home, GOOGLE_DISCONNECT_FILE));
     placed = true;
   } finally {
-    if (!placed) try { unlinkSync(temporary); } catch { /* never created or already gone */ }
+    if (!placed)
+      try {
+        unlinkSync(temporary);
+      } catch {
+        /* never created or already gone */
+      }
   }
   // The record is in place: make the rename durable where the directory allows it.
   try {
     const directory = openSync(home, constants.O_RDONLY | constants.O_DIRECTORY | O_CLOEXEC);
-    try { fsyncSync(directory); } finally { closeSync(directory); }
-  } catch { /* best effort: the record is already in place */ }
+    try {
+      fsyncSync(directory);
+    } finally {
+      closeSync(directory);
+    }
+  } catch {
+    /* best effort: the record is already in place */
+  }
 }
 
 /** Removes the kept disconnect; nothing there is fine. Connect's alone to call. Throws when it cannot. */
 export function removeGoogleDisconnectIntent(home: string): void {
-  try { unlinkSync(join(home, GOOGLE_DISCONNECT_FILE)); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  try {
+    unlinkSync(join(home, GOOGLE_DISCONNECT_FILE));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 }

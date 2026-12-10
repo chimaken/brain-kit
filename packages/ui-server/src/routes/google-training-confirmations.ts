@@ -23,17 +23,24 @@ export function createGoogleTrainingConfirmationRoutes(deps: {
     c.header("Cache-Control", "private, no-store");
     const principal = c.get("principal");
     if (!principal) return c.json({ error: "Authentication required." }, 401);
-    if (!deps.authorized(principal.id)) return c.json({ error: "Google training confirmations require owner access." }, 403);
+    if (!deps.authorized(principal.id))
+      return c.json({ error: "Google training confirmations require owner access." }, 403);
     await next();
   });
-  routes.onError((_error, c) => c.json({ error: "Google training confirmations are temporarily unavailable." }, 503));
-  routes.get(path, c => c.json({ confirmations: deps.store.list(deps.brainId) }));
-  routes.post(`${path}/withdraw`, requireJson(), async c => {
-    const raw = await readJsonBody(c).catch(() => null); if (raw instanceof Response) return raw;
-    const body = z.strictObject({ id: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.idChars) }).safeParse(raw);
+  routes.onError((_error, c) =>
+    c.json({ error: "Google training confirmations are temporarily unavailable." }, 503),
+  );
+  routes.get(path, (c) => c.json({ confirmations: deps.store.list(deps.brainId) }));
+  routes.post(`${path}/withdraw`, requireJson(), async (c) => {
+    const raw = await readJsonBody(c).catch(() => null);
+    if (raw instanceof Response) return raw;
+    const body = z
+      .strictObject({ id: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.idChars) })
+      .safeParse(raw);
     if (!body.success) return c.json({ error: "Expected { id }." }, 400);
     // Authority is read again after the body: a principal revoked meanwhile withdraws nothing.
-    if (!deps.authorized(c.get("principal")!.id)) return c.json({ error: "Google training confirmations require owner access." }, 403);
+    if (!deps.authorized(c.get("principal")!.id))
+      return c.json({ error: "Google training confirmations require owner access." }, 403);
     return c.json({ withdrawn: await deps.store.withdraw(deps.brainId, body.data.id) });
   });
   return routes;

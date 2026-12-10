@@ -64,9 +64,20 @@
  * changes: the check admits or refuses the request, it never rewrites it.
  */
 import { randomUUID } from "node:crypto";
-import { parseGoogleMailbox, type GoogleError, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_TRAINING_ANSWER_SCHEMA, GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA, GOOGLE_TRAINING_VOICE_PROVIDERS, GOOGLE_TRAINING_WARNING_SCHEMA, googleTrainingRecipientKey,
-  type GmailReadToolName, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  parseGoogleMailbox,
+  type GoogleError,
+  type GooglePrincipalKind,
+} from "@schlessera/brain-common/internal/google-operations";
+import {
+  GOOGLE_TRAINING_ANSWER_SCHEMA,
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA,
+  GOOGLE_TRAINING_VOICE_PROVIDERS,
+  GOOGLE_TRAINING_WARNING_SCHEMA,
+  googleTrainingRecipientKey,
+  type GmailReadToolName,
+  type GoogleTrainingModelRecipient,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleCallAudit, GoogleToolsTurn } from "./host.js";
 import type { GoogleTrainingConfirmations } from "./training-confirmations.js";
 
@@ -93,7 +104,11 @@ export type GoogleTrainingCause = "credential_unclassified" | "retained_google_d
 
 export interface GoogleTrainingGate {
   /** Never throws. */
-  admit(turn: GoogleToolsTurn, account: string, tool: GmailReadToolName): Promise<GoogleTrainingAdmission>;
+  admit(
+    turn: GoogleToolsTurn,
+    account: string,
+    tool: GmailReadToolName,
+  ): Promise<GoogleTrainingAdmission>;
   /**
    * Before a turn's inference (#5547): whether the turn's recipient may receive the Google results its chat already
    * holds, from each of `accounts` (the chat's marker). Null admits; otherwise the refusal, decided as a call's would be:
@@ -109,60 +124,111 @@ export interface GoogleTrainingGate {
 }
 
 /** The recipient a call is admitted for, with the generation it was named under. */
-interface Admitted { recipient: GoogleTrainingModelRecipient; key: string; generation: number }
+interface Admitted {
+  recipient: GoogleTrainingModelRecipient;
+  key: string;
+  generation: number;
+}
 
 /** The model-facing name of a recipient: its origin, backend and billing, never a label someone chose. */
 function named(recipient: GoogleTrainingModelRecipient): string {
   return `the model provider at ${recipient.origin} (${recipient.backend}, ${recipient.billing === "unknown" ? "billing unknown" : recipient.billing})`;
 }
 
-const RECIPIENT_UNKNOWN: GoogleError = { code: "policy_denied", reason: "training_recipient_unknown",
-  message: "The host could not establish which model provider this turn sends to, so no Google result may reach it. Nothing was sent to Google." };
-const RECIPIENT_CHANGED: GoogleError = { code: "policy_denied", reason: "training_recipient_unknown",
-  message: "The model provider this turn sends to changed while this call waited, so the host cannot say which provider a Google result would reach. Nothing was recorded or sent to Google." };
-const RECIPIENT_CHANGED_WITHHELD: GoogleError = { code: "policy_denied", reason: "training_recipient_unknown",
-  message: "The model provider this turn sends to changed while Google answered, so the host cannot say which provider the result would reach. The result was withheld." };
+const RECIPIENT_UNKNOWN: GoogleError = {
+  code: "policy_denied",
+  reason: "training_recipient_unknown",
+  message:
+    "The host could not establish which model provider this turn sends to, so no Google result may reach it. Nothing was sent to Google.",
+};
+const RECIPIENT_CHANGED: GoogleError = {
+  code: "policy_denied",
+  reason: "training_recipient_unknown",
+  message:
+    "The model provider this turn sends to changed while this call waited, so the host cannot say which provider a Google result would reach. Nothing was recorded or sent to Google.",
+};
+const RECIPIENT_CHANGED_WITHHELD: GoogleError = {
+  code: "policy_denied",
+  reason: "training_recipient_unknown",
+  message:
+    "The model provider this turn sends to changed while Google answered, so the host cannot say which provider the result would reach. The result was withheld.",
+};
 /** Why an open warning was withdrawn, shown where the card was. */
-const WITHDRAWN_CHANGED = "The model provider this turn sends to changed, so this warning no longer applies. Nothing was sent to Google.";
-const RECORD_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "training_record_unavailable",
-  message: "The host could not read or record the owner's confirmation that this model provider does not train on their data, so nothing was sent to Google. The next call checks again." };
-const unconfirmed = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_unconfirmed",
-  message: `Google results reach ${named(recipient)} only after the owner confirms on screen that it does not train on their data, and there is no such confirmation for this Google account. Nothing was sent to Google. Ask for this in a typed conversation, where Brain shows the owner that warning.` });
+const WITHDRAWN_CHANGED =
+  "The model provider this turn sends to changed, so this warning no longer applies. Nothing was sent to Google.";
+const RECORD_UNAVAILABLE: GoogleError = {
+  code: "unavailable",
+  reason: "training_record_unavailable",
+  message:
+    "The host could not read or record the owner's confirmation that this model provider does not train on their data, so nothing was sent to Google. The next call checks again.",
+};
+const unconfirmed = (recipient: GoogleTrainingModelRecipient): GoogleError => ({
+  code: "policy_denied",
+  reason: "training_unconfirmed",
+  message: `Google results reach ${named(recipient)} only after the owner confirms on screen that it does not train on their data, and there is no such confirmation for this Google account. Nothing was sent to Google. Ask for this in a typed conversation, where Brain shows the owner that warning.`,
+});
 /**
  * A Proceed recorded cleanly, for a recipient that stood, while the turn ended or lost the owner's authority (#5573
  * review F6): the confirmation is the owner's and stays, and this call is stopped.
  */
-const recordedButStopped = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_unconfirmed",
-  message: `The owner's confirmation that it does not train on their data was recorded for ${named(recipient)} and this Google account, but this call was stopped because the turn ended or no longer holds the owner's authority. Nothing was sent to Google. The next call uses it.` });
+const recordedButStopped = (recipient: GoogleTrainingModelRecipient): GoogleError => ({
+  code: "policy_denied",
+  reason: "training_unconfirmed",
+  message: `The owner's confirmation that it does not train on their data was recorded for ${named(recipient)} and this Google account, but this call was stopped because the turn ended or no longer holds the owner's authority. Nothing was sent to Google. The next call uses it.`,
+});
 /** A Proceed recorded while its recipient went stale, whose removal failed with its row read back as still there (#5573). */
-const recordedForChanged = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_recipient_unknown",
-  message: `The model provider this turn sends to changed while the owner's confirmation was recorded. The confirmation was recorded for ${named(recipient)}, the provider the warning named, and stays recorded: the host could not remove it. It covers only that provider. Nothing was sent to Google.` });
+const recordedForChanged = (recipient: GoogleTrainingModelRecipient): GoogleError => ({
+  code: "policy_denied",
+  reason: "training_recipient_unknown",
+  message: `The model provider this turn sends to changed while the owner's confirmation was recorded. The confirmation was recorded for ${named(recipient)}, the provider the warning named, and stays recorded: the host could not remove it. It covers only that provider. Nothing was sent to Google.`,
+});
 /**
  * A Proceed recorded while its recipient went stale, whose removal threw and whose row could not be read back (#5573
  * review F7): the removal may have committed or not, so the refusal says it may remain.
  */
-const removalUnknown = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_recipient_unknown",
-  message: `The model provider this turn sends to changed while the owner's confirmation was recorded, and the host could not confirm that it was removed. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. Nothing was sent to Google.` });
+const removalUnknown = (recipient: GoogleTrainingModelRecipient): GoogleError => ({
+  code: "policy_denied",
+  reason: "training_recipient_unknown",
+  message: `The model provider this turn sends to changed while the owner's confirmation was recorded, and the host could not confirm that it was removed. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. Nothing was sent to Google.`,
+});
 /**
  * A Proceed whose write or read-back failed, so it may have committed, and whose removal threw, so it may or may not
  * have committed either (#5573 review F1, F7): the refusal says it may remain, for the recipient the warning named.
  */
-const mayRemain = (recipient: GoogleTrainingModelRecipient, changed: boolean): GoogleError => changed
-  ? { code: "policy_denied", reason: "training_recipient_unknown",
-    message: `The model provider this turn sends to changed while the owner's confirmation was being recorded, and the host could confirm neither the record nor its removal. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. Nothing was sent to Google.` }
-  : { code: "unavailable", reason: "training_record_unavailable",
-    message: `The host could confirm neither that the owner's confirmation was recorded nor that it was removed, so nothing was sent to Google. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. The next call checks again.` };
+const mayRemain = (recipient: GoogleTrainingModelRecipient, changed: boolean): GoogleError =>
+  changed
+    ? {
+        code: "policy_denied",
+        reason: "training_recipient_unknown",
+        message: `The model provider this turn sends to changed while the owner's confirmation was being recorded, and the host could confirm neither the record nor its removal. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. Nothing was sent to Google.`,
+      }
+    : {
+        code: "unavailable",
+        reason: "training_record_unavailable",
+        message: `The host could confirm neither that the owner's confirmation was recorded nor that it was removed, so nothing was sent to Google. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. The next call checks again.`,
+      };
 /**
  * The turn's relay sends a credential with no billing class, such as a login and a key together (#5573 review
  * F3): the turn runs, and no Google result may reach it.
  */
-const RECIPIENT_UNCLASSIFIED: GoogleError = { code: "policy_denied", reason: "training_recipient_unknown",
-  message: "The credential this turn sends its model provider has no single billing class (it carries a login and a key together, or no credential the host recognises), so the host cannot tell which recipient a Google result would reach. Nothing was sent to Google. The owner can configure one credential for this provider." };
-const declined = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "approval_declined", reason: "training_declined",
-  message: `The owner chose not to send Google results to ${named(recipient)}. Nothing was sent to Google.` });
+const RECIPIENT_UNCLASSIFIED: GoogleError = {
+  code: "policy_denied",
+  reason: "training_recipient_unknown",
+  message:
+    "The credential this turn sends its model provider has no single billing class (it carries a login and a key together, or no credential the host recognises), so the host cannot tell which recipient a Google result would reach. Nothing was sent to Google. The owner can configure one credential for this provider.",
+};
+const declined = (recipient: GoogleTrainingModelRecipient): GoogleError => ({
+  code: "approval_declined",
+  reason: "training_declined",
+  message: `The owner chose not to send Google results to ${named(recipient)}. Nothing was sent to Google.`,
+});
 /** The chat holds Google results from an account the host did not record (#5547): no confirmation can name it. */
-const UNRECORDED_ACCOUNT: GoogleError = { code: "policy_denied", reason: "training_unconfirmed",
-  message: "This chat holds Google results from an account the host did not record, so no owner's confirmation can cover them and no model provider may receive them. Nothing was sent." };
+const UNRECORDED_ACCOUNT: GoogleError = {
+  code: "policy_denied",
+  reason: "training_unconfirmed",
+  message:
+    "This chat holds Google results from an account the host did not record, so no owner's confirmation can cover them and no model provider may receive them. Nothing was sent.",
+};
 /** The tool name of a warning raised before a turn's inference, which no tool call caused, and of its audit line (#5547). */
 const RETAINED_HISTORY_TOOL = "google_retained_history";
 
@@ -174,18 +240,36 @@ export function createGoogleTrainingGate(options: {
   /** Where a store failure is recorded; a failing report changes nothing. */
   report?: (message: string) => void;
 }): GoogleTrainingGate {
-  const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
-  const failure = (error: unknown) => error instanceof Error ? error.name : typeof error;
+  const report = (message: string) => {
+    try {
+      options.report?.(message);
+    } catch {
+      /* Dropped. */
+    }
+  };
+  const failure = (error: unknown) => (error instanceof Error ? error.name : typeof error);
   // One card at a time per recipient and account: a later call waits for the earlier one, then reads again.
   const queues = new Map<string, Promise<unknown>>();
   const current = (turn: GoogleToolsTurn): boolean => {
-    try { return !turn.signal?.aborted && turn.isCurrent?.() === true && options.principal(turn.principalId) === "owner"; }
-    catch { return false; }
+    try {
+      return (
+        !turn.signal?.aborted &&
+        turn.isCurrent?.() === true &&
+        options.principal(turn.principalId) === "owner"
+      );
+    } catch {
+      return false;
+    }
   };
   // An owner's client is connected to show the card now; otherwise it would only wait for a reconnect.
   const ownerSurface = (turn: GoogleToolsTurn): boolean => {
-    try { return (turn.connectedPrincipals?.() ?? []).some(principalId => options.principal(principalId) === "owner"); }
-    catch { return false; }
+    try {
+      return (turn.connectedPrincipals?.() ?? []).some(
+        (principalId) => options.principal(principalId) === "owner",
+      );
+    } catch {
+      return false;
+    }
   };
 
   /** The recipient the turn names now, with its generation; null when it names none. The generation is read first, so a change in between lapses the admission. */
@@ -196,12 +280,17 @@ export function createGoogleTrainingGate(options: {
       if (!raw || typeof generation !== "number") return null;
       const recipient = GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA.parse(raw);
       return { recipient, key: googleTrainingRecipientKey(recipient), generation };
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   };
   /** Whether the turn names no recipient because its relay's credential has no billing class (#5573 review F3). */
   const unclassified = (turn: GoogleToolsTurn): boolean => {
-    try { return turn.trainingRecipientUnclassified?.() === true; }
-    catch { return false; }
+    try {
+      return turn.trainingRecipientUnclassified?.() === true;
+    } catch {
+      return false;
+    }
   };
   /** Whether the recipient a call was admitted for still stands: the same generation, naming the same recipient. */
   const stands = (turn: GoogleToolsTurn, admitted: Admitted): boolean => {
@@ -209,15 +298,32 @@ export function createGoogleTrainingGate(options: {
     return now !== null && now.generation === admitted.generation && now.key === admitted.key;
   };
 
-  async function decide(turn: GoogleToolsTurn, admitted: Admitted, account: string, toolName: () => string): Promise<GoogleError | null> {
+  async function decide(
+    turn: GoogleToolsTurn,
+    admitted: Admitted,
+    account: string,
+    toolName: () => string,
+  ): Promise<GoogleError | null> {
     const { recipient } = admitted;
     // A call that waited for a sibling's warning is decided for the recipient it was admitted for, or not at all.
     if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
     const confirmed = () => options.store.find(options.brainId, recipient, account) !== null;
-    try { if (confirmed()) return null; }
-    catch (error) { report(`Google training confirmations could not be read (${failure(error)}); the call was refused.`); return RECORD_UNAVAILABLE; }
+    try {
+      if (confirmed()) return null;
+    } catch (error) {
+      report(
+        `Google training confirmations could not be read (${failure(error)}); the call was refused.`,
+      );
+      return RECORD_UNAVAILABLE;
+    }
     // Voice never shows the warning and never grants it, and nor does a turn no owner can see now.
-    if (turn.posture !== "interactive" || !turn.requestPermission || !current(turn) || !ownerSurface(turn)) return unconfirmed(recipient);
+    if (
+      turn.posture !== "interactive" ||
+      !turn.requestPermission ||
+      !current(turn) ||
+      !ownerSurface(turn)
+    )
+      return unconfirmed(recipient);
     const input = GOOGLE_TRAINING_WARNING_SCHEMA.parse({ request: "training", recipient, account });
     // The warning holds only while its recipient stands (#5550): it is withdrawn when that stops, and first
     // delivered only while an owner's client can see it. Once delivered, a disconnect leaves it pending (#5573).
@@ -226,32 +332,67 @@ export function createGoogleTrainingGate(options: {
       if (!withdraw.signal.aborted && !stands(turn, admitted)) withdraw.abort(WITHDRAWN_CHANGED);
     };
     let unwatch: (() => void) | undefined;
-    try { unwatch = turn.watch?.(holds); } catch { unwatch = undefined; }
+    try {
+      unwatch = turn.watch?.(holds);
+    } catch {
+      unwatch = undefined;
+    }
     holds();
     let decision: Awaited<ReturnType<NonNullable<GoogleToolsTurn["requestPermission"]>>> | null;
     try {
-      const asked = turn.requestPermission({ kind: "google", toolUseId: `google-training-${randomUUID()}`,
+      const asked = turn.requestPermission({
+        kind: "google",
+        toolUseId: `google-training-${randomUUID()}`,
         ...(turn.sourceToolUseId ? { sourceToolUseId: turn.sourceToolUseId } : {}),
-        toolName: toolName(), input, description: "Send Google results to this model provider?",
-        withdrawal: { signal: withdraw.signal, deliverable: () => stands(turn, admitted) && ownerSurface(turn) } });
+        toolName: toolName(),
+        input,
+        description: "Send Google results to this model provider?",
+        withdrawal: {
+          signal: withdraw.signal,
+          deliverable: () => stands(turn, admitted) && ownerSurface(turn),
+        },
+      });
       // A withdrawn warning answers the call at once, whatever the card's own settlement does.
       decision = await Promise.race([asked, whenAborted(withdraw.signal)]);
-    } catch { decision = null; }
-    finally { try { unwatch?.(); } catch { /* Released with the turn. */ } }
+    } catch {
+      decision = null;
+    } finally {
+      try {
+        unwatch?.();
+      } catch {
+        /* Released with the turn. */
+      }
+    }
     // The recipient changed while the warning was open: nothing is recorded, whatever the answer.
     if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
     if (!decision) return unconfirmed(recipient);
-    if (decision.behavior === "deny") return decision.userDenied ? declined(recipient) : unconfirmed(recipient);
+    if (decision.behavior === "deny")
+      return decision.userDenied ? declined(recipient) : unconfirmed(recipient);
     // Only Proceed, from the owner who still holds the turn, records anything.
-    if (!GOOGLE_TRAINING_ANSWER_SCHEMA.safeParse(decision.updatedInput).success || decision.forSession || decision.always || !current(turn)) return unconfirmed(recipient);
+    if (
+      !GOOGLE_TRAINING_ANSWER_SCHEMA.safeParse(decision.updatedInput).success ||
+      decision.forSession ||
+      decision.always ||
+      !current(turn)
+    )
+      return unconfirmed(recipient);
     const id = randomUUID();
     let failed = false;
     try {
-      await options.store.confirm({ id, brainId: options.brainId, recipient, account, principalId: turn.principalId, at: options.now() });
+      await options.store.confirm({
+        id,
+        brainId: options.brainId,
+        recipient,
+        account,
+        principalId: turn.principalId,
+        at: options.now(),
+      });
       // The record is read back: a write whose reply said nothing proves nothing.
       if (!confirmed()) throw new Error("The confirmation was not found after it was recorded.");
     } catch (error) {
-      report(`An accepted Google training warning could not be recorded (${failure(error)}); nothing was sent.`);
+      report(
+        `An accepted Google training warning could not be recorded (${failure(error)}); nothing was sent.`,
+      );
       failed = true;
     }
     const stale = !stands(turn, admitted);
@@ -261,15 +402,27 @@ export function createGoogleTrainingGate(options: {
     // one whose recipient went stale while it was written must not stay. Only this attempt's row goes, so the
     // refusal can say nothing stays recorded; one whose removal failed is named as recorded only when it reads
     // back as still there, and as possibly recorded when that, or the write itself, cannot be known.
-    try { await options.store.withdraw(options.brainId, id); }
-    catch (error) {
-      report(`A Google training confirmation ${failed ? "whose recording failed" : "recorded while its recipient changed"} could not be removed (${failure(error)}).`);
+    try {
+      await options.store.withdraw(options.brainId, id);
+    } catch (error) {
+      report(
+        `A Google training confirmation ${failed ? "whose recording failed" : "recorded while its recipient changed"} could not be removed (${failure(error)}).`,
+      );
       if (failed) return mayRemain(recipient, stale);
       // A removal that threw may still have committed (#5573 review F7): the row is read back, by this attempt's id.
       let remains: boolean | null = null;
-      try { remains = options.store.find(options.brainId, recipient, account)?.id === id; }
-      catch (readBack) { report(`A Google training confirmation whose removal failed could not be read back (${failure(readBack)}).`); }
-      return remains === null ? removalUnknown(recipient) : remains ? recordedForChanged(recipient) : RECIPIENT_CHANGED;
+      try {
+        remains = options.store.find(options.brainId, recipient, account)?.id === id;
+      } catch (readBack) {
+        report(
+          `A Google training confirmation whose removal failed could not be read back (${failure(readBack)}).`,
+        );
+      }
+      return remains === null
+        ? removalUnknown(recipient)
+        : remains
+          ? recordedForChanged(recipient)
+          : RECIPIENT_CHANGED;
     }
     return stale ? RECIPIENT_CHANGED : RECORD_UNAVAILABLE;
   }
@@ -289,37 +442,69 @@ export function createGoogleTrainingGate(options: {
    * read after every warning wait, since a confirmation that passed before a later account's card may have been
    * withdrawn while that card waited.
    */
-  const standing = (turn: GoogleToolsTurn, admitted: Admitted, addresses: readonly string[]): GoogleError | null => {
+  const standing = (
+    turn: GoogleToolsTurn,
+    admitted: Admitted,
+    addresses: readonly string[],
+  ): GoogleError | null => {
     if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
     try {
-      for (const address of addresses) if (options.store.find(options.brainId, admitted.recipient, address) === null) return unconfirmed(admitted.recipient);
+      for (const address of addresses)
+        if (options.store.find(options.brainId, admitted.recipient, address) === null)
+          return unconfirmed(admitted.recipient);
     } catch (error) {
-      report(`Google training confirmations could not be read (${failure(error)}); the request was refused.`);
+      report(
+        `Google training confirmations could not be read (${failure(error)}); the request was refused.`,
+      );
       return RECORD_UNAVAILABLE;
     }
     return null;
   };
 
   /** Decides one recipient and account after the earlier decision for the same pair, so one card serves both. */
-  async function queued(turn: GoogleToolsTurn, admitted: Admitted, address: string, toolName: () => string): Promise<GoogleError | null> {
+  async function queued(
+    turn: GoogleToolsTurn,
+    admitted: Admitted,
+    address: string,
+    toolName: () => string,
+  ): Promise<GoogleError | null> {
     const key = JSON.stringify([admitted.key, address]);
     const before = queues.get(key) ?? Promise.resolve();
     const run = () => decide(turn, admitted, address, toolName);
     const mine = before.then(run, run).catch(() => RECORD_UNAVAILABLE);
     queues.set(key, mine);
-    try { return await mine; }
-    finally { if (queues.get(key) === mine) queues.delete(key); }
+    try {
+      return await mine;
+    } finally {
+      if (queues.get(key) === mine) queues.delete(key);
+    }
   }
 
   return {
     async admit(turn, account, tool) {
       const admitted = recipientOf(turn);
-      if (!admitted) return unclassified(turn) ? { ok: false, error: RECIPIENT_UNCLASSIFIED, cause: "credential_unclassified" } : { ok: false, error: RECIPIENT_UNKNOWN };
+      if (!admitted)
+        return unclassified(turn)
+          ? { ok: false, error: RECIPIENT_UNCLASSIFIED, cause: "credential_unclassified" }
+          : { ok: false, error: RECIPIENT_UNKNOWN };
       const mailbox = parseGoogleMailbox(account);
       if (!mailbox.ok) return { ok: false, error: RECORD_UNAVAILABLE };
-      const error = await queued(turn, admitted, mailbox.mailbox.address, () => turn.toolName?.(tool) ?? tool);
+      const error = await queued(
+        turn,
+        admitted,
+        mailbox.mailbox.address,
+        () => turn.toolName?.(tool) ?? tool,
+      );
       if (error) return { ok: false, error };
-      return { ok: true, recheck: stage => stands(turn, admitted) ? null : stage === "dispatch" ? RECIPIENT_CHANGED : RECIPIENT_CHANGED_WITHHELD };
+      return {
+        ok: true,
+        recheck: (stage) =>
+          stands(turn, admitted)
+            ? null
+            : stage === "dispatch"
+              ? RECIPIENT_CHANGED
+              : RECIPIENT_CHANGED_WITHHELD,
+      };
     },
 
     async retained(turn, accounts) {
@@ -340,7 +525,9 @@ export function createGoogleTrainingGate(options: {
         // After every wait, the whole set again (#5547 review F4): an account confirmed before a later account's card
         // may have been withdrawn while it waited. Nothing is awaited between this and the answer.
         return standing(turn, admitted, addresses);
-      } catch { return RECORD_UNAVAILABLE; }
+      } catch {
+        return RECORD_UNAVAILABLE;
+      }
     },
 
     holds(turn, accounts) {
@@ -350,7 +537,9 @@ export function createGoogleTrainingGate(options: {
         if (!admitted) return unclassified(turn) ? RECIPIENT_UNCLASSIFIED : RECIPIENT_UNKNOWN;
         const addresses = addressesOf(accounts);
         return Array.isArray(addresses) ? standing(turn, admitted, addresses) : addresses;
-      } catch { return RECORD_UNAVAILABLE; }
+      } catch {
+        return RECORD_UNAVAILABLE;
+      }
     },
   };
 }
@@ -376,44 +565,86 @@ export interface GoogleHistoryAdmission {
 }
 
 /** The marker could not be read, so which accounts' results the chat holds is unknown (#5547). */
-const MARKER_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "training_record_unavailable",
-  message: "The host could not read which Google accounts' results this chat holds, so nothing was sent to the model provider. The next request checks again." };
+const MARKER_UNAVAILABLE: GoogleError = {
+  code: "unavailable",
+  reason: "training_record_unavailable",
+  message:
+    "The host could not read which Google accounts' results this chat holds, so nothing was sent to the model provider. The next request checks again.",
+};
 
 export function createGoogleHistoryAdmission(options: {
   gate: Pick<GoogleTrainingGate, "retained" | "holds">;
   accounts(sessionId: string): readonly string[];
   /** Records the refusal's audit line; a failure is reported and changes nothing. */
-  audit?: (scope: { turnId: string | null; sessionId: string | null; actor: "interactive" | "voice" }, event: GoogleCallAudit) => Promise<void> | void;
+  audit?: (
+    scope: { turnId: string | null; sessionId: string | null; actor: "interactive" | "voice" },
+    event: GoogleCallAudit,
+  ) => Promise<void> | void;
   report?: (message: string) => void;
 }): GoogleHistoryAdmission {
-  const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
+  const report = (message: string) => {
+    try {
+      options.report?.(message);
+    } catch {
+      /* Dropped. */
+    }
+  };
   /** Reports and audits one refusal; the audit's own failure is reported and changes nothing. */
-  async function refused(turn: GoogleToolsTurn, sessions: readonly string[], refusal: GoogleError): Promise<void> {
-    report(`A model request carrying Google results this chat holds was refused (${refusal.reason ?? refusal.code}).`);
+  async function refused(
+    turn: GoogleToolsTurn,
+    sessions: readonly string[],
+    refusal: GoogleError,
+  ): Promise<void> {
+    report(
+      `A model request carrying Google results this chat holds was refused (${refusal.reason ?? refusal.code}).`,
+    );
     try {
       let actor: "interactive" | "voice" = "interactive";
-      try { actor = turn.posture === "voice" ? "voice" : "interactive"; } catch { /* Unknown is interactive. */ }
-      await options.audit?.({ turnId: turn.turnId, sessionId: sessions[0] ?? null, actor }, { callId: randomUUID(), tool: RETAINED_HISTORY_TOOL,
-        operation: null, view: null, outcome: "refused", code: refusal.code, reason: refusal.reason, cause: "retained_google_data" });
-    } catch (error) { report(`A refused model request's Google audit line was not recorded (${failureName(error)}).`); }
+      try {
+        actor = turn.posture === "voice" ? "voice" : "interactive";
+      } catch {
+        /* Unknown is interactive. */
+      }
+      await options.audit?.(
+        { turnId: turn.turnId, sessionId: sessions[0] ?? null, actor },
+        {
+          callId: randomUUID(),
+          tool: RETAINED_HISTORY_TOOL,
+          operation: null,
+          view: null,
+          outcome: "refused",
+          code: refusal.code,
+          reason: refusal.reason,
+          cause: "retained_google_data",
+        },
+      );
+    } catch (error) {
+      report(
+        `A refused model request's Google audit line was not recorded (${failureName(error)}).`,
+      );
+    }
   }
   return {
-    accounts: sessionId => options.accounts(sessionId),
+    accounts: (sessionId) => options.accounts(sessionId),
     async admit(turn, sessions) {
       let refusal: GoogleError | null;
       try {
-        const accounts = sessions.flatMap(sessionId => options.accounts(sessionId));
+        const accounts = sessions.flatMap((sessionId) => options.accounts(sessionId));
         refusal = accounts.length === 0 ? null : await options.gate.retained(turn, accounts);
-      } catch { refusal = MARKER_UNAVAILABLE; }
+      } catch {
+        refusal = MARKER_UNAVAILABLE;
+      }
       if (refusal) await refused(turn, sessions, refusal);
       return refusal;
     },
     holds(turn, sessions) {
       let refusal: GoogleError | null;
       try {
-        const accounts = sessions.flatMap(sessionId => options.accounts(sessionId));
+        const accounts = sessions.flatMap((sessionId) => options.accounts(sessionId));
         refusal = accounts.length === 0 ? null : options.gate.holds(turn, accounts);
-      } catch { refusal = MARKER_UNAVAILABLE; }
+      } catch {
+        refusal = MARKER_UNAVAILABLE;
+      }
       // The request is refused now; its record follows.
       if (refusal) void refused(turn, sessions, refusal);
       return refusal;
@@ -421,11 +652,11 @@ export function createGoogleHistoryAdmission(options: {
   };
 }
 
-const failureName = (error: unknown) => error instanceof Error ? error.name : typeof error;
+const failureName = (error: unknown) => (error instanceof Error ? error.name : typeof error);
 
 /** Settles null once `signal` aborts; never rejects. */
 function whenAborted(signal: AbortSignal): Promise<null> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     if (signal.aborted) resolve(null);
     else signal.addEventListener("abort", () => resolve(null), { once: true });
   });
@@ -437,12 +668,25 @@ function whenAborted(signal: AbortSignal): Promise<null> {
  * shows the warning, so the confirmation comes from elsewhere; without one,
  * or when anything cannot be read, the answer is no and the text is withheld.
  */
-export function googleVoiceConfirmed(store: Pick<GoogleTrainingConfirmations, "find">, brainId: string, providerId: string,
-  account: string | null | undefined): boolean {
+export function googleVoiceConfirmed(
+  store: Pick<GoogleTrainingConfirmations, "find">,
+  brainId: string,
+  providerId: string,
+  account: string | null | undefined,
+): boolean {
   try {
-    if (!account || !(GOOGLE_TRAINING_VOICE_PROVIDERS as readonly string[]).includes(providerId)) return false;
+    if (!account || !(GOOGLE_TRAINING_VOICE_PROVIDERS as readonly string[]).includes(providerId))
+      return false;
     const mailbox = parseGoogleMailbox(account);
     if (!mailbox.ok) return false;
-    return store.find(brainId, { kind: "voice", provider: providerId as typeof GOOGLE_TRAINING_VOICE_PROVIDERS[number] }, mailbox.mailbox.address) !== null;
-  } catch { return false; }
+    return (
+      store.find(
+        brainId,
+        { kind: "voice", provider: providerId as (typeof GOOGLE_TRAINING_VOICE_PROVIDERS)[number] },
+        mailbox.mailbox.address,
+      ) !== null
+    );
+  } catch {
+    return false;
+  }
 }

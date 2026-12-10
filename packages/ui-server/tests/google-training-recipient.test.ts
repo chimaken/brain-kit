@@ -32,7 +32,10 @@ import { join, resolve } from "node:path";
 import type { BillingMode, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import * as sdk from "@schlessera/brain-ui-sdk/server";
-import { googleTrainingRecipientKey, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  googleTrainingRecipientKey,
+  type GoogleTrainingModelRecipient,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { until } from "../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
@@ -49,7 +52,13 @@ import { testAuthorization } from "./helpers/principal.js";
 import type { GoogleToolsTurn } from "../src/google/host.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { testServerConfig } from "./helpers/test-config";
-import { GOOGLE_TEST_KEY, createIthacaMcp, googleTokenFetch, ithacaPolicy, seedGoogleToken } from "./fixtures/google-host-fixture.js";
+import {
+  GOOGLE_TEST_KEY,
+  createIthacaMcp,
+  googleTokenFetch,
+  ithacaPolicy,
+  seedGoogleToken,
+} from "./fixtures/google-host-fixture.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SESSION = "sess-ithaca-recipient";
@@ -61,9 +70,21 @@ const KEY = "ithaca-key";
 const PLAN = "ithaca-plan";
 /** A profile a session is pinned to and that later leaves the roster. */
 const GONE = "ithaca-gone";
-const CLASSES: Record<string, BillingMode> = { [KEY]: "api", [PLAN]: "subscription", [GONE]: "subscription" };
-const recipient = (billing: GoogleTrainingModelRecipient["billing"], origin = ANTHROPIC): GoogleTrainingModelRecipient =>
-  ({ kind: "model", backend: "claude", origin, billing, vendor: origin === ANTHROPIC ? "anthropic" : null });
+const CLASSES: Record<string, BillingMode> = {
+  [KEY]: "api",
+  [PLAN]: "subscription",
+  [GONE]: "subscription",
+};
+const recipient = (
+  billing: GoogleTrainingModelRecipient["billing"],
+  origin = ANTHROPIC,
+): GoogleTrainingModelRecipient => ({
+  kind: "model",
+  backend: "claude",
+  origin,
+  billing,
+  vendor: origin === ANTHROPIC ? "anthropic" : null,
+});
 
 type Result = { ok: boolean; error?: { code: string; reason: string | null; message?: string } };
 type Search = () => Promise<Result>;
@@ -76,10 +97,19 @@ interface Control {
   report(origin: string): void;
 }
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
-const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string) => Promise<{ text: string; isError: boolean }>) | undefined;
+const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as
+  | ((
+      name: string,
+      input: unknown,
+      bridge: Pick<BackendBridge, "google">,
+      sourceToolUseId?: string,
+    ) => Promise<{ text: string; isError: boolean }>)
+  | undefined;
 
 const cleanups: Array<() => void | Promise<void>> = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
 
 /** A Google home outside every temp area (the repository's own tmp directory), mode 0700. */
 function googleHome(): string {
@@ -87,7 +117,8 @@ function googleHome(): string {
   const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-recipient-home-")));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, "google-home");
-  mkdirSync(home, { mode: 0o700 }); chmodSync(home, 0o700);
+  mkdirSync(home, { mode: 0o700 });
+  chmodSync(home, 0o700);
   return home;
 }
 
@@ -115,137 +146,314 @@ async function hostedTurns(options: {
   turnTimeoutMs?: number;
   /** Runs when Google receives a request (#5550). */
   onGoogle?: (control: Control) => void;
-  turns: { providerId?: string; resume?: boolean; script: (search: Search, control: Control) => Promise<void> }[];
+  turns: {
+    providerId?: string;
+    resume?: boolean;
+    script: (search: Search, control: Control) => Promise<void>;
+  }[];
   /** Runs after each turn, before the next is sent. */
   after?: (index: number, registry: ReturnType<typeof createStaticBackendRegistry>) => void;
 }) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-recipient-"))), brain = resolve(root, "brain");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-recipient-"))),
+    brain = resolve(root, "brain");
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   await createFixtureBrain(ROOT, brain);
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
-  await writeFile(resolve(brain, "context/policies/governance.md"), `---\nschema_version: 1\n${ithacaPolicy()}\n---\nIthaca's Gmail rules.\n`);
+  await writeFile(
+    resolve(brain, "context/policies/governance.md"),
+    `---\nschema_version: 1\n${ithacaPolicy()}\n---\nIthaca's Gmail rules.\n`,
+  );
   const fake = createIthacaMcp();
   cleanups.push(() => fake.stop());
   const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY"] as const;
-  const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
-  cleanups.push(() => { for (const name of names) { if (previous[name] === undefined) delete process.env[name]; else process.env[name] = previous[name]; } });
-  Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: googleHome(), BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY });
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  cleanups.push(() => {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  });
+  Object.assign(process.env, {
+    BRAIN_UI_GOOGLE_HOME: googleHome(),
+    BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY,
+  });
   await seedGoogleToken(process.env.BRAIN_UI_GOOGLE_HOME!);
 
-  const roster = options.profiles.map(id => ({ id, label: id }));
+  const roster = options.profiles.map((id) => ({ id, label: id }));
   const profileIds: (string | undefined)[] = [];
   const warnings: GoogleTrainingModelRecipient[] = [];
-  let index = 0, sequence = 0, finished = false, scriptError: unknown;
+  let index = 0,
+    sequence = 0,
+    finished = false,
+    scriptError: unknown;
   let control: Control | undefined;
   let report: (origin: string) => void = () => {};
-  const backend = makeFakeBackend({ id: "claude", profiles: roster, startTurn: async request => {
-    const { bridge } = request;
-    profileIds.push(request.profileId);
-    await bridge.inputSafety!.ready("claude", 1);
-    // As a first-party relay does once it has started (#5550): its origin, and the class of the credential
-    // it holds for the profile it runs.
-    report = origin => request.inferenceRelayOrigin?.(origin, options.relayBilling !== undefined ? options.relayBilling : CLASSES[request.profileId ?? ""] ?? "api");
-    for (const origin of options.relay ?? [ANTHROPIC]) report(origin);
-    bridge.emit({ type: "session_info", sessionId: SESSION, isNew: !request.sessionId });
-    try {
-      const search: Search = async () => {
-        const id = `toolu_ithaca_${sequence++}`, visible = "mcp__brain-ui__brain_google_gmail_search", input = { query: "in:inbox", view: "structured" };
-        const safety = bridge.inputSafety!;
-        safety.admitting?.(id, visible);
-        await safety.begin(id, visible, input);
-        await safety.allowed?.(id);
-        const answer = handleGoogleTool ? await handleGoogleTool("brain_google_gmail_search", input, bridge, id)
-          : { isError: true, text: JSON.stringify({ ok: false, error: { code: "unavailable", reason: "no_toolkit_handler" } }) };
-        await safety.result(id, visible, answer.text, true);
-        return JSON.parse(answer.text) as Result;
-      };
-      await options.turns[index]!.script(search, control!);
-    } catch (error) { scriptError = error; throw error; }
-    finally {
-      bridge.emit({ type: "result", sessionId: SESSION, outcome: "success", durationMs: 1, numTurns: 1, isError: false });
-      finished = true;
-    }
-  } });
+  const backend = makeFakeBackend({
+    id: "claude",
+    profiles: roster,
+    startTurn: async (request) => {
+      const { bridge } = request;
+      profileIds.push(request.profileId);
+      await bridge.inputSafety!.ready("claude", 1);
+      // As a first-party relay does once it has started (#5550): its origin, and the class of the credential
+      // it holds for the profile it runs.
+      report = (origin) =>
+        request.inferenceRelayOrigin?.(
+          origin,
+          options.relayBilling !== undefined
+            ? options.relayBilling
+            : (CLASSES[request.profileId ?? ""] ?? "api"),
+        );
+      for (const origin of options.relay ?? [ANTHROPIC]) report(origin);
+      bridge.emit({ type: "session_info", sessionId: SESSION, isNew: !request.sessionId });
+      try {
+        const search: Search = async () => {
+          const id = `toolu_ithaca_${sequence++}`,
+            visible = "mcp__brain-ui__brain_google_gmail_search",
+            input = { query: "in:inbox", view: "structured" };
+          const safety = bridge.inputSafety!;
+          safety.admitting?.(id, visible);
+          await safety.begin(id, visible, input);
+          await safety.allowed?.(id);
+          const answer = handleGoogleTool
+            ? await handleGoogleTool("brain_google_gmail_search", input, bridge, id)
+            : {
+                isError: true,
+                text: JSON.stringify({
+                  ok: false,
+                  error: { code: "unavailable", reason: "no_toolkit_handler" },
+                }),
+              };
+          await safety.result(id, visible, answer.text, true);
+          return JSON.parse(answer.text) as Result;
+        };
+        await options.turns[index]!.script(search, control!);
+      } catch (error) {
+        scriptError = error;
+        throw error;
+      } finally {
+        bridge.emit({
+          type: "result",
+          sessionId: SESSION,
+          outcome: "success",
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
+        finished = true;
+      }
+    },
+  });
   // What admission looks up for provider folders; the training recipient names the relay's report instead.
   backend.inferenceOrigin = async () => ANTHROPIC;
-  const registry = createStaticBackendRegistry([{ backend, classifyBilling: profile => CLASSES[profile.id]! }], "claude", {
-    getBillingOverrides: () => options.overrides ?? {}, getDefaultModelId: () => options.preferred ?? null });
-  const native = createNativeJournalFixture(brain, root), broker = native.serve();
-  const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
-    AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
-    COOKIE_SECRET: "odysseus-recipient-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
-    registry, observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch },
-    googleMcpFetch: ((...args: Parameters<typeof fake.fetch>) => { options.onGoogle?.(control!); return fake.fetch(...args); }) as typeof fake.fetch } as Parameters<typeof createApp>[0]);
+  const registry = createStaticBackendRegistry(
+    [{ backend, classifyBilling: (profile) => CLASSES[profile.id]! }],
+    "claude",
+    {
+      getBillingOverrides: () => options.overrides ?? {},
+      getDefaultModelId: () => options.preferred ?? null,
+    },
+  );
+  const native = createNativeJournalFixture(brain, root),
+    broker = native.serve();
+  const app = await createApp({
+    config: testServerConfig(
+      { brain, db: resolve(root, "ui.db") },
+      {
+        BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
+        AUTH_MODE: "password",
+        NODE_ENV: "test",
+        BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
+        COOKIE_SECRET: "odysseus-recipient-cookie-secret-0123456789",
+        BRAIN_UI_MODEL_DISCOVERY: "0",
+        BRAIN_UI_PRICING_DISCOVERY: "0",
+      },
+    ),
+    registry,
+    observability: createRecordingObservability(),
+    googleOverrides: { fetch: googleTokenFetch },
+    googleMcpFetch: ((...args: Parameters<typeof fake.fetch>) => {
+      options.onGoogle?.(control!);
+      return fake.fetch(...args);
+    }) as typeof fake.fetch,
+  } as Parameters<typeof createApp>[0]);
   if (options.turnTimeoutMs !== undefined) app.wsHost.turnTimeoutMs = options.turnTimeoutMs;
   try {
-    const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
-    for (const [n, confirmed] of (options.confirmed ?? []).entries()) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
-      VALUES (?,?,?,?,?,?,?)`).run(`training-ithaca-${n}`, googleBrainId(brain), googleTrainingRecipientKey(confirmed), JSON.stringify(confirmed), "odysseus@example.com", owner.id, Date.now());
+    const owner = createPrincipal(app.db, {
+      authMethod: "password",
+      label: "Odysseus",
+      ttlSeconds: 60,
+    });
+    for (const [n, confirmed] of (options.confirmed ?? []).entries())
+      app.db
+        .query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+      VALUES (?,?,?,?,?,?,?)`)
+        .run(
+          `training-ithaca-${n}`,
+          googleBrainId(brain),
+          googleTrainingRecipientKey(confirmed),
+          JSON.stringify(confirmed),
+          "odysseus@example.com",
+          owner.id,
+          Date.now(),
+        );
     const socket = () => {
       const handlers = createWsHandlers(app.wsHost, owner);
-      const ws = { send: (text: string) => {
-        const frame = JSON.parse(text) as ServerMessage;
-        if (frame.type !== "tool_approval_request" || frame.kind !== "google" || (frame.input as { request?: unknown }).request !== "training") return;
-        warnings.push((frame.input as { recipient: GoogleTrainingModelRecipient }).recipient);
-        const proceed = () => { void handlers.onMessage({ data: JSON.stringify({ type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
-          updatedInput: { choice: "PROCEED" }, channel: "card" }) } as MessageEvent, ws); };
-        const hold = options.hold;
-        queueMicrotask(() => { if (!hold || hold(control!) === false) proceed(); });
-      }, close() {}, readyState: 1 } as WSContext;
+      const ws = {
+        send: (text: string) => {
+          const frame = JSON.parse(text) as ServerMessage;
+          if (
+            frame.type !== "tool_approval_request" ||
+            frame.kind !== "google" ||
+            (frame.input as { request?: unknown }).request !== "training"
+          )
+            return;
+          warnings.push((frame.input as { recipient: GoogleTrainingModelRecipient }).recipient);
+          const proceed = () => {
+            void handlers.onMessage(
+              {
+                data: JSON.stringify({
+                  type: "tool_approval",
+                  toolUseId: frame.toolUseId,
+                  turnId: frame.turnId,
+                  updatedInput: { choice: "PROCEED" },
+                  channel: "card",
+                }),
+              } as MessageEvent,
+              ws,
+            );
+          };
+          const hold = options.hold;
+          queueMicrotask(() => {
+            if (!hold || hold(control!) === false) proceed();
+          });
+        },
+        close() {},
+        readyState: 1,
+      } as WSContext;
       return { handlers, ws };
     };
     let open = socket();
     await open.handlers.onOpen(undefined as never, open.ws);
     control = {
       disconnect: () => open.handlers.onClose({ code: 1000 } as CloseEvent, open.ws),
-      connect: async () => { open = socket(); await open.handlers.onOpen(undefined as never, open.ws); },
-      report: origin => report(origin),
+      connect: async () => {
+        open = socket();
+        await open.handlers.onOpen(undefined as never, open.ws);
+      },
+      report: (origin) => report(origin),
     };
     for (const [n, turn] of options.turns.entries()) {
-      index = n; finished = false;
-      open.handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Find what Penelope wrote about the suitors", requestId: `recipient-${n}`,
-        ...(turn.providerId ? { providerId: turn.providerId } : {}), ...(turn.resume ? { sessionId: SESSION } : {}) }) } as MessageEvent, open.ws);
-      await until(() => finished && !app.isTurnActive(), () => ({ turn: n, profileIds, warnings }), 45_000);
+      index = n;
+      finished = false;
+      open.handlers.onMessage(
+        {
+          data: JSON.stringify({
+            type: "chat_message",
+            text: "Find what Penelope wrote about the suitors",
+            requestId: `recipient-${n}`,
+            ...(turn.providerId ? { providerId: turn.providerId } : {}),
+            ...(turn.resume ? { sessionId: SESSION } : {}),
+          }),
+        } as MessageEvent,
+        open.ws,
+      );
+      await until(
+        () => finished && !app.isTurnActive(),
+        () => ({ turn: n, profileIds, warnings }),
+        45_000,
+      );
       if (scriptError) throw scriptError;
       options.after?.(n, registry);
     }
-    const confirmations = () => app.db.query("SELECT recipient_key FROM google_training_confirmations WHERE id NOT LIKE 'training-ithaca-%'").all();
+    const confirmations = () =>
+      app.db
+        .query(
+          "SELECT recipient_key FROM google_training_confirmations WHERE id NOT LIKE 'training-ithaca-%'",
+        )
+        .all();
     // Each Google call's durable audit line, as the owner's governance reads it (#5573 review Q7).
-    const audits = (app.db.query("SELECT payload FROM governance_events WHERE kind='google_call' ORDER BY rowid").all() as { payload: string }[])
-      .map(row => JSON.parse(row.payload) as Record<string, unknown>);
+    const audits = (
+      app.db
+        .query("SELECT payload FROM governance_events WHERE kind='google_call' ORDER BY rowid")
+        .all() as { payload: string }[]
+    ).map((row) => JSON.parse(row.payload) as Record<string, unknown>);
     return { profileIds, warnings, mcp: () => fake.calls, confirmations: confirmations(), audits };
   } finally {
-    await app.close(); broker.close(); await native.close();
+    await app.close();
+    broker.close();
+    await native.close();
   }
 }
 
 test("a subscription profile the owner bills as API is not the API profile's recipient, and warns again (#5550)", async () => {
   const results: Result[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY, PLAN], overrides: { [PLAN]: "api" }, confirmed: [recipient("api")],
-    turns: [{ providerId: KEY, script: async search => { results.push(await search()); } },
-      { providerId: PLAN, script: async search => { results.push(await search()); } }] });
+  const outcome = await hostedTurns({
+    profiles: [KEY, PLAN],
+    overrides: { [PLAN]: "api" },
+    confirmed: [recipient("api")],
+    turns: [
+      {
+        providerId: KEY,
+        script: async (search) => {
+          results.push(await search());
+        },
+      },
+      {
+        providerId: PLAN,
+        script: async (search) => {
+          results.push(await search());
+        },
+      },
+    ],
+  });
   expect(outcome.profileIds, "TRAINING_PINNED_PROFILES_RUN").toEqual([KEY, PLAN]);
-  expect(results.map(result => result.ok), "TRAINING_BOTH_PROFILES_READ").toEqual([true, true]);
+  expect(
+    results.map((result) => result.ok),
+    "TRAINING_BOTH_PROFILES_READ",
+  ).toEqual([true, true]);
   // The API profile's confirmation covers the API profile; the override never makes the subscription one share it.
   expect(outcome.warnings, "TRAINING_OVERRIDE_WARNS_AGAIN").toEqual([recipient("subscription")]);
 }, 60_000);
 
 test("a turn whose pinned profile left the roster runs the backend's own first profile, by name, and warns for it (#5550)", async () => {
   const results: Result[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY, PLAN, GONE], preferred: PLAN, confirmed: [recipient("subscription")],
-    turns: [{ providerId: GONE, script: async search => { results.push(await search()); } },
-      { resume: true, script: async search => { results.push(await search()); } }],
+  const outcome = await hostedTurns({
+    profiles: [KEY, PLAN, GONE],
+    preferred: PLAN,
+    confirmed: [recipient("subscription")],
+    turns: [
+      {
+        providerId: GONE,
+        script: async (search) => {
+          results.push(await search());
+        },
+      },
+      {
+        resume: true,
+        script: async (search) => {
+          results.push(await search());
+        },
+      },
+    ],
     after: (n, registry) => {
       if (n !== 0) return;
       // The pinned profile leaves the roster before the conversation's next turn.
       const roster = backendRoster(registry);
-      roster.splice(roster.findIndex(profile => profile.id === GONE), 1);
+      roster.splice(
+        roster.findIndex((profile) => profile.id === GONE),
+        1,
+      );
       registry.invalidateProfiles();
-    } });
+    },
+  });
   // The owner's preferred subscription profile is not what runs, so its confirmation does not cover the turn.
   expect(outcome.warnings, "TRAINING_DROPPED_PIN_WARNS_AGAIN").toEqual([recipient("api")]);
   expect(outcome.profileIds, "TRAINING_DROPPED_PIN_RUNS_CONCRETE_PROFILE").toEqual([GONE, KEY]);
-  expect(results.map(result => result.ok), "TRAINING_DROPPED_PIN_READS").toEqual([true, true]);
+  expect(
+    results.map((result) => result.ok),
+    "TRAINING_DROPPED_PIN_READS",
+  ).toEqual([true, true]);
 }, 60_000);
 
 /** The fake backend's live roster array, which its listProfiles returns. */
@@ -257,10 +465,27 @@ function backendRoster(registry: ReturnType<typeof createStaticBackendRegistry>)
 test("a turn whose relay reported no origin, or two, sends Google nothing (#5550)", async () => {
   for (const relay of [[], [ANTHROPIC, GATEWAY]]) {
     const results: Result[] = [];
-    const outcome = await hostedTurns({ profiles: [KEY], relay, confirmed: [recipient("api"), recipient("api", GATEWAY)],
-      turns: [{ script: async search => { results.push(await search()); } }] });
-    expect(results, `TRAINING_UNBOUND_RELAY_REFUSES ${relay.length}`).toEqual([expect.objectContaining({ ok: false,
-      error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown" }) })]);
+    const outcome = await hostedTurns({
+      profiles: [KEY],
+      relay,
+      confirmed: [recipient("api"), recipient("api", GATEWAY)],
+      turns: [
+        {
+          script: async (search) => {
+            results.push(await search());
+          },
+        },
+      ],
+    });
+    expect(results, `TRAINING_UNBOUND_RELAY_REFUSES ${relay.length}`).toEqual([
+      expect.objectContaining({
+        ok: false,
+        error: expect.objectContaining({
+          code: "policy_denied",
+          reason: "training_recipient_unknown",
+        }),
+      }),
+    ]);
     expect(outcome.warnings).toEqual([]);
     expect(outcome.mcp(), `TRAINING_UNBOUND_RELAY_SENDS_NOTHING ${relay.length}`).toEqual([]);
   }
@@ -270,37 +495,84 @@ test("a turn whose relay reported no origin, or two, sends Google nothing (#5550
 // refused for it; its Google calls are, naming that credential, and nothing is asked or sent to Google.
 test("a relay that reports a credential with no billing class leaves its Google calls refused, naming the credential (#5573)", async () => {
   const results: Result[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY], relayBilling: null, confirmed: [recipient("api"), recipient("subscription")],
-    turns: [{ script: async search => { results.push(await search()); } }] });
-  expect(results, "TRAINING_UNCLASSIFIED_RELAY_REFUSES_GOOGLE").toEqual([expect.objectContaining({ ok: false,
-    error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown", message: expect.stringContaining("a login and a key together") }) })]);
+  const outcome = await hostedTurns({
+    profiles: [KEY],
+    relayBilling: null,
+    confirmed: [recipient("api"), recipient("subscription")],
+    turns: [
+      {
+        script: async (search) => {
+          results.push(await search());
+        },
+      },
+    ],
+  });
+  expect(results, "TRAINING_UNCLASSIFIED_RELAY_REFUSES_GOOGLE").toEqual([
+    expect.objectContaining({
+      ok: false,
+      error: expect.objectContaining({
+        code: "policy_denied",
+        reason: "training_recipient_unknown",
+        message: expect.stringContaining("a login and a key together"),
+      }),
+    }),
+  ]);
   expect(outcome.warnings, "TRAINING_UNCLASSIFIED_RELAY_ASKS_NOTHING").toEqual([]);
   expect(outcome.mcp(), "TRAINING_UNCLASSIFIED_RELAY_SENDS_NOTHING").toEqual([]);
   // The cause is durable in governance, not only in the transcript (#5573 review Q7).
-  expect(outcome.audits.map(line => [line.outcome, line.reason, line.cause]), "TRAINING_UNCLASSIFIED_RELAY_AUDIT_CAUSE")
-    .toEqual([["refused", "training_recipient_unknown", "credential_unclassified"]]);
+  expect(
+    outcome.audits.map((line) => [line.outcome, line.reason, line.cause]),
+    "TRAINING_UNCLASSIFIED_RELAY_AUDIT_CAUSE",
+  ).toEqual([["refused", "training_recipient_unknown", "credential_unclassified"]]);
 }, 60_000);
 
 test("the warning names the origin the turn's relay reported, not the one admission looked up (#5550)", async () => {
   const results: Result[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY], relay: [GATEWAY], confirmed: [recipient("api")],
-    turns: [{ script: async search => { results.push(await search()); } }] });
-  expect(outcome.warnings, "TRAINING_RECIPIENT_IS_RELAY_ORIGIN").toEqual([recipient("api", GATEWAY)]);
-  expect(results.map(result => result.ok)).toEqual([true]);
+  const outcome = await hostedTurns({
+    profiles: [KEY],
+    relay: [GATEWAY],
+    confirmed: [recipient("api")],
+    turns: [
+      {
+        script: async (search) => {
+          results.push(await search());
+        },
+      },
+    ],
+  });
+  expect(outcome.warnings, "TRAINING_RECIPIENT_IS_RELAY_ORIGIN").toEqual([
+    recipient("api", GATEWAY),
+  ]);
+  expect(results.map((result) => result.ok)).toEqual([true]);
 }, 60_000);
 
 test("with no owner connected the warning is not parked for a reconnect; a later call asks once the owner is back (#5550)", async () => {
   const results: (Result | "parked")[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY], turns: [{ script: async (search, control) => {
-    control.disconnect();
-    // A card parked for a reconnect would leave this call waiting.
-    results.push(await Promise.race([search(), Bun.sleep(3_000).then(() => "parked" as const)]));
-    await control.connect();
-    results.push(await search());
-  } }] });
-  expect(results[0], "TRAINING_NO_OWNER_SURFACE_REFUSES").toEqual(expect.objectContaining({ ok: false,
-    error: expect.objectContaining({ code: "policy_denied", reason: "training_unconfirmed" }) }));
-  expect(results[1], "TRAINING_ASKS_AGAIN_ONCE_CONNECTED").toEqual(expect.objectContaining({ ok: true }));
+  const outcome = await hostedTurns({
+    profiles: [KEY],
+    turns: [
+      {
+        script: async (search, control) => {
+          control.disconnect();
+          // A card parked for a reconnect would leave this call waiting.
+          results.push(
+            await Promise.race([search(), Bun.sleep(3_000).then(() => "parked" as const)]),
+          );
+          await control.connect();
+          results.push(await search());
+        },
+      },
+    ],
+  });
+  expect(results[0], "TRAINING_NO_OWNER_SURFACE_REFUSES").toEqual(
+    expect.objectContaining({
+      ok: false,
+      error: expect.objectContaining({ code: "policy_denied", reason: "training_unconfirmed" }),
+    }),
+  );
+  expect(results[1], "TRAINING_ASKS_AGAIN_ONCE_CONNECTED").toEqual(
+    expect.objectContaining({ ok: true }),
+  );
   expect(outcome.warnings, "TRAINING_ONE_WARNING_SHOWN").toEqual([recipient("api")]);
 }, 60_000);
 
@@ -310,21 +582,51 @@ test("a turn the host prepared no relay for names no recipient, whatever its bac
   const seen: { offered: boolean; recipient: unknown }[] = [];
   let offered = false;
   // A host without governed turns prepares no egress, so no relay can hold the turn: a report has nowhere to go.
-  const backend = makeFakeBackend({ id: "claude", startTurn: async request => {
-    offered = typeof request.inferenceRelayOrigin === "function";
-    request.inferenceRelayOrigin?.(ANTHROPIC, "api");
-    request.bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
-    try { await request.bridge.google!({ tool: "brain_google_gmail_search", input: { query: "in:inbox", view: "structured" } }); }
-    finally { request.bridge.emit({ type: "result", sessionId: SESSION, outcome: "success", durationMs: 1, numTurns: 1, isError: false }); }
-  } });
-  const googleTools = { call: async (turn: GoogleToolsTurn) => {
-    seen.push({ offered, recipient: turn.trainingRecipient?.() ?? null });
-    return { ok: false, tool: "brain_google_gmail_search", error: { code: "unavailable", reason: null, message: "Ithaca's mail stays home." } };
-  } };
-  const host = new WsHost({ registry: createStaticBackendRegistry([backend], "claude"), catalog: createSessionCatalog(() => db), googleTools: googleTools as never,
-    isPrincipalAuthorized: id => id === "odysseus" });
+  const backend = makeFakeBackend({
+    id: "claude",
+    startTurn: async (request) => {
+      offered = typeof request.inferenceRelayOrigin === "function";
+      request.inferenceRelayOrigin?.(ANTHROPIC, "api");
+      request.bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
+      try {
+        await request.bridge.google!({
+          tool: "brain_google_gmail_search",
+          input: { query: "in:inbox", view: "structured" },
+        });
+      } finally {
+        request.bridge.emit({
+          type: "result",
+          sessionId: SESSION,
+          outcome: "success",
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
+      }
+    },
+  });
+  const googleTools = {
+    call: async (turn: GoogleToolsTurn) => {
+      seen.push({ offered, recipient: turn.trainingRecipient?.() ?? null });
+      return {
+        ok: false,
+        tool: "brain_google_gmail_search",
+        error: { code: "unavailable", reason: null, message: "Ithaca's mail stays home." },
+      };
+    },
+  };
+  const host = new WsHost({
+    registry: createStaticBackendRegistry([backend], "claude"),
+    catalog: createSessionCatalog(() => db),
+    googleTools: googleTools as never,
+    isPrincipalAuthorized: (id) => id === "odysseus",
+  });
   cleanups.push(() => host.close());
-  await runSession(host, { authorization: testAuthorization("odysseus"), text: "Find what Penelope wrote", attachments: [] });
+  await runSession(host, {
+    authorization: testAuthorization("odysseus"),
+    text: "Find what Penelope wrote",
+    attachments: [],
+  });
   expect(seen, "TRAINING_NO_RELAY_NO_RECIPIENT").toEqual([{ offered: false, recipient: null }]);
 }, 30_000);
 
@@ -333,22 +635,66 @@ test("a turn the host prepared no relay for names no recipient, whatever its bac
 test("a second relay origin reported while Google answers withholds the admitted call's result (#5550)", async () => {
   const results: Result[] = [];
   let moved = false;
-  const outcome = await hostedTurns({ profiles: [KEY], confirmed: [recipient("api")],
-    onGoogle: control => { if (!moved) { moved = true; control.report(GATEWAY); } },
-    turns: [{ script: async search => { results.push(await search()); results.push(await search()); } }] });
-  expect(results[0], "TRAINING_ADMITTED_CALL_WITHHELD_ON_CONFLICT").toEqual(expect.objectContaining({ ok: false,
-    error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown" }) }));
-  expect(results[1], "TRAINING_CONFLICT_HOLDS_FOR_THE_TURN").toEqual(expect.objectContaining({ ok: false,
-    error: expect.objectContaining({ reason: "training_recipient_unknown" }) }));
+  const outcome = await hostedTurns({
+    profiles: [KEY],
+    confirmed: [recipient("api")],
+    onGoogle: (control) => {
+      if (!moved) {
+        moved = true;
+        control.report(GATEWAY);
+      }
+    },
+    turns: [
+      {
+        script: async (search) => {
+          results.push(await search());
+          results.push(await search());
+        },
+      },
+    ],
+  });
+  expect(results[0], "TRAINING_ADMITTED_CALL_WITHHELD_ON_CONFLICT").toEqual(
+    expect.objectContaining({
+      ok: false,
+      error: expect.objectContaining({
+        code: "policy_denied",
+        reason: "training_recipient_unknown",
+      }),
+    }),
+  );
+  expect(results[1], "TRAINING_CONFLICT_HOLDS_FOR_THE_TURN").toEqual(
+    expect.objectContaining({
+      ok: false,
+      error: expect.objectContaining({ reason: "training_recipient_unknown" }),
+    }),
+  );
   expect(outcome.warnings).toEqual([]);
 }, 60_000);
 
 test("a second relay origin reported while the warning is open withdraws it: nothing is recorded or sent (#5550)", async () => {
   const results: (Result | "parked")[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY], hold: control => control.report(GATEWAY),
-    turns: [{ script: async search => { results.push(await Promise.race([search(), Bun.sleep(3_000).then(() => "parked" as const)])); } }] });
-  expect(results[0], "TRAINING_OPEN_WARNING_WITHDRAWN_ON_CONFLICT").toEqual(expect.objectContaining({ ok: false,
-    error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown" }) }));
+  const outcome = await hostedTurns({
+    profiles: [KEY],
+    hold: (control) => control.report(GATEWAY),
+    turns: [
+      {
+        script: async (search) => {
+          results.push(
+            await Promise.race([search(), Bun.sleep(3_000).then(() => "parked" as const)]),
+          );
+        },
+      },
+    ],
+  });
+  expect(results[0], "TRAINING_OPEN_WARNING_WITHDRAWN_ON_CONFLICT").toEqual(
+    expect.objectContaining({
+      ok: false,
+      error: expect.objectContaining({
+        code: "policy_denied",
+        reason: "training_recipient_unknown",
+      }),
+    }),
+  );
   expect(outcome.warnings, "the warning was shown once").toEqual([recipient("api")]);
   expect(outcome.confirmations, "TRAINING_CONFLICT_RECORDS_NOTHING").toEqual([]);
   expect(outcome.mcp(), "TRAINING_CONFLICT_SENDS_NOTHING").toEqual([]);
@@ -359,33 +705,67 @@ test("a second relay origin reported while the warning is open withdraws it: not
 test("a warning open when the owner's last client leaves is redelivered on reconnect, where Proceed admits the call (#5573)", async () => {
   const results: (Result | "parked")[] = [];
   let held = false;
-  const outcome = await hostedTurns({ profiles: [KEY],
-    hold: control => { if (held) return false; held = true; control.disconnect(); return true; },
-    turns: [{ script: async (search, control) => {
-      const pending = search();
-      while (!held) await Bun.sleep(5);
-      await Bun.sleep(50);
-      await control.connect();
-      results.push(await Promise.race([pending, Bun.sleep(10_000).then(() => "parked" as const)]));
-    } }] });
-  expect(outcome.warnings, "TRAINING_REDELIVERED_ON_RECONNECT").toEqual([recipient("api"), recipient("api")]);
-  expect(results[0], "TRAINING_REDELIVERED_PROCEED_ADMITS").toEqual(expect.objectContaining({ ok: true }));
-  expect(outcome.confirmations, "TRAINING_REDELIVERED_PROCEED_RECORDED").toEqual([{ recipient_key: googleTrainingRecipientKey(recipient("api")) }]);
+  const outcome = await hostedTurns({
+    profiles: [KEY],
+    hold: (control) => {
+      if (held) return false;
+      held = true;
+      control.disconnect();
+      return true;
+    },
+    turns: [
+      {
+        script: async (search, control) => {
+          const pending = search();
+          while (!held) await Bun.sleep(5);
+          await Bun.sleep(50);
+          await control.connect();
+          results.push(
+            await Promise.race([pending, Bun.sleep(10_000).then(() => "parked" as const)]),
+          );
+        },
+      },
+    ],
+  });
+  expect(outcome.warnings, "TRAINING_REDELIVERED_ON_RECONNECT").toEqual([
+    recipient("api"),
+    recipient("api"),
+  ]);
+  expect(results[0], "TRAINING_REDELIVERED_PROCEED_ADMITS").toEqual(
+    expect.objectContaining({ ok: true }),
+  );
+  expect(outcome.confirmations, "TRAINING_REDELIVERED_PROCEED_RECORDED").toEqual([
+    { recipient_key: googleTrainingRecipientKey(recipient("api")) },
+  ]);
 }, 60_000);
 
 test("a warning left pending with no owner connected expires with the turn and sends nothing (#5573)", async () => {
   const results: Result[] = [];
   const waited: number[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY], turnTimeoutMs: 3_000, hold: control => control.disconnect(),
-    turns: [{ script: async search => {
-      const started = performance.now();
-      results.push(await search());
-      waited.push(performance.now() - started);
-    } }] });
+  const outcome = await hostedTurns({
+    profiles: [KEY],
+    turnTimeoutMs: 3_000,
+    hold: (control) => control.disconnect(),
+    turns: [
+      {
+        script: async (search) => {
+          const started = performance.now();
+          results.push(await search());
+          waited.push(performance.now() - started);
+        },
+      },
+    ],
+  });
   // The card was not withdrawn at the disconnect: it waited for the turn's limit.
-  expect(waited[0], "TRAINING_PENDING_WARNING_WAITS_FOR_THE_TURN_LIMIT").toBeGreaterThanOrEqual(1_000);
-  expect(results[0], "TRAINING_PENDING_WARNING_EXPIRES").toEqual(expect.objectContaining({ ok: false,
-    error: expect.objectContaining({ code: "policy_denied", reason: "training_unconfirmed" }) }));
+  expect(waited[0], "TRAINING_PENDING_WARNING_WAITS_FOR_THE_TURN_LIMIT").toBeGreaterThanOrEqual(
+    1_000,
+  );
+  expect(results[0], "TRAINING_PENDING_WARNING_EXPIRES").toEqual(
+    expect.objectContaining({
+      ok: false,
+      error: expect.objectContaining({ code: "policy_denied", reason: "training_unconfirmed" }),
+    }),
+  );
   expect(outcome.warnings, "the warning was shown once").toEqual([recipient("api")]);
   expect(outcome.confirmations).toEqual([]);
   expect(outcome.mcp()).toEqual([]);

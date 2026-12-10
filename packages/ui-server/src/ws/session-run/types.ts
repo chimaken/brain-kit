@@ -119,7 +119,11 @@ interface TurnHeld {
    * `reported` does, so a training admission stands only while it is
    * unchanged; `listeners` hear each change.
    */
-  relay?: { reported: { origin: string; billing: BillingMode | null } | null | undefined; generation: number; readonly listeners: Set<() => void> };
+  relay?: {
+    reported: { origin: string; billing: BillingMode | null } | null | undefined;
+    generation: number;
+    readonly listeners: Set<() => void>;
+  };
   /** Index updates this turn's applications queued (#2835), flushed once its workers stop. */
   settleIndex?: () => Promise<void>;
   enteredBackend: boolean;

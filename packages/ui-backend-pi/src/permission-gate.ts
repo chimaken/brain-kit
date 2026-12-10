@@ -477,7 +477,10 @@ async function decidePiToolPermissionUnchecked(
   // what never enters a note is refused. Routed brain writes meet it on the
   // server's application route instead.
   const note = await turn.bridge?.googleNoteRule?.({ toolUseId, toolName, input: effective });
-  if (note) { observe(effective, "refused"); return { behavior: "deny", message: note }; }
+  if (note) {
+    observe(effective, "refused");
+    return { behavior: "deny", message: note };
+  }
   // pi's readers query the index directly, in the worker or in process: an
   // admitted one runs only once the host indexed every application committed
   // before it. A failed update refuses it rather than serve stale results.

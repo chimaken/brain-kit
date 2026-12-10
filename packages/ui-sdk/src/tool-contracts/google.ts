@@ -900,7 +900,13 @@ export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
  * the first time; a voice or unattended path never raises one and withholds
  * the result until a confirmation exists.
  */
-export const GOOGLE_TRAINING_LIMITS = Object.freeze({ backendChars: 64, originChars: 2048, vendorChars: 64, accountChars: 320, idChars: 200 });
+export const GOOGLE_TRAINING_LIMITS = Object.freeze({
+  backendChars: 64,
+  originChars: 2048,
+  vendorChars: 64,
+  accountChars: 320,
+  idChars: 200,
+});
 
 /** The voice providers a confirmation can name. */
 export const GOOGLE_TRAINING_VOICE_PROVIDERS = ["gpt-live", "gemini-live"] as const;
@@ -934,10 +940,22 @@ function exactOrigin(value: string): boolean {
  */
 export const GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA = z.strictObject({
   kind: z.literal("model"),
-  backend: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.backendChars).regex(/^[a-z0-9][a-z0-9._-]*$/),
-  origin: z.string().max(GOOGLE_TRAINING_LIMITS.originChars).refine(exactOrigin, "must be an exact http(s) origin"),
+  backend: z
+    .string()
+    .min(1)
+    .max(GOOGLE_TRAINING_LIMITS.backendChars)
+    .regex(/^[a-z0-9][a-z0-9._-]*$/),
+  origin: z
+    .string()
+    .max(GOOGLE_TRAINING_LIMITS.originChars)
+    .refine(exactOrigin, "must be an exact http(s) origin"),
   billing: z.enum(GOOGLE_TRAINING_BILLING),
-  vendor: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.vendorChars).regex(/^[a-z0-9][a-z0-9._-]*$/).nullable(),
+  vendor: z
+    .string()
+    .min(1)
+    .max(GOOGLE_TRAINING_LIMITS.vendorChars)
+    .regex(/^[a-z0-9][a-z0-9._-]*$/)
+    .nullable(),
 });
 export type GoogleTrainingModelRecipient = z.infer<typeof GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA>;
 
@@ -946,7 +964,10 @@ export const GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA = z.strictObject({
   kind: z.literal("voice"),
   provider: z.enum(GOOGLE_TRAINING_VOICE_PROVIDERS),
 });
-export const GOOGLE_TRAINING_RECIPIENT_SCHEMA = z.discriminatedUnion("kind", [GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA, GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA]);
+export const GOOGLE_TRAINING_RECIPIENT_SCHEMA = z.discriminatedUnion("kind", [
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA,
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA,
+]);
 export type GoogleTrainingRecipient = z.infer<typeof GOOGLE_TRAINING_RECIPIENT_SCHEMA>;
 
 /**
@@ -976,7 +997,9 @@ export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEM
 
 /** The one value that accepts the warning, sent as `tool_approval.updatedInput`; Don't send is a `tool_denial`. */
 export const GOOGLE_TRAINING_PROCEED = "PROCEED";
-export const GOOGLE_TRAINING_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_TRAINING_PROCEED) });
+export const GOOGLE_TRAINING_ANSWER_SCHEMA = z.strictObject({
+  choice: z.literal(GOOGLE_TRAINING_PROCEED),
+});
 
 // ----------------------------------------------------------- note rule
 
@@ -995,7 +1018,8 @@ export const GOOGLE_NOTE_RUN_WORDS = 40;
  * message are optional, in this order, and Gmail's web link may follow
  * unless it holds an address. The fixed system brief states it.
  */
-export const GOOGLE_NOTE_SOURCE_LINE = "Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>";
+export const GOOGLE_NOTE_SOURCE_LINE =
+  'Source: Gmail, <sender\'s display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>';
 
 /**
  * Bounds of the note card's own fields. The preview holds at most one mail
@@ -1003,7 +1027,12 @@ export const GOOGLE_NOTE_SOURCE_LINE = "Source: Gmail, <sender's display name>, 
  * 64 named fields; a longer write shows its start and says how much it leaves
  * out.
  */
-export const GOOGLE_NOTE_LIMITS = Object.freeze({ pathChars: 1024, previewChars: 32_768, previewParts: 64, fieldChars: 256 });
+export const GOOGLE_NOTE_LIMITS = Object.freeze({
+  pathChars: 1024,
+  previewChars: 32_768,
+  previewParts: 64,
+  fieldChars: 256,
+});
 
 /**
  * What the note card asks about. `copy`: the write repeats a mail from this
@@ -1030,21 +1059,37 @@ export const GOOGLE_NOTE_BODY_SCHEMA = z.strictObject({
   check: z.enum(GOOGLE_NOTE_CHECKS),
   path: z.string().min(1).max(GOOGLE_NOTE_LIMITS.pathChars).nullable(),
   words: z.number().int().min(GOOGLE_NOTE_RUN_WORDS),
-  preview: z.array(z.strictObject({
-    field: z.string().min(1).max(GOOGLE_NOTE_LIMITS.fieldChars),
-    text: z.string().max(GOOGLE_NOTE_LIMITS.previewChars),
-  })).min(1).max(GOOGLE_NOTE_LIMITS.previewParts)
-    .refine(parts => parts.reduce((total, part) => total + part.text.length, 0) <= GOOGLE_NOTE_LIMITS.previewChars, "The preview holds more than its bound."),
+  preview: z
+    .array(
+      z.strictObject({
+        field: z.string().min(1).max(GOOGLE_NOTE_LIMITS.fieldChars),
+        text: z.string().max(GOOGLE_NOTE_LIMITS.previewChars),
+      }),
+    )
+    .min(1)
+    .max(GOOGLE_NOTE_LIMITS.previewParts)
+    .refine(
+      (parts) =>
+        parts.reduce((total, part) => total + part.text.length, 0) <=
+        GOOGLE_NOTE_LIMITS.previewChars,
+      "The preview holds more than its bound.",
+    ),
   omitted: z.number().int().nonnegative(),
 });
 export type GoogleNoteBody = z.infer<typeof GOOGLE_NOTE_BODY_SCHEMA>;
 
 /** The one value that allows the write, sent as `tool_approval.updatedInput`; Don't write is a `tool_denial`. */
 export const GOOGLE_NOTE_BODY_ALLOW = "WRITE_ONCE";
-export const GOOGLE_NOTE_BODY_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_NOTE_BODY_ALLOW) });
+export const GOOGLE_NOTE_BODY_ANSWER_SCHEMA = z.strictObject({
+  choice: z.literal(GOOGLE_NOTE_BODY_ALLOW),
+});
 
 /** Every payload a `google` permission request carries: Google's read approval, the training warning or the note card. */
-export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA, GOOGLE_NOTE_BODY_SCHEMA]);
+export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([
+  GOOGLE_READ_APPROVAL_SCHEMA,
+  GOOGLE_TRAINING_WARNING_SCHEMA,
+  GOOGLE_NOTE_BODY_SCHEMA,
+]);
 export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning | GoogleNoteBody;
 
 /** One recorded confirmation, as the owner's listing route returns it; `confirmedAt` is epoch milliseconds. */
@@ -1077,4 +1122,9 @@ export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMA
  * nothing, except where a read's request already left, whose result never
  * reaches the model.
  */
-export const GOOGLE_TRAINING_REFUSAL_REASONS = ["training_unconfirmed", "training_declined", "training_recipient_unknown", "training_record_unavailable"] as const;
+export const GOOGLE_TRAINING_REFUSAL_REASONS = [
+  "training_unconfirmed",
+  "training_declined",
+  "training_recipient_unknown",
+  "training_record_unavailable",
+] as const;

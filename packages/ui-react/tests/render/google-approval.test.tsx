@@ -2089,32 +2089,60 @@ test.each([
 );
 
 /** The chat's group around a read card, whatever state the card is in. */
-const readRow = (s: ReturnType<typeof socketScene>) => s.view.container.querySelector<HTMLElement>("[data-google-read-row]")!;
+const readRow = (s: ReturnType<typeof socketScene>) =>
+  s.view.container.querySelector<HTMLElement>("[data-google-read-row]")!;
 /** The name a group is announced by: its role and its label, as the transcript reads it. */
 const announced = (s: ReturnType<typeof socketScene>, element: HTMLElement) =>
-  within(s.view.container).queryAllByRole("group").includes(element) ? element.getAttribute("aria-label") : `${element.getAttribute("role")} "${element.getAttribute("aria-label") ?? ""}"`;
+  within(s.view.container).queryAllByRole("group").includes(element)
+    ? element.getAttribute("aria-label")
+    : `${element.getAttribute("role")} "${element.getAttribute("aria-label") ?? ""}"`;
 
 test.each([
   ["timeline", "Allow once", "Google read approval: allowed once, read thread"],
-  ["timeline", "Allow for this session, Brain", "Google read approval: allowed for this session, read thread"],
+  [
+    "timeline",
+    "Allow for this session, Brain",
+    "Google read approval: allowed for this session, read thread",
+  ],
   ["timeline", "Don't allow", "Google read approval: not allowed, read thread"],
-] as const)("in the %s, a read card answered %p is a group named by its outcome and what was read, never as still asking (#5588)", async (surface, press, name) => {
-  const s = socketScene(readFor("ithaca-loom-thread"), surface);
-  await settle();
-  expect(announced(s, readRow(s)), "READ_ROW_PENDING_NAME").toBe(READ_CARD);
-  fireEvent.click(within(s.card()!).getByRole("button", { name: press }));
-  await settle();
-  expect(readRow(s).querySelector("[data-google-read-approval][data-answered]"), "READ_ROW_ANSWERED").not.toBeNull();
-  expect(announced(s, readRow(s)), "READ_ROW_ANSWERED_NAME").toBe(name);
-});
+] as const)(
+  "in the %s, a read card answered %p is a group named by its outcome and what was read, never as still asking (#5588)",
+  async (surface, press, name) => {
+    const s = socketScene(readFor("ithaca-loom-thread"), surface);
+    await settle();
+    expect(announced(s, readRow(s)), "READ_ROW_PENDING_NAME").toBe(READ_CARD);
+    fireEvent.click(within(s.card()!).getByRole("button", { name: press }));
+    await settle();
+    expect(
+      readRow(s).querySelector("[data-google-read-approval][data-answered]"),
+      "READ_ROW_ANSWERED",
+    ).not.toBeNull();
+    expect(announced(s, readRow(s)), "READ_ROW_ANSWERED_NAME").toBe(name);
+  },
+);
 
 test("a read card the host closed is a group named by how it closed and what was read, in the words its line draws (#5588)", async () => {
   const s = socketScene(readFor("ithaca-loom-thread"), "timeline");
   await settle();
-  act(() => s.socket.deliver({ type: "tool_resolution", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "google-card", outcome: "expired", channel: "card", reason: "turn_ended" }));
+  act(() =>
+    s.socket.deliver({
+      type: "tool_resolution",
+      sessionId: "ithaca",
+      turnId: "turn-ithaca",
+      toolUseId: "google-card",
+      outcome: "expired",
+      channel: "card",
+      reason: "turn_ended",
+    }),
+  );
   await settle();
-  expect(readRow(s).querySelector("[data-google-answered-text]")!.textContent, "READ_ROW_CLOSED_LINE").toMatch(/^Ended without an answer · Read thread/);
-  expect(announced(s, readRow(s)), "READ_ROW_CLOSED_NAME").toBe("Google read approval: ended without an answer, read thread");
+  expect(
+    readRow(s).querySelector("[data-google-answered-text]")!.textContent,
+    "READ_ROW_CLOSED_LINE",
+  ).toMatch(/^Ended without an answer · Read thread/);
+  expect(announced(s, readRow(s)), "READ_ROW_CLOSED_NAME").toBe(
+    "Google read approval: ended without an answer, read thread",
+  );
 });
 
 /** A row's own header button, which opens its details. */

@@ -297,17 +297,45 @@ test("MCP keeps the credential's own reason before a request and on a 401 refres
 test("a request the host refuses after its token loaded sends nothing, is not retried and fails with the host's reason", async () => {
   const order: string[] = [];
   let refuse = false;
-  const { fake, client } = setup({}, { accessToken: () => { order.push("token"); return "loom"; },
-    admitRequest: () => { order.push("admit"); return refuse ? "training_recipient_unknown" : null; } });
+  const { fake, client } = setup(
+    {},
+    {
+      accessToken: () => {
+        order.push("token");
+        return "loom";
+      },
+      admitRequest: () => {
+        order.push("admit");
+        return refuse ? "training_recipient_unknown" : null;
+      },
+    },
+  );
   expect((await client.execute("gmail.labels.list", {})).ok).toBe(true);
-  expect(order, "MCP_ADMIT_AFTER_TOKEN_BEFORE_EACH_REQUEST").toEqual(["token", "admit", "token", "admit"]);
+  expect(order, "MCP_ADMIT_AFTER_TOKEN_BEFORE_EACH_REQUEST").toEqual([
+    "token",
+    "admit",
+    "token",
+    "admit",
+  ]);
   const sent = fake.requests.length;
   refuse = true;
-  expect(await client.execute("gmail.labels.list", {}), "MCP_ADMIT_REFUSAL_FAILS_THE_CALL").toMatchObject(refusal("unavailable", "training_recipient_unknown"));
+  expect(
+    await client.execute("gmail.labels.list", {}),
+    "MCP_ADMIT_REFUSAL_FAILS_THE_CALL",
+  ).toMatchObject(refusal("unavailable", "training_recipient_unknown"));
   expect(fake.requests.length, "MCP_ADMIT_REFUSAL_SENDS_NOTHING").toBe(sent);
   // A guard that throws refuses the request the same way.
-  const throwing = setup({}, { admitRequest: () => { throw new Error("The hall is barred."); } });
-  expect(await throwing.client.execute("gmail.labels.list", {})).toMatchObject(refusal("unavailable", "request_refused"));
+  const throwing = setup(
+    {},
+    {
+      admitRequest: () => {
+        throw new Error("The hall is barred.");
+      },
+    },
+  );
+  expect(await throwing.client.execute("gmail.labels.list", {})).toMatchObject(
+    refusal("unavailable", "request_refused"),
+  );
   expect(throwing.fake.requests, "MCP_ADMIT_THROW_SENDS_NOTHING").toHaveLength(0);
 });
 

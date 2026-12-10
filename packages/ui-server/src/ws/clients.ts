@@ -95,7 +95,7 @@ export class ClientSet {
 
   /** The principals with at least one attached socket, each once. */
   principalIds(): string[] {
-    return [...new Set([...this.clients.values()].map(client => client.principalId))];
+    return [...new Set([...this.clients.values()].map((client) => client.principalId))];
   }
 
   /** Whether any attached socket of `principalId` declared `capability`. */

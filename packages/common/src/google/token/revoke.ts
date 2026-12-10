@@ -57,23 +57,33 @@ async function errorCode(response: Response, signal: AbortSignal): Promise<unkno
     reader.releaseLock();
   }
   try {
-    const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts))) as unknown;
-    return body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).error : undefined;
+    const body = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts)),
+    ) as unknown;
+    return body !== null && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>).error
+      : undefined;
   } catch {
     return undefined;
   }
 }
 
 /** Revokes the record's grant once. The record is only read. */
-export async function revokeGoogleGrant(record: Pick<GoogleTokenRecord, "refreshToken">, options: GoogleRevokeOptions = {}): Promise<GoogleRevoked> {
+export async function revokeGoogleGrant(
+  record: Pick<GoogleTokenRecord, "refreshToken">,
+  options: GoogleRevokeOptions = {},
+): Promise<GoogleRevoked> {
   const timeout = options.timeoutMs ?? GOOGLE_REVOKE_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 2_147_483_647) return { ok: false, reason: "revoke_unavailable" };
+  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 2_147_483_647)
+    return { ok: false, reason: "revoke_unavailable" };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   let response: Response | undefined;
   try {
     response = await (options.fetch ?? globalThis.fetch)(GOOGLE_REVOKE_ENDPOINT, {
-      method: "POST", redirect: "error", signal: controller.signal,
+      method: "POST",
+      redirect: "error",
+      signal: controller.signal,
       headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
       body: new URLSearchParams({ token: record.refreshToken }).toString(),
     });

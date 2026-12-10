@@ -21,9 +21,15 @@ import { GOOGLE_REVOCATION_FILE } from "./revocation.js";
 /** A pending `connect --remote` attempt, sealed with the home's key (written by core's connect). */
 export const GOOGLE_PENDING_FILE = "connect.enc";
 /** What disconnect removes, in this order: the credential first. */
-export const GOOGLE_HOME_FILES = Object.freeze([GOOGLE_TOKEN_FILE, GOOGLE_PENDING_FILE, GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE] as const);
+export const GOOGLE_HOME_FILES = Object.freeze([
+  GOOGLE_TOKEN_FILE,
+  GOOGLE_PENDING_FILE,
+  GOOGLE_GENERATION_FILE,
+  GOOGLE_REVOCATION_FILE,
+] as const);
 /** Temporary files the token, generation, revocation, disconnect and connect writes use, and a claimed connect attempt. */
-const LEFTOVER = /^\.(?:token\.enc\.[a-f0-9]{16}\.tmp|connect-[a-f0-9]{24}\.(?:tmp|used)|generation-[a-f0-9]{24}\.tmp|revocation-[a-f0-9]{24}\.tmp|disconnect-[a-f0-9]{24}\.tmp)$/;
+const LEFTOVER =
+  /^\.(?:token\.enc\.[a-f0-9]{16}\.tmp|connect-[a-f0-9]{24}\.(?:tmp|used)|generation-[a-f0-9]{24}\.tmp|revocation-[a-f0-9]{24}\.tmp|disconnect-[a-f0-9]{24}\.tmp)$/;
 
 export interface GoogleHomePurge {
   /** Whether the token file is gone: removed now, or absent already. */
@@ -37,13 +43,21 @@ export interface GoogleHomePurge {
 /** The names `purgeGoogleHome` would remove from `home` now, in its order. Never throws: an unreadable home lists none. */
 export function googleHomePurgeNames(home: string): string[] {
   let entries: string[];
-  try { entries = readdirSync(home); } catch { return []; }
-  return [...GOOGLE_HOME_FILES.filter(name => entries.includes(name)), ...entries.filter(name => LEFTOVER.test(name)).sort()];
+  try {
+    entries = readdirSync(home);
+  } catch {
+    return [];
+  }
+  return [
+    ...GOOGLE_HOME_FILES.filter((name) => entries.includes(name)),
+    ...entries.filter((name) => LEFTOVER.test(name)).sort(),
+  ];
 }
 
 /** Removes the home's Google files. Never throws: what failed is listed. */
 export function purgeGoogleHome(home: string): GoogleHomePurge {
-  const removed: string[] = [], failed: { name: string; code: string }[] = [];
+  const removed: string[] = [],
+    failed: { name: string; code: string }[] = [];
   let token: GoogleHomePurge["token"] = "absent";
   const remove = (name: string) => {
     try {
@@ -62,8 +76,9 @@ export function purgeGoogleHome(home: string): GoogleHomePurge {
     if (name === GOOGLE_TOKEN_FILE) token = outcome;
   }
   let entries: string[] = [];
-  try { entries = readdirSync(home); }
-  catch (error) {
+  try {
+    entries = readdirSync(home);
+  } catch (error) {
     const code = String((error as NodeJS.ErrnoException).code ?? "unknown");
     if (code !== "ENOENT") failed.push({ name: ".", code });
   }

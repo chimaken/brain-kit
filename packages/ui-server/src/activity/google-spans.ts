@@ -20,7 +20,12 @@
  * and a run whose runtime reported a failure keep fixed reasons, and the
  * roadblock classifier reads a subagent call's fixed reason, never its output.
  */
-import { GOOGLE_TOOL_NAMES, parseGoogleToolCall, type GoogleOperation, type GoogleToolName } from "@schlessera/brain-common/internal/google-operations";
+import {
+  GOOGLE_TOOL_NAMES,
+  parseGoogleToolCall,
+  type GoogleOperation,
+  type GoogleToolName,
+} from "@schlessera/brain-common/internal/google-operations";
 import { SPAN_TOOL_NAME_PREFIX } from "@schlessera/brain-ui-sdk/protocol";
 import { visibleToolName, type ToolAdapter } from "@schlessera/brain-ui-sdk/tool-contracts";
 
@@ -28,12 +33,18 @@ import { visibleToolName, type ToolAdapter } from "@schlessera/brain-ui-sdk/tool
 const ADAPTERS: Record<ToolAdapter, true> = { claude: true, pi: true };
 
 /** Each name a Google tool reaches the recorder with (pi's plain name, Claude's `mcp__brain-ui__` one), to the catalog name. */
-const GOOGLE_TOOL_NAME_FORMS: ReadonlyMap<string, GoogleToolName> = new Map(GOOGLE_TOOL_NAMES.flatMap(name =>
-  (Object.keys(ADAPTERS) as ToolAdapter[]).map(adapter => [visibleToolName(name, adapter), name] as const)));
+const GOOGLE_TOOL_NAME_FORMS: ReadonlyMap<string, GoogleToolName> = new Map(
+  GOOGLE_TOOL_NAMES.flatMap((name) =>
+    (Object.keys(ADAPTERS) as ToolAdapter[]).map(
+      (adapter) => [visibleToolName(name, adapter), name] as const,
+    ),
+  ),
+);
 
 /** The span name the recorder gives a Google tool call, in every name form. */
-export const GOOGLE_TOOL_SPAN_NAMES: readonly string[] = Object.freeze([...GOOGLE_TOOL_NAME_FORMS.keys()]
-  .map(name => `${SPAN_TOOL_NAME_PREFIX}${name}`));
+export const GOOGLE_TOOL_SPAN_NAMES: readonly string[] = Object.freeze(
+  [...GOOGLE_TOOL_NAME_FORMS.keys()].map((name) => `${SPAN_TOOL_NAME_PREFIX}${name}`),
+);
 const GOOGLE_SPAN_NAME_SET: ReadonlySet<string> = new Set(GOOGLE_TOOL_SPAN_NAMES);
 
 /** Whether a tool name, as a backend's frame carries it, is a Google host tool. */
@@ -53,7 +64,8 @@ export const GOOGLE_SPAN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const GOOGLE_SPAN_PRUNE_BATCH = 1000;
 
 /** The reason a failed Google tool span records in place of the tool's output. */
-export const GOOGLE_TOOL_ERROR_REASON = "The Google tool returned an error. Activity keeps no Google output.";
+export const GOOGLE_TOOL_ERROR_REASON =
+  "The Google tool returned an error. Activity keeps no Google output.";
 
 /**
  * What a Google tool's `tool_input` event holds: the catalog operation the
@@ -74,8 +86,16 @@ interface GoogleOutputRecord {
 }
 
 /** The `tool_input` record of a Google tool call, given the input and its serialization. */
-export function googleInputRecord(toolName: string, input: unknown, serialized: string): GoogleInputRecord {
-  return { withheld: "google", operation: operationOf(toolName, input), bytes: Buffer.byteLength(serialized, "utf8") };
+export function googleInputRecord(
+  toolName: string,
+  input: unknown,
+  serialized: string,
+): GoogleInputRecord {
+  return {
+    withheld: "google",
+    operation: operationOf(toolName, input),
+    bytes: Buffer.byteLength(serialized, "utf8"),
+  };
 }
 
 /** The `tool_output` record of a Google tool call. */
@@ -89,14 +109,16 @@ export function googleTextRecord(text: string): GoogleOutputRecord {
 }
 
 /** The reason a failed subagent call records in a chat that holds Google data, in place of its output (#5537). */
-export const GOOGLE_CHAT_SUBAGENT_ERROR_REASON = "The subagent returned an error. Activity keeps no model text in a chat that holds Google data.";
+export const GOOGLE_CHAT_SUBAGENT_ERROR_REASON =
+  "The subagent returned an error. Activity keeps no model text in a chat that holds Google data.";
 
 /**
  * The reason a run records in a chat that holds Google data when its runtime's
  * result reported a failure (#5537): the runtime's own text can repeat what
  * the model read. A reason the host gives itself is kept as it is.
  */
-export const GOOGLE_CHAT_RUN_ERROR_REASON = "The runtime reported an error. Activity keeps no runtime error text in a chat that holds Google data.";
+export const GOOGLE_CHAT_RUN_ERROR_REASON =
+  "The runtime reported an error. Activity keeps no runtime error text in a chat that holds Google data.";
 
 /** The tool each backend starts a subagent with: Claude's `Agent`, the pi-subagents extension's `subagent`. */
 const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(["Agent", "subagent"]);

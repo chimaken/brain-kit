@@ -52,7 +52,11 @@ export const GOOGLE_TOKEN_FILE_MAX_BYTES = 64 * 1024;
 const O_CLOEXEC = process.platform === "linux" ? 0o2000000 : 0;
 
 /** `token_changed`: the reader was forgotten while it read (#5594). */
-export type GoogleTokenReadFailure = GoogleTokenOpenFailure | "token_missing" | "token_unreadable" | "token_changed";
+export type GoogleTokenReadFailure =
+  | GoogleTokenOpenFailure
+  | "token_missing"
+  | "token_unreadable"
+  | "token_changed";
 /** Reads of a file that keeps changing while it is decrypted, before the read gives up. */
 export const GOOGLE_TOKEN_READ_ATTEMPTS = 3;
 export type GoogleTokenRead =
@@ -180,7 +184,10 @@ export function createGoogleTokenReader(): GoogleTokenReader {
       }
       return { ok: false, reason: "token_unreadable" };
     },
-    forget() { last = undefined; generation++; },
+    forget() {
+      last = undefined;
+      generation++;
+    },
   };
 }
 

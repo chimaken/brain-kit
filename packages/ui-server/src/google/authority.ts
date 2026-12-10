@@ -11,7 +11,11 @@
  */
 import type { Database } from "bun:sqlite";
 import type { GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
-import type { GovernanceActor, GovernanceEventInput, GovernanceProfile } from "../governance/events.js";
+import type {
+  GovernanceActor,
+  GovernanceEventInput,
+  GovernanceProfile,
+} from "../governance/events.js";
 import type { AuthMode } from "../middleware/auth.js";
 import { isUsablePrincipal, type Principal } from "../db/principals.js";
 import { accountScope } from "../middleware/account-partition.js";
@@ -24,7 +28,11 @@ import { accountScope } from "../middleware/account-partition.js";
  * or a system principal is no owner. A missing, revoked or expired principal
  * is nobody.
  */
-export function googlePrincipalKind(principal: Principal | null | undefined, authMode: AuthMode, at: number): GooglePrincipalKind {
+export function googlePrincipalKind(
+  principal: Principal | null | undefined,
+  authMode: AuthMode,
+  at: number,
+): GooglePrincipalKind {
   if (!principal || !isUsablePrincipal(principal, at)) return "none";
   return accountScope(principal, authMode) === "owner" ? "owner" : "not_owner";
 }
@@ -48,13 +56,25 @@ type GoogleMarkRead = "activity_turn" | "chat_deletion";
  * restricted the chat as one holding Google data; this makes the cause durable
  * where the owner reads it (`GET /api/governance/events`).
  */
-export function googleMarkUnreadable(read: GoogleMarkRead, sessionId: string, error: unknown,
-  attribution: { turnId: string | null; actor: GovernanceActor; profile: GovernanceProfile | null }): GovernanceEventInput<"google_mark_unreadable"> {
+export function googleMarkUnreadable(
+  read: GoogleMarkRead,
+  sessionId: string,
+  error: unknown,
+  attribution: { turnId: string | null; actor: GovernanceActor; profile: GovernanceProfile | null },
+): GovernanceEventInput<"google_mark_unreadable"> {
   const name = error instanceof Error ? error.name : typeof error;
   const code = (error as { code?: unknown } | null)?.code;
-  const errorClass = `${name}${typeof code === "string" ? `:${code}` : ""}`.slice(0, 64) || "unknown";
+  const errorClass =
+    `${name}${typeof code === "string" ? `:${code}` : ""}`.slice(0, 64) || "unknown";
   const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
   // The attribution's session id is bounded more tightly than a chat id: a longer one still names its chat in the payload.
-  return { kind: "google_mark_unreadable", payload: { read, sessionId, errorClass, message },
-    sessionId: sessionId.length <= 200 ? sessionId : null, turnId: attribution.turnId, actor: attribution.actor, model: null, profile: attribution.profile };
+  return {
+    kind: "google_mark_unreadable",
+    payload: { read, sessionId, errorClass, message },
+    sessionId: sessionId.length <= 200 ? sessionId : null,
+    turnId: attribution.turnId,
+    actor: attribution.actor,
+    model: null,
+    profile: attribution.profile,
+  };
 }

@@ -627,25 +627,44 @@ describe("google token: the file", () => {
   });
 
   test("google: a reader forgotten while it decrypts answers nothing, and opens, decrypts and looks at the file no more (#5594)", async () => {
-    const dir = home(), path = join(dir, GOOGLE_TOKEN_FILE);
+    const dir = home(),
+      path = join(dir, GOOGLE_TOKEN_FILE);
     await writeGoogleTokenFile(dir, record(), KEY);
     let release!: () => void, entered!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; }), decrypting = new Promise<void>(resolve => { entered = resolve; });
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+      decrypting = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
     let decryptions = 0;
     const real = envelope.openGoogleToken;
-    const decrypt = spyOn(envelope, "openGoogleToken").mockImplementation(async (...args: Parameters<typeof real>) => {
-      // The first decryption is held until the test releases it.
-      if (decryptions++ === 0) { entered(); await held; }
-      return real(...args);
-    });
+    const decrypt = spyOn(envelope, "openGoogleToken").mockImplementation(
+      async (...args: Parameters<typeof real>) => {
+        // The first decryption is held until the test releases it.
+        if (decryptions++ === 0) {
+          entered();
+          await held;
+        }
+        return real(...args);
+      },
+    );
     // What the reader does with the token file itself: each open and each look at it.
-    const opens: string[] = [], looks: string[] = [];
-    const open = fs.openSync, look = fs.lstatSync;
-    const opening = spyOn(fs, "openSync").mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+    const opens: string[] = [],
+      looks: string[] = [];
+    const open = fs.openSync,
+      look = fs.lstatSync;
+    const opening = spyOn(fs, "openSync").mockImplementation(((
+      file: fs.PathLike,
+      ...rest: unknown[]
+    ) => {
       if (file === path) opens.push("open");
       return Reflect.apply(open, fs, [file, ...rest]);
     }) as typeof fs.openSync);
-    const looking = spyOn(fs, "lstatSync").mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+    const looking = spyOn(fs, "lstatSync").mockImplementation(((
+      file: fs.PathLike,
+      ...rest: unknown[]
+    ) => {
       if (file === path) looks.push("look");
       return Reflect.apply(look, fs, [file, ...rest]);
     }) as typeof fs.lstatSync);
@@ -657,12 +676,24 @@ describe("google token: the file", () => {
       reader.forget();
       await writeGoogleTokenFile(dir, record({ refreshToken: "1//rewoven-after-the-forget" }), KEY);
       release();
-      expect(await pending, "GOOGLE_FORGOTTEN_READ_ANSWERS_NOTHING").toEqual({ ok: false, reason: "token_changed" });
-      expect({ opens: opens.length, decryptions, looks: looks.length }, "GOOGLE_FORGOTTEN_READ_OPENS_NOTHING_MORE").toEqual({ opens: 1, decryptions: 1, looks: 0 });
-    } finally { decrypt.mockRestore(); opening.mockRestore(); looking.mockRestore(); }
+      expect(await pending, "GOOGLE_FORGOTTEN_READ_ANSWERS_NOTHING").toEqual({
+        ok: false,
+        reason: "token_changed",
+      });
+      expect(
+        { opens: opens.length, decryptions, looks: looks.length },
+        "GOOGLE_FORGOTTEN_READ_OPENS_NOTHING_MORE",
+      ).toEqual({ opens: 1, decryptions: 1, looks: 0 });
+    } finally {
+      decrypt.mockRestore();
+      opening.mockRestore();
+      looking.mockRestore();
+    }
     // It kept nothing: the next read opens the file as it is now.
     const next = await reader.read(dir, KEY);
-    expect(next.ok && next.record.refreshToken, "GOOGLE_FORGOTTEN_READ_KEEPS_NOTHING").toBe("1//rewoven-after-the-forget");
+    expect(next.ok && next.record.refreshToken, "GOOGLE_FORGOTTEN_READ_KEEPS_NOTHING").toBe(
+      "1//rewoven-after-the-forget",
+    );
   });
 
   test("google: a reader decrypts again only when the file or the key changed", async () => {

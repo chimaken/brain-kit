@@ -122,19 +122,29 @@ export type GoogleDisconnectConfirm = (plan: GoogleDisconnectPlan) => Promise<bo
 export function renderGoogleDisconnectPlan(plan: GoogleDisconnectPlan): string {
   return [
     `Disconnect ${inert(plan.account ?? "the Google account")} from brain google?`,
-    plan.revoke.will ? "This revokes brain-kit's access at Google," : `Google is not asked to revoke the access (${inert(plan.revoke.why)}),`,
+    plan.revoke.will
+      ? "This revokes brain-kit's access at Google,"
+      : `Google is not asked to revoke the access (${inert(plan.revoke.why)}),`,
     `then deletes from ${inert(plan.home)}:`,
-    ...(plan.files.length ? plan.files.map(file => `  ${inert(file)}`) : ["  nothing: no Google file is there"]),
+    ...(plan.files.length
+      ? plan.files.map((file) => `  ${inert(file)}`)
+      : ["  nothing: no Google file is there"]),
     `It cannot reach: ${plan.unreachable.map(inert).join(", ")}.`,
     "",
   ].join("\n");
 }
 
 /** Test dependencies replace the terminal streams and the prompt deadline. */
-export function createGoogleDisconnectConfirm(deps: { open?: () => { input: Readable; output: Writable } | null; timeoutMs?: number } = {}): GoogleDisconnectConfirm {
-  return async plan => {
+export function createGoogleDisconnectConfirm(
+  deps: { open?: () => { input: Readable; output: Writable } | null; timeoutMs?: number } = {},
+): GoogleDisconnectConfirm {
+  return async (plan) => {
     let streams: ReturnType<NonNullable<typeof deps.open>>;
-    try { streams = (deps.open ?? openTerminal)(); } catch { return null; }
+    try {
+      streams = (deps.open ?? openTerminal)();
+    } catch {
+      return null;
+    }
     if (!streams) return null;
     const { input, output } = streams;
     const rl = createInterface({ input, output, terminal: true });
@@ -143,8 +153,13 @@ export function createGoogleDisconnectConfirm(deps: { open?: () => { input: Read
       output.write(renderGoogleDisconnectPlan(plan));
       const answer = await rl.question("Type yes to disconnect: ", { signal: timeout });
       return answer.trim().toLowerCase() === "yes";
-    } catch { return false; }
-    finally { rl.close(); input.destroy(); output.destroy(); }
+    } catch {
+      return false;
+    } finally {
+      rl.close();
+      input.destroy();
+      output.destroy();
+    }
   };
 }
 export const googleDisconnectConfirm = createGoogleDisconnectConfirm();

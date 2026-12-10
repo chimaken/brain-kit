@@ -141,7 +141,9 @@ export function createChatDeletion(deps: ChatDeletionDeps) {
      * disconnect retries the chats it retired this way (#5124).
      */
     async resume(operationId: string): Promise<ChatDeletionReceipt | null> {
-      const pending = (await deps.catalog.unfinishedChatRetirements?.() ?? []).find(retirement => retirement.operationId === operationId);
+      const pending = ((await deps.catalog.unfinishedChatRetirements?.()) ?? []).find(
+        (retirement) => retirement.operationId === operationId,
+      );
       if (!pending) return null;
       deps.retired(pending.principalId, pending);
       await complete(pending, await deps.backends());

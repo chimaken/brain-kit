@@ -42,19 +42,37 @@ const prints = z.strictObject({
 });
 
 /** Why a chat's coverage is unknown. */
-export const GOOGLE_NOTE_GAP_CAUSES = ["predates_record", "record_missing", "record_malformed"] as const;
-export type GoogleNoteGapCause = typeof GOOGLE_NOTE_GAP_CAUSES[number];
+export const GOOGLE_NOTE_GAP_CAUSES = [
+  "predates_record",
+  "record_missing",
+  "record_malformed",
+] as const;
+export type GoogleNoteGapCause = (typeof GOOGLE_NOTE_GAP_CAUSES)[number];
 
 export const url = import.meta.url;
 export function setup(db: Database) {
-  const insert = (chat: string, kind: string, key: string, windows: Uint8Array | null, when: number, by: string | null) =>
-    db.query("INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+  const insert = (
+    chat: string,
+    kind: string,
+    key: string,
+    windows: Uint8Array | null,
+    when: number,
+    by: string | null,
+  ) =>
+    db
+      .query(
+        "INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+      )
       .run(chat, kind, key, windows, when, by);
   return {
     /** The chat's record covers its results from here on; kept once, before the chat is marked. A retired chat refuses. */
     cover(chat: string, when: number): void {
-      sessionId.parse(chat); at.parse(when);
-      db.transaction(() => { assertLive(db, [["session", chat]]); insert(chat, "covered", "", null, when, null); }).immediate();
+      sessionId.parse(chat);
+      at.parse(when);
+      db.transaction(() => {
+        assertLive(db, [["session", chat]]);
+        insert(chat, "covered", "", null, when, null);
+      }).immediate();
     },
     /**
      * Keeps one delivered result's prints, in one transaction, under the
@@ -62,9 +80,12 @@ export function setup(db: Database) {
      * keeps no owner from then on. A retired chat refuses.
      */
     record(chat: string, given: unknown, when: number, token: string): void {
-      sessionId.parse(chat); at.parse(when); owner.parse(token);
+      sessionId.parse(chat);
+      at.parse(when);
+      owner.parse(token);
       const value = prints.parse(given);
-      const upsert = db.query(`INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, ?, ?, ?, ?, ?)
+      const upsert =
+        db.query(`INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at, owner) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT (session_id, kind, key) DO UPDATE SET owner = NULL`);
       db.transaction(() => {
         assertLive(db, [["session", chat]]);
@@ -72,20 +93,30 @@ export function setup(db: Database) {
         for (const id of value.ids) upsert.run(chat, "id", id, null, when, token);
         for (const body of value.bodies) {
           const windows = Buffer.from(body.windows, "base64");
-          if (windows.length === 0 || windows.length % 8 !== 0) throw new Error("A body's prints must be whole 8-byte windows.");
+          if (windows.length === 0 || windows.length % 8 !== 0)
+            throw new Error("A body's prints must be whole 8-byte windows.");
           upsert.run(chat, "body", body.key, windows, when, token);
         }
       }).immediate();
     },
     /** Takes back exactly the rows one commit alone added: its result was withheld after all. */
     forget(chat: string, token: string): void {
-      sessionId.parse(chat); owner.parse(token);
-      db.query("DELETE FROM google_note_prints WHERE session_id = ? AND owner = ?").run(chat, token);
+      sessionId.parse(chat);
+      owner.parse(token);
+      db.query("DELETE FROM google_note_prints WHERE session_id = ? AND owner = ?").run(
+        chat,
+        token,
+      );
     },
     /** Marks the chat's coverage unknown, once per cause. A retired chat refuses. */
     markGap(chat: string, cause: string, when: number): void {
-      sessionId.parse(chat); z.enum(GOOGLE_NOTE_GAP_CAUSES).parse(cause); at.parse(when);
-      db.transaction(() => { assertLive(db, [["session", chat]]); insert(chat, "gap", cause, null, when, null); }).immediate();
+      sessionId.parse(chat);
+      z.enum(GOOGLE_NOTE_GAP_CAUSES).parse(cause);
+      at.parse(when);
+      db.transaction(() => {
+        assertLive(db, [["session", chat]]);
+        insert(chat, "gap", cause, null, when, null);
+      }).immediate();
     },
   };
 }
@@ -110,26 +141,50 @@ export const GOOGLE_NOTE_STATE_SQL = `SELECT
   (SELECT key FROM google_note_prints WHERE session_id = ?1 AND kind = 'gap' ORDER BY key LIMIT 1) AS gap`;
 
 export function googleNoteState(db: Database, chat: string): GoogleNoteState {
-  const row = db.query(GOOGLE_NOTE_STATE_SQL).get(chat) as { marked: number; covered: number; content: number; gap: string | null };
-  const gap = row.gap === null ? null : (GOOGLE_NOTE_GAP_CAUSES as readonly string[]).includes(row.gap) ? row.gap as GoogleNoteGapCause : "record_malformed";
+  const row = db.query(GOOGLE_NOTE_STATE_SQL).get(chat) as {
+    marked: number;
+    covered: number;
+    content: number;
+    gap: string | null;
+  };
+  const gap =
+    row.gap === null
+      ? null
+      : (GOOGLE_NOTE_GAP_CAUSES as readonly string[]).includes(row.gap)
+        ? (row.gap as GoogleNoteGapCause)
+        : "record_malformed";
   return { marked: row.marked === 1, covered: row.covered === 1, content: row.content === 1, gap };
 }
 
 /** The chat's record as the rule reads it, and whether any row of it was damaged: such a row is left out and the chat's coverage is unknown. */
-export interface GoogleNoteRecordRead extends NoteRecord { malformed: boolean }
+export interface GoogleNoteRecordRead extends NoteRecord {
+  malformed: boolean;
+}
 
-const ID_KEY = /^[0-9a-f]{32}$/, BODY_KEY = /^[0-9a-f]{64}$/;
+const ID_KEY = /^[0-9a-f]{32}$/,
+  BODY_KEY = /^[0-9a-f]{64}$/;
 
 /** The chat's ids and body fingerprints; a damaged row (NULL, empty or ragged windows, a key of the wrong shape) is reported, never read as no mail. */
 export function googleNoteRecord(db: Database, chat: string): GoogleNoteRecordRead {
-  const rows = db.query("SELECT kind, key, windows FROM google_note_prints WHERE session_id = ? AND kind IN ('id', 'body')").all(chat) as
-    { kind: "id" | "body"; key: unknown; windows: unknown }[];
-  const ids = new Set<string>(), bodies: Uint8Array[] = [];
+  const rows = db
+    .query(
+      "SELECT kind, key, windows FROM google_note_prints WHERE session_id = ? AND kind IN ('id', 'body')",
+    )
+    .all(chat) as { kind: "id" | "body"; key: unknown; windows: unknown }[];
+  const ids = new Set<string>(),
+    bodies: Uint8Array[] = [];
   let malformed = false;
   for (const row of rows) {
     if (row.kind === "id") {
-      if (typeof row.key === "string" && ID_KEY.test(row.key)) ids.add(row.key); else malformed = true;
-    } else if (typeof row.key === "string" && BODY_KEY.test(row.key) && row.windows instanceof Uint8Array && row.windows.byteLength > 0 && row.windows.byteLength % 8 === 0) {
+      if (typeof row.key === "string" && ID_KEY.test(row.key)) ids.add(row.key);
+      else malformed = true;
+    } else if (
+      typeof row.key === "string" &&
+      BODY_KEY.test(row.key) &&
+      row.windows instanceof Uint8Array &&
+      row.windows.byteLength > 0 &&
+      row.windows.byteLength % 8 === 0
+    ) {
       bodies.push(row.windows);
     } else malformed = true;
   }
@@ -141,9 +196,26 @@ export function createGoogleNotePrints(db: Database, writer?: SqliteWriter) {
   return {
     cover: (chat: string, when: number) => call("cover", chat, when),
     /** Commits a delivered result's prints; resolves the undo that takes back what this commit alone added. */
-    record: async (chat: string, value: GoogleNotePrints, when: number): Promise<() => Promise<void>> => {
+    record: async (
+      chat: string,
+      value: GoogleNotePrints,
+      when: number,
+    ): Promise<() => Promise<void>> => {
       const token = randomUUID();
-      await call("record", chat, { content: value.content, ids: value.ids, bodies: value.bodies.map(body => ({ key: body.key, windows: body.windows.toString("base64") })) }, when, token);
+      await call(
+        "record",
+        chat,
+        {
+          content: value.content,
+          ids: value.ids,
+          bodies: value.bodies.map((body) => ({
+            key: body.key,
+            windows: body.windows.toString("base64"),
+          })),
+        },
+        when,
+        token,
+      );
       return () => call("forget", chat, token);
     },
     markGap: (chat: string, cause: GoogleNoteGapCause) => call("markGap", chat, cause, Date.now()),

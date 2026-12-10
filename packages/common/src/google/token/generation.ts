@@ -18,7 +18,9 @@ const MARKER_MAX_BYTES = 33;
  * link: `absent` when there is none, `unknown` when it cannot be read or is
  * not a small regular file.
  */
-function markerText(home: string): { kind: "absent" } | { kind: "unknown" } | { kind: "text"; text: string } {
+function markerText(
+  home: string,
+): { kind: "absent" } | { kind: "unknown" } | { kind: "text"; text: string } {
   let fd: number | undefined;
   try {
     fd = openSync(
@@ -36,7 +38,9 @@ function markerText(home: string): { kind: "absent" } | { kind: "unknown" } | { 
     }
     return { kind: "text", text: bytes.subarray(0, size).toString("utf8") };
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { kind: "absent" } : { kind: "unknown" };
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { kind: "absent" }
+      : { kind: "unknown" };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -52,7 +56,9 @@ function markerText(home: string): { kind: "absent" } | { kind: "unknown" } | { 
 export function readGoogleGeneration(home: string): string | null {
   const marker = markerText(home);
   if (marker.kind === "absent") return "legacy";
-  return marker.kind === "text" && /^[a-f0-9]{32}\n$/.test(marker.text) ? marker.text.slice(0, -1) : null;
+  return marker.kind === "text" && /^[a-f0-9]{32}\n$/.test(marker.text)
+    ? marker.text.slice(0, -1)
+    : null;
 }
 
 /**

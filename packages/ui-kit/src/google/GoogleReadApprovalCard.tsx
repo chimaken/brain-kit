@@ -254,7 +254,10 @@ function answeredWords(
  * it as settled, never as still asking. A choice Brain does not know is named
  * by Google's label, as the line quotes it, every hidden character spoken.
  */
-export function googleReadSettledName(request: GoogleReadRequest, settled: GoogleReadAnswer | GoogleReadClosure): string {
+export function googleReadSettledName(
+  request: GoogleReadRequest,
+  settled: GoogleReadAnswer | GoogleReadClosure,
+): string {
   const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
   let outcome = answeredWords(request, settled);
   if (outcome === null && typeof settled !== "string") {

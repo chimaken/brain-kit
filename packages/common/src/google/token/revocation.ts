@@ -22,7 +22,18 @@
  * Holds no account data, mail or Google Technical Information.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readSync, renameSync, unlinkSync, writeSync, fchmodSync, fsyncSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readSync,
+  renameSync,
+  unlinkSync,
+  writeSync,
+  fchmodSync,
+  fsyncSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { GoogleTokenRecord } from "./envelope.js";
 
@@ -32,7 +43,10 @@ const KIND = "google-revocation-v1";
 const O_CLOEXEC = process.platform === "linux" ? 0o2000000 : 0;
 
 /** What a recorded revocation says. `cause` is always Google's refused refresh. */
-export interface GoogleRevocation { at: string; cause: "refresh_refused" }
+export interface GoogleRevocation {
+  at: string;
+  cause: "refresh_refused";
+}
 export type GoogleRevocationRead =
   | { state: "none" }
   | { state: "revoked"; revocation: GoogleRevocation }
@@ -42,16 +56,26 @@ export type GoogleRevocationRead =
   | { state: "unknown" };
 
 /** A grant's digest: the client and refresh token, which only connect changes. Never the token. */
-export function googleGrantDigest(record: Pick<GoogleTokenRecord, "clientId" | "refreshToken">): string {
-  return createHash("sha256").update(JSON.stringify([KIND, record.clientId, record.refreshToken])).digest("hex");
+export function googleGrantDigest(
+  record: Pick<GoogleTokenRecord, "clientId" | "refreshToken">,
+): string {
+  return createHash("sha256")
+    .update(JSON.stringify([KIND, record.clientId, record.refreshToken]))
+    .digest("hex");
 }
 
 /** The revocation recorded in `home`, judged against `record`'s grant. Never throws. */
-export function readGoogleRevocation(home: string, record: Pick<GoogleTokenRecord, "clientId" | "refreshToken">): GoogleRevocationRead {
+export function readGoogleRevocation(
+  home: string,
+  record: Pick<GoogleTokenRecord, "clientId" | "refreshToken">,
+): GoogleRevocationRead {
   let fd: number | undefined;
   let text: string;
   try {
-    fd = openSync(join(home, GOOGLE_REVOCATION_FILE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC);
+    fd = openSync(
+      join(home, GOOGLE_REVOCATION_FILE),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC,
+    );
     const stats = fstatSync(fd);
     if (!stats.isFile() || stats.size > MAX_BYTES) return { state: "unknown" };
     const bytes = Buffer.alloc(MAX_BYTES + 1);
@@ -64,30 +88,59 @@ export function readGoogleRevocation(home: string, record: Pick<GoogleTokenRecor
     if (size > MAX_BYTES) return { state: "unknown" };
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? { state: "none" } : { state: "unknown" };
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { state: "none" }
+      : { state: "unknown" };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
   let value: unknown;
-  try { value = JSON.parse(text); } catch { return { state: "unknown" }; }
-  const shape = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-  if (!shape || shape.kind !== KIND || typeof shape.grant !== "string" || !/^[a-f0-9]{64}$/.test(shape.grant)
-    || typeof shape.at !== "string" || Number.isNaN(Date.parse(shape.at)) || shape.cause !== "refresh_refused"
-    || Object.keys(shape).length !== 4) return { state: "unknown" };
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { state: "unknown" };
+  }
+  const shape =
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  if (
+    !shape ||
+    shape.kind !== KIND ||
+    typeof shape.grant !== "string" ||
+    !/^[a-f0-9]{64}$/.test(shape.grant) ||
+    typeof shape.at !== "string" ||
+    Number.isNaN(Date.parse(shape.at)) ||
+    shape.cause !== "refresh_refused" ||
+    Object.keys(shape).length !== 4
+  )
+    return { state: "unknown" };
   if (shape.grant !== googleGrantDigest(record)) return { state: "other_grant" };
   return { state: "revoked", revocation: { at: shape.at, cause: "refresh_refused" } };
 }
 
 /** Records that Google refused `record`'s grant, at `at`. Atomic, mode 0600. Throws when it cannot. */
-export function writeGoogleRevocation(home: string, record: Pick<GoogleTokenRecord, "clientId" | "refreshToken">, at: Date): void {
-  const bytes = Buffer.from(`${JSON.stringify({ kind: KIND, grant: googleGrantDigest(record), at: at.toISOString(), cause: "refresh_refused" })}\n`, "utf8");
+export function writeGoogleRevocation(
+  home: string,
+  record: Pick<GoogleTokenRecord, "clientId" | "refreshToken">,
+  at: Date,
+): void {
+  const bytes = Buffer.from(
+    `${JSON.stringify({ kind: KIND, grant: googleGrantDigest(record), at: at.toISOString(), cause: "refresh_refused" })}\n`,
+    "utf8",
+  );
   const temporary = join(home, `.revocation-${randomBytes(12).toString("hex")}.tmp`);
-  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC, 0o600);
+  const fd = openSync(
+    temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC,
+    0o600,
+  );
   let placed = false;
   try {
     try {
       fchmodSync(fd, 0o600);
-      for (let written = 0; written < bytes.length;) written += writeSync(fd, bytes, written, bytes.length - written);
+      for (let written = 0; written < bytes.length;)
+        written += writeSync(fd, bytes, written, bytes.length - written);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -95,12 +148,20 @@ export function writeGoogleRevocation(home: string, record: Pick<GoogleTokenReco
     renameSync(temporary, join(home, GOOGLE_REVOCATION_FILE));
     placed = true;
   } finally {
-    if (!placed) try { unlinkSync(temporary); } catch { /* never created or already gone */ }
+    if (!placed)
+      try {
+        unlinkSync(temporary);
+      } catch {
+        /* never created or already gone */
+      }
   }
 }
 
 /** Removes the recorded revocation; nothing there is fine. Throws when it cannot. */
 export function removeGoogleRevocation(home: string): void {
-  try { unlinkSync(join(home, GOOGLE_REVOCATION_FILE)); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  try {
+    unlinkSync(join(home, GOOGLE_REVOCATION_FILE));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
 }
