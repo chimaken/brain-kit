@@ -795,6 +795,7 @@ signatures (every public export and the types it is made of)
                 callId: z.ZodOptional<z.ZodString>;
                 cause: z.ZodOptional<z.ZodEnum<{
                     credential_unclassified: "credential_unclassified";
+                    retained_google_data: "retained_google_data";
                 }>>;
                 code: z.ZodNullable<z.ZodString>;
                 confirmations: z.ZodOptional<z.ZodArray<z.ZodObject<{

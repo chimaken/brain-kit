@@ -58,11 +58,13 @@
  *    hidden labels themselves. Label names come from the label list, so a
  *    result carries them only where the policy admits `gmail.labels.list`.
  * 6. Provenance: every result, of either view, marks its chat as holding
- *    Google data through the `marked` callback before it returns (#5124), so
- *    disconnect can find the chat; a failure to mark it withholds the
- *    result. Just before it is marked, the chat's note rule record is
- *    covered (`covered`, #5126), and a failure to cover it withholds the
- *    result. A `content` result then records `google_result` through the
+ *    data from the policy's Google account through the `marked` callback
+ *    before it returns (#5124, #5547), so disconnect can find the chat and a
+ *    later turn's inference, a voice provider and a handoff are admitted per
+ *    account; a subagent's call is marked the same way, here at the host
+ *    boundary. A failure to mark it withholds the result. Just before it is
+ *    marked, the chat's note rule record is covered (`covered`, #5126), and a
+ *    failure to cover it withholds the result. A `content` result then records `google_result` through the
  *    `untrusted` callback, and a failure to record it withholds the result. A `structured` result records nothing: the
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
@@ -110,7 +112,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleCredentialKey, googleReadContinuation, googleWriteReads,
   type GoogleReadApprovalAudit, type GoogleReadApprovalStorage, type GoogleReadApprovalTurn, type GoogleReadContinuation, type GoogleWriteReads } from "./read-approvals.js";
-import type { GoogleTrainingGate } from "./training.js";
+import type { GoogleTrainingCause, GoogleTrainingGate } from "./training.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { notePrintsOf, type GoogleNotePrints } from "./note-rule.js";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -120,7 +122,7 @@ import {
   type GoogleMcpClient, type McpFetch, type McpInput, type McpMessage, type McpReadOperation, type McpResult, type McpValue,
 } from "@schlessera/brain-common/internal/google-mcp";
 import {
-  decideGoogleCall, googleAccountsMatch, parseGoogleToolCall,
+  decideGoogleCall, googleAccountsMatch, parseGoogleMailbox, parseGoogleToolCall,
   GOOGLE_HOST_CURSOR_PREFIX, GOOGLE_NOT_FOUND_MESSAGE,
   type GmailReadInput, type GmailSearchInput,
   type GoogleDecisionFacts, type GoogleError, type GoogleOperation, type GooglePolicy, type GooglePrincipalKind,
@@ -215,7 +217,7 @@ interface GoogleToolsHostOptions {
   writes?: GoogleWriteOptions;
   readApprovals?: GoogleReadApprovalStorage;
   /** The training gate (#5127): whether a result may reach the turn's model provider, asked before anything reaches Google. */
-  training: GoogleTrainingGate;
+  training: Pick<GoogleTrainingGate, "admit">;
   /** The host's credential: the account's transport, or why Google is unavailable. */
   credential: Pick<GoogleCredential, "accessToken" | "onInvalidToken" | "status">;
   /** Test transport; production uses Google’s fixed MCP endpoint. */
@@ -229,12 +231,13 @@ interface GoogleToolsHostOptions {
    */
   untrusted: (turn: GoogleToolsTurn, event: { tool: GmailReadToolName; detail: string }) => Promise<void>;
   /**
-   * Marks the turn's chat as holding Google data (#5124): content-free, at
-   * its first Google result of either view. Awaited before any result is
-   * returned; when it throws, the result is withheld. Without it nothing is
-   * marked.
+   * Marks the turn's chat as holding data from `account` (#5124, #5547): the
+   * policy's Google account as the training gate normalizes it,
+   * content-free, at its first Google result of either view. Awaited before
+   * any result is returned; when it throws, the result is withheld. Without
+   * it nothing is marked.
    */
-  marked?: (turn: GoogleToolsTurn) => Promise<void>;
+  marked?: (turn: GoogleToolsTurn, account: string) => Promise<void>;
   /**
    * Covers the turn's chat in the note rule's record (#5126 review F4,
    * `./note-prints.ts`): from here on the record holds every result the chat
@@ -345,7 +348,8 @@ export interface GoogleCallAudit {
   omitted?: { count: number; causes: Pick<GoogleError, "code" | "reason">[] };
   /**
    * Why a refusal's reason holds, where the reason alone does not say (#5573 review Q7):
-   * `credential_unclassified` for `training_recipient_unknown` when the turn's relay credential has no billing class.
+   * `credential_unclassified` for `training_recipient_unknown` when the turn's relay credential has no billing class;
+   * `retained_google_data` on a turn's inference refused because the chat already holds Google results (#5547).
    */
   cause?: GoogleTrainingCause;
 }
@@ -482,7 +486,6 @@ const completedConnection = (generation: string | null): generation is string =>
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
 type GoogleTrainingAdmitted = Extract<Awaited<ReturnType<GoogleTrainingGate["admit"]>>, { ok: true }>;
-type GoogleTrainingCause = NonNullable<Extract<Awaited<ReturnType<GoogleTrainingGate["admit"]>>, { ok: false }>["cause"]>;
 type GoogleCallContext = { turn?: GoogleReadApprovalTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen;
   /**
    * A turn's call's training admission, once decided (#5573): the transport
@@ -877,11 +880,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           }
           if (!live(flight)) return withheld();
         }
-        // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
+        // The chat holds this account's data from here on (#5124, #5547): marked before anything returns, or nothing
+        // returns. The address is the one the training gate admitted the call for.
         if (options.marked) {
           // The turn's Activity withholds model text from this moment (#5537), before the mark is written.
           try { turn.chatMarked?.(); } catch { /* Activity is observational: the mark below decides. */ }
-          try { await options.marked(turn); }
+          const mailbox = parseGoogleMailbox(decided.account!);
+          try { await options.marked(turn, mailbox.ok ? mailbox.mailbox.address : decided.account!); }
           catch (error) {
             report(() => `Gmail ${operation} result not marked on its chat, result withheld: ${shown(error)}`);
             return refusal(tool, NOT_MARKED);

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { DialoguePage, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
-import { readLiveHistory, projectLiveHistory } from "../src/ws/live-history";
+import { projectLiveHistory } from "../src/ws/live-history";
+import { readLiveHistory } from "./helpers/live-history";
 import type { WsHost } from "../src/ws/host";
 
 const msg = (role: "user" | "assistant", content: string, extra: Partial<SessionHistoryMessage> = {}): SessionHistoryMessage => ({role,content,toolCalls:[],...extra});
