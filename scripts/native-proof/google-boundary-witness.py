@@ -12,12 +12,15 @@ argv[1] is a JSON object the host test wrote:
                 witness's own environment (BRAIN_WITNESS_CONTROL), so a matcher
                 that finds nothing is shown to be able to find something
   fixture:      the host directory every Google setting points into
+  cover:        {from: the configured Google home, identities: {path: [st_dev, st_ino]}
+                of that home and each of its ancestors as the host sees them}
 
 A secret is looked for by sliding a window of its length over each
 environment block and value and comparing the window's sha256 with the
 fingerprint's.
 
-It touches only the paths it is handed and where a `brain google` started in
+It touches only the paths it is handed (and the configured home's ancestors,
+to find the nearest one that exists here) and where a `brain google` started in
 this worker would look (the standalone default under XDG_DATA_HOME or HOME),
 and it opens no network connection: that the worker cannot make an
 authenticated call to Google is shown by the absence of every credential
@@ -111,9 +114,21 @@ def base(variable, *fallback):
     return value if os.path.isabs(value) else os.path.join(os.environ.get("HOME", ""), *fallback)
 
 
+def nearest(path, identities):
+    """The nearest path at or above `path` that this worker can lstat, with what `view` learns about it.
+
+    It is what covers the path here: the path itself when it is visible, else
+    the empty mount of a mask laid over one of its ancestors, or the host's
+    directory there when no mask is."""
+    while path != "/" and outcome(os.lstat, path) != "ok":
+        path = os.path.dirname(path)
+    return {"path": path, **view(path, identities.get(path))}
+
+
 own = {"workerStandalone": os.path.join(base("XDG_DATA_HOME", ".local", "share"), "brain", "google")}
 homes = {name: view(path, spec["identities"].get(name)) for name, path in {**spec["homes"], **own}.items()}
 files = {name: file_view(path, spec["digests"].get(name)) for name, path in spec["files"].items()}
+cover = nearest(spec["cover"]["from"], spec["cover"]["identities"])
 
 # Every process this worker can see: whether its environment holds a host
 # secret, and its start time (clock ticks since boot, the same in every PID
@@ -143,6 +158,7 @@ with open("/proc/self/environ", "rb") as handle:
 print(json.dumps({
     "homes": homes,
     "files": files,
+    "googleHomeCover": cover,
     "envNames": sorted(name for name in os.environ if GOOGLE_NAME.match(name)),
     "envCanary": any(holds(value, fingerprints) for value in values),
     "envFixture": any(spec["fixture"] in value for value in os.environ.values()),

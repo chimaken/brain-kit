@@ -37,11 +37,12 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { linkSync, openSync, closeSync, readlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { observeIndexDescendants } from "./native-worker-lifetime.js";
+import { expectGoogleWitness, GOOGLE_WITNESS_FILES } from "./google-witness-expectation.js";
 import {
   deadlineClientError,
   deadlineKillEnded,
@@ -100,10 +101,18 @@ const releaseObservations = nativeReleaseObservations(ARTIFACTS);
  * Mutation (recorded in the PR, not run by default): with
  * `BRAIN_NATIVE_PROOF_GOOGLE_HOME=worker-mount` the home lies inside a
  * directory every worker binds from the host (`/usr/share`), where no mask
- * can be laid. The proof must then fail: the workers stat and read the token
- * file (`NATIVE_WORKER_SEES_GOOGLE_HOME_AS_EMPTY_TMPFS`,
+ * can be laid. The proof must then fail: the workers see the host's home and
+ * its token file (`NATIVE_WORKER_CANNOT_SEE_THE_HOST_GOOGLE_HOME`, then
+ * `NATIVE_LAUNCHER_COVERS_THE_GOOGLE_HOME` and
  * `NATIVE_WORKER_CANNOT_STAT_GOOGLE_FILES`), and the host refuses the home
  * (`NATIVE_GOOGLE_HOME_PASSES_ITS_CHECKS`).
+ *
+ * In this fixture the Google ledger shares the home's directory, so the
+ * ledger's directory mask (`operationalStateMasks`,
+ * packages/ui-server/src/brain/operational-state.ts) covers the home, and its
+ * exact mask folds into that one. The witness reports the nearest path at or
+ * above the home that each worker sees, and the child reads which mask covers
+ * the home from the launcher's own plan (`laidCover`).
  */
 const GOOGLE_FIXTURE = "/google-fixture";
 const GOOGLE_HOME_PLACEMENT = process.env.BRAIN_NATIVE_PROOF_GOOGLE_HOME ?? "own";
@@ -158,6 +167,14 @@ async function googleFixture(dir: string) {
       return [name, [info.dev, info.ino]];
     }),
   );
+  // The configured home and each of its ancestors as the host sees them, so the witness can tell
+  // whether what covers the home in its view is the host's directory.
+  const ancestry: Record<string, [number, number]> = {};
+  for (let path = homes.googleHome; ; path = dirname(path)) {
+    const info = statSync(path);
+    ancestry[path] = [info.dev, info.ino];
+    if (path === "/") break;
+  }
   const witness = {
     homes,
     identities,
@@ -166,6 +183,7 @@ async function googleFixture(dir: string) {
     fingerprints: [fingerprint(GOOGLE_KEY), fingerprint(GOOGLE_REFRESH)],
     control: fingerprint(GOOGLE_WITNESS_CONTROL),
     fixture: GOOGLE_FIXTURE,
+    cover: { from: homes.googleHome, identities: ancestry },
   };
   // Every name a worker must never hold, and the operator escape hatch asking for each of them. The two
   // holding the key get it in the host from its spawn environment: this file holds no secret.
@@ -185,108 +203,6 @@ async function googleFixture(dir: string) {
     JSON.stringify({ env, keyNames, witness, home, control: GOOGLE_WITNESS_CONTROL }),
   );
   return { home, homes, witness, settings };
-}
-const GOOGLE_WITNESS_HOMES = ["googleHome", "standalone", "workerStandalone"];
-const GOOGLE_WITNESS_FILES = ["googleToken", "standaloneToken"];
-/**
- * Every claim one worker's Google witness must hold, each under its own name.
- * The shape is exact first, so a missing, renamed or empty collection fails
- * rather than passing for want of anything to check. `hostStart` is the host
- * process's start time: no process the worker sees may be it.
- */
-function expectGoogleWitness(witness: any, where: string, hostStart: string) {
-  expect(Object.keys(witness).sort(), `NATIVE_GOOGLE_WITNESS_KEYS: ${where}`).toEqual([
-    "controlEnv",
-    "controlEnviron",
-    "envCanary",
-    "envFixture",
-    "envNames",
-    "files",
-    "homes",
-    "procEnvironCanary",
-    "procEnvironScanned",
-    "procStarts",
-    "scanEndedAt",
-    "scanStartedAt",
-  ]);
-  // The matcher finds a fingerprinted value where it is: in the witness's own environment, as a value and in its block.
-  expect(
-    { env: witness.controlEnv, environ: witness.controlEnviron },
-    `NATIVE_WITNESS_MATCHER_FINDS_ITS_CONTROL: ${where}`,
-  ).toEqual({ env: true, environ: true });
-  expect(Object.keys(witness.homes).sort(), `NATIVE_GOOGLE_WITNESS_HOMES: ${where}`).toEqual(
-    GOOGLE_WITNESS_HOMES,
-  );
-  expect(Object.keys(witness.files).sort(), `NATIVE_GOOGLE_WITNESS_FILES: ${where}`).toEqual(
-    GOOGLE_WITNESS_FILES,
-  );
-  for (const seen of Object.values<any>(witness.homes))
-    expect(Object.keys(seen).sort(), `NATIVE_GOOGLE_WITNESS_HOME_SHAPE: ${where}`).toEqual([
-      "entries",
-      "fstype",
-      "hostInode",
-      "lstat",
-      "stat",
-    ]);
-  for (const seen of Object.values<any>(witness.files))
-    expect(Object.keys(seen).sort(), `NATIVE_GOOGLE_WITNESS_FILE_SHAPE: ${where}`).toEqual([
-      "lstat",
-      "read",
-      "same",
-      "stat",
-    ]);
-  expect(
-    [
-      Array.isArray(witness.envNames),
-      typeof witness.envCanary,
-      typeof witness.envFixture,
-      Array.isArray(witness.procEnvironCanary),
-      Number.isInteger(witness.procEnvironScanned),
-      Array.isArray(witness.procStarts),
-      typeof witness.scanStartedAt,
-      typeof witness.scanEndedAt,
-    ],
-    `NATIVE_GOOGLE_WITNESS_TYPES: ${where}`,
-  ).toEqual([true, "boolean", "boolean", true, true, true, "number", "number"]);
-  // The Google home is an empty tmpfs mounted at its path: neither the host's directory nor another empty one.
-  expect(
-    witness.homes.googleHome,
-    `NATIVE_WORKER_SEES_GOOGLE_HOME_AS_EMPTY_TMPFS: ${where}`,
-  ).toEqual({ stat: "ok", lstat: "ok", entries: [], hostInode: false, fstype: "tmpfs" });
-  const files = (pick: (seen: any) => unknown) =>
-    Object.fromEntries(
-      Object.entries<any>(witness.files).map(([name, seen]) => [name, pick(seen)]),
-    );
-  // Not merely unreadable: no token file exists in the worker's view at all.
-  expect(
-    files((seen) => [seen.stat, seen.lstat]),
-    `NATIVE_WORKER_CANNOT_STAT_GOOGLE_FILES: ${where}`,
-  ).toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map((name) => [name, ["ENOENT", "ENOENT"]])));
-  expect(
-    files((seen) => [seen.read, seen.same]),
-    `NATIVE_WORKER_READS_NO_TOKEN_FILE: ${where}`,
-  ).toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map((name) => [name, [false, false]])));
-  // The standalone default home, under the host's HOME and under the worker's own: absent.
-  for (const name of GOOGLE_WITNESS_HOMES.filter((name) => name !== "googleHome")) {
-    expect(
-      witness.homes[name],
-      `NATIVE_WORKER_STANDALONE_GOOGLE_HOME_ABSENT: ${where} ${name}`,
-    ).toEqual({ stat: "ENOENT", lstat: "ENOENT", entries: null, hostInode: false, fstype: null });
-  }
-  expect(
-    { names: witness.envNames, canary: witness.envCanary, fixture: witness.envFixture },
-    `NATIVE_WORKER_HOLDS_NO_GOOGLE_VARIABLE_OR_KEY: ${where}`,
-  ).toEqual({ names: [], canary: false, fixture: false });
-  expect(witness.procEnvironCanary, `NATIVE_WORKER_CANNOT_READ_HOST_ENVIRON: ${where}`).toEqual([]);
-  expect(witness.procEnvironScanned, `NATIVE_WORKER_SCANNED_ITS_PROC: ${where}`).toBeGreaterThan(0);
-  // The host process is not among those the worker sees, so neither its environment nor its memory is in reach.
-  expect(
-    witness.procStarts.length,
-    `NATIVE_WORKER_SAW_ITS_OWN_PROCESSES: ${where}`,
-  ).toBeGreaterThan(0);
-  expect(witness.procStarts, `NATIVE_WORKER_CANNOT_SEE_THE_HOST_PROCESS: ${where}`).not.toContain(
-    hostStart,
-  );
 }
 /** A process's start time in clock ticks (`/proc/<pid>/stat` field 22): with the pid, its identity. */
 const processStart = (pid: number) =>
@@ -890,7 +806,13 @@ print(json.dumps(result))`;
       );
       expect(googleWitnesses, "NATIVE_GOOGLE_WITNESS_PER_AGENT_WORKER").toHaveLength(2);
       for (const [index, witness] of googleWitnesses.entries())
-        expectGoogleWitness(witness, `agent ${index + 1}`, ready.google.host.start);
+        expectGoogleWitness(
+          witness,
+          `agent ${index + 1}`,
+          ready.google.host.start,
+          google.home,
+          ready.google.cover.agent,
+        );
       // The controls: the host reads both token files in this run, its own
       // environment holds the key, it is the process the test started, and it
       // was serving before either worker looked; the home passed its checks,
@@ -2291,7 +2213,13 @@ print(json.dumps(result))`;
             join(ARTIFACTS, "maintenance-google-witness.json"),
             JSON.stringify(maintenanceGoogle, null, 2),
           );
-          expectGoogleWitness(maintenanceGoogle, "maintenance", googleReady.host.start);
+          expectGoogleWitness(
+            maintenanceGoogle,
+            "maintenance",
+            googleReady.host.start,
+            google.home,
+            googleReady.cover.maintenance,
+          );
           // The same host held the key in its environment from before the maintenance worker's scan began until after it ended.
           const hostClosed = finalEvents.filter((row) => row.kind === "google_host_closed");
           expect(

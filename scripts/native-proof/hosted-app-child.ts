@@ -8,6 +8,7 @@ import {
   appendFileSync,
   existsSync,
   readFileSync,
+  realpathSync,
   renameSync,
   writeFileSync,
   statSync,
@@ -34,6 +35,13 @@ const { startClaudeNativeInference, claudeIthacaCells, CLAUDE_HOST_KEY, CLAUDE_P
 const { createClaudeBackend } = await import(
   join(source!, "packages/ui-backend-claude/src/backend.ts")
 );
+const { workerCommand } = await import(
+  join(source!, "packages/host-runtime/src/server/worker-launcher.ts")
+);
+const { maintenanceLaunch } = await import(
+  join(source!, "packages/host-runtime/src/server/maintenance-worker.ts")
+);
+const { googleCovers } = await import("./google-witness-expectation.js");
 const SECRET = "odysseus-probe-cookie-secret-0123456789";
 // #4206: the host's Google settings and the operator extra asking for them,
 // set here because the test guard drops every inherited host-only name from
@@ -751,6 +759,12 @@ try {
       ]),
     ),
     masked: (app.wsHost.maintenance?.maskPaths ?? []).includes(googleProof.home),
+    // What covers the home in each kind of worker, read from the launcher's own plan for the
+    // masks this app hands it: an agent turn's sandbox and a credential-free maintenance command.
+    cover: googleCovers(googleProof.home, realpathSync(brain!), app.wsHost.maintenance ?? {}, {
+      workerCommand,
+      maintenanceLaunch,
+    }),
     status: await app.wsHost.google.status(),
   };
   const principal = seedServingDb(app.db, (seeding) =>
