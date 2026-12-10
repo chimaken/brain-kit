@@ -283,6 +283,98 @@ brain image upscale --ref photos/ithaca-harbour.png --resolution 4K
 - About $0.05 at 2K, $0.11 at 4K and $0.34 at 8K per image. Run `--dry-run`
   first for a set, and say the price before an 8K run.
 
+## Nano Banana 3 recipes
+
+Several of Nano Banana 3's abilities have no flag: they are prompts on top of
+the flags above. Each recipe below names when to reach for it, the command,
+and the limits worth telling the user. All of them need Nano Banana 3, which
+is the default; name it with `--model gemini-nano-banana-3` only if the user
+pinned something else.
+
+### Split an image into layers
+
+When the user wants to move, swap or animate parts of a picture separately.
+
+```sh
+brain image "Decompose this image into 4 separate full-canvas registered layers, keeping every element at its exact original pixel coordinates and scale (do not re-center, enlarge, or crop any layer): (1) the clean, fully inpainted background with <subjects> removed, (2) <subject A> isolated on a transparent background, (3) <subject B> …, (4) <subject C> …" \
+  --ref photos/ithaca-harbour.png --aspect <the image's ratio> --thinking high --out photos/ithaca-layers.png
+```
+
+- Name every layer; "split into layers" gives muddier boundaries. 3 to 6
+  layers work. Leave out `--transparent`, or layer 0 loses its background.
+- Layer 0 (the `.png` itself) is the background, repainted where the subjects
+  were; `-2`, `-3`, … are the subjects, in the order named, as transparent
+  full-canvas PNGs. Stack them in that order to rebuild the picture.
+- Layers are raster: text in a layer is not editable (use `--format svg` for
+  that). Layer 0 is regenerated across the whole frame, so untouched areas can
+  shift slightly. Treat alpha below 16 as empty when cropping a layer.
+- It is slow and costly: a 4-layer split at `--thinking high` took 3.5 minutes
+  and about $0.36. Say so first.
+
+### Cut out one object, or several
+
+When the user wants a subject on a transparent background: a sticker, a
+product shot, an element to reuse.
+
+```sh
+brain image "Segment and extract only <the object> onto a transparent background. Keep the object at its original canvas position, scale, lighting, and edge detail. Remove all other objects and the background." \
+  --ref photos/ithaca-harbour.png --transparent --out photos/boat-cutout.png
+brain image "Extract 2 separate full-canvas transparent cutouts from this image, returning one image per object in order: (1) <object>, (2) <object>. Keep each object at its original position and scale on a transparent background." \
+  --ref photos/ithaca-harbour.png --transparent --out photos/cutouts.png
+```
+
+- Ask for "original canvas position" to re-composite later, or "centred" for
+  a standalone cutout.
+- In a crowded scene, point at the object: draw a box around it on a
+  transparent layer and pass it as `--markup`, with "the object marked in
+  image 2" in the prompt.
+
+### Colour every instance
+
+When the user wants each of many similar things told apart: houses, boats,
+people in a crowd.
+
+```sh
+brain image "Segment each <thing> in a distinct solid color, the other pixels will be solid black. No gradients, no borders, just solid colors." \
+  --ref photos/ithaca-harbour.png --thinking high --out photos/houses-segmented.png
+```
+
+### A depth map
+
+When the user wants to know how far things are, or a depth pass for compositing.
+
+```sh
+brain image "Produce a metric depth map of this image using a continuous rainbow gradient: black at 0m, dark red at 0.38m, red at 0.80m, orange at 1.28m, yellow at 1.83m, yellow-green at 2.47m, green at 3.23m, aquamarine at 4.14m, cyan at 5.28m, sky blue at 6.73m, blue at 8.71m, violet at 11.6m, magenta at 16.5m, pink at 27.4m, pale pink at 50m, and white at infinity. Blend depth smoothly without original colors, textures, or shadows." \
+  --ref photos/ithaca-harbour.png --out photos/ithaca-depth.png
+```
+
+- The prompt defines the scale; keep it as given so the colours can be read
+  back as metres. The map is an estimate from one picture, not a measurement.
+
+### A surface-normal map
+
+When the user wants the shape of surfaces for relighting or 3D work.
+
+```sh
+brain image "Generate a camera-space 3D surface normal map aligned 1:1 with every pixel of this image (+x right, +y up, +z toward viewer; R = (1 - nx)/2 * 255, G = (1 + ny)/2 * 255, B = (1 + nz)/2 * 255): camera-facing (+Z) is light blue (128, 128, 255), left-facing (-X) is pinkish red (255, 128, 128), right-facing (+X) is teal (0, 128, 128), upward-facing (+Y) is light green (128, 255, 128), downward-facing (-Y) is purple (128, 0, 128), blending smoothly across curves while stripping away all lighting, shadows, and textures." \
+  --ref photos/ithaca-harbour.png --out photos/ithaca-normals.png
+```
+
+### Exact colours, a named font, translated text
+
+These are plain prompts; say what you want precisely.
+
+```sh
+brain image "A flat poster for the Ithaca harbour festival using exactly these colours and no others: background #0B3C5D, sun #F2B134, boat #D9534F, title text #FFFFFF." --aspect 3:4
+brain image "A minimal poster with the word 'ITHACA' set large in the Cinzel typeface, bold, dark navy on cream." --aspect 3:4
+brain image "Translate every piece of text in this image into Greek. Keep the layout, fonts, colours and everything else exactly as they are." --ref photos/athens-poster.png
+```
+
+- Hex colours land close, not exact: #0B3C5D came back as #0E3C5C. If an exact
+  value matters, say so and offer to correct it afterwards.
+- A named font is followed in style; the model does not load the font file.
+- Translation keeps the layout; check the result before calling it right.
+
 ## When it fails
 
 The command explains failures rather than dumping a status code, and says
