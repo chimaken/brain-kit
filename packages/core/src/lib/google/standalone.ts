@@ -200,7 +200,7 @@ export interface GoogleConnectInput {
   credentials?: string;
 }
 /** What `brain google disconnect` cannot reach. */
-export const GOOGLE_STANDALONE_UNREACHABLE = [
+const GOOGLE_STANDALONE_UNREACHABLE = [
   "provider_copies",
   "backups",
   "exports",

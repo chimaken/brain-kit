@@ -119,7 +119,7 @@ export interface GoogleDisconnectPlan {
 export type GoogleDisconnectConfirm = (plan: GoogleDisconnectPlan) => Promise<boolean | null>;
 
 /** The plan as the prompt shows it; untrusted controls are rendered inert. */
-export function renderGoogleDisconnectPlan(plan: GoogleDisconnectPlan): string {
+function renderGoogleDisconnectPlan(plan: GoogleDisconnectPlan): string {
   return [
     `Disconnect ${inert(plan.account ?? "the Google account")} from brain google?`,
     plan.revoke.will
@@ -135,7 +135,7 @@ export function renderGoogleDisconnectPlan(plan: GoogleDisconnectPlan): string {
 }
 
 /** Test dependencies replace the terminal streams and the prompt deadline. */
-export function createGoogleDisconnectConfirm(
+function createGoogleDisconnectConfirm(
   deps: { open?: () => { input: Readable; output: Writable } | null; timeoutMs?: number } = {},
 ): GoogleDisconnectConfirm {
   return async (plan) => {

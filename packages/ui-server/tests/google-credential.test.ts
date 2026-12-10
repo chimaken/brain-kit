@@ -2730,8 +2730,8 @@ describe("google homes and operator-configured read paths", () => {
       if (backendId === "claude") {
         let inferenceDir: string | undefined;
         if (options.restricted) {
-          // tmp-path: a prefix; createPrivateSocketDirectory makes the directory with mkdtemp.
           inferenceDir = hostRuntime.createPrivateSocketDirectory(
+            // tmp-path: a prefix; createPrivateSocketDirectory makes the directory with mkdtemp.
             join(tmpdir(), "odysseus-relay-"),
             false,
           );

@@ -36,7 +36,7 @@ import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import { kernelRealpath } from "./worker-private-state.js";
 
 /** A private home as the host masked it at boot, with the name a refusal gives it instead of its path. */
-export interface WorkerPrivateHome {
+interface WorkerPrivateHome {
   /** Canonical, as boot masked it; compared as it stands, so a home moved since boot still counts. */
   readonly path: string;
   readonly name: string;
@@ -49,7 +49,7 @@ export interface WorkerHomeSetting {
 }
 
 /** What one host registers for a brain. */
-export interface WorkerPrivateHomes {
+interface WorkerPrivateHomes {
   readonly homes: readonly WorkerPrivateHome[];
   readonly settings?: readonly WorkerHomeSetting[];
 }
