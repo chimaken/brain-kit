@@ -22,6 +22,7 @@ import { expectRejection } from "./helpers/expect-rejection.js";
 import { createEffectiveSafety } from "../src/governance/effective-safety.js";
 import { acknowledgeSafety, beginSafetyCollection, bindSafetyCollection, endSafetyCollection, latchSafety, recoverSafetyRecording,
   releaseSafetyWrite, reserveSafetyWrite, safetyCatalogCreated, safetyProjection } from "../src/governance/safety-store.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0)) close(); });
@@ -57,7 +58,7 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
     const { insertGovernanceEvent, governanceEventRow } = await import("../src/governance/events.js");
     insertGovernanceEvent(db, governanceEventRow({ kind: "google_call", payload: event, ...scope, model: null, profile: null }));
   });
-  const host = createGoogleToolsHost({ credential: { status: async () => { throw new Error("No credential reads in write-engine tests"); }, accessToken: async () => { throw new Error("No token reads in write-engine tests"); }, onInvalidToken: async () => false },
+  const host = createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential: { status: async () => { throw new Error("No credential reads in write-engine tests"); }, accessToken: async () => { throw new Error("No token reads in write-engine tests"); }, onInvalidToken: async () => false },
     principal: () => owner ? "owner" : "not_owner", untrusted: async () => {},
     audit, now: () => clock,
     writes: { brainId: "brain", hostEpoch: epoch, ledger: () => ledger, allowances, resolveAccount: async () => ({ ok: true, value: identity }), currentPolicyHash: () => JSON.stringify(policy), state, ready: () => true, currentPolicy: () => policy,
@@ -384,7 +385,7 @@ test("google withdrawal and unknown marking that fail are retried until they lan
 test("google startup cleanup failure restricts writes until a retry restores readiness", async () => {
   let failing = true;
   const startup = await initializeGoogleWrites({ clearSendLocksAtHostStart: async () => { if (failing) throw new Error("locked"); },
-    pruneExpiredInverses: async () => 0, settleInterruptedInversesAtHostStart: async () => 0 } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
+    pruneExpiredInverses: async () => 0, settleInterruptedInversesAtHostStart: async () => ({ settled: 0, unreadable: [] }) } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
   try {
     expect(startup.ready(), "GOOGLE_STARTUP_FAILURE_RESTRICTS").toBe(false);
     failing = false;

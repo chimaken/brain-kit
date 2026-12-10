@@ -13,9 +13,9 @@ import {
 } from "@schlessera/brain-common/internal/google-mcp";
 import { classifyGoogleCall, GMAIL_DRAFT_INPUT, GMAIL_LIMITS, type GmailDraftInput, type GoogleError } from "@schlessera/brain-common/internal/google-operations";
 import { GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
-import { inputFor, readCatalog } from "../src/google/mcp/tools.js";
+import { inputFor, readCatalog, type McpWriteTool } from "../src/google/mcp/tools.js";
 import { outputs } from "../src/google/mcp/codecs.js";
-import { fakeMcp, fixture, prompt, type Listed, type Scenario } from "./support/google-mcp.js";
+import { fakeMcp, fixture, prompt, type Listed, type Scenario, type Step } from "./support/google-mcp.js";
 import { ACCOUNT, BOW, HALL, LOOM, SWINE, ithacaMailbox } from "./support/google-mcp-mailbox.js";
 
 const open: ReturnType<typeof fakeMcp>[] = [];
@@ -279,6 +279,50 @@ test("a write that fails after it was sent is never retried, and its outcome is 
     expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, hooks().value),
       `WRITE_NO_RETRY ${reason}`).toMatchObject({ ok: false, dispatched: true, error: { code, reason } });
     expect(s.writes()).toHaveLength(1);
+  }
+});
+
+/** Every write tool, with an input its codec takes against the mailbox (#4657 scope 5). */
+const WRITE_CALLS: Array<[McpWriteTool, (mailbox: ReturnType<typeof ithacaMailbox>) => Record<string, unknown>]> = [
+  ["update_message_labels", () => ({ messageId: HALL, removeLabelIds: ["INBOX"] })],
+  ["create_draft", () => ({ to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready.", includeSignature: false })],
+  ["update_draft", mailbox => ({ draftId: mailbox.seedDraft(), body: "The ship sails at dawn." })],
+  ["send_message", () => ({ to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready.", includeSignature: false })],
+  ["trash_message", () => ({ messageId: HALL })],
+];
+/** What can follow a write's request: none of it sends that request again, a 401 or 403 included (#4657 scope 3). */
+const AFTER_REQUEST: Array<{ what: string; step?: Step; drop?: true; options?: Partial<GoogleMcpOptions>; code: string; reason: string }> = [
+  { what: "accepted with its response dropped", drop: true, code: "outcome_unknown", reason: "connection" },
+  { what: "no answer before its deadline", step: { wait: new Promise<void>(() => {}) }, options: { timeoutMs: 100 }, code: "outcome_unknown", reason: "timeout" },
+  { what: "a 500", step: { status: 500 }, code: "outcome_unknown", reason: "transient_http" },
+  { what: "a 408", step: { status: 408 }, code: "outcome_unknown", reason: "transient_http" },
+  { what: "a stream that ends without a result", step: { stream: ["event: message\n", 'data: {"jsonrpc":"2.0","result":'] }, code: "outcome_unknown", reason: "invalid_json" },
+  { what: "a 401 whose credential holds a fresh token", step: { status: 401 }, options: { onInvalidToken: () => false }, code: "unavailable", reason: "token_rejected" },
+  { what: "a 401 whose credential is revoked", step: { status: 401 }, code: "unavailable", reason: "revoked" },
+  { what: "a 403", step: { status: 403 }, code: "forbidden", reason: "http_403" },
+  { what: "a 429", step: { status: 429 }, code: "rate_limited", reason: "http_429" },
+];
+for (const [tool, input] of WRITE_CALLS) test(`${tool} makes exactly one request whatever follows it, and nothing after it (#4657)`, async () => {
+  for (const { what, step, drop, options, code, reason } of AFTER_REQUEST) {
+    const mailbox = ithacaMailbox();
+    const fake = fakeMcp({ respond: mailbox.respond, steps: step ? { [tool]: [step] } : {} });
+    open.push(fake);
+    // Every request the client makes, in order; a dropped response is lost after Google ran the request.
+    const fetched: string[] = [];
+    const client = createGoogleMcpClient({ server: "gmail", account: ACCOUNT, accessToken: () => "loom", onInvalidToken: () => true, ...options,
+      fetch: async (url, init) => {
+        const name = new Headers(init.headers).get("mcp-name") ?? "tools/list";
+        fetched.push(`${init.method ?? "GET"} ${name}`);
+        const response = await fake.fetch(url, init);
+        if (!drop || name !== tool) return response;
+        await response.body?.cancel();
+        throw new TypeError("The connection was reset");
+      } });
+    const h = hooks();
+    const answer = await client.write(tool, input(mailbox) as never, new AbortController().signal, h.value);
+    expect([fetched.filter(entry => entry === `POST ${tool}`).length, fetched.at(-1), h.seen.admits], `SINGLE_ATTEMPT_ONE_REQUEST ${tool} ${what}`)
+      .toEqual([1, `POST ${tool}`, 1]);
+    expect(answer, `SINGLE_ATTEMPT_ANSWER ${tool} ${what}`).toMatchObject({ ok: false, dispatched: true, error: { code, reason } });
   }
 });
 

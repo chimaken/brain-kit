@@ -1,0 +1,8 @@
+---
+"@schlessera/brain-ui-sdk": minor
+"@schlessera/brain-ui-server": minor
+"@schlessera/brain-backend-claude": minor
+"@schlessera/brain-backend-pi": minor
+---
+
+The Google training warning names what a turn actually sends to (#5550). The recipient's origin and billing both come from one report of the turn's host inference relay: the one origin it forwards to, whatever the provider folders, and the class of the credential it holds there (`subscription` for a login, `api` for a key). `StartTurnRequest` gains the internal `inferenceRelayOrigin(origin, billing)` callback, which the Claude and pi backends call once their relay has started. No profile stands in for the recipient, so the owner's billing override never changes it, and a resumed pi session, which runs its saved model whatever its profile, is named by that model. A turn whose pinned profile left the roster now runs the backend's own first profile, named to the backend, and is priced as it, instead of whatever the preferred default was. A turn whose relay reports nothing answers its Google calls `training_recipient_unknown`; a second, different report leaves it with no recipient for good: an open warning is withdrawn, a Proceed on it records nothing, and a call already admitted refuses before its Google request or has its result withheld. Pi's web-model search is bound to the turn's relay origin and credential class and refuses one that moved. With no owner's client connected, the warning is no longer parked for a reconnect: the call answers `training_unconfirmed`, and a later call asks again; this is checked where the warning is first delivered. `PermissionRequest` gains the internal `withdrawal` controller that does this.

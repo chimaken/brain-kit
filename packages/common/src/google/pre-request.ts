@@ -1,8 +1,10 @@
 /**
  * The send-digest causes that release a reservation (`sent_digests`): a
- * failure proven to have happened before Google could run the send. Two are
- * historical pairs, retained for existing ledger rows. A new transport must
- * prove a failure happened before dispatch before adding one.
+ * failure proven to have happened before Google could run the send.
+ * Re-derived for the Workspace MCP transport (#4657): only its proof below
+ * releases. The retired process transport's pre-request pairs no longer do,
+ * so a row that carries one stays pending. A new transport must prove a
+ * failure happened before dispatch before adding one.
  */
 /**
  * The Workspace MCP transport's proof (#4214): its write answered
@@ -12,4 +14,4 @@
  * failure can be recorded as it.
  */
 export const MCP_NOT_DISPATCHED = "mcp/not_dispatched";
-export const PRE_REQUEST_FAILURES: readonly string[] = Object.freeze(["transport_incompatible/spawn_failed", "unavailable/config", MCP_NOT_DISPATCHED]);
+export const PRE_REQUEST_FAILURES: readonly string[] = Object.freeze([MCP_NOT_DISPATCHED]);

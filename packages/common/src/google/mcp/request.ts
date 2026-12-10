@@ -24,6 +24,12 @@ export interface McpConnection {
    * is refused), false when it holds a fresh token. A read then retries once.
    */
   onInvalidToken: (signal: AbortSignal) => boolean | Promise<boolean>;
+  /**
+   * Asked immediately before each HTTP request leaves, after its token loaded
+   * (#5573). A reason refuses that request, which sends nothing, and fails the
+   * call `unavailable` with that reason; a throw refuses it the same way.
+   */
+  admitRequest?: () => string | null;
   fetch?: McpFetch;
   /** Deadline per request, including receiving its body. Defaults to 30 s for reads and 60 s for writes. */
   timeoutMs?: number;
@@ -154,6 +160,9 @@ export function createRequester(connection: McpConnection) {
       const token = typeof issued === "string" ? issued : issued?.token;
       if (typeof token !== "string" || !token || /[\s\p{Cc}]/u.test(token)) throw new Failure("unavailable", "credential");
       const credential = typeof issued !== "string" && typeof issued.credential === "string" ? issued.credential : null;
+      let refused: string | null;
+      try { refused = connection.admitRequest?.() ?? null; } catch { refused = "request_refused"; }
+      if (refused) throw new Failure("unavailable", refused);
       const headers = new Headers({
         authorization: `Bearer ${token}`, accept: "application/json, text/event-stream", "content-type": "application/json",
         "MCP-Protocol-Version": version, "Mcp-Method": call.method,

@@ -237,6 +237,9 @@ describe("maintenance launch refusals", () => {
     const separate = maintenanceLaunch({ ...base, credentials: false }, "separate");
     expect(separate.maintenance?.maskPaths, "SEPARATE_IDENTITY_MASKS_UNCHANGED").toEqual(["/opt/ithaca/private-state"]);
     expect(separate.maintenance?.exactMaskPaths, "SEPARATE_IDENTITY_MASKS_KEEP_WIDENING").toBeUndefined();
+    // #5565: the launcher credits a directory the separate identity cannot search only to a launch marked as that identity's.
+    expect(separate.maintenance?.separateIdentity, "SEPARATE_IDENTITY_MARKED_ON_ITS_ENVELOPE").toBe(true);
+    expect(credentialed.maintenance?.separateIdentity, "SERVER_IDENTITY_NOT_MARKED_SEPARATE").toBeUndefined();
     const server = maintenanceLaunch({ ...base, credentials: false }, "server");
     expect(server.maintenance?.maskPaths, "CREDENTIAL_FREE_SERVER_MASKS").toEqual(credentialed.maintenance?.maskPaths);
     expect(server.maintenance?.exactMaskPaths, "CREDENTIAL_FREE_SERVER_MASKS_ARE_EXACT").toEqual(credentialed.maintenance?.exactMaskPaths);

@@ -1894,8 +1894,20 @@ backend runtime that validates the registered schema first answers in its own
 format), `cursor` (a cursor this
 conversation's search for this query did not return, or one that expired),
 `connection_changed` with code `unavailable` (an earlier account identity or
-connection generation, or an unreadable generation; search again without the cursor) and
-`recording_unavailable` (below). A hidden thread answers exactly as a missing one does: `not_found`,
+connection generation, or an unreadable generation; search again without the cursor),
+`disconnected` with code `unavailable` (since #5124: the owner disconnected
+Google on the host, so the call sent nothing and kept nothing, or a call
+running when the disconnect began had its result withheld; since #5571 the
+disconnect is kept in the Google home, so it holds across a restart, and it
+lifts only once a connect completes, never because a grant was put back by
+hand or became readable again), `connect_incomplete` with code `unavailable`
+(since #5594: a connect started replacing the token and has not published its
+connection marker, so the call sent nothing, whichever grant the token file
+holds, until a connect completes),
+`recording_unavailable` (below) and the training gate's (#5127, step 4 below):
+`training_unconfirmed` with `policy_denied`, `training_declined` with
+`approval_declined`, `training_recipient_unknown` with `policy_denied` and
+`training_record_unavailable` with `unavailable` (`GOOGLE_TRAINING_REFUSAL_REASONS`). A hidden thread answers exactly as a missing one does: `not_found`,
 `reason: null`, `message: "No such Gmail thread, message or draft was found."`.
 
 **Deciding a call.** The host decides every read with the pure decision
@@ -1916,12 +1928,84 @@ reaches Google:
    checked as the provider-policy recipient `google` under the turn's policy
    and the conversation's recorded exposures, by the rules the GitHub reads
    use: `policy_denied` with `recipient_restricted` or `recipient_unproven`.
-4. A call refused at one of these steps sends Google nothing, returns no
-   text and taints nothing. A refusal after the read (a hidden target, an
-   answer the transport does not read, an unrecorded taint) returns no text
-   either.
+4. Training (#5127, ruling 7, Nov 30 Q7): once the account's credential is
+   available, a result may reach the turn's model provider only under the
+   owner's confirmation that it does not train on their data, for this Google
+   account ([the warning](wire.md#google-training-warning-additive-5127)). The
+   provider is what the turn's host inference relay reported sending to
+   (#5550): the backend, the one origin the relay forwards to, and the
+   billing class of what it sends there (`subscription` for a login, `api`
+   for a key). The class is that of the credential the relay's requests
+   carry after configured header precedence (#5573): a configured
+   authorization header that replaces a stored login with a key is `api`, and
+   a login supplied only as a header (pi's `ANTHROPIC_AUTH_TOKEN`, a Claude
+   profile's `authTokenEnv`) is `subscription`. A credential with no class,
+   such as one that would send a login and a key together, does not refuse
+   the turn: the relay reports no class, the turn runs, and it has no
+   recipient, so each of its Google calls refuses `training_recipient_unknown`
+   with a message naming that credential as the cause (#5573). Every request
+   is classified from its own credential resolution, and pi's relays refuse a
+   request whose credential changed
+   shape or class from the one the turn reported, as when a login is
+   replaced by a stored key or removed to expose an environment key during
+   the turn. A resumed session that runs its saved model is
+   named by that model, whatever profile its turn names. A turn whose relay
+   reported nothing, including every turn not on the relay, is refused
+   `training_recipient_unknown`, one call at a time; the rest of the turn is
+   unchanged. With no confirmation, an interactive turn whose principal is the
+   current owner asks on a warning card while one of the owner's clients is
+   connected: Proceed records it and the call runs, Don't send refuses
+   `training_declined`, a card that closes unanswered refuses
+   `training_unconfirmed`. Only an on-screen Proceed grants; a voice-attributed
+   answer never does. A task from a live conversation runs as typed work, so
+   its warning shows on screen in the same way. A voice-posture turn, a turn
+   whose authority lapsed, and a turn with no owner's client connected, whose
+   card could only wait for a reconnect, never ask: they refuse
+   `training_unconfirmed`, whose message says to ask in a typed conversation,
+   and a later call asks again. The same holds where the card is first
+   delivered: it is delivered only while an owner's client is still
+   connected. Once delivered, the warning is an approval like any other
+   (#5573): it stays pending when the owner's clients disconnect, is
+   redelivered when one reconnects, and a card still unanswered when the turn
+   ends expires (`training_unconfirmed`). Any connected client of the owner
+   counts; no client capability says whether a connection shows cards. A
+   confirmation store that cannot be read, or a Proceed whose record cannot
+   be confirmed as committed, refuses `training_record_unavailable`; that
+   attempt's row is removed, since a write that failed may still have
+   committed (#5573). A Proceed recorded cleanly, for a recipient that stood,
+   while the turn ended or stopped holding the owner's authority keeps the
+   confirmation, which is the owner's: the call refuses
+   `training_unconfirmed`, saying the confirmation was recorded, that this
+   call was stopped and sent Google nothing, and that the next call uses it
+   (#5573).
 
-A read needs no brain-kit card, so a voice turn decides as a typed one does.
+   An admission holds for the recipient as it stood when it was decided. A
+   relay that reports a second, different origin or billing class leaves the
+   turn with no recipient for good: a warning still open is withdrawn, a
+   Proceed on it records nothing, and a call waiting or admitted refuses
+   `training_recipient_unknown`. A confirmation whose recipient changed while
+   it was being written is removed, exactly that attempt's row, whether or not
+   its write or read-back failed. A removal that fails may still have
+   committed, so the host reads that row back: the refusal says the
+   confirmation stays recorded only when the row is still there, says nothing
+   was recorded when it is gone, and says it may remain recorded when the row
+   cannot be read back or its write itself failed, each for the recipient the
+   warning named, which is the only one it covers (#5573). A refusal says
+   nothing was recorded only once the row is known to be gone. The host checks the
+   recipient again immediately before the read, inside the transport before
+   each Google request leaves, after the request's token loaded (#5573), and
+   after every await on the way to the model: the taint, the names the call
+   recorded and its audit line. A request not yet sent then sends nothing,
+   and a result Google already answered is withheld. A change in the middle
+   of a read whose first request already reached Google stops its later
+   requests and withholds its result.
+5. A call refused at one of these steps sends Google nothing, returns no
+   text and taints nothing. A refusal after the read (a hidden target, an
+   answer the transport does not read, an unrecorded taint, a recipient that
+   changed while Google answered or after) returns no text either.
+
+Beyond the training warning, a read needs no brain-kit card, so a voice turn
+whose provider is confirmed decides as a typed one does.
 Google's own approval requests are described under **Google approval** below.
 
 **Views.** `structured` carries only host-validated typed values: Gmail-minted
@@ -1999,14 +2083,20 @@ uses a stable legacy generation, so homes connected before this change retain
 caching and pagination, still bound to their stored account identity. The next
 completed connect replaces legacy with a real generation.
 
-An unreadable, malformed, symlinked or oversized marker is unknown on every
-call: reads continue, but the host reloads both the MCP catalog and label list,
+The `connecting` marker connect writes before it replaces the token
+(`GOOGLE_CONNECTING_MARKER`) is not unknown (since #5594): while it is there,
+the credential answers `unavailable` / `connect_incomplete` and no read runs,
+for whichever grant the token file holds, until a connect publishes a new
+generation. Any other unreadable, malformed, symlinked or oversized marker is
+unknown on every call: reads continue, but the host reloads both the MCP catalog and label list,
 reuses no cached state and returns `next_cursor: null`. On entering this state
 for an identity, the host reports one owner-visible warning naming
 `brain google connect` as the repair; repeated calls in that state do not
-repeat it. Recovery resets that warning. The host never writes the marker.
-The shared name and reader are `GOOGLE_GENERATION_FILE` and
-`readGoogleGeneration` (`packages/common/src/google/token/generation.ts`).
+repeat it. Recovery resets that warning. The host never writes the marker; only
+the owner's [disconnect](http.md#google-disconnect) removes it with the token file.
+The shared name and readers are `GOOGLE_GENERATION_FILE`,
+`readGoogleGeneration` and `googleConnectIncomplete`
+(`packages/common/src/google/token/generation.ts`).
 
 **Cursors.** `next_cursor` is minted by the host (`gc_` and 24 base64url
 characters) and maps, on the host only, to Google's page token: the token
@@ -2042,6 +2132,12 @@ session's taint with the new source `google_result`
 result is withheld (`recording_unavailable`). A `structured` result records no
 safety occurrence: the call's result discharges its collector obligation with
 nothing to record, and the session's safety projection stays as it was.
+The note rule (#5126, below) covers each chat in its record just before the
+chat is marked, and commits the content-free record of a result only once the
+result has passed every admission that could withhold it (its taint, the
+training release and the disconnect fence): a withheld result leaves no
+record. A chat that cannot be covered, or a record that cannot be kept,
+withholds the result (`recording_unavailable` / `note_record_unavailable`).
 
 **Credential and host.** Every read uses Google's hosted Gmail MCP server,
 with the policy's configured `account` and the host credential's access-token
@@ -2083,8 +2179,17 @@ request created or updated, under the credential the draft was written with.
 Any other read, one from another call, one under a credential reconnected
 since, and one after the call ended still go to the owner. Each answer passes the live checks
 a search's does. Each request answered without a card records and emits one
-session-only `google_read_answered` item. The display-only message-body route
-still sends Google no answer. A thread or message read's card names its mail
+session-only `google_read_answered` item, which names the call that caused
+the read (`sourceToolUseId`, #5343) when the runtime named one. The
+display-only message-body route raises no card: only the chat's session grant
+for reading emails answers Google for it (#5278), and while any label is
+hidden the read of its thread for labels needs the chat's grant for reading
+threads too. Without a grant that can answer it sends Google no answer and
+refuses `approval_denied` (`no_session_grant`), or `not_found` while any label
+is hidden, as a missing message does; when the chat's grants cannot be read it
+refuses `approval_denied` (`approval`) instead, or `not_found` while any label
+is hidden, since it cannot tell whether one would answer (#5542). A grant ended after it is reserved
+applies to the next read ([the route](../http-api.md)). A thread or message read's card names its mail
 from the subject, sender display name and date that the session's own
 successful search and read results returned, which the host records with the
 chat's state as it returns them, whichever view the model got; nothing is
@@ -2092,18 +2197,37 @@ fetched to name it, and nothing of it enters a result
 ([wire](wire.md#google-read-approvals-additive-4207)).
 
 **Audit.** Every call the host decides, returned or refused, records one governance event
-`google_call` ([governance events](../http-api.md)) with the tool, the
-operation, the view of a returned result, the outcome and a refusal's code and
-reason. Optional `approvals` entries carry only `tool`, `answeredBy`
-(`card`, `grant`, `search`, `write`, `undo` or `none`; `undo`, additively since
-#4217, is a precondition read of the owner's undo's own target, approved by the
-Undo click and recorded only once that answer was sent; one decided and never
-sent keeps `none` with the reason that stopped it), `choice` (the value sent or
-null) and a host-owned `reason` (or null). Optional `confirmations` entries (#4213), at most 26, record Google's
-confirmations of the call's writes, metadata only: `tool`, the `choices` Google
-offered, `answeredBy` (`card` only once Allow once was sent for the call's own
-card, `undo`, additively since #4217, only once it was sent for the owner's
-undo's own request, otherwise `none`), `choice` (`ALLOW_ONCE` or null) and a host-owned
+`google_call` ([governance events](../http-api.md)) with the call's own opaque
+`callId`, the tool, the operation, the view of a returned result, the outcome
+and a refusal's code and reason. A returned result withheld after its line was
+written, because the turn's model recipient changed while it was being written
+(#5573), records that line's correction: a second line with the same `callId`,
+outcome `withheld`, `view` null, and the withholding's code and reason. Lines of
+different calls never share a `callId`, so one withheld call is never read as
+two calls; a Gmail write's line carries the `callId` its decision receipt names
+(#4211). A call the disconnect fence takes while one of its lines is being
+written answers `disconnected`, never Google's answer nor a training refusal,
+and writes no further line (#5573). Optional `cause` says why a refusal's reason
+holds where the reason alone does not: `credential_unclassified` on a
+`training_recipient_unknown` refusal whose turn's relay credential has no
+billing class (#5573); it stays out of the tool result, whose reason is
+unchanged. Optional `approvals` entries carry only `tool`, `answeredBy` (`card`,
+`grant`, `search`, `write`, `undo` or `none`; `undo`, additively since #4217, is
+a precondition read of the owner's undo's own target, approved by the Undo click
+and recorded only once that answer was sent; one decided and never sent keeps
+`none` with the reason that stopped it), `choice` (the value sent or null) and a
+host-owned `reason` (or null). Additively since #5576, an entry whose chosen
+allowing answer never left (its request refused at its last check, or failed
+before it) carries `withheld: true`, keeps the `answeredBy` that chose it, and
+has `choice` null and `reason` saying why; such a card-less answer's
+`google_read_answered` item is marked withheld too
+([wire](wire.md#google-read-approvals-additive-4207)). A denial is sent
+unchecked and is never marked. Optional `confirmations` entries (#4213), at most
+26, record Google's confirmations of the call's writes, metadata only: `tool`,
+the `choices` Google offered, `answeredBy` (`card` only once Allow once was sent
+for the call's own card, `undo`, additively since #4217, only once it was sent
+for the owner's undo's own request, otherwise `none`), `choice` (`ALLOW_ONCE` or
+null) and a host-owned
 `reason` (or null): why it was declined or withheld, the failure that kept an
 allowed answer from being sent (`cancelled`, or the credential's reason), or
 the transport's own `confirmation_unreadable` (no choices kept) or
@@ -2121,16 +2245,150 @@ none. Neither does a Gmail write the host refuses at availability
 (`transport_incompatible/writes_unavailable`: a host without Google write
 state, before any state, card or request).
 
+**Activity** (#5125). Activity keeps no Google tool's input or output. The call's `tool_input`
+event holds `{ withheld: "google", operation, bytes }`: the catalog operation
+its input names, as the `google_call` audit line records it (null when the
+input names none), and the serialized input's size in UTF-8 bytes. Its
+`tool_output` event, a failed call's included, holds `{ withheld: "google",
+bytes }`, the output's size. A failed call's span keeps the fixed reason "The
+Google tool returned an error. Activity keeps no Google output." (or the
+host's stop, when the host stopped the turn), and a run's rollup, which
+outlives span detail, never takes its failure reason from a Google tool span.
+The hourly Activity prune deletes a Google tool span and its events once the
+span started more than 30 days ago, whatever the detail retention and the
+digest floor, up to 1,000 spans a pass (a larger backlog drains over the next
+passes); the rest of its run keeps the usual retention. A call counts as a
+Google tool call when the name either of its frames carries, in either
+backend's form, is in the catalog's `GOOGLE_TOOL_NAMES`
+(`isGoogleActivityTool`, `packages/ui-server/src/activity/google-spans.ts`).
+
+In a chat that holds Google data, Activity keeps no free model text either
+(#5537). A chat holds Google data once it is marked (#5124's mark, read once
+per turn, when the turn's chat is known; a mark that cannot be read counts as
+one, and its cause is recorded as the governance event
+`google_mark_unreadable` with `read` `activity_turn`), from the moment the host
+marks it during a turn (before the mark is written, whether or not a Google
+tool frame names the call, as a subagent's own call may not), and from a
+turn's own first Google tool call on. Then a subagent's
+`transcript_assistant` and `transcript_user` events, its span's
+`subagent.description` and `subagent.summary` attributes, and a subagent
+call's (Claude's `Agent`, pi's `subagent`) `tool_input` and `tool_output`
+events hold `{ withheld: "google", bytes }`, the text's size in UTF-8 bytes;
+on the wire those two attributes stay in the span's `attrs` and are absent
+from its typed `subagent` field. A failed subagent call's span keeps the fixed
+reason "The subagent returned an error. Activity keeps no model text in a chat
+that holds Google data." (or the host's stop), so that is all a run's rollup
+can take from it. A run whose runtime reported a failure on its terminal
+result keeps the fixed reason "The runtime reported an error. Activity keeps
+no runtime error text in a chat that holds Google data." on its root span and
+in its rollup instead of the runtime's text, and its `auth_failure` event
+keeps only its `errorClass`; a reason the host gives itself (a host stop, a
+time limit, a budget or a recording failure) is kept as it is.
+Text a turn recorded before its chat's first Google call,
+other tools' input and output, and every chat with no Google data are
+recorded as before. A roadblock (#1671) never takes text from a
+Google tool call's output: a failed Google call is a `tool_error` with the
+detail `error`, naming no area and no code its output held. Nor does it take
+text from a subagent call whose output Activity withholds: such a failure
+still counts, as a `tool_error` with the detail `error`.
+
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's
 visible names; `curl`, WebFetch and shell commands cannot act as the user on
 Google; the `structured` view keeps a session untainted, and `content` is for
 reading what was written; a read may wait for the owner's approval; notes take
 facts, a summary and short quotes from mail, and a whole mail only when the
-owner asks for it and approves its card; and when the tools answer
+owner asks for it and approves its card; a note names its mail with one
+closing source line, `GOOGLE_NOTE_SOURCE_LINE`, the only place Gmail ids go
+(#5126); and when the tools answer
 `unavailable`, `policy_denied` or `approval_denied`, the model reports it and
 stops. A session retained before a change to this line keeps its earlier
 append byte for byte, and lists the six tools from its next turn.
+
+### The note rule (additive, #5126)
+
+Ruling 7 (Nov 30 Q12 and Q15). A note holds the owner's content: facts, a
+summary, short quotes and an optional source line. Notes are committed and
+pushed, so a whole mail enters one only when the owner allows that one write
+on a card. The rule is the host's (`createGoogleNoteGuard`,
+`packages/ui-server/src/google/note-guard.ts`); both backends ask it through
+the bridge's `googleNoteRule` before a write they run themselves, and again on
+the input that will run whenever a permission answer or a rewrite hook
+replaced it; the server application route asks it before anything else.
+
+**What is kept.** Each Gmail result of either view keeps, for its chat, in
+`ui.db` (`google_note_prints`): the hash of every thread, message and draft id
+it returned, and, for a `content` result, a content mark and, per message
+body, the 8-byte hash of every run of `GOOGLE_NOTE_RUN_WORDS` (40)
+consecutive normalised words. No text is kept. The chat is covered before it
+is first marked as holding Google data; a result's hashes are committed only
+once it is delivered, and a result the disconnect fence takes while they are
+kept takes back exactly the rows it alone added. The record survives a
+restart, is deleted with its chat, and disconnect purges it but a kept chat's.
+
+**Unknown coverage.** A chat marked as holding Google data whose record is
+missing, a record with a damaged row (no, empty or ragged windows, a key of
+the wrong shape), and a chat that held Google results before the record began
+(marked by migration 109) have unknown coverage, never "no mail". The cause
+is recorded on the chat for its life and logged once. There every write that
+adds 40 or more words raises the card (`check: "unverified"`), and voice, a
+turn no owner can see and a shell command refuse as for a copy.
+
+**What is checked.** Only in a chat with a content mark or unknown coverage;
+any other chat writes exactly as before after one statement of primary-key
+lookups. The text checked is every text the write would put into the brain:
+the path it names, Claude's `Write` content, `Edit` and `MultiEdit` new text
+and `NotebookEdit` source; pi's `write_file` content and `edit_file` new text;
+every field a brain write persists, in-worker or on the application route
+(`write`, `edit`'s new text, `staged` files, `add`'s title, type, tags and
+content, `update`'s summary, status, relevance, tags, deadline, next review
+and appended text, and any other field it carries); and either backend's
+shell command. A copy is looked for across one write's texts in order
+(paths, then frontmatter with the title and summary last, then the body), so
+a mail split over its fields still counts. Bodies and writes are normalised
+alike: JSON escapes, every HTML character reference (named, decimal and hex,
+closed or not, doubly encoded) and tags and percent-encoding are decoded,
+compatibility forms folded (NFKC), invisible characters dropped, list syntax
+(numbered, lettered and roman markers, nested or bracketed, task boxes)
+dropped, letters lower-cased, and everything but letters, marks and digits
+splits words.
+
+1. **Never in a note.** Raw message headers (two or more distinct transport
+   or MIME header lines), Gmail's metadata fields (`labelIds`, `historyId`,
+   `internalDate`, `attachmentId(s)` and their snake-case spellings) where
+   they appear as a field (a `key: value` or `key = value` line, a JSON or
+   YAML key; prose that names one is the owner's), a user label id
+   (`Label_12`), a Gmail id from the chat's results anywhere but a source
+   line, and a line that starts `Source: Gmail` but is not a valid source
+   line or is not at the end. The write is refused with the guidance; no card
+   is raised and none can allow it.
+2. **A copied mail.** A write that repeats at least 40 consecutive normalised
+   words of one result's body raises the note card
+   ([wire contract](wire.md#google-note-card-additive-5126)), which shows the
+   write, on an interactive turn of the owner's while one of the owner's
+   clients is connected. Write it once lets that exact call run with the
+   input the card showed; a later write asks again. Don't write, a card that
+   closes unanswered, voice, a turn no owner can see and a shell command
+   refuse with the guidance.
+
+A refusal is the call's denial on a backend's own write, and on the
+application route a result `{ ok: false, code: "google_note_rule", message,
+changes: [] }`; nothing is written. Its message ends with the guidance
+(`GOOGLE_NOTE_GUIDANCE`): facts, a summary and quotes under 40 words, and the
+source line. A record that cannot be read refuses that write alone.
+
+**The source line** (`GOOGLE_NOTE_SOURCE_LINE`), on its own line at the end
+of the note, one or more:
+
+```text
+Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>
+```
+
+The thread is required; the display name, the date, the subject and the
+message are optional, in this order, and Gmail's web link
+(`https://mail.google.com/…`) may follow. The display name holds no address
+and no double quote; a web link that holds an address is left out. The rule
+does not compare a source line's ids with the chat's results.
 
 ## Host-owned web tools (additive, 0.45.0, #3685)
 
@@ -2338,11 +2596,17 @@ reference.
   before it prunes, settles as `unknown` every write a stopped host left: a
   modify as above, a draft save keeping the identity, provenance and snapshot
   it recorded, never a draft id Google's lost answer may have held. A write
-  Google confirmed whose inverse the host could not confirm answers
+  whose record is unreadable is settled `unknown` with its record kept
+  exactly as stored, and the host log names its id once; it stops no other
+  write's settlement and never keeps writes from becoming ready (#5592). A
+  write Google confirmed whose inverse the host could not confirm reads the
+  inverse back: one already confirmed (the confirmation committed, its reply
+  was lost) answers the write's success (#5592). Otherwise it answers
   `unavailable/recording_unavailable` (Gmail made the change, its undo
   record could not be kept), not `outcome_unknown`, with a draft's
-  `draft_id`; its inverse is kept `unknown` with every message the modify
-  changed, or the draft's id as `result: { id, verified: false }`. An inverse
+  `draft_id`; its inverse is kept `unknown` with every message Google
+  confirmed the modify changed, the last one included when its own record
+  failed too (#5592), or the draft's id as `result: { id, verified: false }`. An inverse
   expires seven days after its write, and host start prunes expired ones,
   except an `unknown` one (a modify whose outcome is unknown or that stopped
   at a call that may have run, an unverified or unrecorded draft, a write a
@@ -2418,17 +2682,42 @@ reference.
   `outcome_unknown/confirmation_repeated`. Google executes nothing until it
   is answered, so when the allowed answer fails before it is sent (the turn is
   cancelled, or the credential fails while the answer waits for its token)
-  the write did not run: a single-call write answers that failure and
-  withdraws its inverse, and a modify stops there with that message
-  unchanged, keeping only the inverses already earned. A failure after the
+  the write did not run: a single-call write answers that failure (a
+  cancellation as below) and withdraws its inverse, and a modify stops there
+  with that message unchanged, keeping only the inverses already earned. A failure after the
   answer left is `outcome_unknown` when the write may have run (a timeout, a
   lost connection, a 408 or 5xx status, a cancellation); a definite refusal
   from Google, such as `forbidden/http_403`, keeps its own code, and a modify
   lists that message unchanged. Google's dialog text never reaches the
   model; the call's `google_call` audit keeps each request and its answer as
   metadata (`confirmations`), recording Allow once only once it was sent.
+- **A turn that ends before a request leaves** (#5521). When the turn ends
+  while a write request waits to leave (for the catalog, the account's write
+  slot or its token, a confirmation's answer included), the transport's own
+  cancellation is not Google's failure: the call answers the host's
+  `policy_denied/cancelled` (the turn ended before dispatch), as when its own
+  live check stops a request (`unsentCancellation`,
+  `packages/ui-server/src/google/write-engine.ts`). Nothing reached Google: a
+  single-call write withdraws its inverse, and a modify or trash whose
+  earlier call changed a message lists that message unchanged and says no
+  further changes were made. A cancellation once a request may have left
+  stays `outcome_unknown/cancelled`.
+- **One request per admitted write** (#4657). Each write request the engine
+  admits leaves once (a modify or trash makes one per message); when Google
+  asks to confirm it, one answer follows. The transport never sends a write
+  request again, whatever follows it: a timeout, a lost connection or
+  response, a body that ends without a result, or any status. A 401 or 403
+  ends the call: a rejected token goes to the credential once, and nothing is
+  sent again.
 - **Sequencing guards.** Host reasons refuse a misused write admission, with
-  nothing sent: `policy_denied/check_not_admitted` (the live checks of a write
+  nothing sent: `policy_denied/already_dispatched` (an admission asked for
+  more often than the call's decision allows: a send once, a modify or trash
+  once per message it changes;
+  `already_dispatched`, `packages/ui-server/src/google/write-engine.ts`),
+  `policy_denied/missing_admission` (a prepared write that ended without
+  passing its final admission, or a confirmation of a call that sent nothing;
+  `missing_admission`, `packages/ui-server/src/google/write-engine.ts`),
+  `policy_denied/check_not_admitted` (the live checks of a write
   that needs no call, asked for by a write prepared with calls, asked twice,
   or after the call ended), `policy_denied/missing_confirmation` (an answer to
   Google's confirmation, with no confirmation this call allowed waiting for
@@ -2485,16 +2774,22 @@ exists; inputs and results follow Google's public reference.
   `unavailable/digest_store_unavailable`. The send reserves its digest
   synchronously at its final admission, immediately before the request that
   may send it; a reservation another send holds refuses there, with nothing
-  sent. Once Google answers that it sent, the digest is recorded as sent
+  sent. An approved card makes one `send_message` request, and when Google
+  asks to confirm it, one answer to it; a failure before the reservation (a
+  token refresh that fails, the turn ending) reserves nothing. Once Google
+  answers that it sent, the digest is recorded as sent
   (`outcome_unknown/digest_confirmation_failed` when it cannot be, which still
   never sends it again). When the transport proves Google ran nothing (the
   request never left, or Google asked to confirm and the host declined or its
-  answer never left), the reservation is released and the call answers that
-  failure; if the release cannot be recorded, the call answers
+  answer never left), the reservation is released with the cause
+  `mcp/not_dispatched`, the only cause that releases one, and the call
+  answers that failure (a cancellation as `policy_denied/cancelled`); if the
+  release cannot be recorded, the call answers
   `outcome_unknown/digest_failure_recording_failed`: the draft was not sent, but
   the digest stays pending, so that input is never sent. Anything else may have
-  reached Google: the digest stays pending, the call answers `outcome_unknown`
-  saying the send may have gone, and it is never retried (#4657). This holds
+  reached Google: the digest stays pending with the cause
+  `outcome_unknown/<reason>`, the call answers `outcome_unknown` with that
+  reason, saying the send may have gone, and it is never retried (#4657). This holds
   for a definite refusal from Google too, such as `forbidden/http_403`: unlike
   a reversible write, which keeps that code, a send answers
   `outcome_unknown`, because only the transport's proof releases a digest.

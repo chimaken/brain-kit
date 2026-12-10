@@ -230,6 +230,9 @@ export "." (./src/index.ts)
   type GoogleMailTrashProps
   type GoogleMailbox
   type GoogleMarkedChatView
+  type GoogleNoteBodyAnswer
+  GoogleNoteBodyCard
+  type GoogleNoteBodyCardProps
   type GoogleOperationOverrideView
   GooglePolicyControls
   type GooglePolicyControlsProps
@@ -261,10 +264,14 @@ export "." (./src/index.ts)
   type GoogleSettingsSectionProps
   type GoogleStandingAction
   type GoogleStandingOffers
+  type GoogleTrainingAnswer
   type GoogleTrainingConfirmation
+  type GoogleTrainingConfirmationRecipientView
   GoogleTrainingConfirmations
   type GoogleTrainingConfirmationsProps
   type GoogleTrainingRecipientView
+  GoogleTrainingWarningCard
+  type GoogleTrainingWarningCardProps
   type GoogleUndoReason
   type GoogleUndoUnavailable
   type GoogleUnknownChange
@@ -615,6 +622,7 @@ export "." (./src/index.ts)
   storageUnknownReason
   thresholdsValid
   tickLayout
+  trainingRecipientName
   z
 
 export "./brand" (./src/brand.ts)
@@ -644,6 +652,7 @@ export "./internal" (./src/internal.ts)
   TranscriptSymbols
   canvas
   googleReadCardName
+  googleReadSettledName
   guardApprovalActivation
   mapViewBounds
   networkAllowKeyChoice
@@ -1933,7 +1942,7 @@ signatures (every public export and the types it is made of)
         iso?: string;
     }
   GmailDetailState (packages/ui-kit/src/google/GmailMessage.tsx)
-    export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone";
+    export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone" | "needs-grant";
   GmailFlags (packages/ui-kit/src/google/shared.tsx)
     export interface GmailFlags {
         unread?: boolean | null;
@@ -2235,6 +2244,28 @@ signatures (every public export and the types it is made of)
         title: string;
         markedAt: GoogleHostTime;
     }
+  GoogleNoteBodyAnswer (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteBodyAnswer = "write" | "decline";
+  GoogleNoteBodyCard (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export function GoogleNoteBodyCard(p: GoogleNoteBodyCardProps): import("react").JSX.Element;
+  GoogleNoteBodyCardProps (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNoteBodyCardProps {
+        check: GoogleNoteCheck;
+        path: string | null;
+        words: number;
+        preview: readonly GoogleNotePreviewPart[];
+        omitted: number;
+        answer?: GoogleNoteBodyAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleNoteBodyAnswer) => void;
+    }
+  GoogleNoteCheck (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteCheck = "copy" | "unverified";
+  GoogleNotePreviewPart (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNotePreviewPart {
+        field: string;
+        text: string;
+    }
   GoogleOperationOverrideView (packages/ui-kit/src/google/google-settings.ts)
     export interface GoogleOperationOverrideView {
         id: string;
@@ -2305,6 +2336,9 @@ signatures (every public export and the types it is made of)
         id: string;
         request: GoogleReadRequest;
         choice: string;
+        withheld?: {
+            reason: string;
+        };
     }
   GoogleReadAnsweredLine (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
     export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps): import("react").JSX.Element | null;
@@ -2428,6 +2462,8 @@ signatures (every public export and the types it is made of)
         allowAlways: boolean;
         allowForSession: boolean;
     }
+  GoogleTrainingAnswer (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export type GoogleTrainingAnswer = "proceed" | "decline";
   GoogleTrainingConfirmation (packages/ui-kit/src/google/google-settings.ts)
     export interface GoogleTrainingConfirmation {
         id: string;
@@ -2435,6 +2471,7 @@ signatures (every public export and the types it is made of)
         account: string;
         confirmedAt: GoogleHostTime;
     }
+  GoogleTrainingConfirmationRecipientView (packages/ui-kit/src/google/google-settings.ts) exported name of GoogleTrainingRecipientView
   GoogleTrainingConfirmations (packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx)
     export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps): import("react").JSX.Element;
   GoogleTrainingConfirmationsProps (packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx)
@@ -2455,6 +2492,13 @@ signatures (every public export and the types it is made of)
             account: string;
         }) => Promise<void>;
     }
+  GoogleTrainingRecipientView (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingRecipientView {
+        backend: string;
+        vendor: string | null;
+        origin: string;
+        billing: "subscription" | "api" | "unknown";
+    }
   GoogleTrainingRecipientView (packages/ui-kit/src/google/google-settings.ts)
     export type GoogleTrainingRecipientView = {
         kind: "model";
@@ -2466,6 +2510,16 @@ signatures (every public export and the types it is made of)
         kind: "voice";
         provider: string;
     };
+  GoogleTrainingWarningCard (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function GoogleTrainingWarningCard(p: GoogleTrainingWarningCardProps): import("react").JSX.Element;
+  GoogleTrainingWarningCardProps (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingWarningCardProps {
+        recipient: GoogleTrainingRecipientView;
+        account: string;
+        answer?: GoogleTrainingAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleTrainingAnswer) => void;
+    }
   GoogleUndoReason (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
     export type GoogleUndoReason = "undo_running" | "undone" | "undone_partly" | "outcome_unknown" | "undo_outcome_unknown" | "expired" | "write_in_progress" | "draft_cannot_be_deleted" | "undo_would_clear" | "snapshot_not_restorable" | "nothing_to_undo" | "record_unreadable";
   GoogleUndoUnavailable (packages/ui-kit/src/google/mail-approval.ts)
@@ -4747,6 +4801,8 @@ signatures (every public export and the types it is made of)
         low: string;
         veryLow: string;
     }): TickLayout;
+  trainingRecipientName (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function trainingRecipientName(recipient: GoogleTrainingRecipientView): string;
   z (packages/ui-kit/src/tokens.ts)
     const z: {
         readonly banner: "var(--bk-z-banner)";
