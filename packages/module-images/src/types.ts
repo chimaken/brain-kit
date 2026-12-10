@@ -39,7 +39,10 @@ export interface ImageRequest {
    * is sent and the API applies its own default of 200.
    */
   frameDurationMs?: number;
-  /** Transparent background (png or webp only). Only some models support it; routing enforces that. */
+  /**
+   * Transparent background (png, or webp on OpenAI). Nano Banana 3 and the
+   * OpenAI models support it; routing enforces that.
+   */
   transparent?: boolean;
   /** Reference images for an edit or a composition. */
   references?: ImageInput[];

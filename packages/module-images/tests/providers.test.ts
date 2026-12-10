@@ -544,6 +544,53 @@ describe("gemini provider — Nano Banana 3 (#5779)", () => {
     expect(JSON.parse(calls[0].init.body as string).response_format).toEqual({ type: "image" });
   });
 
+  test("a transparent request sends background transparent and asks for PNG (#5780)", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(NB3, { prompt: "the Ithaca crest", transparent: true }, "k");
+    expect(JSON.parse(calls[0].init.body as string).response_format).toEqual({
+      type: "image",
+      mime_type: "image/png",
+      background: "transparent",
+    });
+  });
+
+  test("an RGBA reference keeps its PNG mime type on a transparent edit (#5780)", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(
+      NB3,
+      { prompt: "add a laurel", transparent: true, references: [ref()] },
+      "k",
+    );
+    const body = JSON.parse(calls[0].init.body as string);
+    expect(body.input[1]).toMatchObject({ type: "image", mime_type: "image/png" });
+    expect(body.response_format.background).toBe("transparent");
+  });
+
+  test("an opaque request sends no background, leaving the API default", async () => {
+    const calls = stub(answer);
+    await geminiProvider.generate(NB3, { prompt: "x" }, "k");
+    expect(JSON.parse(calls[0].init.body as string).response_format).not.toHaveProperty(
+      "background",
+    );
+  });
+
+  test("a direct caller asking transparency of a model without it is refused before fetch", async () => {
+    const calls = stub(answer);
+    await expect(
+      geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x", transparent: true }, "k"),
+    ).rejects.toThrow(/returns no transparency/);
+    await expect(
+      geminiProvider.generate(NB3, { prompt: "x", transparent: true, format: "jpeg" }, "k"),
+    ).rejects.toThrow(/no alpha channel/);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("only Nano Banana 3 among the Gemini models returns transparency", () => {
+    for (const m of geminiProvider.models) {
+      expect(m.transparentBackground, m.id).toBe(m.id === NB3);
+    }
+  });
+
   test("its capabilities: png and jpeg, 14 references, no 512px, no quality tier", () => {
     const nb3 = geminiProvider.models.find((m) => m.id === NB3)!;
     expect(nb3.outputFormats).toEqual(["png", "jpeg"]);

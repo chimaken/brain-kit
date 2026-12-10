@@ -45,8 +45,9 @@ const MODELS: ModelCapabilities[] = [
     // images (at most 4 of them characters), 1K/2K/4K and no 512px.
     id: "gemini-nano-banana-3",
     ...GEMINI_IMAGE,
-    summary: "Nano Banana 3 — the default; PNG or JPEG, 14 references, 1K to 4K",
-    transparentBackground: false,
+    summary: "Nano Banana 3 — the default; PNG or JPEG, real transparency, 14 references, 1K to 4K",
+    // `response_format.background: "transparent"` returns RGBA PNG (#5780).
+    transparentBackground: true,
     maxEdgePx: 3840,
     maxTotalPixels: 8_294_400,
     maxReferenceImages: 14,
@@ -194,11 +195,27 @@ export const geminiProvider: Provider = {
       });
     }
 
+    const caps = MODELS.find((m) => m.id === model);
+    // Routing refuses these; a direct caller must not get an opaque image, or
+    // a 400 from the API, for a transparency it asked for (#5780).
+    if (req.transparent && !caps?.transparentBackground) {
+      throw new ImageProviderError(
+        `${model} returns no transparency; use gemini-nano-banana-3 or an OpenAI GPT Image 2.6 or 2.5 model.`,
+        { retryable: false },
+      );
+    }
+    if (req.transparent && req.format === "jpeg") {
+      throw new ImageProviderError("JPEG has no alpha channel — ask for png with transparency.", {
+        retryable: false,
+      });
+    }
+
     const responseFormat: Record<string, unknown> = { type: "image" };
     // A model whose default is not the API's own JPEG asks for it by name.
-    const defaultFormat = MODELS.find((m) => m.id === model)?.defaultFormat;
+    const defaultFormat = caps?.defaultFormat;
     const format = req.format ?? (defaultFormat === "jpeg" ? undefined : defaultFormat);
     if (format) responseFormat.mime_type = `image/${format}`;
+    if (req.transparent) responseFormat.background = "transparent";
     if (req.aspect) responseFormat.aspect_ratio = req.aspect;
     if (req.resolution) responseFormat.image_size = req.resolution;
 

@@ -28,7 +28,7 @@ only when the user asked for something else.
 |---|---|---|
 | A mask — change *this* region | OpenAI | Google's image API has no mask concept at all |
 | A markup layer — circles and notes on the image | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer |
-| A transparent background | OpenAI, on the selected model | Every GPT Image 2.6 and 2.5 model returns real alpha, on png or webp — never jpeg |
+| A transparent background | Nano Banana 3, or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp — never jpeg. The other Gemini models document none |
 | An exact odd pixel size | OpenAI | Gemini offers fixed ratios and 1K/2K/4K only |
 | Legible text inside the image | `gemini-nano-banana-3` | The default, by the maintainer's choice. Google's own card calls small and page-length text a weakness: if it comes out blurred, offer a retry with `--model gpt-image-2.6-sunburst` |
 | Recurring characters staying consistent | Gemini | Only models that document it — but no benchmark picks a winner, so the default decides |
@@ -44,12 +44,13 @@ only when the user asked for something else.
 | Want | Gets | |
 |---|---|---|
 | Anything Nano Banana 3 can serve | `gemini-nano-banana-3` | the default whenever a Gemini key is set; PNG unless `--format jpeg` |
-| Anything it cannot, transparency included | `gpt-image-2.6-sunburst` | a mask, markup, transparency, GIF, SVG, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
+| Anything it cannot | `gpt-image-2.6-sunburst` | a mask, markup, GIF, SVG, WebP, exact pixels, `--quality`, `--complexity` or no watermark |
 | Faster generation | `gpt-image-2.6-flare` | only when asked: `--model gpt-image-2.6-flare` |
 | The previous generation | `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` | only when asked by name; no `--complexity` |
 | A quick throwaway illustration | `gemini-3.1-flash-lite-image` | pass `--draft`; about $0.03 |
 
-A transparent background stays on whichever OpenAI model was selected. Everything else is fallback — reached when one of those cannot serve
+A transparent background stays on whichever model was selected: Nano Banana 3
+by default, or an OpenAI model named with `--model`. Everything else is fallback — reached when one of those cannot serve
 the request, never chosen ahead of them.
 
 `gpt-image-2` and `gpt-image-1.5` are retired. Naming either one — in

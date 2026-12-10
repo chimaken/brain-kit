@@ -105,8 +105,8 @@ Shape (--aspect and --resolution work on every model):
   --complexity <c>        low | medium | high — how much GPT Image 2.6 plans before it
                           renders (no separate fee). Default on 2.6: high. Refused on
                           any other model
-  --transparent           Transparent background, png or webp (OpenAI; stays on the
-                          selected model)
+  --transparent           Transparent background: png on Nano Banana 3, png or webp on
+                          OpenAI; stays on the selected model
 
 Editing:
   --ref <path>            Reference image; repeatable
@@ -125,7 +125,7 @@ Routing:
   --dry-run                   Decide and price it, write nothing
 
 Routing is by capability. The default is gemini-nano-banana-3 for everything
-it can serve. A mask, a markup layer, a transparent background, GIF, WebP, an
+it can serve, transparency included. A mask, a markup layer, GIF, WebP, an
 exact pixel size, --quality, --complexity or --no-watermark goes to OpenAI,
 led by gpt-image-2.6-sunburst; gpt-image-2.6-flare and the 2.5 pair are chosen
 by --model or preferredModels.

@@ -30,7 +30,7 @@ serve at all:
 |---|---|---|
 | Masked inpainting | OpenAI | Google's image API has no mask concept |
 | Markup-guided edit (`--markup`) | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer; Gemini has none |
-| Transparent background | OpenAI, on the selected model | Every GPT Image 2.6 and 2.5 model returns real alpha on png or webp; Gemini documents none |
+| Transparent background | Nano Banana 3 or OpenAI, on the selected model | Nano Banana 3 returns real alpha on png; every GPT Image 2.6 and 2.5 model on png or webp; the other Gemini models document none |
 | WebP | OpenAI | Nano Banana 3 serves PNG or JPEG; the other Gemini models JPEG only |
 | A stated `--quality` | OpenAI | Only the GPT Image models have quality tiers |
 | Exact custom pixels | OpenAI | Gemini has fixed ratios; the 2.6 and 2.5 models take any size on a 16px grid up to 3840px, 3:1 and 8.3MP |
@@ -42,8 +42,8 @@ serve at all:
 | Watermark-free | OpenAI | Gemini always applies SynthID |
 
 The policy is three named cases — everything Nano Banana 3
-(`gemini-nano-banana-3`) can serve to it, text-heavy images included; everything
-it cannot, transparency included, to `gpt-image-2.6-sunburst`; and throwaway
+(`gemini-nano-banana-3`) can serve to it, text-heavy images and transparency
+included; everything it cannot to `gpt-image-2.6-sunburst`; and throwaway
 work to `gemini-3.1-flash-lite-image` via `--draft` — and everything else as
 fallback. Nano Banana 3 writes PNG unless `--format jpeg` asks otherwise, and
 has no `512px` bucket. `gpt-image-2.6-flare`,
@@ -143,9 +143,9 @@ BRAIN_IMAGES_LIVE=1 bun test packages/module-images/tests/live.test.ts
 
 It spends real money and must never run in CI. Every model is tested
 separately because they do not share a schema — that suite is what established
-that all three Gemini models reject `image/png`, and that their bytes arrive in
+that the Nano Banana 2 and Pro models reject `image/png`, and that their bytes arrive in
 `steps[].content[]` rather than the documented `output_image`. Neither is in
-the vendor documentation. For the 2.6 and 2.5 models it decodes a transparent PNG and
+the vendor documentation. For Nano Banana 3 and the 2.6 and 2.5 models it decodes a transparent PNG and
 requires both fully transparent and visible pixels, not just an alpha channel.
 It does not require fully opaque pixels, which antialiased renders may lack.
 

@@ -849,6 +849,15 @@ describe("brain image — Nano Banana 3 is the default (#5779)", () => {
     expect(existsSync(join(root, r.output))).toBe(true);
   });
 
+  test("--transparent stays on Nano Banana 3 and sends background transparent (#5780)", async () => {
+    expect(await run(["the Ithaca crest", "--transparent", "--out", "crest.png"])).toBe(0);
+    expect(sentJson()).toMatchObject({
+      model: NB3,
+      response_format: { mime_type: "image/png", background: "transparent" },
+    });
+    expect(report()).toMatchObject({ model: NB3, output: "crest.png" });
+  });
+
   test("a dry run prices it per resolution bucket", async () => {
     for (const [resolution, usd] of [
       ["1K", 0.0336],

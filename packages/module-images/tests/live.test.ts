@@ -10,7 +10,7 @@
  * Image 2.5 and 2.6 models are billed per token and OpenAI publishes no per-image
  * figure for them, so there is no exact number to quote.
  * Every image model is exercised individually, because they do not share a
- * schema: this suite is what caught that all three Gemini models reject
+ * schema: this suite is what caught that the Nano Banana 2 and Pro models reject
  * `image/png` and serve JPEG only, and that the bytes arrive inside
  * `steps[].content[]` rather than the `output_image` field the API reference
  * documents.
@@ -306,6 +306,58 @@ describe("live: gemini image models", () => {
       );
     },
     TIMEOUT * 2,
+  );
+});
+
+describe("live: gemini-nano-banana-3 (#5779, #5780)", () => {
+  const NB3 = "gemini-nano-banana-3";
+
+  live(
+    "gemini-nano-banana-3 generates a PNG by default",
+    async () => {
+      const started = performance.now();
+      const result = await geminiProvider.generate(
+        NB3,
+        { prompt: PROMPT, resolution: "1K" },
+        GEMINI_KEY,
+      );
+      console.log(`${NB3} 1K PNG in ${Math.round(performance.now() - started)} ms`);
+      expect(result.images[0].mime).toBe("image/png");
+      expect(isPng(result.images[0].data)).toBe(true);
+      expect(result.images[0].data.byteLength).toBeGreaterThan(10_000);
+    },
+    TIMEOUT,
+  );
+
+  live(
+    "gemini-nano-banana-3 serves JPEG when asked",
+    async () => {
+      const result = await geminiProvider.generate(
+        NB3,
+        { prompt: PROMPT, resolution: "1K", format: "jpeg" },
+        GEMINI_KEY,
+      );
+      expect(isJpeg(result.images[0].data)).toBe(true);
+    },
+    TIMEOUT,
+  );
+
+  live(
+    "gemini-nano-banana-3 returns real alpha on a transparent request",
+    async () => {
+      const result = await geminiProvider.generate(
+        NB3,
+        { prompt: "a single ripe banana, isolated", resolution: "1K", transparent: true },
+        GEMINI_KEY,
+      );
+      const bytes = result.images[0].data;
+      expect(isPng(bytes)).toBe(true);
+      expect(pngHasAlpha(bytes)).toBe(true);
+      const { transparent, visible } = pngAlphaCounts(bytes);
+      expect(transparent).toBeGreaterThan(0);
+      expect(visible).toBeGreaterThan(0);
+    },
+    TIMEOUT,
   );
 });
 

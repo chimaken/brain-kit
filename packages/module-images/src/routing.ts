@@ -277,9 +277,10 @@ export function route(input: RoutingInput): RoutingDecision {
       return {
         kind: "impossible",
         reason:
-          "A transparent background needs an OpenAI GPT Image 2.6 or 2.5 model (Sunburst or Flare) — " +
-          "Gemini does not document transparency at all. Set OPENAI_API_KEY, or render on a " +
-          "solid background and cut it out afterwards.",
+          `A transparent background needs gemini-nano-banana-3 or an OpenAI GPT Image 2.6 or 2.5 ` +
+          `model${input.pinnedModel ? ` (${input.pinnedModel} returns none)` : ""} — the other ` +
+          `Gemini models document no transparency. Set GEMINI_API_KEY or OPENAI_API_KEY, or ` +
+          `render on a solid background and cut it out afterwards.`,
       };
     }
     pool = transparent;
@@ -461,7 +462,7 @@ export function route(input: RoutingInput): RoutingDecision {
     return {
       kind: "resolved",
       model: ordered[0],
-      reason: `a transparent background needs a model that returns alpha — ${ordered[0].id} does, on png or webp`,
+      reason: `a transparent background needs a model that returns alpha — ${ordered[0].id} does, on ${ordered[0].outputFormats.filter((f) => f === "png" || f === "webp").join(" or ")}`,
     };
   }
 

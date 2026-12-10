@@ -76,8 +76,13 @@ describe("hard capability rules", () => {
 
   test("transparency stays on the default model", () => {
     const d = picked(route({ request: { prompt: "x", transparent: true }, available: ALL }));
-    expect(d.model.id).toBe(SUNBURST);
-    expect(d.reason).toContain(SUNBURST);
+    expect(d.model.id).toBe(NB3);
+    expect(d.reason).toContain(`${NB3} does, on png`);
+    const openAi = picked(
+      route({ request: { prompt: "x", transparent: true }, available: OPENAI_ONLY }),
+    );
+    expect(openAi.model.id).toBe(SUNBURST);
+    expect(openAi.reason).toContain(`${SUNBURST} does, on png or webp`);
   });
 
   test("transparency with an explicit Flare stays Flare — pinned or preferred", () => {
@@ -111,7 +116,7 @@ describe("hard capability rules", () => {
       available: ALL,
       intent: { draft: true },
     });
-    expect(picked(draft).model.id).toBe(SUNBURST);
+    expect(picked(draft).model.id).toBe(NB3);
     const flareMask = route({
       request: { prompt: "x", transparent: true, mask: img(), references: [img()] },
       available: ALL,
@@ -120,12 +125,11 @@ describe("hard capability rules", () => {
     expect(picked(flareMask).model.id).toBe(FLARE);
   });
 
-  test("with Sunburst disabled, transparency goes to Flare — never to a retired model", () => {
-    const flareOnly = availableModels(configSchema.parse({ disabledModels: [SUNBURST] }), {
-      OPENAI_API_KEY: "x",
-      GEMINI_API_KEY: "y",
-    } as NodeJS.ProcessEnv);
-    const d = route({ request: { prompt: "x", transparent: true }, available: flareOnly });
+  test("with Nano Banana 3 and Sunburst disabled, transparency goes to Flare — never to a retired model", () => {
+    const d = route({
+      request: { prompt: "x", transparent: true },
+      available: allBut(NB3, SUNBURST),
+    });
     expect(picked(d).model.id).toBe(FLARE);
   });
 
@@ -155,10 +159,26 @@ describe("hard capability rules", () => {
     expect(m.outputFormats).toContain("png");
   });
 
-  test("transparency without OpenAI is impossible", () => {
+  test("transparency with only Gemini goes to Nano Banana 3 (#5780)", () => {
     const d = route({ request: { prompt: "x", transparent: true }, available: GEMINI_ONLY });
-    expect(d.kind).toBe("impossible");
-    expect((d as { reason: string }).reason).toMatch(/transparent/i);
+    expect(picked(d).model.id).toBe(NB3);
+  });
+
+  test("a Gemini model without alpha is refused, naming the models that have it", () => {
+    for (const pinnedModel of ["gemini-3.1-flash-image", "gemini-3-pro-image"]) {
+      const d = route({ request: { prompt: "x", transparent: true }, available: ALL, pinnedModel });
+      expect(d.kind).toBe("impossible");
+      const reason = (d as { reason: string }).reason;
+      expect(reason).toContain(`${pinnedModel} returns none`);
+      expect(reason).toContain(NB3);
+      expect(reason).toMatch(/OpenAI GPT Image 2\.6 or 2\.5/);
+    }
+    const withoutNb3 = availableModels(configSchema.parse({ disabledModels: [NB3] }), {
+      GEMINI_API_KEY: "y",
+    } as NodeJS.ProcessEnv);
+    expect(route({ request: { prompt: "x", transparent: true }, available: withoutNb3 }).kind).toBe(
+      "impossible",
+    );
   });
 
   test("an exact custom pixel size forces a model that takes arbitrary dimensions", () => {
@@ -300,7 +320,7 @@ describe("documented-strength preferences", () => {
     expect((quality as { model: ModelCapabilities }).model.id).toBe(NB3);
 
     const transparent = route({ request: { prompt: "a logo", transparent: true }, available: ALL });
-    expect((transparent as { model: ModelCapabilities }).model.id).toBe(SUNBURST);
+    expect((transparent as { model: ModelCapabilities }).model.id).toBe(NB3);
 
     const quick = route({
       request: { prompt: "a doodle" },
@@ -524,6 +544,10 @@ describe("Nano Banana 3 is the default (#5779)", () => {
       ["GIF", { request: { prompt: "x", format: "gif" }, available: ALL }],
       ["SVG", { request: { prompt: "x", format: "svg" }, available: ALL }],
       ["WebP", { request: { prompt: "x", format: "webp" }, available: ALL }],
+      [
+        "transparent WebP",
+        { request: { prompt: "x", transparent: true, format: "webp" }, available: ALL },
+      ],
       ["exact pixels", { request: { prompt: "x", size: "1360x768" }, available: ALL }],
       ["complexity", { request: { prompt: "x", complexity: "high" }, available: ALL }],
       ["quality", { request: { prompt: "x", quality: "high" }, available: ALL }],
