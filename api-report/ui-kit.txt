@@ -2261,6 +2261,7 @@ signatures (every public export and the types it is made of)
   GoogleNoteBodyCardProps (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
     export interface GoogleNoteBodyCardProps {
         check: GoogleNoteCheck;
+        record?: GoogleNoteRecordState;
         path: string | null;
         words: number;
         preview: readonly GoogleNotePreviewPart[];
@@ -2276,6 +2277,8 @@ signatures (every public export and the types it is made of)
         field: string;
         text: string;
     }
+  GoogleNoteRecordState (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteRecordState = "incomplete" | "full";
   GoogleOperationOverrideView (packages/ui-kit/src/google/google-settings.ts)
     export interface GoogleOperationOverrideView {
         id: string;

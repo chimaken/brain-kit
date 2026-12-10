@@ -4703,6 +4703,7 @@ whose `input` is `GoogleNoteBody`:
 {
   request: "note_body",
   check: "copy" | "unverified",
+  record?: "incomplete" | "full", // unverified only (additive, #5612)
   path: string | null,
   words: number,
   preview: { field: string; text: string }[],
@@ -4712,7 +4713,11 @@ whose `input` is `GoogleNoteBody`:
 
 `check` is `copy` for a write that repeats a mail from the chat, and
 `unverified` for a write of 40 or more words in a chat whose record of its
-mail is missing or damaged, which the host cannot check. `path` is where the
+mail is missing or damaged, which the host cannot check. On an `unverified`
+card, `record` says why (#5612): `full` whenever the chat's record was full
+when a result came and keeps no more, beside any other cause, `incomplete`
+for any other cause; a card raised before the field existed has none, which a
+client reads as `incomplete`. `path` is where the
 write goes when it names a file (at most 1,024 characters, else null), and
 `words` how many of its words repeat the mail or, unverified, how many words
 it adds (at least `GOOGLE_NOTE_RUN_WORDS`). `preview` is the write itself, as
@@ -4733,7 +4738,13 @@ its own. Its `toolName` is that call's. The card's `toolUseId` starts
 `google-note-`; it is `rememberable: false` and never auto-allowed. It is
 raised only on an interactive turn of the owner's while one of the owner's
 clients is connected; voice, a lapsed turn and a turn with no owner's client
-get the refusal instead, and are never asked.
+get the refusal instead, and are never asked. It is first delivered only while
+one of the owner's clients is still connected and the owner still holds the
+turn (#5612, the host-only `withdrawal` the training warning uses): otherwise
+it expires at delivery (`expiryCause: "operation_cancelled"`) and the write
+refuses as for a turn with no owner's client. Once delivered it is an approval
+like any other (#5573): when the owner's last client leaves it stays pending,
+it is redelivered when a client reconnects, and it expires with the turn.
 
 Only a current Google owner answers it. Write it once is a `tool_approval`
 whose `updatedInput` is exactly `{ choice: "WRITE_ONCE" }`

@@ -51,6 +51,7 @@
 import { createHash } from "node:crypto";
 import { brainApplicationInput } from "@schlessera/brain-ui-sdk/server";
 import { decodeCharacterReferences } from "@schlessera/brain-ui-sdk/internal";
+import { holdsAddress } from "@schlessera/brain-common/internal/google-operations";
 import {
   GOOGLE_NOTE_LIMITS,
   GOOGLE_NOTE_RUN_WORDS,
@@ -252,12 +253,15 @@ interface NotePart {
 
 /**
  * What a write would put into the brain, as the rule checks it: `texts` is
- * every text checked, the path first; `parts` the fields the write persists,
- * in the order its document holds them, which the card shows. `card`:
- * whether the owner may allow it on a card.
+ * every text checked as one run, the path first; `alone`, texts each checked
+ * on its own, never joined with another (a module tool's input keys, #5612);
+ * `parts` the fields the write persists, in the order its document holds
+ * them, which the card shows. `card`: whether the owner may allow it on a
+ * card.
  */
 interface NoteWrite {
   texts: string[];
+  alone?: string[];
   parts: NotePart[];
   path: string | null;
   card: boolean;
@@ -355,18 +359,81 @@ const native = (input: Record<string, unknown>, pathKey: string, keys: string[])
   );
 
 /**
+ * A tool a module contributes to the brain's MCP server (#5612): Claude names
+ * it `mcp__brain__<module>_<tool>`. Core composes the name from the module's
+ * declared name, which holds no `_` and is never `brain`, so the first `_`
+ * ends the module, and every core tool on that server starts `brain_`
+ * (`registerModuleTools`, `packages/core/src/lib/module-mcp-tools.ts`).
+ */
+const MODULE_TOOL = /^mcp__brain__(?!brain_)[a-z][a-z0-9-]{0,30}_[a-z][a-z0-9_]{0,31}$/;
+
+/** One string of a module tool's input: a value, or a key of an object in it. */
+interface ModuleString extends NotePart {
+  key: boolean;
+}
+
+/**
+ * Every string in a module tool's input, each under its path in the input, in
+ * the input's own order: each value, and each key before what it holds. A key
+ * is content too (#5612): a module may persist a dictionary's keys.
+ */
+function everyString(value: unknown, name: string, out: ModuleString[]): ModuleString[] {
+  if (typeof value === "string") {
+    if (value) out.push({ field: name || "input", text: value, key: false });
+  } else if (Array.isArray(value))
+    value.forEach((item, at) => everyString(item, `${name}[${at}]`, out));
+  else if (value && typeof value === "object")
+    for (const [key, inner] of Object.entries(value)) {
+      if (key) out.push({ field: `${name || "input"} (key)`, text: key, key: true });
+      everyString(inner, name ? `${name}.${key}` : key, out);
+    }
+  return out;
+}
+
+/**
+ * A module tool's write: its values as one run, as a core write's fields are;
+ * each key on its own, so a key never joins the values beside it into one
+ * run, nor parts them (#5612). The card shows its values and each key of
+ * {@link GOOGLE_NOTE_RUN_WORDS} words or more, in the input's order: a
+ * shorter key, a name such as `title`, can hold no copy on its own, and the
+ * fields under it carry it in their names. Every key is checked all the same.
+ */
+function moduleWrite(input: Record<string, unknown>): NoteWrite {
+  const found = everyString(input, "", []);
+  const keys = found.filter((part) => part.key).map((part) => part.text);
+  return {
+    ...write(
+      found.filter((part) => !part.key).map(({ field, text }) => ({ field, text })),
+      null,
+    ),
+    ...(keys.length > 0 ? { alone: keys } : {}),
+    parts: found
+      .filter((part) => !part.key || noteWords(part.text).length >= GOOGLE_NOTE_RUN_WORDS)
+      .map(({ field, text }) => ({ field, text })),
+  };
+}
+
+/**
  * What a write would put into the brain, by its tool, on both backends: a
  * server application's operation (`brainApplicationInput`), Claude's native
  * `Write`, `Edit`, `MultiEdit` and `NotebookEdit` and its in-worker brain
- * tools, pi's `write_file` and `edit_file` and its brain tools, and either
+ * tools, pi's `write_file` and `edit_file` and its brain tools, either
  * backend's shell (`Bash`, `bash`), whose command may write anywhere and so is
- * refused rather than asked about. A brain write's every persisted field
- * counts (review F1), not a list of the ones known today. Null for a tool
- * that writes nothing the rule reads.
+ * refused rather than asked about, and a tool a module contributes to the
+ * brain's MCP server (`MODULE_TOOL`, #5612). A brain write's every persisted
+ * field counts (review F1), not a list of the ones known today. A module
+ * tool's input names no note the rule can map, so every string in it, each key
+ * included, is checked, as a core write's text is, and a hit takes the same
+ * path (`moduleWrite`). The host
+ * sees no module's declaration of what its tool does: annotations are hints
+ * the module itself states, never what a guard decides by
+ * (`docs/decisions/module-mcp-tools.md` §6), so every module tool is checked.
+ * Null for a tool that writes nothing the rule reads.
  */
 export function noteWriteTexts(toolName: string, input: unknown): NoteWrite | null {
   if (!input || typeof input !== "object") return null;
   const value = input as Record<string, unknown>;
+  if (MODULE_TOOL.test(toolName)) return moduleWrite(value);
   const application = brainApplicationInput.safeParse(value);
   if (application.success) {
     const operation = application.data;
@@ -474,15 +541,17 @@ export function notePreview(write: Pick<NoteWrite, "parts" | "path">): {
  * the subject, the message and the web link are each optional, in that
  * order. The display name holds no address and no double quote. The web link
  * is Gmail's own (`https://mail.google.com/`) and holds no address: a link
- * that does (a draft's does) is left out. A note may end with more than one.
- * `GOOGLE_NOTE_SOURCE_LINE` is the format as the brief states it.
+ * that does (a draft's does) is left out. Both are judged by `holdsAddress`
+ * (`@schlessera/brain-common/internal/google-operations`), in every encoding
+ * and nesting, the same judge that lets a read result's message carry its
+ * link as `view_url` (`isGmailWebLink`), so the two never disagree about an
+ * address. A note may end with more than one. `GOOGLE_NOTE_SOURCE_LINE` is
+ * the format as the brief states it.
  */
 const SOURCE_LINE =
   /^Source: Gmail(?:, (?!\d{4}-\d{2}-\d{2}(?:,|$))(?<sender>[^",\n][^"\n]{0,255}?))?(?:, (?<date>\d{4}-\d{2}-\d{2}))?(?:, "(?<subject>[^\n]{0,512})")?, thread (?<thread>[0-9a-f]{1,32})(?:, message (?<message>[0-9a-f]{1,32}))?(?:, (?<url>https:\/\/mail\.google\.com\/\S{0,2000}))?$/;
 /** A line that means to be a source line: it starts with the format's opening words, in any case. */
 const SOURCE_INTENT = /^\s*source\s*:\s*gmail\b/i;
-/** An address, plainly or percent- or entity-encoded. */
-const ADDRESS = /@|%40|&#0*64;|&#x0*40;/i;
 
 type SourceProblem = "format" | "address" | "date" | "placement";
 interface SourceLines {
@@ -507,9 +576,10 @@ function sourceLines(lines: readonly string[]): SourceLines {
       problem ??= "format";
       return;
     }
+    // The one judge of an address in any encoding, the one a read result's view_url passed (#5612).
     if (
-      (groups.sender && ADDRESS.test(groups.sender)) ||
-      (groups.url && ADDRESS.test(groups.url))
+      (groups.sender && holdsAddress(groups.sender)) ||
+      (groups.url && holdsAddress(groups.url))
     ) {
       problem ??= "address";
       return;
@@ -598,7 +668,7 @@ type NoteVerdict =
 /** What the model is told to write instead. */
 export const GOOGLE_NOTE_GUIDANCE =
   `Save facts, a summary in your own words and short quotes (fewer than ${GOOGLE_NOTE_RUN_WORDS} words in a row) from mail into notes. ` +
-  `To name the mail, end the note with one source line: ${GOOGLE_NOTE_SOURCE_LINE}. Each field but the thread is optional; a Gmail web link may follow unless it holds an address. ` +
+  `To name the mail, end the note with one source line: ${GOOGLE_NOTE_SOURCE_LINE}. Each field but the thread is optional; a Gmail web link may follow unless it holds an address (a read result's view_url holds none). ` +
   "Gmail ids go only in that line.";
 
 const NOTHING = "Nothing was written.";
@@ -637,12 +707,17 @@ function copiedWords(words: readonly string[], bodies: readonly Uint8Array[]): n
 
 /**
  * The rule on one write's texts, against the chat's record. What never enters
- * a note is checked text by text; a copy is looked for across all of them in
- * order, so a mail split over one write's fields (a capture's title and
- * content, a multi-edit's edits, a staged change's files) still counts.
+ * a note is checked text by text; a copy is looked for across all of `write`
+ * in order, so a mail split over one write's fields (a capture's title and
+ * content, a multi-edit's edits, a staged change's files) still counts, and
+ * in each of `alone` on its own (a module tool's keys, #5612).
  */
-export function judgeNoteWrite(write: readonly string[], record: NoteRecord): NoteVerdict {
-  for (const value of write) {
+export function judgeNoteWrite(
+  write: readonly string[],
+  record: NoteRecord,
+  alone: readonly string[] = [],
+): NoteVerdict {
+  for (const value of [...write, ...alone]) {
     const lines = value.split(/\r\n|\r|\n/);
     if (rawHeaders(lines)) return { kind: "refuse", message: REFUSALS.headers };
     if (METADATA_FIELD.test(value) || USER_LABEL_ID.test(value))
@@ -654,6 +729,9 @@ export function judgeNoteWrite(write: readonly string[], record: NoteRecord): No
       if (record.ids.has(idPrint(token))) return { kind: "refuse", message: REFUSALS.id };
     }
   }
-  const copied = copiedWords(write.flatMap(noteWords), record.bodies);
+  const copied = [write.flatMap(noteWords), ...alone.map(noteWords)].reduce(
+    (sum, words) => sum + copiedWords(words, record.bodies),
+    0,
+  );
   return copied > 0 ? { kind: "copy", words: copied } : { kind: "clean" };
 }

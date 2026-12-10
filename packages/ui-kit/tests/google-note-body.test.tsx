@@ -13,9 +13,12 @@ import {
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 import {
+  SOURCE_LINE,
   VOYAGE_LETTER,
   capture,
   deepNote,
+  fullRecordNote,
+  sourcedNote,
   unverifiedNote,
   updateNote,
   voyageNote,
@@ -43,6 +46,8 @@ describe("the host's payload is the card", () => {
     deepNote,
     capture,
     unverifiedNote,
+    fullRecordNote,
+    sourcedNote,
   }))
     test(name, () => {
       const parsed = GOOGLE_NOTE_BODY_SCHEMA.safeParse({ request: "note_body", ...fixture });
@@ -187,4 +192,33 @@ describe("answered, it is one line with no choices", () => {
     const doc = draw(<GoogleNoteBodyCard {...capture} closed="expired" />);
     expect(text(doc, "line")).toBe("Ended without an answer · Whole mail · a new note");
   });
+});
+
+// #5612 item 13: a chat whose record of its mail is full, as the host's card says it.
+test("a write Brain cannot check because the chat's record is full says that cause, and only an unchecked card does", () => {
+  const full = draw(<GoogleNoteBodyCard {...fullRecordNote} onAnswer={() => {}} />);
+  expect(text(full, "why"), "NOTE_FULL_RECORD_WHY").toBe(
+    "Brain can't tell whether this write copies a mail: this chat has read more mail than its record can hold. Read the text below before it goes in.",
+  );
+  const incomplete = draw(
+    <GoogleNoteBodyCard {...unverifiedNote} record="incomplete" onAnswer={() => {}} />,
+  );
+  expect(text(incomplete, "why"), "NOTE_INCOMPLETE_RECORD_WHY").toBe(
+    "Brain can't tell whether this write copies a mail: its record of the mail this chat read is incomplete. Read the text below before it goes in.",
+  );
+  const copy = draw(<GoogleNoteBodyCard {...voyageNote} record="full" onAnswer={() => {}} />);
+  expect(text(copy, "why"), "NOTE_FULL_RECORD_ONLY_UNCHECKED").toBe(
+    "This write repeats a mail from this chat word for word. Notes hold facts, a summary in your words and short quotes; a whole mail goes in only if you say so.",
+  );
+  const answered = draw(<GoogleNoteBodyCard {...fullRecordNote} answer="write" />);
+  expect(answered.querySelector("[data-google-note-line]")?.textContent).toBe(
+    "Written · Unchecked write · notes/raft-plans.md",
+  );
+});
+
+// #5612 item 11: a note's source line ends with Gmail's web link; the card shows it as text.
+test("a source line's web link is shown as the text it is, never as a link", () => {
+  const doc = draw(<GoogleNoteBodyCard {...sourcedNote} onAnswer={() => {}} />);
+  expect(parts(doc)[0]?.text?.endsWith(SOURCE_LINE), "NOTE_CARD_SHOWS_THE_SOURCE_LINE").toBe(true);
+  expect(doc.querySelector("[data-google-note-preview] a"), "NOTE_CARD_LINK_IS_TEXT").toBeNull();
 });

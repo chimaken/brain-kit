@@ -15,7 +15,8 @@
  *
  * Two views. A `structured` payload carries only host-validated typed values:
  * Gmail-minted ids, label ids and the owner's label names (escaped), RFC 3339
- * timestamps, counts, size buckets, flags, closed enums and host cursors. It
+ * timestamps, counts, size buckets, flags, closed enums, host cursors and
+ * Gmail's web link to a message when it holds no address. It
  * does not taint the session. A `content` payload adds, under one `untrusted`
  * key per item, the text a third party wrote; its schema carries
  * `untrusted: true` in its JSON Schema, a renderer shows it as data, never as
@@ -45,6 +46,8 @@ import {
   GOOGLE_ERROR_CODES,
   GOOGLE_HOST_CURSOR_PATTERN,
   GOOGLE_TOOL_NAMES,
+  GMAIL_WEB_LINK_MAX,
+  isGmailWebLink,
   isRfc3339Timestamp,
   parseGoogleMailbox,
   type GoogleMailbox,
@@ -141,6 +144,16 @@ export const GMAIL_STRUCTURED_MESSAGE_SCHEMA = z.strictObject({
   starred: z.boolean().nullable(),
   has_attachment: z.boolean().nullable(),
   attachment_count: count.nullable(),
+  /**
+   * Gmail's web link to the message (#5612): present only when Google gave one
+   * that is Gmail's own and holds no address (`isGmailWebLink`), so a result
+   * read before it existed still parses. A note's source line may end with it.
+   */
+  view_url: z
+    .string()
+    .max(GMAIL_WEB_LINK_MAX)
+    .refine(isGmailWebLink, "must be Gmail's web link, holding no address")
+    .optional(),
 });
 
 /** Everything a third party could have written about one message. Never instructions. */
@@ -1016,7 +1029,9 @@ export const GOOGLE_NOTE_RUN_WORDS = 40;
  * with to name its mail, and the only place a note may carry Gmail ids. The
  * thread is required; the display name, the date, the subject and the
  * message are optional, in this order, and Gmail's web link may follow
- * unless it holds an address. The fixed system brief states it.
+ * unless it holds an address: a read result's message carries it as
+ * `view_url` when Google gave one that holds none. The fixed system brief
+ * states it.
  */
 export const GOOGLE_NOTE_SOURCE_LINE =
   'Source: Gmail, <sender\'s display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>';
@@ -1043,20 +1058,30 @@ export const GOOGLE_NOTE_LIMITS = Object.freeze({
 export const GOOGLE_NOTE_CHECKS = ["copy", "unverified"] as const;
 
 /**
+ * Why Brain cannot check an `unverified` write (#5612): the chat's record of
+ * the mail it read is `incomplete` (missing, damaged, or begun after the chat
+ * first held Google results), or `full`, holding as much as one chat's record
+ * may and keeping no more.
+ */
+export const GOOGLE_NOTE_RECORD_STATES = ["incomplete", "full"] as const;
+
+/**
  * Brain's note card (#5126): a `google` permission request with
  * `request: "note_body"`. A write would put text into the brain that repeats
  * a mail from this chat word for word, at least {@link GOOGLE_NOTE_RUN_WORDS}
  * words in a row (`check: "copy"`), or that Brain cannot check (`check:
- * "unverified"`). `path` is where it would go, when the write names one;
- * `words` is how many of its words repeat that mail, or, unverified, how many
- * words it adds. `preview` is the write itself, field by field as the tool
- * names them and in the order they are written, as plain text: what the
- * owner allows is what the card shows. `omitted` counts the characters the
+ * "unverified"`), with `record` saying why (absent on a card raised before it
+ * existed, which reads as `incomplete`). `path` is where it would go, when the
+ * write names one; `words` is how many of its words repeat that mail, or,
+ * unverified, how many words it adds. `preview` is the write itself, field by
+ * field as the tool names them and in the order they are written, as plain
+ * text: what the owner allows is what the card shows. `omitted` counts the characters the
  * preview leaves out once it reaches its bound; zero when it is whole.
  */
 export const GOOGLE_NOTE_BODY_SCHEMA = z.strictObject({
   request: z.literal("note_body"),
   check: z.enum(GOOGLE_NOTE_CHECKS),
+  record: z.enum(GOOGLE_NOTE_RECORD_STATES).optional(),
   path: z.string().min(1).max(GOOGLE_NOTE_LIMITS.pathChars).nullable(),
   words: z.number().int().min(GOOGLE_NOTE_RUN_WORDS),
   preview: z

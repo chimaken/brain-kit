@@ -2079,7 +2079,15 @@ thread, message and draft ids, label ids from the closed system list or
 policy admits `gmail.labels.list`, since they come from that list, else
 `null`), RFC 3339
 timestamps, counts, size buckets (`under_10kb`, `under_100kb`, `under_1mb`,
-`1mb_or_more`), unread, starred and attachment flags, and host cursors. A
+`1mb_or_more`), unread, starred and attachment flags, host cursors, and
+Gmail's web link to a message (additive, #5612): Gmail's own
+`https://mail.google.com/` origin, URL characters only with every escape
+well formed, at most 2,024 characters, and no address (`isGmailWebLink`). An
+address counts in any encoding the note rule reads, nested in any order:
+percent-encoding at any depth, HTML character references (named, decimal and
+hex, closed or not, one inside another), JSON and Unicode escapes, and a
+character that folds to `@`; a link still encoded after four decodings counts
+as holding one (`holdsAddress`, the same judge as a note's source line). A
 value that fails its validator is dropped. `content` adds, under one
 `untrusted` key per message or hit, what a third party wrote: from, to, cc,
 bcc, reply-to, subject, the Date header, the snippet, the text body (32,768
@@ -2101,7 +2109,13 @@ returns `kind: "thread"` (`thread_id`, `message_count`, `messages`),
 unread counts). Each message has `message_id`, `thread_id`, `labels`
 (`{ id, name }`), `internal_date`, `size_bucket`, `unread`, `starred`,
 `has_attachment` and `attachment_count`, and in `content` its `untrusted`
-fields. The write tools define success payloads
+fields. A message of a thread, message or draft read, in either view, also
+has `view_url` (additive, #5612), Gmail's web link to it, when Google gave
+one that passes the validator above; a link that holds an address (a draft's
+does, and the live shape check of 2026-12-10 saw thread and message links
+that do) is left out, and so is the key. A search hit and a thread name no
+message and carry none. A result recorded before the field existed has
+none, and still parses. The write tools define success payloads
 (`GOOGLE_WRITE_SUCCESS_SCHEMA`, `packages/ui-sdk/src/tool-contracts/google.ts`)
 as `{ ok: true, tool, operation, effect, admission, result }`, with an
 operation-specific `result` and an optional `standingChoice: "not_kept"`; see
@@ -2410,13 +2424,27 @@ once it is delivered, and a result the disconnect fence takes while they are
 kept takes back exactly the rows it alone added. The record survives a
 restart, is deleted with its chat, and disconnect purges it but a kept chat's.
 
+**A bounded record** (additive, #5612). A chat's record holds at most
+1,000 ids and 1,000 message bodies (`GOOGLE_NOTE_RECORD_LIMITS`), as many as
+the chat's read-item record names Gmail items (`GOOGLE_READ_ITEM_LIMITS`).
+A full record evicts nothing: a later result's prints it has no room for are
+not kept, and the chat is marked full (`record_full`) in the same
+transaction. The mark belongs to the result whose prints found no room: when
+that result is withheld after its commit, its take-back removes the mark with
+its rows, unless another delivered result found no room either.
+
 **Unknown coverage.** A chat marked as holding Google data whose record is
 missing, a record with a damaged row (no, empty or ragged windows, a key of
-the wrong shape), and a chat that held Google results before the record began
-(marked by migration 110) have unknown coverage, never "no mail". The cause
-is recorded on the chat for its life and logged once. There every write that
-adds 40 or more words raises the card (`check: "unverified"`), and voice, a
-turn no owner can see and a shell command refuse as for a copy.
+the wrong shape), a chat that held Google results before the record began
+(marked by migration 110), and a chat whose record was full when a result
+came (#5612) have unknown coverage, never "no mail". Every cause a chat has
+is recorded on it for its life, but for a full mark whose only overflowing
+result was withheld, and logged once per cause. There every write that adds
+40 or more words raises the card (`check: "unverified"`, with `record:
+"full"` whenever the record is full, beside any other cause, else
+`"incomplete"`), what the record holds is still checked, and voice, a turn no
+owner can see and a shell command refuse as for a copy. Other chats are
+unaffected.
 
 **What is checked.** Only in a chat with a content mark or unknown coverage;
 any other chat writes exactly as before after one statement of primary-key
@@ -2426,7 +2454,14 @@ and `NotebookEdit` source; pi's `write_file` content and `edit_file` new text;
 every field a brain write persists, in-worker or on the application route
 (`write`, `edit`'s new text, `staged` files, `add`'s title, type, tags and
 content, `update`'s summary, status, relevance, tags, deadline, next review
-and appended text, and any other field it carries); and either backend's
+and appended text, and any other field it carries); every string in the input
+of a tool a module contributes to the brain's MCP server
+(`mcp__brain__<module>_<tool>`, additive, #5612), each under its path in the
+input, its values as one write and each object key on its own text (a key
+neither joins the values beside it nor parts them; the card shows a key of
+40 words or more), whatever the tool declares about itself, since a module's annotations
+are hints and never what a guard decides by
+([module tools](../decisions/module-mcp-tools.md)); and either backend's
 shell command. A copy is looked for across one write's texts in order
 (paths, then frontmatter with the title and summary last, then the body), so
 a mail split over its fields still counts. Bodies and writes are normalised
@@ -2450,7 +2485,9 @@ splits words.
    words of one result's body raises the note card
    ([wire contract](wire.md#google-note-card-additive-5126)), which shows the
    write, on an interactive turn of the owner's while one of the owner's
-   clients is connected. Write it once lets that exact call run with the
+   clients is connected; a card whose owner's last client left before it was
+   first shown is withdrawn then and refuses as a turn no owner can see does
+   (#5612). Write it once lets that exact call run with the
    input the card showed; a later write asks again. Don't write, a card that
    closes unanswered, voice, a turn no owner can see and a shell command
    refuse with the guidance.
@@ -2470,9 +2507,13 @@ Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threa
 
 The thread is required; the display name, the date, the subject and the
 message are optional, in this order, and Gmail's web link
-(`https://mail.google.com/…`) may follow. The display name holds no address
-and no double quote; a web link that holds an address is left out. The rule
-does not compare a source line's ids with the chat's results.
+(`https://mail.google.com/…`) may follow: a read result's message carries it
+as `view_url` when it holds no address (#5612). The display name holds no
+address and no double quote; a web link that holds an address is left out.
+Both are judged by the check that decides `view_url` (`holdsAddress`), in
+every encoding it reads, so a link a result carries passes and one it would
+leave out for an address is refused.
+The rule does not compare a source line's ids with the chat's results.
 
 ## Host-owned web tools (additive, 0.45.0, #3685)
 

@@ -331,6 +331,40 @@ describe("MultiEdit is registered (review C3)", () => {
   });
 });
 
+// #5612 item 12: a module's tool on the brain's MCP server meets the rule as a core write does.
+describe("a module's brain MCP tool is checked (#5612)", () => {
+  test("the hooks the runtime runs for a module tool ask the rule on its input, and a refusal denies it before the lock", async () => {
+    const tool = "mcp__brain__household_log";
+    expect(new RegExp(MUTATING_TOOL_MATCHER).test(tool), "CLAUDE_MODULE_TOOL_IN_MATCHER").toBe(
+      true,
+    );
+    const w = wired({ rule: async () => REFUSAL });
+    const input = { entry: { title: "Orders", body: LETTER } };
+    const outputs = [];
+    for (const hook of w.hooksFor(tool))
+      outputs.push(
+        await hook(
+          {
+            hook_event_name: "PreToolUse",
+            tool_name: tool,
+            tool_input: input,
+            tool_use_id: "toolu_log",
+          } as never,
+          "toolu_log",
+          { signal: w.signal },
+        ),
+      );
+    expect(w.asked, "CLAUDE_NOTE_RULE_MODULE_TOOL_ASKED").toContainEqual({
+      toolUseId: "toolu_log",
+      toolName: tool,
+      input,
+    });
+    expect(outputs.map(decision), "CLAUDE_NOTE_RULE_MODULE_TOOL_DENIED").toContainEqual(
+      expect.objectContaining({ permissionDecision: "deny", permissionDecisionReason: REFUSAL }),
+    );
+  });
+});
+
 describe("a routed application names its tool call (review F6)", () => {
   test("the application tool hands the host the runtime's id for the call, so the note card can name it", async () => {
     const handlers: Record<

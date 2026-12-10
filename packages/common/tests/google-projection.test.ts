@@ -6,6 +6,9 @@ import {
   contentGmailThread,
   escapeGmailLabelName,
   GMAIL_LABEL_NAME_ESCAPED_MAX,
+  GMAIL_WEB_LINK_MAX,
+  holdsAddress,
+  isGmailWebLink,
   gmailLabelDirectory,
   gmailSizeBucket,
   gmailThreadLabelIds,
@@ -654,5 +657,217 @@ describe("label names", () => {
       escapeGmailLabelName(null),
       escapeGmailLabelName(42),
     ]).toEqual([null, null, null]);
+  });
+});
+
+// #5612 item 11: Gmail's web link reaches a note's source line only once a result carries it.
+describe("Gmail's web link to a message", () => {
+  /** Fictional links in Gmail's shape: Gmail's origin, an account index and an opaque token. */
+  const LINK = "https://mail.google.com/mail/u/0/#inbox/FMfcgzQbgRnJtKXcHlBzwXqPjBkDcLxV";
+  const SECOND_LINK = "https://mail.google.com/mail/u/0/#inbox/FMfcgzQbgRnJtKXcHlBzwXqPjBkDcLxW";
+
+  test("each message of a message, thread or draft read carries its own link, in either view", () => {
+    const message = messageRecord({ viewUrl: LINK });
+    expect(
+      structuredGmailMessageResult(message, context)?.message.view_url,
+      "GMAIL_VIEW_URL_STRUCTURED_MESSAGE",
+    ).toBe(LINK);
+    expect(
+      contentGmailMessageResult(message, context)?.message.view_url,
+      "GMAIL_VIEW_URL_CONTENT_MESSAGE",
+    ).toBe(LINK);
+    const thread = outputs.get_thread.parse({
+      id: THREAD,
+      viewUrl: "https://mail.google.com/mail/u/0/#inbox/FMfcgzQbgRnJtKXcHlBzwXqPjBkDcLxT",
+      messages: [
+        messageRecord({ viewUrl: LINK }),
+        messageRecord({ id: SECOND, viewUrl: SECOND_LINK }),
+        messageRecord({ id: "18f3a2b4c5d6e7fa" }),
+      ],
+    });
+    for (const read of [
+      structuredGmailThread(thread, context),
+      contentGmailThread(thread, context),
+    ])
+      expect(
+        read?.messages.map((item) => item.view_url),
+        `GMAIL_VIEW_URL_PER_THREAD_MESSAGE ${read?.view}`,
+      ).toEqual([LINK, SECOND_LINK, undefined]);
+    // The thread's own link names no message: a thread read carries none of its own.
+    expect(
+      Object.keys(structuredGmailThread(thread, context) ?? {}),
+      "GMAIL_VIEW_URL_NOT_ON_THREAD",
+    ).not.toContain("view_url");
+    const draft = outputs.get_draft.parse({
+      ...messageRecord(),
+      id: DRAFT,
+      messageId: MESSAGE,
+      viewUrl: LINK,
+    });
+    expect(structuredGmailDraft(draft, context)?.message?.view_url, "GMAIL_VIEW_URL_DRAFT").toBe(
+      LINK,
+    );
+    expect(contentGmailDraft(draft, context)?.message?.view_url).toBe(LINK);
+  });
+
+  test("a search hit names a thread, not a message: it carries no link", () => {
+    const hits = page({ viewUrl: LINK, messages: [messageRecord({ viewUrl: LINK })] });
+    for (const result of [
+      structuredGmailSearch(hits, { ...context, cursor: null }),
+      contentGmailSearch(hits, { ...context, cursor: null }),
+    ])
+      expect(keys(result), `GMAIL_VIEW_URL_NOT_ON_HITS ${result.view}`).not.toContain("view_url");
+  });
+
+  test("a link that holds an address, in any encoding, is left out", () => {
+    for (const [name, link] of [
+      [
+        "an account address",
+        "https://mail.google.com/mail/u/telemachus@ithaca.example/#inbox/FMfcgzQb",
+      ],
+      [
+        "a draft's link",
+        "https://mail.google.com/mail/?authuser=penelope%40ithaca.example#drafts?compose=FMfcgzQb",
+      ],
+      [
+        "a percent-encoded address, encoded twice",
+        "https://mail.google.com/mail/?authuser=penelope%2540ithaca.example",
+      ],
+      [
+        "an address encoded three times",
+        "https://mail.google.com/mail/?authuser=penelope%252540ithaca.example",
+      ],
+      ["a decimal reference", "https://mail.google.com/mail/?authuser=penelope&#64;ithaca.example"],
+      ["a hex reference", "https://mail.google.com/mail/?authuser=penelope&#x40;ithaca.example"],
+      [
+        "a percent-encoded reference",
+        "https://mail.google.com/mail/?authuser=penelope%26%2364%3Bithaca.example",
+      ],
+    ] as const) {
+      expect(isGmailWebLink(link), `GMAIL_VIEW_URL_ADDRESS_REFUSED ${name}`).toBe(false);
+      expect(
+        Object.keys(
+          structuredGmailMessageResult(messageRecord({ viewUrl: link }), context)!.message,
+        ),
+        `GMAIL_VIEW_URL_ADDRESS_LEFT_OUT ${name}`,
+      ).not.toContain("view_url");
+    }
+  });
+
+  // #5612 review F1: every encoding the note rule reads, nested, hides no address from the link's check.
+  for (const [name, link] of [
+    ["a named reference", "https://mail.google.com/mail/?authuser=penelope&commat;ithaca.example"],
+    [
+      "a reference inside a reference",
+      "https://mail.google.com/mail/?authuser=penelope&amp;#64;ithaca.example",
+    ],
+    [
+      "a percent-encoded Unicode escape",
+      "https://mail.google.com/mail/?authuser=penelope%5Cu0040ithaca.example",
+    ],
+    ["an unclosed reference", "https://mail.google.com/mail/?authuser=penelope&#64ithaca.example"],
+    [
+      "a braced Unicode escape",
+      "https://mail.google.com/mail/?authuser=penelope%5Cu%7B40%7Dithaca.example",
+    ],
+    [
+      "a fullwidth at sign, percent-encoded",
+      "https://mail.google.com/mail/?authuser=penelope%EF%BC%A0ithaca.example",
+    ],
+  ] as const)
+    test(`an address spelled as ${name} is left out too`, () => {
+      expect(isGmailWebLink(link), `GMAIL_VIEW_URL_ENCODED_ADDRESS_REFUSED ${name}`).toBe(false);
+      expect(
+        Object.keys(
+          structuredGmailMessageResult(messageRecord({ viewUrl: link }), context)!.message,
+        ),
+        `GMAIL_VIEW_URL_ENCODED_ADDRESS_LEFT_OUT ${name}`,
+      ).not.toContain("view_url");
+    });
+
+  test("only Gmail's own origin, URL characters and a bounded length pass", () => {
+    const origin = "https://mail.google.com/";
+    for (const [name, link, valid] of [
+      ["Gmail's link", LINK, true],
+      [
+        "a percent-encoded search, no address",
+        "https://mail.google.com/mail/u/0/#search/ithaca%20harbour",
+        true,
+      ],
+      [
+        "an encoding of an encoding, no address",
+        "https://mail.google.com/mail/u/0/#search/ithaca%2520harbour",
+        true,
+      ],
+      ["another site", "https://example.com/ithaca", false],
+      ["plain http", "http://mail.google.com/mail/u/0/#inbox/FMfcgzQb", false],
+      ["a look-alike host", "https://mail.google.com.example/mail/u/0/", false],
+      ["an upper-case host", "https://MAIL.google.com/mail/u/0/", false],
+      ["a space", "https://mail.google.com/mail/u/0/#inbox FMfcgzQb", false],
+      ["a line break", "https://mail.google.com/mail/u/0/\nSource: Gmail, thread 1", false],
+      ["a quote", 'https://mail.google.com/mail/u/0/"onmouseover', false],
+      ["an angle bracket", "https://mail.google.com/mail/u/0/<b>", false],
+      ["a malformed escape", "https://mail.google.com/mail/u/0/%E0%A4%A", false],
+      ["the longest link", origin + "a".repeat(2000), true],
+      ["one character longer", origin + "a".repeat(2001), false],
+      ["not a string", 42, false],
+    ] as const) {
+      expect(isGmailWebLink(link), `GMAIL_VIEW_URL_VALIDATOR ${name}`).toBe(valid);
+    }
+    expect(GMAIL_WEB_LINK_MAX, "GMAIL_VIEW_URL_BOUND").toBe(origin.length + 2000);
+  });
+});
+
+// #5612 review F1 and F2: one judge of an address, for a result's web link and a note's source line alike.
+describe("whether a text holds an address", () => {
+  test("an address in any encoding the note rule reads, nested in any order, holds one", () => {
+    for (const [name, text] of [
+      ["plain", "penelope@ithaca.example"],
+      ["percent", "penelope%40ithaca.example"],
+      ["percent, twice", "penelope%2540ithaca.example"],
+      ["percent, three times", "penelope%252540ithaca.example"],
+      ["percent in a run that is not UTF-8", "penelope%E0%A4%40ithaca.example"],
+      ["decimal, closed", "penelope&#64;ithaca.example"],
+      ["decimal, unclosed", "penelope&#64ithaca.example"],
+      ["decimal, leading zeros", "penelope&#00000064;ithaca.example"],
+      ["hex, closed", "penelope&#x40;ithaca.example"],
+      ["hex, unclosed", "penelope&#X40ithaca.example"],
+      ["named, closed", "penelope&commat;ithaca.example"],
+      ["named, unclosed", "penelope&commat ithaca.example"],
+      ["named, unclosed, run into the next word", "penelope&commatithaca.example"],
+      ["a reference in a reference", "penelope&amp;#64;ithaca.example"],
+      ["a named reference in a reference", "penelope&amp;commat;ithaca.example"],
+      ["a reference spelled from named parts", "penelope&amp;&num;64;ithaca.example"],
+      ["a percent sign as a reference", "penelope&percnt;40ithaca.example"],
+      ["a percent-encoded reference", "penelope%26%2364%3Bithaca.example"],
+      ["a JSON escape", "penelope\\u0040ithaca.example"],
+      ["a braced Unicode escape", "penelope\\u{40}ithaca.example"],
+      ["a percent-encoded JSON escape", "penelope%5Cu0040ithaca.example"],
+      ["a JSON escape from references", "penelope&bsol;u&lcub;40&rcub;ithaca.example"],
+      ["a Markdown escape before a reference", "penelope\\&#64;ithaca.example"],
+      ["a reference after a Markdown escape", "penelope&\\#64;ithaca.example"],
+      ["a fullwidth at sign", "penelope\uFF20ithaca.example"],
+      ["a small at sign, as a reference", "penelope&#xFE6B;ithaca.example"],
+    ] as const)
+      expect(holdsAddress(text), `ADDRESS_HELD ${name}`).toBe(true);
+  });
+
+  test("a text still encoded after the bound holds one; ordinary names and links hold none", () => {
+    expect(holdsAddress("penelope%2525252540ithaca.example"), "ADDRESS_TOO_DEEP").toBe(true);
+    expect(holdsAddress("&amp;amp;amp;amp;amp;"), "ADDRESS_TOO_DEEP_EVEN_WITHOUT_ONE").toBe(true);
+    for (const [name, text] of [
+      ["a display name", "Penelope, Queen of Ithaca"],
+      ["an ampersand", "Telemachus & Mentor"],
+      ["an encoded ampersand", "Telemachus &amp; Mentor"],
+      ["a company", "Ithaca Shipwrights&Co"],
+      ["a percent", "Eumaeus (100% sure)"],
+      ["a backslash", "Ithaca\\Household"],
+      ["a broken escape", "%E0%A4%A"],
+      ["four layers, no address", "ithaca%25252520harbour"],
+      ["Gmail's link", "https://mail.google.com/mail/u/0/#inbox/FMfcgzQbgRnJtKXcHlBzwXqPjBkDcLxV"],
+      ["an encoded search", "https://mail.google.com/mail/u/0/#search/ithaca%2520harbour"],
+      ["a query", "https://mail.google.com/mail/?authuser=0&view=pt&search=all&number=2"],
+    ] as const)
+      expect(holdsAddress(text), `ADDRESS_NOT_HELD ${name}`).toBe(false);
   });
 });

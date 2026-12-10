@@ -904,10 +904,11 @@ const GOOGLE_TRAINING: [story: unknown, name: string, width: 320 | 760 | 1280, h
 ];
 // Brain's note card (#5126), on the same matrix: the pending card for a named
 // note, for an update spread over several fields and for a deep path that
-// must wrap at 320px, the unchecked write, and the answered line for each
-// answer. These catch a fact that lost its caption, a path that escaped the
-// card, a preview that grew the card instead of scrolling, or a line that
-// grew a second row.
+// must wrap at 320px, the unchecked write (also with a full record, #5612),
+// a source line whose Gmail web link must wrap at 320px (#5612), and the
+// answered line for each answer. These catch a fact that lost its caption, a
+// path or link that escaped the card, a preview that grew the card instead of
+// scrolling, or a line that grew a second row.
 const GOOGLE_NOTE: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
   [gNote.Pending, "google-note-pending", 760, 820],
   [gNote.PendingNarrow, "google-note-pending-phone", 320, 1040],
@@ -915,6 +916,8 @@ const GOOGLE_NOTE: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
   [gNote.DeepPathNarrow, "google-note-deep-path-phone", 320, 1100],
   [gNote.Unverified, "google-note-unverified", 760, 760],
   [gNote.UnverifiedNarrow, "google-note-unverified-phone", 320, 980],
+  [gNote.UnverifiedFullNarrow, "google-note-unverified-full-phone", 320, 980],
+  [gNote.SourceLineNarrow, "google-note-source-line-phone", 320, 1100],
   [gNote.Written, "google-note-written", 760, 120],
   [gNote.NotWrittenNarrow, "google-note-not-written-phone", 320, 120],
   [gNote.WrittenOpenNarrow, "google-note-written-open-phone", 320, 1100],

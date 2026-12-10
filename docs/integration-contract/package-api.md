@@ -342,7 +342,9 @@ open card (`operation_cancelled`), and a card whose `deliverable()` is false
 when it would first be delivered expires at once instead of waiting for a
 reconnect. A card already delivered stays pending across a disconnect and is
 redelivered on reconnect, as every approval is (#5573). The training warning
-uses it, aborting only when the turn's recipient changes.
+uses it, aborting only when the turn's recipient changes; the Google note card
+uses it too (#5612), deliverable only while the owner holds the turn and one of
+their clients is connected, and never aborted.
 
 The server's `BackendRegistry` gains optional `runProfile(backendId,
 profileId)`: the profile a turn runs (the pinned one, or with none the

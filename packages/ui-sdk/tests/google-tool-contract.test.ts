@@ -256,6 +256,63 @@ describe("payloads", () => {
     expect(writes, "GOOGLE_WRITES_HAVE_NO_SUCCESS_PAYLOAD").toEqual([false, false, false, false]);
   });
 
+  // #5612 item 11: Gmail's web link to a message, the last field of a note's source line.
+  test("a message carries Gmail's web link only when it holds no address, and a result without one still parses", () => {
+    const read = c.GOOGLE_RESULT_SCHEMAS?.brain_google_gmail_read;
+    const ok = (result: unknown) => ({ ok: true, tool: "brain_google_gmail_read", result });
+    const link = "https://mail.google.com/mail/u/0/#inbox/FMfcgzQbgRnJtKXcHlBzwXqPjBkDcLxV";
+    for (const project of [structuredGmailMessageResult, contentGmailMessageResult]) {
+      const projected = project({ ...MESSAGE, viewUrl: link }, context)!;
+      const result = { kind: "message", ...projected };
+      expect(projected.message.view_url, `GOOGLE_VIEW_URL_PROJECTED ${projected.view}`).toBe(link);
+      expect(read?.safeParse(ok(result)).success, `GOOGLE_VIEW_URL_PAYLOAD ${projected.view}`).toBe(
+        true,
+      );
+      // A result recorded before the field existed carries none, and still parses.
+      const before = { kind: "message", ...project(MESSAGE, context)! } as unknown as {
+        message: Record<string, unknown>;
+      };
+      expect(Object.keys(before.message), "GOOGLE_VIEW_URL_ABSENT_WITHOUT_LINK").not.toContain(
+        "view_url",
+      );
+      expect(read?.safeParse(ok(before)).success, "GOOGLE_VIEW_URL_OPTIONAL").toBe(true);
+      // A link the host would never pass on is refused by the schema too.
+      for (const unsafe of [
+        "https://mail.google.com/mail/u/telemachus@ithaca.example/#inbox/FMfcgzQb",
+        "https://mail.google.com/mail/?authuser=penelope%2540ithaca.example",
+        "https://example.com/ithaca",
+      ])
+        expect(
+          read?.safeParse(ok({ ...before, message: { ...before.message, view_url: unsafe } }))
+            .success,
+          `GOOGLE_VIEW_URL_SCHEMA_REFUSES ${unsafe}`,
+        ).toBe(false);
+    }
+  });
+
+  // #5612 review F1: the schema judges a stored link by the projection's own address check.
+  for (const unsafe of [
+    "https://mail.google.com/mail/?authuser=penelope&commat;ithaca.example",
+    "https://mail.google.com/mail/?authuser=penelope&amp;#64;ithaca.example",
+    "https://mail.google.com/mail/?authuser=penelope%5Cu0040ithaca.example",
+  ])
+    test(`a stored link spelling an address as ${unsafe.slice(47)} is refused`, () => {
+      const read = c.GOOGLE_RESULT_SCHEMAS?.brain_google_gmail_read;
+      const message = structuredGmailMessageResult(MESSAGE, context)!;
+      expect(
+        read?.safeParse({
+          ok: true,
+          tool: "brain_google_gmail_read",
+          result: {
+            kind: "message",
+            ...message,
+            message: { ...message.message, view_url: unsafe },
+          },
+        }).success,
+        `GOOGLE_VIEW_URL_SCHEMA_REFUSES_ENCODED ${unsafe}`,
+      ).toBe(false);
+    });
+
   test("content-view text is marked untrusted and nothing in a structured payload is", () => {
     const content = strings(json(c.GMAIL_CONTENT_MESSAGE_SCHEMA ?? z.object({})));
     const marked = content.filter(([path]) => path.startsWith("$.untrusted"));

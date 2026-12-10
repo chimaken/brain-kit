@@ -132,6 +132,8 @@ export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_TOOL_NAMES
   GMAIL_TRASH_INPUT
   GMAIL_USER_LABEL_ID_PATTERN
+  GMAIL_WEB_LINK_MAX
+  GMAIL_WEB_ORIGIN
   GOOGLE_ADDRESS_LIST_MAX_CHARS
   GOOGLE_ADDRESS_REFUSALS
   GOOGLE_APPROVAL_ENTITIES
@@ -256,10 +258,12 @@ export "./internal/google-operations" (./src/google/index.ts)
   gmailThreadLabelIds
   googleAccountsMatch
   googleOperationOf
+  holdsAddress
   isGmailDraftId
   isGmailLabelId
   isGmailMessageId
   isGmailThreadId
+  isGmailWebLink
   isGoogleAccountAddress
   isGoogleDigest
   isGoogleHostCursor

@@ -191,6 +191,7 @@ export function GoogleReadApproval({
       >
         <GoogleNoteBodyCard
           check={note.data.check}
+          record={note.data.record}
           path={note.data.path}
           words={note.data.words}
           preview={note.data.preview}

@@ -6,11 +6,25 @@
  * that exact write is applied once; with no owner on screen it is refused with
  * the guidance; what never enters a note is refused with no card; an ordinary
  * write is applied as before.
+ *
+ * #5612 adds: a note card whose owner's last client leaves before it is shown
+ * is withdrawn at delivery, never parked for a reconnect; and a share filing
+ * the rule refuses while a sibling's evidence write is pending leaves no share
+ * reservation and one `google_note_rule` record, while an ordinary filing in
+ * the same state still applies.
  */
 import { installNativeHostFixtures } from "./helpers/native-host-fixture.js";
 import { boundaryPlanner } from "../src/brain/application.js";
 import { expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -29,7 +43,18 @@ import { runSession } from "../src/ws/run-session.js";
 import { WsHost } from "../src/ws/host.js";
 import { createGoogleNoteGuard } from "../src/google/note-guard.js";
 import { bodyPrints, idPrint, noteWords } from "../src/google/note-rule.js";
-import { makeFakeBackend } from "./helpers/fake-backend.js";
+import { makeFakeBackend, resultFrame } from "./helpers/fake-backend.js";
+import { watchdogMs } from "../../../scripts/test-deadlines";
+import { createPrincipal } from "../src/db/principals.js";
+import { openSqliteWriter } from "../src/db/write-worker.js";
+import { createGovernanceWrites } from "../src/governance/event-writes.js";
+import { safetyCatalogCreated } from "../src/governance/safety-store.js";
+import { createInboxBridgeTools } from "../src/inbox/bridge-tools.js";
+import { createInboxIntake } from "../src/inbox/intake.js";
+import { createInboxResolver } from "../src/inbox/resolve.js";
+import { registerInboxWrites } from "../src/inbox/write-runtime.js";
+import { holdSiblingEvidence } from "./helpers/pending-sibling-evidence.js";
+import { testAuthorization } from "./helpers/principal.js";
 
 const { createFixtureHostBoundary } = installNativeHostFixtures();
 
@@ -64,7 +89,7 @@ for (const backendId of ["claude", "pi"] as const)
             marked: chat === SESSION,
             covered: chat === SESSION,
             content: chat === SESSION,
-            gap: null,
+            gaps: [],
           };
         },
         load: () => ({
@@ -211,3 +236,255 @@ for (const backendId of ["claude", "pi"] as const)
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+/** The guard on a chat that read the letter: a copy of it, or the thread's id, is what the rule refuses or asks about. */
+function letterGuard(session: string, owner = "odysseus") {
+  return createGoogleNoteGuard({
+    principal: (id) => (id === owner ? "owner" : "not_owner"),
+    store: {
+      state: (chat) => ({
+        marked: chat === session,
+        covered: chat === session,
+        content: chat === session,
+        gaps: [],
+      }),
+      load: () => ({
+        ids: new Set([idPrint(THREAD)]),
+        bodies: [bodyPrints(LETTER)!.windows],
+        malformed: false,
+      }),
+      markGap: async () => {},
+    },
+  });
+}
+
+// #5612 item 13: the note card is first shown only while one of the owner's clients is connected.
+test("a note card whose owner's last client leaves before it is shown is withdrawn at delivery, not parked for a reconnect", async () => {
+  const db = createUiDb(":memory:");
+  const store = createActivityStore(db, { writer: "note-rule-test" });
+  const stream = createActivityStream(store);
+  let onScreen = ["odysseus"];
+  let answer: string | null | "parked" | undefined;
+  let parked: string[] = [];
+  const backend = makeFakeBackend({
+    id: "claude",
+    startTurn: async (req) => {
+      req.bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
+      const rule = req.bridge.googleNoteRule!({
+        toolUseId: "toolu_native",
+        toolName: "Write",
+        input: { file_path: "notes/native.md", content: LETTER },
+      });
+      // A watchdog, not a product timing: a withdrawn card answers at once, a parked one never does.
+      answer = await Promise.race([
+        rule,
+        Bun.sleep(watchdogMs(2000)).then(() => "parked" as const),
+      ]);
+      parked = [...host.coordinator.pendingApprovals.keys()].filter((id) =>
+        id.startsWith("google-note-"),
+      );
+    },
+  });
+  const host = new WsHost({
+    registry: createStaticBackendRegistry([backend], "claude"),
+    catalog: createSessionCatalog(() => db),
+    isPrincipalAuthorized: () => true,
+    activity: { store, stream },
+    googleNoteGuard: letterGuard(SESSION),
+  });
+  (host.clients as unknown as { principalIds: () => string[] }).principalIds = () => onScreen;
+  // The owner's phone locks just as the card opens: after the rule saw their screen, before the card is shown.
+  const open = host.coordinator.openApproval.bind(host.coordinator);
+  host.coordinator.openApproval = (id, entry) => {
+    if (id.startsWith("google-note-")) onScreen = [];
+    return open(id, entry);
+  };
+  const authorization = host.coordinator.openAuthorization({
+    principalId: "odysseus",
+    valid: true,
+    expiresAt: Number.MAX_SAFE_INTEGER,
+  });
+  try {
+    await runSession(host, { authorization, text: "Save the voyage plan", attachments: [] });
+    authorization.release();
+    expect(parked, "NOTE_CARD_NOT_PARKED").toEqual([]);
+    expect(answer ?? "", "NOTE_CARD_WITHDRAWN_AT_DELIVERY").toContain("no screen of theirs");
+  } finally {
+    host.close();
+    stream.close();
+    db.close();
+  }
+});
+
+// #5612 item 24: on the landing the rule runs inside the application's wait for pending evidence and before the
+// share reservation (#4578); a share filing it refuses reserves nothing, and an ordinary one still files.
+test("a share filing the rule refuses while a sibling's evidence write is pending reserves nothing and is recorded once; an ordinary filing in the same state applies", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ws-google-note-share-")),
+    brain = join(root, "brain");
+  mkdirSync(brain);
+  const db = createUiDb(join(root, "ui.db")),
+    writer = openSqliteWriter(db);
+  registerInboxWrites(db, writer);
+  const writes = createGovernanceWrites(db, writer);
+  const principal = createPrincipal(db, {
+    authMethod: "password",
+    label: "Odysseus",
+    ttlSeconds: 3600,
+  });
+  // Ithaca: a chat an earlier, finished turn created, as the #4578 fixture has it.
+  await writes.safetyBegin({
+    turnId: "voyage",
+    bindingId: crypto.randomUUID(),
+    sessionId: null,
+    principalId: principal.id,
+    backendId: "claude",
+    at: 0,
+    restricted: false,
+  });
+  db.query(
+    "INSERT INTO sessions(id,created_at,last_active_at,backend_id) VALUES('ithaca',0,0,'claude')",
+  ).run();
+  db.query(
+    "INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('ithaca',?,0)",
+  ).run(principal.id);
+  safetyCatalogCreated(db, "ithaca", principal.id, "voyage");
+  await writes.bind("voyage", "ithaca");
+  await writes.safetyEnd("voyage");
+  const store = createActivityStore(db),
+    stream = createActivityStream(store);
+  const intake = createInboxIntake(db, brain);
+  const shared = await intake.share(
+    { text: "Odysseus files the harbour letters", files: [] },
+    principal as never,
+  );
+  const reservations = () =>
+    (
+      db.query("SELECT input_json FROM inbox_share_applications").all() as { input_json: string }[]
+    ).map((row) => (JSON.parse(row.input_json) as { path: string }).path);
+  let observed:
+    | {
+        pending: string[];
+        atRelease: string[];
+        refused: Awaited<ReturnType<NonNullable<BackendBridge["applyBrain"]>>>;
+        ordinary: Awaited<ReturnType<NonNullable<BackendBridge["applyBrain"]>>>;
+      }
+    | undefined;
+  let failure: unknown;
+  const backend = makeFakeBackend({
+    id: "claude",
+    async startTurn(req) {
+      try {
+        await req.bridge.inputSafety!.ready("claude", 1);
+        req.bridge.emit({ type: "session_info", sessionId: "ithaca", isNew: false });
+        const staging = (
+          db.query("SELECT staging_id FROM inbox_interactive_shares").get() as {
+            staging_id: string;
+          }
+        ).staging_id;
+        const own = db
+          .query("SELECT id, turn_id FROM safety_collections WHERE turn_id <> 'voyage'")
+          .get() as { id: string; turn_id: string };
+        // The turn's own sibling connection holds an evidence write pending.
+        const release = await holdSiblingEvidence(writer, writes, own.turn_id, own.id, "ithaca");
+        const pending = writes.safety(own.turn_id, "ithaca").reasons;
+        // A filing that copies the letter, with no screen of the owner's to ask on, and an ordinary filing.
+        const refused = req.bridge.applyBrain!(
+          {
+            operation: "write",
+            path: "notes/harbour-letter.md",
+            expectedBaseHash: null,
+            content: `${LETTER}\n<!-- share-source:${staging} -->\n`,
+          },
+          "toolu_share_letter",
+        );
+        const ordinary = req.bridge.applyBrain!({
+          operation: "write",
+          path: "notes/harbour-ledger.md",
+          expectedBaseHash: null,
+          content: `Odysseus files the harbour ledger.\n<!-- share-source:${staging} -->\n`,
+        });
+        await Bun.sleep(100);
+        const atRelease = reservations();
+        await release();
+        observed = { pending, atRelease, refused: await refused, ordinary: await ordinary };
+      } catch (error) {
+        failure = error;
+      }
+      req.bridge.emit(resultFrame("ithaca"));
+    },
+  });
+  backend.brainApplicationPolicy = () => ({
+    autoAllowed: ["write"],
+    available: ["write"],
+    lock: createKeyedLock(),
+  });
+  const host = new WsHost({
+    brainPath: brain,
+    applicationPlanner: {
+      planAdd: async () => {
+        throw new Error("Capture planning is outside this test.");
+      },
+      index: async () => {},
+    },
+    registry: createStaticBackendRegistry([backend], "claude"),
+    catalog: createSessionCatalog(() => db),
+    isPrincipalAuthorized: (id) => id === principal.id,
+    inboxTools: createInboxBridgeTools(
+      db,
+      intake,
+      createInboxResolver(db, { allowedOperations: () => [] }),
+      brain,
+    ),
+    activity: { store, stream, governanceDb: db, governanceWrites: writes },
+    googleNoteGuard: letterGuard("ithaca", principal.id),
+  });
+  // No screen of the owner's is connected: the copy is refused rather than asked about.
+  (host.clients as unknown as { principalIds: () => string[] }).principalIds = () => [];
+  try {
+    await runSession(host, {
+      authorization: testAuthorization(principal.id),
+      text: "File the harbour letters",
+      attachments: [],
+      sessionId: "ithaca",
+      shareId: shared.result.id,
+    });
+    if (failure) throw failure;
+    const o = observed!;
+    expect(o.pending, "NOTE_SHARE_EVIDENCE_PENDING").toContain("recording_pending");
+    expect(o.atRelease, "NOTE_SHARE_NOTHING_RESERVED_WHILE_PENDING").toEqual([]);
+    expect(o.refused, "NOTE_SHARE_RULE_REFUSES").toMatchObject({
+      ok: false,
+      code: "google_note_rule",
+      changes: [],
+    });
+    expect(reservations(), "NOTE_SHARE_REFUSAL_LEAVES_NO_RESERVATION").toEqual([
+      "notes/harbour-ledger.md",
+    ]);
+    expect(existsSync(join(brain, "notes/harbour-letter.md")), "NOTE_SHARE_NOTHING_WRITTEN").toBe(
+      false,
+    );
+    const refusals = (
+      db
+        .query("SELECT payload FROM activity_events WHERE event_type = 'brain_application'")
+        .all() as { payload: string }[]
+    ).filter(
+      (row) => (JSON.parse(row.payload) as { v: { code?: string } }).v.code === "google_note_rule",
+    );
+    expect(refusals, "NOTE_SHARE_RULE_RECORDED_ONCE").toHaveLength(1);
+    expect(o.ordinary, "NOTE_SHARE_ORDINARY_APPLIES").toMatchObject({ ok: true });
+    expect(
+      (o.ordinary as { shareReceiptId?: string }).shareReceiptId,
+      "NOTE_SHARE_ORDINARY_RESERVED",
+    ).toBeString();
+    expect(readFileSync(join(brain, "notes/harbour-ledger.md"), "utf8")).toContain(
+      "Odysseus files the harbour ledger.",
+    );
+  } finally {
+    host.close();
+    stream.close();
+    await intake.close();
+    await writer.close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

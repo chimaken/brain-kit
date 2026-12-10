@@ -2,9 +2,12 @@ import preview from "#.storybook/preview";
 import { expect, fn } from "storybook/test";
 
 import {
+  SOURCE_LINE,
   VOYAGE_LETTER,
   capture,
   deepNote,
+  fullRecordNote,
+  sourcedNote,
   unverifiedNote,
   updateNote,
   voyageNote,
@@ -141,6 +144,44 @@ export const Unverified = meta.story({
   },
 });
 export const UnverifiedNarrow = Unverified.extend({ ...narrow });
+
+/** A write Brain cannot check because this chat has read more mail than its record holds (#5612): the card names that cause. */
+export const UnverifiedFull = meta.story({
+  args: fullRecordNote,
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
+    await expect(
+      canvas.getByRole("heading", { name: "Write this into your brain unchecked?" }),
+    ).toBeVisible();
+    await expect(fact(canvasElement, "why"), "NOTE_FULL_RECORD_WHY").toBe(
+      "Brain can't tell whether this write copies a mail: this chat has read more mail than its record can hold. Read the text below before it goes in.",
+    );
+    await showsTheWrite(
+      canvasElement,
+      fullRecordNote.preview.map((part) => part.text),
+    );
+  },
+});
+export const UnverifiedFullNarrow = UnverifiedFull.extend({ ...narrow });
+
+/** A note that ends with its source line (#5612): Gmail's web link is the text it is, never a link, and wraps inside the card at 320px. */
+export const SourceLine = meta.story({
+  args: sourcedNote,
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
+    await showsTheWrite(
+      canvasElement,
+      sourcedNote.preview.map((part) => part.text),
+    );
+    await expect(region(canvasElement).textContent, "NOTE_CARD_SHOWS_THE_SOURCE_LINE").toContain(
+      SOURCE_LINE,
+    );
+    await expect(region(canvasElement).querySelector("a"), "NOTE_CARD_LINK_IS_TEXT").toBeNull();
+  },
+});
+export const SourceLineNarrow = SourceLine.extend({ ...narrow });
 
 /** A deep path and a long letter: the path wraps inside the card at 320px, and the count is grouped. */
 export const DeepPath = meta.story({

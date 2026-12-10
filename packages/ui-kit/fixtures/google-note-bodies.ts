@@ -44,3 +44,16 @@ export const unverifiedNote = {
   preview: [{ field: "content", text: "Day 1 of planning: the raft needs pitch, the sail needs mending, the water jars need filling, and the crew needs rest. Calypso's island has timber enough for twenty raft logs, and the winds turn east after the new moon." }],
   omitted: 0,
 };
+
+/** The source line a note ends with (#5126; ruling 7, Nov 30 Q15), Gmail's web link last, as a read result's `view_url` gives it (#5612). */
+export const SOURCE_LINE =
+  'Source: Gmail, Odysseus, 2026-07-12, "Orders for the voyage", thread 19a0c3d2e4f50601, message 19a0c3d2e4f50602, https://mail.google.com/mail/u/0/#inbox/FMfcgzQbgRnJtKXcHlBzwXqPjBkDcLxV';
+
+/** The letter copied whole, ending with its source line: the card shows the line, its link too, as the text it is. */
+export const sourcedNote = {
+  check: "copy" as const, path: "notes/voyage-to-pylos.md", words: 112,
+  preview: [{ field: "content", text: `# Voyage to Pylos\n\n${VOYAGE_LETTER}\n\n${SOURCE_LINE}` }], omitted: 0,
+};
+
+/** A write Brain cannot check because the chat has read more mail than its record holds (#5612): the card says so. */
+export const fullRecordNote = { ...unverifiedNote, record: "full" as const };

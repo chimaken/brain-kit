@@ -988,9 +988,13 @@ it returned and, for a `content` result, a content mark and the hash of every
 run of 40 consecutive normalised words of each message body. No text is kept.
 In a chat with a content mark, every write that would put text into the brain
 is checked on both backends: a native write, edit or notebook edit, a brain
-write tool, a server application and a shell command, each on every text it
-persists (the path, the body, and every frontmatter field) and on the input
-that will actually run. A chat with no Google data writes as before.
+write tool, a server application, a tool a module contributes to the brain's
+MCP server (every string in its input, #5612) and a shell command, each on
+every text it persists (the path, the body, and every frontmatter field) and
+on the input that will actually run. A chat with no Google data writes as
+before. A chat's record holds at most 1,000 ids and 1,000 bodies, as many as
+its read-item record names Gmail items; a full one evicts nothing and marks
+the chat full (#5612).
 
 - **The threshold is 40 normalised words in a row** shared with one result's
   body (`GOOGLE_NOTE_RUN_WORDS`). An English sentence runs 15 to 20 words, so
@@ -1013,11 +1017,12 @@ that will actually run. A chat with no Google data writes as before.
   the training release or a disconnect keeps nothing, and earlier results'
   hashes stay.
 - **Unknown coverage is never "no mail".** A marked chat whose record is
-  missing, a record with a damaged row, and a chat that held Google results
-  before the record began (migration 110 marks these) cannot be checked. The
-  cause is recorded on the chat and logged once, and there every write of 40
-  or more words asks the owner, with the card saying Brain cannot check it;
-  voice, an unseen turn and a shell command refuse.
+  missing, a record with a damaged row, a chat that held Google results
+  before the record began (migration 110 marks these) and a chat whose record
+  is full (#5612) cannot be checked. The cause is recorded on the chat and
+  logged once, and there every write of 40 or more words asks the owner, with
+  the card saying Brain cannot check it and, for a full record, why; voice, an
+  unseen turn and a shell command refuse.
 - **Never in a note, even on request:** raw message headers, Gmail's metadata
   fields (`labelIds`, `historyId`, `internalDate`, `attachmentIds`) where they
   appear as a field (a `key: value` line, a JSON or YAML key; prose that names
@@ -1027,9 +1032,10 @@ that will actually run. A chat with no Google data writes as before.
   `Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>`,
   each field but the thread optional, and Gmail's web link after it. A web
   link that holds an address (a draft's does, §8) is left out, as is an
-  address in place of the display name. The host's Gmail payloads carry no
-  `viewUrl` today, so the model can fill that field only once a result
-  carries one.
+  address in place of the display name. Each message of a thread, message or
+  draft read carries Gmail's web link as `view_url` only when it holds no
+  address (#5612); the live shape check of 2026-12-10 saw thread and message
+  links that hold one, so for such an account the field is absent.
 - **Normalisation** decodes JSON escapes, every HTML character reference
   (named, decimal and hex, closed or not, doubly encoded) and tags and
   percent-encoding, folds compatibility forms, drops invisible characters,

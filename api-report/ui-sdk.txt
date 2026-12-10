@@ -957,6 +957,7 @@ export "./client" (./src/client/index.ts)
   GOOGLE_NOTE_BODY_SCHEMA
   GOOGLE_NOTE_CHECKS
   GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RECORD_STATES
   GOOGLE_NOTE_RUN_WORDS
   GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
@@ -3075,6 +3076,7 @@ export "./server" (./src/server/index.ts)
   GOOGLE_NOTE_BODY_SCHEMA
   GOOGLE_NOTE_CHECKS
   GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RECORD_STATES
   GOOGLE_NOTE_RUN_WORDS
   GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
@@ -4048,6 +4050,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_NOTE_BODY_SCHEMA
   GOOGLE_NOTE_CHECKS
   GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RECORD_STATES
   GOOGLE_NOTE_RUN_WORDS
   GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
@@ -10654,6 +10657,7 @@ signatures (every public export and the types it is made of)
             subject: z.ZodNullable<z.ZodString>;
             to: z.ZodNullable<z.ZodString>;
         }, z.core.$strict>;
+        view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
     }, z.core.$strict>;
   GMAIL_CONTENT_SEARCH_HIT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GMAIL_CONTENT_SEARCH_HIT_SCHEMA: z.ZodObject<{
@@ -10906,6 +10910,7 @@ signatures (every public export and the types it is made of)
             starred: z.ZodNullable<z.ZodBoolean>;
             thread_id: z.ZodNullable<z.ZodString>;
             unread: z.ZodNullable<z.ZodBoolean>;
+            view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
         }, z.core.$strict>>;
         thread_id: z.ZodString;
         view: z.ZodLiteral<"structured">;
@@ -10977,6 +10982,7 @@ signatures (every public export and the types it is made of)
                 subject: z.ZodNullable<z.ZodString>;
                 to: z.ZodNullable<z.ZodString>;
             }, z.core.$strict>;
+            view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
         }, z.core.$strict>>;
         thread_id: z.ZodString;
         view: z.ZodLiteral<"content">;
@@ -11029,6 +11035,7 @@ signatures (every public export and the types it is made of)
             starred: z.ZodNullable<z.ZodBoolean>;
             thread_id: z.ZodNullable<z.ZodString>;
             unread: z.ZodNullable<z.ZodBoolean>;
+            view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
         }, z.core.$strict>;
         view: z.ZodLiteral<"structured">;
     }, z.core.$strict>, z.ZodObject<{
@@ -11098,6 +11105,7 @@ signatures (every public export and the types it is made of)
                 subject: z.ZodNullable<z.ZodString>;
                 to: z.ZodNullable<z.ZodString>;
             }, z.core.$strict>;
+            view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
         }, z.core.$strict>;
         view: z.ZodLiteral<"content">;
     }, z.core.$strict>, z.ZodObject<{
@@ -11150,6 +11158,7 @@ signatures (every public export and the types it is made of)
             starred: z.ZodNullable<z.ZodBoolean>;
             thread_id: z.ZodNullable<z.ZodString>;
             unread: z.ZodNullable<z.ZodBoolean>;
+            view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
         }, z.core.$strict>>;
         view: z.ZodLiteral<"structured">;
     }, z.core.$strict>, z.ZodObject<{
@@ -11220,6 +11229,7 @@ signatures (every public export and the types it is made of)
                 subject: z.ZodNullable<z.ZodString>;
                 to: z.ZodNullable<z.ZodString>;
             }, z.core.$strict>;
+            view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
         }, z.core.$strict>>;
         view: z.ZodLiteral<"content">;
     }, z.core.$strict>, z.ZodObject<{
@@ -11502,6 +11512,7 @@ signatures (every public export and the types it is made of)
         starred: z.ZodNullable<z.ZodBoolean>;
         thread_id: z.ZodNullable<z.ZodString>;
         unread: z.ZodNullable<z.ZodBoolean>;
+        view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
     }, z.core.$strict>;
   GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GMAIL_STRUCTURED_SEARCH_HIT_SCHEMA: z.ZodObject<{
@@ -11939,6 +11950,10 @@ signatures (every public export and the types it is made of)
             field: z.ZodString;
             text: z.ZodString;
         }, z.core.$strict>>;
+        record: z.ZodOptional<z.ZodEnum<{
+            full: "full";
+            incomplete: "incomplete";
+        }>>;
         request: z.ZodLiteral<"note_body">;
         words: z.ZodNumber;
     }, z.core.$strict>;
@@ -11951,6 +11966,8 @@ signatures (every public export and the types it is made of)
         previewChars: 32768;
         previewParts: 64;
     }>;
+  GOOGLE_NOTE_RECORD_STATES (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_RECORD_STATES: readonly ["incomplete", "full"];
   GOOGLE_NOTE_RUN_WORDS (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_NOTE_RUN_WORDS: 40;
   GOOGLE_NOTE_SOURCE_LINE (packages/ui-sdk/src/tool-contracts/google.ts)
@@ -12028,6 +12045,10 @@ signatures (every public export and the types it is made of)
             field: z.ZodString;
             text: z.ZodString;
         }, z.core.$strict>>;
+        record: z.ZodOptional<z.ZodEnum<{
+            full: "full";
+            incomplete: "incomplete";
+        }>>;
         request: z.ZodLiteral<"note_body">;
         words: z.ZodNumber;
     }, z.core.$strict>]>;
@@ -12482,6 +12503,7 @@ signatures (every public export and the types it is made of)
                     starred: z.ZodNullable<z.ZodBoolean>;
                     thread_id: z.ZodNullable<z.ZodString>;
                     unread: z.ZodNullable<z.ZodBoolean>;
+                    view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
                 }, z.core.$strict>>;
                 thread_id: z.ZodString;
                 view: z.ZodLiteral<"structured">;
@@ -12553,6 +12575,7 @@ signatures (every public export and the types it is made of)
                         subject: z.ZodNullable<z.ZodString>;
                         to: z.ZodNullable<z.ZodString>;
                     }, z.core.$strict>;
+                    view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
                 }, z.core.$strict>>;
                 thread_id: z.ZodString;
                 view: z.ZodLiteral<"content">;
@@ -12605,6 +12628,7 @@ signatures (every public export and the types it is made of)
                     starred: z.ZodNullable<z.ZodBoolean>;
                     thread_id: z.ZodNullable<z.ZodString>;
                     unread: z.ZodNullable<z.ZodBoolean>;
+                    view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
                 }, z.core.$strict>;
                 view: z.ZodLiteral<"structured">;
             }, z.core.$strict>, z.ZodObject<{
@@ -12674,6 +12698,7 @@ signatures (every public export and the types it is made of)
                         subject: z.ZodNullable<z.ZodString>;
                         to: z.ZodNullable<z.ZodString>;
                     }, z.core.$strict>;
+                    view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
                 }, z.core.$strict>;
                 view: z.ZodLiteral<"content">;
             }, z.core.$strict>, z.ZodObject<{
@@ -12726,6 +12751,7 @@ signatures (every public export and the types it is made of)
                     starred: z.ZodNullable<z.ZodBoolean>;
                     thread_id: z.ZodNullable<z.ZodString>;
                     unread: z.ZodNullable<z.ZodBoolean>;
+                    view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
                 }, z.core.$strict>>;
                 view: z.ZodLiteral<"structured">;
             }, z.core.$strict>, z.ZodObject<{
@@ -12796,6 +12822,7 @@ signatures (every public export and the types it is made of)
                         subject: z.ZodNullable<z.ZodString>;
                         to: z.ZodNullable<z.ZodString>;
                     }, z.core.$strict>;
+                    view_url: z.ZodOptional<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
                 }, z.core.$strict>>;
                 view: z.ZodLiteral<"content">;
             }, z.core.$strict>, z.ZodObject<{

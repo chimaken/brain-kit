@@ -11,7 +11,12 @@
  *   ({@link escapeGmailLabelName});
  * - an RFC 3339 timestamp; a non-negative integer; a size bucket; a boolean;
  *   a closed enum (label type);
- * - a host-minted cursor ({@link isGoogleHostCursor}); minting is the host's.
+ * - a host-minted cursor ({@link isGoogleHostCursor}); minting is the host's;
+ * - Gmail's web link to a message ({@link isGmailWebLink}): Gmail's own
+ *   origin, URL characters only, and no address in any encoding. Unlike the
+ *   other fields it is left out, not null, when it fails, so a message
+ *   without one reads the same whether it was read before the field existed
+ *   or since.
  *
  * A value that fails its validator is dropped (null, or left out of a list),
  * never passed through. An item whose own id fails is left out whole. No
@@ -133,6 +138,134 @@ export function gmailLabelDirectory(labels: readonly McpLabel[]): GmailLabelDire
   return directory;
 }
 
+/** Gmail's own web origin: every web link a result carries, and a note's source line accepts, starts with it. */
+export const GMAIL_WEB_ORIGIN = "https://mail.google.com/";
+/** The longest web link a result carries: the origin and 2,000 more characters, as a note's source line accepts. */
+export const GMAIL_WEB_LINK_MAX = GMAIL_WEB_ORIGIN.length + 2000;
+/** Gmail's origin, then only URL characters (RFC 3986's unreserved and reserved, and `%`), with no `@`. */
+const WEB_LINK = /^https:\/\/mail\.google\.com\/[A-Za-z0-9\-._~:/?#[\]!$&'()*+,;=%]*$/;
+
+/**
+ * How often {@link holdsAddress} decodes a text: a text still encoded after
+ * that many decodings is read as holding an address. Each decoding peels one
+ * layer of every encoding at once, so this is the deepest nesting it reads.
+ */
+const ADDRESS_DECODINGS = 4;
+/**
+ * The HTML named references whose character can spell an address or start
+ * another encoding: `@`, `&`, `#`, `%`, `\`, `{` and `}`. No other name in
+ * the HTML list stands for one of these characters, an ASCII digit or an
+ * ASCII letter but `fj` (`&fjlig;`, which spells no encoding), so decoding
+ * only these finds every address that decoding all of them finds (the note
+ * rule's tests hold this list to the whole HTML list).
+ */
+const ADDRESS_REFERENCES: Readonly<Record<string, string>> = {
+  commat: "@",
+  amp: "&",
+  AMP: "&",
+  num: "#",
+  percnt: "%",
+  bsol: "\\",
+  lcub: "{",
+  lbrace: "{",
+  rcub: "}",
+  rbrace: "}",
+};
+const ADDRESS_REFERENCE_NAMES = Object.keys(ADDRESS_REFERENCES).sort((a, b) => b.length - a.length);
+
+function addressCodePoint(value: number, raw: string): string {
+  return Number.isInteger(value) &&
+    value > 0 &&
+    value <= 0x10ffff &&
+    (value < 0xd800 || value > 0xdfff)
+    ? String.fromCodePoint(value)
+    : raw;
+}
+
+/**
+ * One layer of every encoding the Google note rule's normalisation reads
+ * (`noteWords`, `packages/ui-server/src/google/note-rule.ts`), peeled at
+ * once: JSON and Unicode escapes (`\u0040`, `\u{40}`), a Markdown backslash
+ * escape of punctuation, percent-encoding (a run at a time where it is UTF-8,
+ * otherwise each ASCII byte of it), decimal and hex character references,
+ * closed or not, and the named ones of {@link ADDRESS_REFERENCES}, closed or
+ * not.
+ */
+function decodeAddressLayer(text: string): string {
+  return (
+    text
+      .replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (raw, braced?: string, hex?: string) =>
+        addressCodePoint(parseInt(braced ?? hex ?? "", 16), raw),
+      )
+      .replace(/\\([!-/:-@[-`{-~])/g, "$1")
+      .replace(/(?:%[0-9a-fA-F]{2})+/g, (run) => {
+        try {
+          return decodeURIComponent(run);
+        } catch {
+          return run.replace(/%[0-7][0-9a-fA-F]/g, (byte) =>
+            String.fromCharCode(parseInt(byte.slice(1), 16)),
+          );
+        }
+      })
+      // Every digit, as an HTML reader takes them: leading zeros do not end a reference.
+      .replace(/&#(?:([0-9]+)|[xX]([0-9a-fA-F]+));?/g, (raw, decimal?: string, hex?: string) =>
+        addressCodePoint(decimal ? parseInt(decimal, 10) : parseInt(hex ?? "", 16), raw),
+      )
+      .replace(/&([A-Za-z][A-Za-z0-9]{1,31});?/g, (raw, name: string) => {
+        const closed = raw.endsWith(";");
+        const exact = ADDRESS_REFERENCES[name];
+        if (exact !== undefined) return exact;
+        // An unclosed one, as a reader decodes it: the longest name the list knows wins.
+        const known = ADDRESS_REFERENCE_NAMES.find((candidate) => name.startsWith(candidate));
+        return known === undefined || closed
+          ? raw
+          : ADDRESS_REFERENCES[known]! + name.slice(known.length);
+      })
+  );
+}
+
+/**
+ * Whether `text` holds an address (#5612): an `@` (or a character that folds
+ * to one), plainly or in any encoding the Google note rule's normalisation
+ * reads, nested in any order, decoded until nothing more decodes. A text
+ * still encoded after {@link ADDRESS_DECODINGS} decodings holds one too: an
+ * encoding nested that deep is not something a link or a display name needs.
+ * The one judge of both a Gmail web link a result carries
+ * ({@link isGmailWebLink}) and a note's source line (`sourceLines`,
+ * `packages/ui-server/src/google/note-rule.ts`), so the two never disagree.
+ */
+export function holdsAddress(text: string): boolean {
+  let value = text;
+  for (let pass = 0; pass <= ADDRESS_DECODINGS; pass++) {
+    if (value.normalize("NFKC").includes("@")) return true;
+    const next = decodeAddressLayer(value);
+    if (next === value) return false;
+    value = next;
+  }
+  return true;
+}
+
+/**
+ * Gmail's web link to a message (`viewUrl`), as a result may carry it and a
+ * note's source line may end with it (#5126; ruling 7, Nov 30 Q15): Gmail's
+ * own origin, URL characters only, every escape well formed, at most
+ * {@link GMAIL_WEB_LINK_MAX} characters, and no address in any encoding
+ * ({@link holdsAddress}). A link that holds one (a draft's does, and the live
+ * shape check of 2026-12-10 saw thread and message links that do) is not a
+ * web link Brain passes on.
+ */
+export function isGmailWebLink(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > GMAIL_WEB_LINK_MAX || !WEB_LINK.test(value))
+    return false;
+  // Every escape well formed: a `%` that starts none, or bytes that are not UTF-8, throw.
+  try {
+    decodeURIComponent(value);
+  } catch {
+    return false;
+  }
+  return !holdsAddress(value);
+}
+
 // ------------------------------------------------------------------ results
 
 export interface GmailStructuredLabel {
@@ -150,6 +283,8 @@ export interface GmailStructuredMessage {
   starred: boolean | null;
   has_attachment: boolean | null;
   attachment_count: number | null;
+  /** Gmail's web link to the message, only when Google gave one that is a web link Brain passes on ({@link isGmailWebLink}). */
+  view_url?: string;
 }
 
 export interface GmailUntrustedAttachment {
@@ -323,6 +458,7 @@ export function structuredGmailMessage(
     starred: ids ? ids.includes("STARRED") : null,
     has_attachment: attachments ? attachments.length > 0 : null,
     attachment_count: attachments ? attachments.length : null,
+    ...(isGmailWebLink(record.viewUrl) ? { view_url: record.viewUrl } : {}),
   };
 }
 

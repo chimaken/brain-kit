@@ -24,7 +24,12 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { GOOGLE_GENERATION_FILE } from "@schlessera/brain-common/internal/google-token";
-import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
+import {
+  holdsAddress,
+  isGmailWebLink,
+  resolveGooglePolicy,
+} from "@schlessera/brain-common/internal/google-operations";
+import { characterEntities } from "character-entities";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import {
   GOOGLE_NOTE_BODY_ALLOW,
@@ -374,6 +379,92 @@ describe("what a write is checked for", () => {
       refused(`${SOURCE}\nMore notes after the source line.`),
       "NOTE_SOURCE_PLACEMENT",
     ).toContain("not at the end");
+  });
+
+  // #5612 review F2: the source line's address check is the projection's own (`holdsAddress`).
+  for (const [name, address] of [
+    ["percent-encoded twice", "penelope%2540ithaca.example"],
+    ["as an unclosed reference", "penelope&#64ithaca.example"],
+    ["as a named reference", "penelope&commat;ithaca.example"],
+    ["as a reference inside a reference", "penelope&amp;#64;ithaca.example"],
+  ] as const) {
+    test(`a source line's link holding an address ${name} refuses, as its view_url would be left out`, () => {
+      const link = `https://mail.google.com/mail/?authuser=${address}`;
+      const verdict = judgeNoteWrite(
+        [`Plans for the voyage.\n\n${SOURCE}, ${link}`],
+        record(LETTER),
+      );
+      expect(verdict, `NOTE_SOURCE_URL_ENCODED_ADDRESS ${name}`).toEqual({
+        kind: "refuse",
+        message: expect.stringContaining("holding an address"),
+      });
+      expect(isGmailWebLink(link), `NOTE_SOURCE_AGREES_WITH_VIEW_URL ${name}`).toBe(false);
+    });
+    test(`a source line's display name holding an address ${name} refuses`, () => {
+      const verdict = judgeNoteWrite(
+        [`Plans for the voyage.\n\nSource: Gmail, ${address}, thread ${HALL}`],
+        record(LETTER),
+      );
+      expect(verdict, `NOTE_SOURCE_SENDER_ENCODED_ADDRESS ${name}`).toEqual({
+        kind: "refuse",
+        message: expect.stringContaining("holding an address"),
+      });
+    });
+  }
+
+  test("a link the projection passes on is a valid source line, and a display name with an ampersand or a percent is no address", () => {
+    for (const link of [
+      "https://mail.google.com/mail/u/0/#inbox/FMfcgzQbfLmZpWvB",
+      "https://mail.google.com/mail/u/0/#search/ithaca%2520harbour",
+      "https://mail.google.com/mail/?authuser=0&view=pt&search=all",
+    ]) {
+      expect(isGmailWebLink(link), `NOTE_SOURCE_LINK_PROJECTED ${link}`).toBe(true);
+      expect(
+        judgeNoteWrite([`Plans.\n\n${SOURCE}, ${link}`], record(LETTER)),
+        `NOTE_SOURCE_LINK_VALID ${link}`,
+      ).toEqual({ kind: "clean" });
+    }
+    for (const sender of [
+      "Telemachus &amp; Mentor",
+      "Eumaeus (100% sure)",
+      "Ithaca Shipwrights&Co",
+    ])
+      expect(
+        judgeNoteWrite([`Plans.\n\nSource: Gmail, ${sender}, thread ${HALL}`], record(LETTER)),
+        `NOTE_SOURCE_SENDER_NO_ADDRESS ${sender}`,
+      ).toEqual({ kind: "clean" });
+  });
+
+  // #5612 review F1 and F2: decoding only the named references that matter finds every address decoding all would.
+  test("every HTML named reference that stands for an address's sign or an encoding's is decoded where an address is looked for", () => {
+    /** Where each character completes an address once decoded. */
+    const completes: Record<string, (reference: string) => string> = {
+      "@": (reference) => `penelope${reference}ithaca.example`,
+      "&": (reference) => `penelope${reference}#64;ithaca.example`,
+      "#": (reference) => `penelope&${reference}64;ithaca.example`,
+      "%": (reference) => `penelope${reference}40ithaca.example`,
+      "\\": (reference) => `penelope${reference}u0040ithaca.example`,
+      "{": (reference) => `penelope\\u${reference}40}ithaca.example`,
+      "}": (reference) => `penelope\\u{40${reference}ithaca.example`,
+    };
+    const names = Object.entries(characterEntities);
+    expect(names.length, "ADDRESS_REFERENCES_WHOLE_LIST").toBeGreaterThan(2000);
+    let found = 0;
+    for (const [name, value] of names)
+      for (const char of new Set(value))
+        if (completes[char]) {
+          found++;
+          expect(
+            holdsAddress(completes[char](`&${name};`)),
+            `ADDRESS_REFERENCE_DECODED ${name}`,
+          ).toBe(true);
+        }
+    expect(found, "ADDRESS_REFERENCES_FOUND").toBeGreaterThanOrEqual(10);
+    // No other name stands for an ASCII letter or digit but fj, which spells no encoding.
+    expect(
+      names.filter(([, value]) => /[A-Za-z0-9]/.test(value)).map(([name]) => name),
+      "ADDRESS_REFERENCES_NO_OTHER_ASCII",
+    ).toEqual(["fjlig"]);
   });
 
   test("the text a write would put into the brain, by tool, on both backends: every field it persists, the path first", () => {
@@ -865,13 +956,13 @@ describe("the record each Google result keeps for its chat", () => {
       marked: false,
       covered: true,
       content: false,
-      gap: null,
+      gaps: [],
     });
     expect(h.notes.state("ogygia"), "NOTE_CONTENT_CHAT_CHECKED").toEqual({
       marked: false,
       covered: true,
       content: true,
-      gap: null,
+      gaps: [],
     });
     for (const needle of [HALL, "provisioned", "Telemachus", WORDS.slice(0, 5).join(" ")])
       expect(holding(h.db, needle), `NOTE_RECORD_CONTENT_FREE ${needle}`).toEqual([]);
@@ -1053,7 +1144,7 @@ const ALLOW: PermissionDecision = {
   updatedInput: { choice: GOOGLE_NOTE_BODY_ALLOW },
 };
 type GateStore = Parameters<typeof createGoogleNoteGuard>[0]["store"];
-const CHECKED = { marked: true, covered: true, content: true, gap: null };
+const CHECKED = { marked: true, covered: true, content: true, gaps: [] };
 
 describe("the gate on a write", () => {
   function gate(store: Partial<GateStore> = {}) {
@@ -1067,7 +1158,7 @@ describe("the gate on a write", () => {
             reads.push(`state ${chat}`);
             return chat === "ogygia"
               ? CHECKED
-              : { marked: false, covered: false, content: false, gap: null };
+              : { marked: false, covered: false, content: false, gaps: [] };
           }),
         load:
           store.load ??
@@ -1653,7 +1744,7 @@ describe("indexed miss", () => {
       marked: false,
       covered: false,
       content: false,
-      gap: null,
+      gaps: [],
     });
     const plan = (
       db.query(`EXPLAIN QUERY PLAN ${notePrints.GOOGLE_NOTE_STATE_SQL}`).all("ithaca") as {
@@ -1672,5 +1763,597 @@ describe("indexed miss", () => {
         /^SEARCH google_(note_prints|chat_markers) USING (PRIMARY KEY|INDEX sqlite_autoindex_google_(note_prints|chat_markers)_1|COVERING INDEX sqlite_autoindex_google_(note_prints|chat_markers)_1) \(session_id=\?( AND kind=\?)?( AND key=\?)?\)$/,
       );
     }
+  });
+});
+
+// #5612 item 12: a module's brain MCP writer is checked as a core write is.
+describe("a tool a module contributes to the brain's MCP server (#5612)", () => {
+  /** A fictional module's writer: Ithaca's household log, which persists what it is given. */
+  const LOG = "mcp__brain__household_log";
+  const owner = (cards: PermissionRequest[], answer: PermissionDecision = ALLOW) =>
+    noteTurn("ogygia", {
+      decide: async (request) => {
+        cards.push(request);
+        return answer;
+      },
+    });
+  const guard = () =>
+    createGoogleNoteGuard({
+      principal: (id) => (id === "odysseus" ? "owner" : "not_owner"),
+      store: {
+        state: (chat) =>
+          chat === "ogygia" ? CHECKED : { marked: false, covered: false, content: false, gaps: [] },
+        load: () => ({ ...record(LETTER), malformed: false }),
+        markGap: async () => {},
+      },
+    });
+
+  test("every string in its input is what it would write, each under its path, wherever it is nested", () => {
+    expect(
+      noteWriteTexts(LOG, {
+        entry: { title: "Orders for Telemachus", body: LETTER },
+        tags: ["voyage", "letters"],
+        day: 12,
+      }),
+      "NOTE_TEXT_MODULE_WRITER",
+    ).toEqual({
+      texts: ["Orders for Telemachus", LETTER, "voyage", "letters"],
+      alone: ["entry", "title", "body", "tags", "day"],
+      parts: [
+        { field: "entry.title", text: "Orders for Telemachus" },
+        { field: "entry.body", text: LETTER },
+        { field: "tags[0]", text: "voyage" },
+        { field: "tags[1]", text: "letters" },
+      ],
+      path: null,
+      card: true,
+    });
+    // Core's own tools keep their mapping, and only the brain's MCP server serves module tools.
+    expect(
+      noteWriteTexts("mcp__brain__brain_search", { query: LETTER }),
+      "NOTE_CORE_READ_NOT_A_MODULE",
+    ).toBeNull();
+    expect(
+      noteWriteTexts("mcp__brain__brain_add", { content: "the letter" })?.parts,
+      "NOTE_CORE_WRITE_KEEPS_ITS_MAPPING",
+    ).toEqual([{ field: "content", text: "the letter" }]);
+    expect(
+      noteWriteTexts("mcp__brain-ui__household_log", { body: LETTER }),
+      "NOTE_MODULE_ONLY_ON_THE_BRAIN_SERVER",
+    ).toBeNull();
+    expect(
+      noteWriteTexts("household_log", { body: LETTER }),
+      "NOTE_MODULE_NEEDS_THE_SERVER_PREFIX",
+    ).toBeNull();
+  });
+
+  test("a copied mail in a module writer's input raises the owner's note card; allowed, it goes on", async () => {
+    const cards: PermissionRequest[] = [];
+    const input = { entry: { title: "Orders", body: LETTER } };
+    expect(
+      await guard().check(owner(cards), { toolUseId: "toolu_log", toolName: LOG, input }),
+      "NOTE_MODULE_WRITER_ALLOWED",
+    ).toBeNull();
+    expect(cards, "NOTE_MODULE_WRITER_CARD").toHaveLength(1);
+    expect(cards[0], "NOTE_MODULE_WRITER_CARD_PAYLOAD").toMatchObject({
+      kind: "google",
+      sourceToolUseId: "toolu_log",
+      toolName: LOG,
+      input: {
+        request: "note_body",
+        check: "copy",
+        path: null,
+        preview: [
+          { field: "entry.title", text: "Orders" },
+          { field: "entry.body", text: LETTER },
+        ],
+      },
+    });
+  });
+
+  test("what never enters a note refuses there with no card, where no owner can see it the copy refuses, and an ordinary call goes on", async () => {
+    const cards: PermissionRequest[] = [];
+    const refused = await guard().check(owner(cards), {
+      toolUseId: "toolu_log",
+      toolName: LOG,
+      input: { entry: { body: `See thread ${HALL} for the plan.` } },
+    });
+    expect(refused ?? "", "NOTE_MODULE_WRITER_ID_REFUSED").toContain(
+      "a Gmail id from this chat outside a source line",
+    );
+    expect(cards, "NOTE_MODULE_WRITER_ID_NO_CARD").toHaveLength(0);
+    const unseen = await guard().check(noteTurn("ogygia", { connected: [] }), {
+      toolUseId: "toolu_log",
+      toolName: LOG,
+      input: { body: LETTER },
+    });
+    expect(unseen ?? "", "NOTE_MODULE_WRITER_UNATTENDED_REFUSED").toContain("no screen of theirs");
+    expect(
+      await guard().check(owner(cards), {
+        toolUseId: "toolu_log",
+        toolName: LOG,
+        input: { entry: { body: "Ship provisioned; crew at first light." }, day: 12 },
+      }),
+      "NOTE_MODULE_WRITER_ORDINARY_GOES_ON",
+    ).toBeNull();
+    // A module read's short filters hold nothing the rule refuses: it goes on as before.
+    expect(
+      await guard().check(owner(cards), {
+        toolUseId: "toolu_review",
+        toolName: "mcp__brain__jobs_review",
+        input: { status: "new", min_score: 70 },
+      }),
+      "NOTE_MODULE_READ_GOES_ON",
+    ).toBeNull();
+    expect(cards, "NOTE_MODULE_ORDINARY_NO_CARD").toHaveLength(0);
+  });
+
+  // #5612 review F3: a module may persist a dictionary's keys, so a key is checked as a value is.
+  test("a copied mail in a key of a module writer's input raises the owner's card, which shows the key", async () => {
+    const cards: PermissionRequest[] = [];
+    const copied = run(0, 45);
+    expect(
+      await guard().check(owner(cards), {
+        toolUseId: "toolu_log",
+        toolName: LOG,
+        input: { entries: { [copied]: true } },
+      }),
+      "NOTE_MODULE_KEY_ALLOWED",
+    ).toBeNull();
+    expect(cards, "NOTE_MODULE_KEY_CARD").toHaveLength(1);
+    expect(cards[0]?.input, "NOTE_MODULE_KEY_ON_CARD").toMatchObject({
+      check: "copy",
+      words: 45,
+      preview: [{ field: "entries (key)", text: copied }],
+    });
+    const refused = await guard().check(owner(cards), {
+      toolUseId: "toolu_log",
+      toolName: LOG,
+      input: { entries: { [HALL]: "the plan" } },
+    });
+    expect(refused ?? "", "NOTE_MODULE_KEY_ID_REFUSED").toContain(
+      "a Gmail id from this chat outside a source line",
+    );
+    expect(cards, "NOTE_MODULE_KEY_ID_NO_CARD").toHaveLength(1);
+  });
+
+  test("a key is a text of its own: it neither joins the values beside it into a copy nor parts a copy they make", async () => {
+    const cards: PermissionRequest[] = [];
+    // Twenty words as a key and the next twenty as its value: two texts of twenty words, no copy.
+    expect(
+      await guard().check(owner(cards), {
+        toolUseId: "toolu_log",
+        toolName: LOG,
+        input: { [run(0, 20)]: run(20, 20) },
+      }),
+      "NOTE_MODULE_KEY_NOT_JOINED",
+    ).toBeNull();
+    expect(cards, "NOTE_MODULE_KEY_NOT_JOINED_NO_CARD").toHaveLength(0);
+    // A copy split over two values with a long key between them is still one run of fifty words.
+    await guard().check(owner(cards), {
+      toolUseId: "toolu_log",
+      toolName: LOG,
+      input: { first: run(0, 25), [OWN_WORDS.slice(0, 60)]: run(25, 25) },
+    });
+    expect(cards[0]?.input, "NOTE_MODULE_KEY_DOES_NOT_PART_VALUES").toMatchObject({
+      check: "copy",
+      words: 50,
+    });
+  });
+});
+
+// #5612 item 13: the record is bounded, and a full one fails closed for its chat alone.
+describe("a chat's record is bounded, and a full one asks the owner (#5612)", () => {
+  const LIMIT = 1000;
+  /** A distinct id hash, as `idPrint` makes them. */
+  const idHash = (at: number) => idPrint(`19a0c3d2e4${String(at).padStart(6, "0")}`);
+  /** A distinct body's prints: a key and one 8-byte window. */
+  const bodyOf = (at: number) => ({
+    key: new Bun.CryptoHasher("sha256").update(`ithaca-body-${at}`).digest("hex"),
+    windows: Buffer.alloc(8, at % 251),
+  });
+  function chat(session: string) {
+    const db = createUiDb(":memory:");
+    cleanups.push(() => db.close());
+    const reports: string[] = [];
+    const store = createGoogleNotePrints(db);
+    const guard = createGoogleNoteGuard({
+      store,
+      principal: (id) => (id === "odysseus" ? "owner" : "not_owner"),
+      report: (message) => reports.push(message),
+    });
+    const count = (kind: string, chatId = session) =>
+      (
+        db
+          .query("SELECT COUNT(*) AS n FROM google_note_prints WHERE session_id = ? AND kind = ?")
+          .get(chatId, kind) as { n: number }
+      ).n;
+    const gaps = (chatId = session) =>
+      (
+        db
+          .query("SELECT key FROM google_note_prints WHERE session_id = ? AND kind = 'gap'")
+          .all(chatId) as { key: string }[]
+      ).map((row) => row.key);
+    return { db, store, guard, reports, count, gaps };
+  }
+  /** A chat as the host leaves it: covered, then marked, with a content result's ids and the letter's body. */
+  async function readMail(c: ReturnType<typeof chat>, session: string) {
+    await c.store.cover(session, RECORDED_AT);
+    c.db
+      .prepare("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)")
+      .run(session, "odysseus@ithaca.example", RECORDED_AT);
+    await c.store.record(
+      session,
+      { content: true, ids: [idPrint(HALL)], bodies: [bodyPrints(LETTER)!] },
+      RECORDED_AT,
+    );
+  }
+
+  test("a result the record has no room for keeps nothing new, evicts nothing, and marks the chat full", async () => {
+    const c = chat("ithaca");
+    await readMail(c, "ithaca");
+    // Fill both kinds to the bound: the letter and HALL already hold one of each.
+    await c.store.record(
+      "ithaca",
+      {
+        content: true,
+        ids: Array.from({ length: LIMIT - 1 }, (_, at) => idHash(at)),
+        bodies: Array.from({ length: LIMIT - 1 }, (_, at) => bodyOf(at)),
+      },
+      RECORDED_AT,
+    );
+    expect([c.count("id"), c.count("body"), c.gaps()], "NOTE_RECORD_FILLS_TO_ITS_BOUND").toEqual([
+      LIMIT,
+      LIMIT,
+      [],
+    ]);
+    // One more result: an id and a body the record already holds, and one of each it has no room for.
+    await c.store.record(
+      "ithaca",
+      {
+        content: true,
+        ids: [idPrint(HALL), idHash(LIMIT)],
+        bodies: [bodyPrints(LETTER)!, bodyOf(LIMIT)],
+      },
+      RECORDED_AT + 1,
+    );
+    expect([c.count("id"), c.count("body")], "NOTE_RECORD_BOUNDED").toEqual([LIMIT, LIMIT]);
+    expect(c.gaps(), "NOTE_RECORD_FULL_MARKED").toEqual(["record_full"]);
+    const kept = c.store.load("ithaca");
+    expect(
+      [kept.ids.has(idPrint(HALL)), kept.ids.has(idHash(0)), kept.ids.has(idHash(LIMIT))],
+      "NOTE_RECORD_NEVER_EVICTS",
+    ).toEqual([true, true, false]);
+    expect(notePrints.GOOGLE_NOTE_RECORD_LIMITS, "NOTE_RECORD_LIMITS_FROM_READ_ITEMS").toEqual({
+      ids: LIMIT,
+      bodies: LIMIT,
+    });
+  });
+
+  test("in a full chat a write the rule cannot fully check asks the owner, saying the record is full; what it holds is still checked; another chat writes as before", async () => {
+    const c = chat("ithaca");
+    await readMail(c, "ithaca");
+    await c.store.record(
+      "ithaca",
+      { content: true, ids: Array.from({ length: LIMIT }, (_, at) => idHash(at)), bodies: [] },
+      RECORDED_AT,
+    );
+    expect(c.gaps(), "NOTE_FULL_RECORD_MARKED").toEqual(["record_full"]);
+    const cards: PermissionRequest[] = [];
+    const asking = noteTurn("ithaca", {
+      decide: async (request) => {
+        cards.push(request);
+        return ALLOW;
+      },
+    });
+    expect(
+      await c.guard.check(asking, {
+        toolUseId: "toolu_own",
+        toolName: "Write",
+        input: { file_path: "notes/plans.md", content: OWN_WORDS },
+      }),
+      "NOTE_FULL_RECORD_ALLOWED",
+    ).toBeNull();
+    expect(cards[0]?.input, "NOTE_FULL_RECORD_CARD").toMatchObject({
+      request: "note_body",
+      check: "unverified",
+      record: "full",
+      words: noteWords(OWN_WORDS).length,
+    });
+    expect(
+      GOOGLE_NOTE_BODY_SCHEMA.safeParse(cards[0]?.input).success,
+      "NOTE_FULL_RECORD_CARD_PARSES",
+    ).toBe(true);
+    // What the record holds is still checked: a copy of the letter it kept is a copy, not merely unchecked.
+    await c.guard.check(asking, {
+      toolUseId: "toolu_copy",
+      toolName: "Write",
+      input: { file_path: "notes/voyage.md", content: LETTER },
+    });
+    expect(cards[1]?.input, "NOTE_FULL_RECORD_STILL_CHECKS").toMatchObject({ check: "copy" });
+    const unseen = await c.guard.check(noteTurn("ithaca", { connected: [] }), {
+      toolUseId: "toolu_own",
+      toolName: "Write",
+      input: { file_path: "notes/plans.md", content: OWN_WORDS },
+    });
+    expect(unseen ?? "", "NOTE_FULL_RECORD_SAYS_WHY").toContain(
+      "its record of the chat's Gmail results is full",
+    );
+    expect(
+      c.reports.filter((message) => message.includes("the record was full")),
+      "NOTE_FULL_RECORD_LOGGED_ONCE",
+    ).toHaveLength(1);
+    // The restriction is this chat's: a chat whose record has room writes its own words as before.
+    await readMail(c, "pylos");
+    expect(
+      await c.guard.check(
+        noteTurn("pylos", {
+          decide: async (request) => {
+            cards.push(request);
+            return ALLOW;
+          },
+        }),
+        {
+          toolUseId: "toolu_own",
+          toolName: "Write",
+          input: { file_path: "notes/plans.md", content: OWN_WORDS },
+        },
+      ),
+      "NOTE_FULL_RECORD_ONE_CHAT",
+    ).toBeNull();
+    expect(cards, "NOTE_FULL_RECORD_ONE_CHAT_NO_CARD").toHaveLength(2);
+  });
+
+  test("a chat whose unknown coverage was logged for one cause logs again when its record becomes full", async () => {
+    const c = chat("ithaca");
+    // Marked with no record: the gate records and logs the missing record on its first write.
+    c.db
+      .prepare("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)")
+      .run("ithaca", "odysseus@ithaca.example", RECORDED_AT);
+    const write = {
+      toolUseId: "toolu_own",
+      toolName: "Write",
+      input: { file_path: "notes/plans.md", content: OWN_WORDS },
+    };
+    await c.guard.check(noteTurn("ithaca", { connected: [] }), write);
+    await c.store.record(
+      "ithaca",
+      { content: true, ids: Array.from({ length: LIMIT + 1 }, (_, at) => idHash(at)), bodies: [] },
+      RECORDED_AT,
+    );
+    await c.guard.check(noteTurn("ithaca", { connected: [] }), write);
+    expect(c.gaps(), "NOTE_FULL_RECORD_BESIDE_ANOTHER_GAP").toEqual([
+      "record_full",
+      "record_missing",
+    ]);
+    expect(
+      [
+        c.reports.filter((message) => message.includes("has no record")).length,
+        c.reports.filter((message) => message.includes("the record was full")).length,
+      ],
+      "NOTE_FULL_RECORD_LOGGED_PER_CAUSE",
+    ).toEqual([1, 1]);
+  });
+
+  // #5612 review F4: an older gap never hides that the record is full.
+  test("a chat with a historical gap and a full record logs both, and its card says the record is full", async () => {
+    const c = chat("ithaca");
+    await readMail(c, "ithaca");
+    c.db
+      .prepare(
+        "INSERT INTO google_note_prints (session_id, kind, key, windows, recorded_at) VALUES ('ithaca', 'gap', 'predates_record', NULL, ?)",
+      )
+      .run(RECORDED_AT);
+    await c.store.record(
+      "ithaca",
+      { content: true, ids: Array.from({ length: LIMIT }, (_, at) => idHash(at)), bodies: [] },
+      RECORDED_AT,
+    );
+    const cards: PermissionRequest[] = [];
+    await c.guard.check(
+      noteTurn("ithaca", {
+        decide: async (request) => {
+          cards.push(request);
+          return ALLOW;
+        },
+      }),
+      {
+        toolUseId: "toolu_own",
+        toolName: "Write",
+        input: { file_path: "notes/plans.md", content: OWN_WORDS },
+      },
+    );
+    expect(cards[0]?.input, "NOTE_BOTH_GAPS_CARD_FULL").toMatchObject({
+      check: "unverified",
+      record: "full",
+    });
+    expect(
+      [
+        c.reports.filter((message) => message.includes("before the record began")).length,
+        c.reports.filter((message) => message.includes("the record was full")).length,
+      ],
+      "NOTE_BOTH_GAPS_LOGGED",
+    ).toEqual([1, 1]);
+    const unseen = await c.guard.check(noteTurn("ithaca", { connected: [] }), {
+      toolUseId: "toolu_own",
+      toolName: "Write",
+      input: { file_path: "notes/plans.md", content: OWN_WORDS },
+    });
+    expect(unseen ?? "", "NOTE_BOTH_GAPS_SAYS_FULL").toContain(
+      "its record of the chat's Gmail results is full",
+    );
+    expect(c.store.state("ithaca").gaps, "NOTE_STATE_EVERY_GAP").toEqual([
+      "predates_record",
+      "record_full",
+    ]);
+    // A damaged row beside them is a cause of its own: recorded and logged too.
+    c.db.exec(
+      "UPDATE google_note_prints SET windows = NULL WHERE session_id = 'ithaca' AND kind = 'body'",
+    );
+    await c.guard.check(noteTurn("ithaca", { connected: [] }), {
+      toolUseId: "toolu_own",
+      toolName: "Write",
+      input: { file_path: "notes/plans.md", content: OWN_WORDS },
+    });
+    expect(
+      [
+        c.gaps().sort(),
+        c.reports.filter((message) => message.includes("a row of the record is damaged")).length,
+      ],
+      "NOTE_MALFORMED_BESIDE_OTHER_GAPS",
+    ).toEqual([["predates_record", "record_full", "record_malformed"], 1]);
+  });
+
+  // #5612 review F5: the full mark follows the result whose prints found no room.
+  test("a withheld result that overflowed the record takes its full mark back with its prints", async () => {
+    const c = chat("ithaca");
+    await readMail(c, "ithaca");
+    // 999 ids: the letter's thread and 998 more.
+    await c.store.record(
+      "ithaca",
+      { content: true, ids: Array.from({ length: LIMIT - 2 }, (_, at) => idHash(at)), bodies: [] },
+      RECORDED_AT,
+    );
+    expect(c.count("id"), "NOTE_FULL_UNDO_STARTS_AT_999").toBe(LIMIT - 1);
+    // Two new ids: one fits, one does not.
+    const undo = await c.store.record(
+      "ithaca",
+      { content: true, ids: [idHash(LIMIT - 2), idHash(LIMIT - 1)], bodies: [] },
+      RECORDED_AT + 1,
+    );
+    expect([c.count("id"), c.gaps()], "NOTE_FULL_UNDO_OVERFLOWED").toEqual([
+      LIMIT,
+      ["record_full"],
+    ]);
+    await undo();
+    expect([c.count("id"), c.gaps()], "NOTE_FULL_TAKEN_BACK").toEqual([LIMIT - 1, []]);
+    const cards: PermissionRequest[] = [];
+    expect(
+      await c.guard.check(
+        noteTurn("ithaca", {
+          decide: async (request) => {
+            cards.push(request);
+            return ALLOW;
+          },
+        }),
+        {
+          toolUseId: "toolu_own",
+          toolName: "Write",
+          input: { file_path: "notes/plans.md", content: OWN_WORDS },
+        },
+      ),
+      "NOTE_FULL_TAKEN_BACK_WRITES",
+    ).toBeNull();
+    expect(cards, "NOTE_FULL_TAKEN_BACK_NO_CARD").toHaveLength(0);
+  });
+
+  test("a full mark stays while another delivered result's prints found no room: a later overflow keeps it when the first is withheld", async () => {
+    const c = chat("ithaca");
+    await readMail(c, "ithaca");
+    await c.store.record(
+      "ithaca",
+      { content: true, ids: Array.from({ length: LIMIT - 2 }, (_, at) => idHash(at)), bodies: [] },
+      RECORDED_AT,
+    );
+    // Two overflowing results; the first is withheld, the second delivered.
+    const first = await c.store.record(
+      "ithaca",
+      { content: true, ids: [idHash(LIMIT - 2), idHash(LIMIT - 1)], bodies: [] },
+      RECORDED_AT + 1,
+    );
+    await c.store.record(
+      "ithaca",
+      { content: true, ids: [idHash(LIMIT)], bodies: [] },
+      RECORDED_AT + 2,
+    );
+    await first();
+    expect(c.gaps(), "NOTE_FULL_KEPT_FOR_DELIVERED").toEqual(["record_full"]);
+  });
+
+  test("a full mark stays when a later overflow is withheld and the first is delivered", async () => {
+    const e = chat("ogygia");
+    await readMail(e, "ogygia");
+    await e.store.record(
+      "ogygia",
+      { content: true, ids: Array.from({ length: LIMIT - 2 }, (_, at) => idHash(at)), bodies: [] },
+      RECORDED_AT,
+    );
+    await e.store.record(
+      "ogygia",
+      { content: true, ids: [idHash(LIMIT - 2), idHash(LIMIT - 1)], bodies: [] },
+      RECORDED_AT + 1,
+    );
+    const later = await e.store.record(
+      "ogygia",
+      { content: true, ids: [idHash(LIMIT)], bodies: [] },
+      RECORDED_AT + 2,
+    );
+    await later();
+    expect(e.gaps("ogygia"), "NOTE_FULL_KEPT_WHEN_LATER_WITHHELD").toEqual(["record_full"]);
+  });
+
+  test("a full mark stays when the result that filled the record is withheld after a later delivered one overflowed: room again, still full", async () => {
+    const d = chat("pylos");
+    await readMail(d, "pylos");
+    const filler = await d.store.record(
+      "pylos",
+      { content: true, ids: Array.from({ length: LIMIT - 1 }, (_, at) => idHash(at)), bodies: [] },
+      RECORDED_AT,
+    );
+    await d.store.record(
+      "pylos",
+      { content: true, ids: [idHash(LIMIT), idHash(LIMIT + 1)], bodies: [] },
+      RECORDED_AT + 1,
+    );
+    await filler();
+    expect([d.count("id", "pylos") < LIMIT, d.gaps("pylos")], "NOTE_FULL_STAYS_AFTER_ROOM").toEqual(
+      [true, ["record_full"]],
+    );
+  });
+});
+
+// #5612 item 13: a note card is first shown only while an owner's client can show it.
+describe("the note card is withdrawn when the owner's last client has left (#5612)", () => {
+  test("the card carries the withdrawal every host-raised owner card uses: deliverable only while the owner holds the turn and a client of theirs is connected", async () => {
+    let connected = ["odysseus"];
+    let current = true;
+    const cards: PermissionRequest[] = [];
+    const guard = createGoogleNoteGuard({
+      principal: (id) => (id === "odysseus" ? "owner" : "not_owner"),
+      store: {
+        state: () => CHECKED,
+        load: () => ({ ...record(LETTER), malformed: false }),
+        markGap: async () => {},
+      },
+    });
+    const turn: GoogleNoteTurn = {
+      ...noteTurn("ogygia"),
+      isCurrent: () => current,
+      connectedPrincipals: () => connected,
+      requestPermission: async (request) => {
+        cards.push(request);
+        // The owner's last client leaves before the card is shown: the bridge withdraws it at delivery.
+        connected = ["telemachus"];
+        return {
+          behavior: "deny",
+          message: "Nobody who can answer this card is connected, so it was withdrawn.",
+        };
+      },
+    };
+    const answer = await guard.check(turn, {
+      toolUseId: "toolu_raft",
+      toolName: "Write",
+      input: { file_path: "notes/voyage.md", content: LETTER },
+    });
+    const withdrawal = cards[0]?.withdrawal;
+    expect(typeof withdrawal?.deliverable, "NOTE_CARD_HAS_WITHDRAWAL").toBe("function");
+    expect(withdrawal?.signal.aborted, "NOTE_CARD_NOT_WITHDRAWN_BY_ITSELF").toBe(false);
+    expect(withdrawal?.deliverable?.(), "NOTE_CARD_UNDELIVERABLE_WITHOUT_OWNER").toBe(false);
+    connected = ["odysseus"];
+    expect(withdrawal?.deliverable?.(), "NOTE_CARD_DELIVERABLE_WITH_OWNER").toBe(true);
+    current = false;
+    expect(withdrawal?.deliverable?.(), "NOTE_CARD_UNDELIVERABLE_LAPSED").toBe(false);
+    expect(answer ?? "", "NOTE_CARD_WITHDRAWN_SAYS_UNATTENDED").toContain("no screen of theirs");
+    expect(answer ?? "", "NOTE_CARD_WITHDRAWN_GUIDES").toContain(GOOGLE_NOTE_GUIDANCE);
   });
 });

@@ -25,8 +25,9 @@ import { CAPS, META, Field } from "./shared.js";
  *   A write longer than the host's bound shows its start and says how much
  *   is left out.
  * - **An unchecked write** (`check: "unverified"`): the chat's record of the
- *   mail it read is incomplete, so Brain cannot tell whether the write copies
- *   a mail. The card says so, and the owner reads the text instead.
+ *   mail it read is incomplete, or full (#5612), so Brain cannot tell whether
+ *   the write copies a mail. The card says which, and the owner reads the
+ *   text instead.
  * - **Write it once** lets that one write go on exactly as it is; a later
  *   write asks again. **Don't write** writes nothing, and the agent is told
  *   to keep facts, a summary and short quotes instead.
@@ -38,6 +39,9 @@ import { CAPS, META, Field } from "./shared.js";
 
 /** What the card asks about: a copy of a mail, or a write Brain cannot check. */
 export type GoogleNoteCheck = "copy" | "unverified";
+
+/** Why Brain cannot check a write: the chat's record of its mail is incomplete, or full. */
+export type GoogleNoteRecordState = "incomplete" | "full";
 
 /** One field of the write, as the tool names it, and its text. */
 export interface GoogleNotePreviewPart {
@@ -51,6 +55,8 @@ export type GoogleNoteBodyAnswer = "write" | "decline";
 export interface GoogleNoteBodyCardProps {
   /** A copy of a mail from this chat, or a write Brain cannot check. */
   check: GoogleNoteCheck;
+  /** Unchecked only: why Brain cannot check it. Absent reads as incomplete. */
+  record?: GoogleNoteRecordState;
   /** Where the write goes, as the tool names it; null when it names no file. */
   path: string | null;
   /** How many of the write's words repeat the mail; unchecked, how many words it adds. */
@@ -121,6 +127,10 @@ const fieldName: CSSProperties = {
   overflowWrap: "anywhere",
 };
 
+/** Why an unchecked write cannot be checked, when the chat's record is full rather than incomplete. */
+const FULL_WHY =
+  "Brain can't tell whether this write copies a mail: this chat has read more mail than its record can hold. Read the text below before it goes in.";
+
 const wordCount = (words: number) => `${words.toLocaleString("en")} words`;
 
 /**
@@ -176,13 +186,13 @@ function Preview({
 
 /** What the card says before the choices, shared by the pending card and the answered card's details. */
 function Warning(
-  p: Pick<GoogleNoteBodyCardProps, "check" | "path" | "words" | "preview" | "omitted">,
+  p: Pick<GoogleNoteBodyCardProps, "check" | "record" | "path" | "words" | "preview" | "omitted">,
 ) {
   const words = WORDS[p.check];
   return (
     <>
       <p style={body} data-google-note-why="">
-        {words.why}
+        {p.check === "unverified" && p.record === "full" ? FULL_WHY : words.why}
       </p>
       <dl
         style={{
@@ -322,6 +332,7 @@ export function GoogleNoteBodyCard(p: GoogleNoteBodyCardProps) {
               <h3 style={title}>{words.question}</h3>
               <Warning
                 check={p.check}
+                record={p.record}
                 path={p.path}
                 words={p.words}
                 preview={p.preview}
@@ -360,6 +371,7 @@ export function GoogleNoteBodyCard(p: GoogleNoteBodyCardProps) {
       <h3 style={title}>{words.question}</h3>
       <Warning
         check={p.check}
+        record={p.record}
         path={p.path}
         words={p.words}
         preview={p.preview}
