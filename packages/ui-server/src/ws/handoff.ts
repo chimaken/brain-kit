@@ -320,13 +320,12 @@ export async function prepareHandoff(
     const runId = crypto.randomUUID();
     // The summary run is not on a turn's inference relay, so no model provider can be named for the Google results
     // the chat holds (#5547): the host's one check refuses it before its history is read, and records why.
-    if (host.googleHistory) {
-      const refused = await host.googleHistory.admit({ turnId: runId, principalId: connection.authorization.principalId, sessionId: () => msg.sourceSessionId,
-        posture: "interactive", signal: abort.signal, policy: () => null, routing: async () => "recipient_unproven" as const, tainted: () => true,
-        trainingRecipient: () => null }, [msg.sourceSessionId]);
-      if (refused) return answer({ state: "failed", message: "This chat holds Google results, and the summary run's model provider can't be named, so the owner's "
-        + "confirmation that it does not train on their data can't apply to it. Write the handoff summary yourself; this chat is kept unchanged." });
-    }
+    const googleRefused = async () => !!host.googleHistory && !!(await host.googleHistory.admit({ turnId: runId,
+      principalId: connection.authorization.principalId, sessionId: () => msg.sourceSessionId, posture: "interactive", signal: abort.signal,
+      policy: () => null, routing: async () => "recipient_unproven" as const, tainted: () => true, trainingRecipient: () => null }, [msg.sourceSessionId]));
+    const GOOGLE_REFUSED = "This chat holds Google results, and the summary run's model provider can't be named, so the owner's "
+      + "confirmation that it does not train on their data can't apply to it. Write the handoff summary yourself; this chat is kept unchanged.";
+    if (await googleRefused()) return answer({ state: "failed", message: GOOGLE_REFUSED });
     let history: SessionHistoryMessage[];
     try {
       const replayed = await backend.getHistory(msg.sourceSessionId);
@@ -343,6 +342,10 @@ export async function prepareHandoff(
     if (shown.length) return answer({ state: "failed", message: `This chat showed folders that the governance policy reserves for ${shown.join(", ")}, so it can't be summarized on a route that can't be proven to reach the same provider. Write the handoff summary yourself.` });
     const profileId = catalog.getStoredProviderId(msg.sourceSessionId) ?? undefined;
     const billing = await resolveRunBilling(host.registry, backend.id, profileId);
+    // Again, once the transcript is captured and immediately before the run starts (#5547 review F2): a source turn
+    // still running may have received its first Google result while the history was read. Nothing is awaited
+    // between this and the run.
+    if (await googleRefused()) return answer({ state: "failed", message: GOOGLE_REFUSED });
     recorder = host.activity
       ? createTurnRecorder(
           {
@@ -381,8 +384,8 @@ export async function prepareHandoff(
       requestPermission: async () => ({ behavior: "deny", message: "A handoff summary uses no tools." }),
       askUser: async () => { throw new Error("A handoff summary asks no questions."); },
     };
-    // The last await (billing) is behind us: revocation, expiry or a stop
-    // that landed during it must keep the model from starting at all.
+    // The last await (the Google check after billing) is behind us: revocation,
+    // expiry or a stop that landed during it must keep the model from starting at all.
     host.expireAuthorizationContexts();
     if (!connection.authorization.valid) { outcome = "cancelled"; return; }
     if (abort.signal.aborted) { outcome = "cancelled"; return answer({ state: "cancelled" }); }

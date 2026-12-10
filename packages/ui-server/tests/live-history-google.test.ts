@@ -14,7 +14,8 @@
 import { afterEach, expect, test } from "bun:test";
 import type { DialoguePage, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { ConversationHistoryEnvelope, LiveConversationProvider, LiveConversationSession, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { firstGoogleMessage, isGoogleToolCall, readLiveHistory } from "../src/ws/live-history";
+import { firstGoogleMessage, isGoogleToolCall } from "../src/ws/live-history";
+import { readLiveHistory } from "./helpers/live-history";
 import type { WsHost } from "../src/ws/host";
 import { createGeminiConversationProvider } from "../src/voice/gemini-conversation";
 import { createGptLiveConversationProvider } from "../src/voice/gpt-live-conversation";
@@ -232,13 +233,15 @@ for (const engine of ["gpt", "gemini"] as const) for (const confirmed of [false,
  * With `marks`, the chat's marker (#5547): the accounts each chat holds Google data from, as the host boundary wrote them;
  * `confirmed` then answers per account (undefined: the policy's).
  */
-function hosted(providerId: "gpt-live" | "gemini-live", confirmed: { value: boolean }, google?: { marks: Map<string, string[]>; confirmedFor?: (account: string | undefined) => boolean }) {
+function hosted(providerId: "gpt-live" | "gemini-live", confirmed: { value: boolean }, google?: { marks: Map<string, string[]>; confirmedFor?: (account: string | undefined) => boolean;
+  /** Runs when the chat's runtime history is read, and when the host next looks up a session's backend (orientation reads it after the history). */
+  onHistory?: () => void; onBackendLookup?: () => void }) {
   const db = createUiDb(":memory:");
   const live = fakeLiveProvider({ contextualTasks: "supported" });
   const provider = { ...live.provider, id: providerId };
   const turns: { req: StartTurnRequest; sessionId: string; answer: (text: string, google?: boolean) => void }[] = [];
   let native: SessionHistoryMessage[] = [];
-  const backend = makeFakeBackend({ id: "fake", getHistory: async () => native,
+  const backend = makeFakeBackend({ id: "fake", getHistory: async () => { google?.onHistory?.(); return native; },
     startTurn: async req => {
       const sessionId = req.sessionId ?? "voyage";
       req.bridge.emit({ type: "session_info", sessionId, isNew: req.sessionId === undefined });
@@ -248,7 +251,10 @@ function hosted(providerId: "gpt-live" | "gemini-live", confirmed: { value: bool
       req.bridge.emit({ type: "result", sessionId, outcome: "success", durationMs: 1, numTurns: 1, isError: false });
     } });
   const asked: string[] = [];
-  const host = new Host({ registry: createStaticBackendRegistry([backend], backend.id), catalog: createSessionCatalog(() => db), conversationProvider: provider,
+  const registry = createStaticBackendRegistry([backend], backend.id);
+  const lookup = registry.getBackendForSession.bind(registry);
+  registry.getBackendForSession = async id => { google?.onBackendLookup?.(); return lookup(id); };
+  const host = new Host({ registry, catalog: createSessionCatalog(() => db), conversationProvider: provider,
     googleVoiceConfirmed: (id: string, account?: string) => { asked.push(id); return google?.confirmedFor ? google.confirmedFor(account) : confirmed.value; },
     ...(google ? { googleHistory: { accounts: (sessionId: string) => google.marks.get(sessionId) ?? [], admit: async () => null } } : {}) } as ConstructorParameters<typeof Host>[0]);
   cleanups.push(async () => { for (const turn of turns) turn.answer(""); await host.close(); db.close(); });
@@ -364,5 +370,59 @@ for (const providerId of ["gpt-live", "gemini-live"] as const) {
     h.turns[1]!.answer(`Again: ${MAIL}`, true);
     await until(() => c.session.returned.length === 2);
     expect(c.session.returned[1]!.result.facts, "VOICE_CONFIRMED_ACCOUNT_SENT").toBe(`Again: ${MAIL}`);
+  });
+}
+
+/** A chat that is a handoff's destination: its first message is the reviewed summary, which quotes the source's mail. */
+function handoffChat(): SessionHistoryMessage[] {
+  return [
+    msg("user", `Handoff summary: Penelope's mail says ${MAIL}`, { turnId: "t0", source: "handoff" }),
+    msg("assistant", "I have the summary of the earlier chat.", { turnId: "t0" }),
+    msg("user", "Plan the crossing.", { turnId: "t1" }),
+  ];
+}
+/** A host whose chat holds `native` and nothing else: no journal records, no stored voice conversation. */
+function plainSource(native: SessionHistoryMessage[]) {
+  return { historySettled: async () => {}, catalog: { dialogueRead: async () => ({ ...page, records: [] }), dialogueOwnerForId: () => ({ id: "ithaca", generation: 1 }),
+    getStoredBackendId: () => "fake", loadConversation: async () => undefined },
+    registry: { getBackendForSession: async () => ({ getHistory: async () => native }) }, prepareHistory: (_id: string, m: SessionHistoryMessage[]) => m } as unknown as WsHost;
+}
+
+test("a handoff's summary is inherited text: an unconfirmed voice provider gets none of it, and the transcript keeps it (#5547 review F1)", async () => {
+  const native = handoffChat();
+  const out = await readLiveHistory(plainSource(native), "odysseus", { sessionId: "voyage" }, () => true,
+    { confirmed: () => false, marked: () => true } as Parameters<typeof readLiveHistory>[4]);
+  expect(JSON.stringify(out), "VOICE_HANDOFF_SUMMARY_WITHHELD").not.toContain("bronze owl");
+  expect(texts(out), "the owner's own later words stay").toContain("Plan the crossing.");
+  expect(native[0]!.content, "VOICE_HANDOFF_TRANSCRIPT_UNCHANGED").toContain("bronze owl");
+  const confirmed = await readLiveHistory(plainSource(handoffChat()), "odysseus", { sessionId: "voyage" }, () => true,
+    { confirmed: () => true, marked: () => true } as Parameters<typeof readLiveHistory>[4]);
+  expect(JSON.stringify(confirmed), "VOICE_HANDOFF_CONFIRMED_GETS_SUMMARY").toContain("bronze owl");
+});
+
+for (const providerId of ["gpt-live", "gemini-live"] as const) {
+  test(`${providerId}: a confirmation withdrawn after the history is read but before the provider opens withholds that history (#5547 review F5)`, async () => {
+    const marks = new Map<string, string[]>(), accounts = new Set([ACCOUNT]);
+    let historyRead = false, withdrawAfterHistory = false;
+    const h = hosted(providerId, { value: false }, { marks, confirmedFor: account => accounts.has(account ?? ACCOUNT),
+      onHistory: () => { historyRead = true; },
+      // The open's next await after the history: orientation looks the chat's backend up. The owner withdraws here.
+      onBackendLookup: () => { if (withdrawAfterHistory && historyRead) { accounts.delete(ACCOUNT); withdrawAfterHistory = false; } } });
+    const client = await h.connect();
+    const c = await client.open();
+    await client.speak(c, "u1", "Plan the crossing.");
+    await until(() => h.turns.length === 1);
+    h.turns[0]!.answer("The crossing leaves at dawn.");
+    await until(() => c.session.returned.length === 1);
+    marks.set(h.turns[0]!.sessionId, [ACCOUNT]);
+    h.setNative(subagentChat());
+    // Confirmed throughout, the next epoch carries the chat's Google text: the control.
+    const confirmed = await client.open({ conversationId: c.id });
+    expect(JSON.stringify(confirmed.session.options.history), "VOICE_CONFIRMED_OPEN_CARRIES").toContain("bronze owl");
+    // Withdrawn between the history read and the open.
+    historyRead = false; withdrawAfterHistory = true;
+    const next = await client.open({ conversationId: c.id });
+    expect(accounts.has(ACCOUNT), "the withdrawal landed during the open").toBe(false);
+    expect(JSON.stringify(next.session.options.history), `VOICE_WITHDRAWN_BEFORE_OPEN_WITHHELD ${providerId}`).not.toContain("bronze owl");
   });
 }

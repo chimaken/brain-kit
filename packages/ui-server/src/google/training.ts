@@ -100,6 +100,12 @@ export interface GoogleTrainingGate {
    * an interactive turn is asked on the same warning card first. Never throws.
    */
   retained(turn: GoogleToolsTurn, accounts: readonly string[]): Promise<GoogleError | null>;
+  /**
+   * The same decision, synchronously and without asking (#5547 review F4): whether the turn's recipient, as it
+   * stands now, holds a confirmation for every one of `accounts`. Read at the last boundary before a request is
+   * dispatched, so a confirmation withdrawn after `retained` admitted it stops the request. Never throws.
+   */
+  holds(turn: GoogleToolsTurn, accounts: readonly string[]): GoogleError | null;
 }
 
 /** The recipient a call is admitted for, with the generation it was named under. */
@@ -268,6 +274,32 @@ export function createGoogleTrainingGate(options: {
     return stale ? RECIPIENT_CHANGED : RECORD_UNAVAILABLE;
   }
 
+  /** Every account as a confirmation can name it, or the refusal for one that no confirmation can name. */
+  const addressesOf = (accounts: readonly string[]): string[] | GoogleError => {
+    const addresses = new Set<string>();
+    for (const account of [...new Set(accounts)].sort()) {
+      const mailbox = parseGoogleMailbox(account);
+      if (!mailbox.ok) return UNRECORDED_ACCOUNT;
+      addresses.add(mailbox.mailbox.address);
+    }
+    return [...addresses];
+  };
+  /**
+   * Whether the admitted recipient still stands and holds a confirmation for every address now (#5547 review F4):
+   * read after every warning wait, since a confirmation that passed before a later account's card may have been
+   * withdrawn while that card waited.
+   */
+  const standing = (turn: GoogleToolsTurn, admitted: Admitted, addresses: readonly string[]): GoogleError | null => {
+    if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
+    try {
+      for (const address of addresses) if (options.store.find(options.brainId, admitted.recipient, address) === null) return unconfirmed(admitted.recipient);
+    } catch (error) {
+      report(`Google training confirmations could not be read (${failure(error)}); the request was refused.`);
+      return RECORD_UNAVAILABLE;
+    }
+    return null;
+  };
+
   /** Decides one recipient and account after the earlier decision for the same pair, so one card serves both. */
   async function queued(turn: GoogleToolsTurn, admitted: Admitted, address: string, toolName: () => string): Promise<GoogleError | null> {
     const key = JSON.stringify([admitted.key, address]);
@@ -298,19 +330,26 @@ export function createGoogleTrainingGate(options: {
         const admitted = recipientOf(turn);
         if (!admitted) return unclassified(turn) ? RECIPIENT_UNCLASSIFIED : RECIPIENT_UNKNOWN;
         // Every account must be one a confirmation can name before any is asked about.
-        const addresses: string[] = [];
-        for (const account of held) {
-          const mailbox = parseGoogleMailbox(account);
-          if (!mailbox.ok) return UNRECORDED_ACCOUNT;
-          addresses.push(mailbox.mailbox.address);
-        }
-        // One account at a time, each as a call for it would be decided: confirmed, or asked, or refused. Each decision
-        // checks that the recipient still stands, after its card too, and nothing is awaited after the last.
-        for (const address of [...new Set(addresses)]) {
+        const addresses = addressesOf(held);
+        if (!Array.isArray(addresses)) return addresses;
+        // One account at a time, each as a call for it would be decided: confirmed, or asked, or refused.
+        for (const address of addresses) {
           const error = await queued(turn, admitted, address, () => RETAINED_HISTORY_TOOL);
           if (error) return error;
         }
-        return null;
+        // After every wait, the whole set again (#5547 review F4): an account confirmed before a later account's card
+        // may have been withdrawn while it waited. Nothing is awaited between this and the answer.
+        return standing(turn, admitted, addresses);
+      } catch { return RECORD_UNAVAILABLE; }
+    },
+
+    holds(turn, accounts) {
+      try {
+        if (accounts.length === 0) return null;
+        const admitted = recipientOf(turn);
+        if (!admitted) return unclassified(turn) ? RECIPIENT_UNCLASSIFIED : RECIPIENT_UNKNOWN;
+        const addresses = addressesOf(accounts);
+        return Array.isArray(addresses) ? standing(turn, admitted, addresses) : addresses;
       } catch { return RECORD_UNAVAILABLE; }
     },
   };
@@ -329,6 +368,11 @@ export interface GoogleHistoryAdmission {
    * `retained_google_data`. An unreadable marker refuses. Never throws.
    */
   admit(turn: GoogleToolsTurn, sessions: readonly string[]): Promise<GoogleError | null>;
+  /**
+   * The same check, synchronously and without asking (#5547 review F4), at the last boundary before a request
+   * leaves: the marks and confirmations as they are now. A refusal is audited as `admit`'s is. Never throws.
+   */
+  holds(turn: GoogleToolsTurn, sessions: readonly string[]): GoogleError | null;
 }
 
 /** The marker could not be read, so which accounts' results the chat holds is unknown (#5547). */
@@ -336,13 +380,23 @@ const MARKER_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "training
   message: "The host could not read which Google accounts' results this chat holds, so nothing was sent to the model provider. The next request checks again." };
 
 export function createGoogleHistoryAdmission(options: {
-  gate: Pick<GoogleTrainingGate, "retained">;
+  gate: Pick<GoogleTrainingGate, "retained" | "holds">;
   accounts(sessionId: string): readonly string[];
   /** Records the refusal's audit line; a failure is reported and changes nothing. */
   audit?: (scope: { turnId: string | null; sessionId: string | null; actor: "interactive" | "voice" }, event: GoogleCallAudit) => Promise<void> | void;
   report?: (message: string) => void;
 }): GoogleHistoryAdmission {
   const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
+  /** Reports and audits one refusal; the audit's own failure is reported and changes nothing. */
+  async function refused(turn: GoogleToolsTurn, sessions: readonly string[], refusal: GoogleError): Promise<void> {
+    report(`A model request carrying Google results this chat holds was refused (${refusal.reason ?? refusal.code}).`);
+    try {
+      let actor: "interactive" | "voice" = "interactive";
+      try { actor = turn.posture === "voice" ? "voice" : "interactive"; } catch { /* Unknown is interactive. */ }
+      await options.audit?.({ turnId: turn.turnId, sessionId: sessions[0] ?? null, actor }, { callId: randomUUID(), tool: RETAINED_HISTORY_TOOL,
+        operation: null, view: null, outcome: "refused", code: refusal.code, reason: refusal.reason, cause: "retained_google_data" });
+    } catch (error) { report(`A refused model request's Google audit line was not recorded (${failureName(error)}).`); }
+  }
   return {
     accounts: sessionId => options.accounts(sessionId),
     async admit(turn, sessions) {
@@ -351,14 +405,17 @@ export function createGoogleHistoryAdmission(options: {
         const accounts = sessions.flatMap(sessionId => options.accounts(sessionId));
         refusal = accounts.length === 0 ? null : await options.gate.retained(turn, accounts);
       } catch { refusal = MARKER_UNAVAILABLE; }
-      if (!refusal) return null;
-      report(`A model request carrying Google results this chat holds was refused (${refusal.reason ?? refusal.code}).`);
+      if (refusal) await refused(turn, sessions, refusal);
+      return refusal;
+    },
+    holds(turn, sessions) {
+      let refusal: GoogleError | null;
       try {
-        let actor: "interactive" | "voice" = "interactive";
-        try { actor = turn.posture === "voice" ? "voice" : "interactive"; } catch { /* Unknown is interactive. */ }
-        await options.audit?.({ turnId: turn.turnId, sessionId: sessions[0] ?? null, actor }, { callId: randomUUID(), tool: RETAINED_HISTORY_TOOL,
-          operation: null, view: null, outcome: "refused", code: refusal.code, reason: refusal.reason, cause: "retained_google_data" });
-      } catch (error) { report(`A refused model request's Google audit line was not recorded (${failureName(error)}).`); }
+        const accounts = sessions.flatMap(sessionId => options.accounts(sessionId));
+        refusal = accounts.length === 0 ? null : options.gate.holds(turn, accounts);
+      } catch { refusal = MARKER_UNAVAILABLE; }
+      // The request is refused now; its record follows.
+      if (refusal) void refused(turn, sessions, refusal);
       return refusal;
     },
   };

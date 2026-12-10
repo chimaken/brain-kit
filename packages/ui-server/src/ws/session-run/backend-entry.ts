@@ -13,7 +13,8 @@ import { BudgetExceeded, BudgetUnavailable, inferenceBudgetContext, inferenceBud
 import { createSafetyCollector } from "../../governance/safety-collector.js";
 import { sessionTaint } from "../../governance/session-taint.js";
 import { withChatFiles } from "../../attachments/context.js";
-import { googleTurnOf, makeBridge, settleTurnIndex, hasPendingTurnIndex } from "../bridge.js";
+import { googleTurnOf, makeBridge, settleTurnIndex, hasPendingTurnIndex, setGoogleInferenceGate } from "../bridge.js";
+import type { GoogleInferenceGate } from "../bridge-capabilities/context.js";
 import { withLocalContext } from "../local-exchanges.js";
 import { acceptRequest } from "../recovery.js";
 import type { WsHost } from "../host.js";
@@ -270,6 +271,7 @@ export async function prepareRelayedEgress(run: TurnRun, bridge: BackendBridge, 
     throw new Error("This turn's provider folders were admitted for a recipient its inference relay cannot enforce; retry the turn.");
   if (!governedHold || !relayed) return refuseUnrelayedGoogleHistory(run, bridge);
   const governance = host.activity?.governance, governanceWrites = host.activity?.governanceWrites;
+  const inferenceGate = host.googleHistory ? googleHistoryGate(run, bridge, host.googleHistory) : undefined;
   // The turn every relayed attempt and judge call is metered on, fixed now: a late report never lands on a later turn.
   const relayTurnId = turn.turnId;
   const observeAttempt = (attempt: ProviderRelayReceipt) => {
@@ -319,13 +321,15 @@ export async function prepareRelayedEgress(run: TurnRun, bridge: BackendBridge, 
     ...(extractionJudge ? { extractionJudge } : {}),
     // Before each model request (#5547): the Google results the chat already holds reach the turn's recipient only
     // under a confirmation for each account, asked for on screen first; the request is refused otherwise.
-    ...(host.googleHistory ? { inferenceAdmission: googleHistoryAdmission(run, bridge, host.googleHistory) } : {}),
+    ...(inferenceGate ? { inferenceAdmission: inferenceGate } : {}),
   });
   // The worker reaches the network only through this proxy, which taints on
   // its first admitted connection: shell commands no longer pass through the
   // command classifier (#3429).
   recorder?.setEgressProxied();
   const egress = held.turnEgress, hold = governedHold;
+  // The same check binds every relay this turn lends its model to (#5547 review F3): pi's web search included.
+  if (inferenceGate) setGoogleInferenceGate(bridge, inferenceGate);
   const safety = bridge.admissionSafety, signal = abortController.signal;
   const recorderCurrent = () => !signal.aborted && (!governanceWrites || governanceWrites.recordingAvailable(turn.turnId, turn.sessionId ?? null));
   const recordingMessage = "Input recording is unavailable; the turn was stopped.";
@@ -386,12 +390,16 @@ export async function prepareRelayedEgress(run: TurnRun, bridge: BackendBridge, 
   if (customKeys.length) writeFileSync(join(egress.dir, PROVIDER_RELAY_KEYS_NAME), `${customKeys.join("\n")}\n`, { mode: 0o640 });
 }
 
-/** The relay's per-request check (#5547): the chats' markers read and decided again for each model request. */
-function googleHistoryAdmission(run: TurnRun, bridge: BackendBridge, history: NonNullable<TurnRun["host"]["googleHistory"]>) {
+/**
+ * The relay's per-request check (#5547): the chats' markers read and decided again for each model request, and
+ * again, synchronously, at its dispatch (#5547 review F4).
+ */
+function googleHistoryGate(run: TurnRun, bridge: BackendBridge, history: NonNullable<TurnRun["host"]["googleHistory"]>): GoogleInferenceGate {
   const turn = historyTurn(run, bridge);
-  return async (): Promise<string | null> => {
-    const refusal = await history.admit(turn, historySessions(run));
-    return refusal ? refusal.reason ?? refusal.code : null;
+  const reason = (refusal: { code: string; reason: string | null } | null) => refusal ? refusal.reason ?? refusal.code : null;
+  return {
+    admit: async () => reason(await history.admit(turn, historySessions(run))),
+    holds: () => reason(history.holds(turn, historySessions(run))),
   };
 }
 

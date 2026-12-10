@@ -77,4 +77,4 @@ export const seedGoogleToken = (home: string) => writeGoogleTokenFile(home, {
  * it. The gate itself is proven in `google-training.test.ts`.
  */
 export const TRAINING_CONFIRMED: import("../../src/google/training.js").GoogleTrainingGate = { admit: async () => ({ ok: true, recheck: () => null }),
-  retained: async () => null };
+  retained: async () => null, holds: () => null };

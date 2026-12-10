@@ -1,5 +1,5 @@
 import { withinStorageBudget } from "../db/settlement.js";
-import { isGoogleToolCall, readLiveHistory } from "./live-history.js";
+import { isGoogleToolCall, projectLiveHistoryFor, readLiveHistorySource } from "./live-history.js";
 import { readConversationOrientation } from "../voice/conversation-orientation.js";
 import { ChatRetiredError } from "./chat-lifecycle.js";
 import { requireKnownSession } from "./session-recovery.js";
@@ -483,12 +483,12 @@ export class ConversationHost {
       await withinStorageBudget(Promise.resolve(this.host.catalog.saveConversationEpoch?.({ id: conversation.id, principalId, epoch: epoch.number,
         ...(conversation.sessionId ? { sessionId: conversation.sessionId } : {}), ...(conversation.agentProviderId ? { agentProviderId: conversation.agentProviderId } : {}) })), "Conversation epoch persistence");
       if (epoch.closed || connection.closed || !connection.authorization.valid) return;
-      // The marker is read as the history is assembled (#5547), not once at the start.
+      // The marker and the confirmations are read where the history is projected (#5547), not once at the start.
       const google = { held: (found: boolean) => { if (found) conversation.googleHeld = true; },
         marked: () => { const accounts = this.googleAccounts(conversation); return accounts === null || accounts.length > 0; },
         confirmed: () => { const accounts = this.googleAccounts(conversation); return accounts !== null && this.googleConfirmed(provider, accounts); } };
-      const history = await withinStorageBudget(readLiveHistory(this.host, principalId,
-        conversation.sessionId ? { sessionId: conversation.sessionId } : { ownerId: conversation.historyOwnerId }, authorized, google), "Live history");
+      const historySource = await withinStorageBudget(readLiveHistorySource(this.host, principalId,
+        conversation.sessionId ? { sessionId: conversation.sessionId } : { ownerId: conversation.historyOwnerId }, authorized), "Live history");
       if (!authorized()) return;
       const orientation = await withinStorageBudget(readConversationOrientation(this.host, conversation, authorized), "Live orientation");
       if (!authorized()) return;
@@ -503,6 +503,9 @@ export class ConversationHost {
         this.refuse(ws,"CONVERSATION_DISCLOSURE","The voice service changed. Review its disclosure and select Start. Nothing was sent to the voice service.",msg.requestId); return;
       }
       const frozen = conversation.persona;
+      // The final send boundary (#5547 review F5): the history is projected for Google now, after every await, so a
+      // mark or a withdrawal that landed while orientation was read withholds it; nothing is awaited before the open.
+      const history = historySource && projectLiveHistoryFor(historySource, google);
       // A task's result in a chat that holds Google results may quote them (#5127): withheld from an unconfirmed provider.
       const withholdResults = this.googleWithheld(conversation, provider);
       session = await provider.open(scope, {

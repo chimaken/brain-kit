@@ -1995,16 +1995,26 @@ reaches Google:
    that never asks, has the request refused (`training_declined`,
    `training_unconfirmed`, `training_recipient_unknown`,
    `training_record_unavailable`), so the model receives nothing.
+   The check runs again, synchronously and without asking, at the request's
+   dispatch, and after every warning it waited on it reads every account
+   again, so a confirmation withdrawn while a later account's warning waited,
+   or after the request was admitted, stops the request (#5547 review F4).
+   The turn's model lent to pi's web search (#3688) passes the same check,
+   bound to that turn and chat, for each request it sends (review F3).
    A turn no relay carries cannot name its recipient, so in a chat that holds
    Google results it is refused before it starts. A handoff's summary run is
-   on no relay either: a source that holds Google results is not summarized.
+   on no relay either: a source that holds Google results is not summarized,
+   checked before its history is read and again after, immediately before
+   the run (review F2).
    A mark with an account the host did not record is covered by no
    confirmation, and marks that cannot be read refuse
    `training_record_unavailable`. Nothing earlier in the provider history
    changes: the check admits or refuses a request, it never rewrites one. A
    voice provider receives none of a marked chat's Google text unless it is
-   confirmed for every account the marks name, read as the history is
-   assembled and before every send ([wire](wire.md#google-training-warning-additive-5127)).
+   confirmed for every account the marks name, read where the history is
+   projected, at the last step before the provider opens (review F5), and
+   before every send; a handoff's summary is inherited text and is withheld
+   with it (review F1) ([wire](wire.md#google-training-warning-additive-5127)).
 5. A call refused at one of these steps sends Google nothing, returns no
    text and taints nothing. A refusal after the read (a hidden target, an
    answer the transport does not read, an unrecorded taint, a recipient that

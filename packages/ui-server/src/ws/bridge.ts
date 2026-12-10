@@ -5,7 +5,7 @@ import { readsIndex, type IndexBatch } from "../brain/index-batch.js";
 import { staleReadRefusal } from "../brain/turn-data-tree.js";
 import type { RunningTurn } from "./turns.js";
 import type { WsHost } from "./host.js";
-import { createBridgeContext, type BridgeContext, type MakeBridgeOptions } from "./bridge-capabilities/context.js";
+import { createBridgeContext, type BridgeContext, type GoogleInferenceGate, type MakeBridgeOptions } from "./bridge-capabilities/context.js";
 import { createEmission, createTurnTranscript, type TurnTranscript } from "./bridge-capabilities/emission.js";
 import { createActivity, guardMaskedRecords, openInbox } from "./bridge-capabilities/activity.js";
 import { createPermissions } from "./bridge-capabilities/permissions.js";
@@ -38,6 +38,9 @@ const googleTurns = new WeakMap<BackendBridge, (sourceToolUseId?: string) => Goo
  * Absent for a backend without the host Google tools.
  */
 export function googleTurnOf(bridge: BackendBridge): ((sourceToolUseId?: string) => GoogleToolsTurn) | undefined { return googleTurns.get(bridge); }
+/** Each turn's inference gate, set once its relay is prepared; every relay the turn lends its model to uses it (#5547 review F3). */
+const googleInferenceGates = new WeakMap<BackendBridge, GoogleInferenceGate>();
+export function setGoogleInferenceGate(bridge: BackendBridge, gate: GoogleInferenceGate): void { googleInferenceGates.set(bridge, gate); }
 
 /**
  * At turn end: flush the index updates this turn's applications queued.
@@ -98,7 +101,7 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
   if (host.referenceTools) bridge.referenceAccess = call => host.referenceTools!.call(ctx.turnId, ctx.principalId, call, ctx.signal);
   applyExternalServices(ctx, bridge, transcript, options.governance, options.trainingRecipient);
   Object.assign(bridge, createAttachmentRead(ctx, transcript));
-  Object.assign(bridge, createWebAccess(ctx, transcript, options.governance, options.providerMasks));
+  Object.assign(bridge, createWebAccess(ctx, transcript, options.governance, options.providerMasks, () => googleInferenceGates.get(bridge)));
   guardMaskedRecords(ctx, bridge);
   if (ctx.backendId === "claude" || ctx.backendId === "pi") applyLiveAuthority(ctx, bridge);
   if (host.activity?.governanceDb) {

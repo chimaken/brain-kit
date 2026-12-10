@@ -25,7 +25,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { BillingMode, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
+import type { BillingMode, ServerMessage, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { BackendBridge, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import * as sdk from "@schlessera/brain-ui-sdk/server";
 import { googleTrainingRecipientKey, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
@@ -66,10 +66,13 @@ const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((
 
 /** The turn egress as the inference relay uses it: one operation per model request, admitted before it is forwarded. */
 interface RelayEgress {
-  inference(method: string, target: URL, signal: AbortSignal): { admit(): Promise<boolean>; reason(): string | undefined; finish(outcome: string, reason?: string): void };
+  inference(method: string, target: URL, signal: AbortSignal): { admit(): Promise<boolean>; reason(): string | undefined; finish(outcome: string, reason?: string): void;
+    dispatch(send: () => void): { ok: boolean } };
 }
 /** What one model request found: whether the host admitted it, its refusal reason, and the training warnings raised before and after. */
-interface Inference { turn: number; admitted: boolean | null; reason: string | null; warningsBefore: number; warningsAfter: number }
+interface Inference { turn: number; admitted: boolean | null; reason: string | null; warningsBefore: number; warningsAfter: number;
+  /** With `withdrawBeforeDispatch`: whether the request was dispatched after its admission. */
+  dispatched?: boolean }
 interface Warning { recipient: GoogleTrainingModelRecipient; account: string; toolName: string }
 interface Control { disconnect(): void }
 interface TurnSpec {
@@ -81,6 +84,8 @@ interface TurnSpec {
   retry?: boolean;
   /** The turn fails, as a provider error would end it, so the owner may retry it. */
   fail?: boolean;
+  /** Once the model request is admitted, the owner withdraws every confirmation before it is dispatched. */
+  withdrawBeforeDispatch?: boolean;
   /** What the turn's relay reports instead of the backend's own recipient. */
   recipient?: GoogleTrainingModelRecipient;
   /** Runs before the turn's model request. */
@@ -107,7 +112,9 @@ function googleHome(): string {
  * asks the egress to admit one model request, and optionally searches Gmail. The owner answers every training warning
  * with `answer`.
  */
-async function hosted(options: { turns: TurnSpec[]; answer?: "proceed" | "decline" | ((turn: number) => "proceed" | "decline"); confirmed?: { recipient: GoogleTrainingModelRecipient; account?: string }[];
+async function hosted(options: { turns: TurnSpec[]; answer?: "proceed" | "decline" | ((turn: number) => "proceed" | "decline");
+  /** Runs once, when the handoff summary run reads the source chat's history. */
+  onSummaryHistory?: (app: Awaited<ReturnType<typeof createApp>>) => void; confirmed?: { recipient: GoogleTrainingModelRecipient; account?: string }[];
   between?: (index: number, app: Awaited<ReturnType<typeof createApp>>) => void; prepare?: boolean }) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-retained-"))), brain = resolve(root, "brain");
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -126,10 +133,13 @@ async function hosted(options: { turns: TurnSpec[]; answer?: "proceed" | "declin
   let index = 0, finished = false, scriptError: unknown, sequence = 0;
   let control: Control | undefined;
   // What the source chat's runtime replays: something to summarize, so only the host's check can keep the summary run from starting.
-  const histories = { [SESSION]: [
+  let currentApp: Awaited<ReturnType<typeof createApp>> | undefined, summaryHistoryHook: (() => void) | undefined;
+  const histories: Record<string, SessionHistoryMessage[]> = { [SESSION]: [
     { role: "user" as const, content: "What did Penelope write about the suitors?", toolCalls: [], source: "typed" as const },
     { role: "assistant" as const, content: "She wrote that the suitors leave at the bronze owl signal.", toolCalls: [] }] };
-  const backend = (id: Backend) => makeFakeBackend({ id, capabilities: { autonomous: true }, histories, startTurn: async (request: StartTurnRequest) => {
+  const backend = (id: Backend) => makeFakeBackend({ id, capabilities: { autonomous: true },
+    getHistory: async sessionId => { const hook = summaryHistoryHook; summaryHistoryHook = undefined; hook?.(); return histories[sessionId] ?? []; },
+    startTurn: async (request: StartTurnRequest) => {
     const { bridge } = request;
     if (request.autonomous) {
       // A handoff's summary run: never on a relay.
@@ -152,8 +162,17 @@ async function hosted(options: { turns: TurnSpec[]; answer?: "proceed" | "declin
       const before = warnings.length;
       const operation = egress?.inference("POST", new URL(`${recipient.origin}/v1/messages`), request.signal ?? new AbortController().signal);
       const admitted = operation ? await operation.admit() : null;
-      inferences.push({ turn: index, admitted, reason: operation?.reason() ?? null, warningsBefore: before, warningsAfter: warnings.length });
-      try { operation?.finish(admitted ? "completed" : "denied"); } catch { /* Already finished by its refusal. */ }
+      let dispatched: boolean | undefined;
+      if (admitted && spec.withdrawBeforeDispatch) {
+        // As the relay goes on to dispatch: the owner withdraws first, and the dispatch is the last boundary.
+        currentApp!.db.query("DELETE FROM google_training_confirmations").run();
+        let sent = false;
+        const decision = operation!.dispatch(() => { sent = true; });
+        dispatched = decision.ok && sent;
+      }
+      inferences.push({ turn: index, admitted, reason: operation?.reason() ?? null, warningsBefore: before, warningsAfter: warnings.length,
+        ...(dispatched !== undefined ? { dispatched } : {}) });
+      try { operation?.finish(admitted && dispatched !== false ? "completed" : "denied"); } catch { /* Already finished by its refusal. */ }
       refused = admitted === false;
     };
     if (!spec.handoff) named();
@@ -191,6 +210,7 @@ async function hosted(options: { turns: TurnSpec[]; answer?: "proceed" | "declin
     COOKIE_SECRET: "odysseus-retained-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
     registry: createStaticBackendRegistry([claude, pi], "claude"), observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch },
     googleMcpFetch: fake.fetch } as Parameters<typeof createApp>[0]);
+  currentApp = app;
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
     for (const [n, confirmed] of (options.confirmed ?? []).entries()) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
@@ -226,6 +246,7 @@ async function hosted(options: { turns: TurnSpec[]; answer?: "proceed" | "declin
       options.between?.(n, app);
     }
     if (options.prepare) {
+      if (options.onSummaryHistory) summaryHistoryHook = () => options.onSummaryHistory!(app);
       handlers.onMessage({ data: JSON.stringify({ type: "handoff_prepare", handoffId: "h-ithaca-prepare-0001", sourceSessionId: SESSION, turns: 1 }) } as MessageEvent, ws);
       await until(() => drafts.length > 0, () => sent.slice(-5), 45_000);
     }
@@ -325,6 +346,23 @@ test("a chat holding Google results is not summarized for a handoff: the summary
   expect(outcome.audits.filter(line => line.tool === "google_retained_history").map(line => [line.sessionId, line.reason, line.cause]), "RETAINED_SUMMARY_AUDITED")
     .toEqual([[SESSION, "training_recipient_unknown", "retained_google_data"]]);
 }, 60_000);
+
+test("a source chat that receives its first Google result while its history is read is not summarized (#5547 review F2)", async () => {
+  // The source holds nothing when the summary is asked for; its running turn's first Gmail result lands while the history is read.
+  const outcome = await hosted({ prepare: true, turns: [{ backend: "pi" }],
+    onSummaryHistory: app => { app.db.query("INSERT INTO google_chat_markers (session_id, account, marked_at) VALUES (?, ?, ?)").run(SESSION, ACCOUNT, Date.now()); } });
+  expect(outcome.summaries, "RETAINED_SUMMARY_RECHECKED_AFTER_HISTORY").toEqual([]);
+  expect(outcome.drafts, "RETAINED_SUMMARY_LATE_MARK_REFUSED").toEqual([expect.objectContaining({ state: "failed", message: expect.stringContaining("holds Google results") })]);
+}, 60_000);
+
+for (const backend of ["claude", "pi"] as const) {
+  test(`${backend}: a confirmation withdrawn after a model request was admitted stops it at dispatch (#5547 review F4)`, async () => {
+    const outcome = await hosted({ confirmed: [{ recipient: RECIPIENTS[backend] }],
+      turns: [{ backend, search: {} }, { backend, resume: true, withdrawBeforeDispatch: true }] });
+    expect(outcome.inferences[1], "the request was admitted while the confirmation stood").toMatchObject({ admitted: true, warningsAfter: 0 });
+    expect(outcome.inferences[1]!.dispatched, `RETAINED_HOLDS_THROUGH_DISPATCH ${backend}`).toBe(false);
+  }, 90_000);
+}
 
 // ------------------------------------------------------- a turn no relay carries
 

@@ -272,12 +272,18 @@ export async function prepareTurnEgress(options: {
    */
   extractionJudge?: ExtractionJudge;
   /**
-   * Asked before each inference request the turn's relay would send, ahead of
-   * every other admission step (#5547): a reason refuses that request, which
-   * sends nothing and is answered as refused; null lets it go on. It may wait,
-   * for an owner's card. A throw refuses.
+   * The turn's own check for each inference request its relay would send
+   * (#5547). `admit` is asked ahead of every other admission step, each time
+   * the relay admits the request, and may wait for an owner's card; `holds`
+   * is asked synchronously at the dispatch boundary, so what `admit` allowed
+   * still stands when the request leaves (#5547 review F4). A reason refuses
+   * that request, which sends nothing and is answered as refused; null lets
+   * it go on. A throw refuses.
    */
-  inferenceAdmission?(signal: AbortSignal): Promise<string | null>;
+  inferenceAdmission?: {
+    admit(signal: AbortSignal): Promise<string | null>;
+    holds(): string | null;
+  };
 }) {
   const calls = createOutwardCalls();
   let recordingFailure: Error | undefined;
@@ -1464,7 +1470,7 @@ export async function prepareTurnEgress(options: {
         if (operation.signal.aborted) return false;
         let refusal: string | null;
         try {
-          refusal = await inferenceAdmission(operation.signal);
+          refusal = await inferenceAdmission.admit(operation.signal);
         } catch {
           refusal = "inference_admission_unavailable";
         }
@@ -1474,6 +1480,21 @@ export async function prepareTurnEgress(options: {
           return false;
         }
         return settled.admit();
+      },
+      // The last boundary before the request leaves, with nothing awaited after it (#5547 review F4): a
+      // confirmation withdrawn since the admission above stops the request here.
+      dispatch(send: () => void) {
+        let refusal: string | null;
+        try {
+          refusal = inferenceAdmission.holds();
+        } catch {
+          refusal = "inference_admission_unavailable";
+        }
+        if (refusal !== null) {
+          operation.finish("denied", refusal);
+          return { ok: false as const, reason: "policy_denied" as const };
+        }
+        return settled.dispatch(send);
       },
     };
   };

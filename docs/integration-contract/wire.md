@@ -4292,7 +4292,11 @@ carries no task results. A chat whose marks name a Google account (#5547)
 holds Google results wherever its transcript shows them, a subagent's read
 included, so its history omits every assistant message from the start, and
 the provider must be confirmed for every account the marks name; the marks
-are read as the history is assembled and again before every send. Once the
+and the confirmations are read where the history is projected, at the last
+step before the provider opens (#5547 review F5), and again before every
+send. A handoff's summary message is inherited text that may quote the
+source's results, so it is withheld the same way (review F1); the saved
+transcript is unchanged. Once the
 conversation knows the chat holds Google results (its history did when an
 epoch opened, one of its tasks called a Google tool, or the chat's marks name
 an account, as after a typed turn's read while the session is open), every

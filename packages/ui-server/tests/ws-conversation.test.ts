@@ -1843,7 +1843,7 @@ test("connection teardown during canonical startup read fences a stale snapshot 
 });
 
 test("contextual task wrapper cannot become typed dialogue when its source write failed", async () => {
-  const { readLiveHistory } = await import("../src/ws/live-history");
+  const { readLiveHistory } = await import("./helpers/live-history");
   const s=setup({capabilities:{contextualTasks:"supported"}}),client=await s.connect();
   const c=await client.open({contextualTasks:true});
   s.db.exec("CREATE TRIGGER fail_contextual_source BEFORE INSERT ON message_sources WHEN NEW.source='voice-context' BEGIN SELECT RAISE(FAIL,'fictional source write unavailable'); END;");
@@ -1929,7 +1929,7 @@ for (const durable of [true,false]) test(`hello, accepted disclosure and opened 
 });
 
 for(const pending of ["running","failed"] as const)test(`real typed ${pending} native tail remains grouped with honest unknown cross-stream recency`,async()=>{
- const {readLiveHistory}=await import("../src/ws/live-history");
+ const {readLiveHistory}=await import("./helpers/live-history");
  const {boundHistory}=await import("../src/voice/session-history");
  const s=setup(),client=await s.connect();
  client.send({type:"chat_message",text:"First typed question."});await until(()=>s.turns.length===1);
@@ -1974,7 +1974,7 @@ test("manual-only Start discloses the known attenuation of the offered contextua
 });
 
 for(const outcome of ["failed","empty-completed"] as const)test(`unsourced contextual ${outcome} carrier becomes a partial gap before a later typed exchange`,async()=>{
- const {readLiveHistory}=await import("../src/ws/live-history");
+ const {readLiveHistory}=await import("./helpers/live-history");
  const s=setup({capabilities:{contextualTasks:"supported"}}),client=await s.connect(),c=await client.open({contextualTasks:true});
  s.db.exec("CREATE TRIGGER fail_contextual_source BEFORE INSERT ON message_sources WHEN NEW.source='voice-context' BEGIN SELECT RAISE(FAIL,'fictional source write unavailable'); END;");
  await client.capture(c);c.session.emit({kind:"unassigned_input_fragment",sequence:0,text:"Research the departure signal.",timing:{kind:"unavailable"}});c.session.emit({kind:"work_requested",handle:"unwitnessed-research"});
@@ -1999,7 +1999,7 @@ for(const outcome of ["failed","empty-completed"] as const)test(`unsourced conte
 });
 
 test("carrier classification survives bounded journal page eviction",async()=>{
- const {readLiveHistory}=await import("../src/ws/live-history");
+ const {readLiveHistory}=await import("./helpers/live-history");
  const s=setup({capabilities:{contextualTasks:"supported"}}),client=await s.connect(),c=await client.open({contextualTasks:true});
  s.db.exec("CREATE TRIGGER fail_contextual_source BEFORE INSERT ON message_sources WHEN NEW.source='voice-context' BEGIN SELECT RAISE(FAIL,'fictional source write unavailable'); END;");
  await client.capture(c);c.session.emit({kind:"unassigned_input_fragment",sequence:0,text:"Research the departure signal.",timing:{kind:"unavailable"}});c.session.emit({kind:"work_requested",handle:"unwitnessed-research"});
