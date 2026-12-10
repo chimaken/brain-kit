@@ -268,7 +268,26 @@
   /* A storage tool's running stripe holds still (#4545); "Working…" beside it
    * carries the state. Two classes, because the stripe is declared below. */
   .bk-tool-row .bk-tool-stripe { animation: none; }
+
+  /* The app's Tailwind transitions (`transition-colors` on a tool step's row,
+   * `transition-opacity` on a copy reveal, `transition-transform` on a
+   * disclosure chevron) change in one frame (#5800). Each utility reads its
+   * length from one theme variable unless a `duration-*` utility sets its
+   * own, so ONE RULE zeroes that variable, as `breathe` above is one
+   * redefined keyframe: it reaches every call site, present and future,
+   * without `!important` and without naming a utility. A zero length starts
+   * no transition at all, and the colours still change on hover and focus.
+   * Unlayered, so it outranks Tailwind's own declaration in its theme layer.
+   * The kit's own transitions are declared per rule and stilled above;
+   * `.bk-tip`'s 150ms hide delay is not motion and stays. `[data-motion="reduce"]`
+   * repeats this for stories, after this block. */
+  :root { --default-transition-duration: 0s; }
 }
+
+/* Reduced motion from `data-motion="reduce"` for the app's Tailwind
+ * transitions; the media query's half is in the block above. The variable
+ * inherits, so the subtree under the attribute takes it. */
+[data-motion="reduce"] { --default-transition-duration: 0s; }
 
 /* ── Interaction states ────────────────────────────────────────────────────
  *

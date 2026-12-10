@@ -436,7 +436,10 @@ describe("reserved identifiers only", () => {
     // scopes a grant holds (`GOOGLE_GMAIL_WRITE_SCOPE`,
     // `packages/common/src/google/token/envelope.ts`), the Gmail MCP endpoint
     // the host calls (`packages/common/src/google/mcp/request.ts`) and the
-    // account page where an owner removes access by hand.
+    // account page where an owner removes access by hand. A Gmail read's
+    // `view_url` and a note's source line carry Gmail's own web link, the one
+    // host either may name (`isGmailWebLink`,
+    // `packages/common/src/google/projection.ts`; #5612).
     const BY_CONTRACT: readonly string[] = [
       "github.com",
       "api.anthropic.com",
@@ -444,6 +447,7 @@ describe("reserved identifiers only", () => {
       "www.googleapis.com",
       "gmailmcp.googleapis.com",
       "myaccount.google.com",
+      "mail.google.com",
     ];
     const offenders = hosts.filter(
       (h) =>
