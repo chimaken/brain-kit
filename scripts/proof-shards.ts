@@ -15,7 +15,7 @@ export function shardNumbers(domain: ShardedDomain): number[] {
  * guard read this table; the matrix and the divisor reach it through the
  * planner's `unit_shards` output. */
 const UNIT_PARTITIONS = {
-  base: 4,
+  base: 8,
   cadence: { confirmation: 8, "feedback-heavy": 8 },
 } as const;
 export const MAX_UNIT_PARTITIONS = Math.max(

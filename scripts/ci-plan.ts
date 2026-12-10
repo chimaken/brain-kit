@@ -805,6 +805,21 @@ export function proofSelections(plan: CheckPlan, draft = false): Record<string, 
   const determinism = premerge && (plan.determinism?.length ?? 0) > 0;
   // Changed Vitest specs repeat in the pinned container at the same cadences (2026-11-17 ruling, #4163).
   const browser_determinism = premerge && (plan.browserDeterminism?.length ?? 0) > 0;
+  // TRIAL ONLY (#5808 D3): unit proof alone, so the worker trial occupies no other runner.
+  if (plan.cadence === "exhaustive")
+    return {
+      verify: false,
+      pack: false,
+      unit: plan.local.fullTests,
+      browser: false,
+      layout: false,
+      captures: false,
+      runtime: false,
+      runtime_host: false,
+      endurance: false,
+      determinism: false,
+      browser_determinism: false,
+    };
   return {
     ...Object.fromEntries(
       Object.entries({
