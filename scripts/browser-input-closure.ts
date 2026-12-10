@@ -3,7 +3,6 @@
  * closure unresolved, and `closureSelects` then keeps the planner's broad rule.
  * Nothing here pins source bytes: the audited bindings that resolved such
  * edges for proof retention were retired with it (#4107). */
-import { resolveRuntimeModule } from "./runtime-module-resolution";
 import {
   existsSync,
   lstatSync,
@@ -13,10 +12,13 @@ import {
   realpathSync,
   rmSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { builtinModules } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { cssInputs } from "./css-inputs";
+import { parseSource, resolveRuntime, resolveTypeOnly } from "./lib/plan-sources";
 import { defaultBrowserProjects, normalizeInventory, type Spec } from "./proof-inputs";
 import { watchdogMs } from "./test-deadlines";
 
@@ -79,6 +81,26 @@ function inside(root: string, file: string): string | undefined {
   const path = relative(root, file).replaceAll("\\", "/");
   return !path.startsWith("../") && !isAbsolute(path) ? path : undefined;
 }
+/** One stylesheet's or source's findings and the inputs it follows, each with its scan-only flag. */
+interface FileAnalysis {
+  unresolved: string[];
+  follows: [target: string, scanOnly: boolean][];
+}
+/**
+ * Per-file analyses shared by every closure of one plan (#5808). An analysis
+ * reads only the file's name, its text through the plan's view and its own
+ * declarations, which are part of the key, so the browser, layout, endurance
+ * and capture closures, which walk largely the same files, analyze each once.
+ * The view belongs to one plan: a later plan starts empty.
+ */
+const planAnalyses = new WeakMap<ContentView, Map<string, Map<string, FileAnalysis>>>();
+function sharedAnalyses(view: ContentView, root: string): Map<string, FileAnalysis> {
+  let roots = planAnalyses.get(view);
+  if (!roots) planAnalyses.set(view, (roots = new Map()));
+  let analyses = roots.get(root);
+  if (!analyses) roots.set(root, (analyses = new Map()));
+  return analyses;
+}
 /** No declaration can suppress an unresolved call: every declaration names real inputs. */
 export function discoverInputClosure(
   root: string,
@@ -138,14 +160,7 @@ export function discoverInputClosure(
     }
     declared.set(declaration.owner, inputs);
   }
-  const options: ts.CompilerOptions = {
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    module: ts.ModuleKind.ESNext,
-    customConditions: ["bun"],
-    resolveJsonModule: true,
-    allowImportingTsExtensions: true,
-    jsx: ts.JsxEmit.ReactJSX,
-  };
+  const analyses = view ? sharedAnalyses(view, root) : new Map<string, FileAnalysis>();
   const visited = new Set<string>();
   const visit = (file: string, scanOnly = false) => {
     const absolute = resolve(root, file),
@@ -190,55 +205,74 @@ export function discoverInputClosure(
       return;
     }
     if (scanOnly) return; // Byte inventories: Tailwind text or exact mount-bound inputs.
+    if (!file.endsWith(".css") && !sourceExtension.test(file)) return;
+    const own = declared.get(normalized);
+    const analysisKey = `${file}\0${normalized}\0${own ? JSON.stringify([...own]) : ""}`;
+    let analysis = analyses.get(analysisKey);
+    if (!analysis) analyses.set(analysisKey, (analysis = analyze(file, normalized, absolute, own)));
+    for (const finding of analysis.unresolved) unresolved.add(finding);
+    for (const [target, scan] of analysis.follows) visit(target, scan);
+  };
+  /** What one stylesheet or source contributes: its findings and the inputs it names. It
+   * reads only its own name, text and declarations, never the walk's state. */
+  function analyze(
+    file: string,
+    normalized: string,
+    absolute: string,
+    own: Map<string, IndirectInput> | undefined,
+  ): FileAnalysis {
+    const found: FileAnalysis = { unresolved: [], follows: [] };
+    const report = (finding: string) => void found.unresolved.push(finding);
+    const follow = (target: string, scanOnly = false) =>
+      void found.follows.push([target, scanOnly]);
     if (file.endsWith(".css")) {
       let cssText: string;
       try {
         cssText = readText(normalized);
       } catch {
-        unresolved.add(`Unreadable input: ${normalized}`);
-        return;
+        report(`Unreadable input: ${normalized}`);
+        return found;
       }
       const css = cssInputs(cssText);
       const uses = new Set<string>();
-      if (css.unsupported) unresolved.add(`Unsupported CSS/build inputs: ${normalized}`);
+      if (css.unsupported) report(`Unsupported CSS/build inputs: ${normalized}`);
       for (const input of css.inputs) {
         const declaration =
           input.kind === "import" && !input.value?.startsWith(".")
-            ? declared.get(normalized)?.get(input.expression)
+            ? own?.get(input.expression)
             : undefined;
         if (declaration) {
           if (declaration.observation || declaration.scope)
-            unresolved.add(`Invalid CSS input declaration ${normalized}: ${input.expression}`);
+            report(`Invalid CSS input declaration ${normalized}: ${input.expression}`);
           if (uses.has(input.expression))
-            unresolved.add(`Ambiguous declaration site ${normalized}: ${input.expression}`);
+            report(`Ambiguous declaration site ${normalized}: ${input.expression}`);
           uses.add(input.expression);
-          for (const target of declaration.targets) visit(target);
+          for (const target of declaration.targets) follow(target);
         } else if (input.value?.startsWith(".")) {
           const target = relative(root, resolve(dirname(absolute), input.value));
           if (input.kind === "source" && !ts.sys.directoryExists(resolve(root, target)))
-            unresolved.add(`Missing CSS scan directory ${normalized}: ${input.value}`);
-          else visit(target, input.kind === "source");
-        } else unresolved.add(`Undeclared CSS input ${normalized}: ${input.expression}`);
+            report(`Missing CSS scan directory ${normalized}: ${input.value}`);
+          else follow(target, input.kind === "source");
+        } else report(`Undeclared CSS input ${normalized}: ${input.expression}`);
       }
-      for (const [key, declaration] of declared.get(normalized) ?? [])
-        if (!uses.has(key))
-          unresolved.add(`Stale declaration ${normalized}: ${declaration.expression}`);
-      return;
+      for (const [key, declaration] of own ?? [])
+        if (!uses.has(key)) report(`Stale declaration ${normalized}: ${declaration.expression}`);
+      return found;
     }
-    if (!sourceExtension.test(file)) return;
+    if (!sourceExtension.test(file)) return found;
     let source: string;
     try {
       source = readText(normalized);
     } catch {
-      unresolved.add(`Unreadable input: ${normalized}`);
-      return;
+      report(`Unreadable input: ${normalized}`);
+      return found;
     }
-    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const ast = parseSource(file, source);
     if (
       (ast as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics
         .length
     )
-      unresolved.add(`Invalid source: ${normalized}`);
+      report(`Invalid source: ${normalized}`);
     const uses = new Set<string>(),
       sites = new Set<string>();
     const aliases = new Map<string, string>(),
@@ -263,18 +297,18 @@ export function discoverInputClosure(
     const edge = (specifier: string, typeOnly = false) => {
       if (builtins.has(specifier) || specifier.startsWith("bun:")) return;
       const result = typeOnly
-        ? ts.resolveModuleName(specifier, absolute, options, ts.sys).resolvedModule
-        : resolveRuntimeModule(specifier, absolute, options);
+        ? resolveTypeOnly(view, specifier, absolute)
+        : resolveRuntime(view, specifier, absolute);
       if (!result) {
         // Bundler-owned assets are still repository inputs, even when TypeScript has no declaration.
         const asset = specifier.startsWith(".")
           ? resolve(dirname(absolute), specifier.split("?")[0]!)
           : "";
         if (asset && existsSync(asset)) {
-          visit(relative(root, asset), typeOnly);
+          follow(relative(root, asset), typeOnly);
           return;
         }
-        unresolved.add(`Unresolved import ${normalized}: ${specifier}`);
+        report(`Unresolved import ${normalized}: ${specifier}`);
         return;
       }
       const target = inside(root, result.resolvedFileName);
@@ -284,10 +318,10 @@ export function discoverInputClosure(
       )
         return;
       if (!target) {
-        unresolved.add(`External workspace input ${normalized}: ${specifier}`);
+        report(`External workspace input ${normalized}: ${specifier}`);
         return;
       }
-      visit(target, typeOnly);
+      follow(target, typeOnly);
     };
     const lexicalScope = (node: ts.Node): string => {
       const names: string[] = [];
@@ -304,11 +338,11 @@ export function discoverInputClosure(
     };
     const declarationAt = (node: ts.Node): IndirectInput | undefined => {
       const expression = node.getText(ast),
-        candidates = declared.get(normalized);
+        candidates = own;
       const general = candidates?.get(expression),
         scoped = candidates?.get(`${lexicalScope(node)}\0${expression}`);
       if (general && scoped) {
-        unresolved.add(`Ambiguous declaration scope ${normalized}: ${expression}`);
+        report(`Ambiguous declaration scope ${normalized}: ${expression}`);
         return undefined;
       }
       return scoped ?? general;
@@ -378,7 +412,7 @@ export function discoverInputClosure(
           node.parent.expression === node
         )
       )
-        unresolved.add(`Git-dependent execution input: ${normalized}`);
+        report(`Git-dependent execution input: ${normalized}`);
       if (
         (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
         /^(?:process|Bun)\.env$/.test(node.expression.getText(ast))
@@ -389,15 +423,14 @@ export function discoverInputClosure(
             ? node.argumentExpression.text
             : undefined;
         if (!name || name.startsWith("GITHUB_"))
-          unresolved.add(`Git-dependent execution input: ${normalized}`);
+          report(`Git-dependent execution input: ${normalized}`);
       }
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
         const expression = node.getText(ast);
         const matching = declarationAt(node);
         if (matching) {
           const key = inputKey(matching);
-          if (sites.has(key))
-            unresolved.add(`Ambiguous declaration site ${normalized}: ${expression}`);
+          if (sites.has(key)) report(`Ambiguous declaration site ${normalized}: ${expression}`);
           sites.add(key);
         }
       }
@@ -411,7 +444,7 @@ export function discoverInputClosure(
           !ts.isImportSpecifier(parent) &&
           !(ts.isCallExpression(parent) && parent.expression === node)
         )
-          unresolved.add(`Unsupported input alias ${normalized}: ${node.text}`);
+          report(`Unsupported input alias ${normalized}: ${node.text}`);
       }
       if (ts.isIdentifier(node) && namespaces.has(node.text)) {
         const parent = node.parent;
@@ -421,14 +454,14 @@ export function discoverInputClosure(
           !(ts.isPropertyAccessExpression(parent) && parent.expression === node) &&
           !(ts.isElementAccessExpression(parent) && parent.expression === node)
         )
-          unresolved.add(`Unsupported input namespace alias ${normalized}: ${node.text}`);
+          report(`Unsupported input namespace alias ${normalized}: ${node.text}`);
       }
       if (
         ts.isIdentifier(node) &&
         node.text === "require" &&
         !(ts.isCallExpression(node.parent) && node.parent.expression === node)
       )
-        unresolved.add(`Unsupported require alias ${normalized}`);
+        report(`Unsupported require alias ${normalized}`);
       if (
         (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
         node.moduleSpecifier &&
@@ -446,13 +479,13 @@ export function discoverInputClosure(
           if (node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!))
             edge(node.arguments[0]!.text);
           else {
-            const declaration = declared.get(normalized)?.get(expression);
+            const declaration = own?.get(expression);
             if (declaration?.observation)
-              unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
-            if (!declaration) unresolved.add(`Computed import ${normalized}: ${expression}`);
+              report(`Invalid runner observation ${normalized}: ${expression}`);
+            if (!declaration) report(`Computed import ${normalized}: ${expression}`);
             else {
               uses.add(expression);
-              for (const target of declaration.targets) visit(target);
+              for (const target of declaration.targets) follow(target);
             }
           }
         } else if (
@@ -474,12 +507,12 @@ export function discoverInputClosure(
               (declaration) => declaration.observation && !kernelObservation(node, declaration),
             )
           )
-            unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
-          if (!matching.length) unresolved.add(`Undeclared input ${normalized}: ${expression}`);
+            report(`Invalid runner observation ${normalized}: ${expression}`);
+          if (!matching.length) report(`Undeclared input ${normalized}: ${expression}`);
           else
             for (const declaration of matching) {
               uses.add(inputKey(declaration));
-              for (const target of declaration.targets) visit(target);
+              for (const target of declaration.targets) follow(target);
             }
         }
       }
@@ -488,23 +521,22 @@ export function discoverInputClosure(
         /^(?:Worker|SharedWorker|Bun\.Glob)$/.test(node.expression.getText(ast))
       ) {
         const expression = node.getText(ast),
-          declaration = declared.get(normalized)?.get(expression);
+          declaration = own?.get(expression);
         if (declaration?.observation)
-          unresolved.add(`Invalid runner observation ${normalized}: ${expression}`);
-        if (!declaration)
-          unresolved.add(`Undeclared constructed input ${normalized}: ${expression}`);
+          report(`Invalid runner observation ${normalized}: ${expression}`);
+        if (!declaration) report(`Undeclared constructed input ${normalized}: ${expression}`);
         else {
           uses.add(expression);
-          for (const target of declaration.targets) visit(target);
+          for (const target of declaration.targets) follow(target);
         }
       }
       ts.forEachChild(node, walk);
     };
     walk(ast);
-    for (const [key, declaration] of declared.get(normalized) ?? [])
-      if (!uses.has(key))
-        unresolved.add(`Stale declaration ${normalized}: ${declaration.expression}`);
-  };
+    for (const [key, declaration] of own ?? [])
+      if (!uses.has(key)) report(`Stale declaration ${normalized}: ${declaration.expression}`);
+    return found;
+  }
   for (const file of entrypoints) visit(file);
   for (const owner of declared.keys())
     if (!files.has(owner)) unresolved.add(`Unused declaration owner: ${owner}`);
@@ -543,39 +575,92 @@ const LISTING_FAILURES = [
  * the pairs (scripts/ci-plan.ts, #4163) fails instead of guessing them.
  */
 export function listBrowserSpecs(root: string): Spec[] {
-  const output = join(root, "tmp", `browser-selection-${process.pid}.json`);
-  mkdirSync(dirname(output), { recursive: true });
-  rmSync(output, { force: true });
+  return startBrowserSpecListing(root)();
+}
+/** The `node --import` hook that writes the listing's exit code (scripts/browser-listing-exit.mjs). */
+const LISTING_EXIT_HOOK = pathToFileURL(join(import.meta.dir, "browser-listing-exit.mjs")).href;
+/**
+ * Starts `listBrowserSpecs`'s listing and returns the wait for it (#5808). The
+ * wait returns its specs or throws what `listBrowserSpecs` throws, and a later
+ * call repeats that outcome. The planner starts the listing before its unit
+ * import graph, which keeps this thread busy for seconds, so the two run side
+ * by side. A spawn that fails is thrown by the wait, not here, and the
+ * watchdog runs from the start, as `Bun.spawnSync`'s timeout did.
+ */
+export function startBrowserSpecListing(root: string): () => Spec[] {
+  const stem = join(root, "tmp", `browser-selection-${process.pid}-${randomUUID()}`);
+  const output = `${stem}.json`,
+    status = `${stem}.status`;
+  // The timeout stops a hung listing; a loaded run (the determinism gate) scales it.
+  const deadline = performance.now() + watchdogMs(15000);
+  let child: ReturnType<typeof Bun.spawn> | undefined, failure: { error: unknown } | undefined;
   try {
+    mkdirSync(dirname(output), { recursive: true });
+    rmSync(output, { force: true });
     // File discovery must not retain the child for unawaited Storybook telemetry retries.
-    // The timeout stops a hung listing; a loaded run (the determinism gate) scales it.
-    const command = Bun.spawnSync(
-      ["node", "../../node_modules/vitest/vitest.mjs", "list", "--filesOnly", `--json=${output}`],
+    // Nothing reads its output, so nothing can fill a pipe while the wait runs no event loop.
+    child = Bun.spawn(
+      [
+        "node",
+        `--import=${LISTING_EXIT_HOOK}`,
+        "../../node_modules/vitest/vitest.mjs",
+        "list",
+        "--filesOnly",
+        `--json=${output}`,
+      ],
       {
         cwd: join(root, "packages/ui-kit"),
-        env: { ...process.env, CI: "true", STORYBOOK_DISABLE_TELEMETRY: "1" },
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: watchdogMs(15000),
+        env: {
+          ...process.env,
+          CI: "true",
+          STORYBOOK_DISABLE_TELEMETRY: "1",
+          BRAIN_LISTING_STATUS: status,
+        },
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
       },
     );
-    if (command.exitCode !== 0) throw new Error(LISTING_FAILURES[0]);
-    const specs = normalizeInventory(JSON.parse(readFileSync(output, "utf8")), root);
-    const expected = [
-      ...defaultBrowserProjects(root),
-      "ui-react-layout",
-      "ui-react-endurance",
-    ].sort();
-    const actual = [...new Set(specs.map((spec) => spec.project))].sort();
-    if (
-      new Set(expected).size !== expected.length ||
-      JSON.stringify(actual) !== JSON.stringify(expected)
-    )
-      throw new Error(LISTING_FAILURES[2]);
-    return specs;
-  } finally {
-    rmSync(output, { force: true });
+  } catch (error) {
+    failure = { error };
   }
+  let outcome: { specs: Spec[] } | { error: unknown } | undefined;
+  return () => {
+    if (!outcome) {
+      try {
+        if (failure) throw failure.error;
+        // Bun reports a child's exit only to an event loop, so its exit code arrives as a file.
+        while (!existsSync(status)) {
+          if (performance.now() >= deadline) {
+            child!.kill();
+            throw new Error(LISTING_FAILURES[0]);
+          }
+          Bun.sleepSync(10);
+        }
+        if (readFileSync(status, "utf8") !== "0") throw new Error(LISTING_FAILURES[0]);
+        const specs = normalizeInventory(JSON.parse(readFileSync(output, "utf8")), root);
+        const expected = [
+          ...defaultBrowserProjects(root),
+          "ui-react-layout",
+          "ui-react-endurance",
+        ].sort();
+        const actual = [...new Set(specs.map((spec) => spec.project))].sort();
+        if (
+          new Set(expected).size !== expected.length ||
+          JSON.stringify(actual) !== JSON.stringify(expected)
+        )
+          throw new Error(LISTING_FAILURES[2]);
+        outcome = { specs };
+      } catch (error) {
+        outcome = { error };
+      } finally {
+        rmSync(output, { force: true });
+        rmSync(status, { force: true });
+      }
+    }
+    if ("error" in outcome) throw outcome.error;
+    return outcome.specs;
+  };
 }
 /** Use the installed runner's actual file discovery; a failure leaves every category broad. */
 export function discoverBrowserClosures(

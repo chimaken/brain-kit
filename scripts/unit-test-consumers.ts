@@ -14,7 +14,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import ts from "typescript";
 import type { CheckPlan, Workspace } from "./ci-plan";
 import { git } from "./lib/git";
-import { resolveRuntimeModule } from "./runtime-module-resolution";
+import { parseSource, resolveRuntime, resolveTypeOnly } from "./lib/plan-sources";
 import { discoverTests, TEST_ROOTS, TOOLING_ROOT } from "./test-shards";
 
 export interface UnitIndirectInput {
@@ -47,14 +47,6 @@ export const UNIT_PROOF_INPUTS_PATH = "scripts/unit-proof-inputs.json";
 const builtins = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]));
 const sourceExtension = /\.[cm]?[jt]sx?$/i;
 const computedSourceTail = /^[^\s"'`]*\.[cm]?[jt]sx?$/i;
-const options: ts.CompilerOptions = {
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
-  module: ts.ModuleKind.ESNext,
-  customConditions: ["bun"],
-  resolveJsonModule: true,
-  allowImportingTsExtensions: true,
-  jsx: ts.JsxEmit.ReactJSX,
-};
 const inside = (root: string, path: string) => {
   const value = relative(root, path).replaceAll("\\", "/");
   return value && !value.startsWith("../") && !isAbsolute(value) ? value : undefined;
@@ -554,7 +546,7 @@ export function discoverUnitImports(
       unknown(file, "Missing or unreadable input");
       return;
     }
-    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const ast = parseSource(file, source);
     if (
       (ast as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics
         .length
@@ -607,8 +599,8 @@ export function discoverUnitImports(
       const fromRel = inside(root, fromFile) ?? file;
       scopes(file, fromRel);
       const result = typeOnly
-        ? ts.resolveModuleName(specifier, fromFile, options, ts.sys).resolvedModule
-        : resolveRuntimeModule(specifier, fromFile, options);
+        ? resolveTypeOnly(view, specifier, fromFile)
+        : resolveRuntime(view, specifier, fromFile);
       if (!result) {
         const asset = specifier.startsWith(".")
           ? resolve(dirname(fromFile), specifier.split("?")[0]!)
@@ -824,7 +816,7 @@ export function discoverUnitImports(
             );
         for (const value of values) {
           const resolved = value.startsWith(".")
-            ? resolveRuntimeModule(value, absolute, options)?.resolvedFileName
+            ? resolveRuntime(view, value, absolute)?.resolvedFileName
             : undefined;
           const targets = fixtures.get(stem(value)) ?? [];
           for (const target of targets)

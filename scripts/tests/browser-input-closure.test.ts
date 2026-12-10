@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   renameSync,
@@ -16,6 +17,8 @@ import {
   closureSelects,
   discoverInputClosure,
   discoverBrowserClosures,
+  listBrowserSpecs,
+  type ContentView,
   type InputDeclaration,
 } from "../browser-input-closure";
 const roots: string[] = [];
@@ -698,4 +701,77 @@ test("the browser optimizer eagerly owns the direct Markdown decoder before lazy
   expect(lists[0]).toContain("react-dom/server");
   const closure = discoverInputClosure(root, [path]);
   expect(closure.files).toContain(path);
+});
+
+test("closures of one view analyze a file once, and only for the same declarations of that file (#5808)", () => {
+  const root = fixture({
+    "spec.ts": 'import "./shared.js"; const name = process.argv[2]; await import(name);',
+    "shared.ts": 'import "./route.js";',
+    "child.ts": 'import "./route.js";',
+    "route.ts": "export {};",
+  });
+  const reads = new Map<string, number>();
+  const view: ContentView = {
+    content(path) {
+      reads.set(path, (reads.get(path) ?? 0) + 1);
+      return readFileSync(join(root, path), "utf8");
+    },
+  };
+  const declared: InputDeclaration[] = [
+    { owner: "spec.ts", inputs: [{ expression: "import(name)", targets: ["child.ts"] }] },
+  ];
+  const open = discoverInputClosure(root, ["spec.ts"], [], view);
+  expect(open.unresolved).toEqual(["Computed import spec.ts: import(name)"]);
+  // The same file under its own declaration is analyzed again; its undeclared reading is not reused.
+  const closed = discoverInputClosure(root, ["spec.ts"], declared, view);
+  expect(closed, "DECLARATIONS_PART_OF_THE_ANALYSIS").toEqual(
+    discoverInputClosure(root, ["spec.ts"], declared),
+  );
+  expect(closed.unresolved).toEqual([]);
+  expect(reads.get("spec.ts"), "OWN_DECLARATIONS_CHANGE_THE_ANALYSIS").toBe(2);
+  // A file whose declarations match in both closures is read and analyzed once.
+  expect(reads.get("shared.ts"), "UNDECLARED_FILE_ANALYZED_ONCE").toBe(1);
+  expect(reads.get("route.ts"), "UNDECLARED_FILE_ANALYZED_ONCE").toBe(1);
+  // A new view starts empty.
+  const fresh = new Map<string, number>();
+  discoverInputClosure(root, ["spec.ts"], declared, {
+    content(path) {
+      fresh.set(path, (fresh.get(path) ?? 0) + 1);
+      return readFileSync(join(root, path), "utf8");
+    },
+  });
+  expect(fresh.get("shared.ts"), "NEW_VIEW_ANALYZES_AGAIN").toBe(1);
+});
+
+test("the listing's own exit code decides it: a child process or worker that exits first cannot (#5808)", () => {
+  const root = fixture({
+    "scripts/visual.mjs": 'const projects = projectArgs.length ? [] : ["visual"];\n',
+    "packages/ui-kit/tests/visual/sails.visual.tsx": "export {};\n",
+  });
+  const listing = ["visual", "ui-react-layout", "ui-react-endurance"].map((project) => ({
+    projectName: `${project} (chromium)`,
+    file: join(root, "packages/ui-kit/tests/visual/sails.visual.tsx"),
+  }));
+  const runner = (exit: number) =>
+    `import { spawnSync } from "node:child_process";\n` +
+    `import { writeFileSync } from "node:fs";\n` +
+    `import { Worker } from "node:worker_threads";\n` +
+    `const output = process.argv.find((argument) => argument.startsWith("--json=")).slice("--json=".length);\n` +
+    `writeFileSync(output, ${JSON.stringify(JSON.stringify(listing))});\n` +
+    // A child with this process's node options, and a worker thread, both succeed before it exits.
+    `spawnSync(process.execPath, [...process.execArgv, "-e", "process.exit(0)"], { stdio: "ignore" });\n` +
+    `await new Promise((done) => new Worker("process.exit(0)", { eval: true }).on("exit", done));\n` +
+    `process.exit(${exit});\n`;
+  mkdirSync(join(root, "node_modules/vitest"), { recursive: true });
+  writeFileSync(join(root, "node_modules/vitest/vitest.mjs"), runner(1));
+  expect(() => listBrowserSpecs(root), "LISTING_EXIT_CODE_DECIDES").toThrow(
+    "Installed Vitest discovery failed",
+  );
+  writeFileSync(join(root, "node_modules/vitest/vitest.mjs"), runner(0));
+  expect(
+    listBrowserSpecs(root)
+      .map((spec) => spec.project)
+      .sort(),
+  ).toEqual(["ui-react-endurance", "ui-react-layout", "visual"]);
+  expect(readdirSync(join(root, "tmp")), "LISTING_FILES_REMOVED").toEqual([]);
 });

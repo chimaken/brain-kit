@@ -5,6 +5,7 @@ export function resolveRuntimeModule(
   specifier: string,
   containingFile: string,
   options: ts.CompilerOptions,
+  cache?: ts.ModuleResolutionCache,
 ): ts.ResolvedModuleFull | undefined {
   const explicit =
     (specifier.startsWith(".") || isAbsolute(specifier)) && /\.(?:mjs|cjs|js)$/.test(specifier);
@@ -21,7 +22,13 @@ export function resolveRuntimeModule(
             : ts.Extension.Js,
       };
   }
-  const result = ts.resolveModuleName(specifier, containingFile, options, ts.sys).resolvedModule;
+  const result = ts.resolveModuleName(
+    specifier,
+    containingFile,
+    options,
+    ts.sys,
+    cache,
+  ).resolvedModule;
   if (explicit && result && /\.d\.(?:ts|mts|cts)$/.test(result.resolvedFileName)) return;
   return result;
 }

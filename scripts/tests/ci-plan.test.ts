@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   rmSync,
   symlinkSync,
@@ -32,6 +33,8 @@ import {
   proofCadence,
 } from "../ci-plan";
 import { unitFiles } from "../ci-proof";
+import { listBrowserSpecs } from "../browser-input-closure";
+import { watchdogMs } from "../test-deadlines";
 
 import { planPartitions } from "../determinism-plan";
 import { FILE_COST_SECONDS } from "../test-shards";
@@ -2045,4 +2048,65 @@ describe("hosted aggregate binds the published unit partitions to the plan (#410
       "MAIN_REFUSES_EIGHT",
     ).toThrow(refusal);
   });
+});
+
+test("a scoped plan lists its browser specs beside the unit import graph and waits for the listing before it returns (#5808)", () => {
+  const f = fixture();
+  const markers = join(f.dir, "markers");
+  mkdirSync(markers);
+  f.write("packages/core/tests/note.test.ts", 'import { note } from "../src/note";\nnote;\n');
+  // Outside the affected packages, only the unit import graph can select this consumer.
+  f.write(
+    "packages/module-video/tests/voyage.test.ts",
+    'import { note } from "../../core/src/note";\nnote;\n',
+  );
+  f.write("scripts/visual.mjs", 'const projects = projectArgs.length ? [] : ["visual"];\n');
+  f.write("packages/ui-kit/tests/visual/sails.visual.tsx", "export {};\n");
+  // The installed runner's stand-in: it says it has started, then lists only once released.
+  f.write(
+    "node_modules/vitest/vitest.mjs",
+    `import { existsSync, writeFileSync } from "node:fs";\n` +
+      `const markers = ${JSON.stringify(markers)};\n` +
+      `writeFileSync(markers + "/started", "");\n` +
+      `const until = Date.now() + ${watchdogMs(10_000)};\n` +
+      `while (!existsSync(markers + "/release") && Date.now() < until) await new Promise((done) => setTimeout(done, 10));\n` +
+      `const output = process.argv.find((argument) => argument.startsWith("--json=")).slice("--json=".length);\n` +
+      `writeFileSync(output, JSON.stringify(["visual", "ui-react-layout", "ui-react-endurance"].map((project) => ({ projectName: project + " (chromium)", file: ${JSON.stringify(join(f.dir, "packages/ui-kit/tests/visual/sails.visual.tsx"))} }))));\n` +
+      `writeFileSync(markers + "/done", "");\n`,
+  );
+  f.git("add", "-f", ".");
+  f.git("commit", "-qm", "a scoped plan's inputs");
+  // The unit import graph's first read releases the listing, and records whether it was already running.
+  class ReleasingView extends TreeView {
+    listingRanBeside: boolean | undefined;
+    override content(path: string) {
+      if (this.listingRanBeside === undefined) {
+        const until = performance.now() + watchdogMs(10_000);
+        while (!existsSync(join(markers, "started")) && performance.now() < until)
+          Bun.sleepSync(10);
+        this.listingRanBeside = existsSync(join(markers, "started"));
+        writeFileSync(join(markers, "release"), "");
+      }
+      return super.content(path);
+    }
+  }
+  const view = new ReleasingView(f.dir);
+  const plan = planChecks(
+    ["packages/core/src/note.ts"],
+    workspaces(f.dir),
+    f.dir,
+    true,
+    listBrowserSpecs,
+    view,
+  );
+  expect(plan.global).toBe(false);
+  expect(plan.unitTests, "UNIT_GRAPH_SELECTED_ITS_CONSUMER").toContain(
+    "packages/module-video/tests/voyage.test.ts",
+  );
+  expect(view.listingRanBeside, "LISTING_STARTED_BEFORE_UNIT_GRAPH").toBe(true);
+  expect(existsSync(join(markers, "done")), "LISTING_FINISHED_BEFORE_PLAN_RETURNED").toBe(true);
+  expect(
+    existsSync(join(f.dir, "tmp")) ? readdirSync(join(f.dir, "tmp")) : [],
+    "LISTING_FILES_REMOVED",
+  ).toEqual([]);
 });

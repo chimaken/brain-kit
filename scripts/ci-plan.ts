@@ -13,6 +13,7 @@ import {
   closureSelects,
   discoverBrowserClosures,
   listBrowserSpecs,
+  startBrowserSpecListing,
   type BrowserClosures,
 } from "./browser-input-closure";
 import { addUnitImportConsumers, type UnitImportGraph } from "./unit-test-consumers";
@@ -442,44 +443,62 @@ export function planChecks(
 ): CheckPlan {
   // Explicit roots identify a real harness; two-argument synthetic workspace diagnostics stay conservative.
   const explicitRoot = arguments.length >= 3;
-  const plan = planBeforeBrowserClosures(
-    changed,
-    packages,
-    root,
-    enableConsumerSelection,
-    explicitRoot,
-    undefined,
-    view,
-  );
-  // Category selection and spec repetition read one listing: Vitest lists its files once per plan.
-  let listing: SpecPair[] | undefined, unavailable: unknown;
-  const list = (from: string) => {
-    if (!listing && unavailable === undefined) {
-      try {
-        listing = listSpecs(from);
-      } catch (error) {
-        unavailable = error ?? new Error("Vitest file listing failed");
-      }
-    }
-    if (!listing) throw unavailable;
-    return listing;
-  };
-  const selected =
-    explicitRoot && !plan.global
-      ? selectBrowserClosures(plan, discoverBrowserClosures(root, list, view))
-      : plan;
-  // Main pushes and their red-main replans pass enableConsumerSelection=false: repetition is pre-merge proof.
-  const determinism =
-    explicitRoot && enableConsumerSelection ? determinismTests(root, changed) : [];
   const specs =
     explicitRoot && enableConsumerSelection ? browserDeterminismSpecs(root, changed) : [];
-  return {
-    ...selected,
-    ...(determinism.length ? { determinism } : {}),
-    ...(specs.length
-      ? { browserDeterminism: browserDeterminismPairs(specs, () => list(root)) }
-      : {}),
+  // The installed runner's listing runs beside the unit import graph once the plan knows it will
+  // list (#5808): a changed spec needs it, and so does a scoped plan's closure selection. A
+  // started listing is always waited for, so none outlives its plan.
+  let started: (() => SpecPair[]) | undefined;
+  const start = () => {
+    if (explicitRoot && listSpecs === listBrowserSpecs) started ??= startBrowserSpecListing(root);
   };
+  if (specs.length) start();
+  try {
+    const plan = planBeforeBrowserClosures(
+      changed,
+      packages,
+      root,
+      enableConsumerSelection,
+      explicitRoot,
+      undefined,
+      view,
+      start,
+    );
+    // Category selection and spec repetition read one listing: Vitest lists its files once per plan.
+    let listing: SpecPair[] | undefined, unavailable: unknown;
+    const list = (from: string) => {
+      if (!listing && unavailable === undefined) {
+        try {
+          listing = started && from === root ? started() : listSpecs(from);
+        } catch (error) {
+          unavailable = error ?? new Error("Vitest file listing failed");
+        }
+      }
+      if (!listing) throw unavailable;
+      return listing;
+    };
+    const selected =
+      explicitRoot && !plan.global
+        ? selectBrowserClosures(plan, discoverBrowserClosures(root, list, view))
+        : plan;
+    // Main pushes and their red-main replans pass enableConsumerSelection=false: repetition is pre-merge proof.
+    const determinism =
+      explicitRoot && enableConsumerSelection ? determinismTests(root, changed) : [];
+    return {
+      ...selected,
+      ...(determinism.length ? { determinism } : {}),
+      ...(specs.length
+        ? { browserDeterminism: browserDeterminismPairs(specs, () => list(root)) }
+        : {}),
+    };
+  } finally {
+    if (started)
+      try {
+        started();
+      } catch {
+        // The plan has already received this outcome, or left without needing it.
+      }
+  }
 }
 
 /**
@@ -562,6 +581,7 @@ function planBeforeBrowserClosures(
   explicitRoot: boolean,
   graph: UnitImportGraph | undefined,
   view: TreeView,
+  beforeConsumers?: () => void,
 ): CheckPlan {
   const fileTests = Object.entries(FILE_INPUT_TESTS)
     .filter(([, inputs]) => changed.some((path) => inputs.some((input) => input.test(path))))
@@ -718,8 +738,10 @@ function planBeforeBrowserClosures(
           )),
     },
   };
-  if (explicitRoot && packageCode && !global)
+  if (explicitRoot && packageCode && !global) {
+    beforeConsumers?.();
     plan = addUnitImportConsumers(plan, root, graph, packages, view);
+  }
   return plan;
 }
 
