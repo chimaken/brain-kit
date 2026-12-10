@@ -3,7 +3,13 @@
 // what it refuses to touch, and that a dry run writes nothing.
 
 import { describe, expect, test } from "bun:test";
-import { boardRepo, closingRefs, parseTarget, syncItem, type BoardIO } from "../sync-project.ts";
+import {
+  boardRepo,
+  closingRefs,
+  parseTarget,
+  syncItem,
+  type BoardIO,
+} from "../github/sync-project.ts";
 
 const REPO = "schlessera/brain-kit";
 

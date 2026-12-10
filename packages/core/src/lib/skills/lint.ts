@@ -24,7 +24,7 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import { estimateTokens } from "../context-assembler.js";
 import type { SkillManifest } from "../seams.js";
 
-export type LintSeverity = "error" | "warning" | "info";
+type LintSeverity = "error" | "warning" | "info";
 
 export interface LintFinding {
   skill: string;

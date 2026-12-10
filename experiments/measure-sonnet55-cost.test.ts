@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { priceSonnet55Usage } from "../scripts/measure-sonnet55-cost.ts";
+import { priceSonnet55Usage } from "../scripts/measure/measure-sonnet55-cost.ts";
 
 const review = {
   modelUsage: {

@@ -36,6 +36,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { assignRef } from "../internal/assign-ref.js";
 import { IconButton } from "../primitives/IconButton.js";
 import { color, font } from "../tokens.js";
 import {
@@ -210,7 +211,9 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
   const pointers = useRef(new Map<number, { x: number; y: number; type: string }>());
   const gesture = useRef<Gesture>({ kind: "none" });
   const latest = useRef(p);
-  latest.current = p;
+  useLayoutEffect(() => {
+    latest.current = p;
+  });
   const measure = p.measureText ?? canvasMeasure;
   const newId = p.newId ?? defaultId;
 
@@ -268,10 +271,11 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
   useLayoutEffect(() => {
     if (fit === 0) return;
     setView((current) =>
-      current ? bound(current) : centred(p.initialView?.zoom ?? 1, p.initialView?.center),
+      current
+        ? bound(current)
+        : centred(latest.current.initialView?.zoom ?? 1, latest.current.initialView?.center),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fit, bound]);
+  }, [fit, bound, centred]);
 
   const v = view ?? { zoom: 1, tx: 0, ty: 0 };
   const scale = fit * v.zoom;
@@ -602,7 +606,7 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
       <div
         ref={(el) => {
           stage.current = el;
-          if (p.focusTarget) p.focusTarget.current = el;
+          assignRef(p.focusTarget, el);
         }}
         role="img"
         aria-label={summary}

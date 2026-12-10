@@ -52,13 +52,13 @@ type RerankerSettings = NonNullable<BrainConfig["reranker"]>;
 // ---------------------------------------------------------------------------
 
 /** A keyed built-in: its factory, and the env var it reads its key from by default. */
-export interface KeyedBuiltin<C, P> {
+interface KeyedBuiltin<C, P> {
   keyEnv: string;
   create: (config: C) => P;
 }
 
 export const DEFAULT_EMBEDDING_PROVIDER = "gemini";
-export const DEFAULT_COMPLETION_PROVIDER = "gemini-flash";
+const DEFAULT_COMPLETION_PROVIDER = "gemini-flash";
 
 export const EMBEDDING_PROVIDERS: Record<
   string,
@@ -92,7 +92,7 @@ export const COMPLETION_PROVIDERS: Record<
  * neutral to negative on quality (see SearchDeps.rerankSkipMargin). Activated
  * search skips no judgment by vector margin unless a brain configures it.
  */
-export const DEFAULT_RERANK_SKIP_MARGIN: number | undefined = undefined;
+const DEFAULT_RERANK_SKIP_MARGIN: number | undefined = undefined;
 
 export const RERANKERS: Record<string, (config: JevRerankerConfig) => Reranker> = {
   jev: (config) => jevReranker(config),
@@ -248,7 +248,7 @@ export function missingEmbeddingKey(config?: EmbeddingsConfig): string | undefin
 }
 
 /** A configured provider that is off because the host withheld its key (#1666). */
-export interface WithheldProvider {
+interface WithheldProvider {
   /** The configured built-in name, such as `gemini` or `anthropic-haiku`. */
   provider: string;
   /** The withheld environment variable. */
@@ -344,7 +344,7 @@ export function resolveReranker(config?: RerankerSettings): Reranker | undefined
   return factory({ model: config?.model, apiKeyEnv: config?.apiKeyEnv });
 }
 
-export interface RerankerSelection {
+interface RerankerSelection {
   /** The `rerank` option to search with. */
   rerank: "none" | "heuristic" | "jev";
   /** The judgment reranker to inject when `rerank` is `jev`. */
@@ -573,7 +573,7 @@ export interface ResolvedComputeInstance {
   config: ComputeInstanceConfig;
 }
 
-export type ComputeInstanceResolution =
+type ComputeInstanceResolution =
   | { ok: true; instance: ResolvedComputeInstance }
   | { ok: false; code: "provider_unknown" | "provider_unavailable"; reason: string };
 

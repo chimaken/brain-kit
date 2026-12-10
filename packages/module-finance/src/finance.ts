@@ -51,12 +51,12 @@ const REGION = "finance";
 // Still read: a file carrying them is rewritten to the region on its next sync.
 const LEGACY_BLOCK = /<!-- BEGIN GENERATED[^>]*-->[\s\S]*?<!-- END GENERATED -->/;
 
-export interface Allocation {
+interface Allocation {
   invoice: string;
   amount: number;
 }
 
-export interface Payment {
+interface Payment {
   date: string;
   received: number;
   fee?: number;
@@ -66,7 +66,7 @@ export interface Payment {
   note?: string;
 }
 
-export interface Invoice {
+interface Invoice {
   number: string;
   period?: string; // service month, YYYY-MM
   issued?: string; // date first sent to client, YYYY-MM-DD
@@ -83,7 +83,7 @@ export interface Invoice {
   note?: string;
 }
 
-export interface ClientLedger {
+interface ClientLedger {
   slug: string;
   currency: string;
   legalName?: string;
@@ -95,23 +95,16 @@ export interface ClientLedger {
   ledgerPath: string; // relative to root
 }
 
-export type InvoiceStatus =
-  | "draft"
-  | "open"
-  | "partial"
-  | "paid"
-  | "overdue"
-  | "written_off"
-  | "credited";
+type InvoiceStatus = "draft" | "open" | "partial" | "paid" | "overdue" | "written_off" | "credited";
 
-export interface ComputedInvoice extends Invoice {
+interface ComputedInvoice extends Invoice {
   paid: number;
   open: number;
   status: InvoiceStatus;
   daysOverdue: number; // 0 when not overdue
 }
 
-export interface AgingBuckets {
+interface AgingBuckets {
   current: number;
   d1_30: number;
   d31_60: number;
@@ -119,7 +112,7 @@ export interface AgingBuckets {
   d90_plus: number;
 }
 
-export interface ClientReport {
+interface ClientReport {
   slug: string;
   displayName: string;
   currency: string;
@@ -139,7 +132,7 @@ export interface ClientReport {
   warnings: string[];
 }
 
-export interface Portfolio {
+interface Portfolio {
   asOf: string;
   clients: ClientReport[];
   openByCurrency: Record<string, number>;
@@ -408,7 +401,7 @@ function portfolioFromLedgers(
 // Formatting
 // ---------------------------------------------------------------------------
 
-export function money(n: number, currency: string): string {
+function money(n: number, currency: string): string {
   const s = n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return currency === "USD" ? `$${s}` : currency === "EUR" ? `€${s}` : `${s} ${currency}`;
 }
@@ -591,7 +584,7 @@ function migrateLegacyBlock(body: string): string {
   );
 }
 
-export interface SyncResult {
+interface SyncResult {
   files: string[];
 }
 

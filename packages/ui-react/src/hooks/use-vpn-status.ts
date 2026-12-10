@@ -39,7 +39,9 @@ async function fetchVpnStatus(root: BrainUiRoot): Promise<VpnReading> {
 export function useVpnStatus(localOnly = false) {
   const root = useBrainUiRoot();
   const local = useRef(localOnly);
-  local.current = localOnly;
+  useEffect(() => {
+    local.current = localOnly;
+  }, [localOnly]);
   const [localStatus, setLocalStatus] = useState<VpnStatus>("unreachable");
   const [successfulProbe, setSuccessfulProbe] = useState({ root, count: 0 });
 

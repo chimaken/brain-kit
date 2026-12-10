@@ -269,7 +269,7 @@ function assetCachePath(root: string): string {
   return resolve(root, ASSET_CACHE_PATH);
 }
 
-export function assetCacheKey(contentHash: string, title: string): string {
+function assetCacheKey(contentHash: string, title: string): string {
   return `${contentHash}:${title}`;
 }
 

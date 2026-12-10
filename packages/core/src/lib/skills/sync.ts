@@ -88,7 +88,7 @@ function linkTargetFor(agentsSkillsDir: string, skillDir: string, root: string):
 // bin links
 // ---------------------------------------------------------------------------
 
-export interface BinLinkResult {
+interface BinLinkResult {
   linked: string[];
   warnings: string[];
 }

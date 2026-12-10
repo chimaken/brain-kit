@@ -558,11 +558,12 @@ function UnreachableTray({ count }: { count: number | undefined }) {
   const setFilePanelOpen = useUIStore((s) => s.setFilePanelOpen);
   const [open, setOpen] = useState(false);
   const [nodes, setNodes] = useState<GraphNodePayload[] | null>(null);
-
-  useEffect(() => {
+  const [prevRoot, setPrevRoot] = useState(root);
+  if (prevRoot !== root) {
+    setPrevRoot(root);
     setNodes(null);
     setOpen(false);
-  }, [root]);
+  }
   const isDefaultRoot = !discovery.root;
   // Older server, no count field: the maintenance list is the only honest
   // source, so it must be fetched EAGERLY — the chip may only appear once
@@ -654,9 +655,13 @@ export function DiscoveryStart() {
   const root = useBrainUiRoot();
   const setDiscoveryParams = useGraphStore((s) => s.setDiscoveryParams);
   const [candidates, setCandidates] = useState<{ path: string; title: string }[] | null>(null);
+  const [prevRoot, setPrevRoot] = useState(root);
+  if (prevRoot !== root) {
+    setPrevRoot(root);
+    setCandidates(null);
+  }
 
   useEffect(() => {
-    setCandidates(null);
     let cancelled = false;
     void (async () => {
       try {

@@ -1,5 +1,5 @@
 /**
- * The shared-test-helper gate (scripts/check-test-helpers.ts, #4835): a test
+ * The shared-test-helper gate (scripts/checks/check-test-helpers.ts, #4835): a test
  * file uses the shared owner of a test need instead of a local copy, and the
  * baseline of remaining copies only shrinks.
  */
@@ -14,10 +14,10 @@ import {
   scanSource,
   scanTree,
   type BaselineEntry,
-} from "../check-test-helpers";
+} from "../checks/check-test-helpers";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const GATE = resolve(import.meta.dir, "../check-test-helpers.ts");
+const GATE = resolve(import.meta.dir, "../checks/check-test-helpers.ts");
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });

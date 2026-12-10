@@ -20,7 +20,7 @@ import { conflictMarkerLine } from "./assess.js";
 import { git, refExists, unmergedPaths } from "./git.js";
 import { pendingState } from "./merge-state.js";
 
-export interface StashEntry {
+interface StashEntry {
   /** The entry's ref when the run started, e.g. `stash@{2}`. Later entries shift down as earlier ones go. */
   ref: string;
   /** The stash commit, which `git stash store <sha>` can bring back after a drop. */

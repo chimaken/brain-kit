@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { publishEvents } from "../ci-event-publish";
+import { git } from "../../packages/core/tests/git-fixture";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -19,11 +20,6 @@ const event = (id = "event-1") => ({
   worker: "worker-1",
   task: "task-1",
 });
-function git(root: string, ...args: string[]) {
-  const p = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-  return new TextDecoder().decode(p.stdout).trim();
-}
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-events-"));
   dirs.push(root);

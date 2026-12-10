@@ -102,7 +102,7 @@ export interface NativeBrainManagerConfig {
  * single operation lock when the wait began; `held` spans the lock itself.
  * `request` numbers one operation's spans.
  */
-export interface NativeManagerSpan {
+interface NativeManagerSpan {
   request: number;
   operation: string;
   phase: string;
@@ -110,7 +110,7 @@ export interface NativeManagerSpan {
   endedAt: number;
   holder?: string | null;
 }
-export interface NativeBrainManagerOptions {
+interface NativeBrainManagerOptions {
   /** @internal Diagnostic timing only; called synchronously, so it must be cheap. */
   trace?: (span: NativeManagerSpan) => void;
 }

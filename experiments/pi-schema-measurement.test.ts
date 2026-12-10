@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { createPiSchemaReplay } from "../scripts/pi-schema-replay.ts";
+import { createPiSchemaReplay } from "../scripts/measure/pi-schema-replay.ts";
 import {
   mkdtempSync,
   cpSync,
@@ -25,8 +25,8 @@ import {
   measurementPreparedPrompt,
   adoptMeasurementPreparedPrompt,
   measurementPromptReceipt,
-} from "../scripts/pi-schema-measurement.ts";
-import { SCHEMA_ARMS } from "../scripts/show-block-schema-forms.ts";
+} from "../scripts/measure/pi-schema-measurement.ts";
+import { SCHEMA_ARMS } from "../scripts/measure/show-block-schema-forms.ts";
 import { showBlockInputSchema } from "../packages/ui-sdk/src/tool-contracts/blocks.ts";
 import {
   toolInputJsonSchema,
@@ -37,8 +37,8 @@ import {
   validatePiSchemaRequest,
   validateTerminalUsage,
   observeCodexBilling,
-} from "../scripts/pi-schema-capture.ts";
-import { acceptMeasurementFiles } from "../scripts/pi-schema-worker-receipts.ts";
+} from "../scripts/measure/pi-schema-capture.ts";
+import { acceptMeasurementFiles } from "../scripts/measure/pi-schema-worker-receipts.ts";
 
 test("worker measurement receipts write only the fixed artifact inventory", () => {
   const scratch = mkdtempSync(join(tmpdir(), "pi-schema-receipts-"));
@@ -337,10 +337,10 @@ for (const [form, mode] of [
       [
         process.execPath,
         "--preload",
-        resolve("scripts/pi-schema-offline-preload.ts"),
+        resolve("scripts/measure/pi-schema-offline-preload.ts"),
         "--preload",
-        resolve("scripts/pi-schema-preload.ts"),
-        resolve("scripts/measure-pi-schema.ts"),
+        resolve("scripts/measure/pi-schema-preload.ts"),
+        resolve("scripts/measure/measure-pi-schema.ts"),
         "--brain",
         brain,
         "--out",

@@ -21,7 +21,7 @@ export function isRerankMode(value: unknown): value is RerankMode {
 }
 
 /** The lifecycle-factor pass (`heuristic`); `mode` is `none` or `heuristic`. */
-export interface RerankerConfig {
+interface RerankerConfig {
   mode: "none" | "heuristic";
   /** The moment recency is measured from. Defaults to the wall clock. */
   now?: Date;
@@ -53,13 +53,6 @@ const GENERATED_FACTOR = 0.85;
 const DEFAULT_HALF_LIFE_DAYS = 365;
 const RECENCY_FLOOR = 0.7;
 const MS_PER_DAY = 86_400_000;
-
-/**
- * Get the default reranker mode based on environment.
- */
-export function getDefaultRerankerMode(): RerankMode {
-  return envRerankMode() ?? "heuristic";
-}
 
 /** BRAIN_RERANK_MODE when it names a mode, else undefined. */
 export function envRerankMode(): RerankMode | undefined {

@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { until } from "../../../tests/helpers/until";
 
 import { attach, describeCost, runExitCode } from "../src/cli/commands/compute";
 import {
@@ -410,7 +411,11 @@ describe("the background driver", () => {
       expect(driver.tracked()).toEqual([run.job.id]);
     }
     clock.advance(6_000);
-    for (let i = 0; i < 100 && driver.tracked().length > 0; i++) await Bun.sleep(10);
+    await until(
+      () => driver.tracked().length === 0,
+      "driver to stop tracking completed job",
+      1_000,
+    );
     expect(driver.tracked()).toEqual([]);
     expect(await o.status({ job: run.job.id })).toMatchObject({
       ok: true,
@@ -467,7 +472,7 @@ describe("the background driver", () => {
       log: (line) => void logged.push(line),
     });
     driver.track("cj_aaaaaaaaaaaaaaaaaaaaaaaaaa");
-    for (let i = 0; i < 200 && driver.tracked().length > 0; i++) await Bun.sleep(5);
+    await until(() => driver.tracked().length === 0, "driver to drop failing job", 1_000);
     expect(driver.tracked()).toEqual([]);
     expect(visits).toBe(3);
     expect(logged.length).toBe(1);
@@ -491,7 +496,7 @@ describe("the background driver", () => {
       log: () => {},
     });
     driver.track("cj_aaaaaaaaaaaaaaaaaaaaaaaaaa");
-    for (let i = 0; i < 200 && visits < 8; i++) await Bun.sleep(5);
+    await until(() => visits >= 8, "at least 8 driver visits", 1_000);
     expect(visits).toBeGreaterThanOrEqual(8);
     expect(driver.tracked()).toEqual(["cj_aaaaaaaaaaaaaaaaaaaaaaaaaa"]);
     driver.stop();
@@ -520,7 +525,7 @@ describe("the background driver", () => {
     const ids = Array.from({ length: 20 }, (_, i) => `job-${String(i).padStart(2, "0")}`);
     for (const id of ids) driver.track(id);
     expect(driver.tracked().length).toBe(20);
-    for (let i = 0; i < 200 && order.length < 32; i++) await Bun.sleep(5);
+    await until(() => order.length >= 32, "32 driver visits", 1_000);
     driver.stop();
     spinning = false;
     // Sixteen visits a pass: the first pass takes the oldest sixteen, the

@@ -38,7 +38,7 @@ const metres = (a: Coordinate, b: Coordinate): number =>
 /** Work counters the tests read: edge-list builds and edge comparisons. */
 export const spatialWork = { edgeBuilds: 0, comparisons: 0 };
 
-export interface Edge {
+interface Edge {
   a: RoutePoint;
   b: RoutePoint;
   x: Vector;
@@ -158,7 +158,7 @@ const METRES_PER_DEGREE = EARTH_RADIUS_M * RAD;
 /** Past this latitude a longitude cell degenerates; such inputs test every edge. */
 const GRID_MAX_ABS_LAT = 85;
 /** An edge that would occupy more cells than this is tested by every sample instead. */
-export const MAX_CELLS_PER_EDGE = 2_048;
+const MAX_CELLS_PER_EDGE = 2_048;
 const MIN_CELL_M = 1;
 
 /** Cells per edge registered by the latest `coverageCandidates` call, for the tests. */

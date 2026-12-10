@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { consumerProbe, invocationFixture } from "../../tests/helpers/test-invocation-fixture";
+import { until as waitUntil } from "../../tests/helpers/until";
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -13,11 +14,8 @@ function fixture() {
 }
 // A label that reports output is a function, read when the wait ends: built at
 // the call, it would show only what had arrived before the wait began.
-async function until(check: () => boolean, label: string | (() => string)) {
-  const end = Date.now() + 10_000;
-  while (!check() && Date.now() < end) await Bun.sleep(10);
-  expect(check(), typeof label === "string" ? label : label()).toBe(true);
-}
+const until = (check: () => boolean, label: string | (() => string)) =>
+  waitUntil(check, label, 10_000);
 // A child publishes every file this suite polls for and then reads by writing a
 // temporary file and renaming it into place. writeFileSync creates the file
 // before it writes, so a poll could otherwise read it empty: Number("") is 0, and

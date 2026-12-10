@@ -19,7 +19,7 @@ import { assertClaudeRuntime, type claudeRuntimeRequirements } from "./version-r
  * before the input is closed anyway. The measured runtime reports it within
  * milliseconds; the bound only matters for a runtime that never reports it.
  */
-export const FOLLOW_UP_ACK_GRACE_MS = 3_000;
+const FOLLOW_UP_ACK_GRACE_MS = 3_000;
 
 export interface TurnStreamInputs {
   stream: AsyncIterable<SDKMessage>;
@@ -111,7 +111,7 @@ function markFastFallback(
  * added. The adapter tracks completed-response receipts across these
  * continuations; session-cumulative SDK totals are evidence only.
  */
-export class CarriedResult {
+class CarriedResult {
   numTurns = 0;
   durationMs = 0;
   frames: ServerMessage[] = [];

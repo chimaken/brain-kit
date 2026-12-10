@@ -129,6 +129,7 @@ describe("resolveInRepo", () => {
 
   test("rejects a dangling symlink whose target escapes", () => {
     const root = mkdtempSync(join(tmpdir(), "bridge-path-root-"));
+    // tmp-path: names an outside dangling-symlink target that must not exist
     const outside = join(tmpdir(), "bridge-path-missing-outside");
     try {
       mkdirSync(join(root, "assets"));

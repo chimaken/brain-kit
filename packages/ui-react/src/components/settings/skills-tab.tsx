@@ -64,8 +64,9 @@ export function SkillsTab({ active }: { active: boolean }) {
     }
   }, [api]);
 
-  useEffect(() => {
-    lifetime.current++;
+  const [scope, setScope] = useState({ active, root, api });
+  if (scope.active !== active || scope.root !== root || scope.api !== api) {
+    setScope({ active, root, api });
     setSkills([]);
     setError(null);
     setWarning(null);
@@ -76,12 +77,29 @@ export function SkillsTab({ active }: { active: boolean }) {
     setOverwrite(false);
     setInstalling(false);
     setOutcomes(null);
-    if (active) void reload();
+  }
+
+  useEffect(() => {
+    const generation = ++lifetime.current;
+    if (active) {
+      const request = ++listRequest.current;
+      const current = () => generation === lifetime.current && request === listRequest.current;
+      void api
+        .skillsList()
+        .then(({ skills }) => {
+          if (!current()) return;
+          setSkills(skills);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (current()) setError(err instanceof Error ? err.message : "Could not load skills");
+        });
+    }
     const invalidate = () => {
       lifetime.current++;
     };
     return invalidate;
-  }, [active, root, reload]);
+  }, [active, root, api]);
 
   async function run(name: string, fn: () => Promise<{ warning?: string } | void>) {
     const generation = lifetime.current;

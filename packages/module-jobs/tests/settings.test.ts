@@ -8,7 +8,7 @@ import {
   makeTempBrain,
   runCli as harnessCli,
 } from "../../core/tests/cli-harness";
-import { withoutSigning } from "../../core/tests/git-fixture";
+import { git, withoutSigning } from "../../core/tests/git-fixture";
 import { parseFrontmatter } from "@schlessera/brain/module";
 import { configSchema } from "../src/module";
 import { jobsSettings, planScoringMigration } from "../src/settings";
@@ -42,17 +42,12 @@ function fixture(criteria = source): string {
   return root;
 }
 
-function git(root: string, args: string[]): string {
-  const p = Bun.spawnSync(["git", "-C", root, ...args], { env: keylessEnv(root) });
-  expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-  return new TextDecoder().decode(p.stdout).trim();
-}
 function initialize(root: string): void {
-  git(root, ["init", "--initial-branch=main"]);
-  git(root, ["config", "user.name", "Alex Example"]);
-  git(root, ["config", "user.email", "alex@example.com"]);
-  git(root, ["add", "brain.config.json", "career/criteria.md"]);
-  git(root, ["commit", "-m", "fixture"]);
+  git(root, "init", "--initial-branch=main");
+  git(root, "config", "user.name", "Alex Example");
+  git(root, "config", "user.email", "alex@example.com");
+  git(root, "add", "brain.config.json", "career/criteria.md");
+  git(root, "commit", "-m", "fixture");
 }
 async function cli(root: string, args: string[]) {
   const result = await runCli(root, ["module", "settings", "jobs", ...args, "--json"]);
@@ -155,8 +150,8 @@ test("real migration commits once, removes only legacy scoring and leaves scores
   expect(result.changed).toBe(true);
   expect(result.provenance["scoring.groups"]).toBe("migrated");
   expect(result.inherited.scoring).toBeUndefined();
-  expect(git(root, ["rev-list", "--count", "HEAD"])).toBe("2");
-  expect(git(root, ["show", "--pretty=", "--name-only", "HEAD"]).split("\n").sort()).toEqual([
+  expect(git(root, "rev-list", "--count", "HEAD")).toBe("2");
+  expect(git(root, "show", "--pretty=", "--name-only", "HEAD").split("\n").sort()).toEqual([
     "career/criteria.md",
     "settings/jobs.json",
   ]);
@@ -199,7 +194,7 @@ test("stale migration and commit failure leave both source files unchanged", asy
   expect(readFileSync(join(root, "career/criteria.md"), "utf8")).toBe(
     source + "\nChanged prose.\n",
   );
-  expect(git(root, ["rev-list", "--count", "HEAD"])).toBe("1");
+  expect(git(root, "rev-list", "--count", "HEAD")).toBe("1");
 });
 
 test("board choices expose the documented blocked status", () => {

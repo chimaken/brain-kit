@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import * as fs from "node:fs";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -141,9 +142,11 @@ console.log("Odysseus stdout");console.error("Penelope stderr");process.exitCode
       descendant!.start,
     );
     await child.finish();
-    const end = Date.now() + 1_000;
-    while (processIdentity(descendant!.pid)?.start === descendant!.start && Date.now() < end)
-      await Bun.sleep(10);
+    await until(
+      () => processIdentity(descendant!.pid)?.start !== descendant!.start,
+      "FINISH_STOPS_OWNED_GROUP",
+      1_000,
+    );
     expect(processIdentity(descendant!.pid)?.start, "FINISH_STOPS_OWNED_GROUP").not.toBe(
       descendant!.start,
     );

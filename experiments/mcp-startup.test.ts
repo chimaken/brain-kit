@@ -5,7 +5,7 @@ import coreManifest from "../packages/core/package.json" with { type: "json" };
 test("one indexed corpus yields cold and warm MCP startup distributions and quiet protocol frames", async () => {
   const run = Bun.spawnSync([
     process.execPath,
-    join(import.meta.dir, "../scripts/measure-mcp-startup.ts"),
+    join(import.meta.dir, "../scripts/measure/measure-mcp-startup.ts"),
     "--repetitions",
     "1",
     "--json",

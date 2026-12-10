@@ -70,7 +70,7 @@ export interface DetailedValidationIssue extends ValidationIssue {
  * the next: its kind and its content. A cycle (YAML anchors) is cut, never
  * followed, so this cannot throw or loop.
  */
-export function rawValue(value: unknown): string {
+function rawValue(value: unknown): string {
   if (value === undefined) return "absent";
   const seen = new Set<object>();
   const render = (v: unknown): string => {

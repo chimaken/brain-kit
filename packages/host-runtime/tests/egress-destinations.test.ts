@@ -4,6 +4,7 @@
  * and connects to the address it checked.
  */
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { connect, createServer, type Server } from "node:net";
 import { request } from "node:http";
 import {
@@ -90,9 +91,8 @@ function tunnel(socketPath: string, target: string): Promise<string> {
     socket.on("error", reject);
   });
 }
-const settled = async (records: EgressRecord[], count: number) => {
-  for (let i = 0; records.length < count && i < 5000; i++) await Bun.sleep(1);
-};
+const settled = (records: EgressRecord[], count: number) =>
+  until(() => records.length >= count, `${count} egress records`, 5_000);
 
 test("every non-public address class is refused, metadata even inside an allowed range", () => {
   for (const address of [

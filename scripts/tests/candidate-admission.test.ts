@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { proofCadence } from "../ci-plan";
+import { git } from "../../packages/core/tests/git-fixture";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const directories: string[] = [];
@@ -13,30 +14,14 @@ afterEach(() => {
 async function admission(mismatch: boolean, action = "ready_for_review", draft = false) {
   const dir = mkdtempSync(join(tmpdir(), "odysseus-candidate-admission-"));
   directories.push(dir);
-  function git(...args: string[]) {
-    const result = Bun.spawnSync(["git", ...args], {
-      cwd: dir,
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        ...process.env,
-        GIT_AUTHOR_NAME: "Odysseus",
-        GIT_AUTHOR_EMAIL: "odysseus@example.invalid",
-        GIT_COMMITTER_NAME: "Odysseus",
-        GIT_COMMITTER_EMAIL: "odysseus@example.invalid",
-      },
-    });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
-  }
-  git("init", "-q");
+  git(dir, "init", "-q");
   writeFileSync(join(dir, "raft.md"), "# The crossing\n");
-  git("add", ".");
-  const tree = git("write-tree"),
-    base = git("commit-tree", tree, "-m", "base");
-  const head = git("commit-tree", tree, "-p", base, "-m", "head");
-  const merge = git("commit-tree", tree, "-p", base, "-p", head, "-m", "candidate");
-  git("update-ref", "HEAD", merge);
+  git(dir, "add", ".");
+  const tree = git(dir, "write-tree"),
+    base = git(dir, "commit-tree", tree, "-m", "base");
+  const head = git(dir, "commit-tree", tree, "-p", base, "-m", "head");
+  const merge = git(dir, "commit-tree", tree, "-p", base, "-p", head, "-m", "candidate");
+  git(dir, "update-ref", "HEAD", merge);
   symlinkSync(join(ROOT, "scripts"), join(dir, "scripts"));
   const event = {
     action,
@@ -74,7 +59,7 @@ async function admission(mismatch: boolean, action = "ready_for_review", draft =
     jobs: { changeset: { steps: Array<{ run?: string; if?: string }> } };
   };
   const step = workflow.jobs.changeset.steps.find(
-    (step) => step.run === "bun scripts/candidate-proof.ts",
+    (step) => step.run === "bun scripts/merge/candidate-proof.ts",
   );
   const env = {
     ...process.env,
@@ -91,7 +76,7 @@ async function admission(mismatch: boolean, action = "ready_for_review", draft =
     err = "";
   if (step && (!step.if || step.if === `steps.plan.outputs.cadence == '${cadence}'`)) {
     const child = Bun.spawn(
-      [process.execPath, "--preload", join(dir, "api.ts"), "scripts/candidate-proof.ts"],
+      [process.execPath, "--preload", join(dir, "api.ts"), "scripts/merge/candidate-proof.ts"],
       {
         cwd: dir,
         env,

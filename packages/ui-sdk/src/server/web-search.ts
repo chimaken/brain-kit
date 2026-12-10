@@ -26,7 +26,7 @@
 import { join } from "path";
 
 /** One provider the Settings UI can toggle. */
-export interface WebSearchProviderSpec {
+interface WebSearchProviderSpec {
   /** The id the extension accepts in `searchRouting.providers`. */
   id: string;
   label: string;

@@ -18,81 +18,81 @@ const upward =
 
 /** One violation per gate, each in a file only that gate's rule reports; root-stores and layer-direction in `.ts` and `.tsx`. */
 const PLANTED: Record<string, { files: Record<string, string>; needles: string[] }> = {
-  "check-env-access.ts": {
+  "checks/check-env-access.ts": {
     files: { "packages/core/src/home.ts": "export const home = () => process.env.HOME;\n" },
     needles: ["packages/core/src/home.ts:1:"],
   },
-  "check-frontmatter-parse.ts": {
+  "checks/check-frontmatter-parse.ts": {
     files: {
       "scripts/matter.ts": 'import matter from "gray-matter";\nexport const parse = matter;\n',
     },
     needles: ["scripts/matter.ts:1:"],
   },
-  "check-inline-containment.ts": {
+  "checks/check-inline-containment.ts": {
     files: {
       "packages/core/src/inside.ts":
         "export const inside = (root: string, path: string) => path.startsWith(`${root}/`);\n",
     },
     needles: ["packages/core/src/inside.ts:1:"],
   },
-  "check-module-casts.ts": {
+  "checks/check-module-casts.ts": {
     files: {
       "packages/module-odyssey/src/cast.ts":
         "type FooConfig = { crew: number };\nexport const crew = (ctx: { config: unknown }) => (ctx.config as FooConfig).crew;\n",
     },
     needles: ["packages/module-odyssey/src/cast.ts:2:"],
   },
-  "check-kit-purity.ts": {
+  "checks/check-kit-purity.ts": {
     files: { "packages/ui-kit/src/fetch.ts": 'export const load = () => fetch("/api/voyage");\n' },
     needles: ["packages/ui-kit/src/fetch.ts:1:"],
   },
-  "check-raw-buttons.ts": {
+  "checks/check-raw-buttons.ts": {
     files: {
       "packages/ui-react/src/raw.tsx":
         'export const Raft = () => <button type="button">Sail</button>;\n',
     },
     needles: ["packages/ui-react/src/raw.tsx:1:"],
   },
-  "check-root-stores.ts": {
+  "checks/check-root-stores.ts": {
     files: {
       "packages/ui-react/src/static.ts": `${imported}export const draft = () => useChatStore.getState();\n`,
       "packages/ui-react/src/static-view.tsx": `${imported}export const Draft = () => <p>{useChatStore.getState().draft}</p>;\n`,
     },
     needles: ["packages/ui-react/src/static.ts", "packages/ui-react/src/static-view.tsx"],
   },
-  "check-layer-direction.ts": {
+  "checks/check-layer-direction.ts": {
     files: {
       "packages/ui-react/src/lib/up.ts": upward,
       "packages/ui-react/src/lib/up-view.tsx": upward,
     },
     needles: ["packages/ui-react/src/lib/up.ts:1:", "packages/ui-react/src/lib/up-view.tsx:1:"],
   },
-  "check-unused-exports.ts": {
+  "checks/check-unused-exports.ts": {
     files: { "packages/ui-server/src/probe.ts": "export const probe = 1;\n" },
     needles: ["packages/ui-server/src/probe.ts:1: `probe`"],
   },
-  "check-icon-imports.ts": {
+  "checks/check-icon-imports.ts": {
     files: {
       "packages/ui-react/src/raw-icon.tsx":
         'import { Sun } from "lucide-react";\nexport const Dawn = Sun;\n',
     },
     needles: ["packages/ui-react/src/raw-icon.tsx:1:"],
   },
-  "check-sqlite-prepare.ts": {
+  "checks/check-sqlite-prepare.ts": {
     files: {
       "packages/ui-server/src/ledger.ts":
         'export const crew = (db: { prepare(sql: string): unknown }) => db.prepare("SELECT name FROM crew");\n',
     },
     needles: ["packages/ui-server/src/ledger.ts:1:"],
   },
-  "check-sqlite-open.ts": {
+  "checks/check-sqlite-open.ts": {
     files: {
       "packages/ui-server/src/harbour.ts":
         'import { Database } from "bun:sqlite";\nexport const harbour = () => new Database(":memory:");\n',
     },
     needles: ["packages/ui-server/src/harbour.ts:1:"],
   },
-  "check-import-cycles.ts": {
+  "checks/check-import-cycles.ts": {
     files: {
       "packages/core/src/ithaca.ts":
         'import { troy } from "./troy";\nexport const ithaca = () => troy;\n',
@@ -102,7 +102,7 @@ const PLANTED: Record<string, { files: Record<string, string>; needles: string[]
     needles: ["packages/core/src/ithaca.ts\n  packages/core/src/troy.ts"],
   },
   // Joined so that this file holds no tmp-path site of its own.
-  "check-test-helpers.ts": {
+  "checks/check-test-helpers.ts": {
     files: {
       "tests/raft.test.ts": `import { join } from "node:path";\nimport { tmpdir } from "node:os";\nexport const deck = ${["join(tmp", 'dir(), "raft")'].join("")};\n`,
     },
@@ -285,10 +285,10 @@ test("gates in their own processes run beside the in-process ones and print whol
   // The in-process gate is held for two seconds, long enough for the spawned
   // gates after it to finish, so output printed as it arrives lands out of order.
   const gates = [
-    "check-env-access.ts",
-    "check-leakage.ts",
-    "check-oxfmt.ts",
-    "check-ci-workflows.ts",
+    "checks/check-env-access.ts",
+    "checks/check-leakage.ts",
+    "checks/check-oxfmt.ts",
+    "checks/check-ci-workflows.ts",
   ];
   const run = Bun.spawnSync(
     [
@@ -315,7 +315,7 @@ test("gates in their own processes run beside the in-process ones and print whol
 }, 60_000);
 
 test("a gate that throws fails the run without stopping the gates after it", async () => {
-  const gates = ["check-env-access.ts", "check-raw-buttons.ts"];
+  const gates = ["checks/check-env-access.ts", "checks/check-raw-buttons.ts"];
   const result = await inProcess(gates, async (path) =>
     path.endsWith("check-env-access.ts")
       ? {
@@ -327,9 +327,9 @@ test("a gate that throws fails the run without stopping the gates after it", asy
   );
   expect(result.failed, "THROWING_GATE_FAILS_THE_RUN").toBe(true);
   expect(result.err[0], "THROW_REPORTED").toStartWith(
-    "scripts/check-env-access.ts threw: Error: Odysseus lost the chart",
+    "scripts/checks/check-env-access.ts threw: Error: Odysseus lost the chart",
   );
-  expect(result.out, "NEXT_GATE_STILL_RUNS").toContain("\n== check-raw-buttons.ts");
+  expect(result.out, "NEXT_GATE_STILL_RUNS").toContain("\n== checks/check-raw-buttons.ts");
   expect(result.err.join("\n"), "NEXT_GATE_STILL_REPORTS").toContain(
     "packages/ui-react/src/raw.tsx:1:",
   );
@@ -374,12 +374,12 @@ describe("one view of the tree for every gate but leakage (#4674)", () => {
   });
 
   test("an untracked file is checked for invisible characters and an ignored file is scanned by no gate", async () => {
-    const { scanRepo } = await import("../check-invisibles");
+    const { scanRepo } = await import("../checks/check-invisibles");
     expect(
       scanRepo(tree).map((f) => f.file),
       "UNTRACKED_FILE_CHECKED_FOR_INVISIBLES",
     ).toEqual(["packages/core/src/untracked.ts"]);
-    const { scanPackages } = await import("../check-env-access");
+    const { scanPackages } = await import("../checks/check-env-access");
     expect(
       scanPackages(tree).map((f) => f.file),
       "IGNORED_FILE_NOT_SCANNED_BY_ENV_ACCESS",
@@ -392,7 +392,7 @@ describe("one view of the tree for every gate but leakage (#4674)", () => {
   });
 
   test("a tracked file deleted in the working tree is skipped without an error by every gate", async () => {
-    const { scanRepo } = await import("../check-invisibles");
+    const { scanRepo } = await import("../checks/check-invisibles");
     expect(() => scanRepo(tree), "INVISIBLES_SKIPS_DELETED").not.toThrow();
     const all = await inTree([...IN_PROCESS]);
     expect([...all.out, ...all.err].join("\n"), "NO_GATE_NAMES_THE_DELETED_FILES").not.toMatch(
@@ -401,7 +401,7 @@ describe("one view of the tree for every gate but leakage (#4674)", () => {
   });
 
   test("a direct gray-matter import under evals/ fails the frontmatter gate", async () => {
-    const { scanTree } = await import("../check-frontmatter-parse");
+    const { scanTree } = await import("../checks/check-frontmatter-parse");
     expect(
       scanTree(tree).map((f) => `${f.file}:${f.rule}`),
       "EVALS_SCANNED_FOR_FRONTMATTER",
@@ -409,7 +409,7 @@ describe("one view of the tree for every gate but leakage (#4674)", () => {
   });
 
   test("leakage still walks the whole tree, ignored files included", async () => {
-    const { scanTree } = await import("../check-leakage");
+    const { scanTree } = await import("../checks/check-leakage");
     expect(
       scanTree(tree).map((f) => f.file),
       "LEAKAGE_SCANS_IGNORED_FILES",

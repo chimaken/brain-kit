@@ -23,12 +23,12 @@ export interface GroupedFile {
   path: string;
 }
 
-export interface PlannedFile {
+interface PlannedFile {
   path: string;
   status: string;
 }
 
-export interface PlannedCommit {
+interface PlannedCommit {
   domains: string[];
   files: PlannedFile[];
   subject: string;

@@ -1,5 +1,5 @@
 /**
- * The re-ranking step of `scripts/measure-graph-boost.ts` (#419): a boost
+ * The re-ranking step of `scripts/measure/measure-graph-boost.ts` (#419): a boost
  * multiplies the scores of the boosted paths and re-sorts, keeping the
  * original order for ties, so the measured rank moves come from the boost and
  * nothing else.
@@ -7,7 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { boost, goldenDrift, type Golden } from "../scripts/measure-graph-boost";
+import { boost, goldenDrift, type Golden } from "../scripts/measure/measure-graph-boost";
 import type { QueryOutcome } from "../packages/core/src/lib/retrieval-eval";
 import type { SearchResult } from "../packages/core/src/lib/types";
 

@@ -7,8 +7,8 @@
 // whose token-group arithmetic stays in experiments/turn-surface-capture.test.ts.
 // Keyless: the capture runs against a loopback fixture model.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { captureSurface } from "../scripts/capture-turn-surface";
-import { deferredToolNames } from "../scripts/turn-surface-token-groups";
+import { captureSurface } from "../scripts/measure/capture-turn-surface";
+import { deferredToolNames } from "../scripts/measure/turn-surface-token-groups";
 import { installTestHome } from "../scripts/test-home";
 
 // The host's prompt-context store is separate from the scripted CLI's home.

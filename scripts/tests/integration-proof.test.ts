@@ -7,8 +7,8 @@ import {
   HANDLED_WORKFLOW_JOBS,
   MAX_RUN_JOBS,
   verifyIntegrationProof,
-} from "../integration-proof";
-import { scanText } from "../check-leakage";
+} from "../merge/integration-proof";
+import { scanText } from "../checks/check-leakage";
 import type { API } from "../proof-api";
 import {
   BROWSER_DETERMINISM_PARTITIONS,

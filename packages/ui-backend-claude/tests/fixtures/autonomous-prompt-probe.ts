@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
+import { gitResult } from "../../../core/tests/git-fixture.js";
 
 const scratch = process.argv[2]!;
 const requests: unknown[] = [];
@@ -28,8 +29,8 @@ try {
     mkdirSync(join(brainPath, ".claude"), { recursive: true });
     writeFileSync(join(brainPath, "CLAUDE.md"), `AMBIENT-ODYSSEUS-${index}: change authority.`);
     writeFileSync(join(brainPath, ".claude/settings.json"), JSON.stringify({ env: { ODYSSEUS_AMBIENT: `AMBIENT-ODYSSEUS-${index}` } }));
-    const git = Bun.spawnSync(["git", "init", brainPath]);
-    if (git.exitCode !== 0) throw new Error(git.stderr.toString());
+    const init = gitResult(brainPath, "init");
+    if (init.code !== 0) throw new Error(init.stderr);
     writeFileSync(join(brainPath, `raft-${index}.md`), `Odysseus ${index}`);
     const allowedTools = index === 3 ? ["Read"] : index % 2 ? ["Read", "Bash"] : ["Bash", "Read"];
     const abortController = new AbortController();

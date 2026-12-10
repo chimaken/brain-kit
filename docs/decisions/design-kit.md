@@ -16,7 +16,7 @@ decisions that bind the project as a whole are in
 not restate either, because a second copy of a rule is a copy that drifts.
 
 One trap worth knowing before you edit this file: **it is inside the leakage
-gate.** `scripts/check-leakage.ts` scans the whole tree, untracked files
+gate.** `scripts/checks/check-leakage.ts` scans the whole tree, untracked files
 included, and there are no exempt directories. Absolute home-directory paths and
 decisions attributed to a person by name both trip it. Use repo-relative paths,
 and attribute to "the maintainer".

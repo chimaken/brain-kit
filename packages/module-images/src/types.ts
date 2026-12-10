@@ -63,7 +63,7 @@ export type ImageQuality = (typeof IMAGE_QUALITIES)[number];
  * #3784).
  */
 export const IMAGE_FORMATS = ["png", "jpeg", "webp", "gif", "svg"] as const;
-export type ImageFormat = (typeof IMAGE_FORMATS)[number];
+type ImageFormat = (typeof IMAGE_FORMATS)[number];
 
 /** The mime type of a format: `image/<format>`, except SVG. */
 export function formatMime(format: ImageFormat): string {
@@ -94,7 +94,7 @@ export interface ImageInput {
   label?: string;
 }
 
-export interface GeneratedImage {
+interface GeneratedImage {
   data: Uint8Array;
   mime: string;
 }

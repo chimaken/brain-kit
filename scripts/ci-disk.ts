@@ -55,7 +55,7 @@ export const RECLAIMABLE = [
 /** This user's block quota on a filesystem. Writes fail with EDQUOT ("Disk
  * quota exceeded") once every process of the user together holds `limitBytes`;
  * `df` and statfs do not show it. */
-export interface UserQuota {
+interface UserQuota {
   limitBytes: number;
   usedBytes: number;
 }
@@ -89,7 +89,7 @@ export type Quotactl = (fd: number, cmd: number, id: number, dqblk: Uint8Array) 
 /** `quotactl_fd` in the syscall table x64 and arm64 share since Linux 5.1. */
 const SYS_QUOTACTL_FD = 443;
 /** `QCMD(Q_GETQUOTA, USRQUOTA)`: `(0x800007 << 8) | 0`, as an unsigned int. */
-export const Q_GETQUOTA_USRQUOTA = 0x800007 * 2 ** 8;
+const Q_GETQUOTA_USRQUOTA = 0x800007 * 2 ** 8;
 /** `struct if_dqblk`: eight u64 fields and a u32 `dqb_valid`, padded to 8 bytes. */
 const IF_DQBLK_BYTES = 72;
 /** The unit of `dqb_bhardlimit`; `dqb_curspace` is in bytes. */

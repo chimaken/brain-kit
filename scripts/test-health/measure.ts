@@ -17,7 +17,7 @@ import { availableParallelism } from "node:os";
 import type { CaseResult } from "./junit";
 import type { RunOutput, TestRunner } from "./runner";
 
-export type Verdict =
+type Verdict =
   | "stable"
   | "not-collected"
   | "failing"

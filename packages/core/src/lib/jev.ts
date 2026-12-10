@@ -34,7 +34,7 @@ export const JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 export const JEV_MODEL = "jev-latest";
 
 /** The budget one call gets, retry included. */
-export const JEV_TIMEOUT_MS = 10_000;
+const JEV_TIMEOUT_MS = 10_000;
 
 /**
  * The wait before the one retry when a 429/529 carries no `retry-after`.
@@ -42,7 +42,7 @@ export const JEV_TIMEOUT_MS = 10_000;
  * (https://docs.typesafe.ai/api.md, "Handling rate limits"), and a 10 s
  * budget has room for one.
  */
-export const JEV_RETRY_DELAY_MS = 500;
+const JEV_RETRY_DELAY_MS = 500;
 
 export type JevOutcome =
   | "answered"
@@ -61,7 +61,7 @@ export interface JevChoiceQuestion {
 }
 
 /** A `noul` question: how likely the statement is true, 0–1. */
-export interface JevNoulQuestion {
+interface JevNoulQuestion {
   type: "noul";
   instructions: string;
   criteria?: { true: string; false: string };
@@ -84,7 +84,7 @@ export interface JevChoiceAnswer {
   confidence: number;
 }
 
-export interface JevNoulAnswer {
+interface JevNoulAnswer {
   type: "noul";
   noul: number;
 }
@@ -111,7 +111,7 @@ export interface JevResult {
 /** The slice of `fetch` the client uses, so a test can hand in one that never resolves. */
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-export interface JevClientOptions {
+interface JevClientOptions {
   apiKey: string | null | undefined;
   fetch?: FetchLike;
   endpoint?: string;

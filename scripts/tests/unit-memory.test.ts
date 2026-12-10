@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,9 +77,11 @@ test("a live sampler flushes incremental process samples and its final snapshot 
     expect(first.event).toBe("start");
     expect(first.meminfoKiB.MemTotal).toBeGreaterThan(0);
     expect(first.topRss[0].rssKiB).toBeGreaterThan(0);
-    const end = Date.now() + 2000;
-    while (!readFileSync(output, "utf8").includes('"interval"') && Date.now() < end)
-      await Bun.sleep(10);
+    await until(
+      () => readFileSync(output, "utf8").includes('"interval"'),
+      "interval memory sample",
+      2_000,
+    );
     expect(readFileSync(output, "utf8")).toContain('"interval"');
   } finally {
     await sampler.stop();
@@ -114,9 +117,11 @@ test("sampler keeps completed samples and final diagnostics after its coordinato
     expect(new TextDecoder().decode(ready.value)).toContain("ready");
     child.kill("SIGKILL");
     await child.exited;
-    const end = Date.now() + 2000;
-    while (!readFileSync(output, "utf8").includes("coordinator-disconnected") && Date.now() < end)
-      await Bun.sleep(10);
+    await until(
+      () => readFileSync(output, "utf8").includes("coordinator-disconnected"),
+      "coordinator-disconnected event",
+      2_000,
+    );
     const samples = readFileSync(output, "utf8")
       .trim()
       .split("\n")

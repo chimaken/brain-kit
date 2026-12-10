@@ -73,19 +73,46 @@ export function PiAccountsSection({
     [api, onPresence],
   );
 
-  useEffect(() => {
-    lifetime.current++;
+  const [scope, setScope] = useState({ active, root, api, onPresence });
+  if (
+    scope.active !== active ||
+    scope.root !== root ||
+    scope.api !== api ||
+    scope.onPresence !== onPresence
+  ) {
+    setScope({ active, root, api, onPresence });
     setProviders([]);
-    onPresence?.(null);
     setError(null);
     setBusy(null);
-    setFlow(null);
-    if (active) void reload(true);
+    setOwnedFlow(null);
+  }
+
+  useEffect(() => {
+    const generation = ++lifetime.current;
+    onPresence?.(null);
+    if (active) {
+      const request = ++listRequest.current;
+      const current = () => generation === lifetime.current && request === listRequest.current;
+      void api
+        .piAuthProviders()
+        .then(({ providers }) => {
+          if (current()) {
+            setProviders(providers);
+            onPresence?.(providers.length > 0);
+          }
+        })
+        .catch(() => {
+          if (!current()) return;
+          // Older servers without this endpoint simply hide the initial card.
+          setProviders([]);
+          onPresence?.(false);
+        });
+    }
     const invalidate = () => {
       lifetime.current++;
     };
     return invalidate;
-  }, [active, root, reload, setFlow, onPresence]);
+  }, [active, root, api, onPresence]);
 
   // Poll the pending flow until it settles. Chained timeouts rather than an
   // interval, so a slow response never stacks requests.

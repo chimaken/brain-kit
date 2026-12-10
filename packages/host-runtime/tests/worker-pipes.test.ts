@@ -6,6 +6,7 @@
  * a maintenance worker's own included, waited for a worker to speak.
  */
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { availableParallelism } from "node:os";
 import {
   closeSync,
@@ -241,7 +242,7 @@ test("an abort accepted while a maintenance launch awaits its FIFOs stops the wo
         signal: controller.signal,
       }),
     );
-    while (!existsSync(started) && performance.now() - startedAt < 10_000) await Bun.sleep(5);
+    await until(() => existsSync(started), "ABORT_LANDS_DURING_MKFIFO", 10_000);
     expect(existsSync(started), "ABORT_LANDS_DURING_MKFIFO").toBe(true);
     controller.abort();
     // The pool is held through the worker's teardown and frees only after it: the launch settles after that.

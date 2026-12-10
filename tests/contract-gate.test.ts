@@ -9,6 +9,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { git } from "../packages/core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -18,7 +19,7 @@ import {
   declaredBase,
   judge,
   parseLabels,
-} from "../scripts/check-contract-pr.ts";
+} from "../scripts/checks/check-contract-pr.ts";
 
 const title = "CONTRACT: feat(core): add a field to brain stats --json";
 const plainTitle = "feat(core): add a field to brain stats --json";
@@ -125,10 +126,11 @@ describe("contract gate diff", () => {
     const repo = mkdtempSync(join(tmpdir(), "contract-component-"));
     try {
       mkdirSync(join(repo, "scripts/lib"), { recursive: true });
+      mkdirSync(join(repo, "scripts/checks"), { recursive: true });
       mkdirSync(join(repo, "docs/integration-contract/wire"), { recursive: true });
       writeFileSync(
-        join(repo, "scripts/check-contract-pr.ts"),
-        readFileSync(join(import.meta.dir, "../scripts/check-contract-pr.ts")),
+        join(repo, "scripts/checks/check-contract-pr.ts"),
+        readFileSync(join(import.meta.dir, "../scripts/checks/check-contract-pr.ts")),
       );
       writeFileSync(
         join(repo, "scripts/lib/git.ts"),
@@ -153,7 +155,7 @@ describe("contract gate diff", () => {
         [title, ["contract"], 0],
       ] as const) {
         const result = Bun.spawnSync(
-          ["bun", join(repo, "scripts/check-contract-pr.ts"), base, "HEAD"],
+          ["bun", join(repo, "scripts/checks/check-contract-pr.ts"), base, "HEAD"],
           {
             cwd: repo,
             env: { ...process.env, PR_TITLE: prTitle, PR_LABELS: JSON.stringify(labels) },
@@ -171,12 +173,6 @@ describe("contract gate diff", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   });
-
-  function git(cwd: string, ...args: string[]): string {
-    const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], { cwd });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
-  }
 
   test("a doc edit that also landed on the base still counts as the PR's", () => {
     // The base moves on after the PR branches, and another PR lands the same

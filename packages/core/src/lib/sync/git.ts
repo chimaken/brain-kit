@@ -9,16 +9,16 @@ import { join } from "path";
 import { inheritedEnv } from "../../config/env.js";
 
 /** Default watchdog timeout (ms) for remote sync git operations (`fetch`, `push`). */
-export const SYNC_REMOTE_TIMEOUT_MS = 120_000;
+const SYNC_REMOTE_TIMEOUT_MS = 120_000;
 
-export interface GitOptions {
+interface GitOptions {
   /** Keep raw stdout (e.g. NUL-separated `-z` output) without trimming. */
   raw?: boolean;
   /** Watchdog timeout in milliseconds. Remote `fetch`/`push` default to `SYNC_REMOTE_TIMEOUT_MS`. */
   timeoutMs?: number;
 }
 
-export interface GitResult {
+interface GitResult {
   stdout: string;
   stderr: string;
   code: number;

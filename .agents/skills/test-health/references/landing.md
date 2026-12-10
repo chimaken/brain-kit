@@ -86,7 +86,7 @@ Record every confirmation request first: `TH record batch --batch <id> --event a
 **The base is `main`.** Follow the repository's ordinary path in
 [CI and merge](../../work-issue/references/ci-and-merge.md), from "Merging
 through the merge workflow" through "Merge and verify": record collisions
-with `bun scripts/collisions.ts --json --pr <number>`, set the release milestone
+with `bun scripts/github/collisions.ts --json --pr <number>`, set the release milestone
 on the pull request and on each issue it closes or advances, then dispatch
 `gh workflow run merge.yml -f pr=<number> -f head_sha=<head> -f issues=<owner/repo#N,...> -f dry_run=false`,
 listing the batch's own issue and every issue the body closes or advances. The

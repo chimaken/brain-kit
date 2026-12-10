@@ -57,12 +57,22 @@ export function MaskEditor({
 
   // Reset per request: a second mask on a different image must not inherit the
   // first one's strokes.
-  useEffect(() => {
+  const [prevResetKey, setPrevResetKey] = useState({
+    root,
+    requestId: request?.requestId,
+    rawUrl,
+  });
+  if (
+    prevResetKey.root !== root ||
+    prevResetKey.requestId !== request?.requestId ||
+    prevResetKey.rawUrl !== rawUrl
+  ) {
+    setPrevResetKey({ root, requestId: request?.requestId, rawUrl });
     setStrokes([]);
     setDrawing(false);
     setLoaded(false);
     setError(null);
-  }, [root, request?.requestId, rawUrl]);
+  }
 
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;

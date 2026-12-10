@@ -1,6 +1,6 @@
 /**
  * Environment chokepoint — the ONLY file in this package allowed to touch
- * `process.env` (enforced by `scripts/check-env-access.ts`).
+ * `process.env` (enforced by `scripts/checks/check-env-access.ts`).
  *
  * `resolveEnv()` reads at CALL time and returns a plain config object; never
  * capture the result at module scope — the same brain runs on a laptop with

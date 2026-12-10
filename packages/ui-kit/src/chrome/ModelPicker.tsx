@@ -32,6 +32,10 @@ export interface ModelPickerProps {
 
 /** Model, next-message effort and confirmed next-turn profile stay independent. */
 export function ModelPicker(p: ModelPickerProps) {
+  return <ModelPickerView {...p} />;
+}
+
+function ModelPickerView({ containerRef, ...p }: ModelPickerProps) {
   const modelName = useId();
   const effortName = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -216,7 +220,7 @@ export function ModelPicker(p: ModelPickerProps) {
   );
   if (p.phone)
     return (
-      <div ref={p.containerRef}>
+      <div ref={containerRef}>
         <Overlay
           open
           variant="sheet"
@@ -230,7 +234,7 @@ export function ModelPicker(p: ModelPickerProps) {
     );
   return (
     <div
-      ref={p.containerRef}
+      ref={containerRef}
       style={{
         position: "absolute",
         bottom: "100%",

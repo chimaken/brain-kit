@@ -851,7 +851,7 @@ G1b every interactive session carries the tools and the brief line.
 
 | Landing | Contents |
 | --- | --- |
-| G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
+| G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/github/sync-project.ts`. |
 | G1a: foundation, no roster change | Catalog, classifier, address and MIME parsing, structured projections; policy block, decision function and `brain policy check`; gog transport with pin, Gmail read codecs, schema snapshot, fake gog and the test-guard refusal; credential isolation and the native proof. |
 | G1b: Gmail reads | The six Gmail tools on both backends (writes answering `unavailable`); provenance (`google_result` taint, structured discharge), routing and the brief line; `brain google status`, `connect` (with the scope-shape proof on a disposable account) and `gmail` read commands; the Gmail result components. |
 | G2: writes | The write engine (the `google` card kind, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes. |
@@ -869,8 +869,8 @@ needs G2's write engine and lands after it.
 ### Branch mechanics
 
 The maintainer chose integration branches on 2026-11-17. The repo's merge helper
-(`scripts/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
-`scripts/merge-gates.ts`), while CI's candidate proof and the review receipt
+(`scripts/merge/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
+`scripts/merge/merge-gates.ts`), while CI's candidate proof and the review receipt
 accept any base. G0 records this as a ruled exception to the stack rules in
 `docs/process/github.md`:
 

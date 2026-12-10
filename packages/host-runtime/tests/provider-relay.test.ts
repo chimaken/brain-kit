@@ -4,6 +4,7 @@
  * contact, no redirects, and raw usage read before any SDK conversion.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { request as httpRequest } from "node:http";
 import {
   FIRST_PARTY_PROVIDER_RECIPIENTS,
@@ -659,8 +660,11 @@ describe("review hardening", () => {
     try {
       const inflight = Array.from({ length: MAX_PROVIDER_CONCURRENT_REQUESTS }, send);
       // Wait until every slot holds a dispatched attempt.
-      for (let tries = 0; seen.length < MAX_PROVIDER_CONCURRENT_REQUESTS && tries < 200; tries++)
-        await Bun.sleep(10);
+      await until(
+        () => seen.length >= MAX_PROVIDER_CONCURRENT_REQUESTS,
+        "every relay slot to hold an in-flight attempt",
+        2_000,
+      );
       expect(await send(), "RELAY_CAPS_CONCURRENT_REQUESTS").toBe(503);
       const stopped = relay.stop();
       await stopped;

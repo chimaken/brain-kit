@@ -5,6 +5,7 @@
  * Docker's default 64 MiB tmpfs: the workers must not use it at all.
  */
 import { expect, test } from "bun:test";
+import { until } from "./helpers/until";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -155,8 +156,11 @@ test(
       expect(running().length, "the worker runs").toBeGreaterThan(0);
       child.kill("SIGKILL");
       await child.exited;
-      const deadline = Date.now() + 5_000;
-      while (running().length && Date.now() < deadline) await Bun.sleep(50);
+      await until(
+        () => running().length === 0,
+        () => `sandbox processes to exit: ${JSON.stringify(running())}`,
+        5_000,
+      );
       expect(
         running(),
         "--die-with-parent takes the sandbox and its private tmpfs with the server",

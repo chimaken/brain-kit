@@ -68,7 +68,7 @@ test("a partition run twice still reports an error in an imported file outside i
     JSON.stringify({
       extends: "./tsconfig.json",
       compilerOptions: {
-        ...partitionOptions("tsconfig.check.tests.json"),
+        ...partitionOptions("tsconfig/tests.json"),
         tsBuildInfoFile: ".cache/tests.tsbuildinfo",
       },
       include: ["tests/**/*.ts"],

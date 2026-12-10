@@ -1060,7 +1060,7 @@ describe("command line and preflight", () => {
       const key = command.slice(0, 2).join(" ");
       return {
         exitCode: overrides[key] ?? 0,
-        stdout: key === "bun scripts/integrate.ts" ? JSON.stringify({ red }) : "",
+        stdout: key === "bun scripts/merge/integrate.ts" ? JSON.stringify({ red }) : "",
       };
     },
     disk: () => ({ freeBytes: freeGiB * 1024 ** 3, totalBytes: 500 * 1024 ** 3 }),

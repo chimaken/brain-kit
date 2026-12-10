@@ -16,7 +16,7 @@ import {
   type TimingAPI,
   type TimingSnapshot,
 } from "../ci-timings";
-import { timingWorkflowProblems } from "../check-ci-workflows";
+import { timingWorkflowProblems } from "../checks/check-ci-workflows";
 
 const sha = "a".repeat(40),
   tree = "b".repeat(40);

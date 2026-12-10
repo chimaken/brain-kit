@@ -1928,7 +1928,7 @@ Collection metadata on new tool/proxy taint rows is a strict optional object:
 `{ id, epochId, operationId, signalId, exposureId, detector, exposure, provenance, admission? }`.
 IDs are host-minted opaque ASCII `[A-Za-z0-9_-]`, 1–128 bytes;
 `operationId` may be null. The detector names follow the version 1 inventory in
-[the reviewed plan](plans/reviewable-session-safety.md#detector-contract-and-coverage).
+[the reviewed plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/reviewable-session-safety.md#detector-contract-and-coverage).
 `exposure` is `open`, `finalized` or `interrupted_unknown`. Verified proxy
 provenance is `{kind: web_origin, origin: {scheme, host, port}, verifiedBy:
 host_transport}` or `{kind: tunnel_authority, authority: {host, port}, verifiedBy:

@@ -65,7 +65,7 @@ import { POOL_HELPER } from "./native-reference-pool-helper.js";
 const GIB = 1024 ** 3;
 export const REFERENCE_POOL_COMBINED_BYTES = 10 * GIB;
 export const REFERENCE_POOL_OPERATION_BYTES = 2 * GIB;
-export const REFERENCE_POOL_MAX_IDENTITIES = 4096;
+const REFERENCE_POOL_MAX_IDENTITIES = 4096;
 /** Fixed level-1 qgroup holding every pool root; its kernel limit backstops the combined allowance. */
 export const REFERENCE_POOL_QGROUP = "1/2428";
 const QGROUP_NUMBER = String((1n << 48n) | 2428n);
@@ -189,7 +189,7 @@ export function validateNativeReferencePoolConfig(
 }
 
 /** Helper output, validated before use; any other shape is unknown evidence. */
-export interface PoolQgroup {
+interface PoolQgroup {
   referenced: number;
   exclusive: number;
   max_referenced: number;
@@ -315,8 +315,7 @@ const relationId = (id: string) => {
   const [level, number] = id.split("/");
   return String((BigInt(level!) << 48n) | BigInt(number!));
 };
-export const profileFactor = (profile: string) =>
-  profile === "single" ? 1 : profile === "dup" ? 2 : 0;
+const profileFactor = (profile: string) => (profile === "single" ? 1 : profile === "dup" ? 2 : 0);
 /**
  * Physical bytes one remaining owner-charged byte may still allocate: the worst
  * profile replication of the data or metadata it lands in, plus one eighth for
@@ -357,7 +356,7 @@ export interface PoolIntent extends NativePoolRecord {
 }
 
 /** Owner-charged bytes: referenced allocation plus any pending kernel reservation. */
-export const ownerCharge = (qgroup: PoolQgroup | undefined) =>
+const ownerCharge = (qgroup: PoolQgroup | undefined) =>
   qgroup
     ? qgroup.referenced + qgroup.rsv_data + qgroup.rsv_meta_pertrans + qgroup.rsv_meta_prealloc
     : 0;
@@ -582,7 +581,7 @@ export const REFERENCE_POOL_GROWTH_THRESHOLDS = Object.freeze({
 /** Growth replies stay below the control response bound, leaving room for framing. */
 const GROWTH_REPLY_BYTES = NATIVE_CONTROL_BYTES - 1024;
 /** One name read from a view directory, with its symlink target as found. */
-export interface PoolPublication {
+interface PoolPublication {
   view: string;
   name: string;
   target: string;
@@ -779,7 +778,7 @@ function poolPlace(
 }
 
 /** Identity of the physical capacity a pool can still draw from. */
-export interface PoolBacking {
+interface PoolBacking {
   kind: "dedicated-device" | "sparse-loop";
   deviceBytes: number;
   backingPath: string | null;
@@ -787,7 +786,7 @@ export interface PoolBacking {
   unbackedBytes: number;
 }
 
-export interface ReferencePoolContext {
+interface ReferencePoolContext {
   pool: QualifiedReferencePoolConfig;
   brain: { storePath: string; fsid: string; privatePaths: string[] };
   appGid: number;

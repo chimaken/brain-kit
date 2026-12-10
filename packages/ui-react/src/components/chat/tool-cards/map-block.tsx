@@ -68,6 +68,11 @@ export function MapBlockCard({ block, isStatic = false }: { block: MapBlock; isS
   const [geometry, setGeometry] = useState<FrameGeometry[]>(() =>
     plan.frames.map(() => (isStatic ? "none" : "pending")),
   );
+  const [prevKey, setPrevKey] = useState({ api, plan, isStatic });
+  if (prevKey.api !== api || prevKey.plan !== plan || prevKey.isStatic !== isStatic) {
+    setPrevKey({ api, plan, isStatic });
+    if (!isStatic) setGeometry(plan.frames.map(() => "pending"));
+  }
   const [listOpen] = useState(() => (isStatic ? true : listOpenByDefault()));
   const frames = useMemo(
     () =>
@@ -81,7 +86,6 @@ export function MapBlockCard({ block, isStatic = false }: { block: MapBlock; isS
   useEffect(() => {
     if (isStatic) return;
     const controller = new AbortController();
-    setGeometry(plan.frames.map(() => "pending"));
     const settle = (index: number, value: FrameGeometry) => {
       if (controller.signal.aborted) return;
       setGeometry((current) => current.map((g, i) => (i === index ? value : g)));

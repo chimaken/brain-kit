@@ -20,6 +20,7 @@ test("pi restricted autonomous launch carries the host-admitted provider masks i
   const view = createFixtureWorkerStartupView(brain);
   const masks = Object.freeze({
     folders: Object.freeze(["me"]),
+    // tmp-path: names the private-index location a mask points at; nothing is created there
     index: join(tmpdir(), "brain-private-index-odysseus"),
   });
   const probe = spyOn(worker.workerHostBoundary, "probe").mockReturnValue({ ok: true });
@@ -78,6 +79,7 @@ test("pi restricted autonomous launch carries the host-admitted provider masks i
 test("the pi session pool hands a turn's provider masks to the session it opens", async () => {
   const masks = Object.freeze({
     folders: Object.freeze(["me"]),
+    // tmp-path: names the private-index location a mask points at; nothing is created there
     index: join(tmpdir(), "brain-private-index-odysseus"),
   });
   let opened: unknown;

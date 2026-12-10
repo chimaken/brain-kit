@@ -1,5 +1,5 @@
 /**
- * The inline-containment gate (scripts/check-inline-containment.ts, #3423):
+ * The inline-containment gate (scripts/checks/check-inline-containment.ts, #3423):
  * package source asks `isWithin` whether a path is a root or below it, rather
  * than spelling `path.startsWith(`${root}/`)` by hand.
  */
@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
-import { NOT_A_PATH, scanSource, scanTree } from "../check-inline-containment";
+import { NOT_A_PATH, scanSource, scanTree } from "../checks/check-inline-containment";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const FILE = "packages/ui-server/src/brain/example.ts";
@@ -116,7 +116,11 @@ describe("the tree", () => {
       ]);
 
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-inline-containment.ts"), root],
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-inline-containment.ts"),
+          root,
+        ],
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -130,7 +134,11 @@ describe("the tree", () => {
       write(allowed.file, dirty.repeat(allowed.count));
       expect(scanTree(root)).toEqual({ findings: [], miscounted: [] });
       const clean = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-inline-containment.ts"), root],
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-inline-containment.ts"),
+          root,
+        ],
         stdout: "pipe",
         stderr: "pipe",
       });

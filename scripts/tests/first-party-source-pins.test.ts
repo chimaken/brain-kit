@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { closureSelects, discoverBrowserClosures } from "../browser-input-closure";
 import { FILE_INPUT_TESTS, planUnitChecks, selectBrowserClosures, workspaces } from "../ci-plan";
+import { git } from "../../packages/core/tests/git-fixture";
 
 const root = resolve(import.meta.dir, "../..");
 const fixtures: string[] = [];
@@ -31,16 +32,6 @@ afterAll(() => {
   for (const fixture of fixtures) rmSync(fixture, { recursive: true, force: true });
 });
 
-function git(cwd: string, ...args: string[]): string {
-  const child = Bun.spawnSync(["git", ...args], {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-  });
-  expect(child.exitCode, new TextDecoder().decode(child.stderr)).toBe(0);
-  return new TextDecoder().decode(child.stdout);
-}
 const worktreeFiles = () =>
   git(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
     .split("\0")

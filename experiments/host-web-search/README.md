@@ -1,7 +1,7 @@
 # Host-owned web search research (#1969)
 
 This is a manually invoked, keyless research harness, outside production and the
-automatic test inventory. The [comparison](../../docs/plans/host-owned-web-search.md)
+automatic test inventory. The [comparison](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/host-owned-web-search.md)
 distinguishes source support, measured plain search and unqualified integration.
 It must not be used as a credentialed service or production RPC implementation.
 

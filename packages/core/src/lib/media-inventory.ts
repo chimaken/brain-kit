@@ -34,7 +34,7 @@ import {
   type MediaReferenceScan,
   type MediaReferenceScanOptions,
 } from "./media-references.js";
-import { readScratchPinSnapshot, SCRATCH_PINS_FILE } from "./scratch.js";
+import { readScratchPinSnapshot } from "./scratch.js";
 import type { AssessedFile } from "./sync/artifacts.js";
 import { assess } from "./sync/assess.js";
 import { git } from "./sync/git.js";
@@ -42,8 +42,6 @@ import { matchesAnyPattern } from "./tool-leftovers.js";
 
 /** The brain's transient scratch area; generated brains Git-ignore it. */
 export const SCRATCH_PREFIX = ".brain/scratch/";
-/** The server's snapshot of which conversations link which scratch paths. */
-export const PIN_FILE = SCRATCH_PINS_FILE;
 /** Distinct pinned paths one inventory reads, unless a trusted host overrides it. */
 export const DEFAULT_PINNED_PATH_LIMIT = 5000;
 /** The hygiene category every media finding has. */

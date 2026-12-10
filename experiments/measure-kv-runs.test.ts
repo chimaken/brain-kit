@@ -1,5 +1,5 @@
 /**
- * The `kv_run` columns of `scripts/measure-show-block.ts`, asserted (#208).
+ * The `kv_run` columns of `scripts/measure/measure-show-block.ts`, asserted (#208).
  *
  * The report reads the gap between runs written and candidates detected, so
  * each column has to count what it names and nothing else. The reply set is
@@ -10,7 +10,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { countKvRuns, kvRunColumns, kvRunRows } from "../scripts/measure-kv-runs.ts";
+import { countKvRuns, kvRunColumns, kvRunRows } from "../scripts/measure/measure-kv-runs.ts";
 
 const FLATTENS = "- **Email:** odysseus@example.com\n- **Web:** https://example.com/odysseus";
 const LABELLED =

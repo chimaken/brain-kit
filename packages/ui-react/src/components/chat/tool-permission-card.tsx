@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { ApprovalCard } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot } from "../../root-context.js";
 import {
@@ -37,12 +37,14 @@ export function ToolPermissionCard({
   const printKeys = useFinePointer() && keys;
   const card = useRef<HTMLDivElement>(null);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
-  if (
-    decision.current.id !== toolCall.id ||
-    decision.current.revision !== toolCall.approvalRevision
-  ) {
-    decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
-  }
+  useEffect(() => {
+    if (
+      decision.current.id !== toolCall.id ||
+      decision.current.revision !== toolCall.approvalRevision
+    ) {
+      decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
+    }
+  }, [toolCall.id, toolCall.approvalRevision]);
   registerBuiltinRenderers(root.renderers);
   const renderer =
     forced ?? root.renderers.resolve(toolCall, backendId ?? activeBackend) ?? GENERIC_RENDERER;
@@ -71,6 +73,12 @@ export function ToolPermissionCard({
     ].find((value): value is string => typeof value === "string" && value.length > 0) ??
     JSON.stringify(input);
   function decide(approved: boolean, always?: boolean) {
+    if (
+      decision.current.id !== toolCall.id ||
+      decision.current.revision !== toolCall.approvalRevision
+    ) {
+      decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
+    }
     if (!onApproval || decision.current.sent) return;
     decision.current.sent = true;
     const focused = document.activeElement;

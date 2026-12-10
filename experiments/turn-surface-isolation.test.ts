@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { captureSurface } from "../scripts/capture-turn-surface";
-import { routingMeasurementHook } from "../scripts/turn-surface-isolation";
-import type { MeasurementToolAccess } from "../scripts/measurement-isolation";
-import { TurnObservation } from "../scripts/turn-surface-observation";
+import { captureSurface } from "../scripts/measure/capture-turn-surface";
+import { routingMeasurementHook } from "../scripts/measure/turn-surface-isolation";
+import type { MeasurementToolAccess } from "../scripts/measure/measurement-isolation";
+import { TurnObservation } from "../scripts/measure/turn-surface-observation";
 
 test("installed routing CLI denies outside Read before execution and admits the fixture Read", async () => {
   const decision = Promise.resolve({

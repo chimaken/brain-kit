@@ -42,7 +42,7 @@ export function moduleContextTokens(
   );
 }
 
-export interface InstructionEdit {
+interface InstructionEdit {
   path: string;
   before: string | null;
   after: string;

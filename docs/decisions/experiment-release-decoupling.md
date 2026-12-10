@@ -50,7 +50,7 @@ gate"). Its boundary, discovery and inventory still stand.
   the source, lock or inventory makes a receipt stale.
 - The release-time citation check in `experiments/decision-citations.test.ts`
   is covered by the release skill's instruction to run
-  `bun scripts/check-citations.ts` before versioning, until the symbol-only
+  `bun scripts/checks/check-citations.ts` before versioning, until the symbol-only
   citation check moves into `bun run lint`
   ([#5246](https://github.com/schlessera/brain-kit/issues/5246)).
 - A harness regression can now ship in a release. That is the accepted

@@ -280,7 +280,7 @@ reciprocal host-version negotiation is involved.
 | `selectedSpawn` / `probeClaudeRuntime` (`export function selectedSpawn`, `packages/ui-backend-claude/src/runtime-probe.ts`; `export async function probeClaudeRuntime`, `packages/ui-backend-claude/src/runtime-probe.ts`) | Keep SDK-selected command capture, native/JS override argv, environment, timeout and group cleanup; add strict identity validation and composed runtime floors. |
 | `probeBackendRuntimes` (`export async function probeBackendRuntimes`, `packages/ui-server/src/agent/backend.ts`) | Forward validated host requirements; retain active-backend selection and separate unmeasured-pair logging. |
 | `BackendModuleContext` / `BackendRuntimeReport` (`export interface BackendModuleContext`, `packages/ui-sdk/src/server/backend-module.ts`; `export interface BackendRuntimeReport`, `packages/ui-sdk/src/server/backend-module.ts`) | Extend the existing construction context for optional minimums. Keep report identities and `measured` meanings; a compatibility result must never occupy `measured.matches`. |
-| `MEASURED_RUNTIME`, its guard and `scripts/measure-claude-runtime.ts` | Keep the constant, exact pair guard, keyless behavior probe and dated measurement receipts. A permitted pair can still be unmeasured. |
+| `MEASURED_RUNTIME`, its guard and `scripts/measure/measure-claude-runtime.ts` | Keep the constant, exact pair guard, keyless behavior probe and dated measurement receipts. A permitted pair can still be unmeasured. |
 | Turn `reportRuntime` / `init` (`export function reportTurnRuntime`, `packages/ui-backend-claude/src/turn-reporting.ts`; `if (msg.type === "system"`, `packages/ui-backend-claude/src/turn-stream.ts`; `function initMatchesProbe`, `packages/ui-backend-claude/src/turn-stream.ts`) | Preserve actual per-turn SDK/runtime observations, billing/permission guards and normal failure terminal behavior. |
 | Index schema and graph floors | Remain reader-specific integer schema checks; do not compare them as SemVer or turn `brain.db` into authoritative state. |
 
@@ -321,7 +321,7 @@ retaining the declared package ranges, numeric defaults and measured meanings.
 The [C ruling on #1863](https://github.com/schlessera/brain-kit/issues/1863#issuecomment-6187551558)
 places web-search configuration, credentials and authenticated execution outside
 the ordinary Pi worker. The executor choice is reserved for the maintainer
-after [#1969's pinned comparison](../plans/host-owned-web-search.md). No runtime,
+after [#1969's pinned comparison](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/host-owned-web-search.md). No runtime,
 SDK dependency, package entry point or supported machine surface changes here.
 
 The compared pi-web-access 0.41.0 package declares Node >=22.19.0 for its MCP

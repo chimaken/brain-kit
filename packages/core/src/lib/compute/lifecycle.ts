@@ -59,7 +59,7 @@ const ABORT_GRACE_MS = 250;
 const RELEASE_BACKOFF_MS = 30_000;
 const RELEASE_BACKOFF_MAX_MS = 3_600_000;
 
-export function redact(text: string, secret: string | undefined): string {
+function redact(text: string, secret: string | undefined): string {
   return secret ? text.split(secret).join("[redacted]") : text;
 }
 
@@ -68,7 +68,7 @@ export function redact(text: string, secret: string | undefined): string {
  * its JSON text: a secret holding a quote or a backslash is escaped in JSON
  * and would slip past a text match.
  */
-export function redactDeep(
+function redactDeep(
   value: unknown,
   secret: string | undefined,
   seen = new WeakSet<object>(),
@@ -84,7 +84,7 @@ export function redactDeep(
 }
 
 /** A logger that never lets the instance secret through. */
-export function redactingLogger(log: ComputeLogger, secret: string | undefined): ComputeLogger {
+function redactingLogger(log: ComputeLogger, secret: string | undefined): ComputeLogger {
   const clean = (data?: Record<string, unknown>) =>
     data === undefined ? undefined : (redactDeep(data, secret) as Record<string, unknown>);
   return {
@@ -176,7 +176,7 @@ function outcomeReason(value: unknown, secret: string | undefined): string | und
  * A usage report as the record keeps it: unknown coverage is `null`, never a
  * number, and a missing or invalid amount is unknown.
  */
-export function normaliseUsage(usage: unknown): {
+function normaliseUsage(usage: unknown): {
   usd: number | null;
   coverage: "complete" | "partial" | "unknown";
 } {

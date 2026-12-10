@@ -106,10 +106,6 @@ export const DISABLED_BY_DEFAULT = Object.fromEntries(
   ]),
 ) as DisabledReasons<typeof JOB_BOARDS>;
 
-export function boardPolicy(source: string): BoardPolicy | undefined {
-  return JOB_BOARDS.find((board) => board.source === source);
-}
-
 /**
  * Settings choices, read from the board policy so the settings form loads no
  * adapter. The adapter registry in `scrape.ts` declares the same boards; a test

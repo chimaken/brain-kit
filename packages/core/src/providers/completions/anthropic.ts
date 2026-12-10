@@ -20,7 +20,7 @@ const API_URL = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MAX_TOKENS = 1024;
 
-export interface AnthropicCompletionConfig {
+interface AnthropicCompletionConfig {
   /** Model id (default: claude-haiku-4-5-20251001). */
   model?: string;
   /** Env var holding the API key (default: ANTHROPIC_API_KEY). */

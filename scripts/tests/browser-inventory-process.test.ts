@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -194,15 +195,19 @@ test("native watchdog bounds inherited pipes even after the discovery leader has
   const descendant = Number(receipt.stdout.tail);
   expect(descendant).toBeGreaterThan(0);
   let state = "";
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try {
-      state = /^State:\s+(\w)/m.exec(readFileSync(`/proc/${descendant}/status`, "utf8"))?.[1] ?? "";
-    } catch {
-      state = "gone";
-    }
-    if (state === "gone" || state === "Z") break;
-    await Bun.sleep(10);
-  }
+  await until(
+    () => {
+      try {
+        state =
+          /^State:\s+(\w)/m.exec(readFileSync(`/proc/${descendant}/status`, "utf8"))?.[1] ?? "";
+      } catch {
+        state = "gone";
+      }
+      return state === "gone" || state === "Z";
+    },
+    "descendant process to exit or become zombie",
+    1_000,
+  );
   expect(["gone", "Z"]).toContain(state); // An adopted zombie cannot retain descriptors or execute.
 });
 

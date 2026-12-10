@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { TriangleAlert, RefreshCw, Send, Trash2 } from "../icons.js";
 import {
   DEFAULT_SHARE_TARGET_PATH,
@@ -28,6 +28,22 @@ import { formatBytes } from "../../lib/format-bytes.js";
  *     anything about how an UNAUTHENTICATED share behaves.
  */
 
+function subscribeServiceWorkerController(listener: () => void): () => void {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+    return () => {};
+  }
+  navigator.serviceWorker.addEventListener("controllerchange", listener);
+  return () => navigator.serviceWorker.removeEventListener("controllerchange", listener);
+}
+
+function getServiceWorkerControlled(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    "serviceWorker" in navigator &&
+    navigator.serviceWorker.controller !== null
+  );
+}
+
 export function ShareHarness({ path = DEFAULT_SHARE_TARGET_PATH }: { path?: string }) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("An article worth keeping");
@@ -36,7 +52,14 @@ export function ShareHarness({ path = DEFAULT_SHARE_TARGET_PATH }: { path?: stri
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<StoredShare[]>([]);
-  const [controlled, setControlled] = useState(true);
+  // Re-read on takeover: the interesting case is a page that starts
+  // uncontrolled and gains a worker, which is exactly when a fixed initial
+  // reading would leave the warning lying.
+  const controlled = useSyncExternalStore(
+    subscribeServiceWorkerController,
+    getServiceWorkerControlled,
+    () => true,
+  );
 
   const refresh = useCallback(async () => {
     try {
@@ -48,18 +71,23 @@ export function ShareHarness({ path = DEFAULT_SHARE_TARGET_PATH }: { path?: stri
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
-      setControlled(false);
       return;
     }
-    // Re-read on takeover: the interesting case is a page that starts
-    // uncontrolled and gains a worker, which is exactly when a fixed initial
-    // reading would leave the warning lying.
-    const update = () => setControlled(navigator.serviceWorker.controller !== null);
-    update();
-    navigator.serviceWorker.addEventListener("controllerchange", update);
-    void refresh();
-    return () => navigator.serviceWorker.removeEventListener("controllerchange", update);
-  }, [refresh]);
+    let active = true;
+    void getShareStore()
+      .list()
+      .then(
+        (items) => {
+          if (active) setPending(items);
+        },
+        (err) => {
+          if (active) setError(err instanceof Error ? err.message : String(err));
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function send() {
     setError(null);

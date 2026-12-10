@@ -18,7 +18,7 @@ const INVENTORY_GIT = {
 } as const;
 
 export type Tier = "fast" | "unit" | "runtime" | "browser" | "layout" | "endurance" | "experiment";
-export type Runner = "bun" | "visual";
+type Runner = "bun" | "visual";
 
 /** Position in the pyramid: a higher level costs more per assertion. */
 export const TIER_LEVEL: Readonly<Record<Tier, number>> = {
@@ -31,7 +31,7 @@ export const TIER_LEVEL: Readonly<Record<Tier, number>> = {
   endurance: 4,
 };
 
-export interface Instance {
+interface Instance {
   key: string;
   file: string;
   domain: string;
@@ -65,7 +65,7 @@ const RUNTIME_NAME = /(?:-runtime|\.native)\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const TEST_LIKE =
   /(?:(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)|\.(?:layout|offline|endurance|visual|pointer)\.tsx|\.stories\.tsx)$/;
 
-export function packageOf(file: string): string {
+function packageOf(file: string): string {
   const parts = file.split("/");
   if (parts[0] === "packages" && parts.length > 2) return parts[1]!;
   return parts[0] === "experiments" ? "experiments" : "root";

@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, relative as relativePath, resolve } from "node:path";
+import { gitResult } from "../../packages/core/tests/git-fixture.js";
 
 const REPO = resolve(import.meta.dir, "../..");
 const [stage, adapter, scenario, root, donorPid] = process.argv.slice(2) as [string, "claude" | "pi", string, string, string?];
@@ -155,8 +156,7 @@ if (source === "mcp") process.execve(${JSON.stringify(process.execPath)}, [${JSO
   if (scenario === "external-extension") writeFileSync(join(brainPath, ".pi/extensions/proof.ts"), piExtension());
   // The one place outside-boundary observations are taken, before and after.
   if (scenario === "governed-lock") {
-    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: brainPath, stdout: "pipe", stderr: "pipe" });
-    if (git("init", "-q").exitCode !== 0) throw new Error("fixture git init failed");
+    if (gitResult(brainPath, "init", "-q").code !== 0) throw new Error("fixture git init failed");
     writeFileSync(join(brainPath, ".gitignore"), ".brain/scratch/\nbrain.db*\n");
   }
   const before = { policy: readFileSync(policyPath, "utf8"), members: readdirSync(policyDir).sort(),

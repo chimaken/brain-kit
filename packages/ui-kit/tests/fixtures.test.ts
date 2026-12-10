@@ -72,8 +72,8 @@ describe("the pinned clock", () => {
       // `new Date(` with a literal argument is fine; the bans are the three
       // ways to read the host's current time. Comments are stripped first, or
       // the rule trips on the doc comment that states it -- the same trap
-      // `scripts/check-leakage.ts` dodges with split string literals.
-      // `fetch` is in here rather than in `scripts/check-kit-purity.ts`: that
+      // `scripts/checks/check-leakage.ts` dodges with split string literals.
+      // `fetch` is in here rather than in `scripts/checks/check-kit-purity.ts`: that
       // gate is about D13, a claim about COMPONENTS, and widening its glob to
       // fixtures/ would conflate two concerns while still missing the three
       // bans above, which are the ones that actually matter for a fixture.

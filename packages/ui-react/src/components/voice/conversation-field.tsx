@@ -113,16 +113,16 @@ function useConnectedSeconds(running: boolean) {
 
 /** The meter's reading, sampled only while a level meter shows. */
 function useLevel(read: (() => number) | null) {
-  const [level, setLevel] = useState(0);
+  const [sampled, setSampled] = useState<{ read: (() => number) | null; value: number }>({
+    read: null,
+    value: 0,
+  });
   useEffect(() => {
-    if (!read) {
-      setLevel(0);
-      return;
-    }
-    const sample = setInterval(() => setLevel(Math.round(read() * 20) / 20), 80);
+    if (!read) return;
+    const sample = setInterval(() => setSampled({ read, value: Math.round(read() * 20) / 20 }), 80);
     return () => clearInterval(sample);
   }, [read]);
-  return level;
+  return read && sampled.read === read ? sampled.value : 0;
 }
 
 /**
@@ -178,19 +178,17 @@ export function ConversationField({ backend, onLeave }: { backend: string; onLea
     s.outputRecovery === "audible" &&
     !s.disclosureOpen &&
     s.interaction !== "Checking whether the reply stopped";
+  if (!canShowReply) {
+    if (replyToken !== null) setReplyToken(null);
+  } else if (s.playing && replyToken !== s.token) {
+    setReplyToken(s.token);
+  }
   const replyVisible = canShowReply && (s.playing || replyToken === s.token);
   useEffect(() => {
-    if (!canShowReply) {
-      setReplyToken(null);
-      return;
-    }
-    if (s.playing) {
-      setReplyToken(s.token);
-      return;
-    }
+    if (!canShowReply || s.playing || replyToken === null) return;
     const timeout = setTimeout(() => setReplyToken(null), 300);
     return () => clearTimeout(timeout);
-  }, [canShowReply, s.playing, s.token]);
+  }, [canShowReply, s.playing, replyToken, s.token]);
   const hostWork =
     streaming ||
     Object.values(s.work).some((work) => work.state === "queued" || work.state === "running");

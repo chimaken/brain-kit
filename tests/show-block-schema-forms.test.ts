@@ -33,13 +33,13 @@ import {
   descriptions,
   type Json,
   type JsonObject,
-} from "../scripts/attribute-show-block-schema.ts";
+} from "../scripts/measure/attribute-show-block-schema.ts";
 import {
   listedShowBlock,
   listedTool,
   SCHEMA_ARM_NAMES,
   SCHEMA_ARMS,
-} from "../scripts/show-block-schema-forms.ts";
+} from "../scripts/measure/show-block-schema-forms.ts";
 
 const FIXTURES: unknown[] = [...Object.values(BLOCKS), SUGGESTIONS];
 

@@ -253,7 +253,9 @@ function useDetail(
   });
   const last = useRef<string | null>(null);
   const filtered = useRef(filter);
-  filtered.current = filter;
+  useEffect(() => {
+    filtered.current = filter;
+  }, [filter]);
   // The root this card is mounted under now, or null once it is gone. An
   // answer that arrives after its card unmounted, or after the card moved to
   // another root, reports nothing and clears nothing: no card of the root

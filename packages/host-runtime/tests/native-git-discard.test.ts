@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { nativeOutputFixture } from "./helpers/native-output-fixture.js";
+import { git } from "../../core/tests/git-fixture.js";
 for (const discard of [true, false])
   test(`production native publisher selects Git separately from ordinary outputs: discard=${discard}`, async () => {
     const root = fs.mkdtempSync(join(tmpdir(), "odysseus-native-discard-")),
@@ -87,18 +88,10 @@ test("successful native publication adds a readable pack to the live Git directo
   const root = fs.mkdtempSync(join(tmpdir(), "odysseus-native-pack-success-")),
     brain = join(root, "brain");
   fs.mkdirSync(brain);
-  const git = (directory: string, ...args: string[]) => {
-    const result = Bun.spawnSync(["git", "-C", directory, ...args], {
-      stdin: Buffer.from("Ithaca harbour"),
-      stdout: "pipe",
-      stderr: "pipe",
-      env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-    });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
-    return result.stdout.toString().trim();
-  };
   git(brain, "init", "-q");
-  const hash = git(brain, "hash-object", "-w", "--stdin");
+  const blobFile = join(root, "harbour.txt");
+  fs.writeFileSync(blobFile, "Ithaca harbour");
+  const hash = git(brain, "hash-object", "-w", blobFile);
   const fixture = await nativeOutputFixture(root, brain);
   try {
     git(fixture.output.output.source, "maintenance", "run", "--task=loose-objects");

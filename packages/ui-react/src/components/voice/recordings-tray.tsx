@@ -87,6 +87,11 @@ export function RecordingsTray({
   const [open, setOpen] = useState(false);
   const [associateRoot, setAssociateRoot] = useState<BrainUiRoot | null>(null);
   const [notice, setNotice] = useState("");
+  const [noticeScope, setNoticeScope] = useState({ root, account });
+  if (noticeScope.root !== root || noticeScope.account !== account) {
+    setNoticeScope({ root, account });
+    setNotice("");
+  }
   const tray = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLButtonElement>(null);
   const focusComposer = useCallback(() => {
@@ -145,22 +150,22 @@ export function RecordingsTray({
     };
     const unwatch = store.subscribe(update);
     void refresh(true).catch(() => {});
-    setNotice("");
     return () => {
       live = false;
       unwatch();
     };
   }, [root, account]);
   const rows = inventory.account === account ? inventory.rows : EMPTY_ROWS;
-  const [focusAfter, setFocusAfter] = useState<string | null>(null);
+  const focusAfterRef = useRef<string | null>(null);
   useEffect(() => {
+    const focusAfter = focusAfterRef.current;
     if (focusAfter === null) return;
     if (rows.some((r) => r.id === focusAfter)) return;
+    focusAfterRef.current = null;
     const next = !open ? null : tray.current?.querySelector<HTMLElement>("[data-recording-focus]");
     (next ?? header.current)?.focus({ preventScroll: true });
     if (!rows.length) focusComposer();
-    setFocusAfter(null);
-  }, [focusAfter, rows, focusComposer, open]);
+  }, [rows, focusComposer, open]);
   const remove = async (row: Recording) => {
     const nodes = [
       ...(tray.current?.querySelectorAll<HTMLElement>("[data-recording-focus]") ?? []),
@@ -168,12 +173,12 @@ export function RecordingsTray({
     const at = nodes.findIndex((n) => n.dataset.recordingFocus === row.id);
     const nextId = nodes[at + 1]?.dataset.recordingFocus;
     await root.recordings!.discard(row.partition, row.id);
+    if (!(nextId && open) && !(rows.length > 1)) {
+      focusAfterRef.current = row.id;
+    }
     setInventory((current) => ({ ...current, rows: current.rows.filter((r) => r.id !== row.id) }));
     if (nextId && open) nodes[at + 1]?.focus({ preventScroll: true });
     else if (rows.length > 1) header.current?.focus({ preventScroll: true });
-    else {
-      setFocusAfter(row.id);
-    }
   };
   return (
     <>
@@ -294,10 +299,35 @@ export function RecordingItem({
   // The per-recording choice when the dictation service can't transcribe saved audio. Never saved.
   const [chosen, setChosen] = useState<string | null>(null);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
-  useEffect(() => {
-    let live = true;
+  const [confirmScope, setConfirmScope] = useState({
+    root,
+    recordings,
+    localOnly,
+    offline,
+    partition: row.partition,
+    id: row.id,
+  });
+  if (
+    confirmScope.root !== root ||
+    confirmScope.recordings !== recordings ||
+    confirmScope.localOnly !== localOnly ||
+    confirmScope.offline !== offline ||
+    confirmScope.partition !== row.partition ||
+    confirmScope.id !== row.id
+  ) {
+    setConfirmScope({
+      root,
+      recordings,
+      localOnly,
+      offline,
+      partition: row.partition,
+      id: row.id,
+    });
     setConfirmation(null);
     setChosen(null);
+  }
+  useEffect(() => {
+    let live = true;
     if (localOnly || offline || row.partition === "unassigned") return;
     // Read-only discovery: it names the services, it mints and sends nothing.
     void loadDiscovery(root)

@@ -3,7 +3,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ALLOWLIST, checkImportCycles, type CycleAllowlistEntry } from "../check-import-cycles.ts";
+import {
+  ALLOWLIST,
+  checkImportCycles,
+  type CycleAllowlistEntry,
+} from "../checks/check-import-cycles.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -99,10 +103,13 @@ describe("import cycles gate", () => {
     const empty = mkdtempSync(join(tmpdir(), "import-cycles-empty-"));
     roots.push(empty);
     expect(Bun.spawnSync(["git", "init", "-q"], { cwd: empty }).exitCode).toBe(0);
-    const run = Bun.spawnSync(["bun", join(import.meta.dir, "../check-import-cycles.ts"), empty], {
-      stderr: "pipe",
-      stdout: "pipe",
-    });
+    const run = Bun.spawnSync(
+      ["bun", join(import.meta.dir, "../checks/check-import-cycles.ts"), empty],
+      {
+        stderr: "pipe",
+        stdout: "pipe",
+      },
+    );
     expect(run.exitCode).toBe(1);
     expect(run.stderr.toString()).toContain("checked nothing");
   });

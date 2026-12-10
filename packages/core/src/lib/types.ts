@@ -11,26 +11,6 @@ export const VALID_STATUSES = ["active", "archived", "draft"] as const;
 export const VALID_RELEVANCES = ["primary", "secondary", "historical"] as const;
 
 export type DocumentType = string;
-export type DocumentStatus = (typeof VALID_STATUSES)[number];
-export type DocumentRelevance = (typeof VALID_RELEVANCES)[number];
-
-export interface Document {
-  id: number;
-  path: string;
-  title: string;
-  type: DocumentType;
-  status: DocumentStatus;
-  relevance: DocumentRelevance;
-  summary: string | null;
-  created: string;
-  updated: string;
-  content: string;
-  content_hash: string;
-  file_mtime: string | null;
-  deadline: string | null;
-  next_review: string | null;
-  indexed_at: string;
-}
 
 export interface Chunk {
   id: number;

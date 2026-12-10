@@ -25,13 +25,13 @@ export function renderContractBlock(contract: string): string {
 }
 
 /** What {@link upsertContractBlock} did to the file, emitter-shaped. */
-export interface ContractBlockResult {
+interface ContractBlockResult {
   written: string[];
   removed: string[];
   warnings: string[];
 }
 
-export interface ContractBlockHooks {
+interface ContractBlockHooks {
   /**
    * Runs once the file's markers are known to be clean and the contract was
    * read, before anything is written, with the old skills index block when

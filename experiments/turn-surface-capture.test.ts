@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
-import { captureSurface } from "../scripts/capture-turn-surface";
-import { attributeTokenCounts, tokenGroupPayloads } from "../scripts/turn-surface-token-groups";
-import { countSurfaceTokens } from "../scripts/measure-turn-surface-tokens";
-import { STABLE_BRIDGE_ROSTER } from "../scripts/turn-surface-fixture";
+import { captureSurface } from "../scripts/measure/capture-turn-surface";
+import {
+  attributeTokenCounts,
+  tokenGroupPayloads,
+} from "../scripts/measure/turn-surface-token-groups";
+import { countSurfaceTokens } from "../scripts/measure/measure-turn-surface-tokens";
+import { STABLE_BRIDGE_ROSTER } from "../scripts/measure/turn-surface-fixture";
 
 // The installed-CLI tool-surface assertions this test used to open with live
 // in tests/installed-turn-surface.test.ts (#1386); this file keeps the

@@ -72,7 +72,7 @@ const DOC_FILES = ["README.md", "ROADMAP.md", "AGENTS.md", "CONTRIBUTING.md", "S
  * plain defect, so the link test below covers every document.
  *
  * Every docs/ document's code citations are checked by a different rule,
- * `scripts/check-citations.ts` in `bun run lint`: each names an anchor its file
+ * `scripts/checks/check-citations.ts` in `bun run lint`: each names an anchor its file
  * still contains, by symbol and path, or is a commit-pinned permalink or a
  * listed exception. That check tracks the current tree on purpose, because
  * re-pointing a citation changes how the record points, not what it says.
@@ -138,7 +138,7 @@ describe("documentation paths", () => {
     const index = children.findIndex(
       (node) =>
         node.type === "code" &&
-        node.value.startsWith("bun scripts/measure-show-block.ts --always-load"),
+        node.value.startsWith("bun scripts/measure/measure-show-block.ts --always-load"),
     );
     expect(index).toBeGreaterThanOrEqual(0);
     const command = children[index];
@@ -146,7 +146,7 @@ describe("documentation paths", () => {
     if (command?.type !== "code") throw new Error("D43 reproduction command missing");
     expect(command.lang).toBe("sh");
     expect(command.value)
-      .toBe(String.raw`bun scripts/measure-show-block.ts --always-load --reps 3 --only \
+      .toBe(String.raw`bun scripts/measure/measure-show-block.ts --always-load --reps 3 --only \
   compare-short,compare-long,trend,contact,table,steps,quote,bars`);
     const prose = children[index + 1];
     expect(prose?.type).toBe("paragraph");

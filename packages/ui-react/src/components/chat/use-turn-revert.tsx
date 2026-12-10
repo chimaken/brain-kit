@@ -5,7 +5,7 @@ import type {
   TurnHistoryAction,
   JournalObservationReference,
 } from "@schlessera/brain-ui-sdk/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBrainUiRoot } from "../../root-context.js";
 
 const pending = (receipt: TurnRevertReceipt | null) =>
@@ -34,7 +34,6 @@ export function useTurnRevert(
   const root = useBrainUiRoot(),
     key = `${sessionId ?? ""}\0${turnId ?? ""}`,
     identity = useRef(key);
-  identity.current = key;
   const [plan, setPlan] = useState<TurnRevertPlan | null>(null),
     [restorePlan, setRestorePlan] = useState<TurnRevertPlan | null>(null);
   const [receipt, setReceipt] = useState<TurnRevertReceipt | null>(null),
@@ -50,7 +49,7 @@ export function useTurnRevert(
   const latestReceipt = useRef<TurnRevertReceipt | null>(null);
   const [announcement, setAnnouncement] = useState(""),
     [loadedKey, setLoadedKey] = useState(key);
-  useEffect(() => {
+  if (loadedKey !== key) {
     setLoadedKey(key);
     setPlan(null);
     setRestorePlan(null);
@@ -58,11 +57,14 @@ export function useTurnRevert(
     setReview(null);
     setError(null);
     setPosting(false);
+    setAnnouncement("");
+  }
+  useLayoutEffect(() => {
+    identity.current = key;
     postingRef.current = false;
     operation.current = null;
     latestReceipt.current = null;
     announced.current = null;
-    setAnnouncement("");
   }, [key]);
   useEffect(() => {
     if (!enabled || !open || !sessionId || !turnId) return;

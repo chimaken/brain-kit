@@ -1,3 +1,4 @@
+import { git } from "../../packages/core/tests/git-fixture";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -256,23 +257,18 @@ test("the git history source classifies first-parent squashes with the proof-sys
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CEILING_DIRECTORIES: tmpdir(),
   };
-  const git = (...args: string[]) => {
-    const r = Bun.spawnSync(["git", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
-    expect(r.exitCode).toBe(0);
-    return r.stdout.toString().trim();
-  };
   try {
-    git("init", "-q", "-b", "main");
+    git(dir, "init", "-q", "-b", "main");
     const commit = (file: string, minute: number, content = String(minute)) => {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
       writeFileSync(join(dir, file), content);
-      git("add", file);
+      git(dir, "add", file);
       const r = Bun.spawnSync(["git", "commit", "-q", "-m", file], {
         cwd: dir,
         env: { ...env, GIT_COMMITTER_DATE: at(minute), GIT_AUTHOR_DATE: at(minute) },
       });
       expect(r.exitCode).toBe(0);
-      return git("rev-parse", "HEAD");
+      return git(dir, "rev-parse", "HEAD");
     };
     const root = commit("README.md", -10),
       product = commit("notes.md", 5);

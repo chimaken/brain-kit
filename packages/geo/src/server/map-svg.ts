@@ -11,11 +11,10 @@ export const xml = (value: string) =>
     /[&<>"']/g,
     (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!,
   );
-export const mercator = (lat: number) => R * Math.log(Math.tan(Math.PI / 4 + (lat * radians) / 2));
-export const inverseMercator = (y: number) =>
-  (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / radians;
+const mercator = (lat: number) => R * Math.log(Math.tan(Math.PI / 4 + (lat * radians) / 2));
+const inverseMercator = (y: number) => (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / radians;
 
-export interface MapViewport {
+interface MapViewport {
   bounds: BBox;
   frame: { x: number; y: number; width: number; height: number };
   point: (point: { lat: number; lon: number }) => Coord;

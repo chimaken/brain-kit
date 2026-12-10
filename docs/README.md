@@ -3,9 +3,6 @@
 A file-first personal knowledge base your coding agent operates. Markdown is the
 source of truth; the search index is disposable and rebuilt on demand.
 
-[Storage history and pressure evidence](storage-history.md) describes bounded
-operational sampling, recovery and Critical notification receipts.
-
 ## Get started
 
 - [Quickstart](quickstart.md) — create a private brain, capture a note and find
@@ -26,6 +23,7 @@ question. This Markdown index is also the navigation source for public docs.
 | [Modules](modules.md) | Enable domain workflows or author a local module; follow links to each module's full reference. |
 | [Live conversation guidance](live-conversation-guidance.md) | Understand startup brain context, selected user rules and honest background-task acknowledgements. |
 | [Storage](storage.md) | Inspect capacity, find large files, run owner-supported maintenance, and review recoverable attachment removal. |
+| [Storage history](storage-history.md) | Bounded operational sampling, recovery and Critical pressure notification receipts. |
 | [Media](media.md) | Decide which assets to keep in git and how large files behave during sync. |
 | [Evaluating search](evaluating-search.md) | Build a query set and measure retrieval without mistaking an invalid set for a useful score. |
 | [Hosting](hosting/README.md) | Back up a local brain and understand the separate, not-yet-published hosting-template path. |
@@ -53,7 +51,9 @@ the published template rather than a source checkout.
 | [extending/agent-backends.md](extending/agent-backends.md) | The `AgentBackend` seam: authoring a chat-UI agent backend — turn lifecycle, the permission bridge, and how ui-server loads backends. |
 | [conditional-forms.md](conditional-forms.md) | Conditional questions in one card, visible-answer results, configurable limits and keyless schema-cost estimates. |
 | [http-api.md](http-api.md) | Complete mounted-route inventory, supported HTTP authentication/inputs/responses/errors, SDK dependencies and internal UI transport boundary. |
+| [http-api-coverage.md](http-api-coverage.md) | Route-level verification and proof coverage matrix for the HTTP API surface. |
 | [content-index-queries.md](content-index-queries.md) | Supported synchronous content-index results, validation, compatibility and snapshot lifetime. |
+| [inbox-triage.md](inbox-triage.md) | Autonomous inbox triage workflow, classification outputs and escalation boundaries. |
 | [inbox-storage.md](inbox-storage.md) | Internal durable Queue and Action storage, guarded transactions, checkpoints, cursor replay and recovery ownership. |
 | [inbox-actions.md](inbox-actions.md) | Atomic escalation and exactly-once decisions, deterministic snooze, cap/expiry/suppression, bounded retries and staging compensation. |
 | [inbox-budget.md](inbox-budget.md) | Autonomous spend/turn admission, conservative reservations, frozen settlement and crash recovery. |
@@ -68,6 +68,7 @@ the published template rather than a source checkout.
 | --- | --- |
 | [process/github.md](process/github.md) | Where work lives: the label taxonomy, what a milestone commits to, the project board's fields, the issue lifecycle, and what an agent does before writing code. |
 | [process/testing.md](process/testing.md) | Testing and proof: the offline test harness, tests that cannot fail, failing-first receipts, required PR proof and the GitHub Actions CI policy. |
+| [process/ci-and-local-proof.md](process/ci-and-local-proof.md) | Workspace lease coordination, incremental builds, local preflight/import-graph queues, hosted proof cadence, sharding and browser-runner mechanics. |
 | [process/diagnostic-installs.md](process/diagnostic-installs.md) | Isolated dependency instrumentation, fresh-cache recovery and the limits of package-byte evidence. |
 | [process/test-authoring.md](process/test-authoring.md) | Writing tests: which kind of test proves which claim, how to structure one, and what keeps it deterministic and cheap. The rules the test-health audit checks against. |
 | [process/feature-captures.md](process/feature-captures.md) | Editorial screenshot and demo recipes, source/readiness rules and public asset provenance. |

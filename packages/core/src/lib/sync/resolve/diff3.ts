@@ -30,7 +30,7 @@ export interface Mergeable {
  * whole table, keyed by its header) could align with a new neighbour of the
  * same key instead of with itself, and a merge would read the move as an edit.
  */
-export function align<T extends Mergeable>(a: readonly T[], b: readonly T[]): [number, number][] {
+function align<T extends Mergeable>(a: readonly T[], b: readonly T[]): [number, number][] {
   const identical = (x: T, y: T) => x.key === y.key && x.norm === y.norm;
   let lo = 0;
   while (lo < a.length && lo < b.length && identical(a[lo]!, b[lo]!)) lo++;
@@ -110,7 +110,7 @@ function hunksOf<T>(
 /** What one side did with one base slot of a group. */
 type Cell<T> = { kind: "kept"; unit: T } | { kind: "gone" } | { kind: "new"; unit: T };
 
-export interface UnitMergeHooks<T> {
+interface UnitMergeHooks<T> {
   /**
    * Both sides put a different unit in the same place: the units to keep, in
    * order.

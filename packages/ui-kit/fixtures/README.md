@@ -227,7 +227,7 @@ three notification densities. Each progress `StepList` has exactly one
 1. **Bird omens.** The poem is full of them and one of the leakage gate's
    banned tokens is a plumage-colour word. Describe birds by what they are
    doing — "an eagle carrying a goose" — never by their colouring. Run
-   `bun scripts/check-leakage.ts` before you finish; if it trips, **do not
+   `bun scripts/checks/check-leakage.ts` before you finish; if it trips, **do not
    quote the offending string into any file**, rephrase.
 2. **Coordinates.** Verify each one against the article and cite it in the
    `source` field. A plausible-looking invented coordinate is worse than an
@@ -244,7 +244,7 @@ three notification densities. Each progress `StepList` has exactly one
 
 ## Why the kit-purity gate does not cover this directory
 
-`scripts/check-kit-purity.ts` enforces **D13**, which is a claim about
+`scripts/checks/check-kit-purity.ts` enforces **D13**, which is a claim about
 *components*: props in, callbacks out, nothing ambient. Widening its glob to
 `fixtures/` would conflate that with a different property — determinism — while
 still missing the three bans that actually matter here, none of which the

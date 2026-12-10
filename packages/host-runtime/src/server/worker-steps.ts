@@ -21,7 +21,7 @@ export function* workerStep<T>(sync: () => T, async: () => Promise<T>): WorkerSt
 }
 
 /** Descriptor stdio and an optional deadline, as both spawn forms accept them. */
-export interface WorkerStepSpawnOptions {
+interface WorkerStepSpawnOptions {
   readonly cwd?: string;
   readonly env: Record<string, string>;
   readonly stdin: number;
@@ -49,7 +49,7 @@ export function workerStepSpawn(
 }
 
 /** What a short command may be given besides its argv; both spawn forms accept it. */
-export interface WorkerStepRunOptions {
+interface WorkerStepRunOptions {
   readonly env?: Record<string, string>;
   readonly stdin?: "ignore";
   readonly timeout?: number;

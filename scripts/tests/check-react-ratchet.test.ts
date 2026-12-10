@@ -1,5 +1,5 @@
 /**
- * The React ratchet (scripts/check-react-ratchet.ts, #5265): `react/refs` and
+ * The React ratchet (scripts/checks/check-react-ratchet.ts, #5265): `react/refs` and
  * `react/set-state-in-effect` are held at zero in every ui-react and ui-kit file
  * the baseline does not list, at most at its count in a file it does, and the
  * baseline only shrinks.
@@ -15,7 +15,7 @@ import {
   lintSites,
   type BaselineEntry,
   type Site,
-} from "../check-react-ratchet";
+} from "../checks/check-react-ratchet";
 
 const ROOT = resolve(import.meta.dir, "../..");
 /** The pinned binary, run directly: the test preload rewrites a spawned `bun x` into a package-script lookup. */

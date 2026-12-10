@@ -1,5 +1,6 @@
 import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   mkdtempSync,
   mkdirSync,
@@ -406,13 +407,12 @@ test("Pi releases a turn's turn-temp reservation only once its awaited close con
     },
   }));
   const baseline = worker.processStateLedger().turnTempHeld;
-  const until = async (count: number) => {
-    for (const deadline = Date.now() + 3_000; closes < count && Date.now() < deadline;)
-      await Bun.sleep(5);
+  const untilCloses = async (count: number) => {
+    await until(() => closes >= count, "PI_TURN_TEMP_CLOSE_ATTEMPTED", 3_000);
     expect(closes, "PI_TURN_TEMP_CLOSE_ATTEMPTED").toBe(count);
   };
   const turning = turn(null);
-  await until(1);
+  await untilCloses(1);
   expect(
     worker.processStateLedger().turnTempHeld,
     "PI_RESERVATION_HELD_WHILE_CLOSE_PENDING",
@@ -422,7 +422,7 @@ test("Pi releases a turn's turn-temp reservation only once its awaited close con
       cleanupUnconfirmed: true,
     }),
   );
-  await until(2);
+  await untilCloses(2);
   expect(
     worker.processStateLedger().turnTempHeld,
     "PI_UNCONFIRMED_CLOSE_KEEPS_RESERVATION",
@@ -538,7 +538,7 @@ for (const ending of ["inactive abort", "initialization failure"] as const)
       () => "resolved",
       () => "rejected",
     );
-    for (const deadline = Date.now() + 3_000; !closes && Date.now() < deadline;) await Bun.sleep(5);
+    await until(() => closes > 0, "turn temp close to start", 3_000);
     expect(
       await Promise.race([outcome, Bun.sleep(50).then(() => "pending")]),
       "PI_UNPROMPTED_END_AWAITS_TURN_TEMP_CLOSE",

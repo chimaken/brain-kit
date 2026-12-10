@@ -14,26 +14,26 @@ reordered.
 - **Dry runs leave `merge-main`.** Read-only dry runs (`inputs.dry_run == true`)
   use a per-run concurrency group (`merge-dry-<run_id>`) so they execute
   immediately in parallel without waiting behind or displacing real merges
-  (`MERGE_CONCURRENCY_GROUP`, `scripts/check-ci-workflows.ts`). Draft heavy
+  (`MERGE_CONCURRENCY_GROUP`, `scripts/checks/check-ci-workflows.ts`). Draft heavy
   feedback ignores unfinished dry runs by matching the workflow's `run-name`
   and fails closed on any real or unrecognized unfinished run
-  (`MERGE_RUN_NAME`, `scripts/check-ci-workflows.ts`; `isMergeDryRun` and
-  `yieldReason`, `scripts/heavy-feedback.ts`).
+  (`MERGE_RUN_NAME`, `scripts/checks/check-ci-workflows.ts`; `isMergeDryRun` and
+  `yieldReason`, `scripts/merge/heavy-feedback.ts`).
 - **Queued stale-base PRs refresh cleanly on the runner.** Because an earlier
   merge in the FIFO queue advances `main`, a waiting PR whose recorded base
-  lags `main`'s live tip (`ordinaryMainCandidate`, `scripts/merge-gates.ts`)
+  lags `main`'s live tip (`ordinaryMainCandidate`, `scripts/merge/merge-gates.ts`)
   would otherwise fail immediately on start. Before writing anything,
-  `scripts/land.ts` evaluates every non-base gate (red main, milestones,
+  `scripts/merge/land.ts` evaluates every non-base gate (red main, milestones,
   `check:pr` receipt, independent review, proof-system lane) and checks
   `git merge-tree --write-tree` against `main`'s tip. If the merge is clean,
-  `refreshStaleBase` (`scripts/land.ts`) calls
+  `refreshStaleBase` (`scripts/merge/land.ts`) calls
   `PUT /repos/{owner}/{repo}/pulls/{pr}/update-branch` pinned to
   `expected_head_sha` with the merge app token (`BRAIN_MERGE_TOKEN`), verifies
   that the resulting commit has exact parents `[previousHead, mainTip]` and the
   exact locally computed tree, re-verifies review and proof-system gates, waits
   for fresh `contract.yml` and `ci.yml` (`waitForContract` and
-  `waitForFastLaneCI`, `scripts/land.ts`; or automatically runs
-  `requestConfirmation`, `scripts/land.ts` for core-package PRs), and lands the
+  `waitForFastLaneCI`, `scripts/merge/land.ts`; or automatically runs
+  `requestConfirmation`, `scripts/merge/land.ts` for core-package PRs), and lands the
   verified refreshed head.
 - **Conflicts, moved heads and gate failures still refuse before writing.**
   A merge conflict, an unapproved push, a tampered refresh commit or any
@@ -50,7 +50,7 @@ reordered.
   Every queued PR behind a successful merge has an older `base.sha` and fails
   on arrival unless the runner refreshes it onto the new `main`. Clean two-parent
   merges of `main` already preserve recorded independent reviews
-  (`alteredMerges`, `scripts/review-receipt.ts`), `check:pr` receipts and
+  (`alteredMerges`, `scripts/merge/review-receipt.ts`), `check:pr` receipts and
   ancestor proof-system qualification, and `BRAIN_MERGE_TOKEN` already holds
   the permissions required to trigger `synchronize` checks.
 - **Local host locks deadlock and miss external dispatchers.** A host-local
@@ -66,7 +66,7 @@ reordered.
 
 - The dispatch command is unchanged:
   `gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... [-f confirm=true | -f fixes_main_run=<run>] -f dry_run=false`.
-- `mergeWorkflowProblems` (`scripts/check-ci-workflows.ts`) requires
+- `mergeWorkflowProblems` (`scripts/checks/check-ci-workflows.ts`) requires
   `MERGE_CONCURRENCY_GROUP`, `queue: max`, `cancel-in-progress: false` and
   `MERGE_RUN_NAME`.
 - The merge job timeout rises from 90 to 105 minutes so a queued full-lane PR

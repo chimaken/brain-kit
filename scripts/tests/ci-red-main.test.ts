@@ -1,3 +1,4 @@
+import { git } from "../../packages/core/tests/git-fixture";
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +17,7 @@ import {
   type RedMainArchive,
 } from "../ci-red-main";
 import { normalizeJob, type TimingSnapshot } from "../ci-timings";
-import { RedMainStore } from "../red-main-store";
+import { RedMainStore } from "../red-main/red-main-store";
 import {
   addSuspect,
   attachIncident,
@@ -30,7 +31,7 @@ import {
   settleSuspect,
   type RedFailure,
   type RedMainRecord,
-} from "../red-main";
+} from "../red-main/red-main";
 
 const repo = "odysseus/chronicle";
 const A = "a".repeat(40),
@@ -516,15 +517,11 @@ test("coordinator logs are read only for red hours and never twice", async () =>
 
 test("native history collection walks the shared coordination ref from an offline local remote", () => {
   const dir = mkdtempSync(join(tmpdir(), "ci-red-main-"));
-  const git = (args: string[], cwd = dir) => {
-    const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-    expect(p.exitCode).toBe(0);
-  };
   try {
-    git(["init", "--bare", "remote.git"]);
-    git(["init", "work"]);
+    git(dir, "init", "--bare", "remote.git");
+    git(dir, "init", "work");
     const work = join(dir, "work");
-    git(["remote", "add", "origin", join(dir, "remote.git")], work);
+    git(work, "remote", "add", "origin", join(dir, "remote.git"));
     const store = new RedMainStore(work);
     // An earlier incident, cleared before the window, bounds the walk.
     const earlier = openRed(

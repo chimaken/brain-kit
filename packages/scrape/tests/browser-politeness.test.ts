@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page, type HTTPRequest, type Target } from "puppeteer-core";
 import { launchTestPuppeteer } from "../../../tests/helpers/browser-launch";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import { createBrowserSession, type BrowserSession } from "../src/browser/session.js";
 import { ScrapeClient } from "../src/fetch/http.js";
 import { RateLimiter } from "../src/politeness/rate-limit.js";
@@ -91,7 +92,8 @@ describe.skipIf(!executablePath)(
       await Promise.all(sessions.splice(0).map((session) => session.close()));
       // The observation connection receives TargetDestroyed after the session's
       // Page.close response; allow that CDP notification to arrive.
-      for (let i = 0; i < 100 && (await chrome.pages()).length > 1; i++) await Bun.sleep(10);
+      const deadline = Date.now() + watchdogMs(1_000);
+      while ((await chrome.pages()).length > 1 && Date.now() < deadline) await Bun.sleep(10);
       expect((await chrome.pages()).length).toBe(1);
     });
     afterAll(async () => {

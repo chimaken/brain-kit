@@ -1,6 +1,6 @@
 import type { DiagramSpec } from "./spec.js";
 import { buildPositionalDiagram } from "./positional-layout.js";
-export interface PositionalFinding {
+interface PositionalFinding {
   path: string;
   code: "positional" | "budget";
   message: string;

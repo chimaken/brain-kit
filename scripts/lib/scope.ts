@@ -1,9 +1,9 @@
 /**
  * Which declaration a name refers to, by lexical scope alone and without a type
  * checker: the resolution the AST gates share (#5258). The SQLite prepare gate
- * follows a name to its `const` SQL text (`scripts/check-sqlite-prepare.ts`),
+ * follows a name to its `const` SQL text (`scripts/checks/check-sqlite-prepare.ts`),
  * and the test-helper gate follows a deadline to the declaration that bounds it
- * (`scripts/check-test-helpers.ts`).
+ * (`scripts/checks/check-test-helpers.ts`).
  */
 import ts from "typescript";
 

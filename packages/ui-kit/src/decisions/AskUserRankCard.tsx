@@ -102,10 +102,13 @@ export function RankList(p: RankListProps) {
   const initial = p.items.map((item) => item.id);
   const [order, setOrder] = useState(() => p.order ?? initial);
   const orderRef = useRef(order);
-  orderRef.current = order;
   const [picked, setPicked] = useState<Move | null>(null);
   const pickedRef = useRef(picked);
-  pickedRef.current = picked;
+  const [dragging, setDragging] = useState(false);
+  useLayoutEffect(() => {
+    orderRef.current = order;
+    pickedRef.current = picked;
+  }, [order, picked]);
   const drag = useRef<Drag | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
@@ -163,6 +166,7 @@ export function RankList(p: RankListProps) {
     const move = drag.current ?? pickedRef.current;
     if (!move) return;
     cleanupDrag();
+    setDragging(false);
     apply(move.before);
     changePicked(null);
     setLive(`Move cancelled. ${name(move.id)} stays at ${move.before.indexOf(move.id) + 1}.`);
@@ -197,6 +201,7 @@ export function RankList(p: RankListProps) {
     const move = drag.current ?? pickedRef.current;
     if (!move) return;
     cleanupDrag();
+    setDragging(false);
     changePicked(null);
     announce(move.id, move.before, orderRef.current);
     focus(move.id);
@@ -267,6 +272,7 @@ export function RankList(p: RankListProps) {
     };
     drag.current = current;
     pickedRef.current = current;
+    setDragging(true);
     changePicked(current);
     setUndo(null);
     if (scroller) scroller.style.overscrollBehavior = "contain";
@@ -444,7 +450,7 @@ export function RankList(p: RankListProps) {
         </div>
       ) : (
         <>
-          {state === "pending" && !embedded && (!changed || !!drag.current) ? (
+          {state === "pending" && !embedded && (!changed || dragging) ? (
             <p className="bk-rank-instructions">
               Drag the handle or tap an item, then tap where it should go.
             </p>

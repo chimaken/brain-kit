@@ -20,7 +20,7 @@ export const HOST_RUN_SOCKET = "/run/odysseus-host.sock";
 const [root, chromium] = process.argv.slice(2) as [string, string | undefined];
 const ROOT = resolve(import.meta.dir, "../..");
 const BRAIN_CLI = join(ROOT, "packages/core/src/cli/brain.ts");
-const git = "/usr/bin/git", ssh = "/usr/bin/ssh", sshd = "/usr/sbin/sshd";
+const gitBin = "/usr/bin/git", ssh = "/usr/bin/ssh", sshd = "/usr/sbin/sshd";
 const brain = join(root, "brain"), keys = join(root, "keys"), repository = join(root, "voyage.git");
 for (const path of [brain, keys]) mkdirSync(path, { recursive: true, mode: 0o700 });
 
@@ -48,12 +48,12 @@ const seed = join(root, "seed");
 const identity = { GIT_AUTHOR_NAME: "Odysseus", GIT_AUTHOR_EMAIL: "odysseus@example.invalid",
   GIT_COMMITTER_NAME: "Odysseus", GIT_COMMITTER_EMAIL: "odysseus@example.invalid", GIT_AUTHOR_DATE: "2026-07-12T09:00:00Z",
   GIT_COMMITTER_DATE: "2026-07-12T09:00:00Z" };
-run([git, "init", "-q", "-b", "main", seed]);
+run([gitBin, "init", "-q", "-b", "main", seed]);
 writeFileSync(join(seed, "ithaca.md"), "Odysseus charts the return to Ithaca.\n");
-run([git, "-C", seed, "add", "ithaca.md"]);
-run([git, "-C", seed, "commit", "-qm", "Chart the return"], { env: identity });
-run([git, "clone", "-q", "--bare", seed, repository]);
-run([git, "-C", repository, "update-server-info"]);
+run([gitBin, "-C", seed, "add", "ithaca.md"]);
+run([gitBin, "-C", seed, "commit", "-qm", "Chart the return"], { env: identity });
+run([gitBin, "clone", "-q", "--bare", seed, repository]);
+run([gitBin, "-C", repository, "update-server-info"]);
 
 // One TLS origin: Git dumb HTTP, a page for Chromium and the Gemini embedding routes.
 const calls: string[] = [];
@@ -157,11 +157,11 @@ Object.defineProperty(Socket.prototype, "connect", { ...connectDescriptor, value
 try {
   results.curl = await worker("curl", ["/usr/bin/curl", "--silent", "--show-error", "--fail", "--max-time", "20", "--cacert", workerCa, page]);
   results.gitHttps = await worker("git-https", ["/bin/sh", "-c",
-    `${git} -c http.sslCAInfo=${workerCa} clone -q https://${ORIGIN_HOST}:${origin.port}/voyage.git /tmp/https-clone && cat /tmp/https-clone/ithaca.md`]);
+    `${gitBin} -c http.sslCAInfo=${workerCa} clone -q https://${ORIGIN_HOST}:${origin.port}/voyage.git /tmp/https-clone && cat /tmp/https-clone/ithaca.md`]);
   results.gitSsh = await worker("git-ssh", ["/bin/sh", "-c", [
     "mkdir -p \"$HOME/.ssh\"", `cp ${workerKey} "$HOME/.ssh/id_ed25519"`, "chmod 700 \"$HOME/.ssh\"", "chmod 600 \"$HOME/.ssh/id_ed25519\"",
     // OpenSSH reads ~/.ssh from the passwd home, which the worker masks; options and key are explicit.
-    `GIT_SSH_COMMAND="$GIT_SSH_COMMAND -F /dev/null -i $HOME/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" ${git} clone -q ssh://${run(["/usr/bin/id", "-un"]).trim()}@${ORIGIN_HOST}:${sshPort}${repository} /tmp/ssh-clone`,
+    `GIT_SSH_COMMAND="$GIT_SSH_COMMAND -F /dev/null -i $HOME/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" ${gitBin} clone -q ssh://${run(["/usr/bin/id", "-un"]).trim()}@${ORIGIN_HOST}:${sshPort}${repository} /tmp/ssh-clone`,
     "cat /tmp/ssh-clone/ithaca.md"].join(" && ")]);
   // The real CLI's Gemini embedding provider, with its native endpoint override.
   symlinkSync(join(ROOT, "node_modules"), join(brain, "node_modules"));

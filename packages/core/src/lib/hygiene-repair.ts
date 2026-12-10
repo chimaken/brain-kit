@@ -49,7 +49,7 @@ type InputSchema = {
   values?: string[];
   example?: string;
 };
-export interface RepairHandler {
+interface RepairHandler {
   name: HandlerName;
   category: string;
   kind: "choice" | "field" | "manual" | "blocker";
@@ -69,7 +69,7 @@ interface RepairRequest {
   expectPreview?: string;
   dryRun?: boolean;
 }
-export interface RepairResult {
+interface RepairResult {
   status:
     | "preview"
     | "fixed"

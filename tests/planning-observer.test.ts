@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedControl, runControl } from "./helpers/planning-control";
 import { observePlanning, type PlanningRecord } from "./helpers/planning-observer";
+import { until } from "./helpers/until";
 
 const scratch: string[] = [];
 afterEach(() => {
@@ -188,8 +189,11 @@ test.skipIf(process.platform !== "linux")(
     ]);
     const timeout = setTimeout(() => child.kill("SIGKILL"), 10_000);
     try {
-      const deadline = performance.now() + 5_000;
-      while (!existsSync(join(dir, "holding")) && performance.now() < deadline) await Bun.sleep(5);
+      await until(
+        () => existsSync(join(dir, "holding")),
+        "OWNED_DESCENDANT_STARTED_BEFORE_CANCELLATION",
+        5_000,
+      );
       expect(existsSync(join(dir, "holding")), "OWNED_DESCENDANT_STARTED_BEFORE_CANCELLATION").toBe(
         true,
       );
@@ -210,12 +214,15 @@ test.skipIf(process.platform !== "linux")(
         });
       // EOF can precede the kernel finishing PID-namespace teardown. Await that
       // specific owned completion as well; this is not a retry of the observation.
-      const cleanupDeadline = performance.now() + 2_000;
       let survivors = living();
-      while (survivors.length && performance.now() < cleanupDeadline) {
-        await Bun.sleep(5);
-        survivors = living();
-      }
+      await until(
+        () => {
+          survivors = living();
+          return survivors.length === 0;
+        },
+        () => `CANCELLED_NAMESPACE_HAS_NO_LIVING_DESCENDANTS: ${JSON.stringify(survivors)}`,
+        2_000,
+      );
       expect(survivors, "CANCELLED_NAMESPACE_HAS_NO_LIVING_DESCENDANTS").toEqual([]);
       expect(child.signalCode, "CANCELLATION_REACHED_OWNED_PROCESS").toBe("SIGKILL");
     } finally {

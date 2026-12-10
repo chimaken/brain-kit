@@ -22,13 +22,20 @@
     }
   },
   "devDependencies": {
-    "@types/bun": "^1.3.14",
+    "@types/bun": "^1.4.2",
     "typescript": "^6.0.3",
     "@types/fontkit": "^2.0.9",
     "sharp": "^0.35.5"
   },
   "name": "@schlessera/brain-geo",
   "description": "Concrete shared geospatial services, track measurements and static maps",
+  "keywords": [
+    "brain-kit",
+    "geo",
+    "gpx",
+    "maps",
+    "static-maps"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/schlessera/brain-kit.git",

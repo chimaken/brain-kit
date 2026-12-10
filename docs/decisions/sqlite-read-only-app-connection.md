@@ -60,7 +60,7 @@ transactions and worker procedures take turns" (with the `takeTurns` half of
 
 ## Measurements
 
-`scripts/measure-serving-lag.ts` (#5261) in the offline test container
+`scripts/measure/measure-serving-lag.ts` (#5261) in the offline test container
 (`--network=none`, Bun 1.4.4, Linux x64, 16 CPUs, NVMe):
 `--seconds 30 --clients 3 --writers 3 --fsync-mib 8 --commit-stall-ms 250`.
 "Turns taken" are `takeTurns` acquisitions on the serving loop, "waits" its

@@ -244,7 +244,7 @@ export async function envFor(
 
 // ---------------------------------------------------------------------------
 // E3 scenarios: the states a sync starts from. `sync-scenarios.test.ts`
-// asserts what `run` makes of each; `scripts/measure-sync-run.ts` times them.
+// asserts what `run` makes of each; `scripts/measure/measure-sync-run.ts` times them.
 // ---------------------------------------------------------------------------
 
 export const CACHE = ".brain-cache/contexts.jsonl";

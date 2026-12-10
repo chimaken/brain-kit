@@ -1,10 +1,10 @@
-// The roadmap track each epic is mapped to in `scripts/sync-project.ts`.
+// The roadmap track each epic is mapped to in `scripts/github/sync-project.ts`.
 // Membership only seeds one level down (an epic's direct sub-issues), so a
 // nested epic is listed itself, under its ancestor's track, for its own
 // children to inherit that track.
 
 import { describe, expect, test } from "bun:test";
-import { TRACKS } from "../sync-project.ts";
+import { TRACKS } from "../github/sync-project.ts";
 
 const KIT = "schlessera/brain-kit";
 

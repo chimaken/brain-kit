@@ -9,7 +9,7 @@ export class QueryFailure extends Error {
     super(code);
   }
 }
-export type Feature = "graph" | "links" | "voice" | "list" | "find" | "storage" | "page";
+type Feature = "graph" | "links" | "voice" | "list" | "find" | "storage" | "page";
 const GRAPH_COLUMNS = {
   graph_metrics: ["document_id", "in_degree", "out_degree", "community", "pagerank"],
   graph_communities: ["community", "size", "label", "top_terms"],

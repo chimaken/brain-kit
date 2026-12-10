@@ -70,14 +70,20 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
     trigger = useRef<HTMLElement | null>(null),
     entering = useRef(false),
     leaving = useRef(false);
-  const [now, setNow] = useState(() => Date.now()),
+  const [tickNow, setTickNow] = useState(() => Date.now()),
     [chosenVolume, setChosenVolume] = useState<string | null>(null),
     [confirmBack, setConfirmBack] = useState(false),
     [said, setSaid] = useState("");
+  const [prevAnnouncement, setPrevAnnouncement] = useState(view.announcement);
+  if (prevAnnouncement !== view.announcement) {
+    setPrevAnnouncement(view.announcement);
+    // The hook's own announcement replaces the pane's.
+    setSaid("");
+  }
   useEffect(() => {
     if (!view.snapshot) return;
     const timer = setTimeout(
-      () => setNow(Date.now()),
+      () => setTickNow(Date.now()),
       Math.max(1, view.snapshot.staleAfter - Date.now()),
     );
     return () => clearTimeout(timer);
@@ -85,7 +91,12 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
   // The chart's now and the status line's age follow the evidence: a
   // measurement received after opening is the current point, never a future
   // one that would suppress its scenario lines.
-  useEffect(() => setNow(Date.now()), [guidance.guidance, guidance.history, view.status]);
+  const now = Math.max(
+    tickNow,
+    guidance.guidanceReceivedAt ?? 0,
+    guidance.historyReceivedAt ?? 0,
+    view.statusReceivedAt ?? 0,
+  );
   const refreshGuidance = guidance.refresh;
   const observed = Math.max(
     view.status?.snapshot?.observedAt ?? 0,
@@ -95,8 +106,6 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
   useEffect(() => {
     if (observed) void refreshGuidance();
   }, [observed, refreshGuidance]);
-  // The hook's own announcement replaces the pane's.
-  useEffect(() => setSaid(""), [view.announcement]);
 
   const snapshot = view.snapshot;
   const inventory = guidance.inventory ?? latestInventory(view.status);

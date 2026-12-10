@@ -15,13 +15,17 @@ export function ToolPermissionsSection({ active }: { active: boolean }) {
   const [tools, setTools] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [scope, setScope] = useState({ active, api });
+  if (scope.active !== active || scope.api !== api) {
+    setScope({ active, api });
+    setTools([]);
+    setError(null);
+    setBusy(null);
+  }
 
   useEffect(() => {
     const generation = ++lifetime.current;
     const current = () => generation === lifetime.current;
-    setTools([]);
-    setError(null);
-    setBusy(null);
     if (active) {
       api
         .toolPermissions()

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { git as runGit } from "../../packages/core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { isCorePackagePath, touchesCorePackages } from "../fast-lane";
-import type { Gh } from "../issue-queue";
+import { isCorePackagePath, touchesCorePackages } from "../merge/fast-lane";
+import type { Gh } from "../github/issue-queue";
 import {
   main,
   newestReview,
@@ -18,7 +19,7 @@ import {
   REVIEW_START,
   type ReviewFinding,
   type ReviewRecord,
-} from "../review-receipt";
+} from "../merge/review-receipt";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -50,50 +51,31 @@ const record = (
 function voyage(path = "packages/core/src/raft.ts") {
   const root = mkdtempSync(join(tmpdir(), "odysseus-review-"));
   dirs.push(root);
-  const git = (...args: string[]) => {
-    const result = Bun.spawnSync(
-      [
-        "git",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "user.name=Odysseus",
-        "-c",
-        "user.email=odysseus@example.invalid",
-        ...args,
-      ],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
-    );
-    expect(
-      result.exitCode,
-      `git ${args.join(" ")}: ${new TextDecoder().decode(result.stderr)}`,
-    ).toBe(0);
-    return new TextDecoder().decode(result.stdout).trim();
-  };
+  const repoGit = (...args: string[]) => runGit(root, ...args);
   const commit = (file: string, text: string, message: string) => {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), text);
-    git("add", "-A");
-    git("commit", "-qm", message);
-    return git("rev-parse", "HEAD");
+    repoGit("add", "-A");
+    repoGit("commit", "-qm", message);
+    return repoGit("rev-parse", "HEAD");
   };
-  git("init", "-q", "-b", "main");
+  repoGit("init", "-q", "-b", "main");
   const start = commit("README.md", "Odysseus sails.\n", "base");
-  git("checkout", "-qb", "raft");
+  repoGit("checkout", "-qb", "raft");
   const reviewed = commit(path, "export const raft = 1;\n", "build the raft");
   /** Main gains a commit, as another merged PR would add. */
   const advanceMain = (name: string) => {
-    git("checkout", "-q", "main");
+    repoGit("checkout", "-q", "main");
     const tip = commit(`docs/${name}.md`, `${name}\n`, `main: ${name}`);
-    git("checkout", "-q", "raft");
+    repoGit("checkout", "-q", "raft");
     return tip;
   };
   /** The refresh used under lease contention: merge the base into the branch. */
   const mergeMain = () => {
-    git("merge", "-q", "--no-ff", "--no-edit", "main");
-    return git("rev-parse", "HEAD");
+    repoGit("merge", "-q", "--no-ff", "--no-edit", "main");
+    return repoGit("rev-parse", "HEAD");
   };
-  return { root, git, commit, start, reviewed, advanceMain, mergeMain };
+  return { root, git: repoGit, commit, start, reviewed, advanceMain, mergeMain };
 }
 
 describe("the record", () => {
@@ -216,7 +198,7 @@ describe("one path predicate decides the fast lane and the review", () => {
     ])
       expect(isCorePackagePath(path), path).toBe(false);
     expect(touchesCorePackages(["docs/voyage.md", "packages/ui-kit/src/sail.css"])).toBe(true);
-    expect(touchesCorePackages(["docs/voyage.md", "scripts/integrate.ts"])).toBe(false);
+    expect(touchesCorePackages(["docs/voyage.md", "scripts/merge/integrate.ts"])).toBe(false);
   });
 
   test("a PR outside the four packages is never asked for a review: its comments are not even read", async () => {
@@ -234,7 +216,7 @@ describe("one path predicate decides the fast lane and the review", () => {
     ]);
     expect(refusal, "CORE_PR_WITHOUT_RECORD_REFUSED").toContain("No review record on PR #7");
     expect(refusal).toContain(
-      "bun scripts/review-receipt.ts post 7 --reviewer <agent|human> --head <reviewed-sha>",
+      "bun scripts/merge/review-receipt.ts post 7 --reviewer <agent|human> --head <reviewed-sha>",
     );
     expect(refusal).toContain("a fresh agent context or a human");
   });
@@ -287,7 +269,7 @@ describe("which commits a record covers, against real Git history", () => {
     expect(refusal, "NEW_COMMIT_NEEDS_REVIEW").toContain(
       `contains 1 commit the reviewed head ${reviewed} does not (${added.slice(0, 12)})`,
     );
-    expect(refusal).toContain("bun scripts/review-receipt.ts post 7");
+    expect(refusal).toContain("bun scripts/merge/review-receipt.ts post 7");
     // A review of the new head covers it.
     expect(
       reviewRefusal(root, { pr: PR, head, base }, [...comments, reviewComment(record(head, base))]),
@@ -402,7 +384,7 @@ describe("what a merge commit may carry (#4121)", () => {
     expect(refusal, "CONFLICT_RESOLUTION_NEEDS_REVIEW").toContain(
       `${head.slice(0, 12)}: resolves a conflict`,
     );
-    expect(refusal).toContain("bun scripts/review-receipt.ts post 7");
+    expect(refusal).toContain("bun scripts/merge/review-receipt.ts post 7");
     // A review of the resolved head covers it.
     expect(
       reviewRefusal(root, { pr: PR, head, base }, [reviewComment(record(head, base))]),

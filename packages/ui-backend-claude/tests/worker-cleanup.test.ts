@@ -6,6 +6,7 @@
  * retry confirms it (#2871).
  */
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -130,7 +131,7 @@ test.skipIf(!native)(
       gate.resolve();
       expect(scheduled.length, "CLAUDE_REFUSED_CLEANUP_RETRY_SCHEDULED").toBe(1);
       scheduled.shift()!();
-      for (let waited = 0; refused.live && waited < 100; waited++) await Bun.sleep(20);
+      await until(() => refused.live === 0, "CLAUDE_CONFIRMED_RETRY_RELEASES_RESERVATION", 2_000);
       expect(refused.live, "CLAUDE_CONFIRMED_RETRY_RELEASES_RESERVATION").toBe(0);
       expect(cleanup.held, "CLAUDE_CONFIRMED_RETRY_NOT_HELD").toBe(0);
       await retries.at(-1)!();

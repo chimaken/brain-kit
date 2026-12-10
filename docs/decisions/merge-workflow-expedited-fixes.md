@@ -9,11 +9,11 @@ merge app's token also carries Actions write and Issues write. The fix-precedenc
 ## Decision
 
 - **The expedited fix path moves into `merge.yml`.** `fixes_main_run` names the
-  open red-main record's main CI run. `scripts/land.ts` runs the same steps
+  open red-main record's main CI run. `scripts/merge/land.ts` runs the same steps
   `integrate.ts confirm --fixes-main-run` runs, from the same code
-  (`expeditedEvidence` and `updateRedMain`, `scripts/merge-gates.ts`):
+  (`expeditedEvidence` and `updateRedMain`, `scripts/merge/merge-gates.ts`):
   1. It refuses a run that is not the open record's, and category-level
-     failures (`expeditedTests`, `scripts/red-main-expedite.ts`).
+     failures (`expeditedTests`, `scripts/red-main/red-main-expedite.ts`).
   2. It declares the PR a fix on the record, dispatches fix probes at the exact
      base and the exact head, and requests the head's affected fast invariants
      with a ready transition.
@@ -29,7 +29,7 @@ merge app's token also carries Actions write and Issues write. The fix-precedenc
 - **The app token carries Actions write.** Dispatching `red-main-probe.yml`
   needs it. The maintainer added "Actions: Read and write" to the merge app on
   2026-12-04, and the installation accepted it. The token step requests it
-  (`MERGE_TOKEN_STEP`, `scripts/check-ci-workflows.ts`). `merge.yml`'s own
+  (`MERGE_TOKEN_STEP`, `scripts/checks/check-ci-workflows.ts`). `merge.yml`'s own
   workflow token stays read-only. Only a real expedited run dispatches probes,
   never a dry run.
 - **The app token carries Issues write, and a merge checks its closing issues.**
@@ -40,7 +40,7 @@ merge app's token also carries Actions write and Issues write. The fix-precedenc
   `land.ts` reads the PR's closing issues and gives GitHub's asynchronous close
   a bounded wait of six tries ten seconds apart. It reports any issue still
   open in the run output and claims no delivery for it
-  (`closingIssueStates`, `scripts/land.ts`).
+  (`closingIssueStates`, `scripts/merge/land.ts`).
 - **Red-main record writes push with the app token.** The checkout keeps no
   credentials, so only the declare and record writes push to the coordination
   ref, with the app's contents write.

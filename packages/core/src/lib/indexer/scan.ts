@@ -132,7 +132,7 @@ export function loadExistingDocs(db: Database): Map<string, ExistingDoc> {
 }
 
 /** What a targeted run reads, and what it takes on trust from the index. */
-export interface TargetedScan {
+interface TargetedScan {
   /** Named paths that are markdown documents on disk the scan would find. */
   present: string[];
   /** Markdown rows the index holds for paths that were not named. */

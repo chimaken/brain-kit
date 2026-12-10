@@ -12,6 +12,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { until } from "../../../tests/helpers/until";
 
 import { registerComputeTools } from "../src/mcp-server";
 import { createComputeDriver, type ComputeOps } from "../src/lib/ops/compute";
@@ -244,8 +245,7 @@ describe("jobs", () => {
     expect(job.state).toBe("running");
     expect(job.terminal).toBeNull();
     // No status call: only the server's background driver can advance it.
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline && jobState(job.id) !== "succeeded") await Bun.sleep(100);
+    await until(() => jobState(job.id) === "succeeded", "job to succeed", 15_000);
     expect(jobState(job.id)).toBe("succeeded");
 
     const collected = await call(client, "brain_compute_collect", { job: job.id });

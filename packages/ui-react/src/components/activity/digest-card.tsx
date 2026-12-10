@@ -30,6 +30,13 @@ export function DigestCard() {
   const setActiveView = useUIStore((s) => s.setActiveView);
 
   const clientId = useMemo(() => noticeClientId(), []);
+  const [prevKey, setPrevKey] = useState({ api, clientId });
+  if (prevKey.api !== api || prevKey.clientId !== clientId) {
+    setPrevKey({ api, clientId });
+    setDigest(null);
+    setActions(null);
+    setVisible(false);
+  }
   /** Bumped by every read and by dismissal, so an older response never lands. */
   const request = useRef(0);
   /** Newest summary dismissed here, ahead of the server's marker catching up. */
@@ -39,9 +46,6 @@ export function DigestCard() {
     let active = true;
     // A different API root is a different server: forget this one's dismissal.
     dismissedThrough.current = 0;
-    setDigest(null);
-    setActions(null);
-    setVisible(false);
     const load = () => {
       const current = ++request.current;
       void api

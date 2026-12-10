@@ -37,7 +37,7 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
   const localCapture = useVoiceStore((s) => s.local);
   const { status } = useWorkerHostStatus();
   const [now, setNow] = useState(Date.now);
-  const [announcement, setAnnouncement] = useState("");
+  const live = useRef<HTMLDivElement>(null);
   const announcedObservation = useRef<typeof observation>(undefined);
   const observation = room?.observation;
   const reportedAllowance = backendId ? backends[backendId]?.stateRoomAllowance : undefined;
@@ -75,8 +75,9 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
+    const node = live.current;
     if (!visible || !sessionId || !observation) {
-      setAnnouncement("");
+      if (node) node.textContent = "";
       return;
     }
     const alreadyAnnounced =
@@ -85,14 +86,16 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
       if (!alreadyAnnounced)
         root.stores.chat.getState().markStateRoomAnnounced(sessionId, observation.allowanceBytes);
       announcedObservation.current = observation;
-      setAnnouncement("");
+      if (node) node.textContent = "";
       return;
     }
     if (!alreadyAnnounced) {
-      setAnnouncement(stateRoomCopy(observation));
+      if (node) node.textContent = stateRoomCopy(observation);
       announcedObservation.current = observation;
       root.stores.chat.getState().markStateRoomAnnounced(sessionId, observation.allowanceBytes);
-    } else if (announcedObservation.current !== observation) setAnnouncement("");
+    } else if (announcedObservation.current !== observation) {
+      if (node) node.textContent = "";
+    }
   }, [visible, voiceActive, sessionId, observation, room?.historical, root]);
 
   if (!visible || !observation || !sessionId) return null;
@@ -111,13 +114,12 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
   return (
     <div data-state-room-notice="" className="mx-auto mb-3 w-full max-w-3xl">
       <div
+        ref={live}
         className="sr-only"
         role="status"
         aria-live={voiceActive ? "off" : "polite"}
         data-state-room-announcement=""
-      >
-        {announcement}
-      </div>
+      />
       <Callout tone="amber" variant="boxed">
         <div className="text-base leading-relaxed text-foreground">
           <p>{stateRoomCopy(observation)}</p>

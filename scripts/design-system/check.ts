@@ -10,7 +10,7 @@
 import { chromium } from "playwright";
 import { join } from "path";
 
-export interface CheckResult {
+interface CheckResult {
   index: Record<string, string[]>;
   heights: Record<string, number>;
   failures: { title: string; theme: string; errors: string[]; empty: string[]; height: number }[];

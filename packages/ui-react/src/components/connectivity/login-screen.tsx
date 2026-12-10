@@ -81,15 +81,24 @@ export function LoginScreen({
     [root, isReauth],
   );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const signal = controller.signal;
-    lifetime.current = controller;
+  const [prevResetKey, setPrevResetKey] = useState({ root, api, isReauth });
+  if (
+    prevResetKey.root !== root ||
+    prevResetKey.api !== api ||
+    prevResetKey.isReauth !== isReauth
+  ) {
+    setPrevResetKey({ root, api, isReauth });
     setPassword("");
     setError(null);
     setSubmitting(false);
     setPasskeyAvailable(false);
     setPasswordAvailable(true);
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    lifetime.current = controller;
     api
       .authMethods()
       .then(async (methods) => {

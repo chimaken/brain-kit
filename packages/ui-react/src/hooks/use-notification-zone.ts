@@ -25,7 +25,9 @@ export function useNotificationZoneRefresh(api: BrainApi, signals: NotificationZ
     controller: AbortController;
   } | null>(null);
   const latest = useRef(signals);
-  latest.current = signals;
+  useEffect(() => {
+    latest.current = signals;
+  }, [signals]);
 
   useEffect(() => {
     const controller = new AbortController();

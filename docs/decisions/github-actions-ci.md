@@ -29,7 +29,7 @@ remain required; missing runtimes and unrelated failures cannot be called green.
 > **2026-10-10 — Implementation context (the declaration guard reading the
 > pack job).** The declaration guard read its Node/Bun partition from the pack
 > job's inline smoke test
-> (`ciImportList` in [`scripts/check-dist-types.ts` at that time](https://github.com/schlessera/brain-kit/blob/9adc62e70b4f5eac9b5e3ef779552cd1858a6bd2/scripts/check-dist-types.ts)).
+> (`ciImportList` in [`scripts/checks/check-dist-types.ts` at that time](https://github.com/schlessera/brain-kit/blob/9adc62e70b4f5eac9b5e3ef779552cd1858a6bd2/scripts/check-dist-types.ts)).
 > Under #1384 the pack job runs one table-driven script,
 > [`scripts/ci-pack.ts`](../../scripts/ci-pack.ts), and the guard reads that
 > script's `PACK_TABLE`. Local packaging still reads the GitHub pack job. Every
@@ -73,13 +73,13 @@ for `red-main.yml` can write the coordination ref, cancel runs and edit
 issues.
 
 - **One table.** `ACTION_PINS` maps each `owner/name@tag` to its commit
-  (`ACTION_PINS`, `scripts/action-pins.ts`). Tests and lint rules name an
+  (`ACTION_PINS`, `scripts/github/action-pins.ts`). Tests and lint rules name an
   action through `pinned`, never a literal reference
-  (`export function pinned`, `scripts/action-pins.ts`).
+  (`export function pinned`, `scripts/github/action-pins.ts`).
 - **The lint refuses anything else.** `actionPinProblems` requires each
   reference to be its own block line, `uses: owner/name@<commit> # <tag>`,
   with the commit and tag found in the table
-  (`actionPinProblems`, `scripts/action-pins.ts`). It also counts the references in the parsed workflow against
+  (`actionPinProblems`, `scripts/github/action-pins.ts`). It also counts the references in the parsed workflow against
   those lines, so a quoted, flow-style or reusable-workflow reference is
   refused instead of going unread. `checkCIWorkflows` runs it on every
   workflow file.

@@ -7,7 +7,7 @@ import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 
 import type { CreatePiBackendOptions, PiProfile } from "./backend-options.js";
 
-export interface ModelSpec {
+interface ModelSpec {
   vendor?: string;
   model: string;
   thinkingLevel?: PiProfile["thinkingLevel"];
@@ -17,7 +17,7 @@ export function configuredProfiles(options: CreatePiBackendOptions): PiProfile[]
   return typeof options.profiles === "function" ? options.profiles() : options.profiles;
 }
 
-export function parseModelString(spec: string): ModelSpec {
+function parseModelString(spec: string): ModelSpec {
   const slash = spec.indexOf("/");
   if (slash > 0) return { vendor: spec.slice(0, slash), model: spec.slice(slash + 1) };
   return { model: spec };

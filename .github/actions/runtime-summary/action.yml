@@ -1,0 +1,27 @@
+name: Record environment setup and proof outcomes
+description: >-
+  Appends the separated environment-setup and proof outcomes to the GitHub step
+  summary.
+inputs:
+  setup-outcome:
+    description: Outcome of the runtime_setup step.
+    required: true
+  proof-outcome:
+    description: Outcome of the runtime_proof step.
+    required: true
+  proof-limit-minutes:
+    description: Time limit in minutes configured on the proof step.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Environment setup and proof outcomes
+      if: always()
+      shell: bash
+      env:
+        SETUP_OUTCOME: ${{ inputs.setup-outcome }}
+        PROOF_OUTCOME: ${{ inputs.proof-outcome }}
+        PROOF_LIMIT_MINUTES: ${{ inputs.proof-limit-minutes }}
+      run: |
+        printf 'Environment setup (infrastructure prerequisite, 12-minute limit): %s\nProof (%s-minute limit): %s\n' \
+          "$SETUP_OUTCOME" "$PROOF_LIMIT_MINUTES" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"

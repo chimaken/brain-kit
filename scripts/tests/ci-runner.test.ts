@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import {
   chmodSync,
   existsSync,
@@ -243,9 +244,7 @@ function receipts(dir: string): {
     .map((line) => JSON.parse(line));
 }
 async function waitForFile(path: string) {
-  const until = Date.now() + 5000;
-  while (!existsSync(path) && Date.now() < until) await Bun.sleep(10);
-  expect(existsSync(path), `child readiness marker ${path}`).toBe(true);
+  await until(() => existsSync(path), `child readiness marker ${path}`, 5_000);
 }
 
 test("real command receipts attribute success, nonzero exit and signal without changing errors", async () => {

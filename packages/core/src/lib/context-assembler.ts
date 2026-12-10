@@ -57,17 +57,17 @@ export interface AssembleOptions {
 }
 
 /** Where an excerpt came from: the canonical slot, the ranked search, or `### Related`. */
-export type ContextLane = "identity" | "focus" | "search" | "related";
+type ContextLane = "identity" | "focus" | "search" | "related";
 /**
  * How much of its source an excerpt holds: `whole` (a canonical document's
  * whole body), `cut` (cut at a block boundary, with a read pointer),
  * `section` (a hit's whole matching section or lead), `snippet` (a hit's
  * header and one-line snippet) or `summary` (a related line).
  */
-export type ContextExcerptForm = "whole" | "cut" | "section" | "snippet" | "summary";
+type ContextExcerptForm = "whole" | "cut" | "section" | "snippet" | "summary";
 
 /** One excerpt in a scoped briefing, in output order. */
-export interface ContextExcerpt {
+interface ContextExcerpt {
   path: string;
   lane: ContextLane;
   form: ContextExcerptForm;
@@ -86,13 +86,13 @@ export interface ContextExcerpt {
  * exactly included path the query did not select) or `excluded` (an exactly
  * included path that an exclusion also covers).
  */
-export interface ContextOmission {
+interface ContextOmission {
   path: string;
   reason: "budget" | "unavailable" | "not_ranked" | "excluded";
 }
 
 /** The most omissions a coverage record lists; the rest are counted. */
-export const MAX_COVERAGE_OMISSIONS = 64;
+const MAX_COVERAGE_OMISSIONS = 64;
 
 /**
  * What a scoped briefing covers. A briefing is ranked and budgeted, never an

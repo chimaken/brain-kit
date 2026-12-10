@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkRootStores } from "../check-root-stores.js";
+import { checkRootStores } from "../checks/check-root-stores.js";
 
 const imported = 'import { useChatStore } from "./stores/chat-store.js";\n';
 test("root-store gate permits selector calls and explicit roots", () => {

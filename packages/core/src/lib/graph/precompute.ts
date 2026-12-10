@@ -22,7 +22,7 @@ import type {
 } from "./types.js";
 
 /** The only layout mode written in v1. */
-export const CLUSTER_LAYOUT_MODE = "clusters";
+const CLUSTER_LAYOUT_MODE = "clusters";
 
 /**
  * Root distances follow links forward: "what does the entry document lead me

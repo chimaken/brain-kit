@@ -429,7 +429,9 @@ export function useDictation() {
     [releaseCapture, resetCapture, root],
   );
 
-  stopRef.current = stop;
+  useEffect(() => {
+    stopRef.current = stop;
+  }, [stop]);
   useEffect(() => root.authLock.registerStop(() => stop(false)), [root, stop]);
 
   const cancel = useCallback(() => {

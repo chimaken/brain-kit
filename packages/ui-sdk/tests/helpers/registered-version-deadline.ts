@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { watchdogMs } from "../../../../scripts/test-deadlines";
 
 /** Control only the probe's registered primary deadline; cleanup and child IO stay native. */
 export function registeredVersionDeadline(kind: "host" | "maintenance" = "host") {
@@ -158,7 +159,7 @@ export function registeredVersionDeadline(kind: "host" | "maintenance" = "host")
       return promise;
     },
     async expire(output = "", beforeDeadline?: () => void) {
-      const until = performance.now() + 2_000;
+      const deadline = performance.now() + watchdogMs(2_000);
       while (
         (!primary ||
           (kind === "host" &&
@@ -166,7 +167,7 @@ export function registeredVersionDeadline(kind: "host" | "maintenance" = "host")
               !stdout.includes(output) ||
               !pendingReads.every((count) => count === 1)))) &&
         !settled &&
-        performance.now() < until
+        performance.now() < deadline
       )
         await Bun.sleep(1);
       if (kind === "host") {

@@ -11,6 +11,7 @@ import { join } from "path";
 import { brainConfigSchema } from "../src/lib/config";
 import { loadModules } from "../src/lib/module-loader";
 import { BRAIN_BIN, cleanup, keylessEnv, makeTempBrain, runCli } from "./cli-harness";
+import { until } from "../../../tests/helpers/until";
 
 // Core's own tools in registration order: the five single read tools, the
 // bounded multi-read (#3642), the three write tools, the six external compute
@@ -433,8 +434,7 @@ describe("dormant module MCP startup", () => {
 });
 
 async function waitForFile(path: string) {
-  for (let attempt = 0; attempt < 200 && !existsSync(path); attempt++) await Bun.sleep(10);
-  expect(existsSync(path)).toBe(true);
+  await until(() => existsSync(path), `file ${path}`, 2_000);
 }
 
 test("client cancellation aborts the owning call's ToolContext.signal", async () => {

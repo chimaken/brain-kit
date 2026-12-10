@@ -52,9 +52,9 @@ import type { Database } from "bun:sqlite";
 import type { GraphDirection, GraphEdgeRecord } from "./types.js";
 
 /** Depth beyond this stops being a neighbourhood and becomes the whole vault. */
-export const MAX_NEIGHBORHOOD_DEPTH = 3;
+const MAX_NEIGHBORHOOD_DEPTH = 3;
 /** Discovery rings past this are noise at any realistic corpus size. */
-export const MAX_DISCOVERY_DEPTH = 8;
+const MAX_DISCOVERY_DEPTH = 8;
 /** Default staleness horizon, matching the core taxonomy default. */
 export const DEFAULT_STALE_DAYS = 180;
 /** The synthesized virtual-root node; no document carries id 0. */
@@ -117,7 +117,7 @@ export const CLI_GRAPH_PROFILE: GraphProfile = Object.freeze({
 });
 
 /** The distinct edge list plus adjacency in both directions, in edge order. */
-export interface LinkStructure {
+interface LinkStructure {
   edges: GraphEdgeRecord[];
   out: Map<number, number[]>;
   in: Map<number, number[]>;
@@ -130,13 +130,13 @@ export interface Walk {
   truncated: boolean;
 }
 
-export interface Scene<N> {
+interface Scene<N> {
   nodes: N[];
   edges: GraphEdgeRecord[];
   truncated: boolean;
 }
 
-export interface GraphRootKey {
+interface GraphRootKey {
   path: string;
   virtual: boolean;
 }

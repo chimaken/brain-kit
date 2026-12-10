@@ -47,6 +47,12 @@ function LocalCaptureArea({
   const error = useRootStore("voice", (s) => s.error);
   const [ready, setReady] = useState(false);
   const [rows, setRows] = useState<Recording[]>([]);
+  const [prevKey, setPrevKey] = useState({ root, store });
+  if (prevKey.root !== root || prevKey.store !== store) {
+    setPrevKey({ root, store });
+    setReady(false);
+    setRows([]);
+  }
   const [lockedBytes, setLockedBytes] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [removed, setRemoved] = useState("");
@@ -62,8 +68,6 @@ function LocalCaptureArea({
     let serial = 0;
     let recovered = false;
     let recovering = false;
-    setReady(false);
-    setRows([]);
     const refresh = async () => {
       if (!live || !recovered) return;
       const generation = ++serial;

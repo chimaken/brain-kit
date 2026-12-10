@@ -5,6 +5,7 @@
  * payload starts. These pin what must not change (G1-G13 of the design).
  */
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import {
   closeSync,
   constants,
@@ -433,8 +434,8 @@ const restoreSpies = () => {
 afterEach(restoreSpies);
 /** Descriptors are released asynchronously once the child is gone; wait for the count to come back. */
 async function descriptorsBackTo(baseline: number) {
-  const until = performance.now() + 5_000;
-  while (openFds() > baseline && performance.now() < until) await Bun.sleep(10);
+  const deadline = performance.now() + watchdogMs(5_000);
+  while (openFds() > baseline && performance.now() < deadline) await Bun.sleep(10);
   return openFds();
 }
 const environmentOf = (stdout: string) => stdout.split("\0").filter(Boolean);

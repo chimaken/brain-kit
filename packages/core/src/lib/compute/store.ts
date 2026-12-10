@@ -22,7 +22,7 @@ import { writeFileSafely } from "../safe-path.js";
 import type { ComputeJobRecord, ComputeReceipt } from "./types.js";
 
 /** Opaque job ids: `cj_` and 26 base32 characters. Anything else is unknown. */
-export const COMPUTE_JOB_ID = /^cj_[a-z2-7]{26}$/;
+const COMPUTE_JOB_ID = /^cj_[a-z2-7]{26}$/;
 const MAX_RECEIPTS = 500;
 
 export function newComputeJobId(): string {

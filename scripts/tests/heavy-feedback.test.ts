@@ -10,11 +10,11 @@ import {
   isMergeDryRun,
   requireLiveDraftHead,
   yieldReason,
-} from "../heavy-feedback";
-import { FEEDBACK_GROUP, heavyFeedbackWorkflowProblems } from "../check-ci-workflows";
-import { expandWorkflow, loadActions } from "../workflow-actions";
-import { requestHeavyFeedback, type GH } from "../request-heavy-feedback";
-import { verifyIntegrationProof } from "../integration-proof";
+} from "../merge/heavy-feedback";
+import { FEEDBACK_GROUP, heavyFeedbackWorkflowProblems } from "../checks/check-ci-workflows";
+import { expandWorkflow, loadActions } from "../merge/workflow-actions";
+import { requestHeavyFeedback, type GH } from "../merge/request-heavy-feedback";
+import { verifyIntegrationProof } from "../merge/integration-proof";
 import type { API } from "../proof-api";
 
 const ROOT = resolve(import.meta.dir, "../..");

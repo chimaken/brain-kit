@@ -8,7 +8,7 @@ import {
   makeTempBrain,
   runCli as harnessCli,
 } from "../../core/tests/cli-harness";
-import { withoutSigning } from "../../core/tests/git-fixture";
+import { git, withoutSigning } from "../../core/tests/git-fixture";
 import manifest, { configSchema } from "../src/module";
 import { ALL_SOURCES, RETIRED_SOURCES } from "../src/types";
 import { openDatabase } from "../src/db";
@@ -94,19 +94,13 @@ for (const positional of [
   });
 }
 
-function git(root: string, args: string[]) {
-  const result = Bun.spawnSync(["git", "-C", root, ...args], { env: keylessEnv(root) });
-  expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
-  return new TextDecoder().decode(result.stdout).trim();
-}
-
 function initializeGit(root: string) {
-  git(root, ["init", "--initial-branch=main"]);
-  git(root, ["config", "user.name", "Alex Example"]);
-  git(root, ["config", "user.email", "alex@example.com"]);
-  git(root, ["config", "commit.gpgsign", "false"]);
-  git(root, ["add", "brain.config.ts", "career"]);
-  git(root, ["commit", "-m", "fixture"]);
+  git(root, "init", "--initial-branch=main");
+  git(root, "config", "user.name", "Alex Example");
+  git(root, "config", "user.email", "alex@example.com");
+  git(root, "config", "commit.gpgsign", "false");
+  git(root, "add", "brain.config.ts", "career");
+  git(root, "commit", "-m", "fixture");
 }
 
 for (const invalid of ["nosuchboard", "remoteineurope"]) {
@@ -137,9 +131,9 @@ for (const invalid of ["nosuchboard", "remoteineurope"]) {
     const path = join(root, "settings/jobs.json");
     const before = '{ "boards": ["remoteok"], "queries": ["fixture query"] }\n';
     writeFileSync(path, before);
-    git(root, ["add", "settings/jobs.json"]);
-    git(root, ["commit", "-m", "existing settings"]);
-    const head = git(root, ["rev-parse", "HEAD"]);
+    git(root, "add", "settings/jobs.json");
+    git(root, "commit", "-m", "existing settings");
+    const head = git(root, "rev-parse", "HEAD");
     const config = readFileSync(join(root, "brain.config.ts"), "utf8");
     const boards = ["remoteok", invalid];
     expect(boards).toHaveLength(2);
@@ -161,8 +155,8 @@ for (const invalid of ["nosuchboard", "remoteineurope"]) {
     if (invalid === "remoteineurope")
       expect(body.errors[0].message).toContain(RETIRED_SOURCES.remoteineurope);
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(git(root, ["rev-parse", "HEAD"])).toBe(head);
-    expect(git(root, ["status", "--porcelain", "--untracked-files=no"])).toBe("");
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    expect(git(root, "status", "--porcelain", "--untracked-files=no")).toBe("");
     expect(readFileSync(join(root, "brain.config.ts"), "utf8")).toBe(config);
 
     const handEdited = JSON.stringify({ boards });
@@ -178,7 +172,7 @@ for (const invalid of ["nosuchboard", "remoteineurope"]) {
       expect(existsSync(join(root, "jobs.db"))).toBe(false);
     }
     expect(readFileSync(path, "utf8")).toBe(handEdited);
-    expect(git(root, ["rev-parse", "HEAD"])).toBe(head);
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
   });
 
   test(`invalid TypeScript boards prevent manual and contributed scheduled scrapes: ${invalid}`, async () => {
@@ -255,7 +249,7 @@ test("saving an intentional empty selection uses the shared writer and preserves
   expect(saved.code, saved.stderr + saved.stdout).toBe(0);
   expect(JSON.parse(saved.stdout).values.boards).toEqual([]);
   expect(JSON.parse(readFileSync(join(root, "settings/jobs.json"), "utf8")).boards).toEqual([]);
-  expect(git(root, ["rev-list", "--count", "HEAD"])).toBe("2");
+  expect(git(root, "rev-list", "--count", "HEAD")).toBe("2");
   const result = await scrape(root, schedule.command.split(/\s+/));
   expect(result.code, result.stderr + result.stdout).toBe(0);
   expect(JSON.parse(result.stdout).report.sources).toEqual([]);

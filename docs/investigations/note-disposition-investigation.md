@@ -218,7 +218,7 @@ cache reads cost $0.10 per million (0.05x input). On 2026-10-07 the model table
 showed $0.20 while the caching section said $0.10 (#1239). The stored amounts
 here used $0.20, overstating the cache-read component by half its value; they
 are kept unchanged as historical diagnostics. The live helpers now read the
-shared, dated rates (`SONNET55_USD_PER_MTOK`, `scripts/measure-sonnet55-cost.ts`).
+shared, dated rates (`SONNET55_USD_PER_MTOK`, `scripts/measure/measure-sonnet55-cost.ts`).
 Missing usage stays unknown. The instrument sets no cache-control hints and
 retains every reported cache counter; repeated requests do not imply a warm
 cache. Revalidate availability and prices when resuming the comparison.

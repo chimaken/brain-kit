@@ -23,21 +23,14 @@ import { safeResolve, splitFrontmatterBlock, writeFileSafely } from "@schlessera
 
 import type { JobsConfig } from "./module.js";
 
-export const STAGES = [
-  "researching",
-  "applied",
-  "screening",
-  "interviewing",
-  "offer",
-  "closed",
-] as const;
-export type Stage = (typeof STAGES)[number];
+const STAGES = ["researching", "applied", "screening", "interviewing", "offer", "closed"] as const;
+type Stage = (typeof STAGES)[number];
 
 /** Stages still in play; everything but `closed`. */
-export const ACTIVE_STAGES: readonly Stage[] = STAGES.filter((s) => s !== "closed");
+const ACTIVE_STAGES: readonly Stage[] = STAGES.filter((s) => s !== "closed");
 
 /** A `researching` opportunity untouched this long is flagged: close or advance it. */
-export const RESEARCHING_STALE_DAYS = 60;
+const RESEARCHING_STALE_DAYS = 60;
 
 /**
  * The `registry:` block the pipeline index gets: the opportunities' status
@@ -45,7 +38,7 @@ export const RESEARCHING_STALE_DAYS = 60;
  * and one for closed, newest first. Written as YAML text so the index's other
  * frontmatter keeps its layout.
  */
-export const PIPELINE_REGISTRY_YAML = [
+const PIPELINE_REGISTRY_YAML = [
   "registry:",
   "  columns: [link, stage, fit, next_step, deadline, updated]",
   `  where: { stage: [${STAGES.join(", ")}] }`,

@@ -18,7 +18,7 @@ import { smellById } from "./catalog";
 /** Bump when the scanner's output for unchanged source would change. */
 const SCAN_VERSION = 2;
 
-export interface Signal {
+interface Signal {
   smell: string;
   line: number;
   detail?: string;

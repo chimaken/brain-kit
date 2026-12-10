@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 
 import { createComputeService } from "../src/lib/compute/service";
 import {
@@ -335,12 +336,14 @@ describe("restart after a process dies mid-lifecycle", () => {
     );
 
   async function settle(svc: ReturnType<typeof createComputeService>, id: string) {
-    for (let i = 0; i < 300; i++) {
+    const deadline = Date.now() + watchdogMs(3_000);
+    for (;;) {
       const report = await svc.reconcile();
       if (!report.ok) throw new Error(report.code);
       const status = await svc.status(PENELOPE, id);
       if (status.ok && status.job.terminal && status.job.cleanup.state !== "release_failed")
         return status.job;
+      if (Date.now() >= deadline) break;
       await Bun.sleep(10);
     }
     throw new Error("did not settle");

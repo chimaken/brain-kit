@@ -47,7 +47,7 @@ test("review procedure and pin preserve the approved upstream provenance", () =>
     "Upstream HTML is never vendored",
   ])
     expect(procedure).toContain(rule);
-  expect(readFileSync(resolve(root, "../../docs/plans/module-renderers.md"), "utf8")).toContain(
-    "../../packages/module-diagrams/UPSTREAM.md",
+  expect(readFileSync(resolve(root, "../../docs/modules.md"), "utf8")).toContain(
+    "../packages/module-diagrams/UPSTREAM.md",
   );
 });

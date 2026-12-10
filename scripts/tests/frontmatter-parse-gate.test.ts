@@ -1,5 +1,5 @@
 /**
- * The frontmatter-parse gate (scripts/check-frontmatter-parse.ts, #142):
+ * The frontmatter-parse gate (scripts/checks/check-frontmatter-parse.ts, #142):
  * gray-matter is loaded only by its designated files, and there only through
  * calls that always pass a literal options object.
  */
@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
-import { FENCE_ALLOWED, scanSource, scanTree } from "../check-frontmatter-parse";
+import { FENCE_ALLOWED, scanSource, scanTree } from "../checks/check-frontmatter-parse";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const OTHER = "packages/core/src/lib/indexer/parse.ts";
@@ -193,7 +193,11 @@ describe("rule 3: fences are found by frontmatterBlock (#2507)", () => {
         "export const x = 1;\nconst OPEN = /^---\\n/;\n",
       );
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-frontmatter-parse.ts"), root],
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-frontmatter-parse.ts"),
+          root,
+        ],
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -239,7 +243,11 @@ describe("the tree", () => {
       for (const finding of findings)
         expect(finding.message).toContain("gray-matter loaded outside");
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../check-frontmatter-parse.ts"), root],
+        cmd: [
+          process.execPath,
+          resolve(import.meta.dir, "../checks/check-frontmatter-parse.ts"),
+          root,
+        ],
         stdout: "pipe",
         stderr: "pipe",
       });

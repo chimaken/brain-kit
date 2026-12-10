@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { changedFiles, planChecks, workspaces, type CheckPlan } from "./ci-plan";
 import { runCommands, type Command, type Settled } from "./ci-runner";
-import { checkPackages } from "./check-packages";
+import { checkPackages } from "./checks/check-packages";
 import { quotaProblem, quotaSummary, readDisk, type DiskReading } from "./ci-disk";
 import {
   checkCategories,
@@ -22,7 +22,7 @@ import {
   type CheckReceipt,
   type Outcome,
   type ReceiptCheck,
-} from "./check-receipt";
+} from "./checks/check-receipt";
 import { ensureHostAdmission } from "./host-admission.mjs";
 import { discoverTests } from "./test-shards";
 import { DEFAULT_ROOTS, offlineCommand } from "./test";
@@ -49,7 +49,10 @@ export function localChecks(
   const checks: Command[] = [
     { name: "all lint and leakage gates", argv: [bun, "run", "lint"] },
     { name: "environment documentation", argv: [bun, "scripts/env-docs.ts", "--check"] },
-    { name: "pending changeset package names", argv: [bun, "scripts/check-changeset-packages.ts"] },
+    {
+      name: "pending changeset package names",
+      argv: [bun, "scripts/checks/check-changeset-packages.ts"],
+    },
   ];
   if (!full) {
     if (plan.tests.length)
@@ -127,7 +130,7 @@ export function localChecks(
           "--net",
           "sh",
           "-c",
-          `ip link set lo up && bun --no-env-file scripts/${script}.ts --out tmp/${script}.json`,
+          `ip link set lo up && bun --no-env-file scripts/measure/${script}.ts --out tmp/${script}.json`,
         ],
       });
     checks.push({
@@ -140,7 +143,7 @@ export function localChecks(
         "--net",
         "sh",
         "-c",
-        "ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all sh -c 'bun --no-env-file scripts/measure-claude-delegation.ts --out tmp/delegation-probe.json && bun --no-env-file scripts/measure-claude-capability.ts > tmp/capability-probe.json && bun --no-env-file scripts/measure-claude-haiku.ts > tmp/haiku-probe.json && bun --no-env-file run test ./scripts/tests/measurement-isolation.test.ts ./experiments/turn-surface-runtime-placement.test.ts'",
+        "ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all sh -c 'bun --no-env-file scripts/measure/measure-claude-delegation.ts --out tmp/delegation-probe.json && bun --no-env-file scripts/measure/measure-claude-capability.ts > tmp/capability-probe.json && bun --no-env-file scripts/measure/measure-claude-haiku.ts > tmp/haiku-probe.json && bun --no-env-file run test ./scripts/tests/measurement-isolation.test.ts ./experiments/turn-surface-runtime-placement.test.ts'",
       ],
     });
     checks.push({
@@ -345,7 +348,7 @@ export function requireRuntimeTools(plan: CheckPlan): string | undefined {
  * the type check resolves; browser, capture and native stages share Docker,
  * Chrome or the native loop and storage fixtures, and browser jobs keep their
  * measured scheduling/isolation behavior and diagnostic artifacts. */
-export const CONCURRENT_LOCAL_CHECKS: ReadonlySet<string> = new Set([
+const CONCURRENT_LOCAL_CHECKS: ReadonlySet<string> = new Set([
   "strict typecheck",
   "complete unit and integration suite",
 ]);
@@ -519,14 +522,14 @@ export async function runPreflight(
   return receipt;
 }
 
-export function writeReceipt(path: string, receipt: CheckReceipt): void {
+function writeReceipt(path: string, receipt: CheckReceipt): void {
   mkdirSync(dirname(path), { recursive: true });
   // Replace atomically so a killed run never leaves a truncated receipt.
   writeFileSync(`${path}.tmp`, JSON.stringify(receipt, null, 2) + "\n");
   renameSync(`${path}.tmp`, path);
 }
 
-export const RECEIPT_PATH = "tmp/check-pr-receipt.json";
+const RECEIPT_PATH = "tmp/check-pr-receipt.json";
 
 if (import.meta.main) {
   try {
@@ -575,7 +578,7 @@ if (import.meta.main) {
     const commands = localChecks(plan, full, mergeBase, importGraph, importGraphWorkers);
     const contributionChangeset: Command = {
       name: "contribution changeset",
-      argv: [process.execPath, "scripts/check-changeset.ts", base],
+      argv: [process.execPath, "scripts/checks/check-changeset.ts", base],
     };
     const plannedCommands = [...commands.slice(0, 3), contributionChangeset, ...commands.slice(3)];
     const importGraphFeedback = full

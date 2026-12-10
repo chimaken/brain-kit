@@ -29,19 +29,31 @@ export function StreamingPanel({
   method?: string;
 }) {
   const root = useBrainUiRoot();
-  const [state, setState] = useState<StreamState>("idle");
+  const [state, setState] = useState<StreamState>(() => (open ? "running" : "idle"));
   const [lines, setLines] = useState<string[]>([]);
   /** A sync's incoming policy review (#4256), shown below the log once the stream offers one. */
   const [policyReview, setPolicyReview] = useState<SyncPolicyReviewFrame | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-
+  const [runKey, setRunKey] = useState({ open, endpoint, method, root });
+  if (
+    open &&
+    (!runKey.open ||
+      runKey.endpoint !== endpoint ||
+      runKey.method !== method ||
+      runKey.root !== root)
+  ) {
+    setRunKey({ open, endpoint, method, root });
     setState("running");
     setLines([]);
     setPolicyReview(null);
+  } else if (!open && runKey.open) {
+    setRunKey({ open, endpoint, method, root });
+  }
+
+  useEffect(() => {
+    if (!open) return;
 
     let disposed = false;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;

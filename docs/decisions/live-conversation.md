@@ -180,7 +180,7 @@ live audio samples**. No latency, recognition quality, acoustic echo rejection
 or exact spoken permission copy was measured. The investigation records
 bounded device/provider verification separately. The architecture selection
 does not certify runtime readiness or approve all proposed controls/timings
-in [the interaction proposal](../plans/voice-conversation.md).
+in [the interaction proposal](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/voice-conversation.md).
 
 ## Alternatives and their costs
 

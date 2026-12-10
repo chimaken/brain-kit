@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { startEgressProxy, type EgressRecord } from "@schlessera/brain-host-runtime/internal";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
@@ -236,7 +237,8 @@ try {
         const result = frames.slice(firstFrame).findLast(frame => frame.type === "result") as Extract<ServerMessage, { type: "result" }> | undefined;
         outcomes.push(thrown ? null : result?.outcome ?? null); sessionId = result?.sessionId;
         // The relay and its link live exactly as long as the worker.
-        for (let wait = 0; wait < 40 && existsSync(join(proxy.dir, "inference.sock")); wait++) await Bun.sleep(50);
+        const linkDeadline = Date.now() + watchdogMs(2_000);
+        while (existsSync(join(proxy.dir, "inference.sock")) && Date.now() < linkDeadline) await Bun.sleep(50);
         relayLinkRemoved &&= !existsSync(join(proxy.dir, "inference.sock"));
         controller.abort(); proxy.stop();
       }

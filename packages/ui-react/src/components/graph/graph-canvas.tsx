@@ -442,9 +442,7 @@ export default function GraphCanvas({
       renderer.kill();
       sigmaRef.current = null;
     };
-    // The theme the settings above close over is the mount-time one; the
-    // effect below swaps them when it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- mount Sigma once; the theme effect below swaps theme settings in place when theme changes.
   }, []);
 
   // A theme switch re-applies the colours sigma was configured with — the
@@ -595,7 +593,7 @@ export default function GraphCanvas({
     // the restyle effect below reapplies them in place, so a display-only
     // change never re-runs layout or resets the camera. The transition belongs
     // to this data update; clearing a notice/loading state does not rebuild it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- restyle effect applies display-only props in place without re-running layout or resetting the camera.
   }, [data, layout, sceneKey]);
 
   // Restyle in place when a display-only prop changes (color-by, size-by).

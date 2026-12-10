@@ -31,10 +31,10 @@ import type { RawJob, JobAdapter, Source, SourceStatus } from "../types.js";
 const LISTING_MAX_BYTES = 32 * 1024 * 1024;
 
 /** What one page an adapter attempted turned out to be. */
-export type PageReading = "parsed" | "empty" | "unrecognised" | "failed";
+type PageReading = "parsed" | "empty" | "unrecognised" | "failed";
 
 /** Options for `PageLedger.read`; each key is a separate claim about the page. */
-export interface PageReadOptions {
+interface PageReadOptions {
   /**
    * The page said, in the board's OWN terms, that it holds no postings: an
    * API answering with its envelope and an empty record list, a feed with a
@@ -93,7 +93,7 @@ function sameSite(a: string, b: string): boolean {
  * ledger derives the errors a silent page deserves and the `SourceStatus` the
  * run gets, and `BaseAdapter.makeResult` will not build a result without one.
  */
-export class PageLedger {
+class PageLedger {
   /** Everything worth telling the operator, in the order it happened. */
   readonly errors: string[] = [];
   private readonly readings: PageReading[] = [];

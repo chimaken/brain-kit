@@ -20,7 +20,7 @@ export interface IngestOutcome {
 }
 
 /** What ingest() needs about the brain beyond the database. */
-export interface IngestContext {
+interface IngestContext {
   root: string;
   taxonomy: Taxonomy;
   /** Hosted planning validates descriptor-anchored reads before opening a candidate. */
@@ -104,7 +104,7 @@ const STOP_WORDS = new Set([
   "same",
 ]);
 
-export interface Classification {
+interface Classification {
   type: DocumentType;
   path?: string;
   title?: string;

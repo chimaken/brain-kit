@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { git } from "../../packages/core/tests/git-fixture";
 import {
   cpSync,
   existsSync,
@@ -28,7 +29,7 @@ import {
   RECEIPT_START,
   uncoveredChecks,
   type CheckReceipt,
-} from "../check-receipt";
+} from "../checks/check-receipt";
 import { planChecks, workspaces } from "../ci-plan";
 import type { Command } from "../ci-runner";
 
@@ -211,17 +212,19 @@ test("check:pr CLI writes a receipt recording a forced timeout and prints the PR
   for (const helper of [
     "ci-plan",
     "ci-runner",
-    "check-packages",
-    "check-receipt",
+    "checks/check-packages",
+    "checks/check-receipt",
     "test-shards",
     "test",
     "unit-workers",
     "lib/git",
-  ])
+  ]) {
+    mkdirSync(join(dir, `scripts/${helper}.ts`, ".."), { recursive: true });
     writeFileSync(
       join(dir, `scripts/${helper}.ts`),
       `export * from ${JSON.stringify(join(owner, `scripts/${helper}.ts`))};\n`,
     );
+  }
   writeFileSync(
     join(dir, "scripts/host-admission.mjs"),
     `export * from ${JSON.stringify(join(owner, "scripts/host-admission.mjs"))};\n`,
@@ -250,24 +253,10 @@ test("check:pr CLI writes a receipt recording a forced timeout and prints the PR
     Bun.spawnSync=((argv,options)=>{const c=Array.isArray(argv)?argv:argv.cmd;if(c[0]==="bwrap")return {exitCode:0,exitedDueToTimeout:false,stdout:Buffer.alloc(0),stderr:Buffer.alloc(0)};return sync(argv,options);});
     Bun.spawn=((argv,options)=>spawn(argv.includes("lint")?[process.execPath,"-e","await Bun.sleep(30000)"]:[process.execPath,"-e","process.exit(0)"],options));`,
   );
-  const git = (...args: string[]) =>
-    Bun.spawnSync(
-      [
-        "git",
-        "-c",
-        "commit.gpgsign=false",
-        "-c",
-        "user.name=Odysseus",
-        "-c",
-        "user.email=odysseus@example.invalid",
-        ...args,
-      ],
-      { cwd: dir, stdout: "pipe" },
-    );
-  git("init", "-q");
-  git("add", ".");
-  git("commit", "-qm", "fixture");
-  const base = new TextDecoder().decode(git("rev-parse", "HEAD").stdout).trim();
+  git(dir, "init", "-q");
+  git(dir, "add", ".");
+  git(dir, "commit", "-qm", "fixture");
+  const base = git(dir, "rev-parse", "HEAD");
   writeFileSync(join(dir, "packages/ithaca/README.md"), "The return to Ithaca.\n");
   const child = Bun.spawn(
     [process.execPath, "--preload", preload, entry, "--base", base, "--check-timeout=1"],

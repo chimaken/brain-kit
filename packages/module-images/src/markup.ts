@@ -16,13 +16,8 @@ import { imageHeader, isPng } from "@schlessera/brain-common/internal/image-head
 import type { ImageInput } from "./types.js";
 
 // The header reader is shared with the chat server's markup application (#3975).
-export {
-  imageHeader,
-  isPng,
-  type ImageHeader,
-} from "@schlessera/brain-common/internal/image-header";
 
-export const MARKUP_LIMITS = { maxPixels: 16_777_216, maxBytes: 50 * 1024 * 1024 } as const;
+const MARKUP_LIMITS = { maxPixels: 16_777_216, maxBytes: 50 * 1024 * 1024 } as const;
 
 /**
  * Why a markup layer cannot go with this first reference image, or null when

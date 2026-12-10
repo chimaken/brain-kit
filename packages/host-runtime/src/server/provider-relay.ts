@@ -73,14 +73,14 @@ export const PROVIDER_RELAY_KEYS_NAME = "providers.keys";
 /** Where a governed or strict turn worker reaches the relay. */
 export const WORKER_PROVIDER_RELAY_SOCKET = `${WORKER_EGRESS_DIR}/${PROVIDER_RELAY_SOCKET_NAME}`;
 /** A request body larger than this is refused before anything is forwarded. */
-export const MAX_PROVIDER_REQUEST_BYTES = 32 * 1024 * 1024;
+const MAX_PROVIDER_REQUEST_BYTES = 32 * 1024 * 1024;
 /** Response bytes kept to read usage from; a larger response is forwarded with usage unknown. */
 const MAX_USAGE_CAPTURE_BYTES = 64 * 1024 * 1024;
 /** Requests one relay serves at once, and the request bytes it holds across them: host memory a worker cannot grow. */
 export const MAX_PROVIDER_CONCURRENT_REQUESTS = 8;
-export const MAX_PROVIDER_BUFFERED_BYTES = 64 * 1024 * 1024;
+const MAX_PROVIDER_BUFFERED_BYTES = 64 * 1024 * 1024;
 /** A request body must arrive within this; only the provider's own answer may take longer. */
-export const PROVIDER_REQUEST_UPLOAD_MS = 120_000;
+const PROVIDER_REQUEST_UPLOAD_MS = 120_000;
 /** How long `stop()` waits for in-flight attempts to settle and report. */
 const STOP_SETTLE_MS = 5_000;
 /** A Files lifecycle answer is small JSON; a larger one is refused rather than held. */
@@ -110,7 +110,7 @@ const PLACEMENT: Readonly<Record<ProviderRelayFamily, (key: string) => Record<st
  * `extraction_judge`: the host's own Jev question about a tainted session's outgoing call (#4089). No worker
  * request has it; the host meters that call beside the relayed ones, never through this relay's routes.
  */
-export type ProviderOperation =
+type ProviderOperation =
   | "embeddings"
   | "completions"
   | "image"
@@ -219,7 +219,7 @@ function namedFileHandles(body: Uint8Array): string[] | null {
 }
 
 /** Provider-reported units, as reported. Absent classes were not reported. */
-export interface ProviderUsage {
+interface ProviderUsage {
   inputTokens?: number;
   outputTokens?: number;
   cacheReadTokens?: number;
@@ -338,7 +338,7 @@ export function relayedProviderKeys(origins?: ReadonlyMap<string, readonly strin
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 /** An exact `https:` origin, or an `http:` loopback origin for a local endpoint. */
-export function isExactProviderOrigin(value: string): boolean {
+function isExactProviderOrigin(value: string): boolean {
   try {
     const url = new URL(value);
     return (

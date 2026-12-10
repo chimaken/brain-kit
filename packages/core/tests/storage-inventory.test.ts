@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { git } from "./git-fixture";
+import { until } from "../../../tests/helpers/until";
 
 const roots: string[] = [];
 const fixture = () => {
@@ -353,8 +354,7 @@ test("CLI cancellation returns partial evidence and leaves no stalled Git proces
   const output = new Response(child.stdout).text(),
     errors = new Response(child.stderr).text();
   try {
-    const deadline = Date.now() + 3000;
-    while (!existsSync(pidPath) && Date.now() < deadline) await Bun.sleep(5);
+    await until(() => existsSync(pidPath), "LIVE_GIT_CHILD_BEFORE_CANCEL", 3_000);
     expect(existsSync(pidPath), "LIVE_GIT_CHILD_BEFORE_CANCEL").toBe(true);
     // Resolve the actual CLI through the worker parent so the bwrap supervisor
     // receives no signal and the CLI coordinator performs normal cancellation.

@@ -71,7 +71,7 @@ interface TierResult {
   skipped: number;
 }
 
-export interface Receipt {
+interface Receipt {
   schema: typeof RECEIPT_SCHEMA;
   candidate: Candidate;
   result: { files: number; tests: number; failures: 0; skipped: 0 };
@@ -86,7 +86,7 @@ const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).
  * ignored all count. Ignored output (`tmp/`, `dist/`, `node_modules/`) does
  * not; the lock hash stands in for the installed dependencies.
  */
-export function workingTree(root: string): string {
+function workingTree(root: string): string {
   const scratch = mkdtempSync(join(tmpdir(), "experiment-tier-index-"));
   try {
     const index = join(scratch, "index");
@@ -101,7 +101,7 @@ export function workingTree(root: string): string {
   }
 }
 
-export function inventory(root: string): Candidate["inventory"] {
+function inventory(root: string): Candidate["inventory"] {
   const files = discoverTests(root, [EXPERIMENT_ROOT]);
   return { root: EXPERIMENT_ROOT, files, sha256: sha256(files.join("\n")) };
 }

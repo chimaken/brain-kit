@@ -1,3 +1,4 @@
+import { git as runGit } from "../../packages/core/tests/git-fixture";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   chmodSync,
@@ -67,26 +68,14 @@ function fixture() {
         files: ["src", "skills"],
       }),
     );
-  const git = (...args: string[]) => {
-    const p = Bun.spawnSync(
-      ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args],
-      {
-        cwd: dir,
-        stdout: "pipe",
-        stderr: "pipe",
-        env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-      },
-    );
-    expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-    return new TextDecoder().decode(p.stdout).trim();
-  };
-  git("init", "-q");
-  git("config", "user.name", "Odysseus");
-  git("config", "user.email", "odysseus@example.invalid");
+  const repoGit = (...args: string[]) => runGit(dir, "-c", "core.hooksPath=/dev/null", ...args);
+  repoGit("init", "-q");
+  repoGit("config", "user.name", "Odysseus");
+  repoGit("config", "user.email", "odysseus@example.invalid");
   write("packages/core/src/note.ts", "export const note = 1;\n");
-  git("add", ".");
-  git("commit", "-qm", "fixture base");
-  return { dir, write, git, base: git("rev-parse", "HEAD") };
+  repoGit("add", ".");
+  repoGit("commit", "-qm", "fixture base");
+  return { dir, write, git: repoGit, base: repoGit("rev-parse", "HEAD") };
 }
 
 /** The real planner executable inside a fixture repository whose HEAD changes one core source file. */
@@ -102,8 +91,8 @@ function plannerFixture() {
   for (const name of [
     "browser-input-closure",
     "unit-test-consumers",
-    "red-main-store",
-    "red-main",
+    "red-main/red-main-store",
+    "red-main/red-main",
     "proof-shards",
     "determinism-plan",
     "browser-determinism-plan",
@@ -589,7 +578,7 @@ describe("file-reading invariant inputs", () => {
       "docs/decisions/voice-permission.md",
       ["packages/ui-backend-claude/tests/voice-posture.test.ts"],
     ],
-    ["docs/plans/module-renderers.md", ["packages/module-diagrams/tests/module.test.ts"]],
+    ["docs/modules.md", ["packages/module-diagrams/tests/module.test.ts"]],
     ["docs/process/feature-captures.md", ["tests/feature-capture-catalogue.test.ts"]],
     [
       "docs/process/evidence/test-wait-review-partition.json",
@@ -664,10 +653,7 @@ describe("file-reading invariant inputs", () => {
       "packages/ui-react/tsconfig.check.json",
       ["tests/build-references.test.ts", "tests/typecheck-coverage.test.ts"],
     ],
-    [
-      "tsconfig.check.ui.json",
-      ["tests/build-references.test.ts", "tests/typecheck-coverage.test.ts"],
-    ],
+    ["tsconfig/ui.json", ["tests/build-references.test.ts", "tests/typecheck-coverage.test.ts"]],
     [
       "scripts/typecheck.ts",
       ["tests/build-references.test.ts", "tests/typecheck-coverage.test.ts"],
@@ -716,7 +702,7 @@ describe("file-reading invariant inputs", () => {
     const f = fixture(),
       leaf = "packages/ui-sdk/tests/independent.test.ts";
     f.write(leaf, 'test("leaf", () => {});\n');
-    f.write("docs/plans/module-renderers.md", "# Module renderers\n");
+    f.write("docs/modules.md", "# Modules\n");
     f.git("add", ".");
     f.git("commit", "-qm", "leaf and docs");
     const plan = planFromEnvironment(f.dir, {
@@ -743,7 +729,7 @@ describe("file-reading invariant inputs", () => {
   test("hosted unit mapping preserves manifest floor, scopes root tests, and adds outside-package file readers", () => {
     const f = fixture(),
       source = "packages/core/src/note.ts",
-      doc = "docs/plans/module-renderers.md";
+      doc = "docs/modules.md";
     f.write(doc, "# Module renderers\n");
     f.write(
       "packages/module-diagrams/package.json",
@@ -1351,7 +1337,7 @@ describe("changed Bun test files repeat under load before merge (#4109)", () => 
   });
 
   test("the aggregate refuses published outputs that drop a selected repetition or add an unselected one", async () => {
-    const { validateSelections } = await import("../candidate-proof");
+    const { validateSelections } = await import("../merge/candidate-proof");
     const f = fixture(),
       base = f.base;
     f.write("tests/added.test.ts", passing);
@@ -1412,7 +1398,7 @@ describe("changed Bun test files repeat under load before merge (#4109)", () => 
   });
 
   test("the executable publishes the planned partitions, and the aggregate refuses any other set (#4117)", async () => {
-    const { validateSelections } = await import("../candidate-proof");
+    const { validateSelections } = await import("../merge/candidate-proof");
     const f = plannerFixture(),
       base = f.git("rev-parse", "HEAD");
     // Unweighted files at 0.1 s each: 160 weighted s per pass, 320 at the floor of two, one more than one job holds.
@@ -1758,7 +1744,7 @@ describe("changed browser specs repeat under load before merge (#4163)", () => {
   });
 
   test("a pull request that changes no spec does not select the job, and the aggregate requires its skip", async () => {
-    const { validateSelections } = await import("../candidate-proof");
+    const { validateSelections } = await import("../merge/candidate-proof");
     const f = specFixture();
     f.write("docs/voyage.md", "Ithaca lies west.\n");
     f.write(`${browser}/offline/fault-network.ts`, "export {}; // changed\n");
@@ -1816,7 +1802,7 @@ describe("changed browser specs repeat under load before merge (#4163)", () => {
   });
 
   test("the executable publishes the planned partitions, the aggregate refuses any other set, and a selection past the maximum fails before any runner starts", async () => {
-    const { validateSelections } = await import("../candidate-proof");
+    const { validateSelections } = await import("../merge/candidate-proof");
     const f = specFixture();
     // Eight new stories in two themes: sixteen unweighted pairs at the 10 s default, 160 weighted s per pass, 320 at the floor of two.
     for (const file of fleet.slice(0, 8)) f.write(file, "export {};\n");
@@ -1902,8 +1888,8 @@ describe("changed browser specs repeat under load before merge (#4163)", () => {
 
 describe("main aggregate re-plans with the metadata job's red-main set (#3541)", () => {
   test("a push whose open incident widens the selection validates only with that snapshot", async () => {
-    const { validateSelections } = await import("../candidate-proof");
-    const { emptyRedMain, openRed } = await import("../red-main");
+    const { validateSelections } = await import("../merge/candidate-proof");
+    const { emptyRedMain, openRed } = await import("../red-main/red-main");
     const f = fixture();
     f.write("docs/notes.md", "Ithaca lies west.\n");
     f.git("add", ".");
@@ -1967,7 +1953,7 @@ describe("main aggregate re-plans with the metadata job's red-main set (#3541)",
 
 describe("hosted aggregate binds the published unit partitions to the plan (#4108)", () => {
   test("a confirmation whose unit partition set is not exactly the planned one is refused", async () => {
-    const { validateSelections } = await import("../candidate-proof");
+    const { validateSelections } = await import("../merge/candidate-proof");
     const f = fixture();
     f.write("packages/core/src/note.ts", "export const note = 2;\n");
     f.git("add", ".");

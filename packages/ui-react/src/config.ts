@@ -11,7 +11,7 @@
  * consumers to one bundler. `VITE_BACKEND_URL` used to be read here at module
  * load, so a webpack or Next.js consumer had no way to point the client at a
  * split-topology backend at all, and no way to discover that from the types.
- * `scripts/check-env-access.ts` now refuses `import.meta.env` anywhere in a
+ * `scripts/checks/check-env-access.ts` now refuses `import.meta.env` anywhere in a
  * package's `src`, so the loophole cannot reopen.
  *
  * `createBrainUiConfig` makes independent configurations for UI roots. The

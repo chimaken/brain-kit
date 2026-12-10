@@ -19,8 +19,8 @@ import {
 } from "fs";
 import { join, resolve } from "path";
 import { tmpdir } from "os";
-import { pendingChangesetPackageErrors } from "../scripts/check-changeset-packages";
-import { expandWorkflow, loadActions } from "../scripts/workflow-actions";
+import { pendingChangesetPackageErrors } from "../scripts/checks/check-changeset-packages";
+import { expandWorkflow, loadActions } from "../scripts/merge/workflow-actions";
 import {
   consumerManifest,
   CONSUMER_CHECKS,
@@ -111,7 +111,7 @@ describe("release manifests", () => {
       "utf8",
     );
     expect(source).toStartWith("#!/usr/bin/env bun\n");
-    expect(CONSUMER_CHECKS.map((check) => check.script)).toContain("check-inbox-package.ts");
+    expect(CONSUMER_CHECKS.map((check) => check.script)).toContain("checks/check-inbox-package.ts");
   });
 
   // The pack job (scripts/ci-pack.ts) asserts the packed bin's usage output. That
@@ -454,7 +454,11 @@ describe("pending changeset package gate", () => {
   }
 
   function gate(root: string) {
-    const result = Bun.spawnSync(["bun", join(ROOT, "scripts/check-changeset-packages.ts"), root]);
+    const result = Bun.spawnSync([
+      "bun",
+      join(ROOT, "scripts/checks/check-changeset-packages.ts"),
+      root,
+    ]);
     return { code: result.exitCode, stderr: new TextDecoder().decode(result.stderr) };
   }
 
@@ -503,10 +507,12 @@ describe("pending changeset package gate", () => {
     const install = commands.findIndex((command) =>
       command.startsWith("bun install --frozen-lockfile"),
     );
-    const validate = commands.indexOf("bun scripts/check-changeset-packages.ts");
+    const validate = commands.indexOf("bun scripts/checks/check-changeset-packages.ts");
     expect(install).toBeGreaterThanOrEqual(0);
     expect(validate).toBeGreaterThan(install);
-    expect(commands.slice(validate + 1).join("\n")).toContain("bun scripts/check-changeset.ts");
+    expect(commands.slice(validate + 1).join("\n")).toContain(
+      "bun scripts/checks/check-changeset.ts",
+    );
   });
 });
 

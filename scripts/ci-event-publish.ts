@@ -2,7 +2,7 @@
 import { mkdtemp, readdir, lstat, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scanText } from "./check-leakage";
+import { scanText } from "./checks/check-leakage";
 import { validateWorkEvent, type WorkEvent } from "./ci-throughput";
 
 export const EVENT_REF = "refs/heads/brain-ci-metrics";
@@ -13,7 +13,7 @@ const opaque = (value: unknown) =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
 
 /** Strict local-event schema plus the same personal-string screen as the tree. */
-export function screenPublishedEvent(value: unknown, repository: string): WorkEvent {
+function screenPublishedEvent(value: unknown, repository: string): WorkEvent {
   const e = validateWorkEvent(value);
   if (e.repository !== repository) throw new Error("Event repository differs from --repo");
   if (

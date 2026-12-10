@@ -25,7 +25,7 @@ import { FINGERPRINT_FILE } from "./build-fingerprint";
 import { git } from "./lib/git";
 import { listPublishablePackages } from "./publishable-packages";
 
-export const MANIFEST = "tmp/workspace-build.json";
+const MANIFEST = "tmp/workspace-build.json";
 const SCHEMA_VERSION = 1;
 
 interface WorkspaceBuildManifest {
@@ -51,7 +51,7 @@ function checkout(root: string): { commit: string; tree: string } {
 }
 
 /** Problems with the build output on disk: a package without `dist/` or build info, or a bin that is not executable. */
-export function outputProblems(root: string, packages: readonly string[]): string[] {
+function outputProblems(root: string, packages: readonly string[]): string[] {
   const problems: string[] = [];
   for (const dir of packages)
     for (const path of outputs(dir))

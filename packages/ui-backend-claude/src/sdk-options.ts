@@ -105,7 +105,7 @@ export const IN_WORKER_COMPUTE_TOOLS: readonly string[] = Object.freeze(
  * working `mcp__brain-ui__brain_apify_*` tools. Disallowed in every session,
  * like compute, so the tool list never depends on configuration.
  */
-export const IN_WORKER_APIFY_TOOLS: readonly string[] = Object.freeze(
+const IN_WORKER_APIFY_TOOLS: readonly string[] = Object.freeze(
   Object.values(APIFY_TOOL_NAMES).map((name) => `mcp__brain__${name}`),
 );
 /** The prompt-brief keys of the compute contracts, as `SurfaceTools` names them. */
@@ -199,7 +199,7 @@ const ROUTE_SELECTOR_ENV = Object.keys(CLEARED_API_CREDENTIALS).filter(
 );
 
 /** The one provider a fast session may use, enforced by the runtime itself (#4310, ruling 2026-11-27). */
-export const FAST_PROVIDER_PIN = Object.freeze({
+const FAST_PROVIDER_PIN = Object.freeze({
   allowedProviders: Object.freeze(["anthropic"] as const),
 });
 
@@ -213,7 +213,7 @@ export const FAST_PROVIDER_PIN = Object.freeze({
  * provider policy (`FAST_PROVIDER_PIN`) is the guard, proven in force at the
  * prompt gate; a relayed turn's route is qualified by the relay.
  */
-export function fastOutputRouteRefusal(
+function fastOutputRouteRefusal(
   inheritedEnv: Readonly<Record<string, string | undefined>>,
   autonomous: boolean,
 ): string | undefined {
@@ -382,7 +382,7 @@ export function createClaudeSdkTurn(options: ClaudeSdkTurnOptions): ClaudeSdkTur
 }
 
 /** The bridge handlers a turn binds and the tools it auto-allows (#2519). */
-export interface ClaudeToolRoster {
+interface ClaudeToolRoster {
   askUser: StartTurnRequest["bridge"]["askUser"];
   askUserList: StartTurnRequest["bridge"]["askUserList"];
   askUserRank: StartTurnRequest["bridge"]["askUserRank"];

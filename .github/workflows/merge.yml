@@ -106,4 +106,4 @@ jobs:
           MERGE_METHOD: ${{ inputs.merge_method }}
           DISPATCHER_ID: ${{ github.event.sender.id }}
           DRY_RUN: ${{ inputs.dry_run }}
-        run: bun scripts/land.ts
+        run: bun scripts/merge/land.ts

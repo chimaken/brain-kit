@@ -4,7 +4,7 @@ import { lstatSync, readdirSync, readlinkSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { isEnvName } from "@schlessera/brain-ui-sdk/internal";
 
-export type EnvMaskMetadata = { kind: "directory" | "file" | "symlink" | "other"; target?: string };
+type EnvMaskMetadata = { kind: "directory" | "file" | "symlink" | "other"; target?: string };
 export type EnvMaskQuery = { operation: "list" | "stat"; path: string };
 type Reply = string[] | EnvMaskMetadata | undefined;
 export const within = (dir: string, path: string) => isWithin(dir, path);

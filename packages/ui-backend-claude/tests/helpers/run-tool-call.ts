@@ -22,7 +22,7 @@ interface PreToolUseOutput {
 /**
  * Drive one tool call through the runtime's precedence as measured (#124,
  * #145), and re-measured against the runtime `MEASURED_RUNTIME` names by
- * scripts/measure-claude-runtime.ts.
+ * scripts/measure/measure-claude-runtime.ts.
  *
  * Every matching PreToolUse hook runs in parallel, each on the ORIGINAL
  * input, and all of them finish before anything is decided

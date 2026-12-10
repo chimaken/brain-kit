@@ -1,7 +1,7 @@
 /** What remains of integrate.ts once the client-side lease retired (#5259): the lane, the red-main record and declaring a fix. */
 import { expect, test } from "bun:test";
-import { runIntegrate, type IntegrateIO } from "../integrate";
-import { emptyRedMain, openRed, type RedMainRecord } from "../red-main";
+import { runIntegrate, type IntegrateIO } from "../merge/integrate";
+import { emptyRedMain, openRed, type RedMainRecord } from "../red-main/red-main";
 
 const REPO = "odysseus/brain-kit",
   NOW = Date.parse("2026-07-12T00:00:00Z"),

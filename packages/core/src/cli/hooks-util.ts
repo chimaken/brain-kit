@@ -15,7 +15,7 @@ export const GIT_MISSING = "git is not installed or not on PATH";
 
 export { gitInstalled, isGitRepo };
 
-export interface HookInstallResult {
+interface HookInstallResult {
   installed: boolean;
   hooks: string[];
   hooksPath: string | null;

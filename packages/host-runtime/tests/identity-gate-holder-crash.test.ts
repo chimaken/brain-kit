@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,8 +105,11 @@ async function crashBeforeRelease(
   }
   await child.exited;
   expect(child.signalCode, "the server died by SIGKILL").toBe("SIGKILL");
-  const deadline = Date.now() + DEATH_MS;
-  while (launch.some(alive) && Date.now() < deadline) await Bun.sleep(5);
+  await until(
+    () => !launch.some(alive),
+    () => `launch processes to end: ${JSON.stringify(launch.filter(alive))}`,
+    DEATH_MS,
+  );
   expect(
     launch.filter(alive),
     "every process of the launch ended after the holders' death",

@@ -1,5 +1,6 @@
 import { launchFixtureAgentWorker as launchAgentWorker } from "../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { expect, test } from "bun:test";
+import { until } from "./helpers/until";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { type TurnTempAccess } from "@schlessera/brain-ui-sdk/server";
@@ -45,8 +46,7 @@ test("both turn_temp registrations report real private usage, keep linked bytes 
   };
   const events: any[] = [];
   try {
-    const deadline = Date.now() + 5000;
-    while (!existsSync(`${access.root()}/report.md`) && Date.now() < deadline) await Bun.sleep(10);
+    await until(() => existsSync(`${access.root()}/report.md`), "worker report.md", 5_000);
     expect(readFileSync(`${access.root()}/report.md`, "utf8")).toBe("Odysseus returns.");
     const hook = createTurnTempPressureHook(access);
     const input = { hook_event_name: "PostToolUse", tool_name: "Bash" } as never;

@@ -23,7 +23,7 @@ const HOURLY_RE = /per\s*hour|per\s*hr\.?|hourly|\/\s*(?:hr|hour)\b/i;
  * a user who cares about accuracy sets their own without waiting for a
  * release. Nothing here should ever be treated as a financial figure.
  */
-export const FALLBACK_EUR_RATES: Record<string, number> = {
+const FALLBACK_EUR_RATES: Record<string, number> = {
   EUR: 1,
   USD: 0.92,
   GBP: 1.16,
@@ -55,7 +55,7 @@ export function eurRates(overrides?: Record<string, number>): Record<string, num
   return rates;
 }
 
-export interface ParsedSalaryRange {
+interface ParsedSalaryRange {
   min?: number;
   max?: number;
   /** True when the raw string was an hourly rate annualized via HOURS_PER_YEAR. */

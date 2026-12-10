@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { captureSurface } from "../scripts/capture-turn-surface";
-import type { SurfaceDecision } from "../scripts/turn-surface-overlap";
-import { observedSkills } from "../scripts/turn-surface-skills";
-import { deferredToolNames } from "../scripts/turn-surface-token-groups";
-import { STABLE_BRIDGE_ROSTER } from "../scripts/turn-surface-fixture";
+import { captureSurface } from "../scripts/measure/capture-turn-surface";
+import type { SurfaceDecision } from "../scripts/measure/turn-surface-overlap";
+import { observedSkills } from "../scripts/measure/turn-surface-skills";
+import { deferredToolNames } from "../scripts/measure/turn-surface-token-groups";
+import { STABLE_BRIDGE_ROSTER } from "../scripts/measure/turn-surface-fixture";
 
 // Independent inventories from core registrations and the stable bridge roster
 // production assembly registers. The installed CLI sends bridge schemas in the

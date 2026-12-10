@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { git } from "../../packages/core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -20,45 +21,27 @@ import {
 // commit changes the proof system and whose second does not.
 let dir = "";
 const sha: Record<string, string> = {};
-function git(...args: string[]) {
-  const result = Bun.spawnSync(["git", ...args], {
-    cwd: dir,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: "Odysseus",
-      GIT_AUTHOR_EMAIL: "odysseus@example.invalid",
-      GIT_COMMITTER_NAME: "Odysseus",
-      GIT_COMMITTER_EMAIL: "odysseus@example.invalid",
-      GIT_AUTHOR_DATE: "2026-07-12T00:00:00Z",
-      GIT_COMMITTER_DATE: "2026-07-12T00:00:00Z",
-    },
-  });
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return result.stdout.toString().trim();
-}
 function commit(name: string, files: Record<string, string>) {
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, dirname(path)), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
-  git("add", ".");
-  git("commit", "-q", "-m", name);
-  sha[name] = git("rev-parse", "HEAD");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", name);
+  sha[name] = git(dir, "rev-parse", "HEAD");
 }
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "odysseus-lane-"));
-  git("init", "-q", "-b", "main");
+  git(dir, "init", "-q", "-b", "main");
   commit("ithaca", { "README.md": "Ithaca.\n" });
   commit("raft", { "raft.md": "The raft.\n" });
   commit("sails", { ".github/workflows/ci.yml": "name: ci\n" });
   commit("oars", { "oars.md": "Oars.\n" });
   commit("mast", { "mast.md": "Mast.\n" });
-  git("checkout", "-q", "-b", "candidate");
+  git(dir, "checkout", "-q", "-b", "candidate");
   commit("shards", { "scripts/ci-shards.ts": "export const shards = 3;\n" });
   commit("chart", { "chart.md": "The chart.\n" });
-  git("checkout", "-q", "main");
+  git(dir, "checkout", "-q", "main");
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -270,7 +253,7 @@ describe("stability window (#3269, single run as amended in #2938 issuecomment-6
     // Twelve product squashes after mast whose runs are all still in progress.
     let tip = sha.mast!;
     for (let index = 0; index < 12; index++)
-      tip = git("commit-tree", `${tip}^{tree}`, "-p", tip, "-m", `wave ${index}`);
+      tip = git(dir, "commit-tree", `${tip}^{tree}`, "-p", tip, "-m", `wave ${index}`);
     const asked: string[] = [];
     const decision = await readLane(
       tip,

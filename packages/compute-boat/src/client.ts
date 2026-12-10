@@ -18,11 +18,11 @@ import type { ComputeContext } from "@schlessera/brain";
 
 import type { Redactor } from "./redact.js";
 
-export const BOAT_API_BASE = "https://boat.dev/api/v1";
+const BOAT_API_BASE = "https://boat.dev/api/v1";
 export const MAX_ATTEMPTS = 3;
 export const MAX_WAIT_MS = 30_000;
 /** The most of an error answer read; Boat's error envelope is far smaller. */
-export const ERROR_BODY_MAX_BYTES = 64 * 1024;
+const ERROR_BODY_MAX_BYTES = 64 * 1024;
 /**
  * The most of a successful JSON answer read (#5252). The largest is a poll's
  * two 1 MiB log tails, which fit even if every byte were escaped six-fold.
@@ -30,7 +30,7 @@ export const ERROR_BODY_MAX_BYTES = 64 * 1024;
 export const JSON_BODY_MAX_BYTES = 16 * 1024 * 1024;
 
 /** How a call may be repeated. */
-export type RetryPolicy = "safe" | "exec" | "none";
+type RetryPolicy = "safe" | "exec" | "none";
 
 export interface CallSpec {
   method: "GET" | "POST" | "PUT" | "DELETE";
@@ -67,7 +67,7 @@ export interface CallResult {
 }
 
 /** What the adapter reads from Boat's error envelope. */
-export interface BoatError {
+interface BoatError {
   code: string | undefined;
   message: string | undefined;
   retryable: boolean | undefined;
@@ -109,7 +109,7 @@ export function boatError(body: unknown): BoatError {
 }
 
 /** Boat names some codes `sandbox_*` in its guides and `boat_*` in its reference; both are accepted. */
-export const isCode = (code: string | undefined, suffix: string) =>
+const isCode = (code: string | undefined, suffix: string) =>
   code === `sandbox_${suffix}` || code === `boat_${suffix}`;
 
 const restoring = (e: BoatError) =>
@@ -118,7 +118,7 @@ const restoring = (e: BoatError) =>
   (e.message === "sandbox_restoring" || e.detailMessage === "sandbox_restoring");
 
 /** An attempt whose effect on Boat is unknown. */
-export function ambiguousAttempt(attempt: Attempt): boolean {
+function ambiguousAttempt(attempt: Attempt): boolean {
   if (attempt.kind === "transport") return attempt.sent;
   if (attempt.status < 500) return false;
   const e = boatError(attempt.body);

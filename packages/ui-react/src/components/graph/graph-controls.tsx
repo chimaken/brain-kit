@@ -298,20 +298,28 @@ function NotePicker({
   const controllerRef = useRef<AbortController | null>(null);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => {
+  const [prevRoot, setPrevRoot] = useState(root);
+  if (prevRoot !== root) {
+    setPrevRoot(root);
     setQuery("");
     setEditing(false);
     setResults([]);
+    setLoading(false);
+  }
+  useEffect(() => {
     const cleanup = () => clearTimeout(blurTimer.current);
     return cleanup;
   }, [root]);
   const trimmed = query.trim();
+  const canSearch = editing && trimmed.length >= 2;
+  if (!canSearch && (results.length > 0 || loading)) {
+    setResults([]);
+    setLoading(false);
+  }
 
   useEffect(() => {
-    if (!editing || trimmed.length < 2) {
+    if (!canSearch) {
       controllerRef.current?.abort();
-      setResults([]);
-      setLoading(false);
       return;
     }
     const t = setTimeout(async () => {
@@ -335,7 +343,7 @@ function NotePicker({
       clearTimeout(t);
       controllerRef.current?.abort();
     };
-  }, [editing, trimmed, root, api]);
+  }, [canSearch, trimmed, root, api]);
 
   return (
     <div className="relative">

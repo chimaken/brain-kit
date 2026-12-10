@@ -86,12 +86,16 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
   const [body, setBody] = useState(p.initialBody);
   const [issueTitle, setIssueTitle] = useState(p.title?.initial ?? "");
   const [used, setUsed] = useState<ReadonlySet<string>>(new Set());
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(p.notice ?? "");
+  const [prevNoticeProp, setPrevNoticeProp] = useState(p.notice);
+  if (p.notice !== prevNoticeProp) {
+    setPrevNoticeProp(p.notice);
+    if (p.notice) setNotice(p.notice);
+  }
   const [opened, setOpened] = useState(false);
   const lastOpen = useRef(0);
   const generated = useRef(p.initialBody);
   const bodyRef = useRef(body);
-  bodyRef.current = body;
   const opener = useRef<HTMLElement | null>(
     typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
   );
@@ -100,12 +104,16 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
   const fieldId = useId();
   const titleId = useId();
   const returnFocus = useRef(p.returnFocus);
-  returnFocus.current = p.returnFocus;
   const onLateBody = useRef(p.onLateBody);
-  onLateBody.current = p.onLateBody;
   const headingText =
     p.heading ?? (p.mode === "report" ? "What will be sent" : "What will be copied");
   const finalTitle = p.title ? issueTitle : p.defaultIssueTitle;
+
+  useEffect(() => {
+    bodyRef.current = body;
+    returnFocus.current = p.returnFocus;
+    onLateBody.current = p.onLateBody;
+  }, [body, p.returnFocus, p.onLateBody]);
 
   // A late generated body replaces only an untouched field.
   // Both this and an inclusion update from the current value, so a fetch that
@@ -117,9 +125,6 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
     if (bodyRef.current !== previous) onLateBody.current?.();
     setBody((current) => (current === previous ? p.initialBody : current));
   }, [p.initialBody]);
-  useEffect(() => {
-    if (p.notice) setNotice(p.notice);
-  }, [p.notice]);
 
   const url = reportIssueUrl(finalTitle, body);
   const tooLong = url.length > REPORT_URL_LIMIT;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { runTurn, report, costRows } from "../scripts/measure-show-block";
-import { MeasurementResults, priceCoverage } from "../scripts/measurement-results";
+import { runTurn, report, costRows } from "../scripts/measure/measure-show-block";
+import { MeasurementResults, priceCoverage } from "../scripts/measure/measurement-results";
 import type { query as Query } from "@anthropic-ai/claude-agent-sdk";
 
 const sdkEntry = Bun.resolveSync(

@@ -19,7 +19,7 @@ import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import type { InferenceProfile } from "./profiles.js";
 import { CLEARED_API_CREDENTIALS } from "./subscription.js";
 
-export interface ClaudeAutonomousEnvelope {
+interface ClaudeAutonomousEnvelope {
   /** The complete Claude Code environment inside the worker. */
   env: Record<string, string>;
   /** Flag-settings env the host pins, so no settings tier can reroute inference. */

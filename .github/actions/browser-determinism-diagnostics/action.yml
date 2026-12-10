@@ -1,0 +1,33 @@
+name: Browser determinism proof receipts and diagnostics
+description: >-
+  Uploads the browser determinism partition's receipts, diff attachments and
+  failure screenshots.
+inputs:
+  shard:
+    description: Partition number for this matrix shard.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      if: always()
+      with:
+        name: browser-determinism-proof-${{ inputs.shard }}
+        path: |
+          tmp/browser-determinism-report.json
+          tmp/browser-determinism/
+          tmp/proof-checkout.json
+          tmp/proof-resources.json
+          packages/ui-kit/.vitest-attachments/
+          packages/ui-react/.vitest-attachments/
+          .vitest-attachments/
+          tmp/hygiene-proof/
+          tmp/cold-capture/
+          tmp/share-review/
+          packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
+          packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
+          !packages/ui-kit/**/__screenshots__/**/*-linux.png
+          !packages/ui-react/**/__screenshots__/**/*-linux.png
+        include-hidden-files: true
+        if-no-files-found: warn
+        retention-days: 7

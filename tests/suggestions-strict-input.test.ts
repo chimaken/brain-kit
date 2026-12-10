@@ -3,7 +3,7 @@ import { createShowBlockTool } from "../packages/ui-backend-claude/src/show-bloc
 import { createPiBridgeTools } from "../packages/ui-backend-pi/src/bridge-tools";
 import { SHOW_BLOCK_CONTRACT, parseToolPayload } from "../packages/ui-sdk/src/tool-contracts/index";
 import { showBlockInputSchema } from "../packages/ui-sdk/src/tool-contracts/blocks";
-import { listedTool, SCHEMA_ARMS } from "../scripts/show-block-schema-forms";
+import { listedTool, SCHEMA_ARMS } from "../scripts/measure/show-block-schema-forms";
 
 const valid = {
   block: {

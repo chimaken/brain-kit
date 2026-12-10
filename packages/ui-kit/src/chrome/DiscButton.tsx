@@ -72,6 +72,10 @@ export interface DiscButtonProps {
 }
 
 export function DiscButton(p: DiscButtonProps) {
+  return <DiscButtonView {...p} />;
+}
+
+function DiscButtonView({ buttonRef, ...p }: DiscButtonProps) {
   const anchor = p.anchor ?? "end";
   const ink = p.tone === "ink" ? color.ink : p.tone === "amber" ? accent.amber.ink : color.inkMute;
   const box: CSSProperties = {
@@ -100,7 +104,7 @@ export function DiscButton(p: DiscButtonProps) {
   const paint: CSSProperties = { color: ink };
   return (
     <button
-      ref={p.buttonRef}
+      ref={buttonRef}
       type="button"
       className="bk-disc"
       data-tone={p.tone ?? "mute"}

@@ -49,10 +49,24 @@ interface AddFormProps {
   onClose: () => void;
 }
 
-export function AddForm(p: AddFormProps) {
+export function AddForm({
+  state,
+  draft,
+  knownTypes,
+  error,
+  savedPath,
+  indexed,
+  indexing,
+  contentRef,
+  onDraft,
+  onSave,
+  onRetryIndex,
+  onAddAnother,
+  onClose,
+}: AddFormProps) {
   const typesId = useId();
-  const saving = p.state === "saving";
-  const canSave = p.draft.content.trim().length > 0 && !saving;
+  const saving = state === "saving";
+  const canSave = draft.content.trim().length > 0 && !saving;
   const finePointer = useFinePointer();
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -60,35 +74,35 @@ export function AddForm(p: AddFormProps) {
     // a save that is not from `editing` or `error`, so the receipt is safe.
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
-      p.onSave();
+      onSave();
     }
   }
 
-  if (p.state === "saved") {
+  if (state === "saved") {
     return (
       <div className="flex h-full flex-col" onKeyDown={onKeyDown}>
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
           <CheckCircle2 className="h-8 w-8 text-primary" />
           <p className="text-sm text-foreground">Added to your brain.</p>
           <p className="text-xs text-muted-foreground">
-            {p.indexed === false
+            {indexed === false
               ? "Saved, but not indexed. Your content is safe; search may not find it yet."
-              : p.indexed === true
+              : indexed === true
                 ? "Saved and indexed. Run a sync when you want to push it."
                 : "Saved. This server did not report whether indexing completed."}
           </p>
-          {p.savedPath && <p className="break-all text-xs text-muted-foreground">{p.savedPath}</p>}
-          {p.indexed === false && (
+          {savedPath && <p className="break-all text-xs text-muted-foreground">{savedPath}</p>}
+          {indexed === false && (
             <div className="flex flex-col items-center gap-2" role="status">
-              {p.error && <p className="text-xs text-destructive">{p.error}</p>}
+              {error && <p className="text-xs text-destructive">{error}</p>}
               <Button
-                label={p.indexing ? "Indexing…" : "Retry indexing"}
+                label={indexing ? "Indexing…" : "Retry indexing"}
                 icon="retry"
                 tone="primary"
                 size="sm"
                 block={false}
-                disabled={p.indexing}
-                onClick={p.onRetryIndex}
+                disabled={indexing}
+                onClick={onRetryIndex}
               />
             </div>
           )}
@@ -99,7 +113,7 @@ export function AddForm(p: AddFormProps) {
               tone="ghost"
               size="sm"
               block={false}
-              onClick={p.onAddAnother}
+              onClick={onAddAnother}
             />
             <Button
               label="Done"
@@ -107,7 +121,7 @@ export function AddForm(p: AddFormProps) {
               tone="primary"
               size="sm"
               block={false}
-              onClick={p.onClose}
+              onClick={onClose}
             />
           </div>
         </div>
@@ -120,9 +134,9 @@ export function AddForm(p: AddFormProps) {
       <div className="flex-1 space-y-4 overflow-y-auto p-5">
         <Field label="Note">
           <textarea
-            ref={p.contentRef}
-            value={p.draft.content}
-            onChange={(e) => p.onDraft({ content: e.target.value })}
+            ref={contentRef}
+            value={draft.content}
+            onChange={(e) => onDraft({ content: e.target.value })}
             rows={8}
             placeholder="What do you want to remember?"
             className="w-full resize-y rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/40"
@@ -131,8 +145,8 @@ export function AddForm(p: AddFormProps) {
 
         <Field label="Title" hint="optional, derived from the note if empty">
           <input
-            value={p.draft.title}
-            onChange={(e) => p.onDraft({ title: e.target.value })}
+            value={draft.title}
+            onChange={(e) => onDraft({ title: e.target.value })}
             className="w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary/40"
           />
         </Field>
@@ -140,14 +154,14 @@ export function AddForm(p: AddFormProps) {
         <div className="grid grid-cols-2 gap-3">
           <Field label="Type" hint="optional">
             <input
-              value={p.draft.type}
-              onChange={(e) => p.onDraft({ type: e.target.value })}
+              value={draft.type}
+              onChange={(e) => onDraft({ type: e.target.value })}
               list={typesId}
               placeholder="note"
               className="w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/40"
             />
             <datalist id={typesId}>
-              {p.knownTypes.map((t) => (
+              {knownTypes.map((t) => (
                 <option key={t} value={t} />
               ))}
             </datalist>
@@ -155,17 +169,17 @@ export function AddForm(p: AddFormProps) {
 
           <Field label="Tags" hint="comma-separated">
             <input
-              value={p.draft.tags}
-              onChange={(e) => p.onDraft({ tags: e.target.value })}
+              value={draft.tags}
+              onChange={(e) => onDraft({ tags: e.target.value })}
               placeholder="idea, reading"
               className="w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/40"
             />
           </Field>
         </div>
 
-        {p.state === "error" && (
+        {state === "error" && (
           <div role="alert">
-            <Callout tone="red" variant="banner" icon="failed" mono text={p.error} />
+            <Callout tone="red" variant="banner" icon="failed" mono text={error} />
           </div>
         )}
       </div>
@@ -181,7 +195,7 @@ export function AddForm(p: AddFormProps) {
           )}
         </span>
         <div className="flex gap-2">
-          <Button label="Cancel" tone="quiet" size="sm" block={false} onClick={p.onClose} />
+          <Button label="Cancel" tone="quiet" size="sm" block={false} onClick={onClose} />
           <Button
             label={saving ? "Saving…" : "Add"}
             icon="add"
@@ -189,7 +203,7 @@ export function AddForm(p: AddFormProps) {
             size="sm"
             block={false}
             disabled={!canSave}
-            onClick={p.onSave}
+            onClick={onSave}
           />
         </div>
       </div>

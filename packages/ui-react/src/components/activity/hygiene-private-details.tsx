@@ -203,7 +203,7 @@ export function HygienePrivateDetails({
   // A dropped connection may come back as another principal.
   useEffect(() => {
     if (!online) clear(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `clear` only touches stable refs and setters; run only when `online` changes.
   }, [online]);
   // Register after this commit removes the focused details control.
   useLayoutEffect(() => {

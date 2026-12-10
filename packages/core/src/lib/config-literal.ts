@@ -29,7 +29,7 @@ export type ConfigLiteralRefusal =
 /** An editor's refusal: it throws and never returns. */
 export type RefuseConfigLiteral = (refusal: ConfigLiteralRefusal) => never;
 
-export interface ConfigLiteral {
+interface ConfigLiteral {
   file: ts.SourceFile;
   /** The text the file was parsed from: `prefix` followed by the source. */
   input: string;

@@ -55,7 +55,7 @@ function readOne(
 }
 
 /** Read one field, trying its fallbacks in order. */
-export function readField(card: any, field: FieldSelector, pageUrl: string): string | undefined {
+function readField(card: any, field: FieldSelector, pageUrl: string): string | undefined {
   const direct = readOne(card, field, pageUrl);
   if (direct !== undefined) return direct;
   for (const fallback of field.fallbacks ?? []) {

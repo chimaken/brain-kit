@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import ts from "typescript";
-import { ROOT } from "../scripts/check-citations.ts";
+import { ROOT } from "../scripts/checks/check-citations.ts";
 
 function runChecker(directory: string) {
-  return Bun.spawnSync([process.execPath, "scripts/check-citations.ts"], {
+  return Bun.spawnSync([process.execPath, "scripts/checks/check-citations.ts"], {
     cwd: directory,
     stdout: "pipe",
     stderr: "pipe",
@@ -20,13 +20,14 @@ function fixture(
   const directory = mkdtempSync(join(tmpdir(), "docs-citation-proof-"));
   try {
     mkdirSync(join(directory, "scripts", "lib"), { recursive: true });
+    mkdirSync(join(directory, "scripts", "checks"), { recursive: true });
     mkdirSync(join(directory, "docs", "decisions"), { recursive: true });
     mkdirSync(join(directory, "src"));
     writeFileSync(
       join(directory, "scripts", "lib", "git.ts"),
       readFileSync(join(ROOT, "scripts/lib/git.ts"), "utf8"),
     );
-    const checker = readFileSync(join(ROOT, "scripts/check-citations.ts"), "utf8");
+    const checker = readFileSync(join(ROOT, "scripts/checks/check-citations.ts"), "utf8");
     const parsed = ts.createSourceFile("check-citations.ts", checker, ts.ScriptTarget.Latest, true);
     const declaration = parsed.statements
       .flatMap((statement) =>
@@ -40,7 +41,7 @@ function fixture(
     // Copy executable code unchanged, replacing only the real repository's
     // static exception data with this tiny repository's explicit fixtures.
     writeFileSync(
-      join(directory, "scripts/check-citations.ts"),
+      join(directory, "scripts/checks/check-citations.ts"),
       checker.slice(0, ledger.getStart(parsed)) +
         JSON.stringify(exceptions) +
         checker.slice(ledger.getEnd()),

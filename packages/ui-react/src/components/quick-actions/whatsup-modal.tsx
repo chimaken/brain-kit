@@ -22,12 +22,18 @@ export function WhatsupPanel({ open, onClose }: { open: boolean; onClose: () => 
   const [attempt, setAttempt] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-
+  const [runKey, setRunKey] = useState({ open, root, attempt });
+  if (open && (!runKey.open || runKey.root !== root || runKey.attempt !== attempt)) {
+    setRunKey({ open, root, attempt });
     setState("loading");
     setContent("");
     setError(undefined);
+  } else if (!open && runKey.open) {
+    setRunKey({ open, root, attempt });
+  }
+
+  useEffect(() => {
+    if (!open) return;
 
     let disposed = false;
     const controller = new AbortController();

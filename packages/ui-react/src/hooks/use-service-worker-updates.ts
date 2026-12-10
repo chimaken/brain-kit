@@ -50,7 +50,6 @@ export function useServiceWorkerUpdates({
   // the reload through the root's update holds (#951, #1112, #1015).
   const root = useBrainUiRoot();
   const rootRef = useRef(root);
-  rootRef.current = root;
   const isBusyRef = useRef(isBusy);
   const probeUnsentTextRef = useRef(probeUnsentText);
   const reloadRef = useRef(reload);
@@ -59,9 +58,12 @@ export function useServiceWorkerUpdates({
   const refreshingRef = useRef(false);
   const tryReloadRef = useRef<() => void>(() => {});
 
-  isBusyRef.current = isBusy;
-  probeUnsentTextRef.current = probeUnsentText;
-  reloadRef.current = reload;
+  useEffect(() => {
+    rootRef.current = root;
+    isBusyRef.current = isBusy;
+    probeUnsentTextRef.current = probeUnsentText;
+    reloadRef.current = reload;
+  }, [root, isBusy, probeUnsentText, reload]);
 
   useEffect(() => {
     if (!enabled || typeof navigator === "undefined" || !("serviceWorker" in navigator)) {

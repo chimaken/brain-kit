@@ -67,7 +67,7 @@ export function makeLink(target: string, link: string, isDir: boolean): boolean 
 }
 
 /** What {@link linkSkillsInto} did, by skill or entry name. */
-export interface LinkSkillsResult {
+interface LinkSkillsResult {
   /** Linked, or re-pointed from an old target, this run. */
   linked: string[];
   /** Symlinks in the directory that name no wanted skill, removed. */

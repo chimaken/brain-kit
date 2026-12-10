@@ -1,12 +1,12 @@
 /**
- * The SQLite open gate (scripts/check-sqlite-open.ts, #5262): ui-server names
+ * The SQLite open gate (scripts/checks/check-sqlite-open.ts, #5262): ui-server names
  * `bun:sqlite`'s `Database` as a value only under packages/ui-server/src/db/,
  * so nothing else can construct, alias, subclass or call a factory of it.
  */
 
 import { describe, expect, test } from "bun:test";
 import { resolve } from "path";
-import { check, scanTree } from "../scripts/check-sqlite-open";
+import { check, scanTree } from "../scripts/checks/check-sqlite-open";
 
 const ROOT = resolve(import.meta.dir, "..");
 const FILE = "packages/ui-server/src/inbox/harbour.ts";

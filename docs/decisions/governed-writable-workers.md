@@ -4647,7 +4647,7 @@ after-the-fact notice) were rejected.
 every new host shows the card often enough to be rubber-stamped, and admits
 anything sent to a host the session already reached. The policy setting
 `taint.classifier: heuristics` (default `off`) runs the deterministic
-heuristics #3434 measured ([the plan](../plans/extraction-classifier.md)) on
+heuristics #3434 measured ([the plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/extraction-classifier.md)) on
 each call a tainted session makes, at the per-call admission every backend
 awaits with the call's full input (`wrap`,
 `packages/ui-server/src/brain/turn-extraction.ts`). The signals and
@@ -5316,7 +5316,7 @@ per-turn permission, data-routing, taint, attribution and budget admission,
 including extraction fallbacks and nested model calls. Unknown external spend
 remains unknown; host-owned execution alone does not measure every paid call.
 
-[#1969's comparison](../plans/host-owned-web-search.md) examines pinned upstream
+[#1969's comparison](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/host-owned-web-search.md) examines pinned upstream
 MCP and a real full-extension executor, their feature/auth losses, trusted
 adapters and bounded offline worker evidence. The
 [maintainer's timing ruling](https://github.com/schlessera/brain-kit/issues/1863#issuecomment-6188083290)

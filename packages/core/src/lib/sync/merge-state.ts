@@ -24,7 +24,7 @@ const STASH_MARKER = "BRAIN_SYNC_STASH";
 
 export type PendingKind = "none" | "merge" | "squash" | "stash" | "blocked";
 
-export interface PendingState {
+interface PendingState {
   kind: PendingKind;
   /** `unmergedPaths(root)` when the state was read. */
   unmerged: string[];
@@ -257,13 +257,7 @@ export function foreignReason(root: string, kind: "merge" | "squash"): string | 
   return null;
 }
 
-export type ConcludeOutcome =
-  | "committed"
-  | "unstaged"
-  | "nothing"
-  | "blocked"
-  | "unresolved"
-  | "failed";
+type ConcludeOutcome = "committed" | "unstaged" | "nothing" | "blocked" | "unresolved" | "failed";
 
 export interface Conclusion {
   outcome: ConcludeOutcome;

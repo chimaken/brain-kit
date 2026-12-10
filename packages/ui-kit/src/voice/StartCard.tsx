@@ -61,6 +61,10 @@ export interface StartCardProps {
  * `onStart` is the only way out that does.
  */
 export function StartCard(p: StartCardProps) {
+  return <StartCardView {...p} />;
+}
+
+function StartCardView({ startRef, ...p }: StartCardProps) {
   const [sharedOpen, setSharedOpen] = useState(false);
   const sharedId = useId();
   const noticeId = useId();
@@ -185,7 +189,7 @@ export function StartCard(p: StartCardProps) {
         </div>
       ) : null}
       <button
-        ref={p.startRef}
+        ref={startRef}
         type="button"
         className="bk-voice-start"
         aria-disabled={blocked || undefined}

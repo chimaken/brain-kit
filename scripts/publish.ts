@@ -1,7 +1,7 @@
 import { resolve } from "path";
 
 import { assertPublishArtifacts } from "./check-dist.js";
-import { assertPublishPins } from "./check-publish-pins.js";
+import { assertPublishPins } from "./checks/check-publish-pins.js";
 import { publishTemplate } from "./publish-template.js";
 import { listPublishablePackages } from "./publishable-packages.ts";
 
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
 
   // Second pre-flight: verify what `bun publish` will actually write for the
   // workspace:* cross-dependencies (the 0.2.0 stale-lockfile failure). The probe
-  // itself lives in scripts/check-publish-pins.ts, where CI's pack job runs the
+  // itself lives in scripts/checks/check-publish-pins.ts, where CI's pack job runs the
   // identical check on every PR.
   assertPublishPins(root);
 

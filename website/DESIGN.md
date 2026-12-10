@@ -134,8 +134,8 @@ controls inside the demonstration stages.
 
 This document governs the website's visual application of that identity.
 Published UI package tokens remain authoritative for the embedded product.
-Homepage composition and visitor journey belong in the
-[surface contract](.impeccable/surfaces/src-pages-index-astro.md), while product
+Homepage composition and visitor journey are implemented in
+[index.astro](src/pages/index.astro), while product
 claims and fictional-data constraints belong in [PRODUCT.md](PRODUCT.md).
 The values above record the implemented styles; they do not introduce a new
 package token API or a uniform spacing scale.
@@ -149,9 +149,8 @@ package token API or a uniform spacing scale.
 - Restrained shadows, drawn SVG controls and short, optional motion.
 
 Extraction uses the website styles (`:root`,
-`website/src/styles/site.css:1-3`) and the finished
-[desktop](.impeccable/review/desktop.png) and
-[mobile](.impeccable/review/mobile.png) captures.
+`website/src/styles/site.css`) and local review captures written when
+`website/scripts/browser-check.ts` runs.
 
 ## Colors
 

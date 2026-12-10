@@ -15,7 +15,7 @@ three had been measured. D43 and D44 drive the Agent SDK directly. pi was
 measured through the whole server. So no backend had been measured at both
 layers, and the Claude arm had never run where its brain tools could appear.
 
-**Method.** `scripts/measure-show-block-server.ts --backend claude --model
+**Method.** `scripts/measure/measure-show-block-server.ts --backend claude --model
 claude-sonnet-5`, at pi's counts: prompts 0–3 at six reps and 4–7 at two, run
 twice. That is 64 turns on 2026-09-25, from 01:45:23Z (the first measured
 turn's stream) to 02:12:48Z. It is the shipping configuration, with the bridge
@@ -72,7 +72,7 @@ fifth `trend` turn and run 2's fourth each looked for git history. Both ran
 `find / -maxdepth 3 -iname "*.git" -type d` and got back repositories
 elsewhere on the host. The saved `escapedBrain` flag is `false` on both,
 because the rule (`export function escapesBrain`,
-`scripts/measure-show-block-server.ts`) looked only for `~/` and `/home/`
+`scripts/measure/measure-show-block-server.ts`) looked only for `~/` and `/home/`
 paths when these turns ran. A bare `/` never matched that pattern. This brain
 lived under `/tmp`, so a path elsewhere outside `/home` would not have matched
 either. #360 closed the gap. So the
@@ -204,7 +204,7 @@ else: does the rate on the brain-reading prompts move when the brain tools
 are in the Claude prompt?
 
 **Method.** The same harness, model, prompts and counts as #137:
-`scripts/measure-show-block-server.ts --backend claude --model
+`scripts/measure/measure-show-block-server.ts --backend claude --model
 claude-sonnet-5`, prompts 0–3 at six reps and 4–7 at two, run twice. That is
 64 turns on 2026-09-25, from 04:51:00Z (the first measured turn's stream) to
 05:15:43Z, on Claude Code 2.1.280 under `@anthropic-ai/claude-agent-sdk`

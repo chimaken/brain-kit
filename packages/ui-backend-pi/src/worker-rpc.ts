@@ -39,7 +39,7 @@ import type { PiWorkerReceipts } from "./worker-receipts.js";
 import type { CallExecution } from "./worker-session.js";
 
 export type PiWorkerRpc = Extract<PiWorkerMessage, { type: "rpc" }>;
-export type PiWorkerRpcMethod = PiWorkerRpc["method"];
+type PiWorkerRpcMethod = PiWorkerRpc["method"];
 
 /** What one worker session lends its RPC handlers. */
 export interface PiWorkerRpcContext {

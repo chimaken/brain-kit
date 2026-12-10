@@ -41,13 +41,16 @@ export function StorageDialogs({
     receipt = view.receipt,
     review = receipt?.review,
     eligible = review?.files.filter((item) => item.eligible) ?? [];
-  const [now, setNow] = useState(() => Date.now());
+  const [tickNow, setTickNow] = useState(() => Date.now());
   useEffect(() => {
-    setNow(Date.now());
     if (!review || receipt?.state !== "review") return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(1, review.expiresAt - Date.now()));
+    const timer = setTimeout(
+      () => setTickNow(Date.now()),
+      Math.max(1, review.expiresAt - Date.now()),
+    );
     return () => clearTimeout(timer);
   }, [review, receipt?.state]);
+  const now = Math.max(tickNow, view.receiptReceivedAt ?? 0);
   const terminal = !!receipt && receipt.state !== "review" && !running(receipt.state);
   useEffect(() => {
     if (view.reviewOpen) reviewHeading.current?.focus();
