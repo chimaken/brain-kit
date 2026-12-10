@@ -1,10 +1,12 @@
 import { googleMailApprovalProps } from "../chat/google-mail-approval.js";
-import { ActionCard, Button, GoogleReadApprovalCard, GoogleMailApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
+import {
+  ActionCard, Button, GoogleReadApprovalCard, GoogleMailApprovalCard, GoogleTrainingWarningCard, GoogleUnreadableApprovalCard, googleApprovalKeys,
+} from "@schlessera/brain-ui-kit";
 import { googleReadCardName, guardApprovalActivation } from "@schlessera/brain-ui-kit/internal";
 import { useRef, type KeyboardEvent } from "react";
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
-import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
+import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_TRAINING_DONT_SEND, googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
@@ -49,6 +51,7 @@ function googleReceipt(google: GoogleReadChoice): string {
   if (google.forSession) return "Allowed for this session";
   if (google.choice === "ALLOW_ONCE") return "Allowed once";
   if (google.choice === "DENY_ONCE") return "Not allowed";
+  if (google.choice === GOOGLE_TRAINING_PROCEED) return "Confirmed";
   return google.choice.endsWith("_ALWAYS") ? "Always allowed" : "Answered";
 }
 
@@ -79,15 +82,17 @@ export function approvalOutcome(
   receipt: { text: string; target: string; effect: string };
   frame: Extract<ClientMessage, { type: "tool_approval" | "tool_denial" }> | null;
 } {
+  // Brain's training warning (#5127) is no unreadable card: Proceed answers as a read card's choice does, and Don't send is the plain denial below.
+  const training = tool?.approvalKind === "google" && GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(tool.input).success;
   // A Google read card answers with exactly one of its own choices (#5208); a bare allow sends nothing.
-  if (approved && tool?.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success) {
+  if (approved && tool?.approvalKind === "google" && (training || GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success)) {
     const answer = typeof google === "object" ? google : undefined;
     return {
       receipt: { text: answer ? googleReceipt(answer) : "Allowed", target: tool.name, effect: "google_read" },
       frame: answer ? googleReadApprovalFrame(tool, answer) : null,
     };
   }
-  const mail = tool?.approvalKind === "google" && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(tool.input) : null;
+  const mail = tool?.approvalKind === "google" && !training && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(tool.input) : null;
   // A card this client reads as neither shape can still be refused (#5366): its plain
   // denial is the generic one below. Nothing allows it, as the host refuses any approval of it.
   if (tool && mail && (typeof google === "object" || (!mail.success && approved))) return { receipt: { text: "Not answered", target: tool.name, effect: "google_write" }, frame: null };
@@ -216,6 +221,16 @@ export function ApprovalCard(p: ApprovalCardProps) {
     }
   }
   if (p.tool.approvalKind === "google") {
+    // Brain's training warning (#5127): the transcript's card, Proceed or Don't send; no single-key answers.
+    const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(p.tool.input);
+    if (training.success) return (
+      <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+        <GoogleTrainingWarningCard recipient={training.data.recipient} account={training.data.account}
+          onAnswer={sending ? undefined : (answer) => decide(cardOf(), answer === "proceed", undefined, undefined,
+            { choice: answer === "proceed" ? GOOGLE_TRAINING_PROCEED : GOOGLE_TRAINING_DONT_SEND })} />
+        <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
+      </div>
+    );
     const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(p.tool.input);
     const mail = GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(p.tool.input);
     if (!request.success && !mail.success) {

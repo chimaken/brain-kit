@@ -89,7 +89,7 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
   // Reference source and managed worktrees (#2432): the host's record of this
   // turn supplies principal, views and generation; the call carries its input only.
   if (host.referenceTools) bridge.referenceAccess = call => host.referenceTools!.call(ctx.turnId, ctx.principalId, call, ctx.signal);
-  applyExternalServices(ctx, bridge, transcript, options.governance);
+  applyExternalServices(ctx, bridge, transcript, options.governance, options.trainingRecipient);
   Object.assign(bridge, createAttachmentRead(ctx, transcript));
   Object.assign(bridge, createWebAccess(ctx, transcript, options.governance, options.providerMasks));
   guardMaskedRecords(ctx, bridge);
@@ -117,7 +117,8 @@ export async function makeBridge(host: WsHost, turn: RunningTurn, options: MakeB
  * frozen policy, the approval surface, the mask guard and the credentials;
  * the call carries its own input only.
  */
-function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transcript: TurnTranscript, governance: MakeBridgeOptions["governance"]): void {
+function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transcript: TurnTranscript, governance: MakeBridgeOptions["governance"],
+  trainingRecipient?: MakeBridgeOptions["trainingRecipient"]): void {
   const { host, turn, turnId, principalId, backendId, work, signal, maskGuard, mainModel, workerProfile, toolName, isAuthorized } = ctx;
   if (backendId !== "claude" && backendId !== "pi") return;
   // Governed turns only: the budget ledger and the frozen policy are theirs.
@@ -185,7 +186,8 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
   // content view returns; the turn, never the call, names principal, session
   // and posture. Every read is routed (G2) as the recipient `google` under the
   // same policy and the conversation's recorded exposures. Without a frozen
-  // policy there is no google block, so Google is off for the turn.
+  // policy there is no google block, so Google is off for the turn. The turn
+  // names the model provider a result would reach, for the training gate (#5127).
   if (host.googleTools) {
     const google = host.googleTools;
     const sessionId = () => transcript.collectedSessionId ?? turn.sessionId ?? null;
@@ -218,7 +220,15 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
     bridge.google = (call, sourceToolUseId) => google.call({ write, turnId, principalId, sessionId, signal, sourceToolUseId, posture: work?.posture === "voice" ? "voice" : "interactive",
       policy: () => governance?.policy.policy.google ?? null, policyHash: () => governance?.policy.hash ?? null,
       requestPermission: request => bridge.requestPermission(request), toolName,
-      isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted }, call);
+      isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted,
+      trainingRecipient: () => trainingRecipient?.read() ?? null, trainingGeneration: () => trainingRecipient?.generation() ?? 0,
+      // Who could be shown a card now (#5550): the training warning is raised only while the owner is connected,
+      // and withdrawn when the last such client leaves or the recipient changes.
+      connectedPrincipals: () => host.clients.principalIds(),
+      watch: listener => {
+        const stops = [host.clients.watch(listener), trainingRecipient?.watch(listener)];
+        return () => { for (const stop of stops) stop?.(); };
+      } }, call);
   }
 }
 

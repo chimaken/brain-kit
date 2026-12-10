@@ -4385,15 +4385,20 @@ enters provider history.
 ## Google read approvals (additive, #4207)
 
 `tool_approval_request.kind` accepts `google`. A Google input must match exactly
-one of the strict read and mail schemas. Their operation enums are disjoint;
-reads additionally require `request: "read"`. Server/client unions preserve
-both shapes. Host answers route by the stored pending input, never a client
-kind or answer shape: a read choice cannot approve mail and a bare mail allow
-cannot answer a read. UI rows, subagents, Actions and restored transcripts
-select the card by the same input schema.
+one of the strict read, training warning and mail schemas: since #5127 the
+input may be Brain's training warning (`GoogleTrainingWarning`,
+[below](#google-training-warning-additive-5127)), and `/schemas` takes exactly
+one of the read-or-training union (`GOOGLE_PERMISSION_INPUT_SCHEMA`) and the
+mail schema. The read and mail operation enums are disjoint; reads
+additionally require `request: "read"`, and the training warning
+`request: "training"`. Server/client unions preserve every shape. Host answers
+route by the stored pending input, never a client kind or answer shape: a read
+choice cannot approve mail and a bare mail allow cannot answer a read. UI rows,
+subagents, Actions and restored transcripts select the card by the same input
+schema.
 
-A frame whose Google input matches neither schema fails the frame schema, for
-example from a host of a later release. `BrainUiClient` drops and reports it
+A frame whose Google input matches none of these schemas fails the frame
+schema, for example from a host of a later release. `BrainUiClient` drops and reports it
 unless its consumer passes `onUnreadableGoogleApproval` (#5478). It then keeps
 only the request's `toolUseId`, `toolName`, raw `input`, `sessionId`, `turnId`
 and `revision`, and remembers the turn for the reply. The first-party chat
@@ -4483,7 +4488,19 @@ session grant.
 `answer: GoogleReadAnswered`. The answer has `id`, `sessionId`, `turnId`, `at`
 (epoch milliseconds), `operation`, `tool`, `choice: "ALLOW_ONCE"`,
 `answeredBy: { kind: "grant", id } | { kind: "search" } | { kind: "write" }`,
-and `approval` (the bounded read payload). `write` (additive, #5517) answers
+`approval` (the bounded read payload) and, additive (#5343), an optional
+`sourceToolUseId`: the id of the tool call whose read Google asked about, as
+the read card's `sourceToolUseId` above names it. The host sets it from the
+same per-call scope, so every answer of one call carries the same id: a
+search's own thread reads carry the search's. It is absent when the runtime
+named no causing call, and a value that is not a 1 to 256 character string
+is dropped on parse rather than refusing the record. It is display
+correlation only, and a client groups records by it alone: records that name
+the same call may share one line, and records without it are never grouped.
+An answer the display-only message-body route gave (#5278,
+[the route](../http-api.md#gmail-message-body-internal-0460-4207)) names no turn and no call: its `turnId` is an id
+the host minted for that request, which no turn has, and it carries no
+`sourceToolUseId`. `write` (additive, #5517) answers
 a read a Gmail write call makes for itself: in its re-preparation after its
 card, a read that repeats one its first preparation had answered Allow once
 (the same operation, tool and arguments, under the same credential), and,
@@ -4502,3 +4519,82 @@ answered line (#5215; `GoogleReadAnsweredLine`,
 live grants in the read-grant list (`GoogleReadGrantList`,
 `packages/ui-kit/src/google/GoogleReadGrantList.tsx`), which
 [the read-grant routes](http.md#google-read-grants-additive-4207) feed.
+
+
+## Google training warning (additive, #5127)
+
+Ruling 7 (Nov 30 Q7: warn and confirm per combination). Google's terms forbid
+using the owner's mail for training, and the ban covers every recipient (U5).
+A Gmail call runs only once the owner has confirmed that the turn's model
+provider does not train on their data, for the policy's Google account. The
+host checks this after the policy admitted the call and the account's
+credential is available, before anything reaches Google. With no
+confirmation, an interactive turn with a current owner raises a `google` card
+whose `input` is `GoogleTrainingWarning`, while one of the owner's clients is
+connected to show it:
+
+```ts
+{ request: "training",
+  recipient: { kind: "model", backend: string, origin: string, billing: "subscription" | "api" | "unknown", vendor: string | null },
+  account: string }
+```
+
+`recipient` is the identity of what the turn actually sends to (#5550), from
+one report of the turn's host inference relay: the backend, the one exact
+origin the relay forwards to, whatever the provider folders, and the billing
+class of the credential the relay holds there (`subscription` for a login,
+`api` for a key), which separates a subscription from an API key on the same
+origin. No profile stands in for it: the owner's billing override, which only
+prices runs, never changes it, and a resumed session that runs its saved model
+is named by that model's origin and credential, whatever profile its turn
+names. `unknown` is never named for a new warning; it remains valid only in
+stored confirmations. A turn whose relay reported nothing has no recipient and
+its Google calls are refused. A relay that reports a second, different origin
+or billing class leaves the turn with no recipient for good: a warning still
+open expires (`tool_resolution` `expired`, `expiryCause: "operation_cancelled"`,
+where the client asked for resolutions), a Proceed on it records nothing, and
+the call refuses `training_recipient_unknown`. `vendor` is the provider-policy name of a built-in
+first-party origin (`anthropic`, `openai`, …), display only; it never takes
+part in the identity (`googleTrainingRecipientKey`). `account` is the policy's
+Google account as the mailbox parser normalizes it. Bounds are
+`GOOGLE_TRAINING_LIMITS`. The card's `toolUseId` starts `google-training-`;
+it carries the causing call's `sourceToolUseId` like a read card, is
+`rememberable: false` and is never auto-allowed.
+
+Only a current Google owner answers it. Proceed is a `tool_approval` whose
+`updatedInput` is exactly `{ choice: "PROCEED" }` (`GOOGLE_TRAINING_ANSWER_SCHEMA`),
+with no `forSession` and no `always`; Don't send is a `tool_denial`. Any other
+reply, and any voice-attributed grant, leaves the card pending, returns a
+resolution when supported and redelivers it. Proceed records the confirmation
+(brain, recipient, account, the answering principal and the time) before the
+call runs, and a record that cannot be read back sends nothing. Later calls of
+the same recipient and account run without a card; a different backend,
+origin, billing or account warns again. Concurrent calls of one combination
+share one card. The owner lists and withdraws confirmations through
+[the training-confirmation routes](http.md#google-training-confirmations-additive-5127);
+a withdrawal applies to the next call.
+
+Voice never shows the warning and never grants it, and nor does a turn whose
+authority lapsed or a turn with no owner's client connected: the card is not
+parked for a reconnect, the call is refused and a later call asks again. The
+card is delivered only while one of the owner's clients is still connected,
+and when the last one leaves while it is open it expires
+(`expiryCause: "operation_cancelled"`), is not redelivered on reconnect, and
+the call refuses `training_unconfirmed`. Any connected client of the owner
+counts: no `client_hello` capability says whether a connection shows cards. A
+live conversation's task runs as typed work, so its warning shows on screen
+and only an on-screen Proceed grants it. A voice
+provider (`gpt-live`, `gemini-live`) is itself a recipient: a voice session
+started in a chat whose native history holds a Google tool call carries none
+of the text that may hold a result unless that provider is confirmed for the
+policy's account. Its history then omits every assistant message from the
+first Google call on, every task result of a turn from there on and every
+earlier generated voice reply, keeps the owner's own messages and recognized
+speech, and reports coverage `partial` with `source_unavailable`; its resync
+carries no task results. Once the conversation knows the chat holds Google
+results (its history did when an epoch opened, or one of its tasks called a
+Google tool), every task result it returns to an unconfirmed provider is the
+fixed notice `GOOGLE_RESULT_WITHHELD` (`packages/ui-server/src/ws/conversation.ts`)
+instead; the result stays in the chat. Nothing here enters provider
+history; the warning and its answer are host cards like Google's read
+approvals.

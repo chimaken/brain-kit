@@ -237,6 +237,10 @@ export "." (./src/index.ts)
   type GoogleRecipientMatch
   type GoogleStandingAction
   type GoogleStandingOffers
+  type GoogleTrainingAnswer
+  type GoogleTrainingRecipientView
+  GoogleTrainingWarningCard
+  type GoogleTrainingWarningCardProps
   type GoogleUndoUnavailable
   GoogleUnreadableApprovalCard
   type GoogleUnreadableApprovalCardProps
@@ -582,6 +586,7 @@ export "." (./src/index.ts)
   storageUnknownReason
   thresholdsValid
   tickLayout
+  trainingRecipientName
   z
 
 export "./brand" (./src/brand.ts)
@@ -1896,7 +1901,7 @@ signatures (every public export and the types it is made of)
         iso?: string;
     }
   GmailDetailState (packages/ui-kit/src/google/GmailMessage.tsx)
-    export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone";
+    export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone" | "needs-grant";
   GmailFlags (packages/ui-kit/src/google/shared.tsx)
     export interface GmailFlags {
         unread?: boolean | null;
@@ -2223,6 +2228,25 @@ signatures (every public export and the types it is made of)
     export interface GoogleStandingOffers {
         allowAlways: boolean;
         allowForSession: boolean;
+    }
+  GoogleTrainingAnswer (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export type GoogleTrainingAnswer = "proceed" | "decline";
+  GoogleTrainingRecipientView (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingRecipientView {
+        backend: string;
+        vendor: string | null;
+        origin: string;
+        billing: "subscription" | "api" | "unknown";
+    }
+  GoogleTrainingWarningCard (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function GoogleTrainingWarningCard(p: GoogleTrainingWarningCardProps): import("react").JSX.Element;
+  GoogleTrainingWarningCardProps (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingWarningCardProps {
+        recipient: GoogleTrainingRecipientView;
+        account: string;
+        answer?: GoogleTrainingAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleTrainingAnswer) => void;
     }
   GoogleUndoUnavailable (packages/ui-kit/src/google/mail-approval.ts)
     export interface GoogleUndoUnavailable {
@@ -4484,6 +4508,8 @@ signatures (every public export and the types it is made of)
         low: string;
         veryLow: string;
     }): TickLayout;
+  trainingRecipientName (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function trainingRecipientName(recipient: GoogleTrainingRecipientView): string;
   z (packages/ui-kit/src/tokens.ts)
     const z: {
         readonly banner: "var(--bk-z-banner)";

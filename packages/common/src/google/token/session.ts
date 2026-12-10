@@ -23,8 +23,13 @@
  *   reported once per grant: after a restart the stored token is sent again,
  *   and if Google invalidated it, the account must be connected again.
  * - **Revocation.** A refresh refused with `invalid_grant` records the file
- *   grant it started from as refused, in memory (#5124 persists it); a
- *   refused grant stays refused. Every call while the file holds a refused
+ *   grant it started from as refused, in memory; a refused grant stays
+ *   refused. When that grant is the one the file holds, the refusal is also
+ *   handed to `persistRevocation` (#5124), which keeps it beside the token
+ *   file so it outlives a restart; a load that reports a kept refusal
+ *   (`revoked`) restricts the grant again without asking Google. A refusal
+ *   that could not be kept is reported once and handed over again on each
+ *   later load of that grant. Every call while the file holds a refused
  *   grant fails without contacting Google; a file holding another grant (a
  *   reconnect) is not affected. Any other failure records nothing, and the
  *   next call tries again.
@@ -44,9 +49,15 @@
  * the grant a refusal or a rotation is recorded against, the refresh token
  * it sends) is fixed when it starts, before its first await: a reconnect
  * while it is pending can never move its outcome onto another grant.
+ *
+ * A grant is held as its digest (`googleGrantDigest`), never as the refresh
+ * token: the cache, the refusals and the rotation reports are keyed by it.
+ * `forget` (disconnect, #5124) drops everything that can hold a token, and a
+ * refresh still in flight when it runs stores nothing when it resolves.
  */
 import type { GoogleTokenRecord } from "./envelope.js";
 import { refreshGoogleAccessToken, type GoogleRefreshFailure, type GoogleTokenFetch } from "./refresh.js";
+import { googleGrantDigest } from "./revocation.js";
 import { GoogleTokenError } from "../credential-error.js";
 export { GoogleTokenError } from "../credential-error.js";
 
@@ -61,11 +72,23 @@ export type GoogleTokenEvent =
   /** The token file moved from a refused grant to one that is not: the revocation no longer applies. */
   | { kind: "revocation_cleared" }
   /** Google returned a new refresh token for a grant, held in memory only. Once per grant; never carries the token. */
-  | { kind: "refresh_token_rotated" };
+  | { kind: "refresh_token_rotated" }
+  /** A refusal of the file's grant could not be kept beside the token file. Once per grant; the next load tries again. */
+  | { kind: "revocation_unsaved" };
 
 export interface GoogleTokenSessionOptions {
-  /** The token file, opened on every call. Refuse when it does not name expectedAccount, if supplied. */
-  load(expectedAccount?: string): Promise<{ ok: true; record: GoogleTokenRecord } | { ok: false; reason: string }>;
+  /**
+   * The token file, opened on every call. Refuse when it does not name
+   * expectedAccount, if supplied. `revoked`: a refusal of this record's grant
+   * was kept beside the file (#5124), so the grant is refused without asking
+   * Google.
+   */
+  load(expectedAccount?: string): Promise<{ ok: true; record: GoogleTokenRecord; revoked?: boolean } | { ok: false; reason: string }>;
+  /**
+   * Keeps Google's refusal of the file's grant beside the token file, so it
+   * outlives a restart (#5124). Synchronous; throws when it cannot.
+   */
+  persistRevocation?(record: GoogleTokenRecord): void;
   /** The token endpoint's transport. Default the global fetch. */
   fetch?: GoogleTokenFetch;
   now?: () => number;
@@ -94,17 +117,28 @@ export interface GoogleTokenSession {
    * is given, otherwise for the grant the session last loaded. In memory only.
    */
   revoked(record?: GoogleTokenRecord): boolean;
+  /**
+   * Drops every access token and every refresh token Google issued in place
+   * of a stored one (disconnect, #5124). A refresh in flight stores nothing
+   * when it resolves, and its callers get no token. Refusals, and refusals
+   * still to be kept beside the file, stay recorded as grant digests, so a
+   * restricted grant stays restricted.
+   */
+  forget(): void;
 }
 
 type Outcome = { ok: true; token: string } | { ok: false; reason: string };
 /** A refresh in flight: the file grant and connection it started from and the refresh token it sends, all fixed at its start. */
 type Flight = { readonly grant: string; readonly connection: string; readonly refreshToken: string; promise: Promise<Outcome> };
 
-/** A grant's identity: the client and the refresh token, which only connect changes. Never logged. */
-const grantOf = (record: GoogleTokenRecord) => JSON.stringify([record.clientId, record.refreshToken]);
-/** A connection's identity: its grant, its account and when it was connected; a reconnect is another even with the same grant. Never logged. */
+/** A grant's identity: a digest of the client and the refresh token, which only connect changes. Never the token. */
+const grantOf = (record: GoogleTokenRecord) => googleGrantDigest(record);
+/**
+ * A connection's identity: its grant (as its digest), its account and when it was connected; a reconnect is another even
+ * with the same grant. Never the token, never logged.
+ */
 const connectionOf = (record: GoogleTokenRecord) =>
-  JSON.stringify([record.clientId, record.refreshToken, record.account.email, record.account.subject ?? null, record.connectedAt]);
+  JSON.stringify([grantOf(record), record.account.email, record.account.subject ?? null, record.connectedAt]);
 
 function until<T>(operation: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return operation;
@@ -126,10 +160,26 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
   const reportedRotations = new Set<string>();
   /** Every file grant Google refused. A refused grant stays refused. */
   const refused = new Set<string>();
+  /** Refused file grants whose refusal could not be kept yet; the grant's next load keeps it. */
+  const unsaved = new Set<string>();
   /** The grant the file held at the last load. */
   let loadedGrant: string | null = null;
   let inflight: Flight | null = null;
+  /** Advanced by `forget`: a refresh that started before it stores nothing. */
+  let epoch = 0;
   const tell = (event: GoogleTokenEvent) => { try { options.report?.(event); } catch { /* A failing report never changes the answer. */ } };
+
+  /** Keeps a refusal of the file's grant; a failure is reported once and retried on the grant's next load. */
+  function keep(grant: string, record: GoogleTokenRecord): void {
+    if (!options.persistRevocation) return;
+    try {
+      options.persistRevocation(record);
+      unsaved.delete(grant);
+    } catch {
+      if (!unsaved.has(grant)) tell({ kind: "revocation_unsaved" });
+      unsaved.add(grant);
+    }
+  }
 
   /** The file as it is now and its grant; what belongs to other grants is dropped. */
   async function current(signal: AbortSignal | undefined, expectedAccount?: string): Promise<{ record: GoogleTokenRecord; grant: string }> {
@@ -141,6 +191,9 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
     const grant = grantOf(loaded.record);
     const previous = loadedGrant;
     loadedGrant = grant;
+    // A refusal kept beside the file outlives the process that saw it.
+    if (loaded.revoked === true) refused.add(grant);
+    if (unsaved.has(grant)) keep(grant, loaded.record);
     if (previous !== null && previous !== grant && refused.has(previous) && !refused.has(grant)) tell({ kind: "revocation_cleared" });
     for (const key of [...cache.keys()]) if (key !== grant) cache.delete(key);
     for (const key of [...rotated.keys()]) if (key !== grant) rotated.delete(key);
@@ -149,13 +202,20 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
 
   /** One refresh. `grant`, `connection`, `record` and the refresh token it sends are fixed here, before the first await. */
   async function run(grant: string, connection: string, record: GoogleTokenRecord, refreshToken: string): Promise<Outcome> {
+    const started = epoch;
     const refreshed = await refreshGoogleAccessToken({ ...record, refreshToken },
       { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) });
+    // Forgotten while it ran (disconnect): what it brought back is never kept, and no caller gets a token from it.
+    if (epoch !== started) return { ok: false, reason: "token_changed" };
     if (!refreshed.ok) {
       if (refreshed.reason === "revoked") {
         refused.add(grant);
         cache.delete(grant);
-        if (grant === loadedGrant) tell({ kind: "revoked" });
+        // Only the grant the file holds is kept: an obsolete grant's refusal must not replace the current record.
+        if (grant === loadedGrant) {
+          tell({ kind: "revoked" });
+          keep(grant, record);
+        }
       } else {
         tell({ kind: "refresh_failed", reason: refreshed.reason });
       }
@@ -221,5 +281,12 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
       throw new GoogleTokenError(outcome.reason);
     },
     revoked: record => record ? refused.has(grantOf(record)) : loadedGrant !== null && refused.has(loadedGrant),
+    forget() {
+      epoch++;
+      cache.clear();
+      rotated.clear();
+      reportedRotations.clear();
+      inflight = null;
+    },
   };
 }

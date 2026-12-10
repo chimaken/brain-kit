@@ -278,18 +278,30 @@ export "./internal/google-operations" (./src/google/index.ts)
 export "./internal/google-token" (./src/google/token/index.ts)
   GOOGLE_GENERATION_FILE
   GOOGLE_GMAIL_WRITE_SCOPE
+  GOOGLE_HOME_FILES
+  GOOGLE_MANUAL_REVOKE_URL
   GOOGLE_OAUTH_ERRORS
+  GOOGLE_PENDING_FILE
   GOOGLE_REFRESH_FAILURES
   GOOGLE_REFRESH_MARGIN_MS
   GOOGLE_REFRESH_TIMEOUT_MS
+  GOOGLE_REVOCATION_FILE
+  GOOGLE_REVOKE_ENDPOINT
+  GOOGLE_REVOKE_TIMEOUT_MS
   GOOGLE_TOKEN_ENDPOINT
   GOOGLE_TOKEN_FILE
   GOOGLE_TOKEN_FILE_MAX_BYTES
   GOOGLE_TOKEN_KDF
   GOOGLE_TOKEN_KEY_MIN_LENGTH
+  type GoogleHomePurge
   type GoogleRefreshFailure
   type GoogleRefreshOptions
   type GoogleRefreshed
+  type GoogleRevocation
+  type GoogleRevocationRead
+  type GoogleRevokeFailure
+  type GoogleRevokeOptions
+  type GoogleRevoked
   GoogleTokenError
   type GoogleTokenEvent
   type GoogleTokenFetch
@@ -304,15 +316,22 @@ export "./internal/google-token" (./src/google/token/index.ts)
   type GoogleTokenSessionOptions
   createGoogleTokenReader
   createGoogleTokenSession
+  googleGrantDigest
+  googleHomePurgeNames
   googleTokenKeyProblem
   googleTokenRecordSchema
   openGoogleEnvelope
   openGoogleToken
+  purgeGoogleHome
   readGoogleGeneration
+  readGoogleRevocation
   readGoogleTokenFile
   refreshGoogleAccessToken
+  removeGoogleRevocation
+  revokeGoogleGrant
   sealGoogleEnvelope
   sealGoogleToken
+  writeGoogleRevocation
   writeGoogleTokenFile
 
 export "./internal/governance-policy" (./src/governance-policy.ts)

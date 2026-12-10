@@ -1,4 +1,4 @@
-import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 /**
  * Approvals (#1361, #4966, #3595, #4967): tool-permission cards, the open
  * chat's network approval stack (with in-place revision updates and host-owned
@@ -288,9 +288,9 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
               const { googleAnswer: _dropped, ...rest } = t;
               return { ...rest, status: "denied" as const, googleClosed: googleClosure(msg.outcome) };
             }
-            // A Google read card, live or restored, closes in its own words; a
-            // recovery closure that already says more is kept.
-            if (t.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(t.input).success) {
+            // A Google read card or Brain's training warning (#5127), live or restored, closes in its own
+            // words; a recovery closure that already says more is kept.
+            if (t.approvalKind === "google" && (GOOGLE_READ_APPROVAL_SCHEMA.safeParse(t.input).success || GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(t.input).success)) {
               if (t.readOnly && t.readOnly !== "unlisted") return t;
               return {
                 ...t,

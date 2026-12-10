@@ -5,11 +5,14 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 import { googleAccountsMatch, isGoogleAccountAddress } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_GENERATION_FILE, GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, sealGoogleEnvelope, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import {
+  GOOGLE_GENERATION_FILE, GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_PENDING_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, removeGoogleRevocation, sealGoogleEnvelope,
+  writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord,
+} from "@schlessera/brain-common/internal/google-token";
 import type { GoogleConnectInput } from "./standalone.js";
 
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
-export const GOOGLE_PENDING_FILE = "connect.enc";
+export { GOOGLE_PENDING_FILE };
 const ATTEMPT_MS = 10 * 60_000;
 const clientSchema = z.object({ client_id: z.string().min(1), client_secret: z.string().min(1).optional() });
 const pendingSchema = z.strictObject({
@@ -24,6 +27,7 @@ export class GoogleConnectError extends Error {
 const refuse = (reason: string, message: string): never => { throw new GoogleConnectError(reason, message); };
 
 export interface GoogleOAuthDeps {
+  /** The OAuth endpoints' transport: the code exchange and, on disconnect, the revocation (#5124). */
   fetch?: GoogleTokenFetch;
   authorizationEndpoint?: string;
   tokenEndpoint?: string;
@@ -155,7 +159,11 @@ async function loopback(timeoutMs: number) {
 
 function returnedCode(raw: string, pending: Pending): string {
   let url: URL;
-  try { url = new URL(raw, pending.redirect); }
+  // A shell's paste helpers (zsh's url-quote-magic) put a backslash before `?`,
+  // `=` and `&`; URL parsing reads the one after `/` as a path separator and
+  // keeps the others in parameter names. A real redirect holds no backslash, so
+  // removing them all leaves every check below binding.
+  try { url = new URL(raw.replaceAll("\\", ""), pending.redirect); }
   catch { return refuse("redirect_invalid", "The redirected URL is invalid."); }
   if (url.origin !== pending.redirect || url.pathname !== "/" || url.hash || url.username || url.password) return refuse("redirect_invalid", "The redirected URL does not belong to this connect attempt.");
   if (url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== pending.state) return refuse("state_mismatch", "The Google redirect state does not match this connect attempt.");
@@ -261,6 +269,10 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     // Unknown during publication: even a failed token/marker write must never
     // leave the previous generation authorizing cached labels or cursors.
     publishGeneration(home, "connecting");
+    // A new grant is never restricted by the old one's revocation (#5124). Removed first: a record that
+    // cannot be read would restrict whatever grant follows it.
+    try { removeGoogleRevocation(home); }
+    catch { return refuse("revocation_record", "The recorded revocation in the Google home cannot be removed. Remove revocation.json from the home and connect again. No token was stored, and the connection marker now reads as unknown until a connect completes."); }
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);

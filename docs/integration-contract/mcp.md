@@ -1893,8 +1893,15 @@ backend runtime that validates the registered schema first answers in its own
 format), `cursor` (a cursor this
 conversation's search for this query did not return, or one that expired),
 `connection_changed` with code `unavailable` (an earlier account identity or
-connection generation, or an unreadable generation; search again without the cursor) and
-`recording_unavailable` (below). A hidden thread answers exactly as a missing one does: `not_found`,
+connection generation, or an unreadable generation; search again without the cursor),
+`disconnected` with code `unavailable` (since #5124: the owner disconnected
+Google on the host, so the call sent nothing and kept nothing, or a call
+running when the disconnect began had its result withheld; it lifts once the
+home holds a new grant from a reconnect),
+`recording_unavailable` (below) and the training gate's (#5127, step 4 below):
+`training_unconfirmed` with `policy_denied`, `training_declined` with
+`approval_declined`, `training_recipient_unknown` with `policy_denied` and
+`training_record_unavailable` with `unavailable` (`GOOGLE_TRAINING_REFUSAL_REASONS`). A hidden thread answers exactly as a missing one does: `not_found`,
 `reason: null`, `message: "No such Gmail thread, message or draft was found."`.
 
 **Deciding a call.** The host decides every read with the pure decision
@@ -1915,12 +1922,49 @@ reaches Google:
    checked as the provider-policy recipient `google` under the turn's policy
    and the conversation's recorded exposures, by the rules the GitHub reads
    use: `policy_denied` with `recipient_restricted` or `recipient_unproven`.
-4. A call refused at one of these steps sends Google nothing, returns no
-   text and taints nothing. A refusal after the read (a hidden target, an
-   answer the transport does not read, an unrecorded taint) returns no text
-   either.
+4. Training (#5127, ruling 7, Nov 30 Q7): once the account's credential is
+   available, a result may reach the turn's model provider only under the
+   owner's confirmation that it does not train on their data, for this Google
+   account ([the warning](wire.md#google-training-warning-additive-5127)). The
+   provider is what the turn's host inference relay reported sending to
+   (#5550): the backend, the one origin the relay forwards to, and the
+   billing class of the credential it holds there (`subscription` for a
+   login, `api` for a key). A resumed session that runs its saved model is
+   named by that model, whatever profile its turn names. A turn whose relay
+   reported nothing, including every turn not on the relay, is refused
+   `training_recipient_unknown`, one call at a time; the rest of the turn is
+   unchanged. With no confirmation, an interactive turn whose principal is the
+   current owner asks on a warning card while one of the owner's clients is
+   connected: Proceed records it and the call runs, Don't send refuses
+   `training_declined`, a card that closes unanswered refuses
+   `training_unconfirmed`. Only an on-screen Proceed grants; a voice-attributed
+   answer never does. A task from a live conversation runs as typed work, so
+   its warning shows on screen in the same way. A voice-posture turn, a turn
+   whose authority lapsed, and a turn with no owner's client connected, whose
+   card could only wait for a reconnect, never ask: they refuse
+   `training_unconfirmed`, whose message says to ask in a typed conversation,
+   and a later call asks again. The same holds where the card is delivered:
+   it is delivered only while an owner's client is still connected, and when
+   the last one leaves while it is open the card is withdrawn and the call
+   refuses `training_unconfirmed`. Any connected client of the owner counts;
+   no client capability says whether a connection shows cards. A confirmation
+   store that cannot be read, or a Proceed that cannot be recorded, refuses
+   `training_record_unavailable`.
 
-A read needs no brain-kit card, so a voice turn decides as a typed one does.
+   An admission holds for the recipient as it stood when it was decided. A
+   relay that reports a second, different origin or billing class leaves the
+   turn with no recipient for good: a warning still open is withdrawn, a
+   Proceed on it records nothing, and a call waiting or admitted refuses
+   `training_recipient_unknown`. The host checks the recipient again
+   immediately before the Google request, which then sends nothing, and before
+   the result returns to the model, which withholds it.
+5. A call refused at one of these steps sends Google nothing, returns no
+   text and taints nothing. A refusal after the read (a hidden target, an
+   answer the transport does not read, an unrecorded taint, a recipient that
+   changed while Google answered) returns no text either.
+
+Beyond the training warning, a read needs no brain-kit card, so a voice turn
+whose provider is confirmed decides as a typed one does.
 Google's own approval requests are described under **Google approval** below.
 
 **Views.** `structured` carries only host-validated typed values: Gmail-minted
@@ -2003,7 +2047,8 @@ call: reads continue, but the host reloads both the MCP catalog and label list,
 reuses no cached state and returns `next_cursor: null`. On entering this state
 for an identity, the host reports one owner-visible warning naming
 `brain google connect` as the repair; repeated calls in that state do not
-repeat it. Recovery resets that warning. The host never writes the marker.
+repeat it. Recovery resets that warning. The host never writes the marker; only
+the owner's [disconnect](http.md#google-disconnect) removes it with the token file.
 The shared name and reader are `GOOGLE_GENERATION_FILE` and
 `readGoogleGeneration` (`packages/common/src/google/token/generation.ts`).
 
@@ -2082,8 +2127,17 @@ request created or updated, under the credential the draft was written with.
 Any other read, one from another call, one under a credential reconnected
 since, and one after the call ended still go to the owner. Each answer passes the live checks
 a search's does. Each request answered without a card records and emits one
-session-only `google_read_answered` item. The display-only message-body route
-still sends Google no answer. A thread or message read's card names its mail
+session-only `google_read_answered` item, which names the call that caused
+the read (`sourceToolUseId`, #5343) when the runtime named one. The
+display-only message-body route raises no card: only the chat's session grant
+for reading emails answers Google for it (#5278), and while any label is
+hidden the read of its thread for labels needs the chat's grant for reading
+threads too. Without a grant that can answer it sends Google no answer and
+refuses `approval_denied` (`no_session_grant`), or `not_found` while any label
+is hidden, as a missing message does; when the chat's grants cannot be read it
+refuses `approval_denied` (`approval`) instead, or `not_found` while any label
+is hidden, since it cannot tell whether one would answer (#5542). A grant ended after it is reserved
+applies to the next read ([the route](../http-api.md)). A thread or message read's card names its mail
 from the subject, sender display name and date that the session's own
 successful search and read results returned, which the host records with the
 chat's state as it returns them, whichever view the model got; nothing is
@@ -2115,6 +2169,23 @@ toolkit handler refuses for its input never reaches the host and records
 none. Neither does a Gmail write the host refuses at availability
 (`transport_incompatible/writes_unavailable`: a host without Google write
 state, before any state, card or request).
+
+**Activity** (#5125). Activity keeps no Google tool's input or output. The call's `tool_input`
+event holds `{ withheld: "google", operation, bytes }`: the catalog operation
+its input names, as the `google_call` audit line records it (null when the
+input names none), and the serialized input's size in UTF-8 bytes. Its
+`tool_output` event, a failed call's included, holds `{ withheld: "google",
+bytes }`, the output's size. A failed call's span keeps the fixed reason "The
+Google tool returned an error. Activity keeps no Google output." (or the
+host's stop, when the host stopped the turn), and a run's rollup, which
+outlives span detail, never takes its failure reason from a Google tool span.
+The hourly Activity prune deletes a Google tool span and its events once the
+span started more than 30 days ago, whatever the detail retention and the
+digest floor, up to 1,000 spans a pass (a larger backlog drains over the next
+passes); the rest of its run keeps the usual retention. A call counts as a
+Google tool call when the name either of its frames carries, in either
+backend's form, is in the catalog's `GOOGLE_TOOL_NAMES`
+(`isGoogleActivityTool`, `packages/ui-server/src/activity/google-spans.ts`).
 
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's

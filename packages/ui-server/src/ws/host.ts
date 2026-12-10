@@ -134,6 +134,11 @@ export interface WsHostOptions {
    */
   googleOwner?: (principal: Principal) => boolean;
   googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  /**
+   * @internal Whether a voice provider may receive a chat's Google results (#5127): the owner's training
+   * confirmation for it and the policy's Google account. Absent or throwing: no, and the text is withheld.
+   */
+  googleVoiceConfirmed?: (providerId: string) => boolean;
   maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Concrete authenticated session preference store, supplied by createApp. */
   sessionProfiles?: import("./session-profiles.js").SessionProfiles;
@@ -338,6 +343,8 @@ export class WsHost {
   readonly googleTools?: import("../google/host.js").GoogleToolsHost;
   readonly googleOwner?: (principal: Principal) => boolean;
   readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  /** @internal Whether a voice provider may receive a chat's Google results (#5127). */
+  readonly googleVoiceConfirmed?: (providerId: string) => boolean;
   /** @internal The open worker generation of each running turn. */
   readonly referenceWorktreeGenerations: Map<string, import("../brain/reference-worktrees.js").ReferenceWorktreeGeneration> = new Map();
   readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
@@ -465,6 +472,7 @@ export class WsHost {
     this.googleState = options.googleState;
     this.googleOwner = options.googleOwner;
     this.googleReadGrants = options.googleReadGrants;
+    this.googleVoiceConfirmed = options.googleVoiceConfirmed;
     this.maintenance = options.maintenance;
     this.sessionProfiles = options.sessionProfiles;
     this.budgets = options.budgets;

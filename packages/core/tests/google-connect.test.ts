@@ -5,7 +5,9 @@ import { renameSync, symlinkSync, chmodSync, existsSync, readFileSync, statSync,
 import { join } from "node:path";
 import { Server } from "node:http";
 import { connect as rawConnect, type AddressInfo } from "node:net";
-import { GOOGLE_GENERATION_FILE, openGoogleEnvelope, readGoogleGeneration, readGoogleTokenFile, sealGoogleEnvelope } from "@schlessera/brain-common/internal/google-token";
+import {
+  GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE, openGoogleEnvelope, readGoogleGeneration, readGoogleTokenFile, sealGoogleEnvelope,
+} from "@schlessera/brain-common/internal/google-token";
 import { GOOGLE_PENDING_FILE, googleConnectScopes, googleReadScopes } from "../src/lib/google/oauth.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
 import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_NOW, GOOGLE_TEST_SCOPES, GOOGLE_TEST_WRITE_SCOPES } from "./support/google.ts";
@@ -309,6 +311,17 @@ function redirected(h: ReturnType<typeof harness>) {
   url.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "loom-auth-code" }).toString();
   return url;
 }
+/** The redirected URL as zsh's url-quote-magic pastes it: a backslash before each `?`, `=` and `&`. */
+const shellEscaped = (url: URL) => url.href.replace(/[?=&]/g, "\\$&");
+
+test("remote completion finishes from a redirect pasted with a shell escape before each ?, = and &", async () => {
+  const h = harness({ remote: true }); await h.run();
+  const escaped = shellEscaped(redirected(h));
+  expect(escaped, "GOOGLE_ESCAPED_PASTE_FIXTURE").toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\\\?state\\=[\w-]+\\&code\\=loom-auth-code$/);
+  expect(await h.service.connect({ write: false, remote: true, authUrl: escaped }), "GOOGLE_ESCAPED_AUTH_URL_CONNECTS").toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
+  expect(h.forms.map(form => form.get("code")), "GOOGLE_ESCAPED_AUTH_URL_EXCHANGES_CODE").toEqual(["loom-auth-code"]);
+  expect(existsSync(join(h.home, GOOGLE_PENDING_FILE))).toBe(false);
+});
 for (const [label, change, reason] of [
   ["duplicate state", (url: URL) => url.searchParams.append("state", url.searchParams.get("state")!), "state_mismatch"],
   ["duplicate code", (url: URL) => url.searchParams.append("code", "loom-second-code"), "code_missing"],
@@ -316,10 +329,12 @@ for (const [label, change, reason] of [
   ["hash", (url: URL) => { url.hash = "loom"; }, "redirect_invalid"],
   ["userinfo", (url: URL) => { url.username = "odysseus"; }, "redirect_invalid"],
   ["password", (url: URL) => { url.password = "loom"; }, "redirect_invalid"],
-] as const) test(`remote completion refuses ${label} before exchange`, async () => {
+] as const) for (const escaped of [false, true]) test(`remote completion refuses ${label}${escaped ? " pasted with shell escapes" : ""} before exchange`, async () => {
   const h = harness({ remote: true }); await h.run();
   const url = redirected(h); change(url);
-  expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason } });
+  const authUrl = escaped ? shellEscaped(url) : url.href;
+  if (escaped) expect(authUrl, "GOOGLE_ESCAPED_REFUSAL_FIXTURE").toContain("\\?");
+  expect(await h.service.connect({ write: false, remote: true, authUrl }), escaped ? "GOOGLE_ESCAPED_PASTE_STILL_REFUSES" : "GOOGLE_REMOTE_REDIRECT_REFUSES").toMatchObject({ ok: false, error: { reason } });
   expect(h.forms).toEqual([]);
   expect(existsSync(join(h.home, GOOGLE_PENDING_FILE))).toBe(false);
 });
@@ -416,4 +431,20 @@ test("connect invalid address is invalid_input before OAuth", async () => {
   expect(await h.service.connect({ write: false, remote: true, address: "Odysseus <odysseus@example.com>", credentials: h.credentials }))
     .toMatchObject({ ok: false, error: { code: "invalid_input", reason: "account_invalid" } });
   expect(h.forms).toEqual([]); expect(h.urls).toEqual([]);
+});
+
+test("connect clears a kept revocation, so the new grant is not restricted, and refuses before storing when it cannot (#5124)", async () => {
+  const h = harness();
+  expect(await h.run()).toMatchObject({ ok: true });
+  // Google refused the old grant, and a record that cannot be read restricts whatever grant the file holds.
+  writeFileSync(join(h.home, GOOGLE_REVOCATION_FILE), "unravelled by night");
+  expect(await h.service.status(), "GOOGLE_RECORD_RESTRICTS_BEFORE").toMatchObject({ ok: true, data: { reason: "revoked", revocation: { cause: "record_unreadable" } } });
+  expect(await h.run(), "GOOGLE_RECONNECTED").toMatchObject({ ok: true });
+  expect(existsSync(join(h.home, GOOGLE_REVOCATION_FILE)), "GOOGLE_CONNECT_CLEARS_THE_REVOCATION").toBe(false);
+  expect(await h.service.status(), "GOOGLE_NEW_GRANT_UNRESTRICTED").toMatchObject({ ok: true, data: { state: "available", revocation: null } });
+  // A record connect cannot remove: nothing is stored, and the owner is told how to repair it.
+  const before = readFileSync(join(h.home, "token.enc"), "utf8");
+  fs.mkdirSync(join(h.home, GOOGLE_REVOCATION_FILE));
+  expect(await h.run(), "GOOGLE_CONNECT_REFUSES_A_STUCK_RECORD").toMatchObject({ ok: false, error: { reason: "revocation_record", message: expect.stringContaining("revocation.json") } });
+  expect(readFileSync(join(h.home, "token.enc"), "utf8"), "GOOGLE_NOTHING_STORED").toBe(before);
 });

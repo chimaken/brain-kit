@@ -626,9 +626,103 @@ or (under the separate identity) `EACCES` behind an unsearchable ancestor; the
 host directory and `token.enc` stay out of reach (`googleWorkerMasks`,
 `packages/ui-server/src/google/home.ts`; `maintenanceMounts` and
 `runtimeMaskOverlays`, called from `workerCommand`,
-`packages/host-runtime/src/server/worker-launcher.ts`). The Git transport uses
-an explicit mount list without the host root or complete `HOME`; its read
-paths remain excluded from valid Google-home locations.
+`packages/host-runtime/src/server/worker-launcher.ts`). A read path that is
+one of those homes, or lies inside one, would show the home itself. So a
+maintenance launch refuses when an operator-configured read path, the exec
+wrapper (`BRAIN_UI_EXEC_WRAPPER`) or a module repository's host mirror
+(`BRAIN_UI_MODULE_REPOSITORIES`), resolves there; its cause names the setting
+and the home, never the path. The check runs at every launch, as the path
+resolves then; only that launch refuses, and correcting the setting clears it
+(`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`).
+
+Every other launch is checked in the launcher itself, so whatever a backend,
+an injected backend registry or a later envelope binds is covered. The host
+registers the homes it masked, by name, for its brain, with the operator
+settings whose paths a worker may bind: the exec wrapper and killer,
+`CLAUDE_CODE_PATH` and `PI_CODING_AGENT_DIR`. Every launch in the process,
+whichever brain it serves, is checked against the homes every brain
+registered; a refusal names only the launching brain's own settings. The
+launcher refuses any launch whose finished mount plan binds one of those
+homes, or a path inside one. The refusal names the setting, or the bind's
+role when no setting explains it, and the home, never the path, and only that
+launch refuses. A bind that holds a home shows it at the home's place inside
+the bind, so the launcher reads the finished mount table
+(`privateHomeMasks`, `packages/host-runtime/src/server/worker-private-homes.ts`):
+
+- A later mount that lands on that place or above it (a mask, or a bind the
+  launcher checks in turn) hides the home there. A `--*-try` bind whose
+  source is missing is never laid, so it hides nothing and refuses nothing.
+  One whose source the server may not look at is judged as laid for a
+  refusal, but hides nothing.
+- Otherwise, in an agent or maintenance view (the restricted agent
+  included), the launcher lays the home's mask there after every other
+  mount: an empty read-only tmpfs over a directory, `/dev/null` over any
+  other file. The root bind of a full view therefore keeps launching.
+- A Git transport gets no mask. One inside a local remote or the mirror
+  could hide the remote's hooks or storage and change what the push does,
+  so a transport bind that holds a home the plan leaves in view refuses the
+  launch instead.
+- A home whose path now passes through a symbolic link (the home itself, or a
+  directory above it, replaced since boot) refuses every launch with a bind
+  that is, lies inside or holds its registered place or any path it now
+  resolves to, whatever mounts follow, the root bind of a full view
+  included. A mask at the link's place would land on whatever the link
+  points to, and one at the target could hide anything, so nothing
+  establishes what a worker sees there. Putting a directory back in place of
+  the link clears it on the next launch.
+
+Every bind is judged by the paths it resolves to, against where each home
+resolves now, so a path a planner canonicalized before planning is judged
+as well: a restricted worker's read path, or a sync's local remote, that
+names a home's old place or leads to where it moved.
+
+Under the separate worker identity, a directory between the bind's root
+(included) and the home that the identity cannot search leaves the home
+behind it, as boot does for a home it left unmasked. A server-owned
+directory counts when its mode bits give neither the server's shared group
+nor others search. Another user's directory counts only when a real probe
+verified the identity's uid (`verifiedWorkerIdentity`,
+`packages/host-runtime/src/server/worker-launcher.ts`), that uid does not own
+it, and its mode bits give neither the shared group (the only group the
+identity keeps) nor others search. A barrier above the bind's root does not
+count: a bind below it rebuilds the path without it and gets the mask.
+
+Either way, the mode bits must tell the whole story. When a directory's
+group-class search bit is set, that bit may be an access ACL's mask standing
+for a grant the mode bits do not show. The launcher then reads the ACL itself
+(`aclDenies`, `packages/host-runtime/src/server/worker-private-homes.ts`),
+and the directory counts only when the ACL also denies the identity search:
+
+- the identity's own named entry decides, when a probe verified its uid;
+  with none verified, any named user's grant may be the identity's;
+- a named group's grant counts whichever group it names, since no probe
+  verifies the identity's groups;
+- otherwise the owning group decides when it is the shared group, and
+  others decide when it is not.
+
+A directory with no ACL keeps its mode bits' answer. One whose ACL cannot be
+read is no barrier, and the home's mask is laid.
+
+A helper is therefore refused only for the backend that binds it: an agent
+worker binds the exec wrapper, a pi worker the exec killer
+(`BRAIN_UI_EXEC_KILLER`) as well, and Claude's restricted envelope neither.
+Claude also binds its runtime and the scripts it runs, and pi its prepared
+npm resources from its agent directory. A Git transport binds a local remote
+(an absolute or `file:` URL) writable, at the path it resolves to, so a sync
+whose remote is a home, lies inside one or holds one there, or reaches a home
+now behind a symbolic link, is refused before the transport starts. An
+autonomous inbox run refused this way records the cause on its run and in
+one structured log line, as an interactive turn does.
+
+A hosted sync binds its mirror, which the host keeps in the UI database's
+directory, so a sync run whose mirror is one of those homes, lies inside one
+or holds one is refused before it creates or binds anything. The mirror is
+judged by its place against the homes boot masked, not only by what is there
+now: after a home moved away, its place stays masked until the server
+restarts, so the sync stays refused rather than recreating the mirror there
+(`syncMirror`, `packages/ui-server/src/brain/host-boundary.ts`). The Git
+transport uses an explicit mount list without the host root or complete
+`HOME`; its read paths remain excluded from valid Google-home locations.
 
 An owned installed runtime may also live beneath `/tmp` (#1844/#1901).
 Private temp is mounted first; only its resolved executable/package/dependency
