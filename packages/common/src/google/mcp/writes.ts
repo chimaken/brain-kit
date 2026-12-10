@@ -1336,7 +1336,7 @@ export type GmailUndoOutcome =
     };
 
 /** One write request an undo sends: the tool and its arguments, exactly as they go to Google. */
-export interface GmailUndoRequest {
+interface GmailUndoRequest {
   tool: "update_message_labels" | "update_draft";
   arguments: Readonly<Record<string, unknown>>;
 }

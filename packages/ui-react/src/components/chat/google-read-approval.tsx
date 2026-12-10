@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import {
   GoogleReadApprovalCard,
   GoogleUnreadableApprovalCard,
@@ -78,16 +78,24 @@ export function GoogleReadApproval({
   const card = useRef<HTMLDivElement>(null);
   const keepFocus = useRefusedPressFocus(card);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
-  if (
-    decision.current.id !== toolCall.id ||
-    decision.current.revision !== toolCall.approvalRevision
-  ) {
-    decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
-  }
+  useEffect(() => {
+    if (
+      decision.current.id !== toolCall.id ||
+      decision.current.revision !== toolCall.approvalRevision
+    ) {
+      decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
+    }
+  }, [toolCall.id, toolCall.approvalRevision]);
   const pending = awaitsDecision(toolCall);
   const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(toolCall.input);
 
   function send(approved: boolean, google?: GoogleReadChoice | boolean) {
+    if (
+      decision.current.id !== toolCall.id ||
+      decision.current.revision !== toolCall.approvalRevision
+    ) {
+      decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
+    }
     if (!onApproval || decision.current.sent) return;
     decision.current.sent = true;
     const focused = document.activeElement;

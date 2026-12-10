@@ -4,12 +4,8 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parseUid, resolveEnv, type CoreEnv } from "../../config/env.js";
 import { CONFIG_FILENAMES } from "../config.js";
 
-export type GoogleHomeKind = "host" | "standalone";
-export type GoogleHomeSource =
-  | "BRAIN_UI_GOOGLE_HOME"
-  | "BRAIN_GOOGLE_HOME"
-  | "XDG_DATA_HOME"
-  | "HOME";
+type GoogleHomeKind = "host" | "standalone";
+type GoogleHomeSource = "BRAIN_UI_GOOGLE_HOME" | "BRAIN_GOOGLE_HOME" | "XDG_DATA_HOME" | "HOME";
 
 /** The home `brain google` would use, and the credential that goes with it. */
 export interface GoogleHomeSelection {
@@ -22,7 +18,7 @@ export interface GoogleHomeSelection {
 }
 
 /** Why a home cannot be used. */
-export const GOOGLE_HOME_REASONS = [
+const GOOGLE_HOME_REASONS = [
   "home_invalid",
   "home_inside_brain",
   "home_holds_brain",
@@ -32,14 +28,14 @@ export const GOOGLE_HOME_REASONS = [
   "home_permissions",
   "home_unreadable",
 ] as const;
-export type GoogleHomeReason = (typeof GOOGLE_HOME_REASONS)[number];
+type GoogleHomeReason = (typeof GOOGLE_HOME_REASONS)[number];
 
-export type GoogleHomeCheck =
+type GoogleHomeCheck =
   | { ok: true; exists: boolean; path: string }
   | { ok: false; reason: GoogleHomeReason; detail: string };
 
 /** The standalone default under a data home. */
-export const GOOGLE_STANDALONE_DIR = join("brain", "google");
+const GOOGLE_STANDALONE_DIR = join("brain", "google");
 
 /** C0 and C1 controls, NUL and the line separators: never in a usable path. */
 const NOT_A_PATH = /[\p{Cc}\u2028\u2029]/u;

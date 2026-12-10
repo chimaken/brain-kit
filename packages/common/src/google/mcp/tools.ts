@@ -134,7 +134,7 @@ export const operations = {
   "gmail.labels.list": "list_labels",
 } as const satisfies Partial<Record<GmailOperation, keyof typeof tools>>;
 export type McpReadOperation = keyof typeof operations;
-export type Tool = keyof typeof tools;
+type Tool = keyof typeof tools;
 /** The read tools: what Google's read approval can name. */
 export type McpReadTool = (typeof operations)[McpReadOperation];
 export type McpInput<O extends McpReadOperation> = z.input<(typeof tools)[(typeof operations)[O]]>;
@@ -143,7 +143,7 @@ export type McpValue<O extends McpReadOperation> = z.output<
 >;
 export const inputFor = <T extends Tool>(tool: T) => tools[tool];
 /** The write tools on the allow-list: the reversible Gmail writes (#4213), the send and trash (#4214). */
-export const MCP_WRITE_TOOLS = [
+const MCP_WRITE_TOOLS = [
   "update_message_labels",
   "create_draft",
   "update_draft",

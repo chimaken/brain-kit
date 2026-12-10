@@ -537,15 +537,16 @@ function EntryList(p: EntryListProps) {
   const input = useRef<HTMLInputElement>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   /** The entry this field last proposed, until the host's list holds it. */
-  const [proposed, setProposed] = useState<string | null>(null);
+  const proposed = useRef<string | null>(null);
   const focus = useFocusAfterRemoval(p.list, root, heading);
   // The host's list now holds what this field proposed: the owner approved
   // it, so the field empties, unless the owner has typed something else since.
   useLayoutEffect(() => {
-    if (proposed === null || !p.list.includes(proposed)) return;
-    if (input.current && input.current.value.trim() === proposed) input.current.value = "";
-    setProposed(null);
-  }, [p.list, proposed]);
+    const entry = proposed.current;
+    if (entry === null || !p.list.includes(entry)) return;
+    if (input.current && input.current.value.trim() === entry) input.current.value = "";
+    proposed.current = null;
+  }, [p.list]);
 
   function add() {
     if (p.held) return;
@@ -562,7 +563,7 @@ function EntryList(p: EntryListProps) {
       input.current?.focus();
       return;
     }
-    if (p.onPropose([...p.list, entry])) setProposed(entry);
+    if (p.onPropose([...p.list, entry])) proposed.current = entry;
   }
 
   return (

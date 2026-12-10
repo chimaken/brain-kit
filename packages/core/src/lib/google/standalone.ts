@@ -65,12 +65,8 @@ export type GoogleReadCommand =
   | "gmail.message.get"
   | "gmail.draft.get"
   | "gmail.labels.list";
-export type GoogleWriteCommand =
-  | "gmail.modify"
-  | "gmail.draft.save"
-  | "gmail.draft.send"
-  | "gmail.trash";
-export type GoogleCliOperation =
+type GoogleWriteCommand = "gmail.modify" | "gmail.draft.save" | "gmail.draft.send" | "gmail.trash";
+type GoogleCliOperation =
   | "status"
   | "connect"
   | "approvals"
@@ -91,7 +87,7 @@ export type GoogleEnvelope =
       draft_id?: string;
     };
 
-export interface GoogleStatus {
+interface GoogleStatus {
   state: "available" | "unavailable";
   reason: string | null;
   boundary: "standalone" | "host";
@@ -129,7 +125,7 @@ export interface GoogleStatus {
     standalone_reversible: GooglePolicy["standalone"]["reversible"];
   };
 }
-export const GOOGLE_STANDALONE_STATEMENT =
+const GOOGLE_STANDALONE_STATEMENT =
   "A local agent with shell access runs as you and is inside this boundary: it can read your token store. " +
   "brain google enforces policy only for calls made through brain google.";
 

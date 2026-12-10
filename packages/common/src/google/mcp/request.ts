@@ -149,7 +149,7 @@ async function bodyJson(response: Response, cap: number) {
 }
 
 type Effect = "read" | "write";
-export interface RpcRequest {
+interface RpcRequest {
   method: "tools/list" | "tools/call";
   params: {
     name?: string;
