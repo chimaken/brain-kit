@@ -2,9 +2,12 @@
  * Live provider tests — real API calls, real money.
  *
  * These are OFF by default and must stay off in CI. Run them deliberately when
- * a provider may have changed under us:
+ * a provider may have changed under us, from a directory outside the
+ * repository: the repository's test preload refuses real network access, and
+ * Bun reads `bunfig.toml` from the working directory.
  *
- *     BRAIN_IMAGES_LIVE=1 bun test packages/module-images/tests/live.test.ts
+ *     repo="$PWD"; cd "$(mktemp -d)" && BRAIN_IMAGES_LIVE=1 \
+ *       bun test --timeout 30000 "$repo/packages/module-images/tests/live.test.ts"
  *
  * A full run costs a few dollars at most and takes a few minutes. The GPT
  * Image 2.5 and 2.6 models are billed per token and OpenAI publishes no per-image

@@ -137,11 +137,17 @@ is converted to exact pixels on its 16-pixel grid inside the 0.65-8.3MP band, up
 
 ## Live tests
 
-Unit tests stub `fetch`. The real APIs are exercised by an opt-in suite:
+Unit tests stub `fetch`. The real APIs are exercised by an opt-in suite. The
+repository's test preload refuses real network access, and Bun reads
+`bunfig.toml` from the working directory, so run the suite from a directory
+outside the repository:
 
 ```sh
-BRAIN_IMAGES_LIVE=1 bun test packages/module-images/tests/live.test.ts
+repo="$PWD"; cd "$(mktemp -d)" && \
+  BRAIN_IMAGES_LIVE=1 bun test --timeout 30000 "$repo/packages/module-images/tests/live.test.ts"
 ```
+
+Add `-t gemini-nano-banana-3` to run only one model's cases.
 
 It spends real money and must never run in CI. Every model is tested
 separately because they do not share a schema — that suite is what established
