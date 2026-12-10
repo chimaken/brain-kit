@@ -171,6 +171,6 @@ describe("routing on shape", () => {
   test("a legal ratio leaves both providers in play, and the default decides", () => {
     const d = route({ request: { prompt: "x", aspect: "16:9" }, available: ALL });
     expect(d.kind).toBe("resolved");
-    expect((d as { model: ModelCapabilities }).model.id).toBe("gpt-image-2.6-sunburst");
+    expect((d as { model: ModelCapabilities }).model.id).toBe("gemini-nano-banana-3");
   });
 });

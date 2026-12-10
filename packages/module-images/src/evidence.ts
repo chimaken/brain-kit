@@ -35,15 +35,24 @@
 /**
  * The routing policy, in two named cases and a fallback chain.
  *
- *   everything, transparency included  → gpt-image-2.6-sunburst
+ *   everything Nano Banana 3 can serve  → gemini-nano-banana-3
+ *   everything else                     → gpt-image-2.6-sunburst
  *   quick throwaway work                → gemini-3.1-flash-lite-image  (`--draft`)
+ *
+ * Nano Banana 3 leads for every request it can serve, text-heavy images
+ * included: a MAINTAINER DECISION (2026-12-10, #5779), not a measurement. It
+ * was taken knowing that Google's own model card calls small and page-length
+ * text a weakness, and that GPT Image led the text-to-image arenas at launch.
+ * A request it cannot serve (a mask, a markup layer, GIF, WebP, exact pixels,
+ * `--quality`, `--complexity`, no watermark) falls to the OpenAI models, led by
+ * 2.6 Sunburst.
  *
  * gpt-image-2.6-flare and the 2.5 pair are supported and chosen by name
  * (`--model`, or `preferredModels`); they are reached automatically only when
  * 2.6 Sunburst is not available. Everything else is fallback.
  *
- * The OpenAI slot is a MAINTAINER DECISION (2026-09-29, #586; moved to 2.6 on
- * 2026-11-09, #3782), not a measurement. The arena figures in this file were all
+ * The OpenAI order is a MAINTAINER DECISION too (2026-09-29, #586; moved to 2.6
+ * on 2026-11-09, #3782), not a measurement. The arena figures in this file were all
  * taken on gpt-image-2, which is retired; none of them is a score for a 2.5 or
  * 2.6 model, and nothing here may
  * be quoted as one. They still order the Gemini fallbacks among themselves,
@@ -55,6 +64,7 @@
  * asked for by name or by `--draft`, not arrived at while looking for quality.
  */
 export const POLICY_PREFERENCE = [
+  "gemini-nano-banana-3",
   "gpt-image-2.6-sunburst",
   "gpt-image-2.6-flare",
   "gpt-image-2.5-sunburst",

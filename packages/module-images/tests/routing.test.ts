@@ -18,6 +18,13 @@ const picked = (d: ReturnType<typeof route>) => {
 };
 const SUNBURST = "gpt-image-2.6-sunburst";
 const FLARE = "gpt-image-2.6-flare";
+const NB3 = "gemini-nano-banana-3";
+/** Both keys, with some models disabled in the module config. */
+const allBut = (...disabledModels: string[]) =>
+  availableModels(configSchema.parse({ disabledModels }), {
+    OPENAI_API_KEY: "x",
+    GEMINI_API_KEY: "y",
+  } as NodeJS.ProcessEnv);
 
 describe("availability", () => {
   test("no key means no models", () => {
@@ -199,20 +206,21 @@ describe("hard capability rules", () => {
 });
 
 describe("documented-strength preferences", () => {
-  test("in-image text routes to OpenAI, not Gemini", () => {
+  test("in-image text takes the default model — no text rule either way", () => {
     // This module originally routed text to Gemini, reasoning that Google
     // documents text rendering as a strength and OpenAI documents nothing.
-    // arena.ai's dedicated text-rendering board says the opposite: gpt-image-2
-    // leads it by ~130 Elo, its widest category margin. Vendor silence is not
-    // weakness, and this test exists so that inference is not made again.
-    // (That lead was measured on gpt-image-2, now retired; the 2.5 default
-    // is a maintainer decision, not a successor to the measurement.)
-    const d = route({
-      request: { prompt: "a poster" },
-      available: ALL,
-      intent: { textInImage: true },
-    });
-    expect(picked(d).model.id).toBe(SUNBURST);
+    // arena.ai's dedicated text-rendering board said the opposite for
+    // gpt-image-2. Neither vendor claim is a rule here: the maintainer chose
+    // Nano Banana 3 as the default for text-heavy images too (#5779), so the
+    // intent changes nothing and the default order decides.
+    const text = { textInImage: true };
+    expect(
+      picked(route({ request: { prompt: "a poster" }, available: ALL, intent: text })).model.id,
+    ).toBe(NB3);
+    expect(
+      picked(route({ request: { prompt: "a poster" }, available: OPENAI_ONLY, intent: text })).model
+        .id,
+    ).toBe(SUNBURST);
   });
 
   test("character consistency narrows to models that claim it, but picks no winner", () => {
@@ -227,8 +235,15 @@ describe("documented-strength preferences", () => {
     expect(d.kind).toBe("resolved");
     const resolved = d as { model: ModelCapabilities };
     expect(resolved.model.characterConsistency).toBeGreaterThan(0);
-    // Flash outranks Pro on both public arenas at a fraction of the cost.
-    expect(resolved.model.id).toBe("gemini-3.1-flash-image");
+    // Nano Banana 3 documents up to four characters and leads the default.
+    expect(resolved.model.id).toBe(NB3);
+    // Without it, Flash outranks Pro on both public arenas at a fraction of the cost.
+    const withoutNb3 = route({
+      request: { prompt: "the same knight again" },
+      available: allBut(NB3),
+      intent: { characterConsistency: true },
+    });
+    expect(picked(withoutNb3).model.id).toBe("gemini-3.1-flash-image");
   });
 
   test("no-watermark routes to OpenAI", () => {
@@ -279,9 +294,10 @@ describe("documented-strength preferences", () => {
   });
 
   test("the named cases each land on their model", () => {
-    // The policy in one test: default (quality and transparency alike), throwaway.
+    // The policy in one test: Nano Banana 3 by default, OpenAI for what it
+    // cannot serve, and the throwaway tier.
     const quality = route({ request: { prompt: "a precise product shot" }, available: ALL });
-    expect((quality as { model: ModelCapabilities }).model.id).toBe(SUNBURST);
+    expect((quality as { model: ModelCapabilities }).model.id).toBe(NB3);
 
     const transparent = route({ request: { prompt: "a logo", transparent: true }, available: ALL });
     expect((transparent as { model: ModelCapabilities }).model.id).toBe(SUNBURST);
@@ -296,27 +312,36 @@ describe("documented-strength preferences", () => {
 });
 
 describe("ambiguity", () => {
-  test("a plain prompt resolves to Sunburst, as the default — not as an arena ranking", () => {
+  test("a plain prompt resolves to Nano Banana 3, as the default — not as an arena ranking", () => {
     const d = picked(route({ request: { prompt: "a nice landscape" }, available: ALL }));
-    expect(d.model.id).toBe(SUNBURST);
+    expect(d.model.id).toBe(NB3);
     expect(d.reason).toMatch(/default image model/);
     // The arena figures were measured on gpt-image-2; they are not quoted
     // as the reason for choosing a 2.5 model.
     expect(d.reason).not.toMatch(/arena/);
   });
 
-  test("with Sunburst disabled, an ordinary request gets Flare", () => {
-    const flareOnly = availableModels(configSchema.parse({ disabledModels: [SUNBURST] }), {
-      OPENAI_API_KEY: "x",
-      GEMINI_API_KEY: "y",
-    } as NodeJS.ProcessEnv);
-    expect(picked(route({ request: { prompt: "x" }, available: flareOnly })).model.id).toBe(FLARE);
+  test("with Nano Banana 3 and Sunburst disabled, an ordinary request gets Flare", () => {
+    expect(
+      picked(route({ request: { prompt: "x" }, available: allBut(NB3, SUNBURST) })).model.id,
+    ).toBe(FLARE);
   });
 
-  test("with Gemini only, the default prefers Flash over the pricier Pro", () => {
+  test("with Gemini only, the default is still Nano Banana 3", () => {
+    const d = picked(route({ request: { prompt: "a nice landscape" }, available: GEMINI_ONLY }));
+    expect(d.model.id).toBe(NB3);
+    expect(d.reason).toMatch(/default image model/);
+  });
+
+  test("with Gemini only and Nano Banana 3 disabled, Flash beats the pricier Pro", () => {
     // Pro is the more expensive model, not the better-scoring one: Flash is
     // ahead on both arenas (1264 vs 1246 text-to-image).
-    const d = picked(route({ request: { prompt: "a nice landscape" }, available: GEMINI_ONLY }));
+    const geminiWithoutNb3 = availableModels(configSchema.parse({ disabledModels: [NB3] }), {
+      GEMINI_API_KEY: "y",
+    } as NodeJS.ProcessEnv);
+    const d = picked(
+      route({ request: { prompt: "a nice landscape" }, available: geminiWithoutNb3 }),
+    );
     expect(d.model.id).toBe("gemini-3.1-flash-image");
     expect(d.reason).toMatch(/arenas/);
   });
@@ -470,5 +495,86 @@ describe("markup layer (#3785)", () => {
 
   test("every OpenAI model takes markup and no Gemini model does", () => {
     for (const m of ALL) expect(m.markupGuidance).toBe(m.provider === "openai");
+  });
+});
+
+describe("Nano Banana 3 is the default (#5779)", () => {
+  test("a Gemini key makes it available", () => {
+    expect(ids(GEMINI_ONLY)).toContain(NB3);
+    expect(ids(OPENAI_ONLY)).not.toContain(NB3);
+  });
+
+  test("it is the default with both keys and with Gemini alone; Sunburst with OpenAI alone", () => {
+    const plain = { prompt: "Odysseus's ship at dawn" };
+    expect(picked(route({ request: plain, available: ALL })).model.id).toBe(NB3);
+    expect(picked(route({ request: plain, available: GEMINI_ONLY })).model.id).toBe(NB3);
+    expect(picked(route({ request: plain, available: OPENAI_ONLY })).model.id).toBe(SUNBURST);
+  });
+
+  test("png output stays on it; what it cannot serve still goes to OpenAI", () => {
+    expect(
+      picked(route({ request: { prompt: "x", format: "png" }, available: ALL })).model.id,
+    ).toBe(NB3);
+    const openAiOnly: [string, Parameters<typeof route>[0]][] = [
+      ["a mask", { request: { prompt: "x", mask: img(), references: [img()] }, available: ALL }],
+      [
+        "a markup layer",
+        { request: { prompt: "x", markup: img(), references: [img()] }, available: ALL },
+      ],
+      ["GIF", { request: { prompt: "x", format: "gif" }, available: ALL }],
+      ["SVG", { request: { prompt: "x", format: "svg" }, available: ALL }],
+      ["WebP", { request: { prompt: "x", format: "webp" }, available: ALL }],
+      ["exact pixels", { request: { prompt: "x", size: "1360x768" }, available: ALL }],
+      ["complexity", { request: { prompt: "x", complexity: "high" }, available: ALL }],
+      ["quality", { request: { prompt: "x", quality: "high" }, available: ALL }],
+      ["no watermark", { request: { prompt: "x" }, available: ALL, intent: { noWatermark: true } }],
+    ];
+    for (const [label, input] of openAiOnly) {
+      expect(picked(route(input)).model.provider, label).toBe("openai");
+    }
+  });
+
+  test("a stated quality is an OpenAI setting: it narrows, or refuses a Gemini pin", () => {
+    expect(
+      picked(route({ request: { prompt: "x", quality: "max" }, available: ALL })).model.id,
+    ).toBe(SUNBURST);
+    const pinned = route({
+      request: { prompt: "x", quality: "high" },
+      available: ALL,
+      pinnedModel: NB3,
+    });
+    expect(pinned.kind).toBe("impossible");
+    expect((pinned as { reason: string }).reason).toContain(`${NB3} does not`);
+    expect((pinned as { reason: string }).reason).toContain(SUNBURST);
+    const geminiOnly = route({ request: { prompt: "x", quality: "low" }, available: GEMINI_ONLY });
+    expect(geminiOnly.kind).toBe("impossible");
+    expect((geminiOnly as { reason: string }).reason).toContain("OPENAI_API_KEY");
+  });
+
+  test("512px never reaches it: routed elsewhere, refused when pinned", () => {
+    expect(
+      picked(route({ request: { prompt: "x", resolution: "512px" }, available: ALL })).model.id,
+    ).not.toBe(NB3);
+    expect(
+      picked(route({ request: { prompt: "x", resolution: "512px" }, available: GEMINI_ONLY })).model
+        .id,
+    ).toBe("gemini-3.1-flash-image");
+    const pinned = route({
+      request: { prompt: "x", resolution: "512px" },
+      available: ALL,
+      pinnedModel: NB3,
+    });
+    expect(pinned.kind).toBe("impossible");
+    expect((pinned as { reason: string }).reason).toMatch(
+      new RegExp(`${NB3} does not offer 512px; .*gemini-3\\.1-flash-image`),
+    );
+  });
+
+  test("1K, 2K and 4K stay on it", () => {
+    for (const resolution of ["1K", "2K", "4K"] as const) {
+      expect(picked(route({ request: { prompt: "x", resolution }, available: ALL })).model.id).toBe(
+        NB3,
+      );
+    }
   });
 });

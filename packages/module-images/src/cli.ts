@@ -28,6 +28,7 @@ import {
   providerCredential,
   relayedKey,
 } from "@schlessera/brain-common/internal/provider-relay";
+import { estimateGeminiCost } from "./providers/gemini.js";
 import {
   estimateOpenAiOutputCost,
   openAiRequestQuality,
@@ -78,8 +79,8 @@ Output:
                           draft that should not become part of the brain. Never committed;
                           pruned after 7 days or past 1 GB.
   --format png|jpeg|webp|gif|svg
-                          Default: whatever the chosen model returns
-                          (every Gemini image model serves JPEG only). gif is an
+                          Default: png on Nano Banana 3 and OpenAI; the other
+                          Gemini models serve JPEG only. gif is an
                           animated GIF from GPT Image 2.6 only; it needs GIF preview
                           access on the OpenAI organization, takes no --mask or
                           --transparent, and a dry run cannot price it.
@@ -95,11 +96,12 @@ Animation (--format gif only):
 Shape (--aspect and --resolution work on every model):
   --aspect <W:H>          1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 on Gemini;
                           any ratio on OpenAI, where it becomes exact pixels
-  --resolution <r>        512px | 1K | 2K | 4K
+  --resolution <r>        512px | 1K | 2K | 4K (no 512px on Nano Banana 3)
   --size <WxH>            Exact pixels — OpenAI only (16px grid, max edge 3840,
                           0.65-8.3MP). Requesting one routes away from Gemini.
   --quality <q>           low | medium | high | xhigh | max | auto (OpenAI; sent as given).
-                          Default: max, the highest and most expensive tier
+                          Stating one routes to OpenAI. Default on OpenAI: max, the
+                          highest and most expensive tier
   --complexity <c>        low | medium | high — how much GPT Image 2.6 plans before it
                           renders (no separate fee). Default on 2.6: high. Refused on
                           any other model
@@ -122,11 +124,11 @@ Routing:
   --draft                     A quick throwaway illustration (gemini-3.1-flash-lite-image)
   --dry-run                   Decide and price it, write nothing
 
-Routing is by capability: a mask, a markup layer, a transparent background or
-an exact pixel size forces OpenAI; heavy reference counts and character consistency favour
-Gemini. Otherwise the default is gpt-image-2.6-sunburst when OpenAI is
-available; gpt-image-2.6-flare and the 2.5 pair are chosen by --model or
-preferredModels.
+Routing is by capability. The default is gemini-nano-banana-3 for everything
+it can serve. A mask, a markup layer, a transparent background, GIF, WebP, an
+exact pixel size, --quality, --complexity or --no-watermark goes to OpenAI,
+led by gpt-image-2.6-sunburst; gpt-image-2.6-flare and the 2.5 pair are chosen
+by --model or preferredModels.
 
 --json envelope: { output, provider, model, costUsd, costIsEstimate, bytes, reason }`;
 
@@ -448,7 +450,7 @@ export const imageCommand: CommandModule<ImagesConfig> = {
                 openAiRequestQuality(request),
                 openAiRequestSize(request, model.id),
               ) ?? null)
-            : model.approxCostUsd1K;
+            : (estimateGeminiCost(model.id, request.resolution) ?? model.approxCostUsd1K);
       const payload = {
         status: "dry-run",
         output: report(outAbs),

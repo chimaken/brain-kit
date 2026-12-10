@@ -111,7 +111,7 @@ export const TRACKS: Record<string, { epics: number[]; also: number[]; repo: str
   ],
   Modules: [
     {
-      epics: [32, 524, 731, 732, 733, 1100, 2079, 3017, 3018, 3781],
+      epics: [32, 524, 731, 732, 733, 1100, 2079, 3017, 3018, 3781, 5778],
       also: [59, 60, 1393],
       repo: "schlessera/brain-kit",
     },

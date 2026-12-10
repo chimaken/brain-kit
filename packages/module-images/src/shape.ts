@@ -11,6 +11,8 @@
  * provider gets it in its own terms.
  */
 
+import type { ImageResolution } from "./types.js";
+
 /** The ten ratios Gemini accepts. Anything else is a hard API rejection. */
 export const GEMINI_ASPECTS = [
   "1:1",
@@ -25,7 +27,7 @@ export const GEMINI_ASPECTS = [
   "21:9",
 ] as const;
 
-export type Resolution = "512px" | "1K" | "2K" | "4K";
+export type Resolution = ImageResolution;
 
 /** Target pixel counts for each bucket, used to turn a ratio into exact pixels. */
 const BUCKET_PIXELS: Record<Resolution, number> = {

@@ -31,28 +31,33 @@ serve at all:
 | Masked inpainting | OpenAI | Google's image API has no mask concept |
 | Markup-guided edit (`--markup`) | OpenAI GPT Image 2.6 or 2.5 | Only these models take an annotation layer; Gemini has none |
 | Transparent background | OpenAI, on the selected model | Every GPT Image 2.6 and 2.5 model returns real alpha on png or webp; Gemini documents none |
-| PNG or WebP | OpenAI | Every Gemini image model serves JPEG only |
+| WebP | OpenAI | Nano Banana 3 serves PNG or JPEG; the other Gemini models JPEG only |
+| A stated `--quality` | OpenAI | Only the GPT Image models have quality tiers |
 | Exact custom pixels | OpenAI | Gemini has fixed ratios; the 2.6 and 2.5 models take any size on a 16px grid up to 3840px, 3:1 and 8.3MP |
 | `--complexity` | OpenAI GPT Image 2.6 | Only the 2.6 models take it; it is refused anywhere else |
 | Animated GIF (`--format gif`) | OpenAI GPT Image 2.6 | Only the 2.6 models return GIF; it is refused anywhere else |
 | Static SVG (`--format svg`) | OpenAI GPT Image 2.6 | Only the 2.6 models author SVG, on new images only |
 | Character consistency | Gemini | Narrows to models that claim it; no benchmark picks a winner |
-| >6 reference images | Gemini | 10 (Flash) / 14 (Lite) vs OpenAI's practical 8 |
+| >6 reference images | Gemini | 14 (Nano Banana 3, Lite) / 10 (Flash) vs OpenAI's practical 8 |
 | Watermark-free | OpenAI | Gemini always applies SynthID |
 
-The policy is two named cases — everything, transparency included, to
-`gpt-image-2.6-sunburst`, and throwaway work to `gemini-3.1-flash-lite-image`
-via `--draft` — and everything else as fallback. `gpt-image-2.6-flare`,
+The policy is three named cases — everything Nano Banana 3
+(`gemini-nano-banana-3`) can serve to it, text-heavy images included; everything
+it cannot, transparency included, to `gpt-image-2.6-sunburst`; and throwaway
+work to `gemini-3.1-flash-lite-image` via `--draft` — and everything else as
+fallback. Nano Banana 3 writes PNG unless `--format jpeg` asks otherwise, and
+has no `512px` bucket. `gpt-image-2.6-flare`,
 `gpt-image-2.5-sunburst` and `gpt-image-2.5-flare` are supported and chosen by
 name (`--model` or `preferredModels`); an explicit choice stays put,
-transparency included. The OpenAI default is a maintainer
-decision, not a benchmark result: `src/evidence.ts` carries the Gemini fallback
+transparency included. Both defaults are maintainer
+decisions, not benchmark results: `src/evidence.ts` carries the Gemini fallback
 ordering, its sources and date, and the claims that did not survive checking,
 all measured on models this module no longer uses for OpenAI. Set
 `preferredModels` in the module config to override it.
 
 `--quality` takes `low | medium | high | xhigh | max | auto` and is sent as
-given. Without it, every OpenAI request sends `max`, the highest and most
+given. It is an OpenAI setting, so stating one routes to OpenAI and a Gemini pin
+with it is refused. Without it, every OpenAI request sends `max`, the highest and most
 expensive tier. `--complexity low | medium | high` sets how much a GPT Image
 2.6 model plans before it renders. It has no separate fee, and without it the
 2.6 models are sent `high`. The 2.5 models and Gemini do not take it, so naming
@@ -124,7 +129,7 @@ the cap is cancelled as it arrives and fails with `response body exceeds
 ## Shape
 
 `--aspect` and `--resolution` work on every model. Gemini takes ten fixed
-ratios and 512px/1K/2K/4K directly; OpenAI has no aspect parameter, so a ratio
+ratios and 512px/1K/2K/4K directly (Nano Banana 3 has no 512px); OpenAI has no aspect parameter, so a ratio
 is converted to exact pixels on its 16-pixel grid inside the 0.65-8.3MP band.
 `--size WxH` is OpenAI-only and routes accordingly.
 

@@ -209,6 +209,24 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = capable;
   }
 
+  // A quality tier is an OpenAI parameter. Gemini has none, so a stated one
+  // narrows to the models that take it rather than being dropped (#5779).
+  if (req.quality) {
+    const capable = byCapability(pool, (m) => m.qualityControl);
+    if (capable.length === 0) {
+      const named = available.filter((m) => m.qualityControl).map((m) => m.id);
+      return {
+        kind: "impossible",
+        reason:
+          `--quality is an OpenAI GPT Image setting, and no model in this request takes it` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Use ` +
+          `${named.length ? named.join(" or ") : "gpt-image-2.6-sunburst or gpt-image-2.6-flare (set OPENAI_API_KEY)"}, ` +
+          `or drop --quality.`,
+      };
+    }
+    pool = capable;
+  }
+
   // GPT Image 2.6 GIF output has no masks, and transparency is documented
   // for png and webp only (#3783): refuse rather than let the API decide.
   if (req.format === "gif" && req.mask) {
@@ -285,9 +303,10 @@ export function route(input: RoutingInput): RoutingDecision {
       return {
         kind: "impossible",
         reason:
-          `No available model returns ${req.format.toUpperCase()}. Every Gemini image model ` +
-          `serves JPEG only; OpenAI covers png, jpeg and webp. Ask for JPEG, or set ` +
-          `OPENAI_API_KEY.`,
+          `No model in this request returns ${req.format.toUpperCase()}` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Nano Banana 3 ` +
+          `serves png and jpeg, the other Gemini models jpeg only; OpenAI covers png, jpeg ` +
+          `and webp. Ask for another format, or set OPENAI_API_KEY.`,
       };
     }
     pool = supported;
@@ -359,6 +378,22 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = flexible;
   }
 
+  if (req.resolution) {
+    // Each model takes its own buckets: Nano Banana 3 has no 512px (#5779).
+    const resolution = req.resolution;
+    const offered = byCapability(pool, (m) => m.resolutions.includes(resolution));
+    if (offered.length === 0) {
+      const named = available.filter((m) => m.resolutions.includes(resolution)).map((m) => m.id);
+      return {
+        kind: "impossible",
+        reason:
+          `${input.pinnedModel ? `${input.pinnedModel} does not offer` : "No model in this request offers"} ` +
+          `${resolution}${named.length ? `; ${named.join(", ")} ${named.length === 1 ? "does" : "do"}` : ""}.`,
+      };
+    }
+    pool = offered;
+  }
+
   if (req.resolution && req.resolution !== "512px") {
     const needed = req.resolution === "4K" ? 3840 : req.resolution === "2K" ? 2048 : 1024;
     const fits = byCapability(pool, (m) => m.maxEdgePx >= needed);
@@ -400,8 +435,9 @@ export function route(input: RoutingInput): RoutingDecision {
 
   // `textInImage` used to route to Gemini, reasoning from vendor documentation.
   // That was backwards: arena.ai's dedicated text-rendering board put
-  // gpt-image-2 ~130 Elo clear, its widest margin of any category. There is
-  // nothing to special-case — the default order already leads with OpenAI.
+  // gpt-image-2 ~130 Elo clear, its widest margin of any category. It is not
+  // special-cased either way: the maintainer chose Nano Banana 3 as the default
+  // for text-heavy images too (2026-12-10, #5779), so the default order decides.
 
   // A mask or a transparent background narrows the pool; it does not choose
   // within it. The preference order does, so an explicit Flare preference
@@ -486,8 +522,8 @@ export function route(input: RoutingInput): RoutingDecision {
 
   const measured = byPreference(
     DEFAULT_PREFERENCE,
-    "no OpenAI model available — highest-ranked available model in the public preference " +
-      "arenas (as of 2026-08-17; override with `preferredModels`)",
+    "neither Nano Banana 3 nor an OpenAI model fits — highest-ranked available model in the " +
+      "public preference arenas (as of 2026-08-17; override with `preferredModels`)",
   );
   if (measured) return measured;
 
