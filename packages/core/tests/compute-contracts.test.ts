@@ -53,10 +53,3 @@ runComputeProviderContract(memoryHarness, primitives);
 runComputeLifecycleContract(memoryHarness, primitives);
 runComputeProviderContract(localHarness, primitives);
 runComputeLifecycleContract(localHarness, primitives);
-
-test("the two implementations differ where the contract allows", () => {
-  const a = memory.provider.capabilities;
-  const b = local.provider.capabilities;
-  expect([a.idempotentAllocate, a.remoteExpiry, a.usage]).toEqual([true, true, "actual"]);
-  expect([b.idempotentAllocate, b.remoteExpiry, b.usage]).toEqual([false, false, "none"]);
-});

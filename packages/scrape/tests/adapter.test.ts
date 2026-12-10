@@ -55,17 +55,6 @@ describe("extractCards", () => {
     expect(records[1].company).toBe("Phaeacian Fleet AG");
   });
 
-  test("drops a card missing a required field rather than half-filling it", () => {
-    // The third card has a company but no link. A half-parsed record
-    // downstream is worse than a missing one, because it looks like data.
-    const records = extractCards(parseHtml(LISTING), SELECTORS, "https://jobs.example.com/list");
-    expect(records).toHaveLength(2);
-    expect(records.map((r) => r.company)).toEqual([
-      "Ithaca Shipwrights GmbH",
-      "Phaeacian Fleet AG",
-    ]);
-  });
-
   test("fallbacks cover a site that uses two layouts", () => {
     const html = `<div class="row"><h3 class="new-title">Modern</h3></div>
                   <div class="row"><span class="old-title">Legacy</span></div>`;

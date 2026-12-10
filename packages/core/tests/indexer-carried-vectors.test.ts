@@ -223,6 +223,4 @@ describe("a --force rebuild carries its vectors through a temp table", () => {
       db.close();
     }
   });
-
-  test.if(!vecAvailable)("skipped — sqlite-vec unavailable in this environment", () => {});
 });

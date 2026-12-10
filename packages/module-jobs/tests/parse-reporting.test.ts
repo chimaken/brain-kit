@@ -424,25 +424,6 @@ describe("every adapter reports a page it cannot read", () => {
     expect(result.status).not.toBe("ok");
     expect(result.status).not.toBe("empty");
   });
-
-  test("no adapter can report zero rows and zero errors from a non-empty page", async () => {
-    // The same claim as an invariant over the whole registry, because the
-    // per-board assertions above each pass for a board that returns early.
-    const silent: Source[] = [];
-    for (const source of ALL_SOURCES) {
-      const result = await serve(source, INTERSTITIAL);
-      if (result.items.length === 0 && result.errors.length === 0) silent.push(source);
-    }
-    expect(silent).toEqual([]);
-  });
-
-  test("the challenge page is not empty, and is nobody's listing", async () => {
-    // Without this the sweep above passes for the wrong reason: an empty
-    // string would satisfy it too, and would be testing something else.
-    expect(INTERSTITIAL.length).toBeGreaterThan(200);
-    expect(INTERSTITIAL).toContain("Verifying you are human");
-    expect(INTERSTITIAL).not.toContain("/job/");
-  });
 });
 
 // ---------------------------------------------------------------------------

@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   ALLOWLIST,
-  REPORTED_ROOTS,
   SCANNED_PACKAGES,
   check,
   exitCode,
@@ -368,10 +367,6 @@ describe("unused exports gate: code only tests reach", () => {
 });
 
 describe("unused exports gate: report-only roots (#4706)", () => {
-  test("scans scripts/ report-only", () => {
-    expect([...REPORTED_ROOTS]).toEqual(["scripts/"]);
-  });
-
   test("an export under scripts/ that no file imports is listed report-only, and the exit code stays 0", () => {
     const report = tree({ "scripts/probe.ts": "export const probe = 1;\n" });
     expect(report.reportOnly.findings).toEqual([

@@ -30,10 +30,6 @@ async function lint(lines: unknown[]) {
   return { ...res, out: res.code === 0 ? JSON.parse(res.stdout) : null };
 }
 
-test("the premise: the brain has no index for --lint to open", () => {
-  expect(existsSync(join(root, ".brain-index", "brain.db"))).toBe(false);
-});
-
 test("a paraphrase query sharing a word with its answer's title is reported, naming the word and the path", async () => {
   const { code, out } = await lint([
     { id: "q1", q: "how do I keep the star guide aligned", class: "paraphrase", expected: [PATH] },

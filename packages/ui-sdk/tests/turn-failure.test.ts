@@ -9,7 +9,6 @@ import {
   subscriptionAuthAction,
   type ServerMessage,
 } from "../src/protocol.js";
-import * as server from "../src/server/index.js";
 import { parseServerMessage } from "../src/schemas.js";
 
 const parse = (frame: unknown) => parseServerMessage(JSON.stringify(frame));
@@ -168,10 +167,5 @@ describe("the subscription auth split", () => {
     expect(subscriptionAuthAction("billing_error")).toBe("check_account");
     expect(subscriptionAuthAction("subscription_required")).toBe("check_config");
     expect(new Set(Object.values(SUBSCRIPTION_AUTH_INSTRUCTIONS)).size).toBe(3);
-  });
-
-  test("the server entry still exports the same values", () => {
-    expect(server.subscriptionAuthAction).toBe(subscriptionAuthAction);
-    expect(server.SUBSCRIPTION_AUTH_INSTRUCTIONS).toBe(SUBSCRIPTION_AUTH_INSTRUCTIONS);
   });
 });

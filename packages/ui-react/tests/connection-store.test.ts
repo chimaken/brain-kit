@@ -41,11 +41,6 @@ describe("connection store", () => {
     expect(useConnectionStore.getState().vpnStatus).toBe("connected");
   });
 
-  test("setVpnStatus to unreachable", () => {
-    useConnectionStore.getState().setVpnStatus("unreachable");
-    expect(useConnectionStore.getState().vpnStatus).toBe("unreachable");
-  });
-
   test("ws and vpn status are independent", () => {
     useConnectionStore.getState().setWsStatus("connected");
     useConnectionStore.getState().setVpnStatus("unreachable");

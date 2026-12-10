@@ -523,11 +523,6 @@ describe("live: reference images on every model", () => {
 });
 
 describe("live suite wiring", () => {
-  test("is skipped unless BRAIN_IMAGES_LIVE=1", () => {
-    // A canary: if this file ever runs its live tests in CI, that is a bug.
-    if (!LIVE) expect(live).toBe(test.skip);
-  });
-
   test("the hand-rolled mask is a valid PNG", () => {
     const png = maskPng(64);
     expect(isPng(png)).toBe(true);

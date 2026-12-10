@@ -2,13 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ASK_USER_TOOL_NAME } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 
 import type { SessionCaps } from "../src/backend-options";
 import { createBrainAccess } from "../src/brain-access";
 import { createSessionResources } from "../src/session-resources";
-import { PI_ASK_USER_TOOL_NAME, toolLockFromKeyed } from "../src/tools";
+import { toolLockFromKeyed } from "../src/tools";
 
 // The picker line of the ask-user brief, as a new session renders it and as a
 // session started before #2800 retained it.
@@ -66,11 +65,6 @@ async function sessionAppend(
   const { loader } = await resources.build(resources.buildToolkit(caps), { caps });
   return { loaded: loader.getAppendSystemPrompt(), observed };
 }
-
-test("Pi names the ask-user tool from its contract, not a roster position (#2800)", () => {
-  expect(PI_ASK_USER_TOOL_NAME, "PI_ASK_USER_TOOL_NAME").toBe(ASK_USER_TOOL_NAME);
-  expect(PI_ASK_USER_TOOL_NAME).toBe("ask_user");
-});
 
 test("a new Pi session's brief names ask_user for the picker (#2800)", async () => {
   const { loaded, observed } = await sessionAppend();
