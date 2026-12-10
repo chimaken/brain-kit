@@ -139,7 +139,3 @@ export function nearestPresetSize(aspect: string, presets = OPENAI_PRESET_SIZES)
   }
   return best;
 }
-
-export function isGeminiAspect(aspect: string): boolean {
-  return (GEMINI_ASPECTS as readonly string[]).includes(aspect.trim());
-}
