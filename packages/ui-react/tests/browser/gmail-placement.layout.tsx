@@ -155,7 +155,7 @@ for (const width of [320, 1280])
       );
 
       const rows = () => [
-        ...host!.querySelectorAll<HTMLElement>("[data-tool-call] > div > button"),
+        ...host!.querySelectorAll<HTMLElement>("[data-tool-call] > div > div > button"),
       ];
       expect(rows().map((r) => r.textContent)).toEqual([
         "Gmail search“from:calypso raft”read · content view",
