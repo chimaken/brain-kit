@@ -1,6 +1,6 @@
 import { clientSafetyReadSchema, clientSafetySubscribeSchema, clientSafetyUnsubscribeSchema, serverSafetyHistorySchema, serverSafetyUpdateSchema, serverSafetyUnavailableSchema, safetyCapabilitiesSchema } from "./safety.js";
 import { POLICY_CHANGE_REVIEW_SCHEMA } from "./tool-contracts/policy.js";
-import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWERED_SCHEMA } from "./tool-contracts/google.js";
+import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_PERMISSION_INPUT_SCHEMA, GOOGLE_READ_ANSWERED_SCHEMA } from "./tool-contracts/google.js";
 import type { HygieneAction, HygieneDiff, HygieneEffect, HygieneMediaMatches, HygieneMediaPlan, HygieneMediaProbe, HygieneMediaReceipt, HygieneMediaRefusal, HygieneReviewCommand, HygieneReviewMediaUndoCommand, HygieneReviewRequest, HygienePreviewRequest, HygieneReviewState, HygieneReviewRead, HygieneWorktreeDetailsRead } from "./protocol.js";
 import { attachmentFileSchema, sharedFileMetaSchema } from "./track-schemas.js";
 // ============================================================
@@ -1475,15 +1475,16 @@ export const serverToolApprovalRequestSchema = z.looseObject({
   origin: z.string().max(512).optional().catch(undefined),
   network: networkApprovalOfferSchema.optional().catch(undefined),
   ...sessionScoped,
-}).refine(value => value.kind !== "google" || (GOOGLE_READ_APPROVAL_SCHEMA.safeParse(value.input).success !== GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(value.input).success),
+}).refine(value => value.kind !== "google" || (GOOGLE_PERMISSION_INPUT_SCHEMA.safeParse(value.input).success !== GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(value.input).success),
   "Invalid Google approval payload") satisfies z.ZodType<ServerToolApprovalRequest>;
 
 /**
  * The part of a `google` approval request a client keeps when its `input`
- * parses as neither the read nor the mail schema (#5478). The request's own
- * fields keep their frame bounds; every other field is ignored. An input that
- * parses as either shape is never kept: such a frame is readable, or broken
- * in a way a refusal-only card must not paper over.
+ * parses as none of the read, training warning (#5127) or mail schemas
+ * (#5478). The request's own fields keep their frame bounds; every other
+ * field is ignored. An input that parses as any of those shapes is never
+ * kept: such a frame is readable, or broken in a way a refusal-only card must
+ * not paper over.
  */
 const unreadableGoogleApprovalSchema = z.looseObject({
   type: z.literal("tool_approval_request"),
@@ -1493,7 +1494,7 @@ const unreadableGoogleApprovalSchema = z.looseObject({
   input: z.record(z.string(), z.unknown()),
   revision: z.string().max(MAX_ID_CHARS).optional().catch(undefined),
   ...sessionScoped,
-}).refine(value => !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(value.input).success && !GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(value.input).success);
+}).refine(value => !GOOGLE_PERMISSION_INPUT_SCHEMA.safeParse(value.input).success && !GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(value.input).success);
 
 export const serverGoogleReadAnsweredSchema = z.looseObject({
   type: z.literal("google_read_answered"), answer: GOOGLE_READ_ANSWERED_SCHEMA, ...sessionScoped,
@@ -2442,7 +2443,7 @@ function decodeServerFrame(raw: string | ArrayBufferView | ArrayBuffer): ParseFr
 
 /**
  * What a client keeps of a frame `parseServerMessage` refused because it is a
- * `google` approval request whose `input` parses as neither shape (#5478), or
+ * `google` approval request whose `input` parses as no Google card shape (#5478), or
  * `null` for any other frame. Never throws. Only `BrainUiClient` calls it, and
  * only after `parseServerMessage` refused the same frame.
  */

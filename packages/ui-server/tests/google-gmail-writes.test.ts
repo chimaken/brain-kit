@@ -12,7 +12,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { GOOGLE_GENERATION_FILE, GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
 import { openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
@@ -38,6 +38,7 @@ import { GOOGLE_SAFETY, googleModifyPrepared, googlePolicy } from "./helpers/goo
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { ACCOUNT, BOW, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.js";
 import { accountCall } from "../../common/src/google/mcp/concurrency.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); });
@@ -60,6 +61,8 @@ interface FixtureOptions {
   factories?: (base: GoogleWriteFactories) => GoogleWriteFactories;
   /** Whether host start has made Google writes ready; always, unless a test runs it. */
   ready?: () => boolean;
+  /** Wraps the host's Google state procedures. */
+  state?: (base: ReturnType<typeof createGoogleStateWrites>) => ReturnType<typeof createGoogleStateWrites>;
 }
 /** The reads Google asks approval for in the `approvals` fixture. */
 const APPROVED_READS = new Set(["get_message", "get_thread", "get_draft"]);
@@ -89,9 +92,22 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   };
   const fake = fakeMcp({ respond, onCall: name => options.onCall?.(name) });
   cleanup.push(() => { void fake.stop(); });
+  // Every request the host makes, in order, as `<method> <tool>`; and the tools whose response is lost after Google answered (#4657).
+  const fetched: string[] = [], dropped = new Set<string>();
+  const fetchMcp: typeof fake.fetch = async (url, init) => {
+    const headers = new Headers(init.headers);
+    const tool = headers.get("mcp-name") ?? headers.get("mcp-method") ?? "";
+    fetched.push(`${init.method ?? "GET"} ${tool}`);
+    const response = await fake.fetch(url, init);
+    if (!dropped.has(tool)) return response;
+    // Google ran the request and answered; the connection resets before the host reads a byte of it.
+    await response.body?.cancel();
+    throw new TypeError("The connection was reset");
+  };
   const base = googlePolicy(mode);
   const limited: GooglePolicy = { ...base, limits: { ...base.limits, ...options.limits } };
-  const state = createGoogleStateWrites(db), policy: GooglePolicy = options.policy ? options.policy(limited) : limited;
+  const procedures = createGoogleStateWrites(db), state = options.state ? options.state(procedures) : procedures;
+  const policy: GooglePolicy = options.policy ? options.policy(limited) : limited;
   const cards: PermissionRequest[] = [];
   // A read card takes Google's choice; a write card takes the plain allow.
   let answer: (card: PermissionRequest) => Promise<PermissionDecision> = async card =>
@@ -122,7 +138,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   let identified = true;
   const store = createGoogleReadGrants(db);
   const production = createGmailWriteFactories({ db, brainId: "brain", ...(options.noLedger ? {} : { ledger: () => ledger }) });
-  const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
+  const host = createGoogleToolsHost({ training: TRAINING_CONFIRMED, fetch: fetchMcp, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
     credential: { status: async () => structuredClone(status),
       accessToken: async (_signal, _account, issued) => {
         onToken();
@@ -140,7 +156,8 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   /** Read cards and write cards, in the order shown. */
   const readCards = () => cards.filter(card => (card.input as { request?: string }).request === "read");
   const writeCards = () => cards.filter(card => (card.input as { request?: string }).request !== "read");
-  return { db, fake, mailbox, host, cards, readCards, writeCards, answered, writes, audits, ledger, status, answer: (next: typeof answer) => { answer = next; },
+  return { db, fake, mailbox, host, cards, readCards, writeCards, answered, writes, audits, ledger, status, fetched, ledgerPath: join(root, "approvals.db"),
+    dropResponse: (tool: string) => { dropped.add(tool); }, answer: (next: typeof answer) => { answer = next; },
     end: () => { current = false; }, abort: () => controller.abort(), beforeToken: (next: () => void) => { onToken = next; }, route: (next: GoogleRoutingVerdict) => { routingNow = next; },
     routing: (next: typeof routing) => { routing = next; }, posture: (next: string) => { posture = next as GoogleToolsTurn["posture"]; },
     livePolicy: (next: GooglePolicy) => { livePolicy = next; }, store, resolve: (next: typeof resolveAccount) => { resolveAccount = next; },
@@ -242,7 +259,7 @@ test("host start settles an expired orphaned modify unknown and keeps it past it
   const settled: number[] = [], log: string[] = [];
   const startup = await initializeGoogleWrites({ ...state, settleInterruptedInversesAtHostStart: async () => {
     const count = await state.settleInterruptedInversesAtHostStart();
-    settled.push(count);
+    settled.push(count.settled);
     return count;
   } }, message => { log.push(message); });
   cleanup.unshift(() => startup.close());
@@ -285,6 +302,37 @@ test("host start settles a draft save a stopped host left unknown, keeping the i
     expect([rows[0]!.snapshot === null, rows[0]!.snapshot], `HOST_DRAFT_ORPHAN_SNAPSHOT_KEPT ${name}`).toEqual([name === "create", recorded]);
     expect(log, `HOST_DRAFT_SETTLEMENT_LOGGED ${name}`).toEqual(["Google writes: host start settled 1 interrupted Gmail write as unknown."]);
   }
+});
+
+test("host start settles an orphan with an unreadable record unknown as stored and names it, settles the others, and Google writes become ready (#5592)", async () => {
+  let startup: Awaited<ReturnType<typeof initializeGoogleWrites>> | undefined;
+  const f = fixture("allow", { ready: () => startup?.ready() ?? false });
+  const now = Date.now();
+  const orphan = (inverseId: string, json: string) => f.db.query(`INSERT INTO google_inverses (session_id,inverse_id,call_id,turn_id,principal_id,brain_id,
+    account_identity,operation,decision_event_id,state,inverse_json,precondition_json,snapshot,created_at,expires_at)
+    VALUES ('ithaca',?,?,'turn-ithaca','odysseus','brain',?,'gmail.modify',1,'prepared',?,'{}',NULL,?,?)`).run(inverseId, `call-${inverseId}`, ACCOUNT, json, now, now + 60_000);
+  // A modify a stopped host left after its first call, one whose record is not JSON (only a bypassed check stores that), and one not a modify's shape.
+  const corrupt = '{"kind":"gmail.modify","changes":[', misshapen = JSON.stringify({ kind: "gmail.modify", changes: HALL });
+  orphan("interrupted", JSON.stringify({ kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], changed_message_ids: [HALL] }));
+  f.db.exec("PRAGMA ignore_check_constraints=ON");
+  orphan("corrupt", corrupt);
+  f.db.exec("PRAGMA ignore_check_constraints=OFF");
+  orphan("misshapen", misshapen);
+  const log: string[] = [];
+  startup = await initializeGoogleWrites(createGoogleStateWrites(f.db), message => { log.push(message); });
+  cleanup.unshift(() => startup!.close());
+  expect(startup.ready(), "HOST_UNREADABLE_ORPHAN_READY").toBe(true);
+  // The unreadable ones are unknown with their records byte for byte; the other is settled as any interrupted modify.
+  expect(f.db.query("SELECT inverse_id,state,inverse_json FROM google_inverses ORDER BY inverse_id").all(), "HOST_UNREADABLE_ORPHAN_KEPT_AS_STORED").toEqual([
+    { inverse_id: "corrupt", state: "unknown", inverse_json: corrupt },
+    { inverse_id: "interrupted", state: "unknown", inverse_json: JSON.stringify({ kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [LOOM] }) },
+    { inverse_id: "misshapen", state: "unknown", inverse_json: misshapen }]);
+  // The count keeps every write it settled; each unreadable one is named once.
+  const named = (id: string) => `Google writes: interrupted Gmail write ${id} has an unreadable record; it was settled unknown with its record kept as stored.`;
+  expect([log[0], log.slice(1).sort()], "HOST_UNREADABLE_ORPHAN_LOGGED")
+    .toEqual(["Google writes: host start settled 3 interrupted Gmail writes as unknown.", [named("corrupt"), named("misshapen")]]);
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [BOW], remove_label_ids: ["INBOX"] } }), "HOST_UNREADABLE_ORPHAN_WRITES")
+    .toMatchObject({ ok: true });
 });
 
 test("host start's settlement never touches a write of this process: a write while a retried settlement runs refuses before any state (#5520)", async () => {
@@ -332,6 +380,20 @@ test("host modify whose record of a changed message fails stops before its next 
   expect(f.writes().map(request => request.params.arguments?.messageId), "HOST_UNRECORDED_CHANGE_NO_NEXT_CALL").toEqual([HALL, LOOM]);
   expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_UNRECORDED_CHANGE_KEEPS_EARNED")
     .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [] }]]);
+});
+
+test("host modify whose last message's record and then its confirmation fail keeps every message Google changed in its unknown record (#5592)", async () => {
+  const f = fixture("allow");
+  // The record of the last changed message fails, so its call still counts as the write's success; then its confirmation fails.
+  f.db.exec(`CREATE TRIGGER google_last_record_failure BEFORE UPDATE ON google_inverses
+    WHEN NEW.state='prepared' AND json_array_length(NEW.inverse_json,'$.changed_message_ids')=2 BEGIN SELECT RAISE(ABORT,'record failed'); END`);
+  f.db.exec(`CREATE TRIGGER google_confirm_failure BEFORE UPDATE ON google_inverses WHEN NEW.state='confirmed' BEGIN SELECT RAISE(ABORT,'confirm failed'); END`);
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } });
+  expect([result, f.writes().map(request => request.params.arguments?.messageId)], "HOST_LAST_UNRECORDED_ANSWER").toEqual([{ ok: false, tool: "brain_google_gmail_modify",
+    error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept. Do not repeat it." } }, [HALL, LOOM]]);
+  // Google confirmed both: the record keeps the undo of both, and no message is unknown.
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_LAST_UNRECORDED_KEEPS_EVERY_CHANGE")
+    .toEqual([["unknown", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [] }]]);
 });
 
 test("host draft update escalates unless brain-kit created the draft and it is unchanged since brain-kit last wrote it", async () => {
@@ -486,6 +548,33 @@ test("host write Google confirmed whose undo record fails answers recording_unav
   expect([await noop.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], add_label_ids: ["INBOX"] } }), noop.writes().length, inverses(noop.db)],
     "HOST_NOOP_UNRECORDED_CLAIMS_NOTHING").toEqual([{ ok: false, tool: "brain_google_gmail_modify",
     error: { code: "unavailable", reason: "state_unavailable", message: "Google write preparation or state failed; nothing was changed." } }, 0, []]);
+});
+
+test("host write whose confirmation committed before its reply was lost answers its success with its record kept; a row it cannot read back takes the fallback (#5592)", async () => {
+  for (const name of ["modify", "draft create"] as const) {
+    for (const readBack of ["read", "unreadable"] as const) {
+      // The confirmation commits, and its reply is lost.
+      const f = fixture("allow", { state: base => ({ ...base,
+        confirmInverse: async (...args: Parameters<typeof base.confirmInverse>) => { await base.confirmInverse(...args); throw new Error("confirmation reply lost"); },
+        ...(readBack === "unreadable" ? { inverseState: async () => { throw new Error("read-back failed"); } } : {}) }) });
+      const result = await f.call(name === "modify" ? { tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } }
+        : { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } });
+      const id = [...f.mailbox.drafts.keys()][0];
+      const draft = id ? await gmailDraftFingerprint(f.mailbox.drafts.get(id)!) : undefined;
+      if (readBack === "read") {
+        const answered: unknown = "result" in result ? result.result : null;
+        expect([result.ok, valid(result), answered], `HOST_LOST_REPLY_SUCCESS ${name}`).toEqual([true, true, name === "modify"
+          ? { message_ids: [HALL], add_label_ids: [], remove_label_ids: ["INBOX"] } : { draft_id: id, fingerprint: draft }]);
+        // The record is the confirmed one the commit made: a draft's keeps its fingerprint, so its provenance stands.
+        expect(inverses(f.db).map(row => [row.state, row.inverse]), `HOST_LOST_REPLY_RECORD_CONFIRMED ${name}`).toEqual([["confirmed", name === "modify"
+          ? { kind: "gmail.modify", changes: [undoArchive(HALL)] } : { kind: "gmail.draft.delete", created_by_brain_kit: true, result: { id, fingerprint: draft } }]]);
+      } else {
+        expect(result, `HOST_LOST_REPLY_UNREAD_FALLBACK ${name}`).toEqual({ ok: false, tool: name === "modify" ? "brain_google_gmail_modify" : "brain_google_gmail_draft",
+          error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept. Do not repeat it." },
+          ...(name === "modify" ? {} : { draft_id: id }) });
+      }
+    }
+  }
 });
 
 // ------------------------------------------------------------------ Google's confirmation: the audit names what was sent
@@ -1254,6 +1343,62 @@ test("host routing that turns away while the owner's session grant for a pre-rea
   expect([f.readCards().length, f.writeCards().length, f.writes().length], "GRANT_STORAGE_ROUTING_NO_WRITE").toEqual([1, 0, 0]);
 });
 
+// ------------------------------------------------------------------ #5576: an answer that never left never reads as answered
+
+/** The answered items the owner's screen keeps: one per id, the later frame for an id in its place. */
+const drawnItems = (answers: GoogleReadAnswered[]) => [...new Map(answers.map(answer => [answer.id, answer])).values()];
+
+for (const [what, change, reason] of TRANSPORT_CHANGES)
+  test(`host ${what} that changes while a write's own answer to Google's read approval waits for its token leaves no item that reads as answered: it is withheld, with its cause (#5576)`, async () => {
+    const f = fixture("ask", { approvals: true });
+    let changed = false;
+    // The re-preparation's first read is answered for the write and its item emitted before the request carrying that
+    // answer takes its token: the change lands in that token wait.
+    f.beforeToken(() => { if (!changed && f.answered.length === 1) { changed = true; change(f); } });
+    const result = await f.call(ARCHIVE_THREE);
+    expect(result, `WITHHELD_REFUSED ${what}`).toMatchObject({ ok: false, error: { reason } });
+    const sent = f.fake.requests.filter(request => request.params.inputResponses).map(request => request.params.arguments?.messageId);
+    // The first preparation's three answers went; the one answered for the write did not.
+    expect(sent, `WITHHELD_ANSWER_NOT_SENT ${what}`).toEqual([HALL, LOOM, SWINE]);
+    const shown = f.answered[0]!;
+    expect(shown, `WITHHELD_ITEM_SHOWN_FIRST ${what}`).toMatchObject({ tool: "get_message", answeredBy: { kind: "write" } });
+    const withheld = { ...shown, withheld: { reason } };
+    expect(drawnItems(f.answered), `WITHHELD_FRAME ${what}`).toEqual([withheld]);
+    expect(f.store.answers("ithaca"), `WITHHELD_REPLAY ${what}`).toEqual([withheld]);
+    const row = f.db.query("SELECT answer_json FROM google_read_answers WHERE id=?").get(shown.id) as { answer_json: string };
+    expect(JSON.parse(row.answer_json), `WITHHELD_ROW ${what}`).toEqual(withheld);
+    expect(f.audits[0]!.approvals!.slice(3), `WITHHELD_AUDIT ${what}`).toEqual([{ tool: "get_message", answeredBy: "write", choice: null, reason, withheld: true }]);
+    expect(GOVERNANCE_EVENT_SCHEMAS.google_call.payload.safeParse(f.audits[0]).success, `WITHHELD_AUDIT_EVENT_VALID ${what}`).toBe(true);
+    expect(f.writes(), `WITHHELD_NO_WRITE ${what}`).toEqual([]);
+  });
+
+test("host write's own answer whose request went keeps its item answered, and its audit records the answer sent (#5576)", async () => {
+  const f = fixture("ask", { approvals: true });
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "SENT_ANSWER_CALL_RUNS").toMatchObject({ ok: true });
+  expect(f.answered.length, "SENT_ANSWER_ITEMS").toBeGreaterThan(0);
+  expect(f.answered.filter(answer => answer.withheld), "SENT_ANSWER_NONE_WITHHELD").toEqual([]);
+  expect(f.store.answers("ithaca").filter(answer => answer.withheld), "SENT_ANSWER_REPLAY_NONE_WITHHELD").toEqual([]);
+  expect(f.audits[0]!.approvals!.filter(entry => entry.withheld || entry.choice === null), "SENT_ANSWER_AUDIT_ALL_SENT").toEqual([]);
+});
+
+test("host write's answer the owner chose on a pre-read's card whose request was refused before it left is not audited as sent (#5576)", async () => {
+  const f = fixture("ask", { approvals: true });
+  let changed = false;
+  // The first preparation's first read: its card is answered, and routing turns away while the answer's request waits for its token.
+  f.answer(async card => {
+    if ((card.input as { request?: string }).request === "read" && !changed) {
+      f.beforeToken(() => { if (!changed) { changed = true; f.routing(() => "recipient_restricted"); f.route("recipient_restricted"); } });
+    }
+    return (card.input as { request?: string }).request === "read" ? { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } } : { behavior: "allow" };
+  });
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "CARD_WITHHELD_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(f.fake.requests.filter(request => request.params.inputResponses), "CARD_WITHHELD_NOT_SENT").toEqual([]);
+  expect(f.audits[0]!.approvals, "CARD_WITHHELD_AUDIT").toEqual([{ tool: "get_message", answeredBy: "card", choice: null, reason: "recipient_restricted", withheld: true }]);
+  expect(f.answered, "CARD_WITHHELD_NO_ITEM").toEqual([]);
+});
+
 const CREATE_ITHACA: GoogleToolCall = { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } };
 
 for (const posture of ["interactive", "voice"] as const)
@@ -1411,3 +1556,122 @@ test("host read whose own check was still waiting when its preparation ended is 
   expect(f.fake.requests.filter(request => request.params.arguments?.messageId === LOOM), "STRAY_CHECKING_READ_NOT_SENT").toEqual([]);
 });
 
+// ------------------------------------------------------------------ #5521: a cancelled write that never left; #4657: one approved write, one request
+
+/** The engine's answer when the turn ends before a request leaves, and its form once an earlier call of the same write changed a message. */
+const CANCELLED: GoogleError = { code: "policy_denied", reason: "cancelled", message: "The turn ended before dispatch; nothing was changed. Call again in a current turn." };
+const CANCELLED_AFTER_CHANGE: GoogleError = { ...CANCELLED, message: "The turn ended before dispatch; no further changes were made. Call again in a current turn." };
+const DRAFT_CREATE: GoogleToolCall = { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } };
+
+test("host card-less draft create cancelled while it waits for its token answers policy_denied/cancelled: Google receives nothing, and its inverse is withdrawn (#5521)", async () => {
+  // The first request of a fresh host is the catalog's; the second create's first request is its own.
+  for (const when of ["first request", "own request"] as const) {
+    const f = fixture("allow");
+    if (when === "own request") expect(await f.call(DRAFT_CREATE), "CANCELLED_CREATE_EARLIER").toMatchObject({ ok: true, admission: "policy" });
+    const before = { requests: f.fake.requests.length, inverses: inverses(f.db), drafts: f.mailbox.drafts.size };
+    f.beforeToken(() => f.abort());
+    const result = await f.call(DRAFT_CREATE);
+    expect(result, `CANCELLED_CREATE_ANSWER ${when}`).toEqual({ ok: false, tool: "brain_google_gmail_draft", error: CANCELLED });
+    expect(f.fake.requests.length - before.requests, `CANCELLED_CREATE_NOTHING_RECEIVED ${when}`).toBe(0);
+    expect([inverses(f.db), f.mailbox.drafts.size], `CANCELLED_CREATE_INVERSE_WITHDRAWN ${when}`).toEqual([before.inverses, before.drafts]);
+  }
+});
+
+test("host card-less modify whose second call is cancelled while it waits for its token answers policy_denied/cancelled and lists that message unchanged (#5521)", async () => {
+  let armed = false;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels") armed = true; } });
+  f.beforeToken(() => { if (armed) f.abort(); });
+  const result = await f.call(ARCHIVE_TWO);
+  expect(result, "CANCELLED_MODIFY_ANSWER").toEqual({ ok: false, tool: "brain_google_gmail_modify", error: CANCELLED_AFTER_CHANGE,
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+  expect(valid(result), "CANCELLED_MODIFY_SCHEMA").toBe(true);
+  expect([f.writes().map(request => request.params.arguments?.messageId), f.mailbox.messages.get(SWINE)!.labelIds?.includes("INBOX")], "CANCELLED_MODIFY_SECOND_NOT_SENT")
+    .toEqual([[HALL], true]);
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "CANCELLED_MODIFY_EARNED_INVERSE").toEqual([["confirmed",
+    { kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [] }]]);
+});
+
+test("host write cancelled once its request left still answers outcome_unknown: a draft create, and a modify's second call (#5521)", async () => {
+  let f: ReturnType<typeof fixture> | undefined;
+  f = fixture("allow", { onCall: name => { if (name === "create_draft") f!.abort(); } });
+  expect(await f.call(DRAFT_CREATE), "CANCELLED_AFTER_ADMISSION_CREATE").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "cancelled" } });
+  expect([inverses(f.db).map(row => row.state), f.mailbox.drafts.size], "CANCELLED_AFTER_ADMISSION_CREATE_UNKNOWN").toEqual([["unknown"], 1]);
+  let g: ReturnType<typeof fixture> | undefined, calls = 0;
+  g = fixture("allow", { onCall: name => { if (name === "update_message_labels" && ++calls === 2) g!.abort(); } });
+  expect(await g.call(ARCHIVE_TWO), "CANCELLED_AFTER_ADMISSION_MODIFY").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "cancelled" },
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [], unknown_message_ids: [SWINE] } });
+});
+
+/** A digest's ledger row as stored, its cause included; null when there is none. */
+function digestRow(path: string, digest: string): { state: string; cause: string | null } | null {
+  if (!existsSync(path)) return null;
+  const db = new Database(path, { readonly: true });
+  try { return db.query<{ state: string; cause: string | null }, [string]>("SELECT state,cause FROM sent_digests WHERE digest=?").get(digest); }
+  finally { db.close(); }
+}
+const sendRequests = (f: ReturnType<typeof fixture>) => f.fetched.filter(entry => entry === "POST send_message").length;
+const shownDigest = (f: ReturnType<typeof fixture>) => (f.cards[0]!.input as SendCardInput).payload.message.digest;
+
+/** What can follow a send's request when its answer never says it sent (#4657). Only the first was run by Google here. */
+const SEND_AFTER_REQUEST: Array<[string, (f: ReturnType<typeof fixture>) => void, string]> = [
+  ["accepted with its response dropped", f => f.dropResponse("send_message"), "connection"],
+  ["a 5xx", f => f.mailbox.script("send_message", { status: 500 }), "transient_http"],
+  ["a stream that ends without a result", f => f.mailbox.script("send_message", { stream: ["event: message\n", 'data: {"jsonrpc":"2.0","result":'] }), "invalid_json"],
+  ["a 401", f => f.mailbox.script("send_message", { status: 401 }), "revoked"],
+  ["a 403", f => f.mailbox.script("send_message", { status: 403 }), "http_403"],
+];
+for (const [what, arrange, reason] of SEND_AFTER_REQUEST)
+  test(`host send ${what} made exactly one request and nothing after it, keeps its digest pending with an outcome-unknown cause, and refuses a second approval (#4657)`, async () => {
+    const f = fixture();
+    const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+    arrange(f);
+    expect(await f.call(sendCall(draftId)), `ONE_SEND_ANSWER ${what}`)
+      .toEqual({ ok: false, tool: "brain_google_gmail_send", error: { code: "outcome_unknown", reason, message: SEND_MAY_HAVE_GONE } });
+    expect([sendRequests(f), f.fetched.at(-1)], `ONE_SEND_ONE_REQUEST_NOTHING_AFTER ${what}`).toEqual([1, "POST send_message"]);
+    expect(digestRow(f.ledgerPath, shownDigest(f)), `ONE_SEND_PENDING_UNKNOWN_CAUSE ${what}`).toEqual({ state: "pending", cause: `outcome_unknown/${reason}` });
+    // The same input approved again: refused before any card, and Google receives no second send.
+    expect(await f.call(sendCall(draftId)), `ONE_SEND_SECOND_REFUSED ${what}`).toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "digest_pending" } });
+    expect([f.cards.length, sendRequests(f), f.mailbox.sent.length], `ONE_SEND_NEVER_TWICE ${what}`).toEqual([1, 1, what.startsWith("accepted") ? 1 : 0]);
+  });
+
+test("host send whose token refresh fails before its request reserves nothing and sends nothing; approved again, it sends once (#4657)", async () => {
+  let executions = 0, armed = false;
+  // The send's own token is the first one after its execution starts: the catalog is already known. Only the first send's fails.
+  const f = fixture("ask", { factories: base => ({ ...base, "gmail.draft.send": async (...args) => {
+    const prepared = await base["gmail.draft.send"]!(...args);
+    return { ...prepared, execute: (admit, hooks) => { armed = ++executions === 1; return prepared.execute(admit, hooks); } };
+  } }) });
+  f.beforeToken(() => { if (armed) { armed = false; throw new GoogleTokenError("refresh_refused"); } });
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_SEND_ANSWER").toMatchObject({ ok: false, error: { code: "unavailable", reason: "refresh_refused" } });
+  expect([digestRow(f.ledgerPath, shownDigest(f)), sendRequests(f)], "TOKEN_FAILED_SEND_NOTHING_RESERVED_OR_SENT").toEqual([null, 0]);
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_SEND_APPROVED_AGAIN").toMatchObject({ ok: true, admission: "card" });
+  expect([f.cards.length, sendRequests(f), f.mailbox.sent.length], "TOKEN_FAILED_SEND_ONCE").toEqual([2, 1, 1]);
+});
+
+test("host send whose allowed confirmation answer fails its token refresh releases its reservation as not dispatched; approved again, it sends once (#4657)", async () => {
+  let armed = false;
+  const f = fixture("ask", { onCall: name => { if (name === "send_message") armed = true; } });
+  f.beforeToken(() => { if (armed) { armed = false; throw new GoogleTokenError("refresh_refused"); } });
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  f.mailbox.script("send_message", { result: prompt() });
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_ANSWER_ANSWER").toMatchObject({ ok: false, error: { code: "unavailable", reason: "refresh_refused" } });
+  expect(f.writes().map(request => request.params.inputResponses ?? null), "TOKEN_FAILED_ANSWER_NOT_SENT").toEqual([null]);
+  expect([digestRow(f.ledgerPath, shownDigest(f)), f.ledger.sentDigest(ACCOUNT, shownDigest(f))], "TOKEN_FAILED_ANSWER_RELEASED")
+    .toEqual([{ state: "pending", cause: "mcp/not_dispatched" }, null]);
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_ANSWER_APPROVED_AGAIN").toMatchObject({ ok: true, admission: "card" });
+  expect([f.cards.length, sendRequests(f), f.mailbox.sent.length], "TOKEN_FAILED_ANSWER_SENDS_ONCE").toEqual([2, 2, 1]);
+});
+
+test("host send whose execution asks for a second admission is refused already_dispatched: one approved card is one send (#4657)", async () => {
+  let second: unknown;
+  const f = fixture("ask", { factories: base => ({ ...base, "gmail.draft.send": async (...args) => {
+    const prepared = await base["gmail.draft.send"]!(...args);
+    // A factory that tries the same send again after it went: the engine admits one dispatch per card.
+    return { ...prepared, execute: async (admit, hooks) => { const first = await prepared.execute(admit, hooks); second = await prepared.execute(admit, hooks); return first; } };
+  } }) });
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  expect(await f.call(sendCall(draftId)), "SECOND_ADMISSION_FIRST_SENT").toMatchObject({ ok: true, admission: "card" });
+  expect(second, "SECOND_ADMISSION_REFUSED").toMatchObject({ ok: false, notDispatched: true, error: { code: "policy_denied", reason: "already_dispatched" } });
+  expect([sendRequests(f), f.mailbox.sent.length, f.ledger.sentDigest(ACCOUNT, shownDigest(f))], "SECOND_ADMISSION_ONE_SEND").toEqual([1, 1, "sent"]);
+});

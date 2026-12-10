@@ -1,4 +1,4 @@
-import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_NOTE_BODY_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 /**
  * Approvals (#1361, #4966, #3595, #4967): tool-permission cards, the open
  * chat's network approval stack (with in-place revision updates and host-owned
@@ -134,10 +134,16 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
 
     // Once per record id: live delivery and every resume replay carry the same
     // id (#4207). The host replays at most its newest 500 per chat; so does this.
+    // A record the host later marks withheld (#5576), because its answer never
+    // left, comes again under its id and takes its place; nothing unmarks one.
     addGoogleReadAnswer: (key, answer) =>
       mutateBuffer(key, (chat) => {
         const list = chat.googleReadAnswers ?? [];
-        if (list.some((item) => item.id === answer.id)) return {};
+        const kept = list.findIndex((item) => item.id === answer.id);
+        if (kept !== -1) {
+          if (!answer.withheld || list[kept]!.withheld) return {};
+          return { googleReadAnswers: list.map((item, i) => (i === kept ? answer : item)) };
+        }
         const next = [...list, answer].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(-GOOGLE_READ_ANSWERS_KEPT);
         // A replayed record older than every kept one changes nothing, so a new array means a new record.
         return next.includes(answer) ? { googleReadAnswers: next } : {};
@@ -288,9 +294,10 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
               const { googleAnswer: _dropped, ...rest } = t;
               return { ...rest, status: "denied" as const, googleClosed: googleClosure(msg.outcome) };
             }
-            // A Google read card, live or restored, closes in its own words; a
-            // recovery closure that already says more is kept.
-            if (t.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(t.input).success) {
+            // A Google read card or one of Brain's own cards, the training warning (#5127) or the note card (#5126), live or
+            // restored, closes in its own words; a recovery closure that already says more is kept.
+            if (t.approvalKind === "google" && (GOOGLE_READ_APPROVAL_SCHEMA.safeParse(t.input).success || GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(t.input).success
+              || GOOGLE_NOTE_BODY_SCHEMA.safeParse(t.input).success)) {
               if (t.readOnly && t.readOnly !== "unlisted") return t;
               return {
                 ...t,

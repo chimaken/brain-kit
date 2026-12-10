@@ -187,6 +187,10 @@ export const AllowKeyOnAllSites = Pending.extend({
     const card = canvasElement.querySelector("[data-kit-network-approval-card]") as HTMLElement;
     await expect(printedAllowKey(card), "the allow key sits on all sites").toEqual(["Allow all sites for this chat"]);
     await expect(overflowing(card)).toEqual([]);
+    // Its own play replaces the inherited one, so it keeps the touch-target check itself (#5588).
+    for (const btn of card.querySelectorAll<HTMLElement>('[role="button"]')) {
+      await expect(btn.getBoundingClientRect().height, `ALL_SITES_TARGET_44: ${btn.getAttribute("aria-label")}`).toBeGreaterThanOrEqual(44);
+    }
   },
 });
 

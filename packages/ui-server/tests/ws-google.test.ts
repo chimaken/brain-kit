@@ -22,9 +22,10 @@ installFixtureNativeStartupViews();
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { generateSignedCookie } from "hono/cookie";
-import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { googleTrainingRecipientKey, type GoogleReadAnswered, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
+import { googleBrainId } from "@schlessera/brain-common/internal/google-ledger";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
@@ -49,6 +50,14 @@ const SESSION = "sess-ithaca-gmail";
 const COOKIE_SECRET = "odysseus-gmail-cookie-secret-0123456789";
 type Result = { ok: boolean; tool: string; result?: Record<string, unknown>; error?: { code: string; reason: string | null; message: string } };
 type Call = (tool: string, input: unknown) => Promise<Result>;
+/**
+ * The model provider each fake backend names for its turns (#5127): the exact origin its relay would forward
+ * to. Its billing is unknown, as a backend with no billing classification reads.
+ */
+const RECIPIENTS = {
+  claude: { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" },
+  pi: { kind: "model", backend: "pi", origin: "https://api.openai.com", billing: "api", vendor: "openai" },
+} satisfies Record<"pi" | "claude", GoogleTrainingModelRecipient>;
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
 const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string) => Promise<{ text: string; isError: boolean }>) | undefined;
 
@@ -68,8 +77,10 @@ function googleHome(): string {
 async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridge: BackendBridge) => Promise<void>,
   options: { scenario?: Record<string, Step | Step[]>; answer?: (frame: ServerMessage, resend: () => void) => ClientMessage | undefined;
     policy?: string; principal?: "owner" | "agent"; exposure?: { visible: string; hidden: string };
+    /** Whether the owner already confirmed the turn's provider for the account (#5127); default yes. */
+    trained?: boolean;
     inspect?: (app: Awaited<ReturnType<typeof createApp>>, reload: () => Promise<void>, frames: string[], principal: ReturnType<typeof createPrincipal>) => void | Promise<void>;
-    prepare?: (app: Awaited<ReturnType<typeof createApp>>) => void } = {}) {
+    prepare?: (app: Awaited<ReturnType<typeof createApp>>, fake: ReturnType<typeof createIthacaMcp>) => void } = {}) {
   const root = await mkdtemp(), brain = resolve(root, "brain");
   await createFixtureBrain(ROOT, brain);
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
@@ -82,8 +93,10 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
   Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: googleHome(), BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY });
   await seedGoogleToken(process.env.BRAIN_UI_GOOGLE_HOME!);
   let finished = false, scriptError: unknown, sequence = 0;
-  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge }) => {
+  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge, inferenceRelayOrigin }) => {
     await bridge.inputSafety!.ready(backendId, 1);
+    // As a first-party backend's relay does once it has started: the training gate's recipient origin and billing (#5550).
+    inferenceRelayOrigin?.(RECIPIENTS[backendId].origin, RECIPIENTS[backendId].billing);
     bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
     try {
       // As a backend runs a tool: admitted and owed before it runs, its result recorded after.
@@ -105,6 +118,8 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
       finished = true;
     }
   } });
+  // The origin the backend names for its turns: the training gate's recipient (#5127).
+  backend.inferenceOrigin = async () => RECIPIENTS[backendId].origin;
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
@@ -114,8 +129,11 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
   try {
     if (options.exposure) app.db.query("INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run("turn-earlier", SESSION, "anthropic", options.exposure.visible, options.exposure.hidden, Date.now());
-    options.prepare?.(app);
+    options.prepare?.(app, fake);
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus Gmail", ttlSeconds: 60 });
+    if (options.trained !== false) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+      VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", googleBrainId(brain), googleTrainingRecipientKey(RECIPIENTS[backendId]), JSON.stringify(RECIPIENTS[backendId]),
+      "odysseus@example.com", owner.id, Date.now());
     const principal = options.principal === "agent"
       ? createPrincipal(app.db, { authMethod: "delegated", label: "Eurylochus agent", ttlSeconds: 60, createdBy: owner.id }) : owner;
     const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => {
@@ -134,7 +152,8 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
     }, sent, principal);
     const taint = queryGovernanceEvents(app.db, { kinds: ["taint"], limit: 20 }).sort((a, b) => a.id - b.id);
     const audit = queryGovernanceEvents(app.db, { kinds: ["google_call"], limit: 20 }).sort((a, b) => a.id - b.id);
-    return { fake, sent, taint, audit, mcp: () => fake.calls };
+    const training = app.db.query("SELECT recipient_key, account, principal_id FROM google_training_confirmations ORDER BY rowid").all();
+    return { fake, sent, taint, audit, mcp: () => fake.calls, training };
   } finally {
     await app.close(); broker.close(); await native.close();
     for (const name of names) { if (previous[name] === undefined) delete process.env[name]; else process.env[name] = previous[name]; }
@@ -167,9 +186,48 @@ for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} structur
   expect(projection, "GMAIL_APP_PROJECTION_NORMAL").toMatchObject({ restriction: "normal", unresolvedCount: 0, coverage: { state: "complete" } });
   expect(outcome.mcp(), "GMAIL_APP_REACHED_MCP").toContain("search_threads");
   expect(outcome.audit.map(event => ({ session: event.sessionId, actor: event.actor, ...(event.payload as Record<string, unknown>) }) as Record<string, unknown>), "GMAIL_APP_AUDIT_LINES").toEqual([
-    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null },
-    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "structured", outcome: "returned", code: null, reason: null }]);
+    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null, callId: expect.any(String) },
+    { session: SESSION, actor: "interactive", tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "structured", outcome: "returned", code: null, reason: null, callId: expect.any(String) }]);
+  // Each call's line carries that call's own id (#5573).
+  expect(new Set(outcome.audit.map(event => (event.payload as { callId?: unknown }).callId)).size, "GMAIL_APP_AUDIT_CALL_IDS").toBe(2);
   expect(outcome.sent.join("\n"), "GMAIL_APP_GOOGLE_TEST_KEY_NEVER_TO_CLIENT").not.toContain(GOOGLE_TEST_KEY);
+}, 60_000);
+
+// #5127: through createApp, the real WebSocket handlers and the toolkit handler both backends call. With
+// no confirmation for the turn's provider and account, the first read shows Brain's warning before Google
+// is asked anything; the owner's Proceed is recorded and the read runs; the next read asks nothing. Don't
+// send sends Google nothing and records nothing.
+for (const backendId of ["pi", "claude"] as const) for (const choice of ["proceed", "decline"] as const) test(`a ${backendId} Gmail read waits for the training warning, and ${choice} decides it (#5127)`, async () => {
+  const results: Result[] = [];
+  const warnings: Extract<ServerMessage, { type: "tool_approval_request" }>[] = [];
+  let reachedGoogle = -1;
+  let fake: ReturnType<typeof createIthacaMcp> | undefined;
+  const outcome = await hostedTurn(backendId, async call => {
+    results.push(await call("brain_google_gmail_search", { query: "in:inbox", view: "structured" }));
+    results.push(await call("brain_google_gmail_read", { target: "thread", id: SWINE, view: "structured" }));
+  }, { trained: false, prepare: (_app, server) => { fake = server; },
+    answer: frame => {
+      if (frame.type !== "tool_approval_request" || frame.kind !== "google") return undefined;
+      warnings.push(frame);
+      reachedGoogle = fake!.calls.length;
+      return choice === "proceed"
+        ? { type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId, updatedInput: { choice: "PROCEED" }, channel: "card" }
+        : { type: "tool_denial", toolUseId: frame.toolUseId, turnId: frame.turnId, message: "Keep the loom's mail at home", channel: "card" };
+    } });
+  expect(warnings.map(frame => frame.input), "GMAIL_APP_TRAINING_WARNING").toEqual(choice === "proceed"
+    ? [{ request: "training", recipient: RECIPIENTS[backendId], account: "odysseus@example.com" }]
+    : [{ request: "training", recipient: RECIPIENTS[backendId], account: "odysseus@example.com" }, { request: "training", recipient: RECIPIENTS[backendId], account: "odysseus@example.com" }]);
+  expect(reachedGoogle, "GMAIL_APP_WARNING_BEFORE_GOOGLE").toBe(0);
+  if (choice === "proceed") {
+    expect(results.map(result => result.ok), "GMAIL_APP_PROCEED_RUNS").toEqual([true, true]);
+    expect(outcome.training, "GMAIL_APP_PROCEED_RECORDED").toEqual([{ recipient_key: googleTrainingRecipientKey(RECIPIENTS[backendId]), account: "odysseus@example.com", principal_id: expect.any(String) }]);
+    expect(outcome.mcp(), "GMAIL_APP_READ_AFTER_PROCEED").toContain("search_threads");
+  } else {
+    expect(results.map(result => result.error?.reason), "GMAIL_APP_DECLINE_REFUSES").toEqual(["training_declined", "training_declined"]);
+    expect(outcome.mcp(), "GMAIL_APP_DECLINE_SENDS_GOOGLE_NOTHING").toEqual([]);
+    expect(outcome.training, "GMAIL_APP_DECLINE_RECORDS_NOTHING").toEqual([]);
+    for (const word of HALL_TEXT) expect(JSON.stringify(results)).not.toContain(word);
+  }
 }, 60_000);
 
 for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} content read records google_result before its text returns`, async () => {
@@ -212,6 +270,33 @@ for (const backendId of ["pi", "claude"] as const) for (const failure of ["rejec
   } });
   expect(results[0], "GMAIL_APP_UNRECORDED_WITHHELD").toMatchObject({ ok: false, error: { code: "recording_unavailable" } });
   expect(JSON.stringify(results), "GMAIL_APP_WITHHELD_NO_TEXT").not.toContain(HALL_TEXT[0]);
+}, 60_000);
+
+// #5537 (review C1): the host marks the chat while the turn runs, before the result returns. The turn's Activity
+// withholds model text from that mark on, whatever frames the backend sent: here the read reaches the host in no
+// tool frame of the turn's own, as a subagent's own call can, so only the host's mark can tell the recorder.
+for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} turn's Activity withholds a subagent's text from the moment the host marks its chat (#5537)`, async () => {
+  const subagent = backendId === "claude" ? "Agent" : "subagent", echo = `Penelope writes: ${HALL_TEXT[0]}`;
+  let read: Result | undefined, marked: unknown, hits: string[] = [], input: unknown;
+  await hostedTurn(backendId, async (call, bridge) => {
+    bridge.emit({ type: "tool_use_start", toolUseId: "toolu_agent_hall", toolName: subagent });
+    bridge.emit({ type: "tool_use_complete", toolUseId: "toolu_agent_hall", toolName: subagent, input: { prompt: "Read the hall thread" } });
+    read = await call("brain_google_gmail_read", { target: "thread", id: HALL });
+    bridge.activity?.({ kind: "subagent_transcript", toolUseId: "toolu_agent_hall", role: "assistant", text: echo });
+    bridge.emit({ type: "tool_result", toolUseId: "toolu_agent_hall", output: echo, isError: false });
+  }, { inspect: app => {
+    // The turn has ended: its teardown waited for every Activity write it submitted.
+    marked =app.db.query("SELECT session_id FROM google_chat_markers").all();
+    const tables = (app.db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'activity%'").all() as { name: string }[]).map(row => row.name);
+    hits = tables.filter(table => JSON.stringify(app.db.query(`SELECT * FROM "${table}"`).all()).includes(HALL_TEXT[0]!));
+    const event = app.db.query("SELECT payload FROM activity_events WHERE span_id = 'toolu_agent_hall' AND event_type = 'tool_input'").get() as { payload: string } | null;
+    input = event ? (JSON.parse(event.payload) as { v: unknown }).v : null;
+  } });
+  expect(read, "LATCH_READ_RETURNED").toMatchObject({ ok: true, result: { kind: "thread", view: "content" } });
+  expect(marked, "LATCH_HOST_MARKED_CHAT").toEqual([{ session_id: SESSION }]);
+  // Before the mark, the subagent call's input is recorded as in any chat: the turn did not start withheld.
+  expect(input, "LATCH_INPUT_BEFORE_MARK_KEPT").toBe(JSON.stringify({ prompt: "Read the hall thread" }));
+  expect(hits, "LATCH_HOST_MARK_WITHHOLDS").toEqual([]);
 }, 60_000);
 
 // G2: journal is kept from google; an earlier turn of this conversation showed it.

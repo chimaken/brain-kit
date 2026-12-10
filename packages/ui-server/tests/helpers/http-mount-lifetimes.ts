@@ -94,6 +94,8 @@ export const mountLifetimes: Record<string, { shared: boolean; effects: string }
   "GET /api/sessions/:sessionId/turns/:turnId/revert/:operationId": { shared: true, effects: "Missing receipt returns before interrupted-operation reconciliation." },
   "POST /api/chat-deletions": { shared: false, effects: "Chat retirement admission and store cleanup; fresh host/catalog and retirement ledger." },
   "GET /api/chat-deletions/:operationId": { shared: true, effects: "Reads the retirement ledger only; an unknown operation writes, admits and cleans nothing." },
+  "GET /api/google/disconnect": { shared: true, effects: "Probes the unconfigured Google home and reads the chat markers; writes and sends nothing." },
+  "POST /api/google/disconnect": { shared: false, effects: "Disconnect may revoke, remove the Google home's files, purge Google stores and retire chats; fresh host and catalog." },
   "POST /api/sessions/:sessionId/turns/:turnId/revert": { shared: false, effects: "History/list/recovery reconciliation, pending listings, or revert admission; fresh host/catalog and task state." },
   "GET /api/sessions/:sessionId/turns/:turnId/journal": { shared: true, effects: "Missing journal row returns before retained-object access." },
   "GET /api/sessions/:sessionId/turns/:turnId/journal/:sequence/preview": { shared: true, effects: "Missing journal returns before object reads or leases." },

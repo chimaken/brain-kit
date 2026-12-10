@@ -8,10 +8,10 @@ import { z } from "zod";
 import { GOOGLE_OPERATIONS, type GoogleOperation } from "./catalog.js";
 import { PRE_REQUEST_FAILURES } from "./pre-request.js";
 
-// Only the pairs proven pre-request release a reservation (PRE_REQUEST_FAILURES,
-// with its sources). Historical rows from the retired process transport can
-// record an HTTP refusal after an accepted retry, or exit 2 after dispatch.
-// Never release an outcome_unknown code, even for a matching reason.
+// Only the causes proven pre-request release a reservation (PRE_REQUEST_FAILURES,
+// with its sources): the MCP transport's proof that nothing was dispatched
+// (#4657). Every other cause stays pending, an `outcome_unknown/<reason>` a send
+// records when its request may have reached Google included.
 const retryableSendCauses = PRE_REQUEST_FAILURES;
 const key = z.string().min(1).max(2048);
 const scopeSchema = z.strictObject({ principal_id: key, brain_id: key, account_identity: key });
@@ -56,15 +56,32 @@ export function recordGmailModifyChange(inverse: unknown, messageId: string): Re
 /**
  * The inverse of a modify whose outcome became unknown before it settled
  * (#5520): the opposite delta on exactly the messages its calls recorded as
- * changed, and every other planned message reported unknown. Null when the
- * inverse is not a prepared modify's, which then stays as it is.
+ * changed, and every other planned message reported unknown. `confirmed`
+ * adds the messages the caller knows Google confirmed changed whose record
+ * may be missing, as after a write Google confirmed whose own record then
+ * failed (#5592). Null when the inverse is not a prepared modify's, which
+ * then stays as it is.
  */
-export function unknownGmailModifyInverse(inverse: unknown): { kind: "gmail.modify"; changes: unknown[]; unknown_message_ids: string[] } | null {
+export function unknownGmailModifyInverse(inverse: unknown, confirmed: readonly string[] = []): { kind: "gmail.modify"; changes: unknown[]; unknown_message_ids: string[] } | null {
   const parsed = preparedModify.safeParse(inverse);
   if (!parsed.success) return null;
-  const recorded = new Set(parsed.data[RECORDED_CHANGES] ?? []);
+  const recorded = new Set([...parsed.data[RECORDED_CHANGES] ?? [], ...confirmed]);
   return { kind: "gmail.modify", changes: parsed.data.changes.filter(change => recorded.has(change.message_id)),
     unknown_message_ids: parsed.data.changes.map(change => change.message_id).filter(id => !recorded.has(id)) };
+}
+
+/**
+ * An orphaned row's settlement (#5520, #5577, #5592): the modify inverse it
+ * settles to, or null for a row kept exactly as stored. `unreadable` when its
+ * `inverse_json` does not parse, or a modify's fails the prepared shape: that
+ * row is kept as stored too, and stops no other row's settlement.
+ */
+export function settledGmailInverse(operation: string, json: string): { inverse: Record<string, unknown> | null; unreadable: boolean } {
+  let stored: unknown;
+  try { stored = JSON.parse(json); } catch { return { inverse: null, unreadable: true }; }
+  if (operation !== "gmail.modify") return { inverse: null, unreadable: false };
+  const inverse = unknownGmailModifyInverse(stored);
+  return { inverse, unreadable: inverse === null };
 }
 
 export interface GoogleLedger {
@@ -97,9 +114,11 @@ export interface GoogleLedger {
    * keeps what it recorded and gains no draft id Google may have answered
    * with (#5577). Nothing is run again. An expired one is settled too, before
    * `prepareStandalone` removes the expired inverses, which keeps it (#5577).
-   * Returns how many settled.
+   * A row whose record is unreadable becomes unknown with its record kept as
+   * stored, and stops no other row (#5592). Returns how many settled, and
+   * the ids of the unreadable ones.
    */
-  settleInterruptedStandalone(): number;
+  settleInterruptedStandalone(): { settled: number; unreadable: string[] };
   list(brainId: string, principalId?: string): GoogleApproval[];
   approvals(scope: GoogleApprovalScope): GoogleApproval[];
   remember(scope: GoogleApprovalScope, operation: GoogleOperation, entities: readonly string[], at: number): void;
@@ -272,17 +291,19 @@ export function openGoogleLedger(path: string): GoogleLedger {
       }).immediate());
       if (!recorded) throw new Error("Standalone inverse store is missing");
     },
-    settleInterruptedStandalone: () => use(false, 0, db => db.transaction(() => {
+    settleInterruptedStandalone: () => use(false, { settled: 0, unreadable: [] }, db => db.transaction(() => {
       // A ledger that never held a standalone write has nothing to settle.
-      if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='standalone_inverses'").get()) return 0;
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='standalone_inverses'").get()) return { settled: 0, unreadable: [] };
       const rows = db.query<{ id: string; operation: string; inverse_json: string }, []>("SELECT id,operation,inverse_json FROM standalone_inverses WHERE state='prepared'").all();
+      const unreadable: string[] = [];
       for (const row of rows) {
-        const unknown = row.operation === "gmail.modify" ? unknownGmailModifyInverse(JSON.parse(row.inverse_json)) : null;
-        // An unreadable one still becomes unknown: it never executes as prepared.
-        db.query("UPDATE standalone_inverses SET state='unknown', inverse_json=coalesce(?,inverse_json) WHERE id=? AND state='prepared'")
-          .run(unknown ? JSON.stringify(unknown) : null, row.id);
+        // Each row on its own: an unreadable one still becomes unknown, as stored, and never executes as prepared (#5592).
+        const { inverse, unreadable: unread } = settledGmailInverse(row.operation, row.inverse_json);
+        if (unread) unreadable.push(row.id);
+        if (inverse) db.query("UPDATE standalone_inverses SET state='unknown', inverse_json=? WHERE id=? AND state='prepared'").run(JSON.stringify(inverse), row.id);
+        else db.query("UPDATE standalone_inverses SET state='unknown' WHERE id=? AND state='prepared'").run(row.id);
       }
-      return rows.length;
+      return { settled: rows.length, unreadable };
     }).immediate()),
     list: (brainId, principalId) => {
       key.parse(brainId); if (principalId !== undefined) key.parse(principalId);

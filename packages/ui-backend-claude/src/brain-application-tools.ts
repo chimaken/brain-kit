@@ -2,6 +2,7 @@ import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { brainApplicationInput, brainReadBaseInput, brainReadBaseResult, BRAIN_APPLICATION_TOOLS, BRAIN_APPLICATION_DESCRIPTIONS,
   BRAIN_READ_BASE_DESCRIPTION, type BackendBridge } from "@schlessera/brain-ui-sdk/server";
+import { modelToolUseId } from "./tool-use-id.js";
 
 /** Register full strict objects: the SDK's raw-shape helper strips extra keys. */
 export function registerBrainApplicationTools(
@@ -17,9 +18,10 @@ export function registerBrainApplicationTools(
       description: BRAIN_APPLICATION_DESCRIPTIONS[operation],
       inputSchema: (schema as z.ZodObject).omit({ operation: true }),
       _meta: { "anthropic/alwaysLoad": true },
-    }, async input => {
+    }, async (input, extra) => {
       if (!bridge.applyBrain) return { isError: true, content: [{ type: "text" as const, text: "No server application route is available." }] };
-      const result = await bridge.applyBrain({ ...input, operation } as Parameters<NonNullable<BackendBridge["applyBrain"]>>[0]);
+      // The call's own id, so a card the host raises for this application names it (#5126).
+      const result = await bridge.applyBrain({ ...input, operation } as Parameters<NonNullable<BackendBridge["applyBrain"]>>[0], modelToolUseId(extra));
       return { isError: !result.ok, content: [{ type: "text" as const, text: JSON.stringify(result) }] };
     });
   }

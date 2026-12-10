@@ -6,10 +6,11 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
 ## Google commands (additive, 0.46.0, #4208)
 
 `brain google status`, `connect [address] [--credentials FILE]
-[--remote [--auth-url URL]] [--write]` and `gmail search|read|labels` return
+[--remote [--auth-url URL]] [--write]`, `disconnect [--yes]` and
+`gmail search|read|labels` return
 `{ ok: true, operation, data }` or
 `{ ok: false, operation, error: { code, reason, message } }` with `--json`, and
-exit `0` or `1`. A Gmail write's refusal may add `partial` (a modify that
+exit `0` or `1`; `disconnect` exits `1` unless its `data.status` is `complete`. A Gmail write's refusal may add `partial` (a modify that
 stopped part way) or `draft_id` (a draft write whose outcome is unknown, or
 whose undo record could not be kept)
 ([below](#gmail-write-command-availability-4213-4214)). Without `--json`,
@@ -25,7 +26,8 @@ Send and trash are irreversible and refuse with
 (#4214); `gmail draft delete` is no command.
 
 `status` is local and reports `{ state: "available" | "unavailable", reason,
-boundary, statement, home, token, account, scopes, connectedAt, policy }`:
+boundary, statement, home, token, account, scopes, connectedAt, revocation,
+disconnect, policy }`:
 
 - `home`: `{ path, source, exists, ok, reason, hostCheck }`. Existence is
   independent of validity. `hostCheck` is `"not_checked"` for a host home,
@@ -44,6 +46,27 @@ boundary, statement, home, token, account, scopes, connectedAt, policy }`:
   `https://www.googleapis.com/auth/gmail.modify`, `false` when it does not,
   and `null` when `granted` is `null`.
 - `connectedAt`: the record's connection timestamp, or `null`.
+- `revocation`: `{ cause, at, kept }` when the account is restricted after a
+  definite revocation (since 0.46.0, #5124), else `null`. `cause` is
+  `refresh_refused` (Google refused the stored grant's refresh as revoked,
+  including the refresh a call's HTTP 401 with `invalid_token` sets off) or
+  `record_unreadable` (a kept record is present but cannot be read, which
+  restricts too). `at` is when the refusal was kept, or `null`; `kept` says
+  whether it outlives the process. The record lives beside the token file
+  (`revocation.json`, holding a digest of the grant, never a token), so the
+  host and the CLI read the same one. A restricted account reports reason
+  `revoked`, and reads refuse `unavailable` / `revoked` before any request.
+  Connect removes the record; a record for another grant restricts nothing.
+- `disconnect`: `{ phase, cause, at }` while a disconnect is kept in the home
+  (since 0.46.0, #5571), else `null`. Disconnect, the CLI's or the server's,
+  writes it before it revokes anything (`disconnect.json`, content-free); the
+  purge never removes it, and only a completed connect does. While it is
+  there, readable or not, the reason is `disconnected` and reads refuse
+  `unavailable` / `disconnected` before any request, whatever the home still
+  holds. `phase` is `started` (the disconnect did not reach its end) or
+  `ended`; `cause` names a step that did not finish (`revocation_failed`,
+  `token_not_removed`) or is `null`. A record that cannot be read is `{ phase:
+  null, cause: "record_unreadable", at: null }`.
 - `policy`: `{ status, enabled, account, services, read, standalone_reversible }`.
 
 An identity different from `policy.account` reports `account_mismatch` and
@@ -62,6 +85,19 @@ plus `https://www.googleapis.com/auth/gmail.modify`, the one scope every v1
 Gmail write tool accepts. Scopes missing from the requested set
 (`scopes_missing`, whose message names them) or beyond it (`scopes_broader`),
 invalid ID-token claims or another address refuse without storing a token. A
+kept revocation and a kept disconnect stay in force until the new connection
+is published (since #5571): connect stores the token, checks the home again
+and publishes the new connection marker, and only then removes the revocation
+and, last, the disconnect. A connect that fails at any of those steps leaves
+Google closed, and the next connect completes it. That holds whatever records
+the home keeps (since #5594): from the moment connect starts replacing the
+token until it publishes the new marker, Google is closed for whichever grant
+the token file holds, so `status` reports `connect_incomplete` unless another
+reason already makes Google unavailable, and reads and writes refuse
+`unavailable` / `connect_incomplete` before any request. A record it cannot
+remove refuses `revocation_record` or `disconnect_record`, and a home that
+fails its check again once the token is stored refuses with that check's
+reason; in each the new token was stored, and the message says so. A
 `--remote` attempt is finished with the same `--write` choice; a finish that
 requests another set refuses `pending_changed`. A missing client answers
 `credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
@@ -109,6 +145,47 @@ message lines, escape untrusted controls, run one at a time and decline after
 five minutes without an answer. Policy refusals use `policy_denied`;
 missing credentials use `unavailable`; unreadable MCP shapes use
 `transport_incompatible`. Standalone has no session taint.
+
+`disconnect` (since 0.46.0, #5124) revokes the stored grant at Google's OAuth
+revocation endpoint, then removes the token file and every other Google file
+connect and the session leave in the home: the connection generation, a pending
+remote attempt, a kept revocation and interrupted writes' temporary files
+(`purgeGoogleHome`, `packages/common/src/google/token/purge.ts`). It removes
+them even when the revocation fails. Before it revokes, it keeps the
+disconnect in the home (since #5571; `disconnect` above), so every later
+command refuses until a connect completes, even when the token file could not
+be removed; the purge leaves that record. Without `--yes` it shows the account, the
+files and what it cannot reach on the controlling terminal and runs only when
+the owner types `yes`; without a terminal it refuses `invalid_input` /
+`confirmation_required`, and a declined prompt refuses `approval_declined` /
+`declined`, both changing nothing. A host home (`BRAIN_UI_GOOGLE_HOME` set)
+refuses `unavailable` / `host_home` and is left untouched: the server's chats
+and stores are out of the CLI's reach, and the server's
+[disconnect action](http.md#google-disconnect) purges them. It succeeds with
+`{ status, account, home, revocation, token, intent, removed, failed, unreachable }`:
+
+- `status`: `complete`, `revocation_failed` (the home is empty, but the grant
+  may still stand at Google) or `partial` (a file could not be removed, or the
+  disconnect could not be kept in the home: `intent` is `failed`).
+- `revocation`: `{ state, reason, manualStep }`. `state` is `revoked`,
+  `already_invalid` (Google answered 400 `invalid_token`), `already_revoked`
+  (Google refused this grant's refresh, as a readable kept record or this
+  process saw it, so nothing is sent), `no_token` or `failed`. A kept record
+  that cannot be read still restricts reads, but it proves nothing about the
+  grant at Google, so disconnect revokes the grant as any other. A failure's `reason` is `revoke_unavailable` (network, timeout, 429
+  or 5xx), `revoke_refused` (any other answer) or the reason the token could
+  not be opened; `manualStep` then names Google's account connections page,
+  where the owner removes the access by hand. Otherwise both are `null`.
+- `token`: `removed`, `absent` or `failed`. `removed` lists the names removed,
+  `failed` each `{ name, code }` that could not be, with an error code only.
+- `intent` (since #5571): `kept` when the disconnect is kept in the home,
+  `failed` when it could not be written (then `status` is `partial`, and only
+  the token file's removal keeps later commands from Google), or `null` when
+  there is no home to keep it in.
+- `account`: the address the removed token named, or `null` when it did not
+  open. `home` is the home's resolved path.
+- `unreachable`: `provider_copies`, `backups`, `exports`, `note_history` and
+  `command_output` (what `brain google` printed or the owner saved).
 
 The selected home is `BRAIN_UI_GOOGLE_HOME` when set, otherwise
 `BRAIN_GOOGLE_HOME`, otherwise `$XDG_DATA_HOME/brain/google` (absolute XDG
@@ -1695,8 +1772,11 @@ own inverse and before expired inverses are removed. Its inverse becomes
 `unknown`, and nothing runs again: a modify's is limited to the recorded
 messages, with every other message it was to change in `unknown_message_ids`;
 a draft create's keeps what it recorded, with no draft id, since Google's
-answer never reached the ledger (#5577). The write prints one line to stderr
-with the number it settled. An inverse expires seven days after its
+answer never reached the ledger (#5577). A write whose record is unreadable
+is settled `unknown` with its record kept exactly as stored, and stops no
+other write's settlement and not the write that settles it (#5592). The write
+prints one line to stderr with the number it settled, and one naming the id of
+each unreadable one. An inverse expires seven days after its
 write, and the next write removes expired ones, except an `unknown` one: it
 is kept as the record of what may have changed, until disconnect purges the
 account's Google data (#5128). Past its expiry no inverse executes, whatever
@@ -1707,8 +1787,9 @@ refuses `unavailable/recording_unavailable`, saying Gmail made the change (or
 part of it) and its undo record is missing, with `partial` for a modify that
 stopped and `draft_id` for a draft Google confirmed. When only the
 confirmation of a whole change fails and its row is still in the ledger, the
-row is kept `unknown`, never executable, with every message the modify
-changed, or the draft's id as `result: { id, verified: false }`. Any other
+row is kept `unknown`, never executable, with every message Google confirmed
+the modify changed, the last one included when its own record failed too
+(#5592), or the draft's id as `result: { id, verified: false }`. Any other
 write keeps its own refusal, `outcome_unknown` and its
 reason included, with its `partial` or unverified `draft_id`; its message
 adds that its record could not be kept and says Gmail made part of the change

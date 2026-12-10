@@ -20,7 +20,7 @@ test("real app method/path inventory equals the complete classified HTTP specifi
         expect(proseCounts).toEqual([declared.length, declared.length]);
       }
       const middleware = [...new Set(t.routes.filter((r) => r.method === "ALL").map((r) => r.path))].sort();
-      expect(middleware).toEqual(["/*", "/api/*", "/api/apify*", "/api/auth/passkey/*", "/api/auth/principals/*", "/api/brain/briefing", "/api/brain/list", "/api/brain/search", "/api/brain/stats", "/api/brain/stats/history", "/api/google/approvals*", "/api/graph/*", "/api/internal/inbox/poke", "/api/sessions/:id/google/allowances*", "/api/sessions/:id/google/inverses*", "/api/sessions/:id/google/read-grants*", "/api/sessions/:id/safety/reviews/*", "/api/sessions/:sessionId/turns/:turnId/revert*", "/api/storage*", "/api/storage/maintenance*", "/api/storage/removals*", "/api/trust-settings*"]);
+      expect(middleware).toEqual(["/*", "/api/*", "/api/apify*", "/api/auth/passkey/*", "/api/auth/principals/*", "/api/brain/briefing", "/api/brain/list", "/api/brain/search", "/api/brain/stats", "/api/brain/stats/history", "/api/google/approvals*", "/api/google/training-confirmations*", "/api/graph/*", "/api/internal/inbox/poke", "/api/sessions/:id/google/allowances*", "/api/sessions/:id/google/inverses*", "/api/sessions/:id/google/read-grants*", "/api/sessions/:id/safety/reviews/*", "/api/sessions/:sessionId/turns/:turnId/revert*", "/api/storage*", "/api/storage/maintenance*", "/api/storage/removals*", "/api/trust-settings*"]);
       expect(t.routes.filter((r) => r.method === "ALL" && r.path === "/*")).toHaveLength(staticRoot ? 3 : 2);
       expect(t.routes.some((r) => r.method === "HEAD" || r.method === "OPTIONS")).toBe(false);
     } finally { await t.close(); }

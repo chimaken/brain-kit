@@ -63,7 +63,7 @@ export const BOOLEAN_FLAGS = new Set([
   "migrate", "preview", "stdin",
   "notify-success", "approve",
   "overview",
-  "write", "remote",
+  "write", "remote", "yes",
 ]);
 
 /** Flags that take a value. Used together with BOOLEAN_FLAGS to reject typos. */

@@ -118,8 +118,10 @@ function startBroker(extra: Partial<Parameters<typeof createHostWebTools>[0]> = 
 
 /** The egress directories the turn's model was lent into, to see its relay stop. */
 let lentInto: string[] = [];
-const turnModel = (modelId = MODEL): WebModelAccess => {
-  const access = piWebModelAccess({ provider: "openai-codex", modelId, agentDir, brainPath: brain, environment: {} });
+/** What the turn's own relay reported for the Codex login (#5550): the web model is bound to it. */
+const PRIMARY = { origin: "https://chatgpt.com", billing: "subscription" } as const;
+const turnModel = (modelId = MODEL, primary: { origin: string; billing: "subscription" | "api" } = PRIMARY): WebModelAccess => {
+  const access = piWebModelAccess({ provider: "openai-codex", modelId, agentDir, brainPath: brain, primary, environment: {} });
   return { ...access, open: (egress, signal) => { lentInto.push(egress.dir); return access.open(egress, signal); } };
 };
 
@@ -184,6 +186,33 @@ test("a search for another model than the admitted one is refused before anythin
   expect(envelope.ok, "WEB_MODEL_MISMATCH_REFUSED").toBe(false);
   expect(JSON.stringify(envelope), "WEB_MODEL_MISMATCH_NAMES_ADMITTED_MODEL").toContain(`admitted for openai-codex/${MODEL} only`);
   expect(requests, "WEB_MODEL_MISMATCH_NOTHING_SENT").toEqual([]);
+}, 60_000);
+
+// #5550: the lent model is always bound to what the turn's own relay reported, whatever the provider folders:
+// a configuration that now routes the login to another authorized origin, or a credential of another class,
+// is another recipient than the one the turn's Google training confirmation named.
+test("a web-model search refuses when pi now routes the turn's model to another origin than its relay reported (#5550)", async () => {
+  const previous = process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS;
+  process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = `openai-codex=${upstream.url.origin}`;
+  writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers: { "openai-codex": { baseUrl: `${upstream.url.origin}/backend-api` } } }));
+  try {
+    startBroker();
+    const envelope = await search(turnModel());
+    expect(JSON.stringify(envelope), "WEB_MODEL_BOUND_TO_RELAY_ORIGIN").toContain(`now reaches ${upstream.url.origin}, not https://chatgpt.com`);
+    expect(envelope.ok).toBe(false);
+    expect(requests, "WEB_MODEL_MOVED_ORIGIN_SENDS_NOTHING").toEqual([]);
+    expect(refreshes, "no credential was read for it").toBe(0);
+  } finally {
+    if (previous === undefined) delete process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS; else process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = previous;
+  }
+}, 60_000);
+
+test("a web-model search refuses a credential of another class than the turn's relay holds (#5550)", async () => {
+  startBroker();
+  const envelope = await search(turnModel(MODEL, { origin: "https://chatgpt.com", billing: "api" }));
+  expect(JSON.stringify(envelope), "WEB_MODEL_BOUND_TO_RELAY_BILLING").toContain("not the api credential");
+  expect(envelope.ok).toBe(false);
+  expect(requests, "WEB_MODEL_OTHER_CLASS_SENDS_NOTHING").toEqual([]);
 }, 60_000);
 
 test("a missing login, or an expired one the host cannot refresh, refuses honestly with nothing sent", async () => {

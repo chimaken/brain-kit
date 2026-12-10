@@ -42,6 +42,9 @@ const where = "session_id=? AND principal_id=? AND brain_id=? AND account_identi
  * and an error's own fields cross the write worker, so the caller can tell it from a lost reply.
  */
 const NOT_PENDING = "google_read_answer_not_pending";
+/** Why a selected answer never left (#5576), as its record carries it. */
+export type GoogleReadWithheld = NonNullable<GoogleReadAnswered["withheld"]>;
+const withheldMark = GOOGLE_READ_ANSWERED_SCHEMA.shape.withheld.unwrap();
 
 function currentPrincipal(db: Database, c: GoogleReadGrantContext): boolean {
   return c.authorized && !!db.query(`SELECT 1 FROM principals WHERE id=? AND kind IN ('owner','ambient')
@@ -126,6 +129,16 @@ export function setup(db: Database) {
         throw Object.assign(new Error("Google read answer is not pending"), { code: NOT_PENDING });
     },
     /**
+     * Marks a selected answer withheld (#5576): its request never left. A row the chat's deletion scrubbed
+     * stays gone; the first mark stands.
+     */
+    withholdAnswer(sessionId: string, answerId: string, raw: GoogleReadWithheld): void {
+      id.parse(sessionId); id.parse(answerId);
+      const withheld = withheldMark.parse(raw);
+      db.query("UPDATE google_read_answers SET answer_json=json_set(answer_json,'$.withheld',json(?)) WHERE session_id=? AND id=? AND selected=1 AND json_extract(answer_json,'$.withheld') IS NULL")
+        .run(JSON.stringify(withheld), sessionId, answerId);
+    },
+    /**
      * What one successful result named; a newer result's names for the same id win. Display data only. `cut` is
      * how many of the result's records the bound left out: their gap commits with the records kept (round 3 F4).
      */
@@ -205,6 +218,13 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
    * with the process: after a restart the old epoch keeps the grants unusable and unlisted.
    */
   const voided = new Map<string, VoidMark>();
+  /**
+   * Served answers whose request never left (#5576), by id: not the unserved answers `withheld` hides, but ones
+   * the owner was shown. Each is marked here before its row's mark is sent, so a replay draws it withheld while
+   * that write is on its way, or after it failed; it leaves once the write succeeds. A failed mark is reported,
+   * and stays until the process ends: after a restart that row replays as answered (the residual).
+   */
+  const withheldMarks = new Map<string, GoogleReadWithheld>();
   const hidden = (brainId: string, grantId: string) => {
     const mark = voided.get(brainId);
     return !!mark && !mark.after.has(grantId);
@@ -281,6 +301,16 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
     },
     /** The approval's last check passed after the select: the owner may now see the answer. */
     serveAnswer(answerId: string): void { withheld.delete(answerId); },
+    /** A served answer's request never left (#5576): marked in memory at once, then on its row. */
+    withholdAnswer: async (sessionId: string, answerId: string, mark: GoogleReadWithheld) => {
+      if (!withheldMarks.has(answerId)) withheldMarks.set(answerId, mark);
+      try { await call("withholdAnswer", sessionId, answerId, withheldMarks.get(answerId)!); }
+      catch (error) {
+        tell(`A Google read answer that never left could not be marked withheld (${failureClass(error)}); it shows as withheld until the host restarts.`);
+        throw error;
+      }
+      withheldMarks.delete(answerId);
+    },
     recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number, cut = 0) => call("recordItems", sessionId, items, at, cut),
     /**
      * The names this chat's own results gave `itemId` (#5268) from its saved record: `not_returned` when no saved
@@ -314,6 +344,8 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
      * record that no longer parses is skipped and reported rather than failing the chat.
      * Only selected answers this host does not withhold are served; both are filtered
      * before the limit, so a pending or withheld row never takes a served one's place.
+     * A served answer whose request never left carries its mark (#5576), from its row or,
+     * while that row's mark is on its way or failed, from memory.
      */
     answers(sessionId: string): GoogleReadAnswered[] {
       id.parse(sessionId); assertLive(db, [["session", sessionId]]);
@@ -325,8 +357,10 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
       for (const row of rows) {
         let parsed: ReturnType<typeof GOOGLE_READ_ANSWERED_SCHEMA.safeParse> | undefined;
         try { parsed = GOOGLE_READ_ANSWERED_SCHEMA.safeParse(JSON.parse(row.answer_json)); } catch { parsed = undefined; }
-        if (parsed?.success && parsed.data.id === row.id && parsed.data.sessionId === sessionId) answers.push(parsed.data);
-        else skipped++;
+        if (parsed?.success && parsed.data.id === row.id && parsed.data.sessionId === sessionId) {
+          const mark = withheldMarks.get(row.id);
+          answers.push(mark && !parsed.data.withheld ? { ...parsed.data, withheld: mark } : parsed.data);
+        } else skipped++;
       }
       if (skipped) try { report?.(`${skipped} unreadable Google read answer record(s) skipped for a chat`); } catch { /* Dropped. */ }
       return answers;

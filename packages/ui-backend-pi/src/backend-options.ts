@@ -219,6 +219,8 @@ export interface SessionEnv {
   workerStarted?: import("@schlessera/brain-ui-sdk/server").StartTurnRequest["workerStarted"];
   /** Host-only per-call execution evidence (#2834); never serialized into a worker. */
   toolExecution?: import("@schlessera/brain-ui-sdk/server").StartTurnRequest["toolExecution"];
+  /** Host-only report of the origin the turn's inference relay forwards to (#5550); never serialized into a worker. */
+  inferenceRelayOrigin?: import("@schlessera/brain-ui-sdk/server").StartTurnRequest["inferenceRelayOrigin"];
   workerSandbox?: import("@schlessera/brain-host-runtime/internal").WorkerSandbox;
   /** Host-admitted provider masks for the restricted envelope; never serialized into a worker. */
   workerProviderMasks?: import("@schlessera/brain-host-runtime/internal").WorkerProviderMasks;

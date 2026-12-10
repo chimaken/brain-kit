@@ -14,7 +14,7 @@ import { mkdir, mkdtemp, rm, writeFile, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Database } from "bun:sqlite";
 import { handleGoogleTool, type BackendBridge } from "@schlessera/brain-ui-sdk/server";
-import type { GoogleToolCall, GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { googleTrainingRecipientKey, type GoogleToolCall, type GoogleToolResult, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { createApp } from "../src/app.js";
@@ -34,6 +34,14 @@ import { GOOGLE_CARD, GOOGLE_MODIFY, googleModifyPrepared } from "./helpers/goog
 import { prompt, type Step } from "../../common/tests/support/google-mcp.js";
 
 const SESSION = "sess-ithaca-google-write";
+/**
+ * The model provider each fake backend names for its turns, which the owner has confirmed does not train on
+ * Google data (#5127's training gate, #5550's relay recipient), so a read here reaches the turn as before.
+ */
+const RECIPIENTS = {
+  claude: { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" },
+  pi: { kind: "model", backend: "pi", origin: "https://api.openai.com", billing: "api", vendor: "openai" },
+} satisfies Record<"pi" | "claude", GoogleTrainingModelRecipient>;
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
 type App = Awaited<ReturnType<typeof createApp>>;
@@ -94,8 +102,10 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     } finally { db.close(); }
   }
   let result: GoogleToolResult | undefined, scriptError: unknown, finished = false, dispatches = 0, prepares = 0;
-  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge }) => {
+  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge, inferenceRelayOrigin }) => {
     await bridge.inputSafety!.ready(backendId, 1);
+    // As a first-party backend's relay does once it has started: the training gate's recipient origin and billing (#5550).
+    inferenceRelayOrigin?.(RECIPIENTS[backendId].origin, RECIPIENTS[backendId].billing);
     bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
     try {
       if (options.script) result = await options.script(bridge);
@@ -109,6 +119,8 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     } catch (cause) { scriptError = cause; }
     finally { bridge.emit({ type: "result", sessionId: SESSION, outcome: "success", durationMs: 1, numTurns: 1, isError: false }); finished = true; }
   } });
+  // The origin the backend names for its turns: the training gate's recipient (#5127).
+  backend.inferenceOrigin = async () => RECIPIENTS[backendId].origin;
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   app = await createApp({ config: testServerConfig({ brain: brainPath, db: dbPath }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     HOST: "127.0.0.1", AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("Odysseus strings the bow"),
@@ -126,6 +138,10 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
   cleanups.push(async () => { await app.close(); broker.close(); await native.close(); });
   options.prepare?.(app);
   const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
+  // The owner's confirmation that this provider does not train on their data (#5127), as a first read's warning records it.
+  app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+    VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", googleBrainId(brain), googleTrainingRecipientKey(RECIPIENTS[backendId]), JSON.stringify(RECIPIENTS[backendId]),
+    "odysseus@example.com", owner.id, Date.now());
   const principal = options.principal === "agent" ? createPrincipal(app.db, { authMethod: "delegated", label: "Eurylochus", ttlSeconds: 60, createdBy: owner.id }) : owner;
   const sent: Array<Record<string, unknown>> = [], cards: Array<Record<string, unknown>> = [], answered = new Set<unknown>();
   const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => sent.push(JSON.parse(text)), close() {}, readyState: 1 } as unknown as WSContext;

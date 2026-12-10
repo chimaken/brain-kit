@@ -36,6 +36,7 @@ import type { AppEnv } from "../src/app-env.js";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { GOVERNANCE_EVENT_SCHEMAS } from "../src/governance/events.js";
 import { GOOGLE_SAFETY, googlePolicy } from "./helpers/google-write-fixture.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { ACCOUNT, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.js";
 
@@ -83,6 +84,7 @@ function fixture(mode: "ask" | "allow" = "allow", shape: (policy: GooglePolicy) 
   let resolved = 0;
   const audits: GoogleCallAudit[] = [];
   const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => owner, untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
+    training: TRAINING_CONFIRMED,
     credential: { status: async () => structuredClone(status), accessToken: async (_signal, _account, issued) => {
       const hook = onToken;
       onToken = null;
