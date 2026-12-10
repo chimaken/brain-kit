@@ -15,15 +15,17 @@ interface Shown {
 const NONE: Omit<Shown, "state"> = { accounts: [], unshown: 0 };
 
 /**
- * Remembered Gmail approvals in Settings › Security (#4212): the container
- * for the kit's `GoogleApprovalList`, beside the always-allowed tools.
+ * Remembered Gmail approvals (#4212): the container for the kit's
+ * `GoogleApprovalList`. Settings › Google (#4218) draws it inside its section
+ * with `always`, so a first read that finds no approvals shows the kit's
+ * empty state there.
  *
- * As that section does, it appears only once there is something to manage:
+ * Without `always` it appears only once there is something to manage:
  * nothing is drawn while the first read is pending, nor when it finds no
- * approvals, so a host that has never connected Gmail shows no Gmail section.
- * Once drawn, it stays for this visit, so revoking the last row leaves the
- * kit's empty state and its focus rule, not a vanished list. Approvals the
- * host cannot name are counted (`unshown`), so the kit never calls them none.
+ * approvals. Once drawn, it stays for this visit, so revoking the last row
+ * leaves the kit's empty state and its focus rule, not a vanished list.
+ * Approvals the host cannot name are counted (`unshown`), so the kit never
+ * calls them none.
  *
  * Every read maps the same way: a 503 is the kit's unavailable state; 401,
  * 403 and 404 hide the section; anything else, a malformed success included,
@@ -42,7 +44,14 @@ const NONE: Omit<Shown, "state"> = { accounts: [], unshown: 0 };
  * removes a row or changes the section's state supersedes every read started
  * before it.
  */
-export function GoogleApprovalsSection({ active }: { active: boolean }) {
+export function GoogleApprovalsSection({
+  active,
+  always = false,
+}: {
+  active: boolean;
+  /** Draw the kit's empty state when the first read finds nothing, as the Google section does. */
+  always?: boolean;
+}) {
   const root = useBrainUiRoot();
   const api = useMemo(() => googleStandingApi(root), [root]);
   const lifetime = useRef(0);
@@ -66,7 +75,7 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
       if (generation !== lifetime.current || read !== reads.current) return;
       const { accounts, unshown } = approvalAccounts(approvals, Date.now());
       setShown((was) =>
-        was === null && accounts.length === 0 && unshown === 0
+        was === null && !always && accounts.length === 0 && unshown === 0
           ? null
           : { state: "ready", accounts, unshown },
       );
@@ -86,7 +95,7 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
       lifetime.current++;
     };
     return invalidate;
-    // `load` reads `api` and the lifetime only.
+    // `load` reads `api`, `always` and the lifetime only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, api]);
 
@@ -137,7 +146,7 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
 
   if (!shown) return null;
   return (
-    <div className="mt-6" data-google-approvals-section="">
+    <div className={always ? undefined : "mt-6"} data-google-approvals-section="">
       <GoogleApprovalList
         state={shown.state}
         accounts={shown.accounts}

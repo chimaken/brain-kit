@@ -160,6 +160,9 @@ function fixtures(path: string): Response {
     return Response.json({ error: "Not configured" }, { status: 503 });
   if (path === "/api/agent-policy")
     return Response.json({ error: "Not configured" }, { status: 404 });
+  // A host without Google (#4218): Accounts draws no Google section.
+  if (path.startsWith("/api/google/"))
+    return Response.json({ error: "Not found" }, { status: 404 });
   return Response.json({
     providers: [],
     configured: false,

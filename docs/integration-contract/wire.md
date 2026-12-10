@@ -4650,7 +4650,9 @@ the same recipient and account run without a card; a different backend,
 origin, billing or account warns again. Concurrent calls of one combination
 share one card. The owner lists and withdraws confirmations through
 [the training-confirmation routes](http.md#google-training-confirmations-additive-5127);
-a withdrawal applies to the next call.
+a withdrawal applies to the next call. A voice provider, which never sees
+this card, is confirmed only in Settings › Google, through the same routes
+(#4218).
 
 Voice never shows the warning and never grants it, and nor does a turn whose
 authority lapsed or a turn with no owner's client connected: the card is not
@@ -4686,9 +4688,10 @@ epoch opened, one of its tasks called a Google tool, or the chat's marks name
 an account, as after a typed turn's read while the session is open), every
 task result it returns to an unconfirmed provider is the fixed notice
 `GOOGLE_RESULT_WITHHELD` (`packages/ui-server/src/ws/conversation.ts`)
-instead; the result stays in the chat. No surface records a voice
-provider's confirmation yet (#4218), so until then voice receives no Google
-text in a marked chat. Nothing here enters provider
+instead; the result stays in the chat. Only Settings › Google records a
+voice provider's confirmation (#4218), for a verified connection to the
+policy's account; until the owner gives one, voice receives no Google text in
+a marked chat. Nothing here enters provider
 history; the warning and its answer are host cards like Google's read
 approvals.
 

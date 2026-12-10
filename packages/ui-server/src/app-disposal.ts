@@ -28,6 +28,7 @@ const APP_DISPOSAL_ORDER = [
   "web-tools",
   "sync-policy-reviews",
   "apify-edits",
+  "google-policy-edits",
   "trust-settings",
   "compute",
   "subscription",

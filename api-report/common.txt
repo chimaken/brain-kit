@@ -64,6 +64,7 @@ export "./internal/google-ledger" (./src/google/ledger.ts)
 export "./internal/google-mcp" (./src/google/mcp/index.ts)
   GMAIL_CONFIRMATION_NOT_SHOWN
   GMAIL_UNDO_CONFIRMATION_DECLINED
+  GOOGLE_MCP_ENDPOINTS
   type GmailDraftProvenance
   type GmailDraftSnapshot
   type GmailModifyPartial

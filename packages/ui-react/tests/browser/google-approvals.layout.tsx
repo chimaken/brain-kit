@@ -1,9 +1,10 @@
 /**
- * #4212: remembered Gmail approvals in the real Settings panel, Security tab,
- * beside the always-allowed tools, at a phone and a desktop width in both
- * themes. The list must sit inside its column without widening the page, and
- * a revoke must reach the owner-only route and move focus as the kit's rule
- * says. Captures are review images for the placement sign-off, not baselines.
+ * #4212, placed by #4218: remembered Gmail approvals in the real Settings
+ * panel, inside Accounts › Google (inline on desktop, the Google drill-in on
+ * a phone), at a phone and a desktop width in both themes. The list must sit
+ * inside its column without widening the page, and a revoke must reach the
+ * owner-only route and move focus as the kit's rule says. Captures are review
+ * images for the placement sign-off, not baselines.
  */
 import { expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -11,28 +12,64 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
-import type { TrustSettingsRead } from "../../src/lib/trust-settings.js";
 import { SettingsPanel } from "../../src/components/settings/settings-panel.js";
-
-const trustRead = {
-  revision: "0",
-  policyHash: null,
-  error: null,
-  rules: [],
-  origins: [],
-  repositories: [],
-  mutationAllowed: false,
-  capabilities: {
-    originRules: true,
-    recipientRules: true,
-    repositoryRules: false,
-    repositoryIdentity: false,
-    readOnlyReason: null,
-  },
-} satisfies TrustSettingsRead;
 
 const ODYSSEUS = "odysseus@example.com",
   PENELOPE = "penelope@example.com";
+/** Accounts › Google's own reads (#4218): a connected account, no confirmation, and no other service. */
+const googleStatus = {
+  account: {
+    state: "available",
+    reason: null,
+    detail: null,
+    email: ODYSSEUS,
+    connectedAt: new Date(2026, 6, 6, 7, 30).toISOString(),
+    scopes: [
+      { scope: "https://www.googleapis.com/auth/gmail.readonly", granted: true, needed: true },
+    ],
+    write: false,
+    policyWrites: false,
+    revocation: null,
+    disconnect: null,
+  },
+  endpoints: [],
+  checking: false,
+  policy: {
+    path: "context/policies/governance.md",
+    hash: null,
+    valid: true,
+    enabled: true,
+    account: ODYSSEUS,
+    services: ["gmail"],
+    modes: { read: "allow", reversible: "deny", irreversible: "deny" },
+    operations: [],
+    sendTo: [],
+    hiddenLabels: [],
+  },
+  voice: { account: ODYSSEUS, providers: [] },
+};
+/** The other Accounts reads: Google's own, and every other service absent. */
+function accountsAnswer(path: string): Response | null {
+  if (path.endsWith("/google/status")) return Response.json(googleStatus);
+  if (path.endsWith("/google/training-confirmations")) return Response.json({ confirmations: [] });
+  if (path.endsWith("/apify")) return Response.json({ error: "Not configured" }, { status: 404 });
+  return null;
+}
+/** Settings › Accounts, then Google's drill-in on a phone, until the approvals list has answered. */
+async function openGoogle(width: number, state: string) {
+  await import("../../src/components/settings/accounts-tab.js");
+  if (width < 900) {
+    await expect
+      .poll(() => document.querySelector('[data-google-drill] [role="button"]'))
+      .toBeTruthy();
+    document.querySelector<HTMLElement>('[data-google-drill] [role="button"]')!.click();
+  }
+  await expect
+    .poll(() =>
+      document.querySelector("[data-google-approvals]")?.getAttribute("data-google-approvals"),
+    )
+    .toBe(state);
+}
 const approval = (id: string, account: string, operation: string, entity: string, at: Date) => ({
   id,
   principal_id: "owner-odysseus",
@@ -57,7 +94,7 @@ const APPROVALS = [
 
 for (const width of [320, 1280])
   for (const theme of ["dark", "light"] as const) {
-    test(`Security tab: remembered Gmail approvals at ${width} ${theme}`, async (ctx) => {
+    test(`Accounts › Google: remembered Gmail approvals at ${width} ${theme}`, async (ctx) => {
       const before = {
         width: innerWidth,
         height: innerHeight,
@@ -83,10 +120,8 @@ for (const width of [320, 1280])
             method: init?.method ?? "GET",
             body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
           });
-          if (path.endsWith("/trust-settings")) return Response.json(trustRead);
-          if (path.endsWith("/agent-policy"))
-            return Response.json({ error: "Not configured" }, { status: 404 });
-          if (path.endsWith("/tool-permissions")) return Response.json({ tools: ["Bash"] });
+          const accounts = accountsAnswer(path);
+          if (accounts) return accounts;
           if (path.endsWith("/google/approvals")) return Response.json({ approvals });
           if (path.endsWith("/google/approvals/revoke")) {
             const { id } = JSON.parse(String(init?.body)) as { id: string };
@@ -97,7 +132,7 @@ for (const width of [320, 1280])
         },
       });
       ui.stores.ui.setState({ theme });
-      ui.stores.ui.getState().openSettings("security");
+      ui.stores.ui.getState().openSettings("accounts");
       const react = createRoot(host);
       ctx.onTestFinished(async () => {
         flushSync(() => react.unmount());
@@ -116,15 +151,7 @@ for (const width of [320, 1280])
           </BrainUiProvider>,
         ),
       );
-      await import("../../src/components/settings/passkey-tab.js");
-      await expect
-        .poll(() =>
-          document.querySelector("[data-google-approvals]")?.getAttribute("data-google-approvals"),
-        )
-        .toBe("ready");
-      await expect
-        .poll(() => page.getByRole("tabpanel").element().textContent)
-        .toContain("Always-allowed tools");
+      await openGoogle(width, "ready");
 
       const panel = page.getByRole("tabpanel").element() as HTMLElement;
       const section = document.querySelector<HTMLElement>("[data-google-approvals-section]")!;
@@ -141,13 +168,10 @@ for (const width of [320, 1280])
         `Revoke Save drafts for ${ODYSSEUS}`,
         `Revoke Remove label Label_7 for ${PENELOPE}`,
       ]);
-      // After the always-allowed tools, in the same column.
-      const tools = [...panel.querySelectorAll("*")].find(
-        (node) => node.textContent === "Always-allowed tools",
-      )!;
+      // Inside the Google section.
       expect(
-        tools.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
-        "GOOGLE_SETTINGS_AFTER_TOOL_GRANTS",
+        section.closest("[data-google-settings]"),
+        "GOOGLE_SETTINGS_INSIDE_GOOGLE_SECTION",
       ).toBeTruthy();
 
       // No horizontal overflow: not the page, not the column, not the list, not a row.
@@ -212,7 +236,7 @@ for (const width of [320, 1280])
   }
 
 // #4212 round 2: the kit's failed and partial states, placed in the same
-// Security tab at a phone width. The failed state must draw the red error box
+// Accounts › Google drill-in at a phone width. The failed state must draw the red error box
 // and Try again, and claim nothing is loading; the partial state must draw
 // the count notice under the rows and never "None yet". Neither may widen the
 // column.
@@ -228,7 +252,7 @@ for (const [kind, answer] of [
   ["partial", () => Response.json({ approvals: [...APPROVALS.slice(2), CALENDAR] })],
 ] as const)
   for (const theme of ["dark", "light"] as const) {
-    test(`Security tab: remembered Gmail approvals, ${kind}, at 320 ${theme}`, async (ctx) => {
+    test(`Accounts › Google: remembered Gmail approvals, ${kind}, at 320 ${theme}`, async (ctx) => {
       const width = 320;
       const before = {
         width: innerWidth,
@@ -248,16 +272,14 @@ for (const [kind, answer] of [
         storage: null,
         request: async (url) => {
           const path = new URL(String(url), location.href).pathname;
-          if (path.endsWith("/trust-settings")) return Response.json(trustRead);
-          if (path.endsWith("/agent-policy"))
-            return Response.json({ error: "Not configured" }, { status: 404 });
-          if (path.endsWith("/tool-permissions")) return Response.json({ tools: ["Bash"] });
+          const accounts = accountsAnswer(path);
+          if (accounts) return accounts;
           if (path.endsWith("/google/approvals")) return answer();
           return Response.json({ credentials: [], principals: [] });
         },
       });
       ui.stores.ui.setState({ theme });
-      ui.stores.ui.getState().openSettings("security");
+      ui.stores.ui.getState().openSettings("accounts");
       const react = createRoot(host);
       ctx.onTestFinished(async () => {
         flushSync(() => react.unmount());
@@ -276,15 +298,7 @@ for (const [kind, answer] of [
           </BrainUiProvider>,
         ),
       );
-      await import("../../src/components/settings/passkey-tab.js");
-      await expect
-        .poll(() =>
-          document.querySelector("[data-google-approvals]")?.getAttribute("data-google-approvals"),
-        )
-        .toBe(kind === "failed" ? "failed" : "ready");
-      await expect
-        .poll(() => page.getByRole("tabpanel").element().textContent)
-        .toContain("Always-allowed tools");
+      await openGoogle(width, kind === "failed" ? "failed" : "ready");
 
       const panel = page.getByRole("tabpanel").element() as HTMLElement;
       const section = document.querySelector<HTMLElement>("[data-google-approvals-section]")!;

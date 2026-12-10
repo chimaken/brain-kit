@@ -5289,6 +5289,20 @@ export type {
   ApifyPolicyChange,
   ApifyPolicyProposalRead,
 } from "./apify-settings.js";
+export type {
+  GoogleRevocationRead,
+  GoogleScopeRead,
+  GoogleSettingsAccountRead,
+  GoogleEndpointState,
+  GoogleEndpointRead,
+  GoogleEndpointCheckRead,
+  GooglePolicyModeRead,
+  GoogleSettingsPolicyRead,
+  GoogleSettingsRead,
+  GooglePolicyProposalRead,
+  GoogleDisconnectPreviewRead,
+  GoogleDisconnectResultRead,
+} from "./google-settings.js";
 
 /** Host-stamped cumulative completed inference. Never starts or reopens a turn. */
 export interface ServerUsage extends SessionScoped {

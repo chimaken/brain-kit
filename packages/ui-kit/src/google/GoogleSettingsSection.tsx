@@ -484,10 +484,11 @@ function WriteLine({ write, policyWrites }: { write: boolean | null; policyWrite
 
 const ENDPOINT_WORDS: Record<
   GoogleEndpointView["state"],
-  { words: string; tone: "teal" | "red" | "neutral" }
+  { words: string; tone: "teal" | "red" | "gold" | "neutral" }
 > = {
   answering: { words: "Answering", tone: "teal" },
   not_answering: { words: "Not answering", tone: "red" },
+  refused: { words: "Refused Brain's request", tone: "gold" },
   unchecked: { words: "Not checked yet", tone: "neutral" },
 };
 

@@ -893,7 +893,10 @@ payload contract changes here.
   drawn first: only `reason: "token_missing"` with no revocation means no
   account is connected. The write line names the grant's write permission,
   never whether a change is allowed. `GoogleEndpointView` is `{ service,
-  url, state: "answering" | "not_answering" | "unchecked", checkedAt? }`.
+  url, state: "answering" | "not_answering" | "refused" | "unchecked",
+  checkedAt? }`; `refused` (additive, #4218 wiring) is an endpoint, or the
+  host's credential, that refused the check's request, drawn apart from one
+  that did not answer.
 - `GooglePolicyControls` (`GooglePolicyControlsProps`,
   `packages/ui-kit/src/google/GooglePolicyControls.tsx`): `policy`
   (`GooglePolicyView`: `{ modes, operations, sendTo, hiddenLabels }`, where
@@ -1579,6 +1582,41 @@ carry the read approvals:
   session"; the grant list reads again on each. `ToolCall.approvalUnbound`
   (`true`, #5599) marks a pending card whose answer never left for want of its
   request's turn; a new announcement of the request clears it.
+
+## Google settings (additive, #4218)
+
+What Settings › Google's internal routes answer and take
+([HTTP component](http.md#google-settings-additive-4218)). The routes carry
+no compatibility guarantee; these exports type them.
+
+`@schlessera/brain-ui-sdk/protocol` exports, from
+`packages/ui-sdk/src/google-settings.ts`: `GoogleSettingsRead` (`GET
+/api/google/status`: `{ account, endpoints, checking, policy, voice }`),
+`GoogleSettingsAccountRead`, `GoogleScopeRead`, `GoogleRevocationRead`,
+`GoogleEndpointRead` and `GoogleEndpointState` (`"unchecked" | "answered" |
+"not_answered" | "refused"`), `GoogleEndpointCheckRead`,
+`GoogleSettingsPolicyRead`, `GooglePolicyModeRead`,
+`GooglePolicyProposalRead` (`{ turn_id, request_id, review }`), and the
+disconnect's `GoogleDisconnectPreviewRead` and `GoogleDisconnectResultRead`
+(#5124), all types only.
+
+`@schlessera/brain-ui-sdk/tool-contracts` exports, from
+`packages/ui-sdk/src/tool-contracts/google.ts`:
+
+- `GOOGLE_POLICY_EDIT_SCHEMA` and `GooglePolicyEdit`: one control's change,
+  the complete new value of one key: strict `{ modes: { read, reversible,
+  irreversible } }`, `{ operations }`, `{ send_to }` or `{ hidden_labels }`,
+  each checked by the policy schema's own rule for that key
+  (`GooglePolicySchema`).
+- Re-exported from `@schlessera/brain-common/internal/google-operations`, so a
+  browser control refuses in place what the policy schema refuses:
+  `GOOGLE_CLASS_MODES`, `GOOGLE_POLICY_BOUNDS`, `isGmailLabelId`,
+  `parseGoogleAllowListEntry` and the type `GoogleAddressRefusal`.
+
+`@schlessera/brain-common/internal/google-mcp` exports
+`GOOGLE_MCP_ENDPOINTS`, each Workspace MCP server's fixed endpoint, which the
+transport and Settings › Google both read (internal, no compatibility
+promise).
 
 ## Google training warning (additive, #5127)
 

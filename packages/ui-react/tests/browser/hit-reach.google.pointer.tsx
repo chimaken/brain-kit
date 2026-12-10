@@ -3,9 +3,9 @@
  * targets where ui-react places them, under each rail project's native
  * pointer (fine, coarse, mixed; no matchMedia mock).
  *
- * - Settings › Security: each remembered approval is a whole-row target, at
- *   least 44px on both axes, owning each edge of itself beside the
- *   always-allowed tools. The probe is scoped to the Gmail section.
+ * - Settings › Accounts › Google (#4218): each remembered approval is a
+ *   whole-row target, at least 44px on both axes, owning each edge of itself
+ *   inside the Google section. The probe is scoped to the approvals list.
  * - A restricted chat: each allowance's Revoke is a reaching kit Button inside
  *   the chat policy panel (D59), in the shell the Chat page picks at the
  *   width: the bottom sheet below 480px, the popover from it. Under a coarse
@@ -15,9 +15,8 @@
 import { expect, test } from "vitest";
 import { page } from "vitest/browser";
 import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol";
-import { PasskeyTab } from "../../src/components/settings/passkey-tab.js";
+import { GoogleSection } from "../../src/components/settings/google-section.js";
 import { ChatPolicyControl } from "../../src/components/chat/chat-policy.js";
-import type { TrustSettingsRead } from "../../src/lib/trust-settings.js";
 import { mount, reach } from "./hit-reach-scene.js";
 import { OWNED, describeHit, probeScope, touchFloor } from "./hit-reach.js";
 
@@ -50,22 +49,38 @@ function policyPanel(host: HTMLElement, width: number) {
 const ODYSSEUS = "odysseus@example.com",
   PENELOPE = "penelope@example.com",
   SESSION = "ithaca";
-const trustRead = {
-  revision: "0",
-  policyHash: null,
-  error: null,
-  rules: [],
-  origins: [],
-  repositories: [],
-  mutationAllowed: false,
-  capabilities: {
-    originRules: true,
-    recipientRules: true,
-    repositoryRules: false,
-    repositoryIdentity: false,
-    readOnlyReason: null,
+/** Accounts › Google's status read (#4218): a connected account, with nothing else turned on. */
+const googleStatus = {
+  account: {
+    state: "available",
+    reason: null,
+    detail: null,
+    email: ODYSSEUS,
+    connectedAt: new Date(Date.UTC(2026, 6, 6, 7, 30)).toISOString(),
+    scopes: [
+      { scope: "https://www.googleapis.com/auth/gmail.readonly", granted: true, needed: true },
+    ],
+    write: false,
+    policyWrites: false,
+    revocation: null,
+    disconnect: null,
   },
-} satisfies TrustSettingsRead;
+  endpoints: [],
+  checking: false,
+  policy: {
+    path: "context/policies/governance.md",
+    hash: null,
+    valid: true,
+    enabled: true,
+    account: ODYSSEUS,
+    services: ["gmail"],
+    modes: { read: "allow", reversible: "deny", irreversible: "deny" },
+    operations: [],
+    sendTo: [],
+    hiddenLabels: [],
+  },
+  voice: { account: ODYSSEUS, providers: [] },
+};
 const approval = (id: string, account: string, operation: string, entity: string, at: number) => ({
   id,
   principal_id: "owner-odysseus",
@@ -101,10 +116,11 @@ const projection: SafetyHistoryProjection = {
 };
 
 for (const width of [320, 1280]) {
-  test(`Security tab: remembered Gmail approval rows at ${width}`, async (ctx) => {
+  test(`Accounts › Google: remembered Gmail approval rows at ${width}`, async (ctx) => {
     const s = await mount(ctx, width, async (url) => {
-      if (url.endsWith("/trust-settings")) return Response.json(trustRead);
-      if (url.endsWith("/tool-permissions")) return Response.json({ tools: ["Bash"] });
+      if (url.endsWith("/google/status")) return Response.json(googleStatus);
+      if (url.endsWith("/google/training-confirmations"))
+        return Response.json({ confirmations: [] });
       if (url.endsWith("/google/approvals"))
         return Response.json({
           approvals: [
@@ -131,17 +147,14 @@ for (const width of [320, 1280]) {
             ),
           ],
         });
-      if (url.endsWith("/agent-policy"))
-        return Response.json({ error: "Not configured" }, { status: 404 });
-      return Response.json({ credentials: [] });
+      return Response.json({ error: "Not found" }, { status: 404 });
     });
-    s.draw(<PasskeyTab active />);
+    s.draw(<GoogleSection active layout="detail" />);
     await expect
       .poll(() =>
         s.host.querySelector("[data-google-approvals]")?.getAttribute("data-google-approvals"),
       )
       .toBe("ready");
-    await expect.poll(() => s.host.textContent).toContain("Always-allowed tools");
     const rows = [
       ...s.host.querySelectorAll<HTMLElement>(
         '[data-google-approvals] [role="button"][data-google-target]',
@@ -159,7 +172,7 @@ for (const width of [320, 1280]) {
       rows.map((row) => [row.getAttribute("aria-label"), touchFloor(row)]),
       "GOOGLE_SETTINGS_ROW_TOUCH_FLOOR",
     ).toEqual(rows.map((row) => [row.getAttribute("aria-label"), "met"]));
-    // Scoped to the Gmail section: the tab's own passkey and sign-out Buttons are not this change's.
+    // Scoped to the approvals list: the section's other controls are the kit stories' to measure.
     const probed = probeScope(
       s.host.querySelector<HTMLElement>("[data-google-approvals-section]")!,
     );
@@ -225,17 +238,16 @@ for (const width of [320, 1280]) {
   });
 
   // #4212 round 2: a failed read's Try again, where each surface places it.
-  test(`Security tab: a failed Gmail approvals read's Try again at ${width}`, async (ctx) => {
+  test(`Accounts › Google: a failed Gmail approvals read's Try again at ${width}`, async (ctx) => {
     const s = await mount(ctx, width, async (url) => {
-      if (url.endsWith("/trust-settings")) return Response.json(trustRead);
-      if (url.endsWith("/tool-permissions")) return Response.json({ tools: ["Bash"] });
+      if (url.endsWith("/google/status")) return Response.json(googleStatus);
+      if (url.endsWith("/google/training-confirmations"))
+        return Response.json({ confirmations: [] });
       if (url.endsWith("/google/approvals"))
         return Response.json({ error: "Internal" }, { status: 500 });
-      if (url.endsWith("/agent-policy"))
-        return Response.json({ error: "Not configured" }, { status: 404 });
-      return Response.json({ credentials: [] });
+      return Response.json({ error: "Not found" }, { status: 404 });
     });
-    s.draw(<PasskeyTab active />);
+    s.draw(<GoogleSection active layout="detail" />);
     await expect
       .poll(() =>
         s.host.querySelector("[data-google-approvals]")?.getAttribute("data-google-approvals"),
@@ -248,7 +260,7 @@ for (const width of [320, 1280]) {
       "GOOGLE_SETTINGS_REACH_RETRY",
     ).toEqual(["Try again"]);
     expect(touchFloor(retry[0]!), "GOOGLE_SETTINGS_RETRY_TOUCH_FLOOR").toBe("met");
-    reach(section, "Security tab: failed Gmail approvals read");
+    reach(section, "Accounts › Google: failed Gmail approvals read");
   });
 
   test(`restricted chat: a failed Gmail allowances read's Try again at ${width}`, async (ctx) => {

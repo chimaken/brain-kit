@@ -2148,7 +2148,7 @@ signatures (every public export and the types it is made of)
     export interface GoogleEndpointView {
         service: string;
         url: string;
-        state: "answering" | "not_answering" | "unchecked";
+        state: "answering" | "not_answering" | "refused" | "unchecked";
         checkedAt?: GoogleHostTime | null;
     }
   GoogleHostTime (packages/ui-kit/src/google/shared.tsx)

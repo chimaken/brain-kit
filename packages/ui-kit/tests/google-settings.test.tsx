@@ -1875,6 +1875,20 @@ describe("GoogleSettingsSection", () => {
     expect(calls(onCheckEndpoints), "SECTION_CHECKING_IS_INERT").toHaveLength(1);
   });
 
+  test("an endpoint that refused the check reads apart from one that didn't answer (#4218 wiring)", async () => {
+    await render(
+      <GoogleSettingsSection
+        state="ready"
+        account={fx.connected()}
+        endpoints={fx.refusedEndpoint()}
+      />,
+    );
+    expect($("[data-google-endpoint]").getAttribute("data-google-endpoint")).toBe("refused");
+    expect($("[data-google-endpoint-state]").textContent, "SECTION_ENDPOINT_REFUSED").toBe(
+      "Refused Brain's request · checked 18:02",
+    );
+  });
+
   test("unavailable shows the host's detail and reason; no account says how to connect", async () => {
     await render(
       <GoogleSettingsSection state="ready" account={fx.unavailable()} endpoints={fx.unchecked()} />,

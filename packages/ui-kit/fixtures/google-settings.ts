@@ -110,6 +110,8 @@ export const GMAIL_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1";
 export const answering = (): GoogleEndpointView[] => [{ service: "gmail", url: GMAIL_ENDPOINT, state: "answering", checkedAt: CHECKED_1802 }];
 export const notAnswering = (): GoogleEndpointView[] => [{ service: "gmail", url: GMAIL_ENDPOINT, state: "not_answering", checkedAt: CHECKED_1802 }];
 export const unchecked = (): GoogleEndpointView[] => [{ service: "gmail", url: GMAIL_ENDPOINT, state: "unchecked", checkedAt: null }];
+/** The endpoint, or the host's credential, refused the check's request. */
+export const refusedEndpoint = (): GoogleEndpointView[] => [{ service: "gmail", url: GMAIL_ENDPOINT, state: "refused", checkedAt: CHECKED_1802 }];
 
 /** The catalog in order, with no override. */
 const catalog = (): GooglePolicyView["operations"] => [

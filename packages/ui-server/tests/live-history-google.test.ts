@@ -35,6 +35,11 @@ import { makeFakeBackend } from "./helpers/fake-backend";
 import { fakeLiveProvider, SILENCE, type FakeLiveSession } from "./helpers/live-conversation";
 import { testPrincipal } from "./helpers/principal";
 import { until } from "../../../tests/helpers/until";
+import { Hono } from "hono";
+import type { AppEnv } from "../src/app-env";
+import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations";
+import { googleVoiceConfirmed } from "../src/google/training";
+import { createGoogleTrainingConfirmationRoutes } from "../src/routes/google-training-confirmations";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 const descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket")!;
@@ -275,6 +280,74 @@ test("a confirmed voice provider gets the chat as before; a confirmation check t
       ),
     ),
   ).not.toContain("bronze owl");
+});
+
+test("a voice confirmation Settings gives is seen by the next voice history assembly, and so is its withdrawal (#4218)", async () => {
+  const db = createUiDb(":memory:");
+  cleanups.push(() => db.close());
+  const store = createGoogleTrainingConfirmations(db);
+  const app = new Hono<AppEnv>();
+  app.use("*", async (c, next) => {
+    c.set("principal", { id: "odysseus" } as never);
+    await next();
+  });
+  app.route(
+    "/api",
+    createGoogleTrainingConfirmationRoutes({
+      brainId: "brain-ithaca",
+      store,
+      authorized: (id) => id === "odysseus",
+      voice: {
+        account: () => ACCOUNT,
+        // A verified connection to the policy's account (#4218 review F1).
+        status: async () => ({
+          state: "available",
+          reason: null,
+          account: { email: ACCOUNT, subject: null },
+          revocation: null,
+          disconnect: null,
+        }),
+      },
+    }),
+  );
+  const post = (path: string, body: unknown) =>
+    app.request(`/api/google/training-confirmations/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  // The check app.ts gives the conversation host: this provider, for the account the chat's marker names.
+  const assemble = () =>
+    readLiveHistory(
+      source(chat("brain_google_gmail_read")),
+      "odysseus",
+      { sessionId: "voyage" },
+      () => true,
+      {
+        confirmed: () => googleVoiceConfirmed(store, "brain-ithaca", "gpt-live", ACCOUNT),
+        marked: () => true,
+      },
+    );
+  expect(
+    JSON.stringify(await assemble()),
+    "unconfirmed, the chat's Google text is withheld",
+  ).not.toContain("bronze owl");
+  const given = await post("confirm", {
+    recipient: { kind: "voice", provider: "gpt-live" },
+    account: ACCOUNT,
+  });
+  expect(given.status).toBe(200);
+  const { confirmation } = (await given.json()) as { confirmation: { id: string } };
+  expect(
+    texts(await assemble()).some((t) => t.includes("bronze owl")),
+    "VOICE_HISTORY_SEES_SETTINGS_CONFIRMATION",
+  ).toBe(true);
+  expect(await (await post("withdraw", { id: confirmation.id })).json()).toEqual({
+    withdrawn: true,
+  });
+  expect(JSON.stringify(await assemble()), "VOICE_HISTORY_SEES_WITHDRAWAL").not.toContain(
+    "bronze owl",
+  );
 });
 
 test("a subagent's Gmail read, which names no Google call in the transcript, is withheld once the chat's marker says it holds Google data (#5547)", async () => {

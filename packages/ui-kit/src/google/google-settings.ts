@@ -153,13 +153,17 @@ export interface GoogleAccountView {
   revocation: GoogleRevocationView | null;
 }
 
-/** One Workspace MCP endpoint the host calls, and whether it answered the last check. */
+/**
+ * One Workspace MCP endpoint the host calls, and what its last check found:
+ * it answered, it gave no usable answer, or it (or the host's credential)
+ * refused the request.
+ */
 export interface GoogleEndpointView {
   /** `gmail`, later `calendar`. */
   service: string;
   /** The endpoint's address. */
   url: string;
-  state: "answering" | "not_answering" | "unchecked";
+  state: "answering" | "not_answering" | "refused" | "unchecked";
   checkedAt?: GoogleHostTime | null;
 }
 

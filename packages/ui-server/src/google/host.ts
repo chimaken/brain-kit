@@ -499,6 +499,15 @@ export interface GoogleToolsHost {
    */
   fence(): Promise<void>;
   /**
+   * Runs `work` as one of this host's flights, so the admission fence covers
+   * it as it covers a call (Settings' endpoint check, #4218 review F2):
+   * while a fence stands it never starts, and so asks for no token and sends
+   * nothing; once a fence rises, the signal it was given aborts and `live()`
+   * answers false, and the fence's drain waits for it. Null when the fence
+   * refused it or took its answer.
+   */
+  admit<T>(work: (signal: AbortSignal, live: () => boolean) => Promise<T>): Promise<T | null>;
+  /**
    * Forgets everything this host holds in memory from the account (disconnect,
    * #5124): the account's transports with their label lists and tool catalog,
    * and every search cursor with Google's page token. A fence that could not
@@ -1885,6 +1894,18 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           );
       } finally {
         clearTimeout(timer);
+      }
+    },
+
+    async admit(work) {
+      const flight = enter();
+      try {
+        if (!(await admitted(flight))) return null;
+        const answer = await work(flight.controller.signal, () => live(flight));
+        // Fenced while it ran: its answer is withheld, as a call's result is.
+        return live(flight) ? answer : null;
+      } finally {
+        flight.end();
       }
     },
 

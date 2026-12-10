@@ -173,11 +173,18 @@ interface RpcRequest {
    */
   admit?: (credential: string | null) => GoogleError | null;
 }
+/**
+ * Google's hosted Workspace MCP endpoint for each server: fixed, never
+ * configuration. A test reaches its loopback fake through `fetch` instead.
+ * Settings › Google lists the ones the policy turns on (#4218).
+ */
+export const GOOGLE_MCP_ENDPOINTS: Readonly<Record<McpServer, string>> = Object.freeze({
+  gmail: "https://gmailmcp.googleapis.com/mcp/v1",
+  calendar: "https://calendarmcp.googleapis.com/mcp/v1",
+});
+
 export function createRequester(connection: McpConnection) {
-  const endpoint = {
-    gmail: "https://gmailmcp.googleapis.com/mcp/v1",
-    calendar: "https://calendarmcp.googleapis.com/mcp/v1",
-  }[connection.server];
+  const endpoint = GOOGLE_MCP_ENDPOINTS[connection.server];
   let nextId = 0;
   async function once(call: RpcRequest, effect: Effect, signal: AbortSignal) {
     const id = ++nextId;

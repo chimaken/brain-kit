@@ -44,10 +44,12 @@ import {
   GMAIL_MESSAGE_ID_PATTERN,
   GMAIL_THREAD_ID_PATTERN,
   GOOGLE_ERROR_CODES,
+  GOOGLE_CLASS_MODES,
   GOOGLE_HOST_CURSOR_PATTERN,
   GOOGLE_TOOL_NAMES,
   GMAIL_WEB_LINK_MAX,
   isGmailWebLink,
+  GooglePolicySchema,
   isRfc3339Timestamp,
   parseGoogleMailbox,
   type GoogleMailbox,
@@ -75,8 +77,14 @@ export {
   GOOGLE_TOOL_NAMES,
   GOOGLE_VIEWS,
   isGoogleToolName,
+  // Settings › Google (#4218): the policy schema's own rules, so a control refuses what the schema would.
+  GOOGLE_CLASS_MODES,
+  GOOGLE_POLICY_BOUNDS,
+  isGmailLabelId,
+  parseGoogleAllowListEntry,
 } from "@schlessera/brain-common/internal/google-operations";
 export type {
+  GoogleAddressRefusal,
   GmailDraftInput,
   GmailModifyInput,
   GmailReadInput,
@@ -1153,3 +1161,30 @@ export const GOOGLE_TRAINING_REFUSAL_REASONS = [
   "training_recipient_unknown",
   "training_record_unavailable",
 ] as const;
+
+/**
+ * Settings › Google (#4218): one control's change to the `google` policy
+ * block, as `POST /api/google/policy` takes it. Each is the complete new
+ * value of one key, never a delta: the three class modes, the whole
+ * `operations` map (an operation with no override is absent), or the whole
+ * `gmail.send_to` or `gmail.hidden_labels` list. Every value passes the
+ * policy schema's own rule for its key (`GooglePolicySchema`), so a change
+ * the schema refuses is never proposed. The host turns it into a complete
+ * proposed `governance.md` for the existing policy-change review; nothing
+ * changes until the owner approves that review.
+ */
+const googlePolicyKeys = GooglePolicySchema.shape;
+const googleGmailKeys = googlePolicyKeys.gmail.unwrap().shape;
+export const GOOGLE_POLICY_EDIT_SCHEMA = z.union([
+  z.strictObject({
+    modes: z.strictObject({
+      read: z.enum(GOOGLE_CLASS_MODES.read),
+      reversible: z.enum(GOOGLE_CLASS_MODES.reversible),
+      irreversible: z.enum(GOOGLE_CLASS_MODES.irreversible),
+    }),
+  }),
+  z.strictObject({ operations: googlePolicyKeys.operations.unwrap() }),
+  z.strictObject({ send_to: googleGmailKeys.send_to.unwrap() }),
+  z.strictObject({ hidden_labels: googleGmailKeys.hidden_labels.unwrap() }),
+]);
+export type GooglePolicyEdit = z.infer<typeof GOOGLE_POLICY_EDIT_SCHEMA>;

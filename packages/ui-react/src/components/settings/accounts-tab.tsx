@@ -7,13 +7,20 @@ import { pendingApifyFocus } from "../../lib/apify-focus.js";
 import { PiAccountsSection } from "./pi-accounts.js";
 import { WebSearchSection } from "./web-search-settings.js";
 import { ApifySection } from "./apify-section.js";
+import { GoogleSection } from "./google-section.js";
 
 const PANE_QUERY = "(min-width: 900px)";
 
+/** The service a phone has drilled into, or none. */
+type Drill = "apify" | "google" | null;
+
 /**
  * Existing containers own their requests/flows; this combines their presence.
- * External services › Apify (#3163, R1 A) is inline on desktop and a drill-in
- * on phones, with a Back that returns focus to its row.
+ * External services › Apify (#3163, R1 A) and Google (#4218) are inline on
+ * desktop and drill-ins on phones, each with a Back that returns focus to its
+ * row. On desktop the Google section follows the External services group as
+ * its own region, so its heading outline (Google, then each part one level
+ * down) stays the one its kit section draws.
  */
 export function AccountsTab({ active }: { active: boolean }) {
   const root = useBrainUiRoot();
@@ -23,11 +30,13 @@ export function AccountsTab({ active }: { active: boolean }) {
   );
   const [search, setSearch] = useState<{ root: BrainUiRoot; present: boolean | null } | null>(null);
   const [apify, setApify] = useState<{ root: BrainUiRoot; present: boolean | null } | null>(null);
-  const [drill, setDrill] = useState<{ root: BrainUiRoot; open: boolean } | null>(() => ({
+  const [google, setGoogle] = useState<{ root: BrainUiRoot; present: boolean | null } | null>(null);
+  const [drill, setDrill] = useState<{ root: BrainUiRoot; open: Drill } | null>(() => ({
     root,
-    open: !!pendingApifyFocus(root),
+    open: pendingApifyFocus(root) ? "apify" : null,
   }));
-  const returning = useRef(false);
+  /** The row a Back returns focus to. */
+  const returning = useRef<Drill>(null);
   const tab = useRef<HTMLDivElement>(null);
   const accountPresence = useCallback(
     (present: boolean | null) => setAccounts({ root, present }),
@@ -41,25 +50,61 @@ export function AccountsTab({ active }: { active: boolean }) {
     (present: boolean | null) => setApify({ root, present }),
     [root],
   );
+  const googlePresence = useCallback(
+    (present: boolean | null) => setGoogle({ root, present }),
+    [root],
+  );
   const a = accounts?.root === root ? accounts.present : null;
   const s = search?.root === root ? search.present : null;
   const p = apify?.root === root ? apify.present : null;
-  const drilled = !pane && drill?.root === root && drill.open;
+  const g = google?.root === root ? google.present : null;
+  const drilled = !pane && drill?.root === root ? drill.open : null;
   // A "Why" link opening Accounts on a phone lands in the Apify detail.
   const [focusCheck, setFocusCheck] = useState({ active, pane, root });
   if (focusCheck.active !== active || focusCheck.pane !== pane || focusCheck.root !== root) {
     setFocusCheck({ active, pane, root });
     if (active && !pane && pendingApifyFocus(root)) {
-      setDrill({ root, open: true });
+      setDrill({ root, open: "apify" });
     }
   }
   useLayoutEffect(() => {
-    if (!returning.current || drilled) return;
-    returning.current = false;
-    tab.current?.querySelector<HTMLElement>('[data-apify-drill] [role="button"]')?.focus();
+    const row = returning.current;
+    if (!row || drilled) return;
+    returning.current = null;
+    tab.current?.querySelector<HTMLElement>(`[data-${row}-drill] [role="button"]`)?.focus();
   }, [drilled]);
 
-  if (drilled)
+  if (drilled === "google")
+    return (
+      <div ref={tab} className="min-h-0 flex-1 overflow-y-auto" data-google-detail>
+        <div className="flex min-w-0 shrink-0 items-center border-b border-border px-3">
+          <Button
+            label="Back to accounts"
+            tone="quiet"
+            size="sm"
+            block={false}
+            reach
+            onClick={() => {
+              returning.current = "google";
+              setDrill({ root, open: null });
+            }}
+          />
+          <div className="min-w-0 flex-1">
+            <ScreenHeader
+              variant="nav"
+              title="Google"
+              subtitle="external services · Gmail"
+              back={false}
+              divider={false}
+            />
+          </div>
+        </div>
+        <div className="px-4 py-4">
+          <GoogleSection active={active} layout="detail" />
+        </div>
+      </div>
+    );
+  if (drilled === "apify")
     return (
       <div ref={tab} className="min-h-0 flex-1 overflow-y-auto" data-apify-detail>
         <div className="flex min-w-0 shrink-0 items-center border-b border-border px-3">
@@ -70,8 +115,8 @@ export function AccountsTab({ active }: { active: boolean }) {
             block={false}
             reach
             onClick={() => {
-              returning.current = true;
-              setDrill({ root, open: false });
+              returning.current = "apify";
+              setDrill({ root, open: null });
             }}
           />
           <div className="min-w-0 flex-1">
@@ -104,26 +149,43 @@ export function AccountsTab({ active }: { active: boolean }) {
       <div className="px-4 pb-4">
         <PiAccountsSection active={active} onPresence={accountPresence} />
         <WebSearchSection active={active} onPresence={searchPresence} />
-        {p !== false && (
+        {(p !== false || (!pane && g !== false)) && (
           <section aria-labelledby="external-services-heading" className="my-5 min-w-0 space-y-2">
             <h3 id="external-services-heading" className="text-sm font-semibold">
               External services
             </h3>
-            {pane ? (
-              <ApifySection active={active} layout="inline" onPresence={apifyPresence} />
-            ) : (
-              <ApifySection
+            {p !== false &&
+              (pane ? (
+                <ApifySection active={active} layout="inline" onPresence={apifyPresence} />
+              ) : (
+                <ApifySection
+                  active={active}
+                  layout="row"
+                  onPresence={apifyPresence}
+                  onOpen={() => setDrill({ root, open: "apify" })}
+                />
+              ))}
+            {!pane && g !== false && (
+              <GoogleSection
                 active={active}
                 layout="row"
-                onPresence={apifyPresence}
-                onOpen={() => setDrill({ root, open: true })}
+                onPresence={googlePresence}
+                onOpen={() => setDrill({ root, open: "google" })}
               />
             )}
           </section>
         )}
-        {active && (a === null || s === null) && a !== true && s !== true && p !== true && (
-          <Placeholder variant="loading" lines={2} />
+        {pane && g !== false && (
+          <div className="my-5 min-w-0">
+            <GoogleSection active={active} layout="inline" onPresence={googlePresence} />
+          </div>
         )}
+        {active &&
+          (a === null || s === null) &&
+          a !== true &&
+          s !== true &&
+          p !== true &&
+          g !== true && <Placeholder variant="loading" lines={2} />}
         {active && none && (
           <Placeholder
             variant="empty"

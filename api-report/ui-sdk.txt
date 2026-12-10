@@ -209,6 +209,18 @@ export "." (./src/index.ts)
   type GeoCoords
   type GeoRequestOptions
   type GithubApprovalDisplay
+  type GoogleDisconnectPreviewRead
+  type GoogleDisconnectResultRead
+  type GoogleEndpointCheckRead
+  type GoogleEndpointRead
+  type GoogleEndpointState
+  type GooglePolicyModeRead
+  type GooglePolicyProposalRead
+  type GoogleRevocationRead
+  type GoogleScopeRead
+  type GoogleSettingsAccountRead
+  type GoogleSettingsPolicyRead
+  type GoogleSettingsRead
   type GoogleUndoEntry
   type GoogleUndoListing
   type GoogleUndoReason
@@ -948,6 +960,7 @@ export "./client" (./src/client/index.ts)
   GMAIL_WRITE_TOOL_NAMES
   GOOGLE_APPROVAL_CARD_BYTES
   GOOGLE_APPROVAL_MESSAGE_SCHEMA
+  GOOGLE_CLASS_MODES
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
@@ -961,6 +974,8 @@ export "./client" (./src/client/index.ts)
   GOOGLE_NOTE_RUN_WORDS
   GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
+  GOOGLE_POLICY_BOUNDS
+  GOOGLE_POLICY_EDIT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
   GOOGLE_READ_APPROVAL_ITEM_SCHEMA
@@ -1042,14 +1057,28 @@ export "./client" (./src/client/index.ts)
   type GmailTrashInput
   type GmailUndoUnavailable
   type GmailWriteToolName
+  type GoogleAddressRefusal
   type GoogleApprovalMessage
+  type GoogleDisconnectPreviewRead
+  type GoogleDisconnectResultRead
+  type GoogleEndpointCheckRead
+  type GoogleEndpointRead
+  type GoogleEndpointState
   type GoogleErrorCode
   type GoogleMailApproval
   type GoogleNoteBody
   type GooglePermissionInput
+  type GooglePolicyEdit
+  type GooglePolicyModeRead
+  type GooglePolicyProposalRead
   type GoogleReadAnswered
   type GoogleReadApproval
   type GoogleReadApprovalItem
+  type GoogleRevocationRead
+  type GoogleScopeRead
+  type GoogleSettingsAccountRead
+  type GoogleSettingsPolicyRead
+  type GoogleSettingsRead
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -1549,6 +1578,7 @@ export "./client" (./src/client/index.ts)
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isGmailLabelId
   isGmailReadToolName
   isGoogleToolName
   isOutputSpeed
@@ -1557,6 +1587,7 @@ export "./client" (./src/client/index.ts)
   isThinkingLevel
   isWebToolName
   parseGithubRepository
+  parseGoogleAllowListEntry
   parseHandoffText
   parseToolPayload
   parseWebToolInput
@@ -2041,6 +2072,18 @@ export "./protocol" (./src/protocol.ts)
   type GeoCoords
   type GeoRequestOptions
   type GithubApprovalDisplay
+  type GoogleDisconnectPreviewRead
+  type GoogleDisconnectResultRead
+  type GoogleEndpointCheckRead
+  type GoogleEndpointRead
+  type GoogleEndpointState
+  type GooglePolicyModeRead
+  type GooglePolicyProposalRead
+  type GoogleRevocationRead
+  type GoogleScopeRead
+  type GoogleSettingsAccountRead
+  type GoogleSettingsPolicyRead
+  type GoogleSettingsRead
   type GoogleUndoEntry
   type GoogleUndoListing
   type GoogleUndoReason
@@ -3067,6 +3110,7 @@ export "./server" (./src/server/index.ts)
   GMAIL_WRITE_TOOL_NAMES
   GOOGLE_APPROVAL_CARD_BYTES
   GOOGLE_APPROVAL_MESSAGE_SCHEMA
+  GOOGLE_CLASS_MODES
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
@@ -3080,6 +3124,8 @@ export "./server" (./src/server/index.ts)
   GOOGLE_NOTE_RUN_WORDS
   GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
+  GOOGLE_POLICY_BOUNDS
+  GOOGLE_POLICY_EDIT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
   GOOGLE_READ_APPROVAL_ITEM_SCHEMA
@@ -3163,15 +3209,29 @@ export "./server" (./src/server/index.ts)
   type GmailTrashInput
   type GmailUndoUnavailable
   type GmailWriteToolName
+  type GoogleAddressRefusal
   type GoogleApprovalMessage
+  type GoogleDisconnectPreviewRead
+  type GoogleDisconnectResultRead
+  type GoogleEndpointCheckRead
+  type GoogleEndpointRead
+  type GoogleEndpointState
   type GoogleErrorCode
   type GoogleMailApproval
   type GoogleNoteBody
   type GooglePermissionInput
   type GooglePermissionRequest
+  type GooglePolicyEdit
+  type GooglePolicyModeRead
+  type GooglePolicyProposalRead
   type GoogleReadAnswered
   type GoogleReadApproval
   type GoogleReadApprovalItem
+  type GoogleRevocationRead
+  type GoogleScopeRead
+  type GoogleSettingsAccountRead
+  type GoogleSettingsPolicyRead
+  type GoogleSettingsRead
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -3762,6 +3822,7 @@ export "./server" (./src/server/index.ts)
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isGmailLabelId
   isGmailReadToolName
   isGoogleToolName
   isOutputSpeed
@@ -3772,6 +3833,7 @@ export "./server" (./src/server/index.ts)
   isWebToolName
   killWrapped
   parseGithubRepository
+  parseGoogleAllowListEntry
   parseHandoffText
   parseLiveConversationEvent
   parseSubprocessEnvExtra
@@ -4041,6 +4103,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GMAIL_WRITE_TOOL_NAMES
   GOOGLE_APPROVAL_CARD_BYTES
   GOOGLE_APPROVAL_MESSAGE_SCHEMA
+  GOOGLE_CLASS_MODES
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
@@ -4054,6 +4117,8 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_NOTE_RUN_WORDS
   GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
+  GOOGLE_POLICY_BOUNDS
+  GOOGLE_POLICY_EDIT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
   GOOGLE_READ_APPROVAL_ITEM_SCHEMA
@@ -4132,11 +4197,13 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GmailTrashInput
   type GmailUndoUnavailable
   type GmailWriteToolName
+  type GoogleAddressRefusal
   type GoogleApprovalMessage
   type GoogleErrorCode
   type GoogleMailApproval
   type GoogleNoteBody
   type GooglePermissionInput
+  type GooglePolicyEdit
   type GoogleReadAnswered
   type GoogleReadApproval
   type GoogleReadApprovalItem
@@ -4269,10 +4336,12 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isGmailLabelId
   isGmailReadToolName
   isGoogleToolName
   isWebToolName
   parseGithubRepository
+  parseGoogleAllowListEntry
   parseToolPayload
   parseWebToolInput
   toolBriefLines
@@ -11617,6 +11686,8 @@ signatures (every public export and the types it is made of)
     }, z.core.$strict>;
   GMAIL_WRITE_TOOL_NAMES (packages/ui-sdk/src/tool-contracts/google.ts)
     const GMAIL_WRITE_TOOL_NAMES: readonly GmailWriteToolName[];
+  GOOGLE_ADDRESS_REFUSALS (packages/common/src/google/address.ts)
+    const GOOGLE_ADDRESS_REFUSALS: readonly ["empty", "too_long", "control_character", "group_syntax", "comment", "quoted_local_part", "domain_literal", "invalid_local_part", "invalid_domain", "invalid_display_name", "malformed"];
   GOOGLE_APPROVAL_CARD_BYTES (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_APPROVAL_CARD_BYTES: 256000;
   GOOGLE_APPROVAL_MESSAGE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
@@ -11658,6 +11729,12 @@ signatures (every public export and the types it is made of)
             local: z.ZodString;
         }, z.core.$strict>>;
     }, z.core.$strict>;
+  GOOGLE_CLASS_MODES (packages/common/src/google/policy.ts)
+    const GOOGLE_CLASS_MODES: Readonly<{
+        readonly irreversible: readonly ["deny", "ask"];
+        readonly read: readonly ["deny", "allow"];
+        readonly reversible: readonly ["deny", "ask", "allow"];
+    }>;
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA: z.ZodObject<{
         error: z.ZodObject<{
@@ -12052,6 +12129,52 @@ signatures (every public export and the types it is made of)
         }>>;
         request: z.ZodLiteral<"note_body">;
         words: z.ZodNumber;
+    }, z.core.$strict>]>;
+  GOOGLE_POLICY_BOUNDS (packages/common/src/google/policy.ts)
+    const GOOGLE_POLICY_BOUNDS: Readonly<{
+        hiddenLabels: 256;
+        itemsPerCall: 25;
+        maxRecipients: number;
+        reversiblePerTurn: 1000;
+        sendTo: 256;
+    }>;
+  GOOGLE_POLICY_EDIT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_POLICY_EDIT_SCHEMA: z.ZodUnion<readonly [z.ZodObject<{
+        modes: z.ZodObject<{
+            irreversible: z.ZodEnum<{
+                ask: "ask";
+                deny: "deny";
+            }>;
+            read: z.ZodEnum<{
+                allow: "allow";
+                deny: "deny";
+            }>;
+            reversible: z.ZodEnum<{
+                allow: "allow";
+                ask: "ask";
+                deny: "deny";
+            }>;
+        }, z.core.$strict>;
+    }, z.core.$strict>, z.ZodObject<{
+        operations: z.ZodRecord<z.ZodEnum<{
+            "gmail.draft.get": "gmail.draft.get";
+            "gmail.draft.save": "gmail.draft.save";
+            "gmail.draft.send": "gmail.draft.send";
+            "gmail.labels.list": "gmail.labels.list";
+            "gmail.message.get": "gmail.message.get";
+            "gmail.modify": "gmail.modify";
+            "gmail.search": "gmail.search";
+            "gmail.thread.get": "gmail.thread.get";
+            "gmail.trash": "gmail.trash";
+        }> & z.core.$partial, z.ZodEnum<{
+            allow: "allow";
+            ask: "ask";
+            deny: "deny";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        send_to: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        hidden_labels: z.ZodArray<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
     }, z.core.$strict>]>;
   GOOGLE_READ_ANSWERED_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_ANSWERED_SCHEMA: z.ZodObject<{
@@ -13657,6 +13780,26 @@ signatures (every public export and the types it is made of)
     export type GmailUndoUnavailable = z.infer<typeof GMAIL_UNDO_UNAVAILABLE_SCHEMA>;
   GmailWriteToolName (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GmailWriteToolName = Exclude<GmailToolName, GmailReadToolName>;
+  GoogleAddressRefusal (packages/common/src/google/address.ts)
+    export type GoogleAddressRefusal = (typeof GOOGLE_ADDRESS_REFUSALS)[number];
+  GoogleAllowListEntry (packages/common/src/google/address.ts)
+    export type GoogleAllowListEntry = {
+        kind: "self";
+    } | {
+        kind: "domain";
+        domain: string;
+    } | {
+        kind: "address";
+        address: string;
+    };
+  GoogleAllowListEntryResult (packages/common/src/google/address.ts)
+    export type GoogleAllowListEntryResult = {
+        ok: true;
+        entry: GoogleAllowListEntry;
+    } | {
+        ok: false;
+        reason: GoogleAddressRefusal;
+    };
   GoogleApprovalMessage (packages/ui-sdk/src/tool-contracts/google.ts)
     export interface GoogleApprovalMessage {
         digest: string;
@@ -13671,6 +13814,76 @@ signatures (every public export and the types it is made of)
         references: string[];
         body_text: string | null;
     }
+  GoogleDisconnectPreviewRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleDisconnectPreviewRead {
+        credential: {
+            state: "available" | "unavailable";
+            reason: string | null;
+            account: string | null;
+            revocation: GoogleRevocationRead | null;
+        };
+        chats: Array<{
+            sessionId: string;
+            title: string | null;
+            markedAt: string;
+        }>;
+        unfinished: Array<{
+            sessionId: string;
+            operationId: string;
+            cleanup: string;
+        }>;
+        purges: string[];
+        unreachable: string[];
+    }
+  GoogleDisconnectResultRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleDisconnectResultRead {
+        status: "complete" | "revocation_failed" | "partial";
+        account: string | null;
+        revocation: {
+            state: "revoked" | "already_invalid" | "already_revoked" | "no_token" | "failed";
+            reason: string | null;
+            manualStep: string | null;
+        };
+        token: "removed" | "absent" | "failed";
+        intent: "kept" | "failed";
+        home: {
+            removed: string[];
+            failed: Array<{
+                name: string;
+                code: string;
+            }>;
+        };
+        stores: Array<{
+            store: string;
+            outcome: "purged" | "failed";
+        }>;
+        chats: {
+            deleted: string[];
+            kept: Array<{
+                sessionId: string;
+                holdsGoogleData: true;
+            }>;
+            failed: Array<{
+                sessionId: string;
+                reason: string;
+            }>;
+        };
+        unreachable: string[];
+    }
+  GoogleEndpointCheckRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleEndpointCheckRead {
+        endpoints: GoogleEndpointRead[];
+    }
+  GoogleEndpointRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleEndpointRead {
+        service: "gmail" | "calendar";
+        url: string;
+        state: GoogleEndpointState;
+        reason: string | null;
+        checkedAt: string | null;
+    }
+  GoogleEndpointState (packages/ui-sdk/src/google-settings.ts)
+    export type GoogleEndpointState = "unchecked" | "answered" | "not_answered" | "refused";
   GoogleErrorCode (packages/common/src/google/catalog.ts)
     export type GoogleErrorCode = (typeof GOOGLE_ERROR_CODES)[number];
   GoogleMailApproval (packages/ui-sdk/src/tool-contracts/google.ts)
@@ -13691,12 +13904,83 @@ signatures (every public export and the types it is made of)
         kind: "google";
         input: import("../tool-contracts/google.js").GooglePermissionInput | import("../tool-contracts/google.js").GoogleMailApproval;
     };
+  GooglePolicyEdit (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GooglePolicyEdit = z.infer<typeof GOOGLE_POLICY_EDIT_SCHEMA>;
+  GooglePolicyModeRead (packages/ui-sdk/src/google-settings.ts)
+    export type GooglePolicyModeRead = "deny" | "ask" | "allow";
+  GooglePolicyProposalRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GooglePolicyProposalRead {
+        turn_id: string;
+        request_id: string;
+        review: PolicyChangeReview;
+    }
   GoogleReadAnswered (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
   GoogleReadApproval (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleReadApproval = z.infer<typeof GOOGLE_READ_APPROVAL_SCHEMA>;
   GoogleReadApprovalItem (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleReadApprovalItem = z.infer<typeof GOOGLE_READ_APPROVAL_ITEM_SCHEMA>;
+  GoogleRevocationRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleRevocationRead {
+        cause: "refresh_refused" | "record_unreadable";
+        at: string | null;
+        kept: boolean;
+    }
+  GoogleScopeRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleScopeRead {
+        scope: string;
+        granted: boolean;
+        needed: boolean;
+    }
+  GoogleSettingsAccountRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleSettingsAccountRead {
+        state: "available" | "unavailable";
+        reason: string | null;
+        detail: string | null;
+        email: string | null;
+        connectedAt: string | null;
+        scopes: GoogleScopeRead[] | null;
+        write: boolean | null;
+        policyWrites: boolean;
+        revocation: GoogleRevocationRead | null;
+        disconnect: {
+            phase: "started" | "ended" | null;
+            cause: "revocation_failed" | "token_not_removed" | "record_unreadable" | null;
+            at: string | null;
+        } | null;
+    }
+  GoogleSettingsPolicyRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleSettingsPolicyRead {
+        path: "context/policies/governance.md";
+        hash: string | null;
+        valid: boolean;
+        enabled: boolean;
+        account: string | null;
+        services: string[];
+        modes: {
+            read: "deny" | "allow";
+            reversible: "deny" | "ask" | "allow";
+            irreversible: "deny" | "ask";
+        };
+        operations: Array<{
+            id: string;
+            base: "read" | "reversible" | "irreversible";
+            override: GooglePolicyModeRead | null;
+        }>;
+        sendTo: string[];
+        hiddenLabels: string[];
+    }
+  GoogleSettingsRead (packages/ui-sdk/src/google-settings.ts)
+    export interface GoogleSettingsRead {
+        account: GoogleSettingsAccountRead;
+        endpoints: GoogleEndpointRead[];
+        checking: boolean;
+        policy: GoogleSettingsPolicyRead;
+        voice: {
+            account: string | null;
+            providers: string[];
+        };
+    }
   GoogleToolCall (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleToolCall = {
         tool: typeof GMAIL_TOOL_NAMES.search;
@@ -20020,6 +20304,8 @@ signatures (every public export and the types it is made of)
     } | null, q: string): boolean;
   isGithubToolName (packages/ui-sdk/src/tool-contracts/github.ts)
     const isGithubToolName: (name: string) => name is GithubToolName;
+  isGmailLabelId (packages/common/src/google/ids.ts)
+    const isGmailLabelId: (value: unknown) => value is string;
   isGmailReadToolName (packages/ui-sdk/src/tool-contracts/google.ts)
     const isGmailReadToolName: (name: string) => name is GmailReadToolName;
   isGoogleToolName (packages/common/src/google/catalog.ts)
@@ -20069,6 +20355,8 @@ signatures (every public export and the types it is made of)
         owner: string;
         repo: string;
     } | null;
+  parseGoogleAllowListEntry (packages/common/src/google/address.ts)
+    export function parseGoogleAllowListEntry(entry: string): GoogleAllowListEntryResult;
   parseHandoffText (packages/ui-sdk/src/protocol.ts)
     export function parseHandoffText(text: string): {
         summary: string;

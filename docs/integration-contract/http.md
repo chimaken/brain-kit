@@ -2256,18 +2256,51 @@ run.
 
 The owner's "does not train on my data" confirmations (ruling 7, Nov 30 Q7:
 warn and confirm per combination; [wire](wire.md#google-training-warning-additive-5127)).
-Both routes are internal UI transport for the Settings panel (#4218): the
+The routes are internal UI transport for the Settings panel (#4218): the
 [HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
 payloads carry no compatibility guarantee, while the authority rules below are
-security properties. Both require the brain's current Google owner. They
+security properties. Each requires the brain's current Google owner. They
 return `Cache-Control: private, no-store`; missing authentication is 401, any
-other principal is 403, and a storage failure is a scoped 503. HTTP never
-creates a confirmation: only the owner's Proceed on a warning card does.
+other principal is 403, and a storage failure is a scoped 503. HTTP creates a
+confirmation in one case only (#4218): Settings gives a voice provider's,
+because voice never shows the warning card. A model provider's confirmation
+comes only from the owner's Proceed on a warning card.
 
 | Method and path | Request | Response |
 | --- | --- | --- |
 | `GET /api/google/training-confirmations` | none | `{ confirmations: [{ id, recipient, account, confirmedAt }] }` |
 | `POST /api/google/training-confirmations/withdraw` | strict JSON `{ id: string }` | `{ withdrawn: boolean }`; malformed input is 400 |
+| `POST /api/google/training-confirmations/confirm` (additive, #4218) | strict JSON `{ recipient, account }` | `{ confirmation: { id, recipient, account, confirmedAt } }`, the row as recorded and read back |
+
+The voice confirmation is the owner's typed, on-screen confirmation in
+Settings › Google, given for the account of the policy in force, and recorded
+only for a verified connection: the host's credential is available and its
+connected account is the policy's account, which is the account the request
+names. The credential's check is asked for that account
+(`GoogleCredential.status`), and the policy's account is read again after it,
+so a policy that names another account by then records nothing. It records
+the same row an accepted warning card records (brain, recipient, account, the
+answering principal and the time), replacing an earlier one for the same
+recipient and account, so withdraw and disconnect treat it the same, and the
+next voice history assembly in a chat that holds Google results reads it.
+Every refusal records nothing and answers `{ error, code }`; a refusal
+because the credential is not available also carries `reason`, the
+credential's own reason code (`GoogleUnavailableReason`):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 400 | `invalid` | Not strict `{ recipient, account }`, or `recipient` is not a `GoogleTrainingRecipient` |
+| 400 | `model_recipient` | `recipient.kind` is `model`: a model provider is confirmed only on the warning card |
+| 409 | `account_mismatch` | `account`, as the mailbox parser normalizes it, is not the policy's account, or the policy names none, or names another by the time the credential's check answered; or the connected account is not the policy's |
+| 409 | `google_restricted` | Google refused the connected grant as revoked: the account is restricted (#5124); `reason` |
+| 409 | `google_disconnected` | No account is connected: the owner disconnected (#5571), or the home holds no token; `reason` |
+| 409 | `google_unavailable` | The credential is not available for any other reason (for example `connect_incomplete`, `token_unreadable`, `token_key_mismatch`, `probe_failed`); `reason` |
+
+Authority is read again after the checks, with nothing awaited before the
+write, so a principal revoked meanwhile records nothing (403). The same
+request sent again after a withdrawal records the row again: the owner's
+request is the consent, and nothing tells a replay from a deliberate new
+confirmation.
 
 `recipient` is `GoogleTrainingRecipient` (`@schlessera/brain-ui-sdk/tool-contracts`):
 `{ kind: "model", backend, origin, billing, vendor }` or
@@ -2291,3 +2324,95 @@ recipient changed, or when the write or its read-back failed (#5573); one it
 cannot delete stays listed and covers only the recipient it names. A Google
 disconnect deletes every confirmation for the disconnected account (#5547;
 [disconnect](#google-disconnect), step 4), so a reconnect warns again.
+
+## Google settings (additive, #4218)
+
+Settings › Google reads the section, checks Google's MCP endpoints and
+proposes policy edits through these routes. They are internal UI transport:
+the [HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
+payloads carry no compatibility guarantee, while the authority rules are
+security properties. Each requires the brain's current Google owner: at
+entry, again after the body is read and immediately before any network work
+or write starts, and again before it answers. Every answer carries
+`Cache-Control: private, no-store`, a refusal given before the owner check
+(such as 415 for a body that is not JSON) included; missing authentication
+is 401, any other principal is 403, and a failure is a scoped 503
+`{ error, code: "unavailable" }`. The answer types are
+`GoogleSettingsRead`, `GoogleEndpointCheckRead` and
+`GooglePolicyProposalRead` (`@schlessera/brain-ui-sdk/protocol`).
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/google/status` | none | `{ account, endpoints, checking, policy, voice }` |
+| `POST /api/google/endpoints/check` | strict JSON `{}` | `{ endpoints }`; 409 `{ error, code: "google_unavailable", reason }` when it checked nothing or kept nothing |
+| `POST /api/google/policy` | strict JSON `{ edit, baseHash }` | `{ turn_id, request_id, review }`, the pending review |
+| `POST /api/google/policy/:turnId/:requestId` | strict JSON `{ approve: boolean }` | the review's `PolicyChangeReview` |
+
+- **The status read never contacts Google.** `account` is the host's
+  credential check (`GoogleCredential.status`, which reaches no network) for
+  the policy's account: `{ state, reason, detail, email, connectedAt,
+  scopes, write, policyWrites, revocation, disconnect }`. `scopes` lists every
+  scope the grant holds or the policy needs (`{ scope, granted, needed }`):
+  with Gmail on, the read and identity scopes, and Gmail's write scope when
+  some write operation's mode is not `deny` (`policyWrites`); `null` when the
+  token could not be opened. `write` is whether the grant holds the write
+  scope (#5518). `revocation` and `disconnect` are as `/api/status` reports
+  them ([Google availability](#google-availability)). `endpoints` lists the
+  Workspace MCP endpoint of each service the policy in force turns on
+  (`{ service, url, state, reason, checkedAt }`) as the last check found it,
+  `unchecked` until one ran. `checking` is whether a check is running.
+  `policy` is the policy file's `google` block as Settings edits it (`{ path,
+  hash, valid, enabled, account, services, modes, operations, sendTo,
+  hiddenLabels }`, every operation in catalog order with its base class and
+  override). `voice` is `{ account, providers }`: the policy's account as the
+  voice check looks it up, and the live voice providers this host offers that
+  a confirmation can name.
+- **The endpoint check** lists each turned-on endpoint's tool catalog once
+  (`tools/list` through a fresh Workspace MCP client), never a mail read and
+  never a tool call; an endpoint the policy names twice is checked once and
+  answered in one row. A policy that turns no endpoint on answers
+  `{ endpoints: [] }` without reading the credential. One check runs at a
+  time per host: a request while one runs joins it and gets its answer. It
+  first reads the credential's own check, and while that is unavailable
+  (restricted, disconnected, not connected), or when the policy names no
+  account (`account_missing`), it sends nothing and refuses with the reason.
+  Each `tools/list` request is sent at most twice: once, and once more after
+  a transient failure (a timeout or dropped connection after it left, HTTP
+  408 or 5xx, or a token Google rejected that the credential then
+  refreshed): the transport's own retry for reads, unchanged. A catalog Google answers in
+  pages is listed page by page, at most 33 pages, so one check sends one
+  endpoint at most 2 requests per page: 2 for a one-page catalog, 66 at
+  most. Each request first asks the credential for a token.
+- **The check runs under the disconnect fence** ([disconnect](#google-disconnect)),
+  as one of the tools host's calls: while a fence stands it refuses
+  `disconnected` before it asks for a token, whatever the credential answers;
+  a fence raised while it runs aborts it, so no further token is asked for
+  and no further request leaves, and at most a request already on the wire
+  completes. Host shutdown aborts it the same way and refuses a later one
+  (`shutting_down`). It sends a request only while some owner it answers is
+  still the Google owner, asked before each request's token and again as the
+  request leaves. A check the fence, shutdown or lost authority stopped keeps
+  nothing it found: the endpoints keep their last check.
+- **Each endpoint's answer** is `answered`, `not_answered` (a connection
+  failure, a timeout, a server error, or an answer that is not a catalog) or
+  `refused` (the endpoint or the credential refused the request), with the
+  host's own reason code (`http_403`, `transient_http`, `catalog_shape`, …);
+  no Google text is copied into the answer.
+- **Policy edits** never write policy. `edit` is the complete new value of
+  one key (`GOOGLE_POLICY_EDIT_SCHEMA`, `@schlessera/brain-ui-sdk/tool-contracts`):
+  `{ modes }` (all three class modes), `{ operations }` (the whole override
+  map; empty removes the key), `{ send_to }` or `{ hidden_labels }`, each
+  passing the policy schema's rule for its key. `baseHash` is the policy hash
+  the owner saw (`null` for no file). The host replaces only the `google`
+  block's lines of `context/policies/governance.md` and hands the complete
+  file to the existing policy proposals, as Settings › Apify does
+  ([Apify settings](../integration-contract.md#apify-settings-policy-edits-and-spend-for-the-owner-additive-0450-3163)).
+  Nothing changes until the proposing owner approves that exact review; only
+  an approval writes it, inside a `user` journal window. A repeated or late
+  answer reads the recorded outcome and never writes again, and a lost one is
+  reconciled read-only through `GET /api/policy-proposals/:turnId/:requestId`.
+  A refusal answers `{ error, code }`: 400 `invalid` for a body or an edit the
+  schema refuses, 409 `stale` (the policy changed since it was read),
+  `unchanged`, `busy` (too many open reviews) or `not_authorized`, 422
+  `unsupported_layout` or `policy_invalid`, 404 `not_found` for an unknown
+  review.

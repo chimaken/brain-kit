@@ -388,6 +388,79 @@ describe("app wiring — password auth", () => {
   });
 });
 
+describe("app wiring — Settings › Google routes (#4218)", () => {
+  // Through createApp's own stack: the auth guard, the origin policy and the Google owner check each route
+  // is given there. The brain has no Google policy and no Google home, so nothing here can reach Google.
+  test("behind the auth guard, the origin policy and the Google owner check", async () => {
+    const instance = await app();
+    const sameOrigin = { origin: "http://localhost", host: "localhost" };
+    const status = (headers: Record<string, string> = {}) =>
+      instance.fetch(new Request("http://localhost/api/google/status", { headers }));
+    const post = (path: string, headers: Record<string, string>, body: unknown) =>
+      instance.fetch(
+        new Request(`http://localhost${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        }),
+      );
+    const VOICE = {
+      recipient: { kind: "voice", provider: "gpt-live" },
+      account: "odysseus@example.com",
+    };
+    try {
+      expect((await status()).status, "GOOGLE_APP_SETTINGS_AUTH_GUARD").toBe(401);
+      const login = await instance.fetch(
+        new Request("http://localhost/api/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ password: PASSWORD }),
+        }),
+      );
+      const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+      const owner = await status({ cookie });
+      expect(owner.status, "GOOGLE_APP_SETTINGS_OWNER").toBe(200);
+      expect(owner.headers.get("cache-control")).toBe("private, no-store");
+      // An agent principal the owner mints is never the Google owner.
+      const minted = (await (
+        await post("/api/auth/principals", { cookie }, { label: "Eurylochus" })
+      ).json()) as { cookie: string };
+      const agent = `${cookie.split("=")[0]}=${minted.cookie}`;
+      expect((await status({ cookie: agent })).status, "GOOGLE_APP_SETTINGS_OWNER_ONLY").toBe(403);
+      expect(
+        (await post("/api/google/endpoints/check", { cookie: agent, ...sameOrigin }, {})).status,
+        "GOOGLE_APP_SETTINGS_OWNER_ONLY",
+      ).toBe(403);
+      expect(
+        (
+          await post(
+            "/api/google/training-confirmations/confirm",
+            { cookie: agent, ...sameOrigin },
+            VOICE,
+          )
+        ).status,
+        "GOOGLE_APP_SETTINGS_OWNER_ONLY",
+      ).toBe(403);
+      // Another site's page never reaches a Google write, even with the owner's cookie.
+      for (const [path, body] of [
+        ["/api/google/endpoints/check", {}],
+        ["/api/google/policy", { edit: { send_to: [] }, baseHash: null }],
+        ["/api/google/training-confirmations/confirm", VOICE],
+      ] as const) {
+        const foreign = await post(path, { cookie, origin: "https://evil.example" }, body);
+        expect(foreign.status, `GOOGLE_APP_SETTINGS_ORIGIN ${path}`).toBe(403);
+        expect(await foreign.json()).toEqual({ error: "cross_origin_rejected" });
+      }
+      // The owner, from the app's own origin: no policy turns an endpoint on, so the check sends nothing.
+      const checked = await post("/api/google/endpoints/check", { cookie, ...sameOrigin }, {});
+      expect(checked.status, "GOOGLE_APP_SETTINGS_OWNER").toBe(200);
+      expect(await checked.json()).toEqual({ endpoints: [] });
+    } finally {
+      await instance.close();
+    }
+  });
+});
+
 describe("app wiring — passkey route gating", () => {
   const sameOrigin = { origin: "http://localhost", host: "localhost" };
 

@@ -99,6 +99,8 @@ import {
   googleVoiceConfirmed,
 } from "./google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "./routes/google-training-confirmations.js";
+import { createGoogleSettingsRoutes } from "./routes/google-settings.js";
+import { createGoogleEndpointCheck, createGooglePolicyEdits } from "./google/settings.js";
 import { createGoogleDetailRoutes } from "./routes/google-details.js";
 import { createGoogleUndoRoutes } from "./routes/google-undo.js";
 import { createGoogleInverseReader } from "./google/undo.js";
@@ -2626,6 +2628,38 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
         store: googleTraining,
         authorized: (id) =>
           googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+        // Settings gives a voice provider's confirmation (#4218): only for a verified connection to the policy's account.
+        voice: {
+          account: () => governancePolicyReaderFor(config.brainPath).load().policy.google?.account,
+          status: (account) => google.status(account),
+        },
+      }),
+    );
+    // Settings › Google (#4218): the owner's read, the endpoint check, and policy edits through the existing review.
+    const googleSettingsOwner = (id: string) =>
+      googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner";
+    const googlePolicyEdits = createGooglePolicyEdits({
+      root: config.brainPath,
+      proposals: policyProposals,
+      journal,
+      authorized: googleSettingsOwner,
+    });
+    disposal.own("google-policy-edits", () => googlePolicyEdits.close());
+    app.route(
+      "/api",
+      createGoogleSettingsRoutes({
+        brainPath: config.brainPath,
+        credential: google,
+        // The check runs as one of the tools host's flights, under its disconnect fence, and stops when shutdown begins.
+        endpoints: createGoogleEndpointCheck({
+          credential: google,
+          admission: googleTools,
+          shutdown: closeBegun.signal,
+          ...(options.googleMcpFetch ? { fetch: options.googleMcpFetch } : {}),
+        }),
+        edits: googlePolicyEdits,
+        voiceProviders: () => host.liveProviders.providers.map((provider) => provider.id),
+        authorized: googleSettingsOwner,
       }),
     );
     app.route(

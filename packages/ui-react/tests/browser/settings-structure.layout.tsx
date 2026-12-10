@@ -64,6 +64,9 @@ for (const width of [320, 768, 1280])
             return Response.json({ error: "Not configured" }, { status: 503 });
           if (String(url).endsWith("/agent-policy"))
             return Response.json({ error: "Not configured" }, { status: 404 });
+          // A host without Google (#4218): Accounts draws no Google section.
+          if (String(url).includes("/google/"))
+            return Response.json({ error: "Not found" }, { status: 404 });
           return Response.json({
             models: Array.from({ length: 24 }, (_, i) => ({
               id: `ithaca-${i}`,
@@ -327,6 +330,9 @@ test("moved Accounts flows, Security revocation and device preferences retain th
       return Response.json({ error: "Not configured" }, { status: 404 });
     if (path === "/api/trust-settings") return Response.json(trustRead);
     if (path === "/api/auth/passkey/list") return Response.json({ credentials: [] });
+    // A host without Google (#4218): Accounts draws no Google section.
+    if (path.startsWith("/api/google/"))
+      return Response.json({ error: "Not found" }, { status: 404 });
     return Response.json({ providers: [], models: [] });
   };
   const data = new Map<string, string>();

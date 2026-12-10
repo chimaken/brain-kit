@@ -16,7 +16,6 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import {
   checkGovernancePolicy,
   GOVERNANCE_POLICY_PATH,
@@ -40,6 +39,7 @@ import type {
   ApifyUnresolvedRunRead,
 } from "@schlessera/brain-ui-sdk/protocol";
 import type { PolicyProposals } from "../brain/policy-proposal.js";
+import { editPolicyBlock, PolicyBlockError, type PolicyPlain } from "../brain/policy-block.js";
 import {
   createOwnerPolicyReviews,
   type OwnerPolicyJournal,
@@ -119,187 +119,50 @@ function apifyChangeRationale(change: ApifyPolicyChange): string {
   return `Settings: revoke the Apify grant for Actor ${grant.actor_id} build ${grant.build_number}. Future runs ask again.`;
 }
 
-type Plain = null | boolean | number | string | Plain[] | { [key: string]: Plain };
-/** YAML's Date and the policy's ISO string name one instant; compare them as the string. */
-function plain(value: unknown): Plain {
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(plain);
-  if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, plain(entry)]));
-  return value as Plain;
-}
-const same = (left: unknown, right: unknown) =>
-  JSON.stringify(plain(left)) === JSON.stringify(plain(right));
-
-/** A number YAML reads back unchanged: no exponent form, which YAML 1.1 may read as a string. */
-function yamlNumber(value: number): string {
-  if (!Number.isFinite(value))
-    throw new ApifySettingsError(
-      422,
-      "unsupported_layout",
-      "This policy has a value Settings cannot rewrite. Edit the policy file instead.",
-    );
-  const text = String(value);
-  return /e/iu.test(text) ? value.toFixed(12).replace(/\.?0+$/u, "") : text;
-}
-function yamlScalar(value: Plain): string {
-  if (value === null) return "null";
-  if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "number") return yamlNumber(value);
-  if (typeof value === "string")
-    return MODES.has(value as ApifyPolicyMode) ? value : JSON.stringify(value);
-  throw new ApifySettingsError(
-    422,
-    "unsupported_layout",
-    "This policy has a value Settings cannot rewrite. Edit the policy file instead.",
-  );
-}
-/** Block YAML for the `apify` value: mappings, lists of scalars or mappings, and scalars. */
-function yamlBlock(key: string, value: Plain, indent: string): string[] {
-  if (Array.isArray(value)) {
-    if (!value.length) return [`${indent}${key}: []`];
-    const lines = [`${indent}${key}:`];
-    for (const item of value) {
-      if (item && typeof item === "object" && !Array.isArray(item)) {
-        const inner = Object.entries(item).flatMap(([name, entry]) =>
-          yamlBlock(name, entry, `${indent}    `),
-        );
-        if (!inner.length) {
-          lines.push(`${indent}  - {}`);
-          continue;
-        }
-        lines.push(`${indent}  - ${inner[0]!.slice(indent.length + 4)}`, ...inner.slice(1));
-      } else if (Array.isArray(item))
-        throw new ApifySettingsError(
-          422,
-          "unsupported_layout",
-          "This policy has a value Settings cannot rewrite. Edit the policy file instead.",
-        );
-      else lines.push(`${indent}  - ${yamlScalar(item)}`);
-    }
-    return lines;
-  }
-  if (value && typeof value === "object") {
-    const entries = Object.entries(value);
-    if (!entries.length) return [`${indent}${key}: {}`];
-    return [
-      `${indent}${key}:`,
-      ...entries.flatMap(([name, entry]) => yamlBlock(name, entry, `${indent}  `)),
-    ];
-  }
-  return [`${indent}${key}: ${yamlScalar(value)}`];
-}
-
-const FRONTMATTER = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?\r?\n)?((?:---|\.\.\.)[ \t]*(?:\r?\n|$))/u;
-const TOP_LEVEL = /^[^\s#]/u;
-
 /**
  * The complete proposed policy with one change to its `apify` block. Every
  * other byte stays as it was: only the top-level `apify:` lines are replaced
  * (or added before the closing delimiter). The result is parsed back and must
- * equal the current data with exactly this change, or nothing is proposed.
+ * equal the current data with exactly this change, or nothing is proposed
+ * (`editPolicyBlock`).
  */
 export function editApifyPolicy(current: string | null, change: ApifyPolicyChange): string {
-  const unsupported = () =>
-    new ApifySettingsError(
-      422,
-      "unsupported_layout",
-      "Settings cannot rewrite this policy's layout safely. Edit the policy file instead; nothing was proposed.",
-    );
-  const text = current ?? "---\nschema_version: 1\n---\n";
-  const match = FRONTMATTER.exec(text);
-  if (!match) throw unsupported();
-  let data: Record<string, unknown>;
   try {
-    data = parseFrontmatter(text, { dataOnly: true }).data as Record<string, unknown>;
-  } catch {
-    throw new ApifySettingsError(
-      422,
-      "policy_invalid",
-      "The policy file does not parse, so Settings cannot change it. Repair the policy file; nothing was proposed.",
-    );
+    return editPolicyBlock(current, "apify", (after) => {
+      if ("enabled" in change) after.enabled = change.enabled;
+      else if ("discovery" in change) after.discovery = change.discovery;
+      else if ("actors" in change) after.actors = change.actors;
+      else {
+        const grants = Array.isArray(after.actor_grants)
+          ? (after.actor_grants as Array<Record<string, PolicyPlain>>)
+          : [];
+        const target = change.remove_grant;
+        const keep = grants.filter(
+          (grant) =>
+            !(
+              grant.account_id === target.account_id &&
+              grant.actor_id === target.actor_id &&
+              grant.build_number === target.build_number &&
+              grant.profile_id === target.profile_id &&
+              typeof grant.expires_at === "string" &&
+              Date.parse(grant.expires_at) === Date.parse(target.expires_at)
+            ),
+        );
+        if (keep.length === grants.length)
+          throw new ApifySettingsError(
+            409,
+            "stale",
+            "That grant is no longer in the policy. Reload Settings; nothing was proposed.",
+          );
+        after.actor_grants = keep;
+      }
+      return after;
+    });
+  } catch (error) {
+    if (error instanceof PolicyBlockError)
+      throw new ApifySettingsError(error.status, error.code, error.message);
+    throw error;
   }
-  const before = (
-    data.apify && typeof data.apify === "object" && !Array.isArray(data.apify)
-      ? plain(data.apify)
-      : {}
-  ) as Record<string, Plain>;
-  if (
-    data.apify !== undefined &&
-    (typeof data.apify !== "object" || data.apify === null || Array.isArray(data.apify))
-  )
-    throw unsupported();
-  const after: Record<string, Plain> = structuredClone(before);
-  if ("enabled" in change) after.enabled = change.enabled;
-  else if ("discovery" in change) after.discovery = change.discovery;
-  else if ("actors" in change) after.actors = change.actors;
-  else {
-    const grants = Array.isArray(before.actor_grants)
-      ? (before.actor_grants as Array<Record<string, Plain>>)
-      : [];
-    const target = change.remove_grant;
-    const keep = grants.filter(
-      (grant) =>
-        !(
-          grant.account_id === target.account_id &&
-          grant.actor_id === target.actor_id &&
-          grant.build_number === target.build_number &&
-          grant.profile_id === target.profile_id &&
-          typeof grant.expires_at === "string" &&
-          Date.parse(grant.expires_at) === Date.parse(target.expires_at)
-        ),
-    );
-    if (keep.length === grants.length)
-      throw new ApifySettingsError(
-        409,
-        "stale",
-        "That grant is no longer in the policy. Reload Settings; nothing was proposed.",
-      );
-    after.actor_grants = keep;
-  }
-  if (same(before, after))
-    throw new ApifySettingsError(
-      409,
-      "unchanged",
-      "The policy already says this. Nothing was proposed.",
-    );
-
-  const open = match[1]!,
-    body = match[2] ?? "",
-    close = match[3]!;
-  const newline = /\r\n/u.test(body || open) ? "\r\n" : "\n";
-  const lines = body.split(/\r?\n/u);
-  if (lines.at(-1) === "") lines.pop();
-  const block = yamlBlock("apify", after, "");
-  const start = lines.findIndex((line) => /^apify[ \t]*:/u.test(line));
-  if (start === -1) lines.push(...block);
-  else {
-    let end = start + 1;
-    while (end < lines.length && !TOP_LEVEL.test(lines[end]!)) end++;
-    // Blank lines and comments just before the next key belong to it, not to this block.
-    while (end > start + 1 && /^\s*(?:#.*)?$/u.test(lines[end - 1]!)) end--;
-    if (
-      lines
-        .slice(start + 1)
-        .some((line, index) => start + 1 + index >= end && /^apify[ \t]*:/u.test(line))
-    )
-      throw unsupported();
-    lines.splice(start, end - start, ...block);
-  }
-  const next = `${open}${lines.join(newline)}${newline}${close}${text.slice(match[0].length)}`;
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = parseFrontmatter(next, { dataOnly: true }).data as Record<string, unknown>;
-  } catch {
-    throw unsupported();
-  }
-  const keys = new Set([...Object.keys(data), ...Object.keys(parsed)]);
-  for (const key of keys) {
-    if (key === "apify") {
-      if (!same(parsed.apify, after)) throw unsupported();
-    } else if (!same(parsed[key], data[key])) throw unsupported();
-  }
-  return next;
 }
 
 /** The effective policy facts Settings shows, with each grant's current applicability. */

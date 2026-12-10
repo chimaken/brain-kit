@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent, type Ref } from "react";
-import { ApprovalCard, Button, Callout, DiffBlock, Surface } from "@schlessera/brain-ui-kit";
+import { Button, Callout, Surface } from "@schlessera/brain-ui-kit";
 import type {
   ApifyGrantRead,
   ApifyPolicyMode,
@@ -16,6 +16,7 @@ import {
   usd,
   type ApifyProviderCard,
 } from "../../lib/apify.js";
+import { PolicyProposalReview } from "./policy-proposal-review.js";
 
 /** One Settings edit in flight. The control keeps the host's value until the host confirms a change. */
 export interface ApifyEdit {
@@ -620,66 +621,12 @@ function EditState({
     );
   const review = edit.proposal!.review;
   return (
-    <ProposalReview
+    <PolicyProposalReview
+      marker="apify"
       review={review}
       deciding={edit.phase === "deciding"}
       onApprove={onApprove}
       onDecline={onDecline}
     />
-  );
-}
-
-function ProposalReview({
-  review,
-  deciding,
-  onApprove,
-  onDecline,
-}: {
-  review: ApifyPolicyProposalRead["review"];
-  deciding: boolean;
-  onApprove(): void;
-  onDecline(): void;
-}) {
-  return (
-    <div
-      data-approval-card
-      data-apify-review
-      role="group"
-      aria-label="Policy change proposed"
-      tabIndex={-1}
-      className="outline-none"
-    >
-      <ApprovalCard
-        tool="Policy change proposed"
-        target={review.path}
-        badge="Review policy"
-        wrapHeader
-        wrapActions
-        diff=""
-        risk=""
-        allowLabel={deciding ? "Writing…" : "Approve and write"}
-        denyLabel="Decline"
-        onAllow={deciding ? undefined : onApprove}
-        onDeny={deciding ? undefined : onDecline}
-      >
-        <blockquote className="text-sm">{review.rationale}</blockquote>
-        <p className="text-xs">
-          Changed: {review.sections.join(", ")}. This is the only confirmation; nothing changes
-          until you approve.
-        </p>
-        <div
-          className="max-h-60 min-w-0 overflow-auto"
-          tabIndex={0}
-          role="region"
-          aria-label="Exact policy diff"
-        >
-          <DiffBlock tinted variant="inset" text={review.frontmatterDiff} />
-        </div>
-        <p className="font-mono text-xs">Base: {review.baseHash ?? "no policy file"}</p>
-        {review.warnings.map((warning) => (
-          <Callout key={warning} tone="gold" text={warning} />
-        ))}
-      </ApprovalCard>
-    </div>
   );
 }

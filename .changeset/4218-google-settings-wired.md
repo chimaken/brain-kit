@@ -1,0 +1,9 @@
+---
+"@schlessera/brain-common": minor
+"@schlessera/brain-ui-sdk": minor
+"@schlessera/brain-ui-server": minor
+"@schlessera/brain-ui-kit": minor
+"@schlessera/brain-ui-react": minor
+---
+
+Settings › Accounts › Google is wired (#4218). The section reads the connected account, the scopes its grant holds against what the policy needs, whether it allows Gmail writes, Google's Workspace MCP endpoints and the restricted state from a new owner-only `GET /api/google/status`, which never contacts Google. Check again lists each endpoint's tool catalog once through `POST /api/google/endpoints/check` (one check per host at a time, under the disconnect fence; nothing is sent while the credential is unavailable) and says whether each answered, did not answer or refused. Every policy control (the class modes, per-operation overrides, `send_to` and `hidden_labels`) proposes the complete new value of its key through `POST /api/google/policy` as a complete `governance.md` for the existing policy-change review, as Settings › Apify does; nothing writes policy until the owner approves that review. The remembered Gmail approvals move here from Settings › Security, and stay revocable while Google is restricted. The training confirmations list with Withdraw, and Settings is the one place a voice provider's confirmation is given: `POST /api/google/training-confirmations/confirm` records it only while the credential is available and connected to the policy's account, and refuses a model recipient. Disconnect reviews every marked chat, sends exactly the reviewed and kept ones, and reads the preview again when a chat was marked since. The kit's endpoint row gains a `refused` state; `@schlessera/brain-ui-sdk` exports the routes' answer types and `GOOGLE_POLICY_EDIT_SCHEMA`; the common MCP entry exports `GOOGLE_MCP_ENDPOINTS`.

@@ -10,7 +10,7 @@ compatibility guarantee. Authentication requirements are a separate property.
 A public liveness probe can be supported; an authenticated settings route can
 be internal.
 
-The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, Google approval and chat-allowance management, Gmail undo, Google training-confirmation, Google disconnect, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 223 unique declared
+The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, Google approval and chat-allowance management, Gmail undo, Google training-confirmation, Google disconnect, Google settings, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 228 unique declared
 method/path pairs, plus the conditional SPA fallback. It describes the current
 implementation, including limitations, rather than a proposed redesign.
 Unknown response fields must be tolerated. There is no HTTP API revision
@@ -190,10 +190,15 @@ client code has a gap. Source owners are listed after the table.
 | POST | `/api/sessions/:id/google/read-grants/end` | I | End one Google read grant of one owned chat | Google read approvals (#4207); same owner rule, strict JSON `{ id }`, matches only this session, principal, brain and grant id. |
 | GET | `/api/sessions/:id/google/inverses` | I | List one owned chat's recorded Gmail inverses, with each one's undo availability, and every change whose outcome is unknown | Gmail undo (#4217); current Google owner who owns the chat, `private, no-store`, read-only ([section](#gmail-undo-internal-4217)). |
 | POST | `/api/sessions/:id/google/inverses/undo` | I | Undo one reversible Gmail write of one owned chat | Gmail undo (#4217); same owner rule, strict JSON `{ inverseId }`; an owner action, so no approval card and no training gate; held by the disconnect fence, refusing `disconnected` while Google is disconnected (#5756) ([section](#gmail-undo-internal-4217)). |
-| GET | `/api/google/training-confirmations` | I | List the owner's "does not train on my data" confirmations | Google training warning (#5127); current Google owner, `private, no-store`, never creates a confirmation ([section](integration-contract/http.md#google-training-confirmations-additive-5127)). |
+| GET | `/api/google/training-confirmations` | I | List the owner's "does not train on my data" confirmations | Google training warning (#5127); current Google owner, `private, no-store`; only `POST …/confirm` creates one, a voice provider's, from Settings (#4218) ([section](integration-contract/http.md#google-training-confirmations-additive-5127)). |
 | POST | `/api/google/training-confirmations/withdraw` | I | Withdraw one training confirmation | Google training warning (#5127); same owner rule, strict JSON `{ id }`, matches only this brain; applies to the next Google call and to the next model request of a chat that holds Google results (#5547). A Google disconnect deletes every confirmation for the disconnected account (#5547). |
+| POST | `/api/google/training-confirmations/confirm` | I | Give a voice provider's training confirmation from Settings | Google training warning (#5127, #4218); same owner rule, strict JSON `{ recipient, account }`; a voice recipient for the policy's account only, and only while the credential is available and connected to that account; records the row a warning card records ([section](integration-contract/http.md#google-training-confirmations-additive-5127)). |
 | GET | `/api/google/disconnect` | S | Preview the owner's Google disconnect: the credential's state, the chats marked as holding Google data, an earlier disconnect's unfinished chat deletions, the stores it purges and what it cannot reach | Google disconnect (#5124) and the Settings panel (#4218); current Google owner only, `private, no-store` ([section](integration-contract/http.md#google-disconnect)). |
 | POST | `/api/google/disconnect` | S | Close Google admission, revoke the grant at Google, remove the token, purge the host's Google stores, delete every training confirmation for the account, delete every reviewed marked chat the owner does not keep and continue an earlier disconnect's unfinished deletions | Same owner rule; strict JSON `{ reviewed, keep }`; 409 when a chat was marked since the preview, changing nothing; a failed revocation still purges and names the manual step (`revocation_failed`); the answer is `partial` when a local step did not finish, a disconnect record that could not be written included (#5571); the account's training confirmations go (#5547), so a reconnect warns again; since #5128 the account's Gmail write state goes too, a kept chat's included: inverses with their snapshots and undo state, session allowances, send locks, and the ledger's remembered approvals and sent digests; `unrecordedWrites` counts the cancelled Gmail writes that may have reached Google and still ran when the purge began, whose audit lines are not kept (#5756). |
+| GET | `/api/google/status` | I | Read Settings › Google: the connected account and its grant against the policy, the Workspace MCP endpoints and their last check, the policy's `google` block and the voice confirmation's binding | Google settings (#4218); current Google owner only, `private, no-store`, never contacts Google ([section](#google-settings-internal-4218)). |
+| POST | `/api/google/endpoints/check` | I | Check that each Workspace MCP endpoint the policy turns on answers | Google settings (#4218); same owner rule, strict JSON `{}`; one `tools/list` per endpoint (each request at most twice, page by page), never a mail read or a tool call; one check per host at a time, a second request joining it; under the disconnect fence and stopped by shutdown; 409 while the credential is unavailable, sending nothing. |
+| POST | `/api/google/policy` | I | Propose one Settings › Google policy edit for the owner's review | Google settings (#4218); same owner rule, strict JSON `{ edit, baseHash }`; writes nothing. |
+| POST | `/api/google/policy/:turnId/:requestId` | I | Answer one Settings › Google policy review | Google settings (#4218); the proposing owner only, strict JSON `{ approve }`; only an approval writes, a repeated answer reads the recorded outcome. |
 | GET | `/api/sessions/:id/attachment-reads` | S | Read a session's recorded attachment reads, outcome and scope only | Sent-row read states (#3589, #3155); preserve the session and message-reference filters, no text and no provider path. |
 | GET | `/api/sessions/:id/recovery` | S | Read a session's latest accepted work and pending interactions | Trackers and independent session clients (#964, D52); preserve the revision ordering, Activity terminal proof, honest unknown and the no-execution boundary. |
 | POST | `/api/queue` | S | Queue authenticated CLI intake without filing content | CLI and independent intake clients; preserve explicit key, provenance and queue receipt. |
@@ -256,7 +261,7 @@ Authentication factories live in [auth.ts](../packages/ui-server/src/middleware/
 [passkeys.ts](../packages/ui-server/src/middleware/passkeys.ts) and
 [principals.ts](../packages/ui-server/src/middleware/principals.ts).
 [app.ts](../packages/ui-server/src/app.ts) owns prefixing and middleware order.
-All 223 declared endpoints are mounted regardless of backend, renderer or
+All 228 declared endpoints are mounted regardless of backend, renderer or
 speech-provider availability: unavailable capabilities return the responses
 below rather than removing their handlers. Only static serving is conditional.
 
@@ -2749,6 +2754,27 @@ read for the whole batch first, so a target can change before its own write
 (#5599). Of two concurrent requests for one inverse exactly one
 runs. Each request records a `google_call` audit event (`tool` `gmail_undo`,
 `actor` `user`, no turn).
+
+### Google settings (internal, #4218)
+
+Settings › Google's own routes (`createGoogleSettingsRoutes`,
+`packages/ui-server/src/routes/google-settings.ts`; the module is
+`packages/ui-server/src/google/settings.ts`). They require the current Google
+owner, read again after the body and immediately before any network work or
+write, and again after their work. Every answer carries
+`Cache-Control: private, no-store`, a 415 included. Missing authentication is
+401, a non-owner 403 and a failure 503. POST requires JSON: malformed JSON or shape is 400, a
+non-JSON content type 415 and an oversized body 413. Refusals answer
+`{ error, code }`. The full shapes are in
+[the HTTP contract](integration-contract/http.md#google-settings-additive-4218).
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/api/google/status` | `{ account, endpoints, checking, policy, voice }`: the credential's own check (never a request to Google), the scopes the grant holds against what the policy needs, the endpoints the policy turns on with their last check, the policy file's `google` block and the voice confirmation's binding. |
+| POST | `/api/google/endpoints/check` | Strict `{}`. `{ endpoints }`, one per endpoint, each `answered`, `not_answered` or `refused` with the host's reason code; one check per host at a time, a second request joining the running one; 409 `google_unavailable` with the credential's reason, sending nothing, while the credential is unavailable, and with `disconnected` or `shutting_down`, keeping nothing, when the disconnect fence or shutdown stopped it. |
+| POST | `/api/google/policy` | Strict `{ edit, baseHash }`. The pending review of the complete proposed policy: `{ turn_id, request_id, review }`. Writes nothing. |
+| POST | `/api/google/policy/:turnId/:requestId` | Strict `{ approve }`. The proposing owner's one answer: the review's `PolicyChangeReview`; a repeat reads the recorded outcome. |
+| POST | `/api/google/training-confirmations/confirm` | Strict `{ recipient, account }`: a voice provider's training confirmation for the policy's account, the row as recorded; refuses a model recipient, another account, and a restricted or disconnected account ([contract](integration-contract/http.md#google-training-confirmations-additive-5127)). |
 
 ### Session network grants (#3595)
 

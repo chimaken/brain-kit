@@ -312,6 +312,27 @@ export const EndpointDown = meta.story({
 });
 export const EndpointDownNarrow = EndpointDown.extend({ ...narrow });
 
+/** The endpoint refused the check's request (#4218 wiring): told apart from one that didn't answer. */
+export const EndpointRefused = meta.story({
+  ...desktop,
+  args: { endpoints: fx.refusedEndpoint() },
+  play: async (context) => {
+    await holdsTogether(context, { controls: 2 });
+    const root = drawn(context.canvasElement);
+    await expect(root.querySelector("[data-google-endpoint]")).toHaveAttribute(
+      "data-google-endpoint",
+      "refused",
+    );
+    await expect(root.querySelector("[data-google-endpoint-state]")!.textContent).toBe(
+      "Refused Brain's request · checked 18:02",
+    );
+    await expect(
+      section(context.canvasElement).getByRole("button", { name: "Check again" }),
+    ).toBeTruthy();
+  },
+});
+export const EndpointRefusedNarrow = EndpointRefused.extend({ ...narrow });
+
 /** Loading, and a read that failed. */
 export const Loading = meta.story({
   ...desktop,
