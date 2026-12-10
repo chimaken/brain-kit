@@ -14,11 +14,13 @@ import { createUiDb } from "../src/db/client.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { createGoogleTrainingConfirmations, type GoogleTrainingConfirmInput } from "../src/google/training-confirmations.js";
+import * as trainingModule from "../src/google/training.js";
 import { createGoogleTrainingGate, googleVoiceConfirmed } from "../src/google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "../src/routes/google-training-confirmations.js";
 import { governanceEventRow } from "../src/governance/events.js";
 import { approvalRequestFrame } from "../src/ws/frames.js";
 import { HALL, HALL_TEXT, MISSING, createIthacaMcp } from "./fixtures/google-host-fixture.js";
+import { until } from "../../../tests/helpers/until";
 
 const dispose: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of dispose.splice(0).reverse()) await close(); });
@@ -53,7 +55,10 @@ function harness() {
   // Eurylochus is a principal of the brain who is not its owner.
   const kind = (id: string) => !state.owner ? "none" as const : id === "eurylochus" ? "not_owner" as const : "owner" as const;
   const gate = createGoogleTrainingGate({ store, brainId: BRAIN, principal: kind, now: () => state.now, report: m => { reports.push(m); } });
-  const training: typeof gate = { admit: async (...args) => {
+  // The gate's check before inference (#5547), passed through only where the gate has one.
+  const training: typeof gate = { ...("retained" in gate ? { retained: (...args: Parameters<typeof gate.retained>) => gate.retained(...args) } : {}) as Pick<typeof gate, "retained">,
+    ...("holds" in gate ? { holds: (...args: Parameters<typeof gate.holds>) => gate.holds(...args) } : {}) as Pick<typeof gate, "holds">,
+    admit: async (...args) => {
     const admission = await gate.admit(...args);
     state.afterAdmit?.();
     if (!admission.ok) return admission;
@@ -91,7 +96,7 @@ function harness() {
   const disconnect = () => { state.connected = []; changed(); };
   /** A read whose result carries the mail's own text, so a withheld one can be told apart (#5573). */
   const readContent = (overrides: Partial<GoogleToolsTurn> = {}) => tools.call(turn(overrides), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "content" } });
-  return { db, store, fake, state, reports, cards, withdrawals, callsAtCard, turn, read, readContent, rows, tools, conflict, disconnect, listeners, audits,
+  return { db, store, fake, state, reports, cards, withdrawals, callsAtCard, turn, read, readContent, rows, tools, conflict, disconnect, listeners, audits, gate: training,
     decide: (next: typeof decide) => { decide = next; } };
 }
 
@@ -685,4 +690,100 @@ test("a warning open when the owner's last client leaves stays pending, and the 
   expect(await pending, "TRAINING_ANSWER_AFTER_RECONNECT_ADMITS").toMatchObject({ ok: true });
   expect(h.rows(), "TRAINING_ANSWER_AFTER_RECONNECT_RECORDED").toHaveLength(1);
   expect(h.cards).toHaveLength(1);
+});
+
+// ------------------------------------------------------------ retained history (#5547)
+
+/** The gate's check before a turn's inference, read from the module so its absence fails an assertion, not the load. */
+type Retained = (turn: GoogleToolsTurn, accounts: readonly string[]) => Promise<{ code: string; reason: string | null } | null>;
+const retainedOf = (gate: object): Retained => (gate as { retained?: Retained }).retained?.bind(gate) ?? (async () => ({ code: "absent", reason: "no_retained_check" }));
+
+test("before a turn's inference, a chat's retained Google results reach its recipient only under a confirmation for each account they came from (#5547)", async () => {
+  const h = harness();
+  const retained = retainedOf(h.gate);
+  // Confirmed for Odysseus's account by a first read.
+  await h.read();
+  h.cards.length = 0;
+  expect(await retained(h.turn(), ["odysseus@example.com"]), "RETAINED_CONFIRMED_ADMITS").toBeNull();
+  expect(h.cards, "RETAINED_CONFIRMED_ASKS_NOTHING").toEqual([]);
+  expect(await retained(h.turn(), []), "RETAINED_NOTHING_HELD_ADMITS").toBeNull();
+  // Data from another account: Odysseus's confirmation covers none of it; an interactive turn is asked first.
+  h.decide(async () => DONT_SEND);
+  expect(await retained(h.turn(), ["odysseus@example.com", "penelope@example.com"]), "RETAINED_OTHER_ACCOUNT_NOT_COVERED")
+    .toMatchObject({ code: "approval_declined", reason: "training_declined" });
+  expect(h.cards.map(card => [card.toolName, (card.input as { account: unknown }).account]), "RETAINED_WARNING_NAMES_THE_DATA_ACCOUNT")
+    .toEqual([["google_retained_history", "penelope@example.com"]]);
+  h.cards.length = 0;
+  h.decide(async () => PROCEED);
+  expect(await retained(h.turn(), ["penelope@example.com"]), "RETAINED_PROCEED_ADMITS").toBeNull();
+  expect((h.rows() as { account: string }[]).map(row => row.account), "RETAINED_PROCEED_RECORDS_THAT_ACCOUNT").toEqual(["odysseus@example.com", "penelope@example.com"]);
+  // Any turn but an interactive one with the owner present is refused, never asked.
+  h.cards.length = 0;
+  expect(await retained(h.turn({ posture: "voice" }), ["telemachus@example.com"]), "RETAINED_VOICE_REFUSES").toMatchObject({ reason: "training_unconfirmed" });
+  h.state.connected = [];
+  expect(await retained(h.turn(), ["telemachus@example.com"]), "RETAINED_UNSEEN_REFUSES").toMatchObject({ reason: "training_unconfirmed" });
+  h.state.connected = ["odysseus"];
+  expect(h.cards, "RETAINED_UNATTENDED_ASKS_NOTHING").toEqual([]);
+  // A recipient the host cannot name, and an account it did not record, are covered by no confirmation.
+  expect(await retained(h.turn({ trainingRecipient: () => null }), ["odysseus@example.com"]), "RETAINED_NO_RECIPIENT_REFUSES")
+    .toMatchObject({ reason: "training_recipient_unknown" });
+  expect(await retained(h.turn(), ["odysseus@example.com", ""]), "RETAINED_UNRECORDED_ACCOUNT_REFUSES").toMatchObject({ reason: "training_unconfirmed" });
+  expect(h.cards, "RETAINED_UNNAMEABLE_ASKS_NOTHING").toEqual([]);
+});
+
+test("a Gmail call and a turn's inference for the same recipient and account share one warning (#5547)", async () => {
+  const h = harness();
+  let answer: ((decision: PermissionDecision) => void) | undefined;
+  h.decide(() => new Promise(resolve => { answer = resolve; }));
+  const call = h.read();
+  const inference = retainedOf(h.gate)(h.turn(), ["odysseus@example.com"]);
+  await until(() => answer !== undefined, "the shared warning");
+  answer!(PROCEED);
+  expect(await call, "the call runs").toMatchObject({ ok: true });
+  expect(await inference, "RETAINED_SHARED_CARD_ADMITS").toBeNull();
+  expect(h.cards, "RETAINED_SHARES_THE_CALL_CARD").toHaveLength(1);
+});
+
+test("the host's one check reads the chat's marker, refuses an unreadable one, and records every refusal's cause (#5547)", async () => {
+  const h = harness();
+  const create = (trainingModule as Record<string, unknown>).createGoogleHistoryAdmission as ((options: unknown) => { admit(turn: GoogleToolsTurn, sessions: readonly string[]): Promise<{ reason: string | null } | null> }) | undefined;
+  const audited: { scope: unknown; event: Record<string, unknown> }[] = [];
+  let readable = true;
+  const marks: Record<string, string[]> = { voyage: ["odysseus@example.com"], ogygia: [] };
+  const history = create?.({ gate: h.gate, accounts: (sessionId: string) => { if (!readable) throw new Error("locked"); return marks[sessionId] ?? []; },
+    audit: (scope: unknown, event: Record<string, unknown>) => { audited.push({ scope, event }); } });
+  expect(history, "HISTORY_ADMISSION_EXISTS").toBeDefined();
+  expect(await history!.admit(h.turn(), ["ogygia"]), "HISTORY_UNMARKED_ADMITS").toBeNull();
+  expect(await history!.admit(h.turn({ posture: "voice" }), ["ogygia", "voyage"]), "HISTORY_MARKED_REFUSES").toMatchObject({ reason: "training_unconfirmed" });
+  readable = false;
+  expect(await history!.admit(h.turn(), ["ogygia"]), "HISTORY_UNREADABLE_MARKER_REFUSES").toMatchObject({ reason: "training_record_unavailable" });
+  expect(audited.map(line => [line.scope, line.event.tool, line.event.outcome, line.event.reason, line.event.cause]), "HISTORY_REFUSAL_AUDITED").toEqual([
+    [{ turnId: "turn-ithaca", sessionId: "ogygia", actor: "voice" }, "google_retained_history", "refused", "training_unconfirmed", "retained_google_data"],
+    [{ turnId: "turn-ithaca", sessionId: "ogygia", actor: "interactive" }, "google_retained_history", "refused", "training_record_unavailable", "retained_google_data"]]);
+  // The line is one the governance schema accepts.
+  expect(() => governanceEventRow({ kind: "google_call", payload: audited[0]!.event as never, sessionId: "ogygia", turnId: "turn-ithaca", actor: "voice", model: null, profile: null }),
+    "HISTORY_AUDIT_LINE_VALID").not.toThrow();
+});
+
+test("an account confirmed before a later account's warning, then withdrawn while it waits, refuses the inference (#5547 review F4)", async () => {
+  const h = harness();
+  const retained = retainedOf(h.gate);
+  // Confirmed for Odysseus's account by a first read; Penelope's account still needs the warning.
+  await h.read();
+  h.cards.length = 0;
+  let answer: ((decision: PermissionDecision) => void) | undefined;
+  h.decide(() => new Promise(resolve => { answer = resolve; }));
+  const pending = retained(h.turn(), ["odysseus@example.com", "penelope@example.com"]);
+  await until(() => answer !== undefined, "Penelope's warning");
+  // While Penelope's card waits, the owner withdraws Odysseus's confirmation; then proceeds on Penelope's.
+  const odysseus = h.store.list(BRAIN).find(row => row.account === "odysseus@example.com")!;
+  await h.store.withdraw(BRAIN, odysseus.id);
+  answer!(PROCEED);
+  expect(await pending, "RETAINED_REVALIDATES_EVERY_ACCOUNT").toMatchObject({ reason: "training_unconfirmed" });
+  expect(h.cards.map(card => (card.input as { account: unknown }).account), "only Penelope's account was asked").toEqual(["penelope@example.com"]);
+  // The synchronous check at dispatch reads the same: Odysseus's account is no longer covered.
+  const holds = (h.gate as { holds?: (turn: GoogleToolsTurn, accounts: readonly string[]) => { reason: string | null } | null }).holds;
+  expect(holds?.(h.turn(), ["odysseus@example.com", "penelope@example.com"]) ?? { reason: "no_holds_check" }, "RETAINED_HOLDS_READS_EVERY_ACCOUNT")
+    .toMatchObject({ reason: "training_unconfirmed" });
+  expect(holds?.(h.turn(), ["penelope@example.com"]), "a still-confirmed account holds").toBeNull();
 });
