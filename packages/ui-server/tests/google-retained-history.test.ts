@@ -22,6 +22,7 @@ installFixtureNativeStartupViews();
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { googleBrainId } from "@schlessera/brain-common/internal/google-ledger";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -214,7 +215,7 @@ async function hosted(options: { turns: TurnSpec[]; answer?: "proceed" | "declin
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
     for (const [n, confirmed] of (options.confirmed ?? []).entries()) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
-      VALUES (?,?,?,?,?,?,?)`).run(`training-ithaca-${n}`, realpathSync(brain), googleTrainingRecipientKey(confirmed.recipient), JSON.stringify(confirmed.recipient),
+      VALUES (?,?,?,?,?,?,?)`).run(`training-ithaca-${n}`, googleBrainId(brain), googleTrainingRecipientKey(confirmed.recipient), JSON.stringify(confirmed.recipient),
       confirmed.account ?? ACCOUNT, owner.id, Date.now());
     const sent: ServerMessage[] = [];
     const handlers = createWsHandlers(app.wsHost, owner);
