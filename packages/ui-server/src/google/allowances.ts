@@ -64,7 +64,7 @@ export const url = import.meta.url;
 export function setup(db: Database) {
   const reconcile = (raw: GoogleAllowanceContext) => {
     const c = contextSchema.parse(raw);
-    // Remove invalid authority; migration 101 also catches unobserved durable normal intervals.
+    // Remove invalid authority; migration 113 also catches unobserved durable normal intervals.
     db.query(`DELETE FROM google_session_allowances WHERE brain_id=? AND (host_epoch<>? OR policy_hash<>? OR expires_at<=?
       OR (principal_id=? AND ?=0) OR (session_id=? AND ?=0))`).run(
       c.brainId,

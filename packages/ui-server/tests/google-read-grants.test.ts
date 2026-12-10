@@ -546,9 +546,9 @@ test("a chat that already existed when the record began is marked incomplete, a 
   const catalog = createSessionCatalog(() => before);
   catalog.persistSessionStub("voyage", "Penelope waits", null, "fake", owner.id);
   await catalog.settled!();
-  // The database as it stood before migration 107.
+  // The database as it stood before migration 108.
   before.exec(
-    "DROP TABLE google_read_items; DROP TABLE google_read_item_gaps; DELETE FROM _migrations WHERE filename='107_google_read_items.sql'",
+    "DROP TABLE google_read_items; DROP TABLE google_read_item_gaps; DELETE FROM _migrations WHERE filename='108_google_read_items.sql'",
   );
   before.close();
   const after = createUiDb(path);

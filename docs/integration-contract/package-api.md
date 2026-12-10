@@ -7355,9 +7355,9 @@ principal/brain/account/operation/entity approvals. It is private host state,
 not an extension seam or brain index. Credential account resolution reads the
 verified token identity; it never consults an alias or enters model output.
 
-UI-server's internal allowance writer uses migration 099's session-owned
-rows; migration 100 adds authority/policy invalidation triggers and migration
-101 clears grants on durable normal transitions. Reservations are serialized
+UI-server's internal allowance writer uses migration 111's session-owned
+rows; migration 112 adds authority/policy invalidation triggers and migration
+113 clears grants on durable normal transitions. Reservations are serialized
 through the SQLite writer. Google cards retain their shapes; result receipts
 add only the optional standing-choice notice. Standing offers and admission variants now have
 runtime behavior described in [the wire contract](wire.md#google-standing-admission-additive-4212).

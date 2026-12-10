@@ -1,8 +1,8 @@
 /**
- * Migration 110 (#4217): `google_inverses` gains the undo's two states
- * (`undoing`, `undone`) without changing 099, which an existing database has
- * already applied. A database as it stood before 110, with inverses in every
- * state 099 allowed, upgrades with every row, index, key and check kept.
+ * Migration 114 (#4217): `google_inverses` gains the undo's two states
+ * (`undoing`, `undone`) without changing 111, which an existing database has
+ * already applied. A database as it stood before 114, with inverses in every
+ * state 111 allowed, upgrades with every row, index, key and check kept.
  *
  * Keyless and offline.
  */
@@ -19,25 +19,25 @@ afterEach(() => {
   for (const close of cleanup.splice(0).reverse()) close();
 });
 
-const MIGRATION = "110_google_inverse_undo_states.sql";
+const MIGRATION = "114_google_inverse_undo_states.sql";
 const DAY = 86_400_000;
 const AT = Date.now();
 
-/** `google_inverses` and its index exactly as 099 creates them: the table every existing database has. */
-function tableOf099(): string {
+/** `google_inverses` and its index exactly as 111 creates them: the table every existing database has. */
+function tableOf111(): string {
   const sql = readFileSync(
-    join(import.meta.dir, "../migrations/099_google_session_state.sql"),
+    join(import.meta.dir, "../migrations/111_google_session_state.sql"),
     "utf8",
   );
   const table =
     /CREATE TABLE google_inverses \([\s\S]*?\n\);\nCREATE INDEX google_inverses_expiry ON google_inverses\(expires_at\);/.exec(
       sql,
     );
-  if (!table) throw new Error("099 no longer creates google_inverses as this test expects");
+  if (!table) throw new Error("111 no longer creates google_inverses as this test expects");
   return table[0];
 }
 
-/** One inverse row in a state 099 allowed. */
+/** One inverse row in a state 111 allowed. */
 const row = (
   session: string,
   id: string,
@@ -153,13 +153,13 @@ function refused(db: Database, sql: string, ...args: (string | number | null)[])
   }
 }
 
-test("an existing database with inverses in every 099 state upgrades through 110 with nothing lost, and takes the undo's states", async () => {
+test("an existing database with inverses in every 111 state upgrades through 114 with nothing lost, and takes the undo's states", async () => {
   const dir = mkdtempSync(join(tmpdir(), "odysseus-inverse-migration-"));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "ui.db");
-  // The database as it stood before 110: google_inverses exactly as 099 made it, and no receipt for 110.
+  // The database as it stood before 114: google_inverses exactly as 111 made it, and no receipt for 114.
   const before = createUiDb(path);
-  before.exec(`DROP TABLE google_inverses; ${tableOf099()}`);
+  before.exec(`DROP TABLE google_inverses; ${tableOf111()}`);
   before.query("DELETE FROM _migrations WHERE filename=?").run(MIGRATION);
   before.exec(
     "INSERT INTO sessions(id,created_at,last_active_at) VALUES ('ithaca',1,1),('ogygia',1,1)",
@@ -187,57 +187,57 @@ test("an existing database with inverses in every 099 state upgrades through 110
   cleanup.push(() => after.close());
   expect(
     after.query("SELECT COUNT(*) AS n FROM _migrations WHERE filename=?").get(MIGRATION),
-    "MIGRATION_110_APPLIED",
+    "MIGRATION_114_APPLIED",
   ).toEqual({ n: 1 });
-  expect(rows(after), "MIGRATION_110_ROWS_KEPT").toEqual(old.rows);
-  expect(old.rows, "every 099 state is in the upgraded database").toHaveLength(ROWS.length);
-  expect(indexes(after), "MIGRATION_110_INDEXES_KEPT").toEqual(old.indexes);
-  expect(declaredIndexes(after), "MIGRATION_110_EXPIRY_INDEX_KEPT").toEqual(old.declared);
-  expect(old.declared, "the expiry index is the one 099 declares").toEqual([
+  expect(rows(after), "MIGRATION_114_ROWS_KEPT").toEqual(old.rows);
+  expect(old.rows, "every 111 state is in the upgraded database").toHaveLength(ROWS.length);
+  expect(indexes(after), "MIGRATION_114_INDEXES_KEPT").toEqual(old.indexes);
+  expect(declaredIndexes(after), "MIGRATION_114_EXPIRY_INDEX_KEPT").toEqual(old.declared);
+  expect(old.declared, "the expiry index is the one 111 declares").toEqual([
     {
       name: "google_inverses_expiry",
       sql: "CREATE INDEX google_inverses_expiry ON google_inverses(expires_at)",
     },
   ]);
-  expect(triggers(after), "MIGRATION_110_TRIGGERS_KEPT").toEqual(old.triggers);
-  expect(foreignKeys(after), "MIGRATION_110_FOREIGN_KEY_KEPT").toEqual(old.keys);
-  expect(columns(after), "MIGRATION_110_COLUMNS_KEPT").toEqual(old.columns);
+  expect(triggers(after), "MIGRATION_114_TRIGGERS_KEPT").toEqual(old.triggers);
+  expect(foreignKeys(after), "MIGRATION_114_FOREIGN_KEY_KEPT").toEqual(old.keys);
+  expect(columns(after), "MIGRATION_114_COLUMNS_KEPT").toEqual(old.columns);
   expect(
     after.query("SELECT name FROM sqlite_master WHERE name LIKE 'google_inverses_next%'").all(),
-    "MIGRATION_110_NOTHING_LEFT_OVER",
+    "MIGRATION_114_NOTHING_LEFT_OVER",
   ).toEqual([]);
 
-  // The undo's states now hold, and nothing else does; 099's other checks still refuse what they refused.
-  expect(oldRefusedUndoing, "MIGRATION_110_OLD_TABLE_WAS_NARROW").toBe(true);
+  // The undo's states now hold, and nothing else does; 111's other checks still refuse what they refused.
+  expect(oldRefusedUndoing, "MIGRATION_114_OLD_TABLE_WAS_NARROW").toBe(true);
   for (const state of ["undoing", "undone"])
     expect(
       refused(after, "UPDATE google_inverses SET state=? WHERE inverse_id='inv-confirmed'", state),
-      `MIGRATION_110_STATE_ALLOWED ${state}`,
+      `MIGRATION_114_STATE_ALLOWED ${state}`,
     ).toBe(false);
   expect(
     refused(
       after,
       "UPDATE google_inverses SET state='undoing_maybe' WHERE inverse_id='inv-confirmed'",
     ),
-    "MIGRATION_110_OTHER_STATE_REFUSED",
+    "MIGRATION_114_OTHER_STATE_REFUSED",
   ).toBe(true);
   expect(
     refused(
       after,
       "UPDATE google_inverses SET expires_at=created_at+604800001 WHERE inverse_id='inv-confirmed'",
     ),
-    "MIGRATION_110_EXPIRY_CHECK_KEPT",
+    "MIGRATION_114_EXPIRY_CHECK_KEPT",
   ).toBe(true);
   expect(
     refused(after, "UPDATE google_inverses SET inverse_json='[]' WHERE inverse_id='inv-confirmed'"),
-    "MIGRATION_110_JSON_CHECK_KEPT",
+    "MIGRATION_114_JSON_CHECK_KEPT",
   ).toBe(true);
   expect(
     refused(
       after,
       "UPDATE google_inverses SET call_id='call-inv-prepared' WHERE inverse_id='inv-confirmed'",
     ),
-    "MIGRATION_110_UNIQUE_CALL_KEPT",
+    "MIGRATION_114_UNIQUE_CALL_KEPT",
   ).toBe(true);
 
   // The undo claims an upgraded inverse, and a chat's deletion still takes its inverses with it.
@@ -247,38 +247,38 @@ test("an existing database with inverses in every 099 state upgrades through 110
       "inv-confirmed",
       "call-undo-loom",
     ),
-    "MIGRATION_110_UNDO_CLAIMS",
+    "MIGRATION_114_UNDO_CLAIMS",
   ).toBe(true);
   expect(
     after.query("SELECT state FROM google_inverses WHERE inverse_id='inv-confirmed'").get(),
-    "MIGRATION_110_UNDOING_STORED",
+    "MIGRATION_114_UNDOING_STORED",
   ).toEqual({ state: "undoing" });
   after.exec("DELETE FROM sessions WHERE id='ogygia'");
   expect(
     after.query("SELECT inverse_id FROM google_inverses WHERE session_id='ogygia'").all(),
-    "MIGRATION_110_CASCADE_KEPT",
+    "MIGRATION_114_CASCADE_KEPT",
   ).toEqual([]);
 });
 
-test("a new database creates google_inverses through 099 and 110 alike", () => {
+test("a new database creates google_inverses through 111 and 114 alike", () => {
   const db = createUiDb(":memory:");
   cleanup.push(() => db.close());
   expect(
     db
       .query(
-        "SELECT filename FROM _migrations WHERE filename IN ('099_google_session_state.sql', ?) ORDER BY filename",
+        "SELECT filename FROM _migrations WHERE filename IN ('111_google_session_state.sql', ?) ORDER BY filename",
       )
       .all(MIGRATION)
       .map((item) => (item as { filename: string }).filename),
-    "MIGRATION_110_FRESH_APPLIED",
-  ).toEqual(["099_google_session_state.sql", MIGRATION]);
-  expect(declaredIndexes(db), "MIGRATION_110_FRESH_INDEX").toEqual([
+    "MIGRATION_114_FRESH_APPLIED",
+  ).toEqual(["111_google_session_state.sql", MIGRATION]);
+  expect(declaredIndexes(db), "MIGRATION_114_FRESH_INDEX").toEqual([
     {
       name: "google_inverses_expiry",
       sql: "CREATE INDEX google_inverses_expiry ON google_inverses(expires_at)",
     },
   ]);
-  expect(foreignKeys(db), "MIGRATION_110_FRESH_FOREIGN_KEY").toEqual([
+  expect(foreignKeys(db), "MIGRATION_114_FRESH_FOREIGN_KEY").toEqual([
     { table: "sessions", from: "session_id", to: "id", on_delete: "CASCADE" },
   ]);
 });

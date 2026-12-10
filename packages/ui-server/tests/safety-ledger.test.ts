@@ -178,7 +178,7 @@ test("real upgrade classifies old sessions both with and without first-taint row
     }
     f.db
       .query(
-        "DELETE FROM _migrations WHERE filename IN ('099_google_session_state.sql','100_google_allowance_invalidation.sql','101_google_restriction_continuity.sql')",
+        "DELETE FROM _migrations WHERE filename IN ('111_google_session_state.sql','112_google_allowance_invalidation.sql','113_google_restriction_continuity.sql')",
       )
       .run();
     const triggers = f.db
