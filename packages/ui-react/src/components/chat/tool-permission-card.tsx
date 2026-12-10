@@ -179,6 +179,8 @@ function PermissionCard({
       toolCall.approvalKind === "google" ? (
         <GoogleUnreadableApprovalCard
           restored={toolCall.restored}
+          // Its last answer never left for want of the request's turn; the chat asked the host for it (#5599).
+          unsent={toolCall.approvalUnbound === true}
           {...(printKeys ? { shortcuts: { deny: boundKeys.deny } } : {})}
           onDeny={onApproval ? () => decide(false) : undefined}
         >

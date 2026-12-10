@@ -9,6 +9,8 @@
  * themes, real targets, the a11y gate) is the stories' in `stories/google/`.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test, type Mock } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -1370,12 +1372,53 @@ describe("a status region is heard only when a screen reader meets it", () => {
     return status;
   }
 
+  /**
+   * A list's status region as the kit draws it (#5584): the running words,
+   * visually hidden the kit's way, then the failed read's words inside their
+   * box. `shape` hides one of them, or neither.
+   */
+  function drawnRegion(
+    shape: (parts: { running: HTMLElement; failure: HTMLElement; box: HTMLElement }) => void,
+  ): HTMLElement {
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    const running = document.createElement("span");
+    running.className = "bk-sr-only";
+    running.setAttribute("data-google-running", "");
+    running.textContent = "Revoking…";
+    const box = document.createElement("div");
+    const failure = document.createElement("span");
+    failure.textContent = APPROVAL_FAILED;
+    box.append(failure);
+    status.append(running, box);
+    document.body.append(status);
+    shape({ running, failure, box });
+    return status;
+  }
+
+  // The kit's own stylesheet, as a host page loads it: `.bk-sr-only` is then
+  // clipped to a pixel by its real rule, not merely a class name.
+  let sheet: HTMLStyleElement | undefined;
+  beforeAll(() => {
+    sheet = document.createElement("style");
+    sheet.textContent = readFileSync(
+      fileURLToPath(new URL("../src/components.css", import.meta.url)),
+      "utf8",
+    );
+    document.head.append(sheet);
+  });
+  afterAll(() => sheet?.remove());
+
   test("exposed, and visually hidden the kit's way, it is announced", () => {
     expect(heard(region(() => {})), "STATUS_EXPOSED_HEARD").toBe("announced");
+    const clipped = region((status) => status.classList.add("bk-sr-only"));
+    const style = clipped.ownerDocument.defaultView!.getComputedStyle(clipped);
     expect(
-      heard(region((status) => status.classList.add("bk-sr-only"))),
-      "STATUS_SR_ONLY_HEARD",
-    ).toBe("announced");
+      [style.position, style.width, style.height, style.clipPath],
+      "STATUS_SR_ONLY_CSS_LOADED: the class takes the kit's real rule",
+    ).toEqual(["absolute", "1px", "1px", "inset(50%)"]);
+    expect(heard(clipped), "STATUS_SR_ONLY_HEARD").toBe("announced");
+    expect(heard(drawnRegion(() => {})), "STATUS_SR_ONLY_RUNNING_WORDS_HEARD").toBe("announced");
     expect(
       heard(
         region((_, ancestor) =>
@@ -1452,5 +1495,71 @@ describe("a status region is heard only when a screen reader meets it", () => {
       heard(region((_, ancestor) => ancestor.setAttribute("aria-busy", "true"))),
       "STATUS_BUSY_HELD_BACK",
     ).toBe("held back inside a busy subtree");
+  });
+
+  test("words hidden inside an exposed region are not: a hidden running-words span, a hidden failure (#5599)", () => {
+    expect(
+      heard(
+        drawnRegion(({ running }) => {
+          running.hidden = true;
+        }),
+      ),
+      "STATUS_HIDDEN_RUNNING_WORDS_NOT_HEARD",
+    ).toBe(`its words "Revoking…" sit in a <span> that is hidden`);
+    expect(
+      heard(drawnRegion(({ box }) => box.setAttribute("aria-hidden", "true"))),
+      "STATUS_HIDDEN_FAILURE_NOT_HEARD",
+    ).toBe(`its words "${APPROVAL_FAILED}" sit in a <div> that is aria-hidden`);
+    expect(
+      heard(
+        drawnRegion(({ failure }) => {
+          failure.style.visibility = "hidden";
+        }),
+      ),
+      "STATUS_INVISIBLE_FAILURE_NOT_HEARD",
+    ).toBe(`its words "${APPROVAL_FAILED}" sit in a <span> that is visibility: hidden`);
+    expect(
+      heard(
+        drawnRegion(({ failure }) => {
+          failure.style.display = "none";
+        }),
+      ),
+      "STATUS_UNDRAWN_FAILURE_NOT_HEARD",
+    ).toBe(`its words "${APPROVAL_FAILED}" sit in a <span> that is display: none`);
+  });
+
+  test("inert, content-visibility: hidden or aria-live off, it is not (#5599)", () => {
+    expect(
+      heard(region((status) => status.setAttribute("inert", ""))),
+      "STATUS_INERT_NOT_HEARD",
+    ).toBe("the region is inert");
+    expect(
+      heard(region((_, ancestor) => ancestor.setAttribute("inert", ""))),
+      "STATUS_INERT_ANCESTOR_NOT_HEARD",
+    ).toBe("its ancestor <div> is inert");
+    expect(
+      heard(
+        region((status) => {
+          status.style.contentVisibility = "hidden";
+        }),
+      ),
+      "STATUS_CONTENT_VISIBILITY_NOT_HEARD",
+    ).toBe("the region is content-visibility: hidden");
+    expect(
+      heard(
+        drawnRegion(({ box }) => {
+          box.style.contentVisibility = "hidden";
+        }),
+      ),
+      "STATUS_CONTENT_VISIBILITY_INSIDE_NOT_HEARD",
+    ).toBe(`its words "${APPROVAL_FAILED}" sit in a <div> that is content-visibility: hidden`);
+    expect(
+      heard(region((status) => status.setAttribute("aria-live", "off"))),
+      "STATUS_ARIA_LIVE_OFF_NOT_HEARD",
+    ).toBe('the region is aria-live="off"');
+    expect(
+      heard(drawnRegion(({ box }) => box.setAttribute("aria-live", "off"))),
+      "STATUS_ARIA_LIVE_OFF_INSIDE_NOT_HEARD",
+    ).toBe(`its words "${APPROVAL_FAILED}" sit in a <div> that is aria-live="off"`);
   });
 });

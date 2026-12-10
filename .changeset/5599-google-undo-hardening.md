@@ -1,0 +1,8 @@
+---
+"@schlessera/brain-common": patch
+"@schlessera/brain-ui-kit": minor
+"@schlessera/brain-ui-sdk": minor
+"@schlessera/brain-ui-react": minor
+---
+
+Gmail undo and the Google approval cards are harder to fool or strand (#5599). An undo whose label write comes back with a target in Trash or Spam (moved there after the undo read it, while another target's inverse ran) is recorded as one that may have run, never as undone. The turn journals of one chat share their undo state, also across closing and reopening: an undo running from one journal shows running in the others, a read that fails after an undo keeps every row's last outcome and refusal and only holds Undo back, and the listing is read again just after the earliest undo expires and while an undo started elsewhere is still running. A journal says Undo is not available only where the host does not offer it; any other failed read says the undos could not be checked. No stalled request strands a journal: a listing that does not answer in time counts as failed, an undo whose answer does not come in time may have run and is never sent again, and an undo stays held until a listing read after its answer has settled. When Undo leaves a row while it has focus, focus moves to what the row now says. The Gmail changes that may have happened are listed once per chat, beside its read grants, instead of in every turn journal. A Google approval card the app cannot read, whose answer could not be sent for want of its turn, now says why, stays answerable, and asks the host to send the request again so the next answer goes. ui-kit adds `GoogleCallUndo.unverified` and `GoogleUnreadableApprovalCardProps.unsent`; ui-sdk adds `BrainUiClientOptions.onUnboundReply`; ui-react adds `ToolCall.approvalUnbound`.

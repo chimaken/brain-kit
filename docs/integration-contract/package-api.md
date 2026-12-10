@@ -1072,14 +1072,20 @@ additive; nothing existing changes shape.
 
 - `GoogleJournalCallsProps` gains optional `onUndo(inverseId) =>
   Promise<void>`, and `GoogleJournalCall` optional `undo: GoogleCallUndo`
-  (`{ inverseId, available, reason: GoogleUndoReason | null, refusal? }`).
-  Without `onUndo` the list draws what it drew before. With it, a row whose
-  `undo.available` is true offers Undo, named "Undo this" and the operation's
-  words; a row without a live undo shows `GOOGLE_UNDO_WORDS[reason]`; a
-  `refusal` is drawn under its row as worded.
+  (`{ inverseId, available, reason: GoogleUndoReason | null, refusal?,
+  unverified? }`). Without `onUndo` the list draws what it drew before and
+  says Undo is not available here. With it, a row whose `undo.available` is
+  true offers Undo, named "Undo this" and the operation's words; a row without
+  a live undo shows `GOOGLE_UNDO_WORDS[reason]`; a `refusal` is drawn under
+  its row as worded. `unverified` (#5599) marks a host's word that could not
+  be read again: Undo is withheld, the row keeps its reason and refusal, and a
+  row last listed live says Undo is held until Brain can check the change
+  again.
 - `GoogleUndoControl` (`GoogleUndoControlProps`: `undo`, `operationWords`,
   `onUndo`; `packages/ui-kit/src/google/GoogleUndoControl.tsx`) is that Undo
-  line on its own. `GoogleUndoScope` (`GoogleUndoScopeProps`: `children`,
+  line on its own. When its Undo leaves while holding focus (the undo ran, the
+  host withdrew it, or its word went unverified), focus moves to what the row
+  now says; focus the owner moved elsewhere stays (#5599). `GoogleUndoScope` (`GoogleUndoScopeProps`: `children`,
   optional `gap`) gives every Undo inside it one request hold and one status
   region: one undo runs at a time across everything in the scope, each Undo
   held until the promise its press returned settles. A `GoogleJournalCalls`
@@ -1109,7 +1115,22 @@ and `undoGoogleInverse(sessionId, inverseId)`, resolving a
 `GoogleUndoResult`; neither checks the answer. The turn journal reads the
 listing when it shows a Google row, joins each entry to its row by `callId`
 (a reversible call's `callId`, or a Google receipt's `google.callId`), and
-reads it again after every undo.
+reads it again after every undo. One record of a chat's inverses serves every
+journal of the chat and the chat's list of Gmail changes that may have
+happened, which is drawn once per chat beside its read grants rather than in
+each journal (#5599). It survives remounts: an undo this screen started shows
+running in every other journal of the chat; a failed read keeps the last
+listing, so each row keeps what it last said and only Undo is withheld; and the
+listing is read again just after the earliest live inverse expires and, while
+the host lists an undo running that this screen did not start, until it has
+finished. A journal says Undo is not available only where the host does not
+offer it (401, 403 or 404 before any listing); any other failed read says the
+undos could not be checked, and replaces an earlier "not available". No request
+strands the record: a listing read that does not answer in time counts as
+failed, a reopened journal reads afresh rather than waiting on an abandoned
+read, an undo whose answer does not come in time may have run and is never
+sent again, and an undo stays held until a listing read started after its
+answer has settled, or a listing shows it finished.
 
 ## UI-kit enlarge icon (additive #3397)
 
@@ -1473,6 +1494,13 @@ reads:
   such a request only with a `tool_denial`; the host refuses an approval only
   of a card it cannot parse itself, so a card a newer host can parse but this
   client cannot is refuse-only by the client's choice.
+  `BrainUiClientOptions.onUnboundReply(reply)` (#5599) is called,
+  synchronously and before `send` returns false, when `send` refuses a reply
+  for want of its request's turn: the client knows none and the host refuses a
+  reply that names none (#5436). The guard is unchanged and nothing is sent; a
+  closed socket's refusal is not reported. The first-party chat then resumes
+  the request's session, so the host announces the request again with its
+  turn.
 
 `@schlessera/brain-ui-kit` exports the components that draw it. They take
 props and callbacks only: no client, fetch or store. Every date arrives
@@ -1522,7 +1550,10 @@ character shown as its marker.
   (#5471), including one that names itself a read (#5483). Optional
   `children` (the raw input, drawn by the caller),
   `restored` (a "restored" chip in its head), `shortcuts` (`{ deny }`, the
-  key printed after Don't allow) and `onDeny()`. Its one decision is Don't
+  key printed after Don't allow), `onDeny()` and `unsent` (#5599: the last
+  Don't allow never reached the host, for want of the request's turn, and the
+  caller asked the host to send the request again; the card says so in an
+  alert under Don't allow, which stays pressable). Its one decision is Don't
   allow, and it draws nothing that allows; without `onDeny` it cannot be
   pressed. Raw input wider than the card scrolls sideways inside it.
 
@@ -1545,7 +1576,9 @@ carry the read approvals:
   the reads the host answered without a card, and
   `SessionChat.googleGrantCallsSettled` (`string[]`) names the subagent calls
   whose result arrived after they caused a card answered "Allow for this
-  session"; the grant list reads again on each.
+  session"; the grant list reads again on each. `ToolCall.approvalUnbound`
+  (`true`, #5599) marks a pending card whose answer never left for want of its
+  request's turn; a new announcement of the request clears it.
 
 ## Google training warning (additive, #5127)
 

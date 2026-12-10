@@ -37,6 +37,7 @@ type ApprovalsSliceSlice = Pick<
   | "requestToolApproval"
   | "applyVoicePermission"
   | "resolveToolApproval"
+  | "markApprovalUnbound"
   | "closeRestoredApprovals"
   | "reopenRestoredApprovals"
   | "revokeRestoredApprovals"
@@ -583,6 +584,16 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         ),
       }));
     },
+
+    markApprovalUnbound: (key, toolUseId) =>
+      mutateToolHolder(key, toolUseId, (holder) => ({
+        ...holder,
+        toolCalls: holder.toolCalls.map((t) =>
+          t.id === toolUseId && t.status === "pending_approval" && !t.approvalUnbound
+            ? { ...t, approvalUnbound: true as const }
+            : t,
+        ),
+      })),
 
     resolveToolApproval: (key, toolUseId, approved, googleAnswer) =>
       mutateToolHolder(key, toolUseId, (last) => ({

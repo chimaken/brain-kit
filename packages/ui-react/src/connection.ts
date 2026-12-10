@@ -19,6 +19,7 @@ import { createReconnectHealing } from "./ws-client/reconnect.js";
 import { createRestorationDriver } from "./ws-client/restoration.js";
 import { createSocketLease } from "./ws-client/socket-lease.js";
 import { createTurnRetries } from "./ws-client/turn-retry.js";
+import { pendingApprovals } from "./stores/chat-state.js";
 
 export { dropConnectionContext, restoreConnectionContext } from "./ws-client/account.js";
 export { RESTORE_DEADLINE_MS } from "./ws-client/restoration.js";
@@ -59,7 +60,30 @@ export function createWebSocketClient(root: BrainUiServices) {
             : `Dropped an unreadable frame: ${err.detail}`,
         );
     },
+    onUnboundReply: (reply) => askForTurn(reply),
   });
+
+  /**
+   * A card's answer the client refused for want of its request's turn
+   * (#5599): the host would refuse an answer that names none, and the client
+   * keeps that guard. The card says why and stays answerable, and its chat is
+   * resumed, so the host announces the request again with its turn and a
+   * later press goes. Only a chat's pending approval is asked for; the draft
+   * has no session to resume.
+   */
+  function askForTurn(reply: ClientMessage): void {
+    if (reply.type !== "tool_approval" && reply.type !== "tool_denial") return;
+    const chat = root.stores.chat.getState();
+    const pending = pendingApprovals(chat).find((item) => item.tool.id === reply.toolUseId);
+    if (!pending) return;
+    chat.markApprovalUnbound(pending.key, reply.toolUseId);
+    const sessionId = pending.key;
+    // After the refused send has returned: the resume is a send of its own.
+    if (sessionId !== null)
+      queueMicrotask(() => {
+        if (!disposed) send({ type: "session_resume", sessionId });
+      });
+  }
 
   /** The one gated path every client frame takes. */
   function send(message: ClientMessage): boolean {

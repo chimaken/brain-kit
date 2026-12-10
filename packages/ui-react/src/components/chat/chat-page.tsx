@@ -40,6 +40,7 @@ import { ChatApprovalStack } from "./approval-stack.js";
 import { NetworkApprovalReceipts } from "./network-receipts.js";
 import { NetworkGrantsBar } from "./network-grants-bar.js";
 import { GoogleReadAnsweredOrphans, GoogleReadGrantsPanel } from "./google-read-answered.js";
+import { GoogleUnknownChangesPanel } from "./google-unknown-changes.js";
 import { useWorkRestore } from "../../hooks/use-local-work.js";
 import { messageFingerprint } from "../../lib/local-work.js";
 
@@ -1113,6 +1114,7 @@ export function ChatPage() {
                       )}
                       <NetworkGrantsBar />
                       <GoogleReadGrantsPanel />
+                      <GoogleUnknownChangesPanel />
                       {dialoguePage?.coverage === "legacy" && (
                         <p className="py-3 text-sm">Earlier spoken dialogue was not saved.</p>
                       )}

@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { Callout } from "../primitives/Callout.js";
 import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { Icon } from "../primitives/Icon.js";
@@ -26,6 +27,10 @@ import { box, head } from "./GoogleReadApprovalCard.js";
  *   raw input is its own.
  * - **A restored card says so**, as `ApprovalCard`'s badge does: a "restored"
  *   chip in the head, when the caller passes `restored`.
+ * - **An answer that never left says why** (#5599): when the caller passes
+ *   `unsent`, the card says, under Don't allow, that the request came without
+ *   the turn it belongs to, so the host could not take the answer, and that
+ *   Brain asked the host to send it again. Don't allow stays pressable.
  *
  * The shell is the Google family's (`box`, `head` in `GoogleReadApprovalCard`).
  */
@@ -38,7 +43,18 @@ export interface GoogleUnreadableApprovalCardProps {
   shortcuts?: { deny: string };
   /** Absent: Don't allow is drawn but cannot be pressed. */
   onDeny?: () => void;
+  /**
+   * The last Don't allow never reached the host: the request came without
+   * the turn it belongs to, and the caller has asked the host to send it
+   * again. The card says so, in an alert under Don't allow, and stays
+   * answerable.
+   */
+  unsent?: boolean;
 }
+
+/** What the card says when its answer never left (#5599). */
+const GOOGLE_UNREADABLE_UNSENT =
+  "Your answer wasn't sent: this request came without the turn it belongs to, so the host could not take it. Brain asked the host to send the request again. Press Don't allow again.";
 
 const MESSAGE: CSSProperties = {
   margin: 0,
@@ -86,6 +102,11 @@ export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProp
           onClick={p.onDeny}
         />
       </div>
+      {p.unsent ? (
+        <div role="alert" data-google-unreadable-unsent="">
+          <Callout tone="red" variant="banner" icon="failed" text={GOOGLE_UNREADABLE_UNSENT} />
+        </div>
+      ) : null}
     </div>
   );
 }

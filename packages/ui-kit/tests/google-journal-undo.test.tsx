@@ -19,12 +19,11 @@ import {
   type GoogleOutwardReceiptProps,
 } from "../src/google/GoogleOutwardReceipt.js";
 import {
-  GOOGLE_UNDO_WORDS,
   GoogleUndoControl,
   GoogleUndoScope,
   type GoogleCallUndo,
-  type GoogleUndoReason,
 } from "../src/google/GoogleUndoControl.js";
+import { UNDO_REASON_WORDS } from "./_undo-words.js";
 
 const DRAFT = "r-8f2c41d9e0b7a6c5";
 const live = (inverseId: string): GoogleCallUndo => ({ inverseId, available: true, reason: null });
@@ -79,7 +78,7 @@ describe("GoogleOutwardReceipt", () => {
     expect(doc.querySelectorAll("[role='button']")).toHaveLength(0);
   });
 
-  test("a live undo offers Undo, named for its operation, reaching 44px", () => {
+  test("a live undo offers Undo, named for its operation, with the kit's reach; the stories measure it", () => {
     const doc = draw(receipt({ undo: live("inv-escalated"), onUndo: noop }));
     const buttons = [...doc.querySelectorAll("[role='button']")];
     expect(
@@ -92,16 +91,16 @@ describe("GoogleOutwardReceipt", () => {
     );
   });
 
-  test.each(Object.keys(GOOGLE_UNDO_WORDS) as GoogleUndoReason[])(
+  test.each(UNDO_REASON_WORDS)(
     "reason %s draws its words under the receipt and no Undo",
-    (reason) => {
+    (reason, words) => {
       const doc = draw(
         receipt({ undo: { inverseId: "inv-escalated", available: false, reason }, onUndo: noop }),
       );
       expect(
         doc.querySelector("[data-google-undo-state]")!.textContent,
         "RECEIPT_UNDO_REASON",
-      ).toBe(GOOGLE_UNDO_WORDS[reason]);
+      ).toBe(words);
       expect(doc.querySelectorAll("[role='button']")).toHaveLength(0);
     },
   );
@@ -114,6 +113,41 @@ describe("GoogleOutwardReceipt", () => {
       "RECEIPT_UNDO_REFUSAL",
     ).toBe(words);
     expect(doc.querySelectorAll("[role='button']")).toHaveLength(1);
+  });
+
+  test("a row whose word cannot be read again keeps its outcome and refusal, and withholds only Undo (#5599)", () => {
+    const lost =
+      "Brain lost this undo's answer, so it may have run. This row now shows where the host says it stands.";
+    const doc = draw(
+      <>
+        {receipt({ undo: { ...live("inv-escalated"), unverified: true }, onUndo: noop })}
+        {receipt({
+          undo: {
+            inverseId: "inv-loom",
+            available: false,
+            reason: "undo_outcome_unknown",
+            refusal: lost,
+            unverified: true,
+          },
+          onUndo: noop,
+        })}
+      </>,
+    );
+    expect(doc.querySelectorAll("[role='button']"), "UNDO_UNVERIFIED_WITHHELD").toHaveLength(0);
+    expect(
+      [...doc.querySelectorAll("[data-google-undo]")].map((el) => [
+        el.getAttribute("data-google-undo"),
+        el.textContent,
+      ]),
+      "UNDO_UNVERIFIED_KEEPS_OUTCOME",
+    ).toEqual([
+      ["unverified", "Undo is held until Brain can check this change again."],
+      ["undo_outcome_unknown", "An undo may have run. Check it in Gmail; it will not run again."],
+    ]);
+    expect(
+      [...doc.querySelectorAll("[data-google-undo-refusal]")].map((el) => el.textContent),
+      "UNDO_UNVERIFIED_KEEPS_REFUSAL",
+    ).toEqual([lost]);
   });
 
   test("the undo's words wrap between words inside a row that breaks anywhere", () => {
@@ -282,6 +316,55 @@ describe("GoogleUndoScope: one undo at a time across both lists (#4217)", () => 
     await click(control(LABEL));
     expect(onUndo.mock.calls).toEqual([["inv-archive"]]);
     expect(regions()[0]!.textContent).toBe("Undoing…");
+  });
+
+  test("when Undo leaves the row while it holds focus, focus moves to what the row now says (#5599)", async () => {
+    const view = (undo: GoogleCallUndo) => (
+      <>
+        <GoogleUndoControl undo={undo} operationWords="Gmail draft save" onUndo={noop} />
+        <button type="button" data-elsewhere="">
+          Elsewhere
+        </button>
+      </>
+    );
+    const state = () => document.querySelector<HTMLElement>("[data-google-undo-state]");
+    for (const [name, after, words] of [
+      ["undone", { inverseId: "inv-escalated", available: false, reason: "undone" }, "Undone"],
+      [
+        "unverified",
+        { ...live("inv-escalated"), unverified: true },
+        "Undo is held until Brain can check this change again.",
+      ],
+    ] as const) {
+      await render(view(live("inv-escalated")));
+      await act(async () => control(DRAFT_SAVE).focus());
+      expect(document.activeElement, `UNDO_FOCUS_ON_UNDO ${name}`).toBe(control(DRAFT_SAVE));
+      await render(view(after));
+      expect(state()?.textContent).toBe(words);
+      expect(document.activeElement, `UNDO_FOCUS_MOVES_TO_RESULT ${name}`).toBe(state());
+      expect(state()!.getAttribute("tabindex"), "a focus target, never a tab stop").toBe("-1");
+      await act(async () => root!.unmount());
+      root = undefined;
+    }
+    const undone = { inverseId: "inv-escalated", available: false, reason: "undone" } as const;
+    // Focus the owner moves elsewhere as Undo leaves stays there, before its blur is even settled.
+    await render(view(live("inv-escalated")));
+    await act(async () => control(DRAFT_SAVE).focus());
+    const elsewhere = document.querySelector<HTMLElement>("[data-elsewhere]")!;
+    act(() => {
+      elsewhere.focus();
+      root!.render(view(undone));
+    });
+    expect(document.activeElement, "UNDO_FOCUS_ELSEWHERE_STAYS").toBe(elsewhere);
+    await act(async () => root!.unmount());
+    root = undefined;
+    // Focus the owner took away, then dropped, is not pulled back to the row.
+    await render(view(live("inv-escalated")));
+    await act(async () => control(DRAFT_SAVE).focus());
+    await act(async () => document.querySelector<HTMLElement>("[data-elsewhere]")!.focus());
+    await act(async () => document.querySelector<HTMLElement>("[data-elsewhere]")!.blur());
+    await render(view(undone));
+    expect(document.activeElement, "UNDO_FOCUS_LEFT_NOT_PULLED_BACK").toBe(document.body);
   });
 
   test("a control outside any scope holds only itself and calls the host once", async () => {

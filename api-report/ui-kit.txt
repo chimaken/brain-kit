@@ -2080,6 +2080,7 @@ signatures (every public export and the types it is made of)
         available: boolean;
         reason: GoogleUndoReason | null;
         refusal?: string | null;
+        unverified?: boolean;
     }
   GoogleDisconnectAnswer (packages/ui-kit/src/google/google-settings.ts)
     export interface GoogleDisconnectAnswer {
@@ -2592,6 +2593,7 @@ signatures (every public export and the types it is made of)
             deny: string;
         };
         onDeny?: () => void;
+        unsent?: boolean;
     }
   GraphEdge (packages/ui-kit/src/agents/GraphView.tsx)
     export type GraphEdge = [

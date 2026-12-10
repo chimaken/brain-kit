@@ -334,6 +334,48 @@ describe("a Google approval this client cannot read (#5478)", () => {
     expect(replies(), "WS_UNREADABLE_GOOGLE_UNBOUND_DENIAL_NOT_SENT").toEqual([]);
   });
 
+  test("a denial with no turn is refused and reported, and goes once the host announces the request with its turn (#5599)", () => {
+    const unbound: unknown[] = [];
+    const sockets: FakeSocket[] = [];
+    const client = ownedClient({
+      url: "ws://test/ws",
+      handlers: { onAny: () => {} },
+      onUnreadableGoogleApproval: () => {},
+      onUnboundReply: (reply) => unbound.push(reply),
+      socketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      },
+    });
+    client.connect();
+    const socket = sockets[0]!;
+    socket.open();
+    const replies = () =>
+      socket.sent.map((text) => JSON.parse(text)).filter((m) => m.type !== "client_hello");
+    socket.deliver({ type: "server_hello", protocolRev: 5, capabilities: {} });
+    const { turnId: _turn, ...noTurn } = unreadable;
+    socket.deliver(noTurn);
+    const denial = {
+      type: "tool_denial",
+      toolUseId: "loom",
+      message: "Denied by user",
+      channel: "card",
+    } as const;
+    expect(client.send(denial), "WS_UNBOUND_DENIAL_REFUSED").toBe(false);
+    expect(replies(), "WS_UNBOUND_DENIAL_NOT_SENT").toEqual([]);
+    expect(unbound, "WS_UNBOUND_REPLY_REPORTED").toEqual([denial]);
+    // A reply that goes, or one refused for a closed socket, is not reported.
+    socket.deliver(unreadable);
+    expect(client.send(denial), "WS_REANNOUNCED_DENIAL_GOES").toBe(true);
+    expect(replies(), "WS_REANNOUNCED_DENIAL_ECHOES_TURN").toEqual([
+      { ...denial, turnId: "voyage" },
+    ]);
+    socket.close();
+    expect(client.send(denial)).toBe(false);
+    expect(unbound, "WS_UNBOUND_ONLY_FOR_A_MISSING_TURN").toHaveLength(1);
+  });
+
   test("leaves every other frame as it was: a readable one dispatches, a malformed one drops and is reported", () => {
     const { socket, kept, seen, errors } = keeping();
     socket.deliver({ type: "server_hello", protocolRev: 5, capabilities: {} });

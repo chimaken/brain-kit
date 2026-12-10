@@ -8,13 +8,13 @@ import {
   googleOperationWords,
   type GoogleJournalCall,
   type GoogleJournalCallsProps,
-  type GoogleUndoReason,
 } from "../src/google/GoogleJournalCalls.js";
 import {
   GoogleUnknownChanges,
   googleUnknownCount,
   type GoogleUnknownChange,
 } from "../src/google/GoogleUnknownChanges.js";
+import { UNDO_REASON_WORDS } from "./_undo-words.js";
 
 const call = (overrides: Partial<GoogleJournalCall> = {}): GoogleJournalCall => ({
   id: 1,
@@ -177,20 +177,24 @@ describe("GoogleJournalCalls with undo (#4217)", () => {
     ).toBe("");
   });
 
-  test.each(Object.keys(GOOGLE_UNDO_WORDS) as GoogleUndoReason[])(
-    "reason %s draws its words and no Undo",
-    (reason) => {
-      const doc = draw({
-        onUndo,
-        calls: [call({ undo: { inverseId: "inv-1", available: false, reason } })],
-      });
-      expect(
-        doc.querySelector("[data-google-undo-state]")!.textContent,
-        "JOURNAL_UNDO_REASON_WORDS",
-      ).toBe(GOOGLE_UNDO_WORDS[reason]);
-      expect(doc.querySelectorAll("[role='button']")).toHaveLength(0);
-    },
-  );
+  test("every reason the host lists has its words pinned here", () => {
+    expect(
+      Object.keys(GOOGLE_UNDO_WORDS).sort(),
+      "JOURNAL_UNDO_REASONS_ALL_PINNED: a reason added or removed needs its words here",
+    ).toEqual(UNDO_REASON_WORDS.map(([reason]) => reason).sort());
+  });
+
+  test.each(UNDO_REASON_WORDS)("reason %s draws its words and no Undo", (reason, words) => {
+    const doc = draw({
+      onUndo,
+      calls: [call({ undo: { inverseId: "inv-1", available: false, reason } })],
+    });
+    expect(
+      doc.querySelector("[data-google-undo-state]")!.textContent,
+      "JOURNAL_UNDO_REASON_WORDS",
+    ).toBe(words);
+    expect(doc.querySelectorAll("[role='button']")).toHaveLength(0);
+  });
 
   test("a refusal the host passes is drawn under its row, as worded, with Undo still offered", () => {
     const doc = draw({

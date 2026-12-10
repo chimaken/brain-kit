@@ -8,7 +8,8 @@
  * outward receipt's Undo beside the reversible list in one scope, and the
  * receipt it leaves undone; ReceiptRunning owns the receipt's Undoing… with
  * the reversible Undo held; ReceiptRefused owns the host's explanation under
- * a receipt; ReceiptStates owns a receipt's muted reasons. Each story's play
+ * a receipt; ReceiptStates owns a receipt's muted reasons; Unverified owns
+ * the rows that keep their last word while Undo is held (#5599). Each story's play
  * runs before its capture, so each baseline is the state the play ends in.
  * Review captures include every scenario at both widths.
  */
@@ -61,6 +62,7 @@ const BASELINES = [
   [stories.ReceiptRunningNarrow, "google-journal-undo-receipt-running-phone", 320],
   [stories.ReceiptRefusedNarrow, "google-journal-undo-receipt-refused-phone", 320],
   [stories.ReceiptStatesNarrow, "google-journal-undo-receipt-states-phone", 320],
+  [stories.UnverifiedNarrow, "google-journal-undo-unverified-phone", 320],
 ] as const;
 
 describe("baselines", () => {
@@ -81,6 +83,8 @@ describe("baselines", () => {
 describe("review captures", () => {
   test("every scenario has both widths", () => {
     expect(STORIES.map(([name]) => name).sort()).toEqual([
+      "FocusAfterUndo",
+      "FocusAfterUndoNarrow",
       "Receipt",
       "ReceiptNarrow",
       "ReceiptRefused",
@@ -97,6 +101,8 @@ describe("review captures", () => {
       "UndoNarrow",
       "Unknown",
       "UnknownNarrow",
+      "Unverified",
+      "UnverifiedNarrow",
     ]);
   });
   for (const theme of ["dark", "light"] as const) {

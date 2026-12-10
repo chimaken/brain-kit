@@ -21,6 +21,8 @@ interface SocketLeaseOptions {
   onStatusChange: (status: ConnectionStatus) => void;
   onClose: (close: WebSocketClose) => void;
   onProtocolError: NonNullable<BrainUiClientOptions["onProtocolError"]>;
+  /** A reply the client refused for want of its request's turn (#5599). */
+  onUnboundReply?: (reply: ClientMessage) => void;
   /** Injected in tests; production opens a `BrainUiClient`. */
   createClient?: (options: BrainUiClientOptions) => BrainUiClient;
 }
@@ -55,6 +57,10 @@ export function createSocketLease(options: SocketLeaseOptions) {
       // input and refuses it; it never sends an approval for it.
       onUnreadableGoogleApproval: (approval) => {
         if (current() && options.active()) options.onMessage(approval);
+      },
+      // An answer that could not leave for want of its request's turn (#5599): the page says why and asks again.
+      onUnboundReply: (reply) => {
+        if (current() && options.active()) options.onUnboundReply?.(reply);
       },
       onStatusChange: (status) => {
         if (current()) options.onStatusChange(status);

@@ -221,6 +221,13 @@ export interface ToolCall {
   /** Reply sent and awaiting host `tool_resolution` (#4967). */
   approvalSending?: boolean;
   /**
+   * The owner's last answer on this card never left (#5599): the client knows
+   * no turn for the request, and the host refuses an answer that names none.
+   * The card says why and stays answerable. Display only; a new announcement
+   * of the request, which the chat asks the host for, clears it.
+   */
+  approvalUnbound?: true;
+  /**
    * The owner's answer on a Google read card (#5208): Google's value, and
    * whether Brain also keeps it for the session. Display only, for the
    * card's answered line; never part of `input`.
@@ -677,6 +684,8 @@ export interface ChatState {
     approved: boolean,
     googleAnswer?: { choice: string; forSession?: boolean },
   ) => void;
+  /** Mark a pending card's answer as one that could not leave for want of its turn (#5599). */
+  markApprovalUnbound: (key: ChatKey, toolUseId: string) => void;
   /**
    * Make restored approval cards read-only, each with the host fact that
    * closed it (#1072, D52 §4 R3). Only a restored card that is not already

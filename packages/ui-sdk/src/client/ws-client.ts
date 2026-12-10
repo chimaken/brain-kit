@@ -145,6 +145,16 @@ export interface BrainUiClientOptions {
    * one answer is a `tool_denial`.
    */
   onUnreadableGoogleApproval?: (approval: UnreadableGoogleApproval) => void;
+  /**
+   * Called when `send` refuses a reply for want of its request's turn (#5599):
+   * this client knows no turn for the request it answers, and the host
+   * refuses a reply that names none (#5436). Nothing was sent, and the
+   * request stays answerable. The host announces a pending request again,
+   * with its turn, when the consumer resumes its session
+   * (`session_resume`), so a later reply can go. Called synchronously,
+   * before `send` returns false.
+   */
+  onUnboundReply?: (reply: ClientMessage) => void;
   /** Called for every socket close, before the disconnected status is reported. */
   onClose?: (close: WebSocketClose) => void;
   /** Called once per connection, when the server's hello arrives. */
@@ -481,7 +491,9 @@ export class BrainUiClient {
   /**
    * Send a frame. Returns false when there is no open socket, or when the
    * frame is a reply whose turn this client does not know and the host would
-   * refuse it for naming none (see {@link MAX_TRACKED_REQUESTS}).
+   * refuse it for naming none (see {@link MAX_TRACKED_REQUESTS}); that one is
+   * also reported to `onUnboundReply`, so the consumer can say why and ask the
+   * host for the request again.
    *
    * The boolean matters: `send` on a closed socket drops silently, and a
    * caller that just staged an upload needs to know it did not go out.
@@ -489,7 +501,10 @@ export class BrainUiClient {
   send(msg: ClientMessage): boolean {
     if (this.ws?.readyState !== 1) return false;
     const { frame, settles, unbound } = this.withTurnId(msg);
-    if (unbound && this.hostRequiresEcho()) return false;
+    if (unbound && this.hostRequiresEcho()) {
+      this.options.onUnboundReply?.(msg);
+      return false;
+    }
     try {
       this.ws.send(JSON.stringify(frame));
     } catch {

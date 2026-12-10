@@ -140,6 +140,34 @@ export const Restored = meta.story({
 });
 export const RestoredNarrow = Restored.extend({ ...narrow });
 
+const UNSENT =
+  "Your answer wasn't sent: this request came without the turn it belongs to, so the host could not take it. Brain asked the host to send the request again. Press Don't allow again.";
+
+/**
+ * Don't allow was pressed and the answer never left (#5599): the request came
+ * without the turn it belongs to. The card says so, as an alert under Don't
+ * allow, and stays answerable.
+ */
+export const Unsent = meta.story({
+  args: { unsent: true },
+  ...desktop,
+  play: async ({ canvasElement, args, parameters, userEvent }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
+    const card = cards(canvasElement)[0]!;
+    const alert = within(card).getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert.textContent, "it says why the answer did not go").toBe(UNSENT);
+    const deny = within(card).getByRole("button", { name: "Don't allow" });
+    await expect(
+      alert.getBoundingClientRect().top,
+      "under Don't allow, where the press was",
+    ).toBeGreaterThanOrEqual(deny.getBoundingClientRect().bottom);
+    await expect(deny.getAttribute("aria-disabled"), "and Don't allow stays pressable").toBeNull();
+    await refusesOnly(canvasElement, args.onDeny, userEvent);
+  },
+});
+export const UnsentNarrow = Unsent.extend({ ...narrow });
+
 /** A request whose input is one long line, as a caller may draw it unwrapped. */
 const WIDE_INPUT = {
   operation: "gmail.modify",

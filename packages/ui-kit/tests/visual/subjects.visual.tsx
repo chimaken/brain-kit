@@ -801,6 +801,9 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
   [gUnreadable.PendingNarrow, "google-unreadable-phone", 320, 480],
   [gUnreadable.DenyKeyPrinted, "google-unreadable-key", 760, 360],
   [gUnreadable.RestoredNarrow, "google-unreadable-restored-phone", 320, 480],
+  // Its answer never left for want of the request's turn (#5599): the alert under Don't allow.
+  [gUnreadable.Unsent, "google-unreadable-unsent", 760, 440],
+  [gUnreadable.UnsentNarrow, "google-unreadable-unsent-phone", 320, 640],
   // A raw input taller than the card allows scrolls down inside it (#5560).
   [gUnreadable.TallRawInput, "google-unreadable-tall", 760, 520],
   [gUnreadable.TallRawInputNarrow, "google-unreadable-tall-phone", 320, 600],

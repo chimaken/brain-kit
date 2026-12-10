@@ -4,7 +4,6 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import {
   GOOGLE_OUTWARD_UNDO_NOTE,
-  GOOGLE_UNDO_WORDS,
   GoogleJournalCalls,
   GoogleOutwardReceipt,
   GoogleUndoScope,
@@ -16,7 +15,9 @@ import {
   type GoogleUndoReason,
   type GoogleUnknownChange,
 } from "../../src/index.js";
+import { UNDO_REASON_WORDS, undoWords } from "../../tests/_undo-words.js";
 import { viewportAt } from "../_viewports.js";
+import { smallTargets } from "./_gmail.js";
 
 /**
  * Undo in the turn journal (#4217): the reversible calls with their Undo,
@@ -169,11 +170,13 @@ async function looksRight(canvasElement: HTMLElement, rows: readonly string[]) {
   await expect(root.scrollWidth, "the journal has no horizontal overflow").toBeLessThanOrEqual(
     root.clientWidth,
   );
+  // Measured, not read off a class name (#5599): each Undo's box, and its touch reach with the
+  // page's own coarse-pointer rules applied.
+  await expect(
+    smallTargets(root),
+    "every Undo is a 24px box with a 44px touch reach, both ways, measured",
+  ).toEqual([]);
   for (const undo of within(root).queryAllByRole("button")) {
-    await expect(
-      undo.classList.contains("bk-hit"),
-      "every Undo reaches 44px under a coarse pointer",
-    ).toBe(true);
     await expect(
       undo.getBoundingClientRect().right,
       "every Undo stays inside the column",
@@ -204,7 +207,7 @@ export const Undo = meta.story({
       undos.map((el) => el.getAttribute("aria-label")),
       "Undo only while live",
     ).toEqual(["Undo this Gmail label change", "Undo this Gmail draft save"]);
-    await expect(within(root).getByText(GOOGLE_UNDO_WORDS.draft_cannot_be_deleted)).toBeVisible();
+    await expect(within(root).getByText(undoWords("draft_cannot_be_deleted"))).toBeVisible();
     await expect(
       root.querySelectorAll("li")[3]!.querySelector("[data-google-undo]"),
       "a declined call has no undo line",
@@ -261,7 +264,8 @@ export const Refused = meta.story({
 });
 export const RefusedNarrow = Refused.extend(narrow);
 
-const REASONS = Object.keys(GOOGLE_UNDO_WORDS) as GoogleUndoReason[];
+/** Every reason, as the tests pin them: a reason the kit drops or adds without words fails there. */
+const REASONS: GoogleUndoReason[] = UNDO_REASON_WORDS.map(([reason]) => reason);
 
 /** Every reason a recorded change offers no Undo, in the host's terms; nothing is pressable. */
 export const States = meta.story({
@@ -277,13 +281,95 @@ export const States = meta.story({
     );
     await expect(
       [...root.querySelectorAll("[data-google-undo-state]")].map((el) => el.textContent),
-    ).toEqual(REASONS.map((reason) => GOOGLE_UNDO_WORDS[reason]));
+      "each reason's words, as pinned in the tests",
+    ).toEqual(REASONS.map(undoWords));
     await expect(within(root).queryAllByRole("button"), "no Undo without a live undo").toHaveLength(
       0,
     );
   },
 });
 export const StatesNarrow = States.extend(narrow);
+
+const LOST =
+  "Brain lost this undo's answer, so it may have run. This row now shows where the host says it stands.";
+
+/**
+ * The host's word could not be read again after an undo (#5599): every row
+ * keeps what it last said, the one last listed live says Undo is held, the
+ * one whose answer was lost keeps that it may have run, and nothing offers
+ * Undo until a read succeeds.
+ */
+export const Unverified = meta.story({
+  args: {
+    calls: [
+      row("archive", {
+        undo: { inverseId: "inv-archive", available: true, reason: null, unverified: true },
+      }),
+      row("loom", {
+        undo: {
+          inverseId: "inv-loom",
+          available: false,
+          reason: "undo_outcome_unknown",
+          refusal: LOST,
+          unverified: true,
+        },
+      }),
+      row("hall", {
+        undo: { inverseId: "inv-hall", available: false, reason: "undone", unverified: true },
+      }),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const root = await looksRight(canvasElement, [
+      "Gmail label change · Allowed by policy",
+      "Gmail label change · Allowed by policy",
+      "Gmail label change · Allowed by policy",
+    ]);
+    await expect(within(root).queryAllByRole("button"), "Undo is withheld everywhere").toHaveLength(
+      0,
+    );
+    await expect(
+      [...root.querySelectorAll("[data-google-undo-state]")].map((el) => el.textContent),
+      "each row keeps what it last said",
+    ).toEqual([
+      "Undo is held until Brain can check this change again.",
+      undoWords("undo_outcome_unknown"),
+      undoWords("undone"),
+    ]);
+    await expect(
+      root.querySelector("[data-google-undo-refusal]")!.textContent,
+      "the lost answer still says it may have run",
+    ).toBe(LOST);
+  },
+});
+export const UnverifiedNarrow = Unverified.extend(narrow);
+
+/**
+ * Undo pressed from the keyboard (#5599): when the host settles it and the row
+ * says Undone, focus moves from the Undo that left to those words, never to
+ * the page.
+ */
+export const FocusAfterUndo = meta.story({
+  args: { calls: LIVE.slice(0, 1) },
+  render: (args) => <Host {...args} />,
+  play: async ({ canvasElement, userEvent }) => {
+    const root = await looksRight(canvasElement, LIVE_ROWS.slice(0, 1));
+    const undo = within(root).getByRole("button", { name: "Undo this Gmail label change" });
+    undo.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(undo.textContent).toBe("Undoing…"));
+    finishUndo();
+    const result = await waitFor(() => {
+      const el = root.querySelector<HTMLElement>("[data-google-undo-state]");
+      if (!el) throw new Error("no result yet");
+      return el;
+    });
+    await expect(result.textContent).toBe(undoWords("undone"));
+    await expect(document.activeElement, "focus is on what the row now says").toBe(result);
+    await expect(result.tabIndex, "a focus target, never a tab stop").toBe(-1);
+  },
+});
+export const FocusAfterUndoNarrow = FocusAfterUndo.extend(narrow);
 
 /**
  * The changes that may have happened: a write and an undo whose outcome is
@@ -425,11 +511,13 @@ async function receiptLooksRight(canvasElement: HTMLElement, rows: readonly stri
   await expect(frame.scrollWidth, "the journal has no horizontal overflow").toBeLessThanOrEqual(
     frame.clientWidth,
   );
+  // Measured, not read off a class name (#5599): each Undo's box, and its touch reach with the
+  // page's own coarse-pointer rules applied.
+  await expect(
+    smallTargets(frame),
+    "every Undo is a 24px box with a 44px touch reach, both ways, measured",
+  ).toEqual([]);
   for (const undo of within(frame).queryAllByRole("button")) {
-    await expect(
-      undo.classList.contains("bk-hit"),
-      "every Undo reaches 44px under a coarse pointer",
-    ).toBe(true);
     await expect(
       undo.getBoundingClientRect().right,
       "every Undo stays inside the column",
@@ -559,7 +647,8 @@ export const ReceiptStates = meta.story({
     );
     await expect(
       [...outward.querySelectorAll("[data-google-undo-state]")].map((el) => el.textContent),
-    ).toEqual(RECEIPT_REASONS.map((reason) => GOOGLE_UNDO_WORDS[reason]));
+      "each reason's words, as pinned in the tests",
+    ).toEqual(RECEIPT_REASONS.map(undoWords));
     await expect(
       within(outward).queryAllByRole("button"),
       "no Undo without a live undo",

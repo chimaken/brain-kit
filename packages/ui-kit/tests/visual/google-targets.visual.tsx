@@ -1,7 +1,7 @@
 /// <reference types="@vitest/browser-playwright" />
 /**
  * The Gmail standing-permission lists' targets under each native pointer
- * (#4212), and Settings › Google's (#4218).
+ * (#4212), Settings › Google's (#4218), and the turn journal's Undo (#4217).
  *
  * Every story's play measures every control's visible box and touch target
  * from real geometry, the `::after` that `.bk-hit` draws included, and probes
@@ -18,6 +18,7 @@ import { beforeEach, expect, inject, test } from "vitest";
 import * as allowances from "../../stories/google/GoogleAllowanceList.stories.js";
 import * as approvals from "../../stories/google/GoogleApprovalList.stories.js";
 import * as disconnect from "../../stories/google/GoogleDisconnectFlow.stories.js";
+import * as journalUndo from "../../stories/google/GoogleJournalUndo.stories.js";
 import * as policy from "../../stories/google/GooglePolicyControls.stories.js";
 import * as settings from "../../stories/google/GoogleSettingsSection.stories.js";
 import * as training from "../../stories/google/GoogleTrainingConfirmations.stories.js";
@@ -52,6 +53,8 @@ for (const [family, module] of [
   ["policy", policy],
   ["training", training],
   ["disconnect", disconnect],
+  // The turn journal's Undo (#4217, #5599): its 44px reach measured under each native pointer.
+  ["journal undo", journalUndo],
 ] as const) {
   for (const [name, story] of stories(module)) {
     test(`google ${family}: ${name}`, async () => {

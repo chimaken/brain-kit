@@ -474,13 +474,15 @@ const UNREADABLE_WORDS =
  * `decideApproval` and the same client. With `history`, the chat's history arrives instead of a live turn, so
  * the card is raised with no live turn on screen and the chat marks it restored.
  * `cards` draws every call's chat card on its own, with no timeline (and none of its motion) around them.
- * `answers` is each approval or denial that reached the socket.
+ * `answers` is each approval or denial that reached the socket. With `hello`, the host first says its
+ * protocol revision, so a host that requires every reply to name its turn (rev 3 on) is known as one.
  */
 function socketScene(
   input: Record<string, unknown>,
   surface: "card" | "cards" | "timeline" | "subagent" | "actions",
   frame: Record<string, unknown> = {},
   history = false,
+  hello?: number,
 ) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
   Object.defineProperty(globalThis, "WebSocket", {
@@ -504,6 +506,8 @@ function socketScene(
   const socket = HostSocket.last!;
   act(() => {
     socket.open();
+    if (hello !== undefined)
+      socket.deliver({ type: "server_hello", protocolRev: hello, capabilities: {} });
     if (history)
       socket.deliver({
         type: "session_history",
@@ -661,6 +665,57 @@ test("a readable mail card on the same socket still offers Allow and sends one a
   expect(s.answers(), "READABLE_MAIL_ALLOW_SENDS").toEqual([
     { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
   ]);
+});
+
+// #5599: a host that requires every reply to name its turn refuses an answer to a request the client
+// holds no turn for. The client keeps that guard; the card says why, stays answerable, and its chat
+// asks the host for the request again, whose announcement brings the turn.
+test("an unreadable Google approval with no turn says why its answer did not go, asks the host again, and its next answer goes (#5599)", async () => {
+  const s = socketScene(UNREADABLE, "card", { turnId: undefined }, false, 5);
+  // The chat's history has arrived, so it is not restoring: a resume now is the chat's own request,
+  // not the restoration's, which a socket asks once.
+  act(() => {
+    const chat = s.root.stores.chat.getState();
+    chat.setMessages("ithaca", activeChat(chat).messages);
+  });
+  expect(
+    s.root.stores.chat.getState().buffers.ithaca?.historyConfirmed,
+    "a confirmed history",
+  ).toBe(true);
+  const resumes = () =>
+    s.socket.sent
+      .map((frame) => JSON.parse(frame) as ClientMessage)
+      .filter((frame) => frame.type === "session_resume");
+  const deny = () => within(s.card()!).getByRole("button", { name: "Don't allow" });
+  const unsent = () => s.card()?.querySelector("[data-google-unreadable-unsent]") ?? null;
+  const before = resumes().length;
+  fireEvent.click(deny());
+  expect(s.answers(), "UNBOUND_DENIAL_NOT_SENT").toEqual([]);
+  expect(unsent()?.textContent ?? null, "UNBOUND_CARD_SAYS_WHY").toBe(
+    "Your answer wasn't sent: this request came without the turn it belongs to, so the host could not take it. Brain asked the host to send the request again. Press Don't allow again.",
+  );
+  expect(unsent()?.getAttribute("role"), "UNBOUND_SAID_AS_AN_ALERT").toBe("alert");
+  expect(deny().getAttribute("aria-disabled"), "UNBOUND_CARD_STAYS_ANSWERABLE").toBeNull();
+  await act(async () => {});
+  expect(resumes().slice(before), "UNBOUND_ASKS_HOST_AGAIN").toEqual([
+    { type: "session_resume", sessionId: "ithaca" },
+  ]);
+  // The host announces the pending request again, with its turn.
+  act(() =>
+    s.socket.deliver({
+      type: "tool_approval_request",
+      sessionId: "ithaca",
+      turnId: "turn-ithaca",
+      toolUseId: "google-card",
+      toolName: "brain_google_gmail_modify",
+      input: UNREADABLE,
+      kind: "google",
+    }),
+  );
+  expect(unsent(), "UNBOUND_CLEARED_BY_ANNOUNCEMENT").toBeNull();
+  fireEvent.click(deny());
+  expect(s.answers(), "UNBOUND_THEN_BOUND_DENIAL_GOES").toEqual([DENIAL]);
+  expect(s.card(), "UNBOUND_THEN_SETTLED").toBeNull();
 });
 
 // #5478: the socket keeps a Google approval it cannot read, and only that, for its refusal.

@@ -48,6 +48,7 @@ import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import {
   ACCOUNT,
+  BOW,
   HALL,
   LOOM,
   SWINE,
@@ -719,6 +720,43 @@ test("an undo whose request may have run is stored unknown, never done, listed a
   expect(await f.state.pruneExpiredInverses(Date.now()), "UNDO_UNKNOWN_NOT_PRUNED").toBe(0);
 });
 
+test("a target moved to Trash while another target's inverse runs leaves the undo unknown, never undone (#5599)", async () => {
+  for (const bin of ["TRASH", "SPAM"]) {
+    let armed = false;
+    // The undo reads both messages' precondition, then writes HALL's inverse: LOOM is binned meanwhile.
+    const f = fixture(
+      "allow",
+      (policy) => policy,
+      (name) => {
+        if (!armed || name !== "update_message_labels") return;
+        armed = false;
+        f.mailbox.messages.get(LOOM)!.labelIds!.push(bin);
+      },
+    );
+    const id = await archive(f, [HALL, LOOM]);
+    armed = true;
+    const result = await f.run(id);
+    expect(result, `UNDO_BINNED_MEANWHILE_UNKNOWN ${bin}`).toMatchObject({
+      ok: false,
+      error: { code: "outcome_unknown" },
+      mayHaveChanged: { cause: "undo", messageIds: [HALL, LOOM] },
+    });
+    expect(
+      f.mailbox.messages.get(LOOM)!.labelIds,
+      `UNDO_BINNED_MEANWHILE_INVERSE_WENT ${bin}`,
+    ).toContain(bin);
+    const row = inverses(f.db)[0]!;
+    expect(
+      [row.state, row.inverse.undo.outcome, row.inverse.undo.restored, row.inverse.undo.unknown],
+      `UNDO_BINNED_MEANWHILE_STORED ${bin}`,
+    ).toEqual(["unknown", "unknown", [HALL], [LOOM]]);
+    expect(f.list().inverses[0]!.undo, `UNDO_BINNED_MEANWHILE_NOT_OFFERED ${bin}`).toEqual({
+      available: false,
+      reason: "undo_outcome_unknown",
+    });
+  }
+});
+
 test("an undo stopped by a definite refusal after a restore is used and partial; one refused at its first request is offered again", async () => {
   const f = fixture();
   const id = await archive(f, [HALL, LOOM]);
@@ -1128,6 +1166,28 @@ test("the owner's Undo approves each precondition read of its own targets once, 
   expect(g.audits.at(-1)!.approvals, "UNDO_DRAFT_READ_AUDITED").toEqual([
     { tool: "get_draft", answeredBy: "undo", choice: "ALLOW_ONCE", reason: null },
   ]);
+});
+
+test("the thread the owner's Undo approves is the one its target's read names, not one its message id names (#5599)", async () => {
+  // HALL is a reply in the bow's thread: its own read names BOW's thread, never a thread with HALL's id.
+  const f = fixture("allow", hiding);
+  f.mailbox.messages.get(HALL)!.threadId = BOW;
+  const id = await archive(f, [HALL]);
+  const before = answered(f).length,
+    writes = f.writes().length;
+  for (const key of [`get_message ${HALL}`, `get_thread ${BOW}`])
+    f.mailbox.script(key, { result: prompt() });
+  expect(await f.run(id), "UNDO_OWN_THREAD_APPROVED_RUNS").toEqual({
+    ok: true,
+    inverseId: id,
+    operation: "gmail.modify",
+    restored: [HALL],
+  });
+  expect(answered(f).slice(before), "UNDO_OWN_THREAD_ALLOW_ONCE_SENT").toEqual([
+    ["get_message", HALL, "ALLOW_ONCE"],
+    ["get_thread", BOW, "ALLOW_ONCE"],
+  ]);
+  expect(f.writes().length - writes, "UNDO_OWN_THREAD_WROTE_ONCE").toBe(1);
 });
 
 test("a read Google asks about outside the undo's precondition is declined: the draft's read-back leaves the undo unknown, never done", async () => {

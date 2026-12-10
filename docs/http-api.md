@@ -2742,7 +2742,11 @@ refuses and names what may have changed; a used, running or expired one
 refuses; a draft create's refuses because Google's Gmail MCP server cannot
 delete a draft. It reads its precondition through the host's own Gmail
 transport and refuses, saying what changed, with nothing written when the
-precondition fails. Of two concurrent requests for one inverse exactly one
+precondition fails. A label write whose answer is not the state its inverse
+restores (every label put back, none taken away, neither Trash nor Spam unless
+it puts one back) leaves the undo `unknown`, never undone: the precondition is
+read for the whole batch first, so a target can change before its own write
+(#5599). Of two concurrent requests for one inverse exactly one
 runs. Each request records a `google_call` audit event (`tool` `gmail_undo`,
 `actor` `user`, no turn).
 

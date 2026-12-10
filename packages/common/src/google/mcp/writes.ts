@@ -1592,11 +1592,19 @@ export async function prepareGmailUndo(
             hooks,
           );
           const now = answer.ok ? (answer.value.labelIds ?? []) : [];
+          // The precondition was read for the whole batch before any write, and Google offers no
+          // conditional write, so a target can change between its read and its own write (#5599).
+          // What Google answers must be the state the inverse restores: the labels it puts back,
+          // none it takes away, and, as the precondition required, neither Trash nor Spam unless the
+          // inverse itself puts it back. Anything else is not confirmed: the outcome is unknown.
           if (
             answer.ok &&
             answer.value.messageId === change.message_id &&
             change.add_label_ids.every((id) => now.includes(id)) &&
-            !change.remove_label_ids.some((id) => now.includes(id))
+            !change.remove_label_ids.some((id) => now.includes(id)) &&
+            !now.some(
+              (id) => (id === "TRASH" || id === "SPAM") && !change.add_label_ids.includes(id),
+            )
           ) {
             restored.push(change.message_id);
             continue;

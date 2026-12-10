@@ -4,159 +4,69 @@ import {
   GoogleJournalCalls,
   GoogleOutwardReceipt,
   GoogleUndoScope,
-  GoogleUnknownChanges,
   type GoogleCallUndo,
   type GoogleJournalCall,
   type GoogleUndoReason,
 } from "@schlessera/brain-ui-kit";
 import type { JournalOutwardAction, TurnJournalDetails } from "@schlessera/brain-ui-sdk/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { z } from "zod";
-import { ApiRequestError } from "../../lib/api-client.js";
 import { useBrainUiRoot } from "../../root-context.js";
+import { undoGoogleInverse, useGoogleUndo } from "../../lib/google-undo.js";
 
 /*
- * The turn journal's Google block (#4216, #4217): the reversible calls, the
- * Gmail changes that may have happened, and the outward receipts, the Google
- * ones drawn by the kit. For a journal with Google rows it reads the chat's
- * recorded inverses (`GET /api/sessions/:id/google/inverses`) and joins each
- * to its row by `callId`: a reversible call's `callId`, or a Google receipt's
- * `google.callId` (an update of a draft Brain did not create is irreversible
- * on its card, yet keeps the draft's earlier text). Availability is the
- * listing's word only; `JournalGoogleAction.undoAvailable` stays false. Every
- * Undo in the block shares one hold (`GoogleUndoScope`), so one undo runs at
- * a time across both lists.
+ * The turn journal's Google block (#4216, #4217): the reversible calls and the
+ * outward receipts, the Google ones drawn by the kit. For a journal with
+ * Google rows it reads the chat's recorded inverses
+ * (`GET /api/sessions/:id/google/inverses`), through the chat's one record of
+ * them (`useGoogleUndo`, shared with the chat's other journals and kept across
+ * remounts, #5599), and joins each to its row by `callId`: a reversible call's
+ * `callId`, or a Google receipt's `google.callId` (an update of a draft Brain
+ * did not create is irreversible on its card, yet keeps the draft's earlier
+ * text). Availability is the listing's word only;
+ * `JournalGoogleAction.undoAvailable` stays false. Every Undo in the block
+ * shares one hold (`GoogleUndoScope`), so one undo runs at a time across both
+ * lists. The Gmail changes that may have happened are the chat's, drawn once
+ * beside its read grants (`GoogleUnknownChangesPanel`), not in each journal.
  */
-
-const ids = z.array(z.string());
-const UNKNOWN_CHANGE = z.object({
-  inverseId: z.string(),
-  operation: z.string(),
-  cause: z.enum(["write", "undo"]),
-  expired: z.boolean(),
-  messageIds: ids,
-  draftIds: ids,
-  unnamedDraft: z.boolean(),
-});
-/** What the journal takes from the host's listing; anything else in it is ignored. */
-const LISTING = z.object({
-  inverses: z.array(
-    z.object({
-      inverseId: z.string().min(1),
-      callId: z.string().min(1),
-      undo: z.object({ available: z.boolean(), reason: z.string().nullable() }),
-    }),
-  ),
-  unknown: z.object({ changes: z.array(UNKNOWN_CHANGE) }),
-});
-const RESULT = z.union([
-  z.object({ ok: z.literal(true) }),
-  z.object({ ok: z.literal(false), error: z.object({ message: z.string().min(1) }) }),
-]);
-type Listing = z.infer<typeof LISTING>;
-
-/** An answer that does not parse, or throws as it is read, is no answer (#5394). */
-function parsed<T>(schema: z.ZodType<T>, answer: unknown): T | null {
-  try {
-    const result = schema.safeParse(answer);
-    return result.success ? result.data : null;
-  } catch {
-    return null;
-  }
-}
 
 const KNOWN_REASONS = new Set<string>(Object.keys(GOOGLE_UNDO_WORDS));
 /** A reason this kit has no words for (a newer host's) reads as a plain "No undo.". */
 const reasonOf = (reason: string | null): GoogleUndoReason | null =>
   reason !== null && KNOWN_REASONS.has(reason) ? (reason as GoogleUndoReason) : null;
 
-/** Shown on the row when the undo's answer never arrived or could not be read: it may have run. */
-export const UNDO_ANSWER_LOST =
-  "Brain lost this undo's answer, so it may have run. This row now shows where the host says it stands.";
-/** Shown once a read after an undo failed: nothing offers Undo until a read succeeds. */
-export const UNDO_LIST_UNVERIFIED =
+/** Shown once a read failed: every row keeps what it last said, and nothing offers Undo until a read succeeds. */
+const UNDO_LIST_UNVERIFIED =
   "Brain couldn't check which Gmail changes can be undone, so none offers Undo. Close and reopen the journal to try again.";
 
-interface UndoView {
-  /** The host's latest listing, or null: not read, failed, or unreadable. */
-  listing: Listing | null;
-  /** A read after an undo failed: the last word is in doubt. */
-  unverified: boolean;
-  /** Each inverse's last refusal on this screen, by inverse id. */
-  refusals: Readonly<Record<string, string>>;
-}
-
 /**
- * The listing and the undo for one journal. The listing is read when the
- * journal shows Google rows, and again after every undo, whatever it
- * answered: an undo changes availability, and a partial or uncertain one
- * shows in the listing. Each read takes the next revision, and only the
- * latest read's answer is applied. An initial read that fails leaves the
- * journal without Undo (not the Google owner, a host without Gmail write
- * state, storage down). A read after an undo that fails leaves nothing
- * offering Undo until a read succeeds.
+ * The undo for one journal, over the chat's shared record. A row's undo is
+ * the listing's entry, with its last refusal on this screen. While the listing
+ * cannot be read again, each row keeps what it last said and only Undo is
+ * withheld (#5599). An undo running from this screen that this journal did
+ * not start shows running here; the one it started keeps its own Undo, which
+ * reads Undoing… until it settles. Undo is not offered at all (`onUndo` is
+ * absent) only where the host does not offer it: not the owner, not this
+ * chat's, or a host without the routes.
  */
 function useJournalUndo(sessionId: string, wanted: boolean) {
   const root = useBrainUiRoot();
-  const [view, setView] = useState<UndoView>({ listing: null, unverified: false, refusals: {} });
-  const revision = useRef(0),
-    alive = useRef(true);
+  const view = useGoogleUndo(sessionId, wanted);
+  const [mine, setMine] = useState<string | null>(null);
+  const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  useEffect(() => {
-    if (!wanted) return;
-    const controller = new AbortController();
-    const mine = ++revision.current;
-    const apply = (listing: Listing | null) => {
-      if (controller.signal.aborted || revision.current !== mine) return;
-      setView((current) => ({ ...current, listing, unverified: false }));
-    };
-    root.api.listGoogleInverses(sessionId, controller.signal).then(
-      (answer: unknown) => apply(parsed(LISTING, answer)),
-      () => apply(null),
-    );
-    return () => controller.abort();
-  }, [root, sessionId, wanted]);
-
-  /**
-   * Posts one undo and settles once its outcome is drawn: the refusal on its
-   * row (`ok: false`, the host's words; a request turned away with a 4xx,
-   * which ran nothing; or an answer lost or unreadable, which may have run),
-   * and the listing read again.
-   */
   const undo = useCallback(
     async (inverseId: string) => {
-      let refusal: string | null;
+      setMine(inverseId);
       try {
-        const result = parsed(RESULT, await root.api.undoGoogleInverse(sessionId, inverseId));
-        refusal = result === null ? UNDO_ANSWER_LOST : result.ok ? null : result.error.message;
-      } catch (reason) {
-        refusal =
-          reason instanceof ApiRequestError && reason.status >= 400 && reason.status < 500
-            ? reason.message
-            : UNDO_ANSWER_LOST;
+        await undoGoogleInverse(root, sessionId, inverseId);
+      } finally {
+        if (alive.current) setMine((current) => (current === inverseId ? null : current));
       }
-      const mine = ++revision.current;
-      let listing: Listing | null;
-      try {
-        listing = parsed(LISTING, await root.api.listGoogleInverses(sessionId));
-      } catch {
-        listing = null;
-      }
-      if (!alive.current) return;
-      const latest = revision.current === mine;
-      setView((current) => {
-        const refusals = { ...current.refusals };
-        if (refusal === null) delete refusals[inverseId];
-        else refusals[inverseId] = refusal;
-        return latest
-          ? { listing, unverified: listing === null, refusals }
-          : { ...current, refusals };
-      });
     },
     [root, sessionId],
   );
@@ -166,17 +76,19 @@ function useJournalUndo(sessionId: string, wanted: boolean) {
     const entry = byCall.get(callId);
     if (!entry) return undefined;
     const refusal = view.refusals[entry.inverseId];
+    const elsewhere = entry.inverseId !== mine && view.running.includes(entry.inverseId);
     return {
       inverseId: entry.inverseId,
-      available: entry.undo.available,
-      reason: reasonOf(entry.undo.reason),
+      ...(elsewhere
+        ? { available: false, reason: "undo_running" as const }
+        : { available: entry.undo.available, reason: reasonOf(entry.undo.reason) }),
       ...(refusal ? { refusal } : {}),
+      ...(view.unverified ? { unverified: true } : {}),
     };
   };
   return {
     undoFor,
-    onUndo: view.listing !== null || view.unverified ? undo : undefined,
-    unknown: view.listing?.unknown.changes ?? [],
+    onUndo: view.offered === false ? undefined : undo,
     unverified: view.unverified,
   };
 }
@@ -204,7 +116,7 @@ const hasGoogleRows = (details: TurnJournalDetails) =>
 /** The journal's Google block and outward receipts; the journal's grid gap is 12px. */
 export function JournalGoogle({ details }: { details: TurnJournalDetails }) {
   const google = hasGoogleRows(details);
-  const { undoFor, onUndo, unknown, unverified } = useJournalUndo(details.sessionId, google);
+  const { undoFor, onUndo, unverified } = useJournalUndo(details.sessionId, google);
   const calls: GoogleJournalCall[] = (details.googleActions ?? []).map((action) => {
     const undo = undoFor(action.callId);
     return {
@@ -264,17 +176,6 @@ export function JournalGoogle({ details }: { details: TurnJournalDetails }) {
         calls={calls}
         truncated={details.googleActionsTruncated}
         onUndo={onUndo}
-      />
-      <GoogleUnknownChanges
-        changes={unknown.map((change) => ({
-          id: change.inverseId,
-          operation: change.operation,
-          cause: change.cause,
-          expired: change.expired,
-          messageIds: change.messageIds,
-          draftIds: change.draftIds,
-          unnamedDraft: change.unnamedDraft,
-        }))}
       />
       {outwardSection}
     </GoogleUndoScope>

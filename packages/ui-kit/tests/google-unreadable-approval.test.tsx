@@ -136,6 +136,34 @@ describe("what the card shows", () => {
     expect(head(false), "UNREADABLE_KIT_LIVE_UNMARKED").toBe("Google");
   });
 
+  test("an answer that never left says why, as an alert under Don't allow, and the card stays answerable (#5599)", () => {
+    const doc = draw(
+      <GoogleUnreadableApprovalCard unsent onDeny={noop}>
+        {RAW}
+      </GoogleUnreadableApprovalCard>,
+    );
+    const alert = doc.querySelector("[data-google-unreadable-unsent]");
+    expect(alert?.getAttribute("role"), "UNREADABLE_UNSENT_ALERT").toBe("alert");
+    expect(alert?.textContent, "UNREADABLE_UNSENT_WORDS").toBe(
+      "Your answer wasn't sent: this request came without the turn it belongs to, so the host could not take it. Brain asked the host to send the request again. Press Don't allow again.",
+    );
+    const actions = doc.querySelector("[data-google-unreadable-actions]")!;
+    expect(actions.compareDocumentPosition(alert!) & 4, "UNREADABLE_UNSENT_UNDER_DENY").toBe(4);
+    expect(buttons(doc), "UNREADABLE_UNSENT_STILL_DENIES").toEqual([
+      { name: "Don't allow", printed: "Don't allow" },
+    ]);
+    expect(
+      doc.querySelector("[data-bk-button]")!.getAttribute("aria-disabled"),
+      "UNREADABLE_UNSENT_PRESSABLE",
+    ).toBeNull();
+    expect(
+      draw(
+        <GoogleUnreadableApprovalCard onDeny={noop}>{RAW}</GoogleUnreadableApprovalCard>,
+      ).querySelector("[data-google-unreadable-unsent]"),
+      "UNREADABLE_SENT_SAYS_NOTHING",
+    ).toBeNull();
+  });
+
   test("with no handler, Don't allow is drawn but cannot be pressed", () => {
     const doc = draw(<GoogleUnreadableApprovalCard />);
     expect(buttons(doc), "UNREADABLE_KIT_INERT_DRAWN").toEqual([

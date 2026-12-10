@@ -960,6 +960,7 @@ signatures (every public export and the types it is made of)
         approvalOrigin?: string;
         approvalNetwork?: NetworkApprovalOffer;
         approvalSending?: boolean;
+        approvalUnbound?: true;
         googleAnswer?: {
             choice: string;
             forSession?: boolean;

@@ -7545,6 +7545,7 @@ signatures (every public export and the types it is made of)
         onStatusChange?: (status: ConnectionStatus) => void;
         onProtocolError?: (error: ProtocolError) => void;
         onUnreadableGoogleApproval?: (approval: UnreadableGoogleApproval) => void;
+        onUnboundReply?: (reply: ClientMessage) => void;
         onClose?: (close: WebSocketClose) => void;
         onHello?: (hello: {
             protocolRev: number;

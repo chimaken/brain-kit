@@ -2028,7 +2028,13 @@ written, when it fails: a modify's messages must still carry every label the
 modify added and none it removed, and be in neither Trash nor Spam; an updated
 draft's fingerprint must equal the one the update left. It runs the inverse
 once: the opposite label delta on exactly the messages that changed, or
-`update_draft` with the snapshot's fields, read back. A refusal's `reason`
+`update_draft` with the snapshot's fields, read back. The precondition is read
+for the whole batch before any write, and Google offers no conditional write,
+so each label write's answer must be the state its inverse restores: every
+label it puts back, none it takes away, and neither Trash nor Spam unless it
+puts one back. A target that changed between its read and its write (moved to
+Trash while another target's inverse ran) leaves the undo `unknown`, never
+undone (#5599). A refusal's `reason`
 names the guard or the precondition (`not_owner`, `no_such_undo`, an
 availability reason, the credential's own reason, `account_changed`, the
 policy's refusal cause, `precondition_failed`, `already_restored`,
