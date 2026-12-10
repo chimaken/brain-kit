@@ -7,7 +7,8 @@ export type { McpFetch, McpIssuedToken, McpServer } from "./request.js";
 export type { McpInput, McpReadOperation, McpValue } from "./tools.js";
 export { createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch, type GmailReadResult } from "./reads.js";
 export {
-  GMAIL_CONFIRMATION_NOT_SHOWN, gmailBodyLength, gmailDraftFingerprint, gmailWriteConfirmation,
-  prepareGmailDraft, prepareGmailModify, prepareGmailSend, prepareGmailTrash, type GmailDraftProvenance, type GmailModifyPartial,
-  type GmailPreparedSend, type GmailUndoUnavailable, type GmailWriteConfirmationState, type GmailWriteHooks,
+  GMAIL_CONFIRMATION_NOT_SHOWN, GMAIL_UNDO_CONFIRMATION_DECLINED, gmailBodyLength, gmailDraftFingerprint, gmailUndoCall, gmailWriteConfirmation,
+  prepareGmailDraft, prepareGmailModify, prepareGmailSend, prepareGmailTrash, prepareGmailUndo, type GmailDraftProvenance, type GmailDraftSnapshot,
+  type GmailModifyPartial, type GmailPreparedSend, type GmailPreparedUndo, type GmailUndoChange, type GmailUndoOutcome, type GmailUndoTarget,
+  type GmailUndoUnavailable, type GmailWriteConfirmationState, type GmailWriteHooks,
 } from "./writes.js";

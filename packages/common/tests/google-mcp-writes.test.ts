@@ -170,12 +170,19 @@ test("Google's confirmation of a write is answered Allow once only when the call
   let h = hooks({ confirm: () => null });
   expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value))
     .toMatchObject({ ok: true, value: { messageId: HALL } });
-  expect(h.seen.confirms, "WRITE_CONFIRMATION_METADATA_ONLY").toEqual([{ tool: "update_message_labels", choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"] }]);
-  expect(JSON.stringify(h.seen.confirms)).not.toContain("Penelope waits at the loom");
+  // The request it names is this client's own, as sent (#4217); Google's dialog text never reaches the caller.
+  expect(h.seen.confirms, "WRITE_CONFIRMATION_NAMES_ITS_REQUEST").toEqual([{ tool: "update_message_labels", arguments: { messageId: HALL, removeLabelIds: ["INBOX"] },
+    choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"] }]);
+  expect(JSON.stringify(h.seen.confirms), "WRITE_CONFIRMATION_METADATA_ONLY").not.toContain("Penelope waits at the loom");
   expect(s.writes().map(request => request.params.inputResponses ?? null), "WRITE_CONFIRMATION_ALLOW_ONCE").toEqual([null,
     { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }]);
   expect(s.writes()[1]!.params.requestState).toBe(" loom / 12 ");
   expect([h.seen.admits, h.seen.answers], "WRITE_CONFIRMATION_ANSWER_CHECKED").toEqual([1, 1]);
+  // The arguments it hands the caller are a copy: the answer resends the request as it was sent.
+  s = setup({ steps: { update_message_labels: [{ result: prompt() }] } });
+  h = hooks({ confirm: request => { (request.arguments as { messageId: string }).messageId = LOOM; return null; } });
+  await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value);
+  expect(s.writes().map(request => request.params.arguments?.messageId), "WRITE_CONFIRMATION_ARGUMENTS_COPIED").toEqual([HALL, HALL]);
   // Declined: nothing more goes to Google, and the write did not run.
   s = setup({ steps: { update_message_labels: [{ result: prompt() }] } });
   h = hooks();

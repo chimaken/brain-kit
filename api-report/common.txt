@@ -62,10 +62,16 @@ export "./internal/google-ledger" (./src/google/ledger.ts)
 
 export "./internal/google-mcp" (./src/google/mcp/index.ts)
   GMAIL_CONFIRMATION_NOT_SHOWN
+  GMAIL_UNDO_CONFIRMATION_DECLINED
   type GmailDraftProvenance
+  type GmailDraftSnapshot
   type GmailModifyPartial
   type GmailPreparedSend
+  type GmailPreparedUndo
   type GmailReadResult
+  type GmailUndoChange
+  type GmailUndoOutcome
+  type GmailUndoTarget
   type GmailUndoUnavailable
   type GmailWriteConfirmationState
   type GmailWriteHooks
@@ -95,11 +101,13 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   gmailFetchFailure
   gmailHiddenLabels
   gmailMismatch
+  gmailUndoCall
   gmailWriteConfirmation
   prepareGmailDraft
   prepareGmailModify
   prepareGmailSend
   prepareGmailTrash
+  prepareGmailUndo
 
 export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_DRAFT_ACTIONS

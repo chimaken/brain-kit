@@ -31,6 +31,26 @@ const inverseSchema = z.strictObject({ ...scope, inverseId: z.string().min(1).ma
 export type GoogleInversePrepared = z.infer<typeof inverseSchema>;
 const inverseResultSchema = z.strictObject({ id, fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
 export type GoogleInverseResult = z.infer<typeof inverseResultSchema>;
+const targets = z.array(id).max(25);
+/**
+ * An undo's outcome as its inverse keeps it (#4217): `done` once Google
+ * confirmed it, `unknown` once a request that may have run lost its answer.
+ * The targets restored, those left unchanged, and those that may have
+ * changed. Ids only: no label names, no draft text.
+ */
+const settlementSchema = z.strictObject({ outcome: z.enum(["done", "unknown"]), restored: targets, unchanged: targets, unknown: targets,
+  /** The undo reached Google but was stopped before every target was restored. */
+  partial: z.boolean() });
+export type GoogleUndoSettlement = z.infer<typeof settlementSchema>;
+/**
+ * The undo record an inverse carries under `inverse_json.undo` (#4217): the
+ * claiming call, when it started, whether a request may have left
+ * (`dispatching`), and, once settled, its outcome. `interrupted`: a process
+ * stopped while it ran, after a request may have left.
+ */
+const undoSchema = z.strictObject({ call_id: id, started_at: clock, dispatching: z.boolean(), at: clock.optional(),
+  interrupted: z.boolean().optional() }).extend(settlementSchema.partial().shape);
+type GoogleUndoRecord = z.infer<typeof undoSchema>;
 export type GoogleDecisionEvent = GovernanceEventInput<"outward_action"> | GovernanceEventInput<"google_reversible_action">;
 export const url = import.meta.url;
 
@@ -159,7 +179,26 @@ export function setup(db: Database) {
         db.query("UPDATE google_inverses SET state='unknown', inverse_json=coalesce(?,inverse_json) WHERE session_id=? AND inverse_id=? AND state='prepared'")
           .run(unknown ? JSON.stringify(unknown) : null, row.session_id, row.inverse_id);
       }
-      return rows.length;
+      // An undo a stopped process left (#4217): one that may have sent a request is unknown, never done, and keeps
+      // no snapshot; one that never reached its first request is confirmed again, exactly as it was.
+      const undos = db.query(`SELECT session_id,inverse_id,json_extract(inverse_json,'$.undo') AS undo FROM google_inverses WHERE state='undoing'`)
+        .all() as { session_id: string; inverse_id: string; undo: string | null }[];
+      let unknownUndos = 0;
+      for (const row of undos) {
+        let claim: GoogleUndoRecord | null = null;
+        try { claim = undoSchema.parse(JSON.parse(row.undo ?? "null")); } catch { /* An unreadable claim may have sent: unknown. */ }
+        if (claim && !claim.dispatching) {
+          db.query("UPDATE google_inverses SET state='confirmed', inverse_json=json_remove(inverse_json,'$.undo') WHERE session_id=? AND inverse_id=? AND state='undoing'")
+            .run(row.session_id, row.inverse_id);
+          continue;
+        }
+        const undo = { ...(claim ?? { call_id: "unreadable", started_at: 0 }), dispatching: true, interrupted: true, outcome: "unknown",
+          restored: [], unchanged: [], unknown: [], partial: false, at: Date.now() };
+        db.query("UPDATE google_inverses SET state='unknown', snapshot=NULL, inverse_json=json_set(inverse_json,'$.undo',json(?)) WHERE session_id=? AND inverse_id=? AND state='undoing'")
+          .run(JSON.stringify(undo), row.session_id, row.inverse_id);
+        unknownUndos++;
+      }
+      return rows.length + unknownUndos;
     }).immediate(),
     /** A recorded admission whose write never reached dispatch leaves nothing to undo. */
     withdrawInverse: (sessionId: string, inverseId: string): number => db.transaction(() => {
@@ -191,8 +230,59 @@ export function setup(db: Database) {
     pruneExpiredInverses: (now: number): number => db.transaction(() => {
       clock.parse(now);
       // Removal cannot resurrect authority or content; it also cleans retired leftovers. An unknown
-      // row is the record that a change may have happened, so expiry ends only its undo (#5577).
-      return db.query("DELETE FROM google_inverses WHERE expires_at<=? AND state<>'unknown'").run(now).changes;
+      // row is the record that a change may have happened, so expiry ends only its undo (#5577). A
+      // running undo settles its own row first (#4217).
+      return db.query("DELETE FROM google_inverses WHERE expires_at<=? AND state NOT IN ('unknown','undoing')").run(now).changes;
+    }).immediate(),
+    /**
+     * Undo (#4217): one undo call claims a confirmed, live inverse. Exactly one
+     * of two concurrent claims wins; the other, and a claim of an inverse that
+     * is used, unknown, running or expired, answers false. A claimed inverse is
+     * never offered or claimed again until the undo releases it.
+     */
+    claimInverseUndo: (sessionId: string, inverseId: string, callId: string): boolean => db.transaction(() => {
+      live(sessionId); id.parse(inverseId); id.parse(callId);
+      const undo = undoSchema.parse({ call_id: callId, started_at: Date.now(), dispatching: false });
+      return db.query(`UPDATE google_inverses SET state='undoing', inverse_json=json_set(inverse_json,'$.undo',json(?))
+        WHERE session_id=? AND inverse_id=? AND state='confirmed' AND expires_at>?`).run(JSON.stringify(undo), sessionId, inverseId, Date.now()).changes === 1;
+    }).immediate(),
+    /** Durable before the undo's first request: from here, a process that stops leaves it unknown (#4217). */
+    markUndoDispatching: (sessionId: string, inverseId: string, callId: string): void => db.transaction(() => {
+      live(sessionId); id.parse(inverseId); id.parse(callId);
+      const changed = db.query(`UPDATE google_inverses SET inverse_json=json_set(inverse_json,'$.undo.dispatching',json('true'))
+        WHERE session_id=? AND inverse_id=? AND state='undoing' AND json_extract(inverse_json,'$.undo.call_id')=?`).run(sessionId, inverseId, callId);
+      if (changed.changes !== 1) throw new Error("Google undo is not claimed by this call");
+    }).immediate(),
+    /**
+     * An undo that sent Google nothing that can have run: the inverse is
+     * confirmed again, exactly as it was. Only the claiming call releases, and,
+     * like send-lock cleanup, a retired chat's row too.
+     */
+    releaseInverseUndo: (sessionId: string, inverseId: string, callId: string): number => db.transaction(() => {
+      id.parse(sessionId); id.parse(inverseId); id.parse(callId);
+      return db.query(`UPDATE google_inverses SET state='confirmed', inverse_json=json_remove(inverse_json,'$.undo')
+        WHERE session_id=? AND inverse_id=? AND state='undoing' AND json_extract(inverse_json,'$.undo.call_id')=?`).run(sessionId, inverseId, callId).changes;
+    }).immediate(),
+    /**
+     * An undo that reached Google settles its inverse as used, never to run
+     * again (#4217): `undone` when Google confirmed it (a partial one keeps
+     * which targets were and were not restored), or `unknown` when a request
+     * that may have run lost its answer, kept past its expiry as the record of
+     * what may have changed (#5577). The snapshot goes either way: nothing
+     * will restore it. A row its chat's deletion already removed leaves
+     * nothing to settle.
+     */
+    settleInverseUndo: (sessionId: string, inverseId: string, callId: string, rawOutcome: GoogleUndoSettlement): void => db.transaction(() => {
+      id.parse(sessionId); id.parse(inverseId); id.parse(callId);
+      const outcome = settlementSchema.parse(rawOutcome);
+      const row = db.query("SELECT state,json_extract(inverse_json,'$.undo') AS undo FROM google_inverses WHERE session_id=? AND inverse_id=?")
+        .get(sessionId, inverseId) as { state: string; undo: string | null } | null;
+      if (!row) return;
+      const claim = row.undo === null ? null : undoSchema.safeParse(JSON.parse(row.undo));
+      if (row.state !== "undoing" || !claim?.success || claim.data.call_id !== callId) throw new Error("Google undo is not claimed by this call");
+      const undo = undoSchema.parse({ ...claim.data, ...outcome, at: Date.now() });
+      db.query(`UPDATE google_inverses SET state=?, snapshot=NULL, inverse_json=json_set(inverse_json,'$.undo',json(?)) WHERE session_id=? AND inverse_id=?`)
+        .run(outcome.outcome === "done" ? "undone" : "unknown", JSON.stringify(undo), sessionId, inverseId);
     }).immediate(),
   };
 }
@@ -212,6 +302,10 @@ export function createGoogleStateWrites(db: Database, writer?: SqliteWriter) {
     markInverseUnknown: (sessionId: string, inverseId: string) => call("markInverseUnknown", sessionId, inverseId),
     markInverseUnverified: (sessionId: string, inverseId: string, draftId: string) => call("markInverseUnverified", sessionId, inverseId, draftId),
     pruneExpiredInverses: (now: number) => call("pruneExpiredInverses", now),
+    claimInverseUndo: (sessionId: string, inverseId: string, callId: string) => call("claimInverseUndo", sessionId, inverseId, callId),
+    markUndoDispatching: (sessionId: string, inverseId: string, callId: string) => call("markUndoDispatching", sessionId, inverseId, callId),
+    releaseInverseUndo: (sessionId: string, inverseId: string, callId: string) => call("releaseInverseUndo", sessionId, inverseId, callId),
+    settleInverseUndo: (sessionId: string, inverseId: string, callId: string, outcome: GoogleUndoSettlement) => call("settleInverseUndo", sessionId, inverseId, callId, outcome),
   };
 }
 

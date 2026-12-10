@@ -67,6 +67,8 @@ import { createGoogleReadGrants } from "./google/read-grants.js";
 import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "./google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
 import { createGoogleDetailRoutes } from "./routes/google-details.js";
+import { createGoogleUndoRoutes } from "./routes/google-undo.js";
+import { createGoogleInverseReader } from "./google/undo.js";
 import { googleHostLayout, googleWorkerMasks } from "./google/home.js";
 import { ambientExecConfig, apifyLedgerPath, apifyTokenSource, computeConfigForDbPath, githubToolsTokenSource, googleHostEnv, referenceCredentialValues, resolveComputeConfig, resolveServerConfig, resolveWebSearchEnv, subprocessEnv, type ServerConfig } from "./config/env.js";
 import { createHostWebTools } from "./web-tools/host.js";
@@ -984,7 +986,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     isDraftLocked: (account, draft, epoch, now) => isDraftSendLocked(db, googleBrain, account, draft, epoch, now),
     // Every Gmail write runs over Google's MCP write tools; a send's digest goes through the ledger (#4214).
     preparedWrites: options.googlePreparedWrites ?? createGmailWriteFactories({ db, brainId: googleBrain, ledger: openCurrentGoogleLedger }),
-  }, readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+  }, inverses: createGoogleInverseReader(db),
+    readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
       const observed=occurrence(collection?.id??crypto.randomUUID(),"compute_input",null,"finalized");
@@ -1425,6 +1428,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
     owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id); },
     tainted: sessionId => !!activity.governanceWrites.taint(null, sessionId) }));
+  // The owner's undo of a reversible Gmail write from the journal (#4217), through the host's own transport.
+  app.route("/api", createGoogleUndoRoutes({ undo: () => googleTools.undo,
+    authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+    owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id) && !host.catalog.chatRetired?.({ sessionId }); } }));
   app.route("/api", createGoogleReadGrantRoutes({ brainId: googleBrain, store: googleReadGrants,
     authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
     owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id) && !host.catalog.chatRetired?.({ sessionId }); },

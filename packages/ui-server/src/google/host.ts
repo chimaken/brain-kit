@@ -65,6 +65,8 @@
  * the model searches again.
  */
 import { createGoogleWriteEngine, type GoogleWriteTurn, type GoogleWriteOptions } from "./write-engine.js";
+import { admitUndoRead, answerUndoRead, createGoogleUndo, googleUndoRead, googleUndoReads, unsentUndoRead, type GoogleInverseReader, type GoogleUndoListing,
+  type GoogleUndoRead, type GoogleUndoReads, type GoogleUndoResult } from "./undo.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleCredentialKey, googleWriteReads, type GoogleReadApprovalAudit,
@@ -138,6 +140,8 @@ export interface GoogleToolsTurn {
 interface GoogleToolsHostOptions {
   /** Concrete host-owned state and live policy. */
   writes?: GoogleWriteOptions;
+  /** This host's recorded inverses (`createGoogleInverseReader`): with `writes`, the owner's undo (#4217) runs through this host. */
+  inverses?: GoogleInverseReader;
   readApprovals?: GoogleReadApprovalStorage;
   /** The host's credential: the account's transport, or why Google is unavailable. */
   credential: Pick<GoogleCredential, "accessToken" | "onInvalidToken" | "status">;
@@ -169,9 +173,13 @@ interface GoogleToolsHostOptions {
 
 type GoogleMessageBodyResult = { ok: true; body: GmailMessageBody } | { ok: false; error: GoogleError };
 
-/** One confirmation Google asked for a write, and the host's answer: `card` for Allow once, `none` with why it declined. */
+/**
+ * One confirmation Google asked for a write, and the host's answer: `card` for
+ * Allow once on the call's own card, `undo` for Allow once on the owner's Undo
+ * of exactly that request (#4217), `none` with why it declined.
+ */
 interface GoogleWriteConfirmationAudit {
-  tool: string; choices: string[]; answeredBy: "card" | "none"; choice: string | null; reason: string | null;
+  tool: string; choices: string[]; answeredBy: "card" | "undo" | "none"; choice: string | null; reason: string | null;
 }
 
 /** Who an audit line is attributed to: a turn's call, or the owner's display route. */
@@ -220,6 +228,17 @@ export interface GoogleToolsHost {
    * recorded as taint. The route scopes the id to this session's results.
    */
   messageBody(principalId: string, policy: GooglePolicy | null | undefined, messageId: string, sessionId?: string | null): Promise<GoogleMessageBodyResult>;
+  /**
+   * The owner's undo of a recorded inverse (#4217, `./undo.ts`): its listing
+   * for the journal, and one undo, through this host's credential, transport
+   * and the write engine's account lock, recorded as a `google_call` audit
+   * line (`tool` `gmail_undo`, `actor` `user`). Absent on a host without write
+   * state.
+   */
+  undo?: {
+    list(sessionId: string): GoogleUndoListing;
+    run(principalId: string, sessionId: string, inverseId: string): Promise<GoogleUndoResult>;
+  };
 }
 
 /** A search cursor stands this long. */
@@ -243,7 +262,7 @@ const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGL
 
 /** A refusal in the result envelope, bounded. A real miss reads exactly as a hidden target does. */
 function refusal(tool: GmailToolName, error: GoogleError): GoogleToolResult {
-  if (error.code === "not_found") return { ok: false, tool, error: NOT_FOUND };
+  if (error.code === "not_found") return { ok: false, tool, error: { ...NOT_FOUND } };
   return { ok: false, tool, error: { code: error.code, reason: error.reason === null ? null : error.reason.slice(0, 64), message: error.message.slice(0, 500) } };
 }
 
@@ -285,7 +304,11 @@ const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolea
   a?.identity === b.identity && a.generation === b.generation;
 type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen;
   /** A write call's own reads (#5517). */
-  write?: GoogleWriteReads };
+  write?: GoogleWriteReads;
+  /** The owner's undo's own reads (#4217): its precondition reads of its own targets are approved by the Undo click. */
+  undo?: GoogleUndoReads;
+  /** The undo's read in flight (#4217): the approval answer decided for it, recorded once it is sent. */
+  undoRead?: GoogleUndoRead };
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
@@ -303,6 +326,15 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     const opened = await transportFor(account);
     return opened.ok ? { ok: true, client: opened.transport } : opened;
   } }, options.principal, message => report(() => message), now) : undefined;
+  // The owner's undo (#4217) opens the account's client exactly as the writes do, and holds their account lock.
+  const undo = options.writes && options.inverses && write ? createGoogleUndo({ brainId: options.writes.brainId, inverses: options.inverses,
+    state: options.writes.state, ready: () => options.writes!.ready(), resolveAccount: alias => options.writes!.resolveAccount(alias),
+    currentPolicy: () => options.writes!.currentPolicy(), principal: options.principal, now, report: message => report(() => message),
+    accountLock: (account, opts) => write.accountLock(account, opts),
+    transport: async alias => {
+      const opened = await transportFor(alias);
+      return opened.ok ? { ok: true, client: opened.transport } : opened;
+    } }) : undefined;
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
   const cursors = new Map<string, { token: string; connection: GoogleConnection }>();
@@ -349,21 +381,30 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
    * also the one place a write call's pre-reads leave this host: each passes
    * the call's fact-free check first (#5519), whichever factory sends it, and
    * its synchronous half again immediately before each of its requests leaves
-   * (#5563).
+   * (#5563). An owner's undo's reads leave here too, each request passing the
+   * undo's live checks as it leaves (#4217).
    */
   function observed(client: GoogleMcpClient): GoogleMcpClient {
     return {
       start: signal => client.start(signal),
       async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]) {
+        const scope = approvalScope.getStore();
         // A write call's preparation reads only while nothing its pre-reads cannot change refuses it.
-        const reads = approvalScope.getStore()?.write;
+        const reads = scope?.write;
         // The phase the read begins in, taken before any wait: its requests go only while that preparation is open (#5563).
         const started = reads?.phase;
         const stop = await admitGoogleWriteRead(reads);
         if (stop) return { ok: false, error: stop };
+        // The owner's undo's read (#4217): each of its requests, an approval's answer included, passes the undo's live checks
+        // as it leaves, and the answer is recorded only then. The read's own scope names it to the approval it may raise.
+        const undoReads = scope?.undo, undoRead = undoReads ? googleUndoRead() : undefined;
+        const hooks = reads ? { admit: () => admitGoogleWriteRequest(reads, started) }
+          : undoReads && undoRead ? { admit: () => admitUndoRead(undoReads, undoRead) } : undefined;
         // Pass the search's hidden labels through, so per-hit omissions (#4553) still apply. A write call's read is
         // checked again at each of its requests, after discovery, the account's semaphore and the token (#5563).
-        const answer = await client.execute(operation, input, signal, hiddenLabels, reads ? { admit: () => admitGoogleWriteRequest(reads, started) } : undefined);
+        const send = () => client.execute(operation, input, signal, hiddenLabels, hooks);
+        const answer = undoRead ? await approvalScope.run({ ...scope!, undoRead }, send) : await send();
+        if (undoRead && !answer.ok) unsentUndoRead(undoRead, answer.error);
         const seen = approvalScope.getStore()?.seen;
         if (answer.ok && seen) {
           try { seeMail(seen, operation, answer.value); } catch { /* Names are display data; they never change an answer. */ }
@@ -453,6 +494,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
+            if (scope?.undo) return answerUndoRead(scope.undo, request, scope.audit, scope.undoRead);
             return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal, scope?.write);
           } }));
         cached = { generation, transport };
@@ -550,7 +592,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   }
 
   return {
-    close: () => write?.close(),
+    close: () => { write?.close(); undo?.close(); },
     async call(turn, call) {
       // Availability is first: a host without write state has no write path.
       // Reads stay usable, and nothing records a write attempt.
@@ -592,6 +634,26 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
       return result;
     },
+
+    ...(undo ? { undo: {
+      list: (sessionId: string) => undo.list(sessionId),
+      async run(principalId: string, sessionId: string, inverseId: string): Promise<GoogleUndoResult> {
+        // No turn and no card: the owner's Undo click approves only the undo's own precondition reads, once each; any other read is declined.
+        const approvalAudit: GoogleReadApprovalAudit[] = [], audit: Partial<GoogleCallAudit> = {}, reads = googleUndoReads();
+        let result: GoogleUndoResult;
+        try { result = await approvalScope.run({ audit: approvalAudit, undo: reads }, () => undo.undo(principalId, sessionId, inverseId, audit, reads)); }
+        catch (error) {
+          report(() => `Gmail undo failed: ${shown(error)}`);
+          result = { ok: false, inverseId, error: { code: "unavailable", reason: "state_unavailable", message: "The undo could not be checked, so it did not run." } };
+        }
+        const answer = result;
+        await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ tool: GOOGLE_UNDO_ROUTE, operation: audit.operation ?? null, view: null,
+          outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
+          ...(audit.callId ? { callId: audit.callId } : {}), effect: "reversible", target: audit.target ?? null,
+          ...(audit.confirmations ? { confirmations: audit.confirmations } : {}), ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
+        return answer;
+      },
+    } } : {}),
   };
 
   async function body(principalId: string, policy: GooglePolicy | null | undefined, messageId: string): Promise<GoogleMessageBodyResult> {
@@ -612,7 +674,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const targets = await targetLabels(opened.transport, policy!, message.value.labelIds ?? [], message.value.threadId ?? null);
         if (!Array.isArray(targets)) return { ok: false, error: targets };
         const decision = finalDecision(policy!, "gmail.message.get", input, facts, targets);
-        if (decision.outcome !== "admitted") return { ok: false, error: decision.outcome === "refused" ? (decision.error.code === "not_found" ? NOT_FOUND : decision.error) : SHAPE };
+        if (decision.outcome !== "admitted") return { ok: false, error: { ...(decision.outcome === "refused" ? (decision.error.code === "not_found" ? NOT_FOUND : decision.error) : SHAPE) } };
         return { ok: true, body: messageBodyOf(message.value) };
       } catch (error) {
         report(() => `Gmail message body failed: ${shown(error)}`);
@@ -623,6 +685,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
 
 /** The audit line's `tool` for the owner's display route, which is no model tool. */
 const GOOGLE_MESSAGE_BODY_ROUTE = "gmail_message_body";
+/** The audit line's `tool` for the owner's undo (#4217), which is no model tool either. */
+const GOOGLE_UNDO_ROUTE = "gmail_undo";
 
 const isGmailToolName = (name: string): name is GmailToolName => (Object.values(GMAIL_TOOL_NAMES) as string[]).includes(name);
 

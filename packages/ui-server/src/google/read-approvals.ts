@@ -9,8 +9,9 @@ import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleReadGrantContext, GoogleReadGrants } from "./read-grants.js";
 import { errorClass, type GoogleItemGaps } from "./read-items.js";
 
+/** `undo`: the owner's Undo click approved a precondition read of that undo's own target (#4217, `answerUndoRead` in `./undo.ts`). */
 export interface GoogleReadApprovalAudit {
-  tool: string; answeredBy: "card" | "grant" | "search" | "write" | "none"; choice: string | null; reason: string | null;
+  tool: string; answeredBy: "card" | "grant" | "search" | "write" | "undo" | "none"; choice: string | null; reason: string | null;
 }
 
 /**

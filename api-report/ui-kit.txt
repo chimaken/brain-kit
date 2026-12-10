@@ -144,6 +144,7 @@ export "." (./src/index.ts)
   type FormOption
   GOOGLE_SEND_RECIPIENT_REFUSAL
   GOOGLE_SETTINGS_CLASS_MODES
+  GOOGLE_UNDO_WORDS
   type GhostRole
   type GhostSpec
   GitHubComment
@@ -204,6 +205,7 @@ export "." (./src/index.ts)
   type GoogleAllowanceListProps
   GoogleApprovalList
   type GoogleApprovalListProps
+  type GoogleCallUndo
   type GoogleDisconnectAnswer
   type GoogleDisconnectChoice
   GoogleDisconnectFlow
@@ -263,7 +265,11 @@ export "." (./src/index.ts)
   GoogleTrainingConfirmations
   type GoogleTrainingConfirmationsProps
   type GoogleTrainingRecipientView
+  type GoogleUndoReason
   type GoogleUndoUnavailable
+  type GoogleUnknownChange
+  GoogleUnknownChanges
+  type GoogleUnknownChangesProps
   GoogleUnreadableApprovalCard
   type GoogleUnreadableApprovalCardProps
   type GraphEdge
@@ -595,6 +601,7 @@ export "." (./src/index.ts)
   googleActionWords
   googleApprovalKeys
   googleOperationWords
+  googleUnknownCount
   invisibleSegments
   markupBytesLabel
   markupNotes
@@ -1627,6 +1634,8 @@ signatures (every public export and the types it is made of)
     const GOOGLE_SEND_RECIPIENT_REFUSAL: "Not sent: one recipient isn't on your send list.";
   GOOGLE_SETTINGS_CLASS_MODES (packages/ui-kit/src/google/google-settings.ts)
     const GOOGLE_SETTINGS_CLASS_MODES: Readonly<Record<GoogleEffectClassView, readonly GooglePolicyModeView[]>>;
+  GOOGLE_UNDO_WORDS (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    const GOOGLE_UNDO_WORDS: Readonly<Record<GoogleUndoReason, string>>;
   GhostRole (packages/ui-kit/src/internal/GhostText.tsx)
     export type GhostRole = "sans" | "mono" | "title";
   GhostSpec (packages/ui-kit/src/internal/GhostText.tsx)
@@ -2046,6 +2055,13 @@ signatures (every public export and the types it is made of)
         onRevoke(id: string): Promise<void>;
         onRetry?: () => void;
     }
+  GoogleCallUndo (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export interface GoogleCallUndo {
+        inverseId: string;
+        available: boolean;
+        reason: GoogleUndoReason | null;
+        refusal?: string | null;
+    }
   GoogleDisconnectAnswer (packages/ui-kit/src/google/google-settings.ts)
     export interface GoogleDisconnectAnswer {
         status: "complete" | "revocation_failed" | "partial";
@@ -2128,14 +2144,16 @@ signatures (every public export and the types it is made of)
         tainted: boolean;
         decision: "allowed" | "approved" | "declined" | "refused";
         admission: "policy" | "remembered_approval" | "session_allowance" | null;
+        undo?: GoogleCallUndo;
     }
   GoogleJournalCalls (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
-    export function GoogleJournalCalls({ calls, truncated, headingLevel = 3 }: GoogleJournalCallsProps): import("react").JSX.Element | null;
+    export function GoogleJournalCalls({ calls, truncated, headingLevel = 3, onUndo }: GoogleJournalCallsProps): import("react").JSX.Element | null;
   GoogleJournalCallsProps (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
     export interface GoogleJournalCallsProps {
         calls: readonly GoogleJournalCall[];
         truncated?: boolean;
         headingLevel?: 2 | 3 | 4;
+        onUndo?: (inverseId: string) => Promise<void>;
     }
   GoogleMailApprovalCard (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
     export function GoogleMailApprovalCard(p: GoogleMailApprovalCardProps): import("react").JSX.Element;
@@ -2448,10 +2466,29 @@ signatures (every public export and the types it is made of)
         kind: "voice";
         provider: string;
     };
+  GoogleUndoReason (packages/ui-kit/src/google/GoogleJournalCalls.tsx)
+    export type GoogleUndoReason = "undo_running" | "undone" | "undone_partly" | "outcome_unknown" | "undo_outcome_unknown" | "expired" | "write_in_progress" | "draft_cannot_be_deleted" | "undo_would_clear" | "snapshot_not_restorable" | "nothing_to_undo" | "record_unreadable";
   GoogleUndoUnavailable (packages/ui-kit/src/google/mail-approval.ts)
     export interface GoogleUndoUnavailable {
         reason: "undo_would_clear" | "snapshot_not_restorable";
         fields: readonly (keyof typeof FIELD_WORDS)[];
+    }
+  GoogleUnknownChange (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    export interface GoogleUnknownChange {
+        id: string;
+        operation: string;
+        cause: "write" | "undo";
+        expired: boolean;
+        messageIds: readonly string[];
+        draftIds: readonly string[];
+        unnamedDraft: boolean;
+    }
+  GoogleUnknownChanges (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    export function GoogleUnknownChanges({ changes, headingLevel = 3 }: GoogleUnknownChangesProps): import("react").JSX.Element | null;
+  GoogleUnknownChangesProps (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    export interface GoogleUnknownChangesProps {
+        changes: readonly GoogleUnknownChange[];
+        headingLevel?: 2 | 3 | 4;
     }
   GoogleUnreadableApprovalCard (packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx)
     export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProps): import("react").JSX.Element;
@@ -4677,6 +4714,8 @@ signatures (every public export and the types it is made of)
         text: string;
         mono?: string;
     };
+  googleUnknownCount (packages/ui-kit/src/google/GoogleUnknownChanges.tsx)
+    const googleUnknownCount: (change: GoogleUnknownChange) => number;
   highlyRestrictive (packages/render-template/src/links.ts) recorded in api-report/render-template.txt
   invisibleSegments (packages/ui-kit/src/google/reveal-invisibles.ts)
     export function invisibleSegments(text: string): InvisibleSegment[];

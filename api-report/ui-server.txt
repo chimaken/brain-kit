@@ -782,6 +782,7 @@ signatures (every public export and the types it is made of)
                         grant: "grant";
                         none: "none";
                         search: "search";
+                        undo: "undo";
                         write: "write";
                     }>;
                     choice: z.ZodNullable<z.ZodString>;
@@ -794,6 +795,7 @@ signatures (every public export and the types it is made of)
                     answeredBy: z.ZodEnum<{
                         card: "card";
                         none: "none";
+                        undo: "undo";
                     }>;
                     choice: z.ZodNullable<z.ZodString>;
                     choices: z.ZodArray<z.ZodString>;

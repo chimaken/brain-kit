@@ -521,7 +521,8 @@ test("host confirmation audit records a repeated prompt and an unreadable one, w
 });
 
 test("engine confirmation hook never answers Allow once for an edited, declined or card-less call, and records an answer only once it is sent", () => {
-  const request = { tool: "update_message_labels" as const, choices: ["ALLOW_ONCE", "DENY_ONCE"] };
+  const metadata = { tool: "update_message_labels" as const, choices: ["ALLOW_ONCE", "DENY_ONCE"] };
+  const request = { ...metadata, arguments: { messageId: "19a0c3d2e4f50601", removeLabelIds: ["INBOX"] } };
   const approved = { answer: "allow", edited: false } as const;
   for (const [name, state, reason] of [
     ["edited", { admission: "card", card: { answer: "allow", edited: true } }, "edited"],
@@ -536,7 +537,7 @@ test("engine confirmation hook never answers Allow once for an edited, declined 
     const hooks = googleWriteConfirmations({ state: () => state, current: () => { checks++; return null; }, audit });
     expect(hooks.confirm(request), `ENGINE_CONFIRM_REFUSES ${name}`).toEqual(GMAIL_CONFIRMATION_NOT_SHOWN);
     expect(hooks.answer(), `ENGINE_NO_ANSWER_UNCONFIRMED ${name}`).toMatchObject({ reason: "missing_confirmation" });
-    expect([checks, audit.confirmations], `ENGINE_CONFIRM_AUDIT ${name}`).toEqual([0, [{ ...request, answeredBy: "none", choice: null, reason }]]);
+    expect([checks, audit.confirmations], `ENGINE_CONFIRM_AUDIT ${name}`).toEqual([0, [{ ...metadata, answeredBy: "none", choice: null, reason }]]);
   }
   // Control: this call's own approved, unedited card is answered, recorded as sent only once the answer's check passes.
   const audit: Partial<GoogleCallAudit> = {};
@@ -545,7 +546,7 @@ test("engine confirmation hook never answers Allow once for an edited, declined 
   expect(hooks.confirm(request), "ENGINE_CONFIRM_APPROVED").toBeNull();
   expect(audit.confirmations![0], "ENGINE_CONFIRM_NOT_YET_SENT").toMatchObject({ answeredBy: "none", choice: null });
   expect(hooks.answer(), "ENGINE_ANSWER_SENT").toBeNull();
-  expect(audit.confirmations![0], "ENGINE_ANSWER_RECORDED").toEqual({ ...request, answeredBy: "card", choice: "ALLOW_ONCE", reason: null });
+  expect(audit.confirmations![0], "ENGINE_ANSWER_RECORDED").toEqual({ ...metadata, answeredBy: "card", choice: "ALLOW_ONCE", reason: null });
   // A failing last check withholds the answer and keeps why.
   late = { code: "policy_denied", reason: "safety_changed", message: "Safety changed." };
   expect(hooks.confirm(request)).toEqual(late);
@@ -553,8 +554,8 @@ test("engine confirmation hook never answers Allow once for an edited, declined 
   expect(hooks.confirm(request)).toBeNull();
   late = { code: "policy_denied", reason: "cancelled", message: "Cancelled." };
   expect(hooks.answer(), "ENGINE_ANSWER_WITHHELD").toEqual(late);
-  expect(audit.confirmations!.slice(1), "ENGINE_WITHHELD_AUDIT").toEqual([{ ...request, answeredBy: "none", choice: null, reason: "safety_changed" },
-    { ...request, answeredBy: "none", choice: null, reason: "cancelled" }]);
+  expect(audit.confirmations!.slice(1), "ENGINE_WITHHELD_AUDIT").toEqual([{ ...metadata, answeredBy: "none", choice: null, reason: "safety_changed" },
+    { ...metadata, answeredBy: "none", choice: null, reason: "cancelled" }]);
 });
 
 // ------------------------------------------------------------------ the undo snapshot must be one update_draft takes
@@ -621,7 +622,8 @@ test("host modify whose allowed answer never leaves keeps what changed, reports 
 // ------------------------------------------------------------------ bounds and concurrency
 
 test("the confirmation audit keeps at most 26 entries, and the governance schema takes 26 and refuses 27", () => {
-  const request = { tool: "update_message_labels" as const, choices: ["ALLOW_ONCE", "DENY_ONCE"] };
+  const metadata = { tool: "update_message_labels" as const, choices: ["ALLOW_ONCE", "DENY_ONCE"] };
+  const request = { ...metadata, arguments: { messageId: "19a0c3d2e4f50601", removeLabelIds: ["INBOX"] } };
   const audit: Partial<GoogleCallAudit> = {};
   const hooks = googleWriteConfirmations({ state: () => ({ admission: "card", card: { answer: "allow", edited: false } }), current: () => null, audit });
   for (let i = 0; i < 27; i++) {
