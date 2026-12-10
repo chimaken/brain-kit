@@ -1,7 +1,6 @@
 /** Keyless provider/session fixture behind the actual pi parent pipe adapter. */
 import { createInterface } from "node:readline";
 import { join } from "node:path";
-import { until } from "../../../../tests/helpers/until";
 let brain = "", sessionId = "", running = false;
 // The test pipe acknowledges this checkpoint before delivering its backlog.
 // Only the parent, after observation and accepted Continue, releases the rest.
@@ -32,7 +31,11 @@ createInterface({ input: process.stdin }).on("line", async line => {
       { cwd: brain, env: { PATH: "/usr/bin:/bin" }, stdout: "ignore", stderr: "inherit" },
     );
     void shell.exited;
-    await until(() => Bun.file(heartbeat).size >= 2, "SCOPE_ADAPTER_HEARTBEAT_DID_NOT_GROW", 2_000);
+    const deadline = performance.now() + 2_000;
+    while (Bun.file(heartbeat).size < 2) {
+      if (performance.now() > deadline) throw Error("SCOPE_ADAPTER_HEARTBEAT_DID_NOT_GROW");
+      await Bun.sleep(1);
+    }
     for (let call = 1; call <= 4; call++) {
       const toolCallId = `loom-${call}`;
       emit({ type: "event", event: { type: "tool_execution_start", toolCallId, toolName: "bash", args: { command: "printf Ithaca" } } });

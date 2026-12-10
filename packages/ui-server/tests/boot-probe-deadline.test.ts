@@ -1,5 +1,6 @@
 /** Real subprocess regressions for the five-second boot deadline (#286). */
 import { afterEach, describe, expect, test } from "bun:test";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import { until } from "../../../tests/helpers/until";
 import {
   chmodSync,
@@ -673,10 +674,11 @@ describe("primary deadline ownership and restoration", () => {
   });
 
   test("cleanup disappearance failure still settles native work and restores descriptors", async () => {
+    const witnessSleepSeconds = Math.ceil(watchdogMs(1_000) / 1_000) + 10;
     const f = fixture(
       MIN_BRAIN_CLI_VERSION,
       (dir) =>
-        `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' "$stdout_endpoint" > '${dir}/1.endpoint'\nprintf '%s\\n' "$stderr_endpoint" > '${dir}/2.endpoint'\nsleep 8 &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`,
+        `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' "$stdout_endpoint" > '${dir}/1.endpoint'\nprintf '%s\\n' "$stderr_endpoint" > '${dir}/2.endpoint'\nsleep ${witnessSleepSeconds} &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`,
     );
     inheritedDirs.add(f.dir);
     delete f.wrapper;

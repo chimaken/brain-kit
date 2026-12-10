@@ -46,5 +46,11 @@
     "file": "tests/test-git-maintenance.test.ts",
     "count": 1,
     "reason": "stays local: tests the test preload's Git maintenance policy on Bun.spawnSync with a caller-supplied replaced environment (no inherited process.env, explicit GIT_CONFIG_COUNT/GIT_TRACE)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/ui-server/tests/fixtures/scope-pi-worker.ts",
+    "count": 1,
+    "reason": "stays local: runs inside a bubblewrap agent worker sandbox where repo-root tests/helpers/until.ts and scripts/test-deadlines.ts are not mounted"
   }
 ]
