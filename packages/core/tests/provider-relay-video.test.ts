@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { geminiCompletions } from "../src/providers/completions/gemini.js";
+import { until } from "../../../tests/helpers/until";
 
 const NAMES = [
   "GEMINI_API_KEY",
@@ -197,8 +198,11 @@ test("a cancelled relayed video still deletes its uploaded file through the rela
       parts: [video()],
       signal: controller.signal,
     });
-    for (let tries = 0; !sent.some((request) => request.method === "GET") && tries < 2000; tries++)
-      await Bun.sleep(5);
+    await until(
+      () => sent.some((request) => request.method === "GET"),
+      "relayed GET poll request",
+      10_000,
+    );
     controller.abort(new Error("Odysseus cancelled the watch"));
     return pending.then(
       () => "",

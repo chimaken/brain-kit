@@ -1,5 +1,5 @@
 /**
- * The migration order gate (scripts/check-migration-order.ts, #5262): a
+ * The migration order gate (scripts/checks/check-migration-order.ts, #5262): a
  * ui-server migration a change adds must sort after every migration on its
  * base, because the migrator applies them in filename order. The changeset
  * gate runs it on the same base, which is how CI and check:pr reach it.
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { judgeMigrationOrder } from "../scripts/check-migration-order";
+import { judgeMigrationOrder } from "../scripts/checks/check-migration-order";
 import { git } from "../packages/core/tests/git-fixture";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -62,8 +62,8 @@ describe("the changeset gate runs it on its base", () => {
   function branch(added: string) {
     repo = mkdtempSync(join(tmpdir(), "migration-order-"));
     for (const file of [
-      "scripts/check-changeset.ts",
-      "scripts/check-migration-order.ts",
+      "scripts/checks/check-changeset.ts",
+      "scripts/checks/check-migration-order.ts",
       "scripts/lib/git.ts",
     ]) {
       mkdirSync(join(repo, file, ".."), { recursive: true });
@@ -84,7 +84,7 @@ describe("the changeset gate runs it on its base", () => {
     writeFileSync(join(migrations, added), "CREATE TABLE crew (id TEXT);\n");
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "add a migration");
-    const run = Bun.spawnSync([process.execPath, "scripts/check-changeset.ts", "main"], {
+    const run = Bun.spawnSync([process.execPath, "scripts/checks/check-changeset.ts", "main"], {
       cwd: repo,
       stdout: "pipe",
       stderr: "pipe",

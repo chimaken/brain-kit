@@ -16,14 +16,14 @@ import {
   type BrowserClosures,
 } from "./browser-input-closure";
 import { addUnitImportConsumers, type UnitImportGraph } from "./unit-test-consumers";
-import { RED_MAIN_REF, redMainFile } from "./red-main-store";
+import { RED_MAIN_REF, redMainFile } from "./red-main/red-main-store";
 import {
   includeRedSet,
   isPostMerge,
   type Category,
   type IncludedRedSet,
   type RedMainRecord,
-} from "./red-main";
+} from "./red-main/red-main";
 import { unitPartitions } from "./proof-shards";
 import { planPartitions } from "./determinism-plan";
 import {
@@ -133,7 +133,7 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "tests/seam-list.test.ts": [
     /^docs\/(?:extending\/README\.md|integration-contract\/package-api\.md)$/,
     /^packages\/[^/]+\/(?:src\/|package\.json$)/,
-    /^tsconfig.*\.json$/,
+    /^tsconfig(?:\/[a-z-]+|.*)\.json$/,
   ],
   "tests/env-parity.test.ts": [
     /^packages\/[^/]+\/(?:README\.md$|package\.json$|src\/)/,
@@ -161,14 +161,14 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   // Build and check configs mirror the manifests; core's source holds the one exempt edge.
   "tests/build-references.test.ts": [
     /^packages\/[^/]+\/(?:package|tsconfig\.build|tsconfig\.check)\.json$/,
-    /^tsconfig\.(?:build|check(?:\.[a-z-]+)?)\.json$/,
+    /^(?:tsconfig\.(?:build|check)|tsconfig\/[a-z-]+)\.json$/,
     /^packages\/core\/src\//,
     /^scripts\/typecheck\.ts$/,
   ],
   // The typecheck's projects must cover every tracked source file.
   "tests/typecheck-coverage.test.ts": [
     /^packages\/[^/]+\/tsconfig\.(?:build|check)\.json$/,
-    /^tsconfig(?:\.check(?:\.[a-z-]+)?)?\.json$/,
+    /^(?:tsconfig(?:\.check)?|tsconfig\/[a-z-]+)\.json$/,
     /^scripts\/typecheck\.ts$/,
   ],
   "tests/first-party-failure-classes.test.ts": [/^packages\/[^/]+\/src\//],
@@ -188,7 +188,7 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
     /^packages\/(?:module-video\/skills\/|core\/skills\/share\/)/,
   ],
   "packages/module-diagrams/tests/module.test.ts": [
-    /^docs\/plans\/module-renderers\.md$/,
+    /^docs\/modules\.md$/,
     /^packages\/module-diagrams\/(?:UPSTREAM\.md|upstream\.json)$/,
   ],
   "packages/module-diagrams/tests/skill.test.ts": [/^packages\/module-diagrams\/skills\//],

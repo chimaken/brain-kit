@@ -75,11 +75,13 @@ The CLI path above works before the interview; live agent onboarding still
 - **Add a domain workflow.** Optional modules cover
   [job search](packages/module-jobs/README.md),
   [talks and conferences](packages/module-speaking/README.md),
-  [client receivables](packages/module-finance/README.md), and
-  [image generation and editing](packages/module-images/README.md).
+  [client receivables](packages/module-finance/README.md),
+  [image generation and editing](packages/module-images/README.md),
+  [editorial diagrams](packages/module-diagrams/README.md),
+  [video understanding](packages/module-video/README.md), and
+  [travel](packages/module-travel/README.md) (journeys, day trips and visited
+  places, with migration from the speaking module).
   Each has its own setup and provider requirements; enable only what you need.
-  The separate [travel module](packages/module-travel/README.md) covers journeys,
-  day trips and visited places, with migration from the speaking module.
 
 ## Optional chat UI
 

@@ -245,7 +245,7 @@ their original paths first:
 ```sh
 git fetch origin 48227b09076b350d70d9d20b8492ffcfb5b95771
 git restore --source 48227b09076b350d70d9d20b8492ffcfb5b95771 -- scripts/fixtures/turn-surface-live-2026-10-07
-bun scripts/measure-turn-surface-report.ts \
+bun scripts/measure/measure-turn-surface-report.ts \
   --results scripts/fixtures/turn-surface-live-2026-10-07/results.json \
   --tokens scripts/fixtures/turn-surface-live-2026-10-07/token-budget.json \
   --out /tmp/turn-surface-summary.json
@@ -261,7 +261,7 @@ requires a fresh independent review and authorization within the standing
 charge limits. One command reruns all four configurations:
 
 ```sh
-BRAIN_LIVE_EVAL=587 bun scripts/measure-turn-surface-live.ts \
+BRAIN_LIVE_EVAL=587 bun scripts/measure/measure-turn-surface-live.ts \
   --manifest "$SURFACE_EVIDENCE/manifest.json" \
   --review "$SURFACE_EVIDENCE/review.json" \
   --catalogue "$SURFACE_EVIDENCE/native-catalogue.json" \
@@ -272,7 +272,7 @@ The representative budget has its own single command, with only the authorized
 counting API key present:
 
 ```sh
-BRAIN_LIVE_EVAL=587 bun scripts/measure-turn-surface-tokens.ts \
+BRAIN_LIVE_EVAL=587 bun scripts/measure/measure-turn-surface-tokens.ts \
   --out /tmp/turn-surface-token-budget.json
 ```
 

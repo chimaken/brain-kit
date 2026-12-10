@@ -17,11 +17,13 @@ export function useLocalCaptureSupport(): boolean | null {
   const root = useBrainUiRoot();
   const enabled = root.localCapture !== null;
   const [supported, setSupported] = useState<boolean | null>(null);
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    if (!enabled) setSupported(null);
+  }
   useEffect(() => {
-    if (!enabled) {
-      setSupported(null);
-      return;
-    }
+    if (!enabled) return;
     let live = true;
     void detectLocalCaptureSupport().then((result) => {
       if (live) setSupported(result.supported);

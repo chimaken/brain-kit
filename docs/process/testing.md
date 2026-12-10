@@ -261,7 +261,7 @@ available and required bytes alongside the runtime and mutation receipts.
   alive, so a worker the CI runner stops after its sibling failed printed false
   "Target page, context or browser has been closed" failures (#5043). The
   helpers turn those handlers off, and `bun run lint` refuses a direct launch
-  in a test file (`browser-launch`, `scripts/check-test-helpers.ts`).
+  in a test file (`browser-launch`, `scripts/checks/check-test-helpers.ts`).
 - Tests replacing browser globals must save and restore complete own-property
   descriptors, including originally absent properties. Install configurable
   writable test values; restore accessors/flags/value identity with
@@ -701,8 +701,8 @@ audit states the same justification in its PR.
 
 Tests of the scripts behind the repo-local agent skills live under
 `scripts/skill-tests/` and run with `bun run test:skills`. They cover
-`scripts/test-health.ts` and its modules, `scripts/issue-queue.ts` and
-`scripts/pr-status.ts`.
+`scripts/test-health.ts` and its modules, `scripts/github/issue-queue.ts` and
+`scripts/github/pr-status.ts`.
 
 They are deliberately not product proof. Default discovery walks `./packages`,
 `./tests` and `./scripts/tests`, never `./scripts/skill-tests`, so every
@@ -836,12 +836,12 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   independent review before the merge workflow will merge it
   ([ruling](../decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)).
   The reviewer is a fresh agent context or a human, given only the PR and its
-  issue and never the author's summary. `bun scripts/review-receipt.ts post`
+  issue and never the author's summary. `bun scripts/merge/review-receipt.ts post`
   records the reviewed head and every finding with one disposition (`fixed`,
   `filed` or `rejected`) as a PR comment. A clean merge of the base into the
   branch keeps the record valid; a new commit, a rebase, an amend or a merge
   that resolved a conflict needs a new review.
-  `bun scripts/review-receipt.ts check <pr>` prints the merge path's decision. The review is proof that someone else read the change, not a
+  `bun scripts/merge/review-receipt.ts check <pr>` prints the merge path's decision. The review is proof that someone else read the change, not a
   substitute for any check above. An expedited red-main fix is exempt.
 - Local preflight needs Linux, Python 3, `unshare`, `ip` and `setpriv`, with
   user/network/mount namespaces permitted; if unprivileged user namespaces are
@@ -1035,13 +1035,13 @@ rerun on each proof job's checkout (`plan`), the shared workspace build
 download (`workspace-build`) and the receipts and diagnostics upload
 (`proof-diagnostics`). A job calls the action rather than carrying a copy, and
 `bun run lint` refuses a copy (`sharedStepProblems`,
-`scripts/check-ci-workflows.ts`). An action is a composite of `bash` steps that
+`scripts/checks/check-ci-workflows.ts`). An action is a composite of `bash` steps that
 interpolate nothing and reviewed action pins (`actionProblems`,
-`scripts/check-ci-workflows.ts`). Its changes are proof-system changes.
+`scripts/checks/check-ci-workflows.ts`). Its changes are proof-system changes.
 `heavy-feedback.yml` holds ci.yml's own `build` and category jobs, except that
 each checks out the requested head and plans it against the admitted PR base;
 a change to one of those jobs edits both files, and `bun run lint` refuses any
-other difference (`feedbackJob`, `scripts/check-ci-workflows.ts`).
+other difference (`feedbackJob`, `scripts/checks/check-ci-workflows.ts`).
 
 Preserve cheap gates, complete affected hosted proof, focused local receipts,
 action/runtime versions, pinned offline browser image and diagnostic
@@ -1063,7 +1063,7 @@ Workflows reference each action by commit, with its release tag as a comment:
 `uses: actions/checkout@<40-hex commit> # v7`
 ([why](../decisions/github-actions-ci.md#actions-pinned-by-commit)).
 `bun run lint` refuses a tag, a branch, a commit that is not in
-`scripts/action-pins.ts`, or a missing or wrong tag comment. To move a pin:
+`scripts/github/action-pins.ts`, or a missing or wrong tag comment. To move a pin:
 
 1. Resolve the tag from the action's own repository, and dereference an
    annotated tag to its commit:
@@ -1135,7 +1135,7 @@ cgroup total. Kernel cgroup peaks and OOM counter changes complement the
 existing sampled VM receipt; neither alone identifies a test failure.
 Compact `BRAIN_UNIT_MEMORY` receipts also reach the live job log, since a
 runner shutdown can prevent artifact upload. The
-[local OOM/control evidence](evidence/unit-memory-2945.json) identifies why
+[local OOM/control evidence](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/docs/process/evidence/unit-memory-2945.json) identifies why
 the independent consumer census avoids impossible native resolver lookups.
 
 Screenshot evidence includes kit, consumer and repository-root attachment

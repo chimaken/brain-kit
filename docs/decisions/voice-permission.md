@@ -525,7 +525,7 @@ named entry in that mechanism.
 **#51's U15 originally chose availability control for the same bypass reason.**
 The current plan still specifies *"Tool **availability** control (`tools`) or a
 measured enforced membership"*
-(`- Tool **availability** control`, `docs/plans/async-collaboration.md`).
+([retired async-collaboration plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration.md)).
 The plan is #51's design record. It was written before #141 and #154 measured
 the runtime paths described below; those measurements strengthen the argument
 for removing a tool's availability rather than leaving its execution reachable.
@@ -534,7 +534,7 @@ for removing a tool's availability rather than leaving its execution reachable.
 was trivial is superseded. Its resource loader and inline extension gate expose
 more than the curated tool roster, so both first-party runtimes need executable
 boundary proof
-(`**Pi needs its own executable proof.**`, `docs/plans/async-collaboration.md`).
+([retired async-collaboration plan](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration.md)).
 This correction does not choose a second enforcement mechanism or weaken the
 voice/unattended membership requirement below.
 
@@ -685,7 +685,7 @@ against an in-process one returning `deny`, on Claude Code 2.1.280 /
 is told "Denied by the user." Without that result the refusal below would be a
 suggestion the runtime could overrule, and the posture would be decoration for
 a second reason. That probe is now the `inprocess-deny-beats-settings-allow`
-case of `scripts/measure-claude-runtime.ts`, and the runtime it last passed on
+case of `scripts/measure/measure-claude-runtime.ts`, and the runtime it last passed on
 is the one `MEASURED_RUNTIME` names (#209).
 
 That last group is the strongest available argument for the fail-closed

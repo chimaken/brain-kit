@@ -2,6 +2,7 @@
 // parts are tested directly; the receipts run the real command through the real
 // offline wrapper in a scratch Git checkout, with one burner for a few seconds.
 import { afterEach, describe, expect, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import {
   cpSync,
   existsSync,
@@ -52,9 +53,12 @@ const alive = (pid: number) => {
   }
 };
 async function gone(pid: number, withinMs: number): Promise<boolean> {
-  for (const deadline = Date.now() + withinMs; Date.now() < deadline; await Bun.sleep(20))
-    if (!alive(pid)) return true;
-  return !alive(pid);
+  try {
+    await until(() => !alive(pid), `pid ${pid} to exit`, withinMs);
+    return true;
+  } catch {
+    return !alive(pid);
+  }
 }
 
 describe("oversized single-file hosted coverage (#4156)", () => {

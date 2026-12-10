@@ -269,7 +269,7 @@ export async function runScrape(opts: {
   }
 }
 
-export interface IngestStats {
+interface IngestStats {
   new: number;
   updated: number;
 }

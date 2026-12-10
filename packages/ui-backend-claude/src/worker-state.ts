@@ -52,7 +52,7 @@ import {
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 /** tmpfs allocates whole pages, so every byte count is rounded up to one. */
 const PAGE = 4096;
-export const pages = (bytes: number): number => Math.ceil(bytes / PAGE) * PAGE;
+const pages = (bytes: number): number => Math.ceil(bytes / PAGE) * PAGE;
 /** The runtime's auto-memory folder under the project directory (#1626). */
 const MEMORY = "memory";
 

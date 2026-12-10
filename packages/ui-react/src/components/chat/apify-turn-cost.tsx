@@ -26,33 +26,56 @@ export function useApifyTurn(
   const relevant = share.state === "unknown" || (share.state === "known" && share.apifyUsd > 0);
   const [read, setRead] = useState<ApifySettingsRead | null>(null);
   const [checking, setChecking] = useState(false);
-  const generation = useRef(0);
-  const load = useCallback(
-    async (refresh = false) => {
-      if (!relevant || !sessionId || !turnId) return;
-      const token = ++generation.current,
-        epoch = root.authLock.epoch();
-      setChecking(refresh);
-      try {
-        const next = await root.api.apify({ refresh, session: sessionId, turn: turnId });
-        if (token === generation.current && epoch === root.authLock.epoch()) setRead(next);
-      } catch {
-        /* Not an owner, or unavailable: the receipt's own facts still show. */
-      } finally {
-        if (token === generation.current) setChecking(false);
-      }
-    },
-    [relevant, root, sessionId, turnId],
-  );
-  useEffect(() => {
+  const [prevKey, setPrevKey] = useState({ relevant, root, sessionId, turnId });
+  if (
+    prevKey.relevant !== relevant ||
+    prevKey.root !== root ||
+    prevKey.sessionId !== sessionId ||
+    prevKey.turnId !== turnId
+  ) {
+    setPrevKey({ relevant, root, sessionId, turnId });
     setRead(null);
-    void load();
+    setChecking(false);
+  }
+  const generation = useRef(0);
+  const check = useCallback(() => {
+    if (!relevant || !sessionId || !turnId) return;
+    const token = ++generation.current,
+      epoch = root.authLock.epoch();
+    setChecking(true);
+    void root.api
+      .apify({ refresh: true, session: sessionId, turn: turnId })
+      .then(
+        (next) => {
+          if (token === generation.current && epoch === root.authLock.epoch()) setRead(next);
+        },
+        () => {
+          /* Not an owner, or unavailable: the receipt's own facts still show. */
+        },
+      )
+      .finally(() => {
+        if (token === generation.current) setChecking(false);
+      });
+  }, [relevant, root, sessionId, turnId]);
+  useEffect(() => {
+    const token = ++generation.current;
+    if (relevant && sessionId && turnId) {
+      const epoch = root.authLock.epoch();
+      void root.api.apify({ refresh: false, session: sessionId, turn: turnId }).then(
+        (next) => {
+          if (token === generation.current && epoch === root.authLock.epoch()) setRead(next);
+        },
+        () => {
+          /* Not an owner, or unavailable: the receipt's own facts still show. */
+        },
+      );
+    }
     const invalidate = () => {
       generation.current++;
     };
     return invalidate;
-  }, [load]);
-  return { share, read, checking, check: () => void load(true), root };
+  }, [relevant, root, sessionId, turnId]);
+  return { share, read, checking, check, root };
 }
 
 /** Above the turn: unresolved remote work after a local stop or an unknown start. */

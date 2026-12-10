@@ -199,7 +199,7 @@ export async function assessFix(env: SyncEnv): Promise<AssessFixEnvelope> {
 // commit
 // ---------------------------------------------------------------------------
 
-export interface CommitEnvelope {
+interface CommitEnvelope {
   commits: CommitResult[];
   /** Files whose `updated` was set to today before committing. */
   bumped: string[];
@@ -214,7 +214,7 @@ export interface CommitEnvelope {
  * may commit. A file holding a conflict-marker block is in neither: it is
  * returned as `conflicted`, never committed.
  */
-export function trackedGroups(
+function trackedGroups(
   env: SyncEnv,
   files: AssessedFile[],
 ): { groups: GroupedFile[]; allowed: Set<string>; conflicted: string[] } {
@@ -269,7 +269,7 @@ export function commitTracked(
 // resolve
 // ---------------------------------------------------------------------------
 
-export interface ResolvedFile {
+interface ResolvedFile {
   path: string;
   strategy: MergeStrategy;
   notes: string[];
@@ -281,7 +281,7 @@ export interface ResolvedFile {
   deleted: boolean;
 }
 
-export interface ResolveEnvelope {
+interface ResolveEnvelope {
   status: "resolved" | "needs-judgment";
   resolved: ResolvedFile[];
   unresolved: { path: string; strategy: MergeStrategy; reason: string }[];
@@ -440,12 +440,12 @@ export async function resolveConflicts(env: SyncEnv): Promise<ResolveEnvelope> {
 // run
 // ---------------------------------------------------------------------------
 
-export interface PushEnvelope {
+interface PushEnvelope {
   status: "pushed" | "rejected" | "up-to-date";
   detail: string;
 }
 
-export type RunStatus = "complete" | "needs-judgment" | "failed";
+type RunStatus = "complete" | "needs-judgment" | "failed";
 
 export interface RunEnvelope {
   status: RunStatus;

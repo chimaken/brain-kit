@@ -14,7 +14,8 @@ import {
 } from "../ci-archive";
 import { archiveInputs, type TimingSnapshot } from "../ci-timings";
 import { evidenceReport } from "../ci-evidence-report";
-import { archiveWorkflowProblems } from "../check-ci-workflows";
+import { archiveWorkflowProblems } from "../checks/check-ci-workflows";
+import { git } from "../../packages/core/tests/git-fixture";
 
 const repository = "odysseus/chronicle",
   ref = "refs/heads/brain-ci-metrics";
@@ -27,12 +28,6 @@ const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
-function git(root: string, ...args: string[]) {
-  const p = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-  return new TextDecoder().decode(p.stdout).trim();
-}
 
 function run(
   id: number,

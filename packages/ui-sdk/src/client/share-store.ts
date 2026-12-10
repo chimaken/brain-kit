@@ -199,7 +199,7 @@ async function takeFromDatabase(id: string): Promise<StoredShare | undefined> {
 }
 
 /** The real store. Only usable where `indexedDB` exists (window or worker). */
-export function createIndexedDbShareStore(): ShareStore {
+function createIndexedDbShareStore(): ShareStore {
   return {
     put: (record) => withStore("readwrite", (store) => store.put(record)).then(() => undefined),
     get: (id) => withStore("readonly", (store) => store.get(id)),
@@ -221,15 +221,6 @@ let store: ShareStore | null = null;
 export function getShareStore(): ShareStore {
   if (!store) store = createIndexedDbShareStore();
   return store;
-}
-
-/**
- * Swap the store. A test hook, not an extension point: persistence here is
- * IndexedDB and nothing else, and this is deliberately absent from the
- * package's public exports so it cannot become a storage seam.
- */
-export function setShareStoreForTests(next: ShareStore | null): void {
-  store = next;
 }
 
 /**

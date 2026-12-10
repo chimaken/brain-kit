@@ -124,7 +124,7 @@ export function jsonLdNodes(value: unknown, depth: number = 0): JsonLdNode[] {
 }
 
 /** A node's `@type`s. Schema.org allows one or several. */
-export function jsonLdTypes(node: JsonLdNode): string[] {
+function jsonLdTypes(node: JsonLdNode): string[] {
   const raw = node["@type"];
   if (typeof raw === "string") return [raw];
   if (Array.isArray(raw)) return raw.filter((entry): entry is string => typeof entry === "string");

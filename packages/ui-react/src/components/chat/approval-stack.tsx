@@ -7,7 +7,7 @@
  * `tool_resolution` settles the card, collapses to a count bar when the mobile
  * soft keyboard is open, and keeps keyboard `a` on the narrowest choice (`once`).
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import {
   ApprovalStack,
   NetworkApprovalCard,
@@ -118,17 +118,45 @@ export function ChatApprovalStack({
   const printKeys = useFinePointer() && keys;
   const keyboardOpen = useMobileKeyboardOpen();
   const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(null);
+  const [prevKeyboardOpen, setPrevKeyboardOpen] = useState(keyboardOpen);
+  if (prevKeyboardOpen !== keyboardOpen) {
+    setPrevKeyboardOpen(keyboardOpen);
+    setManualCollapsed(null);
+  }
   const [now, setNow] = useState(() => Date.now());
-  const [announcement, setAnnouncement] = useState("");
-  const prevRevisions = useRef<Map<string, string | undefined>>(new Map());
 
   const groups = useMemo(() => groupByOrigin(rawItems ?? []), [rawItems]);
   const totalCount = useMemo(() => groups.reduce((sum, g) => sum + g.items.length, 0), [groups]);
 
-  // Reset manual collapse override whenever the mobile keyboard state changes.
-  useEffect(() => {
-    setManualCollapsed(null);
-  }, [keyboardOpen]);
+  // Polite live-region announcement on in-place revision update without stealing focus.
+  const [revisionState, setRevisionState] = useState<{
+    groups: OriginGroup[];
+    revisions: Map<string, string | undefined>;
+    announcement: string;
+  }>(() => ({
+    groups,
+    revisions: new Map(groups.map((g) => [g.origin, g.oldest.revision])),
+    announcement: "",
+  }));
+  let announcement = revisionState.announcement;
+  if (revisionState.groups !== groups) {
+    const nextRevisions = new Map<string, string | undefined>();
+    const updatedLabels: string[] = [];
+    for (const g of groups) {
+      const rev = g.oldest.revision;
+      nextRevisions.set(g.origin, rev);
+      const prev = revisionState.revisions.get(g.origin);
+      if (prev !== undefined && rev !== undefined && prev !== rev) {
+        updatedLabels.push(g.originLabel);
+      }
+    }
+    const nextAnnouncement =
+      updatedLabels.length > 0
+        ? `Updated approval details for ${updatedLabels.join(", ")}`
+        : revisionState.announcement;
+    announcement = nextAnnouncement;
+    setRevisionState({ groups, revisions: nextRevisions, announcement: nextAnnouncement });
+  }
 
   // Live waiting-time clock (1 s) while any card is waiting.
   useEffect(() => {
@@ -150,24 +178,6 @@ export function ChatApprovalStack({
     const timer = setTimeout(() => setNow(Date.now()), soonestRemaining + 5);
     return () => clearTimeout(timer);
   }, [groups, armingMs, now]);
-
-  // Polite live-region announcement on in-place revision update without stealing focus.
-  useEffect(() => {
-    const next = new Map<string, string | undefined>();
-    const updatedLabels: string[] = [];
-    for (const g of groups) {
-      const rev = g.oldest.revision;
-      next.set(g.origin, rev);
-      const prev = prevRevisions.current.get(g.origin);
-      if (prev !== undefined && rev !== undefined && prev !== rev) {
-        updatedLabels.push(g.originLabel);
-      }
-    }
-    prevRevisions.current = next;
-    if (updatedLabels.length > 0) {
-      setAnnouncement(`Updated approval details for ${updatedLabels.join(", ")}`);
-    }
-  }, [groups]);
 
   if (groups.length === 0) return null;
 

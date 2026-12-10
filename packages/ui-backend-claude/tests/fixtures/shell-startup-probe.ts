@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { LaunchedWorker } from "@schlessera/brain-host-runtime/internal";
 import { createWorkerSpawn } from "../../src/worker-spawn.js";
+import { until } from "../../../../tests/helpers/until.js";
 import { createStateLedger } from "@schlessera/brain-host-runtime/internal";
 import { nativeModelReply } from "../helpers/native-model-reply.js";
 import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
@@ -119,11 +120,16 @@ function capture() {
 async function captureTool() {
   // The native debug sink flushes asynchronously. Keep the live worker's
   // descriptors held until the branch receipt has reached the actual file.
-  const path = join(worker!.state!.root, "shell-debug.log"), deadline = Date.now() + 5_000;
-  while (!(existsSync(path) && readFileSync(path, "utf8").includes(fallback ? "EEXIST" : "Spawning shell without login (-l flag skipped)"))) {
-    if (Date.now() >= deadline) throw new Error("Native shell branch diagnostic did not flush.");
-    await Bun.sleep(10);
-  }
+  const path = join(worker!.state!.root, "shell-debug.log");
+  await until(
+    () =>
+      existsSync(path) &&
+      readFileSync(path, "utf8").includes(
+        fallback ? "EEXIST" : "Spawning shell without login (-l flag skipped)",
+      ),
+    "Native shell branch diagnostic to flush",
+    5_000,
+  );
   capture();
 }
 try {

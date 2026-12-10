@@ -13,12 +13,16 @@ import { ApifySpendBody } from "../settings/apify-view.js";
 export function ApifyActivity({ only }: { only: "unresolved" | "today" }) {
   const root = useBrainUiRoot();
   const [read, setRead] = useState<ApifySettingsRead | null>(null);
+  const [prevRoot, setPrevRoot] = useState(root);
+  if (prevRoot !== root) {
+    setPrevRoot(root);
+    setRead(null);
+  }
   const generation = useRef(0);
   useEffect(() => {
     const token = ++generation.current,
       epoch = root.authLock.epoch(),
       controller = new AbortController();
-    setRead(null);
     root.api.apify({ signal: controller.signal }).then(
       (next) => {
         if (token === generation.current && epoch === root.authLock.epoch()) setRead(next);

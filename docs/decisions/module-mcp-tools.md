@@ -142,7 +142,7 @@ export function defineModuleTool<C, I, O>(tool: ModuleTool<C, I, O>): ModuleTool
   definitions.
 - `defineModuleTool` is an identity helper, like `defineModule`. It exists
   so that `run(input)` is typed from `inputSchema` with no cast, and the
-  first-party lint against `ctx.config as X` (`scripts/check-module-casts.ts`)
+  first-party lint against `ctx.config as X` (`scripts/checks/check-module-casts.ts`)
   extends to `ToolContext`.
 - `ToolContext` deliberately has no database handle and no `json` flag. A
   tool reads what its CLI operation reads, and its result is always

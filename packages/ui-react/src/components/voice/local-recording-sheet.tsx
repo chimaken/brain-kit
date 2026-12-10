@@ -26,10 +26,20 @@ export function LocalRecordingSheet({
   const [elapsed, setElapsed] = useState(0);
   const [bytes, setBytes] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() => (open ? "Recording on this device" : ""));
   const [error, setError] = useState("");
   const keep = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLElement>(null);
+  const [session, setSession] = useState({ open, root, recordings });
+  if (open && (!session.open || session.root !== root || session.recordings !== recordings)) {
+    setSession({ open, root, recordings });
+    setElapsed(0);
+    setConfirm(false);
+    setMessage("Recording on this device");
+    setError("");
+  } else if (!open && session.open) {
+    setSession({ open, root, recordings });
+  }
   useEffect(() => {
     if (confirm) keep.current?.querySelector<HTMLElement>("[role=button]")?.focus();
   }, [confirm]);
@@ -37,12 +47,7 @@ export function LocalRecordingSheet({
     if (!open) return;
     let live = true;
     let start = performance.now();
-    setElapsed(0);
-    setConfirm(false);
-    setMessage("Recording on this device");
-    setError("");
-    const update = () => {
-      setElapsed(performance.now() - start);
+    const refreshBudget = () => {
       void recordings
         ?.budget()
         .then((budget) => {
@@ -52,7 +57,11 @@ export function LocalRecordingSheet({
           if (live) setBytes(null);
         });
     };
-    update();
+    const update = () => {
+      setElapsed(performance.now() - start);
+      refreshBudget();
+    };
+    refreshBudget();
     const account = root.stores.connection.getState().accountKey;
     void recordings
       ?.list(account === null ? "unassigned" : accountPartition(account))

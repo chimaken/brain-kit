@@ -173,6 +173,10 @@ const PADS = { sm: "6px 12px", md: "9px 13px", lg: "13px 14px" };
 const SIZES = { sm: 11.5, md: 12.5, lg: 13.5 };
 
 export function Button(p: ButtonProps) {
+  return <ButtonView {...p} />;
+}
+
+function ButtonView({ buttonRef, ...p }: ButtonProps) {
   const tone = p.tone || "primary";
   // Note the source's own inconsistency, preserved: `data-props` defaults
   // `size` to "lg" for the editor, while renderVals() falls back to "md". The
@@ -249,7 +253,7 @@ export function Button(p: ButtonProps) {
 
   return (
     <div
-      ref={p.buttonRef}
+      ref={buttonRef}
       data-bk-button=""
       style={box}
       className={interactive ? (p.reach ? "bk-control bk-hit" : "bk-control") : undefined}

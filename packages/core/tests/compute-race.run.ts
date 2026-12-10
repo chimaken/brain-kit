@@ -12,6 +12,7 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 
 import { installNetworkGuard } from "../../../scripts/test-network-guard";
 import { acquireLock } from "../src/lib/compute/lock";
@@ -137,7 +138,8 @@ if (mode === "race") {
     artifacts: spec.artifacts,
   });
   if (!run.ok) throw new Error(run.code);
-  for (let i = 0; i < 500; i++) {
+  const deadline = Date.now() + watchdogMs(5_000);
+  while (Date.now() < deadline) {
     const status = await svc.status(PENELOPE, run.job.id);
     if (status.ok && status.job.terminal) break;
     await Bun.sleep(10);

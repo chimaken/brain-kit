@@ -3,8 +3,8 @@
 The maintainer's [2026-10-02 rulings on #683](https://github.com/schlessera/brain-kit/issues/683)
 choose how durable waiting decisions reach their authorized recipient. This
 record captures that policy for R50/U9 in the
-[async collaboration design](../plans/async-collaboration.md#u9-escalation-notifications-ui-server)
-and [requirements](../plans/async-collaboration-requirements.md). It records
+[async collaboration design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration.md#u9-escalation-notifications-ui-server)
+and [requirements](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/async-collaboration-requirements.md). It records
 selected requirements, not observed notification delivery or permission to
 enable the autonomous system. The complete-v1 containment, admission, budgets
 and system-proof gate in [the async decision](async-collaboration.md) remains

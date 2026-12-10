@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button, StatusIndicator, type StatusIndicatorFact } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
 import { useLocalWorkStatus } from "../../hooks/use-local-work.js";
@@ -59,13 +59,15 @@ export function DraftIndicator({
     edit: number;
     result: Exclude<CheckResult, "saved">;
   } | null>(null);
-  useEffect(() => {
-    if (!draft?.conflict) setComparing(false);
-  }, [draft?.conflict]);
-  useEffect(() => {
+  if (!draft?.conflict && comparing) {
+    setComparing(false);
+  }
+  const [prevDraftId, setPrevDraftId] = useState(draftId);
+  if (prevDraftId !== draftId) {
+    setPrevDraftId(draftId);
     setChecked(null);
     setChecking(false);
-  }, [draftId]);
+  }
 
   const view: DraftIndicatorView = draftIndicatorView({
     draft,

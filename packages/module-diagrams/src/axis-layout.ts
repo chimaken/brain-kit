@@ -3,7 +3,7 @@ import type { DiagramShape } from "./shape.js";
 import { buildDiagram, type DiagramTree, type DiagramElement } from "./geometry.js";
 import { typeWidthBudget } from "./skin.js";
 import { checkAxis } from "./axis-check.js";
-export interface AxisShape {
+interface AxisShape {
   kind: "axis-shape";
   shape: "line" | "rect" | "path" | "circle" | "text";
   name: string;

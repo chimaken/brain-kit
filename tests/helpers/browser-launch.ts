@@ -23,7 +23,7 @@
  * kills each browser's process group, and no test code runs in between.
  *
  * Both take the launcher the test imports, so this file loads neither library.
- * `scripts/check-test-helpers.ts` refuses a direct launch in a test file.
+ * `scripts/checks/check-test-helpers.ts` refuses a direct launch in a test file.
  */
 import type { Browser, BrowserType, LaunchOptions } from "playwright";
 import type {

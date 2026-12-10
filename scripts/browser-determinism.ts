@@ -54,19 +54,19 @@ export const CONFIG_ROOT = "packages/ui-kit";
 const PLAN_PATH = "tmp/browser-determinism/plan.json",
   PASSES_PATH = "tmp/browser-determinism/passes.json";
 
-export interface Failure {
+interface Failure {
   file: string | null;
   project: string | null;
   repetition: number | null;
   test: string | null;
   reason: string;
 }
-export interface Pass {
+interface Pass {
   repetition: number;
   elapsedSeconds: number;
   ok: boolean;
 }
-export interface Report extends BrowserRepetitionPlan {
+interface Report extends BrowserRepetitionPlan {
   kind: typeof REPORT_KIND;
   version: 1;
   base: string | null;
@@ -233,7 +233,7 @@ export function judge(
   return { passes, load, alsoFailed, failure: null };
 }
 
-export interface RunOptions extends PlanOptions {
+interface RunOptions extends PlanOptions {
   root: string;
   pairs: readonly SpecPair[];
   base?: string | null;
@@ -409,7 +409,7 @@ export function summaryMarkdown(report: Report): string {
 const USAGE =
   "usage: bun scripts/browser-determinism.ts (--base <ref> | <project>::<spec file>...) [--json] [--report <path>] [--repetitions <n>] [--budget-seconds <n>] [--burners <n>] [--cpu-list <cpus>] [--config-root <dir>] [--deadline-factor <n>]";
 
-export interface Arguments {
+interface Arguments {
   base?: string;
   pairs: SpecPair[];
   json: boolean;

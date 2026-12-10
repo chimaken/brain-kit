@@ -90,10 +90,7 @@ const PRICE: Record<string, Partial<Record<string, number>>> = {
   "gemini-3.1-flash-lite-image": { "1K": 0.0336 },
 };
 
-export function estimateGeminiCost(
-  model: string,
-  resolution: string | undefined,
-): number | undefined {
+function estimateGeminiCost(model: string, resolution: string | undefined): number | undefined {
   return PRICE[model]?.[resolution ?? "1K"] ?? PRICE[model]?.["1K"];
 }
 

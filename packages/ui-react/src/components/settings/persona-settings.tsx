@@ -91,7 +91,9 @@ export function PersonaSettings({ active }: { active: boolean }) {
   const [personas, setPersonas] = useState<LivePersonaSummary[] | null>(null);
   const [selection, setSelection] = useState<{ value: string; revision: number } | null>(null);
   const [status, setStatus] = useState<LivePersonaStatus | null>(null);
-  const [load, setLoad] = useState<"idle" | "loading" | "failed" | "forbidden">("idle");
+  const [load, setLoad] = useState<"idle" | "loading" | "failed" | "forbidden">(() =>
+    active ? "loading" : "idle",
+  );
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
   const [view, setView] = useState<View>({ kind: "list" });
@@ -108,6 +110,32 @@ export function PersonaSettings({ active }: { active: boolean }) {
     };
   }, [root]);
 
+  const applyRefresh = useCallback(
+    (
+      mine: number,
+      list: Awaited<ReturnType<typeof api.livePersonas>>,
+      settings: Awaited<ReturnType<typeof api.voiceSettings>>,
+    ) => {
+      if (mine !== generation.current) return;
+      setPersonas(list.personas);
+      setSelection(settings.persona);
+      setStatus(settings.livePersona);
+      setLoad("idle");
+      if (live.current === root) LIST_REPORTS.loaded(root, LIST);
+    },
+    [root],
+  );
+
+  const applyRefreshError = useCallback(
+    (mine: number, error: unknown, answered: boolean) => {
+      if (mine !== generation.current) return;
+      setLoad(error instanceof ApiRequestError && error.status === 403 ? "forbidden" : "failed");
+      if (live.current === root)
+        LIST_REPORTS.failed(root, LIST, answered ? { kind: "unreadable" } : requestFailure(error));
+    },
+    [root],
+  );
+
   const refresh = useCallback(async () => {
     const mine = ++generation.current;
     setLoad((current) => (current === "idle" || current === "failed" ? "loading" : current));
@@ -116,24 +144,40 @@ export function PersonaSettings({ active }: { active: boolean }) {
     try {
       const [list, settings] = await Promise.all([api.livePersonas(), api.voiceSettings()]);
       answered = true;
-      if (mine !== generation.current) return;
-      setPersonas(list.personas);
-      setSelection(settings.persona);
-      setStatus(settings.livePersona);
-      setLoad("idle");
-      if (live.current === root) LIST_REPORTS.loaded(root, LIST);
+      applyRefresh(mine, list, settings);
     } catch (error) {
-      if (mine !== generation.current) return;
-      setLoad(error instanceof ApiRequestError && error.status === 403 ? "forbidden" : "failed");
-      if (live.current === root)
-        LIST_REPORTS.failed(root, LIST, answered ? { kind: "unreadable" } : requestFailure(error));
+      applyRefreshError(mine, error, answered);
     }
-  }, [api, root]);
+  }, [api, applyRefresh, applyRefreshError]);
+
+  const [loadScope, setLoadScope] = useState({ active, api, root, pushed });
+  if (
+    loadScope.active !== active ||
+    loadScope.api !== api ||
+    loadScope.root !== root ||
+    loadScope.pushed !== pushed
+  ) {
+    setLoadScope({ active, api, root, pushed });
+    if (active && (load === "idle" || load === "failed")) {
+      setLoad("loading");
+    }
+  }
 
   // Opening the pane, a pushed change and a return to the window read the files again.
   useEffect(() => {
-    if (active) void refresh();
-  }, [active, refresh, pushed]);
+    if (!active) return;
+    const mine = ++generation.current;
+    // Both answers came back: a failure from here on is one of using them.
+    let answered = false;
+    void Promise.all([api.livePersonas(), api.voiceSettings()])
+      .then(([list, settings]) => {
+        answered = true;
+        applyRefresh(mine, list, settings);
+      })
+      .catch((error: unknown) => {
+        applyRefreshError(mine, error, answered);
+      });
+  }, [active, api, applyRefresh, applyRefreshError, pushed]);
   useEffect(() => {
     if (!active) return;
     const again = () => {

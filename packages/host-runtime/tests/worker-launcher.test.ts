@@ -841,8 +841,8 @@ os.execve(${JSON.stringify(boot.command[0])}, ${JSON.stringify(boot.command)}, $
             writeFileSync(join(git, "config"), "Odysseus: repository config.\n");
           } else writeFileSync(git, "gitdir: /elsewhere/odysseus\n");
           const program = `import {readdirSync,readFileSync,statSync,writeFileSync} from "node:fs";
-          const git=${JSON.stringify(git)}; let write="ok"; try{writeFileSync(git+(statSync(git).isDirectory()?"/x":""),"x")}catch(e){write=e.code}
-          let seen; try{seen=statSync(git).isDirectory() ? readdirSync(git) : readFileSync(git,"utf8")}catch(e){seen=e.code}
+          const gitPath=${JSON.stringify(git)}; let write="ok"; try{writeFileSync(gitPath+(statSync(gitPath).isDirectory()?"/x":""),"x")}catch(e){write=e.code}
+          let seen; try{seen=statSync(gitPath).isDirectory() ? readdirSync(gitPath) : readFileSync(gitPath,"utf8")}catch(e){seen=e.code}
           console.log(JSON.stringify({seen, write}));`;
           const worker = launchAgentWorker({
             brainPath: f.brain,

@@ -192,9 +192,12 @@ class Controls(unittest.TestCase):
             with patch.object(trace, "TRACE", root / "no-tracefs"), patch.object(trace, "STATE", state), patch.object(trace, "stop", side_effect=PermissionError(errno.EACCES, "denied")), contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(trace.main(["stop"]), 1)
                 self.assertEqual(json.loads(output.getvalue())["failure"], "PermissionError")
-            workflow = (HERE.parent.parent / ".github/workflows/ci.yml").read_text()
-            for name in ("Start", "Stop"):
-                step = workflow.split(f"- name: {name} optional owned-loop kernel trace\n")[1].split("      - name:")[0]
+            repo = HERE.parent.parent
+            workflow = (repo / ".github/workflows/ci.yml").read_text()
+            for name, action in (("Start", "native-host-trace-start"), ("Stop", "native-host-trace-stop")):
+                self.assertIn(f"uses: ./.github/actions/{action}", workflow, "LOOP_DIAGNOSTIC_ACTION_USED")
+                action_yml = (repo / ".github/actions" / action / "action.yml").read_text()
+                step = action_yml.split(f"- name: {name} optional owned-loop kernel trace\n")[1].split("    - name:")[0]
                 self.assertIn("continue-on-error: true", step, "LOOP_DIAGNOSTIC_NONFATAL")
 
     def fixture_namespace(self, process):

@@ -1,4 +1,5 @@
 import { spyOn } from "bun:test";
+import { until } from "../../../../tests/helpers/until";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,14 +73,7 @@ export function identityControl(
     socket,
     ready,
     /** Wait, bounded, until the socket listens. */
-    listening: async () => {
-      const deadline = Date.now() + 10_000;
-      while (!ready()) {
-        if (Date.now() >= deadline)
-          throw new Error("identity control stand-in did not listen within 10 s");
-        await Bun.sleep(5);
-      }
-    },
+    listening: () => until(ready, "identity control stand-in to listen", 10_000),
     operations: () =>
       existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [],
     stop: async () => {

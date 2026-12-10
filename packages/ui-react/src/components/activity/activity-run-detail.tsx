@@ -75,12 +75,22 @@ export function RunDetail({
   const [missing, setMissing] = useState<false | "not-found" | "unreadable">(false);
   const [rawOpen, setRawOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const [prevFetch, setPrevFetch] = useState({ runId, api });
+  const detailStale = prevFetch.runId !== runId || prevFetch.api !== api;
+  if (detailStale) {
+    setPrevFetch({ runId, api });
     setPruned(null);
     setRollup(null);
     setMissing(false);
     setRawOpen(false);
+  }
+  const activePruned = detailStale ? null : pruned;
+  const activeRollup = detailStale ? null : rollup;
+  const activeMissing = detailStale ? false : missing;
+  const activeRawOpen = detailStale ? false : rawOpen;
+
+  useEffect(() => {
+    let active = true;
     api
       // Payload bodies are excluded from run detail by default; this view's
       // rows expand to them, so opt in.
@@ -129,12 +139,12 @@ export function RunDetail({
   }, [runId, applySnapshot, api]);
 
   const root = streamed.find((s) => !s.parentSpanId);
-  const hasOrbit = activitySupported && !pruned && !missing && agents.length >= 2;
+  const hasOrbit = activitySupported && !activePruned && !activeMissing && agents.length >= 2;
   const openAgent = (id: string) => {
     const span = streamed.find((item) => item.spanId === id);
     if (span) openRecordedAgent(uiRoot, span, root?.sessionId);
   };
-  const title = rollup?.jobName ?? rollup?.name ?? (root ? spanToolLabel(root) : runId);
+  const title = activeRollup?.jobName ?? activeRollup?.name ?? (root ? spanToolLabel(root) : runId);
   // The root carries the run's usage for backend-recorded turns; a run whose
   // usage only exists on children (the span-sink shape) sums them instead.
   // Never both, so nothing is double-counted.
@@ -155,12 +165,12 @@ export function RunDetail({
   }, [root, streamed]);
   // The live stream's outcome wins over the fetched rollup: a run that fails
   // while this view is open offers the report without a reload.
-  const outcome = root?.outcome ?? rollup?.outcome ?? null;
+  const outcome = root?.outcome ?? activeRollup?.outcome ?? null;
   const failed = isFailureOutcome(outcome);
   const reportRun: ReportRun | null = !failed
     ? null
-    : rollup
-      ? { ...rollupReportRun(rollup, Boolean(pruned)), outcome }
+    : activeRollup
+      ? { ...rollupReportRun(activeRollup, Boolean(activePruned)), outcome }
       : root
         ? {
             origin: root.origin,
@@ -175,33 +185,38 @@ export function RunDetail({
   // snapshot older than a streamed delta is refused, and children may not be
   // streamed at all), so for a retained run the sheet reads the record itself
   // when it opens, after the failure, rather than freezing a partial mirror.
-  const record: ReportRecord | undefined = pruned
+  const record: ReportRecord | undefined = activePruned
     ? { state: "pruned" }
-    : missing === "not-found"
+    : activeMissing === "not-found"
       ? { state: "not-found" }
       : undefined;
   // Announce once, and only for a run this view watched fail.
   // Reset during render, before this render's observation, so a run already
   // running on the first render still counts as watched.
-  const sawRunning = useRef(false);
-  const watching = useRef(runId);
-  if (watching.current !== runId) {
-    watching.current = runId;
-    sawRunning.current = false;
+  const isRunning = !failed && outcome === null && Boolean(root || activeRollup);
+  const [watch, setWatch] = useState(() => ({
+    runId,
+    sawRunning: isRunning,
+    announced: false,
+  }));
+  let currentWatch = watch;
+  if (currentWatch.runId !== runId) {
+    currentWatch = { runId, sawRunning: isRunning, announced: false };
+    setWatch(currentWatch);
+  } else {
+    const nextSawRunning = currentWatch.sawRunning || isRunning;
+    const nextAnnounced = currentWatch.announced || (failed && nextSawRunning);
+    if (nextSawRunning !== currentWatch.sawRunning || nextAnnounced !== currentWatch.announced) {
+      currentWatch = { runId, sawRunning: nextSawRunning, announced: nextAnnounced };
+      setWatch(currentWatch);
+    }
   }
-  const [announced, setAnnounced] = useState(false);
-  if (!failed && outcome === null && (root || rollup)) sawRunning.current = true;
-  useEffect(() => {
-    setAnnounced(false);
-  }, [runId]);
-  useEffect(() => {
-    if (failed && sawRunning.current && !announced) setAnnounced(true);
-  }, [failed, announced]);
+  const announced = currentWatch.announced;
 
   // Serialised once per render and only while open: the <pre> shows it and
   // the copy button hands over the same string.
-  const rawTrace = rawOpen
-    ? JSON.stringify({ runId, rollup, spans: streamed, events }, null, 2)
+  const rawTrace = activeRawOpen
+    ? JSON.stringify({ runId, rollup: activeRollup, spans: streamed, events }, null, 2)
     : "";
 
   return (
@@ -225,32 +240,34 @@ export function RunDetail({
         </div>
       </div>
       <div className="mx-auto w-full max-w-3xl space-y-1 p-4">
-        {missing && <p className="text-xs text-muted-foreground">Unknown run.</p>}
+        {activeMissing && <p className="text-xs text-muted-foreground">Unknown run.</p>}
         <TurnTiming lifecycle={lifecycle} />
-        {rollup && (
+        {activeRollup && (
           <RunRollupReceipt
-            origin={rollup.origin}
-            outcome={rollup.outcome}
-            when={formatRelativeTime(rollup.startedAt)}
+            origin={activeRollup.origin}
+            outcome={activeRollup.outcome}
+            when={formatRelativeTime(activeRollup.startedAt)}
             duration={
-              rollup.durationMs !== null ? `Backend: ${formatDuration(rollup.durationMs)}` : null
+              activeRollup.durationMs !== null
+                ? `Backend: ${formatDuration(activeRollup.durationMs)}`
+                : null
             }
-            listCost={formatEffectiveCost(rollup.costUsd)}
+            listCost={formatEffectiveCost(activeRollup.costUsd)}
             effectiveCost={formatEffectiveCost(
-              rollup.effectiveCostUsd,
-              rollup.pricingEstimate,
-              rollup.billingMode,
+              activeRollup.effectiveCostUsd,
+              activeRollup.pricingEstimate,
+              activeRollup.billingMode,
             )}
             billing={
-              rollup.billingMode
-                ? rollup.billingMode === "api"
+              activeRollup.billingMode
+                ? activeRollup.billingMode === "api"
                   ? "API billed"
                   : "subscription billed"
                 : null
             }
-            estimated={Boolean(rollup.pricingEstimate)}
+            estimated={Boolean(activeRollup.pricingEstimate)}
             usage={totalUsage}
-            failureReason={rollup.failureReason}
+            failureReason={activeRollup.failureReason}
           />
         )}
         {reportRun && onReport && (
@@ -261,7 +278,7 @@ export function RunDetail({
               name={reportButtonName(
                 title,
                 outcome!,
-                startedAtLabel(rollup?.startedAt ?? root?.startedAt),
+                startedAtLabel(activeRollup?.startedAt ?? root?.startedAt),
               )}
               onClick={() => onReport({ runId, run: reportRun, record, from: "detail" })}
             />
@@ -273,14 +290,17 @@ export function RunDetail({
         <p role="status" className="bk-sr-only">
           {announced ? "Run failed. Send bug report is available." : ""}
         </p>
-        {pruned && (
+        {activePruned && (
           <div className="rounded-lg border border-border-subtle bg-surface p-3 text-xs text-muted-foreground">
             Trace pruned · this run's rollup is kept.
             <div className="group/copy relative mt-2">
               <pre className="overflow-x-auto pr-9 text-[11px]">
-                {JSON.stringify(pruned, null, 2)}
+                {JSON.stringify(activePruned, null, 2)}
               </pre>
-              <CopyButton label="Copy rollup" getText={() => JSON.stringify(pruned, null, 2)} />
+              <CopyButton
+                label="Copy rollup"
+                getText={() => JSON.stringify(activePruned, null, 2)}
+              />
             </div>
           </div>
         )}
@@ -294,8 +314,8 @@ export function RunDetail({
             }}
           />
         )}
-        {!pruned && !missing && activitySupported && (
-          <RunLanes spans={streamed} liveRun={Boolean(root || rollup) && outcome === null} />
+        {!activePruned && !activeMissing && activitySupported && (
+          <RunLanes spans={streamed} liveRun={Boolean(root || activeRollup) && outcome === null} />
         )}
         <div
           ref={list}
@@ -314,7 +334,7 @@ export function RunDetail({
             />
           ))}
         </div>
-        {!pruned && !missing && streamed.length === 0 && (
+        {!activePruned && !activeMissing && streamed.length === 0 && (
           <p className="text-xs text-muted-foreground">No spans recorded for this run.</p>
         )}
         {/* The escape hatch: whatever the rendered tree has no opinion about
@@ -325,7 +345,7 @@ export function RunDetail({
             <Disclosure
               icon="steps"
               label={`Raw trace · ${streamed.length} ${streamed.length === 1 ? "span" : "spans"}`}
-              open={rawOpen}
+              open={activeRawOpen}
               onOpenChange={setRawOpen}
             >
               <div className="group/copy relative">

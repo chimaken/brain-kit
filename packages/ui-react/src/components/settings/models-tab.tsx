@@ -26,9 +26,17 @@ export function ModelsTab({ active }: { active: boolean }) {
   const api = root.api;
   const lifetime = useRef(0);
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(active);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState({ active, root, api });
+  if (scope.active !== active || scope.root !== root || scope.api !== api) {
+    setScope({ active, root, api });
+    setCatalog(null);
+    setLoading(active);
+    setRefreshing(false);
+    setError(null);
+  }
   const loadProviders = useProviderStore((s) => s.loadProviders);
   const commitGate = useRef(createRequestGate());
   /** Serializes full-record PUTs — see commitCatalog. */
@@ -38,10 +46,6 @@ export function ModelsTab({ active }: { active: boolean }) {
     const generation = ++lifetime.current;
     const latest = commitGate.current.begin();
     const current = () => generation === lifetime.current && latest();
-    setCatalog(null);
-    setLoading(active);
-    setRefreshing(false);
-    setError(null);
     if (active) {
       // Returning to a root waits for its accepted writes before reading.
       void (commitQueues.current.get(root) ?? Promise.resolve())

@@ -99,7 +99,6 @@ function useFocusDecision(): [boolean, RefObject<HTMLDivElement | null>] {
     if (typeof document === "undefined") return true;
     const active = document.activeElement;
     if (!active || active === document.body) return true;
-    if (box.current?.contains(active)) return true;
     const editable = active.matches(
       "input, textarea, [contenteditable=''], [contenteditable='true']",
     );

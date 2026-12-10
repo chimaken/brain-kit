@@ -62,7 +62,7 @@ interface ModelsListResponse {
 }
 
 /** Alias id → whether the API resolves it. Persisted so we ask once per alias. */
-export type AliasChecks = Record<string, boolean>;
+type AliasChecks = Record<string, boolean>;
 
 interface ModelCacheFile {
   version: number;
@@ -83,7 +83,7 @@ export class ModelDiscoveryAuthError extends Error {
   }
 }
 
-export interface DiscoverOptions {
+interface DiscoverOptions {
   /** Previously confirmed alias resolutions, to skip re-validating known ids. */
   aliasChecks?: AliasChecks;
   /** @internal Test seam — inject fetch. */
@@ -91,9 +91,9 @@ export interface DiscoverOptions {
 }
 
 /** The credential discovery authenticated with. */
-export type DiscoveryCredential = "oauth" | "api_key";
+type DiscoveryCredential = "oauth" | "api_key";
 
-export interface DiscoverResult {
+interface DiscoverResult {
   models: InferenceProfileInput[];
   aliasChecks: AliasChecks;
   /** The credential the roster was fetched with; null when there was none. */

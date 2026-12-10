@@ -96,7 +96,7 @@ export function mediaReferenceLimits(value: string | undefined): MediaReferenceL
 }
 
 /** The declared reference forms. The first five a Move rewrites; the last two it refuses on. */
-export type MediaReferenceKind =
+type MediaReferenceKind =
   | "link"
   | "image"
   | "definition"
@@ -130,7 +130,7 @@ export interface MediaReference {
   rewritable: boolean;
 }
 
-export type MediaReferenceRefusal =
+type MediaReferenceRefusal =
   | {
       code: "inventory-too-large";
       limit: keyof MediaReferenceLimits;
@@ -171,7 +171,7 @@ class Refused extends Error {
 }
 
 /** Every note the scan reads, in path order. Hidden directories and symlinked directories are not walked. */
-export function referenceNotes(root: string): string[] {
+function referenceNotes(root: string): string[] {
   const notes: string[] = [];
   for (const path of discoveryFiles(
     root,

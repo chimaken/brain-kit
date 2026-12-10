@@ -1,4 +1,5 @@
 import { expect, test, spyOn } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   existsSync,
   linkSync,
@@ -399,9 +400,11 @@ time.sleep(300)`;
         worker!.once("exit", (code, signal) => done([code, signal]));
         worker!.once("error", reject);
       });
-      const readyDeadline = Date.now() + 10_000;
-      while (!output.endsWith("\nOdysseus worker ready\n") && Date.now() < readyDeadline)
-        await Bun.sleep(10);
+      await until(
+        () => output.endsWith("\nOdysseus worker ready\n"),
+        "Odysseus worker ready output",
+        10_000,
+      );
       expect(output, "WRAPPER_ARGV_AND_STDERR_DRAIN").toBe(
         `${python}\n-c\n${program}\nOdysseus worker ready\n`,
       );
@@ -420,7 +423,6 @@ time.sleep(300)`;
       else expect(worker.kill("SIGKILL")).toBe(true);
       expect(await exited).toEqual([null, "SIGKILL"]);
       await spawner.finish();
-      const goneDeadline = Date.now() + 10_000;
       // A zombie cannot execute; init may reap it after the namespace exits.
       const running = () => {
         try {
@@ -429,7 +431,7 @@ time.sleep(300)`;
           return false;
         }
       };
-      while (running() && Date.now() < goneDeadline) await Bun.sleep(10);
+      await until(() => !running(), "DETACHED_DESCENDANT_CANNOT_SURVIVE_WORKER", 10_000);
       expect(running(), "DETACHED_DESCENDANT_CANNOT_SURVIVE_WORKER").toBe(false);
       expect(worker.killed).toBe(true);
       expect(ledger.live).toBe(0);

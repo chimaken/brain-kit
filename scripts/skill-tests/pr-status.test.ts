@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Gh } from "../issue-queue";
-import { failingLines, main, summarizeChecks } from "../pr-status";
-import { RECEIPT_START } from "../check-receipt";
-import { reviewComment, REVIEW_START } from "../review-receipt";
+import type { Gh } from "../github/issue-queue";
+import { failingLines, main, summarizeChecks } from "../github/pr-status";
+import { RECEIPT_START } from "../checks/check-receipt";
+import { reviewComment, REVIEW_START } from "../merge/review-receipt";
 import { EXPECTED_FAILURE_PREFIX } from "../expected-failure-log";
 
 const REPO = "schlessera/brain-kit";

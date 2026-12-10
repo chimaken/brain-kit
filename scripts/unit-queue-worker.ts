@@ -267,7 +267,7 @@ async function pullNextChunk(
  * parent queue until empty, adopt the single build across chunks, and merge
  * chunk JUnit/timings into `tmp/unit-report.xml` and `tmp/unit-timings.json`.
  */
-export async function runUnitQueueWorker(
+async function runUnitQueueWorker(
   workerRoot: string,
   container: string,
   workerIndex: number,

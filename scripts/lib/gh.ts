@@ -3,7 +3,7 @@
  * default repository and its override are spelled (#4731).
  */
 
-export interface GhResult {
+interface GhResult {
   code: number;
   stdout: string;
   stderr: string;

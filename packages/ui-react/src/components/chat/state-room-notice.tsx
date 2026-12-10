@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Callout } from "@schlessera/brain-ui-kit";
 import { stateRoomCopy, stateRoomWarning } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
@@ -37,9 +37,15 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
   const localCapture = useVoiceStore((s) => s.local);
   const { status } = useWorkerHostStatus();
   const [now, setNow] = useState(Date.now);
-  const [announcement, setAnnouncement] = useState("");
-  const announcedObservation = useRef<typeof observation>(undefined);
+  const announcedAllowance = useChatStore((s) =>
+    sessionId ? s.stateRoomAnnouncements[sessionId] : undefined,
+  );
   const observation = room?.observation;
+  const [announcedFor, setAnnouncedFor] = useState<{
+    sessionId: string;
+    observation: NonNullable<typeof observation>;
+    text: string;
+  } | null>(null);
   const reportedAllowance = backendId ? backends[backendId]?.stateRoomAllowance : undefined;
   // A newer host configuration invalidates an old ratio. An older roster
   // cannot invalidate a newer actual admission observation.
@@ -66,6 +72,40 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
   );
   const voiceActive = voiceMode !== "idle" || localCapture !== "idle";
 
+  const shouldAnnounce = Boolean(
+    visible &&
+    sessionId &&
+    observation &&
+    !voiceActive &&
+    !room?.historical &&
+    announcedAllowance !== observation.allowanceBytes,
+  );
+  if (
+    shouldAnnounce &&
+    sessionId &&
+    observation &&
+    (announcedFor?.sessionId !== sessionId || announcedFor.observation !== observation)
+  ) {
+    setAnnouncedFor({ sessionId, observation, text: stateRoomCopy(observation) });
+  } else if (
+    announcedFor !== null &&
+    (!visible ||
+      voiceActive ||
+      room?.historical ||
+      announcedFor.sessionId !== sessionId ||
+      announcedFor.observation !== observation)
+  ) {
+    setAnnouncedFor(null);
+  }
+  const announcement =
+    visible &&
+    !voiceActive &&
+    !room?.historical &&
+    announcedFor?.sessionId === sessionId &&
+    announcedFor.observation === observation
+      ? announcedFor.text
+      : "";
+
   useEffect(() => {
     if (sessionId && observation && changedAllowance)
       root.stores.chat.getState().invalidateStateRoom(sessionId, observation.observedAt);
@@ -75,25 +115,13 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!visible || !sessionId || !observation) {
-      setAnnouncement("");
-      return;
-    }
+    if (!visible || !sessionId || !observation) return;
     const alreadyAnnounced =
       root.stores.chat.getState().stateRoomAnnouncements[sessionId] === observation.allowanceBytes;
-    if (voiceActive || room?.historical) {
-      if (!alreadyAnnounced)
-        root.stores.chat.getState().markStateRoomAnnounced(sessionId, observation.allowanceBytes);
-      announcedObservation.current = observation;
-      setAnnouncement("");
-      return;
-    }
     if (!alreadyAnnounced) {
-      setAnnouncement(stateRoomCopy(observation));
-      announcedObservation.current = observation;
       root.stores.chat.getState().markStateRoomAnnounced(sessionId, observation.allowanceBytes);
-    } else if (announcedObservation.current !== observation) setAnnouncement("");
-  }, [visible, voiceActive, sessionId, observation, room?.historical, root]);
+    }
+  }, [visible, sessionId, observation, root]);
 
   if (!visible || !observation || !sessionId) return null;
   const blockedProfile =

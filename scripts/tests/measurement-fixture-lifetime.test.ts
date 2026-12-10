@@ -10,7 +10,7 @@ test("the measurement owner keeps a nonempty fixture until normal exit then remo
       "-e",
       `
 import { readdirSync } from "node:fs";
-import { optionsFor } from "./scripts/measure-show-block.ts";
+import { optionsFor } from "./scripts/measure/measure-show-block.ts";
 const brain = optionsFor("flat", new AbortController(), true, []).cwd;
 console.log("FIXTURE_LIFETIME " + JSON.stringify({ brain, files: readdirSync(brain) }));
 `,
@@ -29,6 +29,7 @@ console.log("FIXTURE_LIFETIME " + JSON.stringify({ brain, files: readdirSync(bra
     brain: string;
     files: string[];
   };
+  // tmp-path: checks a fixture brain's path against its mkdtemp prefix
   expect(brain).toStartWith(resolve(tmpdir(), "show-block-brain-"));
   try {
     expect(files.length).toBeGreaterThan(0);

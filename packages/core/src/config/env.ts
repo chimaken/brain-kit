@@ -1,6 +1,6 @@
 /**
  * Environment chokepoint — the ONLY file in this package allowed to touch
- * `process.env` (enforced by `scripts/check-env-access.ts`).
+ * `process.env` (enforced by `scripts/checks/check-env-access.ts`).
  *
  * Two exports matter to the rest of the package:
  * - `resolveEnv()` reads every statically-named variable at CALL time and
@@ -237,7 +237,7 @@ export const DYNAMIC_ENV_READS: readonly DynamicEnvReadSpec[] = [
 ];
 
 /** Statically-named environment configuration, resolved at call time. */
-export interface CoreEnv {
+interface CoreEnv {
   /** BRAIN_ROOT, or undefined to fall back to cwd-based discovery. */
   brainRoot: string | undefined;
   /** Trusted external Git roots for metadata-only storage inventory, JSON encoded. */

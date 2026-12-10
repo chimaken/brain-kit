@@ -2,6 +2,7 @@ import { probeClaudeRuntime } from "../src/runtime-probe.js";
 import { retainNativeRouteInputs } from "../src/native-route-inputs.js";
 import { createClaudeSdkTurn } from "../src/sdk-options.js";
 import { installTestHome } from "../../../scripts/test-home.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.js";
 import { installIthacaModuleTool } from "./fixtures/brain-module-tool.js";
 /** Real sandbox/stdio proof; copied immutable fixture storage stands in for native acquisition only. */
 import { expect, test } from "bun:test";
@@ -84,8 +85,8 @@ function inventoryTiming(kind: string) {
 
 /** The probe's worker cleanup runs detached after its verdict; let it settle before the scratch tree goes. */
 async function bridgeCleanupSettled() {
-  for (let waited = 0; waited < 10_000 && processStateLedger().turnTempHeld > 0; waited += 10)
-    await Bun.sleep(10);
+  const deadline = Date.now() + watchdogMs(10_000);
+  while (processStateLedger().turnTempHeld > 0 && Date.now() < deadline) await Bun.sleep(10);
 }
 
 test("forwarded core reads use the immutable worker view and refuse provider-masked paths while the host copy remains readable", async () => {

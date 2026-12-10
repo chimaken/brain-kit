@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import * as fs from "node:fs";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
@@ -265,17 +266,18 @@ test("parent death preserves an attached live worker, then recovers after that w
   ).toThrow("busy");
   const worker = detached.at(-1)!;
   process.kill(worker.pid, "SIGKILL");
-  for (let i = 0; i < 100; i++) {
-    const stat = (() => {
+  await until(
+    () => {
       try {
-        return readFileSync(`/proc/${worker.pid}/stat`, "utf8");
+        const stat = readFileSync(`/proc/${worker.pid}/stat`, "utf8");
+        return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z ");
       } catch {
-        return "";
+        return true;
       }
-    })();
-    if (!stat || stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z ")) break;
-    await Bun.sleep(10);
-  }
+    },
+    "attached worker to exit after SIGKILL",
+    1_000,
+  );
   const next = reserve();
   expect(rows(next), "ATTACHED_WORKER_CRASH_RECOVERY").toHaveLength(1);
 });

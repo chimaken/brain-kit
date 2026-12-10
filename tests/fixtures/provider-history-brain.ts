@@ -1,13 +1,8 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { git } from "../../packages/core/tests/git-fixture.js";
 
-export function git(brain: string, ...args: string[]): void {
-  const result = Bun.spawnSync(["git", "-C", brain, ...args], { env: { PATH: process.env.PATH!, HOME: process.env.HOME!,
-    GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "Odysseus", GIT_COMMITTER_NAME: "Odysseus",
-    GIT_AUTHOR_EMAIL: "odysseus@example.com", GIT_COMMITTER_EMAIL: "odysseus@example.com",
-    GIT_AUTHOR_DATE: "2026-07-12T00:00:00Z", GIT_COMMITTER_DATE: "2026-07-12T00:00:00Z" } });
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-}
+export { git };
 export function fixtureBrain(scratch: string, scenario: string): string {
   const brain = join(scratch, scenario);
   cpSync(resolve("packages/core/fixtures/corpus"), brain, { recursive: true });

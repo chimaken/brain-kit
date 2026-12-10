@@ -138,11 +138,11 @@ describe("typecheck coverage", () => {
   });
 
   test("the expansion is TypeScript's: dropping a pattern uncovers exactly its files", () => {
-    const path = "tsconfig.check.experiments.json",
+    const path = "tsconfig/experiments.json",
       config = readProject(path);
     const without = {
       ...config,
-      include: config.include!.filter((pattern) => pattern !== "evals/**/*.ts"),
+      include: config.include!.filter((pattern) => pattern !== "../evals/**/*.ts"),
     };
     const { uncovered } = coverage(
       trackedSources(),

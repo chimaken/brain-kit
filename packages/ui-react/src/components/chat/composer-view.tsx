@@ -172,7 +172,7 @@ export interface ComposerViewProps {
   onEffortSelect: (level: ThinkingLevel | null) => void;
 }
 
-export function ComposerView(p: ComposerViewProps) {
+export function ComposerView({ frameRef, providerMenuRef, ...p }: ComposerViewProps) {
   const pickerId = useId();
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).tagName !== "TEXTAREA") return;
@@ -204,7 +204,7 @@ export function ComposerView(p: ComposerViewProps) {
 
   /** After Remove: the next chip, then the previous one, then Attach (§8.4). */
   function removeAndRefocus(index: number, remove: () => void) {
-    const frame = p.frameRef.current;
+    const frame = frameRef.current;
     const hadFocus = !!frame?.querySelector("[data-file-chips]")?.contains(document.activeElement);
     remove();
     if (!hadFocus) return;
@@ -294,7 +294,7 @@ export function ComposerView(p: ComposerViewProps) {
 
   return (
     <div
-      ref={p.frameRef}
+      ref={frameRef}
       data-composer=""
       className="relative mx-auto max-w-3xl"
       onKeyDown={onKeyDown}
@@ -443,7 +443,7 @@ export function ComposerView(p: ComposerViewProps) {
       {p.provider?.menuOpen && (
         <ModelPicker
           id={pickerId}
-          containerRef={p.providerMenuRef}
+          containerRef={providerMenuRef}
           models={p.provider.options}
           selectedModelId={p.provider.selectedId}
           modelLocked={p.provider.locked}

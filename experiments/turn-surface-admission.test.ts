@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { SurfaceAdmission } from "../scripts/turn-surface-admission";
-import { captureSurface } from "../scripts/capture-turn-surface";
-import { protectedSurfacePrompt } from "../scripts/turn-surface-prompt-gate";
+import { SurfaceAdmission } from "../scripts/measure/turn-surface-admission";
+import { captureSurface } from "../scripts/measure/capture-turn-surface";
+import { protectedSurfacePrompt } from "../scripts/measure/turn-surface-prompt-gate";
 import type { Query } from "@anthropic-ai/claude-agent-sdk";
 const model = "claude-sonnet-5-5",
   cli = "2.1.283";

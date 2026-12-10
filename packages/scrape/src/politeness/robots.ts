@@ -66,9 +66,9 @@ function parse(robotsUrl: string, body: string): RobotsRules {
 export type RobotsFetcher = (robotsUrl: string) => Promise<{ status: number; body: string }>;
 
 /** Default cap on a robots.txt body: twice the 500 KiB RFC 9309 asks crawlers to parse. */
-export const DEFAULT_ROBOTS_MAX_BYTES = 1024 * 1024;
+const DEFAULT_ROBOTS_MAX_BYTES = 1024 * 1024;
 /** Default robots.txt redirect limit: the five hops RFC 9309 asks crawlers to follow. */
-export const DEFAULT_ROBOTS_MAX_REDIRECTS = 5;
+const DEFAULT_ROBOTS_MAX_REDIRECTS = 5;
 const ROBOTS_TIMEOUT_MS = 10_000;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 

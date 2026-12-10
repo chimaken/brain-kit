@@ -29,19 +29,22 @@ within a week, not hours.
    regardless of `NODE_ENV`, unless an explicit
    `BRAIN_UI_DANGEROUSLY_DISABLE_AUTH=1` says otherwise. The deployment
    around it (container, proxy, secrets) matters at least as much as the
-   app's own auth; `docs/hosting/` covers what a self-hoster sets up. From 0.33.1, every agent,
-   cron, and brain CLI subprocess that brain-kit itself spawns receives only
-   its audience allowlist; required agent credentials and git tokens remain,
-   while server-only values such as `COOKIE_SECRET`, the password hash,
-   Deepgram key, skills token, WebAuthn settings, and proxy-auth settings do
-   not. One pi-SDK residual remains: an extension's `pi.exec()` follows
-   `DefaultResourceLoader` → extension loader → `execCommand()` → `spawn()`,
-   and pi's package-manager helpers spawn the same way, with no supported
-   environment option in pi 0.84.4. Those in-SDK children therefore inherit
-   the full brain-ui server environment, including those server-only values.
-   S4a is closed for every spawn this repository owns and remains open for
-   pi's in-SDK spawns until U32 in 0.35.0 moves the pi runtime under the
-   `agent` uid.
+   app's own auth; `docs/hosting/` covers what a self-hoster sets up. Every
+   agent, cron, and brain CLI subprocess that brain-kit spawns receives only
+   its audience-filtered environment allowlist (`filterSubprocessEnv` in
+   `@schlessera/brain-ui-sdk/server`): required agent credentials and git
+   tokens remain, while server-only values such as `COOKIE_SECRET`, the
+   password hash, Deepgram key, skills token, WebAuthn settings, and
+   proxy-auth settings do not. The OSS-default pi backend
+   (`@schlessera/brain-backend-pi`, on `@earendil-works/pi-coding-agent`
+   1.8.0) disables pi's built-in tools (`noTools: "builtin"`), replaces them
+   with brain-repo-scoped tools gated by outer Agent tool hooks and host
+   permission RPC, and refuses externally configured extensions whose
+   provider-input paths are unqualified. For stronger host isolation, the
+   optional governed mode (`@schlessera/brain-host-runtime`) runs turns inside
+   a Linux worker sandbox (`bubblewrap` and namespaces) behind an egress
+   proxy, provider/inference relays, and a separately supervised native
+   storage service (`brain-native-store`).
 5. **Key handling.** Every API key lives in `.env` (gitignored) and is only
    read by the provider that declares it (`apiKeyEnv`). What each key can
    spend: an embeddings key (Gemini free tier covers a personal corpus) is

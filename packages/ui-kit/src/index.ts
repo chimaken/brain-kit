@@ -3,7 +3,7 @@
  *
  * Presentational React components only: props in, callbacks out. No stores, no
  * fetch, no ambient configuration, no browser globals (D13, enforced by
- * `scripts/check-kit-purity.ts`). Everything stateful lives in
+ * `scripts/checks/check-kit-purity.ts`). Everything stateful lives in
  * `@schlessera/brain-ui-react`, which consumes this package.
  *
  * The tokens ship as CSS, in two forms:

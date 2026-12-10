@@ -785,7 +785,7 @@ export function MediaFinding({
     } else if (receipt?.outcome === "partial")
       requestAnimationFrame(() => showFiles.current?.focus());
     else requestAnimationFrame(() => recoveryRef.current?.focus());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- handle each item.version outcome once using current row/texts/run without re-firing on local edits.
   }, [item.version]);
   // The banner is state set just above, so it mounts in a later commit than this card's
   // outcome: focus it after that commit, never on a frame that may come first (#3657).

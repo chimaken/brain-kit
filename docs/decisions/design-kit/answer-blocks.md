@@ -400,7 +400,7 @@ first with a 108-turn A/B. The pi backend had never had a number at all, and
 the two backends hand a tool to a model differently enough that the gap was
 worth measuring rather than assuming.
 
-**Method.** `scripts/measure-show-block-server.ts`, a companion to D43's
+**Method.** `scripts/measure/measure-show-block-server.ts`, a companion to D43's
 harness rather than a copy of it: that one drives the Agent SDK directly,
 which is what an A/B over the brief needs and what pi has no equivalent of,
 while this one boots a real ui-server on loopback and drives it with the

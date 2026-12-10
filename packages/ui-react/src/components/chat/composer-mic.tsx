@@ -40,7 +40,9 @@ export function ComposerMic(p: ComposerMicProps) {
   const holding = useRef(false);
   const swallow = useRef<(() => void) | null>(null);
   const latest = useRef(p);
-  latest.current = p;
+  useEffect(() => {
+    latest.current = p;
+  });
 
   function stopTimers() {
     if (timer.current !== null) clearTimeout(timer.current);

@@ -132,10 +132,10 @@ export function StorageBreakdown({
     if (target === "breadcrumb") crumb?.focus();
     else
       (
-        document.getElementById(rowId(target))?.querySelector<HTMLElement>("button") ?? crumb
+        document.getElementById(`${id}-row-${target}`)?.querySelector<HTMLElement>("button") ??
+        crumb
       )?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view.loading, view.tree, view.parent]);
+  }, [view.loading, view.tree, view.parent, id, frame]);
   function drill(nodeId: string) {
     pendingFocus.current = "breadcrumb";
     view.setParent(nodeId);
@@ -156,8 +156,11 @@ export function StorageBreakdown({
     else if (node?.entry) onInspect(node.entry);
   }
   // The cursor the shown page was fetched with: `view.cursor` moves first, while the next page loads.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const pageCursor = useMemo(() => view.cursor, [tree]);
+  const [shownPage, setShownPage] = useState({ tree, cursor: view.cursor });
+  if (shownPage.tree !== tree) {
+    setShownPage({ tree, cursor: view.cursor });
+  }
+  const pageCursor = shownPage.tree === tree ? shownPage.cursor : view.cursor;
   const legend = storageLegend(derived, {
     cursor: pageCursor,
     nextCursor: tree?.nextCursor ?? null,

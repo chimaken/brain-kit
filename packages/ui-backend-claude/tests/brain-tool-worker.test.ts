@@ -1,4 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -566,8 +568,7 @@ test("the forwarding worker's limit hits are reported with the runtime's", async
   try {
     expect(forward.limitReports(), "NO_REPORT_BEFORE_START").toEqual([]);
     forward.start();
-    for (let tries = 0; forward.limitReports().length === 0 && tries < 100; tries++)
-      await Bun.sleep(1);
+    await until(() => forward.limitReports().length > 0, "forwarder limit reports", 1_000);
     expect(forward.limitReports(), "FORWARDER_LIMIT_REPORT_COLLECTED").toEqual([
       { hits: [hit], fatal: false },
     ]);
@@ -760,12 +761,11 @@ for (const cause of ["deadline", "caller abort"] as const)
       const verdict = await Promise.race([probe, Bun.sleep(3_000).then(() => "STILL_WAITING")]);
       expect(verdict, `HUNG_INVENTORY_${cause}_IS_UNAVAILABLE`).toBe("unavailable");
       // Cleanup runs detached after the verdict; its exit wait is shortened here.
-      for (
-        let waited = 0;
-        waited < 2_000 && !(child.stdout.destroyed && child.stderr.destroyed);
-        waited += 10
-      )
-        await Bun.sleep(10);
+      await until(
+        () => child.stdout.destroyed && child.stderr.destroyed,
+        "HUNG_INVENTORY_PIPES_DISPOSED",
+        2_000,
+      );
       expect(
         [child.stdout.destroyed, child.stderr.destroyed],
         "HUNG_INVENTORY_PIPES_DISPOSED",
@@ -822,8 +822,7 @@ test("a missed inventory deadline signals its worker once, asynchronously, never
     );
     expect(verdict).toBe("unavailable");
     // Let the detached cleanup run its stop, which must not signal again.
-    for (let waited = 0; waited < 2_000 && !child.stdout.destroyed; waited += 10)
-      await Bun.sleep(10);
+    await until(() => child.stdout.destroyed, "detached cleanup to destroy stdout", 2_000);
     expect({ syncSignals, asyncSignals }, "BRIDGE_WORKER_SIGNALLED_ONCE_ASYNC").toEqual({
       syncSignals: 0,
       asyncSignals: 1,
@@ -907,8 +906,7 @@ test("a probe's allowance is free for the forwarder once its helper exits, while
     expect(await probeBrainBridgeInventory({ ...f.input, reservation }, f.signal)).toBe(
       "core-only",
     );
-    for (let waited = 0; waited < 2_000 && ledger.turnTempHeld > 0; waited += 10)
-      await Bun.sleep(10);
+    await until(() => ledger.turnTempHeld === 0, "PROBE_ALLOWANCE_FREE_AT_EXIT", 2_000);
     expect(ledger.turnTempHeld, "PROBE_ALLOWANCE_FREE_AT_EXIT").toBe(0);
     started = await startBrainToolWorker({ ...f.input, reservation })(f.signal);
     expect(started.worker, "FORWARDER_RESERVES_AFTER_THE_PROBE").toBe(forwarder.launched);
@@ -936,8 +934,8 @@ const delayStorage = (child: ReturnType<typeof worker>, gate: Promise<void>) => 
   };
 };
 const heldAfter = async (ledger: ReturnType<typeof internal.createStateLedger>, held: number) => {
-  for (let waited = 0; waited < 2_000 && ledger.turnTempHeld !== held; waited += 10)
-    await Bun.sleep(10);
+  const deadline = Date.now() + watchdogMs(2_000);
+  while (ledger.turnTempHeld !== held && Date.now() < deadline) await Bun.sleep(10);
   return ledger.turnTempHeld;
 };
 
@@ -1101,7 +1099,7 @@ test("a worker that exits after its deadline keeps its allowance until its faili
     child.stdout.end();
     child.stderr.end();
     // Two failed closes and a third still unconfirmed: the reservation stays held.
-    for (let waited = 0; waited < 2_000 && closes < 3; waited += 5) await Bun.sleep(5);
+    await until(() => closes >= 3, "three storage close attempts", 2_000);
     expect({ closes, held: ledger.turnTempHeld }, "FAILED_STORAGE_CLOSE_KEEPS_RESERVATION").toEqual(
       { closes: 3, held: f.input.turnTempLimits.allowanceBytes },
     );
@@ -1191,7 +1189,7 @@ test("closing the forwarder never waits for a launch that has not returned, and 
       lateCloses++;
     },
   });
-  for (let waited = 0; waited < 1_000 && lateCloses === 0; waited += 10) await Bun.sleep(10);
+  await until(() => lateCloses > 0, "LATE_LAUNCH_CLOSED_DETACHED", 1_000);
   expect(lateCloses, "LATE_LAUNCH_CLOSED_DETACHED").toBe(1);
 });
 

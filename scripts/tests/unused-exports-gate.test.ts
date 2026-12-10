@@ -1,6 +1,6 @@
 /** Temporary-tree fixtures prove the gate; lint scans the real tree. */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -12,7 +12,7 @@ import {
   isTestFile,
   type AllowlistEntry,
   type CheckOptions,
-} from "../check-unused-exports.ts";
+} from "../checks/check-unused-exports.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -53,8 +53,12 @@ const names = (report: ReturnType<typeof check>) =>
   report.findings.map((f) => `${f.file}:${f.line} ${f.name}`);
 
 describe("unused exports gate", () => {
-  test("scans exactly ui-server, ui-kit and ui-react", () => {
-    expect([...SCANNED_PACKAGES]).toEqual(["ui-server", "ui-kit", "ui-react"]);
+  test("scans every workspace package", () => {
+    const dirs = readdirSync(join(import.meta.dir, "../../packages"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    expect([...SCANNED_PACKAGES] as string[]).toEqual(dirs);
   });
 
   test("an export no other file imports fails with its file, line and name", () => {
@@ -197,7 +201,8 @@ describe("unused exports gate", () => {
 
   test("a package outside the scanned list is not reported", () => {
     expect(
-      tree({ "packages/core/src/probe.ts": "export function unusedProbe() {}\n" }).findings,
+      tree({ "packages/unscanned-fixture/src/probe.ts": "export function unusedProbe() {}\n" })
+        .findings,
     ).toEqual([]);
   });
 

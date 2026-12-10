@@ -1,0 +1,20 @@
+name: Stop and classify native host kernel traces
+description: >-
+  Stops the optional owned-loop trace and stops/classifies the btrfs dead-root
+  trace after native hosted runtime proof (#1967).
+runs:
+  using: composite
+  steps:
+    - name: Stop optional owned-loop kernel trace
+      continue-on-error: true
+      if: always()
+      shell: bash
+      run: sudo python3 -I -S scripts/native-proof/loop-trace.py stop
+    - name: Stop and classify btrfs dead-root kernel trace
+      if: always()
+      shell: bash
+      run: |
+        sudo bash scripts/native-proof/dead-root-trace.sh stop
+        if [ -f tmp/native-host-proof/dead-root-trace.txt ]; then
+          bun scripts/native-proof/dead-root-trace.ts tmp/native-host-proof/dead-root-trace.txt tmp/native-host-proof
+        fi

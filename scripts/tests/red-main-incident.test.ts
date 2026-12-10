@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { git } from "../../packages/core/tests/git-fixture";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { RedMainStore } from "../red-main-store";
+import { RedMainStore } from "../red-main/red-main-store";
 import {
   attachIncident,
   CLAIM_TERM_MS,
@@ -13,15 +14,15 @@ import {
   releaseFixClaim,
   renewFixClaim,
   type RedMainRecord,
-} from "../red-main";
+} from "../red-main/red-main";
 import {
   claimIncident,
   evidenceMarker,
   formatEvidence,
   postEvidence,
   type IncidentIO,
-} from "../red-main-incident";
-import type { Snapshot } from "../red-main-coordinator";
+} from "../red-main/red-main-incident";
+import type { Snapshot } from "../red-main/red-main-coordinator";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const FIXTURE = join(ROOT, "tests/fixtures/red-main-incident/record.json");
@@ -171,23 +172,6 @@ describe("claiming the incident", () => {
   test("two orchestrators claiming concurrently through the shared ref produce exactly one claim", async () => {
     const dir = mkdtempSync(join(tmpdir(), "odysseus-red-main-claim-"));
     scratch.push(dir);
-    const git = (cwd: string, ...args: string[]) => {
-      const p = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-        env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: "Odysseus",
-          GIT_AUTHOR_EMAIL: "odysseus@example.invalid",
-          GIT_COMMITTER_NAME: "Odysseus",
-          GIT_COMMITTER_EMAIL: "odysseus@example.invalid",
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_CONFIG_GLOBAL: "/dev/null",
-        },
-      });
-      expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-    };
     const remote = join(dir, "remote.git");
     git(dir, "init", "--bare", remote);
     for (const name of ["seed", "one", "two"]) {
@@ -203,8 +187,8 @@ describe("claiming the incident", () => {
     writeFileSync(
       script,
       `import { appendFileSync, existsSync, writeFileSync } from "node:fs";
-      import { RedMainStore } from ${JSON.stringify(join(ROOT, "scripts/red-main-store.ts"))};
-      import { claimIncident } from ${JSON.stringify(join(ROOT, "scripts/red-main-incident.ts"))};
+      import { RedMainStore } from ${JSON.stringify(join(ROOT, "scripts/red-main/red-main-store.ts"))};
+      import { claimIncident } from ${JSON.stringify(join(ROOT, "scripts/red-main/red-main-incident.ts"))};
       const [root, number, barrier, log] = process.argv.slice(2), store = new RedMainStore(root);
       let reads = 0;
       const io = { repository: "odysseus/brain-kit", login: "odysseus",
@@ -406,7 +390,7 @@ describe("evidence", () => {
       const p = Bun.spawnSync(
         [
           process.execPath,
-          "scripts/red-main-incident.ts",
+          "scripts/red-main/red-main-incident.ts",
           ...args,
           "--dry-run",
           "--record",

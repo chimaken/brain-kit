@@ -23,7 +23,6 @@ import {
 } from "@schlessera/brain-ui-sdk/internal";
 // Declared in the SDK, whose public types name them (#5256).
 import type { WorkerOutwardRule, WorkerSessionTaint } from "@schlessera/brain-ui-sdk/internal";
-export type { WorkerOutwardRule, WorkerSessionTaint } from "@schlessera/brain-ui-sdk/internal";
 
 export interface OutwardPlan {
   classification: OutwardClassification;
@@ -39,7 +38,7 @@ function remoteMatches(pattern: string, target: string): boolean {
   return new RegExp(`^${pattern.split("*").map(escape).join(".*")}$`, "i").test(target);
 }
 /** Resolve only in the configuration view this running worker actually received. */
-export function resolveOutwardGitRemote(
+function resolveOutwardGitRemote(
   action: VisibleOutwardAction,
   options: {
     configurationRoot?: string;

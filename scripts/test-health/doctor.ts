@@ -8,13 +8,13 @@
 import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 
-export interface Check {
+interface Check {
   name: string;
   ok: boolean;
   detail: string;
   blocking: boolean;
 }
-export interface Doctor {
+interface Doctor {
   ok: boolean;
   checks: Check[];
   capabilities: { github: boolean; browserRunner: boolean; mayLand: boolean };
@@ -107,7 +107,7 @@ export function doctor(
   );
   let mayLand = false;
   if (github) {
-    const status = probes.run(["bun", "scripts/integrate.ts", "main-status", "--json"]);
+    const status = probes.run(["bun", "scripts/merge/integrate.ts", "main-status", "--json"]);
     let red: boolean | null = null;
     try {
       red =

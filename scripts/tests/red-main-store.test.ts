@@ -3,8 +3,13 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { githubServerTime, RED_MAIN_REF, redMainFile, RedMainStore } from "../red-main-store";
-import { declareFix, emptyRedMain, openRed } from "../red-main";
+import {
+  githubServerTime,
+  RED_MAIN_REF,
+  redMainFile,
+  RedMainStore,
+} from "../red-main/red-main-store";
+import { declareFix, emptyRedMain, openRed } from "../red-main/red-main";
 import { git } from "../../packages/core/tests/git-fixture";
 
 const dirs: string[] = [];
@@ -74,8 +79,8 @@ test("a write from a stale snapshot loses to the write that moved the ref, and c
 test("two processes publishing from one snapshot through a real remote: exactly one wins", async () => {
   const { dir } = remoteFixture(["one", "two"]);
   const script = join(dir, "contender.ts"),
-    source = resolve(import.meta.dir, "../red-main-store.ts"),
-    record = resolve(import.meta.dir, "../red-main.ts");
+    source = resolve(import.meta.dir, "../red-main/red-main-store.ts"),
+    record = resolve(import.meta.dir, "../red-main/red-main.ts");
   writeFileSync(
     script,
     `import { existsSync, writeFileSync } from "node:fs";

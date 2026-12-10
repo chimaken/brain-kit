@@ -145,11 +145,6 @@ const manifest = {
   publicationHash: await sha256(resolve(website, "publication.mjs")),
   demoRecipeHash: await sha256(resolve(website, "src/demo/app.tsx")),
   fontLockHash: await sha256(resolve(root, "scripts/captures/font-lock.json")),
-  captureProvenanceHashes: await Promise.all(
-    ["provenance.json", "purposeful-provenance.json"].map((name) =>
-      sha256(resolve(website, ".impeccable/mocks/references", name)),
-    ),
-  ),
   files,
 };
 await Bun.write(

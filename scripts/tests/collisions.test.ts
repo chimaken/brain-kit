@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { collisions, parseArgs, type OpenPr } from "../collisions";
+import { collisions, parseArgs, type OpenPr } from "../github/collisions";
 
 const scratch: string[] = [];
 afterEach(() => {

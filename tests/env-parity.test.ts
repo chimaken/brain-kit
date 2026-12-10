@@ -2,7 +2,7 @@
  * G4 — the environment contract is documented, and the documentation is the
  * descriptor.
  *
- * `scripts/check-env-access.ts` guarantees a package reads the environment in
+ * `scripts/checks/check-env-access.ts` guarantees a package reads the environment in
  * exactly one file. That is worth little on its own: `ui-server` read 31
  * variables from 59 sites for a year while its README listed nine names and two
  * wildcards, and the only true list lived in a *different repo*'s
@@ -23,7 +23,7 @@ import {
   packagesWithEnv,
   renderBlock,
 } from "../scripts/env-docs.ts";
-import { scanPackages, scanSource } from "../scripts/check-env-access.ts";
+import { scanPackages, scanSource } from "../scripts/checks/check-env-access.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PACKAGES_DIR = join(ROOT, "packages");
@@ -119,7 +119,7 @@ describe("environment documentation", () => {
   });
 
   test("no published package reads import.meta.env, and the gate proves it", () => {
-    // Rule 4 (see scripts/check-env-access.ts): `process.env` has a chokepoint
+    // Rule 4 (see scripts/checks/check-env-access.ts): `process.env` has a chokepoint
     // it can be contained in; `import.meta.env` has none, because the value is
     // injected by whichever bundler the CONSUMER runs. Proven on a fixture,
     // then asserted over the real tree.

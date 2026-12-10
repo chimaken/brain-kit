@@ -26,7 +26,7 @@ export type ComputeCaller =
   | { kind: "mcp"; principal: string }
   | { kind: "hosted"; principal: string; session: string; turn: string };
 
-export type ComputeActiveState =
+type ComputeActiveState =
   | "admitted"
   | "allocating"
   | "staging"
@@ -35,9 +35,9 @@ export type ComputeActiveState =
   | "releasing"
   | "uncertain";
 export type ComputeTerminalState = "succeeded" | "failed" | "cancelled" | "expired" | "abandoned";
-export type ComputeJobState = ComputeActiveState | ComputeTerminalState;
+type ComputeJobState = ComputeActiveState | ComputeTerminalState;
 
-export const COMPUTE_TERMINAL_STATES: readonly ComputeTerminalState[] = [
+const COMPUTE_TERMINAL_STATES: readonly ComputeTerminalState[] = [
   "succeeded",
   "failed",
   "cancelled",
@@ -54,7 +54,7 @@ export function isTerminal(state: ComputeJobState): state is ComputeTerminalStat
  * cleanup never reads as success. `none`: nothing was ever allocated.
  * `unknown`: an allocation may exist that the host could not locate.
  */
-export type ComputeCleanupState =
+type ComputeCleanupState =
   | "none"
   | "pending"
   | "released"
@@ -63,7 +63,7 @@ export type ComputeCleanupState =
   | "unknown";
 
 /** Exit as reported, or `unknown` when the job ended without a known exit. */
-export type ComputeJobExitReason = ComputeExitReason | "unknown";
+type ComputeJobExitReason = ComputeExitReason | "unknown";
 
 export interface ComputeReceipt {
   at: number;
@@ -88,7 +88,7 @@ export interface ComputeReceipt {
   detail?: string;
 }
 
-export interface ComputeArtifactRecord {
+interface ComputeArtifactRecord {
   path: string;
   maxBytes: number;
   status: "pending" | "collected" | "missing" | "too_large" | "not_collected";
@@ -96,7 +96,7 @@ export interface ComputeArtifactRecord {
   sha256: string | null;
 }
 
-export interface ComputeOutputRecord {
+interface ComputeOutputRecord {
   bytes: number;
   sha256: string;
 }

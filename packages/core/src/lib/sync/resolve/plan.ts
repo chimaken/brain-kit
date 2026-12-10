@@ -36,7 +36,7 @@ import {
 } from "./markdown.js";
 
 /** A side larger than this is left for a human, like a binary file. */
-export const MAX_MERGE_BYTES = 100 * 1024;
+const MAX_MERGE_BYTES = 100 * 1024;
 
 export interface MergeInput {
   path: string;
@@ -63,7 +63,7 @@ export type MergeOutcome =
     }
   | { status: "unresolved"; reason: string };
 
-export interface MergePlan {
+interface MergePlan {
   /** The judgments the strategy wants, possibly none. */
   pairs: JudgmentPair[];
   render(decisions: ReadonlyMap<string, PairDecision>): MergeOutcome;
@@ -242,7 +242,7 @@ const sideName = (side: "ours" | "theirs") => (side === "ours" ? "our" : "their"
 const otherSide = (side: "ours" | "theirs") => (side === "ours" ? "their" : "our");
 
 /** The date a timeline entry leads with: `- 2026-05-01 …`, `### 2026-05-01`, `**2026-05-01**`. */
-export function entryDate(text: string): string | null {
+function entryDate(text: string): string | null {
   const match =
     /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?(?:#{1,6}[ \t]+)?[*_]{0,2}\[{0,2}(\d{4}-\d{2}-\d{2})(?!\d)/.exec(
       text,

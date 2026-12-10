@@ -145,6 +145,7 @@ describe("autonomous Claude envelope", () => {
       { billing: "api", env: { ANTHROPIC_API_KEY: "sk-odysseus-real" } },
       undefined,
       "restricted",
+      // tmp-path: names the private-index location a mask points at; nothing is created there
       { folders: ["me"], index: join(tmpdir(), "brain-private-index-odysseus") },
     );
     expect(
@@ -223,6 +224,7 @@ describe("autonomous Claude envelope", () => {
     const created = [...relayDirs()].filter((name) => !before.has(name));
     expect(created).toHaveLength(1);
     await sdkTurn.finishWorker();
+    // tmp-path: asserts production removed the mkdtemp relay directory it created under tmpdir()
     expect(existsSync(join(tmpdir(), created[0]!))).toBe(false);
   });
 });

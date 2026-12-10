@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type {
   ClientMessage,
   InboxActionItem,
@@ -243,10 +235,12 @@ export function DecisionCard({
 
   // A new version re-opens nothing half-answered: a confirmation shown for
   // the old version would otherwise commit against the new one.
-  useEffect(() => {
+  const [prevVersion, setPrevVersion] = useState(item.version);
+  if (prevVersion !== item.version) {
+    setPrevVersion(item.version);
     setMode("idle");
     setReason(null);
-  }, [item.version]);
+  }
 
   const commitView =
     item.type === "choose"
@@ -758,6 +752,31 @@ export function NoteCard({ item }: { item: InboxActionItem }) {
   );
 }
 
+function computeStableOrder(
+  frozen: string[],
+  open: string[],
+  keep: string[],
+  busy: boolean,
+  released: boolean,
+): string[] {
+  const visible = new Set([...open, ...keep]);
+  let order: string[];
+  if (busy && !released) {
+    order = frozen.filter((id) => visible.has(id));
+  } else {
+    order = [...open];
+    for (const [i, id] of frozen.entries()) {
+      if (keep.includes(id) && !order.includes(id)) order.splice(Math.min(i, order.length), 0, id);
+    }
+  }
+  for (const id of keep) if (!order.includes(id)) order.push(id);
+  return order;
+}
+
+function sameIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
 /**
  * Keep the order still while an answer is in flight: deltas update cards in
  * place, and new arrivals wait behind a "n new · show" row (design §3).
@@ -767,30 +786,19 @@ export function useStableOrder(
   keep: string[],
   busy: boolean,
 ): { order: string[]; fresh: number; show: () => void } {
-  const frozen = useRef<string[]>(open);
-  const [, force] = useState(0);
-  const release = useRef(false);
-  const visible = new Set([...open, ...keep]);
-  let order: string[];
-  if (busy && !release.current) {
-    order = frozen.current.filter((id) => visible.has(id));
-  } else {
-    release.current = false;
-    order = [...open];
-    for (const [i, id] of frozen.current.entries()) {
-      if (keep.includes(id) && !order.includes(id)) order.splice(Math.min(i, order.length), 0, id);
-    }
+  const [state, setState] = useState<{ frozen: string[]; released: boolean }>(() => ({
+    frozen: open,
+    released: false,
+  }));
+  const order = computeStableOrder(state.frozen, open, keep, busy, state.released);
+  if (!sameIds(state.frozen, order) || state.released) {
+    setState({ frozen: order, released: false });
   }
-  for (const id of keep) if (!order.includes(id)) order.push(id);
   const fresh = open.filter((id) => !order.includes(id)).length;
-  frozen.current = order;
   return {
     order,
     fresh,
-    show: () => {
-      release.current = true;
-      force((n) => n + 1);
-    },
+    show: () => setState((prev) => ({ ...prev, released: true })),
   };
 }
 

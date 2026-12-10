@@ -1,0 +1,13 @@
+name: Unpack workspace build and probe publishable packages
+description: >-
+  Unpacks the shared workspace build archive and runs the table-driven packed
+  consumer probe script (scripts/ci-pack.ts).
+runs:
+  using: composite
+  steps:
+    - name: Unpack the shared workspace build
+      shell: bash
+      run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar
+    - name: Pack, install and probe every publishable package
+      shell: bash
+      run: bun scripts/ci-pack.ts

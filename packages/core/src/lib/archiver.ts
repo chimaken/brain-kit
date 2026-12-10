@@ -17,7 +17,7 @@ export interface ArchiveResult {
   dryRun?: boolean;
 }
 
-export interface ArchiveOptions {
+interface ArchiveOptions {
   dryRun?: boolean;
   db?: Database;
   /**

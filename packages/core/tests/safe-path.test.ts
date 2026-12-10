@@ -140,6 +140,7 @@ describe("resolveWritable", () => {
   test("a path under the system temp directory but outside the brain is refused (#310)", () => {
     // Output there could not be opened from the UI; transient output goes to
     // the brain's scratch area instead.
+    // tmp-path: computes a target path for a containment check; nothing is created there
     const target = join(tmpdir(), "scratch", "x.html");
     expect(target).not.toStartWith(realpathSync(root));
     expect(resolveWritable(root, target)).toBeNull();

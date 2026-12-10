@@ -1,6 +1,6 @@
 # A change to the integration-contract index or a component is a contract change. Its PR is
 # titled `CONTRACT:` and labelled `contract`, and a PR that is titled or
-# labelled that way changes the doc. The rule is scripts/check-contract-pr.ts;
+# labelled that way changes the doc. The rule is scripts/checks/check-contract-pr.ts;
 # CONTRIBUTING.md says what it enforces.
 #
 # This is its own workflow rather than a job in ci.yml because the verdict
@@ -53,4 +53,4 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-        run: bun scripts/check-contract-pr.ts --declared-base "$HEAD_SHA"
+        run: bun scripts/checks/check-contract-pr.ts --declared-base "$HEAD_SHA"

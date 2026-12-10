@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { EXPECTED_FAILURE_PREFIX } from "../expected-failure-log";
-import { failingLines } from "../pr-status";
+import { failingLines } from "../github/pr-status";
 
 const ROOT = join(import.meta.dir, "../..");
 

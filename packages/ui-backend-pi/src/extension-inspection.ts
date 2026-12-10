@@ -10,7 +10,7 @@ import { BackendRequestError, type AgentBackend } from "@schlessera/brain-ui-sdk
  * `missing` marks a configured package that is not installed: the loader would
  * report it as a loading error, which managed collection treats the same way.
  */
-export interface PiExtensionFinding {
+interface PiExtensionFinding {
   /** Resolved file, or the configured package source when `missing`. */
   path: string;
   /** Pi's own resource metadata: `auto` for an extension directory, else the package source. */

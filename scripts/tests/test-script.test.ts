@@ -2,6 +2,7 @@
 // positional paths, so a root script that hardcoded `packages tests` ran the
 // whole suite whatever the caller narrowed it to.
 import { describe, expect, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import {
   cpSync,
   existsSync,
@@ -241,8 +242,7 @@ test("a signal sent to the wrapper stops the tests it started", async () => {
       stdout: "ignore",
       stderr: "ignore",
     });
-    const deadline = Date.now() + 10_000;
-    while (!existsSync(marker) && Date.now() < deadline) await Bun.sleep(20);
+    await until(() => existsSync(marker), "child marker file", 10_000);
     child = Number(readFileSync(marker, "utf8"));
     // Never signal 0 or a negative: those address whole process groups.
     expect(Number.isInteger(child) && child > 0).toBe(true);
@@ -257,8 +257,7 @@ test("a signal sent to the wrapper stops the tests it started", async () => {
     expect(alive(child)).toBe(true);
     wrapper.kill("SIGTERM");
     expect(await wrapper.exited).not.toBe(0);
-    const gone = Date.now() + 5_000;
-    while (alive(child) && Date.now() < gone) await Bun.sleep(20);
+    await until(() => !alive(child), "child process to exit after SIGTERM", 5_000);
     expect(alive(child)).toBe(false);
   } finally {
     wrapper?.kill("SIGKILL");

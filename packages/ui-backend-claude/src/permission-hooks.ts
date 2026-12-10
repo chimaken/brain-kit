@@ -467,7 +467,7 @@ export function createPermissionContext(
 // catch it" is false. Three is what has been measured, not a closed set —
 // an ordinal here would go stale the next time someone probes. Each is
 // measured against the runtime MEASURED_RUNTIME names (measured-runtime.ts),
-// with an EMPTY allowedTools, by scripts/measure-claude-runtime.ts; what is
+// with an EMPTY allowedTools, by scripts/measure/measure-claude-runtime.ts; what is
 // NOT a bypass is recorded too, because guessing at this once already put a
 // wrong mechanism here.
 //
@@ -1100,7 +1100,7 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
       // Applied by returning `updatedInput` with NO permissionDecision. A
       // PreToolUse hook's rewrite takes effect without one — measured for #124
       // and #145, and re-measured against MEASURED_RUNTIME by
-      // scripts/measure-claude-runtime.ts — so the edit gains no `allow`, and a tool the
+      // scripts/measure/measure-claude-runtime.ts — so the edit gains no `allow`, and a tool the
       // turn's allowlist left out still goes on to canUseTool, which is then
       // consulted with the edited input. Do not add a decision here: an
       // `allow` skips canUseTool and would re-admit such a tool.

@@ -12,8 +12,8 @@ import {
   HOSTING_AREA_LABELS,
   labelsFor,
   type LabelSpec,
-} from "../scripts/labels.ts";
-import { planActions } from "../scripts/sync-labels.ts";
+} from "../scripts/github/labels.ts";
+import { planActions } from "../scripts/github/sync-labels.ts";
 
 const ALL_REPOS = ["brain-kit", "brain-template", "brain-hosting-template"] as const;
 

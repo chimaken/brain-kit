@@ -18,7 +18,7 @@ import type { Taxonomy } from "../taxonomy.js";
 import type { DocumentType } from "../types.js";
 
 /** What a write operation needs from the running brain. */
-export interface WriteDeps {
+interface WriteDeps {
   db: Database;
   root: string;
   taxonomy: Taxonomy;
@@ -44,7 +44,7 @@ const reindex =
   (deps: Pick<WriteDeps, "root" | "taxonomy">) => (db: Database, paths?: readonly string[]) =>
     indexAll(db, { root: deps.root, taxonomy: deps.taxonomy, force: false, quiet: true, paths });
 
-export interface AddInput {
+interface AddInput {
   content: string;
   type?: string;
   title?: string;
@@ -65,7 +65,7 @@ export function addDocument(deps: WriteDeps, input: AddInput): Promise<IngestOut
   );
 }
 
-export interface UpdateInput {
+interface UpdateInput {
   path: string;
   summary?: string;
   status?: "active" | "archived" | "draft";
@@ -80,7 +80,7 @@ export interface UpdateInput {
   appendContent?: string;
 }
 
-export interface UpdateResult {
+interface UpdateResult {
   path: string;
   updated: string;
   /** The fields that changed, in input order, with `content` for an append. */

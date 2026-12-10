@@ -14,10 +14,14 @@ export function SvgSource({ content }: { content: FileContentResponse }) {
   const [source, setSource] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const request = new AbortController();
+  const [prevKey, setPrevKey] = useState({ root, content, attempt });
+  if (prevKey.root !== root || prevKey.content !== content || prevKey.attempt !== attempt) {
+    setPrevKey({ root, content, attempt });
     setSource(null);
     setFailed(false);
+  }
+  useEffect(() => {
+    const request = new AbortController();
     void (async () => {
       // What failed, as far as the request got: no answer until one came.
       let failure: LoadFailure = { kind: "unreachable" };

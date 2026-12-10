@@ -22,7 +22,7 @@ const MAX_IN_MEMORY_SESSIONS = 5;
 const BACKEND_ID = "pi";
 
 /** One resident session: its pi runtime, its per-session tool plumbing, liveness. */
-export interface SessionEntry {
+interface SessionEntry {
   /** One attempt, disposed at completion and never retained for resume/follow-up. */
   ephemeral?: boolean;
   session: PiSessionLike;

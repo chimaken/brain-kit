@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { TurnObservation } from "../scripts/turn-surface-observation";
-import { captureSurface } from "../scripts/capture-turn-surface";
-import { successfulSurfaceReceipt } from "../scripts/turn-surface-admission";
+import { TurnObservation } from "../scripts/measure/turn-surface-observation";
+import { captureSurface } from "../scripts/measure/capture-turn-surface";
+import { successfulSurfaceReceipt } from "../scripts/measure/turn-surface-admission";
 const model = "claude-sonnet-5-5";
 function assistant(id: string, content: unknown[]) {
   return {

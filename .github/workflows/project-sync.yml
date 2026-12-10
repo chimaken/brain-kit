@@ -59,9 +59,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
           REPO: ${{ github.repository }}
-        run: bun scripts/sync-project.ts --apply --catch-up "$REPO"
+        run: bun scripts/github/sync-project.ts --apply --catch-up "$REPO"
       - name: Sync the whole board
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
-        run: bun scripts/sync-project.ts --apply
+        run: bun scripts/github/sync-project.ts --apply

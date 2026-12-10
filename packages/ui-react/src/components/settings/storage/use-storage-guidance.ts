@@ -13,6 +13,8 @@ import { readStorageTimeline, type StorageTimeline } from "./storage-timeline.js
 interface EvidenceState {
   epoch: number;
   guidance: StorageGuidanceResponse | null;
+  /** The device clock when `guidance` arrived, so the pane's clock follows the evidence. */
+  guidanceReceivedAt: number | null;
   history: StorageHistoryResponse | null;
   /**
    * The device clock when `history` arrived (#5482), so its ages read against
@@ -39,6 +41,7 @@ interface EvidenceState {
 const empty = (epoch: number): EvidenceState => ({
   epoch,
   guidance: null,
+  guidanceReceivedAt: null,
   history: null,
   historyReceivedAt: null,
   timeline: null,
@@ -140,6 +143,7 @@ function createEvidence(root: BrainUiRoot) {
         )
           state.setState({
             guidance: guidance.value,
+            guidanceReceivedAt: Date.now(),
             inventory:
               status.status === "fulfilled" && status.value?.version === 1
                 ? latestInventory(status.value)

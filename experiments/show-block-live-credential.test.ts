@@ -1,6 +1,6 @@
 /**
  * The measurement harness's live-credential selection for the `show_block`
- * schema-forms A/B (`scripts/show-block-schema-forms.ts`). Split from
+ * schema-forms A/B (`scripts/measure/show-block-schema-forms.ts`). Split from
  * tests/show-block-schema-forms.test.ts (#1386), which keeps the shipped-schema
  * guarantees; this file covers only how the harness would authenticate a live
  * run, which nothing shipped does.
@@ -8,7 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { liveCredential, OAUTH_BETA } from "../scripts/show-block-schema-forms.ts";
+import { liveCredential, OAUTH_BETA } from "../scripts/measure/show-block-schema-forms.ts";
 
 describe("the live credential", () => {
   test("an API key wins, and goes out as x-api-key", () => {

@@ -70,7 +70,7 @@ export const registrySpecSchema = z
   })
   .strict();
 
-export type RegistrySpec = z.infer<typeof registrySpecSchema>;
+type RegistrySpec = z.infer<typeof registrySpecSchema>;
 
 /** One opted-in index, as `brain registry` and `brain audit` see it. */
 export interface RegistryIndex {

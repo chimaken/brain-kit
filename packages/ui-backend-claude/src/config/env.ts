@@ -1,6 +1,6 @@
 /**
  * Environment chokepoint — the ONLY file in this package allowed to touch
- * `process.env` (enforced by `scripts/check-env-access.ts`).
+ * `process.env` (enforced by `scripts/checks/check-env-access.ts`).
  *
  * `resolveEnv()` reads every statically-named variable at CALL time and
  * returns a plain config object; never capture the result at module scope —
@@ -211,7 +211,7 @@ export function envSnapshot(extraNames: readonly string[] = []): NodeJS.ProcessE
  * Resolve explicitly supplied environment at a compatibility edge. Host exec
  * configuration takes precedence, including an explicitly empty object.
  */
-export function resolveExecConfig(env: NodeJS.ProcessEnv): ExecWrapperConfig {
+function resolveExecConfig(env: NodeJS.ProcessEnv): ExecWrapperConfig {
   return {
     wrapper: validateExecWrapper(env[EXEC_WRAPPER_ENV]),
     killer: validateExecWrapper(env[EXEC_KILLER_ENV]),

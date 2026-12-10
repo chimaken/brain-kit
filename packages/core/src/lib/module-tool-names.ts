@@ -1,5 +1,5 @@
 /** Internal naming rules shared by manifest loading and module lint. */
-export const MODULE_TOOL_MODULE_NAME = /^[a-z][a-z0-9-]{0,30}$/;
+const MODULE_TOOL_MODULE_NAME = /^[a-z][a-z0-9-]{0,30}$/;
 export const MODULE_TOOL_LOCAL_NAME = /^[a-z][a-z0-9_]{0,31}$/;
 export const MODULE_TOOL_LOCAL_NAME_MESSAGE =
   "tool local name must match ^[a-z][a-z0-9_]{0,31}$ (max 32 chars)";

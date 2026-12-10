@@ -385,13 +385,10 @@ describe("eval:triage repetition and coverage gate", () => {
 describe("eval:triage exit code is documented where the script is", () => {
   const codes = ["0", "1", "2", "3"];
 
-  test("the package.json script entry says what each code means", () => {
-    const manifest = JSON.parse(
-      readFileSync(resolve(import.meta.dir, "../../packages/ui-server/package.json"), "utf8"),
-    ) as { scripts: Record<string, string> };
-    const note = manifest.scripts["// eval:triage"];
-    expect(note).toBeString();
-    for (const code of codes) expect(note).toContain(code);
+  test("the runner entrypoint header says what each code means", () => {
+    const header = readFileSync(RUN, "utf8").split("*/")[0] ?? "";
+    expect(header).toContain("The gate is the exit code");
+    for (const code of codes) expect(header).toMatch(new RegExp(`^\\s*\\*\\s+${code}\\s+`, "m"));
   });
 
   test("the harness README has an exit-code section covering every code", () => {

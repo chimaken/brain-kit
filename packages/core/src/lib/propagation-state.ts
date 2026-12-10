@@ -129,7 +129,7 @@ export function propagationContext(
   return { path, derivative, scope, sources, fingerprint, observationDay };
 }
 
-export interface PropagationStore {
+interface PropagationStore {
   text: string | null;
   receipts: PropagationReceipt[];
 }

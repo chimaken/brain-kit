@@ -14,7 +14,7 @@ import { codeRanges, inRanges } from "./markdown-code.js";
 import type { LoadedModule } from "./module-types.js";
 import { discoverSkills } from "./skills/discover.js";
 
-export interface InstructionsWeight {
+interface InstructionsWeight {
   /** Every counted file and skill description, in load order. */
   contributors: { name: string; tokens: number }[];
   /** Deliberately not counted: an import that resolves outside the brain. */

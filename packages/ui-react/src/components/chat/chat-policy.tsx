@@ -295,27 +295,58 @@ function useChatPolicyFacts() {
     (state.status !== "unavailable" || state.reason === "disconnected");
   // A refresh clears records and projection until its first page: keep the
   // last read for this scope, read-only, so rows and marks do not flicker.
-  const retained = useRef<{
+  type RetainedPolicy = {
     scope: string;
     entries: SafetyEvidence[];
     projection: SafetyHistoryProjection | null;
     complete: boolean;
-  }>({ scope: "", entries: [], projection: null, complete: false });
+  };
   const live = useMemo(() => [...safetyEvidence(state.records).values()], [state.records]);
-  if (retained.current.scope !== scope || !allowed)
-    retained.current = { scope, entries: [], projection: null, complete: false };
-  // Once a complete read is held, only another complete read replaces it: a
-  // refresh's first page can hold an input without the verdict that resolved
-  // it. Before then, each page is the best evidence there is.
-  if (allowed) {
-    if (state.status === "ready") {
-      retained.current.entries = live;
-      retained.current.complete = true;
-    } else if (!retained.current.complete && live.length) retained.current.entries = live;
-    if (state.projection) retained.current.projection = state.projection;
+  const computeRetained = (prev: RetainedPolicy): RetainedPolicy => {
+    if (!allowed) {
+      if (
+        prev.scope === scope &&
+        prev.entries.length === 0 &&
+        prev.projection === null &&
+        !prev.complete
+      ) {
+        return prev;
+      }
+      return { scope, entries: [], projection: null, complete: false };
+    }
+    const base: RetainedPolicy =
+      prev.scope !== scope ? { scope, entries: [], projection: null, complete: false } : prev;
+    // Once a complete read is held, only another complete read replaces it: a
+    // refresh's first page can hold an input without the verdict that resolved
+    // it. Before then, each page is the best evidence there is.
+    const nextEntries =
+      state.status === "ready" ? live : !base.complete && live.length ? live : base.entries;
+    const nextComplete = state.status === "ready" ? true : base.complete;
+    const nextProjection = state.projection ?? base.projection;
+    if (
+      base === prev &&
+      nextEntries === prev.entries &&
+      nextComplete === prev.complete &&
+      nextProjection === prev.projection
+    ) {
+      return prev;
+    }
+    return {
+      scope,
+      entries: nextEntries,
+      projection: nextProjection,
+      complete: nextComplete,
+    };
+  };
+  const [retained, setRetained] = useState<RetainedPolicy>(() =>
+    computeRetained({ scope: "", entries: [], projection: null, complete: false }),
+  );
+  const currentRetained = computeRetained(retained);
+  if (currentRetained !== retained) {
+    setRetained(currentRetained);
   }
-  const entries = allowed ? retained.current.entries : [];
-  const projection = allowed ? (state.projection ?? retained.current.projection) : null;
+  const entries = allowed ? currentRetained.entries : [];
+  const projection = allowed ? (state.projection ?? currentRetained.projection) : null;
   // Any delivery still open is recording, including one trusted at admission,
   // which the host leaves out of the unresolved count.
   // An open exposure in an ended epoch has no delivery left to wait for; its
@@ -386,7 +417,15 @@ export function ChatPolicyControl(p: ChatPolicyControlProps) {
   const [outcomes, setOutcomes] = useState<
     Readonly<Record<string, Readonly<Record<string, SafetyReviewProgress>>>>
   >({});
-  const outcomeMap = outcomes[scope] ?? EMPTY_OUTCOMES;
+  if (auth !== "active" && scope in outcomes) {
+    setOutcomes((current) => {
+      if (!(scope in current)) return current;
+      const next = { ...current };
+      delete next[scope];
+      return next;
+    });
+  }
+  const outcomeMap = auth === "active" ? (outcomes[scope] ?? EMPTY_OUTCOMES) : EMPTY_OUTCOMES;
   const reportForScope = useCallback(
     (targetScope: string, id: string, value: SafetyReviewProgress | null) =>
       setOutcomes((current) => {
@@ -417,7 +456,8 @@ export function ChatPolicyControl(p: ChatPolicyControlProps) {
   const showing = useRef(false);
   const { open, target } = p.controller;
   useEffect(() => {
-    if (open) profile?.refresh(); // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (open) profile?.refresh();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- refresh profile facts only when the policy panel opens, not on every profile object update.
   }, [open]);
   useEffect(() => {
     if (auth !== "active") p.controller.close();
@@ -960,9 +1000,13 @@ function useFutureRuleStatus(occurrenceId: string, applies: boolean) {
     owner = state.capabilities?.review === true && auth === "active";
   const sessionKey = JSON.stringify(session);
   const r = { id: occurrenceId };
+  const enabled =
+    applies && readable && owner && Boolean(state.capabilities?.originRules) && Boolean(session);
+  if (!enabled && savedRule !== null) {
+    setSavedRule(null);
+  }
   useEffect(() => {
-    if (!applies || !readable || !owner || !state.capabilities?.originRules || !session) {
-      setSavedRule(null);
+    if (!enabled || !session) {
       return;
     }
     const controller = new AbortController();
@@ -997,18 +1041,9 @@ function useFutureRuleStatus(occurrenceId: string, applies: boolean) {
       controller.abort();
       window.removeEventListener("focus", read);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    root,
-    r.id,
-    applies,
-    sessionKey,
-    readable,
-    owner,
-    state.capabilities?.originRules,
-    state.revision,
-  ]);
-  return savedRule;
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `session` is tracked structurally via `sessionKey` so identical identities do not restart the fetch.
+  }, [root, r.id, enabled, sessionKey, state.revision]);
+  return enabled ? savedRule : null;
 }
 
 /** One input to review, with Accept, the in-place confirmation and Show in chat. */
@@ -1084,18 +1119,21 @@ function ReviewRow({
       if (!busy) r.dispose();
     };
   }, [root, reportForScope, scope, occurrenceId]);
-  useEffect(() => {
-    if (state.status !== "ready" || !state.capabilities?.review || auth !== "active")
-      setConfirming(false);
-  }, [state.status, state.capabilities?.review, auth]);
+  if (
+    (state.status !== "ready" || !state.capabilities?.review || auth !== "active") &&
+    confirming
+  ) {
+    setConfirming(false);
+  }
+  if (auth !== "active") {
+    if (prepared !== null) setPrepared(null);
+    if (local !== null) setLocal(null);
+  }
   useEffect(() => {
     if (auth !== "active") {
       prepareToken.current = null;
-      setPrepared(null);
-      setProgress(null);
-      setConfirming(false);
     }
-  }, [auth, setProgress]);
+  }, [auth]);
   const r = entry.occurrence,
     session = state.identity && "sessionId" in state.identity ? state.identity : null;
   const readable = state.status === "ready" && !!session,

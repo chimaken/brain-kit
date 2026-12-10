@@ -14,7 +14,6 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "fs";
 
-import { resolveEnv } from "../config/env.js";
 import type { BrainContext } from "../lib/context.js";
 import { migrateVecSchema, openDatabase, storedVectorWidth } from "../lib/db.js";
 import type { IndexStats } from "../lib/indexer.js";
@@ -24,11 +23,6 @@ import type { CliContext } from "./types.js";
 
 /** Thrown for user/usage errors → exit code 1. Any other error → exit code 2. */
 export class UsageError extends Error {}
-
-/** True when ANSI color must be suppressed (honored by any colorized output). */
-export function noColor(): boolean {
-  return resolveEnv().noColor;
-}
 
 export type Flags = Record<string, string | boolean>;
 
@@ -283,11 +277,6 @@ export function openReadonlyDb(brain: BrainContext): Database {
     throw new UsageError("Database not found. Run `brain index` first.");
   }
   return openDatabase(brain.dbPath, { readonly: true });
-}
-
-/** Open (creating if needed) the brain database read-write. */
-export function openWritableDb(brain: BrainContext, dims = EMBEDDING_DIMENSIONS): Database {
-  return openDatabase(brain.dbPath, { embeddingDimensions: dims });
 }
 
 /**

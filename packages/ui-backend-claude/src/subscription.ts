@@ -38,7 +38,6 @@ export {
   type CliSettingsReport,
   NEUTRALISED_SETTINGS,
   settingsRefusal,
-  type SubscriptionVerdict,
   subscriptionVerdict,
 } from "@schlessera/brain-common/internal/claude-subscription";
 

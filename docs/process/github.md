@@ -7,7 +7,7 @@ board is for, and what an agent is expected to do before it writes a line of
 code.
 
 It is short on purpose. If a rule here needs a paragraph to justify it, the
-justification belongs in the thing it governs — `scripts/labels.ts` for the
+justification belongs in the thing it governs — `scripts/github/labels.ts` for the
 taxonomy, `.github/ISSUE_TEMPLATE/` for the shape of an issue.
 
 ## Where a thing belongs
@@ -79,7 +79,7 @@ through the same gate the tree is held to — the `github` skill
 ## Labels
 
 Four namespaces and a flat meta set. The full list with descriptions is
-`scripts/labels.ts`; `bun scripts/sync-labels.ts --repo <owner/name>` pushes it
+`scripts/github/labels.ts`; `bun scripts/github/sync-labels.ts --repo <owner/name>` pushes it
 (dry run by default).
 
 - **`type:`** — what kind of work. `feat` `fix` `refactor` `test` `docs` `chore`
@@ -192,7 +192,7 @@ to happen.
 | Size | XS/S/M/L — a rough estimate of one sitting versus several |
 | Start / Target | Two dates, for the roadmap view only. Intent, never a commitment — an item with neither does not appear there, which is the right default |
 
-Track assignments live in `scripts/sync-project.ts`: each epic names its
+Track assignments live in `scripts/github/sync-project.ts`: each epic names its
 roadmap theme, and its sub-issues inherit that theme using their own repository
 identity, including across the public repositories. Standalone issues can have
 a track without an epic. Keep the mapping current when adding an epic; editing
@@ -208,7 +208,7 @@ work standalone when no existing epic owns its full scope.
 blocked, and it can be picked up now. An agent picking work should filter
 `Status: Ready` and take the top item by priority.
 
-**Status is derived, not typed.** `bun scripts/sync-project.ts --apply`
+**Status is derived, not typed.** `bun scripts/github/sync-project.ts --apply`
 computes `Backlog`, `Ready` and `In review` from the labels and from whether an
 open PR says it closes the issue. `In progress` and `Done` are statements about
 a person or an agent rather than about labels, so the script reads them and
@@ -359,7 +359,7 @@ test-health-push epic landing only, so each batch stays one revertable commit.
 A PR that touches the core packages (`packages/ui-react/`,
 `packages/ui-kit/`, `packages/ui-server/`, `packages/core/`) is refused until it
 carries a recorded independent review that covers its head: one PR comment
-written by `bun scripts/review-receipt.ts post`, after a fresh agent context or
+written by `bun scripts/merge/review-receipt.ts post`, after a fresh agent context or
 a human has reviewed the PR given only the PR and its issue. Every finding in
 it has one disposition: fixed, filed or rejected with a reason. Refresh a
 reviewed branch by merging the base, not by rebasing, so that the record stays
@@ -454,7 +454,7 @@ non-interactive operation. These project rules apply alongside it:
 
 A maintainer may rule that an epic's increments are built on integration
 branches instead of a native stack, as for the Google Workspace epics
-([the decision](../decisions/google-workspace.md)). `scripts/integrate.ts`
+([the decision](../decisions/google-workspace.md)). `scripts/merge/integrate.ts`
 admits only `main`-based candidates, while CI's candidate proof and the review
 receipt accept any base, so the mechanics differ from a stack:
 

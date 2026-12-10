@@ -50,7 +50,7 @@ export type WorkerCgroupHost =
   | { available: true; workers: string; controllers: readonly Controller[] }
   | { available: false; reason: string };
 
-export interface WorkerCgroupEnvironment {
+interface WorkerCgroupEnvironment {
   /** Where the cgroup v2 hierarchy is mounted. */
   mount: string;
   /** This process's `/proc/self/cgroup`. */

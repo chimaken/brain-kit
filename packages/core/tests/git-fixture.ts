@@ -5,7 +5,7 @@
  * global configuration files ignored, so an ambient signing, hooks or
  * default-branch setting never reaches a fixture.
  *
- * This is the one Git runner for test files: `scripts/check-test-helpers.ts`
+ * This is the one Git runner for test files: `scripts/checks/check-test-helpers.ts`
  * refuses a local `function git(` or `const git =` anywhere else.
  */
 

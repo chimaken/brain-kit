@@ -26,7 +26,7 @@ import {
 import { detectCandidates, type Candidate, type CandidateKind } from "./detect.js";
 
 /** The classifier's model alias. Pinned here so a bump is one line. */
-export const CLASSIFIER_MODEL = "jev-latest";
+const CLASSIFIER_MODEL = "jev-latest";
 
 /** The request body, in the classifier's own shape. */
 export interface ClassificationRequest {
@@ -36,7 +36,7 @@ export interface ClassificationRequest {
 }
 
 /** A candidate with the part it came from, so an answer can be anchored. */
-export interface PlannedCandidate {
+interface PlannedCandidate {
   partIndex: number;
   candidate: Candidate;
 }

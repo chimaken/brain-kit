@@ -64,7 +64,7 @@ interface Root {
 }
 
 /** Where a candidate sits in its text part: character offsets, end exclusive. */
-export interface CandidateSpan {
+interface CandidateSpan {
   start: number;
   end: number;
 }
@@ -115,7 +115,7 @@ export type CandidateKind = Candidate["kind"];
 const parser = unified().use(remarkParse).use(remarkGfm);
 
 /** Parse one text part to mdast. Exposed for tests; the walk is `detectCandidates`. */
-export function parseMarkdown(text: string): Root {
+function parseMarkdown(text: string): Root {
   return parser.parse(text) as unknown as Root;
 }
 

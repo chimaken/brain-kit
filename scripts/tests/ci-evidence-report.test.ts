@@ -1,3 +1,4 @@
+import { git } from "../../packages/core/tests/git-fixture";
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import {
   hourRanges,
   type Cadence,
 } from "../ci-evidence-report";
-import { reportWorkflowProblems } from "../check-ci-workflows";
+import { reportWorkflowProblems } from "../checks/check-ci-workflows";
 import { archiveInputs, type ReportInputs } from "../ci-timings";
 import type { EpochSource } from "../ci-epochs";
 
@@ -301,11 +302,6 @@ const report = (cadence: Cadence, until: string, f: Fixture = {}) =>
     epochSource: history(f.prs ?? PRS, f.boundary),
   });
 
-function git(root: string, ...args: string[]) {
-  const p = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
-  return new TextDecoder().decode(p.stdout).trim();
-}
 /** Publishes the world through the archive writer to a bare remote, returning a clone that reads it. */
 async function archived(w: ReturnType<typeof world>) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-evidence-"));

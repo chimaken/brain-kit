@@ -14,7 +14,7 @@ import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
  * opinions the runtime holds before `canUseTool` (a safe-command classifier, a
  * built-in tool's own check, a project-settings PreToolUse hook returning
  * allow), all measured against the runtime `MEASURED_RUNTIME` names
- * (scripts/measure-claude-runtime.ts). What changes is the decision the
+ * (scripts/measure/measure-claude-runtime.ts). What changes is the decision the
  * `ask` forces, not the `ask`.
  *
  * Both request kinds are asserted separately, because they travel different

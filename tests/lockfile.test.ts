@@ -68,7 +68,7 @@ describe("bun.lock", () => {
   test("names the workspaces the release ships", () => {
     // A lockfile that parses but has lost a workspace resolves that package
     // from the registry at its last published version, which is exactly the
-    // stale-pin failure `scripts/check-publish-pins.ts` exists to catch — and
+    // stale-pin failure `scripts/checks/check-publish-pins.ts` exists to catch — and
     // it would catch it at release time rather than here.
     for (const workspace of ["packages/core", "packages/ui-server", "packages/ui-kit"]) {
       expect(raw).toContain(`"${workspace}"`);

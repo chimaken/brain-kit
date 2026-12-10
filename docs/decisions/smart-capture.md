@@ -11,7 +11,7 @@ uses the conservative, post-measurement standard that neither may regress for a 
 alone the candidate wins (84.2% against 65.6%), so the no-go is conservative,
 not a claim that the candidate is worse on every quality measure.
 
-The single [results file](../../evals/839-smart-capture/results-2026-10-11.json)
+The single [results file](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/839-smart-capture/results-2026-10-11.json)
 contains all observations, judgments and label verdicts. Measured on
 2026-10-11 from main `16f9a8de480c786ad6d1bb5f73da1e549646bfe9` plus this
 spike. This changes no shipped behavior.

@@ -22,7 +22,7 @@ import { join, relative } from "path";
 export const MODULE_STATE_DIR = ".brain-ui/modules";
 
 /** The `.gitignore` written into {@link MODULE_STATE_DIR}: everything below it, itself included. */
-export const MODULE_STATE_GITIGNORE = "# Module state (brain-kit): never committed.\n*\n";
+const MODULE_STATE_GITIGNORE = "# Module state (brain-kit): never committed.\n*\n";
 
 /** The module names the loader and the crontab accept, so a state path never needs escaping. */
 const MODULE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;

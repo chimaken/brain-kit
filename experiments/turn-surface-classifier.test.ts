@@ -9,7 +9,7 @@ import {
   shortlist,
   wideRoutingRequest,
   type RoutingCatalogue,
-} from "../scripts/turn-surface-classifier";
+} from "../scripts/measure/turn-surface-classifier";
 import { createJevClient } from "../packages/ui-server/src/classification/jev-client";
 import type { ClassificationAnswers } from "@schlessera/brain-ui-sdk/internal";
 

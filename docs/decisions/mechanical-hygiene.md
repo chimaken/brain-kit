@@ -13,7 +13,7 @@ No production behaviour changes in this PR.
 
 Measured on 2026-10-11 from main `898df4fb9daf44b24394f98595f1212a702ac229`
 with the standalone [harness](../../evals/842-mechanical-hygiene/run.ts).
-The [results JSON](../../evals/842-mechanical-hygiene/results-2026-10-11.json)
+The [results JSON](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/842-mechanical-hygiene/results-2026-10-11.json)
 contains every run's score, changed paths, output hash, model judgments and
 label-review verdicts. Raw stdout and disposable brains remain in external
 scratch, as required by the evaluation instructions.

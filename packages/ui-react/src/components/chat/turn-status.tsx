@@ -1,9 +1,26 @@
 import { StreamingAnswer } from "@schlessera/brain-ui-kit";
 import { describeRetry } from "@schlessera/brain-ui-sdk/internal/client";
-import { useEffect, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { useBrainUiRoot } from "../../root-context.js";
 import { useChatStore, type ChatMessage } from "../../stores/chat-store.js";
+
+function createTurnClock(active: boolean, key: string) {
+  let current = 0;
+  return {
+    key,
+    subscribe(listener: () => void): () => void {
+      if (!active) return () => {};
+      current = Date.now();
+      const timer = setInterval(() => {
+        current = Date.now();
+        listener();
+      }, 1000);
+      return () => clearInterval(timer);
+    },
+    getSnapshot: () => current,
+  };
+}
 
 /** Waiting status only. Rich groups and the composer's Stop keep their owners. */
 export function TurnStatus({
@@ -30,13 +47,11 @@ export function TurnStatus({
   });
   const startedAt = hostStart ?? (message.turnShell || restored ? undefined : message.timestamp);
   const measured = typeof startedAt === "number" && Number.isFinite(startedAt) && startedAt >= 0;
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    setNow(Date.now());
-    if (!measured) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [measured, startedAt, message.id]);
+  const clock = useMemo(
+    () => createTurnClock(measured, `${message.id}:${startedAt ?? ""}`),
+    [measured, startedAt, message.id],
+  );
+  const now = useSyncExternalStore(clock.subscribe, clock.getSnapshot, () => 0);
   const seconds = measured ? Math.max(0, Math.floor((now - startedAt) / 1000)) : undefined;
   const elapsed =
     seconds === undefined

@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import {
   existsSync,
   mkdirSync,
@@ -169,11 +170,13 @@ test("every repetition retains owned storage", async () => {
         launched.exited,
       ]);
       if (outcome === "cancel") {
-        const deadline = Date.now() + 10_000;
-        while (!existsSync(report) && Date.now() < deadline && child.exitCode === null)
-          await Bun.sleep(10);
+        await until(
+          () => existsSync(report) || launched.exitCode !== null,
+          "CANCELLATION_REACHED_TEST_BODY",
+          10_000,
+        );
         expect(existsSync(report), "CANCELLATION_REACHED_TEST_BODY").toBe(true);
-        child.kill("SIGTERM");
+        launched.kill("SIGTERM");
       }
       const [stdout, stderr, code] = await output;
       if (outcome === "success") expect(code, stdout + stderr).toBe(0);

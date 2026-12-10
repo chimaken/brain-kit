@@ -639,7 +639,9 @@ export function MapView(p: MapViewProps) {
   // with the answer does not loop on its own state.
   const clusterKey = JSON.stringify(clusters);
   const onClustersRef = useRef(p.onClusters);
-  onClustersRef.current = p.onClusters;
+  useLayoutEffect(() => {
+    onClustersRef.current = p.onClusters;
+  }, [p.onClusters]);
   useEffect(() => {
     onClustersRef.current?.(JSON.parse(clusterKey) as MapCluster[]);
   }, [clusterKey]);

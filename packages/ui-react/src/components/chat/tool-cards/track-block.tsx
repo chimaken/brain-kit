@@ -21,11 +21,35 @@ export function TrackBlockCard({
   const root = useBrainUiRoot();
   const [loaded, setLoaded] = useState<TrackDisplay>();
   const [error, setError] = useState("");
+  const [prevKey, setPrevKey] = useState({
+    root,
+    path: block.source.path,
+    title: block.title,
+    isStatic,
+    resolved,
+  });
+  if (
+    prevKey.root !== root ||
+    prevKey.path !== block.source.path ||
+    prevKey.title !== block.title ||
+    prevKey.isStatic !== isStatic ||
+    prevKey.resolved !== resolved
+  ) {
+    setPrevKey({
+      root,
+      path: block.source.path,
+      title: block.title,
+      isStatic,
+      resolved,
+    });
+    if (!isStatic && !resolved) {
+      setLoaded(undefined);
+      setError("");
+    }
+  }
   useEffect(() => {
     if (isStatic || resolved) return;
     const controller = new AbortController();
-    setLoaded(undefined);
-    setError("");
     // A card that is gone aborts its load: its answer then draws and reports nothing.
     void loadTrackDisplay(root, block.source.path, block.title, controller.signal)
       .then((value) => {

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import {
   mkdtempSync,
   openSync,
@@ -198,12 +199,12 @@ await Bun.stdin.text();`;
         return false;
       }
     };
-    const deadline = Date.now() + 5000;
-    while (
-      (existsSync(receipt.root) || alive(receipt.inputKeeper) || alive(receipt.outputKeeper)) &&
-      Date.now() < deadline
-    )
-      await Bun.sleep(5);
+    await until(
+      () =>
+        !existsSync(receipt.root) && !alive(receipt.inputKeeper) && !alive(receipt.outputKeeper),
+      "keepers and immutable root to clean up after server SIGKILL",
+      5_000,
+    );
     expect(existsSync(receipt.root), "NO_IMMUTABLE_BYTES_LEFT_AFTER_SERVER_SIGKILL").toBe(false);
     expect(alive(receipt.inputKeeper), "NO_INPUT_CLEANUP_KEEPER_LEFT").toBe(false);
     expect(alive(receipt.outputKeeper), "NO_WRITABLE_NAMESPACE_KEEPER_LEFT").toBe(false);

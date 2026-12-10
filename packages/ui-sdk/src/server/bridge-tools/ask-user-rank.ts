@@ -7,7 +7,7 @@ import {
 import type { AskUserRankResult, BackendBridge } from "../backend.js";
 
 /** Checks that JSON Schema cannot express without expanding the prompt. */
-export function askUserRankSpec(input: AskUserRankInput): AskUserRankSpec {
+function askUserRankSpec(input: AskUserRankInput): AskUserRankSpec {
   const spec = ASK_USER_RANK_INPUT_SCHEMA.parse(input);
   if (new Set(spec.items.map((item) => item.id)).size !== spec.items.length) {
     throw new Error("ask_user_rank: item ids must be unique.");
@@ -19,10 +19,7 @@ export function askUserRankSpec(input: AskUserRankInput): AskUserRankSpec {
 }
 
 /** Never forward a client-invented id or trust its claim of agreement. */
-export function askUserRankPayload(
-  spec: AskUserRankSpec,
-  result: AskUserRankResult,
-): AskUserRankPayload {
+function askUserRankPayload(spec: AskUserRankSpec, result: AskUserRankResult): AskUserRankPayload {
   const ids = spec.items.map((item) => item.id);
   const allowed = new Set(ids);
   if (

@@ -137,13 +137,13 @@ export function signTestP(lost: number, gained: number): number {
   return Math.min(1, 2 * Math.exp(top + Math.log(scaled)));
 }
 
-export interface Flips {
+interface Flips {
   lost: string[];
   gained: string[];
   unchanged: number;
 }
 
-export interface ModeComparison {
+interface ModeComparison {
   mode: string;
   /** Keyed by each k, as in `hit_at`. */
   hit_at: Record<string, Flips & { sign_test_p: number }>;
@@ -170,7 +170,7 @@ export interface BaselineReport {
   };
 }
 
-export interface CompareOptions {
+interface CompareOptions {
   maxNetLoss: number;
   mustPass: string[];
   allowSetChange: boolean;

@@ -12,7 +12,7 @@ of drifted ranges.
   (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`).
   The anchor is the code span before the path, joined by a comma.
 - **`bun run lint` checks every citation under `docs/` on every PR**
-  (`scripts/check-citations.ts`). A citation passes while its file exists and
+  (`scripts/checks/check-citations.ts`). A citation passes while its file exists and
   contains its anchor. A new `path:line` into a live tree file fails, and so
   does a line fragment in any link that is not a pinned permalink.
 - **Historical evidence is a GitHub permalink pinned to a full 40-character
@@ -42,7 +42,7 @@ of drifted ranges.
 
 ## How the tree moved
 
-`bun scripts/check-citations.ts --write` now converts every line citation
+`bun scripts/checks/check-citations.ts --write` now converts every line citation
 whose file still contains its anchor, keeping the path as the record wrote it.
 It converted 1,519 citations mechanically. By hand:
 

@@ -294,7 +294,7 @@ interface QualificationEvidence {
 
 /** Whether a completed, successful run's head SHA qualifies `head`: it is the head, or an ancestor
  * whose diff to the head is not a proof-system change. Returns why not. */
-export function qualifies(
+function qualifies(
   run: QualificationRun,
   repository: string,
   head: string,

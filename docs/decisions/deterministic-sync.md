@@ -158,7 +158,7 @@ of an adversarial review of the first cut, which found each of them missing.
 
 Jev (`jev-1.13.0`) on the two keyless eval sets in
 `packages/core/fixtures/sync-judge/`, three repeats each, scored at the
-thresholds above with `bun scripts/measure-sync-judge.ts --set all --repeat 3
+thresholds above with `bun scripts/measure/measure-sync-judge.ts --set all --repeat 3
 --min-precision 0.9`:
 
 | Set | Items × repeats | Accuracy | Coverage at the line | Precision at the line | Order consistency | Repeat agreement | p50 / p95 |
@@ -172,7 +172,7 @@ cleared its line was harmful, meaning none dropped a passage that should have
 been kept.
 
 The judge's cost inside a whole sync is timed separately:
-`bun scripts/measure-sync-run.ts --repeat 20` runs the real `brain sync run`,
+`bun scripts/measure/measure-sync-run.ts --repeat 20` runs the real `brain sync run`,
 keyless and with the judge off, over the four states it meets most (nothing to
 do, local edits only, two clones editing different files, two clones editing
 the same note) and prints each one's p50 and p95 wall time and per-step p50.
@@ -201,7 +201,7 @@ the same note) and prints each one's p50 and p95 wall time and per-step p50.
 
 A measurement on a real brain's merge history, rather than the fixture sets,
 that shows supersedes being kept as duplicates often enough to matter. Rerun
-`scripts/measure-sync-judge.ts` against those pairs, and change a threshold
+`scripts/measure/measure-sync-judge.ts` against those pairs, and change a threshold
 only when precision at the new line stays at 100% there. A newer Jev model is
 the same case: re-measure before moving a line.
 

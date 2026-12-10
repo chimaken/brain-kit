@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Button, Placeholder, ScreenHeader } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot } from "../../root-context.js";
 import type { BrainUiRoot } from "../../root.js";
@@ -46,9 +46,13 @@ export function AccountsTab({ active }: { active: boolean }) {
   const p = apify?.root === root ? apify.present : null;
   const drilled = !pane && drill?.root === root && drill.open;
   // A "Why" link opening Accounts on a phone lands in the Apify detail.
-  useEffect(() => {
-    if (active && !pane && pendingApifyFocus(root)) setDrill({ root, open: true });
-  }, [active, pane, root]);
+  const [focusCheck, setFocusCheck] = useState({ active, pane, root });
+  if (focusCheck.active !== active || focusCheck.pane !== pane || focusCheck.root !== root) {
+    setFocusCheck({ active, pane, root });
+    if (active && !pane && pendingApifyFocus(root)) {
+      setDrill({ root, open: true });
+    }
+  }
   useLayoutEffect(() => {
     if (!returning.current || drilled) return;
     returning.current = false;

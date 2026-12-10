@@ -17,6 +17,7 @@ import {
   materializeDiagramExportSource,
 } from "../diagram-export-source.mjs";
 import { prepareDiagramExportSource } from "../prepare-diagram-export-source.mjs";
+import { git as runGit } from "../../packages/core/tests/git-fixture";
 const repo = resolve(import.meta.dir, "../.."),
   roots: string[] = [];
 afterEach(() => {
@@ -46,40 +47,14 @@ function fixture() {
   }
   mkdirSync(join(root, "home"));
   mkdirSync(join(root, "template"));
-  const git = (...args: string[]) => {
-    const p = Bun.spawnSync(["git", ...args], {
-      cwd: root,
-      env: {
-        PATH: process.env.PATH!,
-        HOME: join(root, "home"),
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_TEMPLATE_DIR: join(root, "template"),
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (p.exitCode) throw Error(new TextDecoder().decode(p.stderr));
-  };
-  git("init", "-q");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.com",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "commit.gpgSign=false",
-    "commit",
-    "-qm",
-    "owned native source fixture",
-  );
+  const repoGit = (...args: string[]) => runGit(root, "-c", "core.hooksPath=/dev/null", ...args);
+  repoGit("init", "-q", `--template=${join(root, "template")}`);
+  repoGit("add", ".");
+  repoGit("commit", "-qm", "owned native source fixture");
   return {
     root,
     write,
-    git,
+    git: repoGit,
     view: () => {
       const state = mkdtempSync(join(tmpdir(), "odysseus-diagram-view-"));
       roots.push(state);

@@ -14,13 +14,13 @@ import type { TurnContext } from "./turn-context.js";
 import type { createSessionResources } from "./session-resources.js";
 
 /** An opened session, and what its loader loaded (`loadedPiExtensions`, #2874). */
-export interface OpenedNativeSession {
+interface OpenedNativeSession {
   session: PiSessionLike;
   turnContext: TurnContext;
   loadedExtensions: number;
 }
 
-export interface SessionRuntime {
+interface SessionRuntime {
   newSession(profileId: string | undefined, env: SessionEnv): Promise<OpenedNativeSession>;
   openSession(sessionId: string, env: SessionEnv): Promise<OpenedNativeSession>;
 }

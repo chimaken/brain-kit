@@ -44,7 +44,7 @@ arithmetic question and nobody had done the arithmetic.
   `count_tokens`.
 
 **The arithmetic, counted rather than estimated.**
-`bun scripts/measure-show-block.ts --tokens` takes the schemas from the real
+`bun scripts/measure/measure-show-block.ts --tokens` takes the schemas from the real
 server — `createBrainUiMcpServer` with every handler supplied, listed over an
 in-memory MCP client, which is the serialisation the CLI forwards — and prices
 them with `count_tokens` on `claude-sonnet-5` in the two shapes the API
@@ -83,7 +83,7 @@ surface is one eleven-variant union, 11,452 serialised characters of which
 11,319 are a flat `oneOf` with no `$defs` and no `$ref`. **That ratio is the
 number this decision was expected to turn on, and it is not what decided it.**
 
-**The measurement.** `scripts/measure-show-block.ts`, nine prompts, two arms,
+**The measurement.** `scripts/measure/measure-show-block.ts`, nine prompts, two arms,
 three repetitions, run once in each configuration: 108 live turns on
 `claude-sonnet-5` against a copy of `packages/core/fixtures/corpus/`, $11.43 of
 API spend, **every turn completed in both runs**. D43's counting rules carry
@@ -387,9 +387,9 @@ earn their place. The question is #157.
 **Reproducing it.**
 
 ```sh
-bun scripts/measure-show-block.ts --tokens
-bun scripts/measure-show-block.ts --reps 3 --concurrency 6 --out deferred.json --md deferred.md
-bun scripts/measure-show-block.ts --always-load --reps 3 --concurrency 6 --out loaded.json --md loaded.md
+bun scripts/measure/measure-show-block.ts --tokens
+bun scripts/measure/measure-show-block.ts --reps 3 --concurrency 6 --out deferred.json --md deferred.md
+bun scripts/measure/measure-show-block.ts --always-load --reps 3 --concurrency 6 --out loaded.json --md loaded.md
 ```
 
 Both need `ANTHROPIC_API_KEY` and the network; CI runs none of it. Note that
@@ -401,9 +401,9 @@ alone so D43's invocations keep reproducing D43's tables.
 the SDK. Its CLI half — the stamp reaches the model undeferred, and the server
 config carries no `alwaysLoad` so the in-process server never joins the
 startup wait set — is now the `d44-always-load-reaches-the-model` case of
-`scripts/measure-claude-runtime.ts`, keyless, against the runtime
+`scripts/measure/measure-claude-runtime.ts`, keyless, against the runtime
 `MEASURED_RUNTIME` names. The latency and rate halves still need a live
-model: `bun scripts/measure-show-block.ts --both-arms` runs both load modes in
+model: `bun scripts/measure/measure-show-block.ts --both-arms` runs both load modes in
 one invocation and records the Claude Code version of every turn.
 
 ## 2026-11-20 — Core reads and relayed discovery (#4306)

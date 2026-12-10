@@ -9,7 +9,7 @@
  * were measured against; each of them cites this constant by name rather than
  * repeating the numbers.
  *
- * `scripts/measure-claude-runtime.ts` re-measures every one of them. When the
+ * `scripts/measure/measure-claude-runtime.ts` re-measures every one of them. When the
  * SDK moves, `tests/measured-runtime.test.ts` fails until somebody runs it
  * and updates this constant in the same PR that carries its output
  * (docs/decisions/claude-code-runtime.md, "Re-checking a measured behaviour
@@ -20,6 +20,6 @@ export const MEASURED_RUNTIME = Object.freeze({
   claudeCode: "2.1.293",
   /** `@anthropic-ai/claude-agent-sdk`, which bundles that release. */
   agentSdk: "0.3.293",
-  /** When `scripts/measure-claude-runtime.ts` last passed against this pair. */
+  /** When `scripts/measure/measure-claude-runtime.ts` last passed against this pair. */
   measuredOn: "2026-10-08",
 });

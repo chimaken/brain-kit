@@ -73,6 +73,10 @@ export function ZoomViewer({
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
   const [ready, setReady] = useState(false);
+  const setContentNode = useCallback((node: HTMLDivElement | null) => {
+    contentRef.current = node;
+    if (node) setReady(true);
+  }, []);
 
   // Live gesture state lives in refs: pointer maths must not wait for a render.
   const pointers = useRef(new Map<number, Point>());
@@ -119,7 +123,6 @@ export function ZoomViewer({
     // Re-runs when the content itself changes, which happens while a message is
     // still streaming — so a user who has already panned keeps their view.
     if (!touched.current) fit();
-    setReady(true);
   }, [fit, refitKey]);
 
   /** Zoom about a stage-local anchor, so the point under the cursor/fingers stays put. */
@@ -356,7 +359,7 @@ export function ZoomViewer({
           }}
         >
           <div
-            ref={contentRef}
+            ref={setContentNode}
             className="absolute left-0 top-0 origin-top-left"
             style={{
               transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,

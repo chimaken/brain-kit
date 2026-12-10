@@ -43,6 +43,8 @@ debug-storybook.log
 /scripts/evals/opportunity-lifecycle/keyless-report.json
 /scripts/evals/opportunity-lifecycle/fresh-preparation-controls.json
 /packages/ui-server/evals/triage/experiment/results/*
+/evals/*/results-*.json
+!/evals/3434-extraction-classifier/results-*.json
 /docs/decisions/design-kit-schema-forms-*.json
 /scripts/site-model-spike/
 /scripts/policy-boundary-spike/

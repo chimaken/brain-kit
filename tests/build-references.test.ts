@@ -12,7 +12,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
-import { basename, dirname, join, resolve } from "path";
+import { basename, dirname, join, relative, resolve } from "path";
 import { listPublishablePackages } from "../scripts/publishable-packages";
 import { PARTITIONS } from "../scripts/typecheck";
 
@@ -185,10 +185,13 @@ describe("typecheck projects", () => {
   test.each(["tsconfig.check.json", ...PARTITIONS])(
     "%s references every package's check project",
     (path) => {
-      const config = readConfig(join(ROOT, path));
-      expect((config.references ?? []).map((ref) => ref.path).sort()).toEqual(
-        packages.map((pkg) => `packages/${pkg.dir}/tsconfig.check.json`).sort(),
-      );
+      const fullPath = join(ROOT, path);
+      const config = readConfig(fullPath);
+      expect(
+        (config.references ?? [])
+          .map((ref) => relative(ROOT, resolve(dirname(fullPath), ref.path)).replaceAll("\\", "/"))
+          .sort(),
+      ).toEqual(packages.map((pkg) => `packages/${pkg.dir}/tsconfig.check.json`).sort());
     },
   );
 });

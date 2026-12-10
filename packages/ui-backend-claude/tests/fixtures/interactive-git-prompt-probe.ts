@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
+import { git } from "../../../core/tests/git-fixture.js";
 
 const scratch = process.argv[2]!;
 process.env.HOME = join(scratch, "host-home");
@@ -32,19 +33,15 @@ try {
     mkdirSync(join(brainPath, ".claude"), { recursive: true }); mkdirSync(home);
     // The host flag must outrank a project that requests the changing context.
     writeFileSync(join(brainPath, ".claude/settings.json"), JSON.stringify({ includeGitInstructions: true }));
-    const git = (...args: string[]) => {
-      const child = Bun.spawnSync(["git", "-C", brainPath, ...args], { env: { PATH: process.env.PATH!, HOME: home } });
-      if (child.exitCode !== 0) throw new Error(child.stderr.toString());
-    };
-    git("init", "-b", "odysseus-cache-branch");
-    git("config", "user.name", "Odysseus"); git("config", "user.email", "odysseus@example.invalid");
+    git(brainPath, "init", "-b", "odysseus-cache-branch");
+    git(brainPath, "config", "user.name", "Odysseus"); git(brainPath, "config", "user.email", "odysseus@example.invalid");
     writeFileSync(join(brainPath, "voyage.md"), "Odysseus prepares the raft.");
-    git("add", "."); git("commit", "-m", "Odysseus cache first commit");
+    git(brainPath, "add", "."); git(brainPath, "commit", "-m", "Odysseus cache first commit");
     let sessionId: string | undefined;
     for (let index = 0; index < 2; index++) {
       if (index) {
         writeFileSync(join(brainPath, "voyage.md"), "Odysseus launches the raft.");
-        git("add", "."); git("commit", "-m", "Odysseus cache changed commit");
+        git(brainPath, "add", "."); git(brainPath, "commit", "-m", "Odysseus cache changed commit");
         writeFileSync(join(brainPath, "dirty-note.md"), "Penelope records the tide.");
       }
       const abortController = new AbortController();

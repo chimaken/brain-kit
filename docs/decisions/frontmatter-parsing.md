@@ -48,13 +48,13 @@ maintainer chose option B on #142 on 2026-09-28.
   Every package that parses frontmatter depends on it; tests and root scripts
   import it the same way or by path. Only this package and core, for the
   serializer below, depend on gray-matter.
-- **The gate:** `scripts/check-frontmatter-parse.ts`, run by `bun run lint`.
+- **The gate:** `scripts/checks/check-frontmatter-parse.ts`, run by `bun run lint`.
   It is AST-based and scans every package's `src`, `tests` and `scripts`, plus
   the root `scripts/` and `tests/`. It enforces two rules.
   - Rule 1: gray-matter may be loaded (`import`, `import type`, `export …
     from`, `import x = require()`, `require()`, `import()`, subpaths) only by
     the files in its `ALLOWED` list (`ALLOWED`,
-    `scripts/check-frontmatter-parse.ts`).
+    `scripts/checks/check-frontmatter-parse.ts`).
   - Rule 2: inside those files, the default binding may only be called with an
     object literal where gray-matter takes its options, or named in a type.
     Aliases, re-exports, `matter.read`, `matter.cache` and variable options
@@ -136,7 +136,7 @@ write:
 | ui-react `splitFrontmatter` | BOM; a closing fence at the end of the file | the parser's, except that an unclosed block is shown as body rather than swallowed, so the viewer never hides text |
 | ui-server policy review `split` | accepted a `...` closer | the parser's boundary for existing bytes; proposed bytes require strict standalone fences (#3666) |
 
-Rule 3 of the gate (`scanFences`, `scripts/check-frontmatter-parse.ts`)
+Rule 3 of the gate (`scanFences`, `scripts/checks/check-frontmatter-parse.ts`)
 refuses a hand-written detector in package source: a non-multiline regex
 anchored at a leading `---` (a BOM before it included), `startsWith("---…")`
 and `indexOf`/`lastIndexOf("\n---…")`. Files that emit or post-process a fence

@@ -3,6 +3,7 @@
 // the pure planner and a stand-in Vitest; scripts/tests/browser-determinism-container.test.ts
 // proves the seam once, with the real runner, browser and image.
 import { afterEach, describe, expect, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -752,9 +753,12 @@ const alive = (pid: number) => {
   }
 };
 async function gone(pid: number, withinMs: number): Promise<boolean> {
-  for (const deadline = Date.now() + withinMs; Date.now() < deadline; await Bun.sleep(20))
-    if (!alive(pid)) return true;
-  return !alive(pid);
+  try {
+    await until(() => !alive(pid), `pid ${pid} to exit`, withinMs);
+    return true;
+  } catch {
+    return !alive(pid);
+  }
 }
 
 describe("CPU burners inside the container", () => {

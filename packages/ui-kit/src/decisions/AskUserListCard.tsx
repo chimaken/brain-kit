@@ -265,7 +265,7 @@ export function ScaleList(p: ScaleListProps) {
   const [live, setLive] = useState("");
   // Where focus goes once React has committed the change that moved it: a
   // row's stop is computed from the new answers, so it cannot be read before.
-  const [focusTarget, setFocusTarget] = useState<{
+  const pendingFocus = useRef<{
     row?: string;
     note?: string;
     submit?: true;
@@ -281,25 +281,24 @@ export function ScaleList(p: ScaleListProps) {
     return rootRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`) ?? null;
   }
 
-  // The other inputs only matter with a target, which the run consumes: a
-  // change to them with none set runs nothing.
   const onComplete = p.onComplete;
   useEffect(() => {
-    if (!focusTarget) return;
-    setFocusTarget(null);
-    if (focusTarget.submit) {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    if (target.submit) {
       const buttons = rootRef.current?.querySelectorAll<HTMLElement>(
         '[data-submit] [role="button"]',
       );
       if (embedded) onComplete?.();
       else buttons?.[buttons.length - 1]?.focus();
-    } else if (focusTarget.note) {
-      rowEl(focusTarget.note)?.querySelector<HTMLInputElement>("input")?.focus();
-    } else if (focusTarget.row) {
-      rowEl(focusTarget.row)?.scrollIntoView?.({ block: "nearest" });
-      focusRow(focusTarget.row);
+    } else if (target.note) {
+      rowEl(target.note)?.querySelector<HTMLInputElement>("input")?.focus();
+    } else if (target.row) {
+      rowEl(target.row)?.scrollIntoView?.({ block: "nearest" });
+      focusRow(target.row);
     }
-  }, [focusTarget, embedded, onComplete]);
+  });
 
   function focusRow(id: string) {
     const row = rowEl(id);
@@ -330,7 +329,7 @@ export function ScaleList(p: ScaleListProps) {
     const index = items.findIndex((i) => i.id === id);
     const isOpen = (i: AskUserListItem) => i.id !== justPicked && !Object.hasOwn(answers, i.id);
     const next = items.slice(index + 1).find(isOpen) ?? items.slice(0, index).find(isOpen);
-    setFocusTarget(next ? { row: next.id } : { submit: true });
+    pendingFocus.current = next ? { row: next.id } : { submit: true };
   }
 
   function fill(label: string) {
@@ -359,7 +358,7 @@ export function ScaleList(p: ScaleListProps) {
       setFlagged(new Set(missing.map((i) => i.id)));
       const first = missing[0]!;
       setLive(`${missing.length} ${noun} still need an answer. Moved to ${first.label}.`);
-      setFocusTarget({ row: first.id });
+      pendingFocus.current = { row: first.id };
       return;
     }
     const kept: Record<string, string> = {};
@@ -422,7 +421,7 @@ export function ScaleList(p: ScaleListProps) {
     } else if (event.key === "n" && p.notes) {
       event.preventDefault();
       setOpenNotes((prev) => new Set(prev).add(item.id));
-      setFocusTarget({ note: item.id });
+      pendingFocus.current = { note: item.id };
     }
   }
 
@@ -558,7 +557,7 @@ export function ScaleList(p: ScaleListProps) {
             onPick={(label) => pick(item.id, label)}
             onOpenNote={() => {
               setOpenNotes((prev) => new Set(prev).add(item.id));
-              setFocusTarget({ note: item.id });
+              pendingFocus.current = { note: item.id };
             }}
             onNote={(text) => {
               const next = { ...notes, [item.id]: text };

@@ -708,7 +708,7 @@ question-answer rules are independent.
 > legacy track path on a host without the new capability. Everything else in
 > this record is unchanged. The rulings are in
 > [chat-attachments.md](../chat-attachments.md), and the proposed schema and
-> lifecycle in [the design](../../plans/chat-attachments.md#6-admission-storage-and-ownership-3153).
+> lifecycle in [the design](https://github.com/schlessera/brain-kit/blob/801259f5d90fe8f2a13ca81484e013240da05639/docs/plans/chat-attachments.md#6-admission-storage-and-ownership-3153).
 > #3153 built it this way: a save's `fileIds` bind originals to that exact
 > revision and its `outgoing` snapshot owns a held or unconfirmed send's
 > files, both in the host's operational database, so they survive a reload,

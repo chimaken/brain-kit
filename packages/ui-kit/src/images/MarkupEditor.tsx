@@ -162,28 +162,32 @@ export function MarkupEditor(p: MarkupEditorProps) {
     );
 
   /** Commit the open note, if it has text: an edit replaces in place, a new note appends. */
-  const settleNote = (draft: NoteDraft | null, list: Mark[]): Mark[] => {
-    if (!draft) return list;
-    const text = draft.text.trim();
-    if (draft.editing) {
-      const original = list.find((m) => m.id === draft.editing);
-      if (!text || (original?.kind === "text" && original.text === text)) return list;
-      return list.map((m) => (m.id === draft.editing && m.kind === "text" ? { ...m, text } : m));
-    }
-    if (!text) return list;
-    const placed: TextMark = { id: noteId(), kind: "text", color: markColor, at: draft.at, text };
-    return [...list, placed];
-  };
+  const settleNote = useCallback(
+    (draft: NoteDraft | null, list: Mark[]): Mark[] => {
+      if (!draft) return list;
+      const text = draft.text.trim();
+      if (draft.editing) {
+        const original = list.find((m) => m.id === draft.editing);
+        if (!text || (original?.kind === "text" && original.text === text)) return list;
+        return list.map((m) => (m.id === draft.editing && m.kind === "text" ? { ...m, text } : m));
+      }
+      if (!text) return list;
+      const placed: TextMark = { id: noteId(), kind: "text", color: markColor, at: draft.at, text };
+      return [...list, placed];
+    },
+    [markColor],
+  );
 
-  const placeNote = () => {
+  const placeNote = useCallback(() => {
     const next = settleNote(note, marks);
     if (next !== marks) change(next);
     setNote(null);
-  };
-  const deleteNote = () => {
+  }, [change, marks, note, settleNote]);
+
+  const deleteNote = useCallback(() => {
     if (note?.editing) change(marks.filter((m) => m.id !== note.editing));
     setNote(null);
-  };
+  }, [change, marks, note]);
 
   const onNoteRequest = (at: MarkupPoint, hit: TextMark | null) => {
     // A tap elsewhere while a note is open settles that note (an empty one is
@@ -278,8 +282,7 @@ export function MarkupEditor(p: MarkupEditorProps) {
             ),
           }
         : undefined,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [note, marks, markColor],
+    [note, placeNote, deleteNote],
   );
 
   const confirmation = confirm ? (

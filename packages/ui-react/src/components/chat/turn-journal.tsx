@@ -28,9 +28,11 @@ export function TurnJournal({
 }) {
   const root = useBrainUiRoot();
   const sessionId = useChatStore((state) => state.activeSessionId);
-  const cardScope = useRef({ turnId, sessionId });
-  if (cardScope.current.turnId !== turnId) cardScope.current = { turnId, sessionId };
-  const cardSession = cardScope.current.sessionId;
+  const [cardScope, setCardScope] = useState({ turnId, sessionId });
+  if (cardScope.turnId !== turnId) {
+    setCardScope({ turnId, sessionId });
+  }
+  const cardSession = cardScope.turnId === turnId ? cardScope.sessionId : sessionId;
   const [open, setOpen] = useState(false);
   const [factsOpen, setFactsOpen] = useState(false),
     factsId = useId();
@@ -45,13 +47,78 @@ export function TurnJournal({
   } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [otherSequence, setOtherSequence] = useState<number | null>(null);
-  const [announcement, setAnnouncement] = useState("");
   const wrapper = useRef<HTMLDivElement>(null),
     heading = useRef<HTMLHeadingElement>(null),
     trigger = useRef<HTMLElement | null>(null);
   const state = summary?.state ?? "unrecorded";
   const readable =
     !!sessionId && !!turnId && state !== "unknown" && state !== "unrecorded" && state !== "expired";
+  const [prevTurnKey, setPrevTurnKey] = useState({ sessionId, turnId });
+  if (prevTurnKey.sessionId !== sessionId || prevTurnKey.turnId !== turnId) {
+    setPrevTurnKey({ sessionId, turnId });
+    setDetails(null);
+    setSelected(null);
+    setPreview(null);
+    setPreviewError(null);
+    setOpen(false);
+    setFactsOpen(false);
+  }
+  if (!readable && selected !== null) {
+    setSelected(null);
+  }
+  const [prevLoadKey, setPrevLoadKey] = useState({
+    root,
+    sessionId,
+    turnId,
+    open,
+    readable,
+    observedAt: summary?.observedAt,
+    changedFiles: summary?.changedFiles,
+    keptFiles: summary?.keptFiles,
+    state,
+  });
+  if (
+    prevLoadKey.root !== root ||
+    prevLoadKey.sessionId !== sessionId ||
+    prevLoadKey.turnId !== turnId ||
+    prevLoadKey.open !== open ||
+    prevLoadKey.readable !== readable ||
+    prevLoadKey.observedAt !== summary?.observedAt ||
+    prevLoadKey.changedFiles !== summary?.changedFiles ||
+    prevLoadKey.keptFiles !== summary?.keptFiles ||
+    prevLoadKey.state !== state
+  ) {
+    setPrevLoadKey({
+      root,
+      sessionId,
+      turnId,
+      open,
+      readable,
+      observedAt: summary?.observedAt,
+      changedFiles: summary?.changedFiles,
+      keptFiles: summary?.keptFiles,
+      state,
+    });
+    setError(null);
+  }
+  const [prevPreviewKey, setPrevPreviewKey] = useState({
+    root,
+    sessionId,
+    turnId,
+    selected,
+    readable,
+  });
+  if (
+    prevPreviewKey.root !== root ||
+    prevPreviewKey.sessionId !== sessionId ||
+    prevPreviewKey.turnId !== turnId ||
+    prevPreviewKey.selected !== selected ||
+    prevPreviewKey.readable !== readable
+  ) {
+    setPrevPreviewKey({ root, sessionId, turnId, selected, readable });
+    setPreview(null);
+    setPreviewError(null);
+  }
   const details =
     readable && retainedDetails?.sessionId === sessionId && retainedDetails.turnId === turnId
       ? retainedDetails
@@ -67,7 +134,6 @@ export function TurnJournal({
         : (wrapper.current?.querySelector<HTMLElement>("summary,button") ?? null),
   );
   useEffect(() => {
-    setError(null);
     if (!open || !readable) return;
     const controller = new AbortController();
     root.api
@@ -92,16 +158,6 @@ export function TurnJournal({
     state,
   ]);
   useEffect(() => {
-    setDetails(null);
-    setSelected(null);
-    setPreview(null);
-    setPreviewError(null);
-    setOpen(false);
-    setFactsOpen(false);
-  }, [sessionId, turnId]);
-  useEffect(() => {
-    setPreview(null);
-    setPreviewError(null);
     if (!selected || !sessionId || !turnId || !readable) return;
     const controller = new AbortController();
     root.api
@@ -117,9 +173,6 @@ export function TurnJournal({
       });
     return () => controller.abort();
   }, [root, sessionId, turnId, selected, readable]);
-  useEffect(() => {
-    if (!readable) setSelected(null);
-  }, [readable]);
   const changes = turnJournalChangeCount(summary);
   const steering =
     summary?.steeringFiles == null ? "Steering unknown" : `${summary.steeringFiles} steering`;
@@ -146,15 +199,12 @@ export function TurnJournal({
           ? "Scope limits recorded"
           : "Limits unknown";
   const label = `${changes} · ${steering} · ${cost}${apifyLabel} · ${budgetLabel}${state === "recording" ? " · Recording" : state === "partial" ? " · Incomplete" : state === "expired" ? " · Details expired" : state === "unrecorded" || state === "unknown" ? " · Unrecorded" : ""}`;
-  useEffect(() => {
-    // Equal text does not update the live region; authoritative cost/state
-    // changes do. Never retain another session's or expired turn's status.
-    setAnnouncement(
-      live && turnId && cardSession === sessionId && ["complete", "partial"].includes(state)
-        ? `Turn journal: ${changes} · ${cost}. ${state === "partial" ? "Incomplete." : ""}`
-        : "",
-    );
-  }, [live, turnId, cardSession, sessionId, state, changes, cost]);
+  // Equal text does not update the live region; authoritative cost/state
+  // changes do. Never retain another session's or expired turn's status.
+  const announcement =
+    live && turnId && cardSession === sessionId && ["complete", "partial"].includes(state)
+      ? `Turn journal: ${changes} · ${cost}. ${state === "partial" ? "Incomplete." : ""}`
+      : "";
   // Each change lands in one group: metadata-only index entries, then ignored paths, then other entries.
   const kept = (change: TurnJournalChange) =>
     !change.before?.metadataOnly &&

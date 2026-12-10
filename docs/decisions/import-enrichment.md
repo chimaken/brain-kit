@@ -11,7 +11,7 @@ provider default changes follow from this experiment.
 
 Measured on 2026-10-11 under
 [#838's lean protocol](https://github.com/schlessera/brain-kit/issues/838).
-The [results](../../evals/850-import-enrichment/results-2026-10-11.json)
+The [results](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/850-import-enrichment/results-2026-10-11.json)
 contain individual outcomes, changed files, label verdicts, summary judgments,
 confusions and tuning calibration. The
 [harness](../../evals/850-import-enrichment/run.ts) records its starting main

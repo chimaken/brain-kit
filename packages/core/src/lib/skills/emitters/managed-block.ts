@@ -9,12 +9,12 @@
  * marker-inclusive span; every byte outside it is kept.
  */
 
-export interface Markers {
+interface Markers {
   start: string;
   end: string;
 }
 
-export type BlockScan =
+type BlockScan =
   | { kind: "absent" }
   | { kind: "present"; from: number; to: number }
   | { kind: "malformed"; reason: string };

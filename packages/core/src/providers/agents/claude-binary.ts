@@ -21,7 +21,7 @@ import { resolveEnv } from "../../config/env.js";
 
 const SDK = "@anthropic-ai/claude-agent-sdk";
 
-export interface ClaudeBinaryPlatform {
+interface ClaudeBinaryPlatform {
   platform: NodeJS.Platform;
   arch: string;
   /** True when the runtime reports no glibc, so musl is tried first. */

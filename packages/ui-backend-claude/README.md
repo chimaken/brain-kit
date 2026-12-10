@@ -102,7 +102,7 @@ that needs a confirmation the card did not show is refused whole, and the model
 is told why. The write lock is taken on the edited input's key. On the PreToolUse
 path the edit is returned as `updatedInput` with no `permissionDecision`, which
 the runtime applies without a grant (measured against the runtime
-`MEASURED_RUNTIME` names, by `scripts/measure-claude-runtime.ts`), so a tool left off `allowedTools`
+`MEASURED_RUNTIME` names, by `scripts/measure/measure-claude-runtime.ts`), so a tool left off `allowedTools`
 still goes on to `canUseTool`. The rtk rewrite leaves a confirmed command
 alone, because parallel PreToolUse hooks each see the original input and the
 last to finish wins, so a rewrite could land over the edit.
@@ -143,7 +143,7 @@ path would therefore never engage for allowlisted mutating tools. The lock
 here is acquired in an awaited **PreToolUse hook**, which fires for every tool
 execution regardless of allowlisting — measured against the runtime
 `MEASURED_RUNTIME` names (the `pretooluse-awaited-when-allowlisted` case of
-`scripts/measure-claude-runtime.ts`), not inferred from types.
+`scripts/measure/measure-claude-runtime.ts`), not inferred from types.
 
 The hook covers `Bash`, `Edit`, `Write`, `NotebookEdit` and every
 `mcp__brain__` tool. Brain MCP tools share the brain document lock unless

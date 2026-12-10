@@ -1,5 +1,6 @@
 import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.js";
 /**
  * A message sent while a Claude turn runs reaches the model inside that turn
  * (#1003), the way Claude Code itself delivers one typed mid-turn.
@@ -317,7 +318,7 @@ async function runScenario(scenario: Scenario): Promise<Observed> {
     }
     // Give the CLI time to read it before the step completes. A delivering
     // run reports it read; the control never will, so it waits out the bound.
-    const deadline = Date.now() + 2_000;
+    const deadline = Date.now() + watchdogMs(2_000);
     while (Date.now() < deadline && !observed.sdk.some(isQueued)) await Bun.sleep(25);
   };
 

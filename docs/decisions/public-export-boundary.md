@@ -214,7 +214,7 @@ its subscription handlers; the ruling did not cover it.
   checker, and the repo declarations it names are followed, so a change to
   what a function returns is a changed line. Parameters and properties must
   still be written down (`scripts/api-report.ts` refuses them otherwise).
-- `scripts/check-dist-types.ts` holds the built declarations to the same
+- `scripts/checks/check-dist-types.ts` holds the built declarations to the same
   boundary: for every subpath of every packed package, the emitted module's
   runtime keys must equal the report's values exactly, and every type-only
   name the report lists must resolve, under ordinary consumer resolution with

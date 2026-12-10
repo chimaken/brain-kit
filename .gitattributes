@@ -1,0 +1,21 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.wav binary
+*.wasm binary
+*.zip binary
+
+bun.lock linguist-generated=true
+website/package-lock.json linguist-generated=true
+api-report/*.txt linguist-generated=true
+**/*.snap linguist-generated=true
+packages/**/__screenshots__/** linguist-generated=true

@@ -265,7 +265,7 @@ function HandoffReview({
     offerText(deterministicDraft(snapshot.messages), "deterministic");
     for (const path of suggestedReferences(snapshot.messages)) checkReference(path);
     prepare(countTurns(snapshot.messages));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- seed fallback draft, check references and start summary preparation only when a new snapshot arrives.
   }, [snapshot]);
 
   // The summary replaces only text nobody touched; edits are never overwritten silently.
@@ -274,7 +274,7 @@ function HandoffReview({
     if (draft.state !== "running") running.current = null;
     if (draft.state !== "ready" || draft.text === undefined) return;
     offerText(draft.text, "model");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- offer model draft only when draft state or text updates, without re-triggering on user edits via `offerText`.
   }, [draft.state, draft.text]);
 
   // The host aborts a closed connection's run and cannot answer it. Fall back
@@ -329,7 +329,7 @@ function HandoffReview({
       openSession(created.sessionId);
     }
     store.close();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- handle the one-shot `created` handoff transition once using current session and provider state at completion.
   }, [created]);
 
   // An unacknowledged send turns uncertain when the socket drops or the ack never comes.

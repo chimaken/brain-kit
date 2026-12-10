@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { copyScriptClosure, TEST_RUNNER_INPUTS } from "./script-closure";
+import { git } from "../../packages/core/tests/git-fixture";
 
 export function unitWorkerFixture(
   options: {
@@ -144,8 +145,8 @@ test("${index === 0 ? "Odysseus" : "Penelope"} owns build, lease and maintenance
   expect(prepared.lease.ownerStart).toBe(lease.ownerStart);
   expect(prepared.nonce,"PREPARATION_AND_TEST_SHARE_INVOCATION").toBe(process.env.BRAIN_TEST_INVOCATION_NONCE);
   expect(lease.ino,"PRIVATE_UNIT_OUTPUT_LEASE").toBe(statSync("tmp/workspace-operation/output.lock").ino);
-  const git=Bun.spawnSync(["git","rev-parse","--path-format=absolute","--git-common-dir"],{stdout:"pipe",stderr:"pipe"});expect(git.exitCode).toBe(0);
-  const parent=dirname(new TextDecoder().decode(git.stdout).trim()),shared=join(parent,"tmp/shared");mkdirSync(shared,{recursive:true});
+  const commonDir=Bun.spawnSync(["git","rev-parse","--path-format=absolute","--git-common-dir"],{stdout:"pipe",stderr:"pipe"});expect(commonDir.exitCode).toBe(0);
+  const parent=dirname(new TextDecoder().decode(commonDir.stdout).trim()),shared=join(parent,"tmp/shared");mkdirSync(shared,{recursive:true});
   expect(existsSync(join(parent,"dist/ready.txt")),"PARENT_BUILD_OUTPUT_NOT_SHARED").toBe(false);
   const limits={allowanceBytes:268435456,budgetBytes:268435456};
   const reservation=reserveMaintenanceTemp(limits);
@@ -165,29 +166,8 @@ test("${index === 0 ? "Odysseus" : "Penelope"} owns build, lease and maintenance
   ${options.failAfterDiagnostics ? `writeFileSync(join(shared,"diagnostics-${index}.ready"),"ready");const stop=Date.now()+5000;while(!existsSync(join(shared,"diagnostics-${1 - index}.ready"))&&Date.now()<stop)await Bun.sleep(5);expect(existsSync(join(shared,"diagnostics-${1 - index}.ready")),"BOTH_DIAGNOSTIC_WRITERS_FINISHED").toBe(true);expect(false,"PLANNED_WORKER_FAILURE_AFTER_DIAGNOSTICS").toBe(true);` : ""}
 });\n`,
     );
-  const git = (...args: string[]) => {
-    const child = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        ...process.env,
-        GIT_AUTHOR_DATE: "2026-07-12T00:00:00Z",
-        GIT_COMMITTER_DATE: "2026-07-12T00:00:00Z",
-      },
-    });
-    if (child.exitCode !== 0) throw new Error(new TextDecoder().decode(child.stderr));
-  };
-  git("init", "--quiet");
-  git("add", ".");
-  git(
-    "-c",
-    "user.name=Odysseus",
-    "-c",
-    "user.email=odysseus@example.invalid",
-    "commit",
-    "--quiet",
-    "-m",
-    "Build the raft fixture",
-  );
+  git(root, "init", "--quiet");
+  git(root, "add", ".");
+  git(root, "commit", "--quiet", "-m", "Build the raft fixture");
   return { root, files, diagnosticPaths, referencePaths };
 }

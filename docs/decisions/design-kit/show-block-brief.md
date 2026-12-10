@@ -16,7 +16,7 @@ comparison prompts, zero tool calls, after the prompt had been rewritten twice
 the model never calls the tool for what the pass already reaches, most of the
 brief is being paid for on every turn and returning nothing.
 
-**Method.** `scripts/measure-show-block.ts`, an A/B over the **Claude
+**Method.** `scripts/measure/measure-show-block.ts`, an A/B over the **Claude
 backend's** real SDK options — every rate in this record is that backend on
 `claude-sonnet-5`, and the pi section below says why that qualifier is
 load-bearing rather than pedantic. Nine prompts, two arms, six repetitions: 108
@@ -181,7 +181,7 @@ the code.** #50 measured pi at the server level and #137 records the gap: on
 the same four prompts, same model, same corpus, pi called the tool on 52 of 60
 counted turns (87%) across two runs against this record's 59% brief-arm rate in
 the table above (pooling those two runs is sound because each pi turn is its
-own session — `scripts/measure-show-block-server.ts`, which ships with #149
+own session — `scripts/measure/measure-show-block-server.ts`, which ships with #149
 and is not in the tree yet, clears state per turn —
 and because that harness excludes turns that never reached a result, the same
 discipline as this one; the reason offered for it, that the classification pass
@@ -327,19 +327,19 @@ is stable because it is a discoverability effect rather than a preference. One
 model, one backend: every number here is `claude-sonnet-5` on the Claude
 backend, driven through the Agent SDK directly. A reader who takes any of them
 as "the block rate" will be wrong on pi, and wrong on this backend too once
-`alwaysLoad` ships. `scripts/measure-show-block-server.ts` — #50's harness,
+`alwaysLoad` ships. `scripts/measure/measure-show-block-server.ts` — #50's harness,
 which arrives with #149 and is not in this tree — is the instrument for the
 other level — it drives the whole server over a real socket
 and is backend-agnostic, so it sees the classification pass, the wire frames
 and the client that this harness, sitting below all three, cannot.
 
-**Reproducing it.** `bun scripts/measure-show-block.ts --reps 6 --concurrency 6
+**Reproducing it.** `bun scripts/measure/measure-show-block.ts --reps 6 --concurrency 6
 --out runs.json --md report.md`, with `ANTHROPIC_API_KEY` set. The
 always-loaded table is a different shape — eight prompts at three reps, not
 nine at six, with `recommend` the one this entry's nine that it omits:
 
 ```sh
-bun scripts/measure-show-block.ts --always-load --reps 3 --only \
+bun scripts/measure/measure-show-block.ts --always-load --reps 3 --only \
   compare-short,compare-long,trend,contact,table,steps,quote,bars
 ```
 

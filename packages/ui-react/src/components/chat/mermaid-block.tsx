@@ -35,11 +35,15 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
   const latest = useRef(0);
   const lastAttempt = useRef(0);
 
+  const cachedSvg = peekMermaidSvg(source, scheme);
+  if (cachedSvg && cachedSvg !== svg) {
+    setSvg(cachedSvg);
+  }
+  const displayedSvg = cachedSvg ?? svg;
+
   useEffect(() => {
     const id = ++latest.current;
-    const cached = peekMermaidSvg(source, scheme);
-    if (cached) {
-      setSvg(cached);
+    if (peekMermaidSvg(source, scheme)) {
       return;
     }
     // Debounce with a throttle floor: a pure debounce would starve during a
@@ -74,7 +78,7 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
     };
   }, [source, scheme]);
 
-  const diagramReady = svg !== null;
+  const diagramReady = displayedSvg !== null;
   const showDiagram = diagramReady && !showSource;
 
   return (
@@ -88,7 +92,7 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
           // The whole diagram is the affordance: a phone-sized flowchart is
           // unreadable in place, and the hover toolbar is pointer-only.
           onClick={() => setZoomed(true)}
-          dangerouslySetInnerHTML={{ __html: svg ?? "" }}
+          dangerouslySetInnerHTML={{ __html: displayedSvg ?? "" }}
         />
       ) : (
         <pre className="overflow-x-auto p-4 font-[family-name:var(--font-mono)] text-[13px] leading-relaxed">
@@ -140,8 +144,8 @@ export function MermaidBlock({ source, theme }: { source: string; theme?: Mermai
         )}
         <CopyButton getText={() => source} size="sm" tone="overlay" />
       </div>
-      {zoomed && svg && (
-        <MermaidViewer svg={svg} source={source} onClose={() => setZoomed(false)} />
+      {zoomed && displayedSvg && (
+        <MermaidViewer svg={displayedSvg} source={source} onClose={() => setZoomed(false)} />
       )}
     </div>
   );

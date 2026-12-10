@@ -101,10 +101,19 @@ export function LocationResultCard({
   const api = useBrainApi();
   const spanKm = spanFor(accuracyMeters);
   const [geo, setGeo] = useState<CoastlineGeometry | null>(null);
+  const [prevKey, setPrevKey] = useState({ api, latitude, longitude, spanKm });
+  if (
+    prevKey.api !== api ||
+    prevKey.latitude !== latitude ||
+    prevKey.longitude !== longitude ||
+    prevKey.spanKm !== spanKm
+  ) {
+    setPrevKey({ api, latitude, longitude, spanKm });
+    setGeo(null);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
-    setGeo(null);
     // The box is BLEED_ACROSS times the drawn span, so the width sent with it
     // is BLEED_ACROSS times the drawn width: the server takes its tolerance
     // and its detail tier from the box's width over that many pixels, and the

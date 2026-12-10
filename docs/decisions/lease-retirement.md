@@ -16,14 +16,14 @@ and completes [server-side-merge.md](server-side-merge.md).
   `renew`, `release`, `revoke` and `inspect` commands are refused by name, and
   `scripts/integration-reservation.ts`, its lease and its renew loop are
   removed. The red-main record's store is `RedMainStore`
-  (`scripts/red-main-store.ts`) on its own ref
+  (`scripts/red-main/red-main-store.ts`) on its own ref
   ([red-main-record-ref.md](red-main-record-ref.md)), and nothing reads the
   reservation ref any more.
 - **The merge workflow refuses no lease.** With none left, its live-lease gate
   went with it.
 - **Draft heavy feedback yields to the merge queue.** Admission waits while a
   `merge.yml` run is queued or in progress, as it waited for a live lease, read
-  with one list call per check (`yieldReason`, `scripts/heavy-feedback.ts`).
+  with one list call per check (`yieldReason`, `scripts/merge/heavy-feedback.ts`).
 - **The merge-path report reads who merged.** A PR observation records whether
   a GitHub App merged it, never who (`mergedByApp`, `scripts/ci-throughput.ts`).
   - `recorded`: an app merge, or an archived lease for the merged head.

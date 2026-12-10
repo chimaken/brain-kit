@@ -3,7 +3,7 @@ import { mergeBatchReports } from "./test";
 import { validateUnitReports } from "./unit-proof-report";
 import { offlineCommand } from "./offline-command";
 import { DOCKER_TEST_FILES, isDockerTest } from "./docker-test-files";
-import { requireCandidate, validateSelections } from "./candidate-proof";
+import { requireCandidate, validateSelections } from "./merge/candidate-proof";
 import { cpus, freemem, totalmem } from "node:os";
 import { appendFileSync, copyFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -71,7 +71,7 @@ export const PROOF_JOBS = [
   "determinism",
   "browser_determinism",
 ] as const;
-export const PROOF_CATEGORIES = [
+const PROOF_CATEGORIES = [
   "unit",
   "browser",
   "layout",
@@ -82,16 +82,16 @@ export const PROOF_CATEGORIES = [
   "determinism",
   "browser_determinism",
 ] as const;
-export type ProofCategory = (typeof PROOF_CATEGORIES)[number];
+type ProofCategory = (typeof PROOF_CATEGORIES)[number];
 export const DETERMINISM_REPORT = "tmp/determinism-report.json";
 export const BROWSER_DETERMINISM_REPORT = "tmp/browser-determinism-report.json";
 /** Bun tests that start the pinned image with `--pull=never`: a partition holding one pulls the image first. */
-export const PINNED_IMAGE_TESTS = DOCKER_TEST_FILES;
+const PINNED_IMAGE_TESTS = DOCKER_TEST_FILES;
 
 /** One partition of the planner's added or modified Bun test files, at the count decided over the
  * whole selection (#4117). An empty selection is never a job (#4109), and a shard divisor that is
  * not the planned partition count is refused: a partition of some other split proves nothing. */
-export function determinismPartition(
+function determinismPartition(
   plan: CheckPlan,
   shard = "1/1",
 ): { selection: PartitionPlan; partition: DeterminismPartition } {
@@ -108,7 +108,7 @@ export function determinismFiles(plan: CheckPlan, shard?: string): string[] {
 /** One partition of the planner's changed browser, layout and story spec pairs, at the count decided
  * over the whole selection (#4163). The Bun gate's rules: an empty selection is never a job, and a
  * shard divisor that is not the planned partition count is refused. */
-export function browserDeterminismPartition(
+function browserDeterminismPartition(
   plan: CheckPlan,
   shard = "1/1",
 ): { selection: BrowserPartitionPlan; partition: BrowserPartition } {

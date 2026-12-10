@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
+import { watchdogMs } from "../test-deadlines";
 import {
   copyFileSync,
   existsSync,
@@ -103,19 +105,25 @@ async function waitForMarker(
   id: string,
   phase: "entered" | "removed" | "publishing",
 ) {
-  const deadline = Date.now() + 10_000;
   const marker = join(root, id + "-" + phase);
-  for (;;) {
-    if (existsSync(marker)) {
-      if (phase !== "entered") return;
+  let foundPid: number | undefined;
+  await until(
+    () => {
+      if (!existsSync(marker)) return false;
+      if (phase !== "entered") return true;
       const raw = readFileSync(marker, "utf8"),
         pid = Number(raw);
       // The final newline distinguishes a complete publication from a positive PID prefix.
-      if (/^[1-9]\d*\n$/.test(raw) && Number.isSafeInteger(pid)) return pid;
-    }
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${id}: ${phase}`);
-    await Bun.sleep(5);
-  }
+      if (/^[1-9]\d*\n$/.test(raw) && Number.isSafeInteger(pid)) {
+        foundPid = pid;
+        return true;
+      }
+      return false;
+    },
+    `${id}: ${phase}`,
+    10_000,
+  );
+  return foundPid;
 }
 const entered = async (root: string, id: string) => (await waitForMarker(root, id, "entered"))!;
 const removed = (root: string, id: string) => waitForMarker(root, id, "removed");
@@ -265,25 +273,24 @@ async function cancelledWaiter(signal: "SIGTERM" | "SIGKILL", leaseHelper = help
   };
   let owned: number[] = [];
   try {
-    const deadline = Date.now() + 2_000;
-    while (Date.now() < deadline) {
-      owned = descendants(waiter.child.pid);
-      if (
-        owned.some((pid) => {
+    await until(
+      () => {
+        owned = descendants(waiter.child.pid);
+        return owned.some((pid) => {
           try {
             return readFileSync(`/proc/${pid}/comm`, "utf8").trim() === "flock";
           } catch {
             return false;
           }
-        })
-      )
-        break;
-      await Bun.sleep(5);
-    }
+        });
+      },
+      "flock descendant of waiter",
+      2_000,
+    );
     expect(owned.length).toBeGreaterThan(0);
     waiter.child.kill(signal);
     expect(await waiter.child.exited).not.toBe(0);
-    const stoppedBy = Date.now() + 2_000;
+    const stoppedBy = Date.now() + watchdogMs(2_000);
     while (owned.some(alive) && Date.now() < stoppedBy) await Bun.sleep(5);
     const remaining = owned.filter(alive);
     const evidence = remaining.map((pid) => {

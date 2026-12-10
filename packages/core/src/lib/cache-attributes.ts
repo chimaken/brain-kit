@@ -34,7 +34,7 @@ import { STATS_HISTORY_FILE } from "./stats-history.js";
 export { SIDECAR_CACHES };
 
 /** Every file the brain's `.gitattributes` should union-merge. */
-export const UNION_MERGED_FILES = [...SIDECAR_CACHES, STATS_HISTORY_FILE] as const;
+const UNION_MERGED_FILES = [...SIDECAR_CACHES, STATS_HISTORY_FILE] as const;
 
 function canonicalRoot(root: string): string {
   try {

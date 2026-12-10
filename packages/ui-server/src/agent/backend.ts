@@ -526,7 +526,7 @@ export async function probeBackendRuntimes(
           body:
             `${entry.id} runtime ${pair(report.runtime.version, report.sdk?.version)} is not the one its ` +
             `behaviour was measured against (${pair(report.measured.runtime, report.measured.sdk)}); ` +
-            "continuing — re-run scripts/measure-claude-runtime.ts",
+            "continuing — re-run scripts/measure/measure-claude-runtime.ts",
           attributes: {
             "backend.id": entry.id,
             "runtime.host_provided": report.runtime.hostProvided,

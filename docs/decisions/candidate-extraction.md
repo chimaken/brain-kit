@@ -12,7 +12,7 @@ No production integration follows from this experiment.
 This answers [#849](https://github.com/schlessera/brain-kit/issues/849) under
 [#838's lean protocol](https://github.com/schlessera/brain-kit/issues/838).
 The [harness](../../evals/849-candidate-extraction/run.ts),
-[compact results](../../evals/849-candidate-extraction/results-2026-10-11.json)
+[compact results](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/849-candidate-extraction/results-2026-10-11.json)
 and [running instructions](../../evals/849-candidate-extraction/README.md)
 retain the inputs, per-run outcomes, calibration and label verdicts needed to
 check the comparison. Raw verbose Claude stdout and disposable brains remain

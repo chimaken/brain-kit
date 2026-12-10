@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { until } from "../../tests/helpers/until";
 import {
   appendFileSync,
   mkdirSync,
@@ -154,18 +155,18 @@ appendFileSync(path!,row.subarray(-1));input.releaseLock();`,
   );
   const stderr = new Response(child.stderr).text(),
     stdout = new Response(child.stdout).text();
-  const wait = async (value: string) => {
-    const deadline = performance.now() + 5000;
-    while (true) {
-      try {
-        if (readFileSync(phase, "utf8") === value) return;
-      } catch {
-        /* not written yet: polled again until the deadline */
-      }
-      if (performance.now() > deadline) throw Error(`Child append phase missing: ${value}`);
-      await Bun.sleep(1);
-    }
-  };
+  const wait = (value: string) =>
+    until(
+      () => {
+        try {
+          return readFileSync(phase, "utf8") === value;
+        } catch {
+          return false;
+        }
+      },
+      `child append phase ${value}`,
+      5_000,
+    );
   try {
     await wait("partial");
     expect(f.log.read("queued-refresh")).toEqual([]);

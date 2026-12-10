@@ -16,7 +16,7 @@ interface UpstreamReport {
 }
 
 /** Read committed objects only; never execute clone hooks, checkers or diff drivers. */
-export function upstreamReport(clone: string, since: string): UpstreamReport {
+function upstreamReport(clone: string, since: string): UpstreamReport {
   if (!/^[0-9a-f]{7,40}$/i.test(since)) throw new Error("--since requires a commit hash");
   const git = Bun.which("git");
   if (!git) throw new Error("Git is required");

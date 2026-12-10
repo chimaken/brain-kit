@@ -242,7 +242,7 @@ describe("packed probe children start without provider credentials (#4771)", () 
         out = join(fixture(), "env.json");
       prepare(consumer);
       const probe = Bun.spawnSync(
-        [process.execPath, join(import.meta.dir, "..", script), "--root", consumer],
+        [process.execPath, join(import.meta.dir, "../checks", script), "--root", consumer],
         {
           env: { ...process.env, ...CREDENTIALS, BRAIN_RERANK_MODE: "off", PROBE_ENV_DUMP: out },
           stdout: "pipe",

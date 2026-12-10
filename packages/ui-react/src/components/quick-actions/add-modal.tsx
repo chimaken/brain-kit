@@ -29,16 +29,16 @@ export function AddPanel({ open, onClose }: { open: boolean; onClose: () => void
   const [savedPath, setSavedPath] = useState("");
   const [indexed, setIndexed] = useState<boolean | undefined>();
   const [indexing, setIndexing] = useState(false);
-  const operation = useRef({ epoch: 0 }).current;
+  const operationRef = useRef({ epoch: 0 });
   // Types already in the brain, offered as completions — `brain add` accepts
   // any string, so this is a hint list, not a closed set.
   const [knownTypes, setKnownTypes] = useState<string[]>([]);
 
   const contentRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    operation.epoch++;
+  const [session, setSession] = useState({ open, api });
+  if (open && (!session.open || session.api !== api)) {
+    setSession({ open, api });
     setKnownTypes([]);
     setSavedPath("");
     setIndexed(undefined);
@@ -49,6 +49,14 @@ export function AddPanel({ open, onClose }: { open: boolean; onClose: () => void
     setTags("");
     setError("");
     setState("editing");
+  } else if (!open && session.open) {
+    setSession({ open, api });
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const operation = operationRef.current;
+    operation.epoch++;
 
     const t = setTimeout(() => contentRef.current?.focus(), 120);
 
@@ -67,11 +75,12 @@ export function AddPanel({ open, onClose }: { open: boolean; onClose: () => void
       cancelled = true;
       clearTimeout(t);
     };
-  }, [open, operation, api]);
+  }, [open, api]);
 
   async function handleSave() {
     const body = content.trim();
     if (!body || (state !== "editing" && state !== "error")) return;
+    const operation = operationRef.current;
     const current = ++operation.epoch;
 
     setState("saving");
@@ -96,6 +105,7 @@ export function AddPanel({ open, onClose }: { open: boolean; onClose: () => void
 
   async function retryIndex() {
     if (indexing) return;
+    const operation = operationRef.current;
     const current = ++operation.epoch;
     setIndexing(true);
     setError("");
@@ -111,7 +121,7 @@ export function AddPanel({ open, onClose }: { open: boolean; onClose: () => void
   }
 
   function handleAddAnother() {
-    operation.epoch++;
+    operationRef.current.epoch++;
     setSavedPath("");
     setIndexed(undefined);
     setIndexing(false);

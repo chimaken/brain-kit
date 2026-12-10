@@ -21,6 +21,17 @@ export function AgentPolicyGroup({
     epoch: number;
   } | null>(null);
   const [failure, setFailure] = useState<{ text: string; refreshKey: number } | null>(null);
+  const [scope, setScope] = useState({ api, active, root, refreshKey });
+  if (
+    scope.api !== api ||
+    scope.active !== active ||
+    scope.root !== root ||
+    scope.refreshKey !== refreshKey
+  ) {
+    setScope({ api, active, root, refreshKey });
+    setFailure(null);
+    if (!active) setLoaded(null);
+  }
   const facts =
     loaded?.root === root && loaded.epoch === root.authLock.epoch() ? loaded.facts : null;
   const currentFacts = !!facts && loaded?.refreshKey === refreshKey;
@@ -31,8 +42,6 @@ export function AgentPolicyGroup({
     const token = ++generation.current,
       controller = new AbortController();
     owner.current = root.authLock.epoch();
-    setFailure(null);
-    if (!active) setLoaded(null);
     if (active)
       void api.agentPolicy(controller.signal).then(
         (result) => {

@@ -63,7 +63,7 @@ export const READ_MANY_DESCRIPTION =
   "Pass an item's sha256 as expected_sha256 when continuing, so a changed file is reported instead of mixed.";
 
 /** One request, as every surface accepts it. */
-export const readManyRequestSchema = z
+const readManyRequestSchema = z
   .object({
     path: z.string().min(1).max(READ_MANY_MAX_PATH_CHARS).describe("Relative path to the document"),
     section: z
@@ -101,7 +101,7 @@ export const readManyInputShape = {
     .max(READ_MANY_MAX_TOTAL_CHARS)
     .optional(),
 };
-export const readManyInputSchema = z.object(readManyInputShape).strict();
+const readManyInputSchema = z.object(readManyInputShape).strict();
 
 export type ReadManyRequest = z.infer<typeof readManyRequestSchema>;
 export type ReadManyInput = z.infer<typeof readManyInputSchema>;
@@ -120,18 +120,18 @@ interface Measured extends ItemBase {
   /** `ceil(chars / 4)`: an estimate, never a provider count. */
   est_tokens: number;
 }
-export interface ReadManyFullItem extends ItemBase {
+interface ReadManyFullItem extends ItemBase {
   kind: "full";
   sha256: string;
   /** Byte for byte what `brain_read` returns for the same path and section. */
   content: string;
 }
-export interface ReadManyOutlineHeading {
+interface ReadManyOutlineHeading {
   level: number;
   text: string;
   est_tokens: number;
 }
-export interface ReadManyOutlineItem extends Measured {
+interface ReadManyOutlineItem extends Measured {
   kind: "outline";
   frontmatter?: string;
   frontmatter_chars?: number;
@@ -139,7 +139,7 @@ export interface ReadManyOutlineItem extends Measured {
   omitted_headings?: number;
   next: { offset: 1 };
 }
-export interface ReadManyPartialItem extends Measured {
+interface ReadManyPartialItem extends Measured {
   kind: "partial";
   offset: number;
   column?: number;
@@ -150,7 +150,7 @@ export interface ReadManyPartialItem extends Measured {
   text: string;
   next?: { offset: number; column?: number };
 }
-export type ReadManyErrorCode =
+type ReadManyErrorCode =
   | "refused"
   | "not_found"
   | "not_a_file"
@@ -161,14 +161,14 @@ export type ReadManyErrorCode =
   | "source_changed"
   | "bad_offset"
   | "budget_exhausted";
-export interface ReadManyErrorItem extends ItemBase {
+interface ReadManyErrorItem extends ItemBase {
   kind: "error";
   code: ReadManyErrorCode;
   message: string;
   sha256?: string;
   headings?: string[];
 }
-export interface ReadManyDuplicateItem extends ItemBase {
+interface ReadManyDuplicateItem extends ItemBase {
   kind: "duplicate";
   /** Index of the earlier item that stands for this request. */
   of: number;
@@ -193,7 +193,7 @@ export interface ReadManyResult {
 export class ReadManyRequestError extends Error {}
 
 /** What the call read, for tests and measurements; never part of a result. */
-export interface ReadManyWork {
+interface ReadManyWork {
   filesRead: number;
   bytesRead: number;
 }
@@ -204,7 +204,7 @@ export interface ReadManyIo {
   readFile(path: string): Promise<Buffer>;
 }
 
-export interface ReadManyOptions {
+interface ReadManyOptions {
   /** Checked before every request and before and after every file read; an aborted call rejects with its reason. */
   signal?: AbortSignal;
   /** The call's tool warnings, carried once in the envelope. */
@@ -235,7 +235,7 @@ const WIDEST = Number.MAX_SAFE_INTEGER;
 const defaultIo: ReadManyIo = { stat, readFile };
 
 /** Validate the input and resolve the caps. Invalid input is refused, never clamped. */
-export function parseReadManyInput(input: unknown): {
+function parseReadManyInput(input: unknown): {
   requests: ReadManyRequest[];
   totalCap: number;
   itemCap: number;

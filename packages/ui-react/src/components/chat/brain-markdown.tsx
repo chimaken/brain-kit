@@ -1,8 +1,16 @@
 import { MarkdownRangeContext, rehypeMarkdownRange } from "./markdown-range.js";
 import { useBrainUiRoot } from "../../root-context.js";
-import React, { memo, useContext, useDeferredValue, useEffect, useMemo, useRef } from "react";
+import React, {
+  memo,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Markdown from "react-markdown";
-import { splitMarkdownBlocks, tailText } from "./markdown-blocks.js";
+import { MAX_TAIL_LAG_MS, splitMarkdownBlocks, tailText } from "./markdown-blocks.js";
 
 import { classifyRepoPath, useFileStore } from "../../stores/file-store.js";
 import { ShareBlock } from "./share-block.js";
@@ -268,21 +276,23 @@ function StreamedBlock({ text, last, ...rest }: BlockProps & { last: boolean }) 
   // A deferred tail that has lagged too long renders its current text
   // urgently (`tailText`), so a slow parse under fast deltas still updates.
   const deferred = useDeferredValue(last ? text : null);
-  // When a commit first showed this tail behind its text: written in an
-  // effect, so only committed renders count, never one React discards; a
-  // commit that shows it caught up clears it.
-  const behindSince = useRef<number | null>(null);
-  // The text the last commit showed: the tail never steps back behind it.
-  const committed = useRef<string | null>(null);
-  const shown = last
-    ? // oxlint-disable-next-line react/purity -- on purpose: a lagging tail is judged against the time of this render (see above).
-      tailText(text, deferred, committed.current, behindSince.current, performance.now())
-    : text;
+  // Forced catch-up text when a lagging deferred tail exceeds MAX_TAIL_LAG_MS:
+  // kept in state so the tail never steps back to an older deferred value once
+  // forced ahead, and updated from a timer so render reads no ref or clock.
+  const [forced, setForced] = useState<string | null>(null);
+  const latestText = useRef(text);
   useEffect(() => {
-    committed.current = shown;
-    if (shown === text) behindSince.current = null;
-    else behindSince.current ??= performance.now();
-  });
+    latestText.current = text;
+  }, [text]);
+  const shown = last ? tailText(text, deferred, forced, null, 0) : text;
+  const behind = last && shown !== text;
+  useEffect(() => {
+    if (!behind) return;
+    const timer = setTimeout(() => {
+      setForced(latestText.current);
+    }, MAX_TAIL_LAG_MS);
+    return () => clearTimeout(timer);
+  }, [behind, forced]);
   return (
     <>
       <MarkdownBlock text={shown} {...rest} />

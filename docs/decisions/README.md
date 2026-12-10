@@ -242,13 +242,13 @@ confidently wrong. So name the symbol and the file, and no line:
   the record never described.
 
 **`bun run lint` checks every citation under `docs/` on every PR**
-(`scripts/check-citations.ts`). A symbol-only citation passes while its file
+(`scripts/checks/check-citations.ts`). A symbol-only citation passes while its file
 exists and contains its anchor, so moving code within a file never fails a
 merge, and renaming or deleting the symbol, or moving the file, does. It fails:
 
 - **A `path:line` into a live tree file**, in a code span or in prose, and a
   line fragment in any link that is not a pinned permalink.
-  `bun scripts/check-citations.ts --write` converts each line citation whose
+  `bun scripts/checks/check-citations.ts --write` converts each line citation whose
   file still contains its anchor; repair the rest by hand.
 - **An anchor its file no longer contains**, and a path it cannot resolve.
 - **A citation into a private repository**, in any spelling, including a
@@ -263,5 +263,5 @@ and source comments and repository-root documentation, which follow the same
 convention without a gate. A line citation it cannot resolve (a dependency's
 installed source, a quotation, code a record describes as it was before the
 change it decided) fails unless `CITATION_EXCEPTIONS` in
-`scripts/check-citations.ts` lists it with its reason; an entry that no longer
+`scripts/checks/check-citations.ts` lists it with its reason; an entry that no longer
 matches a citation fails too. Prefer a pinned permalink to a new exception.

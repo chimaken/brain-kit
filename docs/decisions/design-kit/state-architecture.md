@@ -18,7 +18,7 @@ dependencies. Doing only one leaves half the pain. So:
 
 - **`ui-kit` is 100% prop-driven** — no zustand, no `fetch`, no `uiConfig`, no
   `localStorage`, no `window.location`. Enforced mechanically by a sixth lint
-  gate, `scripts/check-kit-purity.ts`, not by discipline.
+  gate, `scripts/checks/check-kit-purity.ts`, not by discipline.
 - **`ui-react` keeps the stores**, but as `createXStore()` factories held in one
   `BrainUiRoot` behind a `BrainUiProvider`.
 

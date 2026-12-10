@@ -455,8 +455,7 @@ export const Composer = memo(function Composer({
     );
     setEffortNotice("");
     setHeldSend(false);
-    // Settled sends consume a choice below; this runs only when identity changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- reset effort state only when sessionId changes; settled sends consume pendingSend in the effect below.
   }, [sessionId]);
   // Another draft in view (a Draft entry, or a send's content moved to a new
   // id): its errors are not this one's. Effort follows the session, not the id.
@@ -674,8 +673,7 @@ export const Composer = memo(function Composer({
       field.focus();
       field.setSelectionRange(field.value.length, field.value.length);
     }, 0);
-    // Only a new request runs this; `input` is read at that moment on purpose.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only a new composerInsert runs this; `input`, `root`, and `setInput` are read at that moment without re-firing on typing.
   }, [composerInsert]);
 
   // Load the available provider combos once on mount.
@@ -1224,7 +1222,7 @@ export const Composer = memo(function Composer({
       setHeldSend(false);
       submitHeldDraft.current();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- re-evaluate held send only when readiness signals change; `queuedHold` and `root` reflect those same signals.
   }, [heldSend, tracks, queuedFiles, draftClean, draftFailure, draftFiles, wsStatus, frameVersion]);
 
   /** What a held send waits for, in the hint row. */

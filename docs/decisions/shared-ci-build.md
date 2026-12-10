@@ -32,8 +32,8 @@ each other; they wait for one shared build.
   proof aggregate refuses every selected one, and the red-main coordinator
   records a failed `build` job as a `pack` failure, which blocks merges as the
   pack job's own build did before (`jobCategory`,
-  `scripts/red-main-coordinator.ts`).
-- **The workflow guard owns the shape.** `scripts/check-ci-workflows.ts`
+  `scripts/red-main/red-main-coordinator.ts`).
+- **The workflow guard owns the shape.** `scripts/checks/check-ci-workflows.ts`
   refuses a consumer that builds again, skips the download or the unpack, or
   ignores the build's result, and a build job that misses a consumer or zips
   the archive. Draft heavy feedback generates the same `build` job.

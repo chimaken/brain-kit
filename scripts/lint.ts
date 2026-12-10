@@ -18,27 +18,27 @@ import { withSourceCache } from "./lib/source";
 const ROOT = resolve(import.meta.dir, "..");
 
 const LINTS = [
-  "check-raw-buttons.ts", // raw <button> in ui-react needs a kit control or a raw-button marker (#1379)
-  "check-icon-imports.ts", // ui-react names lucide-react only in components/icons.ts, which re-exports only used glyphs (#4737)
-  "check-sqlite-prepare.ts", // ui-server db.prepare() with fixed SQL text, which recompiles on every call, outside its allow list (#4808)
-  "check-sqlite-open.ts", // ui-server constructs bun:sqlite connections only under src/db/ (#5262)
-  "check-kit-purity.ts", // ui-kit stays prop-driven: no store, no I/O, no ambient globals
-  "check-module-casts.ts", // `as` casts papering over the module config contract
-  "check-invisibles.ts", // raw control/invisible characters in tracked source
-  "check-env-access.ts", // ambient process.env outside per-package chokepoints
-  "check-frontmatter-parse.ts", // gray-matter parsing outside the cache-free parseFrontmatter helper (#142)
-  "check-inline-containment.ts", // hand-written `startsWith(`${root}/`)` containment outside isWithin (#3423)
-  "check-test-helpers.ts", // local copies of a test need that has a shared owner, against a shrinking baseline (#4835)
-  "check-leakage.ts", // personal strings anywhere in the tree (CI's leakage gate, runnable locally)
-  "check-root-stores.ts", // internal imperative store access must use an explicit root
-  "check-layer-direction.ts", // ui-react stores/, lib/ and connection.ts never import components/ (#1380)
-  "check-unused-exports.ts", // ui-server, ui-kit and ui-react exports no other file imports (#2536)
-  "check-import-cycles.ts", // runtime import cycles between the source files of a package (#4816)
-  "check-oxlint.ts", // oxlint correctness pass (ruleset in .oxlintrc.json)
-  "check-react-ratchet.ts", // react/refs and react/set-state-in-effect in ui-react and ui-kit, against a shrinking per-file baseline (#5265)
-  "check-oxfmt.ts", // oxfmt formatting pass over the staged rollout scope (.oxfmtrc.json, #5137)
-  "check-ci-workflows.ts", // Single GitHub provider, safe fork execution and no active Depot definitions (#1320)
-  "check-citations.ts", // symbol-only code citations under docs/, no live `path:line`, no private repository (#5246)
+  "checks/check-raw-buttons.ts", // raw <button> in ui-react needs a kit control or a raw-button marker (#1379)
+  "checks/check-icon-imports.ts", // ui-react names lucide-react only in components/icons.ts, which re-exports only used glyphs (#4737)
+  "checks/check-sqlite-prepare.ts", // ui-server db.prepare() with fixed SQL text, which recompiles on every call, outside its allow list (#4808)
+  "checks/check-sqlite-open.ts", // ui-server constructs bun:sqlite connections only under src/db/ (#5262)
+  "checks/check-kit-purity.ts", // ui-kit stays prop-driven: no store, no I/O, no ambient globals
+  "checks/check-module-casts.ts", // `as` casts papering over the module config contract
+  "checks/check-invisibles.ts", // raw control/invisible characters in tracked source
+  "checks/check-env-access.ts", // ambient process.env outside per-package chokepoints
+  "checks/check-frontmatter-parse.ts", // gray-matter parsing outside the cache-free parseFrontmatter helper (#142)
+  "checks/check-inline-containment.ts", // hand-written `startsWith(`${root}/`)` containment outside isWithin (#3423)
+  "checks/check-test-helpers.ts", // local copies of a test need that has a shared owner, against a shrinking baseline (#4835)
+  "checks/check-leakage.ts", // personal strings anywhere in the tree (CI's leakage gate, runnable locally)
+  "checks/check-root-stores.ts", // internal imperative store access must use an explicit root
+  "checks/check-layer-direction.ts", // ui-react stores/, lib/ and connection.ts never import components/ (#1380)
+  "checks/check-unused-exports.ts", // workspace package exports no other file imports (#2536)
+  "checks/check-import-cycles.ts", // runtime import cycles between the source files of a package (#4816)
+  "checks/check-oxlint.ts", // oxlint correctness pass (ruleset in .oxlintrc.json)
+  "checks/check-react-ratchet.ts", // react/refs and react/set-state-in-effect in ui-react and ui-kit, against a shrinking per-file baseline (#5265)
+  "checks/check-oxfmt.ts", // oxfmt formatting pass over the staged rollout scope (.oxfmtrc.json, #5137)
+  "checks/check-ci-workflows.ts", // Single GitHub provider, safe fork execution and no active Depot definitions (#1320)
+  "checks/check-citations.ts", // symbol-only code citations under docs/, no live `path:line`, no private repository (#5246)
 ];
 
 /**
@@ -53,20 +53,20 @@ const LINTS = [
  * in the list (#5321).
  */
 export const IN_PROCESS = new Set([
-  "check-env-access.ts",
-  "check-frontmatter-parse.ts",
-  "check-inline-containment.ts",
-  "check-module-casts.ts",
-  "check-kit-purity.ts",
-  "check-raw-buttons.ts",
-  "check-root-stores.ts",
-  "check-layer-direction.ts",
-  "check-unused-exports.ts",
-  "check-import-cycles.ts",
-  "check-icon-imports.ts",
-  "check-sqlite-prepare.ts",
-  "check-sqlite-open.ts",
-  "check-test-helpers.ts",
+  "checks/check-env-access.ts",
+  "checks/check-frontmatter-parse.ts",
+  "checks/check-inline-containment.ts",
+  "checks/check-module-casts.ts",
+  "checks/check-kit-purity.ts",
+  "checks/check-raw-buttons.ts",
+  "checks/check-root-stores.ts",
+  "checks/check-layer-direction.ts",
+  "checks/check-unused-exports.ts",
+  "checks/check-import-cycles.ts",
+  "checks/check-icon-imports.ts",
+  "checks/check-sqlite-prepare.ts",
+  "checks/check-sqlite-open.ts",
+  "checks/check-test-helpers.ts",
 ]);
 
 type Gate = { lintGate(root: string): number };

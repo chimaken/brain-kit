@@ -4,8 +4,8 @@ import { nodeLinkSvg } from "./node-link-svg.js";
 import type { DiagramSpec } from "./spec.js";
 import { typeWidthBudget } from "./skin.js";
 
-export type CalloutSide = "below" | "above" | "right" | "left";
-export interface CalloutPlacement {
+type CalloutSide = "below" | "above" | "right" | "left";
+interface CalloutPlacement {
   index: number;
   target: string;
   name: string;
@@ -18,7 +18,7 @@ export interface CalloutPlacement {
   column?: number;
   indexX?: number;
 }
-export interface CalloutGroup {
+interface CalloutGroup {
   target: string;
   name: string;
   indices: number[];
@@ -35,7 +35,7 @@ export interface CalloutGroup {
     explanation: string[];
   }>;
 }
-export interface CalloutPlan {
+interface CalloutPlan {
   placements: CalloutPlacement[];
   groups: CalloutGroup[];
   bandTop: number;
@@ -89,7 +89,7 @@ function wrapWords(
 export function wrapCallout(value: string, measure = 168) {
   return wrapWords(value, measure, "note");
 }
-export function calloutTargetName(spec: DiagramSpec, target: string): string {
+function calloutTargetName(spec: DiagramSpec, target: string): string {
   const node = spec.nodes.find((item) => item.id === target);
   if (node) return node.label;
   const group = spec.groups?.find((item) => item.id === target);

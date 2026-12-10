@@ -53,6 +53,10 @@ export interface VoiceFieldProps {
  * The caller maps its own state onto `tone`, `label`, `meter` and `level`.
  */
 export function VoiceField(p: VoiceFieldProps) {
+  return <VoiceFieldView {...p} />;
+}
+
+function VoiceFieldView({ controlsRef, ...p }: VoiceFieldProps) {
   const shape = p.shape ?? "compact";
   const label = p.label ? <VoiceStateLabel {...p.label} /> : null;
   return (
@@ -84,7 +88,7 @@ export function VoiceField(p: VoiceFieldProps) {
             {p.children}
           </div>
           {p.controls ? (
-            <div ref={p.controlsRef} className="bk-voice-controls">
+            <div ref={controlsRef} className="bk-voice-controls">
               {p.controls}
             </div>
           ) : null}

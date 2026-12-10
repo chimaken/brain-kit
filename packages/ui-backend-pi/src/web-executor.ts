@@ -236,7 +236,7 @@ export function prepareWebExecutorState(options: PrepareWebExecutorStateOptions)
 }
 
 /** Where one executor session's network goes: the directory holding its host egress proxy's socket. */
-export interface WebExecutorEgress {
+interface WebExecutorEgress {
   /** The proxy's private directory; its `proxy.sock` is the only network the executor has (#3687). */
   proxyDir: string;
 }

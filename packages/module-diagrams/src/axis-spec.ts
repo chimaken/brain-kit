@@ -82,4 +82,3 @@ export const axisSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
-export type AxisData = z.infer<typeof axisSchema>;

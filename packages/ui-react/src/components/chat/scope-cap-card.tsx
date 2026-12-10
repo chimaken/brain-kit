@@ -49,66 +49,93 @@ export function ScopeCapCard({
   const connected = useConnectionStore((state) => state.wsStatus === "connected");
   const [pending, setPending] = useState(false),
     [error, setError] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState("");
-  const activated = useRef(false),
-    submission = useRef<string | undefined>(undefined),
-    action = useRef<"continue" | "stop">("stop");
-  const row = useRef<HTMLParagraphElement>(null),
-    announced = useRef<string | undefined>(undefined);
+  const [activatedAt, setActivatedAt] = useState<{
+      receipt: ScopeCapReceipt;
+      paused: boolean;
+      blockedBy: ScopeCapReceipt | undefined;
+    } | null>(null),
+    [submissionId, setSubmissionId] = useState<string | undefined>(undefined),
+    [lastAction, setLastAction] = useState<"continue" | "stop">("stop"),
+    [focusSeq, setFocusSeq] = useState(0);
+  const row = useRef<HTMLParagraphElement>(null);
   const paused = receipt.state === "paused";
   const canContinue = receipt.newCap !== undefined && !blockedBy;
-  const staleContinue = action.current === "continue" && !canContinue;
-  useEffect(() => {
-    // Counts may refresh without another alert; changed eligibility must replace
-    // an earlier announcement that Continue was available for this same event.
-    const key = JSON.stringify([receipt.eventId, paused, canContinue, receipt.reason]);
-    if (announced.current === key) return;
-    announced.current = key;
-    setAnnouncement(
-      paused
-        ? `Turn paused: ${scopeReceiptText(receipt)}. ${canContinue ? "Continue or stop." : (receipt.reason ?? "Stop only.")}`
-        : scopeReceiptText(receipt),
-    );
-  }, [receipt, paused, canContinue]);
-  useEffect(() => {
-    if ((paused && !blockedBy) || !activated.current) return;
+  const staleContinue = lastAction === "continue" && !canContinue;
+  // Counts may refresh without another alert; changed eligibility must replace
+  // an earlier announcement that Continue was available for this same event.
+  const announceKey = JSON.stringify([receipt.eventId, paused, canContinue, receipt.reason]);
+  const defaultAnnouncement = paused
+    ? `Turn paused: ${scopeReceiptText(receipt)}. ${canContinue ? "Continue or stop." : (receipt.reason ?? "Stop only.")}`
+    : scopeReceiptText(receipt);
+  const [announcement, setAnnouncement] = useState(defaultAnnouncement);
+  const [prevAnnounceKey, setPrevAnnounceKey] = useState(announceKey);
+  if (prevAnnounceKey !== announceKey) {
+    setPrevAnnounceKey(announceKey);
+    setAnnouncement(defaultAnnouncement);
+  }
+  if (
+    activatedAt !== null &&
+    (activatedAt.receipt !== receipt ||
+      activatedAt.paused !== paused ||
+      activatedAt.blockedBy !== blockedBy) &&
+    (!paused || Boolean(blockedBy))
+  ) {
     setPending(false);
-    if (root.stores.chat.getState().activeSessionId === sessionId) row.current?.focus();
     setAnnouncement(scopeReceiptText(receipt));
-    activated.current = false;
-  }, [receipt, paused, blockedBy, root, sessionId]);
-  useEffect(() => {
-    if (
-      !delivery ||
-      delivery.submissionId !== submission.current ||
-      delivery.turnId !== turnId ||
-      delivery.sessionId !== sessionId
-    )
-      return;
+    setActivatedAt(null);
+    setFocusSeq((n) => n + 1);
+  }
+  const [prevDelivery, setPrevDelivery] = useState<{
+    delivery: typeof delivery;
+    turnId: string;
+    sessionId: string;
+    staleContinue: boolean;
+  } | null>(null);
+  const matchingDelivery =
+    delivery &&
+    delivery.submissionId === submissionId &&
+    delivery.turnId === turnId &&
+    delivery.sessionId === sessionId
+      ? delivery
+      : null;
+  if (
+    matchingDelivery &&
+    (prevDelivery?.delivery !== matchingDelivery ||
+      prevDelivery.turnId !== turnId ||
+      prevDelivery.sessionId !== sessionId ||
+      prevDelivery.staleContinue !== staleContinue)
+  ) {
+    setPrevDelivery({ delivery: matchingDelivery, turnId, sessionId, staleContinue });
     setPending(false);
-    if (["refused", "failed"].includes(delivery.state))
+    if (["refused", "failed"].includes(matchingDelivery.state))
       setError(
-        delivery.reason ??
+        matchingDelivery.reason ??
           "The host could not confirm the action. Check status before trying again.",
       );
-    else if (delivery.state === "pending")
+    else if (matchingDelivery.state === "pending")
       setError(
         staleContinue
           ? "The turn is still paused. Continuation is unavailable; choose Stop here."
           : "The turn is still paused. Your previous action was not accepted; try it again manually.",
       );
-    else if (delivery.state === "answered_elsewhere")
+    else if (matchingDelivery.state === "answered_elsewhere")
       setAnnouncement("This scope limit was answered from another device.");
-  }, [delivery, turnId, sessionId, staleContinue]);
+  }
+  useEffect(() => {
+    if (focusSeq > 0 && root.stores.chat.getState().activeSessionId === sessionId) {
+      row.current?.focus();
+    }
+  }, [focusSeq, root, sessionId]);
   function send(next: "continue" | "stop" | "readback") {
     if (!connected || root.stores.chat.getState().activeSessionId !== sessionId) return;
     if (next === "continue" && !canContinue) return;
-    if (next !== "readback" && next !== action.current) submission.current = undefined;
-    if (next !== "readback" && !submission.current) submission.current = crypto.randomUUID();
-    if (!submission.current) submission.current = crypto.randomUUID();
+    let nextSubmission = submissionId;
+    if (next !== "readback" && next !== lastAction) nextSubmission = undefined;
+    if (!nextSubmission) nextSubmission = crypto.randomUUID();
+    setSubmissionId(nextSubmission);
     if (next !== "readback") {
-      activated.current = true;
-      action.current = next;
+      setActivatedAt({ receipt, paused, blockedBy });
+      setLastAction(next);
     }
     setError(null);
     setPending(true);
@@ -118,7 +145,7 @@ export function ScopeCapCard({
         sessionId,
         turnId,
         eventId: receipt.eventId,
-        submissionId: submission.current,
+        submissionId: nextSubmission,
         action: next,
       })
     ) {
@@ -189,10 +216,10 @@ export function ScopeCapCard({
           )}
           {error && !pending && connected && !staleContinue && (
             <Button
-              label={`Try ${action.current === "continue" ? "Continue" : "Stop"} again`}
+              label={`Try ${lastAction === "continue" ? "Continue" : "Stop"} again`}
               disabled={activeSession !== sessionId}
               reach
-              onClick={() => send(action.current)}
+              onClick={() => send(lastAction)}
             />
           )}
         </>

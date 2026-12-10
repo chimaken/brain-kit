@@ -20,7 +20,7 @@
 import { parseArgs, type Flags } from "./io.js";
 
 /** One invocation, as the command's handler reads it. */
-export interface Invocation {
+interface Invocation {
   /** Positionals from `parseArgs`: flags may come first; everything after `--` is literal. */
   readonly args: readonly string[];
   /** Flags from `parseArgs`, from before any `--` only. */

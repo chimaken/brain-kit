@@ -228,6 +228,13 @@ export function ChatPage() {
     if (sessionId || trackedTurns) void root.stores.sessions.getState().refresh();
   }, [sessionId, trackedTurns, turnRunning, root]);
 
+  // After a reload, the transcript goes back to where it was read: once the
+  // replayed history holds the anchor, it is brought into the window during
+  // render so the scroll-restore effect below finds it in the DOM immediately.
+  const pendingScroll = useWorkRestore((s) => s.scroll);
+  const restoreOrdinal = root.localWork
+    ? resolvePendingScrollOrdinal(pendingScroll, sessionId, messages)
+    : null;
   // Only the tail of a long transcript is rendered; the rest is one tap away.
   const [visibleCount, setVisibleCount] = useState(WINDOW_SIZE);
   // At most one canonical row is retained in addition to the ordinary window
@@ -236,18 +243,39 @@ export function ChatPage() {
   // Switching sessions starts a fresh window. Adjusted during render rather
   // than in an effect, so the new session never paints with the old window.
   const [windowedSession, setWindowedSession] = useState(sessionId);
-  if (windowedSession !== sessionId) {
+  const sessionChanged = windowedSession !== sessionId;
+  let activeVisibleCount = sessionChanged ? WINDOW_SIZE : visibleCount;
+  const activeReadingKey = sessionChanged ? null : readingKey;
+  if (sessionChanged) {
     setWindowedSession(sessionId);
     setVisibleCount(WINDOW_SIZE);
     setReadingKey(null);
   }
-  const tailStart = Math.max(0, entries.length - visibleCount);
+  const restoreEntryIndex =
+    typeof restoreOrdinal === "number"
+      ? entries.findIndex(
+          (entry) =>
+            entry.kind === "message" &&
+            entry.index === restoreOrdinal &&
+            entry.section !== "answer",
+        )
+      : -1;
+  const baseTailStart = Math.max(0, entries.length - activeVisibleCount);
+  if (
+    restoreEntryIndex >= 0 &&
+    restoreEntryIndex < baseTailStart &&
+    entries[restoreEntryIndex]!.key !== activeReadingKey
+  ) {
+    activeVisibleCount = entries.length - restoreEntryIndex;
+    setVisibleCount(activeVisibleCount);
+  }
+  const tailStart = Math.max(0, entries.length - activeVisibleCount);
   const readingIndex =
-    readingKey === null ? -1 : entries.findIndex((entry) => entry.key === readingKey);
+    activeReadingKey === null ? -1 : entries.findIndex((entry) => entry.key === activeReadingKey);
   const hiddenCount = tailStart - (readingIndex >= 0 && readingIndex < tailStart ? 1 : 0);
   const visibleEntries = useMemo(
-    () => entries.filter((entry, index) => index >= tailStart || entry.key === readingKey),
-    [entries, tailStart, readingKey],
+    () => entries.filter((entry, index) => index >= tailStart || entry.key === activeReadingKey),
+    [entries, tailStart, activeReadingKey],
   );
   const beginReading = useCallback((opener: HTMLElement) => {
     autoScrollRef.current = false;
@@ -255,7 +283,7 @@ export function ChatPage() {
   }, []);
   const readingFallback = useCallback(() => columnRef.current, []);
   useEffect(() => {
-    if (!readingKey) return;
+    if (!activeReadingKey) return;
     const doc = columnRef.current?.ownerDocument;
     if (!doc) return;
     const release = (event: FocusEvent) => {
@@ -266,23 +294,29 @@ export function ChatPage() {
         target.closest("[data-transcript-details]")
       )
         return;
-      if (target.closest<HTMLElement>("[data-arrival-key]")?.dataset.arrivalKey !== readingKey)
+      if (
+        target.closest<HTMLElement>("[data-arrival-key]")?.dataset.arrivalKey !== activeReadingKey
+      )
         setReadingKey(null);
     };
     doc.addEventListener("focusin", release);
     return () => doc.removeEventListener("focusin", release);
-  }, [readingKey]);
-  const [requestTarget, setRequestTarget] = useState<string | null>(null);
+  }, [activeReadingKey]);
+  const requestTargetRef = useRef<string | null>(null);
+  const [requestSeq, setRequestSeq] = useState(0);
   // Stable across renders (#4752): a task row hands it to a memoized
   // bubble, and it reads the entries as they are when it is called.
   const entriesRef = useRef(entries);
-  entriesRef.current = entries;
+  useLayoutEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
   const revealRequest = useCallback((key: string) => {
     const current = entriesRef.current;
     const at = current.findIndex((e) => e.key === key);
     if (at < 0) return;
+    requestTargetRef.current = key;
     setVisibleCount((n) => Math.max(n, current.length - at));
-    setRequestTarget(key);
+    setRequestSeq((n) => n + 1);
   }, []);
   // Whether each recognition row is the first of its activation, once per entries (#4752).
   const recognitionIntroductions = useMemo(() => {
@@ -296,16 +330,17 @@ export function ChatPage() {
     return introductions;
   }, [entries]);
   useLayoutEffect(() => {
-    if (!requestTarget) return;
+    const target = requestTargetRef.current;
+    if (!target) return;
     const node = [
       ...(columnRef.current?.querySelectorAll<HTMLElement>("[data-arrival-key]") ?? []),
-    ].find((n) => n.dataset.arrivalKey === requestTarget);
+    ].find((n) => n.dataset.arrivalKey === target);
     if (!node) return;
     autoScrollRef.current = false;
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: "start", behavior: "instant" });
-    setRequestTarget(null);
-  }, [requestTarget, visibleCount]);
+    requestTargetRef.current = null;
+  }, [requestSeq, activeVisibleCount]);
 
   // The chat policy panel (D59): one controller for the disc, the panel and
   // every step mark, and the profile facts the composer's one
@@ -484,7 +519,9 @@ export function ChatPage() {
   // first message in view, by its place in the transcript, and how far its
   // top sits from the transcript's top.
   const messagesRef = useRef(messages);
-  messagesRef.current = messages;
+  useLayoutEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   useEffect(
     () =>
       root.localWork?.register(() => {
@@ -514,7 +551,6 @@ export function ChatPage() {
   // scrolled to its offset. The entrance motion and late layout move it for
   // a moment, so the offset is held for a short while, until the reader
   // scrolls.
-  const pendingScroll = useWorkRestore((s) => s.scroll);
   const holdRef = useRef<(() => void) | null>(null);
   // Leaving the page, or opening another session, ends a hold.
   useEffect(
@@ -528,31 +564,17 @@ export function ChatPage() {
     const work = root.localWork;
     const el = scrollRef.current;
     if (!work || !el || !pendingScroll || pendingScroll.sessionId !== sessionId) return;
-    let ordinal = Number(pendingScroll.anchor);
-    if (!Number.isInteger(ordinal) || ordinal < 0) {
+    if (restoreOrdinal === "invalid") {
       work.restore.setState({ scroll: null });
       return;
     }
-    if (messages.length <= ordinal && !pendingScroll.fingerprint) return;
-    // The replay may hold other rows than the page did (a local exchange it
-    // never kept): the place is checked against what was there, and the
-    // message looked for nearby when it moved. Not found, nothing moves.
-    const print = pendingScroll.fingerprint;
-    if (print && (ordinal >= messages.length || messageFingerprint(messages[ordinal]!) !== print)) {
-      const at = messages
-        .map((m, i) => (messageFingerprint(m) === print ? i : -1))
-        .filter((i) => i >= 0);
-      if (at.length === 0) {
-        if (messages.length > ordinal) work.restore.setState({ scroll: null });
-        return;
-      }
-      ordinal = at.reduce((a, b) => (Math.abs(b - ordinal) < Math.abs(a - ordinal) ? b : a));
-    }
-    const entryIndex = entries.findIndex(
-      (entry) => entry.kind === "message" && entry.index === ordinal && entry.section !== "answer",
-    );
-    if (entryIndex >= 0 && entryIndex < tailStart && entries[entryIndex]!.key !== readingKey) {
-      setVisibleCount(entries.length - entryIndex);
+    if (restoreOrdinal === null) return;
+    const ordinal = restoreOrdinal;
+    if (
+      restoreEntryIndex >= 0 &&
+      restoreEntryIndex < tailStart &&
+      entries[restoreEntryIndex]!.key !== activeReadingKey
+    ) {
       return;
     }
     work.restore.setState({ scroll: null });
@@ -583,7 +605,16 @@ export function ChatPage() {
     // Consuming the restore re-runs this effect; only leaving the page ends the hold early.
     holdRef.current?.();
     holdRef.current = stop;
-  }, [root, pendingScroll, sessionId, messages, tailStart, readingKey, entries]);
+  }, [
+    root,
+    pendingScroll,
+    sessionId,
+    restoreOrdinal,
+    restoreEntryIndex,
+    tailStart,
+    activeReadingKey,
+    entries,
+  ]);
 
   // A tracker for this session clears only once its latest turn is
   // actually on screen (D52 §4); selecting the session is not enough.
@@ -1338,6 +1369,29 @@ function MarkAsSeen({ onMark }: { onMark: () => void }) {
  * replaced would say only the last. An announcement made before this
  * mounted is not spoken again.
  */
+function resolvePendingScrollOrdinal(
+  pendingScroll: { sessionId: string | null; anchor: string; fingerprint?: string } | null,
+  sessionId: string | null,
+  messages: readonly ChatMessage[],
+): number | "invalid" | null {
+  if (!pendingScroll || pendingScroll.sessionId !== sessionId) return null;
+  let ordinal = Number(pendingScroll.anchor);
+  if (!Number.isInteger(ordinal) || ordinal < 0) return "invalid";
+  if (messages.length <= ordinal && !pendingScroll.fingerprint) return null;
+  // The replay may hold other rows than the page did (a local exchange it
+  // never kept): the place is checked against what was there, and the
+  // message looked for nearby when it moved. Not found, nothing moves.
+  const print = pendingScroll.fingerprint;
+  if (print && (ordinal >= messages.length || messageFingerprint(messages[ordinal]!) !== print)) {
+    const at = messages
+      .map((m, i) => (messageFingerprint(m) === print ? i : -1))
+      .filter((i) => i >= 0);
+    if (at.length === 0) return messages.length > ordinal ? "invalid" : null;
+    ordinal = at.reduce((a, b) => (Math.abs(b - ordinal) < Math.abs(a - ordinal) ? b : a));
+  }
+  return ordinal;
+}
+
 const TrackerAnnouncer = memo(function TrackerAnnouncer() {
   const root = useBrainUiRoot();
   const announcements = useRootStore("trackers", (s) => s.announcements);
@@ -1345,35 +1399,49 @@ const TrackerAnnouncer = memo(function TrackerAnnouncer() {
   // The words are fixed when the announcement is made: a label that arrives
   // later must not change the region's text, which would speak it again.
   // Each root counts its own, so a replacement root starts over.
-  const seen = useRef<{ root: typeof root; after: number; spoken: Map<number, string> } | null>(
-    null,
-  );
-  if (seen.current?.root !== root)
-    seen.current = { root, after: announcements.at(-1)?.seq ?? 0, spoken: new Map() };
-  const { after, spoken: words } = seen.current;
-  const fresh = announcements.filter((a) => a.seq > after);
-  for (const a of fresh) {
-    if (!words.has(a.seq)) {
+  const [seen, setSeen] = useState<{
+    root: typeof root;
+    after: number;
+    spoken: ReadonlyMap<number, string>;
+  }>(() => ({
+    root,
+    after: announcements.at(-1)?.seq ?? 0,
+    spoken: new Map(),
+  }));
+  let active = seen;
+  if (active.root !== root) {
+    active = { root, after: announcements.at(-1)?.seq ?? 0, spoken: new Map() };
+    setSeen(active);
+  }
+  const fresh = announcements.filter((a) => a.seq > active.after);
+  const needsUpdate =
+    fresh.some((a) => !active.spoken.has(a.seq)) ||
+    [...active.spoken.keys()].some((seq) => !fresh.some((a) => a.seq === seq));
+  if (needsUpdate) {
+    const nextSpoken = new Map<number, string>();
+    for (const a of fresh) {
       // The buffers are read as the words are fixed, never subscribed to:
       // a streamed frame must not re-render the region (#4750).
-      words.set(
+      nextSpoken.set(
         a.seq,
-        announcementText(
-          a,
-          trackerLabel(
-            a.sessionId,
-            sessions.find((x) => x.id === a.sessionId),
-            root.stores.chat.getState(),
+        active.spoken.get(a.seq) ??
+          announcementText(
+            a,
+            trackerLabel(
+              a.sessionId,
+              sessions.find((x) => x.id === a.sessionId),
+              root.stores.chat.getState(),
+            ),
           ),
-        ),
       );
     }
+    active = { root: active.root, after: active.after, spoken: nextSpoken };
+    setSeen(active);
   }
-  for (const seq of words.keys()) if (!fresh.some((a) => a.seq === seq)) words.delete(seq);
   return (
     <div className="sr-only" aria-live="polite" aria-relevant="additions" data-working-live="">
       {fresh.map((a) => (
-        <span key={a.seq}>{words.get(a.seq)}</span>
+        <span key={a.seq}>{active.spoken.get(a.seq)}</span>
       ))}
     </div>
   );

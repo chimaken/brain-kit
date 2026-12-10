@@ -58,34 +58,34 @@ interface Gated {
 }
 
 /** A `choice` question: one option from a defined set, each described. */
-export interface ChoiceQuestion extends Gated {
+interface ChoiceQuestion extends Gated {
   type: "choice";
   instructions: string;
   criteria: Record<string, string>;
 }
 
 /** A `noul` question: is this statement true, as a 0–1. */
-export interface NoulQuestion extends Gated {
+interface NoulQuestion extends Gated {
   type: "noul";
   instructions: string;
   criteria?: { true: string; false: string };
 }
 
-export type ClassificationQuestion = ChoiceQuestion | NoulQuestion;
+type ClassificationQuestion = ChoiceQuestion | NoulQuestion;
 
-export interface ChoiceAnswer {
+interface ChoiceAnswer {
   type: "choice";
   choice: string;
   probabilities: Record<string, number>;
   confidence: number;
 }
 
-export interface NoulAnswer {
+interface NoulAnswer {
   type: "noul";
   noul: number;
 }
 
-export type ClassificationAnswer = ChoiceAnswer | NoulAnswer;
+type ClassificationAnswer = ChoiceAnswer | NoulAnswer;
 
 /** Answers keyed by question id, as the classifier returns them. */
 export type ClassificationAnswers = Record<string, ClassificationAnswer>;
@@ -109,7 +109,7 @@ export type ClassificationQuestions = Record<string, ClassificationQuestion>;
 export type AskedQuestion = Omit<ChoiceQuestion, "threshold"> | Omit<NoulQuestion, "threshold">;
 
 /** What a transform yields: the block, and the confidence the swap rests on. */
-export interface Classified {
+interface Classified {
   block: Block;
   confidence: number;
 }

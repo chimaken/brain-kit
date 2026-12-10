@@ -34,7 +34,7 @@ export interface DiscoverOptions {
   coreSkillsDir?: string;
 }
 
-export interface DiscoveryResult {
+interface DiscoveryResult {
   skills: SkillManifest[];
   warnings: string[];
 }

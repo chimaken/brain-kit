@@ -6,7 +6,7 @@
 import type { Database } from "bun:sqlite";
 
 /** A document the focus document links to. */
-export interface FocusLinkedDocument {
+interface FocusLinkedDocument {
   path: string;
   title: string;
   type: string;
@@ -28,7 +28,7 @@ export function focusLinkedDocuments(db: Database, path: string): FocusLinkedDoc
 }
 
 /** A non-archived document with a deadline. */
-export interface DeadlineRow {
+interface DeadlineRow {
   deadline: string;
   path: string;
   title: string;
@@ -47,7 +47,7 @@ export function upcomingDeadlines(db: Database, from: string, to: string): Deadl
 }
 
 /** A non-archived document whose `next_review` has passed. */
-export interface OverdueReviewRow {
+interface OverdueReviewRow {
   next_review: string;
   path: string;
   title: string;

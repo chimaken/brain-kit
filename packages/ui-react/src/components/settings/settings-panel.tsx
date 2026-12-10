@@ -4,7 +4,6 @@ import {
   useEffect,
   useLayoutEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -167,8 +166,15 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
   const setTab = useUIStore((s) => s.setSettingsTab);
   const root = useBrainUiRoot();
   // Drafts survive width changes, but never a replacement brain root.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const moduleSession = useMemo(() => createModuleSettingsSession(), [root]);
+  const [moduleSessions, setModuleSessions] = useState(() => ({
+    root,
+    session: createModuleSettingsSession(),
+  }));
+  let moduleSession = moduleSessions.session;
+  if (moduleSessions.root !== root) {
+    moduleSession = createModuleSettingsSession();
+    setModuleSessions({ root, session: moduleSession });
+  }
   const mintPending = usePrincipalStore((s) => s.mintPending);
   const oneTimeCredential = usePrincipalStore((s) => s.oneTimeCredential);
   const credentialProtected = mintPending || oneTimeCredential !== null;
@@ -178,6 +184,11 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
   const stripRef = useRef<HTMLDivElement>(null);
   const id = useId();
   const [focusTab, setFocusTab] = useState(tab);
+  const [focusScope, setFocusScope] = useState({ tab, open });
+  if (focusScope.tab !== tab || focusScope.open !== open) {
+    setFocusScope({ tab, open });
+    setFocusTab(tab);
+  }
   const [overflow, setOverflow] = useState(false);
   const previousTab = useRef(tab);
   const selected = () =>
@@ -192,7 +203,6 @@ export function SettingsPanel({ open, onClose }: { open: boolean; onClose: () =>
   });
 
   useEffect(() => {
-    setFocusTab(tab);
     if (previousTab.current !== tab && open) {
       scrollToStart(panelRef.current);
       selected()?.focus({ preventScroll: true });

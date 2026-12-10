@@ -28,7 +28,7 @@ function splitPath(path: string): { prefix: string; name: string } | undefined {
   return undefined;
 }
 
-export interface TarEntry {
+interface TarEntry {
   path: string;
   data: Uint8Array;
 }

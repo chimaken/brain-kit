@@ -11,6 +11,7 @@ import {
 import { probeWorkerHostRecorded } from "../../ui-server/src/agent/worker-host.js";
 import { prepareMaintenanceOutput } from "../../ui-server/src/brain/maintenance-output.js";
 import { prepareMaintenanceGit } from "../../ui-server/src/brain/maintenance-git.js";
+import { until } from "../../../tests/helpers/until.js";
 const brain = "/brain-fixture/brain",
   state = "/identity-server-private";
 const barrier = join(state, "probe-state-barrier"),
@@ -102,12 +103,14 @@ if (process.argv.includes("--held-probe")) {
       outputs: Awaited<ReturnType<typeof prepareMaintenanceOutput>> | undefined;
     let settled = false;
     try {
-      const deadline = Date.now() + 10000;
-      while (!existsSync(ready)) {
-        if (child.exitCode !== null || Date.now() >= deadline)
-          throw Error("PROBE_STATE_CHILD_DID_NOT_REACH_BARRIER");
-        await Bun.sleep(1);
-      }
+      await until(
+        () => {
+          if (child.exitCode !== null) throw Error("PROBE_STATE_CHILD_DID_NOT_REACH_BARRIER");
+          return existsSync(ready);
+        },
+        "PROBE_STATE_CHILD_DID_NOT_REACH_BARRIER",
+        10_000,
+      );
       const live = readdirSync(omission ? brain : state).filter((name) =>
         name.startsWith(".worker-identity-sentinel-"),
       );
@@ -142,7 +145,7 @@ if (process.argv.includes("--held-probe")) {
       outputs = await prepareMaintenanceOutput(brain, { startupView: view });
       let failure: unknown;
       try {
-        const git = await prepareMaintenanceGit(
+        const preparedGit = await prepareMaintenanceGit(
           {
             brainPath: brain,
             command: ["/bin/true"],
@@ -151,7 +154,7 @@ if (process.argv.includes("--held-probe")) {
           },
           outputs,
         );
-        expect(git, "PROBE_STATE_ORIGINAL_GIT_COLLECTOR_REPOSITORY").toBeDefined();
+        expect(preparedGit, "PROBE_STATE_ORIGINAL_GIT_COLLECTOR_REPOSITORY").toBeDefined();
       } catch (error) {
         failure = error;
       }

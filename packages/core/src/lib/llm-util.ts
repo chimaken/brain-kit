@@ -8,15 +8,15 @@
 
 // Rate-limit windows are typically per-minute — short backoffs burn retries
 // without ever leaving the window, so back off long enough to escape it.
-export const MAX_RETRIES = 5;
-export const BASE_DELAY_MS = 4000;
+const MAX_RETRIES = 5;
+const BASE_DELAY_MS = 4000;
 /** Transient (5xx/network) errors back off from a shorter base. */
-export const TRANSIENT_DELAY_MS = 1000;
+const TRANSIENT_DELAY_MS = 1000;
 
-export type ErrorKind = "rate-limit" | "transient" | "fatal";
+type ErrorKind = "rate-limit" | "transient" | "fatal";
 
 /** Sleep helper for rate-limit backoff. */
-export function sleep(ms: number): Promise<void> {
+function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -41,7 +41,7 @@ export function classifyError(e: any): ErrorKind {
   return "fatal";
 }
 
-export interface RetryOptions {
+interface RetryOptions {
   maxRetries?: number;
   /** Base delay for rate-limit backoff (doubled each attempt). */
   baseDelayMs?: number;

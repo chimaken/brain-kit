@@ -12,6 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { until } from "../../../tests/helpers/until";
 
 import {
   runAgentRunnerContract,
@@ -241,11 +242,11 @@ describe("CompletionProvider contract suite", () => {
 
 /** The fake agent's go-ahead: resolves once the suite has seen the tool event. */
 async function toolEventSeen(cwd: string): Promise<void> {
-  for (let i = 0; i < 150; i++) {
-    if (existsSync(join(cwd, TOOL_EVENT_SEEN_FILE))) return;
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error("the tool event never reached the caller");
+  await until(
+    () => existsSync(join(cwd, TOOL_EVENT_SEEN_FILE)),
+    "the tool event to reach the caller",
+    3_000,
+  );
 }
 
 const echoRunner = (overrides: Partial<AgentRunner> = {}): AgentRunner => ({

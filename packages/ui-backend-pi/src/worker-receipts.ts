@@ -49,7 +49,7 @@ export interface PiWorkerReceipts {
   }): Promise<void>;
 }
 
-export interface PiWorkerReceiptOptions {
+interface PiWorkerReceiptOptions {
   sessionDir: string;
   brainPath: string;
   sessionId: string;

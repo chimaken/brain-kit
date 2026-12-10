@@ -23,7 +23,9 @@ export function JournalCoverage({
       ? `${filtered.length} of ${paths.length} shown`
       : `0 of ${paths.length} shown. No path contains "${filter}".`;
   const currentCount = useRef(count);
-  currentCount.current = count;
+  useEffect(() => {
+    currentCount.current = count;
+  }, [count]);
   useEffect(() => {
     if (filter === announced.current) return;
     const timer = setTimeout(() => {

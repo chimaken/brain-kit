@@ -71,7 +71,7 @@ import {
   revalidatePiAdmission,
 } from "./tool-admission.js";
 
-export interface PermissionGateOptions {
+interface PermissionGateOptions {
   /** The session's turn holder — the gate reads the CURRENT turn's bridge. */
   turn: TurnContext;
   /** Tool names that run without an approval card. */

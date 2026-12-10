@@ -17,7 +17,7 @@ Measured on 2026-10-11 against main
 `16f9a8de480c786ad6d1bb5f73da1e549646bfe9`, with the shipped skill unchanged.
 The [harness](../../evals/1416-interpreted-briefing/measure.ts),
 [cases](../../evals/cases/1416-interpreted-briefing.json) and
-[results](../../evals/1416-interpreted-briefing/results-2026-10-11.json)
+[results](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/1416-interpreted-briefing/results-2026-10-11.json)
 contain the prompts, rubric, goldens, responses, verdicts and source hashes.
 Raw CLI conversations remain outside the repository; the compact results
 retain sanitized tool requests.

@@ -12,7 +12,7 @@ import {
   type Gh,
   type Issue,
   type OpenPr,
-} from "../issue-queue";
+} from "../github/issue-queue";
 
 const REPO = "schlessera/brain-kit";
 const scratch: string[] = [];
@@ -377,7 +377,7 @@ describe("label rules", () => {
       issue(6, ["type: fix"], { state: "closed" }),
     ]);
     await expect(run("labels", "5", "--add", "area: sirens")).rejects.toThrow(
-      "Not in the label manifest (scripts/labels.ts): area: sirens",
+      "Not in the label manifest (scripts/github/labels.ts): area: sirens",
     );
     await expect(run("labels", "6", "--add", "area: core")).rejects.toThrow("#6 is closed");
     expect(

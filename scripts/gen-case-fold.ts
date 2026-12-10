@@ -12,7 +12,7 @@
 
 import { writeFileSync } from "fs";
 import { join } from "path";
-import { formatGeneratedTypeScript } from "./check-oxfmt";
+import { formatGeneratedTypeScript } from "./checks/check-oxfmt";
 
 const source = process.argv[2];
 if (!source) {

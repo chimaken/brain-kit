@@ -605,7 +605,7 @@ export const BRIDGE_TOOL_CONTRACTS = [
   ...COMPUTE_TOOL_CONTRACTS,
 ] as const;
 
-export type BridgeToolAdapter = ToolAdapter;
+type BridgeToolAdapter = ToolAdapter;
 export type BridgeToolName = (typeof BRIDGE_TOOL_CONTRACTS)[number]["name"];
 
 const names = [

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ICONS, checkIconImports } from "../check-icon-imports.js";
+import { ICONS, checkIconImports } from "../checks/check-icon-imports.js";
 
 const page = "packages/ui-react/src/components/graph/graph-page.tsx";
 const lib = "packages/ui-react/src/lib/trackers.ts";

@@ -14,8 +14,9 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { contributedChangesets, judge, shippedRoots } from "../scripts/check-changeset.ts";
+import { contributedChangesets, judge, shippedRoots } from "../scripts/checks/check-changeset.ts";
 import { join, resolve } from "path";
+import { git as runGit } from "../packages/core/tests/git-fixture";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -128,40 +129,25 @@ function mergeHistory(
   check: (git: (args: string[]) => string[], base: string) => void,
 ) {
   const cwd = mkdtempSync(join(tmpdir(), "odysseus-changeset-history-"));
-  const git = (args: string[]) => {
-    const child = Bun.spawnSync(
-      ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args],
-      {
-        cwd,
-        env: {
-          PATH: process.env.PATH,
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_AUTHOR_DATE: "2026-07-12T00:00:00Z",
-          GIT_COMMITTER_DATE: "2026-07-12T00:00:00Z",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    if (child.exitCode !== 0) throw new Error(child.stderr.toString());
-    return child.stdout.toString().trim().split("\n").filter(Boolean);
-  };
+  const repoGit = (args: string[]) =>
+    runGit(cwd, "-c", "core.hooksPath=/dev/null", ...args)
+      .split("\n")
+      .filter(Boolean);
   const commit = (message: string) => {
-    git(["add", "."]);
-    git(["commit", "-qm", message]);
+    repoGit(["add", "."]);
+    repoGit(["commit", "-qm", message]);
   };
   const changeset = '---\n"@schlessera/brain": patch\n---\n\nOdysseus prepares the raft.\n';
   try {
-    git(["init", "-q", "--template=", "-b", "main"]);
-    git(["config", "user.name", "Odysseus"]);
-    git(["config", "user.email", "odysseus@example.invalid"]);
+    repoGit(["init", "-q", "--template=", "-b", "main"]);
+    repoGit(["config", "user.name", "Odysseus"]);
+    repoGit(["config", "user.email", "odysseus@example.invalid"]);
     mkdirSync(join(cwd, ".changeset"));
     mkdirSync(join(cwd, "packages/core/src"), { recursive: true });
     writeFileSync(join(cwd, ".changeset/inherited.md"), changeset);
     writeFileSync(join(cwd, "packages/core/src/index.ts"), 'export const voyage = "outbound";\n');
     commit("Begin voyage");
-    git(["checkout", "-qb", "release"]);
+    repoGit(["checkout", "-qb", "release"]);
     writeFileSync(join(cwd, "packages/core/src/index.ts"), 'export const voyage = "Ithaca";\n');
     if (mode === "consumed") writeFileSync(join(cwd, ".changeset/raft-repair.md"), changeset);
     if (mode === "edited")
@@ -175,13 +161,13 @@ function mergeHistory(
       );
       commit("Version repair");
     }
-    git(["checkout", "-q", "main"]);
+    repoGit(["checkout", "-q", "main"]);
     writeFileSync(join(cwd, ".changeset/future.md"), changeset);
     commit("Plan next voyage");
-    const base = git(["rev-parse", "HEAD"])[0]!;
-    git(["merge", "--no-ff", "--no-edit", "release"]);
-    expect(git(["show", "-s", "--format=%P", "HEAD"])[0]!.split(" ")).toHaveLength(2);
-    check(git, base);
+    const base = repoGit(["rev-parse", "HEAD"])[0]!;
+    repoGit(["merge", "--no-ff", "--no-edit", "release"]);
+    expect(repoGit(["show", "-s", "--format=%P", "HEAD"])[0]!.split(" ")).toHaveLength(2);
+    check(repoGit, base);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

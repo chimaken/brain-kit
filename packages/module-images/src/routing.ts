@@ -18,7 +18,7 @@ import { isRetiredModel, retiredModelMessage } from "./retired.js";
 import { isGeminiAspect, isValidOpenAiSize, OPENAI_LIMITS, parseAspect } from "./shape.js";
 import type { ImageRequest, ModelCapabilities, ProviderId } from "./types.js";
 
-export interface RoutingInput {
+interface RoutingInput {
   request: ImageRequest;
   /** Models whose provider has an API key present. */
   available: ModelCapabilities[];

@@ -7,7 +7,7 @@ import type { BrokenLinkRecord, GraphEdgeRecord, GraphNodeRecord } from "./types
  * The in-memory graph plus everything the precompute needs that the graph
  * itself does not carry.
  */
-export interface LoadedLinkGraph {
+interface LoadedLinkGraph {
   /** Directed, simple. Node keys are `String(document.id)`. */
   graph: Graph;
   nodes: Map<number, GraphNodeRecord>;

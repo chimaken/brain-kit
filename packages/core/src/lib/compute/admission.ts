@@ -70,7 +70,7 @@ export function sameCaller(a: ComputeCaller, b: ComputeCaller): boolean {
 }
 
 /** A normalised repository-relative path, or undefined when it is not one. */
-export function relativePath(path: unknown): string | undefined {
+function relativePath(path: unknown): string | undefined {
   if (typeof path !== "string" || path.length === 0 || path.length > 1024) return undefined;
   if (
     path.startsWith("/") ||
@@ -84,7 +84,7 @@ export function relativePath(path: unknown): string | undefined {
   return posix.normalize(path);
 }
 
-export interface Lease {
+interface Lease {
   seconds: number;
 }
 
@@ -173,13 +173,13 @@ export function wantsRetain(
     : instance.config.retainOnRelease === true;
 }
 
-export interface ResolvedSource {
+interface ResolvedSource {
   files: { path: string; sha256: string; bytes: number }[];
   hash: string;
 }
 
 /** The manifest hash: the sorted paths and their content hashes. */
-export function manifestHash(files: { path: string; sha256: string }[]): string {
+function manifestHash(files: { path: string; sha256: string }[]): string {
   return sha256Hex(JSON.stringify(files.map((f) => [f.path, f.sha256])));
 }
 
@@ -245,10 +245,7 @@ export function resolveSource(
  * pointed at; the name must still resolve to itself after the read, so a
  * directory swapped for a link while it was open is refused too.
  */
-export function readSourceFile(
-  realRoot: string,
-  path: string,
-): { data: Buffer } | { refused: string } {
+function readSourceFile(realRoot: string, path: string): { data: Buffer } | { refused: string } {
   const abs = join(realRoot, path);
   let entry;
   try {
