@@ -187,6 +187,7 @@ test.each([false, true])("standing choice uses the exact offered flag, tainted=%
       type: "tool_approval",
       toolUseId: "google-card",
       channel: "card",
+      turnId: "turn-ithaca",
       ...(tainted ? { forSession: true } : { always: true }),
     },
   ]);
@@ -202,7 +203,13 @@ test.each(["gmail.draft.send", "gmail.trash"] as const)(
     expect(s.sent).toEqual([]);
     fireEvent.keyDown(s.card(), { key: "d" });
     expect(s.sent).toEqual([
-      { type: "tool_denial", toolUseId: "google-card", channel: "card", message: "Denied by user" },
+      {
+        type: "tool_denial",
+        toolUseId: "google-card",
+        channel: "card",
+        turnId: "turn-ithaca",
+        message: "Denied by user",
+      },
     ]);
   },
 );
@@ -214,7 +221,9 @@ test.each(["gmail.draft.send", "gmail.trash"] as const)(
       "[data-kit-approval-actions] [role=button]",
     )!;
     fireEvent.click(allow);
-    expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+    expect(s.sent).toEqual([
+      { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+    ]);
   },
 );
 test("a send card maps exactly the send_message fields: From the account, Gmail's signature off, no Reply-To or send-as row", () => {
@@ -352,7 +361,9 @@ test("a reversible card with no offer has no standing choice", () => {
   act(() => {
     s.decide("google-card", true, true, true);
   });
-  expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+  expect(s.sent).toEqual([
+    { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+  ]);
 });
 test.each(["double press", "key plus press"])(
   "local answer-once guard: %s before the store settles",
@@ -397,7 +408,9 @@ test("reversible a plus a press sends exactly one frame", () => {
   )!;
   fireEvent.keyDown(card, { key: "a" });
   fireEvent.click(allow);
-  expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+  expect(s.sent).toEqual([
+    { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+  ]);
   expect(s.card()).toBeNull();
 });
 /** The host's end of the socket (#5471): what the real client sent, and the frames the host delivers. */
@@ -872,7 +885,13 @@ test("parse failure has an unknown effect, so no single-key allow, but d denies"
   expect(s.sent).toEqual([]);
   fireEvent.keyDown(s.card(), { key: "d" });
   expect(s.sent).toEqual([
-    { type: "tool_denial", toolUseId: "google-card", channel: "card", message: "Denied by user" },
+    {
+      type: "tool_denial",
+      toolUseId: "google-card",
+      channel: "card",
+      turnId: "turn-ithaca",
+      message: "Denied by user",
+    },
   ]);
 });
 test.each([
@@ -918,7 +937,9 @@ test.each([false, true])(
     act(() => {
       s.decide("google-card", true, true, true);
     });
-    expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+    expect(s.sent).toEqual([
+      { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+    ]);
   },
 );
 
@@ -1077,7 +1098,9 @@ test.each([false, true])(
     act(() => {
       s.decide("google-card", true, tainted || undefined, !tainted || undefined);
     });
-    expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+    expect(s.sent).toEqual([
+      { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+    ]);
   },
 );
 test("a failed send leaves the card answerable for a later press", () => {
@@ -1094,7 +1117,9 @@ test("a failed send leaves the card answerable for a later press", () => {
     return true;
   };
   fireEvent.click(allow);
-  expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+  expect(s.sent).toEqual([
+    { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+  ]);
 });
 test.each([
   [true, true],
@@ -1133,7 +1158,13 @@ test.each(["gmail.modify", "gmail.draft.save"] as const)(
     const s = scene(googleApproval(operation));
     fireEvent.keyDown(s.card(), { key: "d" });
     expect(s.sent).toEqual([
-      { type: "tool_denial", toolUseId: "google-card", message: "Denied by user", channel: "card" },
+      {
+        type: "tool_denial",
+        toolUseId: "google-card",
+        message: "Denied by user",
+        channel: "card",
+        turnId: "turn-ithaca",
+      },
     ]);
   },
 );
@@ -1166,7 +1197,9 @@ test.each([
       expect(s.sent).toEqual([]);
       fireEvent.click(actions.querySelector<HTMLElement>("[role=button]")!);
     } else fireEvent.keyDown(s.card(), { key: "a" });
-    expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+    expect(s.sent).toEqual([
+      { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+    ]);
   } finally {
     cleanup();
     if (descriptor) Object.defineProperty(window, "matchMedia", descriptor);
@@ -1181,7 +1214,9 @@ test.each([false, true])("dispatch drops an unoffered standing flag, tainted=%s"
   act(() => {
     s.decide("google-card", true, !tainted || undefined, tainted || undefined);
   });
-  expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+  expect(s.sent).toEqual([
+    { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" },
+  ]);
 });
 
 test("host tool_resolution withdraws a Google approval without needing its result", () => {

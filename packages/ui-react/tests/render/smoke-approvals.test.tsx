@@ -3537,8 +3537,14 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       fallback: true,
       restored: { turnId: "turn-ithaca" },
       title:
-        'the transcript keeps a malformed Google read card restored from history and its focus when its fallback "Don\'t allow" cannot be sent, and the retried denial names no turn (#5392)',
-      frame: { type: "tool_denial", toolUseId: ID, message: "Denied by user", channel: "card" },
+        "the transcript keeps a malformed Google read card restored from history and its focus when its fallback \"Don't allow\" cannot be sent, and the retried denial carries the card's own turn (#5392, #5404)",
+      frame: {
+        type: "tool_denial",
+        toolUseId: ID,
+        message: "Denied by user",
+        turnId: "turn-ithaca",
+        channel: "card",
+      },
       status: "denied",
       answer: undefined,
       line: null,
