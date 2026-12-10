@@ -107,23 +107,10 @@ import {
   type GoogleToolResult, type GoogleTrainingModelRecipient,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { RecipientRoutingRefusal } from "../web-tools/routing.js";
-import type { AuthMode } from "../middleware/auth.js";
-import { isUsablePrincipal, type Principal } from "../db/principals.js";
-import { accountScope } from "../middleware/account-partition.js";
 import type { GoogleCredential } from "./credential.js";
 
-/**
- * Who a principal is to the Google tools (Q9: the owner only): the owner
- * account as the account partition knows it, an owner login or the ambient
- * principal where the auth mode makes it the owner (no auth, Tailscale). A
- * proxy's upstream users are each their own account, and a delegated agent
- * or a system principal is no owner. A missing, revoked or expired principal
- * is nobody.
- */
-export function googlePrincipalKind(principal: Principal | null | undefined, authMode: AuthMode, at: number): GooglePrincipalKind {
-  if (!principal || !isUsablePrincipal(principal, at)) return "none";
-  return accountScope(principal, authMode) === "owner" ? "owner" : "not_owner";
-}
+// Who a principal is to the Google tools lives apart, so the write worker's chat deletion can ask it too (#5553).
+export { googlePrincipalKind } from "./authority.js";
 
 /** Google's name as a provider-policy recipient (G2), as the Gemini provider's is. */
 const GOOGLE_RECIPIENT = "google";
@@ -188,6 +175,14 @@ export interface GoogleToolsTurn {
    * open training warning is withdrawn. Returns the unsubscribe.
    */
   readonly watch?: (listener: () => void) => () => void;
+  /**
+   * Told just before the host marks the turn's chat as holding Google data
+   * (#5124), whether or not the mark is then kept: the turn's Activity keeps
+   * no model text from here on (#5537), not only from its next Google tool
+   * frame, which a subagent's own call may never produce. A throw changes
+   * nothing.
+   */
+  readonly chatMarked?: () => void;
 }
 
 interface GoogleToolsHostOptions {
@@ -733,6 +728,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (!("kind" in result)) return refusal(tool, training.recheck(scope?.sent ? "release" : "dispatch") ?? result);
         // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
         if (options.marked) {
+          // The turn's Activity withholds model text from this moment (#5537), before the mark is written.
+          try { turn.chatMarked?.(); } catch { /* Activity is observational: the mark below decides. */ }
           try { await options.marked(turn); }
           catch (error) {
             report(() => `Gmail ${operation} result not marked on its chat, result withheld: ${shown(error)}`);
