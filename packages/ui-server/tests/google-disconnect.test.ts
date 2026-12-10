@@ -686,8 +686,10 @@ describe("the admission fence", () => {
     expect(result, "GOOGLE_FENCED_DURING_NAMES_WITHHELD").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
     expect(outcome, "GOOGLE_FENCED_DURING_NAMES_COMPLETE").toMatchObject({ ok: true, result: { status: "complete", chats: { deleted: ["ithaca"] } } });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_read_items").get(), "GOOGLE_FENCED_DURING_NAMES_PURGED").toEqual({ n: 0 });
-    // Withheld as soon as the names were kept (#5594): the release recheck never ran for it.
-    expect(rechecks, "GOOGLE_FENCED_DURING_NAMES_NO_RELEASE_RECHECK").toEqual(["dispatch"]);
+    // Withheld as soon as the names were kept (#5594): the release recheck never ran for it. Each request's own
+    // dispatch recheck (#5573) may run; none is a release.
+    expect(rechecks.length, "GOOGLE_FENCED_DURING_NAMES_DISPATCHED").toBeGreaterThan(0);
+    expect(rechecks.filter(stage => stage !== "dispatch"), "GOOGLE_FENCED_DURING_NAMES_NO_RELEASE_RECHECK").toEqual([]);
   });
 
   test("google fence: a call fenced while its taint is recorded, past the drain bound, names nothing after the purge, even in a kept chat", async () => {
