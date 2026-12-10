@@ -66,7 +66,7 @@ async function host(authMode: AuthMode, options: { busy?: (sessionId: string) =>
   // The credential's and the fence's own behaviour is #5124's: here the grant revokes and the home empties.
   const credential = {
     status: async () => ({ state: "available", reason: null, account: { email: "odysseus@example.com" }, revocation: null }),
-    disconnect: async () => ({ revocation: { state: "revoked", reason: null }, token: "removed", removed: ["token.json"], failed: [], account: "odysseus@example.com" }),
+    disconnect: async () => ({ revocation: { state: "revoked", reason: null }, token: "removed", removed: ["token.json"], failed: [], account: "odysseus@example.com", intent: "kept" }),
   } as never;
   const tools = { fence: async () => {}, purge: () => {} } as never;
   const disconnect = createGoogleDisconnect({ db, store, credential, tools, deletion, authMode });
