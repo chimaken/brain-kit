@@ -155,6 +155,15 @@ than reaching GitHub. Without a credential it could not act as you anyway.
 See [the decision](../decisions/governed-writable-workers.md#outward-actions-g5)
 and [the tool contract](../integration-contract/mcp.md#host-github-tools-additive-0450-3797).
 
+## Google tools
+
+A hosted turn reads and changes the owner's Gmail through six host tools. The
+host holds the Google credential in its own home, encrypted with a host-only
+key; workers never get it. [Google tools](google.md) covers the Google Cloud
+project and OAuth client, the credential home, connecting and disconnecting,
+what a turn may do without a card, and the data disclosure: where Google data
+is kept, who receives it and what disconnect cannot reach.
+
 ## Recovery and partial availability
 
 The UI server permits one HTTP sync at a time per canonical brain root.
@@ -495,6 +504,9 @@ by `brain index`. Preserve that database and the required secrets as part of
 your host's backup and restore procedure. See the server's
 [environment reference](../../packages/ui-server/README.md#environment)
 for `DB_PATH`; the future hosting template owns the operational procedure.
+A host connected to Google has two more pieces of state, the Google home and
+the Google ledger; [Google tools](google.md#backups) says what backing them up
+and restoring them does.
 
 ## See also
 

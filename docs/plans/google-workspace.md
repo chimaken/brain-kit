@@ -324,7 +324,7 @@ which keeps the last valid policy in force.
 google:
   enabled: true
   account: odysseus@example.com  # the connected account's address
-  services: [gmail, calendar]
+  services: [gmail, calendar]  # calendar: later, with the Calendar epic
   modes:                       # per effect class
     read: allow                # deny | allow
     reversible: ask            # deny | ask | allow
@@ -339,7 +339,7 @@ google:
       - penelope@example.com
     max_recipients: 10
     hidden_labels: []          # label ids whose threads no tool may see or touch
-  calendar:
+  calendar:                    # later, with the Calendar epic
     invite:                    # attendees an invitation may name
       - "*@example.com"
   standalone:
@@ -348,6 +348,14 @@ google:
     items_per_call: 25         # ids per modify call
     reversible_per_turn: 25    # card-less reversible items per turn before admission becomes ask
 ```
+
+The example shows the whole design. The `calendar` service and the `calendar`
+block arrive with the Calendar operations
+([#4220](https://github.com/schlessera/brain-kit/issues/4220)); until then the
+strict schema takes `gmail` as the only service and refuses a `calendar` key
+(`GOOGLE_SERVICES`, `packages/common/src/google/catalog.ts`; `GooglePolicySchema`,
+`packages/common/src/google/policy.ts`), so until then a policy lists
+`services: [gmail]` and has no `calendar` block.
 
 - **An operation override replaces the class mode for that operation, capped
   by the call's computed class.** With `reversible: ask`, `gmail.modify: allow`
@@ -967,7 +975,7 @@ the 2026-11-30 plan's defaults, open in §14.
 | --- | --- | --- |
 | Chats | Marked at the first Google tool result of either view. No clock expiry (*ruled*). On disconnect, deleted through the chat-deletion lifecycle unless the owner keeps it; a kept chat is never rewritten and still holds Google data (*ruled*). | #5124 |
 | Activity | Google tool inputs and outputs are not stored, only a byte count and a marker. Google tool spans are kept at most 30 days, whatever the retention setting says. | #5125 |
-| Governance events | Deleted with their chat, and on disconnect. | #5124 |
+| Governance events | Kept when their chat is deleted, as every governance record is. A disconnect deletes the Google call lines; the Gmail write receipts outlive it for now (#5793). | #5124 |
 | Notes | Owner content (*ruled*, L3): facts, a summary in the owner's words, short quotes, and an optional source line with the sender's display name, the date, the subject, `threadId`, the message `id` and `viewUrl` (*ruled*). A whole body only on the owner's explicit request and card approval, and it then stays in git history (*ruled*). Committed and pushed, so disconnect leaves them alone. The note rule's per-chat record of the results it checks against holds hashes only, and goes with the chat and on disconnect ("The note rule" below). | #5126 |
 | Inverses and snapshots | Expire after 7 days, pruned hourly, except an `unknown` inverse, which stays, never executable, as the record of what may have changed (#5577), and the row of a write or undo still in flight, until it settles. Deleted on disconnect. | #5128 |
 | Allowances, locks, handles, label and cursor caches | Deleted on disconnect. | #5124, #5128, #4568 |

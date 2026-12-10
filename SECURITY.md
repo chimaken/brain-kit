@@ -79,6 +79,34 @@ within a week, not hours.
    keeps running. A notification already handed to a device's push service or
    operating system cannot be recalled and may remain visible there; push
    payloads are minimized for that reason.
+10. **The Google host tools hold a credential for your mail.** The hosted
+    Gmail tools act with a refresh token the host keeps in its own Google
+    home, encrypted at rest (scrypt, then AES-256-GCM) with a key from
+    `BRAIN_UI_GOOGLE_TOKEN_KEY`. The home, the key and the Google ledger are
+    host-only: no subprocess audience or operator extra can receive them,
+    every worker's view masks the home, and a worker reaches Google's hosts
+    only unauthenticated, behind a Network card. Encryption protects a copied
+    file, not a running host: a process that can read both the token file and
+    the key can use the granted scopes directly, outside the policy and the
+    cards. On a standalone machine that includes a local agent running as
+    you: the standalone `brain google` boundary is advisory, and its status
+    says so. Connect read-only there.
+11. **Google approvals, sends and disconnect.** The host decides each Google
+    call by its effect class. Reads follow the policy and Google's own
+    approval request, which the owner answers on a card. A reversible write
+    (labels, drafts) runs without a card only under the policy's `allow`, a
+    remembered approval or an allowance the owner granted on screen for the
+    session. A send or a trash shows its exact card every time, with no
+    standing choice, and brain-kit cannot undo a trash. Voice never grants.
+    A Google result reaches a model or voice provider only after the owner
+    confirms that provider does not train on their data. Disconnect closes
+    Google first (new calls refuse and running ones are cancelled, across
+    restarts), then revokes the grant, removes the token and purges the
+    host's Google stores. It cannot reach provider copies, backups, exports,
+    notes and their git history, a whole mail the owner approved into a note,
+    or the chats the owner chooses to keep, which still hold their Google
+    data. [docs/hosting/google.md](docs/hosting/google.md) has the setup and
+    the full data disclosure.
 
 ## What tool approvals are, and are not
 
@@ -111,6 +139,11 @@ context assembly, so a silent archive surfaces later as holes in output you
 cannot account for — answers that should have cited something simply do not,
 with nothing pointing at why. It is easy to undo and easy to miss, which is the
 combination worth confirming.
+
+The hosted Gmail cards differ in one way. A worker holds no Google credential,
+so `Bash` cannot reach the effect of a Gmail tool, and those cards gate the
+effect itself. That holds only while the token file and its key stay out of
+the agent's reach, which a standalone machine does not promise (item 10).
 
 **The real boundary is auth.** Only someone who can reach the UI can drive the
 agent at all; that is what `AUTH_MODE` protects, and it is why `AUTH_MODE=none`
