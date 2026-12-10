@@ -2102,7 +2102,11 @@ confirm empties, in order:
 `google_home` (the token file and the rest of the home's Google files), then
 `google_read_grants`, `google_read_answers`, `google_read_items`,
 `google_read_item_gaps`, `google_note_prints` (the note rule's record, #5126),
-`google_call_events` and, since #5547, `google_training_confirmations`.
+`google_call_events` and, since #5547, `google_training_confirmations`, then,
+since #5128, the Gmail write stores: `google_inverses` (each inverse with its
+snapshot, the undo state it keeps and its `unknown` list),
+`google_session_allowances`, `google_send_locks`, and in the host's Google
+ledger `google_remembered_approvals` and `google_sent_digests`.
 `unreachable` is
 `provider_copies`, `backups`, `exports` and `note_history`.
 
@@ -2161,7 +2165,22 @@ Otherwise confirm, in order:
    training confirmation for the disconnected account goes (#5547; every
    confirmation when the account is unknown), so a reconnect warns again and a
    kept chat's next turn asks before its model receives the chat's Google
-   results; another account's confirmations stay;
+   results; another account's confirmations stay. Since #5128 every row the
+   Gmail write stores hold for the disconnected account goes, whatever chat
+   it belongs to, a kept chat's included, since none is chat content: its
+   inverses whatever their state or expiry (an `unknown` one, the record of
+   what may have changed, included, so the chat's undo list no longer shows
+   it), its session allowances and send locks, and its remembered approvals
+   and sent-message digests in the host's ledger. They are matched by the
+   address the token named, lower-cased, as the write path keys them; when the
+   account is unknown every row of each goes. Another account's rows stay. The
+   ledger's standalone inverses are `brain google disconnect`'s
+   ([cli](cli.md#google-commands-additive-0460-4208)): a standalone write
+   refuses the server's home (`host_home`), so each belongs to a standalone
+   home's grant. Like every store, each
+   runs after the disconnect is kept in the home, so one that did not finish
+   leaves Google closed, a restart included, and the next confirm runs it
+   again;
 5. deletes every marked chat the owner reviewed and did not keep through the
    [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the
    calling Google owner, each recorded as the disconnect's own before it starts

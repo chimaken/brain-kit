@@ -3854,7 +3854,12 @@ match and the snapshot can be restored (`undo_unavailable` otherwise).
 Unreadable, HTML, attachment-bearing or unrepresentable fields refuse as
 `draft_not_displayable`. An unconfirmed post-write fingerprint leaves an
 unknown inverse, keeping the draft id Google answered with as an unverified
-target, and must not retry the write. Snapshot expiry and disconnect purge are #5128.
+target, and must not retry the write. A snapshot goes with its inverse: pruned
+within an hour of its expiry, and on disconnect with every inverse of the
+account (#5128, [disconnect](http.md#google-disconnect)). The hourly prune
+keeps an `unknown` inverse until disconnect (#5577), and the row of a write
+or an undo still in flight (`prepared`, `undoing`) until it settles, each
+with its snapshot.
 
 The engine's prepared-operation injection is internal test plumbing, absent
 from the public package API and configuration.

@@ -5,9 +5,9 @@
  * (`google_chat_markers`, migration 110; #5547), each chat deletion a
  * disconnect started (`google_disconnect_deletions`, migration 110, #5571),
  * and the purge of each G1b host store that holds data from the account, the
- * account's training confirmations included. Kept apart from
- * `./disconnect.ts` so the write worker loads no Google transport or token
- * code.
+ * account's training confirmations included, and of each G2 write store that
+ * holds the account's rows (#5128). Kept apart from `./disconnect.ts` so the
+ * write worker loads no Google transport or token code.
  */
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
@@ -67,6 +67,28 @@ const STORE_SQL: Readonly<
   },
 };
 
+/**
+ * The G2 write stores in `ui.db` the purge empties for the disconnected account (#5128), after the G1b stores. None
+ * is chat content: each is state that acts on Google for the account, so a chat the owner keeps keeps none of its
+ * rows. Calendar handles join once a calendar write records them (C1).
+ */
+export const GOOGLE_WRITE_STORES = [
+  "google_inverses",
+  "google_session_allowances",
+  "google_send_locks",
+] as const;
+export type GoogleWriteStore = (typeof GOOGLE_WRITE_STORES)[number];
+
+/** Each write store's account column: the identity the write path resolved, lower-cased (`resolveAccount`). */
+const WRITE_STORE_SQL: Readonly<Record<GoogleWriteStore, { table: string; account: string }>> = {
+  // Inverses with their snapshots, the undo state each keeps and its `unknown` list: columns of the row (#4217, #5577).
+  google_inverses: { table: "google_inverses", account: "account_identity" },
+  // Session authority to write: void once the account is disconnected.
+  google_session_allowances: { table: "google_session_allowances", account: "account_identity" },
+  // The draft a send card holds.
+  google_send_locks: { table: "google_send_locks", account: "account" },
+};
+
 const id = z.string().min(1).max(2048);
 const ids = z.array(id).max(10_000);
 /** A Google account address as the training gate normalizes it; null when the disconnected account is unknown. */
@@ -117,6 +139,27 @@ export function setup(db: Database) {
       ids.parse(keep);
       account.nullable().parse(disconnected);
       const { table, clause, args } = scoped(store, keep, disconnected);
+      return db
+        .transaction(() => {
+          db.query(`DELETE FROM ${table} WHERE ${clause}`).run(...args);
+          return (
+            db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${clause}`).get(...args) as {
+              n: number;
+            }
+          ).n;
+        })
+        .immediate();
+    },
+    /**
+     * Empties one write store of the account's rows (every row when the account is unknown), whatever chat, state or
+     * expiry, an `unknown` inverse included; answers how many rows it should have removed remain.
+     */
+    purgeWrites(store: GoogleWriteStore, identity: string | null): number {
+      z.enum(GOOGLE_WRITE_STORES).parse(store);
+      id.nullable().parse(identity);
+      const { table, account: column } = WRITE_STORE_SQL[store];
+      const clause = identity === null ? "1=1" : `${column} = ?`;
+      const args = identity === null ? [] : [identity];
       return db
         .transaction(() => {
           db.query(`DELETE FROM ${table} WHERE ${clause}`).run(...args);
@@ -216,6 +259,8 @@ export function createGoogleDisconnectStore(db: Database, writer?: SqliteWriter)
       call("started", operationId, sessionId, Date.now()),
     purge: (store: GoogleHostStore, keep: string[], disconnected: string | null = null) =>
       call("purge", store, keep, disconnected),
+    purgeWrites: (store: GoogleWriteStore, identity: string | null) =>
+      call("purgeWrites", store, identity),
     marked: () => googleMarkedChats(db),
     accounts: (sessionId: string) => googleChatAccounts(db, sessionId),
     unfinished: () => googleUnfinishedChats(db),

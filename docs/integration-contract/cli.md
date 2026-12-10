@@ -162,11 +162,12 @@ the owner types `yes`; without a terminal it refuses `invalid_input` /
 refuses `unavailable` / `host_home` and is left untouched: the server's chats
 and stores are out of the CLI's reach, and the server's
 [disconnect action](http.md#google-disconnect) purges them. It succeeds with
-`{ status, account, home, revocation, token, intent, removed, failed, unreachable }`:
+`{ status, account, home, revocation, token, intent, removed, failed, stores, unreachable }`:
 
 - `status`: `complete`, `revocation_failed` (the home is empty, but the grant
-  may still stand at Google) or `partial` (a file could not be removed, or the
-  disconnect could not be kept in the home: `intent` is `failed`).
+  may still stand at Google) or `partial` (a file could not be removed, a
+  store could not be emptied, or the disconnect could not be kept in the home:
+  `intent` is `failed`).
 - `revocation`: `{ state, reason, manualStep }`. `state` is `revoked`,
   `already_invalid` (Google answered 400 `invalid_token`), `already_revoked`
   (Google refused this grant's refresh, as a readable kept record or this
@@ -182,6 +183,21 @@ and stores are out of the CLI's reach, and the server's
   `failed` when it could not be written (then `status` is `partial`, and only
   the token file's removal keeps later commands from Google), or `null` when
   there is no home to keep it in.
+- `stores` (since #5128): `[{ store, outcome: "purged" | "failed" }]`, the
+  ledger stores it empties for the account after the home's files. With
+  `BRAIN_GOOGLE_LEDGER` set it is `google_standalone_inverses`: every inverse
+  the standalone writes recorded for the address the token named, lower-cased,
+  whatever its state or expiry, an `unknown` one included (every one when the
+  token did not open). It takes the writes' lock before it looks for the
+  ledger, so a write that holds it, the ledger's first write included,
+  finishes first, and one that takes it later refuses
+  ([below](#gmail-write-command-availability-4213-4214)). Another account's
+  stay, and so do the host's remembered approvals and sent digests, which the
+  server's disconnect purges. A ledger still missing under the lock holds
+  none; the lock's file beside it, and their directory, are created if
+  missing. Without `BRAIN_GOOGLE_LEDGER` it is
+  empty: a ledger it does not name is out of its reach. The confirmation lists
+  the same stores.
 - `account`: the address the removed token named, or `null` when it did not
   open. `home` is the home's resolved path.
 - `unreachable`: `provider_copies`, `backups`, `exports`, `note_history` and
@@ -1751,13 +1767,23 @@ create --to … --subject … --body …` (#4213) run card-less, only where the
 policy's `google.standalone.reversible` is `allow` and the operation's
 effective mode is `allow`, with `BRAIN_GOOGLE_LEDGER` set
 (`unavailable/ledger_unset` otherwise). The full decision runs before any
-credential, ledger or request. A stored connection without the Gmail write
+credential, ledger or request. Since #5128 the server's home
+(`BRAIN_UI_GOOGLE_HOME` set) then refuses `unavailable/host_home`, as
+`disconnect` does, before `ledger_unset`, the credential, the write lock, the
+ledger or any request: the server's disconnect leaves the standalone inverses
+to `disconnect`, which refuses the server's home, so none may belong to it.
+A stored connection without the Gmail write
 scope (status `scopes.write` not `true`) then refuses
 `unavailable/write_scope_missing`, whose message says to run
 `brain google connect --write`, before the write lock, the ledger or any
 request (#5518), as the host's write tools do. The account's write lock (a mutex beside the
 ledger) is held across the pre-reads and the write, and the body-free inverse
-is committed in the ledger before Google is called. They return
+is committed in the ledger before Google is called. A write that takes the
+lock reads the connection again before any request, settlement or record
+(#5128): a disconnect kept since it started refuses `unavailable/disconnected`,
+and a connection other than the one it started on (another grant, account or
+connect time, as a reconnect leaves) refuses `unavailable/connection_changed`;
+either sends nothing and leaves the ledger as it was. They return
 `{ ok: true, operation: "gmail.modify", data: { message_ids, add_label_ids,
 remove_label_ids } }` (`message_ids`: the messages that changed) and
 `{ ok: true, operation: "gmail.draft.save", data: { draft_id, fingerprint } }`.
@@ -1778,8 +1804,8 @@ other write's settlement and not the write that settles it (#5592). The write
 prints one line to stderr with the number it settled, and one naming the id of
 each unreadable one. An inverse expires seven days after its
 write, and the next write removes expired ones, except an `unknown` one: it
-is kept as the record of what may have changed, until disconnect purges the
-account's Google data (#5128). Past its expiry no inverse executes, whatever
+is kept as the record of what may have changed, until `disconnect` purges the
+account's standalone inverses (#5128, `stores` above). Past its expiry no inverse executes, whatever
 its state; undo refuses it (#4217). A write that dispatched but whose ledger
 or inverse is gone when it settles never succeeds (#5577). A change Google
 confirmed, or a modify that confirmed messages before a call Google refused,

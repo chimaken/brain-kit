@@ -6,14 +6,18 @@
  * home refused, the `--json` envelope and exit code, and a refused refresh
  * restricting the account across commands until connect. Since #5571: the
  * disconnect kept in the home, which every later command honours, the host's
- * included, until a connect completes. Offline: a fake OAuth endpoint and the
- * loopback MCP fake; Odysseus fixtures only.
+ * included, until a connect completes. Since #5128: the account's standalone
+ * inverses purged under the standalone writes' lock, in one order with those
+ * writes. Offline: a fake OAuth endpoint and the loopback MCP fake; Odysseus
+ * fixtures only.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   createGoogleTokenReader,
+  type GoogleTokenReader,
   GOOGLE_DISCONNECT_FILE,
   GOOGLE_GENERATION_FILE,
   GOOGLE_PENDING_FILE,
@@ -27,7 +31,12 @@ import {
   writeGoogleRevocation,
   type GoogleTokenFetch,
 } from "@schlessera/brain-common/internal/google-token";
+import {
+  googleLedgerPath,
+  openGoogleLedger,
+} from "@schlessera/brain-common/internal/google-ledger";
 import { googleCommandDeps } from "../src/cli/commands/google.ts";
+import { tryLock } from "../src/lib/compute/lock.ts";
 import type { GoogleDisconnectPlan } from "../src/lib/google/approval.ts";
 import {
   createStandaloneGoogle,
@@ -35,8 +44,15 @@ import {
   type StandaloneGoogleOptions,
 } from "../src/lib/google/standalone.ts";
 import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
+import { HALL, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.ts";
 import { runCliInProcess } from "./cli-in-process-runner.ts";
-import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD } from "./support/google.ts";
+import {
+  googleFixture,
+  googlePolicy,
+  GOOGLE_TEST_KEY,
+  GOOGLE_TEST_RECORD,
+  GOOGLE_TEST_WRITE_SCOPES,
+} from "./support/google.ts";
 
 const dispose: (() => unknown)[] = [];
 afterEach(() => {
@@ -102,6 +118,7 @@ describe("brain google disconnect", () => {
         home: f.home,
         files: [GOOGLE_TOKEN_FILE, GOOGLE_PENDING_FILE, GOOGLE_GENERATION_FILE],
         revoke: { will: true },
+        stores: [],
         unreachable: ["provider_copies", "backups", "exports", "note_history", "command_output"],
       },
     ]);
@@ -117,6 +134,7 @@ describe("brain google disconnect", () => {
         intent: "kept",
         removed: [GOOGLE_TOKEN_FILE, GOOGLE_PENDING_FILE, GOOGLE_GENERATION_FILE],
         failed: [],
+        stores: [],
         unreachable: ["provider_copies", "backups", "exports", "note_history", "command_output"],
       } satisfies GoogleDisconnectData,
     });
@@ -710,5 +728,325 @@ describe("the disconnect kept in the home (#5571)", () => {
       "GOOGLE_ONE_COMMAND_STILL_REVOKES",
     ).toMatchObject({ ok: true, data: { revocation: { state: "revoked" } } });
     expect(revocations(f.google), "GOOGLE_ONE_COMMAND_REVOKE_SENT").toHaveLength(1);
+  });
+});
+
+describe("the standalone ledger (#5128)", () => {
+  /** The ledger `brain google gmail modify` and `draft create` record their inverses in, with rows of two accounts. */
+  function ledgered(f: Awaited<ReturnType<typeof connected>>) {
+    const path = join(f.base, "ledger", "google-ledger.sqlite");
+    const ledger = openGoogleLedger(path);
+    const at = Date.parse("2026-07-12T09:00:00Z");
+    const record = (id: string, account: string) =>
+      ledger.prepareStandalone({
+        id,
+        brain_id: "ithaca-brain",
+        account_identity: account,
+        operation: "gmail.modify",
+        inverse: { kind: "gmail.modify", changes: [{ message_id: "19a0c3d2e4f50601" }] },
+        precondition: { labels: ["INBOX"] },
+        created_at: at,
+        expires_at: at + 604_800_000,
+      });
+    record("bow", "odysseus@example.com");
+    // A modify whose outcome is unknown: kept past its expiry, until disconnect purges it (#5577).
+    record("siren", "odysseus@example.com");
+    ledger.settleStandalone("siren", "unknown");
+    record("shroud", "penelope@example.com");
+    // A remembered approval: the host's, which its own disconnect purges.
+    ledger.remember(
+      {
+        principal_id: "odysseus-owner",
+        brain_id: "ithaca-brain",
+        account_identity: "odysseus@example.com",
+      },
+      "gmail.modify",
+      ["INBOX"],
+      at,
+    );
+    ledger.close();
+    const rows = (table: string) => {
+      const read = new Database(path, { readonly: true });
+      try {
+        return (
+          read
+            .query(`SELECT account_identity AS account FROM ${table} ORDER BY account_identity`)
+            .all() as { account: string }[]
+        ).map((row) => row.account);
+      } finally {
+        read.close();
+      }
+    };
+    return { path, env: { ...f.env, BRAIN_GOOGLE_LEDGER: path }, rows };
+  }
+
+  test("google disconnect: the account's standalone inverses go, an unknown one included, another account's stay, and the answer lists the store", async () => {
+    const f = await connected();
+    const l = ledgered(f);
+    const result = await f.service({ env: l.env }).disconnect({ yes: false });
+    expect(l.rows("standalone_inverses"), "STANDALONE_PURGES_INVERSES").toEqual([
+      "penelope@example.com",
+    ]);
+    expect(l.rows("remembered_approvals"), "STANDALONE_LEAVES_HOST_APPROVALS").toEqual([
+      "odysseus@example.com",
+    ]);
+    expect(
+      f.asked.map((plan) => plan.stores),
+      "STANDALONE_PLAN_LISTS_THE_STORE",
+    ).toEqual([["google_standalone_inverses"]]);
+    expect(result, "STANDALONE_REPORTS_THE_STORE").toMatchObject({
+      ok: true,
+      data: {
+        status: "complete",
+        stores: [{ store: "google_standalone_inverses", outcome: "purged" }],
+      },
+    });
+  });
+
+  test("google disconnect: a ledger it cannot open leaves the disconnect partial, so the CLI exits 1, and the next disconnect finishes it", async () => {
+    const f = await connected();
+    const l = ledgered(f);
+    // A ledger readable by others is refused before it is opened.
+    chmodSync(l.path, 0o644);
+    const saved = googleCommandDeps.create;
+    dispose.push(() => {
+      googleCommandDeps.create = saved;
+    });
+    googleCommandDeps.create = (root) =>
+      createStandaloneGoogle({
+        root,
+        env: l.env,
+        terminal: null,
+        confirm: null,
+        oauth: { fetch: f.google.fetch },
+      });
+    const failed = await runCliInProcess(f.root, ["google", "disconnect", "--yes", "--json"]);
+    expect([failed.code, JSON.parse(failed.stdout)], "STANDALONE_LEDGER_FAILURE_PARTIAL").toEqual([
+      1,
+      {
+        ok: true,
+        operation: "disconnect",
+        data: expect.objectContaining({
+          status: "partial",
+          token: "removed",
+          stores: [{ store: "google_standalone_inverses", outcome: "failed" }],
+        }),
+      },
+    ]);
+    chmodSync(l.path, 0o600);
+    // The token is gone, so the account is unknown now: every standalone inverse in the ledger goes.
+    const again = await runCliInProcess(f.root, ["google", "disconnect", "--yes", "--json"]);
+    expect(
+      [again.code, JSON.parse(again.stdout).data.status],
+      "STANDALONE_RERUN_COMPLETES",
+    ).toEqual([0, "complete"]);
+    expect(l.rows("standalone_inverses"), "STANDALONE_RERUN_PURGES").toEqual([]);
+  });
+
+  test("google disconnect: without BRAIN_GOOGLE_LEDGER no store is listed, and none is claimed", async () => {
+    const f = await connected();
+    const l = ledgered(f);
+    const result = await f.service().disconnect({ yes: true });
+    expect(result, "STANDALONE_NO_LEDGER_NO_STORE").toMatchObject({
+      ok: true,
+      data: { status: "complete", stores: [] },
+    });
+    expect(l.rows("standalone_inverses"), "STANDALONE_UNNAMED_LEDGER_UNTOUCHED").toEqual([
+      "odysseus@example.com",
+      "odysseus@example.com",
+      "penelope@example.com",
+    ]);
+  });
+});
+
+describe("the standalone writes and disconnect in one order (#5128)", () => {
+  const ALLOW = "  modes: { reversible: allow }\n  standalone: { reversible: allow }\n";
+  /**
+   * A home connected with `--write`, the policy allowing standalone writes, a ledger named but not created yet, and
+   * Ithaca's mailbox on the loopback fake. With `hold`, the first label pre-read waits at Google until it settles.
+   */
+  async function writable(hold?: Promise<void>) {
+    const f = await connected();
+    await f.token({ scopes: GOOGLE_TEST_WRITE_SCOPES });
+    googlePolicy(f.root, ALLOW);
+    const mailbox = ithacaMailbox(),
+      preRead = Promise.withResolvers<void>();
+    const fake = fakeMcp({
+      respond: (name, args) => {
+        const step = mailbox.respond(name, args);
+        if (name !== "get_message" || !hold) return step;
+        preRead.resolve();
+        return { ...step, wait: hold };
+      },
+    });
+    dispose.push(() => fake.stop());
+    const path = join(f.base, "ledger", "google-ledger.sqlite");
+    const command = (over: Partial<StandaloneGoogleOptions> = {}) =>
+      f.service({ env: { ...f.env, BRAIN_GOOGLE_LEDGER: path }, fetch: fake.fetch, ...over });
+    /** The standalone inverses in the ledger, as `account:state`; none when it was never created. */
+    const rows = () => {
+      if (!existsSync(path)) return [];
+      const read = new Database(path, { readonly: true });
+      try {
+        return (
+          read
+            .query("SELECT account_identity AS account, state FROM standalone_inverses")
+            .all() as { account: string; state: string }[]
+        ).map((row) => `${row.account}:${row.state}`);
+      } finally {
+        read.close();
+      }
+    };
+    /** The write lock beside the ledger, held as another standalone write holds it. */
+    const holdLock = () => {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      const held = tryLock(`${googleLedgerPath(path, f.root)}.write-lock.sqlite`);
+      if (!held) throw new Error("the write lock is already held");
+      return held;
+    };
+    return { ...f, fake, path, command, rows, holdLock, preRead: preRead.promise };
+  }
+  /**
+   * A token reader that runs `then` after the command's first read, the write's own inspection, as a later task: the
+   * write's continuation up to its wait for the held lock runs first, in the same turn.
+   */
+  function afterFirstRead(then: () => unknown): GoogleTokenReader {
+    const reader = createGoogleTokenReader();
+    let reads = 0;
+    return {
+      read: async (home, key) => {
+        const answer = await reader.read(home, key);
+        if (++reads === 1) setTimeout(then, 0);
+        return answer;
+      },
+      forget: () => reader.forget(),
+    };
+  }
+  const DRAFT = {
+    action: "create",
+    to: ["penelope@example.com"],
+    subject: "Ithaca",
+    body: "The ship is ready.",
+  };
+
+  test("google disconnect: a ledger the first standalone write has not created yet is purged after that write, under its lock, not skipped", async () => {
+    const gate = Promise.withResolvers<void>();
+    const w = await writable(gate.promise);
+    const revoked = Promise.withResolvers<void>();
+    // The ledger's first write: it holds the lock while its pre-read waits at Google, and has created no ledger yet.
+    const writing = w
+      .command()
+      .write("gmail.modify", { message_ids: [HALL], add_label_ids: ["INBOX"] });
+    await w.preRead;
+    expect(existsSync(w.path), "FIRST_WRITE_HAS_NO_LEDGER_YET").toBe(false);
+    const disconnecting = w
+      .command({
+        oauth: {
+          fetch: async (url, init) => {
+            const answer = await w.google.fetch(url, init);
+            if (url === GOOGLE_REVOKE_ENDPOINT) revoked.resolve();
+            return answer;
+          },
+        },
+      })
+      .disconnect({ yes: true });
+    // After the revocation only local steps remain: a purge that did not wait for the lock has finished by now.
+    const early = await Promise.race([
+      disconnecting.then(() => "finished"),
+      revoked.promise.then(() => Bun.sleep(150)).then(() => "waiting"),
+    ]);
+    gate.resolve();
+    const [written, disconnected] = await Promise.all([writing, disconnecting]);
+    expect(early, "STANDALONE_PURGE_WAITS_FOR_FIRST_WRITE").toBe("waiting");
+    // A modify whose message already holds the change sends nothing more and records its inverse.
+    expect(written, "FIRST_WRITE_FINISHES_FIRST").toMatchObject({ ok: true });
+    expect(disconnected, "STANDALONE_PURGE_AFTER_FIRST_WRITE_REPORTED").toMatchObject({
+      ok: true,
+      data: {
+        status: "complete",
+        stores: [{ store: "google_standalone_inverses", outcome: "purged" }],
+      },
+    });
+    expect(w.rows(), "STANDALONE_PURGE_AFTER_FIRST_WRITE").toEqual([]);
+  });
+
+  test("google standalone write: one that takes the lock after a disconnect was kept refuses disconnected before it opens the ledger, with no Google request and no inverse", async () => {
+    const w = await writable();
+    // A write a kill stopped left its row prepared: the disconnect's purge, not a later write, is what removes it.
+    const ledger = openGoogleLedger(w.path);
+    const at = Date.parse("2026-07-12T09:00:00Z");
+    ledger.prepareStandalone({
+      id: "killed-at-the-loom",
+      brain_id: "ithaca-brain",
+      account_identity: "odysseus@example.com",
+      operation: "gmail.modify",
+      inverse: { kind: "gmail.modify", changes: [] },
+      precondition: { labels: ["INBOX"] },
+      created_at: at,
+      expires_at: at + 604_800_000,
+    });
+    ledger.close();
+    const held = w.holdLock(),
+      stderr: string[] = [];
+    // The write has inspected an available connection and waits for the lock when the disconnect is kept.
+    const result = await w
+      .command({
+        stderr: (line) => stderr.push(line),
+        tokenReader: afterFirstRead(() => {
+          writeGoogleDisconnectIntent(
+            w.home,
+            { connection: "22222222222222222222222222222222", phase: "started", cause: null },
+            new Date("2026-07-12T09:30:00Z"),
+          );
+          held.release();
+        }),
+      })
+      .write("gmail.draft.save", DRAFT);
+    expect(result, "WRITE_RECHECK_REFUSES_KEPT_DISCONNECT").toMatchObject({
+      ok: false,
+      operation: "gmail.draft.save",
+      error: { code: "unavailable", reason: "disconnected" },
+    });
+    // Nothing reaches Google, no inverse is recorded, and the ledger is left as the disconnect's purge finds it.
+    expect(
+      [w.fake.requests.length, w.google.calls.length, w.rows(), stderr],
+      "WRITE_RECHECK_DISCONNECT_TOUCHES_NOTHING",
+    ).toEqual([0, 0, ["odysseus@example.com:prepared"], []]);
+  });
+
+  test("google standalone write: one that takes the lock after the connection changed refuses connection_changed, with no Google request and no inverse", async () => {
+    const w = await writable();
+    const held = w.holdLock();
+    // A connect completes while the write waits for the lock: another token record and generation, the same account.
+    const result = await w
+      .command({
+        tokenReader: afterFirstRead(async () => {
+          await w.token({ scopes: GOOGLE_TEST_WRITE_SCOPES, connectedAt: "2026-07-12T10:00:00Z" });
+          writeFileSync(
+            join(w.home, GOOGLE_GENERATION_FILE),
+            "33333333333333333333333333333333\n",
+            { mode: 0o600 },
+          );
+          held.release();
+        }),
+      })
+      .write("gmail.draft.save", DRAFT);
+    expect(result, "WRITE_RECHECK_REFUSES_CHANGED_CONNECTION").toMatchObject({
+      ok: false,
+      operation: "gmail.draft.save",
+      error: { code: "unavailable", reason: "connection_changed" },
+    });
+    expect(
+      [w.fake.requests.length, w.google.calls.length, w.rows()],
+      "WRITE_RECHECK_CONNECTION_SENDS_AND_RECORDS_NOTHING",
+    ).toEqual([0, 0, []]);
+    // The control: the same write on the new connection runs.
+    expect(
+      await w.command().write("gmail.draft.save", DRAFT),
+      "WRITE_ON_THE_NEW_CONNECTION_RUNS",
+    ).toMatchObject({ ok: true });
+    expect(w.rows(), "WRITE_ON_THE_NEW_CONNECTION_RECORDS").toEqual([
+      "odysseus@example.com:confirmed",
+    ]);
   });
 });

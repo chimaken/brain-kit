@@ -2677,12 +2677,15 @@ purge began, the disconnect answer's `unrecordedWrites`, never both
   `draft_id`; its inverse is kept `unknown` with every message Google
   confirmed the modify changed, the last one included when its own record
   failed too (#5592), or the draft's id as `result: { id, verified: false }`. An inverse
-  expires seven days after its write, and host start prunes expired ones,
+  expires seven days after its write, and host start and, since #5128, every
+  hour of a running host prune expired ones, each with its snapshot,
   except an `unknown` one (a modify whose outcome is unknown or that stopped
   at a call that may have run, an unverified or unrecorded draft, a write a
   stopped host left): it is kept as the record of what may have changed,
   until its chat is deleted or disconnect purges the account's Google data
-  (#5124, #5128). Past its expiry no inverse executes, whatever its state;
+  (#5124, #5128). The hourly prune also keeps, with its snapshot, the row of
+  a write or an undo still in flight (`prepared`, `undoing`) until that write
+  or undo settles it. Past its expiry no inverse executes, whatever its state;
   undo refuses it (#4217).
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends

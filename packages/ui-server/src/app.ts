@@ -88,7 +88,7 @@ import {
 } from "./google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
 import { createGoogleDisconnectRoutes } from "./routes/google-disconnect.js";
-import { createGoogleDisconnect } from "./google/disconnect.js";
+import { createGoogleDisconnect, googleWritePurgeSteps } from "./google/disconnect.js";
 import { createGoogleDisconnectStore } from "./google/disconnect-store.js";
 import { createGoogleNotePrints } from "./google/note-prints.js";
 import { createGoogleNoteGuard } from "./google/note-guard.js";
@@ -2671,6 +2671,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       );
     }
     // The owner's Google disconnect (#5124): revoke, remove the token, purge the host stores, delete the marked chats not kept.
+    // G2's write stores and the host's ledger go too, for the account (#5128).
     app.route(
       "/api",
       createGoogleDisconnectRoutes({
@@ -2682,6 +2683,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
           credential: google,
           tools: googleTools,
           authMode,
+          steps: googleWritePurgeSteps({
+            store: googleDisconnectStore,
+            ledger: googleEnv.ledgerPath ? openCurrentGoogleLedger : null,
+          }),
           ...(host.chatDeletion ? { deletion: host.chatDeletion } : {}),
           report: (body) => brainLog.emit({ severityText: "WARN", body }),
         }),
