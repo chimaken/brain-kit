@@ -95,7 +95,9 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
       ? googleSendPrepared(call, () => dispatched++)
       : googleModifyPrepared(call, () => dispatched++);
   };
-  const cards: PermissionRequest[] = [];
+  const cards: PermissionRequest[] = [],
+    provenance: string[] = [];
+  let markFails = false;
   let answer: (card: PermissionRequest) => Promise<PermissionDecision> = async () => ({
     behavior: "allow",
   });
@@ -155,6 +157,17 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
     principal: () => (owner ? "owner" : "not_owner"),
     untrusted: async () => {},
     audit,
+    // The chat's provenance as a write leaves it (#5756): its note rule record covered, its mark, and what was noted.
+    covered: async () => {
+      provenance.push("covered");
+    },
+    marked: async (_turn, account) => {
+      if (markFails) throw new Error("The chat's marker is unwritable.");
+      provenance.push(`marked ${account}`);
+    },
+    noted: async (_turn, prints) => {
+      provenance.push(`noted ${prints.ids.length}`);
+    },
     now: () => clock,
     writes: {
       brainId: "brain",
@@ -185,6 +198,10 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
     host,
     controller,
     cards,
+    provenance,
+    markFails: (next: boolean) => {
+      markFails = next;
+    },
     audit,
     setPolicy: (next: typeof policy) => {
       policy = next;
@@ -1682,4 +1699,62 @@ test("google startup purges prior epochs before becoming ready", async () => {
     f.db.query("SELECT COUNT(*) n FROM google_session_allowances").get(),
     "GOOGLE_STARTUP_OLD_ALLOWANCES",
   ).toEqual({ n: 0 });
+});
+
+// ------------------------------------------------------------------ #5756: provenance and the fence inside the engine
+
+test("google write that reached Google marks its chat with the policy's account, its record covered first and its ids noted; a refused one keeps nothing (#5756)", async () => {
+  const f = fixture("allow");
+  f.owner(false);
+  expect(await f.call(), "WRITE_REFUSED_FIRST").toMatchObject({ ok: false });
+  expect(f.provenance, "WRITE_REFUSED_MARKS_NOTHING").toEqual([]);
+  f.owner(true);
+  expect(await f.call(), "WRITE_REACHED").toMatchObject({ ok: true, admission: "policy" });
+  expect(f.dispatched()).toBe(1);
+  expect(f.provenance, "WRITE_REACHED_MARKS_CHAT").toEqual([
+    "covered",
+    "marked odysseus@example.com",
+    "noted 1",
+  ]);
+});
+
+test("google write whose chat cannot be marked withholds what it returned and says it may have been made (#5756)", async () => {
+  const f = fixture("allow");
+  f.markFails(true);
+  const result = await f.call();
+  expect(f.dispatched(), "UNMARKED_WRITE_REACHED").toBe(1);
+  expect(result, "UNMARKED_WRITE_WITHHELD").toEqual({
+    ok: false,
+    tool: "brain_google_gmail_modify",
+    error: {
+      code: "recording_unavailable",
+      reason: "chat_not_marked",
+      message: expect.stringContaining("It may have been made"),
+    },
+  });
+  expect(f.provenance, "UNMARKED_WRITE_NOTHING_NOTED").toEqual(["covered"]);
+});
+
+test("google engine: a write whose preparation outlives a disconnect is never dispatched, whatever its factory does with the signal (#5756)", async () => {
+  const f = fixture("allow");
+  const entered = deferred<void>(),
+    resume = deferred<void>();
+  let sent = 0;
+  // A factory that ignores the turn's signal: only the engine's own liveness check stands between the fence and Google.
+  f.prepare(async (call) => {
+    entered.resolve();
+    await resume.promise;
+    return googleModifyPrepared(call, () => sent++);
+  });
+  const answer = f.call();
+  await entered.promise;
+  const fenced = f.host.fence();
+  resume.resolve();
+  await fenced;
+  const result = await answer;
+  expect(sent, "ENGINE_LIVE_REFUSES_FENCED_DISPATCH").toBe(0);
+  expect(result, "ENGINE_FENCED_ANSWER").toMatchObject({
+    ok: false,
+    error: { code: "unavailable", reason: "disconnected" },
+  });
 });

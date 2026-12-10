@@ -136,6 +136,13 @@ interface GoogleDisconnectResult {
   intent: GoogleHomeDisconnect["intent"];
   home: { removed: string[]; failed: { name: string; code: string }[] };
   stores: { store: string; outcome: "purged" | "failed" }[];
+  /**
+   * Gmail writes the fence cancelled after a request of theirs may have reached
+   * Google that still ran when the purge began (#5756): whether Gmail made each
+   * is unknown, and none keeps a `google_call` audit line, which would outlive
+   * the purge. Content-free: a count.
+   */
+  unrecordedWrites: number;
   chats: {
     deleted: string[];
     /** Kept by the owner. Each still holds its Google data. */
@@ -234,11 +241,16 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
         // The earlier disconnects' unfinished deletions, read before this one starts its own.
         const unfinished = deps.store.unfinished();
         const home = await deps.credential.disconnect();
+        let unrecordedWrites = 0;
         try {
-          deps.tools.purge();
+          unrecordedWrites = deps.tools.purge()?.unrecordedWrites ?? 0;
         } catch (error) {
           tell(`Google disconnect could not clear the host's memory: ${String(error)}`);
         }
+        if (unrecordedWrites > 0)
+          tell(
+            `Google disconnect began its purge while ${unrecordedWrites} cancelled Gmail write(s) that may have reached Google still ran: whether Gmail made them is unknown, and no audit line of theirs is kept.`,
+          );
         const stores: GoogleDisconnectResult["stores"] = [];
         // The account whose confirmations go, as the training gate recorded them; unknown, every confirmation goes.
         const mailbox = home.account ? parseGoogleMailbox(home.account) : null;
@@ -339,6 +351,7 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
             intent: home.intent,
             home: { removed: home.removed, failed: home.failed },
             stores,
+            unrecordedWrites,
             chats: { deleted, kept, failed },
             unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
           },

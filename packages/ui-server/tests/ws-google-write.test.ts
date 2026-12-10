@@ -98,6 +98,8 @@ interface Options {
   /** Fake MCP answers by `<tool>` or `<tool> <id>`, and an observer of each call as it arrives. */
   mcp?: Record<string, Step | Step[]>;
   onMcp?: (app: App, name: string) => void;
+  /** No training confirmation for the backend's provider and the account (#5127, #5756): the first Google call warns. */
+  untrained?: boolean;
 }
 async function hosted(backendId: "pi" | "claude", options: Options = {}) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -261,22 +263,23 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     }),
   );
   // The owner's confirmation that this provider does not train on their data (#5127), as a first read's warning records it.
-  seedServingDb(app.db, (seeding) =>
-    seeding
-      .query(
-        `INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+  if (!options.untrained)
+    seedServingDb(app.db, (seeding) =>
+      seeding
+        .query(
+          `INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
     VALUES (?,?,?,?,?,?,?)`,
-      )
-      .run(
-        "training-ithaca",
-        googleBrainId(brain),
-        googleTrainingRecipientKey(RECIPIENTS[backendId]),
-        JSON.stringify(RECIPIENTS[backendId]),
-        "odysseus@example.com",
-        owner.id,
-        Date.now(),
-      ),
-  );
+        )
+        .run(
+          "training-ithaca",
+          googleBrainId(brain),
+          googleTrainingRecipientKey(RECIPIENTS[backendId]),
+          JSON.stringify(RECIPIENTS[backendId]),
+          "odysseus@example.com",
+          owner.id,
+          Date.now(),
+        ),
+    );
   const principal =
     options.principal === "agent"
       ? seedServingDb(app.db, (seeding) =>
@@ -1163,3 +1166,45 @@ for (const backend of ["claude", "pi"] as const)
       "WS_READ_ONLY_REFUSAL_AUDITED",
     ).toEqual([expect.objectContaining({ outcome: "refused", reason: "write_scope_missing" })]);
   }, 60_000);
+
+// #5756: a Gmail write passes the training gate before anything reaches Google, its pre-reads included. Through
+// createApp, the real WebSocket handlers and the toolkit handler both backends call, with the production write
+// factories over the fake MCP server: with no confirmation for the turn's provider and account, each write tool shows
+// Brain's warning first, and Don't send sends Google nothing.
+const UNTRAINED_WRITES: GoogleToolCall[] = [
+  ARCHIVE_HALL,
+  { tool: "brain_google_gmail_trash", input: { message_ids: [HALL] } },
+  {
+    tool: "brain_google_gmail_draft",
+    input: {
+      action: "create",
+      to: ["penelope@example.com"],
+      subject: "Ithaca",
+      body: "The ship is ready.",
+    },
+  },
+  SEND,
+];
+for (const backend of ["claude", "pi"] as const)
+  for (const call of UNTRAINED_WRITES)
+    test(`google ${backend} WebSocket ${call.tool} with no training confirmation warns first, and Don't send sends Google nothing (#5756)`, async () => {
+      const f = await hosted(backend, {
+        concrete: true,
+        untrained: true,
+        answer: "decline",
+        googlePolicy: SEND_TO,
+        mcp: archiveMail(sendMail()),
+        script: async (bridge) => bridge.google!(call),
+      });
+      expect(
+        f.cards.map((card) => card.input),
+        `WS_WRITE_TRAINING_WARNING ${call.tool}`,
+      ).toEqual([
+        { request: "training", recipient: RECIPIENTS[backend], account: "odysseus@example.com" },
+      ]);
+      expect(f.result, `WS_WRITE_TRAINING_DECLINED ${call.tool}`).toMatchObject({
+        ok: false,
+        error: { code: "approval_declined", reason: "training_declined" },
+      });
+      expect(f.fake.requests, `WS_WRITE_NOTHING_REACHES_GOOGLE ${call.tool}`).toEqual([]);
+    }, 60_000);

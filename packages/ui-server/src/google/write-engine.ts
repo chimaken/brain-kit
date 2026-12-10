@@ -60,10 +60,43 @@ import type {
 export const SEND_MAY_HAVE_GONE =
   "This send may have gone out. Check Gmail's Sent folder, or edit the draft to send new input. This input will not be sent again.";
 
+/**
+ * The turn's own write surface behind one call's view of it (#5756): the host
+ * hands the engine each call's fenced view (`fenced`, `./host.ts`), and the
+ * turn's card-less item count is kept on the surface every view shares.
+ */
+export const GOOGLE_WRITE_SURFACE: unique symbol = Symbol("google write surface");
+
+/**
+ * What the host gives one write call beyond its turn (#5756). `training`: the
+ * training gate (#5127) for the policy's account, asked once, before the
+ * first Google request, the pre-reads included, and only once nothing they
+ * cannot change refuses the call; null admits. `dispatched`: told each time
+ * whether a request of the call may have reached Google: true once a dispatch
+ * passed its final admission, false again when the factory proves none left.
+ */
+interface GoogleWriteCallHooks {
+  training?(account: string): Promise<GoogleError | null>;
+  dispatched?(sent: boolean): void;
+}
+
+/**
+ * The answer of a write one of whose requests may have reached Google and
+ * whose outcome is unknown (#4657, #5577): it may have happened, and a send's
+ * digest stays pending, so its input is never sent again.
+ */
+export function googleWriteOutcomeUnknown(operation: string, reason: string): GoogleError {
+  return operation === "gmail.draft.send"
+    ? { code: "outcome_unknown", reason, message: SEND_MAY_HAVE_GONE }
+    : writeError("outcome_unknown", reason);
+}
+
 type State = ReturnType<typeof createGoogleStateWrites>;
 type Operation = GoogleMailApproval["operation"];
 type WriteCall = Extract<GoogleToolCall, { tool: GoogleWriteSuccess["tool"] }>;
 export interface GoogleWriteTurn {
+  /** Set on one call's fenced view of the turn's surface: that surface (#5756). */
+  readonly [GOOGLE_WRITE_SURFACE]?: GoogleWriteTurn;
   signal: AbortSignal;
   requestPermission(request: PermissionRequest): Promise<PermissionDecision>;
   toolName(name: string): string;
@@ -389,6 +422,7 @@ export function createGoogleWriteEngine(
    * fact-free check the host's client runs before each read a preparation
    * sends (#5519); without it, every read Google asks approval for is the
    * owner's, and only the checks at the preparations' entries run.
+   * `callHooks`: the call's training gate and dispatch report (#5756).
    */
   const write = async (
     turn: GoogleToolsTurn,
@@ -396,6 +430,7 @@ export function createGoogleWriteEngine(
     operation: Operation,
     audit: Partial<GoogleCallAudit>,
     reads?: GoogleWriteReads,
+    callHooks?: GoogleWriteCallHooks,
   ): Promise<GoogleToolResult> => {
     const refuse = (failure: GoogleError): GoogleToolResult => ({
       ok: false,
@@ -417,6 +452,8 @@ export function createGoogleWriteEngine(
     };
     const ctx = turn.write;
     if (!ctx) return refuse(error("no_write_surface", "This turn cannot authorize Google writes."));
+    // The turn's card-less items are counted on its own surface, whichever call's view of it this is (#5756).
+    const surface = ctx[GOOGLE_WRITE_SURFACE] ?? ctx;
     const policy = turn.policy(),
       policyHash = hash(policy),
       callId = randomUUID(),
@@ -556,7 +593,7 @@ export function createGoogleWriteEngine(
       card_available: turn.posture === "interactive" && !!ctx.requestPermission,
       routing,
       ...grants(turn.tainted() || ctx.safety().restricted),
-      turn_reversible_items: (counts.get(ctx) ?? 0) - charged,
+      turn_reversible_items: (counts.get(surface) ?? 0) - charged,
     });
     const decide = (routing: GoogleDecisionFacts["routing"]) =>
       decideGoogleCall(
@@ -794,6 +831,20 @@ export function createGoogleWriteEngine(
       if (unread) {
         decision = unread;
         return await refused(unread.error);
+      }
+      // The training gate (#5127, #5756): what the call reads and returns reaches the turn's model provider, so it is
+      // asked before the first Google request, pre-reads included, and, as a read's, once nothing they cannot change
+      // refuses the call. Its warning never waits under the account lock: the lock is taken again after it.
+      if (callHooks?.training) {
+        held();
+        held = undefined;
+        const untrained = await callHooks.training(alias);
+        if (untrained) return await refused(untrained);
+        held = await lock.acquire(account, { signal: ctx.signal });
+        failure = live();
+        if (failure) return await refused(failure);
+        if (draft && options.isDraftLocked(account, draft, hostEpoch, now()))
+          return await refused(writeError("draft_locked", "draft_locked"));
       }
       prepared = await prepare();
       const routed = await turn.routing("google");
@@ -1102,11 +1153,12 @@ export function createGoogleWriteEngine(
         if (finalError) return finalError;
         // Each card-less dispatch charges its one item to the turn, and this call's later checks discount it.
         if (admission !== "card") {
-          counts.set(ctx, (counts.get(ctx) ?? 0) + 1);
+          counts.set(surface, (counts.get(surface) ?? 0) + 1);
           charged++;
         }
         dispatches++;
         dispatched = true;
+        callHooks?.dispatched?.(true);
         return null;
       };
       const hooks: GoogleWriteHooks = {
@@ -1149,6 +1201,7 @@ export function createGoogleWriteEngine(
       if (finalError && dispatches === 0) return await withdraw(finalError);
       if (!outcome.ok && outcome.notDispatched) {
         dispatched = false;
+        callHooks?.dispatched?.(false);
         // Nothing left: a transport cancellation is the turn's end before dispatch, never Google's failure (#5521).
         return await withdraw(unsentCancellation(outcome.error) ? cancelled : outcome.error);
       }
@@ -1280,11 +1333,7 @@ export function createGoogleWriteEngine(
           );
         }
         // A send's bytes stay pending: never suggest trying them again.
-        return refuse(
-          operation === "gmail.draft.send"
-            ? { code: "outcome_unknown", reason: "dispatch_failed", message: SEND_MAY_HAVE_GONE }
-            : writeError("outcome_unknown", "dispatch_failed"),
-        );
+        return refuse(googleWriteOutcomeUnknown(operation, "dispatch_failed"));
       }
       return await withdraw(
         ctx.signal.aborted

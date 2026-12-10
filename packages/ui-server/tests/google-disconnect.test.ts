@@ -39,6 +39,7 @@ import { Hono } from "hono";
 import {
   createGoogleTokenReader,
   GOOGLE_DISCONNECT_FILE,
+  GOOGLE_GMAIL_WRITE_SCOPE,
   GOOGLE_GENERATION_FILE,
   GOOGLE_REVOCATION_FILE,
   GOOGLE_REVOKE_ENDPOINT,
@@ -57,6 +58,7 @@ import {
 import { createGoogleMcpClient, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
 import {
   resolveGooglePolicy,
+  type GoogleError,
   type GooglePolicy,
 } from "@schlessera/brain-common/internal/google-operations";
 import type {
@@ -81,8 +83,19 @@ import { openSqliteWriter } from "../src/db/write-worker.js";
 import { createOffloopActivityStore } from "../src/activity/store-writes.js";
 import { createGoogleCredential } from "../src/google/credential.js";
 import { createGoogleDisconnect, GOOGLE_DISCONNECT_UNREACHABLE } from "../src/google/disconnect.js";
-import { createGoogleDisconnectStore, GOOGLE_HOST_STORES } from "../src/google/disconnect-store.js";
-import { createGoogleNotePrints } from "../src/google/note-prints.js";
+import {
+  createGoogleDisconnectStore,
+  googleChatAccounts,
+  GOOGLE_HOST_STORES,
+} from "../src/google/disconnect-store.js";
+import { createGoogleNotePrints, googleNoteRecord } from "../src/google/note-prints.js";
+import { idPrint } from "../src/google/note-rule.js";
+import { openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
+import { createGoogleAllowances } from "../src/google/allowances.js";
+import { createGmailWriteFactories } from "../src/google/gmail-writes.js";
+import { createGoogleStateWrites, isDraftSendLocked } from "../src/google/state-writes.js";
+import type { GoogleWriteFactories } from "../src/google/write-engine.js";
+import { GOOGLE_SAFETY } from "./helpers/google-write-fixture.js";
 import { googleWorkerMasks, type GoogleHomeLayout } from "../src/google/home.js";
 import {
   createGoogleToolsHost,
@@ -219,8 +232,15 @@ interface FixtureOptions {
   generation?: () => number;
   /** Runs once each `google_call` audit line is recorded, before the call goes on (#5573). */
   audited?: (event: GoogleCallAudit) => void | Promise<void>;
-  /** Runs before each audit line is recorded. */
-  audit?: () => Promise<void>;
+  /** Runs before each audit line is recorded, with the line. */
+  audit?: (event: GoogleCallAudit) => Promise<void>;
+  /** Runs before each result's note rule record is written (#5126). */
+  noted?: () => Promise<void>;
+  /**
+   * Gmail write state (#5756): the grant carries the write scope, the host the production write factories over the
+   * same MCP server, and each turn a write surface whose cards the test's `decide` answers.
+   */
+  writes?: boolean;
 }
 
 /**
@@ -247,7 +267,11 @@ async function fixture(options: FixtureOptions = {}) {
     workerMounts: [serverHome],
     tempAreas: [temp],
   };
-  await writeGoogleTokenFile(home, record(), KEY);
+  await writeGoogleTokenFile(
+    home,
+    record(options.writes ? { scopes: [...record().scopes, GOOGLE_GMAIL_WRITE_SCOPE] } : {}),
+    KEY,
+  );
   writeFileSync(join(home, GOOGLE_GENERATION_FILE), "11111111111111111111111111111111\n", {
     mode: 0o600,
   });
@@ -323,7 +347,45 @@ async function fixture(options: FixtureOptions = {}) {
           now: () => Date.parse("2026-07-12T09:00:00Z"),
         })
       : (options.training ?? TRAINING_CONFIRMED);
+  // Gmail writes (#5756): the host's write state and the production factories, each recording the signal its turn's
+  // write surface carries, so a test can see what the fence did to it.
+  const writeState = createGoogleStateWrites(db, writer),
+    writeSignals: AbortSignal[] = [];
+  let writes: Parameters<typeof createGoogleToolsHost>[0]["writes"];
+  if (options.writes) {
+    const ledger = openGoogleLedger(join(root, "google-ledger.sqlite"));
+    cleanups.push(() => ledger.close());
+    const production = createGmailWriteFactories({
+      db,
+      brainId: "/ithaca/brain",
+      ledger: () => ledger,
+    });
+    const preparedWrites: GoogleWriteFactories = {};
+    for (const [operation, factory] of Object.entries(production) as [
+      keyof GoogleWriteFactories,
+      NonNullable<GoogleWriteFactories[keyof GoogleWriteFactories]>,
+    ][])
+      preparedWrites[operation] = (turn, call, account, io) => {
+        writeSignals.push(turn.write!.signal);
+        return factory(turn, call, account, io);
+      };
+    writes = {
+      brainId: "/ithaca/brain",
+      hostEpoch: "ithaca-host",
+      ledger: () => ledger,
+      allowances: createGoogleAllowances(db, writer),
+      state: writeState,
+      ready: () => true,
+      resolveAccount: (account) => credential.resolveAccount(account),
+      currentPolicyHash: () => POLICY_HASH,
+      currentPolicy: () => POLICY,
+      isDraftLocked: (account, draft, epoch, at) =>
+        isDraftSendLocked(db, "/ithaca/brain", account, draft, epoch, at),
+      preparedWrites,
+    };
+  }
   const tools = createGoogleToolsHost({
+    ...(writes ? { writes } : {}),
     training,
     credential,
     fetch: options.transport ? options.transport(mcp.fetch) : mcp.fetch,
@@ -345,7 +407,7 @@ async function fixture(options: FixtureOptions = {}) {
     },
     // As app.ts records it: one google_call governance event per call.
     audit: async (scope, event) => {
-      await options.audit?.();
+      await options.audit?.(event);
       await governance.record({
         kind: "google_call",
         payload: event,
@@ -362,8 +424,10 @@ async function fixture(options: FixtureOptions = {}) {
       return true;
     },
     covered: (turn) => notes.cover(turn.sessionId()!, Date.parse("2026-07-12T09:05:00Z")),
-    noted: (turn, prints) =>
-      notes.record(turn.sessionId()!, prints, Date.parse("2026-07-12T09:05:00Z")),
+    noted: async (turn, prints) => {
+      await options.noted?.();
+      return notes.record(turn.sessionId()!, prints, Date.parse("2026-07-12T09:05:00Z"));
+    },
     ...(marked === false
       ? {}
       : {
@@ -424,6 +488,23 @@ async function fixture(options: FixtureOptions = {}) {
       cards.push(request);
       return decide(request);
     },
+    ...(writes
+      ? {
+          write: {
+            signal: new AbortController().signal,
+            toolName: (name: string) => name,
+            isCurrent: () => true,
+            safety: () => ({ ...GOOGLE_SAFETY, policyHash: POLICY_HASH }),
+            routingNow: () => "allowed" as const,
+            record: (...args: Parameters<typeof writeState.commitGoogleDecision>) =>
+              writeState.commitGoogleDecision(...args),
+            requestPermission: (request: PermissionRequest) => {
+              cards.push(request);
+              return decide(request);
+            },
+          },
+        }
+      : {}),
   });
   const call = (sessionId: string, tool: string, input: unknown) =>
     tools.call(turn(sessionId), { tool, input } as GoogleToolCall);
@@ -555,6 +636,7 @@ async function fixture(options: FixtureOptions = {}) {
     reconnect,
     restart,
     confirmTraining,
+    writeSignals,
     decide: (next: typeof decide) => {
       decide = next;
     },
@@ -1120,6 +1202,7 @@ describe("disconnect", () => {
         intent: "kept",
         home: { removed: [GOOGLE_TOKEN_FILE, GOOGLE_GENERATION_FILE], failed: [] },
         stores: GOOGLE_HOST_STORES.map((store) => ({ store, outcome: "purged" })),
+        unrecordedWrites: 0,
         chats: { deleted: ["ogygia", "voyage"], kept: [], failed: [] },
         unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
       },
@@ -1572,6 +1655,7 @@ describe("unfinished deletions, revocation and the credential's memory", () => {
           failed: [],
         },
         stores: GOOGLE_HOST_STORES.map((store) => ({ store, outcome: "purged" })),
+        unrecordedWrites: 0,
         chats: { deleted: [], kept: [], failed: [] },
         unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
       },
@@ -3210,5 +3294,384 @@ describe("the host's status", () => {
       [answer.status, "google" in (await answer.json())],
       "GOOGLE_STATUS_FAILURE_OMITS_THE_FIELD",
     ).toEqual([200, false]);
+  });
+});
+
+/** The hall message, pre-read and archived through the fake MCP server; `write` replaces the archive's answer. */
+function archiveMail(write: Step = { data: { messageId: HALL, labelIds: ["CATEGORY_PERSONAL"] } }) {
+  const hall = (ithacaMail()[`get_thread ${HALL}`]!.data as { messages: Record<string, unknown>[] })
+    .messages[0]!;
+  return { [`get_message ${HALL}`]: { data: hall }, [`update_message_labels ${HALL}`]: write };
+}
+const ARCHIVE = { message_ids: [HALL], remove_label_ids: ["INBOX"] };
+/** The owner's plain Allow on a write card. */
+const ALLOW = async (): Promise<PermissionDecision> => ({ behavior: "allow" });
+/** This chat's `google_call` audit lines. */
+const callLines = (db: Database, sessionId: string) =>
+  (
+    db
+      .query("SELECT payload FROM governance_events WHERE kind='google_call' AND session_id=?")
+      .all(sessionId) as { payload: string }[]
+  ).map((row) => JSON.parse(row.payload) as GoogleCallAudit);
+
+describe("Gmail writes (#5756)", () => {
+  test("google write: a write that reached Google marks its chat with the account and records the ids it returned; disconnect lists the chat and deletes it (#5756)", async () => {
+    const f = await fixture({ writes: true, mail: archiveMail() });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    expect(
+      await f.call("ithaca", "brain_google_gmail_modify", ARCHIVE),
+      "WRITE_REACHED_GOOGLE",
+    ).toMatchObject({ ok: true, operation: "gmail.modify", result: { message_ids: [HALL] } });
+    expect(f.mcp.callsOf("update_message_labels"), "WRITE_SENT_ONCE").toHaveLength(1);
+    expect(googleChatAccounts(f.db, "ithaca"), "WRITE_MARKS_CHAT_WITH_ACCOUNT").toEqual([
+      "odysseus@example.com",
+    ]);
+    // The note rule's record holds what the model received from the write: the Gmail ids it returned.
+    expect(googleNoteRecord(f.db, "ithaca").ids.has(idPrint(HALL)), "WRITE_RESULT_NOTED").toBe(
+      true,
+    );
+    expect(
+      (await f.disconnect.preview()).chats.map((chat) => chat.sessionId),
+      "WRITE_CHAT_IN_PREVIEW",
+    ).toEqual(["ithaca"]);
+    expect(
+      await f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: [] }),
+      "WRITE_CHAT_DELETED",
+    ).toMatchObject({ ok: true, result: { chats: { deleted: ["ithaca"], failed: [] } } });
+  });
+
+  test("google write: a write whose pre-read returned mail marks its chat even when the owner declines it (#5756)", async () => {
+    const f = await fixture({ writes: true, mail: archiveMail() });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(async () => ({ behavior: "deny", message: "Keep it in the inbox" }));
+    expect(
+      await f.call("ithaca", "brain_google_gmail_modify", ARCHIVE),
+      "PREREAD_WRITE_DECLINED",
+    ).toMatchObject({ ok: false, error: { code: "approval_declined", reason: "declined" } });
+    expect(f.mcp.callsOf("get_message"), "PREREAD_WRITE_READ").toHaveLength(1);
+    expect(f.mcp.callsOf("update_message_labels"), "PREREAD_WRITE_SENT_NOTHING").toEqual([]);
+    expect(googleChatAccounts(f.db, "ithaca"), "PREREAD_MARKS_CHAT").toEqual([
+      "odysseus@example.com",
+    ]);
+  });
+
+  test("google write: a declined write whose chat cannot be marked keeps its own answer, since it returns no Gmail id (#5756)", async () => {
+    const f = await fixture({
+      writes: true,
+      mail: archiveMail(),
+      marked: async () => {
+        throw new Error("The chat's marker is unwritable.");
+      },
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(async () => ({ behavior: "deny", message: "Keep it in the inbox" }));
+    expect(
+      await f.call("ithaca", "brain_google_gmail_modify", ARCHIVE),
+      "UNMARKED_DECLINED_KEEPS_ITS_ANSWER",
+    ).toMatchObject({ ok: false, error: { code: "approval_declined", reason: "declined" } });
+    expect(
+      f.reports.some((line) => line.includes("not recorded for its chat")),
+      "UNMARKED_DECLINED_REPORTED",
+    ).toBe(true);
+  });
+
+  test("google write: one the fence takes after its request left answers outcome-unknown, never that it did nothing, and records its line (#5756)", async () => {
+    const held = Promise.withResolvers<void>();
+    const f = await fixture({
+      writes: true,
+      mail: archiveMail({
+        data: { messageId: HALL, labelIds: ["CATEGORY_PERSONAL"] },
+        wait: held.promise,
+      }),
+      // Google holds the write it received, whatever happens to the host's request.
+      transport: (fetch) => (url, init) => fetch(url, { ...init, signal: null }),
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    const answer = f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    await until(() => f.mcp.callsOf("update_message_labels").length > 0, "the held write");
+    const fenced = f.tools.fence();
+    held.resolve();
+    await fenced;
+    const result = await answer;
+    expect(result, "WRITE_FENCED_OUTCOME_UNKNOWN").toEqual({
+      ok: false,
+      tool: "brain_google_gmail_modify",
+      error: { code: "outcome_unknown", reason: "cancelled", message: expect.any(String) },
+    });
+    expect(JSON.stringify(result), "WRITE_FENCED_NEVER_DID_NOTHING").not.toContain("did nothing");
+    expect(callLines(f.db, "ithaca"), "WRITE_FENCED_AUDITED").toEqual([
+      expect.objectContaining({
+        tool: "brain_google_gmail_modify",
+        operation: "gmail.modify",
+        view: null,
+        outcome: "refused",
+        code: "outcome_unknown",
+        reason: "cancelled",
+        decision: "approved",
+        callId: expect.any(String),
+      }),
+    ]);
+    // The fence keeps nothing else of the call: no mark, and no record of its ids.
+    expect(googleChatAccounts(f.db, "ithaca"), "WRITE_FENCED_MARKS_NOTHING").toEqual([]);
+    expect(
+      JSON.stringify(callLines(f.db, "ithaca")),
+      "WRITE_FENCED_LINE_CONTENT_FREE",
+    ).not.toContain(HALL_TEXT[0]!);
+  });
+
+  test("google write: one still running when the purge began writes no line after it, and the disconnect's answer says why (#5756)", async () => {
+    const held = Promise.withResolvers<void>();
+    const f = await fixture({
+      writes: true,
+      fenceDrainMs: 50,
+      mail: archiveMail({
+        data: { messageId: HALL, labelIds: ["CATEGORY_PERSONAL"] },
+        wait: held.promise,
+      }),
+      transport: (fetch) => (url, init) => fetch(url, { ...init, signal: null }),
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    const answer = f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    await until(() => f.mcp.callsOf("update_message_labels").length > 0, "the held write");
+    // Confirm stops waiting for the cancelled write and purges while Google still holds it.
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    expect(outcome, "DISCONNECT_NAMES_UNRECORDED_WRITE").toMatchObject({
+      ok: true,
+      result: { status: "complete", unrecordedWrites: 1 },
+    });
+    held.resolve();
+    expect(await answer, "WRITE_AFTER_PURGE_OUTCOME_UNKNOWN").toMatchObject({
+      ok: false,
+      error: { code: "outcome_unknown", reason: "cancelled" },
+    });
+    expect(
+      f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(),
+      "WRITE_AFTER_PURGE_NO_LINE",
+    ).toEqual({ n: 0 });
+    expect(
+      f.reports.some((line) => line.includes("audit line")),
+      "DISCONNECT_LOGS_UNRECORDED_WRITE",
+    ).toBe(true);
+  });
+
+  test("google write: a disconnect during a pending write approval settles the card and aborts the engine's signal, and Google receives no write (#5756)", async () => {
+    // A short drain bound: were the card's wait never to end, confirm would go on without the call, and the watchdog below names it.
+    const f = await fixture({ writes: true, fenceDrainMs: 1_000, mail: archiveMail() });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(() => new Promise<PermissionDecision>(() => {}));
+    const answer = f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    await until(() => f.cards.length > 0, "the write card");
+    expect(f.cards[0]!.input, "FENCED_WRITE_CARD_RAISED").toMatchObject({
+      operation: "gmail.modify",
+    });
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    // A watchdog, not a product timing: without the fence the card's wait never ends, and this names that instead of hanging.
+    const result = await Promise.race([
+      answer,
+      Bun.sleep(watchdogMs(5_000)).then(() => "still waiting on the card"),
+    ]);
+    expect(f.withdrawn, "FENCED_WRITE_CARD_WITHDRAWN").toEqual([f.cards[0]!.toolUseId]);
+    expect(
+      f.writeSignals.length > 0 && f.writeSignals.every((signal) => signal.aborted),
+      "FENCED_WRITE_SIGNAL_ABORTED",
+    ).toBe(true);
+    expect(result as unknown, "FENCED_WRITE_DID_NOTHING").toEqual(
+      expect.objectContaining({
+        ok: false,
+        error: expect.objectContaining({ code: "unavailable", reason: "disconnected" }),
+      }),
+    );
+    expect(f.mcp.callsOf("update_message_labels"), "FENCED_WRITE_NOTHING_SENT").toEqual([]);
+    expect(outcome, "FENCED_WRITE_CONFIRM_COMPLETE").toMatchObject({
+      ok: true,
+      result: { status: "complete", unrecordedWrites: 0 },
+    });
+  });
+});
+
+describe("Gmail writes: one ending for a write the fence takes (#5756 review F2)", () => {
+  /**
+   * How a write the fence took once its request reached Google was accounted for: the `outcome_unknown/cancelled`
+   * lines the host wrote, each seen as it was written (the purge empties the store, and one written after the purge
+   * may find its chat deleted), and the disconnect's count.
+   */
+  const accounted = (lines: GoogleCallAudit[], unrecorded: { unrecordedWrites: number }) => [
+    lines.filter((line) => line.code === "outcome_unknown" && line.reason === "cancelled").length,
+    unrecorded.unrecordedWrites,
+  ];
+  /** The disconnect's answer. */
+  const answered = async (confirming: Promise<unknown> | undefined) => {
+    const outcome = (await confirming) as {
+      ok: boolean;
+      result?: { unrecordedWrites: number };
+    };
+    expect(outcome, "FENCED_ENDING_DISCONNECT_ANSWERED").toMatchObject({ ok: true });
+    return outcome.result!;
+  };
+  const OUTCOME_UNKNOWN = {
+    ok: false,
+    tool: "brain_google_gmail_modify",
+    error: { code: "outcome_unknown", reason: "cancelled", message: expect.any(String) },
+  } as const;
+
+  test("google write: one the fence takes while its ids are recorded for the note rule records its line once, and the disconnect counts nothing (#5756 review F2)", async () => {
+    const lines: GoogleCallAudit[] = [];
+    let noting = async () => {};
+    const f = await fixture({
+      writes: true,
+      mail: archiveMail(),
+      noted: () => noting(),
+      audit: async (event) => {
+        lines.push(event);
+      },
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    // The owner confirms a disconnect while the write's ids are being recorded; confirm waits for the call to end.
+    let confirming: Promise<unknown> | undefined;
+    noting = async () => {
+      confirming ??= f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: [] });
+    };
+    const result = await f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    const disconnected = await answered(confirming);
+    expect(f.mcp.callsOf("update_message_labels"), "NOTED_FENCE_WRITE_SENT").toHaveLength(1);
+    expect(result, "NOTED_FENCE_OUTCOME_UNKNOWN").toEqual(OUTCOME_UNKNOWN);
+    expect(accounted(lines, disconnected), "NOTED_FENCE_LINE_NOT_COUNT").toEqual([1, 0]);
+  });
+
+  test("google write: one the fence takes while its ids are recorded, still running when the purge began, is counted and records no line (#5756 review F2)", async () => {
+    const lines: GoogleCallAudit[] = [];
+    let noting = async () => {};
+    const f = await fixture({
+      writes: true,
+      fenceDrainMs: 50,
+      mail: archiveMail(),
+      noted: () => noting(),
+      audit: async (event) => {
+        lines.push(event);
+      },
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    // The record is held until the whole disconnect ran: confirm stops waiting for the call and purges past it.
+    let confirming: Promise<unknown> | undefined;
+    noting = async () => {
+      confirming ??= f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: [] });
+      await confirming;
+    };
+    const result = await f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    const disconnected = await answered(confirming);
+    expect(result, "NOTED_PURGE_OUTCOME_UNKNOWN").toEqual(OUTCOME_UNKNOWN);
+    expect(accounted(lines, disconnected), "NOTED_PURGE_COUNT_NOT_LINE").toEqual([0, 1]);
+  });
+
+  test("google write: one the fence takes while its own line is written records its cancellation once after it, and the disconnect counts nothing (#5756 review F2)", async () => {
+    const lines: GoogleCallAudit[] = [];
+    let beforeLine = async () => {};
+    const f = await fixture({
+      writes: true,
+      mail: archiveMail(),
+      audit: async (event) => {
+        lines.push(event);
+        await beforeLine();
+      },
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    // The owner confirms a disconnect while the write's line is being written.
+    let confirming: Promise<unknown> | undefined;
+    beforeLine = async () => {
+      confirming ??= f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: [] });
+    };
+    const result = await f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    const disconnected = await answered(confirming);
+    expect(result, "AUDIT_FENCE_OUTCOME_UNKNOWN").toEqual(OUTCOME_UNKNOWN);
+    expect(accounted(lines, disconnected), "AUDIT_FENCE_LINE_NOT_COUNT").toEqual([1, 0]);
+    // The line it was writing, then its cancellation: one call's.
+    expect(
+      lines.map((line) => [line.outcome, line.code, line.reason]),
+      "AUDIT_FENCE_LINES",
+    ).toEqual([
+      ["returned", null, null],
+      ["refused", "outcome_unknown", "cancelled"],
+    ]);
+    expect(new Set(lines.map((line) => line.callId)).size, "AUDIT_FENCE_ONE_CALL").toBe(1);
+  });
+
+  test("google write: one the fence takes while the correction of its withheld result is written records its cancellation once (#5756 review F2)", async () => {
+    const lines: GoogleCallAudit[] = [];
+    let changed = false,
+      beforeLine = async () => {};
+    const CHANGED: GoogleError = {
+      code: "policy_denied",
+      reason: "training_recipient_unknown",
+      message: "The model provider changed.",
+    };
+    const f = await fixture({
+      writes: true,
+      mail: archiveMail(),
+      training: { admit: async () => ({ ok: true, recheck: () => (changed ? CHANGED : null) }) },
+      audit: async (event) => {
+        lines.push(event);
+        await beforeLine();
+      },
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    // The recipient changes while the write's line is written; the owner confirms a disconnect while its correction is.
+    let confirming: Promise<unknown> | undefined;
+    beforeLine = async () => {
+      if (!changed) changed = true;
+      else confirming ??= f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: [] });
+    };
+    const result = await f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    const disconnected = await answered(confirming);
+    expect(result, "CORRECTION_FENCE_OUTCOME_UNKNOWN").toEqual(OUTCOME_UNKNOWN);
+    expect(accounted(lines, disconnected), "CORRECTION_FENCE_LINE_NOT_COUNT").toEqual([1, 0]);
+    expect(
+      lines.map((line) => [line.outcome, line.code, line.reason]),
+      "CORRECTION_FENCE_LINES",
+    ).toEqual([
+      ["returned", null, null],
+      ["withheld", "policy_denied", "training_recipient_unknown"],
+      ["refused", "outcome_unknown", "cancelled"],
+    ]);
+  });
+
+  test("google write: one whose cancellation line is being written when the purge begins is not counted as well (#5756 review F2)", async () => {
+    const held = Promise.withResolvers<void>();
+    const lines: GoogleCallAudit[] = [];
+    let beforeLine = async () => {};
+    const f = await fixture({
+      writes: true,
+      mail: archiveMail({
+        data: { messageId: HALL, labelIds: ["CATEGORY_PERSONAL"] },
+        wait: held.promise,
+      }),
+      // Google holds the write it received, whatever happens to the host's request.
+      transport: (fetch) => (url, init) => fetch(url, { ...init, signal: null }),
+      audit: async (event) => {
+        lines.push(event);
+        await beforeLine();
+      },
+    });
+    await f.chat("ithaca", "The hall at Ithaca");
+    f.decide(ALLOW);
+    const answer = f.call("ithaca", "brain_google_gmail_modify", ARCHIVE);
+    await until(() => f.mcp.callsOf("update_message_labels").length > 0, "the held write");
+    // The purge begins while the cancelled write's line is on its way, as one does once the drain bound passed.
+    let purged: { unrecordedWrites: number } | undefined;
+    beforeLine = async () => {
+      purged ??= f.tools.purge();
+    };
+    const fenced = f.tools.fence();
+    held.resolve();
+    await fenced;
+    expect(await answer, "PURGE_DURING_LINE_OUTCOME_UNKNOWN").toEqual(OUTCOME_UNKNOWN);
+    expect(purged, "PURGE_DURING_LINE_PURGED").toBeDefined();
+    expect(accounted(lines, purged!), "PURGE_DURING_LINE_NOT_COUNTED").toEqual([1, 0]);
   });
 });

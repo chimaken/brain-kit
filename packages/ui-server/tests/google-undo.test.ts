@@ -1356,3 +1356,84 @@ test("an undo stopped once its write went sends no read-back: it is recorded unk
   ]);
   expect(inverses(f.db).at(-1)!.state, "UNDO_READBACK_STOPPED_NOT_DONE").toBe("unknown");
 });
+
+// ------------------------------------------------------------------ #5756: the disconnect fence holds the owner's undo too
+
+test("a fenced host refuses to start an owner's undo: Google is sent nothing, no line is written, and the inverse stays offered (#5756)", async () => {
+  const f = fixture();
+  const id = await archive(f, [HALL]);
+  const requests = f.fake.requests.length,
+    lines = f.audits.length;
+  await f.host.fence();
+  const result = await f.run(id);
+  expect(result, "UNDO_FENCED_REFUSES_DISCONNECTED").toMatchObject({
+    ok: false,
+    inverseId: id,
+    error: { code: "unavailable", reason: "disconnected" },
+  });
+  expect(f.fake.requests.length, "UNDO_FENCED_SENDS_NOTHING").toBe(requests);
+  expect(f.audits.length, "UNDO_FENCED_NO_LINE").toBe(lines);
+  expect(
+    f.list().inverses.find((entry) => entry.inverseId === id)?.undo,
+    "UNDO_FENCED_STAYS_OFFERED",
+  ).toEqual({ available: true, reason: null });
+});
+
+test("a disconnect while an owner's undo reads its precondition aborts it: nothing more reaches Google, and the inverse stays offered (#5756)", async () => {
+  const f = fixture();
+  const id = await archive(f, [HALL]);
+  const requests = f.fake.requests.length;
+  let fenced: Promise<void> | undefined;
+  // The disconnect arrives as the undo's first precondition read waits for its token, before that read leaves.
+  f.onToken(() => {
+    fenced = f.host.fence();
+  });
+  const result = await f.run(id);
+  await fenced;
+  expect(fenced, "UNDO_FENCE_RAISED").toBeDefined();
+  expect(f.fake.requests.length, "UNDO_FENCE_ABORTS_READS_AND_WRITES").toBe(requests);
+  expect(result, "UNDO_FENCE_ENDS_UNDO").toMatchObject({
+    ok: false,
+    error: { code: "unavailable", reason: "disconnected" },
+  });
+  expect(
+    f.list().inverses.find((entry) => entry.inverseId === id)?.undo,
+    "UNDO_FENCE_STAYS_OFFERED",
+  ).toEqual({ available: true, reason: null });
+});
+
+test("an owner's undo the fence takes is waited for, and writes no google_call line, even once the purge has run (#5756)", async () => {
+  const held = Promise.withResolvers<void>(),
+    entered = Promise.withResolvers<void>();
+  let hold = false;
+  const f = fixture("allow", undefined, undefined, (state) => ({
+    ...state,
+    claimInverseUndo: async (...args: Parameters<State["claimInverseUndo"]>) => {
+      if (hold) {
+        entered.resolve();
+        await held.promise;
+      }
+      return state.claimInverseUndo(...args);
+    },
+  }));
+  const id = await archive(f, [HALL]);
+  const requests = f.fake.requests.length,
+    lines = f.audits.length;
+  hold = true;
+  const answer = f.run(id);
+  await entered.promise;
+  let drained = false;
+  const fenced = f.host.fence().then(() => {
+    drained = true;
+  });
+  await Bun.sleep(50);
+  expect(drained, "UNDO_FENCE_WAITS_FOR_UNDO").toBe(false);
+  // Disconnect purges while the undo still runs.
+  f.host.purge();
+  held.resolve();
+  const result = await answer;
+  await fenced;
+  expect(result, "UNDO_PURGED_ANSWER").toMatchObject({ ok: false });
+  expect(f.audits.length, "UNDO_NO_LINE_AFTER_PURGE").toBe(lines);
+  expect(f.fake.requests.length, "UNDO_PURGED_SENDS_NOTHING").toBe(requests);
+});

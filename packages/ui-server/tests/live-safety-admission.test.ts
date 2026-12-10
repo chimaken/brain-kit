@@ -759,6 +759,7 @@ test("Pi in-process Bash runs after a sibling write starts under its execution l
 });
 
 for (const binding of ["claude-hook", "claude-callback", "pi"] as const) {
+  // A watchdog, not a product timing: the pi binding alone takes ~22 s on CI and passed 30 s on loaded runs.
   test(`${binding}: A/B/C individual verdicts change later admissions without rewriting prior facts`, async () => {
     const f = await fixture();
     try {
@@ -807,7 +808,7 @@ for (const binding of ["claude-hook", "claude-callback", "pi"] as const) {
     } finally {
       await f.close();
     }
-  });
+  }, 90_000);
   for (const phase of binding === "claude-hook"
     ? (["approval", "lock", "input", "index"] as const)
     : binding === "pi"

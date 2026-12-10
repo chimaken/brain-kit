@@ -438,6 +438,12 @@ const UNDO_UNKNOWN: GoogleError = {
   message:
     "The undo may or may not have run in Gmail. Check the messages and drafts it names before doing anything else; it will not run again.",
 };
+/** The host's disconnect stopped the undo before its write could leave (#5756). */
+const UNDO_DISCONNECTED = refusal(
+  "disconnected",
+  "Google was disconnected on this host, so the undo did not run. Nothing was changed.",
+  "unavailable",
+);
 const UNDO_UNRECORDED: GoogleError = {
   code: "recording_unavailable",
   reason: "recording_unavailable",
@@ -836,7 +842,9 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
    * own (`googleUndoReads`): the host answers Google's read approvals within
    * the undo with it (`answerUndoRead`), and admits each request of each of
    * its reads with it (`admitUndoRead`); the undo opens it for approvals only
-   * while it reads its precondition.
+   * while it reads its precondition. `signal`: the host's disconnect fence
+   * (#5756), which ends every read, write and wait of the undo; one it stops
+   * before its write can have left refuses `disconnected`.
    */
   async function undo(
     principalId: string,
@@ -844,14 +852,21 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
     inverseId: string,
     audit: Partial<GoogleCallAudit>,
     reads: GoogleUndoReads = googleUndoReads(),
+    signal?: AbortSignal,
   ): Promise<GoogleUndoResult> {
     const callId = randomUUID();
     Object.assign(audit, { callId, effect: "reversible", target: null });
+    let dispatching = false;
     // Each refusal is its own copy: the shared constants above never reach a caller that could change them.
     const refuse = (
       error: GoogleError,
       extra: Pick<Extract<GoogleUndoResult, { ok: false }>, "partial" | "mayHaveChanged"> = {},
-    ): GoogleUndoResult => ({ ok: false, inverseId, error: { ...error }, ...extra });
+    ): GoogleUndoResult => ({
+      ok: false,
+      inverseId,
+      error: { ...(signal?.aborted && !dispatching ? UNDO_DISCONNECTED : error) },
+      ...extra,
+    });
     let principal: GooglePrincipalKind = "none";
     try {
       principal = options.principal(principalId);
@@ -901,8 +916,11 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
     }
     const controller = new AbortController();
     controllers.add(controller);
+    // The host's fence ends the undo's own signal, and with it every read, write and wait (#5756).
+    const stop = () => controller.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) controller.abort();
     let release: (() => void) | undefined,
-      dispatching = false,
       settled = false;
     const free = () =>
       cleanup("Google undo release", () => state.releaseInverseUndo(sessionId, inverseId, callId));
@@ -1117,6 +1135,7 @@ export function createGoogleUndo(options: GoogleUndoOptions) {
     } finally {
       settled = true;
       release?.();
+      signal?.removeEventListener("abort", stop);
       controllers.delete(controller);
     }
   }
