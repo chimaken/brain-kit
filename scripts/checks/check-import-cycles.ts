@@ -29,7 +29,14 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import ts from "typescript";
-import { listTree, parse } from "../lib/source";
+import {
+  hasAsciiUnicodeEscape,
+  hasImportDeclarationHead,
+  hasReexportHead,
+  leadingImportsEnd,
+  listTree,
+  parseShallow,
+} from "../lib/source";
 import { isTestFile, makeResolver } from "./check-unused-exports.ts";
 
 export interface CycleAllowlistEntry {
@@ -92,7 +99,22 @@ const PACKAGE_SRC = /^packages\/([^/]+)\/src\//;
 
 /** The specifiers of `file`'s static value imports and re-exports. */
 function valueImports(text: string, file: string): string[] {
-  const source = parse(file, text);
+  let source: ts.SourceFile | undefined;
+  if (!hasReexportHead(text) && !text.includes("require") && !hasAsciiUnicodeEscape(text)) {
+    if (!hasImportDeclarationHead(text)) return [];
+    const end = leadingImportsEnd(text);
+    if (end >= 0 && !hasImportDeclarationHead(text.slice(end))) {
+      if (end === 0) return [];
+      source = ts.createSourceFile(
+        file,
+        text.slice(0, end),
+        ts.ScriptTarget.ESNext,
+        false,
+        ts.ScriptKind.TS,
+      );
+    }
+  }
+  source ??= parseShallow(file, text);
   const out: string[] = [];
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {

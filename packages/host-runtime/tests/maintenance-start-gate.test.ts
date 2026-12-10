@@ -33,6 +33,7 @@ import { createFixtureWorkerStartupView } from "./helpers/worker-startup-view-fi
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const BUN = realpathSync(process.execPath);
+const CONCURRENT_TEMP_LIMITS = { allowanceBytes: 4 * 1024 * 1024, budgetBytes: 64 * 1024 * 1024 };
 const roots: string[] = [];
 const cleanups: (() => void)[] = [];
 beforeAll(() => {
@@ -191,9 +192,17 @@ describe("both paths", () => {
       [sh("exit 127"), 127],
       [sh("kill -9 $$"), 137],
     ];
-    for (const [argv, code] of cases) {
-      const options = { ...command(f, argv), timeoutMs: 20_000 };
-      expect((await runMaintenanceWorker(options)).exitCode, `G6_L2_${code}`).toBe(code);
+    const results = await Promise.all(
+      cases.map(([argv]) =>
+        runMaintenanceWorker({
+          ...command(f, argv),
+          tempLimits: CONCURRENT_TEMP_LIMITS,
+          timeoutMs: 20_000,
+        }),
+      ),
+    );
+    for (const [i, [, code]] of cases.entries()) {
+      expect(results[i]!.exitCode, `G6_L2_${code}`).toBe(code);
     }
   }, 120_000);
 
@@ -235,11 +244,20 @@ describe("both paths", () => {
 
   test("G9: no descriptor leaks after 200 launches", async () => {
     const f = fixture();
-    const options = { ...command(f, sh("exit 0")), timeoutMs: 20_000 };
+    const options = {
+      ...command(f, sh("exit 0")),
+      tempLimits: CONCURRENT_TEMP_LIMITS,
+      timeoutMs: 20_000,
+    };
     await runMaintenanceWorker(options);
     await Bun.sleep(50);
     const before = openFds();
-    for (let i = 0; i < 200; i++) await runMaintenanceWorker(options);
+    const batch = 8;
+    for (let i = 0; i < 200; i += batch) {
+      await Promise.all(
+        Array.from({ length: Math.min(batch, 200 - i) }, () => runMaintenanceWorker(options)),
+      );
+    }
     await Bun.sleep(200);
     expect(openFds(), "G9_NO_DESCRIPTOR_LEAK").toBeLessThanOrEqual(before);
   }, 240_000);
@@ -300,23 +318,26 @@ describe("L2 gate lifecycle (#5016 review r1)", () => {
   test("G14 (F1, F13): an abort while the PID wait stalls rejects at once with its own reason, null included", async () => {
     const f = fixture();
     stallSetup();
-    for (const reason of ["Penelope recalls the ship", null]) {
-      const controller = new AbortController(),
-        started = performance.now();
-      setTimeout(() => controller.abort(reason), 300);
-      const rejected = await runMaintenanceWorker({
-        ...command(f, sh("printf ran")),
-        signal: controller.signal,
-        timeoutMs: 60_000,
-      }).then(
-        () => "resolved",
-        (error) => ({ error }),
-      );
-      expect(rejected, "G14_ABORT_REASON_AS_GIVEN").toEqual({ error: reason });
-      expect(performance.now() - started, "G14_ABORT_DURING_PID_WAIT_IS_PROMPT").toBeLessThan(
-        3_000,
-      );
-    }
+    await Promise.all(
+      (["Penelope recalls the ship", null] as const).map(async (reason) => {
+        const controller = new AbortController(),
+          started = performance.now();
+        setTimeout(() => controller.abort(reason), 300);
+        const rejected = await runMaintenanceWorker({
+          ...command(f, sh("printf ran")),
+          tempLimits: CONCURRENT_TEMP_LIMITS,
+          signal: controller.signal,
+          timeoutMs: 60_000,
+        }).then(
+          () => "resolved",
+          (error) => ({ error }),
+        );
+        expect(rejected, "G14_ABORT_REASON_AS_GIVEN").toEqual({ error: reason });
+        expect(performance.now() - started, "G14_ABORT_DURING_PID_WAIT_IS_PROMPT").toBeLessThan(
+          3_000,
+        );
+      }),
+    );
   }, 60_000);
 
   test("G15 (F1, F4): a deadline while the PID wait stalls stops the launch with SIGKILL, as the caller's timer does: killed, 137", async () => {

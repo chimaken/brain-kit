@@ -11,7 +11,7 @@
  * `import()` whose specifier is not a literal: the walk cannot see what it
  * loads, and skipping it would lose a file behind a green fixture.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import ts from "typescript";
 
@@ -63,14 +63,20 @@ function resolveRelative(root: string, from: string, specifier: string): string 
   return found;
 }
 
+const relativeImportsCache = new Map<
+  string,
+  { mtimeMs: number; size: number; imports: string[] }
+>();
+
 /** The relative specifiers `file` imports, statically or dynamically. */
 function relativeImports(root: string, file: string): string[] {
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(join(root, file), "utf8"),
-    ts.ScriptTarget.ESNext,
-    true,
-  );
+  const abs = join(root, file);
+  const stat = statSync(abs);
+  const cached = relativeImportsCache.get(abs);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.imports;
+  }
+  const source = ts.createSourceFile(file, readFileSync(abs, "utf8"), ts.ScriptTarget.ESNext, true);
   const out: string[] = [];
   const visit = (node: ts.Node) => {
     if (
@@ -95,7 +101,9 @@ function relativeImports(root: string, file: string): string[] {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return out.filter((specifier) => specifier.startsWith("."));
+  const imports = out.filter((specifier) => specifier.startsWith("."));
+  relativeImportsCache.set(abs, { mtimeMs: stat.mtimeMs, size: stat.size, imports });
+  return imports;
 }
 
 /** Repository-relative files the entries reach, plus the inputs (and what source inputs reach), sorted. */
@@ -126,8 +134,9 @@ export function copyScriptClosure(
 ): string[] {
   const files = scriptClosure(entries, inputs, root);
   for (const file of files) {
-    mkdirSync(dirname(join(destination, file)), { recursive: true });
-    cpSync(join(root, file), join(destination, file));
+    const dest = join(destination, file);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(join(root, file), dest, constants.COPYFILE_FICLONE);
   }
   return files;
 }

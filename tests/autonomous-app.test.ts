@@ -6,73 +6,95 @@
  * write the policy, and inference, staging and escalation still work. Runs
  * offline inside a network namespace against keyless fixture upstreams.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test as bunTest } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { MARKERS } from "./fixtures/autonomous-containment-markers";
 
 const ROOT = join(import.meta.dir, "..");
 const TIMEOUT = 180_000;
 const POLICY = "---\ntype: policy\n---\nAthena alone reviews the crew policy.\n";
+const MAX_CONCURRENT_PROBES = Math.min(4, Math.max(2, availableParallelism()));
+let activeProbes = 0;
+const probeWaiters: Array<() => void> = [];
+
+async function withProbeSlot<T>(body: () => Promise<T>): Promise<T> {
+  if (activeProbes >= MAX_CONCURRENT_PROBES) {
+    await new Promise<void>((resolve) => probeWaiters.push(resolve));
+  }
+  activeProbes++;
+  try {
+    return await body();
+  } finally {
+    activeProbes--;
+    probeWaiters.shift()?.();
+  }
+}
+
+function test(name: string, fn: () => Promise<unknown> | void, timeout?: number) {
+  return bunTest.concurrent(name, fn, timeout);
+}
 
 async function probe(adapter: "claude" | "pi", scenario: string): Promise<any> {
-  const root = mkdtempSync(join(tmpdir(), "autonomous-app-"));
-  try {
-    for (const dir of ["home", "claude", "pi"]) mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(
-      join(root, "pi/settings.json"),
-      JSON.stringify({
-        retry: { enabled: false },
-        compaction: { enabled: false },
-        cacheWarming: "off",
-      }),
-    );
-    const child = Bun.spawn(
-      [
-        "bwrap",
-        "--unshare-net",
-        "--bind",
-        "/",
-        "/",
-        "--proc",
-        "/proc",
-        "--dev",
-        "/dev",
-        process.execPath,
-        "--preload",
-        join(ROOT, "scripts/test-network-child-preload.ts"),
-        join(import.meta.dir, "fixtures/autonomous-app-probe.ts"),
-        adapter,
-        scenario,
-        root,
-      ],
-      {
-        cwd: ROOT,
-        stdout: "pipe",
-        stderr: "pipe",
-        env: {
-          PATH: process.env.PATH!,
-          LANG: "C.UTF-8",
-          HOME: join(root, "home"),
-          CLAUDE_CONFIG_DIR: join(root, "claude"),
-          PI_CODING_AGENT_DIR: join(root, "pi"),
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-          ODYSSEUS_HOST_SECRET: MARKERS.hostEnv,
-          ...(adapter === "pi" ? { ANTHROPIC_API_KEY: MARKERS.realKey } : {}),
+  return withProbeSlot(async () => {
+    const root = mkdtempSync(join(tmpdir(), "autonomous-app-"));
+    try {
+      for (const dir of ["home", "claude", "pi"]) mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(
+        join(root, "pi/settings.json"),
+        JSON.stringify({
+          retry: { enabled: false },
+          compaction: { enabled: false },
+          cacheWarming: "off",
+        }),
+      );
+      const child = Bun.spawn(
+        [
+          "bwrap",
+          "--unshare-net",
+          "--bind",
+          "/",
+          "/",
+          "--proc",
+          "/proc",
+          "--dev",
+          "/dev",
+          process.execPath,
+          "--preload",
+          join(ROOT, "scripts/test-network-child-preload.ts"),
+          join(import.meta.dir, "fixtures/autonomous-app-probe.ts"),
+          adapter,
+          scenario,
+          root,
+        ],
+        {
+          cwd: ROOT,
+          stdout: "pipe",
+          stderr: "pipe",
+          env: {
+            PATH: process.env.PATH!,
+            LANG: "C.UTF-8",
+            HOME: join(root, "home"),
+            CLAUDE_CONFIG_DIR: join(root, "claude"),
+            PI_CODING_AGENT_DIR: join(root, "pi"),
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+            ODYSSEUS_HOST_SECRET: MARKERS.hostEnv,
+            ...(adapter === "pi" ? { ANTHROPIC_API_KEY: MARKERS.realKey } : {}),
+          },
         },
-      },
-    );
-    const [out, err, exit] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    expect(exit, err || out).toBe(0);
-    return JSON.parse(await Bun.file(join(root, "receipt.json")).text());
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+      );
+      const [out, err, exit] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect(exit, err || out).toBe(0);
+      return JSON.parse(await Bun.file(join(root, "receipt.json")).text());
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 }
 
 /** Shared by every scenario: the share-target intake, untrusted trust, relay-only inference with the server's key. */

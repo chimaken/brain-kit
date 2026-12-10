@@ -11,7 +11,7 @@
  * On failure: review the change ON PURPOSE, then `bun run api-report`.
  */
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdtempSync,
@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "os";
 import { join, relative, resolve } from "path";
 import {
+  createCachedLibCompilerHost,
   generateReports,
   isInternalSubpath,
   seamSignatures,
@@ -92,13 +93,13 @@ describe("api surface reports", () => {
     let checked = 0;
     for (const [file, content] of reports) {
       const names = publicNames(content);
-      const signatures = sections(content).signatures.split("\n");
+      const recordedNames = new Set<string>();
+      for (const line of sections(content).signatures.split("\n")) {
+        const match = /^  ([\w$]+)(?: \(| re-exported from )/.exec(line);
+        if (match) recordedNames.add(match[1]!);
+      }
       for (const name of names) {
-        const recorded = signatures.some(
-          (line) =>
-            line.startsWith(`  ${name} (`) || line.startsWith(`  ${name} re-exported from `),
-        );
-        if (!recorded) {
+        if (!recordedNames.has(name)) {
           expect.unreachable(`${name} has no signature entry in api-report/${file}`);
         }
         checked++;
@@ -150,6 +151,15 @@ export class Client {
 }
 `;
 
+  // Reuse immutable node_modules lib ASTs across fixture programs while still
+  // parsing every fixture source file fresh, then release the cache and heap
+  // once this suite finishes (#2945).
+  const cachedLib = createCachedLibCompilerHost();
+  afterAll(() => {
+    cachedLib.clear();
+    Bun.gc(true);
+  });
+
   /** The signature section for `Seam` in `seam.ts`, over these files. */
   function generate(files: Record<string, string>): string {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "api-report-")));
@@ -157,15 +167,11 @@ export class Client {
       for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
       // The report prints paths relative to ROOT, including when the fixture
       // and checkout are siblings under tmpdir(). Normalize that same path.
-      return seamSignatures([{ file: join(dir, "seam.ts"), names: ["Seam"] }], dir)
+      return seamSignatures([{ file: join(dir, "seam.ts"), names: ["Seam"] }], dir, cachedLib.host)
         .join("\n")
         .replaceAll(relative(ROOT, dir), "<dir>");
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      // Each fixture creates an independent TypeScript program, including its
-      // library ASTs. Release it here instead of multiplying a worker's heap
-      // target by dozens of unreachable compiler graphs (#2945).
-      Bun.gc(true);
     }
   }
 

@@ -25,7 +25,7 @@ import { dirname, join, normalize, relative, resolve } from "path";
 import { toString } from "mdast-util-to-string";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { markdownAnchors, markdownLinks, splitLink } from "./markdown-anchors";
+import { markdownAnchors, markdownLinksAndAnchors, splitLink } from "./markdown-anchors";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -107,12 +107,16 @@ const citationFiles = files.filter(
 /** Links to another scheme are not files in this repo. */
 const EXTERNAL = /^(https?:|mailto:|data:)/;
 
-/** Each doc's links, parsed once: code spans and fences hold none. */
-const linksOf = new Map(
-  files.map((file) => [file, markdownLinks(readFileSync(join(ROOT, file), "utf8"))]),
-);
-
+/** Each doc's links and anchors, parsed once from one remark AST. */
+const linksOf = new Map<string, string[]>();
 const anchorCache = new Map<string, Set<string>>();
+for (const file of files) {
+  const abs = join(ROOT, file);
+  const { links, anchors } = markdownLinksAndAnchors(readFileSync(abs, "utf8"));
+  linksOf.set(file, links);
+  anchorCache.set(abs, anchors);
+}
+
 function anchorsOf(path: string): Set<string> {
   let anchors = anchorCache.get(path);
   if (!anchors) {

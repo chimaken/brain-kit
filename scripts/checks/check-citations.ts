@@ -392,6 +392,28 @@ function walkRepo(rootDir: string = ROOT): string[] {
   return [...new Set(files)].filter((file) => existsSync(join(rootDir, file)));
 }
 
+interface TreeIndex {
+  fileSet: Set<string>;
+  bySuffix: Map<string, string[]>;
+}
+
+function indexTree(files: readonly string[]): TreeIndex {
+  const fileSet = new Set(files);
+  const bySuffix = new Map<string, string[]>();
+  const add = (key: string, file: string) => {
+    let list = bySuffix.get(key);
+    if (!list) bySuffix.set(key, (list = []));
+    list.push(file);
+  };
+  for (const file of files) {
+    add(file, file);
+    for (let slash = file.indexOf("/"); slash !== -1; slash = file.indexOf("/", slash + 1)) {
+      add(file.slice(slash + 1), file);
+    }
+  }
+  return { fileSet, bySuffix };
+}
+
 /**
  * The repo file a cited path names.
  *
@@ -404,13 +426,15 @@ function resolveCitedPath(
   path: string,
   citedInDoc: string[],
   tree: Tree = repoTree(),
+  index: TreeIndex = indexTree(tree.files),
 ): { file: string } | { reason: string } {
-  const files = tree.files;
-  if (files.includes(path)) return { file: path };
+  if (index.fileSet.has(path)) return { file: path };
   const suffix = (file: string) => file === path || file.endsWith(`/${path}`);
-  const inDoc = [...new Set(citedInDoc.filter((cited) => files.includes(cited) && suffix(cited)))];
+  const inDoc = [
+    ...new Set(citedInDoc.filter((cited) => index.fileSet.has(cited) && suffix(cited))),
+  ];
   if (inDoc.length === 1) return { file: inDoc[0] };
-  const candidates = files.filter(suffix);
+  const candidates = index.bySuffix.get(path) ?? [];
   if (candidates.length === 1) return { file: candidates[0] };
   if (candidates.length === 0) return { reason: `no file in the tree ends with ${path}` };
   return { reason: `${path} is ambiguous: ${candidates.slice(0, 4).join(", ")}` };
@@ -441,7 +465,12 @@ function pinnedLink(text: string): Verdict | undefined {
 }
 
 /** Where a citation stands against the tree. */
-function checkCitation(citation: Citation, citedInDoc: string[], tree: Tree = repoTree()): Verdict {
+function checkCitation(
+  citation: Citation,
+  citedInDoc: string[],
+  tree: Tree = repoTree(),
+  index?: TreeIndex,
+): Verdict {
   if (citation.bare || citation.unreadable) {
     const link = /#L\d/i.test(citation.text) ? pinnedLink(citation.text) : undefined;
     if (link) return link;
@@ -477,7 +506,7 @@ function checkCitation(citation: Citation, citedInDoc: string[], tree: Tree = re
   }
   if (!citation.path)
     return { kind: "unresolved", reason: "a bare line number with no file before it" };
-  const resolved = resolveCitedPath(citation.path, citedInDoc, tree);
+  const resolved = resolveCitedPath(citation.path, citedInDoc, tree, index);
   if ("reason" in resolved) return { kind: "unresolved", reason: resolved.reason };
   const lines = tree.lines(resolved.file);
   const found =
@@ -641,6 +670,7 @@ export function checkRecords(
   tree: Tree = repoTree(),
   exceptions: Record<string, CitationException> = CITATION_EXCEPTIONS,
 ): Report[] {
+  const index = indexTree(tree.files);
   const reports: Report[] = [];
   for (const { doc, body } of records) {
     const citations = parseCitations(doc, body);
@@ -650,14 +680,15 @@ export function checkRecords(
     const named = [...body.matchAll(/`((?:[\w@.-]+\/)+[\w@.-]+\.\w+)(?::[\d,\s-]+)?`/g)].map(
       (m) => m[1],
     );
-    const cited = [...named, ...citations.flatMap((c) => (c.path && !c.bare ? [c.path] : []))];
+    const cited = [
+      ...new Set(
+        [...named, ...citations.flatMap((c) => (c.path && !c.bare ? [c.path] : []))].filter((p) =>
+          index.fileSet.has(p),
+        ),
+      ),
+    ];
     for (const citation of citations) {
-      if (
-        citation.fileName &&
-        !tree.files.some(
-          (file) => file === citation.fileName || file.endsWith(`/${citation.fileName}`),
-        )
-      ) {
+      if (citation.fileName && !index.bySuffix.has(citation.fileName)) {
         continue;
       }
       // `anchor`, `name.ext` where the name is no file in the tree and has no
@@ -665,11 +696,11 @@ export function checkRecords(
       if (
         citation.symbol &&
         !FILE_LIKE.test(citation.path!) &&
-        !tree.files.some((file) => file === citation.path || file.endsWith(`/${citation.path}`))
+        !index.bySuffix.has(citation.path!)
       ) {
         continue;
       }
-      const verdict = checkCitation(citation, cited, tree);
+      const verdict = checkCitation(citation, cited, tree, index);
       const entry = exceptions[`${doc}|${citation.text}`];
       const exception = typeof entry === "string" ? entry : entry?.reason;
       reports.push({ citation, verdict, exception });

@@ -26,7 +26,7 @@
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiUnicodeEscape, parseShallow, treeFiles } from "../lib/source";
 
 /** Package source whose inline prefixes are not paths, how many, and why. */
 export const NOT_A_PATH: ReadonlyArray<{ file: string; count: number; reason: string }> = [
@@ -103,8 +103,12 @@ function isRootPlusSeparator(arg: ts.Expression): boolean {
   return false;
 }
 
+const DOT_STARTS_WITH = /\??\.(?:\s|\/\*[\s\S]*?\*\/)*startsWith\b/;
+
 export function scanSource(file: string, text: string): Finding[] {
-  const source = parse(file, text);
+  if (!(text.includes("startsWith") && DOT_STARTS_WITH.test(text)) && !hasAsciiUnicodeEscape(text))
+    return [];
+  const source = parseShallow(file, text);
   const findings: Finding[] = [];
   const visit = (node: ts.Node) => {
     if (

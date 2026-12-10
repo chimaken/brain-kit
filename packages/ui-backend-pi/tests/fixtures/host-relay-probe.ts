@@ -4,7 +4,8 @@
  * first-party origins reach it only through the host's lowest fetch method.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { availableParallelism } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { startEgressProxy, type EgressRecord } from "@schlessera/brain-host-runtime/internal";
@@ -186,6 +187,52 @@ const scenarios: Record<string, Scenario> = {
 };
 const only = process.argv.slice(3);
 const results: Record<string, unknown> = {};
+if (only.length === 0) {
+  // Fan out disjoint scenario shards inside the caller's offline namespace so
+  // each shard keeps its own process.env, globalThis.fetch, upstream server,
+  // and command-ran marker directory.
+  globalThis.fetch = nativeFetch;
+  upstream.stop(true);
+  const root = resolve(import.meta.dir, "../../../..");
+  const preload = join(root, "scripts/test-network-child-preload.ts");
+  const allNames = Object.keys(scenarios);
+  const workers = Math.min(6, Math.max(2, availableParallelism()), allNames.length);
+  const buckets: string[][] = Array.from({ length: workers }, () => []);
+  allNames.forEach((name, index) => buckets[index % workers]!.push(name));
+  const merged = new Map<string, unknown>();
+  await Promise.all(
+    buckets.map(async (bucket, index) => {
+      const shardScratch = join(scratch, `shard-${index}`);
+      mkdirSync(shardScratch, { recursive: true });
+      const child = Bun.spawn(
+        [process.execPath, "--preload", preload, import.meta.filename, shardScratch, ...bucket],
+        {
+          cwd: root,
+          env: { ...process.env, HOME: join(shardScratch, "home") },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [out, err, exit] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      if (exit !== 0) {
+        throw new Error(
+          `Pi host-relay shard ${index} (${bucket.join(",")}) exited ${exit}:\n${err || out}`,
+        );
+      }
+      const parsed = JSON.parse(out.trim().split("\n").at(-1)!) as {
+        results: Record<string, unknown>;
+      };
+      for (const [name, value] of Object.entries(parsed.results)) merged.set(name, value);
+    }),
+  );
+  for (const name of allNames) results[name] = merged.get(name);
+  console.log(JSON.stringify({ namespace: readlinkSync("/proc/self/ns/net"), results }));
+  process.exit(0);
+}
 try {
   for (const [name, scenario] of Object.entries(scenarios)) {
     if (only.length && !only.includes(name)) continue;

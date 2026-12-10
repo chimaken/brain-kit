@@ -30,6 +30,7 @@ export function auditUnitConsumers(
   const tests = discoverTests(root, ["packages", "tests"]),
     leaves = new Set(tests);
   const packages = workspaces(root),
+    packageNames = new Set(packages.map((pkg) => pkg.name)),
     reverse = new Map<string, Set<string>>();
   const records: Omit<AuditedImport, "unitOwners" | "runnerOwners">[] = [];
   const helpers = paths.filter(
@@ -40,20 +41,47 @@ export function auditUnitConsumers(
     owners.add(owner);
     reverse.set(target, owners);
   };
-  const helperNames = new Set(helpers.map((file) => basename(file).replace(/\.[cm]?[jt]sx?$/, "")));
+  const helperSet = new Set(helpers);
+  const helpersByStem = new Map<string, string[]>();
+  for (const helper of helpers) {
+    const stem = basename(helper).replace(/\.[cm]?[jt]sx?$/, "");
+    const list = helpersByStem.get(stem);
+    if (list) list.push(helper);
+    else helpersByStem.set(stem, [helper]);
+  }
+  const existsCache = new Map<string, boolean>();
+  const pathExists = (abs: string) => {
+    let seen = existsCache.get(abs);
+    if (seen === undefined) {
+      seen = existsSync(abs);
+      existsCache.set(abs, seen);
+    }
+    return seen;
+  };
   for (const file of paths) {
     const text = readFileSync(join(root, file), "utf8");
     const imports = ts.preProcessFile(text, true, true).importedFiles;
     for (const entry of imports) {
       const specifier = entry.fileName;
+      const bare = specifier.split("?")[0]!;
+      const localOrWorkspace =
+        bare.startsWith(".") ||
+        bare.startsWith("/") ||
+        bare.startsWith("#") ||
+        packageNames.has(bare) ||
+        (bare.startsWith("@")
+          ? packageNames.has(bare.split("/").slice(0, 2).join("/"))
+          : packageNames.has(bare.split("/")[0]!));
       let target: string | undefined;
-      try {
-        target = relative(
-          root,
-          Bun.resolveSync(specifier.split("?")[0]!, dirname(join(root, file))),
-        ).replaceAll("\\", "/");
-      } catch {
-        /* unresolved targets remain a separately tested conservative fallback */
+      if (localOrWorkspace) {
+        try {
+          target = relative(root, Bun.resolveSync(bare, dirname(join(root, file)))).replaceAll(
+            "\\",
+            "/",
+          );
+        } catch {
+          /* unresolved targets remain a separately tested conservative fallback */
+        }
       }
       if (target && tracked.has(target)) add(target, file);
       if (!/^packages\/[^/]+\/tests\//.test(file)) continue;
@@ -84,36 +112,45 @@ export function auditUnitConsumers(
     // prose in comments cannot collide with unrelated helper stems.
     if (/^(?:tests\/|scripts\/|packages\/[^/]+\/(?:tests|scripts)\/)/.test(file)) {
       const blanks: Array<[number, number]> = imports.map((entry) => [entry.pos, entry.end]);
-      const scanner = ts.createScanner(
-        ts.ScriptTarget.Latest,
-        false,
-        /\.[jt]sx$/i.test(file) ? ts.LanguageVariant.JSX : ts.LanguageVariant.Standard,
-        text,
-      );
-      for (
-        let token = scanner.scan();
-        token !== ts.SyntaxKind.EndOfFileToken;
-        token = scanner.scan()
-      ) {
-        if (
-          token === ts.SyntaxKind.SingleLineCommentTrivia ||
-          token === ts.SyntaxKind.MultiLineCommentTrivia
-        )
-          blanks.push([scanner.getTokenPos(), scanner.getTextPos()]);
-      }
-      blanks.sort((a, b) => a[0] - b[0]);
-      const parts: string[] = [];
-      let cursor = 0;
-      for (const [start, end] of blanks) {
-        const from = Math.max(start, cursor);
-        if (from > cursor) parts.push(text.slice(cursor, from));
-        if (end > from) {
-          parts.push(" ".repeat(end - from));
-          cursor = end;
+      if (text.includes("//") || text.includes("/*")) {
+        const scanner = ts.createScanner(
+          ts.ScriptTarget.Latest,
+          false,
+          /\.[jt]sx$/i.test(file) ? ts.LanguageVariant.JSX : ts.LanguageVariant.Standard,
+          text,
+        );
+        for (
+          let token = scanner.scan();
+          token !== ts.SyntaxKind.EndOfFileToken;
+          token = scanner.scan()
+        ) {
+          if (
+            token === ts.SyntaxKind.SingleLineCommentTrivia ||
+            token === ts.SyntaxKind.MultiLineCommentTrivia
+          )
+            blanks.push([scanner.getTokenPos(), scanner.getTextPos()]);
         }
       }
-      if (cursor < text.length) parts.push(text.slice(cursor));
-      const references = parts.join("");
+      let references: string;
+      if (blanks.length === 0) {
+        references = text;
+      } else {
+        blanks.sort((a, b) => a[0] - b[0]);
+        const parts: string[] = [];
+        let cursor = 0;
+        for (const [start, end] of blanks) {
+          const from = Math.max(start, cursor);
+          if (from > cursor) parts.push(text.slice(cursor, from));
+          if (end > from) {
+            parts.push(" ".repeat(end - from));
+            cursor = end;
+          }
+        }
+        if (cursor < text.length) parts.push(text.slice(cursor));
+        references = parts.join("");
+      }
+      const fileDir = dirname(file);
+      const absFileDir = join(root, fileDir);
       for (const match of references.matchAll(
         /["'`]([./\w-]+)["'`]|(?:^|[\s"'`])([./\w-]+\.[cm]?[jt]sx?)(?=$|[\s"'`?])/g,
       )) {
@@ -125,17 +162,18 @@ export function auditUnitConsumers(
         // quoted words from every test, retaining gigabytes until VM exit.
         // Existing paths include directories and symlink aliases; helper stems
         // include extension-appended/replaced source files and name fallbacks.
-        if (!helperNames.has(name) && !existsSync(resolve(root, dirname(file), specifier)))
-          continue;
+        if (!helpersByStem.has(name) && !pathExists(resolve(absFileDir, specifier))) continue;
         let target: string | undefined;
         try {
-          target = relative(root, Bun.resolveSync(specifier, dirname(join(root, file))));
+          target = relative(root, Bun.resolveSync(specifier, absFileDir));
         } catch {
           /* split join arguments / root-relative payload: inspect candidates */
         }
-        for (const helper of helpers)
-          if (target ? target === helper : basename(helper).replace(/\.[cm]?[jt]sx?$/, "") === name)
-            add(helper, file);
+        if (target) {
+          if (helperSet.has(target)) add(target, file);
+        } else {
+          for (const helper of helpersByStem.get(name) ?? []) add(helper, file);
+        }
       }
     }
   }

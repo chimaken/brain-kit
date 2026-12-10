@@ -25,7 +25,7 @@
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiStringEscape, parse, treeFiles } from "../lib/source";
 
 const KIT_SOURCES = "packages/ui-kit/src/**/*.{ts,tsx}";
 
@@ -85,7 +85,10 @@ function isGlobalReference(node: ts.Identifier): boolean {
   return true;
 }
 
+const KIT_PURITY_TRIGGER = /zustand|fetch|uiConfig|localStorage|sessionStorage|location|\\[zsad]/;
+
 export function scanSource(file: string, text: string): Finding[] {
+  if (!KIT_PURITY_TRIGGER.test(text) && !hasAsciiStringEscape(text)) return [];
   const source = parse(file, text);
   const findings: Finding[] = [];
   const record = (node: ts.Node, rule: number, symbol: string, message: string) => {

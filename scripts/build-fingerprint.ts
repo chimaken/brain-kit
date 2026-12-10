@@ -72,8 +72,36 @@ const lstatExists = (path: string) => {
 const hex = (value: bigint | number) => BigInt(value).toString(16).padStart(16, "0");
 const contentHash = (bytes: Uint8Array) => hex(Bun.hash.xxHash3(bytes));
 
+/**
+ * Per-run memoization scoped to one `executeBuild` invocation so shared files
+ * (`bun.lock`, `PRODUCER_FILES`, compiler binaries) and unchanged reference
+ * `.d.ts` trees are hashed once per build run instead of once per package.
+ * Never persisted across runs; `invalidate(dir)` drops any cached entries for a
+ * package before it rebuilds.
+ */
+export interface FingerprintMemo {
+  sharedFileHashes: Map<string, string>;
+  compilerLines: Map<string, string[]>;
+  referenceLines: Map<string, string[]>;
+  invalidate(dir: string): void;
+}
+
+export function createFingerprintMemo(): FingerprintMemo {
+  const referenceLines = new Map<string, string[]>();
+  return {
+    sharedFileHashes: new Map(),
+    compilerLines: new Map(),
+    referenceLines,
+    invalidate(dir: string) {
+      referenceLines.delete(dir);
+    },
+  };
+}
+
 /** A regular file's contents, read through aliases; anything else refuses. */
-function fileHash(path: string): string {
+function fileHash(path: string, cache?: Map<string, string>): string {
+  const hit = cache?.get(path);
+  if (hit !== undefined) return hit;
   let stat;
   try {
     stat = statSync(path);
@@ -81,11 +109,14 @@ function fileHash(path: string): string {
     return refuse(`missing ${path}`);
   }
   if (!stat.isFile()) refuse(`not a file: ${path}`);
+  let hashed: string;
   try {
-    return contentHash(readFileSync(path));
+    hashed = contentHash(readFileSync(path));
   } catch {
     return refuse(`unreadable ${path}`);
   }
+  cache?.set(path, hashed);
+  return hashed;
 }
 
 /** Every file of a tree as `path mode hash` lines, sorted; a symlink or special file refuses. */
@@ -171,7 +202,10 @@ export function referenceClosure(root: string, dir: string): string[] {
 }
 
 /** The compiler actually run: the launcher `bun run tsc` resolves and the TypeScript it loads (and Tailwind's). */
-function compilerLines(root: string, dir: string): string[] {
+function compilerLines(root: string, dir: string, memo?: FingerprintMemo): string[] {
+  const key = `${root}\0${STYLESHEET_PACKAGES.has(dir) ? "css" : "tsc"}`;
+  const cached = memo?.compilerLines.get(key);
+  if (cached) return cached;
   const bin = (name: string) => {
     const link = join(root, "node_modules/.bin", name);
     let real: string;
@@ -180,7 +214,7 @@ function compilerLines(root: string, dir: string): string[] {
     } catch {
       return refuse(`missing launcher ${name}`);
     }
-    return `launcher ${name} ${fileHash(real)}`;
+    return `launcher ${name} ${fileHash(real, memo?.sharedFileHashes)}`;
   };
   const packageFiles = (name: string, files: string[]) => {
     let directory: string;
@@ -189,9 +223,12 @@ function compilerLines(root: string, dir: string): string[] {
     } catch {
       return refuse(`unresolvable ${name}`);
     }
-    return files.map((file) => `compiler ${name}/${file} ${fileHash(join(directory, file))}`);
+    return files.map(
+      (file) =>
+        `compiler ${name}/${file} ${fileHash(join(directory, file), memo?.sharedFileHashes)}`,
+    );
   };
-  return [
+  const lines = [
     bin("tsc"),
     ...packageFiles("typescript", ["package.json", "bin/tsc", "lib/tsc.js", "lib/_tsc.js"]),
     ...(STYLESHEET_PACKAGES.has(dir)
@@ -201,6 +238,8 @@ function compilerLines(root: string, dir: string): string[] {
         ]
       : []),
   ];
+  memo?.compilerLines.set(key, lines);
+  return lines;
 }
 
 const digest = (lines: string[]) =>
@@ -215,24 +254,34 @@ export function inputFingerprint(
   root: string,
   dir: string,
   producerRoot = PRODUCER_ROOT,
+  memo?: FingerprintMemo,
 ): string | null {
   try {
     const packageDir = join(root, "packages", dir);
     const references = referenceClosure(root, dir);
+    const referenceInputs = (reference: string): string[] => {
+      const cached = memo?.referenceLines.get(reference);
+      if (cached) return cached;
+      const lines = [
+        `reference ${reference} ${fileHash(join(root, "packages", reference, "package.json"))}`,
+        ...treeLines(root, join(root, "packages", reference, "dist"), {
+          filter: (name) => name.endsWith(".d.ts"),
+        }),
+      ];
+      memo?.referenceLines.set(reference, lines);
+      return lines;
+    };
     return digest([
       FORMAT,
       ...treeLines(root, join(packageDir, "src")),
       `manifest ${fileHash(join(packageDir, "package.json"))}`,
       ...configChain(join(packageDir, "tsconfig.build.json")),
-      ...references.flatMap((reference) => [
-        `reference ${reference} ${fileHash(join(root, "packages", reference, "package.json"))}`,
-        ...treeLines(root, join(root, "packages", reference, "dist"), {
-          filter: (name) => name.endsWith(".d.ts"),
-        }),
-      ]),
-      `lock ${fileHash(join(root, "bun.lock"))}`,
-      ...PRODUCER_FILES.map((file) => `producer ${file} ${fileHash(join(producerRoot, file))}`),
-      ...compilerLines(root, dir),
+      ...references.flatMap(referenceInputs),
+      `lock ${fileHash(join(root, "bun.lock"), memo?.sharedFileHashes)}`,
+      ...PRODUCER_FILES.map(
+        (file) => `producer ${file} ${fileHash(join(producerRoot, file), memo?.sharedFileHashes)}`,
+      ),
+      ...compilerLines(root, dir, memo),
     ]);
   } catch (error) {
     if (error instanceof Unfingerprintable) return null;

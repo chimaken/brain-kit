@@ -58,6 +58,9 @@ export interface Finding {
   text: string;
 }
 
+const LINE_PATTERN = new RegExp(PATTERNS.join("|"), "i");
+const WHOLE_TEXT_PATTERN = new RegExp(PATTERNS.join("|"), "im");
+
 export function leakagePattern(): RegExp {
   return new RegExp(PATTERNS.join("|"), "i");
 }
@@ -91,12 +94,12 @@ function withoutUploadImages(line: string): string {
 }
 
 export function scanText(file: string, text: string, options: ScanTextOptions = {}): Finding[] {
-  const pattern = leakagePattern();
+  if (!options.allowUploadImages && !WHOLE_TEXT_PATTERN.test(text)) return [];
   const findings: Finding[] = [];
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const scanned = options.allowUploadImages ? withoutUploadImages(lines[i]) : lines[i];
-    if (pattern.test(scanned)) {
+    if (LINE_PATTERN.test(scanned)) {
       findings.push({ file, line: i + 1, text: lines[i].slice(0, 200) });
     }
   }

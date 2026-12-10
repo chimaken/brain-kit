@@ -3,9 +3,17 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiStringEscape, hasAsciiUnicodeEscape, parse, treeFiles } from "../lib/source";
+
+const MAY_HAVE_STORE_MODULE = /-store|brain-ui-react|index|\\[soeaicdx-]/;
 
 export function checkRootStores(source: string, file = "source.tsx"): string[] {
+  if (
+    (!source.includes("Store") && !hasAsciiUnicodeEscape(source)) ||
+    (!MAY_HAVE_STORE_MODULE.test(source) && !hasAsciiStringEscape(source))
+  ) {
+    return [];
+  }
   const tree = parse(file, source, ts.ScriptKind.TSX);
   const hooks = new Set<string>();
   const namespaces = new Set<string>();

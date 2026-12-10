@@ -1,9 +1,15 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dir, "..");
-async function probe(scenario: string) {
+const PREFETCH_WINDOW = Math.min(3, Math.max(2, Math.floor(availableParallelism() / 2)));
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+const PROBE_ORDER: readonly string[] = ["ordinary", "abort", "read-base", "exceeded"];
+const prefetchedProbes = new Map<string, Promise<Settled<any>>>();
+
+async function runProbe(scenario: string) {
   const root = mkdtempSync(join(tmpdir(), "claude-worker-runtime-"));
   const before = processes();
   try {
@@ -48,6 +54,34 @@ async function probe(scenario: string) {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+function startProbe(scenario: string): Promise<Settled<any>> {
+  let pending = prefetchedProbes.get(scenario);
+  if (!pending) {
+    pending = runProbe(scenario).then(
+      (value): Settled<any> => ({ ok: true, value }),
+      (error): Settled<any> => ({ ok: false, error }),
+    );
+    prefetchedProbes.set(scenario, pending);
+  }
+  return pending;
+}
+
+async function probe(scenario: string) {
+  const index = PROBE_ORDER.indexOf(scenario);
+  const windowScenarios =
+    index >= 0 ? PROBE_ORDER.slice(index, index + PREFETCH_WINDOW) : [scenario];
+  for (const nextScenario of windowScenarios) startProbe(nextScenario);
+  const settled = await prefetchedProbes.get(scenario)!;
+  prefetchedProbes.delete(scenario);
+  if (!settled.ok) throw settled.error;
+  return settled.value;
+}
+
+afterAll(async () => {
+  await Promise.allSettled(prefetchedProbes.values());
+  prefetchedProbes.clear();
+});
 function processes(): Map<string, string> {
   const result = new Map<string, string>();
   for (const pid of readdirSync("/proc")) {

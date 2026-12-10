@@ -38,7 +38,7 @@ import { readFileSync } from "fs";
 import { relative, resolve } from "path";
 import ts from "typescript";
 import { declarationOf } from "../lib/scope";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiUnicodeEscape, parse, treeFiles } from "../lib/source";
 
 interface Allowed {
   file: string;
@@ -172,8 +172,12 @@ function isSqlText(node: ts.Expression, seen = new Set<ts.Expression>()): boolea
   return false;
 }
 
+const DOT_PREPARE = /\??\.(?:\s|\/\*[\s\S]*?\*\/)*prepare\b/;
+
 /** Every `.prepare(<SQL text>, …)` call in one source file. */
 function sqlPrepareSites(file: string, text: string): Site[] {
+  if (!(text.includes("prepare") && DOT_PREPARE.test(text)) && !hasAsciiUnicodeEscape(text))
+    return [];
   const source = parse(file, text);
   const sites: Site[] = [];
   const visit = (node: ts.Node) => {

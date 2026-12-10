@@ -1,46 +1,69 @@
 import { expect, test } from "bun:test";
+import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 const root = resolve(import.meta.dir, "../../..");
-function probe(fixture: string, mode?: string): Record<string, any> {
-  const child = Bun.spawnSync(
-    [
-      "bwrap",
-      "--clearenv",
-      "--setenv",
-      "PATH",
-      "/usr/bin:/bin",
-      "--setenv",
-      "HOME",
-      "/tmp",
-      "--unshare-net",
-      "--unshare-pid",
-      "--die-with-parent",
-      "--ro-bind",
-      "/",
-      "/",
-      "--tmpfs",
-      "/tmp",
-      "--tmpfs",
-      "/etc",
-      "--tmpfs",
-      "/opt",
-      "--proc",
-      "/proc",
-      "--dev",
-      "/dev",
-      process.execPath,
-      "--preload",
-      resolve(root, "scripts/test-network-child-preload.ts"),
-      resolve(import.meta.dir, "fixtures", fixture),
-      ...(mode ? [mode] : []),
-    ],
-    { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 25000 },
-  );
-  expect(child.exitCode, child.stderr.toString()).toBe(0);
-  return JSON.parse(child.stdout.toString().trim().split("\n").at(-1)!);
+const maxConcurrency = Math.min(6, Math.max(2, availableParallelism()));
+let active = 0;
+const waiters: Array<() => void> = [];
+async function withSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (active >= maxConcurrency) {
+    await new Promise<void>((resolveSlot) => waiters.push(resolveSlot));
+  }
+  active++;
+  try {
+    return await run();
+  } finally {
+    active--;
+    waiters.shift()?.();
+  }
 }
-test("native startup route guard observes exact settings, ancestors, aliases, watch loss and overflow", () => {
-  expect(probe("native-route-inputs-probe.ts").checks).toEqual([
+async function probe(fixture: string, mode?: string): Promise<Record<string, any>> {
+  return withSlot(async () => {
+    const child = Bun.spawn(
+      [
+        "bwrap",
+        "--clearenv",
+        "--setenv",
+        "PATH",
+        "/usr/bin:/bin",
+        "--setenv",
+        "HOME",
+        "/tmp",
+        "--unshare-net",
+        "--unshare-pid",
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+        "--tmpfs",
+        "/tmp",
+        "--tmpfs",
+        "/etc",
+        "--tmpfs",
+        "/opt",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        process.execPath,
+        "--preload",
+        resolve(root, "scripts/test-network-child-preload.ts"),
+        resolve(import.meta.dir, "fixtures", fixture),
+        ...(mode ? [mode] : []),
+      ],
+      { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 25000 },
+    );
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect(exitCode, stderr).toBe(0);
+    return JSON.parse(stdout.trim().split("\n").at(-1)!);
+  });
+}
+test.concurrent("native startup route guard observes exact settings, ancestors, aliases, watch loss and overflow", async () => {
+  expect((await probe("native-route-inputs-probe.ts")).checks).toEqual([
     "UNRELATED_NATIVE_STARTUP_ALLOWED",
     "PROJECT_SETTINGS_ABA_REFUSED",
     "PROJECT_PARENT_ABA_REFUSED",
@@ -54,14 +77,14 @@ test("native startup route guard observes exact settings, ancestors, aliases, wa
     "OVERFLOW_REFUSED",
   ]);
 });
-test("unavailable native guard library leaves inactive imports working and refuses selected transport", () => {
-  expect(probe("native-route-unavailable-probe.ts")).toEqual({
+test.concurrent("unavailable native guard library leaves inactive imports working and refuses selected transport", async () => {
+  expect(await probe("native-route-unavailable-probe.ts")).toEqual({
     inactiveImport: true,
     selectedRefused: true,
   });
 });
-test("actual ordinary runner preserves stored-login rotation, resume/model/history and persisted egress", () => {
-  const proof = probe("server-host-relay-probe.ts");
+test.concurrent("actual ordinary runner preserves stored-login rotation, resume/model/history and persisted egress", async () => {
+  const proof = await probe("server-host-relay-probe.ts");
   expect(proof.requests, "ACTUAL_SERVER_NATIVE_CREDENTIAL_MODEL_HISTORY").toEqual([
     { credential: 0, model: "claude-haiku-4-5", history: 1 },
     { credential: 1, model: "claude-sonnet-4-6", history: 3 },
@@ -88,8 +111,8 @@ test("actual ordinary runner preserves stored-login rotation, resume/model/histo
   ).toBe(true);
 });
 for (const mode of ["project-aba", "project-custom", "managed-aba", "managed-custom"])
-  test(`actual native runner refuses ${mode} before prompt or host credentials`, () => {
-    const proof = probe("server-host-relay-probe.ts", mode);
+  test.concurrent(`actual native runner refuses ${mode} before prompt or host credentials`, async () => {
+    const proof = await probe("server-host-relay-probe.ts", mode);
     expect(proof.requests, "ACTUAL_NATIVE_CHANGED_ROUTE_NO_CREDENTIAL_FORWARDING").toEqual([]);
     expect(proof.refreshes).toBe(0);
     expect(proof.results).toHaveLength(1);
@@ -98,8 +121,8 @@ for (const mode of ["project-aba", "project-custom", "managed-aba", "managed-cus
     );
   });
 
-test("a server-selected custom origin listed for the host login receives it through the relay", () => {
-  const proof = probe("server-host-relay-probe.ts", "server-custom-listed");
+test.concurrent("a server-selected custom origin listed for the host login receives it through the relay", async () => {
+  const proof = await probe("server-host-relay-probe.ts", "server-custom-listed");
   expect(proof.requests, "CUSTOM_ORIGIN_LISTED_RECEIVES_HOST_LOGIN").toEqual([
     { credential: 0, model: "claude-haiku-4-5", history: 1 },
   ]);
@@ -114,8 +137,8 @@ test("a server-selected custom origin listed for the host login receives it thro
   ).toEqual([["gateway.ithaca.invalid", "/anthropic/v1/messages", true]]);
 });
 for (const mode of ["server-custom-unlisted", "server-custom-other-port"])
-  test(`a server-selected custom origin is refused before the host login when ${mode === "server-custom-unlisted" ? "nothing lists it" : "only another port is listed"}`, () => {
-    const proof = probe("server-host-relay-probe.ts", mode);
+  test.concurrent(`a server-selected custom origin is refused before the host login when ${mode === "server-custom-unlisted" ? "nothing lists it" : "only another port is listed"}`, async () => {
+    const proof = await probe("server-host-relay-probe.ts", mode);
     expect(proof.requests, "CUSTOM_ORIGIN_UNLISTED_NO_CREDENTIAL_FORWARDING").toEqual([]);
     expect(proof.refreshes).toBe(0);
     expect(proof.results).toHaveLength(1);
@@ -125,22 +148,22 @@ for (const mode of ["server-custom-unlisted", "server-custom-other-port"])
     });
   });
 
-test("project settings may repeat the server's custom route in an equivalent spelling", () => {
-  const proof = probe("server-host-relay-probe.ts", "server-custom-project-same");
+test.concurrent("project settings may repeat the server's custom route in an equivalent spelling", async () => {
+  const proof = await probe("server-host-relay-probe.ts", "server-custom-project-same");
   expect(proof.requests, "CUSTOM_ORIGIN_PROJECT_SAME_ROUTE_ALLOWED").toEqual([
     { credential: 0, model: "claude-haiku-4-5", history: 1 },
   ]);
 });
-test("project settings that move the server's custom route to another path are refused before the host login", () => {
-  const proof = probe("server-host-relay-probe.ts", "server-custom-project-other");
+test.concurrent("project settings that move the server's custom route to another path are refused before the host login", async () => {
+  const proof = await probe("server-host-relay-probe.ts", "server-custom-project-other");
   expect(proof.requests, "CUSTOM_ORIGIN_PROJECT_OTHER_ROUTE_NO_FORWARDING").toEqual([]);
   expect(proof.results[0]?.failure?.errorClass, "CUSTOM_ORIGIN_PROJECT_OTHER_ROUTE_REFUSED").toBe(
     "subscription_required",
   );
 });
 
-test("actual native inference stops when the durable egress recorder fails", () => {
-  const proof = probe("server-host-relay-probe.ts", "recorder-failure");
+test.concurrent("actual native inference stops when the durable egress recorder fails", async () => {
+  const proof = await probe("server-host-relay-probe.ts", "recorder-failure");
   expect(proof.recordingFailure, "EGRESS_RECORDER_FAILURE_RETAINED").toBe(true);
   expect(proof.observations).toEqual([]);
   expect(
@@ -153,8 +176,8 @@ for (const [mode, header] of [
   ["api-key", "apiKey"],
   ["api-token", "authorization"],
 ] as const)
-  test(`an API-billed profile's ${mode === "api-key" ? "key" : "bearer token"} stays on the host: the relay sends it and the native worker holds a placeholder`, () => {
-    const proof = probe("server-host-relay-probe.ts", mode);
+  test.concurrent(`an API-billed profile's ${mode === "api-key" ? "key" : "bearer token"} stays on the host: the relay sends it and the native worker holds a placeholder`, async () => {
+    const proof = await probe("server-host-relay-probe.ts", mode);
     expect(proof.results[0]?.outcome).toBe("success");
     expect(proof.apiRequests, "API_PROFILE_RELAY_INJECTS_HOST_CREDENTIAL").toEqual([
       header === "apiKey"
@@ -185,8 +208,8 @@ for (const [mode, header] of [
     ).toEqual([["api.anthropic.com", "/v1/messages", true, "completed"]]);
   });
 
-test("an API-billed profile whose project settings move its route is refused before its key is sent", () => {
-  const proof = probe("server-host-relay-probe.ts", "api-key-project-custom");
+test.concurrent("an API-billed profile whose project settings move its route is refused before its key is sent", async () => {
+  const proof = await probe("server-host-relay-probe.ts", "api-key-project-custom");
   expect(proof.apiRequests, "API_PROFILE_CHANGED_ROUTE_NO_CREDENTIAL_FORWARDING").toEqual([]);
   expect(proof.results).toHaveLength(1);
   expect(proof.results[0].failure, "API_PROFILE_CHANGED_ROUTE_REFUSED").toMatchObject({
@@ -195,8 +218,8 @@ test("an API-billed profile whose project settings move its route is refused bef
   });
 });
 
-test("the host's stored login outside every host mask is masked in the worker", () => {
-  const proof = probe("server-host-relay-probe.ts", "outside-masks");
+test.concurrent("the host's stored login outside every host mask is masked in the worker", async () => {
+  const proof = await probe("server-host-relay-probe.ts", "outside-masks");
   expect(proof.requests, "OUTSIDE_MASKS_HOST_LOGIN_STILL_RELAYED").toEqual([
     { credential: 0, model: "claude-haiku-4-5", history: 1 },
   ]);
@@ -208,19 +231,21 @@ for (const [mode, reason] of [
   ["api-key-project-credential", "projectSettings set ANTHROPIC_API_KEY"],
   ["login-in-brain", "the host's Claude login is inside the brain"],
 ] as const)
-  test(`${mode} is refused before the prompt is sent`, () => {
-    const proof = probe("server-host-relay-probe.ts", mode);
+  test.concurrent(`${mode} is refused before the prompt is sent`, async () => {
+    const proof = await probe("server-host-relay-probe.ts", mode);
     expect(proof.requests, "RELAY_REFUSAL_SENDS_NOTHING").toEqual([]);
     expect(proof.apiRequests).toEqual([]);
     expect(proof.results[0]?.failure?.message, "RELAY_REFUSAL_NAMES_ITS_REASON").toContain(reason);
   });
 
-test("a turn admitted for one recipient's origin reaches only that origin (#2695)", () => {
-  const admitted = probe("server-host-relay-probe.ts", "recipient-admitted");
+test.concurrent("a turn admitted for one recipient's origin reaches only that origin (#2695)", async () => {
+  const [admitted, other] = await Promise.all([
+    probe("server-host-relay-probe.ts", "recipient-admitted"),
+    probe("server-host-relay-probe.ts", "recipient-other"),
+  ]);
   expect(admitted.requests, "ADMITTED_RECIPIENT_RELAYED").toEqual([
     { credential: 0, model: "claude-haiku-4-5", history: 1 },
   ]);
-  const other = probe("server-host-relay-probe.ts", "recipient-other");
   expect(other.requests, "OTHER_RECIPIENT_SENDS_NOTHING").toEqual([]);
   expect(other.refreshes).toBe(0);
   expect(JSON.stringify(other.results), "OTHER_RECIPIENT_REFUSED_BY_NAME").toContain(

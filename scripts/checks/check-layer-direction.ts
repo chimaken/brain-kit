@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiStringEscape, parseShallow, treeFiles } from "../lib/source";
 
 interface LayerRule {
   /** Names the rule in the gate's report. */
@@ -59,11 +59,21 @@ export function isLowerLayer(file: string): boolean {
   return ruleFor(file) !== undefined;
 }
 
+const MAY_HAVE_UPPER_ESCAPE = /\\(?:[compeil])/;
+
 /** Findings for one lower-layer file; `file` is repo-relative. */
 export function checkLayerDirection(source: string, file: string): string[] {
   const rule = ruleFor(file);
   if (!rule) return [];
-  const tree = parse(file, source, ts.ScriptKind.TSX);
+  const upperSegment = rule.upper.slice(rule.src.length + 1, -1);
+  if (
+    !source.includes(upperSegment) &&
+    !hasAsciiStringEscape(source) &&
+    !(source.includes("\\") && MAY_HAVE_UPPER_ESCAPE.test(source))
+  ) {
+    return [];
+  }
+  const tree = parseShallow(file, source, ts.ScriptKind.TSX);
   const findings: string[] = [];
   const check = (literal: ts.Node) => {
     if (!ts.isStringLiteralLike(literal) || !literal.text.startsWith(".")) return;

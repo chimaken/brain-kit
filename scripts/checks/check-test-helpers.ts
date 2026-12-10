@@ -22,7 +22,7 @@ import { existsSync, readFileSync } from "fs";
 import { resolve } from "path";
 import ts from "typescript";
 import { declarationOf } from "../lib/scope";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiUnicodeEscape, parse, parseShallow, treeFiles } from "../lib/source";
 
 interface Site {
   rule: string;
@@ -58,7 +58,11 @@ const SCANNED = [
 ];
 export const BASELINE = "scripts/checks/test-helper-baseline.json";
 
-const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
+function lineAt(text: string, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
+}
 
 /**
  * The text of a declaration starting at `start`: up to the bracket that
@@ -101,6 +105,7 @@ const POLL_HEAD = new RegExp(
   "gm",
 );
 const SLEEPS = /\bsetTimeout\b|\bsetImmediate\b|\bsleep\s*\(/;
+const LOOP_KEYWORDS = /\b(?:while|for|do)\b/;
 const ATTEMPT_LOOP_MARKER = /\/\/\s*attempt-loop:\s*\S/;
 const COMPARES = new Set([
   ts.SyntaxKind.LessThanToken,
@@ -327,15 +332,23 @@ const functionOf = (node: ts.Node): ts.Node => {
  * belongs to that one, and one inside a nested loop that does not sleep to the
  * loop around it, so a site is the innermost sleeping loop.
  */
+const CLOCK_CALL = /\b(?:Date|performance)(?:\s|\/\*[\s\S]*?\*\/)*\.(?:\s|\/\*[\s\S]*?\*\/)*now\b/;
+
 function deadlineLoops(
   file: string,
   text: string,
 ): Array<{ index: number; line: number; name: string }> {
-  if (!SLEEPS.test(text)) return [];
+  if (!SLEEPS.test(text) || !LOOP_KEYWORDS.test(text)) return [];
   const source = parse(file, text);
-  const lines = text.split("\n");
+  const hasClock =
+    ((text.includes("Date") || text.includes("performance")) &&
+      text.includes("now") &&
+      CLOCK_CALL.test(text)) ||
+    hasAsciiUnicodeEscape(text);
+  let lines: string[] | undefined;
+  const lineText = (line: number) => (lines ??= text.split("\n"))[line - 1]!;
   const found: Array<{ index: number; line: number; name: string }> = [];
-  const sleeps = (loop: ts.Node) => SLEEPS.test(loop.getText(source));
+  const sleeps = (loop: ts.Node) => SLEEPS.test(text.slice(loop.getStart(source), loop.end));
   const scaledName = (name: ts.Identifier) => {
     const initializer = initializerOf(name);
     return initializer !== undefined && some(initializer, isWatchdog);
@@ -415,8 +428,8 @@ function deadlineLoops(
     if (!ts.isForStatement(loop) && !ts.isWhileStatement(loop)) return false;
     if (hasNestedSleepingLoop(loop)) return false;
     if (
-      ATTEMPT_LOOP_MARKER.test(lines[line - 1]!) ||
-      (line > 1 && ATTEMPT_LOOP_MARKER.test(lines[line - 2]!))
+      ATTEMPT_LOOP_MARKER.test(lineText(line)) ||
+      (line > 1 && ATTEMPT_LOOP_MARKER.test(lineText(line - 1)))
     )
       return false;
     const cond = ts.isForStatement(loop) ? loop.condition : loop.expression;
@@ -455,7 +468,7 @@ function deadlineLoops(
   };
   const loops = (node: ts.Node): void => {
     if (ts.isIterationStatement(node, false) && sleeps(node)) {
-      const clockHits = clockComparisons(node);
+      const clockHits = hasClock ? clockComparisons(node) : [];
       if (clockHits.some((comparison) => unscaled(comparison, node))) {
         const index = node.getStart(source);
         found.push({
@@ -496,8 +509,12 @@ const BROWSER_LAUNCHES = new Set(["launch", "launchPersistentContext", "launchSe
  * site: what it launches is the product's behaviour.
  */
 function browserLaunches(file: string, text: string): Array<{ line: number; name: string }> {
-  if (!/playwright|puppeteer/.test(text)) return [];
-  const source = parse(file, text);
+  if (
+    !/playwright|puppeteer/.test(text) ||
+    (!text.includes("launch") && !hasAsciiUnicodeEscape(text))
+  )
+    return [];
+  const source = parseShallow(file, text);
   // Local names bound to a library or to one of its exports, with the export's name.
   const bound = new Map<string, string>();
   const isLibrary = (node: ts.Expression): boolean => {
@@ -586,6 +603,7 @@ const RULES: readonly Rule[] = [
       "wait with `until` from tests/helpers/until.ts, whose bound is a watchdog the load gate scales",
     allowed: ["tests/helpers/until.ts", "tests/helpers/planning-control.ts"],
     sites(text, file) {
+      if (!SLEEPS.test(text)) return [];
       const found: Array<{ line: number; name: string }> = [];
       const helpers: Array<[number, number]> = [];
       for (const match of text.matchAll(POLL_HEAD)) {
@@ -609,6 +627,7 @@ const RULES: readonly Rule[] = [
       "build it with `testServerConfig` from packages/ui-server/tests/helpers/test-config.ts, which turns every vendor discovery off",
     allowed: ["packages/ui-server/tests/helpers/test-config.ts"],
     sites(text) {
+      if (!text.includes("resolveServerConfig")) return [];
       const found: Array<{ line: number; name: string }> = [];
       for (const match of text.matchAll(BOOT_CONFIG)) {
         const keys = configKeys(declarationText(text, match.index! + match[0].length - 1));
@@ -625,6 +644,7 @@ const RULES: readonly Rule[] = [
       "run Git with `git` or `gitResult` from packages/core/tests/git-fixture.ts, which ignores the host's system and global Git configuration",
     allowed: ["packages/core/tests/git-fixture.ts"],
     sites(text) {
+      if (!text.includes("git")) return [];
       return [...text.matchAll(GIT_RUNNER)].map((match) => ({
         line: lineAt(text, match.index!),
         name: "git",
@@ -638,9 +658,12 @@ const RULES: readonly Rule[] = [
       "make the directory with `tempDirs` from tests/helpers/temp.ts, or mark a path that must stay with `// tmp-path: <reason>` on the line or the line above",
     allowed: ["tests/helpers/temp.ts"],
     sites(text) {
+      if (!text.includes("tmpdir")) return [];
+      const matches = [...text.matchAll(TMP_PATH)];
+      if (matches.length === 0) return [];
       const lines = text.split("\n");
       const found: Array<{ line: number; name: string }> = [];
-      for (const match of text.matchAll(TMP_PATH)) {
+      for (const match of matches) {
         const line = lineAt(text, match.index!);
         const before = text.slice(text.lastIndexOf("\n", match.index!) + 1, match.index!);
         if (

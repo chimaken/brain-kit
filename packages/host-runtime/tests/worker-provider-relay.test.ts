@@ -41,21 +41,24 @@ interface Seen {
   path: string;
   headers: Record<string, string>;
 }
-let upstream: ReturnType<typeof Bun.serve>;
-const seen: Seen[] = [];
-let root: string, brain: string, videoBrain: string, rerankBrain: string;
-/** The candidate the fictional Jev answer ranks first: the last one it was asked about. */
-let jevChoice: string | undefined;
-/** Files the fictional provider still holds, by name. */
-const stored = new Set<string>();
-
-beforeAll(async () => {
+interface UpstreamFixture {
+  server: ReturnType<typeof Bun.serve>;
+  seen: Seen[];
+  stored: Set<string>;
+  jevChoice: () => string | undefined;
+  reset: () => void;
+  stop: () => void;
+}
+function createUpstreamFixture(): UpstreamFixture {
+  const seen: Seen[] = [];
+  const stored = new Set<string>();
+  let jevChoice: string | undefined;
   // A fictional Gemini Developer API: embeddings with reported usage, and the
   // Files lifecycle and generation a local video needs (#2738).
-  upstream = Bun.serve({
+  const server: ReturnType<typeof Bun.serve> = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    async fetch(request) {
+    async fetch(request): Promise<Response> {
       const url = new URL(request.url);
       seen.push({
         method: request.method,
@@ -67,7 +70,7 @@ beforeAll(async () => {
           {},
           {
             headers: {
-              "x-goog-upload-url": `${upstream.url.origin}/upload/v1beta/files?upload_id=troy-session`,
+              "x-goog-upload-url": `${server.url.origin}/upload/v1beta/files?upload_id=troy-session`,
             },
           },
         );
@@ -79,7 +82,7 @@ beforeAll(async () => {
           {
             file: {
               name: "files/troy-1",
-              uri: `${upstream.url.origin}/v1beta/files/troy-1`,
+              uri: `${server.url.origin}/v1beta/files/troy-1`,
               mimeType: "video/mp4",
               state: "PROCESSING",
             },
@@ -94,7 +97,7 @@ beforeAll(async () => {
             ? {}
             : {
                 name: "files/troy-1",
-                uri: `${upstream.url.origin}/v1beta/files/troy-1`,
+                uri: `${server.url.origin}/v1beta/files/troy-1`,
                 state: "ACTIVE",
               },
         );
@@ -176,6 +179,43 @@ beforeAll(async () => {
       return new Response("not found", { status: 404 });
     },
   });
+  return {
+    server,
+    seen,
+    stored,
+    jevChoice: () => jevChoice,
+    reset() {
+      seen.length = 0;
+      stored.clear();
+      jevChoice = undefined;
+    },
+    stop() {
+      server.stop(true);
+    },
+  };
+}
+
+let sharedUpstream: UpstreamFixture;
+let root: string, brain: string, videoBrain: string, rerankBrain: string;
+const MAX_CONCURRENT_WORKERS = 3;
+let activeWorkers = 0;
+const workerWaiters: Array<() => void> = [];
+
+async function withWorkerSlot<T>(body: () => Promise<T>): Promise<T> {
+  if (activeWorkers >= MAX_CONCURRENT_WORKERS) {
+    await new Promise<void>((resolve) => workerWaiters.push(resolve));
+  }
+  activeWorkers++;
+  try {
+    return await body();
+  } finally {
+    activeWorkers--;
+    workerWaiters.shift()?.();
+  }
+}
+
+beforeAll(async () => {
+  sharedUpstream = createUpstreamFixture();
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
   root = mkdtempSync(join(ROOT, "tmp/worker-provider-relay-"));
   brain = join(root, "brain");
@@ -229,11 +269,6 @@ export default defineConfig({ modules: { "@schlessera/brain-module-video": {} } 
       BUN_OPTIONS: "--no-env-file",
     },
   });
-  const [keywordCode, keywordStderr] = await Promise.all([
-    keywordIndex.exited,
-    new Response(keywordIndex.stderr).text(),
-  ]);
-  if (keywordCode !== 0) throw new Error(`brain index failed: ${keywordStderr}`);
   // Vectors built on the host against the fictional endpoint. Asynchronous:
   // the endpoint serves from this process while the CLI runs.
   const index = Bun.spawn([process.execPath, BRAIN_CLI, "index", "--embeddings", "--json"], {
@@ -246,15 +281,19 @@ export default defineConfig({ modules: { "@schlessera/brain-module-video": {} } 
       BRAIN_ROOT: brain,
       BUN_OPTIONS: "--no-env-file",
       GEMINI_API_KEY: HOST_KEYS.GEMINI_API_KEY,
-      GOOGLE_GEMINI_BASE_URL: upstream.url.origin,
+      GOOGLE_GEMINI_BASE_URL: sharedUpstream.server.url.origin,
     },
   });
-  const [code, stderr] = await Promise.all([index.exited, new Response(index.stderr).text()]);
+  const [[keywordCode, keywordStderr], [code, stderr]] = await Promise.all([
+    Promise.all([keywordIndex.exited, new Response(keywordIndex.stderr).text()]),
+    Promise.all([index.exited, new Response(index.stderr).text()]),
+  ]);
+  if (keywordCode !== 0) throw new Error(`brain index failed: ${keywordStderr}`);
   if (code !== 0) throw new Error(`brain index --embeddings failed: ${stderr}`);
-  seen.length = 0;
+  sharedUpstream.reset();
 });
 afterAll(() => {
-  upstream.stop(true);
+  sharedUpstream.stop();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -280,74 +319,92 @@ async function run(
     relayEgress?: false;
     customKeys?: string[];
     relayMode?: number;
+    upstream?: UpstreamFixture;
   } = {},
 ) {
-  const records: EgressRecord[] = [],
-    receipts: ProviderRelayReceipt[] = [];
-  // Offline by construction: the worker's proxy admits only the loopback fixture, so a
-  // request that bypasses the relay is refused rather than sent to a real provider.
-  const proxy = await startEgressProxy({
-    mode: "allowlist",
-    allow: ["127.0.0.1"],
-    deny: [],
-    maxBytes: 64 * 1024 * 1024,
-    outwardHosts: [],
-    observe: (record) => records.push(record),
-  });
-  const relay = startProviderRelay({
-    ...(options.relayEgress === false ? {} : { egress: proxy }),
-    credential: (name) => HOST_KEYS[name as keyof typeof HOST_KEYS],
-    origins: new Map(options.listed === false ? [] : [["GEMINI_API_KEY", [upstream.url.origin]]]),
-    admit: () =>
-      options.blocked
-        ? { allowed: false, message: "Turn inference budget reached." }
-        : { allowed: true },
-    // Each attempt reports `dispatched` before contact, then its settled outcome.
-    observe: (receipt) => {
-      if (receipt.outcome !== "dispatched") receipts.push(receipt);
-    },
-  });
-  try {
-    linkSync(relay.socketPath, join(proxy.dir, PROVIDER_RELAY_SOCKET_NAME));
-    if (options.relayMode !== undefined)
-      chmodSync(join(proxy.dir, PROVIDER_RELAY_SOCKET_NAME), options.relayMode);
-    if (options.customKeys)
-      writeFileSync(
-        join(proxy.dir, PROVIDER_RELAY_KEYS_NAME),
-        `${options.customKeys.join("\n")}\n`,
-      );
-    const worker = launchFixtureAgentWorker({
-      brainPath: options.brainPath ?? brain,
-      command,
-      sandbox: sandbox(profile, options.brainPath ?? brain),
-      turnTempBytes: 64 * 1024 * 1024,
-      egress: { proxyDir: proxy.dir },
-      ...(options.credentialEnv ? { credentialEnv: options.credentialEnv } : {}),
-      env: {
-        PATH: "/usr/bin:/bin",
-        HOME: "/tmp",
-        LANG: "C.UTF-8",
-        BRAIN_ROOT: options.brainPath ?? brain,
-        GOOGLE_GEMINI_BASE_URL: upstream.url.origin,
-        ...HOST_KEYS,
-        ...options.env,
+  return withWorkerSlot(async () => {
+    const ownedUpstream = options.upstream ? undefined : createUpstreamFixture();
+    const targetUpstream = options.upstream ?? ownedUpstream!;
+    const records: EgressRecord[] = [],
+      receipts: ProviderRelayReceipt[] = [];
+    // Offline by construction: the worker's proxy admits only the loopback fixture, so a
+    // request that bypasses the relay is refused rather than sent to a real provider.
+    const proxy = await startEgressProxy({
+      mode: "allowlist",
+      allow: ["127.0.0.1"],
+      deny: [],
+      maxBytes: 64 * 1024 * 1024,
+      outwardHosts: [],
+      observe: (record) => records.push(record),
+    });
+    const relay = startProviderRelay({
+      ...(options.relayEgress === false ? {} : { egress: proxy }),
+      credential: (name) => HOST_KEYS[name as keyof typeof HOST_KEYS],
+      origins: new Map(
+        options.listed === false ? [] : [["GEMINI_API_KEY", [targetUpstream.server.url.origin]]],
+      ),
+      admit: () =>
+        options.blocked
+          ? { allowed: false, message: "Turn inference budget reached." }
+          : { allowed: true },
+      // Each attempt reports `dispatched` before contact, then its settled outcome.
+      observe: (receipt) => {
+        if (receipt.outcome !== "dispatched") receipts.push(receipt);
       },
     });
     try {
-      worker.stdin.end();
-      const [exit, stdout, stderr] = await Promise.all([
-        worker.exited,
-        new Response(worker.stdout as never).text(),
-        new Response(worker.stderr as never).text(),
-      ]);
-      return { exit, stdout, stderr, records, receipts };
+      linkSync(relay.socketPath, join(proxy.dir, PROVIDER_RELAY_SOCKET_NAME));
+      if (options.relayMode !== undefined)
+        chmodSync(join(proxy.dir, PROVIDER_RELAY_SOCKET_NAME), options.relayMode);
+      if (options.customKeys)
+        writeFileSync(
+          join(proxy.dir, PROVIDER_RELAY_KEYS_NAME),
+          `${options.customKeys.join("\n")}\n`,
+        );
+      const worker = launchFixtureAgentWorker({
+        brainPath: options.brainPath ?? brain,
+        command,
+        sandbox: sandbox(profile, options.brainPath ?? brain),
+        turnTempBytes: 64 * 1024 * 1024,
+        egress: { proxyDir: proxy.dir },
+        ...(options.credentialEnv ? { credentialEnv: options.credentialEnv } : {}),
+        env: {
+          PATH: "/usr/bin:/bin",
+          HOME: "/tmp",
+          LANG: "C.UTF-8",
+          BRAIN_ROOT: options.brainPath ?? brain,
+          GOOGLE_GEMINI_BASE_URL: targetUpstream.server.url.origin,
+          ...HOST_KEYS,
+          ...options.env,
+        },
+      });
+      try {
+        worker.stdin.end();
+        const [exit, stdout, stderr] = await Promise.all([
+          worker.exited,
+          new Response(worker.stdout as never).text(),
+          new Response(worker.stderr as never).text(),
+        ]);
+        return {
+          exit,
+          stdout,
+          stderr,
+          records,
+          receipts,
+          seen: [...targetUpstream.seen],
+          stored: new Set(targetUpstream.stored),
+          origin: targetUpstream.server.url.origin,
+          port: targetUpstream.server.port,
+        };
+      } finally {
+        worker.turnTemp?.close();
+      }
     } finally {
-      worker.turnTemp?.close();
+      await relay.stop();
+      proxy.stop();
+      ownedUpstream?.stop();
     }
-  } finally {
-    await relay.stop();
-    proxy.stop();
-  }
+  });
 }
 
 const SEARCH = [process.execPath, BRAIN_CLI, "search", "Ithaca harbour", "--json"];
@@ -379,7 +436,7 @@ const INSPECT = [
 describe.each(["governed", "strict"] as const)(
   "a %s turn worker with the provider relay",
   (profile) => {
-    test("holds no provider key in its environment or any file it can read", async () => {
+    test.concurrent("holds no provider key in its environment or any file it can read", async () => {
       const { exit, stdout, stderr } = await run(profile, INSPECT);
       expect(exit, stderr).toBe(0);
       const { env, found } = JSON.parse(stdout) as { env: Record<string, string>; found: string[] };
@@ -397,9 +454,11 @@ describe.each(["governed", "strict"] as const)(
       ).toContain("GEMINI_API_KEY");
     });
 
-    test("brain search embeds its query through the relay with the host's key", async () => {
-      seen.length = 0;
-      const { exit, stdout, stderr, records, receipts } = await run(profile, SEARCH);
+    test.concurrent("brain search embeds its query through the relay with the host's key", async () => {
+      const { exit, stdout, stderr, records, receipts, seen, origin, port } = await run(
+        profile,
+        SEARCH,
+      );
       expect(exit, stderr).toBe(0);
       const found = JSON.parse(stdout) as { results: Array<{ path: string }>; warnings: string[] };
       expect(found.warnings.join("\n"), "RELAYED_SEARCH_NO_KEYWORD_FALLBACK").not.toMatch(
@@ -424,7 +483,7 @@ describe.each(["governed", "strict"] as const)(
           family: "gemini",
           operation: "embeddings",
           model: "gemini-embedding-2",
-          origin: upstream.url.origin,
+          origin,
           key: "GEMINI_API_KEY",
           outcome: "completed",
           status: 200,
@@ -435,18 +494,17 @@ describe.each(["governed", "strict"] as const)(
       expect(
         records.filter((record) => record.path?.endsWith(":batchEmbedContents")),
         "RELAYED_REQUEST_IS_TURN_EGRESS",
-      ).toMatchObject([
-        { method: "POST", host: "127.0.0.1", port: upstream.port, outcome: "completed" },
-      ]);
+      ).toMatchObject([{ method: "POST", host: "127.0.0.1", port, outcome: "completed" }]);
       expect(records.filter((record) => record.inference)).toEqual([]);
       expect(
         SECRETS.filter((secret) => stdout.includes(secret) || stderr.includes(secret)),
       ).toEqual([]);
     });
 
-    test("a blocked budget refuses the request before any provider contact", async () => {
-      seen.length = 0;
-      const { exit, stdout, stderr, receipts } = await run(profile, SEARCH, { blocked: true });
+    test.concurrent("a blocked budget refuses the request before any provider contact", async () => {
+      const { exit, stdout, stderr, receipts, seen } = await run(profile, SEARCH, {
+        blocked: true,
+      });
       expect(exit, stderr).toBe(0);
       const found = JSON.parse(stdout) as { results: Array<{ path: string }>; warnings: string[] };
       expect(found.warnings.join("\n"), "RELAYED_SEARCH_BUDGET_REFUSED").toContain(
@@ -457,9 +515,8 @@ describe.each(["governed", "strict"] as const)(
       expect(found.results.map((result) => result.path)).toContain("notes/ithaca.md");
     });
 
-    test("brain video watch uploads, polls, generates and deletes through the relay with the host's key (#2738)", async () => {
-      seen.length = 0;
-      const { exit, stdout, stderr, receipts } = await run(
+    test.concurrent("brain video watch uploads, polls, generates and deletes through the relay with the host's key (#2738)", async () => {
+      const { exit, stdout, stderr, receipts, seen, stored } = await run(
         profile,
         [
           process.execPath,
@@ -506,9 +563,8 @@ describe.each(["governed", "strict"] as const)(
       ).toEqual([]);
     });
 
-    test("a blocked budget refuses brain video watch before any byte reaches the provider", async () => {
-      seen.length = 0;
-      const { exit, stderr, receipts } = await run(
+    test.concurrent("a blocked budget refuses brain video watch before any byte reaches the provider", async () => {
+      const { exit, stderr, receipts, seen } = await run(
         profile,
         [process.execPath, BRAIN_CLI, "video", "watch", "troy.mp4", "--json"],
         { brainPath: videoBrain, blocked: true },
@@ -519,9 +575,8 @@ describe.each(["governed", "strict"] as const)(
       expect(receipts).toEqual([]);
     });
 
-    test("an origin the operator did not list never receives the key", async () => {
-      seen.length = 0;
-      const { exit, stdout, stderr } = await run(profile, SEARCH, { listed: false });
+    test.concurrent("an origin the operator did not list never receives the key", async () => {
+      const { exit, stdout, stderr, seen } = await run(profile, SEARCH, { listed: false });
       expect(exit, stderr).toBe(0);
       const found = JSON.parse(stdout) as { warnings: string[] };
       expect(found.warnings.join("\n"), "UNLISTED_ORIGIN_REFUSED").toContain(
@@ -529,29 +584,59 @@ describe.each(["governed", "strict"] as const)(
       );
       expect(seen, "UNLISTED_ORIGIN_NEVER_CONTACTED").toEqual([]);
     });
+
+    test.concurrent("the worker holds no Jev key and names it withheld", async () => {
+      const { exit, stdout, stderr } = await run(profile, INSPECT, { brainPath: rerankBrain });
+      expect(exit, stderr).toBe(0);
+      const { env } = JSON.parse(stdout) as { env: Record<string, string> };
+      expect(env.TYPESAFE_API_KEY, "RELAYED_JEV_WORKER_HOLDS_NO_KEY").toBeUndefined();
+      expect(env.BRAIN_WITHHELD_KEYS?.split(","), "RELAYED_JEV_KEY_NAMED_WITHHELD").toContain(
+        "TYPESAFE_API_KEY",
+      );
+    });
   },
 );
+
+describe("provider relay worker configuration", () => {
+  test.concurrent("an operator-listed custom key is named withheld, so the CLI relays it", async () => {
+    const { exit, stdout, stderr } = await run("governed", INSPECT, {
+      customKeys: ["ITHACA_GATEWAY_KEY"],
+    });
+    expect(exit, stderr).toBe(0);
+    const { env } = JSON.parse(stdout) as { env: Record<string, string> };
+    expect(env.BRAIN_WITHHELD_KEYS?.split(","), "LISTED_CUSTOM_KEY_NAMED_WITHHELD").toContain(
+      "ITHACA_GATEWAY_KEY",
+    );
+  });
+
+  test.concurrent("a relay socket with the wrong mode is not handed to the worker", async () => {
+    const { exit, stdout, stderr } = await run("governed", INSPECT, { relayMode: 0o666 });
+    expect(exit, stderr).toBe(0);
+    const { env } = JSON.parse(stdout) as { env: Record<string, string> };
+    expect(env.BRAIN_PROVIDER_RELAY_SOCKET, "RELAY_SOCKET_MODE_VALIDATED").toBeUndefined();
+  });
+});
 
 test("a relayed Claude API-key turn's anthropic-haiku completion uses the host key, never the placeholder", async () => {
   // The turn's own inference relay leaves its placeholder under ANTHROPIC_API_KEY (#2680).
   const hostKey = Object.getOwnPropertyDescriptor(process.env, "ANTHROPIC_API_KEY");
   const realFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch")!;
   process.env.ANTHROPIC_API_KEY = HOST_KEYS.ANTHROPIC_API_KEY;
+  sharedUpstream.reset();
   // The built-in provider's fixed first-party origin, answered by the fictional endpoint at the relay's own request.
   Object.defineProperty(globalThis, "fetch", {
     ...realFetch,
     value: (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input);
       if (url.origin !== "https://api.anthropic.com") return realFetch.value(input, init);
-      return realFetch.value(`${upstream.url.origin}${url.pathname}`, init);
+      return realFetch.value(`${sharedUpstream.server.url.origin}${url.pathname}`, init);
     },
   });
-  seen.length = 0;
   try {
     const program = `const { anthropicCompletions } = await import(${JSON.stringify(join(ROOT, "packages/core/src/providers/completions/anthropic.ts"))});
       try { console.log(JSON.stringify({ text: await anthropicCompletions().complete({ prompt: "Where is Odysseus?" }) })); }
       catch (error) { console.log(JSON.stringify({ error: error.message })); }`;
-    const { exit, stdout, stderr, receipts } = await run(
+    const { exit, stdout, stderr, receipts, seen } = await run(
       "governed",
       [process.execPath, "-e", program],
       // The relay's own dispatch to the first-party origin is answered by the
@@ -560,6 +645,7 @@ test("a relayed Claude API-key turn's anthropic-haiku completion uses the host k
         env: { ANTHROPIC_API_KEY: INFERENCE_PLACEHOLDER },
         credentialEnv: ["ANTHROPIC_API_KEY"],
         relayEgress: false,
+        upstream: sharedUpstream,
       },
     );
     expect(exit, stderr).toBe(0);
@@ -591,16 +677,15 @@ describe.each(["governed", "strict"] as const)(
     /** Run with the relay's own dispatch to the first-party Jev origin answered by the loopback stand-in. */
     async function reranked(options: Parameters<typeof run>[2] = {}) {
       const realFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch")!;
+      sharedUpstream.reset();
       Object.defineProperty(globalThis, "fetch", {
         ...realFetch,
         value: (input: string | URL | Request, init?: RequestInit) => {
           const url = new URL(input instanceof Request ? input.url : input);
           if (url.origin !== "https://api.typesafe.ai") return realFetch.value(input, init);
-          return realFetch.value(`${upstream.url.origin}${url.pathname}`, init);
+          return realFetch.value(`${sharedUpstream.server.url.origin}${url.pathname}`, init);
         },
       });
-      seen.length = 0;
-      jevChoice = undefined;
       try {
         return await run(
           profile,
@@ -616,7 +701,7 @@ describe.each(["governed", "strict"] as const)(
             "--json",
           ],
           // The worker's proxy still admits only loopback: a request that bypassed the relay could not reach the real origin.
-          { brainPath: rerankBrain, relayEgress: false, ...options },
+          { brainPath: rerankBrain, relayEgress: false, upstream: sharedUpstream, ...options },
         );
       } finally {
         Object.defineProperty(globalThis, "fetch", realFetch);
@@ -624,7 +709,7 @@ describe.each(["governed", "strict"] as const)(
     }
 
     test("brain search is reranked through the relay with the host's key, which the worker never held", async () => {
-      const { exit, stdout, stderr, receipts } = await reranked();
+      const { exit, stdout, stderr, receipts, seen } = await reranked();
       expect(exit, stderr).toBe(0);
       const found = JSON.parse(stdout) as {
         results: Array<{ path: string; title: string }>;
@@ -644,8 +729,10 @@ describe.each(["governed", "strict"] as const)(
         Object.keys(seen[0]!.headers).filter((name) => /^(x-api-key|x-brain-provider)/.test(name)),
         "RELAYED_JEV_NO_WORKER_HEADERS",
       ).toEqual([]);
-      expect(jevChoice).toBeDefined();
-      expect(found.results[0]?.title, "RELAYED_JEV_ORDER_APPLIED").toBe(jevChoice!);
+      expect(sharedUpstream.jevChoice()).toBeDefined();
+      expect(found.results[0]?.title, "RELAYED_JEV_ORDER_APPLIED").toBe(
+        sharedUpstream.jevChoice()!,
+      );
       expect(receipts, "RELAYED_JEV_METERED").toMatchObject([
         {
           family: "typesafe",
@@ -664,18 +751,8 @@ describe.each(["governed", "strict"] as const)(
       ).toEqual([]);
     });
 
-    test("the worker holds no Jev key and names it withheld", async () => {
-      const { exit, stdout, stderr } = await run(profile, INSPECT, { brainPath: rerankBrain });
-      expect(exit, stderr).toBe(0);
-      const { env } = JSON.parse(stdout) as { env: Record<string, string> };
-      expect(env.TYPESAFE_API_KEY, "RELAYED_JEV_WORKER_HOLDS_NO_KEY").toBeUndefined();
-      expect(env.BRAIN_WITHHELD_KEYS?.split(","), "RELAYED_JEV_KEY_NAMED_WITHHELD").toContain(
-        "TYPESAFE_API_KEY",
-      );
-    });
-
     test("a blocked budget refuses the reranking before contact and keeps lifecycle order", async () => {
-      const { exit, stdout, stderr, receipts } = await reranked({ blocked: true });
+      const { exit, stdout, stderr, receipts, seen } = await reranked({ blocked: true });
       expect(exit, stderr).toBe(0);
       const found = JSON.parse(stdout) as { results: unknown[]; warnings: string[] };
       expect(found.results.length).toBeGreaterThan(0);
@@ -684,21 +761,3 @@ describe.each(["governed", "strict"] as const)(
     });
   },
 );
-
-test("an operator-listed custom key is named withheld, so the CLI relays it", async () => {
-  const { exit, stdout, stderr } = await run("governed", INSPECT, {
-    customKeys: ["ITHACA_GATEWAY_KEY"],
-  });
-  expect(exit, stderr).toBe(0);
-  const { env } = JSON.parse(stdout) as { env: Record<string, string> };
-  expect(env.BRAIN_WITHHELD_KEYS?.split(","), "LISTED_CUSTOM_KEY_NAMED_WITHHELD").toContain(
-    "ITHACA_GATEWAY_KEY",
-  );
-});
-
-test("a relay socket with the wrong mode is not handed to the worker", async () => {
-  const { exit, stdout, stderr } = await run("governed", INSPECT, { relayMode: 0o666 });
-  expect(exit, stderr).toBe(0);
-  const { env } = JSON.parse(stdout) as { env: Record<string, string> };
-  expect(env.BRAIN_PROVIDER_RELAY_SOCKET, "RELAY_SOCKET_MODE_VALIDATED").toBeUndefined();
-});

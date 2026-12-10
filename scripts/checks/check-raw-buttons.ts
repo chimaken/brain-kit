@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiUnicodeEscape, parse, treeFiles } from "../lib/source";
 
 const SOURCES = "packages/ui-react/src/**/*.tsx";
 const CODES = ["row", "select", "surface", "canvas", "kit", "api", "dev"];
@@ -20,7 +20,16 @@ interface Finding {
   message: string;
 }
 
+const RAW_BUTTON_OPEN = /<(?:\s|\/\*[\s\S]*?\*\/)*button\b/;
+
 export function scanSource(file: string, text: string): Finding[] {
+  const hasMarker = text.includes("raw-button:");
+  if (
+    !hasMarker &&
+    !(text.includes("button") && RAW_BUTTON_OPEN.test(text)) &&
+    !hasAsciiUnicodeEscape(text)
+  )
+    return [];
   const source = parse(file, text, ts.ScriptKind.TSX);
   const buttons: { start: number; end: number; position: number }[] = [];
   const comments = new Map<number, ts.CommentRange>();
@@ -30,6 +39,22 @@ export function scanSource(file: string, text: string): Finding[] {
     const { line, character } = source.getLineAndCharacterOfPosition(position);
     findings.push({ file, line: line + 1, column: character + 1, kind, message });
   };
+  if (!hasMarker) {
+    // No raw-button marker exists anywhere in text, so comments and literals cannot
+    // supply or hide one; a direct AST walk finds every native <button> element.
+    const visitButtons = (node: ts.Node) => {
+      if (
+        (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+        ts.isIdentifier(node.tagName) &&
+        node.tagName.text === "button"
+      ) {
+        record(node.getStart(source), "missing-marker", MISSING);
+      }
+      ts.forEachChild(node, visitButtons);
+    };
+    visitButtons(source);
+    return findings.sort((a, b) => a.line - b.line || a.column - b.column);
+  }
   const visit = (node: ts.Node) => {
     if (
       (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&

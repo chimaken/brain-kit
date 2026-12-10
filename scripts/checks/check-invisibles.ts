@@ -95,7 +95,18 @@ function escapeHint(codepoint: number): string {
   return `${String.fromCharCode(92)}u${digits}`;
 }
 
+// Compiled whole-file pre-check matching the exact codepoints `describe` flags,
+// constructed from numeric escapes so this file holds no raw invisible bytes.
+const FLAGGED_PATTERN = new RegExp(
+  `[${escapeHint(0x00)}-${escapeHint(0x08)}${escapeHint(0x0b)}${escapeHint(0x0c)}${escapeHint(0x0e)}-${escapeHint(0x1f)}${escapeHint(0x7f)}${Object.keys(
+    INVISIBLE_NAMES,
+  )
+    .map((cp) => escapeHint(Number(cp)))
+    .join("")}]`,
+);
+
 export function scanText(file: string, text: string): Finding[] {
+  if (!FLAGGED_PATTERN.test(text)) return [];
   const findings: Finding[] = [];
   let line = 1;
   let column = 1;
