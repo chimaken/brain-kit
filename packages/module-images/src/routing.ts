@@ -233,6 +233,25 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = capable;
   }
 
+  // A thinking level is a Gemini setting, and each model takes its own set of
+  // them (#5783): a stated one narrows to the models that take that level.
+  if (req.thinking) {
+    const level = req.thinking;
+    const capable = byCapability(pool, (m) => m.thinkingLevels.includes(level));
+    if (capable.length === 0) {
+      const named = available.filter((m) => m.thinkingLevels.includes(level)).map((m) => m.id);
+      return {
+        kind: "impossible",
+        reason:
+          `--thinking ${level} is a Gemini setting, and no model in this request takes it` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Use ` +
+          `${named.length ? named.join(" or ") : "gemini-nano-banana-3 (set GEMINI_API_KEY)"}, ` +
+          `or drop --thinking.`,
+      };
+    }
+    pool = capable;
+  }
+
   // GPT Image 2.6 GIF output has no masks, and transparency is documented
   // for png and webp only (#3783): refuse rather than let the API decide.
   if (req.format === "gif" && req.mask) {

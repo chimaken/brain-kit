@@ -44,6 +44,7 @@ import {
   IMAGE_FORMATS,
   IMAGE_QUALITIES,
   IMAGE_RESOLUTIONS,
+  IMAGE_THINKING_LEVELS,
   ImageProviderError,
   mimeExtension,
   type ImageComplexity,
@@ -51,6 +52,7 @@ import {
   type ImageQuality,
   type ImageRequest,
   type ImageResolution,
+  type ImageThinkingLevel,
 } from "./types.js";
 
 const FORMATS = IMAGE_FORMATS;
@@ -109,6 +111,11 @@ Shape (--aspect and --resolution work on every model):
   --complexity <c>        low | medium | high — how much GPT Image 2.6 plans before it
                           renders (no separate fee). Default on 2.6: high. Refused on
                           any other model
+  --thinking <t>          minimal | medium | high — how long a Gemini model thinks before
+                          it renders. Nano Banana 3 takes all three (API default medium),
+                          the 3.1 Flash models minimal or high. minimal is the fastest;
+                          high suits dense layouts and layer splits. Unset: the API's
+                          default
   --transparent           Transparent background: png on Nano Banana 3, png or webp on
                           OpenAI; stays on the selected model
 
@@ -279,6 +286,16 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       );
       return 1;
     }
+    const thinking = parsed.flags.thinking as string | undefined;
+    if (
+      thinking !== undefined &&
+      !(IMAGE_THINKING_LEVELS as readonly string[]).includes(thinking)
+    ) {
+      console.error(
+        `--thinking must be one of ${IMAGE_THINKING_LEVELS.join(", ")} (got "${thinking}")`,
+      );
+      return 1;
+    }
     const resolution = parsed.flags.resolution as string | undefined;
     if (
       resolution !== undefined &&
@@ -328,6 +345,7 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         resolution: resolution as ImageResolution | undefined,
         quality: quality as ImageQuality | undefined,
         complexity: complexity as ImageComplexity | undefined,
+        thinking: thinking as ImageThinkingLevel | undefined,
         format: format as ImageRequest["format"],
         frames: frameValues.frames,
         frameDurationMs: frameValues["frame-duration"],

@@ -35,6 +35,7 @@ serve at all:
 | A stated `--quality` | OpenAI | Only the GPT Image models have quality tiers |
 | Exact custom pixels | OpenAI | Gemini has fixed ratios; the 2.6 and 2.5 models take any size on a 16px grid up to 3840px, 3:1 and 8.3MP |
 | `--complexity` | OpenAI GPT Image 2.6 | Only the 2.6 models take it; it is refused anywhere else |
+| `--thinking` | Gemini | `medium` only on Nano Banana 3; `minimal` or `high` also on the 3.1 Flash models; refused on Pro and OpenAI |
 | Animated GIF (`--format gif`) | OpenAI GPT Image 2.6 | Only the 2.6 models return GIF; it is refused anywhere else |
 | Static SVG (`--format svg`) | OpenAI GPT Image 2.6 | Only the 2.6 models author SVG, on new images only |
 | Character consistency | Gemini | Narrows to models that claim it; no benchmark picks a winner |
@@ -61,7 +62,12 @@ with it is refused. Without it, every OpenAI request sends `max`, the highest an
 expensive tier. `--complexity low | medium | high` sets how much a GPT Image
 2.6 model plans before it renders. It has no separate fee, and without it the
 2.6 models are sent `high`. The 2.5 models and Gemini do not take it, so naming
-it with them is refused. A transparent JPEG, an unknown quality, complexity or
+it with them is refused. `--thinking minimal | medium | high` sets how long a
+Gemini model thinks before it renders. Nano Banana 3 takes all three and
+defaults to `medium`; the 3.1 Flash models take `minimal` or `high`. Without
+it nothing is sent and the API's default applies. `minimal` is the fastest;
+`high` is what Google recommends for dense layouts and layer splits. A
+transparent JPEG, an unknown quality, complexity, thinking level or
 format, a `--size` that is not `WIDTHxHEIGHT`, and a custom size outside
 OpenAI's rules are refused before any request.
 

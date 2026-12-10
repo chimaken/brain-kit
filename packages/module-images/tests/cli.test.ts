@@ -901,6 +901,60 @@ describe("brain image — Nano Banana 3 is the default (#5779)", () => {
   });
 });
 
+describe("brain image — --thinking (#5783)", () => {
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }],
+            },
+          ],
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+  });
+
+  test("--thinking high on Nano Banana 3 sends generation_config.thinking_level", async () => {
+    expect(
+      await run([
+        "the Ithaca harbour, every boat labelled",
+        "--thinking",
+        "high",
+        "--out",
+        "h.png",
+      ]),
+    ).toBe(0);
+    expect(sentJson(), "IMAGE_THINKING_SENT").toMatchObject({
+      model: "gemini-nano-banana-3",
+      generation_config: { thinking_level: "high" },
+    });
+  });
+
+  test("unset, the request carries no thinking level", async () => {
+    expect(await run(["the Ithaca harbour", "--out", "h.png"])).toBe(0);
+    expect(sentJson(), "IMAGE_THINKING_UNSET").not.toHaveProperty("generation_config");
+  });
+
+  test("a level the pinned model lacks, or an unknown one, is refused before any request", async () => {
+    expect(await run(["x", "--thinking", "medium", "--model", "gemini-3.1-flash-image"])).toBe(1);
+    expect(out.join("\n"), "IMAGE_THINKING_PIN_REFUSED").toContain(
+      "gemini-3.1-flash-image does not",
+    );
+    out = [];
+    expect(await run(["x", "--thinking", "low"])).toBe(1);
+    expect(out.join("\n"), "IMAGE_THINKING_UNKNOWN").toBe(
+      '--thinking must be one of minimal, medium, high (got "low")',
+    );
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("brain image — every image an interaction returns (#5782)", () => {
   const b64 = (text: string) => Buffer.from(text).toString("base64");
   let answer: unknown;

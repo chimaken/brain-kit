@@ -102,11 +102,16 @@ image at ~1K:
 
 | | |
 |---|---|
-| `gemini-nano-banana-3` | ~$0.034 (2K ~$0.050, 4K ~$0.113, 8K ~$0.340) |
+| `gemini-nano-banana-3` | ~$0.034 (2K ~$0.050, 4K ~$0.113, 8K ~$0.340), plus thinking |
 | `gemini-3.1-flash-lite-image` | ~$0.034 |
 | `gemini-3.1-flash-image` | ~$0.067 |
 | `gemini-3-pro-image` | ~$0.134 |
 | `gpt-image-2.6-*`, `gpt-image-2.5-*` | depends on quality and size |
+
+Nano Banana 3 also bills its thinking, at $7.50 per million tokens: about
+$0.002 an image at `--thinking minimal` and $0.012 at `high` (measured
+2026-12-10). A dry run shows the per-image price alone; after a call, the cost
+comes from the tokens the API reported.
 
 The OpenAI models are billed per token, so `brain image models` shows no price
 for them. To price a request first, pass `--size` (or `--aspect`) with
@@ -133,6 +138,15 @@ layouts but can add latency and unwanted changes. It costs nothing extra.
 Without it, the 2.6 models are sent `high`. Lower it only when the user asks,
 or when an edit at `high` keeps changing things it should leave alone. The 2.5
 models and Gemini do not take it, so naming it with them is refused.
+
+`--thinking` takes `minimal`, `medium` or `high` and sets how long a Gemini
+model thinks before it renders. Leave it out unless there is a reason: the API
+default (`medium` on Nano Banana 3) is right for most pictures. Pass `minimal`
+when the user wants speed over care, such as quick iterations on a layout;
+pass `high` for a crowded scene, a dense layout or a layer split that came out
+muddled. Nano Banana 3 takes all three; the 3.1 Flash models take only
+`minimal` or `high`. Pro and the OpenAI models take none, so naming it with
+them is refused.
 
 For a moving picture, pass `--format gif`. It works for a new image and for an
 edit with `--ref`. `--frames` (2-16) and `--frame-duration` (20-2000 ms) set the

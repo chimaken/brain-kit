@@ -656,3 +656,68 @@ describe("8K and Nano Banana 3's extra aspect ratios (#5781)", () => {
     ).toBe(SUNBURST);
   });
 });
+
+describe("--thinking is a Gemini setting each model takes its own levels of (#5783)", () => {
+  const reason = (d: ReturnType<typeof route>) => {
+    expect(d.kind).toBe("impossible");
+    return (d as { reason: string }).reason;
+  };
+
+  test("a stated level stays on Nano Banana 3, and medium narrows to it alone", () => {
+    for (const thinking of ["minimal", "medium", "high"] as const) {
+      expect(
+        picked(route({ request: { prompt: "x", thinking }, available: ALL })).model.id,
+        `ROUTE_THINKING_${thinking}`,
+      ).toBe(NB3);
+    }
+    // Without Nano Banana 3, minimal and high fall to the Flash fallback,
+    // never to OpenAI or to Pro, which list no levels.
+    expect(
+      picked(route({ request: { prompt: "x", thinking: "high" }, available: allBut(NB3) })).model
+        .id,
+    ).toBe("gemini-3.1-flash-image");
+    expect(
+      reason(route({ request: { prompt: "x", thinking: "medium" }, available: allBut(NB3) })),
+    ).toContain("--thinking medium is a Gemini setting");
+  });
+
+  test("a pin to a model without the level is refused and names one that has it", () => {
+    const flash = reason(
+      route({
+        request: { prompt: "x", thinking: "medium" },
+        available: ALL,
+        pinnedModel: "gemini-3.1-flash-image",
+      }),
+    );
+    expect(flash, "ROUTE_THINKING_PIN_REFUSED").toContain("gemini-3.1-flash-image does not");
+    expect(flash).toContain(NB3);
+    expect(
+      reason(
+        route({
+          request: { prompt: "x", thinking: "high" },
+          available: ALL,
+          pinnedModel: "gemini-3-pro-image",
+        }),
+      ),
+    ).toContain("gemini-3-pro-image does not");
+    expect(
+      reason(
+        route({
+          request: { prompt: "x", thinking: "high" },
+          available: ALL,
+          pinnedModel: SUNBURST,
+        }),
+      ),
+    ).toContain(`${SUNBURST} does not`);
+  });
+
+  test("without a Gemini key it is refused and says which key unlocks it", () => {
+    expect(
+      reason(route({ request: { prompt: "x", thinking: "minimal" }, available: OPENAI_ONLY })),
+    ).toContain("gemini-nano-banana-3 (set GEMINI_API_KEY)");
+  });
+
+  test("unset, routing is unchanged", () => {
+    expect(picked(route({ request: { prompt: "x" }, available: ALL })).model.id).toBe(NB3);
+  });
+});

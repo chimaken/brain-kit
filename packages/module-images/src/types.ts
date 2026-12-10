@@ -28,6 +28,12 @@ export interface ImageRequest {
    * `complexityControl` take it; routing refuses it anywhere else.
    */
   complexity?: ImageComplexity;
+  /**
+   * How much a Gemini image model thinks before it renders (#5783). Only
+   * models whose `thinkingLevels` list it take it; routing refuses it anywhere
+   * else. Unset, nothing is sent and the API's own default applies.
+   */
+  thinking?: ImageThinkingLevel;
   format?: ImageFormat;
   /**
    * Animated GIF frame count (`format: "gif"` only). Unset, nothing is sent
@@ -101,6 +107,13 @@ export const GIF_FRAME_DURATION_MS = { min: 20, max: 2000 } as const;
 export const IMAGE_COMPLEXITIES = ["low", "medium", "high"] as const;
 export type ImageComplexity = (typeof IMAGE_COMPLEXITIES)[number];
 
+/**
+ * Gemini `generation_config.thinking_level` values, from Google's image
+ * generation guide (read 2026-12-10). Thinking cannot be turned off.
+ */
+export const IMAGE_THINKING_LEVELS = ["minimal", "medium", "high"] as const;
+export type ImageThinkingLevel = (typeof IMAGE_THINKING_LEVELS)[number];
+
 export interface ImageInput {
   data: Uint8Array;
   mime: string;
@@ -150,6 +163,12 @@ export interface ModelCapabilities {
    * letting the setting drop silently (#5779).
    */
   qualityControl: boolean;
+  /**
+   * The `--thinking` levels the model takes (#5783): minimal, medium and high
+   * on Nano Banana 3, minimal and high on the 3.1 Flash models. Empty where
+   * the guide lists none (Nano Banana Pro) and on every OpenAI model.
+   */
+  thinkingLevels: readonly ImageThinkingLevel[];
   /**
    * The `--resolution` buckets the model accepts. Nano Banana 3 has no 512px
    * (#5779) and is the only one with 8K (#5781); every other model takes

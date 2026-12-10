@@ -396,6 +396,53 @@ describe("live: gemini-nano-banana-3 shape (#5781)", () => {
   );
 });
 
+describe("live: gemini-nano-banana-3 answers (#5782, #5783)", () => {
+  const NB3 = "gemini-nano-banana-3";
+
+  live(
+    "gemini-nano-banana-3 takes each thinking level and reports the tokens that price it",
+    async () => {
+      for (const thinking of ["minimal", "high"] as const) {
+        const started = performance.now();
+        const result = await geminiProvider.generate(
+          NB3,
+          { prompt: PROMPT, resolution: "1K", thinking },
+          GEMINI_KEY,
+        );
+        console.log(
+          `${NB3} 1K at --thinking ${thinking} in ${Math.round(performance.now() - started)} ms, ` +
+            `~$${result.costUsd?.toFixed(4)}`,
+        );
+        expect(isPng(result.images[0].data)).toBe(true);
+        // Priced from the reported tokens: above the bare per-image price,
+        // because the thinking is billed too.
+        expect(result.costUsd).toBeGreaterThan(0.0336);
+      }
+    },
+    TIMEOUT * 2,
+  );
+
+  live(
+    "gemini-nano-banana-3 returns every image of a several-image answer",
+    async () => {
+      const result = await geminiProvider.generate(
+        NB3,
+        {
+          prompt:
+            "Make two separate images, one after the other: first a ripe banana on white, " +
+            "then a green apple on white. Output each as its own image.",
+          resolution: "1K",
+        },
+        GEMINI_KEY,
+      );
+      expect(result.images.length).toBeGreaterThanOrEqual(2);
+      for (const image of result.images) expect(isPng(image.data)).toBe(true);
+      expect(result.costUsd).toBeGreaterThan(0.0336 * 2);
+    },
+    TIMEOUT,
+  );
+});
+
 describe("live: openai image models", () => {
   for (const model of [
     "gpt-image-2.6-sunburst",

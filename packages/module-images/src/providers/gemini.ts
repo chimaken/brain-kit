@@ -55,6 +55,7 @@ const MODELS: ModelCapabilities[] = [
     maxTotalPixels: 67_108_864,
     maxReferenceImages: 14,
     characterConsistency: 4,
+    thinkingLevels: ["minimal", "medium", "high"],
     resolutions: ["1K", "2K", "4K", "8K"],
     aspectRatios: NANO_BANANA_3_ASPECTS,
     outputFormats: ["png", "jpeg"],
@@ -74,6 +75,8 @@ const MODELS: ModelCapabilities[] = [
     maxTotalPixels: 8_294_400,
     maxReferenceImages: 6,
     characterConsistency: 5,
+    // Google's thinking-level table does not list Pro.
+    thinkingLevels: [],
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -89,6 +92,7 @@ const MODELS: ModelCapabilities[] = [
     maxTotalPixels: 8_294_400,
     maxReferenceImages: 10,
     characterConsistency: 4,
+    thinkingLevels: ["minimal", "high"],
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -104,6 +108,7 @@ const MODELS: ModelCapabilities[] = [
     maxTotalPixels: 1024 * 1024,
     maxReferenceImages: 14,
     characterConsistency: 0,
+    thinkingLevels: ["minimal", "high"],
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -131,7 +136,7 @@ export function estimateGeminiCost(
 /**
  * Per-million-token rates, from Google's pricing page (read 2026-12-10): input
  * (text, image and video), text and thinking output, and image output. Only
- * Nano Banana 3 is listed, because only its answers come in several images.
+ * Nano Banana 3's are listed; the other models keep their per-image price.
  */
 const TOKEN_RATES: Record<string, { input: number; textOut: number; imageOut: number }> = {
   "gemini-nano-banana-3": { input: 1.5, textOut: 7.5, imageOut: 30 },
@@ -274,6 +279,14 @@ export const geminiProvider: Provider = {
         retryable: false,
       });
     }
+    if (req.thinking && !caps?.thinkingLevels.includes(req.thinking)) {
+      throw new ImageProviderError(
+        `${model} does not take thinking level ${req.thinking}` +
+          `${caps?.thinkingLevels.length ? ` (it takes ${caps.thinkingLevels.join(", ")})` : ""}; ` +
+          `gemini-nano-banana-3 takes minimal, medium and high.`,
+        { retryable: false },
+      );
+    }
 
     const responseFormat: Record<string, unknown> = { type: "image" };
     // A model whose default is not the API's own JPEG asks for it by name.
@@ -292,7 +305,13 @@ export const geminiProvider: Provider = {
       {
         method: "POST",
         headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, input, response_format: responseFormat }),
+        body: JSON.stringify({
+          model,
+          input,
+          response_format: responseFormat,
+          // Unset, nothing is sent and the API's own default applies (#5783).
+          ...(req.thinking ? { generation_config: { thinking_level: req.thinking } } : {}),
+        }),
       },
     );
 
@@ -334,12 +353,14 @@ export const geminiProvider: Provider = {
       })),
       provider: "gemini",
       model,
-      // One image is one image at the published per-image price; several
-      // (layers, an SVG and its preview) are priced from the reported tokens.
+      // The reported tokens price every answer they cover, thinking included:
+      // measured on 2026-12-10, a 1K image thought 209 tokens at minimal and
+      // 1,639 at high, a third over the per-image price (#5783). Without them
+      // one image falls back to the published per-image price, and several
+      // (layers, an SVG and its preview) stay unknown (#5782).
       costUsd:
-        images.length === 1
-          ? estimateGeminiCost(model, req.resolution)
-          : geminiCostFromUsage(model, body.usage),
+        geminiCostFromUsage(model, body.usage) ??
+        (images.length === 1 ? estimateGeminiCost(model, req.resolution) : undefined),
       costIsEstimate: true,
       usage: body.usage,
       note: text,
