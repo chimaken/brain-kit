@@ -920,6 +920,84 @@ describe("gemini provider — stored and continued interactions (#5788)", () => 
   });
 });
 
+const SUGGESTIONS_HTML =
+  '<style>.chip { display: inline-block; }</style><div class="container">' +
+  '<a class="chip" href="https://www.google.com/search?q=Athens+weather&amp;client=app">Athens weather</a>' +
+  '<a class="chip" href="https://www.google.com/search?q=Athens+forecast">Athens <b>forecast</b></a></div>';
+const groundedAnswer = (counted = true) => ({
+  steps: [
+    {
+      type: "google_search_call",
+      arguments: { queries: ["Athens weather", "Athens forecast"] },
+      search_type: "web_search",
+    },
+    { type: "google_search_result", result: [{ search_suggestions: SUGGESTIONS_HTML }] },
+    { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
+  ],
+  usage: counted ? { grounding_tool_count: [{ type: "google_search", count: 3 }] } : {},
+});
+
+describe("gemini provider — Google Search grounding (#5789)", () => {
+  const NB3 = "gemini-nano-banana-3";
+  const sent = (calls: { init: RequestInit }[]) => JSON.parse(calls[0].init.body as string);
+
+  test("Nano Banana 3 sends web and image search; Pro sends web search alone", async () => {
+    let calls = stub(groundedAnswer());
+    await geminiProvider.generate(NB3, { prompt: "Athens today", search: true }, "k");
+    expect(sent(calls).tools, "GEMINI_SEARCH_TOOL").toEqual([
+      { type: "google_search", search_types: ["web_search", "image_search"] },
+    ]);
+    calls = stub(groundedAnswer());
+    await geminiProvider.generate("gemini-3-pro-image", { prompt: "x", search: true }, "k");
+    expect(sent(calls).tools, "GEMINI_SEARCH_TOOL_PRO").toEqual([{ type: "google_search" }]);
+    calls = stub(groundedAnswer());
+    await geminiProvider.generate(NB3, { prompt: "x" }, "k");
+    expect(sent(calls)).not.toHaveProperty("tools");
+  });
+
+  test("the searches, their count and Google's suggestions come back", async () => {
+    stub(groundedAnswer());
+    const result = await geminiProvider.generate(NB3, { prompt: "x", search: true }, "k");
+    expect(result.grounding, "GEMINI_GROUNDING_READ").toEqual({
+      queries: ["Athens weather", "Athens forecast"],
+      searches: 3,
+      suggestions: [
+        {
+          query: "Athens weather",
+          url: "https://www.google.com/search?q=Athens+weather&client=app",
+        },
+        { query: "Athens forecast", url: "https://www.google.com/search?q=Athens+forecast" },
+      ],
+      suggestionsHtml: [SUGGESTIONS_HTML],
+    });
+  });
+
+  test("an unreported search count is null, not zero", async () => {
+    stub(groundedAnswer(false));
+    const result = await geminiProvider.generate(NB3, { prompt: "x", search: true }, "k");
+    expect(result.grounding?.searches, "GEMINI_SEARCHES_UNKNOWN").toBeNull();
+  });
+
+  test("a direct caller is refused grounding where there is none, before any request", async () => {
+    for (const [model, req] of [
+      ["gemini-3.1-flash-lite-image", { prompt: "x", search: true }],
+      [NB3, { prompt: "x", search: true, format: "svg" }],
+    ] as const) {
+      const calls = stub(groundedAnswer());
+      await expect(
+        geminiProvider.generate(model, req, "k"),
+        `GEMINI_SEARCH_REFUSED_${model}`,
+      ).rejects.toThrow(/Google Search grounding/);
+      expect(calls).toHaveLength(0);
+    }
+    const calls = stub({ data: [{ b64_json: PNG_B64 }] });
+    await expect(
+      openaiProvider.generate(SUNBURST, { prompt: "x", search: true }, "k"),
+    ).rejects.toThrow(/Google Search grounding/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("gemini provider — layered SVG on Nano Banana 3 (#5784)", () => {
   const NB3 = "gemini-nano-banana-3";
 

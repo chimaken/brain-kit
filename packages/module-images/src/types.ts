@@ -49,6 +49,11 @@ export interface ImageRequest {
   keep?: boolean;
   /** Continue a kept Gemini interaction: `previous_interaction_id` (#5788). */
   continueFrom?: string;
+  /**
+   * Ground the image in Google Search (#5789): the `google_search` tool, with
+   * Image Search on the models whose `searchTypes` list it.
+   */
+  search?: boolean;
   format?: ImageFormat;
   /**
    * Animated GIF frame count (`format: "gif"` only). Unset, nothing is sent
@@ -153,9 +158,30 @@ export interface ImageResult {
   note?: string;
   /** A kept Gemini interaction's ID, which `continueFrom` takes (#5788). */
   interactionId?: string;
+  /** What a grounded Gemini call searched for, and what Google requires shown (#5789). */
+  grounding?: Grounding;
 }
 
 export type ProviderId = "openai" | "gemini";
+
+export type SearchType = "web_search" | "image_search";
+
+/** A Google Search suggestion: the query and the Google Search link to show for it. */
+export interface SearchSuggestion {
+  query: string;
+  url: string;
+}
+
+export interface Grounding {
+  /** The queries the model ran. */
+  queries: string[];
+  /** Billed search requests, from `usage.grounding_tool_count`; null when unreported. */
+  searches: number | null;
+  /** Google's terms require these be shown to the user. */
+  suggestions: SearchSuggestion[];
+  /** The `search_suggestions` HTML snippets, as Google returned them. */
+  suggestionsHtml: string[];
+}
 
 /**
  * What a model can actually do. These are the inputs to routing, and every
@@ -186,6 +212,12 @@ export interface ModelCapabilities {
    * the guide lists none (Nano Banana Pro) and on every OpenAI model.
    */
   thinkingLevels: readonly ImageThinkingLevel[];
+  /**
+   * Google Search grounding (#5789), from the image-generation guide (read
+   * 2026-12-10): web and image search on Nano Banana 3 and 3.1 Flash, web
+   * search on Pro, none on Flash Lite or any OpenAI model.
+   */
+  searchTypes: readonly SearchType[];
   /**
    * The `--resolution` buckets the model accepts. Nano Banana 3 has no 512px
    * (#5779) and is the only one with 8K (#5781); every other model takes

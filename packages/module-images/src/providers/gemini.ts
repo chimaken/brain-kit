@@ -33,8 +33,10 @@ import {
   ImageProviderError,
   STANDARD_RESOLUTIONS,
   type ImageInput,
+  type Grounding,
   type ImageRequest,
   type ModelCapabilities,
+  type SearchType,
   type Provider,
 } from "../types.js";
 import { jsonBody, providerCall } from "./bounded.js";
@@ -71,6 +73,7 @@ const MODELS: ModelCapabilities[] = [
     maxReferenceImages: 14,
     characterConsistency: 4,
     thinkingLevels: ["minimal", "medium", "high"],
+    searchTypes: ["web_search", "image_search"],
     resolutions: ["1K", "2K", "4K", "8K"],
     aspectRatios: NANO_BANANA_3_ASPECTS,
     // A hard mask: base image plus a binary mask, both tagged (#5786).
@@ -99,6 +102,8 @@ const MODELS: ModelCapabilities[] = [
     characterConsistency: 5,
     // Google's thinking-level table does not list Pro.
     thinkingLevels: [],
+    // Web search only: the guide lists Image Search for NB3 and 3.1 Flash.
+    searchTypes: ["web_search"],
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -115,6 +120,7 @@ const MODELS: ModelCapabilities[] = [
     maxReferenceImages: 10,
     characterConsistency: 4,
     thinkingLevels: ["minimal", "high"],
+    searchTypes: ["web_search", "image_search"],
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -131,6 +137,8 @@ const MODELS: ModelCapabilities[] = [
     maxReferenceImages: 14,
     characterConsistency: 0,
     thinkingLevels: ["minimal", "high"],
+    // "Grounding with Google Search is not supported" on Flash Lite.
+    searchTypes: [],
     resolutions: STANDARD_RESOLUTIONS,
     aspectRatios: GEMINI_ASPECTS,
     outputFormats: ["jpeg"],
@@ -229,7 +237,14 @@ interface InteractionResponse {
   output_image?: { data?: string; mime_type?: string };
   output_text?: string;
   /** What the endpoint really returns: a `thought` step, then `model_output`. */
-  steps?: { type?: string; content?: InteractionContent[] }[];
+  steps?: {
+    type?: string;
+    content?: InteractionContent[];
+    /** A `google_search_call` step's queries (#5789). */
+    arguments?: { queries?: unknown };
+    /** A `google_search_result` step's `search_suggestions` HTML (#5789). */
+    result?: { search_suggestions?: unknown }[];
+  }[];
   usage?: Record<string, unknown>;
   errors?: { code?: string; message?: string }[];
 }
@@ -351,6 +366,16 @@ export const geminiProvider: Provider = {
       });
     }
     const svg = req.format === "svg";
+    // Grounding is a tool, and neither a layered SVG nor an upscale takes
+    // tools; Flash Lite has no grounding at all (#5789).
+    if (req.search && (svg || req.upscale || !caps?.searchTypes.length)) {
+      throw new ImageProviderError(
+        svg || req.upscale
+          ? "Google Search grounding takes no layered SVG or upscale; drop --search."
+          : `${model} takes no Google Search grounding; gemini-nano-banana-3 does.`,
+        { retryable: false },
+      );
+    }
     // A layered SVG is single-turn, so it neither continues nor is continued.
     if (svg && (req.continueFrom || req.keep)) {
       throw new ImageProviderError(
@@ -406,6 +431,7 @@ export const geminiProvider: Provider = {
           // Nothing stays at Google unless --keep asked for it (#5788).
           store: req.keep === true,
           ...(req.continueFrom ? { previous_interaction_id: req.continueFrom } : {}),
+          ...(req.search ? { tools: [searchTool(caps?.searchTypes ?? [])] } : {}),
           // Unset, nothing is sent and the API's own default applies (#5783).
           ...(req.thinking || svg || upscaleTo
             ? {
@@ -487,9 +513,64 @@ export const geminiProvider: Provider = {
       note: notes.length ? notes.join(" — ") : undefined,
       // Only a stored interaction can be continued, so only it is reported.
       interactionId: req.keep && body.id ? body.id : undefined,
+      grounding: req.search ? grounding(body) : undefined,
     };
   },
 };
+
+/**
+ * The Google Search tool (#5789): web search alone is the bare tool; a model
+ * with Image Search asks for both, as the guide shows.
+ */
+function searchTool(types: readonly SearchType[]): Record<string, unknown> {
+  return types.includes("image_search")
+    ? { type: "google_search", search_types: [...types] }
+    : { type: "google_search" };
+}
+
+/**
+ * One grounded search beyond the free 5,000 a month shared across Gemini 3
+ * models: $14 per 1,000, from Google's pricing page (read 2026-12-10).
+ */
+export const GROUNDING_USD_PER_SEARCH = 0.014;
+
+/** A chip in Google's `search_suggestions` snippet: a link whose text is the query. */
+const SUGGESTION_LINK =
+  /<a\b[^>]*\bhref="(https:\/\/www\.google\.com\/search\?[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+
+/** What a grounded answer searched for, what it cost in searches, and what must be shown. */
+function grounding(body: InteractionResponse): Grounding {
+  const queries: string[] = [];
+  const suggestionsHtml: string[] = [];
+  for (const step of body.steps ?? []) {
+    if (step.type === "google_search_call" && Array.isArray(step.arguments?.queries)) {
+      for (const q of step.arguments.queries) if (typeof q === "string") queries.push(q);
+    }
+    if (step.type === "google_search_result") {
+      for (const r of step.result ?? []) {
+        if (typeof r?.search_suggestions === "string") suggestionsHtml.push(r.search_suggestions);
+      }
+    }
+  }
+  const suggestions = suggestionsHtml.flatMap((html) =>
+    [...html.matchAll(SUGGESTION_LINK)].map(([, url, text]) => ({
+      query: text
+        .replace(/<[^>]*>/g, "")
+        .replace(/\s+/g, " ")
+        .trim(),
+      url: url.replace(/&amp;/g, "&"),
+    })),
+  );
+  const counts =
+    (body.usage?.grounding_tool_count as { type?: unknown; count?: unknown }[] | undefined) ??
+    undefined;
+  const searches = Array.isArray(counts)
+    ? counts
+        .filter((c) => c?.type === "google_search" && typeof c.count === "number")
+        .reduce((sum, c) => sum + (c.count as number), 0)
+    : null;
+  return { queries, searches, suggestions, suggestionsHtml };
+}
 
 /**
  * The tier an upscale request asks for, or a refusal before any request

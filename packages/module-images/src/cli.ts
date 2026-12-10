@@ -28,7 +28,7 @@ import {
   providerCredential,
   relayedKey,
 } from "@schlessera/brain-common/internal/provider-relay";
-import { estimateGeminiCost } from "./providers/gemini.js";
+import { estimateGeminiCost, GROUNDING_USD_PER_SEARCH } from "./providers/gemini.js";
 import {
   estimateOpenAiOutputCost,
   openAiRequestQuality,
@@ -62,6 +62,7 @@ import {
   type ImageRequest,
   type ImageResolution,
   type ImageThinkingLevel,
+  type Grounding,
   type ModelCapabilities,
   type Provider,
 } from "./types.js";
@@ -155,6 +156,13 @@ Iterating (Gemini):
   --continue <id>         Continue a kept interaction instead of sending the image again.
                           Add --keep to continue it again later. No --format svg
 
+Grounding (Gemini):
+  --search                Ground the image in Google Search: web search, plus image search
+                          on Nano Banana 3 and 3.1 Flash. Not on Flash Lite, OpenAI or SVG.
+                          Searches are free within Google's 5,000 a month, then $14 per
+                          1,000; the output lists the searches and the suggestions Google
+                          requires be shown
+
 Routing:
   --provider openai|gemini    Pin a provider
   --model <id>                Pin a model, e.g. gpt-image-2.6-flare
@@ -171,7 +179,7 @@ led by gpt-image-2.6-sunburst; gpt-image-2.6-flare and the 2.5 pair are chosen
 by --model or preferredModels.
 
 --json envelope: { output, outputs, provider, model, costUsd, costIsEstimate, bytes, reason,
-  note, renamed, interactionId }`;
+  note, renamed, interactionId, grounding }`;
 
 interface ParsedArgs {
   positional: string[];
@@ -190,6 +198,7 @@ const BOOLEANS = new Set([
   "human",
   "scratch",
   "keep",
+  "search",
 ]);
 const REPEATABLE = new Set(["ref"]);
 
@@ -270,6 +279,19 @@ function providerKey(provider: Provider): string | undefined {
     );
   }
   return apiKey;
+}
+
+/**
+ * What a grounded call adds to the price line (#5789): a range from free (inside
+ * Google's monthly allowance) to the per-search price, or a plain statement
+ * that grounding is not included when the searches were not reported.
+ */
+function groundingCostText(grounding: Grounding | undefined): string {
+  if (!grounding) return "";
+  const searches = grounding.searches;
+  if (searches === null) return ", excluding Google Search grounding";
+  const most = (searches * GROUNDING_USD_PER_SEARCH).toFixed(3);
+  return ` + up to $${most} for ${searches} search${searches === 1 ? "" : "es"}`;
 }
 
 /** `rel` as the brain-relative, slash-separated path the UI opens a link by. */
@@ -605,6 +627,7 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         thinking: thinking as ImageThinkingLevel | undefined,
         keep: parsed.flags.keep === true,
         continueFrom: parsed.flags.continue as string | undefined,
+        search: parsed.flags.search === true,
         format: format as ImageRequest["format"],
         frames: frameValues.frames,
         frameDurationMs: frameValues["frame-duration"],
@@ -829,12 +852,30 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       note: result.note ?? null,
       renamed: renamed ?? null,
       interactionId: result.interactionId ?? null,
+      // The searches are priced apart from the image: free within Google's
+      // 5,000 a month, then $14 per 1,000. Unreported, the range is unknown (#5789).
+      grounding: result.grounding
+        ? {
+            ...result.grounding,
+            costUsd:
+              result.grounding.searches === null
+                ? null
+                : { min: 0, max: result.grounding.searches * GROUNDING_USD_PER_SEARCH },
+          }
+        : null,
     };
     if (ctx.json) console.log(JSON.stringify(payload, null, 2));
     else {
-      const cost = result.costUsd !== undefined ? ` (~$${result.costUsd.toFixed(3)})` : "";
+      const cost =
+        result.costUsd !== undefined
+          ? ` (~$${result.costUsd.toFixed(3)}${groundingCostText(result.grounding)})`
+          : "";
       console.log(`Wrote ${written.join(", ")} via ${result.provider}/${result.model}${cost}`);
       console.log(`  ${decision.reason}`);
+      // Google's terms require the search suggestions be shown with the result.
+      for (const s of result.grounding?.suggestions ?? []) {
+        console.log(`  Google Search: ${s.query} — ${s.url}`);
+      }
       if (renamed) console.log(`  renamed: ${renamed}`);
       if (result.note) console.log(`  model said: ${result.note}`);
       if (result.interactionId) {

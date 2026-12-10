@@ -1330,6 +1330,82 @@ describe("brain image — --keep and --continue (#5788)", () => {
   }
 });
 
+const SUGGESTIONS_HTML =
+  '<style>.chip { display: inline-block; }</style><div class="container">' +
+  '<a class="chip" href="https://www.google.com/search?q=Athens+weather&amp;client=app">Athens weather</a>' +
+  '<a class="chip" href="https://www.google.com/search?q=Athens+forecast">Athens <b>forecast</b></a></div>';
+const groundedAnswer = (counted = true) => ({
+  steps: [
+    {
+      type: "google_search_call",
+      arguments: { queries: ["Athens weather", "Athens forecast"] },
+      search_type: "web_search",
+    },
+    { type: "google_search_result", result: [{ search_suggestions: SUGGESTIONS_HTML }] },
+    { type: "model_output", content: [{ type: "image", data: PNG_B64, mime_type: "image/png" }] },
+  ],
+  usage: counted ? { grounding_tool_count: [{ type: "google_search", count: 3 }] } : {},
+});
+
+describe("brain image — --search (#5789)", () => {
+  let counted = true;
+  beforeEach(() => {
+    counted = true;
+    process.env.GEMINI_API_KEY = "placeholder-never-sent";
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify(groundedAnswer(counted)), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+  });
+
+  test("--search on Nano Banana 3 sends the tool and reports the searches as a cost range", async () => {
+    expect(await run(["Athens weather today as a poster", "--search", "--out", "w.png"])).toBe(0);
+    expect(sentJson().tools).toEqual([
+      { type: "google_search", search_types: ["web_search", "image_search"] },
+    ]);
+    const r = report();
+    expect(r.grounding, "IMAGE_GROUNDING_REPORT").toMatchObject({
+      queries: ["Athens weather", "Athens forecast"],
+      searches: 3,
+      costUsd: { min: 0 },
+      suggestions: [{ query: "Athens weather" }, { query: "Athens forecast" }],
+    });
+    expect(r.grounding.costUsd.max).toBeCloseTo(0.042, 10);
+  });
+
+  test("an unreported search count leaves the grounding cost unknown, never zero", async () => {
+    counted = false;
+    expect(await run(["x", "--search", "--out", "w.png"])).toBe(0);
+    expect(report().grounding, "IMAGE_GROUNDING_UNKNOWN").toMatchObject({
+      searches: null,
+      costUsd: null,
+    });
+  });
+
+  test("without --search there is no grounding and no tool", async () => {
+    expect(await run(["x", "--out", "w.png"])).toBe(0);
+    expect(sentJson()).not.toHaveProperty("tools");
+    expect(report().grounding).toBeNull();
+  });
+
+  for (const [label, flags, why] of [
+    [
+      "Flash Lite",
+      ["--model", "gemini-3.1-flash-lite-image"],
+      /--search grounds a Gemini image.*gemini-3\.1-flash-lite-image does not/,
+    ],
+    ["--format svg", ["--format", "svg"], /A layered SVG takes no Google Search grounding/],
+  ] as const) {
+    test(`--search with ${label} is refused before any request`, async () => {
+      expect(await run(["x", "--search", ...flags])).toBe(1);
+      expect(calls, `IMAGE_SEARCH_REFUSED_${label}`).toHaveLength(0);
+      expect(out.join("\n")).toMatch(why);
+    });
+  }
+});
+
 describe("brain image — layered SVG on Nano Banana 3 (#5784)", () => {
   const NB3 = "gemini-nano-banana-3";
   beforeEach(() => {

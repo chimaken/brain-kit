@@ -78,6 +78,7 @@ const GPT_IMAGE = {
   approxCostUsd1K: null,
   qualityControl: true,
   thinkingLevels: [],
+  searchTypes: [],
   svgFromReferences: false,
   // Any bucket becomes exact pixels on the 16px grid (`aspectToOpenAiSize`).
   resolutions: STANDARD_RESOLUTIONS,
@@ -372,6 +373,12 @@ export const openaiProvider: Provider = {
     // Highest quality and complexity unless the caller said otherwise (#3782).
     const quality = openAiRequestQuality(req);
     const complexity = openAiRequestComplexity(req, model);
+    if (req.search) {
+      throw new ImageProviderError(
+        `${model} takes no Google Search grounding; the Gemini image models do.`,
+        { retryable: false },
+      );
+    }
     if (req.keep || req.continueFrom) {
       throw new ImageProviderError(
         `${model} keeps no interaction; --keep and --continue are Gemini settings.`,

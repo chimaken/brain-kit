@@ -250,6 +250,30 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = capable;
   }
 
+  // Google Search grounding is a Gemini tool, on the models that list it
+  // (#5789); a layered SVG takes no tools.
+  if (req.search) {
+    if (req.format === "svg") {
+      return {
+        kind: "impossible",
+        reason: "A layered SVG takes no Google Search grounding: drop --search, or ask for png.",
+      };
+    }
+    const grounded = byCapability(pool, (m) => m.searchTypes.length > 0);
+    if (grounded.length === 0) {
+      const named = available.filter((m) => m.searchTypes.length > 0).map((m) => m.id);
+      return {
+        kind: "impossible",
+        reason:
+          `--search grounds a Gemini image in Google Search, and no model in this request takes it` +
+          `${input.pinnedModel ? ` (${input.pinnedModel} does not)` : ""}. Use ` +
+          `${named.length ? named.join(" or ") : "gemini-nano-banana-3 (set GEMINI_API_KEY)"}, ` +
+          `or drop --search.`,
+      };
+    }
+    pool = grounded;
+  }
+
   // A kept or continued interaction is a Gemini API feature (#5788); a layered
   // SVG is single-turn, so it takes neither.
   if (req.keep || req.continueFrom) {

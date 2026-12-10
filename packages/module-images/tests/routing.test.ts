@@ -871,3 +871,46 @@ describe("--keep and --continue stay on Gemini (#5788)", () => {
     ).toContain("single-turn");
   });
 });
+
+describe("--search narrows to the models with Google Search grounding (#5789)", () => {
+  const reason = (d: ReturnType<typeof route>) => {
+    expect(d.kind).toBe("impossible");
+    return (d as { reason: string }).reason;
+  };
+
+  test("it stays on Nano Banana 3, falls to Flash without it, and never reaches Lite or OpenAI", () => {
+    expect(
+      picked(route({ request: { prompt: "x", search: true }, available: ALL })).model.id,
+      "ROUTE_SEARCH_NB3",
+    ).toBe(NB3);
+    expect(
+      picked(route({ request: { prompt: "x", search: true }, available: allBut(NB3) })).model.id,
+    ).toBe("gemini-3.1-flash-image");
+    expect(
+      reason(
+        route({
+          request: { prompt: "x", search: true },
+          available: ALL,
+          pinnedModel: "gemini-3.1-flash-lite-image",
+        }),
+      ),
+    ).toContain("gemini-3.1-flash-lite-image does not");
+    expect(
+      reason(route({ request: { prompt: "x", search: true }, available: OPENAI_ONLY })),
+    ).toContain("GEMINI_API_KEY");
+    expect(
+      reason(route({ request: { prompt: "x", search: true, format: "svg" }, available: ALL })),
+    ).toContain("takes no Google Search grounding");
+  });
+
+  test("each model's search types match Google's guide", () => {
+    const types = Object.fromEntries(ALL.map((m) => [m.id, m.searchTypes]));
+    expect(types).toMatchObject({
+      [NB3]: ["web_search", "image_search"],
+      "gemini-3.1-flash-image": ["web_search", "image_search"],
+      "gemini-3-pro-image": ["web_search"],
+      "gemini-3.1-flash-lite-image": [],
+      [SUNBURST]: [],
+    });
+  });
+});

@@ -173,6 +173,22 @@ takes neither. A kept interaction can be deleted early through Google's
 `delete` method or in AI Studio's logs. `interactionId` is `null` whenever the
 answer was not kept.
 
+## Grounding in Google Search
+
+`--search` sends Gemini's `google_search` tool, so the image can use current
+facts (a forecast, a score, a recent event). Nano Banana 3 and 3.1 Flash also
+search images (`search_types: ["web_search", "image_search"]`); Pro searches
+the web only; Flash Lite, the OpenAI models, a layered SVG and an upscale take
+no grounding, and `--search` routes around or refuses them. Google bills the
+searches apart from the image: the first 5,000 a month (shared across Gemini 3
+models) are free, then $14 per 1,000, with a cap of 1,500 a day. The module
+cannot know where an account stands in that allowance, so `--json` reports
+`grounding.costUsd` as a range from 0 to the full price of the searches the
+answer reported (`grounding.searches`), and as `null` when it reported none;
+`costUsd` itself is the image alone. `grounding.queries` lists what was
+searched, and `grounding.suggestions` the Google Search links Google's terms
+require be shown with the result; the human output prints them.
+
 ## Upscale
 
 `brain image upscale --ref <path> [--ref …] [--resolution 2K|4K|8K]` sends 1-14

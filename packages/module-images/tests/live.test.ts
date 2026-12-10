@@ -476,6 +476,31 @@ describe("live: gemini-nano-banana-3 layered SVG (#5784)", () => {
   );
 });
 
+describe("live: gemini-nano-banana-3 grounded in Google Search (#5789)", () => {
+  live(
+    "a grounded generation reports its searches, their count and Google's suggestions",
+    async () => {
+      const result = await geminiProvider.generate(
+        "gemini-nano-banana-3",
+        {
+          prompt: "Today's weather in Athens, Greece, as a flat poster with the temperature.",
+          resolution: "1K",
+          search: true,
+        },
+        GEMINI_KEY,
+      );
+      console.log(
+        `grounded: ${result.grounding?.searches} searches, ${result.grounding?.suggestions.length} suggestions`,
+      );
+      expect(isPng(result.images[0].data)).toBe(true);
+      expect(result.grounding?.queries.length).toBeGreaterThan(0);
+      expect(result.grounding?.searches).toBeGreaterThan(0);
+      expect(result.grounding?.suggestions.length).toBeGreaterThan(0);
+    },
+    TIMEOUT,
+  );
+});
+
 describe("live: gemini-nano-banana-3 kept and continued (#5788)", () => {
   live(
     "a kept answer reports an interaction ID that a second, unstored turn continues",

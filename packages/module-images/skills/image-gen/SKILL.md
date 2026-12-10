@@ -218,6 +218,22 @@ brain image "move the boat to where the arrow points; recolour the circled sail 
 - A size mismatch is refused before anything is paid for. Say which sizes
   differ and offer to resize the layer.
 
+## Grounding in current facts
+
+When the picture depends on something current (today's weather, a recent
+result, a building as it looks now), pass `--search`:
+
+```sh
+brain image "today's weather in Athens as a flat poster" --search
+```
+
+- **Show the user the Google Search links the command prints** (`grounding.
+  suggestions` in `--json`) with the image: Google's terms require it.
+- The searches cost extra: free within the account's 5,000 a month, then about
+  $0.014 each. The cost line gives the range; say so.
+- It goes to Nano Banana 3 (web and image search). It cannot go with
+  `--format svg`, `upscale`, Flash Lite or an OpenAI model.
+
 ## Iterating
 
 To refine a Gemini picture over several turns without sending it again, keep
