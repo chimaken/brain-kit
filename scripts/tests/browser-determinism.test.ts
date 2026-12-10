@@ -462,11 +462,16 @@ describe("hosted partitions by reviewed weight", () => {
       pair("ui-react-layout", `${browser}/safety-review.layout.tsx`),
       pair("ui-react-layout", `${browser}/settings-structure.layout.tsx`),
     ];
+    // The spec has since left rail-mixed (`RAIL_TWO_LANE_SPECS`, packages/ui-kit/vitest.config.ts), so only the
+    // pairs that still run keep a weight in the table.
     const { seconds } = readBrowserCosts();
     expect(
-      selection.filter((spec) => seconds[pairKey(spec)] === undefined),
-      "EVERY_PAIR_HAS_A_REVIEWED_WEIGHT",
+      selection.filter(
+        (spec) => spec.project !== "rail-mixed" && seconds[pairKey(spec)] === undefined,
+      ),
+      "EVERY_LIVE_PAIR_HAS_A_REVIEWED_WEIGHT",
     ).toEqual([]);
+    expect(seconds[pairKey(trust[2]!)], "THE_RETIRED_PAIR_IS_NOT_WEIGHED").toBeUndefined();
     // Fixed values, so a later refresh of the table cannot move them: the layout weights that planned that job, and
     // the trust-settings weights first measured (main's CI run 44934429808 at 7e861bdb3).
     const planned = { [pairKey(selection[3]!)]: 6.768, [pairKey(selection[4]!)]: 12.11 };
