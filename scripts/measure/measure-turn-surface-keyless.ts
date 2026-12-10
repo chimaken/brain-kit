@@ -173,6 +173,6 @@ if (import.meta.main) {
     );
   // Validate that the committed input is still available; no cached model
   // responses are being presented as new experiments.
-  readFileSync(join(import.meta.dir, "../../fixtures/turn-surface-cases.json"));
+  readFileSync(join(import.meta.dir, "../fixtures/turn-surface-cases.json"));
   console.log(JSON.stringify(await measureKeyless(), null, 2));
 }

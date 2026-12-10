@@ -50,7 +50,7 @@ import { declareFix, recordExpedited } from "../red-main/red-main";
 import { receiptFromBody, receiptRefusal } from "../checks/check-receipt";
 import { touchesCorePackages } from "./fast-lane";
 import { CATEGORIES, type Category } from "../red-main/red-main";
-import { isAncestor as gitAncestor } from "../red-main/red-main-cli";
+import { isAncestor as gitAncestor } from "../red-main-cli";
 import { reviewGate as recordedReview } from "./review-receipt";
 import { classify as classifyProofSystem } from "../proof-system";
 import { checkQualification as qualify, readLane as laneAt } from "../proof-system-lane";

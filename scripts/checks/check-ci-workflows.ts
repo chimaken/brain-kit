@@ -995,8 +995,7 @@ export function heavyFeedbackWorkflowProblems(
   // Feedback on a head that contains main's recorded bad commit is doomed too (#2942).
   const gate = admission.findIndex(
     (step) =>
-      step.run === "bun scripts/red-main/red-main-cli.ts gate" &&
-      step.env?.PR_NUMBER === "${{ inputs.pr }}",
+      step.run === "bun scripts/red-main-cli.ts gate" && step.env?.PR_NUMBER === "${{ inputs.pr }}",
   );
   const plan = admission.findIndex(
     (step) =>

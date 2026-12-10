@@ -11,16 +11,16 @@ import { createHash } from "node:crypto";
 plugin({
   name: "offline-pi-native-app-fixture",
   setup(build) {
-    build.onLoad({ filter: /\/scripts\/measure-pi-schema\.ts$/ }, ({ path }) => {
+    build.onLoad({ filter: /\/scripts\/measure\/measure-pi-schema\.ts$/ }, ({ path }) => {
       if (path !== resolve(import.meta.dir, "measure-pi-schema.ts")) return;
       const source = readFileSync(path, "utf8");
-      const anchor = 'import { createApp } from "../packages/ui-server/src/app.ts";';
+      const anchor = 'import { createApp } from "../../packages/ui-server/src/app.ts";';
       if (source.split(anchor).length !== 2)
         throw new Error("Offline Pi app fixture import anchor drift.");
       return {
         contents: source.replace(
           anchor,
-          'import { createFixtureApp as createApp } from "../packages/ui-server/tests/helpers/native-app-fixture.ts";',
+          'import { createFixtureApp as createApp } from "../../packages/ui-server/tests/helpers/native-app-fixture.ts";',
         ),
         loader: "ts",
       };

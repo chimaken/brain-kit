@@ -16,7 +16,7 @@ whether the candidate matches the current path, and on routing it does not.
 This changes no shipped behavior, and it does not settle any of #1588's
 production choices.
 
-The [results file](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/1593-routing-only-capture/results-2026-10-11.json)
+The [results file](../../evals/1593-routing-only-capture/results-2026-10-11.json)
 holds every Jev judgment, tag reply, write, review and summary. Measured on
 2026-10-11 from main `62085604` plus this spike's harness commit.
 

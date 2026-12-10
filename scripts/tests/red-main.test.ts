@@ -737,15 +737,12 @@ describe("hosted gate", () => {
       ),
     ).toBe(true);
     const gate = (pr: number) => {
-      const p = Bun.spawnSync(
-        [process.execPath, join(ROOT, "scripts/red-main/red-main-cli.ts"), "gate"],
-        {
-          cwd: dir,
-          stdout: "pipe",
-          stderr: "pipe",
-          env: { ...process.env, PR_NUMBER: String(pr) },
-        },
-      );
+      const p = Bun.spawnSync([process.execPath, join(ROOT, "scripts/red-main-cli.ts"), "gate"], {
+        cwd: dir,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, PR_NUMBER: String(pr) },
+      });
       return {
         code: p.exitCode,
         text: new TextDecoder().decode(p.stdout) + new TextDecoder().decode(p.stderr),

@@ -13,7 +13,7 @@ Measured on 2026-10-11 against main
 `898df4fb9daf44b24394f98595f1212a702ac229`, using
 [`run.ts`](../../evals/845-opportunity-lifecycle/run.ts),
 [`cases.json`](../../evals/845-opportunity-lifecycle/cases.json) and
-[`results-2026-10-11.json`](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/845-opportunity-lifecycle/results-2026-10-11.json).
+[`results-2026-10-11.json`](../../evals/845-opportunity-lifecycle/results-2026-10-11.json).
 No production behaviour or compatibility contract changes in this spike.
 
 ## What was compared

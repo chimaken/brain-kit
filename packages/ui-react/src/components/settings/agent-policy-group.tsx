@@ -26,7 +26,7 @@ export function AgentPolicyGroup({
     scope.api !== api ||
     scope.active !== active ||
     scope.root !== root ||
-    scope.refreshKey !== refreshKey
+    !Object.is(scope.refreshKey, refreshKey)
   ) {
     setScope({ api, active, root, refreshKey });
     setFailure(null);

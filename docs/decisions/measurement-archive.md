@@ -240,13 +240,6 @@ a date.
 - **SHA-256:** `23eb915d224b8e019e938a4c8849b1e694f212265a30f73faa2dd87ff2fec8c9` (dedupe-experiment.ts), `07cfb6f73ae5bb7ba111671f0abdd5c78b6d9a9c72be131decb23db497d663a8` (unit-shard-observation.json).
 - **Files:** [dedupe-experiment.ts](https://github.com/schlessera/brain-kit/blob/d96d8541a49360425070ee316f5fdf00c4d21102/scripts/native-proof/dedupe-experiment.ts), [unit-shard-observation.json](https://github.com/schlessera/brain-kit/blob/d96d8541a49360425070ee316f5fdf00c4d21102/scripts/unit-shard-observation.json)
 
-#### Unconsumed evidence, eval dumps and review captures (2026-12-09)
-
-- **Path:** 35 files under `docs/process/evidence/` (retaining the 8 files read by `tests/test-wait-review-partition.test.ts`), 32 unreferenced PNGs under `docs/assets/durable-dialogue-3177/` (retaining the 4 linked from `docs/decisions/live-conversation.md`), and 31 dated `results-*.json` dumps under `evals/` outside `evals/3434-extraction-classifier/`.
-- **Role:** historical measurement observations, eval run outputs and unreferenced review captures (~16.5 MiB total).
-- **Consumers before removal:** no production code, script, CI step, unit test or experiment test read these bytes (docs that pointed at them now link the pinned archive commit).
-- **Disposition:** archived byte for byte in commit [`9c378f1e87fc551299804dac5626281d36daabb2`](https://github.com/schlessera/brain-kit/tree/9c378f1e87fc551299804dac5626281d36daabb2/scripts/measurements/repo-cleanup-2026-12-09), copied from main commit `801259f5d90fe8f2a13ca81484e013240da05639`. The bundle carries its own `MANIFEST.json`, `SHA256SUMS` and `README.md`.
-
 ### Retained in place (241 files)
 
 > **2026-10-10 — #838 spike harnesses removed.** The maintainer ruled the

@@ -78,7 +78,7 @@ export function StateRoomNotice({ onDismissFocus }: { onDismissFocus: () => void
     observation &&
     !voiceActive &&
     !room?.historical &&
-    announcedAllowance !== observation.allowanceBytes,
+    !Object.is(announcedAllowance, observation.allowanceBytes),
   );
   if (
     shouldAnnounce &&

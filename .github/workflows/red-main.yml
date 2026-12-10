@@ -41,7 +41,7 @@ jobs:
       - name: Coordinate the red-main record
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun scripts/red-main/red-main-cli.ts coordinate
+        run: bun scripts/red-main-cli.ts coordinate
       - name: Retain recorded incident events
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -87,7 +87,7 @@ jobs:
       - name: Refuse doomed proof while main is red
         env:
           PR_NUMBER: ${{ inputs.pr }}
-        run: bun scripts/red-main/red-main-cli.ts gate
+        run: bun scripts/red-main-cli.ts gate
       # A run step: its outputs are this job's, and a composite action publishes none.
       - name: Plan the PR's affected selection with feedback-heavy cadence
         id: plan

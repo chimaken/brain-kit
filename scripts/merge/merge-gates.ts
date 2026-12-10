@@ -17,7 +17,7 @@ import {
   type FeedbackEvidence,
   type ProbeEvidence,
 } from "../red-main/red-main-expedite";
-import type { isAncestor as gitAncestor } from "../red-main/red-main-cli";
+import type { isAncestor as gitAncestor } from "../red-main-cli";
 import type { reviewGate as recordedReview } from "./review-receipt";
 import type { classify as classifyProofSystem } from "../proof-system";
 import {

@@ -140,7 +140,7 @@ export function useStorage(root: BrainUiRoot) {
     fetchScope.fileDirection !== fileDirection ||
     fetchScope.cursor !== cursor ||
     fetchScope.filtering !== filtering ||
-    fetchScope.threshold !== threshold ||
+    !Object.is(fetchScope.threshold, threshold) ||
     fetchScope.validThreshold !== validThreshold ||
     fetchScope.where !== where ||
     fetchScope.content !== content;

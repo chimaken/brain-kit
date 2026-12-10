@@ -21,4 +21,4 @@ Repository tooling, invariant gates, CI orchestration, and measurement harnesses
 ### Kept at `scripts/` root
 
 - **Primary CLI entry points** wired into root `package.json`, workspace `prepublishOnly` hooks, or `bunfig.toml`: `build.ts`, `clean.ts`, `lint.ts`, `typecheck.ts`, `publish.ts`, `api-report.ts`, `env-docs.ts`, `capture.ts`, `visual.mjs`, `test-health.ts`, `test-network-preload.ts`, `check-dist.ts`, and `tsconfig.mjs.json`.
-- **Ruled proof-system files** named by `scripts/proof-system-paths.json` (`test.ts`, `check-pr.ts`, `ci-*`, `unit-*`, and `proof-system-paths.json`), alongside browser/test/build runners referenced across proof harnesses and historical checkout checks.
+- **Ruled proof-system files** named by `scripts/proof-system-paths.json` (`test.ts`, `check-pr.ts`, `ci-*`, `unit-*`, and `proof-system-paths.json`), `red-main-cli.ts` (invoked on checked-out PR heads by `main`'s `heavy-feedback.yml`), and browser/test/build runners referenced across proof harnesses and historical checkout checks.

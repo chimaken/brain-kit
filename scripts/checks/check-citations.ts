@@ -564,8 +564,6 @@ const CITATION_EXCEPTIONS: Record<string, CitationException> = {
     "the Claude runner spawning with the inherited environment; #253 moved it to a cleared, handshake-checked session",
   "docs/decisions/claude-code-runtime.md|cli-runners.ts:66-72":
     "the Claude streaming runner spawning with the inherited environment, replaced by #253",
-  "docs/decisions/claude-code-runtime.md|scripts/measure/measure-show-block.ts:304,369":
-    "the harness as it stood before #209 gave it --both-arms and a recorded version",
   "docs/decisions/claude-code-runtime.md|packages/core/src/lib/registry.ts:40":
     "the completion registry building providers with no options; #253 added completions.apiKeyEnv",
   "docs/decisions/claude-code-runtime.md|packages/core/src/lib/config.ts:166-171":

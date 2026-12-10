@@ -11,7 +11,7 @@ No production integration or contract change is selected by this experiment.
 Measured on 2026-10-11, from main
 `9f0df4959887b2b549d628010a8e2af1e5c1bfff`, using the
 [lean harness](../../evals/846-speaking-lifecycle/run.ts) and
-[results JSON](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/846-speaking-lifecycle/results-2026-10-11.json).
+[results JSON](../../evals/846-speaking-lifecycle/results-2026-10-11.json).
 The [cases](../../evals/846-speaking-lifecycle/cases.json) extract the 19
 natural-message corpus entries preserved in
 `evals/cases/846-speaking-lifecycle.json` and add 11 cases. Seven are tuning;

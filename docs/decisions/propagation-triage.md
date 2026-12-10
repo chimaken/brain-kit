@@ -19,8 +19,8 @@ from `d38eb1eb5b3a9b1f3228d8e317990dc14471be08`.
 The [harness](../../evals/3445-propagation-triage/run.ts),
 [cases](../../evals/3445-propagation-triage/cases.json),
 [label review](../../evals/3445-propagation-triage/label-review.json),
-[full-text results](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/3445-propagation-triage/results-2026-11-03.json)
-and [diff-assisted results](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/3445-propagation-triage/results-with-diff-2026-11-03.json)
+[full-text results](../../evals/3445-propagation-triage/results-2026-11-03.json)
+and [diff-assisted results](../../evals/3445-propagation-triage/results-with-diff-2026-11-03.json)
 retain the scoreable observations and typed Jev responses.
 
 ## What each request receives
@@ -245,7 +245,7 @@ state per request. It ran three repetitions through real Git reference/diff
 acquisition and the actual product dry-run path on the unchanged reviewed cases.
 Fifteen of 108 case/repetition outcomes were unavailable before a model call:
 three missing-history and two unknown-scope cases, repeated three times.
-There were no provider failures. The complete [results](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/3452-propagation-policy/results-2026-11-03.json)
+There were no provider failures. The complete [results](../../evals/3452-propagation-policy/results-2026-11-03.json)
 retain requests/responses, product outcomes and policies. The conservative
 input-byte guard debit was $0.016298 against a $1 cap, not an invoice.
 

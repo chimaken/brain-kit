@@ -67,4 +67,4 @@ jobs:
         env:
           PROBE_TESTS: ${{ inputs.tests }}
           PROBE_PURPOSE: ${{ inputs.purpose }}
-        run: bun tooling/scripts/red-main/red-main-cli.ts probe --target target
+        run: bun tooling/scripts/red-main-cli.ts probe --target target

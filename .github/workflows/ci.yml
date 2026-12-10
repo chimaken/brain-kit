@@ -59,7 +59,7 @@ jobs:
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: bun scripts/red-main/red-main-cli.ts gate
+        run: bun scripts/red-main-cli.ts gate
       - name: Plan affected fast and local checks
         id: plan
         env:

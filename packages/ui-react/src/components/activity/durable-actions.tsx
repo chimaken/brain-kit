@@ -236,7 +236,7 @@ export function DecisionCard({
   // A new version re-opens nothing half-answered: a confirmation shown for
   // the old version would otherwise commit against the new one.
   const [prevVersion, setPrevVersion] = useState(item.version);
-  if (prevVersion !== item.version) {
+  if (!Object.is(prevVersion, item.version)) {
     setPrevVersion(item.version);
     setMode("idle");
     setReason(null);

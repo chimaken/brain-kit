@@ -38,7 +38,7 @@ export function PdfPreview({ content, rawUrl, filename, onUnsupported }: BinaryP
   });
   if (
     prevOpenKey.rawUrl !== rawUrl ||
-    prevOpenKey.mtime !== content.mtime ||
+    !Object.is(prevOpenKey.mtime, content.mtime) ||
     prevOpenKey.root !== root ||
     prevOpenKey.attempt !== attempt
   ) {

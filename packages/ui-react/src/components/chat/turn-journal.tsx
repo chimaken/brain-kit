@@ -84,8 +84,8 @@ export function TurnJournal({
     prevLoadKey.open !== open ||
     prevLoadKey.readable !== readable ||
     prevLoadKey.observedAt !== summary?.observedAt ||
-    prevLoadKey.changedFiles !== summary?.changedFiles ||
-    prevLoadKey.keptFiles !== summary?.keptFiles ||
+    !Object.is(prevLoadKey.changedFiles, summary?.changedFiles) ||
+    !Object.is(prevLoadKey.keptFiles, summary?.keptFiles) ||
     prevLoadKey.state !== state
   ) {
     setPrevLoadKey({

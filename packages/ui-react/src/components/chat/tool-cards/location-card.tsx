@@ -104,9 +104,9 @@ export function LocationResultCard({
   const [prevKey, setPrevKey] = useState({ api, latitude, longitude, spanKm });
   if (
     prevKey.api !== api ||
-    prevKey.latitude !== latitude ||
-    prevKey.longitude !== longitude ||
-    prevKey.spanKm !== spanKm
+    !Object.is(prevKey.latitude, latitude) ||
+    !Object.is(prevKey.longitude, longitude) ||
+    !Object.is(prevKey.spanKm, spanKm)
   ) {
     setPrevKey({ api, latitude, longitude, spanKm });
     setGeo(null);

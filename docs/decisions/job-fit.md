@@ -15,7 +15,7 @@ not cost. No savings or ranking-quality claim is made.
 
 Measured on 2026-10-11 from main `9f0df4959887b2b549d628010a8e2af1e5c1bfff`.
 The [harness](../../evals/847-job-fit/run.ts) and
-[compact results](https://github.com/schlessera/brain-kit/blob/9c378f1e87fc551299804dac5626281d36daabb2/evals/847-job-fit/results-2026-10-11.json) contain
+[compact results](../../evals/847-job-fit/results-2026-10-11.json) contain
 the requests, scoring rules, individual outcomes and tuning comparison.
 
 | Arm | What runs |

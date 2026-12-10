@@ -7,12 +7,12 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { changedFiles, planChecks, proofSelections, redMainSnapshot, workspaces } from "../ci-plan";
-import { githubServerTime, RedMainStore } from "./red-main-store";
-import { coordinate, type CoordinatorIO, type WorkflowRun } from "./red-main-coordinator";
-import { gateDecision, type Category } from "./red-main";
-import { PROBE_RECEIPT } from "./red-main-expedite";
-import { gh as ghCommand } from "../lib/gh";
+import { changedFiles, planChecks, proofSelections, redMainSnapshot, workspaces } from "./ci-plan";
+import { githubServerTime, RedMainStore } from "./red-main/red-main-store";
+import { coordinate, type CoordinatorIO, type WorkflowRun } from "./red-main/red-main-coordinator";
+import { gateDecision, type Category } from "./red-main/red-main";
+import { PROBE_RECEIPT } from "./red-main/red-main-expedite";
+import { gh as ghCommand } from "./lib/gh";
 
 const CLI_GH = {
   error: (args: readonly string[], _code: number, stderr: string) =>
@@ -278,7 +278,7 @@ if (import.meta.main) {
       process.exit(exitCode);
     } else
       throw new Error(
-        "usage: bun scripts/red-main/red-main-cli.ts gate | coordinate [--dry-run --run <id>] | probe --target <checkout>",
+        "usage: bun scripts/red-main-cli.ts gate | coordinate [--dry-run --run <id>] | probe --target <checkout>",
       );
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

@@ -308,28 +308,24 @@ test("the workflow is ci.yml's category jobs with per-PR cancellation and an agg
   expect(workflow.on.pull_request.types, "PUSH_CANCELS_FEEDBACK").toContain("synchronize");
   // Feedback on a head containing main's recorded bad commit is refused like proof (#2942).
   const admission = runs.jobs.changeset.steps.map((step: any) => step.run ?? step.uses);
-  expect(
-    admission.indexOf("bun scripts/red-main/red-main-cli.ts gate"),
-    "RED_MAIN_GATE",
-  ).toBeGreaterThan(
+  expect(admission.indexOf("bun scripts/red-main-cli.ts gate"), "RED_MAIN_GATE").toBeGreaterThan(
     admission.lastIndexOf(
       'bun install --frozen-lockfile ${INSTALL_BACKEND:+--backend="$INSTALL_BACKEND"}',
     ),
   );
-  expect(
-    admission.indexOf("bun scripts/red-main/red-main-cli.ts gate"),
-    "GATE_BEFORE_PLAN",
-  ).toBeLessThan(admission.indexOf("bun scripts/ci-plan.ts"));
+  expect(admission.indexOf("bun scripts/red-main-cli.ts gate"), "GATE_BEFORE_PLAN").toBeLessThan(
+    admission.indexOf("bun scripts/ci-plan.ts"),
+  );
   expect(
     workflow.jobs.changeset.steps.find(
-      (step: any) => step.run === "bun scripts/red-main/red-main-cli.ts gate",
+      (step: any) => step.run === "bun scripts/red-main-cli.ts gate",
     ).env,
   ).toEqual({ PR_NUMBER: "${{ inputs.pr }}" });
   expect(
     heavyFeedbackWorkflowProblems(
       text.replace(
-        "run: bun scripts/red-main/red-main-cli.ts gate",
-        "run: bun scripts/red-main/red-main-cli.ts noop",
+        "run: bun scripts/red-main-cli.ts gate",
+        "run: bun scripts/red-main-cli.ts noop",
       ),
       ci,
     ).join("\n"),
