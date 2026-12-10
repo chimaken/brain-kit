@@ -2,7 +2,14 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { PARTITIONS } from "../typecheck";
+import {
+  MAX_CONCURRENCY,
+  PARTITION_CONCURRENCY,
+  PARTITIONS,
+  planPackageWaves,
+  readPackageCheckDag,
+  typecheckConcurrency,
+} from "../typecheck";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const roots: string[] = [];
@@ -99,4 +106,47 @@ test("a partition run twice still reports an error in an imported file outside i
     "has no exported member named 'ALLOWED'",
   );
   expect(broken.exitCode).not.toBe(0);
+});
+
+test("package check waves cover every package with pairwise disjoint unbuilt subgraphs per wave", () => {
+  const dag = readPackageCheckDag(ROOT);
+  const byName = new Map(dag.map((node) => [node.name, node]));
+  const waves = planPackageWaves(dag, MAX_CONCURRENCY);
+  expect(waves.length, "AT_LEAST_ONE_WAVE").toBeGreaterThan(0);
+
+  const built = new Set<string>();
+  const unbuiltAncestors = (roots: readonly string[]): Set<string> => {
+    const owned = new Set<string>();
+    const stack = [...roots];
+    while (stack.length) {
+      const name = stack.pop()!;
+      if (built.has(name) || owned.has(name)) continue;
+      owned.add(name);
+      for (const dep of byName.get(name)!.deps) stack.push(dep);
+    }
+    return owned;
+  };
+
+  for (const wave of waves) {
+    const waveSeen = new Set<string>();
+    for (const group of wave) {
+      const owned = unbuiltAncestors(group);
+      expect(owned.size, `NON_EMPTY_GROUP ${group.join(",")}`).toBeGreaterThan(0);
+      for (const pkg of owned) {
+        expect(waveSeen.has(pkg), `DISJOINT_IN_WAVE ${pkg}`).toBe(false);
+        waveSeen.add(pkg);
+      }
+    }
+    for (const pkg of waveSeen) built.add(pkg);
+  }
+  expect([...built].sort(), "ALL_PACKAGES_COVERED").toEqual(dag.map((node) => node.name).sort());
+});
+
+test("typecheckConcurrency scales safely with CPU and RAM bounds", () => {
+  const GiB = 1024 ** 3;
+  expect(typecheckConcurrency(2, 8 * GiB), "SMALL_HOST_FLOOR").toBe(PARTITION_CONCURRENCY);
+  expect(typecheckConcurrency(16, 8 * GiB), "RAM_BOUNDED").toBe(2);
+  expect(typecheckConcurrency(2, 32 * GiB), "CPU_BOUNDED").toBe(2);
+  expect(typecheckConcurrency(4, 16 * GiB), "CI_RUNNER_4CPU_16GIB").toBe(4);
+  expect(typecheckConcurrency(16, 32 * GiB), "CAPPED_AT_MAX").toBe(MAX_CONCURRENCY);
 });

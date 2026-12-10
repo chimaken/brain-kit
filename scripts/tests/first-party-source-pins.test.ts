@@ -123,9 +123,10 @@ function fixtureTree(): string {
     ...readdirSync(join(root, "packages")).map((name) => `packages/${name}/node_modules`),
   ])
     if (existsSync(join(root, directory))) link(directory);
-  // The file-reading tests list the tree through Git.
+  // The file-reading tests list the tree through Git; skip deflate compression
+  // on this throwaway fixture checkout so `git add` writes the same index faster.
   git(copy, "init", "-q");
-  git(copy, "add", "-A");
+  git(copy, "-c", "core.compression=0", "add", "-A");
   return copy;
 }
 
@@ -146,31 +147,10 @@ test("a byte change to product source a binding used to pin fails neither planni
     );
   }
 
-  // Planning: the change selects every browser category, from closures discovered in the copy.
-  const closures = discoverBrowserClosures(copy);
-  for (const file of changed)
-    expect(
-      closures.browser.files,
-      `CLOSURE_DISCOVERED_IN_THE_COPY:${file} (${closures.browser.unresolved.join("; ")})`,
-    ).toContain(file);
-  for (const category of ["browser", "layout", "endurance"] as const)
-    expect(
-      closureSelects(changed, closures[category], false),
-      `CLOSURE_SELECTS_WITHOUT_THE_BROAD_RULE:${category}`,
-    ).toBe(true);
-  const plan = selectBrowserClosures(planUnitChecks(changed, workspaces(copy), copy), closures);
-  expect(plan.global, "PRODUCT_EDIT_STAYS_AN_AFFECTED_PLAN").toBe(false);
-  expect(plan.local, "PRODUCT_EDIT_SELECTS_ITS_CATEGORIES").toMatchObject({
-    fullTests: true,
-    browser: true,
-    layout: true,
-    endurance: true,
-    captures: true,
-  });
-
   // The unit tier's tooling tests: the root tests the planner's own table says
   // read these files as bytes. A pin test has to be listed there to be selected,
-  // so a new one would run here and fail on the changed bytes.
+  // so a new one would run here and fail on the changed bytes. Launch them
+  // concurrently with read-only planning/closure discovery on the same copy.
   const readers = Object.entries(FILE_INPUT_TESTS)
     .filter(
       ([test, inputs]) =>
@@ -180,23 +160,50 @@ test("a byte change to product source a binding used to pin fails neither planni
     .map(([test]) => test)
     .sort();
   expect(readers.length, "PLANNER_NAMES_ROOT_TESTS_THAT_READ_THE_CHANGE").toBeGreaterThan(0);
-  for (const test of readers) expect(plan.tests, `READER_IS_SELECTED:${test}`).toContain(test);
   const child = Bun.spawn([process.execPath, "scripts/test.ts", "--timeout", "30000", ...readers], {
     cwd: copy,
     stdout: "pipe",
     stderr: "pipe",
   });
-  const [code, out, err] = await Promise.all([
+  const childResult = Promise.all([
     child.exited,
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ]);
-  expect(
-    code,
-    `TOOLING_TESTS_PASS_ON_CHANGED_PRODUCT_BYTES\n${(out + err)
-      .split("\n")
-      .filter((line) => /\(fail\)|^error|✗/.test(line))
-      .slice(0, 20)
-      .join("\n")}\n${(out + err).slice(-2000)}`,
-  ).toBe(0);
+  try {
+    // Planning: the change selects every browser category, from closures discovered in the copy.
+    const closures = discoverBrowserClosures(copy);
+    for (const file of changed)
+      expect(
+        closures.browser.files,
+        `CLOSURE_DISCOVERED_IN_THE_COPY:${file} (${closures.browser.unresolved.join("; ")})`,
+      ).toContain(file);
+    for (const category of ["browser", "layout", "endurance"] as const)
+      expect(
+        closureSelects(changed, closures[category], false),
+        `CLOSURE_SELECTS_WITHOUT_THE_BROAD_RULE:${category}`,
+      ).toBe(true);
+    const plan = selectBrowserClosures(planUnitChecks(changed, workspaces(copy), copy), closures);
+    expect(plan.global, "PRODUCT_EDIT_STAYS_AN_AFFECTED_PLAN").toBe(false);
+    expect(plan.local, "PRODUCT_EDIT_SELECTS_ITS_CATEGORIES").toMatchObject({
+      fullTests: true,
+      browser: true,
+      layout: true,
+      endurance: true,
+      captures: true,
+    });
+    for (const test of readers) expect(plan.tests, `READER_IS_SELECTED:${test}`).toContain(test);
+    const [code, out, err] = await childResult;
+    expect(
+      code,
+      `TOOLING_TESTS_PASS_ON_CHANGED_PRODUCT_BYTES\n${(out + err)
+        .split("\n")
+        .filter((line) => /\(fail\)|^error|✗/.test(line))
+        .slice(0, 20)
+        .join("\n")}\n${(out + err).slice(-2000)}`,
+    ).toBe(0);
+  } finally {
+    if (child.exitCode === null) child.kill();
+    await childResult.catch(() => {});
+  }
 }, 240_000);

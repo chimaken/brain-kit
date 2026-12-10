@@ -1,8 +1,9 @@
 /** Shared execution body of the ordinary builder and fixed CI operation. */
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { buildReceipt } from "./build-receipt";
 import {
+  createFingerprintMemo,
   forgetFingerprint,
   inputFingerprint,
   isFresh,
@@ -62,6 +63,7 @@ export async function executeBuild(
   }
 
   const selectedDirs = new Set(packages.map((pkg) => pkg.dir));
+  const memo = createFingerprintMemo();
   /** Packages compiled in this run: everything that references one of them compiles too. */
   const rebuilt = new Set<string>();
   const closureOf = (dir: string): string[] => {
@@ -80,13 +82,14 @@ export async function executeBuild(
     const packageDir = resolve(root, "packages", packageName);
     const distDir = resolve(packageDir, "dist");
     const references = closureOf(packageName);
-    const inputs = inputFingerprint(root, packageName);
+    const inputs = inputFingerprint(root, packageName, undefined, memo);
     const fresh = !force && isFresh(root, packageName, inputs);
     if (fresh && !references.some((dir) => rebuilt.has(dir))) {
       console.log(`Reusing packages/${packageName}: its build fingerprint matches.`);
       return false;
     }
     rebuilt.add(packageName);
+    memo.invalidate(packageName);
     // No fingerprint survives a build that has started, so a failed or cancelled one rebuilds next time.
     forgetFingerprint(root, packageName);
     if (!fresh) {
@@ -100,11 +103,18 @@ export async function executeBuild(
     // tsc -b trusts a reference's build info; an unselected reference whose fingerprint does not
     // match loses it, so tsc -b compiles that reference again first.
     for (const dir of references) {
-      if (!selectedDirs.has(dir) && !isFresh(root, dir))
+      if (
+        !selectedDirs.has(dir) &&
+        !isFresh(root, dir, inputFingerprint(root, dir, undefined, memo))
+      ) {
+        memo.invalidate(dir);
         rmSync(resolve(root, "packages", dir, "tsconfig.build.tsbuildinfo"), { force: true });
+      }
     }
 
     console.log(`Building packages/${packageName}...`);
+    const hasStylesheet = packageName === "ui-react" || packageName === "ui-kit";
+    if (hasStylesheet) mkdirSync(distDir, { recursive: true });
     let subprocess: ReturnType<typeof Bun.spawn>;
     try {
       // A composite config (every package since #5257) builds in build mode,
@@ -128,25 +138,48 @@ export async function executeBuild(
       throw new PackageBuildFailure(packageName, 1, "could not spawn compiler");
     }
     receipt.childStart(packageName, "tsc", subprocess.pid);
-    const exitCode = await subprocess.exited;
-    receipt.childExit(packageName, "tsc", exitCode);
-    if (exitCode !== 0)
-      throw new PackageBuildFailure(packageName, exitCode, `compiler exited ${exitCode}`);
+    const tscDone = subprocess.exited.then((code) => {
+      receipt.childExit(packageName, "tsc", code);
+      return code;
+    });
 
-    if (packageName === "ui-react" || packageName === "ui-kit") {
-      // Precompiled stylesheet for consumers without a Tailwind build. The
-      // entry pins its scan root to the package src via @source, so the output
-      // is identical no matter where the CLI runs from.
+    // For ui-kit and ui-react, tailwindcss reads only src/ (and ui-kit's
+    // already-emitted dist/tokens.css) and writes dist/styles.css, so it can
+    // run alongside tsc while still draining both children before exiting.
+    let cssDone: Promise<number> | undefined;
+    let cssSpawnError: unknown;
+    if (hasStylesheet) {
       const cssEntry = resolve(packageDir, "src", "styles.css");
       const cssOut = resolve(distDir, "styles.css");
-      const css = Bun.spawn([bun, "run", "tailwindcss", "-i", cssEntry, "-o", cssOut, "--minify"], {
-        cwd: packageDir,
-        stdout: "inherit",
-        stderr: "inherit",
-      });
-      receipt.childStart(packageName, "css", css.pid);
-      const cssExit = await css.exited;
-      receipt.childExit(packageName, "css", cssExit);
+      try {
+        const css = Bun.spawn(
+          [bun, "run", "tailwindcss", "-i", cssEntry, "-o", cssOut, "--minify"],
+          {
+            cwd: packageDir,
+            stdout: "inherit",
+            stderr: "inherit",
+          },
+        );
+        receipt.childStart(packageName, "css", css.pid);
+        cssDone = css.exited.then((code) => {
+          receipt.childExit(packageName, "css", code);
+          return code;
+        });
+      } catch (error) {
+        cssSpawnError = error;
+      }
+    }
+
+    const [exitCode, cssExit] = await Promise.all([tscDone, cssDone ?? Promise.resolve(0)]);
+    if (exitCode !== 0)
+      throw new PackageBuildFailure(packageName, exitCode, `compiler exited ${exitCode}`);
+    if (cssSpawnError) {
+      console.error(
+        `Build failed: could not spawn \`bun run tailwindcss\` for packages/${packageName}: ${cssSpawnError instanceof Error ? cssSpawnError.message : String(cssSpawnError)}`,
+      );
+      throw new PackageBuildFailure(packageName, 1, "could not spawn stylesheet compiler");
+    }
+    if (hasStylesheet) {
       if (cssExit !== 0)
         throw new PackageBuildFailure(
           packageName,
@@ -227,42 +260,128 @@ export async function executeBuild(
 
   let code = 0;
   try {
-    {
-      // Dependency levels for both job counts: a package's skip decision reads the references
-      // built before it, so a reference always finishes first, whatever the publish order.
-      const pending = new Set(packages.map((pkg) => pkg.name));
-      const selected = new Set(pending);
-      while (pending.size) {
-        // A referenced project counts as a dependency, so no two concurrent
-        // builds emit the same referenced project's output.
-        const level = packages.filter(
-          (pkg) =>
-            pending.has(pkg.name) &&
-            [
-              ...Object.keys({
-                ...pkg.manifest.dependencies,
-                ...pkg.manifest.optionalDependencies,
-              }),
-              ...referencedDirs(pkg).flatMap((dir) =>
-                packages.filter((other) => other.dir === dir).map((other) => other.name),
-              ),
-            ].every((name) => name === pkg.name || !selected.has(name) || !pending.has(name)),
-        );
-        if (!level.length) throw new Error("Cannot schedule cyclic build dependencies");
-        for (let index = 0; index < level.length; index += jobs) {
-          const batch = level.slice(index, index + jobs);
-          // Never exit/reject while a started peer still owns output/compiler work.
-          const results = await Promise.allSettled(batch.map(buildPackage));
-          const errors = results.filter(
-            (result): result is PromiseRejectedResult => result.status === "rejected",
-          );
-          if (errors.length) {
-            for (const error of errors.slice(1)) console.error(String(error.reason));
-            throw errors[0]!.reason;
-          }
-          for (const pkg of batch) pending.delete(pkg.name);
+    // Dynamic DAG work queue for both job counts: every package starts as soon
+    // as all of its manifest dependencies and referenced projects have finished,
+    // prioritizing critical-path packages (longest height to a sink, then most
+    // transitive dependents, then most dependencies) so slow sibling subgraphs
+    // overlap cleanly without level/batch barriers. On any failure, no new
+    // packages start and every in-flight peer drains before throwing.
+    const byName = new Map(packages.map((pkg) => [pkg.name, pkg]));
+    const nameByDir = new Map(packages.map((pkg) => [pkg.dir, pkg.name]));
+    const orderIndex = new Map(packages.map((pkg, idx) => [pkg.name, idx]));
+    const deps = new Map<string, Set<string>>();
+    const rdeps = new Map<string, Set<string>>();
+    for (const pkg of packages) {
+      deps.set(pkg.name, new Set());
+      rdeps.set(pkg.name, new Set());
+    }
+    for (const pkg of packages) {
+      const pkgDeps = deps.get(pkg.name)!;
+      for (const depName of [
+        ...Object.keys({
+          ...pkg.manifest.dependencies,
+          ...pkg.manifest.optionalDependencies,
+        }),
+        ...referencedDirs(pkg).flatMap((dir) => {
+          const matched = nameByDir.get(dir);
+          return matched ? [matched] : [];
+        }),
+      ]) {
+        if (depName !== pkg.name && byName.has(depName)) {
+          pkgDeps.add(depName);
+          rdeps.get(depName)!.add(pkg.name);
         }
       }
+    }
+
+    // Validate acyclicity and compute critical-path height + transitive dependents.
+    const state = new Map<string, 1 | 2>();
+    const height = new Map<string, number>();
+    const visitHeight = (name: string): number => {
+      if (height.has(name)) return height.get(name)!;
+      if (state.get(name) === 1) throw new Error("Cannot schedule cyclic build dependencies");
+      state.set(name, 1);
+      let maxChild = -1;
+      for (const dependent of rdeps.get(name)!) {
+        maxChild = Math.max(maxChild, visitHeight(dependent));
+      }
+      state.set(name, 2);
+      const h = maxChild + 1;
+      height.set(name, h);
+      return h;
+    };
+    for (const pkg of packages) visitHeight(pkg.name);
+
+    const descCount = new Map<string, number>();
+    for (const pkg of packages) {
+      const seen = new Set<string>();
+      const stack = [...rdeps.get(pkg.name)!];
+      while (stack.length) {
+        const cur = stack.pop()!;
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        for (const next of rdeps.get(cur)!) stack.push(next);
+      }
+      descCount.set(pkg.name, seen.size);
+    }
+
+    const comparePriority = (a: string, b: string) =>
+      height.get(b)! - height.get(a)! ||
+      descCount.get(b)! - descCount.get(a)! ||
+      deps.get(b)!.size - deps.get(a)!.size ||
+      orderIndex.get(a)! - orderIndex.get(b)!;
+
+    const remainingDeps = new Map([...deps].map(([name, set]) => [name, set.size]));
+    const ready = packages
+      .map((pkg) => pkg.name)
+      .filter((name) => remainingDeps.get(name) === 0)
+      .sort(comparePriority);
+
+    if (packages.length > 0 && ready.length === 0) {
+      throw new Error("Cannot schedule cyclic build dependencies");
+    }
+
+    const errors: unknown[] = [];
+    let completed = 0;
+    const inFlight = new Set<Promise<void>>();
+
+    await new Promise<void>((resolveQueue) => {
+      const schedule = () => {
+        // Stop starting new work as soon as any peer fails, but drain every live peer.
+        while (errors.length === 0 && inFlight.size < jobs && ready.length > 0) {
+          const name = ready.shift()!;
+          const pkg = byName.get(name)!;
+          const run = buildPackage(pkg)
+            .then(
+              () => {
+                completed++;
+                for (const dependent of rdeps.get(name)!) {
+                  const left = remainingDeps.get(dependent)! - 1;
+                  remainingDeps.set(dependent, left);
+                  if (left === 0) ready.push(dependent);
+                }
+                if (ready.length > 1) ready.sort(comparePriority);
+              },
+              (reason) => {
+                errors.push(reason);
+              },
+            )
+            .finally(() => {
+              inFlight.delete(run);
+              schedule();
+            });
+          inFlight.add(run);
+        }
+        if (inFlight.size === 0 && (errors.length > 0 || completed === packages.length)) {
+          resolveQueue();
+        }
+      };
+      schedule();
+    });
+
+    if (errors.length) {
+      for (const error of errors.slice(1)) console.error(String(error));
+      throw errors[0];
     }
   } catch (error) {
     console.error(String(error));

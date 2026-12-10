@@ -26,6 +26,29 @@ export function assertInventory(specs: readonly Spec[], leaves: readonly string[
   }
 }
 
+const SCENARIO_CALLEE =
+  /^(test|it)(?:\.(?:each|for|skip|todo|only|concurrent|sequential|fails|skipIf|runIf))*$/;
+const ASSERTION_CALLEE = /^(?:expect|assert)(?:\.|\(|$)/;
+const INTERESTING_ROOTS = new Set(["test", "it", "expect", "assert"]);
+
+function rootCalleeName(expr: ts.Expression): string | undefined {
+  let current: ts.Expression = expr;
+  for (;;) {
+    if (ts.isIdentifier(current)) return current.text;
+    if (
+      ts.isPropertyAccessExpression(current) ||
+      ts.isCallExpression(current) ||
+      ts.isElementAccessExpression(current) ||
+      ts.isNonNullExpression(current) ||
+      ts.isExpressionWithTypeArguments(current)
+    ) {
+      current = current.expression;
+      continue;
+    }
+    return undefined;
+  }
+}
+
 /** Locations are declarations, not a fabricated expansion of runtime parameter tables.
  * The project/file plus source location identifies each default execution instance.
  * Shared helper assertions stay explicit instead of being attributed to one caller. */
@@ -33,23 +56,22 @@ export function sourceAssertions(
   source: string,
   file: string,
 ): { scenarios: { line: number; declaration: string }[]; assertions: number[] } {
-  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX);
   const scenarios: { line: number; declaration: string }[] = [];
   const assertions: number[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) {
-      const callee = node.expression.getText(ast);
-      const line = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;
-      if (
-        /^(test|it)(?:\.(?:each|for|skip|todo|only|concurrent|sequential|fails|skipIf|runIf))*$/.test(
-          callee,
-        ) &&
-        node.arguments.length
-      ) {
-        scenarios.push({ line, declaration: node.arguments[0]!.getText(ast) });
+      const rootName = rootCalleeName(node.expression);
+      if (rootName !== undefined && INTERESTING_ROOTS.has(rootName)) {
+        const callee = node.expression.getText(ast);
+        const isScenario = SCENARIO_CALLEE.test(callee) && node.arguments.length > 0;
+        const isAssertion = ASSERTION_CALLEE.test(callee);
+        if (isScenario || isAssertion) {
+          const line = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;
+          if (isScenario) scenarios.push({ line, declaration: node.arguments[0]!.getText(ast) });
+          if (isAssertion) assertions.push(line);
+        }
       }
-      if (/^(?:expect|assert)(?:\.|$)/.test(callee) || /^(?:expect|assert)\(/.test(callee))
-        assertions.push(line);
     }
     ts.forEachChild(node, visit);
   };
@@ -58,36 +80,69 @@ export function sourceAssertions(
 }
 
 export async function proofInventory(root: string) {
-  const specs = await browserInventory(root);
+  // Start Vitest's child-process discovery first so Bun test discovery and AST
+  // scanning overlap with it in the main process.
+  const specsPromise = browserInventory(root);
+  const sources = new Map<string, string>();
+  const readSource = (file: string): string => {
+    let text = sources.get(file);
+    if (text === undefined) {
+      text = readFileSync(join(root, file), "utf8");
+      sources.set(file, text);
+    }
+    return text;
+  };
+  const parsed = new Map<string, ReturnType<typeof sourceAssertions>>();
+  const assertionsFor = (file: string) => {
+    let info = parsed.get(file);
+    if (!info) {
+      info = sourceAssertions(readSource(file), file);
+      parsed.set(file, info);
+    }
+    return info;
+  };
+  const costs = readBrowserCosts(join(root, "scripts/browser-shard-costs.json"));
+  const bunRows = discoverTests(root, TEST_ROOTS).map((file) => {
+    const key = `bun::${file}`;
+    const info = assertionsFor(file);
+    return {
+      key,
+      file,
+      domain: fast.has(file) ? ("fast" as const) : ("unit" as const),
+      scenarios: info.scenarios,
+      assertions: info.assertions,
+      measuredSeconds: costs.seconds[key] ?? null,
+    };
+  });
   const leaves = [
     ...new Bun.Glob("packages/**/*.{layout,offline,endurance,visual,pointer}.tsx").scanSync({
       cwd: root,
     }),
   ].sort();
+  const specs = await specsPromise;
   assertInventory(specs, leaves);
   // A side-effect import would execute a moved scenario in two projects.
+  const checkedSpecs = new Set<string>();
   for (const spec of specs) {
-    const source = readFileSync(join(root, spec.file), "utf8");
+    if (checkedSpecs.has(spec.file)) continue;
+    checkedSpecs.add(spec.file);
+    const source = readSource(spec.file);
     if (/from\s*["'][^"']*\.endurance|import\s*["'][^"']*\.endurance/.test(source))
       throw new Error(`Imported endurance scenario: ${spec.file}`);
   }
-  const costs = readBrowserCosts(join(root, "scripts/browser-shard-costs.json"));
-  const rows = [
-    ...discoverTests(root, TEST_ROOTS).map((file) => ({
-      key: `bun::${file}`,
-      file,
-      domain: fast.has(file) ? ("fast" as const) : ("unit" as const),
-    })),
-    ...specs.map((spec) => ({
-      key: `${spec.project}::${spec.file}`,
+  const specRows = specs.map((spec) => {
+    const key = `${spec.project}::${spec.file}`;
+    const info = assertionsFor(spec.file);
+    return {
+      key,
       file: spec.file,
       domain: browserDomain(spec),
-    })),
-  ].map((row) => ({
-    ...row,
-    ...sourceAssertions(readFileSync(join(root, row.file), "utf8"), row.file),
-    measuredSeconds: costs.seconds[row.key] ?? null,
-  }));
+      scenarios: info.scenarios,
+      assertions: info.assertions,
+      measuredSeconds: costs.seconds[key] ?? null,
+    };
+  });
+  const rows = [...bunRows, ...specRows];
   if (rows.length !== new Set(rows.map((row) => row.key)).size)
     throw new Error("Duplicate proof inventory key");
   return {

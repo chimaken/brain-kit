@@ -29,7 +29,7 @@
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiStringEscape, parse, treeFiles } from "../lib/source";
 
 // `env.ts` is the per-package chokepoint; `env-core.ts` is the shared core
 // they are built on (@schlessera/brain-common), whose `readEnvVar` defaults
@@ -130,7 +130,22 @@ function isModuleScopeFreeze(node: ts.Node): boolean {
   return false;
 }
 
+const PROCESS_ENV_SHAPE =
+  /\bprocess(?:\s|\/\*[\s\S]*?\*\/)*(?:\??\.(?:\s|\/\*[\s\S]*?\*\/)*env\b|(?:\?\.)?\s*\[\s*["'`]env["'`]\s*\])/;
+const IMPORT_META_ENV = /\bimport(?:\s|\/\*[\s\S]*?\*\/)*\.(?:\s|\/\*[\s\S]*?\*\/)*meta\b/;
+const IMPORT_META_ENV_DOT = /\??\.(?:\s|\/\*[\s\S]*?\*\/)*env\b/;
+
 export function scanSource(file: string, text: string): Finding[] {
+  const mayHaveEnv =
+    (text.includes("env") &&
+      ((text.includes("process") && PROCESS_ENV_SHAPE.test(text)) ||
+        (text.includes("import") &&
+          text.includes("meta") &&
+          IMPORT_META_ENV.test(text) &&
+          IMPORT_META_ENV_DOT.test(text)))) ||
+    hasAsciiStringEscape(text) ||
+    text.includes("\\e");
+  if (!mayHaveEnv) return [];
   const source = parse(file, text);
   const findings: Finding[] = [];
   const record = (node: ts.Node, rule: 1 | 2 | 3 | 4, message: string) => {

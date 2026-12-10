@@ -59,7 +59,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
-import { listTree, parse } from "../lib/source";
+import {
+  hasAsciiUnicodeEscape,
+  hasImportDeclarationHead,
+  hasReexportHead,
+  leadingImportsEnd,
+  listTree,
+  parse,
+  parseShallow,
+} from "../lib/source";
 
 /** The packages (directory names under packages/) whose `src/` is scanned. */
 export const SCANNED_PACKAGES = [
@@ -488,8 +496,8 @@ interface ModuleInfo {
   local: Map<string, number>;
   /** Exported local names declared as values (function, class, enum, variable). */
   values: Set<string>;
-  /** Identifier texts the file references outside declaration and export names. */
-  references: Set<string>;
+  /** Identifier texts the file references outside declaration and export names, computed lazily. */
+  references?: Set<string>;
   /** Exported name -> the file and name it forwards (`export { a as b } from`). */
   forwards: Map<string, { file: string; name: string; line: number }>;
   /** `export * from` targets. */
@@ -594,7 +602,36 @@ function isReference(node: ts.Identifier): boolean {
   return true;
 }
 
-function buildGraph(root: string, files: string[], entries: Map<string, string>): Graph {
+const DYNAMIC_LOAD_NO_URL =
+  /(?:\b(?:import|require)\s*(?:\(|\/\*)|\bBun\s*\.\s*resolveSync\s*(?:\(|\/\*)|import\s*\.\s*meta\s*\.\s*resolve\s*(?:\(|\/\*))/;
+
+function mayHaveDynamicLoad(text: string): boolean {
+  return (
+    hasAsciiUnicodeEscape(text) ||
+    ((text.includes("import") || text.includes("require") || text.includes("resolveSync")) &&
+      DYNAMIC_LOAD_NO_URL.test(text)) ||
+    (text.includes("import.meta") && text.includes("URL") && /\bnew\s+URL\s*(?:\(|\/\*)/.test(text))
+  );
+}
+
+/** Collects every identifier text `file` references outside declaration and export names. */
+function collectReferences(root: string, file: string): Set<string> {
+  const source = parse(file, readFileSync(join(root, file), "utf8"));
+  const references = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node) && isReference(node)) references.add(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return references;
+}
+
+function buildGraph(
+  root: string,
+  files: string[],
+  entries: Map<string, string>,
+  scannedSet: Set<string>,
+): Graph {
   const fileSet = new Set(files);
   const resolveSpecifier = makeResolver(fileSet, entries);
   const modules = new Map<string, ModuleInfo>();
@@ -610,18 +647,37 @@ function buildGraph(root: string, files: string[], entries: Map<string, string>)
       set.add(name);
     };
     const text = readFileSync(join(root, file), "utf8");
-    const source = parse(file, text);
     const info: ModuleInfo = {
       local: new Map(),
       values: new Set(),
-      references: new Set(),
       forwards: new Map(),
       stars: [],
     };
+    modules.set(file, info);
+    const isScanned = scannedSet.has(file);
+    const hasDyn = mayHaveDynamicLoad(text);
+    const hasReexport = hasReexportHead(text);
+    let source: ts.SourceFile | undefined;
+    if (!isScanned && !hasDyn && !hasReexport) {
+      // Unscanned files with neither re-exports nor dynamic loads contribute
+      // only their top-level static `import` statements to the usage graph.
+      if (!hasImportDeclarationHead(text)) continue;
+      const end = leadingImportsEnd(text);
+      if (end >= 0 && !hasImportDeclarationHead(text.slice(end))) {
+        if (end === 0) continue;
+        source = ts.createSourceFile(
+          file,
+          text.slice(0, end),
+          ts.ScriptTarget.ESNext,
+          false,
+          ts.ScriptKind.TS,
+        );
+      }
+    }
+    source ??= parseShallow(file, text);
     // Top-level value declarations by name, so `export { a }` can be classified.
     const declaredValues = new Set<string>();
     const exportedList: string[] = [];
-    modules.set(file, info);
     const lineOf = (node: ts.Node) =>
       source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
     const target = (specifier: ts.Expression | undefined) =>
@@ -735,6 +791,8 @@ function buildGraph(root: string, files: string[], entries: Map<string, string>)
     }
     for (const name of exportedList) if (declaredValues.has(name)) info.values.add(name);
 
+    if (!hasDyn) continue;
+
     // Uses that are not top-level statements: `import("…")`, `require("…")`
     // and `import("…").Name` types, and a module loaded by path —
     // `new URL("./x", import.meta.url)`, `Bun.resolveSync("./x", …)` or
@@ -751,7 +809,6 @@ function buildGraph(root: string, files: string[], entries: Map<string, string>)
       if (text) use(resolveSpecifier(file, text), ALL);
     };
     const visit = (node: ts.Node) => {
-      if (ts.isIdentifier(node) && isReference(node)) info.references.add(node.text);
       if (
         ts.isCallExpression(node) &&
         node.arguments.length > 0 &&
@@ -868,8 +925,18 @@ export function check(root: string, options: CheckOptions = {}): Report {
   const listed = options.files ?? listTree(root);
   const files = listed.filter((file) => SOURCE.test(file) && !file.endsWith(".d.ts"));
   const entries = packageEntries(root, listed);
-  const graph = buildGraph(root, files, entries);
   const entryFiles = new Set(entries.values());
+  const scannedPrefixes = packages.map((pkg) => `packages/${pkg}/src/`);
+  const scannedSet = new Set(
+    files.filter(
+      (file) =>
+        (scannedPrefixes.some((prefix) => file.startsWith(prefix)) &&
+          !TEST_FILE.test(file) &&
+          !entryFiles.has(file)) ||
+        (reportedRoots.some((prefix) => file.startsWith(prefix)) && !isTestFile(file)),
+    ),
+  );
+  const graph = buildGraph(root, files, entries, scannedSet);
   const used = propagate(graph, entryFiles);
   const usedOutsideTests = propagate(graph, entryFiles, (file) => !isTestFile(file));
   const allowed = new Map(
@@ -901,11 +968,12 @@ export function check(root: string, options: CheckOptions = {}): Report {
         if (
           declared !== "declaration" ||
           !info.values.has(name) ||
-          info.references.has(name) ||
           reachedOutsideTests.has(ALL) ||
           reachedOutsideTests.has(name)
         )
           continue;
+        info.references ??= collectReferences(root, file);
+        if (info.references.has(name)) continue;
         kind = "test-only";
       }
       const entry = excuse(kind, file, name);

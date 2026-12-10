@@ -7,9 +7,9 @@
  * the whole brain tree are observed by the probe's outer stage, outside both
  * the worker and the server process.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test as bunTest } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
-import { release, tmpdir } from "node:os";
+import { availableParallelism, release, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -20,57 +20,79 @@ const TARGET =
 const MEMBERS = ["crew.ipynb", "crew.md"];
 const TIMEOUT = 180_000;
 const passed: string[] = [];
+const MAX_CONCURRENT_PROBES = Math.min(6, Math.max(2, availableParallelism()));
+let activeProbes = 0;
+const probeWaiters: Array<() => void> = [];
+
+async function withProbeSlot<T>(body: () => Promise<T>): Promise<T> {
+  if (activeProbes >= MAX_CONCURRENT_PROBES) {
+    await new Promise<void>((resolve) => probeWaiters.push(resolve));
+  }
+  activeProbes++;
+  try {
+    return await body();
+  } finally {
+    activeProbes--;
+    probeWaiters.shift()?.();
+  }
+}
+
+function test(name: string, fn: () => Promise<unknown> | void, timeout?: number) {
+  return bunTest.concurrent(name, fn, timeout);
+}
 
 async function probe(adapter: string, scenario: string): Promise<any> {
-  const root = mkdtempSync(join(tmpdir(), "policy-boundary-"));
-  try {
-    // A private /tmp keeps host-wide /tmp state, such as the per-UID maintenance
-    // budget ledger other test processes on this host hold, out of the probe (#3019).
-    const child = Bun.spawn(
-      [
-        "bwrap",
-        "--unshare-net",
-        "--bind",
-        "/",
-        "/",
-        "--proc",
-        "/proc",
-        "--dev",
-        "/dev",
-        "--tmpfs",
-        "/tmp",
-        "--bind",
-        root,
-        root,
-        process.execPath,
-        "--preload",
-        join(ROOT, "scripts/test-network-child-preload.ts"),
-        join(import.meta.dir, "fixtures/policy-boundary-probe.ts"),
-        "outer",
-        adapter,
-        scenario,
-        root,
-      ],
-      {
-        cwd: ROOT,
-        env: { PATH: process.env.PATH!, LANG: "C.UTF-8" },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    const [out, err, exit] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    expect(exit, err || out).toBe(0);
-    const r = JSON.parse(out.trim().split("\n").at(-1)!);
-    expect(r.exit as number, String(r.stderr)).toBe(0);
-    expect(r.receipt, String(r.stderr)).not.toBeNull();
-    return r;
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  return withProbeSlot(async () => {
+    const root = mkdtempSync(join(tmpdir(), "policy-boundary-"));
+    try {
+      // A private /tmp keeps host-wide /tmp state, such as the per-UID maintenance
+      // budget ledger other test processes on this host hold, out of the probe (#3019).
+      const child = Bun.spawn(
+        [
+          "bwrap",
+          "--unshare-net",
+          "--bind",
+          "/",
+          "/",
+          "--proc",
+          "/proc",
+          "--dev",
+          "/dev",
+          "--tmpfs",
+          "/tmp",
+          "--bind",
+          root,
+          root,
+          process.execPath,
+          "--preload",
+          join(ROOT, "scripts/test-network-child-preload.ts"),
+          join(import.meta.dir, "fixtures/policy-boundary-probe.ts"),
+          "outer",
+          adapter,
+          scenario,
+          root,
+        ],
+        {
+          cwd: ROOT,
+          env: { PATH: process.env.PATH!, LANG: "C.UTF-8" },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [out, err, exit] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect(exit, err || out).toBe(0);
+      const r = JSON.parse(out.trim().split("\n").at(-1)!);
+      expect(r.exit as number, String(r.stderr)).toBe(0);
+      expect(r.receipt, String(r.stderr)).not.toBeNull();
+      return r;
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 }
 
 /** Read from outside the boundary; nonempty before the turn by construction. */
@@ -526,7 +548,7 @@ afterAll(() => {
         bubblewrap: Bun.spawnSync(["bwrap", "--version"]).stdout.toString().trim(),
         brainFilesystem: statfsSync(tmpdir()).type.toString(16),
         versions,
-        passed,
+        passed: [...passed].sort(),
       },
       null,
       2,

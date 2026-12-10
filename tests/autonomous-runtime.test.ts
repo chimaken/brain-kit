@@ -1,10 +1,28 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-async function probe(backend: string, scenario: string): Promise<any> {
+const PREFETCH_WINDOW = Math.min(3, Math.max(2, Math.floor(availableParallelism() / 2)));
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+const PROBE_ORDER: readonly string[] = ["claude", "pi"].flatMap((backend) =>
+  [
+    "success",
+    "unreserved",
+    "permission",
+    "bridge-permission",
+    "revoked",
+    "question",
+    "unsupported",
+    "preaborted",
+    "ordinary",
+  ].map((scenario) => `${backend}:${scenario}`),
+);
+const prefetchedProbes = new Map<string, Promise<Settled<any>>>();
+
+async function runProbe(backend: string, scenario: string): Promise<any> {
   const root = mkdtempSync(join(tmpdir(), "brain-autonomous-runtime-"));
   try {
     // Native Claude transport is outside the Bun preload's scope. Run the
@@ -54,6 +72,35 @@ async function probe(backend: string, scenario: string): Promise<any> {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+function startProbe(key: string): Promise<Settled<any>> {
+  let pending = prefetchedProbes.get(key);
+  if (!pending) {
+    const [backend, scenario] = key.split(":") as [string, string];
+    pending = runProbe(backend, scenario).then(
+      (value): Settled<any> => ({ ok: true, value }),
+      (error): Settled<any> => ({ ok: false, error }),
+    );
+    prefetchedProbes.set(key, pending);
+  }
+  return pending;
+}
+
+async function probe(backend: string, scenario: string): Promise<any> {
+  const key = `${backend}:${scenario}`;
+  const index = PROBE_ORDER.indexOf(key);
+  const windowKeys = index >= 0 ? PROBE_ORDER.slice(index, index + PREFETCH_WINDOW) : [key];
+  for (const nextKey of windowKeys) startProbe(nextKey);
+  const settled = await prefetchedProbes.get(key)!;
+  prefetchedProbes.delete(key);
+  if (!settled.ok) throw settled.error;
+  return settled.value;
+}
+
+afterAll(async () => {
+  await Promise.allSettled(prefetchedProbes.values());
+  prefetchedProbes.clear();
+});
 
 for (const backend of ["claude", "pi"])
   describe(`${backend} real autonomous runtime`, () => {

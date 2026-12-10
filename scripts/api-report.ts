@@ -208,6 +208,7 @@ function ownDeclarations(
 }
 
 const unionPrinter = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
+const SOURCELESS_FILE = ts.createSourceFile("inferred.ts", "", ts.ScriptTarget.Latest);
 
 /**
  * The checker prints an inferred union's members in the order it created
@@ -219,17 +220,15 @@ const unionPrinter = ts.createPrinter({ removeComments: true, newLine: ts.NewLin
  */
 function canonicalUnions<T extends ts.Node | undefined>(node: T): T {
   if (!node) return node;
-  const sourceless = ts.createSourceFile("inferred.ts", "", ts.ScriptTarget.Latest);
-  const text = (n: ts.Node) => unionPrinter.printNode(ts.EmitHint.Unspecified, n, sourceless);
+  const text = (n: ts.Node) => unionPrinter.printNode(ts.EmitHint.Unspecified, n, SOURCELESS_FILE);
   const canonical = (context: ts.TransformationContext) => {
     const visit = (n: ts.Node): ts.Node => {
       const updated = ts.visitEachChild(n, visit, context);
       const byText = <N extends ts.Node>(list: readonly N[]) =>
-        [...list].sort((a, b) => {
-          const x = text(a),
-            y = text(b);
-          return x < y ? -1 : x > y ? 1 : 0;
-        });
+        list
+          .map((item) => ({ item, key: text(item) }))
+          .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+          .map((entry) => entry.item);
       if (ts.isUnionTypeNode(updated)) {
         return ts.factory.updateUnionTypeNode(
           updated,
@@ -541,9 +540,9 @@ const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind
 
 /** The declaration as a signature: its public surface, comments dropped and
  * formatting normalized. */
-function printSignature(checker: ts.TypeChecker, decl: Declaration): string {
+function printSignature(checker: ts.TypeChecker, decl: Declaration, surfaceNode?: ts.Node): string {
   const source = decl.getSourceFile();
-  const { node } = publicSurface(checker, decl);
+  const node = surfaceNode ?? publicSurface(checker, decl).node;
   const printed = printer.printNode(ts.EmitHint.Unspecified, node, source);
   return ts.isVariableDeclaration(decl)
     ? `const ${decl.name.getText(source)}: ${printed};`
@@ -592,9 +591,11 @@ function signatureLines(
   for (const { file, names } of seeds) {
     const source = program.getSourceFile(file);
     if (!source) throw new Error(`program did not load ${file}`);
-    const exports = checker.getExportsOfModule(checker.getSymbolAtLocation(source)!);
+    const exportsByName = new Map(
+      checker.getExportsOfModule(checker.getSymbolAtLocation(source)!).map((s) => [s.getName(), s]),
+    );
     for (const name of names) {
-      const symbol = exports.find((s) => s.getName() === name);
+      const symbol = exportsByName.get(name);
       if (!symbol) throw new Error(`${relative(ROOT, file)} does not export ${name}`);
       const decls = ownDeclarations(checker, symbol, within);
       const external = decls.length === 0 ? externalPackageOf(checker, symbol) : undefined;
@@ -633,9 +634,11 @@ function signatureLines(
     }
   }
   const problems: string[] = [];
+  const surfaces = new Map<Declaration, ts.Node>();
   for (let i = 0; i < queue.length; i++) {
     const decl = queue[i];
     const { node, walk, inferred } = publicSurface(checker, decl);
+    surfaces.set(decl, node);
     // An inferred type prints in full, which would hide a retype of a
     // declaration of this repo that it names: printed by name, its own shape
     // is not in the line. Follow those declarations so their own blocks are
@@ -655,23 +658,54 @@ function signatureLines(
     );
   }
 
+  const blockKeys = new Set<string>();
   const blocks = [...seen].map((decl) => {
     const file = relative(ROOT, decl.getSourceFile().fileName);
+    const key = `${decl.name!.getText()} ${file}`;
+    blockKeys.add(key);
     return {
-      key: `${decl.name!.getText()} ${file}`,
+      key,
       lines: [
         `  ${decl.name!.getText()} (${file})`,
-        ...printSignature(checker, decl)
+        ...printSignature(checker, decl, surfaces.get(decl))
           .split("\n")
           .map((l) => `    ${l}`),
       ],
     };
   });
   for (const [key, lines] of references) {
-    if (!blocks.some((b) => b.key === key)) blocks.push({ key, lines });
+    if (!blockKeys.has(key)) blocks.push({ key, lines });
   }
   blocks.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return blocks.flatMap((b) => b.lines);
+}
+
+/**
+ * CompilerHost that caches immutable parsed SourceFiles under `node_modules/`
+ * (such as TypeScript lib declarations and `@types/*`) across repeated fixture
+ * programs while always parsing workspace and temporary fixture files fresh.
+ */
+export function createCachedLibCompilerHost(): {
+  host: ts.CompilerHost;
+  clear: () => void;
+} {
+  const options = compilerOptions();
+  const base = ts.createCompilerHost(options);
+  const libCache = new Map<string, ts.SourceFile | undefined>();
+  const getSourceFile = base.getSourceFile.bind(base);
+  const host: ts.CompilerHost = {
+    ...base,
+    getSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile) {
+      if (!shouldCreateNewSourceFile && fileName.includes("/node_modules/")) {
+        if (libCache.has(fileName)) return libCache.get(fileName);
+        const sf = getSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
+        libCache.set(fileName, sf);
+        return sf;
+      }
+      return getSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
+    },
+  };
+  return { host, clear: () => libCache.clear() };
 }
 
 /** The signature section for seeds in arbitrary source files, counting only
@@ -680,10 +714,12 @@ function signatureLines(
 export function seamSignatures(
   seeds: { file: string; names: string[] }[],
   within: string,
+  host?: ts.CompilerHost,
 ): string[] {
   const program = ts.createProgram(
     seeds.map((s) => s.file),
     compilerOptions(),
+    host,
   );
   return signatureLines(program.getTypeChecker(), program, seeds, within);
 }

@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  createFingerprintMemo,
   FINGERPRINT_FILE,
   inputFingerprint,
   isFresh,
@@ -257,4 +258,20 @@ test.each([
     typeof change === "string" ? change : change(require("node:fs").readFileSync(path, "utf8")),
   );
   expect(isFresh(root, "ithaca", inputFingerprint(root, "ithaca", root))).toBe(false);
+});
+
+test("per-run fingerprint memo matches unmemoized hashes and invalidates rebuilt references", () => {
+  const { root } = workspace();
+  const memo = createFingerprintMemo();
+  for (const dir of ["oar", "raft", "ithaca", "ui-kit"]) {
+    expect(inputFingerprint(root, dir, root, memo), `MEMO_MATCHES_${dir}`).toBe(
+      inputFingerprint(root, dir, root),
+    );
+  }
+  const before = inputFingerprint(root, "ithaca", root, memo);
+  write(root, "packages/raft/dist/index.d.ts", "export declare const name: number;\n");
+  memo.invalidate("raft");
+  const after = inputFingerprint(root, "ithaca", root, memo);
+  expect(after, "INVALIDATED_REFERENCE_HASHES_FRESH").toBe(inputFingerprint(root, "ithaca", root));
+  expect(after, "INVALIDATED_REFERENCE_CHANGES_HASH").not.toBe(before);
 });

@@ -34,7 +34,7 @@
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { leadingImportsEnd, parseShallow, treeFiles } from "../lib/source";
 
 const SCOPE = "packages/ui-server/src/**/*.{ts,tsx}";
 const OWNER = "packages/ui-server/src/db/";
@@ -54,7 +54,18 @@ const isModule = (node: ts.Node | undefined): boolean =>
 /** What in one file makes `bun:sqlite`'s Database available as a value. */
 function sites(file: string, text: string): Finding[] {
   if (!text.includes(MODULE)) return [];
-  const source = parse(file, text);
+  let source: ts.SourceFile | undefined;
+  const end = leadingImportsEnd(text);
+  if (end > 0 && !text.includes(MODULE, end)) {
+    source = ts.createSourceFile(
+      file,
+      text.slice(0, end),
+      ts.ScriptTarget.ESNext,
+      false,
+      ts.ScriptKind.TS,
+    );
+  }
+  source ??= parseShallow(file, text);
   const found: Finding[] = [];
   const report = (node: ts.Node, what: string) => {
     const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));

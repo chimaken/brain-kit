@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync, readlinkSync } from "node:fs";
 
-test.each(["strict", "governed"] as const)(
+test.concurrent.each(["strict", "governed"] as const)(
   "ordinary %s spawn preserves native history, current host OAuth, shared egress and cancellation without projecting credentials",
   async (profile) => {
     const sdkRequire = createRequire(

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   cpSync,
   mkdirSync,
@@ -14,10 +14,6 @@ import { fileURLToPath } from "node:url";
 import { createPiBackend } from "../src/backend";
 import { backendModule } from "../src/module";
 
-const scratch: string[] = [];
-afterEach(() => {
-  for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
 const backendRoot = resolve(import.meta.dir, "..");
 const workspace = resolve(backendRoot, "../..");
 const names = [
@@ -27,7 +23,6 @@ const names = [
 ];
 function fixture(name: string, version: string, nested = false) {
   const dir = mkdtempSync(join(tmpdir(), "loaded-pi-"));
-  scratch.push(dir);
   symlinkSync(join(workspace, "node_modules"), join(dir, "node_modules"));
   const own = join(dir, "backend");
   mkdirSync(own);
@@ -76,21 +71,31 @@ catch(error){console.log(JSON.stringify({ok:false,error:String(error)}));}`,
 }
 for (const name of names)
   for (const boundary of ["factory", "resolve", "probe"] as const) {
-    test(`${boundary} checks actual ${name} against its exact owning declaration`, async () => {
-      const result = await run(fixture(name, "1.8.1"), boundary);
-      expect(result.ok).toBe(false);
-      expect(result.error).toContain(name);
-      expect(result.error).toContain('range "1.8.0"');
-      expect(result.error).toContain('detected "1.8.1"');
-      expect(result.error).toContain("Install");
+    test.concurrent(`${boundary} checks actual ${name} against its exact owning declaration`, async () => {
+      const f = fixture(name, "1.8.1");
+      try {
+        const result = await run(f, boundary);
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain(name);
+        expect(result.error).toContain('range "1.8.0"');
+        expect(result.error).toContain('detected "1.8.1"');
+        expect(result.error).toContain("Install");
+      } finally {
+        rmSync(f.dir, { recursive: true, force: true });
+      }
     });
   }
 for (const name of names.slice(1))
-  test(`nested ${name} used by coding-agent cannot borrow a compatible hoisted identity`, async () => {
-    const result = await run(fixture(name, "1.8.1", true), "factory");
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain(name);
-    expect(result.error).toContain('detected "1.8.1"');
+  test.concurrent(`nested ${name} used by coding-agent cannot borrow a compatible hoisted identity`, async () => {
+    const f = fixture(name, "1.8.1", true);
+    try {
+      const result = await run(f, "factory");
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain(name);
+      expect(result.error).toContain('detected "1.8.1"');
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
   });
 test("Pi reports primary SDK only, with a satisfied optional minimum", async () => {
   const report = await backendModule.probeRuntime!({
@@ -103,8 +108,11 @@ test("Pi reports primary SDK only, with a satisfied optional minimum", async () 
   });
   expect(report).toEqual({ sdk: { name: names[0], version: "1.8.0" } });
   const brainPath = mkdtempSync(join(tmpdir(), "pi-version-brain-"));
-  scratch.push(brainPath);
-  expect(createPiBackend({ brainPath, versionRequirements: { sdk: "1.7.0" } }).id).toBe("pi");
+  try {
+    expect(createPiBackend({ brainPath, versionRequirements: { sdk: "1.7.0" } }).id).toBe("pi");
+  } finally {
+    rmSync(brainPath, { recursive: true, force: true });
+  }
 });
 test("Pi direct factory rejects a conflicting primary floor and an unsupported runtime identity", () => {
   expect(() =>

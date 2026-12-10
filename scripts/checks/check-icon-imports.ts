@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiStringEscape, parse, treeFiles } from "../lib/source";
 
 const SRC = "packages/ui-react/src";
 export const ICONS = `${SRC}/components/icons.ts`;
@@ -65,12 +65,23 @@ function namesIcons(file: string, specifier: string): boolean {
   return target === ICONS.replace(/\.ts$/, "");
 }
 
+const MAY_HAVE_ICON_SPECIFIER_ESCAPE = /\\(?:[lcideaos-])/;
+
 /** Findings for the files under packages/ui-react/src; keys are repo-relative paths. */
 export function checkIconImports(sources: Sources): string[] {
   const findings: string[] = [];
   const exported = new Map<string, number>();
   const imported = new Set<string>();
   for (const [file, source] of Object.entries(sources)) {
+    if (
+      file !== ICONS &&
+      !source.includes(MODULE) &&
+      !source.includes("icons") &&
+      !hasAsciiStringEscape(source) &&
+      !(source.includes("\\") && MAY_HAVE_ICON_SPECIFIER_ESCAPE.test(source))
+    ) {
+      continue;
+    }
     const tree = parse(file, source);
     if (file === ICONS) {
       for (const statement of tree.statements) {

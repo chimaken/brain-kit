@@ -43,7 +43,7 @@
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import { hasAsciiStringEscape, parse, parseShallow, treeFiles } from "../lib/source";
 
 type Role = "helper" | "serializer" | "cache-probe" | "engine-probe";
 
@@ -163,9 +163,24 @@ function loadedModule(node: ts.Node): string | undefined {
   return undefined;
 }
 
+const MAY_HAVE_GRAY_MATTER_ESCAPE = /\\(?:[gayme])/;
+
 export function scanSource(file: string, text: string): Finding[] {
-  const source = parse(file, text);
+  const checkFences =
+    FENCE_SCOPE.test(file) && !FENCE_ALLOWED.some((entry) => entry.pattern.test(file));
+  const hasStringEscape = hasAsciiStringEscape(text);
+  const mayHaveGrayMatter =
+    text.includes("gray-matter") ||
+    hasStringEscape ||
+    (text.includes("\\") &&
+      ((MAY_HAVE_GRAY_MATTER_ESCAPE.test(text) &&
+        (text.includes("gray") || text.includes("matter"))) ||
+        (text.includes("\\-") && text.includes("gray") && text.includes("matter"))));
+  const mayHaveFence =
+    checkFences && (text.includes("---") || hasStringEscape || text.includes("\\-"));
+  if (!mayHaveGrayMatter && !mayHaveFence) return [];
   const allowed = ALLOWED.find((entry) => entry.pattern.test(file));
+  const source = allowed && mayHaveGrayMatter ? parse(file, text) : parseShallow(file, text);
   const findings: Finding[] = [];
   const record = (node: ts.Node, rule: 1 | 2 | 3, message: string) => {
     const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -210,9 +225,8 @@ export function scanSource(file: string, text: string): Finding[] {
     }
     ts.forEachChild(node, visitLoads);
   };
-  visitLoads(source);
-  if (FENCE_SCOPE.test(file) && !FENCE_ALLOWED.some((entry) => entry.pattern.test(file)))
-    scanFences(source, record);
+  if (mayHaveGrayMatter) visitLoads(source);
+  if (mayHaveFence) scanFences(source, record);
   if (!allowed || ["cache-probe", "engine-probe"].includes(allowed.role) || bindings.size === 0)
     return findings;
 

@@ -63,6 +63,106 @@ export async function withSourceCache<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+const ASCII_UNICODE_ESCAPE =
+  /\\u(?:00(?:24|3[0-9]|4[1-9a-fA-F]|5[0-9aAfF]|6[1-9a-fA-F]|7[0-9aA])|\{(?:24|3[0-9]|4[1-9a-fA-F]|5[0-9aAfF]|6[1-9a-fA-F]|7[0-9aA])\})/;
+
+const ASCII_STRING_ESCAPE =
+  /\\(?:u(?:00(?:2[4dDfF]|3[0-9aA]|4[1-9a-fA-F]|5[0-9aAfF]|6[1-9a-fA-F]|7[0-9aA])|\{(?:2[4dDfF]|3[0-9aA]|4[1-9a-fA-F]|5[0-9aAfF]|6[1-9a-fA-F]|7[0-9aA])\})|x(?:2[4dDfF]|3[0-9aA]|4[1-9a-fA-F]|5[0-9aAfF]|6[1-9a-fA-F]|7[0-9aA])|\r?\n)/;
+
+const REEXPORT_HEAD =
+  /\bexport(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)+(?:type(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)+)?(?:\*|\{)/;
+
+const IMPORT_DECLARATION_HEAD = /\bimport(?:\s|\/\*|\/\/|["'{*])/;
+
+/**
+ * Whether `text` contains an ASCII identifier character (`$`, `0-9`, `A-Z`, `_`, `a-z`)
+ * written as a JavaScript Unicode escape (`\u00XX` or `\u{XX}`). Excludes control-byte
+ * escapes such as `\u0000` and `\u001b`.
+ */
+export function hasAsciiUnicodeEscape(text: string): boolean {
+  return text.includes("\\u") && ASCII_UNICODE_ESCAPE.test(text);
+}
+
+/**
+ * Whether `text` contains a JavaScript string escape that can spell a printable
+ * ASCII token character (`-`, `.`, `/`, `:`, `$`, `0-9`, `A-Z`, `_`, `a-z`)
+ * without its literal bytes (`\u00XX`, `\u{XX}`, `\xXX`, or a line continuation).
+ */
+export function hasAsciiStringEscape(text: string): boolean {
+  return text.includes("\\") && ASCII_STRING_ESCAPE.test(text);
+}
+
+/** Whether `text` may hold a re-export declaration (`export { ... }`, `export *`). */
+export function hasReexportHead(text: string): boolean {
+  return text.includes("export") && REEXPORT_HEAD.test(text);
+}
+
+/** Whether `text` may hold a top-level static `import` declaration. */
+export function hasImportDeclarationHead(text: string): boolean {
+  return text.includes("import") && IMPORT_DECLARATION_HEAD.test(text);
+}
+
+/**
+ * Returns the byte offset immediately after the file's leading block of
+ * top-level static `import` declarations (skipping leading directive strings
+ * such as `"use strict"`), or `-1` if an `import` construct requires a full
+ * parse (`import()`, `import.meta`, `import x = ...`, or incomplete syntax).
+ *
+ * When the returned offset `end >= 0` and `IMPORT_DECLARATION_HEAD` does not
+ * match `text.slice(end)`, slicing `text.slice(0, end)` contains every static
+ * `ImportDeclaration` in the file.
+ */
+export function leadingImportsEnd(text: string): number {
+  const scanner = ts.createScanner(ts.ScriptTarget.ESNext, true, ts.LanguageVariant.Standard, text);
+  let pos = 0;
+  let tok = scanner.scan();
+  while (tok === ts.SyntaxKind.StringLiteral) {
+    tok = scanner.scan();
+    if (tok === ts.SyntaxKind.SemicolonToken) tok = scanner.scan();
+    pos = scanner.getTokenPos();
+  }
+  while (tok === ts.SyntaxKind.ImportKeyword) {
+    let sawSpec = false;
+    let braceDepth = 0;
+    tok = scanner.scan();
+    if (tok === ts.SyntaxKind.DotToken || tok === ts.SyntaxKind.OpenParenToken) return -1;
+    while (tok !== ts.SyntaxKind.EndOfFileToken) {
+      if (tok === ts.SyntaxKind.EqualsToken && braceDepth === 0) return -1;
+      if (tok === ts.SyntaxKind.OpenBraceToken) braceDepth++;
+      else if (tok === ts.SyntaxKind.CloseBraceToken) braceDepth = Math.max(0, braceDepth - 1);
+      else if (tok === ts.SyntaxKind.StringLiteral && braceDepth === 0) {
+        sawSpec = true;
+        pos = scanner.getTextPos();
+        tok = scanner.scan();
+        if (
+          tok === ts.SyntaxKind.WithKeyword ||
+          (tok === ts.SyntaxKind.Identifier && scanner.getTokenValue() === "assert")
+        ) {
+          tok = scanner.scan();
+          if (tok !== ts.SyntaxKind.OpenBraceToken) return -1;
+          let depth = 1;
+          tok = scanner.scan();
+          while (depth > 0 && tok !== ts.SyntaxKind.EndOfFileToken) {
+            if (tok === ts.SyntaxKind.OpenBraceToken) depth++;
+            else if (tok === ts.SyntaxKind.CloseBraceToken) depth--;
+            if (depth === 0) pos = scanner.getTextPos();
+            tok = scanner.scan();
+          }
+          if (depth !== 0) return -1;
+        }
+        if (tok === ts.SyntaxKind.SemicolonToken) {
+          pos = scanner.getTextPos();
+          tok = scanner.scan();
+        }
+        break;
+      }
+      tok = scanner.scan();
+    }
+    if (!sawSpec) return -1;
+  }
+  return pos;
+}
+
 /** A source file with parent pointers, its kind chosen by extension unless the caller passes one. */
 export function parse(
   file: string,
@@ -83,6 +183,22 @@ export function parse(
     cache.kept = kept;
   }
   return source;
+}
+
+/**
+ * A source file for callers that do not read `node.parent`. Reuses a cached
+ * parent-bearing parse when one already exists for the identical text; on a
+ * miss, skips wiring parent pointers (roughly half the parse cost) and leaves
+ * the shared cache budget for parent-reading gates.
+ */
+export function parseShallow(
+  file: string,
+  text: string,
+  kind: ts.ScriptKind = scriptKind(file),
+): ts.SourceFile {
+  const hit = cache?.sources.get(`${kind}\u0000${file}`);
+  if (hit?.text === text) return hit.source;
+  return ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, false, kind);
 }
 
 /**

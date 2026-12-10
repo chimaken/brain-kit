@@ -51,8 +51,7 @@ function walk(node: Nodes, visit: (node: Nodes) => boolean | void): void {
  * Code spans, fenced and indented code, and HTML are never links, so nothing
  * inside them is returned.
  */
-export function markdownLinks(body: string): string[] {
-  const tree = parse(body);
+function linksFromTree(tree: Root): string[] {
   const definitions = new Map<string, string>();
   walk(tree, (node) => {
     if (node.type === "definition" && !definitions.has(node.identifier)) {
@@ -73,6 +72,10 @@ export function markdownLinks(body: string): string[] {
   });
   for (const [identifier, url] of definitions) if (!used.has(identifier)) urls.push(url);
   return urls;
+}
+
+export function markdownLinks(body: string): string[] {
+  return linksFromTree(parse(body));
 }
 
 /**
@@ -118,10 +121,10 @@ function explicitAnchors(node: Html): string[] {
  * it. Code and HTML comments render neither headings nor anchors, so they add
  * nothing.
  */
-export function markdownAnchors(body: string): Set<string> {
+function anchorsFromTree(tree: Root): Set<string> {
   const anchors = new Set<string>();
   const slugger = new GithubSlugger();
-  walk(parse(body), (node) => {
+  walk(tree, (node) => {
     // An unused footnote does not render, and a used one renders at the end
     // of the page, where its headings would number out of source order. Its
     // headings and anchors are not collected at all; links inside it are
@@ -134,4 +137,14 @@ export function markdownAnchors(body: string): Set<string> {
     }
   });
   return anchors;
+}
+
+export function markdownAnchors(body: string): Set<string> {
+  return anchorsFromTree(parse(body));
+}
+
+/** Parses one markdown body once and returns both its links and its anchors. */
+export function markdownLinksAndAnchors(body: string): { links: string[]; anchors: Set<string> } {
+  const tree = parse(body);
+  return { links: linksFromTree(tree), anchors: anchorsFromTree(tree) };
 }

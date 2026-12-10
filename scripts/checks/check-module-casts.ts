@@ -28,7 +28,12 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import ts from "typescript";
-import { parse, treeFiles } from "../lib/source";
+import {
+  hasAsciiStringEscape,
+  hasAsciiUnicodeEscape,
+  parseShallow,
+  treeFiles,
+} from "../lib/source";
 
 interface Finding {
   file: string;
@@ -69,8 +74,18 @@ function isContextConfigValue(expr: ts.Expression): boolean {
   return false;
 }
 
+const MAY_HAVE_CONFIG_ESCAPE = /\\(?:[coig])/;
+
 export function scanText(file: string, text: string): Finding[] {
-  const source = parse(file, text);
+  if (
+    (!text.includes("config") &&
+      !hasAsciiStringEscape(text) &&
+      !(text.includes("\\") && MAY_HAVE_CONFIG_ESCAPE.test(text))) ||
+    (!text.includes("ctx") && !text.includes("context") && !hasAsciiUnicodeEscape(text))
+  ) {
+    return [];
+  }
+  const source = parseShallow(file, text);
   const findings: Finding[] = [];
 
   const record = (node: ts.Node) => {

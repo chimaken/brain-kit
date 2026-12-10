@@ -381,3 +381,81 @@ for (const point of ["startup", "after-spawn"] as const) {
   test(`receipt storage failure at ${point} preserves a successful actual compiler build`, () =>
     successfulBuild(point));
 }
+
+test("dynamic DAG queue starts a ready dependent without waiting for an unrelated slow peer", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-dynamic-dag-"));
+  try {
+    mkdirSync(join(root, "scripts"));
+    copyScriptClosure(root, ["scripts/build.ts"], BUILD_INPUTS);
+    mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
+    const wrapper = join(root, "node_modules/.bin/tsc");
+    // `slow-root` waits until `fast-child` (which depends only on `fast-root`) has started.
+    // A level-barrier scheduler cannot start `fast-child` until `slow-root` finishes, so it
+    // would deadlock until the parent exits; the dynamic DAG queue starts `fast-child` as
+    // soon as `fast-root` finishes and overlaps it with `slow-root`.
+    writeFileSync(
+      wrapper,
+      `#!${process.execPath}
+import { existsSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+const args=process.argv.slice(2), name=basename(dirname(args[args.indexOf("-p")+1]));
+const marker=(pkg,state)=>join(${JSON.stringify(root)},pkg+"-"+state);
+writeFileSync(marker(name,"started"),"");
+if(name==="slow-root"){
+  while(!existsSync(marker("fast-child","started"))){
+    if(!existsSync("/proc/${process.pid}")){console.error("DEPENDENT_STALLED_ON_LEVEL_BARRIER");process.exit(3);}
+    await Bun.sleep(5);
+  }
+}
+const compiler=Bun.spawn([process.execPath,${JSON.stringify(join(repo, "node_modules/typescript/bin/tsc"))},...args],{stdout:"inherit",stderr:"inherit"});
+process.exitCode=await compiler.exited;
+writeFileSync(marker(name,"done"),String(process.exitCode));
+`,
+    );
+    chmodSync(wrapper, 0o755);
+    for (const [name, deps] of [
+      ["fast-root", {}],
+      ["slow-root", {}],
+      ["fast-child", { "@fixture/fast-root": "workspace:*" }],
+    ] as const) {
+      const directory = join(root, "packages", name);
+      mkdirSync(join(directory, "src"), { recursive: true });
+      writeFileSync(
+        join(directory, "package.json"),
+        JSON.stringify({ name: `@fixture/${name}`, version: "1.0.0", dependencies: deps }),
+      );
+      writeFileSync(
+        join(directory, "tsconfig.build.json"),
+        JSON.stringify({
+          compilerOptions: {
+            rootDir: "src",
+            outDir: "dist",
+            target: "ESNext",
+            module: "ESNext",
+            types: [],
+            declaration: true,
+            skipLibCheck: true,
+          },
+          include: ["src"],
+        }),
+      );
+      writeFileSync(join(directory, "src/index.ts"), "export const value = 1;\n");
+    }
+    const child = Bun.spawn([process.execPath, "scripts/build.ts", "--jobs=2"], {
+      cwd: root,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, out, err] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(code, `DYNAMIC_DAG_OVERLAPPED_DEPENDENT\n${out}\n${err}`).toBe(0);
+    expect(existsSync(join(root, "fast-child-done"))).toBe(true);
+    expect(existsSync(join(root, "slow-root-done"))).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

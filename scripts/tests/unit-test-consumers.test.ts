@@ -25,6 +25,12 @@ import { observePlanning } from "../../tests/helpers/planning-observer";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
+/** Immutable repository import graph shared across read-only ROOT assertions in this file. */
+let cachedRootGraph: ReturnType<typeof discoverUnitImports> | undefined;
+function rootUnitGraph() {
+  return (cachedRootGraph ??= discoverUnitImports(ROOT));
+}
+
 test.each([
   [
     "packages/ui-server/src/brain/application.ts",
@@ -551,7 +557,11 @@ test("the census avoids impossible native resolutions while retaining directory,
 });
 
 test("the whole cross-workspace source class retains every independently discovered unit owner", async () => {
-  const browser = await browserInventory(ROOT);
+  // Overlap Vitest browser-inventory discovery in its child process with the
+  // in-process repository graph discovery, both read-only on ROOT.
+  const browserPromise = browserInventory(ROOT);
+  const graph = rootUnitGraph();
+  const browser = await browserPromise;
   const records = auditUnitConsumers(
     ROOT,
     browser.map((spec) => spec.file),
@@ -583,8 +593,7 @@ test("the whole cross-workspace source class retains every independently discove
     "ui-server -> ui-react",
   ])
     expect(pairs, `CURRENT_SOURCE_PAIR: ${pair}`).toContain(pair);
-  const graph = discoverUnitImports(ROOT),
-    packages = workspaces(ROOT),
+  const packages = workspaces(ROOT),
     view = new TreeView(ROOT),
     inventories = new Map<string, Set<string>>();
   for (const record of records) {
@@ -810,7 +819,7 @@ test("repository scripts/unit-proof-inputs.json has zero declaration errors and 
     readFileSync(join(ROOT, UNIT_PROOF_INPUTS_PATH), "utf8"),
   ) as UnitInputDeclaration[];
   expect(manifest.length).toBeGreaterThan(0);
-  const graph = discoverUnitImports(ROOT);
+  const graph = rootUnitGraph();
   expect(graph.declarationErrors, "REPO_UNIT_DECLARATION_ERRORS").toEqual([]);
   for (const entry of manifest) {
     expect(

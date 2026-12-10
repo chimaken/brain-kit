@@ -1,9 +1,32 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
+// Keep bounded prefetch within per-worker CPU share so no sequential test's
+// 30s Bun timer ever burns waiting on a semaphore under CI worker contention.
+const PREFETCH_WINDOW = Math.min(3, Math.max(2, Math.floor(availableParallelism() / 2)));
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+const prefetchedProbes = new Map<string, Promise<Settled<any>>>();
+
+const STANDALONE_GROUPS: readonly (readonly string[])[] = [
+  ["default-home-state", "host-web", "inactive-extension", "attacks"],
+  [
+    "read-base-page",
+    "resume",
+    "cancel",
+    "cancel-application",
+    "mask-policy",
+    "mask-revoked",
+    "mask-positive",
+    "mask-no-route",
+    "mask-stale",
+    "mask-cancel-commit",
+  ],
+];
+
 async function runProbeCommand(probeArgs: readonly string[], defaultHome: boolean): Promise<any> {
   const root = mkdtempSync(join(tmpdir(), "brain-pi-worker-"));
   try {
@@ -52,9 +75,33 @@ async function runProbeCommand(probeArgs: readonly string[], defaultHome: boolea
   }
 }
 
-function probe(scenario: string): Promise<any> {
-  const defaultHome = scenario === "default-home-state" || scenario.startsWith("cached-package-");
-  return runProbeCommand([scenario, "__ROOT__"], defaultHome);
+function startStandaloneProbe(scenario: string): Promise<Settled<any>> {
+  let pending = prefetchedProbes.get(scenario);
+  if (!pending) {
+    const defaultHome = scenario === "default-home-state" || scenario.startsWith("cached-package-");
+    pending = runProbeCommand([scenario, "__ROOT__"], defaultHome).then(
+      (value): Settled<any> => ({ ok: true, value }),
+      (error): Settled<any> => ({ ok: false, error }),
+    );
+    prefetchedProbes.set(scenario, pending);
+  }
+  return pending;
+}
+
+async function probe(scenario: string): Promise<any> {
+  const group = STANDALONE_GROUPS.find((entries) => entries.includes(scenario));
+  if (group) {
+    const index = group.indexOf(scenario);
+    for (const next of group.slice(index, index + PREFETCH_WINDOW)) {
+      startStandaloneProbe(next);
+    }
+  } else {
+    startStandaloneProbe(scenario);
+  }
+  const settled = await prefetchedProbes.get(scenario)!;
+  prefetchedProbes.delete(scenario);
+  if (!settled.ok) throw settled.error;
+  return settled.value;
 }
 
 // Pre-inference refusal scenarios share an outer bwrap + Bun process per small
@@ -133,8 +180,9 @@ function policyUnchanged(r: any): void {
 
 describe("ordinary pi isolated worker", () => {
   afterAll(async () => {
-    await Promise.allSettled(refusalChunks.values());
+    await Promise.allSettled([...refusalChunks.values(), ...prefetchedProbes.values()]);
     refusalChunks.clear();
+    prefetchedProbes.clear();
   });
   function unsupportedConfiguration(r: any): void {
     expect(r.failure, "PI_EXTERNAL_EXTENSION_REFUSED_BEFORE_INFERENCE").toContain(

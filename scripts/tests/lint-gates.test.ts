@@ -436,3 +436,124 @@ describe("one view of the tree for every gate but leakage (#4674)", () => {
     }
   }
 });
+
+describe("fast pre-filter and prefix-parse soundness", () => {
+  test("AST gates still flag escaped identifiers and string specifiers", async () => {
+    const bs = String.fromCharCode(92);
+    const { scanSource: scanEnv } = await import("../checks/check-env-access");
+    expect(
+      scanEnv("packages/core/src/a.ts", `export const v = () => process.${bs}u0065nv.HOME;`).map(
+        (f) => f.rule,
+      ),
+      "ESCAPED_PROCESS_ENV_IDENT",
+    ).toEqual([1]);
+    expect(
+      scanEnv("packages/core/src/a.ts", `export const v = () => process["${bs}x65nv"].HOME;`).map(
+        (f) => f.rule,
+      ),
+      "ESCAPED_PROCESS_ENV_STRING",
+    ).toEqual([1]);
+
+    const { scanSource: scanFrontmatter } = await import("../checks/check-frontmatter-parse");
+    expect(
+      scanFrontmatter(
+        "scripts/a.ts",
+        `import m from "gray${bs}x2dmatter"; export const x = m;`,
+      ).map((f) => f.rule),
+      "ESCAPED_GRAY_MATTER",
+    ).toEqual([1]);
+    expect(
+      scanFrontmatter(
+        "packages/core/src/a.ts",
+        `export const f = (s: string) => s.startsWith("${bs}-" + "--");`,
+      ),
+      "NON_LITERAL_CONCAT_NOT_FENCE",
+    ).toEqual([]);
+    expect(
+      scanFrontmatter(
+        "packages/core/src/a.ts",
+        `export const f = (s: string) => s.startsWith("${bs}---");`,
+      ).map((f) => f.rule),
+      "ESCAPED_FENCE_DETECTED",
+    ).toEqual([3]);
+
+    const { scanSource: scanButtons } = await import("../checks/check-raw-buttons");
+    expect(
+      scanButtons("packages/ui-react/src/a.tsx", `export const A = () => <b${bs}u0075tton />;`).map(
+        (f) => f.kind,
+      ),
+      "ESCAPED_BUTTON_TAG",
+    ).toEqual(["missing-marker"]);
+
+    const { scanSource: scanContainment } = await import("../checks/check-inline-containment");
+    expect(
+      scanContainment(
+        "packages/core/src/a.ts",
+        `export const f = (r: string, p: string) => p.st${bs}u0061rtsWith(r + "/");`,
+      ),
+      "ESCAPED_STARTS_WITH",
+    ).toHaveLength(1);
+
+    const { scanSource: scanKit } = await import("../checks/check-kit-purity");
+    expect(
+      scanKit(
+        "packages/ui-kit/src/a.ts",
+        `import x from "${bs}x7austand"; export const y = x;`,
+      ).map((f) => f.rule),
+      "ESCAPED_ZUSTAND_IMPORT",
+    ).toEqual([1]);
+
+    const { checkLayerDirection } = await import("../checks/check-layer-direction");
+    expect(
+      checkLayerDirection(
+        `import { X } from "../${bs}x63omponents/x"; export const y = X;`,
+        "packages/ui-react/src/lib/a.ts",
+      ),
+      "ESCAPED_UPPER_LAYER_IMPORT",
+    ).toHaveLength(1);
+  });
+
+  test("prefix import scanning preserves non-leading imports and import attributes", async () => {
+    const { leadingImportsEnd } = await import("../lib/source");
+    const { checkImportCycles } = await import("../checks/check-import-cycles");
+    const nonLeading =
+      'const pre = 1;\nimport { later } from "./later.ts";\nexport const x = pre + later;\n';
+    expect(leadingImportsEnd(nonLeading), "STOPS_BEFORE_NON_IMPORT").toBe(0);
+    const dir = mkdtempSync(join(tmpdir(), "prefix-import-cycles-"));
+    try {
+      mkdirSync(join(dir, "packages/odysseus/src"), { recursive: true });
+      writeFileSync(join(dir, "packages/odysseus/src/a.ts"), nonLeading);
+      writeFileSync(
+        join(dir, "packages/odysseus/src/later.ts"),
+        'import { x } from "./a.ts" with { type: "ts" };\nexport const later = x;\n',
+      );
+      const report = checkImportCycles(dir, {
+        allowlist: [],
+        files: ["packages/odysseus/src/a.ts", "packages/odysseus/src/later.ts"],
+      });
+      expect(report.findings, "NON_LEADING_AND_ATTR_CYCLE_DETECTED").toEqual([
+        ["packages/odysseus/src/a.ts", "packages/odysseus/src/later.ts"],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("sourceAssertions fast callee filter preserves nested and element-access assertions", async () => {
+    const { sourceAssertions } = await import("../proof-inventory");
+    const info = sourceAssertions(
+      [
+        'test.each([1, 2])("case %d", (n) => {',
+        '  expect(n)["toBe"](n);',
+        "  expect.poll(() => n).toBe(n);",
+        "});",
+      ].join("\n"),
+      "sample.test.ts",
+    );
+    expect(info.scenarios).toEqual([{ line: 1, declaration: "[1, 2]" }]);
+    expect(info.assertions).toEqual([2, 3]);
+    const direct = sourceAssertions('test.skip("skipped", () => { assert.equal(1, 1); });', "s.ts");
+    expect(direct.scenarios).toEqual([{ line: 1, declaration: '"skipped"' }]);
+    expect(direct.assertions).toEqual([1]);
+  });
+});

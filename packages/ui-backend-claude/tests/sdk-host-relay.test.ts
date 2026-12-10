@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync, readlinkSync } from "node:fs";
 
-test.each(["strict", "governed"] as const)(
+test.concurrent.each(["strict", "governed"] as const)(
   "prepared %s SDK turn preserves native history, MCP tools, system context, host OAuth and cancellation",
   async (profile) => {
     const sdkRequire = createRequire(
@@ -184,7 +184,7 @@ test.each(["strict", "governed"] as const)(
   SDK_RELAY_PROFILE_TIMEOUT_MS + SDK_RELAY_CANCELLATION_TIMEOUT_MS,
 );
 
-test("prepared SDK native auto-allowed Bash still honors the existing per-use refusal", async () => {
+test.concurrent("prepared SDK native auto-allowed Bash still honors the existing per-use refusal", async () => {
   const fixture = new URL("./fixtures/sdk-host-relay-probe.ts", import.meta.url).pathname;
   const child = Bun.spawn(
     [
@@ -240,7 +240,7 @@ test("prepared SDK native auto-allowed Bash still honors the existing per-use re
   expect(result.ledgerHeld).toBe(0);
 });
 
-test.each(["managed", "project"] as const)(
+test.concurrent.each(["managed", "project"] as const)(
   "prepared SDK %s credential or transport override withholds the native prompt",
   async (source) => {
     const fixture = new URL("./fixtures/sdk-host-relay-probe.ts", import.meta.url).pathname;
@@ -299,7 +299,7 @@ test.each(["managed", "project"] as const)(
   },
 );
 
-test("prepared SDK initializes with no projected host credential store before any prompt", async () => {
+test.concurrent("prepared SDK initializes with no projected host credential store before any prompt", async () => {
   const fixture = new URL("./fixtures/sdk-host-relay-probe.ts", import.meta.url).pathname;
   const child = Bun.spawn(
     [
