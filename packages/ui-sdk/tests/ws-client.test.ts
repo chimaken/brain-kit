@@ -324,8 +324,14 @@ describe("a Google approval this client cannot read (#5478)", () => {
       errors.map((e) => e.reason),
       "WS_UNREADABLE_GOOGLE_DROPPED_UNASKED",
     ).toEqual(["parse_error"]);
-    client.send({ type: "tool_denial", toolUseId: "loom", message: "Denied by user" } as never);
-    expect(replies()[0].turnId, "WS_UNREADABLE_GOOGLE_NO_TURN_UNASKED").toBeUndefined();
+    // The dropped request is not remembered, so its denial names no turn. Until a valid
+    // frame says otherwise the host is taken to require the echo, and a reply that
+    // names no turn is refused instead of sent (#5436).
+    expect(
+      client.send({ type: "tool_denial", toolUseId: "loom", message: "Denied by user" } as never),
+      "WS_UNREADABLE_GOOGLE_NO_TURN_UNASKED",
+    ).toBe(false);
+    expect(replies(), "WS_UNREADABLE_GOOGLE_UNBOUND_DENIAL_NOT_SENT").toEqual([]);
   });
 
   test("leaves every other frame as it was: a readable one dispatches, a malformed one drops and is reported", () => {

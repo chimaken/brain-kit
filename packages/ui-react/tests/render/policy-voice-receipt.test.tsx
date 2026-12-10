@@ -433,6 +433,12 @@ test("an answer on the policy card that lands after the host raised another prop
     fireEvent.click(approve());
   });
   expect(frames, "POLICY_REDRAWN_CARD_ANSWERS_NEW_PROPOSAL").toEqual([
-    { type: "tool_approval", toolUseId: REQUEST, revision: "policy-rev-2", channel: "card" },
+    {
+      type: "tool_approval",
+      toolUseId: REQUEST,
+      revision: "policy-rev-2",
+      turnId: "turn-ithaca",
+      channel: "card",
+    },
   ]);
 });
